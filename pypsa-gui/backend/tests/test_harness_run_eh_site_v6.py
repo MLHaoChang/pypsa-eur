@@ -69,7 +69,7 @@ def test_c9_start_task_offers_v6():
 
     tool = next(t for t in catalogue.TOOLS if t["name"] == "start_task")
     enum = tool["input_schema"]["properties"]["run"]["properties"]["profile"]["enum"]
-    assert REF in enum and enum.index(REF) == len(enum) - 2  # eh_site@7 follows it
+    assert REF in enum and enum.index(REF) == len(enum) - 3  # eh_site@7 and @8 follow it
 
 
 # ── fixtures ─────────────────────────────────────────────────────────────────
@@ -1127,3 +1127,14 @@ def test_eh_site_7_names_the_irr_kpis_after_and_before_tax_and_v6_keeps_its_word
         == "Project IRR, before tax (unlevered)"
     )
     assert lab(rp.PROFILES["eh_site@6"])["ic_post_tax_irr"] == "Project IRR (post-tax)"
+
+
+def test_v8_differs_from_v7_only_by_the_case_solves_and_the_budget_they_need():
+    """E5-21: the aged solves are granted on top of the baseline's two."""
+    v7, v8 = (json.loads(json.dumps(run_profiles.PROFILES[r])) for r in ("eh_site@7", "eh_site@8"))
+    assert (v7.pop("version"), v8.pop("version")) == (7, 8)
+    a, b = v7["envelope"], v8["envelope"]
+    assert b["budget"].pop("solves") - a["budget"].pop("solves") == 2
+    (old,), (new,) = ([r for r in e["runs"] if r["tool"] == "run_investment_case"] for e in (a, b))
+    assert (old.pop("baseline_solves"), new.pop("baseline_solves")) == (2, 4)
+    assert v7 == v8

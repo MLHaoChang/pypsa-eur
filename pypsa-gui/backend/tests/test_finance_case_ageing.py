@@ -16,6 +16,7 @@ import pytest
 
 from services.results import ageing as A
 from services.finance.engine import run_case
+from services.finance.sensitivity import degradation_step
 from services.results import baseline as B
 from tests.test_finance_case_adapter import _fin
 from tests.test_value_flow_reconciliation import REF, _solve
@@ -298,3 +299,12 @@ def test_more_unserved_load_is_named_in_mwh(reset_backend):
     got = [float(f.split(":")[1]) for f in case.flags if f.startswith("ageing_unserved_mwh:")]
     # Hours 3 and 4: 50 MW of solar and 50 MW of diesel against 100 MW; the solar ages.
     assert got == [pytest.approx(2 * 50.0 * HALF, abs=0.05)]
+
+
+def test_the_up_step_of_the_sensitivity_ages_a_unit_whose_stated_rate_is_0():
+    """E5-21: the step moves a stated 0 up, so the second solve must take the unit."""
+    n = SimpleNamespace(generators=pd.DataFrame(index=["solar", "wind"]))
+    stated = {"degradation_by_asset": {"solar": 0.005, "wind": 0.0}}
+    up, _ = degradation_step(stated, 0.001)
+    assert A.ageing_units(n, SimpleNamespace(**stated)) == ["solar"]
+    assert A.ageing_units(n, SimpleNamespace(**up)) == ["solar", "wind"]

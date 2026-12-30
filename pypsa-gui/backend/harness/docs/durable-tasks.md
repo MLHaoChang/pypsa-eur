@@ -847,10 +847,8 @@ this network.
 - **The case in the run (`eh_concentrator_staged@2`, study-harness issue 52).**
   @2 is @1 with `run_investment_case` after the queued solve in the solve
   stage. Its `runs` entry names `baseline_solves` (`CASE_BASELINE_SOLVES`,
-  the bound, 4: `solve_baseline` tries at most twice, and each side is solved
-  once more with aged solar and wind, E5-21), so the envelope admits the case
-  when the baseline's two fit and reserves what is left of the four on its
-  `used` row; `_ic_build_case`
+  the bound: `solve_baseline` tries at most twice), so the envelope admits
+  the case and reserves the baseline on its `used` row; `_ic_build_case`
   then solves the baseline in the run. `solve_baseline` reports the LPs it
   ran (`Baseline.solves`, `BaselineRefused.solves`: 0 on a cache hit); the
   build writes them into the runner's per-call `BUILD_STATS` and the case's
@@ -861,8 +859,8 @@ this network.
   is not the step's own keeps the whole reservation. `solves_used` is then the real LP count: plan
   plus baseline on a miss, plan only on a hit. An L2 round runs the solve
   stage again, the case with it, so the budget is the plan and its baseline
-  plus, per round, the re-solve and its case, each at its bound:
-  1 + 4 + 2 × (1 + 4) = 15. `ic.counterfactual` and
+  plus, per round, the re-solve and its baseline, each at its bound:
+  1 + 2 + 2 × (1 + 2) = 9. `ic.counterfactual` and
   `ic.counterfactual.basis` block again and, with `ic.returns`, read the
   run's own case. The issue-52 line leaves `missing_tools`.
 
@@ -926,6 +924,12 @@ the preset turns off (grid, control, reliability), with its reason, read from
   side once more with aged solar and wind, so @4 grants `run_investment_case`
   `baseline_solves: 4` and its budget is (1 + 2 rounds) × 5 + 2 forks = 17. On
   @1 to @3, which grant none, the case states the ageing as not established.
+- **The aged solves of a site or concentrator run (E5-21).** `eh_site@8` and
+  `eh_concentrator_staged@3` grant `baseline_solves: 4`: the baseline's two and
+  one aged solve of each side. The case is admitted when the baseline's two fit
+  and reserves what is left of the four. Earlier versions grant 2 and stay as
+  they were; with no room for every side's solve, none runs and the case states
+  the ageing as not established.
 - **Record KPIs.** A profile KPI with `record` (not `section`) is read by
   `run_handoff.read_kpis` from the run's record only (`run_ppa.read`), never
   from retained results. A malformed record is not evaluated and a broken

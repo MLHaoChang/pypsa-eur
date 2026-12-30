@@ -162,6 +162,18 @@ class TemplateLine:
         return self.price * self.price_qty_mwh
 
 
+def base_line(ln: TemplateLine) -> TemplateLine:
+    """`ln`, or for a change from ageing (`ageing:<unit>:<key>`, `ageing_base:…`) the
+    line it is a change of, so a rule that reads key or source treats both alike."""
+    if ln.source != DEGRADATION_SOURCE:
+        return ln
+    _head, sep, key = ln.key.partition(f":{ln.source_id}:")
+    if not sep:
+        return ln
+    source, _, source_id = key.partition(":")
+    return dataclasses.replace(ln, key=key, source=source, source_id=source_id)
+
+
 @dataclass(frozen=True)
 class StorageYear:
     """A storage asset's throughput in one operating year of its template —

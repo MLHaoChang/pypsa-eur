@@ -287,7 +287,8 @@ def test_the_h2_hub_plans_electrolysis_for_the_growing_offtake(reset_backend, mo
     # Re-measured 2026-10-21 (GS-2b): the electrolysers cost the row's price per MW of electrical
     # input, not x0.68; the demo NPV was +14.6 M EUR, is -2.65 M (same tolerance).
     # REAL-RATE-1: sized at 4.9 % real it is +0.31 M; on the nominal basis -2 645 035 comes back exactly.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(307_936.0, rel=0.01)
+    # E5-21: 307 936 before the aged solves replaced the share-of-saving charge.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(418_838.0, rel=0.01)
 
 
 def _h2_case(n, cfg, state):
@@ -332,7 +333,8 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     # E5-23 leaves both: the hub buys no new battery.
     # HiGHS 1.16.1: 9 130 180 before it, and below 12 807 558. Same cost and same sizes; another split between wind and
     # solar that costs the same, which the case reads.
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(9_150_106.0, rel=0.01)
+    # E5-21: 9 150 106 before the aged solves replaced the share-of-saving charge.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(9_803_761.0, rel=0.01)
     # Without the reference purchase the case is still established: the hub
     # as it stands today serves the flat 25 MW offtake with its existing 60 MW
     # electrolyser (40.8 MW of H2), so nothing is unserved and nothing is
@@ -347,7 +349,9 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     assert "counterfactual_basis:site_today" in case.flags
     assert not any(f.startswith(("counterfactual_buys", "counterfactual_not_established"))
                    for f in case.flags)
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(12_948_785.0, rel=0.01)
+    # E5-21: 12 948 785 before the aged solves. Today's solar park ages too, and loses more
+    # than the project's two arrays do, so ageing raises the NPV.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(14_509_664.0, rel=0.01)
 
 
 @pytest.mark.live_solve
@@ -400,7 +404,8 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
     # re-derive it if the plan or the solver changes, never loosen the tolerance.
     # E5-24: 40,168,839 before it. The first stage of 15,809,873 is paid in 2026 money, a 1.02nd less (309,998), and
     # 143,062 less of it is left after 18 years, worth 42,328 at 7 %.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(40_436_509.0, rel=0.01)
+    # E5-21: 40 436 509 before the aged solves (the island's own solar ages too).
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(41_637_891.0, rel=0.01)
 
 
 

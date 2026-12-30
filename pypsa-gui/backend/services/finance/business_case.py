@@ -64,6 +64,7 @@ from services.business_case.linked_outputs import (
     ledger_clash,
 )
 from services.finance.case import (
+    base_line,
     AssetFinance,
     FinanceCase,
     FinanceRefused,
@@ -374,6 +375,7 @@ def _is_lost(ln: TemplateLine, lp: LostProductionMap | None) -> bool:
     opex of a slack the map names whatever stream it is booked in. A grid-side slack's
     captured opex is booked `energy_import` (`participants`, `grid_side_asset_cost`),
     so the stream alone would miss it and the sale line would count it twice."""
+    ln = base_line(ln)
     if ln.stream == LOST_PRODUCTION:
         return True
     return lp is not None and _slack_of(ln) in lp.slack_bus
@@ -441,7 +443,7 @@ def _drops(
         if lp is None:
             # Without the map a grid-side slack's opex, booked `energy_import`, can't
             # be told from a purchase: any Generator opex line refuses (GK B R).
-            if lost or any(_generator_opex(ln) for ln in t.lines):
+            if lost or any(_generator_opex(base_line(ln)) for ln in t.lines):
                 raise LinkedOutputMissing(LOST_PRODUCTION)
             continue
         if not lost:
@@ -452,7 +454,7 @@ def _drops(
         for bus in sorted(read & set(lp.unread)):
             raise LinkedOutputMissing(f"{LOST_PRODUCTION}.{bus}")
         for ln in lost:
-            bus = lp.slack_bus.get(_slack_of(ln))
+            bus = lp.slack_bus.get(_slack_of(base_line(ln)))
             if bus is None:
                 raise LinkedOutputMissing(f"{LOST_PRODUCTION}.{ln.key}")
             on_bus = [

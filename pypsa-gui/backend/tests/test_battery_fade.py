@@ -807,7 +807,7 @@ def test_the_site_without_the_battery_is_priced_from_its_own_flows(reset_backend
     given = float((w * st.p_dispatch["bess"]).sum()) * 8760.0 / w.sum()
     assert fee.amount == pytest.approx(-10.0 * given, rel=1e-6)
     assert [p.amount for p in fee.battery] == [pytest.approx(fee.amount)]
-    ageing = [ln for k, ln in lines.items() if "bill_degradation" in k]
+    ageing = [ln for k, ln in lines.items() if k.startswith("ageing")]
     assert ageing and any(ln.amount for ln in ageing)
     assert not any(ln.battery for ln in ageing)
 

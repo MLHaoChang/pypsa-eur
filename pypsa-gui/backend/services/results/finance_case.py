@@ -3078,20 +3078,21 @@ def add_ageing(case: FinanceCase, n, cfg, fin, *, baseline=None, lost_load=None,
         storage = B.project_storage()
         weights = A.available(n, units)
         cf_weights = A.available(baseline.network, units) if baseline is not None else weights
-        aged = A.solve_aged(n, cfg, points, storage, solve=solve,
-                            allow_solve=solve_budget is None or solves < solve_budget)
-        solves += aged.solves
-        aged_baseline = baseline
         # The comparison site's own units age too (today's solar).
         stands = baseline is not None and any(
             h > 0.0 and w.get(u, 0.0) > 0.0 for p, w in zip(points, cf_weights) for u, h in p.items())
+        # A budget with no room for each side's solve runs none: one side says nothing.
+        room = solve_budget is None or solve_budget >= 1 + stands
+        aged = A.solve_aged(n, cfg, points, storage, solve=solve, allow_solve=room)
+        solves += aged.solves
+        aged_baseline = baseline
         if stands:
             conf = B.without_contracts(cfg, baseline.plan)
             if "baseline_island_rows_relaxed" in baseline.plan.flags:
                 conf = copy.copy(conf)
                 conf.island_constraints = False
             other = A.solve_aged(baseline.network, conf, points, storage, solve=solve,
-                                 allow_solve=solve_budget is None or solves < solve_budget)
+                                 allow_solve=room)
             solves += other.solves
             aged_baseline = dataclasses.replace(baseline, network=other.network,
                                                 lost_load=other.lost_load)

@@ -541,7 +541,7 @@ def test_only_a_studys_trial_solves_leave_the_check_out():
     assert skips == {("sweep", "_solve_once"), ("levers", "compare_lever_scenarios"),
                      ("redundancy", "compare_redundancy_scenarios"),
                      ("dtc", "run_dtc_stress"), ("dtc", "run_dtc_planning"),
-                     ("baseline", "solve_baseline"), ("ic_sensitivity", "evaluate"),
+                     ("baseline", "solve_isolated"), ("ic_sensitivity", "evaluate"),
                      ("bundle_chain", "_run_planning")}
     assert {("eh_study", "_stage_ens_solve"), ("frontier", "_restore_base"),
             ("sweep", "_restore_base_guarded")} <= keeps

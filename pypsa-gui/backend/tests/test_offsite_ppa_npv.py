@@ -31,8 +31,9 @@ from tests import test_value_flow_reconciliation as R
 # any settlement change, which moves a net by cents or more.
 NET_REL = 1e-12
 # E5-24 raised both by 38,000,000 × (1 − 1 / 1.02): the investment is paid a year earlier, in that year's money.
-PROJECT_PRE_TAX_NPV = 120122854.24472114
-EQUITY_PRE_TAX_NPV = 92765875.76212922
+# E5-21: the PV's ageing is its own effect (aged solve), no longer a share of the whole investment's.
+PROJECT_PRE_TAX_NPV = 122083924.95449816
+EQUITY_PRE_TAX_NPV = 94258011.0328802
 PARTY_NET = {
     "Leasing GmbH": 120000.0,
     "Solar BV": 1264729.0698219524,

@@ -514,8 +514,8 @@ def test_v2_runs_the_case_after_the_queued_solve_on_a_counted_reservation():
     steps = run_profiles.materialise(v2, "solve", "p")
     assert [s["tool"] for s in steps] == ["solve_queue_enqueue", run_ic.TOOL]
     case = next(r for r in v2["envelope"]["runs"] if r["tool"] == run_ic.TOOL)
-    assert case["baseline_solves"] == run_envelope.CASE_BASELINE_SOLVES
-    baseline = run_envelope.CASE_BASELINE_SOLVES
+    assert case["baseline_solves"] == run_envelope.BASELINE_SOLVES_BOUND
+    baseline = run_envelope.BASELINE_SOLVES_BOUND
     # the plan and its baseline; each L2 round's re-solve and its case's baseline
     assert (
         v2["envelope"]["budget"]["solves"]
@@ -524,7 +524,7 @@ def test_v2_runs_the_case_after_the_queued_solve_on_a_counted_reservation():
             + baseline
             + run_profiles.L2_ROUNDS * (1 + baseline)
         )
-        == 15  # E5-21: each case reserves its baseline's two solves and the two aged ones
+        == 9
     )
     assert v1["envelope"]["budget"]["solves"] == 3
     assert not any(r["tool"] == run_ic.TOOL for r in v1["envelope"]["runs"])

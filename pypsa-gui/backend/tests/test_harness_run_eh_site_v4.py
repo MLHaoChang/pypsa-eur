@@ -12,6 +12,7 @@ kind, never a missing chapter."""
 from __future__ import annotations
 
 import contextvars
+import copy
 import json
 import os
 import threading
@@ -56,7 +57,7 @@ def test_v4_differs_from_v3_only_by_the_case_its_grant_its_budget_and_its_kpis()
     )  # then the report
     assert v4["envelope"].pop("runs") == [
         {"tool": "solve_queue_enqueue"},
-        {"tool": "run_investment_case", "baseline_solves": 4},  # E5-21: two more, aged
+        {"tool": "run_investment_case", "baseline_solves": 2},
         {"tool": "generate_report"},
     ]
     assert v3["envelope"].pop("runs") == [
@@ -66,7 +67,7 @@ def test_v4_differs_from_v3_only_by_the_case_its_grant_its_budget_and_its_kpis()
     assert (
         v3["envelope"]["budget"].pop("solves"),
         v4["envelope"]["budget"].pop("solves"),
-    ) == (6, 10)
+    ) == (6, 8)
     kpis = v4.pop("kpis")
     assert kpis[: len(v3["kpis"])] == v3["kpis"]
     assert [k["key"] for k in kpis[len(v3.pop("kpis")) :]] == [
@@ -94,9 +95,9 @@ def test_the_worst_case_of_solves_fits_the_v4_budget():
     )
     assert (queued, loop) == (1, 3)
     assert (
-        queued + loop + run_envelope.CASE_BASELINE_SOLVES
+        queued + loop + run_envelope.BASELINE_SOLVES_BOUND
         <= v4["envelope"]["budget"]["solves"]
-        == 10  # E5-21: the case reserves two aged solves besides its baseline's two
+        == 8
     )
     assert run_profiles.resolve("eh_site@3")["envelope"]["budget"]["solves"] == 6
 
@@ -575,10 +576,10 @@ def test_a_case_with_no_baseline_to_solve_is_admitted_reserving_nothing(
 ):
     """A2: the case solves no LP of its own: admitted with no reservation,
     and the solves left are not checked for it."""
+    monkeypatch.setattr(run_envelope, "_case_ages", lambda ctx: False)  # no unit ages either
     go, admit = case_run
     task, path = go(CASE_BLOCK["budget"]["solves"])
     monkeypatch.setattr(run_envelope, "_case_solves_baseline", lambda *a: False)
-    monkeypatch.setattr(run_envelope, "_case_ages", lambda ctx: False)
     assert admit(task, path, "run-report.1-a") == "admitted"
     envelope, rows = _rows(path)
     assert [r["event"] for r in rows] == ["used"]
@@ -1827,7 +1828,7 @@ def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(
 
     spy = _spies(monkeypatch)
     path, record, audit, clicks = _pilot(
-        goal_host, session, site, monkeypatch, left=run_envelope.CASE_BASELINE_SOLVES
+        goal_host, session, site, monkeypatch, left=run_envelope.BASELINE_SOLVES_BOUND
     )
     run = record["run"]
     assert run["status"] == "completed", (run.get("reason"), run["stage"])
@@ -1840,12 +1841,9 @@ def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(
     used = [
         a for a in audit if a.get("event") == "used" and a.get("tool") == run_ic.TOOL
     ]
-    assert len(used) == 1 and used[0]["reserved"] == 4
-    # issue 52: settled to the LPs the case ran (a miss here), no fewer: the baseline's
-    # and, E5-21, one per side that has ageing solar or wind.
-    aged = used[0]["solves"] - len(spy["lps"])
-    assert 1 <= len(spy["lps"]) <= 2 and 1 <= aged <= 2
-    assert used[0]["solves"] == case["result"]["solves"]
+    assert len(used) == 1 and used[0]["reserved"] == 2
+    # issue 52: settled to the LPs the baseline ran (a miss here), no fewer
+    assert 1 <= len(spy["lps"]) == used[0]["solves"] == case["result"]["solves"] <= 2
     envelope = json.loads(run_envelope.path_for(path).read_text())
     assert (
         run["budget"]["used"]["solves"]
@@ -1874,7 +1872,9 @@ def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(
             rows[kpi["id"]]
         )
         assert rows[kpi["id"]]["status"] in ("read", "not_established"), rows[kpi["id"]]
-    assert rows["ic_pre_tax_irr"]["status"] == "read", rows
+    # E5-21: @4 grants the case no aged solve and two are all that is left, so the effect of
+    # ageing is not established and no return is read as if it were nothing.
+    assert rows["ic_pre_tax_irr"]["status"] == "not_established", rows
     verdicts = {
         r["rule"]: r["verdict"] for r in run["stages"]["handoff"]["gate"]["rules"]
     }
@@ -1889,6 +1889,29 @@ def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(
         ctx, run_handoff.read_kpis, {"kpis": run_profiles.EH_SITE_IC_KPIS}
     )
     assert {(r["status"], r["value"]) for r in stale} == {("not_current", None)}, stale
+
+
+def test_pilot_granted_the_aged_solves_reads_the_return(
+    goal_host, session, site, fake_report, monkeypatch
+):
+    """E5-21: with the grant eh_site@8 adds (the baseline's solves and one aged solve of
+    each side) the case states the ageing and the return is read."""
+    profile = copy.deepcopy(run_profiles.PROFILES[REF])
+    (entry,) = [r for r in profile["envelope"]["runs"] if r["tool"] == run_ic.TOOL]
+    entry["baseline_solves"] = run_envelope.CASE_BASELINE_SOLVES
+    profile["envelope"]["budget"]["solves"] += 2
+    monkeypatch.setitem(run_profiles.PROFILES, REF, profile)
+    path, record, audit, _ = _pilot(goal_host, session, site, monkeypatch)
+    run = record["run"]
+    assert run["status"] == "completed", (run.get("reason"), run["stage"])
+    (used,) = [
+        a for a in audit if a.get("event") == "used" and a.get("tool") == run_ic.TOOL
+    ]
+    assert used["reserved"] == 4
+    case = next(s for s in record["steps"] if s["tool"] == run_ic.TOOL)
+    assert used["solves"] == case["result"]["solves"] <= 4
+    rows = {r["id"]: r for r in run["handoff"]["kpis"]}
+    assert rows["ic_pre_tax_irr"]["status"] == "read", rows
 
 
 def _refused(raw):
@@ -1936,7 +1959,7 @@ def test_pilot_on_v4_with_a_failed_case_completes_with_the_chapter_gap(
     used = [
         a for a in audit if a.get("event") == "used" and a.get("tool") == run_ic.TOOL
     ]
-    assert [u["solves"] for u in used] == [4] and spy["lps"] == []
+    assert [u["solves"] for u in used] == [2] and spy["lps"] == []
     doc = run_report.saved(record, path.parent.parent)
     assert {s.section_id: s for s in doc.sections}[C.INVESTMENT].status != "ok"
     gaps = [str(r[0]) for r in doc.tables["harness_gaps"].rows if r]

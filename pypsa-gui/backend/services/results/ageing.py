@@ -154,6 +154,20 @@ def clear_cache() -> None:
         _CACHE.clear()
 
 
+def _hold_island_rule(aged, storage) -> None:
+    """Hold the aged solve to the project's island rule. Every size is fixed
+    there, so the solve would read itself as dispatch-only and add no rows."""
+    from services.pypsa_service import PyPSAService
+    from services.solver import island as rows
+
+    ctx = PyPSAService.build_context()
+    ctx.storage_dir = storage
+    with PyPSAService.solving_context(ctx):
+        settings = rows.load_project_island()
+    if settings is not None:
+        setattr(aged, rows.HELD_ATTR, settings)
+
+
 def solve_aged(n, cfg, points, storage, *, solve=None, allow_solve: bool = True) -> Aged:
     """The solved `n` solved again with the units aged by `points`, under the
     same rules (`cfg`, the project's `storage` folder). `AgeingRefused` when it
@@ -161,6 +175,8 @@ def solve_aged(n, cfg, points, storage, *, solve=None, allow_solve: bool = True)
     from services.results import baseline as B
 
     aged = aged_network(n, points)
+    ruled = getattr(cfg, "island_constraints", False) \
+        and not (getattr(n, "_island_facts", None) or {}).get("skipped")
     key = B._key(aged, cfg, B.BaselinePlan(removed=(), kept=(), flags=()), B._island_sidecar(storage))
     with _CACHE_LOCK:
         hit = _CACHE.get(key)
@@ -168,14 +184,15 @@ def solve_aged(n, cfg, points, storage, *, solve=None, allow_solve: bool = True)
         return dataclasses.replace(hit, solves=0)
     if not allow_solve:
         raise AgeingRefused("no_solve_left_in_run_budget")
+    if ruled:
+        _hold_island_rule(aged, storage)
     sink, status, condition = B.solve_isolated(aged, copy.copy(cfg), storage, solve)
     if status not in ("ok", "optimal"):
         targets = _targets(n, cfg)
         raise AgeingRefused(f"aged_solve_failed:{condition or status}"
                             + (f":targets={targets}" if targets else ""), solves=1)
     skipped = (getattr(aged, "_island_facts", None) or {}).get("skipped")
-    if getattr(cfg, "island_constraints", False) and skipped \
-            and not (getattr(n, "_island_facts", None) or {}).get("skipped"):
+    if ruled and skipped:
         raise AgeingRefused(f"island_rule_dropped:{skipped}", solves=1)
     _restore_flags(aged, n)
     got = Aged(network=aged, lost_load=sink.get("last_lost_load"))
