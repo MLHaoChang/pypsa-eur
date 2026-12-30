@@ -182,9 +182,16 @@ def is_coarse_axis(idx: pd.DatetimeIndex, hours) -> bool:
     return len(idx) > 0 and float(max(hours)) * 3600 >= COARSE_STEP.total_seconds()
 
 
+def objective_weights(n) -> pd.Series:
+    """The objective weights, 1.0 (PyPSA's default) where a saved network holds
+    no such column."""
+    w = n.snapshot_weightings
+    return w["objective"] if "objective" in w else pd.Series(1.0, index=w.index)
+
+
 def period_blocks(n) -> list:
     """Each period's steps and their objective weights; one block on a flat axis."""
-    sns, weights = n.snapshots, n.snapshot_weightings["objective"]
+    sns, weights = n.snapshots, objective_weights(n)
     if not isinstance(sns, pd.MultiIndex):
         return [(sns, weights)]
     periods = sns.get_level_values(0)
@@ -214,7 +221,7 @@ def _weighs_one_hour_for_more(idx: pd.DatetimeIndex, w: np.ndarray) -> bool:
     return bool((w == 1.0).all() or ((w[:-1] == 1.0) & (gaps > 1.0)).any())
 
 
-def calendar_axis_end(n, freq: str | None) -> pd.Timestamp | None:
+def _calendar_axis_end(n, freq: str | None) -> pd.Timestamp | None:
     """The last hour a weekly or monthly axis covers (the first period's, with
     several), which a window over it ends on: its last label opens a whole
     step. None for any other axis."""
@@ -234,7 +241,15 @@ def calendar_axis_end(n, freq: str | None) -> pd.Timestamp | None:
     return sns[-1] + pd.Timedelta(hours=hours - 1)
 
 
-def calendar_weights_default(n, freq: str | None) -> bool | None:
+def calendar_axis_end(n, freq: str | None) -> pd.Timestamp | None:
+    """`_calendar_axis_end`; None for an axis at the end of what a timestamp can hold."""
+    try:
+        return _calendar_axis_end(n, freq)
+    except (OverflowError, ValueError):
+        return None
+
+
+def _calendar_weights_default(n, freq: str | None) -> bool | None:
     """Whether a calendar axis (W, MS) still weighs each step's real hours in
     the objective; None for any other axis, whose default the page knows from
     the frequency alone."""
@@ -247,6 +262,14 @@ def calendar_weights_default(n, freq: str | None) -> bool | None:
         if not (np.allclose(w.to_numpy()[:-1], gaps) and 0 < w.iloc[-1] <= own):
             return False
     return True
+
+
+def calendar_weights_default(n, freq: str | None) -> bool | None:
+    """`_calendar_weights_default`; None for an axis at the end of what a timestamp can hold."""
+    try:
+        return _calendar_weights_default(n, freq)
+    except (OverflowError, ValueError):
+        return None
 
 
 def index_step_hours(idx: pd.DatetimeIndex) -> np.ndarray:

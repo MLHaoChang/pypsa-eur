@@ -609,3 +609,26 @@ def test_the_end_with_several_periods_is_the_first_periods(client, install_netwo
     assert r.status_code == 200, r.text
     got = client.get("/api/network/snapshots").json()
     assert (got["freq"], got["calendar_end"]) == ("MS", "2025-12-31T23:00:00")
+
+
+def test_a_saved_network_without_objective_weights_still_opens(client, install_network):
+    n = _plant()
+    n.set_snapshots(pd.date_range("2025-01-01", periods=12, freq="MS"))
+    del n.snapshot_weightings["objective"]
+    install_network(n)
+    from services import user_timeseries as uts
+
+    hours = pd.date_range("2025-01-01", "2025-12-31 23:00", freq="h")
+    uts._user_ts[("loads", "p_set", "d")] = _counting(hours)
+    _reapply_user_ts_to_network(n)
+    assert client.get("/api/network/snapshots").status_code == 200
+    assert "calendar_step_weights" in solve_rules.outdated(n, None)
+
+
+def test_an_axis_at_the_last_timestamps_is_still_read(client, install_network):
+    n = _plant()
+    n.set_snapshots(pd.date_range("2262-02-01", periods=3, freq="MS"))
+    install_network(n)
+    r = client.get("/api/network/snapshots")
+    assert r.status_code == 200, r.text
+    assert r.json()["calendar_end"] is None

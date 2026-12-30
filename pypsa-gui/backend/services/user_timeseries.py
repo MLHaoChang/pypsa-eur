@@ -38,6 +38,7 @@ from services.snapshot_index import (
     has_unweighed_coarse_step,
     index_step_hours,
     is_coarse_axis,
+    objective_weights,
 )
 
 
@@ -1085,7 +1086,7 @@ def _average_onto(n, attr: str, series: pd.Series) -> pd.Series | None:
     if attr in _POINT_IN_TIME_ATTRS or series.dtype.kind not in "fiu":
         return None
     sns = n.snapshots
-    weights = n.snapshot_weightings["objective"].to_numpy(dtype=float)
+    weights = objective_weights(n).to_numpy(dtype=float)
     series_is_multi = isinstance(series.index, pd.MultiIndex)
     if not isinstance(sns, pd.MultiIndex):
         if series_is_multi:
