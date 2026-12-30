@@ -88,6 +88,41 @@ describe('BackupInputs (section 5)', () => {
     expect(screen.getByRole('alert').textContent).toBe('UPS bridge: enter a number.')
   })
 
+  it('says whether the fuel pipeline holds, and saves the box ticked or cleared', async () => {
+    const user = userEvent.setup()
+    const NAME = 'The fuel pipeline holds during a grid outage (without this, fuel by pipeline is not checked)'
+    mount()
+    const said = await screen.findByTestId('island-backup-source-fuel_pipeline_holds')
+    expect(said.textContent).toBe('The fuel pipeline holds during a grid outage: no (fuel by pipeline is not checked)')
+    await user.click(screen.getByTestId('island-backup-edit'))
+    const saveButton = screen.getByTestId('island-backup-save') as HTMLButtonElement
+    await user.click(screen.getByLabelText(NAME))
+    await user.click(screen.getByLabelText(NAME))   // back as it was: nothing to save
+    expect(saveButton.disabled).toBe(true)
+    await user.click(screen.getByLabelText(NAME))
+    vi.mocked(campusApi.patchIsland).mockResolvedValue(
+      state({ ...CONFIG, requirements: { ...CONFIG.requirements, fuel_pipeline_holds: true } }))
+    await user.click(saveButton)
+    await waitFor(() => expect(campusApi.patchIsland).toHaveBeenLastCalledWith(
+      'Demo', { requirements: { fuel_pipeline_holds: true } }, 'rev1'))
+    await waitFor(() => expect(screen.getByTestId('island-backup-source-fuel_pipeline_holds').textContent)
+      .toBe('The fuel pipeline holds during a grid outage: yes'))
+    await user.click(await screen.findByTestId('island-backup-edit'))
+    await user.click(screen.getByLabelText(NAME))
+    await user.click(screen.getByTestId('island-backup-save'))
+    await waitFor(() => expect(campusApi.patchIsland).toHaveBeenLastCalledWith(
+      'Demo', { requirements: { fuel_pipeline_holds: false } }, 'rev1'))
+  })
+
+  it('refuses a delivery time of 0, as the file does', async () => {
+    const user = userEvent.setup()
+    mount()
+    await user.click(await screen.findByTestId('island-backup-edit'))
+    await user.type(screen.getByLabelText('Time until a fuel delivery (h)'), '0')
+    expect(screen.getByRole('alert').textContent).toBe('Time until a fuel delivery: enter a number above 0, or leave it empty.')
+    expect((screen.getByTestId('island-backup-save') as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('is absent when the project has no island config', async () => {
     vi.mocked(campusApi.island).mockResolvedValue(state(null))
     mount()

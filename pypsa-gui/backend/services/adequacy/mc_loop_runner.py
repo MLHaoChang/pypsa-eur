@@ -140,30 +140,20 @@ def start_mc(
     # so the network is free the moment the lock is released.
     from services.adequacy.activity import activity_summary as _activity_summary
 
-    n = PyPSAService.get_network()
-    population = None
-    snapshot_fp = None
-    margin_payload = None
-    from services import dirty_state
-    with PyPSAService.get_lock():
-        # STUDY-GATE-1 (issue 48): the gate reads the network this snapshot is
-        # taken from, inside the same hold; the worker only reads the arrays.
-        from services import site_location
-        from services.network_lengths import active_project_dir
+    from services import dirty_state, study_solve
+    from services.adequacy import range_certificate, site_shortfall
+    from services.adequacy.eh_stages import read_plan
+    from services.adequacy.joint_ends import frozen_with, sides
+    from services.adequacy.link_supply import loop_scope
 
-        _no_location = site_location.refusal(n, active_project_dir())
-        if _no_location:
-            raise HTTPException(422, _no_location)
-        # LC-37: the edit counter of the network this snapshot reads, as the
-        # EH study keeps it; `edited_since_study` compares it.
-        network_revision = dirty_state.revision()
-        # template-e2e 59 (2): and the solve sidecars this network goes with,
-        # snapshotted in the same hold, as the freshness basis the record
-        # carries (`study_state.edited_since`); the snapshot itself is not
-        # needed past the hold.
-        study_ctx = PyPSAService.get_active_context()
-        project_dir = getattr(study_ctx, "storage_dir", None)
-        sidecar_basis = _sidecar_basis(project_dir)
+    def snapshot(pair):
+        # dc-expert 02 (GK A M1, M2): everything the run takes from the network
+        # or its solve, from the one solve the COPT stands on. `read_pair` may
+        # call this twice, so it only reads and returns.
+        n = pair.network
+        population = None
+        snapshot_fp = None
+        margin_payload = margin_missing = None
         vre_names = [nm for kind, nm in assets if kind == "vre"]
         # Walkthrough asset-investment 01: the goal's LOLE on this horizon,
         # by the loops' one conversion, for the verdict the result carries.
@@ -186,14 +176,11 @@ def start_mc(
         # not netted as must-take on a copper plate. E4-13: it is an area of its
         # own with its outages, and the feeders of loads that must stay on are
         # counted, as the energy hub study reads them.
-        from services.adequacy import site_shortfall
-        from services.adequacy.eh_stages import read_plan
         from services.adequacy.island_config import project_island
         from services.adequacy.link_supply import (
             fleet_side,
             grid_side_assets,
             grid_side_refusal,
-            loop_scope,
         )
         try:
             scope = loop_scope(n)
@@ -220,11 +207,10 @@ def start_mc(
                         and series_is_informative(pmp[nm])):
                     vre_names.append(nm)
         try:
-            solver_config = solver_state.get("solver_config")
             island = project_island(project_dir)
             site, hub = read_plan(
                 n, scope, side=side, vre_assets=vre_names,
-                cfg=solver_config, island=island)
+                cfg=pair.cfg, island=island)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         inputs = site.mc_inputs
@@ -242,8 +228,6 @@ def start_mc(
         site = site_shortfall.with_fleet(site, inputs)
         # What is on an assumed range is read again at its other ends, from a
         # copy of this network, with the files of this hold.
-        from services.adequacy import range_certificate
-        from services.adequacy.joint_ends import frozen_with, sides
         from services.adequacy.range_text import without_data
 
         ranged, alike = range_certificate.site_ranges(n, site)
@@ -276,7 +260,43 @@ def start_mc(
             )
             population = portfolio_population(side, inputs)
             snapshot_fp = network_fingerprint(n)
-            margin_payload = _copy.deepcopy(solver_state.get("last_reserve_margin"))
+            margin_payload = _copy.deepcopy(pair.state.get("last_reserve_margin"))
+            if margin_payload is None and study_ctx.solver_state.get("last_reserve_margin"):
+                margin_missing = (
+                    "The project's last reserve margin was calculated for another solve than the "
+                    "one this run measures. There is nothing to compare the portfolio credit with, "
+                    "so the ELCC rows stand alone.")
+        return (study_solve.solve_name(pair.state), pair.left_out, mc_goal, target_horizon, installed,
+                grid_side, inputs, common_cause_block, ram_inputs_basis, maintenance_block,
+                activity_block, has_process, population, snapshot_fp, margin_payload,
+                margin_missing, site, hub, scope, copied, pair.cfg, island,
+                ranged, alike, no_data, several, fleet_with)
+
+    with PyPSAService.get_lock():
+        # STUDY-GATE-1 (issue 48): the gate reads the project's network inside
+        # the hold the snapshot is taken in; the worker only reads the arrays.
+        from services import site_location
+        from services.network_lengths import active_project_dir
+
+        study_ctx = PyPSAService.get_active_context()
+        project_dir = getattr(study_ctx, "storage_dir", None)
+        n = PyPSAService.get_network()
+        _no_location = site_location.refusal(n, active_project_dir())
+        if _no_location:
+            raise HTTPException(422, _no_location)
+        # LC-37: the edit counter of the network this snapshot reads, as the
+        # EH study keeps it; `edited_since_study` compares it.
+        network_revision = dirty_state.revision()
+        # template-e2e 59 (2): and the solve sidecars this network goes with,
+        # snapshotted in the same hold, as the freshness basis the record
+        # carries (`study_state.edited_since`); the snapshot itself is not
+        # needed past the hold.
+        sidecar_basis = _sidecar_basis(project_dir)
+        (solve_source, left_out, mc_goal, target_horizon, installed, grid_side, inputs,
+         common_cause_block, ram_inputs_basis, maintenance_block, activity_block,
+         has_process, population, snapshot_fp, margin_payload,
+         margin_missing, site, hub, scope, copied, solver_config, island,
+         ranged, alike, no_data, several, fleet_with) = study_solve.read_pair(study_ctx, snapshot, network=n)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = site_shortfall.nothing_fails(site)
@@ -311,6 +331,7 @@ def start_mc(
     record: dict = {"status": "running", "result": None, "error": None, "drawing": None,
                     "goal_sources": goal_sources,
                     "network_revision": network_revision,
+                    "solve_source": solve_source,
                     "project_dir": project_dir,
                     "sidecar_digests": sidecar_basis,
                     "ram_inputs_basis": ram_inputs_basis,
@@ -319,6 +340,8 @@ def start_mc(
                     **study_rules.mark(),
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
+    if left_out is not None:  # what this fleet leaves out of the last study's (dc-expert 02)
+        record["left_out"] = left_out
 
     def on_drawing(at: dict) -> None:
         """Where the drawing is, how far it may go and how long that takes."""
@@ -396,7 +419,8 @@ def start_mc(
                     inputs, population, margin_payload=margin_payload,
                     snapshot_fingerprint=snapshot_fp, seed=seed, draws=draws,
                     cov_target=cov_target, baseline=baseline, baseline_key=key,
-                    stop_event=stop_event, grid_side=grid_side)
+                    stop_event=stop_event, grid_side=grid_side,
+                    margin_missing=margin_missing)
             def goal_of(m):
                 return _goal_block(m, mc_goal["target_lole_h"], target_horizon)
 
@@ -498,6 +522,7 @@ def start_mc(
                             name=u.name,
                             rate_source=u.source or "missing",
                             citation=getattr(u, "library_citation", None) or None,
+                            mttr_source=getattr(u, "mttr_source", None),
                         )
                         for u in inputs.units
                     ],

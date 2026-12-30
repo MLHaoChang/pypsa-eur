@@ -292,6 +292,8 @@ class ReserveMarginBlock(BaseModel):
     # How the margin counts each battery: the simulation's own block (`grid_connection.battery_field`); None
     # without one.
     batteries: dict | None = None
+    # Batteries drawn as a store with a charger and a discharger: the margin leaves them out.
+    store_batteries: list[str] = Field(default_factory=list)
     # Grid imports without outage data, counted as always available.
     imports_without_data: list[str] = Field(default_factory=list)
     # Judged by an older rule: the average over the peak hours, not the lowest one.
@@ -337,8 +339,11 @@ class MetricsBlock(BaseModel):
     horizon_years: float | None = None
 
 
-# Why the cost axis has no value: the objective was missing, NaN or infinite.
-CostNotEstablishedReason = Literal["objective_not_finite"]
+# Why the cost axis has no value; in words in `services.adequacy.solve_basis`.
+CostNotEstablishedReason = Literal[
+    "objective_not_finite", "solve_weights_unknown",
+    "objective_covers_last_period_only", "objective_covers_last_window_only",
+    "saved_before_the_correction"]
 
 
 class CostBlock(BaseModel):
@@ -347,8 +352,8 @@ class CostBlock(BaseModel):
     x-axis inside the y-axis and makes the frontier self-referential — so
     the exclusion is a ``Literal[True]``: a consumer can never receive a
     report where it is false."""
-    # None when the solve recorded no finite objective (AA 21, never 0):
-    # the reason says why, and is set if and only if the cost is None.
+    # None when not established (AA 21, never 0): the reason says why, and is
+    # set if and only if the cost is None.
     total_system_cost_eur: float | None
     total_system_cost_reason: CostNotEstablishedReason | None = None
     # The part of it the sizing charged for the wear of battery cells (`solver.battery_wear`): no payment.
@@ -440,6 +445,8 @@ class TradeoffPoint(BaseModel):
     """One point on the cost-vs-availability frontier (spec §5.6)."""
     cap_mwh: float
     achieved_ens_mwh: float
+    # The same shed on the weights the cost was charged at (the knee's basis).
+    ens_on_cost_basis_mwh: float | None = None
     achieved_shed_hours: float
     total_system_cost_eur: float
     engine: Engine

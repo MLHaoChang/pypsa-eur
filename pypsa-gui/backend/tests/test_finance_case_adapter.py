@@ -1256,3 +1256,22 @@ def test_only_a_sale_enters_the_case_hash():
     line = TemplateLine("k", "ppa_settlement", -1.0, CONTRACT_CLASS)
     assert "sale" not in _canon(line)
     assert _canon(dataclasses.replace(line, sale=True))["sale"] is True
+
+
+@pytest.mark.live_solve
+def test_battery_wear_beside_the_ledger_leaves_the_case_as_it_was(reset_backend, monkeypatch):
+    """The wear is no cash flow, so the value flows disclose it and the case, and so its hash, do not move."""
+    from services.results import value_flows
+    from services.results.finance_case import finance_case_hash
+
+    n, com = _hourly_year()
+    n, cfg = _solve(n, com)
+    plain = value_flows._disclosures
+    before = finance_case_hash(_case(n, cfg))
+    for amount in (5.0, None):
+        monkeypatch.setattr(value_flows, "_disclosures", lambda *a, amount=amount: {
+            p: {**d, "battery_wear": amount} for p, d in plain(*a).items()})
+        assert any(f.startswith("battery_wear_") for f in _ledger(n, cfg)[2].flags)
+        case = _case(n, cfg)
+        assert not [f for f in case.flags if f.startswith("battery_wear_")]
+        assert finance_case_hash(case) == before

@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-Status: ready-for-agent — gatekeeper reviews the plan first (a new report seam; E1a's condition 3); written 2026-10-23
+Status: ready-for-agent — gatekeeper reviews the plan first (a new report seam; E1a's condition 3); written 2026-10-23; partly done (#704), checked 2026-12-30; left: The decision-study report has neither the template-assumptions appendix nor the 'no template ledger' line the parent issue asks for.
 
 # Outsourced task L: Reports list the project's template ledger in an assumptions appendix (E1)
 

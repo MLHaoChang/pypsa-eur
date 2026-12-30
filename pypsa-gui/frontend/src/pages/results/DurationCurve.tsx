@@ -73,8 +73,11 @@ export interface DurationCurveProps {
   testId?: string
 }
 
+/** A tick is a number in the axis title's unit: no unit, no switch to GW. */
+const axisNumber = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 1 })
+
 export default function DurationCurve({
-  title, figure, hint, note, rows, series, unit, format, tickFormat, yWidth, mean, filename, testId,
+  title, figure, hint, note, rows, series, unit, format, tickFormat = axisNumber, yWidth, mean, filename, testId,
 }: DurationCurveProps) {
   const chartRef = useRef<HTMLDivElement | null>(null)
   // Gradient ids are document-wide: two curves on one page must not share one.

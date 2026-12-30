@@ -3,7 +3,7 @@
 
 # 01 · E5-01: a losing PPA or CfD sale is no cost of the plant
 
-Status: ready-for-human; built on this branch. The finance reviewer gave a go on the plan, with conditions; all are met here
+Status: done (#3135); merged 2026-12-23, checked against master 2026-12-30
 
 Finding: `.scratch/engine-check-2026-12-22/issues/e5-01-*.md` on `claude/engine-check-e5-economics`.
 

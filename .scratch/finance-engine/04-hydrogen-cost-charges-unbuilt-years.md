@@ -3,7 +3,7 @@
 
 # 04 (E1-27) — The cost per kg of hydrogen charges a plant for years before it is built
 
-Status: built
+Status: built; partly done (#3232), checked 2026-12-30; left: An old saved hub report for a multi-period study solved with multi-investment-periods switched off still shows the too-high ammonia cost without saying it is out of date.
 Found by: the measurement for E1-26 (stages of limits per period in the cost breakdown).
 
 ## Symptom

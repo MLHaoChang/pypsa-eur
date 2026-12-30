@@ -389,10 +389,9 @@ def _genset_vom() -> float:
     return float(load_defaults_pack(TEMPLATE_PACK_VERSION).value("gas-genset.investment.vom").value)
 
 
-def gas_price_row(load_spec=None, *, standing: bool = True, other_gas_units: bool = True) -> dict:
+def gas_price_row(load_spec=None, *, standing: bool = True) -> dict:
     """The ledger row that says where the gas price comes from and what the gensets run at. ``standing``: the site
-    has existing gensets, whose efficiency is a new engine's unless the load spec types a heat rate.
-    ``other_gas_units``: the template offers a gas turbine or a combined cycle too."""
+    has existing gensets, whose efficiency is a new engine's unless the load spec types a heat rate."""
     typed = bool(getattr(load_spec, "gensets", None))
     of = ("the heat rate you entered" if typed else
           f"the {100 * _genset_efficiency(load_spec):.0f} % efficiency of a new gas engine (defaults pack "
@@ -410,9 +409,7 @@ def gas_price_row(load_spec=None, *, standing: bool = True, other_gas_units: boo
                 "heating value, multiply the price by 1.11 first. The running cost here is this price at "
                 f"{of}"
                 + (", assumed for the existing gensets too" if standing and not typed else "")
-                + f", plus {_genset_vom():.2f} EUR/MWh of variable upkeep."
-                + (" An offered gas turbine or combined cycle does not carry its upkeep yet, so the gensets look "
-                   "5 to 6 EUR/MWh too expensive beside it." if other_gas_units else "")}
+                + f", plus {_genset_vom():.2f} EUR/MWh of variable upkeep."}
 
 
 #: Methane that a gas engine leaves unburnt, g per GJ of fuel (Danish Energy Agency, sheet 51, "CH4"; a gas turbine
@@ -457,6 +454,10 @@ def ccgt_heat_rate() -> tuple[float, float]:
     return 1.0 / eta_full - slope, slope
 
 
+#: How a turbine's variable O&M reaches the solve (`services.fuel_curve`).
+_VOM_NOTE = "The marginal cost is the fuel curve's slope x gas price plus this"
+
+
 def _add_ccgt(n, name: str, *, build_year: int | None = None) -> None:
     """One modular committable extendable CCGT on the MV bus: built as 0 or 1 module of ``CCGT_UNIT_MW``, with
     the pack's minimum stable load and start cost (EUR/MW × module, per start), and its fuel through the fuel
@@ -484,7 +485,7 @@ def _add_ccgt(n, name: str, *, build_year: int | None = None) -> None:
           efficiency=_ccgt_row("efficiency"), **kw)
     gens = n.generators
     for col, val in ((fuel_curve.SLOPE, slope), (fuel_curve.NO_LOAD, no_load),
-                     (fuel_curve.PRICE, ccgt_fuel_price())):
+                     (fuel_curve.PRICE, ccgt_fuel_price()), (fuel_curve.OM_MWH, _ccgt_row("vom"))):
         if col not in gens.columns:
             gens[col] = np.nan
         gens.at[name, col] = val
@@ -542,10 +543,8 @@ def ccgt_ledger(entity: str = "ccgt_new") -> list[dict]:
             "component, drops a committable unit's status terms and takes another generator's p_nom (here the "
             "4 MW rooftop PV, under the 8 MW minimum load), so with ramp rows set the unit is never built or "
             "started. The pack's 15 %/min reaches full load within one 1 h snapshot (follow-up: issue 53)"),
-        row("ccgt_vom", "CCGT variable O&M", _ccgt_row("vom"), "EUR/MWh", None,
-            "pack data only: the fuel curve owns the marginal cost (slope x gas price), so the variable O&M "
-            "(about 5 % of it) is left out of the dispatch cost. Only the gas gensets' cost includes theirs, so "
-            "they look 5 to 6 EUR/MWh too expensive beside this unit"),
+        row("ccgt_vom", "CCGT variable O&M", _ccgt_row("vom"), "EUR/MWh", "om_cost_per_mwh",
+            f"the {pack}'s value. {_VOM_NOTE}"),
         row("ccgt_co2_goal", "CCGT under the CO2 limit goal", "refused", "status", None,
             "the CO2 cap counts a generator's CO2 from its efficiency, the CCGT's fuel from its fuel curve, so "
             "the goal with the CCGT on is refused before the solve (follow-up issue 54: the cap counts fuel-curve CO2)"),
@@ -614,7 +613,7 @@ def _add_scgt(n, name: str, *, build_year: int | None = None) -> None:
           efficiency=_scgt_row("efficiency"), **kw)
     gens = n.generators
     for col, val in ((fuel_curve.SLOPE, slope), (fuel_curve.NO_LOAD, no_load),
-                     (fuel_curve.PRICE, ccgt_fuel_price()),
+                     (fuel_curve.PRICE, ccgt_fuel_price()), (fuel_curve.OM_MWH, _scgt_row("vom")),
                      (committable_ramp.RATE, _scgt_row("ramp")),
                      (committable_ramp.START_H, _scgt_row("start_time_warm"))):
         if col not in gens.columns:
@@ -672,9 +671,8 @@ def scgt_ledger(entity: str = "scgt_new") -> list[dict]:
             f"1 − the {pack} warm start-up time ({_scgt_row('start_time_warm') * 60:g} min) over the 1 h snapshot: "
             "no output while starting, full output after. Every start is a warm start: PyPSA has no "
             f"state-dependent start (the cold start, {_scgt_row('start_time_cold') * 60:g} min, is pack data only)"),
-        row("scgt_vom", "Gas turbine (simple cycle) variable O&M", _scgt_row("vom"), "EUR/MWh", None,
-            "pack data only: the fuel curve owns the marginal cost (slope x gas price), as for the CCGT. Only "
-            "the gas gensets' cost includes theirs, so they look 5 to 6 EUR/MWh too expensive beside this unit"),
+        row("scgt_vom", "Gas turbine (simple cycle) variable O&M", _scgt_row("vom"), "EUR/MWh", "om_cost_per_mwh",
+            f"the {pack}'s value. {_VOM_NOTE}"),
         row("scgt_co2_goal", "Gas turbine (simple cycle) under the CO2 limit goal", "refused", "status", None,
             "the CO2 cap counts a generator's CO2 from its efficiency, this unit's fuel from its fuel curve, so the "
             "goal with it on is refused before the solve"),
@@ -915,6 +913,9 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     n.buses.at["grid", "eh_sk_mva"] = 250.0
     n.buses.at["dc_mv", "eh_sk_mva"] = 220.0
     n.buses.at["it_bus", "eh_critical"] = True
+    # The servers stop within minutes without their cooling, so it must stay on too. Its
+    # bus also feeds the offices, which need not.
+    n.loads["eh_critical"] = n.loads.index == "cooling"
     n.links.at["grid_import", "eh_role"] = "grid_import"
     # The import is firm only with its own outage data (decision 6 / Q7).
     _outage(n, "links", "grid_import", GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H)
@@ -1208,9 +1209,9 @@ def _dc_finance(plan: _DcPlan) -> dict:
         "escalation": {c: 0.02 for c in ("opex", "fuel", "tariff", "ppa", "export", "capex")},
         # Every owned generator and battery needs an entry (the engine never reads
         # a missing one as 0): PV 0.5 %/yr, the gensets and batteries none (the
-        # batteries on the no-degradation basis, as the guided case). The CCGT
-        # candidates' entries are added only where the toggle offers them
-        # (``_with_ccgt_degradation``), so the default build is master's.
+        # batteries on the no-degradation basis, as the guided case). A
+        # candidate's entry is added only where its toggle offers it
+        # (``_with_candidates_owned``), so the default build is master's.
         "degradation_by_asset": {
             **{a: 0.0 for a in DC_EXISTING if a not in ("rooftop_pv", "site_transformer")},
             "rooftop_pv": 0.005,
@@ -2296,12 +2297,12 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
             "study tie-connected operation.",
             "Class-C stress scenarios (dunkelflaute, heatwave) are "
             "preloaded for the FMEA sweep.",
-            "As shipped, this example currently fails its island frequency check in 70 of its 168 "
-            "hours: the loss of a battery in 53 of them, the largest load step in 33 and the loss of the PV in 31 "
-            "(34 hours fail more than one). The island rows are off, so the plan is not sized for these events. "
-            "A battery counts only with the energy it has stored, and in 64 of these hours a battery is empty, "
-            "or full and unable to take up a surplus. Keeping DIESEL_1 running at 0.9 MW makes 20 of them pass; in the others no single diesel is enough. "
-            "Other hours without a diesel cost the same, so a change of costs can move these hours.",
+            "The island rows hold the largest load step, any one unit's trip and the PV lost in every "
+            "hour, with 0.025 MW for the island's losses. Each battery can last 60 s at its rating; the "
+            "check asks for 20 s. The example passes its island frequency check in all 168 hours. "
+            "It passes narrowly: the frequency settles up to 0.996 Hz off, and 1 Hz is allowed. After a "
+            "change of costs or inputs an hour can fail, so run the check again. The moment the tie to the "
+            "grid opens is not judged, because the tie is open in every hour.",
             "After a solve the investment case compares the plan with the island as it stands "
             "today (the existing diesels, PV, wind and battery, no grid), re-solved without the "
             "candidates. The representative week stands for each of the "
@@ -2368,27 +2369,28 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
              "note": "eh_staged_hubs._mg_island_single_year (UX review N2, decision F); the "
                      "island checks and the report's islanding chapter read it"},
             {"item": "island unit data",
-             "value": "the staged microgrid's: diesel droop 4 %, H 1.5 s; batteries droop 2 %, "
+             "value": "diesel droop 4 %, H 1.5 s; batteries droop 2 %, "
                       "tau_f 0.3 s, i_max 1.2 pu, k_gfm_min 1.0, pf 0.95; PV and wind Q(U), "
-                      "pf 0.95; sustained 24 h, bridge 600 s",
+                      "pf 0.95; sustained 24 h, bridge 600 s; losses 0.025 MW, batteries last 60 s",
              "source": "assumed",
-             "note": "demo values copied from the staged microgrid, not from a datasheet or a "
-                     "grid code"},
+             "note": "demo values as the staged microgrid's, except the batteries' droop (there 1.5 %) and "
+                     "tau_f (0.316 s); not from a datasheet or a grid code"},
             {"item": "transition RoCoF limit",
              "value": "2 Hz/s over 500 ms (the steady island keeps 1 Hz/s)",
              "source": "assumed",
              "note": "the staged microgrid's demo value (eh_staged_hubs.MG_TRANSITION_ROCOF), "
                      "relaxed from the data center's 1 Hz/s so a tuned grid-forming battery can "
                      "meet it; not taken from a grid code"},
-            {"item": "island rows", "value": "off (island_constraints false)",
+            {"item": "island rows",
+             "value": "on, seamless: the island's own events (the largest load step, any one unit's "
+                      "trip, the PV lost), its losses and the energy in each battery",
              "source": "assumed",
-             "note": "the plan is not sized for the island requirements; the island checks "
-                     "report what islanding would need. Turn them on to plan for it (owner: "
-                     "island data on, rows off, the user opts in)"},
-            {"item": _island_breakeven_item(), "value": "not applicable",
+             "note": "the site has no grid to fall back on, so the plan is sized for them (owner decision)"},
+            {"item": _island_breakeven_item(),
+             "value": "shown where today's island cannot meet the island rows",
              "source": "assumed",
-             "note": "the island rows are off, so the comparison is not relaxed for them and the "
-                     "case does not price an island capability"},
+             "note": "the island as it stands today is then solved without them, and the investment case "
+                     "states what holding them would have to be worth"},
             genset_efficiency_row("diesel-genset"),
             {"item": "diesel running cost", "value": "260 EUR/MWh (fuel and variable O&M)",
              "source": "synthetic",
@@ -2414,7 +2416,7 @@ TEMPLATE_META: dict[str, dict] = {
         "stages": None,
         "dtc_attribution": "per_load",
         "study_notes": [
-            "IT load is critical (it_bus); cooling and offices are not.",
+            "The IT load and the cooling it needs are critical; the offices are not.",
             "The grid import carries its own outage data, so the MC can "
             "credit it as a firm unit (decision 6).",
             "Try the energy import budget (Pack settings → Import energy) "
@@ -2541,6 +2543,8 @@ SOLVER_CONFIG: dict = {"voll": 5000.0}
 # (owner Q5).
 SOLVER_CONFIG_EXTRA: dict[str, dict] = {
     "eh_datacenter": {"island_constraints": True},
+    # The island has no grid to fall back on: its plan holds its own events (owner, MG-REPAIR-1).
+    "eh_microgrid": {"island_constraints": True},
     # The staged campus is multi-period; the solve discounts the periods
     # (auto_discount_periods) at the config's discount rate.
     "eh_datacenter_staged": {"island_constraints": True, "multi_investment_periods": True,
@@ -2762,42 +2766,37 @@ def with_inflation(cfg: dict) -> dict:
     return cfg if inflation is None else {**cfg, "inflation_rate": inflation, "annuity_rate_basis": "real"}
 
 
-def _with_ccgt_degradation(cfg: dict, template_id: str, planning: Planning | None, load_spec) -> dict:
-    """``cfg`` with a 0 %/yr degradation entry per staged CCGT (and, DC study chain 42, simple-cycle gas
-    turbine) candidate, where its toggle offers it (DC study chain 02, GK A N1 on #2310): the engine never reads a missing entry as 0, and the
-    default build keeps master's settings."""
-    offered = [u for u, on in (("ccgt", _ccgt_offered(load_spec)), ("scgt", _scgt_offered(load_spec))) if on]
-    if template_id != "eh_datacenter_staged" or not offered or "finance" not in cfg:
+def _with_candidates_owned(cfg: dict, template_id: str, planning: Planning | None, load_spec) -> dict:
+    """``cfg`` with every candidate generator ``load_spec`` offers in the finance case beside the gensets it competes
+    with: the gensets' owner, the start date of the genset of the same period where one is typed (else the case reads
+    its build year), a 0 %/yr degradation entry (the engine never reads a missing one as 0) and, under the German tax
+    pack, its depreciation class. The candidates are the generators the build has with ``load_spec`` and not without
+    it, so a new candidate needs no line here. Unchanged when it offers none: the default build keeps its settings."""
+    if load_spec is None or not cfg.get("finance"):
         return cfg
-    keys = {f"{u}_new_{y}": 0.0 for u in offered for y in (planning or NATIVE_PLANNING[template_id]).years}
-    fin = {**cfg["finance"], "degradation_by_asset": {**cfg["finance"]["degradation_by_asset"], **keys}}
-    return {**cfg, "finance": fin, "finance_assumed": finance_assumed(fin)}
+    n = BUILDERS[template_id](planning=planning, load_spec=load_spec)
+    names = list(n.generators.index.difference(BUILDERS[template_id](planning=planning).generators.index))
+    if not names:
+        return cfg
+    fin = dict(cfg["finance"])
 
+    def add(field: str, entries: dict) -> None:
+        fin[field] = {**(fin.get(field) or {}), **entries}
 
-def _with_fuel_cell_owned(cfg: dict, template_id: str, planning: Planning | None, load_spec) -> dict:
-    """``cfg`` with the offered fuel cell owned by the gensets' owner (DC study chain 03), so the finance case
-    carries it, its stack re-bought on its own life (`part_lifetimes`): an asset-owner entry, a 0 %/yr degradation
-    entry (the stack's efficiency loss is in its efficiency, not its output) and, under the German tax pack, its
-    depreciation class. Unchanged when the toggle offers none, so the default build keeps master's settings."""
-    kind = _fuel_cell_kind(load_spec)
+    add("degradation_by_asset", dict.fromkeys(names, 0.0))
+    out = {**cfg, "finance": fin}
     vf = ((cfg.get("commercial") or {}).get("value_flows") or {})
-    if template_id not in ("eh_datacenter", "eh_datacenter_staged") or kind is None or "finance" not in cfg \
-            or not vf.get("asset_owners"):
-        return cfg
-    names = (["fuel_cell_new"] if template_id == "eh_datacenter" else
-             [f"fuel_cell_new_{y}" for y in (planning or NATIVE_PLANNING[template_id]).years])
-    owner = next((o["owner"] for o in vf["asset_owners"] if o["asset_id"].startswith("genset_new")), None)
-    if owner is None:  # no genset owner to give the fuel cell to
-        return cfg
-    owners = [*vf["asset_owners"], *({"asset_id": a, "component": "Generator", "owner": owner} for a in names)]
-    fin = {**cfg["finance"], "degradation_by_asset": {**cfg["finance"]["degradation_by_asset"],
-                                                      **{a: 0.0 for a in names}}}
-    if fin.get("tax_pack_id") == "eu_de":
-        n = BUILDERS[template_id](planning=planning, load_spec=load_spec)
-        fin["depreciation_class_by_asset"] = {**(fin.get("depreciation_class_by_asset") or {}),
-                                              **{a: _afa_class(n, "Generator", a) for a in names}}
-    commercial = {**cfg["commercial"], "value_flows": {**vf, "asset_owners": owners}}
-    return {**cfg, "commercial": commercial, "finance": fin, "finance_assumed": finance_assumed(fin)}
+    owned = vf.get("asset_owners") or []
+    owner = next((o["owner"] for o in owned if o["asset_id"].startswith("genset_new")), None)
+    if owner is not None:  # else no genset owner to give them to: the case names a built one (`built_without_owner`)
+        twin = {a: "genset_new" + a.partition("_new")[2] for a in names}
+        starts = fin.get("cod_by_asset") or {}
+        add("cod_by_asset", {a: starts[g] for a, g in twin.items() if g in starts})
+        if fin.get("tax_pack_id") == "eu_de":
+            add("depreciation_class_by_asset", {a: _afa_class(n, "Generator", a) for a in names})
+        owners = [*owned, *({"asset_id": a, "component": "Generator", "owner": owner} for a in names)]
+        out["commercial"] = {**cfg["commercial"], "value_flows": {**vf, "asset_owners": owners}}
+    return {**out, "finance_assumed": finance_assumed(fin)}
 
 
 def _planned(template_id: str, planning: Planning | None) -> Planning | None:
@@ -3343,8 +3342,7 @@ def write_sidecars(out_dir, template_id: str, planning: Planning | None = None, 
         {"__schema__": SCHEMA, "scenarios": STRESS_SCENARIOS[template_id], **_stress_bundle(template_id)},
         indent=2, sort_keys=True) + "\n")
     (out_dir / SOLVER_FILE).write_text(json.dumps(
-        _with_fuel_cell_owned(_with_ccgt_degradation(solver_config(template_id, planning), template_id, planning,
-                                                     load_spec), template_id, planning, load_spec),
+        _with_candidates_owned(solver_config(template_id, planning), template_id, planning, load_spec),
         indent=2, sort_keys=True) + "\n")
     if template_id in PRICE_SERIES:
         PRICE_SERIES[template_id](out_dir, _planned(template_id, planning))

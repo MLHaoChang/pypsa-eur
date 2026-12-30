@@ -301,10 +301,13 @@ GENERATOR: tuple[FieldSpec, ...] = (
     _money_per_mw_yr("fom_cost", "fom", "Fixed O&M", "Fixed operation and maintenance per installed unit per year, "
                      "paid on the whole capacity whatever the dispatch."),
     FieldSpec("marginal_cost", "variable", "Marginal cost", "Variable cost per MWh dispatched: fuel plus variable "
-              "O&M. With a fuel curve it is derived: fuel curve slope × fuel price.", "EUR/MWh", "EUR/MWh"),
+              "O&M. With a fuel curve it is derived: fuel curve slope × fuel price + O&M per MWh.", "EUR/MWh", "EUR/MWh"),
     FieldSpec("fuel_price", "variable", "Fuel price", "Fuel-burning generators only. Price per MWh of fuel "
-              "burnt; sets marginal cost = slope × price and stand-by cost = no-load fuel × capacity × price.",
-              "EUR/MWh fuel", "EUR/MWh"),
+              "burnt; sets marginal cost = slope × price (plus O&M per MWh) and stand-by cost = no-load fuel × capacity × "
+              "price.", "EUR/MWh fuel", "EUR/MWh"),
+    FieldSpec("om_cost_per_mwh", "variable", "O&M per MWh", "Generators with a fuel curve only. Variable operation "
+              "and maintenance per MWh generated; adds to the marginal cost, which the curve sets. Without a fuel "
+              "curve, include it in the marginal cost.", "EUR/MWh", "EUR/MWh"),
     FieldSpec("om_cost_per_run_hour", "variable", "O&M per running hour", "Engine-driven generators only. "
               "Operation and maintenance per hour the unit is on, at any output (HOMER's O&M per operating hour). "
               "Adds to the stand-by cost. Needs Unit commitment.", "EUR/h", "EUR/h"),
@@ -335,6 +338,12 @@ GENERATOR: tuple[FieldSpec, ...] = (
     FieldSpec("control", "performance", "AC control", "Control type in the AC power flow only: PQ fixes P and Q, "
               "PV holds the voltage, Slack absorbs the imbalance. Slack also shows the external grid's short-circuit "
               "power and resistance-to-reactance ratio.", kind="enum", options=("PQ", "PV", "Slack")),
+    FieldSpec("q_max_mvar", "performance", "Maximum reactive power", "Most reactive power the generator can give to "
+              "hold the voltage. At this limit the AC power flow lets the voltage fall. Leave empty when unknown.",
+              "Mvar", "Mvar"),
+    FieldSpec("q_min_mvar", "performance", "Minimum reactive power", "Least reactive power the generator can give, "
+              "negative for what it can take in. At this limit the AC power flow lets the voltage rise. Leave empty "
+              "when unknown.", "Mvar", "Mvar"),
     FieldSpec("sk_max_mva", "performance", "Maximum short-circuit power", "Short-circuit power of the external "
               "grid at its strongest, for fault and harmonic studies. Leave empty when unknown.", "MVA", "MVA",
               reveal_when=_SLACK),
@@ -360,7 +369,8 @@ STORAGE_UNIT: tuple[FieldSpec, ...] = (
         "Storage technology (battery, PHS, …). Used for grouping; does not change the energy balance.",
     ),
     FieldSpec("p_nom", "size", "Power", "Charge and discharge rating on the AC side.", "MW", "MW", depth="essentials"),
-    FieldSpec("max_hours", "size", "Duration", "Hours of storage at rated power: energy = power × duration.", "h",
+    FieldSpec("max_hours", "size", "Duration", "Stored energy before discharge losses, as hours at rated power: energy = power × duration. For a "
+              "datasheet that gives the energy delivered, divide it by the discharge efficiency.", "h",
               "h", depth="essentials"),
     *_size_bounds(),
     FieldSpec("inv_power_overnight", "investment", "Power part: overnight cost", "Upfront cost of the power "
@@ -810,8 +820,9 @@ _EMPTY_BY_CLASS = {"Bus": {"country", "sub_network", "unit"}, "Carrier": {"nice_
                    **{c: {"relief_control", "relief_protects", "relief_source"} for c in ("StorageUnit", "Store")}}
 _CLEAR_BY_CLASS = {"GlobalConstraint": {"carrier_attribute", "carrier", "investment_period"},
                    "Generator": {"dc_ac_ratio", "fuel_curve_slope", "fuel_curve_no_load", "fuel_price",
-                                 "om_cost_per_run_hour", "lifetime_run_hours", "rated_mva", "sk_max_mva",
-                                 "sk_min_mva", "rx_max", "rx_min"},
+                                 "om_cost_per_mwh", "om_cost_per_run_hour", "lifetime_run_hours", "rated_mva",
+                                 "sk_max_mva",
+                                 "sk_min_mva", "rx_max", "rx_min", "q_max_mvar", "q_min_mvar"},
                    "Load": {"load_pf", "rated_mva"},
                    "StorageUnit": {"rated_mva"},
                    "Bus": {"mwh_per_t", "product_value", "lost_production_value", "temperature_c", "pressure_bar"},

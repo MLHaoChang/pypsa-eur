@@ -45,8 +45,11 @@ ERROR = 0.025
 MAX_CHAINS = 10
 #: Different sums of unit sizes kept.
 MAX_LEVELS = 20_000
-#: Combinations x hours: a second or two of work.
+#: Combinations x hours, with the sums of unit sizes worked out for them: a few
+#: seconds of work.
 MAX_CELLS = 2e7
+#: One of the sums a ``_Levels`` goes through, in cells.
+SUM_CELLS = 1 / 8
 #: What ``figures`` names where nothing could be followed.
 EVERYTHING = "the whole site"
 #: MW a comparison may be off by rounding, as ``mc.SHORTFALL_TOL``.
@@ -172,14 +175,20 @@ def _chain(x, step_h, mw=None, members=(), plant=None) -> _Chain:
     return _Chain(float(x.q), left, mw, frozenset(members), x.name, plant)
 
 
+class _TooMuch(Exception):
+    """More work than ``MAX_CELLS``, or a stop: the figure counts at its worst."""
+
+
 class _Levels:
-    """The distribution of the sum of units of fixed size."""
+    """The distribution of the sum of units of fixed size. ``sums``: how many it went through."""
 
     def __init__(self, chains, lag):
         mw, p = np.zeros(1), np.ones(1)
+        self.sums = 0
         self.left_out = []
         for c in sorted(chains, key=lambda c: -float(c.mw[0])):
             states = c.states(lag)[::-1]
+            self.sums += mw.size * len(states)
             more, back = np.unique(
                 np.round(
                     np.concatenate([mw + part * float(c.mw[0]) for part, _ in states]),
@@ -282,7 +291,8 @@ class _Area:
 class _Period:
     """What supplies the hub and its must-stay-on buses in one period."""
 
-    def __init__(self, inputs, areas, span, planned_out):
+    def __init__(self, inputs, areas, span, planned_out, stop_event=None):
+        self.stop_event = stop_event
         n = span.stop - span.start
         step_h = None if inputs.step_h is None else inputs.step_h[span]
         planned = {int(i): np.asarray(m, dtype=bool) for i, m in planned_out}
@@ -395,7 +405,17 @@ class _Period:
             if a and a.grid is not None:
                 grids *= _Levels(a.grid.fixed.values(), None).mw.size
         feeders = sum(2 ** len(f) for _, f, _ in self.own)
-        return 2.0 ** _bits(self.chains) * self.n * (grids + feeders)
+        return 2.0 ** _bits(self.chains) * self.n * (grids + feeders) + self.sum_cells()
+
+    def sum_cells(self) -> float:
+        """The cells it takes to work out the sums of unit sizes, once for each set of units that the shared events
+        take out of a side."""
+        sides = [a.grid for a in self.areas if a and a.grid is not None]
+        cells = sum(_Levels(s.fixed.values(), None).sums for s in sides)
+        for side in (self.hub, *(own for own, _, _ in self.own)):
+            hit = sum(1 for e in self.events if e.members & side.fixed.keys())
+            cells += 2.0**hit * _Levels(side.fixed.values(), None).sums
+        return cells * SUM_CELLS
 
     def short(self, lag=None) -> np.ndarray:
         """``(2, H)``: per hour the chance of a shortfall and the MW missing."""
@@ -419,6 +439,8 @@ class _Period:
             return mw
 
         for chance, on in _combinations(self.chains, lag):
+            if self.stop_event is not None and self.stop_event.is_set():
+                raise _TooMuch
             up = {id(c): x for c, x in zip(self.chains, on)}
             down = self.gone.union(*(e.members for e in self.events if not up[id(e)]))
             needs = [(1.0, self.need - there(self.hub, up, down))]
@@ -493,13 +515,21 @@ def _worst(period, w) -> np.ndarray:
 
 
 def figures(
-    inputs, areas=(), *, counts=None, years: int = 0, error=ERROR, roughly=None
+    inputs,
+    areas=(),
+    *,
+    counts=None,
+    years: int = 0,
+    error=ERROR,
+    roughly=None,
+    stop_event=None,
 ) -> list[np.ndarray]:
     """Per period ``(hours, MWh)`` that the mean over the horizon is not above:
     without storage; with ``counts``, short ones among ``years`` draws per
     period, what these allow where that is lower, which is too low with a chance
     of at most ``error``. ``roughly``: a set that takes the names
-    of what counts on the unfavourable side; ``EVERYTHING`` where it is all."""
+    of what counts on the unfavourable side; ``EVERYTHING`` where it is all, as in
+    what is left once ``stop_event`` is set."""
     states = inputs.planned_states or ((1.0, inputs.planned_out),)
     weights = np.asarray(inputs.weights, dtype=float)
     load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
@@ -509,21 +539,24 @@ def figures(
         whole = np.array([w.sum(), (w * load[span]).sum()])
         exact, worst = np.zeros(2), np.zeros(2)
         for share, planned in states:
-            period = _Period(inputs, areas, span, planned)
-            cells = period.cells()
-            if cells > MAX_CELLS:
+            try:
+                period = _Period(inputs, areas, span, planned, stop_event)
+                cells = period.cells()
+                if cells > MAX_CELLS:
+                    raise _TooMuch
+                exact = exact + share * (period.short() * w).sum(axis=1)
+                if roughly is not None:
+                    roughly |= period.roughly
+                work = cells * len(_lags(period.n))
+                if counts is None or len(states) > 1 or work > MAX_CELLS:
+                    worst = whole
+                else:
+                    worst = _worst(period, w)
+            except _TooMuch:
                 exact, worst = whole, whole
                 if roughly is not None:
                     roughly.add(EVERYTHING)
                 break
-            exact = exact + share * (period.short() * w).sum(axis=1)
-            if roughly is not None:
-                roughly |= period.roughly
-            work = cells * len(_lags(period.n))
-            if counts is None or len(states) > 1 or work > MAX_CELLS:
-                worst = whole
-            else:
-                worst = _worst(period, w)
         end = np.minimum(exact, whole)
         if counts is not None:
             allowed = [

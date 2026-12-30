@@ -366,9 +366,10 @@ def test_a_case_that_is_not_decided_gives_its_own_reason(undecided):
     assert st.certified is False
 
 
+@pytest.mark.parametrize("key, said", [("undecided_by_battery", True), ("undecided_by_start", "why")])  # fmt: skip
 @pytest.mark.parametrize("undecided", ["bad", "good", None])
-def test_the_two_battery_results_are_the_reason_only_of_the_case_that_says_so(
-    undecided,
+def test_the_two_results_are_the_reason_only_of_the_case_that_says_so(
+    undecided, key, said
 ):
     """BATTERY-RELIEF-2 (B5): the bad case's own flag never explains the good case's or the range's verdict."""
 
@@ -379,14 +380,14 @@ def test_the_two_battery_results_are_the_reason_only_of_the_case_that_says_so(
             if case == undecided
             else ("pass" if case == "good" else "fail")
         )
-        flag = {"undecided_by_battery": True}
+        flag = {key: said}
         more = flag if case == "bad" and undecided != "good" else {}
         return {"lole": 5.0, "verdict": verdict, "more": more, "note": "n"}
 
     st, _cases = _by_hand(_hub(local0="wide"), figures)
     payload = st.sections["certification"][1]
     assert payload["verdict"] == "inconclusive"
-    assert payload.get("undecided_by_battery") == (True if undecided == "bad" else None)
+    assert payload.get(key) == (said if undecided == "bad" else None)
 
 
 def test_a_range_that_decides_clears_the_reasons_of_the_single_cases():
@@ -395,6 +396,7 @@ def test_a_range_that_decides_clears_the_reasons_of_the_single_cases():
         more = {
             "rare_outages": ["x"],
             "rare_outages_held": True,
+            "undecided_by_start": "why",
             "feeder_bound": {"h": 1.0},
         }
         word = "miss" if bad else "pass"
@@ -410,6 +412,7 @@ def test_a_range_that_decides_clears_the_reasons_of_the_single_cases():
     _status, payload, note = st.sections["certification"]
     assert payload["verdict"] == "inconclusive" and note is None
     assert "rare_outages" not in payload and "rare_outages_held" not in payload
+    assert "undecided_by_start" not in payload
     assert payload["feeder_bound"] is None and "undecided" not in payload
     assert payload["goal"] == {
         "verdict": "not_confident",

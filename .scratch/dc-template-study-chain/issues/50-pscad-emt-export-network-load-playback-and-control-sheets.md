@@ -3,7 +3,7 @@
 
 # 50 PSCAD/EMT export: network, load playback and control sheets
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3038, #3108), checked 2026-12-30; left: The export now has the network and load playback; the remaining control-parameter sheets and the shaft model are not built.
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A

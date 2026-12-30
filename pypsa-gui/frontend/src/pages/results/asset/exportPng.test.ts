@@ -48,6 +48,24 @@ describe('downloadPNG', () => {
     expect([...bytes.slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47])
   })
 
+  it('says so in the picture and its name while its figures are out of date', async () => {
+    const { csvExportMark, OUT_OF_DATE_EXPORT_LINE } = await import('../../../store/resultsOutOfDate')
+    const blobs: Blob[] = []
+    vi.stubGlobal('URL', { ...URL, createObjectURL: (b: Blob) => { blobs.push(b); return 'blob:x' }, revokeObjectURL: () => {} })
+    let name = ''
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { name = this.download })
+    try {
+      csvExportMark.outOfDate = true
+      expect(await downloadPNG(mountSvg(), 'chart.png')).toBe(true)
+      expect(name).toBe('chart_out_of_date.png')
+      expect(await blobs[0].text()).toContain(OUT_OF_DATE_EXPORT_LINE.slice(2))
+      csvExportMark.outOfDate = false
+      expect(await downloadPNG(mountSvg(), 'chart.png')).toBe(true)
+      expect(name).toBe('chart.png')
+      expect(await blobs[2].text()).not.toContain('Out of date')
+    } finally { csvExportMark.outOfDate = false; click.mockRestore() }
+  })
+
   it('scales the canvas so the file is not a blurry screenshot', async () => {
     // vitest.setup.ts stubs Element.prototype.getBoundingClientRect globally
     // (non-zero, fixed 500×500) so recharts' ResponsiveContainer renders in

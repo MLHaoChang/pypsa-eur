@@ -157,6 +157,16 @@ beforeEach(() => {
 })
 afterEach(() => { useUIStore.setState({ currentProject: null }); resetServedRows() })
 
+it('the load card sends the critical mark when it is ticked', async () => {
+  units.mockResolvedValue({ component: 'Load', name: 'mill', units: {} })
+  mount(CASES.Load)
+  await openEdit()
+  await userEvent.click(await screen.findByRole('checkbox', { name: /critical load/i }))
+  await saveWhenReady()
+  await waitFor(() => expect(put(CASES.Load)).toHaveBeenCalled())
+  expect(put(CASES.Load).mock.calls[0][1]).toMatchObject({ eh_critical: true })
+})
+
 describe.each(COST_CARDS)('the %s card claims the basis it shows (T2)', (cls) => {
   const c = CASES[cls]
   it('on a tonne bus: tonne', async () => {

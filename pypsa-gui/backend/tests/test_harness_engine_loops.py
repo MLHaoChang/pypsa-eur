@@ -20,12 +20,18 @@ import inspect
 import json
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 from harness import continuation, job_adapters, runner as harness_runner
 from services import dirty_state, run_envelope, run_gates, run_profiles
-from services.adequacy import coupling, coupling_loop_runner, margin_loop_runner
+from services.adequacy import (
+    coupling,
+    coupling_loop_runner,
+    margin_loop_runner,
+    study_rules,
+)
 from services.pypsa_service import PyPSAService
 from tests.test_assistant_tasks_study_brief import (  # noqa: F401
     baseline,
@@ -246,7 +252,7 @@ def loops(monkeypatch):
             t.join(5.0)
 
 
-def go_quickly(runner, path, task, timeout=30.0):
+def go_quickly(runner, path, task, timeout=30.0, done=stopped):
     """`go` with a bounded wait: a mutant that stalls the run fails fast."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -255,7 +261,7 @@ def go_quickly(runner, path, task, timeout=30.0):
         if flight is not None:
             flight[1].join(max(0.0, deadline - time.monotonic()))
         record = record_of(path)
-        if stopped(record):
+        if done(record):
             return record
         time.sleep(0.05)
     raise AssertionError(record_of(path)["run"])
@@ -730,6 +736,62 @@ def test_a_user_edit_while_the_loop_runs_settles_not_applied(
     assert not [r for r in record["run"].get("ledger", []) if r.get("loop") == "engine"]
 
 
+@pytest.mark.parametrize("cls", ["Link", "Store"])
+@pytest.mark.parametrize("marked", [True, False])
+def test_a_loop_in_a_project_with_stages_is_applied_when_it_ran_under_todays_rules(
+    granted, ok, loops, monkeypatch, cls, marked
+):
+    """E4-26: the step's copy of the loop's record keeps the rules the loop ran
+    under, so a loop of today is applied in a project with a staged link or
+    store, and one from before those rules is not. The step does not store them."""
+    ctx().network.meta["vintage_bounds"] = {cls: {"x": {"2030": {"p_nom_max": 1.0}}}}
+    with_rules(monkeypatch, engine_rule())
+    loops.finish_with(status="met", **(study_rules.mark() if marked else {}))
+    task, path, _ = granted()
+    record = go(harness_runner.Runner("a", agent_provider=Never()), path, task)
+    loop = engine_steps(record)[0]["result"]["loop"]
+    assert loop["applied"] is marked
+    assert study_rules.KEY not in loop
+
+
+@pytest.mark.parametrize("saved", [True, False])
+def test_an_island_setting_saved_while_the_loop_runs_settles_not_applied(
+    granted, ok, loops, monkeypatch, tmp_path, saved
+):
+    """Such a save moves no edit counter: only the basis on the loop's own
+    record tells. The step stores none of it."""
+    from services.adequacy.private_study import PrivateStudy, mark_basis
+
+    island = tmp_path / "island_config.json"
+    island.write_text('{"enabled": false}')
+    with_rules(monkeypatch, engine_rule())
+    loops.hold()
+    task, path, _ = granted()
+    runner = harness_runner.Runner("a", agent_provider=Never())
+    _waiting(runner, path, task)
+    [running], before = loops.records, set(loops.records[0])
+    private = PrivateStudy(
+        ctx=SimpleNamespace(storage_dir=tmp_path),
+        live=None,
+        revision=0,
+        digests=None,
+        project_dir=str(tmp_path),
+    )
+    mark_basis(running, ctx(), private, "margin_loop")  # as the real loop's worker does
+    basis = set(running) - before
+    assert {"project_dir", "sidecar_digests"} <= basis
+    if saved:
+        island.write_text('{"enabled": true}')
+    loops.release_all(status="met")
+    record = go(runner, path, task)
+    loop = engine_steps(record)[0]["result"]["loop"]
+    assert loop["applied"] is not saved
+    assert not basis & loop.keys()
+    if saved:
+        assert record["run"]["status"] == "needs_user"
+        assert stage_of(record)["reason"] == "inputs_changed"
+
+
 def test_restore_defaults_to_base(granted, ok, loops, monkeypatch):
     with_rules(monkeypatch, engine_rule())
     task, path, _ = granted()
@@ -1081,7 +1143,7 @@ def test_a_loop_still_running_after_a_takeover_is_followed_to_its_end(
     second = _lease_to(path, "b")
     second.tick(path)
     loops.release_all(status="met", solves_used=1, probe_solves=1)
-    record = go(second, path, task)
+    record = go_quickly(second, path, task, timeout=120)
     assert len(loops.calls) == 1  # never re-started
     assert record["run"]["status"] == "completed"
 
@@ -1127,7 +1189,7 @@ def test_a_loop_lost_with_the_process_is_never_re_started(
     with PyPSAService.get_solver_state_lock():
         ctx().solver_state.pop("margin_loop", None)
     job_adapters._ACTIVITY_BINDINGS.clear()
-    record = go(second, path, task)
+    record = go_quickly(second, path, task, timeout=120)
     assert len(loops.calls) == 1
     step = engine_steps(record)[0]
     assert step["status"] == "uncertain" and step["job"]["outcome"] == "lost"
@@ -1754,3 +1816,14 @@ def test_a_held_loop_writes_its_ledger_row_only_when_the_final_solve_ran(
     }
     assert run_loops.engine_applied("task.json", ctx, step, loop) is True
     assert len(updates) == rows
+
+
+def test_a_loop_is_judged_by_its_own_project_not_the_open_one():
+    from harness import run_loops
+
+    staged = SimpleNamespace(meta={"vintage_bounds": {"Link": {"x": {}}}})
+    step = {"tool": "run_margin_loop", "job": {"revision": 5}}
+    loop = {"status": "met", "restore": "base", "network_revision": 5}
+    for network, applied in ((staged, False), (SimpleNamespace(meta={}), True)):
+        ctx = SimpleNamespace(network_revision=5, network=network)
+        assert run_loops.engine_applied("task.json", ctx, step, loop) is applied
