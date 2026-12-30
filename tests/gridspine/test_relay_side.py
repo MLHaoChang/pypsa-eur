@@ -270,8 +270,10 @@ def test_a_relay_on_a_cable_needs_no_side():
 
 
 def test_each_side_is_judged_with_the_cables_as_hot_as_it_leaves_them():
-    """The low side's relay sees the fault and clears it; that must not cool
-    the cable in the high side's answer, nor the other way round."""
+    """
+    The low side's relay sees the fault and clears it; that must not cool
+    the cable in the high side's answer, nor the other way round.
+    """
     lv, hv = phase(spec("lv", phase=20.2)), phase(spec("hv", phase=0.405))
     assert lv.verdict == SEES and hv.verdict == SEES
     # 0.6085 kA at 250 degC, 0.6089 kA at 90 degC: between them only the current when it clears tells
