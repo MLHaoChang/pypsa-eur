@@ -67,7 +67,10 @@ RULE_MODULES = {
     "services.adequacy.unit_sizes",
     "services.adequacy.one_unit",
     "services.adequacy.hub_parts",
+    "services.adequacy.run_up",
+    "services.adequacy.joint_outages",
     "services.adequacy.assumed_ranges",
+    "services.adequacy.enough_draws",
     "services.adequacy.range_certificate",
     "services.adequacy.range_text",
     "services.adequacy.common_cause",
@@ -140,6 +143,9 @@ CHANGES_NO_FIGURE = {
         "SavedRun": "whether a solve still fits its project"
     },
     "services.pypsa_service": {"PyPSAService": "holds the open network and its locks"},
+    "services.request_text": {
+        "sendable": "of a study's result only the scope of its purchases, which no design reads"
+    },
     "services.results.cost_breakdown": {"compute_cost_breakdown": _OWN_STUDY},
     "services.run_actions": {"_display_name": "writes a name in a sentence"},
     "services.study.findings": {"copy_network": "copies a network"},
@@ -152,8 +158,7 @@ CHANGES_NO_FIGURE = {
     "services.adequacy.eh_review": {"_fmt": "writes a number in a sentence"},
     "services.adequacy.island_config": {
         "ContractError": "the electrical model's file, for that sentence",
-        "SIDECAR_NAME": "the electrical model's file, for that sentence",
-        "load_island_config": "the electrical model's file, for that sentence",
+        "project_island": "the electrical model's file, for that sentence",
     },
     "services.adequacy.ram_exchange": {
         "RamExchangeError": "a refusal",
@@ -171,7 +176,14 @@ CHANGES_NO_FIGURE = {
         "eh_custom_columns": "the names of the tag columns, whose values are pinned"
     },
     "services.process_products": {"bus_unit": "refuses a grid side not in MW"},
-    "services.solver": {"firm_power": "a sizing setting, which no design runs"},
+    "services.solver": {
+        "firm_power": "a sizing setting, which no design runs",
+        "held_reserves": "marks what a dispatch holds; a design's holds the reserves itself",
+    },
+    "services.solver.dc_curtailment": {"IT_LOAD": "the name of a load of the network"},
+    "services.solver.held_reserves": {
+        "said_of_run": "the sentence beside an answer on what the dispatch holds"
+    },
     "services.solver.partial_dispatch": {
         "FINGERPRINTS": "the names of a solve's record of its project, which is no figure"
     },

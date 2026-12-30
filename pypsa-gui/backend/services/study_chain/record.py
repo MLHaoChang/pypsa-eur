@@ -37,11 +37,11 @@ Fingerprints are ``harness.guards.fingerprint`` (sha256 of canonical JSON).
 from __future__ import annotations
 
 import datetime as _dt
-import math
 from typing import Any, NamedTuple
 from collections.abc import Callable, Iterable, Mapping
 
 from harness.guards import fingerprint
+from services.adequacy.lole_verdict import finite
 from services.study_chain import basis as B
 
 SCHEMA_VERSION = 1
@@ -251,6 +251,29 @@ def _need(cond: bool, message: str) -> None:
         raise StageRecordError(message)
 
 
+#: Far above any text a study writes; a record of an imported project can hold anything.
+MAX_TEXT = 20_000
+
+
+def _shown(value: Any) -> Any:
+    """``value``, refused when a text or a key in it is too long, or holds half of a surrogate pair, which no answer
+    can carry."""
+    held = [value]
+    while held:
+        x = held.pop()
+        if isinstance(x, str):
+            _need(len(x) <= MAX_TEXT, f"a text is longer than {MAX_TEXT:,} characters")
+            try:
+                x.encode()
+            except UnicodeEncodeError:
+                raise StageRecordError("a text holds an invalid character") from None
+        elif isinstance(x, Mapping):
+            held += [*x.keys(), *x.values()]
+        elif isinstance(x, (list, tuple)):
+            held += x
+    return value
+
+
 def _text(value: Any, what: str) -> str:
     _need(
         isinstance(value, str) and value.strip() != "",
@@ -315,11 +338,8 @@ def _floor_periods(raw: Any) -> list[dict]:
             f"{what} needs each row's period, got {period}",
         )
         _need(
-            isinstance(value, (int, float))
-            and not isinstance(value, bool)
-            and math.isfinite(value)
-            and value >= 0,
-            f"{what} needs a cover in MW >= 0 for {period}, got {value}",
+            finite(value) is not None and value >= 0,
+            f"{what} needs a cover in MW >= 0 for {period}, got {str(value)[:40]}",
         )
         _need(
             k is None or (isinstance(k, int) and not isinstance(k, bool) and k >= 0),
@@ -518,11 +538,12 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             fingerprint(out)
         except ValueError:
             raise StageRecordError("the record holds a number that is not finite")
-    return out
+    return _shown(out)
 
 
 def validate_attempt(raw: Any) -> dict:
-    """A running or failed attempt; a failed one names its reason."""
+    """A running or failed attempt; a failed one names its reason. Whether an answer can carry the reason is not checked
+    here: who sends it out must see to that (``evaluate`` checks it, ``job._clean`` of the design cleans it)."""
     _need(isinstance(raw, Mapping), "an attempt must be an object")
     status = raw.get("status")
     _need(
@@ -629,7 +650,9 @@ def build_record(
 def build_attempt(
     status: str, *, reason: str | None = None, now: _dt.datetime | None = None
 ) -> dict:
-    return validate_attempt({"status": status, "reason": reason, "at": _now(now)})
+    return _shown(
+        validate_attempt({"status": status, "reason": reason, "at": _now(now)})
+    )
 
 
 def _row(
@@ -740,7 +763,8 @@ def evaluate(
         if rec is not None and rec["stage"] != stage:
             rec, problem = None, "the stored record is filed under another stage"
         try:
-            attempt = validate_attempt(raw_attempt) if raw_attempt is not None else None
+            if raw_attempt is not None:
+                attempt = _shown(validate_attempt(raw_attempt))
         except StageRecordError:
             problem = problem or "the stored attempt does not fit the attempt schema"
         if problem is not None:

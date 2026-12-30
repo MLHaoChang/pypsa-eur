@@ -229,6 +229,10 @@ def load_table(value) -> dict | None:
             "campus_file": _optional(value["campus_file"], _ok, False),
             "links": [_optional(x, text, False) for x in links],
             "links_counted": value.get("links_counted") is True,
+            # came later: the names whose number in the campus file was not used, as a load and a Link share them
+            "shared_names": [
+                _optional(x, text, False) for x in value.get("shared_names", [])
+            ],
         }
     except (KeyError, TypeError, ValueError):
         return None

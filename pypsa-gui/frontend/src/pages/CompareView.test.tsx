@@ -243,7 +243,7 @@ const mockBothSides = (scaleA: number, scaleB: number) => {
 // e.g. the Prices tab's "min -5.0 €/MWh" badge, whose '-5.0' is a sibling
 // text node inside a span that also contains "min " and other siblings, so
 // that span's own concatenated text starts with "max ..." not with a sign.
-const signedTexts = () => screen.queryAllByText(/^[+−-]\s*\d/).map(e => e.textContent)
+const signedTexts = () => screen.queryAllByText(/^[+−-]\s*(€\s*)?\d/).map(e => e.textContent)
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -292,7 +292,7 @@ const AA_ANCHOR: Record<Tab, RegExp> = {
   capacity: /82\.50 M€/,               // capex_meur_by_carrier.solar.total
   dispatch: /12\.00 M€/,               // opex_meur.total
   loading: /80\.0 %/,                  // peak_loading.total (0.8 -> 80.0%)
-  prices: /45\.00 €\/MWh/,             // mean_price.total
+  prices: /€\s45\.00\/MWh/,             // mean_price.total
   emissions: /500\.0 kt/,              // total_kt.total
   economics: /60\.00 M€/,              // by_carrier.solar.revenue_meur.total
   curtailment: /20\.0 GWh/,            // total_gwh.total

@@ -538,3 +538,31 @@ def test_a_new_run_shows_nothing_of_the_one_before_it_or_of_another_project(
     finally:
         solve_queue.solve_queue.reset_for_tests()
         solve_queue.solve_queue.resume()
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ["half \ud800", "a long note " * 2_000, "a long note " * 300_000],
+    ids=["half", "long", "several MB"],
+)
+def test_a_note_that_no_answer_can_carry_is_shown_cleaned_and_a_new_run_can_start(
+    client, api_project, project_storage_dir, engine, reason
+):
+    name = api_project("id-note")
+    folder = project_storage_dir(name)
+    S.mark_attempt(folder, "upgrade", "failed", reason="old")
+    path = folder / "metadata.json"
+    meta = json.loads(path.read_text())
+    meta["study_chain"]["design"]["attempts"]["upgrade"]["reason"] = reason
+    path.write_text(json.dumps(meta))
+    got = client.get(url(name))
+    assert got.status_code == 200, got.text
+    said = got.json()["reason"]
+    assert got.json()["state"] == run.FAILED and len(said) <= job.MOST_REASON
+    assert said == job.NO_REASON if "half" in reason else said.startswith("a long note")
+    engine.go.set()
+    r = client.post(url(name))
+    assert r.status_code == 202, r.text
+    if at := r.json()["job_id"]:
+        ended(at)
+    assert client.get(url(name)).json()["state"] == run.IDLE

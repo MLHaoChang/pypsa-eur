@@ -210,7 +210,7 @@ def test_other_odd_fields_do_not_hide_the_shortfall(odd):
     assert len(json.dumps(f)) < 2000
 
 
-def test_a_sound_row_reads_as_before():
+def test_a_sound_row_reads_in_full():
     (f,) = _unmet([_row()])
     assert f["evidence"] == {
         "product": "Hydrogen",

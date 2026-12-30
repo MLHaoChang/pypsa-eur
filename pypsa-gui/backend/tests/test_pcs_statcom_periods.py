@@ -18,6 +18,7 @@ import pytest
 from project_templates import eh_templates
 from services.adequacy import sizing_loop_runner as slr
 from services.solver import pcs_statcom as ps
+from services.solver import solve_rules
 from services.solver.pcs_statcom import PcsStatcomRefusal, solution, standing, tag_pcs
 from services.solver.sizing_cuts import tag_gfm
 from tests import test_pcs_statcom as flat
@@ -255,7 +256,247 @@ def test_a_dynamic_floor_counts_per_period():
 
     _, free = slr._pq(n, _inputs(), STATE, n.links_t.p0["trafo"], flat.S_N)
     assert spare(60) < spare(105) + 3.0
-    assert free == pytest.approx(spare(60), rel=1e-6)
+    assert min(free.values()) == free[EARLY] == pytest.approx(spare(60), rel=1e-6)
+
+
+def _envelope(swing, **by_year):
+    """A swing for the whole plan, or one a load phase: ``y2030=40.0``."""
+    return {
+        "max": {
+            "swing_mw": swing,
+            "oscillation_amplitude_mw": 0.0,
+            "oscillation_period_s": 1.0,
+        },
+        "phases": [
+            {"cod": f"{year[1:]}-01-01", "swing_mw": mw} for year, mw in by_year.items()
+        ],
+    }
+
+
+def _flicker_site(it_load=None):
+    """A swing of 10 MW and 4 Mvar at the grid Link, of which only the 10 MW may stay: 4 Mvar of dynamic power."""
+    from services.solver import sizing_cuts as SC
+
+    n = _site({EARLY: [60.0], LATE: [105.0]})
+    if it_load is not None:
+        n.add("Load", "it_load", bus=n.loads.at["dc", "bus"], p_set=it_load)
+    psi = math.atan(4.0)
+    SC.tag_cuts(
+        n,
+        "trafo",
+        {"pst_rhs_mva": 10.0 * math.cos(psi)},
+        swing_mw=10.0,
+        tan_phi_swing=0.4,
+        xr=4.0,
+    )
+    _solve(n, lambda n, sns: SC._add_rows(n, sns, *SC._check(n), lambda said: None))
+    return n
+
+
+@pytest.mark.parametrize(
+    ("it_load", "early"),
+    [(None, 4.0), ([1e-3, 1e-3], 4.0), ([0.0, 1e-3], 0.0)],
+)
+def test_flicker_counts_the_dynamic_power_that_stands_in_each_period_the_load_swings(
+    it_load, early
+):
+    """The STATCOM grows with the load, so 2035 has more of it: 2030 still needs its own 4 Mvar, unless the IT
+    load takes nothing then."""
+    n = _flicker_site(it_load)
+    cfg = SimpleNamespace(envelope_floors={})
+    # A plan from before held 4 Mvar in 2030 too, so it is out of date where 2030 is left out now.
+    assert solve_rules._smoothing_per_period(n, cfg) is (early == 0.0)
+    n.links["pst_tan_phi_swing"] = (
+        0.0  # no reactive swing: no dynamic power in any period, then or now
+    )
+    assert solve_rules._smoothing_per_period(n, cfg) is False
+    n.links["pst_tan_phi_swing"] = 0.4
+    n.model.solver_model = None
+    late_link = n.copy()
+    late_link.links.loc["trafo", "build_year"] = LATE
+    assert solve_rules._smoothing_per_period(late_link, cfg) is True
+    late_link.links["cut_pst_rhs_mva"] = np.nan  # no flicker limit
+    assert solve_rules._smoothing_per_period(late_link, cfg) is False
+    at = {p: standing(n, p)["q_dyn"] for p in (EARLY, LATE)}
+    assert at == {EARLY: pytest.approx(early, abs=1e-6), LATE: pytest.approx(4.0)}
+    _, free = slr._pq(n, _inputs(), STATE, n.links_t.p0["trafo"], flat.S_N)
+    assert set(free) == {EARLY, LATE} and free[LATE] >= 4.0
+    inp = _inputs(envelope=_envelope(10.0))
+    assert [p for p, *_ in slr._pst_pairs(n, inp, {}, free)] == (
+        [EARLY, LATE] if early else [LATE]
+    )
+
+
+def _pst_of(n, envelope, tan_phi, xr, limit_mva, free):
+    """The runner's flicker check with a limit of ``limit_mva``, at the envelope's 60 steps a minute."""
+    from services.solver import sizing_cuts as SC
+
+    rate = slr._gridspine()[1].changes_per_min(60.0)
+    inp = _inputs(
+        envelope=envelope,
+        ramp_mw_per_min=10.0,
+        simulated_floors=None,
+        xr=xr,
+        pst_limit=limit_mva / SC.pst_rhs_mva(1.0, rate, 200.0),
+        xr_source=slr.XR_SOURCE_PROJECT,
+    )
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(slr, "_tan_phi", lambda inp: tan_phi)
+        return slr._pst(n, inp, STATE, {}, free)
+
+
+@pytest.mark.parametrize("limit, ok", [(80.0, True), (70.0, False)])
+def test_what_one_period_lacks_is_not_added_to_what_another_lacks(
+    monkeypatch, limit, ok
+):
+    """GK A2, by hand: a swing of 100 MW and 50 Mvar at X/R 1. 2030 has a battery of 100 MW and no STATCOM, 50 / √2 =
+    35.4 MVA; 2035 has 50 Mvar and no battery, 100 / √2 = 70.7 MVA. Together they would read 106.1."""
+    n = _site({EARLY: [60.0], LATE: [105.0]})
+    monkeypatch.setattr(
+        slr, "smoothing_held", lambda n, slices: {EARLY: 100.0, LATE: 0.0}
+    )
+    monkeypatch.setattr(slr, "_slices", lambda n, var: {})
+    monkeypatch.setattr(
+        slr, "standing", lambda n, p: {"q_dyn": {EARLY: 0.0, LATE: 50.0}[p]}
+    )
+    monkeypatch.setattr(slr, "has_smoothing_battery", lambda n: True)
+    monkeypatch.setattr(slr, "smoothing_reaches", lambda n: {EARLY: (100.0, 0.0)})
+    out = _pst_of(n, _envelope(100.0), 0.5, 1.0, limit, {EARLY: 0.0, LATE: 50.0})
+    assert out["ok"] is ok
+    assert out["value"] / out["limit"] == pytest.approx(100.0 / math.sqrt(2) / limit)
+
+
+@pytest.mark.parametrize("limit, ok", [(29.0, True), (28.0, False)])
+def test_flicker_reads_the_swing_of_each_periods_load_phase(monkeypatch, limit, ok):
+    """GK A2: 40 MW from 2030, 100 MW from 2035, X/R 1. Without a battery 2030 leaves 40 / √2 = 28.3 MVA; 2035 has 100 MW
+    of batteries and leaves nothing. With 100 MW in 2030 too, it read 70.7."""
+    n = _site({EARLY: [60.0], LATE: [105.0]})
+    monkeypatch.setattr(slr, "smoothing_held", lambda n, s: {EARLY: 0.0, LATE: 100.0})
+    monkeypatch.setattr(slr, "_slices", lambda n, var: {})
+    monkeypatch.setattr(slr, "standing", lambda n, p: {"q_dyn": 0.0})
+    monkeypatch.setattr(slr, "has_smoothing_battery", lambda n: True)
+    monkeypatch.setattr(slr, "_none_in_service", lambda n: None)
+    monkeypatch.setattr(
+        slr, "smoothing_reaches", lambda n: {EARLY: (5.0, 0.0), LATE: (100.0, 0.0)}
+    )
+    envelope = _envelope(100.0, y2030=40.0, y2035=100.0)
+    out = _pst_of(n, envelope, 0.0, 1.0, limit, {EARLY: 0.0, LATE: 0.0})
+    assert out["ok"] is ok
+    assert out["value"] / out["limit"] == pytest.approx(40.0 / math.sqrt(2) / limit)
+    if not ok:  # 5 MW help in 2030, so a cut is handed on, down to what that leaves
+        assert out["cut"]["pst_rhs_mva"] >= 35.0 / math.sqrt(2)
+    out = _pst_of(n, envelope, 0.0, 1.0, 20.0, {EARLY: 0.0, LATE: 0.0})
+    assert out["lever"] == "none" and out["note"].startswith(
+        "The load's swing of 40 MW leaves a step of at least 24.75 MVA, and the limit allows 20 MVA. "
+        "The smoothing batteries reach 5 MW at most in 2030."
+    )
+
+
+def test_the_flicker_row_takes_the_swing_of_each_period():
+    """40 MW and 20 Mvar in 2030, 100 MW and 50 Mvar in 2035, no battery and no active part allowed for: each period's
+    STATCOM covers what its own swing leaves above the limit."""
+    from services.solver import sizing_cuts as SC
+
+    n = _site({EARLY: [60.0], LATE: [105.0]})
+    SC.tag_cuts(
+        n,
+        "trafo",
+        {"pst_rhs_mva": 80.0},
+        swing_mw=100.0,
+        tan_phi_swing=2.0,
+        xr=1.0,
+        swing_by_period={EARLY: 40.0},
+    )
+    _solve(n, lambda n, sns: SC._add_rows(n, sns, *SC._check(n), lambda said: None))
+    # 0.7071 (P + Q - q) <= 80, so q >= 3 P - 113.14: 6.9 Mvar in 2030 and 186.9 in 2035
+    room = 80.0 * math.sqrt(2)
+    assert standing(n, EARLY)["q_dyn"] == pytest.approx(3 * 40.0 - room)
+    assert standing(n, LATE)["q_dyn"] == pytest.approx(3 * 100.0 - room)
+    SC.tag_cuts(n, "trafo", {}, swing_mw=100.0)
+    assert SC.pst_swing(n, EARLY, 100.0) == 100.0  # the next round starts afresh
+
+
+def test_the_flicker_row_pairs_what_each_period_has():
+    """The same table in the solve: at 80 MVA nothing more is bought than 2030's battery and 2035's Mvar."""
+    from services.solver import sizing_cuts as SC
+
+    n = _site({EARLY: [60.0], LATE: [105.0]})
+    SC.tag_cuts(
+        n, "trafo", {"pst_rhs_mva": 80.0}, swing_mw=100.0, tan_phi_swing=0.5, xr=1.0
+    )
+
+    def rows(n, sns):
+        m = n.model
+        held = m.add_variables(
+            lower=0,
+            coords=[pd.Index(["b"], name="name")],
+            name="EnvelopeFloor-p_smooth",
+        )
+        SC._add_rows(n, sns, *SC._check(n), log.append)
+        m.add_constraints(held.sum() == 0, name="Test-no_battery")
+
+    log = []
+    _solve(n, rows)
+    assert log == ["6 sizing-cut rows on link trafo"]
+    # without a battery 70.7 MVA of the 80 are the active swing: each period needs 50 - 9.3 * sqrt(2) = 36.9 Mvar itself
+    need = 50.0 - (80.0 - 100.0 / math.sqrt(2)) * math.sqrt(2)
+    for p in (EARLY, LATE):
+        assert standing(n, p)["q_dyn"] == pytest.approx(need)
+    names = [c for c in n.model.constraints if c.startswith("Sizing-pst")]
+    assert len(names) == 6 and "Sizing-pst" not in names
+
+
+@pytest.mark.parametrize(
+    "since, until, periods",
+    [
+        (EARLY, 99, [EARLY, LATE]),
+        (LATE, 99, [LATE]),
+        (EARLY, LATE - EARLY, [EARLY]),
+        (LATE + 50, 99, [EARLY, LATE]),  # in no period: none is left out
+    ],
+)
+def test_flicker_is_limited_where_the_grid_link_stands(since, until, periods):
+    from services.solver import sizing_cuts as SC
+
+    n = _site({EARLY: [60.0], LATE: [105.0]})
+    n.links.loc["trafo", ["build_year", "lifetime"]] = [since, until]
+    assert SC.pst_periods(n, "trafo") == periods
+
+
+def test_the_period_with_the_least_dynamic_power_sets_the_step_the_next_cut_starts_from():
+    """2035 has the larger STATCOM and 8 Mvar of dynamic power, 2030 its 4: the step the row allowed is that of 2030."""
+    from services.solver import sizing_cuts as SC
+
+    n = _flicker_site()
+    seen = []
+
+    def later(n, sns):
+        SC._add_rows(n, sns, *SC._check(n), lambda said: None)
+        n.model.add_constraints(
+            ps._at(n.model["Statcom-q_dyn"], LATE) >= 8.0, name="Test-q_dyn"
+        )
+
+    _solve(n, later)
+    assert solution(n)["q_dyn"] == pytest.approx(8.0)
+    real = SC.pst_step_mva
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(SC, "pst_step_mva", lambda *a: seen.append(a[2]) or real(*a))
+        m.setattr(slr, "_tan_phi", lambda inp: 0.4)
+        # A limit just above what 10 MW alone would cause, so that a tighter row can help.
+        rate = slr._gridspine()[1].changes_per_min(60.0)
+        limit = (10.0 * math.cos(math.atan(4.0)) + 0.1) / SC.pst_rhs_mva(
+            1.0, rate, 200.0
+        )
+        inp = _inputs(
+            envelope=_envelope(10.0),
+            xr=4.0,
+            pst_limit=limit,
+            xr_source=slr.XR_SOURCE_PROJECT,
+        )
+        out = slr._pst(
+            n, inp, STATE, {"p_sm": 0.0, "q_dyn": 8.0}, {EARLY: 1.0, LATE: 5.0}
+        )
+    assert not out["ok"] and seen[0] == 1.0 and seen[-1] == pytest.approx(4.0)
 
 
 def test_freed_steady_mvar_serve_as_dynamic_mvar():

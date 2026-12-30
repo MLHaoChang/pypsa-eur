@@ -1023,13 +1023,15 @@ def _project_info(project_dir: pathlib.Path) -> ProjectInfo:
     has_orphan = any(
         (project_dir / f"{fname}.tmp").exists() for fname in _BUNDLE_FILES
     )
+    created_at = meta.get(
+        "created_at",
+        datetime.fromtimestamp(nc.stat().st_mtime, tz=timezone.utc).isoformat()
+        if nc.exists() else datetime.now(tz=timezone.utc).isoformat(),
+    )
+    datetime.fromisoformat(created_at)  # refuses what is no date: the row then says so (`_project_info_db`)
     return ProjectInfo(
         name=project_dir.name,
-        created_at=meta.get(
-            "created_at",
-            datetime.fromtimestamp(nc.stat().st_mtime, tz=timezone.utc).isoformat()
-            if nc.exists() else datetime.now(tz=timezone.utc).isoformat(),
-        ),
+        created_at=created_at,
         has_solver_config=(project_dir / "solver_config.json").exists(),
         bus_count=meta.get("bus_count", 0),
         snapshot_count=meta.get("snapshot_count", 0),
@@ -1145,7 +1147,7 @@ def _mark_study_owned(info: ProjectInfo, project_dir: pathlib.Path, parent) -> N
     if bundle_id and meta.get("owner_bundle_base") == str(parent.id):
         # A scenario-bundle fork (DC chain 31), the rule of `forks.is_bundle_owned`.
         info.bundle_owned = True
-        info.owner_bundle_id = str(bundle_id)
+        info.owner_bundle_id = str(bundle_id)[:100]
     study_id = meta.get("owner_study_id")
     if not study_id or meta.get("owner_base_project") != str(parent.id):
         return
@@ -1153,7 +1155,7 @@ def _mark_study_owned(info: ProjectInfo, project_dir: pathlib.Path, parent) -> N
     from services.study import store as study_store
 
     info.study_owned = True
-    info.owner_study_id = str(study_id)
+    info.owner_study_id = str(study_id)[:100]
     try:
         info.owner_study_name = study_store.load_study(
             project_registry.project_dir(parent), str(study_id)).name

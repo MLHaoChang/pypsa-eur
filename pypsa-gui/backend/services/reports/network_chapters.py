@@ -23,6 +23,8 @@ import copy
 import logging
 from typing import Any
 
+from services.adequacy.lole_verdict import finite
+
 logger = logging.getLogger(__name__)
 
 MAX_FACTS = 12
@@ -197,9 +199,7 @@ def _why(exc: Exception) -> str:
 
 
 def _num(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value) if value == value and abs(value) != float("inf") else None
+    return finite(value)
 
 
 def _count(value: Any) -> int:

@@ -70,6 +70,7 @@ UNITS_ONLY = {
         "demand_sources",
         "link_pf",
         "link_mvar",
+        "campus_pf_of",
     },  # the loads' and Links' power factors, a table
     "producers/campus.py": {"campus_hourly", "infinite_values"},
     "static/campus_reactive.py": {"ibr_q_capability", "ibr_q_curve", "supplier_rating"},

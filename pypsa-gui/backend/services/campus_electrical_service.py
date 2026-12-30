@@ -100,6 +100,7 @@ from services.provenance_graph import Pin, pin_broken, pin_stale
 # DC 14 S3: the layout pin's records (beside the campus file, in the run).
 from services.dc_layout import LAYOUT_DRAFTED_FILE, LAYOUT_USED_FILE
 from services.gridspine_service import CAPACITY_EXPANSION, kind_of
+from services.request_text import sendable
 
 # Guarded like services/gridspine_service.py, for the same reason: the frozen
 # desktop app is built from a pip venv that ships neither gridspine nor its
@@ -690,7 +691,7 @@ def planning_not_judged(run: Path, meta: dict) -> str | None:
     """Why the outage check ``meta`` of ``run`` is no result: its connection is normally open (the run's own
     campus file) and the check does not say so, or that file cannot be read. None when it counts."""
     try:
-        open_ = (cs._run_campus_spec(run)["campus"].get("pcc") or {}).get("tie_normally_open", False)
+        open_ = (_read_once(_run_spec, run / cs.CAMPUS_YAML)["campus"].get("pcc") or {}).get("tie_normally_open", False)
     except (ContractError, OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError):
         return CAMPUS_UNREADABLE
     if not isinstance(open_, bool):
@@ -1236,10 +1237,10 @@ def _unprocessable(exc: ContractError) -> HTTPException:
 
 
 def _records(df: pd.DataFrame) -> list:
-    """JSON-ready rows: NaN and NaT leave as None."""
+    """JSON-ready rows: NaN, NaT and infinity leave as None."""
     out = []
     for row in df.to_dict(orient="records"):
-        out.append({k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in row.items()})
+        out.append({k: (None if isinstance(v, float) and not math.isfinite(v) else v) for k, v in row.items()})
     return out
 
 
@@ -1509,7 +1510,7 @@ def _run_results(run: Path):
            else dict.fromkeys(("taps", "tap_positions", "tap_hours_moved"))),
         # Who buys the PCC switchgear: {"pcc_switchgear": "campus" | "grid_operator"}, and who moves the
         # PCC transformer's taps: {"pcc_tap_control": "campus" | "grid_operator"}.
-        "scope": (json.loads((run / cs.INVEST_SCOPE_JSON).read_text())
+        "scope": (_stored_json(run / cs.INVEST_SCOPE_JSON)
                   if investment is not None and (run / cs.INVEST_SCOPE_JSON).is_file() else None),
         # Part three D1a: the rate, money year and currency the costs were annualised on, and where
         # each came from. None when the run did not invest.
@@ -1560,6 +1561,42 @@ _DIGEST_GUARD = threading.Lock()
 def _file_key(path) -> tuple:
     st = os.stat(path)
     return os.path.realpath(path), st.st_mtime_ns, st.st_size, st.st_ino
+
+
+@functools.lru_cache(maxsize=16)
+def _outcome(read, key: tuple):
+    try:
+        return read(key[0]), None
+    except (OSError, MemoryError):
+        raise  # not what the file holds: the next call tries again
+    except Exception as exc:  # noqa: BLE001 - `_read_once` raises it
+        return None, exc
+
+
+def _read_once(read, path):
+    """``read(path)``, a refusal too, once per version of the file (``_file_key``): ``get_state`` is polled. The
+    result is shared: no reader may change it. ``read`` is a function of a module, which keeps its identity."""
+    held, refused = _outcome(read, _file_key(path))
+    if refused is not None:
+        raise refused.with_traceback(None)
+    return held
+
+
+def _run_spec(campus_yaml: str) -> dict:
+    return cs._run_campus_spec(Path(campus_yaml).parent)
+
+
+def _as_dumped(campus_file: str) -> str:
+    """The text a run keeps of a campus file."""
+    return yaml.safe_dump(load_yaml(Path(campus_file).read_bytes()), sort_keys=False)
+
+
+@functools.lru_cache(maxsize=16)
+def _library_at(rate: float, key: tuple) -> str:
+    """The library file ``_file_key`` names, with the project's discount rate."""
+    lib = _read_once(cs.load_asset_library, key[0])
+    stated = {"value": rate, "source": "assumed", "note": "the project's solver config discount rate"}
+    return yaml.safe_dump({**lib, "discount_rate": stated}, sort_keys=False)
 
 
 def _file_digest(path) -> str:
@@ -1685,15 +1722,13 @@ def _engine_library(project, d: Path) -> tuple:
     from services.solver.periodized_costs import rates_in_force
 
     path = _effective_library(d)
-    lib = cs.load_asset_library(path)
+    lib = _read_once(cs.load_asset_library, path)
     cfg = _saved_solver_config(project)
     rate, rate_from, text = lib["discount_rate"]["value"], FROM_LIBRARY, path.read_bytes().decode()
     overridden = cfg is not None and _states_discount_rate(project)
     if overridden:
         rate, rate_from = _project_rate(cfg), FROM_SOLVER_CONFIG
-        data = load_yaml(text)
-        data["discount_rate"] = {"value": rate, "source": "assumed", "note": "the project's solver config discount rate"}
-        text = yaml.safe_dump(data, sort_keys=False)
+        text = _library_at(rate, _file_key(path))
     year = _money_year(cfg) if cfg is not None else None
     library_year = lib["price_year"]
     basis = {"discount_rate": rate, "discount_rate_from": rate_from,
@@ -1889,7 +1924,7 @@ def _inputs_changed(project, d: Path) -> bool:
         return True                             # the study's run is served but its file is not readable
     m = json.loads(manifest.read_text())
     try:
-        text = yaml.safe_dump(load_yaml(campus.read_bytes()), sort_keys=False)
+        text = _read_once(_as_dumped, campus)
     except yaml.YAMLError:
         return True                             # a file that cannot be read is not the one the run took
     return pin_stale(f"campus_study:{d}", [
@@ -1978,6 +2013,40 @@ def _low_voltage_pins(run: Path) -> list[Pin]:
     return [Pin("low_voltage_minimum", "0.95", lambda: "0.90")] if old else []
 
 
+ISLAND_SETTINGS_UNREADABLE = ("The island settings of this project cannot be read. Enter an island config and save it: "
+                              "that replaces the settings that cannot be read.")
+
+
+def _object_as_written(raw: bytes) -> dict | None:
+    """The JSON object in ``raw``; None when it holds anything else."""
+    try:
+        held = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    return held if isinstance(held, dict) else None
+
+
+def _object_of(raw: bytes) -> dict | None:
+    """``_object_as_written``, as an answer can carry it."""
+    return sendable(_object_as_written(raw))
+
+
+def _settings_to_edit(sidecar: Path) -> dict:
+    """The stored island settings, for an edit of them; a file that cannot be read is refused (422)."""
+    held = _object_of(sidecar.read_bytes())
+    if held is None:
+        raise HTTPException(status_code=422, detail=ISLAND_SETTINGS_UNREADABLE)
+    return held
+
+
+def _stored_json(path: Path) -> dict | None:
+    """``_object_of`` a file of the project; None also for one that cannot be opened."""
+    try:
+        return _object_of(path.read_bytes())
+    except OSError:
+        return None
+
+
 def _layout_record(path: Path) -> str:
     """The layout digest a record names: "none" when there is no record (no
     layout), "unreadable" when it does not parse."""
@@ -1985,7 +2054,7 @@ def _layout_record(path: Path) -> str:
         rec = json.loads(path.read_text())
     except FileNotFoundError:
         return "none"
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return "unreadable"
     sha = rec.get("sha256") if isinstance(rec, dict) else None
     return sha if isinstance(sha, str) else "unreadable"
@@ -2434,8 +2503,9 @@ def _only_plant(run_dir: Path, needs) -> set:
     from services.campus_served import serving_only_plant
 
     try:
-        return serving_only_plant(yaml.safe_load((run_dir / "campus.yaml").read_text(encoding="utf-8")), needs)
-    except (OSError, UnicodeDecodeError, yaml.YAMLError, KeyError, TypeError, AttributeError, nx.NodeNotFound) as exc:
+        return serving_only_plant(_read_once(_run_spec, run_dir / "campus.yaml"), needs)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, KeyError, TypeError, AttributeError, nx.NodeNotFound,
+            ContractError) as exc:
         logging.getLogger("pypsa_gui.campus").warning("what the campus equipment serves is not known: %r", exc)
         return set()
 
@@ -2444,7 +2514,7 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
     table, used = run_dir / cs.INVESTMENT_CSV, run_dir / USED_LIBRARY_FILE
     if not table.is_file() or not used.is_file():
         return []
-    lib = cs.load_asset_library(used)
+    lib = _read_once(cs.load_asset_library, used)
     priced = _priced(lib)
     digest = _study_hash(method, run_dir)
     seen: dict = {}
@@ -2456,7 +2526,7 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
     rows += [r for r, again in zip(bought, renewal) if again and replacements]
     only_plant = _only_plant(run_dir, {r["need"] for r in rows}) if rows else set()
     names: dict = {}
-    drawn = drawn_as(cs._run_campus_spec(run_dir)) if rows and (run_dir / cs.CAMPUS_YAML).is_file() else {}
+    drawn = drawn_as(_read_once(_run_spec, run_dir / cs.CAMPUS_YAML)) if rows and (run_dir / cs.CAMPUS_YAML).is_file() else {}
     for r in rows:
         if r["library_id"] not in priced:
             raise HTTPException(status_code=422, detail=f"{r['need']}: {r['library_id']} is not in the library the run used")
@@ -2583,13 +2653,11 @@ def state_load_kinds(project, units: dict) -> None:
     state_default_load_pf(units)
 
 
-@functools.lru_cache(maxsize=32)
-def _read_stated_f_hz(_campus_key: tuple, project_dir: Path) -> float | None:
-    """``get_state`` is polled, so one version of a campus file (``_file_key``) is read once."""
+def _read_stated_f_hz(campus_file: str) -> float | None:
     from services.solver.island import campus_f_hz
 
-    stated = load_yaml((project_dir / SUBDIR / CAMPUS_FILE).read_bytes())["campus"]["f_hz"]
-    return campus_f_hz(project_dir) if stated is not None else None
+    stated = load_yaml(Path(campus_file).read_bytes())["campus"]["f_hz"]
+    return campus_f_hz(Path(campus_file).parent.parent) if stated is not None else None
 
 
 def _stated_f_hz(project) -> float | None:
@@ -2598,7 +2666,7 @@ def _stated_f_hz(project) -> float | None:
 
     d = project_registry.project_dir(project)
     try:
-        return _read_stated_f_hz(_file_key(d / SUBDIR / CAMPUS_FILE), d)
+        return _read_once(_read_stated_f_hz, d / SUBDIR / CAMPUS_FILE)
     except (OSError, yaml.YAMLError, KeyError, TypeError, IslandRefusal):
         return None
 
@@ -3011,7 +3079,9 @@ def get_island(project) -> dict:
     sidecar, study = _island_paths(project)
     # One read: the revision is the hash of the very bytes parsed (GK B3 (6)).
     raw = sidecar.read_bytes() if sidecar.is_file() else None
-    config = json.loads(raw) if raw is not None else None
+    config = _object_of(raw) if raw is not None else None
+    if config is not None and not isinstance(config.get("requirements"), dict):
+        config = None
     refusal = island_study_refusal(project)
     services, warnings, unit_controls, tank_use = None, [], None, None
     if config is not None:
@@ -3023,9 +3093,15 @@ def get_island(project) -> dict:
             services, warnings = offered_services(valid), island_warnings(valid)
             unit_controls = _unit_controls(config, valid)
             tank_use = _tank_use(project, valid)
-    stored = json.loads(study.read_text()) if study.is_file() else None
+    # As written: ``settled_study`` says which variants cannot be read.
+    stored = _object_as_written(study.read_bytes()) if study.is_file() else None
     refused = multi_period_reason(refusal["years"]) if refusal else island_study_outdated(sidecar.parent, stored)
+    if stored is None and study.is_file():
+        # A file that cannot be read reads as one variant without a readable record: the page then says so.
+        stored = {"variants": {"seamless": None}}
     return {"config": config,
+            # A file that holds no settings: the page says so, and saving settings replaces it.
+            "config_unreadable": ISLAND_SETTINGS_UNREADABLE if raw is not None and config is None else None,
             # The sidecar's content hash: a PATCH passes it back as ``base`` and
             # is refused (409) when the file changed since (GK B3 K1).
             "revision": _revision(raw),
@@ -3092,7 +3168,7 @@ def select_island_preset(project, preset: str | None) -> dict:
             raise HTTPException(status_code=422, detail="the project has no island_config.json; "
                                                         "save the island requirements first")
         try:
-            raw, skipped = select_preset(json.loads(sidecar.read_text()), preset, ratings)
+            raw, skipped = select_preset(_settings_to_edit(sidecar), preset, ratings)
         except ContractError as exc:
             raise _unprocessable(exc)
         _write_island(project, raw)
@@ -3140,11 +3216,9 @@ def _write_island(project, config: dict) -> None:
 
     text = checked_island_text(project, config)
     sidecar, study = _island_paths(project)
-    old_text = sidecar.read_text() if sidecar.is_file() else None
-    try:
-        old = None if old_text is None else json.loads(old_text)
-    except ValueError:
-        old = None
+    raw = sidecar.read_bytes() if sidecar.is_file() else None
+    old = None if raw is None else _object_as_written(raw)
+    old_text = None if raw is None else raw.decode(errors="replace")
     campus_text, record = campus_island_sync.carry_over(project, old, json.loads(text))
     if campus_text is None:
         atomic_write_text(sidecar, text)
@@ -3339,7 +3413,7 @@ def patch_island(project, patch: dict, base: str | None = None) -> dict:
         if not sidecar.is_file():
             raise _bad_patch("island config", "the project has none yet; choose a preset first")
         _check_base(sidecar, base)
-        config = json.loads(sidecar.read_text())
+        config = _settings_to_edit(sidecar)
         merge_island_patch(config, patch)
         _write_island(project, config)
     return get_island(project)
@@ -3429,11 +3503,13 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path, settings:
         SIDECAR_NAME,
         load_island_config,
     )
+    from services.solver import held_reserves
     from services.solver.island import RESERVE_META, IslandRefusal, campus_f_hz, island_hourly
 
     paths = (run_dir / ISLAND_UNIT_HOURLY_CSV, run_dir / ISLAND_HOURLY_CSV, run_dir / ISLAND_RESERVE_JSON)
     kept, differ = run_dir / SIDECAR_NAME, run_dir / campus_island_sync.DIFFERENCES_FILE
     differ.unlink(missing_ok=True)
+    (run_dir / held_reserves.RUN_FILE).unlink(missing_ok=True)
     if settings is None:
         for path in (*paths, kept):
             path.unlink(missing_ok=True)
@@ -3455,6 +3531,7 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path, settings:
         paths[2].unlink(missing_ok=True)
     else:
         paths[2].write_text(json.dumps(held))
+    (run_dir / held_reserves.RUN_FILE).write_text(json.dumps(n.meta.get(held_reserves.META_KEY)))
     if differences:
         differ.write_text(json.dumps(differences, indent=2))
     return differences
@@ -3628,10 +3705,9 @@ def _changed_since_solve(project) -> bool:
     return ctx is not None and solve_freshness(ctx)["inputs_changed_since_solve"] is True
 
 
-@functools.lru_cache(maxsize=32)
-def _read_campus_names(campus_key: tuple) -> frozenset:
+def _read_campus_names(campus_file: str) -> frozenset:
     """The project names of the campus file's units."""
-    units = load_yaml(Path(campus_key[0]).read_bytes())["campus"]["units"]
+    units = load_yaml(Path(campus_file).read_bytes())["campus"]["units"]
     return frozenset(str(u["pypsa_name"]) for u in units.values() if isinstance(u, dict) and u.get("pypsa_name"))
 
 
@@ -3640,7 +3716,7 @@ def _site_missing_or_none(project, campus_path: Path) -> dict:
     (``unbuilt``), by project name. Never fails the state."""
     try:
         names, unbuilt = _read_site_names(_file_key(_network(project)))
-        mine = _read_campus_names(_file_key(campus_path))
+        mine = _read_once(_read_campus_names, campus_path)
         if mine & unbuilt and _changed_since_solve(project):
             unbuilt = frozenset()
         return {x: "unbuilt" if x in names else "removed" for x in sorted(mine) if x not in names or x in unbuilt}
@@ -3653,7 +3729,13 @@ def _site_missing_or_none(project, campus_path: Path) -> dict:
 def _read_site_infinite(nc_key: tuple, campus_key: tuple) -> tuple[dict, ...]:
     with _netcdf_lock():
         n = cs.load_solved_network(nc_key[0])
-    return tuple(infinite_values(n, load_yaml(Path(campus_key[0]).read_bytes())))
+    try:
+        return tuple(infinite_values(n, load_yaml(Path(campus_key[0]).read_bytes())))
+    except (OSError, MemoryError):
+        raise  # not what the file holds: the next call tries again
+    except Exception:                                          # noqa: BLE001 - logged; kept for this version of the file
+        logger.warning("infinite values not compared with the campus file", exc_info=True)
+        return ()
 
 
 def _site_infinite_or_none(project, campus_path: Path) -> list[dict]:
@@ -4953,7 +5035,10 @@ def _background_stored(d: Path) -> tuple:
     meta_file = d / BACKGROUND_META
     if not meta_file.is_file():
         return None, None
-    meta = json.loads(meta_file.read_text())
+    try:
+        meta = json.loads(meta_file.read_text())
+    except RecursionError:
+        raise ValueError("the record of the stored measurement cannot be read") from None
     data = (d / BACKGROUND_DATA).read_bytes()
     if not isinstance(meta, dict) or meta.get("sha256") != hashlib.sha256(data).hexdigest():
         raise ValueError("the stored measurement does not match its record")
@@ -5299,7 +5384,7 @@ def _contingency_stored(d: Path):
             raise ValueError("no list format")
         list_name, map_name = _contingency_files(meta["format"])
         data = (d / list_name).read_bytes()
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         raise ContingencyListUnreadable(CONTINGENCY_UNREADABLE) from exc
     conmap = None
     if meta.get("conmap_sha256") is not None:
@@ -5536,7 +5621,7 @@ def _contingency_took(campus: Path) -> str:
         used = json.loads((campus / "run" / CONTINGENCY_USED_FILE).read_text())
     except FileNotFoundError:
         return "none"
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return "unreadable"
     return used.get("fingerprint", "unreadable") if isinstance(used, dict) else "unreadable"
 
@@ -5549,7 +5634,7 @@ def _contingency_now(campus: Path) -> str:
         meta = json.loads((campus / CONTINGENCY_DIR / CONTINGENCY_META).read_text())
     except FileNotFoundError:
         return "none"
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return "unreadable"
     if (campus / CONTINGENCY_DIR / CONTINGENCY_WRITING).exists():
         return "unreadable"

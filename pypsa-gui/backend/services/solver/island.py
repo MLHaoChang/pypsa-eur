@@ -124,12 +124,17 @@ keeps ``spinning``; the facts say so. u may be fractional: "linearised".
 without the rows and once per scenario, and reports the cost of island
 capability, the cost of seamless islanding and the binding rows' duals.
 
-**Dispatch-only solves skip the rows** (owner, 2026-10-12). They are a
-sizing standard (plan step 1): when nothing they can size (a genset, a
-ride-through or GFM storage, a UPS, a fuel store) is extendable, or on an
-operational re-solve that pins capacities (``_ic_operational``, set by the
-FMEA sweep's ``freeze_capacities``; the sidecar is not even read then), they
-could only make an as-built dispatch infeasible. The skip is logged and
+**Fixed sizes hold the rows where they can** (owner, 2026-12-29,
+FIXED-RESERVES-1; it replaces the choice of 2026-10-12 for the project's own
+solve). When nothing the rows can size (a genset, a ride-through or GFM
+storage, a UPS, a fuel store) is extendable, or sizing is off,
+``held_reserves`` holds the solve to them all the same (``HELD_ATTR``). Sizes
+that can't hold them are solved once more without, and ``n.meta`` says so to
+everyone who reads the dispatch.
+
+**An operational re-solve skips the rows** (``_ic_operational``, set by the
+FMEA sweep's ``freeze_capacities``; the sidecar is not even read then): there
+they could only make an as-built dispatch infeasible. A skip is logged and
 recorded as ``skipped`` in the facts.
 
 **Where it runs.** The plain LOPF only, judged as the solve will actually
@@ -159,6 +164,13 @@ from services.solver.runtime import _safe_log
 
 class IslandRefusal(ValueError):
     """The island rows cannot be built as asked; the message says why."""
+
+
+class CannotHold(IslandRefusal):
+    """The settings are fine, but the sizes of this solve can't hold a row, and it can't change them. ``rows``: the one
+    that was found first; there can be more."""
+
+    rows: tuple[str, ...] = ()
 
 
 def stage_years(snapshots) -> list[int]:
@@ -274,14 +286,38 @@ CUTS_FILE = "island_cuts.json"
 
 def load_applied_cuts(storage_dir) -> list[dict]:
     """The applied cuts of the project at ``storage_dir`` (``[]`` without
-    ``island_cuts.json``); a file that is not JSON is refused by name."""
+    ``island_cuts.json``), each with the five values of a cut; a file that holds anything else is refused by name."""
     path = pathlib.Path(storage_dir) / CUTS_FILE
     if not path.is_file():
         return []
     try:
-        return list(json.loads(path.read_text()).get("cuts") or [])
-    except (json.JSONDecodeError, AttributeError) as exc:
-        raise IslandRefusal(f"{CUTS_FILE} is not valid: {exc}") from exc
+        cuts = json.loads(path.read_text(encoding="utf-8")).get("cuts") or []
+    except (ValueError, AttributeError, RecursionError):
+        cuts = None
+    if not isinstance(cuts, list) or not all(map(_is_cut, cuts)):
+        raise IslandRefusal(CUTS_UNREADABLE)
+    return [{key: cut[key] for key in _CUT_KEYS} for cut in cuts]
+
+
+CUTS_UNREADABLE = (
+    "The applied frequency cuts of this project cannot be read, so a run with the island requirements cannot start. "
+    "Clear all cuts, then propose them again."
+)
+
+
+_CUT_KEYS = ("period", "hour", "scenario", "kind", "required")
+
+
+def _is_cut(cut) -> bool:
+    """Whether a stored cut has the five values that every reader takes from it."""
+    try:
+        return (
+            all(0 <= int(cut[key]) < 1_000_000 for key in ("period", "hour"))
+            and all(cut[key].isprintable() and len(cut[key]) <= 40 for key in ("scenario", "kind"))
+            and math.isfinite(cut["required"])
+        )
+    except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
+        return False
 
 
 def fingerprint_part(cfg, storage_dir) -> str | None:
@@ -301,7 +337,7 @@ def fingerprint_part(cfg, storage_dir) -> str | None:
     try:
         inputs = {"island": json.loads(sidecar.read_text()) if sidecar.is_file() else None,
                   "cuts": load_applied_cuts(storage_dir), "f_hz": campus_f_hz(storage_dir)}
-    except (ValueError, OSError, IslandRefusal) as exc:
+    except (ValueError, OSError, RecursionError, IslandRefusal) as exc:
         return json.dumps({"invalid": str(exc)})
     return json.dumps(inputs, sort_keys=True)
 
@@ -382,7 +418,10 @@ def _wrap_with_island(network, user_fn, cfg, island=_UNSET, log_queue=None,
     if getattr(network, OPERATIONAL_ATTR, False):
         return user_fn                      # skipped anyway; no sidecar read per re-solve
     if not getattr(cfg, "island_constraints", False):
+        from services.solver import held_reserves
+
         network.meta.pop(RESERVE_META, None)        # the plan of this solve holds none
+        held_reserves.switched_off(network)
         return user_fn
     why = strategy_refusal(**_effective_path(network, cfg))
     if why:
@@ -576,6 +615,10 @@ def dispatch_only(n, island) -> str | None:
 # ── linearised unit commitment (I2c) ───────────────────────────────────────
 
 
+#: Set while ``held_reserves`` holds the rows in a solve that switches no unit on and off.
+UNCOMMITTED_ATTR = "_island_uncommitted"
+
+
 def uc_gensets(n, island, gensets=None) -> tuple[list[str], dict[str, str]]:
     """(committed, {not committed: why}) under the sidecar's ``linearised_uc``.
 
@@ -588,6 +631,8 @@ def uc_gensets(n, island, gensets=None) -> tuple[list[str], dict[str, str]]:
     if gensets is None:
         gensets = [u for u, s in island["units"].items() if s["kind"] == "genset"
                    and (u in n.generators.index or u in n.links.index)]
+    if getattr(n, UNCOMMITTED_ATTR, False):
+        return [], dict.fromkeys(gensets, "not committed: this solve switches no unit on and off")
     committed, skipped = [], {}
     as_sized = getattr(n, AS_SIZED_ATTR, None) or ()
     for g in gensets:
@@ -852,6 +897,19 @@ def refusal_words(reason: str) -> str:
                  m[1].replace("-", " ").replace("_", " "))
     unit = next((u for rule, u in _LIMIT_UNITS if rule.match(m[1])), "")
     return f"the limit \u201c{words}\u201d is short by {m[2]}{unit}, and this study can size nothing that would close it."
+
+
+def other_frequency(island: dict, f_hz: float) -> str | None:
+    """Why nothing can be judged against the frequency limits in ``island``: they do not lie around the frequency of the
+    site. None where they do."""
+    for limits in island["requirements"]["frequency_limits"].values():
+        low, high = limits["values"]["f_min_hz"], limits["values"]["f_max_hz"]
+        if not low < f_hz < high:
+            return (
+                f"the frequency limits for running without the grid, {low:g} to {high:g} Hz, are for another frequency than "
+                f"the {f_hz:g} Hz of the site. Enter limits for {f_hz:g} Hz"
+            )
+    return None
 
 
 #: The fuel buses that no project draws (``_fuel``): what a Generator genset burns comes from one of them.
@@ -1581,7 +1639,7 @@ def _row(m, lhs: _Lin, rhs: _Lin, name, coord, refuse=None, facts=None, says=Non
         short = float(np.max(np.asarray(const, dtype=float))) if np.size(const) else 0.0
         if short > 1e-6:
             missing = says(short) if says else ""
-            exc = IslandRefusal(f"{refuse or name}: short by {short:.4g}{missing}"
+            exc = CannotHold(f"{refuse or name}: short by {short:.4g}{missing}"
                                 + (" Nothing this solve can size adds to it" if missing else " with nothing this solve can size"))
             exc.row, exc.short, exc.missing = refuse or name, short, missing   # a fixed check that failed, not a bad input
             raise exc
@@ -1615,8 +1673,8 @@ def _cut_row(m, lhs: _Lin, cut, coord, facts):
     name = _cut_name(cut)
     if not terms:
         if cut["required"] - const > 1e-6:
-            raise IslandRefusal(f"{name}: short by {cut['required'] - const:.4g} with nothing "
-                                "this solve can size")
+            raise CannotHold(f"{name}: short by {cut['required'] - const:.4g} with nothing "
+                             "this solve can size")
         return
     expr = _total(terms)
     m.add_constraints(expr >= cut["required"] - const, name=name)
@@ -1958,7 +2016,7 @@ def _battery_reserve_rows(n, m, sns, sns_p, coord, tag, gfm, seconds):
         least, most = floor * size + give, size - take
         if least > most:
             # the floor grows with the size, so the hours it needs do too
-            raise IslandRefusal(f"battery {s} stores {size:g} h of its rating, too little to hold it for "
+            raise CannotHold(f"battery {s} stores {size:g} h of its rating, too little to hold it for "
                                 f"{seconds:g} s both ways above its floor; it needs "
                                 f"{_frequency()._enter((give + take) / (1.0 - floor)):g} h")
         for sign, per_mw, name in ((1.0, least, "energy"), (-1.0, most, "room")):
