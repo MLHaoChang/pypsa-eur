@@ -537,7 +537,8 @@ def test_only_several_batteries_with_a_control_mark_a_study_for_the_order():
     assert not R.outdated(old, _two_batteries(control="none"))
     assert not R.outdated(old, _battery_net(relief_control="automatic"))
     alone, split = _two_batteries(), _two_batteries()
-    alone.remove("Link", "tie")  # off the grid
+    alone.remove("Link", "tie")  # off the grid, with nothing left that hints at one
+    alone.remove("Generator", "grid")
     assert not R.outdated(old, alone)
     for name in ("bess", "second"):
         migrate_storage_unit(split, name)
