@@ -93,7 +93,6 @@ def _to_hold(n, cfg) -> dict | None:
     if (
         not getattr(cfg, "island_constraints", False)
         or getattr(cfg, "mode", "lopf") != "lopf"
-        or getattr(n, rows.HELD_ATTR, None) is not None
     ):
         return None
     settings = rows._settings_of(n)
