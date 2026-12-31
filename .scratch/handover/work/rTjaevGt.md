@@ -1,19 +1,19 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 31 December 2026, 20:55Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 31 December 2026, 21:35Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
-Master c0985aa5 = batch 90 (#3697), 17:45Z. Its own test run: 53010925006.
+Master is batch 92, see below. Before it: c0985aa5 = batch 90 (#3697), 17:45Z.
 - Batch 92 (#3726), 20:27Z, master 0a0a2c9c358d8510ae1265c77d714e49eb820f60.
 
 ## Open: batch 93, #3739 @a4e844e7 (branch -181), on master 0a0a2c9c
 #3729 @d18cddf0, #3301 @eea40d94 (revision 17), #3695 @ab9b670b, #3635 @70105d20, #3659 @ebad4776, #3672 @e997570f, #3673 @05a6f235, #3683 @3be15b9d, #3652 @1a1e0a79, #3701 @1d821e6d, #3655 @2a5184d5, #3315 @b73c9abe, #3327 @06a4343e, #3648 @03f6c94f, #3643 @d4ab2b1d. Two reviewer lines for #3327 are asked.
 
 ## Next, all approved, no clash, in this order (each built on the one before)
-- 94, new design: #3654 @402c2ec8, #3658 @3fbfb940, #3702 @06988936, #3703 @bd499480, #3717 @23e0510c, #3669 @c920337b, #3674 @9d55a3e3, #3678 @63ccec4e, #3682 @9073d7c7, #3691 @b9483422, #3693 @4aba41a6, #3700 @0585175a, #3696 @c3e94a5f.
+- 94 is open: #3743 @8280055e (branch -182), on batch 93's exact head: #3740 @1d7ff970, #3654 @402c2ec8, #3658 @3fbfb940, #3702 @06988936, #3703 @bd499480, #3717 @23e0510c, #3669 @c920337b, #3674 @9d55a3e3, #3678 @63ccec4e, #3682 @9073d7c7, #3691 @b9483422, #3693 @4aba41a6, #3700 @0585175a, #3696 @c3e94a5f. Reviewer lines for the files named in its comment are asked.
 - 95: #3224 @2158d0e3, #3186 @4c57ef23, #3666 @f285baf6, #3653 @dcc9481c, #3694 @2caedfad, #3649 @6d0ca920, #3723 @5860aa0c.
 - 96: #3710 @3277ce6d, #3715 @651e9204, #3608 @624492bf, #3613 @e406d15d, #3714 @54128d16, #3707 @d58344b5, #3719 @71e24bc8, #3699 @449ebeb8, #3670 @01c25560, #3708 @af205e48.
-- 97: #3692 @dcc9005e (3 lines missing), #3256 @ae9cd374, #3606 @d6f92acc, #3604 @3864ede7 (GK line at this head missing), then #3716 @99d65f4e, #3712 @82805907 (after #3709), #3721 @d9f5ce9c.
+- 97: #3692 @dcc9005e, #3677 @c38a0868 (revision 18), #3256 @ae9cd374, #3606 @d6f92acc, #3604 @3864ede7, #3617 @2006a220, #3272 @b6cb6a35, #3690 @a4f135e4 (GK line missing), #3736 @b77a3251 (Security line missing), #3665 @7aa66a9a, #3731 @a3a3b1b1, #3734 @62034ed1 (base must be master), #3634 (new head after one merge of master). Then #3716 @99d65f4e, #3712 @82805907 (after #3709), #3721 @d9f5ce9c, #3735 (on #3729).
 - Behind #3730: #3713 @de57da8d, #3720 (one frontend test open), #3722 @c6443dc3, #3725 @1ba92bf7.
 - Before opening: Guards steps, route check, generated files, complete frontend tests, guard tests.
 - After: #3601 @4bc584b4, #3615 @34b60eca, #3632 @1d506119 (together), #3640, #3644, #3642, #3622 @4851ff3a, #3620 @2b3aaa68, #3626 @e739251f, #3627 @7bf0d0ae, #3605 @c110c7d5, #3671 @d8afdc04, #3314 @a2b5055d, #3328 @4c60dc85, #3331 @d4ade06c, #3633 @fef1226a.
