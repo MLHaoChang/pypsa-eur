@@ -222,7 +222,9 @@ def test_empty_region_set_and_unknown_technology(monkeypatch):
     monkeypatch.setattr(loader, "available_regions", lambda: ())
     answer = by_region("onwind")
     assert [region["id"] for region in answer["regions"]] == ["eu"]
-    with pytest.raises(loader.UnknownTechnology):
+    with pytest.raises(
+        loader.UnknownTechnology, match="no technology unlisted technology in the defaults packs"
+    ):
         by_region("unlisted technology")
 
 
