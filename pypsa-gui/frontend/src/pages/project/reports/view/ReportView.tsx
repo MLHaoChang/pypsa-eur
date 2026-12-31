@@ -47,8 +47,6 @@ function ReportBody({ project, report, historical }: {
     : []
   if (sections.length === 0) return <p>{w.empty}</p>
   const numbers = sections.flatMap(({ section, id }) => auditedNumbers(section).unverified.map(value => ({ id, value })))
-  const reportHasFigures = sections.some(({ section }) =>
-    Array.isArray(section.blocks) && section.blocks.some(block => block?.type === 'figure_ref'))
   return <div className="grid min-w-0 gap-ui-card">
     {numbers.length > 0 && <aside className="border border-line p-ui-card">
       <p className="font-semibold">{w.unverified(numbers.length)}</p>
@@ -58,7 +56,6 @@ function ReportBody({ project, report, historical }: {
         </li>)}
       </ul>
     </aside>}
-    {historical && reportHasFigures && <p className="text-ui-small text-ink-600">{w.figureHistory}</p>}
     <nav aria-label={w.contents} className="grid gap-ui-field-x">
       <Heading level={2} text={w.contents} />
       <ul className="flex flex-wrap gap-x-ui-card gap-y-2">
@@ -68,16 +65,17 @@ function ReportBody({ project, report, historical }: {
       </ul>
     </nav>
     {sections.map(({ section, id }) =>
-      <ReportSection section={section} id={id} key={id} project={project} report={report} />,
+      <ReportSection section={section} id={id} key={id} project={project} report={report} historical={historical} />,
     )}
   </div>
 }
 
-function ReportActions({ projectId, report, latest, onVersion }: {
+function ReportActions({ projectId, report, latest, onVersion, historical }: {
   projectId: string
   report: ReportDocument
   latest: number
   onVersion: ReportViewProps['onVersion']
+  historical: boolean
 }) {
   const [compare, setCompare] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -111,9 +109,12 @@ function ReportActions({ projectId, report, latest, onVersion }: {
         <SelectBox label={w.versions} options={versions} value={String(report.version)} onChange={value => onVersion(Number(value))} />
         <Button label={w.compare} expanded={compare} onClick={() => setCompare(!compare)} />
       </>}
-      <Button label={w.word} disabled={busy ? w.busy : undefined} onClick={() => { void download('docx') }} />
-      {capabilities.data?.pdf === true &&
-        <Button label={w.pdf} disabled={busy ? w.busy : undefined} onClick={() => { void download('pdf') }} />}
+      <div role="group" aria-label={w.downloads} className="flex flex-wrap items-center gap-ui-field-x">
+        <Button label={w.word} disabled={busy ? w.busy : undefined} onClick={() => { void download('docx') }} />
+        {capabilities.data?.pdf === true &&
+          <Button label={w.pdf} disabled={busy ? w.busy : undefined} onClick={() => { void download('pdf') }} />}
+        {historical && <p className="basis-full text-ui-small text-ink-600">{w.downloadFigureHistory}</p>}
+      </div>
     </div>
     {error && <p role="alert" className="text-ui text-failed">{error}</p>}
     {compare && <VersionCompare projectId={projectId} reportId={report.report_id} a={Math.max(1, latest - 1)} b={latest} />}
@@ -140,6 +141,7 @@ export function ReportView({ projectId, reportId, version, onBack, onVersion }: 
   const listed = meta?.latest_version
   const latest = listed && Number.isSafeInteger(listed) && listed > 0
     ? Math.max(listed, report?.version ?? 0) : report?.version ?? 1
+  const historical = report != null && (report.version < latest || (version != null && !listed))
   const liveHash = openHere && evidence.isSuccess && !evidence.isFetching ? evidence.data.evidence_hash : undefined
   const storedHash = report?.evidence_hash
   const freshness = typeof storedHash !== 'string' || !storedHash.trim() || typeof liveHash !== 'string' || !liveHash.trim()
@@ -162,9 +164,9 @@ export function ReportView({ projectId, reportId, version, onBack, onVersion }: 
           {validDate ? <time dateTime={report.created_at}>{observedDate.toLocaleString()}</time> : <span>{w.dateUnknown}</span>}
           <span>{freshness}</span>
         </div>
-        <ReportActions key={reportKey} projectId={projectId} report={report} latest={latest} onVersion={onVersion} />
+        <ReportActions key={reportKey} projectId={projectId} report={report} latest={latest} onVersion={onVersion} historical={historical} />
         <ReportBody key={reportKey} project={projectId} report={report}
-          historical={report.version < latest || (version != null && !listed)} />
+          historical={historical} />
       </>}
   </article>
 }

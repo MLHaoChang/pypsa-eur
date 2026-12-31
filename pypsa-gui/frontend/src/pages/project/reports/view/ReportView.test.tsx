@@ -133,7 +133,6 @@ it('shows unknown evidence outside the open project and one viewer download per 
   const { user } = mount({ version: 2 })
   expect(await screen.findByText('Inputs not known for this report.')).toBeTruthy()
   expect(api.getEvidenceHash).not.toHaveBeenCalled()
-  expect(screen.getByText(/Figures can reflect a newer version/)).toBeTruthy()
   const button = screen.getByRole('button', { name: 'Download Word' })
   await user.click(button)
   expect(api.exportReport).toHaveBeenCalledWith(projectId, reportId, { version: 2, format: 'docx' })
@@ -219,4 +218,41 @@ it('keeps a withheld audit number linked to its section without marking unrelate
   const section = await screen.findByRole('region', { name: 'Overview' }, { timeout: 10000 })
   expect(screen.getByRole('link', { name: '19 MW' }).getAttribute('href')).toBe(`#${section.id}`)
   expect(section.querySelector('mark')).toBeNull()
+})
+
+it('puts a historical notice under each picture and beside the download controls', async () => {
+  const earlier: api.ReportDocument = {
+    ...report,
+    version: 2,
+    sections: [{
+      ...report.sections[0],
+      blocks: [
+        { type: 'figure_ref', figure_id: 'layout', caption: 'First historical picture' },
+        { type: 'figure_ref', figure_id: 'layout', caption: 'Second historical picture' },
+      ],
+    }],
+  }
+  vi.mocked(api.getReport).mockImplementation(async (_project, _id, version) =>
+    version === 2 ? earlier : { ...earlier, version: 3 },
+  )
+  const { update } = mount({ version: 2 })
+  const first = await screen.findByRole('img', { name: 'First historical picture' })
+  fireEvent.error(first)
+  const historicalNotice = 'This picture may be from a newer version of the report. The text and tables are from version 2.'
+  const downloadNotice = 'Pictures in this file may be from a newer version.'
+  for (const figure of screen.getAllByRole('figure')) {
+    expect(within(figure).getByText(historicalNotice)).toBeTruthy()
+  }
+  expect(screen.getAllByRole('figure')).toHaveLength(2)
+  expect(screen.getByText('First historical picture')).toBeTruthy()
+  expect(screen.getByText('The figure could not be loaded.')).toBeTruthy()
+  const downloads = within(screen.getByRole('group', { name: 'Download report' }))
+  expect(downloads.getByText(downloadNotice)).toBeTruthy()
+  expect(downloads.getByRole('button', { name: 'Download Word' })).toBeTruthy()
+  expect(await downloads.findByRole('button', { name: 'Download PDF' }, { timeout: 10000 })).toBeTruthy()
+
+  update({ version: 3 })
+  await screen.findByRole('img', { name: 'First historical picture' })
+  expect(screen.queryByText(historicalNotice)).toBeNull()
+  expect(screen.queryByText(downloadNotice)).toBeNull()
 })
