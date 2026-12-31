@@ -1,0 +1,261 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""Shape "years and growth" (A1, task 05): it says what the calculation reads today, for every template and for
+stored values that are damaged, and no engine reads it."""
+
+from __future__ import annotations
+
+import copy
+import json
+import pathlib
+
+import pandas as pd
+import pypsa
+import pytest
+
+from models.schemas import SolverConfigSchema
+from services.adequacy import demand
+from services.shapes import years as Y
+from services.solver import load_growth
+
+BACKEND = pathlib.Path(__file__).resolve().parents[1]
+TEMPLATES = sorted(
+    p.parent.name
+    for p in (BACKEND / "project_templates").glob("eh_*/solver_config.json")
+)
+
+
+def _build(template: str) -> pypsa.Network:
+    from project_templates import eh_ammonia, eh_concentrator, eh_ipp, eh_staged_hubs
+    from project_templates import eh_templates as T
+
+    builders = {
+        **T.BUILDERS,
+        "eh_ipp_hybrid": eh_ipp.build_eh_ipp_hybrid,
+        "eh_ammonia_staged": lambda: eh_ammonia.build_eh_ammonia_staged(T),
+        "eh_concentrator_staged": lambda: eh_concentrator.build_eh_concentrator_staged(
+            T
+        ),
+        "eh_h2_hub_staged": lambda: eh_staged_hubs.build_eh_h2_hub_staged(T),
+        "eh_microgrid_staged": lambda: eh_staged_hubs.build_eh_microgrid_staged(T),
+    }
+    return builders[template]()
+
+
+def _config(template: str) -> SolverConfigSchema:
+    path = BACKEND / "project_templates" / template / "solver_config.json"
+    return SolverConfigSchema(**json.loads(path.read_text()))
+
+
+def test_every_template_is_covered():
+    assert len(TEMPLATES) == 9
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_a_template_reads_as_the_calculation_reads_it(template):
+    n, cfg = _build(template), _config(template)
+    loads, stored = n.loads_t.p_set.copy(), cfg.model_dump_json()
+    shape = Y.read(n, cfg)
+    periods = load_growth.effective_periods(cfg, n)
+    assert [s.year for s in shape.stages] == (periods or [n.snapshots[0].year])
+    assert all(
+        s.judged_years == (s.year,) and s.judged == Y.ONLY_FIRST_YEAR
+        for s in shape.stages
+    )
+    assert (
+        shape.inside_stage == Y.FLAT
+        and shape.cannot_be_read == ()
+        and shape.left_out == 0
+    )
+    # The demand the least-cost calculation is given, against the shape's factors.
+    lp = demand.lp_demand_frame(n, cfg)
+    factor = {(g.year, g.energy): g.factor for g in shape.growth}
+    for load in loads.columns:
+        energy = load_growth.canonical_rates(
+            {n.loads.at[load, "carrier"]: 0}
+        ).popitem()[0]
+        for stage in shape.stages if periods else ():
+            want = loads.loc[stage.year, load] * factor.get((stage.year, energy), 1.0)
+            pd.testing.assert_series_equal(lp.loc[stage.year, load], want)
+    # Reading changes nothing.
+    pd.testing.assert_frame_equal(n.loads_t.p_set, loads)
+    assert cfg.model_dump_json() == stored
+    json.dumps(shape.to_dict(), allow_nan=False)
+
+
+def _staged(**settings) -> tuple[pypsa.Network, SolverConfigSchema]:
+    n = pypsa.Network()
+    hours = pd.date_range("2030-01-01", periods=4, freq="h")
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035, 2040], hours]))
+    n.investment_periods = [2030, 2035, 2040]
+    n.add("Bus", "b")
+    n.add("Bus", "h", carrier="heat")
+    n.add("Load", "power", bus="b", carrier="AC", p_set=[1.0, 2.0, 3.0, 4.0] * 3)
+    n.add("Load", "warmth", bus="h", carrier="heat", p_set=10.0)
+    return n, SolverConfigSchema(multi_investment_periods=True, **settings)
+
+
+def _rows(shape: Y.Years) -> dict:
+    return {(g.energy, g.year): g for g in shape.growth}
+
+
+def test_typed_factors_by_hand_and_the_order_of_the_calculation():
+    n, cfg = _staged(
+        load_scalers={"2035": 1.5, "2040": 2.0},
+        load_scalers_by_carrier={"electrical": {"2040": 3.0}},
+    )
+    rows = _rows(Y.read(n, cfg))
+    assert (
+        rows[("electrical", 2035)].factor == 1.5
+        and rows[("electrical", 2035)].set_for == Y.OF_ALL_TYPES
+    )
+    # The energy type's own factor goes before the one for all types, as in the calculation.
+    assert (
+        rows[("electrical", 2040)].factor == 3.0
+        and rows[("electrical", 2040)].set_for == Y.OF_TYPE
+    )
+    assert (
+        rows[("heat", 2040)].factor == 2.0
+        and rows[("heat", 2040)].set_for == Y.OF_ALL_TYPES
+    )
+    assert {g.way for g in rows.values()} == {Y.STAYS}
+    assert ("electrical", 2030) not in rows  # the base load has no row
+    lp = demand.lp_demand_frame(n, cfg)
+    assert (
+        list(lp.loc[2040, "power"]) == [3.0, 6.0, 9.0, 12.0]
+        and list(lp.loc[2035, "warmth"]) == [15.0] * 4
+    )
+
+
+def test_a_rate_is_a_rate_and_a_typed_factor_stays_typed():
+    n, cfg = _staged(load_growth_pct_per_year={"AC": 2.0}, load_growth_base_year=2030)
+    after = load_growth.apply(
+        cfg.model_dump(), cfg, [2030, 2035, 2040], {"electrical", "heat"}
+    )
+    by_rate = SolverConfigSchema(**{**cfg.model_dump(), **after})
+    rows = _rows(Y.read(n, by_rate))
+    row = rows[("electrical", 2035)]
+    assert (row.way, row.rate_pct, row.from_year, row.set_for) == (
+        Y.RATE,
+        2.0,
+        2030,
+        Y.OF_TYPE,
+    )
+    assert row.factor == pytest.approx(1.02**5, abs=1e-6)
+    assert ("heat", 2035) not in rows
+    # The same value without the mark of the rate is typed: `load_scalers_derived` decides.
+    typed = by_rate.model_copy(update={"load_scalers_derived": {}})
+    assert _rows(Y.read(n, typed))[("electrical", 2035)].way == Y.STAYS
+    assert _rows(Y.read(n, typed))[("electrical", 2035)].factor == row.factor
+
+
+def test_one_stage_is_one_stage_with_one_judged_year():
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2031-01-01", periods=3, freq="h"))
+    shape = Y.read(n, SolverConfigSchema())
+    assert shape.stages == (Y.Stage(2031, (2031,)),) and shape.growth == ()
+    assert "not judged" in shape.inside_stage_judged
+
+
+def test_a_stored_year_with_a_fraction_reads_as_the_calculation_reads_it():
+    n, _ = _staged()
+    cfg = _Settings(investment_periods=[2030.5, 2035])
+    assert (
+        [s.year for s in Y.read(n, cfg).stages]
+        == load_growth.effective_periods(cfg, n)
+        == [2030, 2035]
+    )
+
+
+class _Settings:
+    """Saved settings open unchecked: any value can stand in any field."""
+
+    multi_investment_periods = True
+
+    def __init__(self, **fields):
+        self.__dict__.update(fields)
+
+
+_DEEP: list = []
+for _ in range(5000):
+    _DEEP = [_DEEP]
+
+
+@pytest.mark.parametrize(
+    "periods",
+    [["x"], [float("nan")], [10**400], [True], [1e308], "2030", [[2030]], [_DEEP], 7],
+)
+def test_damaged_years_cannot_be_read(periods):
+    n, _ = _staged()
+    shape = Y.read(n, _Settings(investment_periods=periods))
+    assert shape.stages == () and shape.growth == () and shape.cannot_be_read == Y.PARTS
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"load_scalers_by_carrier": [1, 2]},
+        {"load_scalers_by_carrier": {"electrical": {"2035": float("nan")}}},
+        {"load_scalers_by_carrier": {"electrical": {"2035": 10**400}}},
+        {"load_scalers_by_carrier": {"electrical": {"2035": "1.5\ud800"}}},
+        {"load_scalers": _DEEP},
+        {"load_scalers": {"2035": _DEEP}},
+        {"load_scalers_derived": {"electrical": _DEEP}},
+        {"load_growth_pct_per_year": {"AC": 10**400}, "load_growth_base_year": 10**400},
+    ],
+)
+def test_damaged_growth_gives_no_factor_and_no_error(fields):
+    n, _ = _staged()
+    shape = Y.read(n, _Settings(**fields))
+    assert [s.year for s in shape.stages] == [2030, 2035, 2040]
+    assert shape.growth == () or shape.cannot_be_read == (Y.GROWTH,)
+    assert all(g.factor != 1.0 for g in shape.growth)
+    json.dumps(shape.to_dict(), allow_nan=False)
+
+
+def test_a_huge_stored_rate_is_no_rate():
+    n, _ = _staged()
+    cfg = _Settings(
+        load_scalers_by_carrier={"electrical": {"2035": 4.0}},
+        load_scalers_derived={"electrical": ["2035"]},
+        load_growth_pct_per_year={"AC": 10**400},
+        load_growth_base_year=2030,
+    )
+    row = _rows(Y.read(n, cfg))[("electrical", 2035)]
+    assert (row.factor, row.way, row.rate_pct) == (4.0, Y.STAYS, None)
+
+
+def test_more_stages_than_the_limit_are_counted_not_shown():
+    n, _ = _staged()
+    shape = Y.read(n, _Settings(investment_periods=list(range(1990, 2060))))
+    assert len(shape.stages) == Y.MOST_STAGES and shape.left_out == 70 - Y.MOST_STAGES
+
+
+def test_a_long_name_of_an_energy_type_is_cut():
+    n, _ = _staged()
+    name = "steam\x00" + "x" * 500
+    n.loads.loc["warmth", "carrier"] = name
+    shape = Y.read(n, _Settings(load_scalers={"2035": 2.0}))
+    assert max(len(g.energy) for g in shape.growth) <= 100 and "\x00" not in "".join(
+        g.energy for g in shape.growth
+    )
+
+
+def test_reading_leaves_the_settings_as_they_are():
+    n, cfg = _staged(load_scalers={"2035": 1.5})
+    before = copy.deepcopy(cfg.model_dump())
+    Y.read(n, cfg)
+    assert cfg.model_dump() == before
+
+
+def test_no_engine_reads_a_shape():
+    """A1 brings the shapes; the engines switch to them in B1 to B5, each with its own before and after."""
+    readers = []
+    for folder in ("services", "project_templates"):
+        for path in (BACKEND / folder).rglob("*.py"):
+            if "shapes" in path.parts or path.parent.name == "chat_dispatchers":
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "services.shapes" in text or "from services import shapes" in text:
+                readers.append(path.relative_to(BACKEND).as_posix())
+    assert readers == []
