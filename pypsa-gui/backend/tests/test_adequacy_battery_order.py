@@ -417,7 +417,7 @@ def test_the_check_looks_at_the_grid_area_too(step, held, refused):
         site,
         units=(dataclasses.replace(site.units[0], capacity_mw=10.0), site.units[1]),
     )
-    behind = M.MCInputs(units=(CoptUnit("plant", 5.0, 0.1, 24.0),), residual=np.zeros(n), weights=site.weights,
+    behind = M.MCInputs(units=(CoptUnit("plant", 5.0, 0.1, mttr_hours=24.0),), residual=np.zeros(n), weights=site.weights,
                         periods=site.periods, storage=(), nyears=site.nyears, step_h=site.step_h)  # fmt: skip
     area = Z.GridArea(
         import_idx=(0,),
