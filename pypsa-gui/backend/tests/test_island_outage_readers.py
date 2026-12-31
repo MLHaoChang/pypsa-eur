@@ -266,7 +266,11 @@ def test_a_window_as_long_as_the_time_asked_says_nothing_of_the_period_end(saved
     ],
 )
 def test_the_fuel_is_not_the_only_open_point_beside_an_hour_that_is(saved, rows):
-    fuel = {"verdict": "not judged", "why": "The gensets have no fuel bus", "hours": 24.0}
+    fuel = {
+        "verdict": "not judged",
+        "why": "The gensets have no fuel bus",
+        "hours": 24.0,
+    }
     found = civ.judge(_run(saved, rows, fuel))
     assert "no fuel bus" in found.verdict
     assert "only the fuel is open" not in found.verdict
