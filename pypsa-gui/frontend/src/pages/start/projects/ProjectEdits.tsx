@@ -25,7 +25,12 @@ function activeProject(projects: readonly ProjectInfo[]) {
       ? matching[0] : undefined)
 }
 
-type CascadeScope = { text: string; descendants?: readonly string[]; verifiedActive?: ProjectInfo }
+type CascadeScope = {
+  text: string
+  descendants?: readonly string[]
+  identityChecked?: boolean
+  verifiedActive?: ProjectInfo
+}
 
 function activeInScope(projects: readonly ProjectInfo[], scope?: CascadeScope) {
   const verified = scope?.verifiedActive
@@ -37,7 +42,9 @@ function activeInScope(projects: readonly ProjectInfo[], scope?: CascadeScope) {
 function takesActive(project: ProjectInfo, active: ProjectInfo, projects: readonly ProjectInfo[], scope?: CascadeScope) {
   if (cardKey(project) === cardKey(active)) return true
   if (!scope) return false
-  if (scope.verifiedActive?.id && scope.verifiedActive.id === active.id) return true
+  if (scope.identityChecked) {
+    return !!active.id && scope.verifiedActive?.id === active.id
+  }
   if (ownerKey(project) !== ownerKey(active)) return false
   if (scope.descendants && !scope.descendants.includes(active.name)) return false
   const seen = new Set<string>()
@@ -162,17 +169,21 @@ export function RemoveProject({ project, projects, onClose }: {
           ? detail.descendants.filter((name): name is string => typeof name === 'string') : undefined
         const prompt: CascadeScope = { text: describeDescendants(detail, project.name), descendants }
         const { currentProject, lastProjectId } = useUIStore.getState()
-        if (project.id && lastProjectId && currentProject && descendants?.includes(currentProject)
-          && !(active && takesActive(project, active, projects, prompt))) {
+        if (project.id && lastProjectId && lastProjectId !== project.id
+          && currentProject && descendants?.includes(currentProject)) {
           // The refusal gives names only. Revalidate both stable IDs and their tree owner
           // before attributing the server's named descendant to the active workspace.
           try {
             const fresh = await projectsApi.list()
             const selected = fresh.find(row => row.id === project.id)
             const candidate = fresh.find(row => row.id === lastProjectId && row.name === currentProject)
-            if (selected && candidate && ownerKey(selected) && ownerKey(selected) === ownerKey(candidate)) {
+            if (selected && candidate && (
+              (ownerKey(selected) && ownerKey(selected) === ownerKey(candidate))
+              || takesActive(selected, candidate, fresh, prompt)
+            )) {
               prompt.verifiedActive = candidate
             }
+            prompt.identityChecked = true
           } catch (error) {
             setError(apiError(error, words.deleteFailed))
             return
