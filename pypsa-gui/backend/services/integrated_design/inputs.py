@@ -159,6 +159,7 @@ ALSO_PINNED = (
     "services.adequacy.critical_load_gate",
     "services.adequacy.dc_backup",
     "services.adequacy.front",
+    "services.adequacy.fuel_source",
     "services.adequacy.process_loss",
     "services.adequacy.ram_inputs",
     "services.adequacy.site_peak",

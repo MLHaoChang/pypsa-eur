@@ -270,7 +270,7 @@ def test_a_file_that_cannot_be_read_does_not_break_the_digest(tmp_path, monkeypa
     _write(tmp_path)
     before = _digest(tmp_path, True, island_constraints=True)
 
-    def locked(_dir):
+    def locked(_dir, _snapshots):
         raise PermissionError("locked")
 
     monkeypatch.setattr(island, "load_applied_cuts", locked)
