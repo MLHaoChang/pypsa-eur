@@ -23,9 +23,9 @@ const NO_TEXT = new Set([
   "pages/hubDesign/cards/ResultsHeadline.tsx:target == null ? 'bg-accent' : undecided || (pass && belowFloor) ? 'bg-muted' : pass ? 'bg-success' : 'bg-danger'}`",
   'pages/hubDesign/IntegratedRun.tsx:"h-full bg-info"', // the run's progress bar; the count stands below it, in theme text
   "components/UploadProgressToast.tsx:'bg-warn'", // upload progress bar fill, no text on it
-  "layout/AppHeader.tsx:'bg-warn animate-pulse'", // run-status dot; the label beside it carries the words
-  "layout/AppHeader.tsx:'bg-success'", // run-status dot
-  "layout/AppHeader.tsx:'bg-danger'", // run-status dot
+  "layout/RunControls.tsx:'bg-warn animate-pulse'", // run-status dot; the label beside it carries the words
+  "layout/RunControls.tsx:'bg-success'", // run-status dot
+  "layout/RunControls.tsx:'bg-danger'", // run-status dot
   'layout/ProjectTabs.tsx:"inline-block w-1.5 h-1.5 rounded-full bg-warn"', // unsaved dot, aria-hidden
 ])
 
