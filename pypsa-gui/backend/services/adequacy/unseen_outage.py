@@ -37,7 +37,12 @@ from services.adequacy.outage_frequency import ALL_LOAD, CUT_FIRST, CUT_LAST
 from services.adequacy.plant_chain import shares_at
 from services.adequacy.run_up import stretches_in
 
-__all__ = ["battery_cut_off", "most_by_one_outage", "too_many_sets"]
+__all__ = [
+    "battery_cut_off",
+    "grid_link_changes",
+    "most_by_one_outage",
+    "too_many_sets",
+]
 
 #: With more batteries than this each may run empty at any level they reach together.
 MAX_BATTERIES = 3
@@ -190,6 +195,14 @@ def battery_cut_off(inputs, areas=()) -> bool:
     without running empty, which ``_most`` does not look for."""
     sides = (inputs, *(a.grid for a in areas if a.grid is not None))
     return any(s.connected is not None or s.limits for x in sides for s in x.storage)
+
+
+def grid_link_changes(inputs, areas=()) -> bool:
+    """Whether a Link to a simulated grid changes by the hour or has planned
+    maintenance. ``most_by_one_outage`` takes it at its full size or gone, but it
+    brings what the grid has left, and that can be any part of it."""
+    links = {int(i) for a in areas if a.grid is not None for i in a.import_idx}
+    return any(not links.isdisjoint(each) for each in _changing(inputs))
 
 
 def _loads(inputs) -> list[np.ndarray]:

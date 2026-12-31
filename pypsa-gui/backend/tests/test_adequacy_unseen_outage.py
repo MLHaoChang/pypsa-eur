@@ -614,3 +614,34 @@ def test_a_flat_load_that_is_never_short_reaches_a_low_figure():
     assert got["most_by_one_outage"] == 1
     assert got["range"][0] == 0.0
     assert got["range"][1] == pytest.approx(3.689 / 2000, rel=0.01)
+
+
+def test_a_grid_that_fills_a_changing_link_in_part_is_named():
+    """A grid of 4 MW behind a Link of 100 MW that is out for the second half of the
+    week. With 30 MW of the hub out, 6 MW of its own are left in that half and 10 MW
+    in the first, each amid a load that swings every hour: 84 interruptions a week.
+    The upper end holds one of the halves, so it has to say that it lacks something."""
+    second = np.arange(168) >= 84
+    swing = np.where(np.arange(168) % 2, 1.0, -1.0)
+    load = np.where(second, 6.0 + swing / 2, 10.0 + swing)
+
+    def site(other, planned=((0, second),)):
+        hub, areas = _behind_a_grid(
+            [_unit("plant", 4.0)],
+            hub_units=[_unit("own", 6.0), _unit("other", other)],
+            link=100.0,
+            load=load,
+        )
+        return replace(hub, planned_out=planned), areas
+
+    def count(hub, areas):
+        got = of.interruptions(hub, areas=areas, draws=1)
+        return got["by_period"]["ALL"]
+
+    out = count(*site(0.0))[of.ALL_LOAD]["per_year"]
+    assert out == pytest.approx(84 * WEEK_W)
+    there = site(30.0)
+    assert most_by_one_outage(*there)["ALL"][of.ALL_LOAD] < out
+    assert of.GRID_LINK_CHANGES in count(*there)["upper_end_lacks"]
+    # A Link of one size is taken as it is.
+    assert of.GRID_LINK_CHANGES not in count(*site(30.0, ()))["upper_end_lacks"]

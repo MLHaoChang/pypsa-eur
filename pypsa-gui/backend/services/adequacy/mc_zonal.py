@@ -531,7 +531,6 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
           "grid_storage_enabled": grid_storage_enabled,
           "battery_help": battery_help}
     plan = run_up_plan(z, from_level=initial_soc_frac, stop_event=stop_event, **kw)
-
     kw |= {"draws": draws, "relief_seen": relief_seen, "stop_event": stop_event,
            "start": None if plan is None else plan.start, "trace": trace,
            "starts_seen": starts_seen,
@@ -541,8 +540,8 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
         areas = z.areas if not repeats else tuple(
             run_up.extend_area(a, z.hub, repeats, alone) for a in z.areas)
 
-        def once(hub, **own):
-            return _run_zonal(ZonalInputs(hub=hub, areas=areas), **own)
+        def once(hub, **each):
+            return _run_zonal(ZonalInputs(hub=hub, areas=areas), **each)
 
         runs = run_up.copies(z.hub, repeats, alone)
         if not z.hub.planned_states:

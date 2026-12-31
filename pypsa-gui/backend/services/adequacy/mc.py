@@ -3248,10 +3248,12 @@ def _mixed_blocks(runs, *, seed, pocket_drawn=None, count=None, once=None, start
     for k, (share, inputs) in enumerate(runs):
         if count is not None:
             count.share = share
+            kw["count"] = count
         part: dict = {}
+        if starts_seen is not None:
+            kw["starts_seen"] = part
         run = (once or _run_blocks)(
-            inputs, seed=_same_streams(seed), count=count,
-            starts_seen=None if starts_seen is None else part,
+            inputs, seed=_same_streams(seed),
             pocket_drawn=pocket_drawn if k == 0 else None, **kw)
         for name, x in part.items():
             starts_seen[name] = starts_seen.get(name, 0.0) + share * x
