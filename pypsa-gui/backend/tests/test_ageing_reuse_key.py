@@ -264,6 +264,65 @@ def test_a_plan_without_the_island_rows_does_not_take_a_solve_with_them(
     A.clear_cache()
 
 
+def test_a_reserve_that_cannot_be_held_is_refused_after_a_plan_that_ignores_it(
+    tmp_path, monkeypatch
+):
+    """The case of the second pass: 40 MW asked of a battery of 12 MW. With a fixed battery nothing asks for it."""
+    import json
+
+    from services.solver import island
+    from services.solver_service import SolverConfig
+    from tests.test_island_rows import _genset, _hub, _seamless, _units
+
+    A.clear_cache()
+    n = _hub(load=10.0, hours=2, gensets=[("g1", 5.0)])
+    n.storage_units.loc["bess", ["p_nom_extendable", "p_nom", "p_nom_opt"]] = [
+        False,
+        12.0,
+        12.0,
+    ]
+    cut = {
+        "period": int(n.snapshots[0].year),
+        "hour": 1,
+        "scenario": "seamless",
+        "kind": "headroom_up",
+        "required": 40.0,
+    }
+    (tmp_path / "island_cuts.json").write_text(
+        json.dumps({"cuts": [cut], "trials": []})
+    )
+    settings = _seamless(_units(gensets={"g1": _genset()}))
+    monkeypatch.setattr(
+        island,
+        "load_project_island",
+        lambda: {**settings, "cuts": island.load_applied_cuts(tmp_path, n.snapshots)},
+    )
+    cfg = SolverConfig(island_constraints=True)
+    assert A.solve_aged(n, cfg, [{"g1": 0.0}], tmp_path).solves == 1
+    n.storage_units.loc["bess", "p_nom_extendable"] = True
+    with pytest.raises(A.AgeingRefused, match="aged_solve_failed:infeasible"):
+        A.solve_aged(n, cfg, [{"g1": 0.0}], tmp_path)
+    A.clear_cache()
+
+
+def test_a_reused_solve_brings_the_load_it_left_unserved(tmp_path):
+    from services.solver_service import SolverConfig
+
+    A.clear_cache()
+    n = _net()
+    n.generators.loc["g", ["p_nom", "p_nom_opt"]] = 2.0
+    n.storage_units.loc["s", ["p_nom", "p_nom_opt", "max_hours"]] = [0.1, 0.1, 1.0]
+    n.loads.loc["l", "p_set"] = 3.0
+    del n.storage_units["inv_energy_overnight"]
+    cfg = SolverConfig(voll=1000.0)
+    first, again = (A.solve_aged(n, cfg, [{"g": 0.1}], tmp_path) for _ in range(2))
+    assert (first.solves, again.solves) == (1, 0)
+    left = [x.lost_load["lost_load_t"] for x in (first, again)]
+    assert left[0].to_numpy().sum() > 2.0
+    pd.testing.assert_frame_equal(*left)
+    A.clear_cache()
+
+
 def _wearing(**settings):
     from services.solver_service import SolverConfig
     from tests.test_battery_wear import net
