@@ -45,7 +45,7 @@ One private issue: "GridSpine coordination | Codex and Claude" in the owner's pr
 
 ## Response process
 
-`tools/channel.py` and `tools/resume.py` read these messages by their fields, so keep the names. Every Codex message has `Sender:` with the team and `Session:`.
+`tools/channel.py` and `tools/resume.py` read these messages by their fields, so keep the names. Every Codex message has `Sender:` with the team and `Session:`. Quiet ticks: `resume.py --for CODEX-<team> --quick <local cursor file>` reads only what is new; the full read stays for a start, lost context, and before every ACK and push.
 
 | Event | Who sends it | What the other side does |
 |---|---|---|
