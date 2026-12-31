@@ -5,7 +5,7 @@
 // that every one of them has a definite answer once rendered.
 import { describe, it, expect } from 'vitest'
 import { render } from '@testing-library/react'
-import { unnamedButtons, expectAllButtonsNamed } from './accessibleName'
+import { unnamedButtons, expectAllButtonsNamed, unnamedFields, expectAllFieldsNamed } from './accessibleName'
 
 function Svg() {
   return <svg aria-hidden="true" width="8" height="8" />
@@ -116,5 +116,40 @@ describe('expectAllButtonsNamed', () => {
       <button className="icon-btn danger" onClick={() => {}}><Svg /></button>,
     )
     expect(() => expectAllButtonsNamed(container)).toThrow(/icon-btn danger/)
+  })
+})
+
+describe('unnamedFields', () => {
+  it('accepts real labels, including for fields with no implicit role', () => {
+    const { container } = render(<>
+      <label>Start<input type="datetime-local" /></label>
+      <label htmlFor="key">API key</label><input id="key" type="password" />
+      <span id="source">Source</span><select aria-labelledby="source" disabled />
+      <textarea title="Description" />
+    </>)
+    expectAllFieldsNamed(container)
+    expect(container.querySelector('[role]')).toBeNull()
+  })
+
+  it('rejects a placeholder, dash or current value alone, even when disabled', () => {
+    const { container } = render(<>
+      <input placeholder="A year" />
+      <textarea aria-label="—" />
+      <select aria-label="wind" disabled><option>wind</option></select>
+      <input type="number" aria-label="2" defaultValue={2} />
+      <input type="password" className="key-entry" />
+      <input type="datetime-local" />
+    </>)
+    expect(unnamedFields(container)).toEqual([...container.children])
+    expect(() => expectAllFieldsNamed(container)).toThrow(/6 field\(s\).*key-entry/s)
+  })
+
+  it('ignores fields outside the accessibility tree', () => {
+    const { container } = render(<>
+      <input type="hidden" />
+      <div aria-hidden="true"><textarea /><input type="password" /></div>
+      <select style={{ display: 'none' }} />
+    </>)
+    expect(unnamedFields(container)).toEqual([])
   })
 })
