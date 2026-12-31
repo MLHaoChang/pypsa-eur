@@ -125,3 +125,4 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 - **#3709, chart frame (CX-049):** the table of the chart cuts numbers to six digits (1,234,567 reads 1,234,570). Show the full figure before a page with money uses it.
 - **#3717, shared states (CX-057):** before a page uses them: unknown progress must not look like 0 %; the stop button says "inputs and the last result stay" (page 49); "The diagram and tables are available" shows only together with "Open diagram".
 - **#3712, values over the years (CX-050):** give the chart a `key` for each series; without it a refused number from one load can be saved to the next.
+- **#3670, goals and stages (CX-003), for task 103:** its table says "works" for sizing a site in stages, but the app starts sizing with the reduced year and refuses it. The page says "refuses" there until the app starts with the full year.
