@@ -17,8 +17,9 @@ Session `session_01G7qCujivZVhezLxTxntsGc`, builder. Written 31 Dec 2026, 09:20Z
 ## #3636: state
 
 - The code is that of #3295 at 61aa7d59 plus batch 87 (16d6562b) and two commits that change tests only. #3560 is not in it.
-- OK so far on #3295 @290baf48: UX, Security, second pass. GK A2: 76 of their 77 test files pass, the last is corrected here. All four are asked to renew on 75d02ed1.
-- Waits for the four OKs and green CI. Then `scripts/coord/premerge.sh 3636` and "ready for batch <full sha>" to the merge lead.
+- OK on 75d02ed1: UX, GK A2. Security and second pass were OK on #3295 @290baf48 and are asked to renew.
+- `tests/test_family_manifest.py` is red because of #3607, which came with batch 87. The merge lead names #3607's new head; it is merged here once, then the OKs are renewed. Until then nothing is pushed.
+- After that: green CI, `scripts/coord/premerge.sh 3636`, "ready for batch <full sha>" to the merge lead.
 - All figures, sources, times and hand-joined places are in the PR text.
 
 ## Next: the transformer follow-up (after #3636 and #3473 are on master; not started)
