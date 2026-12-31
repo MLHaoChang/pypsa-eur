@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getVersionDiff, reportErrorMessage } from '../../../../api/reports'
-import { ownWord, reportViewWords as w } from '../../../../texts/pages/reportView'
+import { ownWord, reportViewWords as w, REPORT_VERSION_LIMIT } from '../../../../texts/pages/reportView'
 import { Button } from '../../../../ui/Button'
 import { SelectBox } from '../../../../ui/Choice'
 import { Heading } from '../../../../ui/Heading'
@@ -28,7 +28,7 @@ function VersionSelection({ projectId, reportId, a, b }: CompareProps) {
     retry: false,
   })
   if (latest <= 1) return <p>{w.onlyOne}</p>
-  const versions = Array.from({ length: latest }, (_, i) => latest - i)
+  const versions = Array.from({ length: Math.min(latest, REPORT_VERSION_LIMIT) }, (_, i) => latest - i)
     .map(version => ({ id: String(version), label: w.version(version) }))
   const sections = diff.data?.a === from && diff.data?.b === to && Array.isArray(diff.data.sections)
     ? diff.data.sections : []
@@ -38,6 +38,7 @@ function VersionSelection({ projectId, reportId, a, b }: CompareProps) {
       <SelectBox label={w.compareFrom} value={String(from)} options={versions} onChange={value => setFrom(Number(value))} />
       <SelectBox label={w.compareWith} value={String(to)} options={versions} onChange={value => setTo(Number(value))} />
     </div>
+    {latest > REPORT_VERSION_LIMIT && <p className="text-ui-small text-ink-600">{w.versionLimit}</p>}
     {same ? <p>{w.differentVersions}</p>
       : diff.isPending ? <p role="status">{w.changesLoading}</p>
       : diff.isError ? <div className="flex flex-wrap items-center gap-ui-field-x">
