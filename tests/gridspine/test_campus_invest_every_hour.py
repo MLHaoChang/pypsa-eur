@@ -734,3 +734,72 @@ def test_the_bays_follow_a_feeder_s_largest_current_at_an_hour_the_ranking_left_
     rated = cs.rate_campus(run, library=library)["switchgear"].set_index("bus")
     assert 951 * 1.2 < motors(rated.at["MV", "bays_note"]) < 951 * 1.2 / 0.9
     assert rated.at["MV", "bays"] == bought["units"] - 1
+
+
+def _bays_at_600_a(run, tmp_path, monkeypatch, peak_mw=12.0):
+    """
+    GK GridSpine's case. MOTORS at power factor 0.95 draws 10 MW at the hours
+    of the largest import and 18 MW at hour 7, when ELY is off; a 20 kV bay
+    carries 600 A and costs 30,000 EUR. 18 / 0.95 = 18.9 MVA is 547 A, above
+    600 A with the 20 % margin: MOTORS has two bays at hour 7 and one at the
+    others, where 10.2 / 0.95 = 10.7 MVA is 310 A, and so is the declared peak of
+    12 MW (383 A). The search is the real one.
+    """
+    from gridspine.static.campus_milp import select_assets_milp
+    from gridspine.templates.campus_assets import DEFAULT_PATH
+
+    monkeypatch.setattr(campus_joint, "select_assets_milp", select_assets_milp)
+
+    lib = yaml.safe_load(DEFAULT_PATH.read_text())
+    for entry in lib["switchgear"]:
+        if entry["id"].startswith("SG_20_"):
+            entry["i_rated_ka"] = {"value": 0.6, "source": "assumed"}
+            entry["capex_eur"] = {**entry["capex_eur"], "value": 30000.0}
+    library = tmp_path / "library.yaml"
+    library.write_text(yaml.safe_dump(lib, sort_keys=False))
+    spec = copy.deepcopy(SPEC)
+    spec["campus"]["units"]["MOTORS"] = _load(peak_mw, 0.95)
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec, sort_keys=False))
+    motors = [18 if h == 7 else p for h, p in enumerate(MOTORS)]
+    _write(run, motors=motors)
+    return library
+
+
+def test_the_joint_search_prices_the_bays_of_a_peak_current_outside_its_first_hours(
+    run, tmp_path, monkeypatch
+):
+    """E6-10. The hour of the peak joins the search's set, so the cost it confirms is the cost at every hour."""
+    library = _bays_at_600_a(run, tmp_path, monkeypatch)
+    least = cs.invest_campus(run, library=library)
+    out = _joint(run, library=library)
+    s = out["summary"]
+    units = out["investment"].set_index("need").at["switchgear MV", "units"]
+    assert units == least["investment"].set_index("need").at["switchgear MV", "units"]
+    assert (
+        "“MOTORS” has 2 bays"
+        in out["investment"].set_index("need").at["switchgear MV", "reason"]
+    )
+    # finished: the last round's own cost is the cost that stands (the test below), so it counted the two bays
+    assert s["finished"] and s["stop"] in ("converged", "delta_floor")
+
+
+def test_a_cost_that_the_search_saw_lower_than_it_stands_is_not_finished(
+    run, tmp_path, monkeypatch
+):
+    """Without the hour of the peak the search counts one bay too few: its result stays preliminary."""
+    library = _bays_at_600_a(run, tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        campus_joint, "_bay_hours", lambda full, chosen: [], raising=False
+    )
+    s = _joint(run, library=library)["summary"]
+    assert s["stop"] in ("converged", "delta_floor") and not s["finished"]
+
+
+def test_a_search_that_counted_the_same_bays_as_every_hour_is_finished(
+    run, tmp_path, monkeypatch
+):
+    """A declared peak of 30 MW gives MOTORS its two bays at every hour: the search's cost is the cost that stands."""
+    library = _bays_at_600_a(run, tmp_path, monkeypatch, peak_mw=30.0)
+    monkeypatch.setattr(campus_joint, "_bay_hours", lambda full, chosen: [])
+    s = _joint(run, library=library)["summary"]
+    assert s["stop"] in ("converged", "delta_floor") and s["finished"]
