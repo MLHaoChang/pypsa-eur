@@ -44,13 +44,15 @@ def test_a_period_with_less_load_and_fewer_gensets_is_proved_too():
     assert out["proofs"]["genset"]["period"] == 2030
     assert out["window"]["period"] == 2030
     assert out["window"]["first"].startswith("2030-01-01")
-    assert [(w["period"], w["verdict"]) for w in out["proofs"]["genset"]["other_windows"]] == [
-        (2040, "pass")
-    ]
+    assert [
+        (w["period"], w["verdict"]) for w in out["proofs"]["genset"]["other_windows"]
+    ] == [(2040, "pass")]
 
 
 def test_the_window_with_most_energy_above_what_runs_is_tried_as_well():
     """4 h, 10 MW in service: flat 9 MW holds more energy, 12, 5, 5, 5 MW needs more than the gensets give."""
     load = np.array([9.0] * 4 + [0.0] * 4 + [12.0, 5.0, 5.0, 5.0])
-    windows = dc_backup.period_windows(load, np.ones(load.size), 4.0, np.zeros(load.size), {0: 10.0})
+    windows = dc_backup.period_windows(
+        load, np.ones(load.size), 4.0, np.zeros(load.size), {0: 10.0}
+    )
     assert [w["start"] for w in windows] == [0, 8]

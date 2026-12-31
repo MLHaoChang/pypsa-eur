@@ -445,7 +445,9 @@ def period_windows(
             starts[int(at[s["start"]])] = {
                 **s,
                 "start": int(at[s["start"]]),
-                "energy_mwh": float((crit[at] * w[at])[s["start"] : s["start"] + k].sum()),
+                "energy_mwh": float(
+                    (crit[at] * w[at])[s["start"] : s["start"] + k].sum()
+                ),
             }
         out += [starts[i] for i in sorted(starts)]
     if not out:
@@ -1366,7 +1368,10 @@ def _in_service(n, island, redundancy, period, unit_mw):
 
     # What can run in the window's period: a retired genset is no spare.
     running = sum(
-        mw for mw, _g in genset_units_in_service(n, island, genset_units(n, island), period)
+        mw
+        for mw, _g in genset_units_in_service(
+            n, island, genset_units(n, island), period
+        )
     )
     return running, gensets_out(
         n, island, redundancy, period=period, new_unit_mw=unit_mw
@@ -1374,7 +1379,16 @@ def _in_service(n, island, redundancy, period, unit_mw):
 
 
 def _proof_in_every_period(
-    n, island, sizing, backup, critical, headline, *, candidate_mw=None, candidate_unit_mw=None, **kw
+    n,
+    island,
+    sizing,
+    backup,
+    critical,
+    headline,
+    *,
+    candidate_mw=None,
+    candidate_unit_mw=None,
+    **kw,
 ) -> dict[str, Any]:
     """``_proof`` on ``headline`` (the leg's window over all periods) and each
     of ``period_windows``; the worst is the result (a fail, then one that is
@@ -1410,7 +1424,9 @@ def _proof_in_every_period(
             candidate_unit_mw=candidate_unit_mw,
             **kw,
         )
-        proofs.append({**proof, "window": window, "period": _period_of(n, window["start"])})
+        proofs.append(
+            {**proof, "window": window, "period": _period_of(n, window["start"])}
+        )
     rank = {"fail": 2, "not_shown": 1, "pass": 0}
     worst = max(
         proofs,
@@ -1419,7 +1435,10 @@ def _proof_in_every_period(
     return {
         **worst,
         "other_windows": [
-            {k: r.get(k) for k in ("period", "window_first", "verdict", "window_unserved_mwh")}
+            {
+                k: r.get(k)
+                for k in ("period", "window_first", "verdict", "window_unserved_mwh")
+            }
             for r in proofs
             if r is not worst
         ],
@@ -1472,9 +1491,7 @@ def _proof(
     links = import_links(nn)
     fleet = fleet_mw(nn, isl)
     period = _period_of(nn, s)
-    running, out = _in_service(
-        nn, isl, sizing["redundancy"], period, candidate_unit_mw
-    )
+    running, out = _in_service(nn, isl, sizing["redundancy"], period, candidate_unit_mw)
     for g, mw in out.mw.items():
         left = genset_mw(nn, g) - mw
         if left <= 1e-9:  # a Generator of 0 MW does not pass the solve's validation
