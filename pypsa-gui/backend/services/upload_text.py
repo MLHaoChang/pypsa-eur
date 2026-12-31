@@ -68,12 +68,11 @@ def _plain(blob, notes):
 
 
 def _lines(text):
-    start = 0
-    for match in re.finditer(r"\r\n?|\n", text):
-        yield text[start : match.start()], None
-        start = match.end()
-    if start < len(text):
-        yield text[start:], None
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    _limit(text.count("\n") + (not text.endswith("\n")) > _MAX_LINES)
+    if text:
+        for line in text.removesuffix("\n").split("\n"):
+            yield line, None
 
 
 def _check_archive(archive):
@@ -321,13 +320,17 @@ def _read(blob, filename, start, part, budget, wanted=None, hits=0):
     _limit(len(blob) > _MAX_BYTES)
     notes = []
     word_notes = set()
+    check_controls = word
     try:
         if word:
             rows, encoding = _word(blob, word_notes), "utf-8"
         else:
             text, encoding = _plain(blob, notes)
             rows = _lines(text)
-        result = _collect(rows, start, part, budget, wanted, hits, notes)
+            check_controls = _CONTROLS.search(text) is not None
+        result = _collect(
+            rows, start, part, budget, wanted, hits, notes, check_controls
+        )
     except UploadTextError:
         raise
     except Exception:  # noqa: BLE001 - archive and decoder errors contain input data
@@ -340,14 +343,16 @@ def _read(blob, filename, start, part, budget, wanted=None, hits=0):
     )
 
 
-def _collect(rows, start, part, budget, wanted, hits, notes):
+def _collect(rows, start, part, budget, wanted, hits, notes, check_controls):
     lines = []
     n = controls = total = omitted = used = 0
     cursor = None
     for n, (text, where) in enumerate(rows, 1):
-        _limit(n > _MAX_LINES or len(text) > _MAX_LINE_CHARS)
-        text, count = _CONTROLS.subn("�", text)
-        controls += count
+        if n > _MAX_LINES or len(text) > _MAX_LINE_CHARS:
+            raise UploadTextError("too_large")
+        if check_controls:
+            text, count = _CONTROLS.subn("�", text)
+            controls += count
         if wanted is not None:
             if wanted in _normalize(text):
                 if len(lines) < hits:
@@ -357,17 +362,18 @@ def _collect(rows, start, part, budget, wanted, hits, notes):
                 else:
                     omitted += 1
             continue
-        parts = max(1, (len(text) + budget - 1) // budget)
+        parts = 1 if len(text) <= budget else (len(text) + budget - 1) // budget
         total += parts
-        _limit(total > _MAX_PARTS)
+        if total > _MAX_PARTS:
+            raise UploadTextError("too_large")
         if n < start:
+            continue
+        if cursor:
+            omitted += parts
             continue
         first = part if n == start else 1
         if first > parts:
             raise UploadTextError("invalid_input")
-        if cursor:
-            omitted += parts
-            continue
         for index in range(first, parts + 1):
             piece = text[(index - 1) * budget : index * budget]
             if used + len(piece) > budget or len(lines) >= _PAGE_ROWS:
