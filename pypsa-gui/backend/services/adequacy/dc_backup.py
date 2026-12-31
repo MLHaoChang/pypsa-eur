@@ -1430,8 +1430,14 @@ def _proof_in_every_period(
     proofs, late = [], []
     for i, window in enumerate(windows):
         if i and window["energy_mwh"] <= 0.0:
-            proof = {"verdict": "pass", "window_unserved_mwh": 0.0, "window_first": window.get("first")}
-            proofs.append({**proof, "window": window, "period": _period_of(n, window["start"])})
+            proof = {
+                "verdict": "pass",
+                "window_unserved_mwh": 0.0,
+                "window_first": window.get("first"),
+            }
+            proofs.append(
+                {**proof, "window": window, "period": _period_of(n, window["start"])}
+            )
             continue
         if i and time.monotonic() >= deadline:
             late.append(str(_period_of(n, window["start"])))
