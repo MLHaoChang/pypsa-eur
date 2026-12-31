@@ -48,7 +48,10 @@ def _meta(n) -> dict:
 
 
 def _own_columns(component) -> list[str]:
-    """`FIXED_COSTS` and the columns PyPSA doesn't know."""
+    """`FIXED_COSTS` and the columns PyPSA doesn't know. None of a sub-network's: PyPSA works them out itself, and one
+    holds the object."""
+    if component.name == "SubNetwork":
+        return []
     return [
         c
         for c in component.static.columns
@@ -102,7 +105,7 @@ def key(n, cfg, storage, **more) -> str | None:
                 c.static[sorted(x for x in _own_columns(c) if x not in FIXED_COSTS)]
             )
             for c in read.components
-            if len(c.static)
+            if len(c.static) and c.name != "SubNetwork"
         }
     except Exception:  # noqa: BLE001 - the solve itself says what it can't read
         logger.warning(
@@ -127,8 +130,12 @@ def key(n, cfg, storage, **more) -> str | None:
 class _Entry:
     network: object
     more: object
+    #: By component: the columns the solve wrote, and those it took off.
     wrote: dict
+    gone: dict
+    #: The same of ``n.meta``.
     notes: dict
+    notes_gone: set
     size: int
 
 
@@ -173,9 +180,21 @@ class Store:
         wrote = {
             c.name: [x for x in _own_columns(c) if written(c, x)] for c in n.components
         }
+        gone = {
+            c.name: was[c.name].columns.difference(_own_columns(c))
+            for c in n.components
+        }
         notes = {k: v for k, v in n.meta.items() if k not in meta or meta[k] != v}
         kept = _network_copy(n)
-        entry = _Entry(kept, more, wrote, copy.deepcopy(notes), _size(kept))
+        entry = _Entry(
+            kept,
+            more,
+            wrote,
+            gone,
+            copy.deepcopy(notes),
+            set(meta) - set(n.meta),
+            _size(kept),
+        )
         with self._lock:
             self._kept.pop(at, None)
             self._kept[at] = entry
@@ -206,9 +225,10 @@ class Store:
                 inplace=True,
             )
             for x in mine:
-                if x not in wrote:
+                if x not in wrote and x not in found.gone[c.name]:
                     c.static[x] = now.static[x].reindex(c.static.index)
-        net.meta = {**copy.deepcopy(dict(today.meta)), **copy.deepcopy(found.notes)}
+        kept = {k: v for k, v in today.meta.items() if k not in found.notes_gone}
+        net.meta = copy.deepcopy({**kept, **found.notes})
         return net, copy.deepcopy(found.more)
 
     def clear(self) -> None:

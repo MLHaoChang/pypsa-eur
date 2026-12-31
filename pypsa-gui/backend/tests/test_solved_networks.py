@@ -254,3 +254,25 @@ def test_the_rule_that_prices_worn_cells_solves_again_and_another_rate_does_not(
 
     assert key(replacement_rule="part_lifetimes") != key(replacement_rule="fixed")
     assert key(wacc=0.07) == key(wacc=0.1)
+
+
+def test_a_network_that_was_solved_before_has_the_same_key(tmp_path):
+    """A solve leaves its sub-networks behind, each with an object that no key can hold."""
+    n = _site()
+    before = S.key(n, SolverConfig(), tmp_path)
+    n.determine_network_topology()
+    assert (
+        len(n.sub_networks) and S.key(n, SolverConfig(), tmp_path) == before is not None
+    )
+
+
+def test_what_a_solve_took_off_stays_off():
+    store, n = S.Store(most=1), _site()
+    n.meta.update(ic_ppa={"price": 50.0}, stays=1)
+    n.generators["ppa_price"] = 50.0
+    today = n.copy()
+    was = store.before(n)
+    del n.meta["ic_ppa"], n.generators["ppa_price"]
+    store.put("at", n, was)
+    got, _ = store.get("at", today)
+    assert got.meta == {"stays": 1} and "ppa_price" not in got.generators
