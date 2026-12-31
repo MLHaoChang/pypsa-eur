@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Exercise the Library read endpoints on a small app with native access checks."""
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -28,6 +29,7 @@ def scenario(_auth_db, seeded_identity, second_identity, monkeypatch, tmp_path):
         for identity in (seeded_identity, second_identity)
     ]
     project_ids = [uuid4(), uuid4()]
+    now = datetime.now(UTC)
     with sessions() as db:
         for idx, pid in enumerate(project_ids):
             db.add(
@@ -37,6 +39,8 @@ def scenario(_auth_db, seeded_identity, second_identity, monkeypatch, tmp_path):
                     name=f"Example {idx}",
                     created_by=users[idx],
                     storage_path=f"site-{idx}",
+                    created_at=now,
+                    updated_at=now,
                 )
             )
         db.commit()
@@ -94,6 +98,7 @@ def scenario(_auth_db, seeded_identity, second_identity, monkeypatch, tmp_path):
         return entries[orgs.index(org_id)]
 
     monkeypatch.setattr(shelves, "load", load)
+    monkeypatch.setattr(library_shelves, "monotonic", lambda: 100)
     library_shelves._CACHE.clear()
     yield app_for(users[0]), app_for(users[1]), orgs, project_ids, load_calls, tmp_path
     library_shelves._CACHE.clear()
