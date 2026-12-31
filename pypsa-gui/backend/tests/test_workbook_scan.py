@@ -434,3 +434,29 @@ def test_full_hourly_series_requires_complete_readings_for_readiness(missing):
         assert "complete" in ready["why"]
     else:
         assert ready["args"] == {"unit": None, "only": ["Example load"]}
+
+
+@pytest.mark.parametrize(
+    "body, kind",
+    [
+        ("example unit,3.5\n", "component_not_found"),
+        ("Example unit,unknown\n", "no_applicable_value"),
+        ("Example unit,-3.5\n", "no_applicable_value"),
+        ("Example unit,3.5\nExample unit,4\n", "duplicate_entity"),
+    ],
+)
+def test_equipment_readiness_requires_an_exact_unique_name_and_native_value(body, kind):
+    report = first(("Name,Rated power [MW]\n" + body).encode(), "example.csv")
+    assert report["kind"] == "units" and report["component_class"] == "Generator"
+    assert report["columns"][1]["proposal"]["field"] == "p_nom"
+    assert report["ready_for"]["kind"] is None
+    assert {row["kind"] for row in report["unresolved_rows"]} == {kind}
+
+
+def test_ready_equipment_mapping_names_its_unresolved_rows():
+    report = first(
+        b"Name,Rated power [MW]\nExample unit,3.5\nexample unit,4\n", "example.csv"
+    )
+    assert report["ready_for"]["kind"] == "equipment_table"
+    assert report["unresolved_rows"] == [{"cell": "A3", "kind": "component_not_found"}]
+    assert report["unresolved_rows_omitted"] == 0
