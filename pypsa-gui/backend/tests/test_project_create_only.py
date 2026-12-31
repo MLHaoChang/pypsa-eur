@@ -1,33 +1,33 @@
-"""Create-only project saves use the same refusal before and during a race."""
+"""Blank project creation reserves its own name and leaves the open project alone."""
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
+import pypsa
 import pytest
-from fastapi import HTTPException
 
 from db.models import Project
+from routers import projects
 from services import project_registry, undo_service
 from services.auth_service import resolve_session_row
 from settings import get_settings
 from tests import test_viewer_role_gate as gate
 
 as_user = gate.as_user
-
-URL = "/api/projects/Example"
+URL = "/api/projects/from_template/blank"
 REFUSAL = {
     "error_kind": "project_exists",
     "message": "A project with this name already exists.",
 }
 
 
-def _save(client, **params):
-    return client.post(URL, params=params)
+def _blank(client, name, **kwargs):
+    return client.post(URL, params={"name": name}, **kwargs)
 
 
-def _project(session_local):
+def _project(session_local, name):
     with session_local() as db:
-        return db.query(Project).filter_by(name="Example").one()
+        return db.query(Project).filter_by(name=name).one()
 
 
 def _binding(session_local, client):
@@ -44,78 +44,91 @@ def _files(folder):
     }
 
 
-def test_free_name_and_unchanged_default_save(client, session_ctx, _auth_db):
-    _, session_local = _auth_db
-    ctx = session_ctx(client)
-    ctx.network.add("Bus", "Original")
-    response = _save(client, create_only=True)
+def _open_project(client, session_ctx, bound_ctx, session_local):
+    session_ctx(client).network.add("Bus", "Saved bus")
+    response = client.post("/api/projects/Original")
     assert response.status_code == 200, response.text
-    project = _project(session_local)
-    assert _binding(session_local, client) == project.id
-    folder = project_registry.project_dir(project)
-    before = _files(folder)
-    assert before
-
-    ctx.network.add("Bus", "Added by default save")
-    response = _save(client)
-    assert response.status_code == 200, response.text
-    assert _project(session_local).id == project.id
-    assert _binding(session_local, client) == project.id
-    assert _files(folder) != before
+    with bound_ctx(client) as ctx:
+        ctx.network.add("Bus", "Unsaved bus")
+        undo_service.push(b"", {})
+    return _project(session_local, "Original"), ctx
 
 
-@pytest.mark.parametrize("access", ["owner", "hidden", "viewer"])
-def test_taken_name_keeps_folder_binding_and_undo(
-    client, as_user, session_ctx, bound_ctx, _auth_db, seeded_identity, access
+def test_blank_create_persists_an_empty_network_then_switches_session(
+    client, session_ctx, bound_ctx, _auth_db
 ):
     _, session_local = _auth_db
-    session_ctx(client).network.add("Bus", "Saved")
-    saved = _save(client)
-    assert saved.status_code == 200, saved.text
-    project = _project(session_local)
-    folder = project_registry.project_dir(project)
-    before = _files(folder)
-    assert before
+    original, ctx = _open_project(client, session_ctx, bound_ctx, session_local)
+    before = _files(project_registry.project_dir(original))
+    undo = tuple(ctx.undo.stack)
 
-    owner = seeded_identity["user_id"]
-    requester = (
-        owner
-        if access == "owner"
-        else gate._member(session_local, seeded_identity["org_id"])
-    )
-    if access == "viewer":
-        gate._grant(session_local, project.id, requester, "viewer", by=owner)
-    draft = as_user(requester)
-    with bound_ctx(draft) as ctx:
-        ctx.network.add("Bus", "Draft")
-        undo_service.push(b"", {})
-    stack = tuple(ctx.undo.stack)
-    assert stack
-    assert _binding(session_local, draft) is None
+    response = _blank(client, "Blank Example")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["imported"] == "Blank Example"
+    assert data["summary"]["buses"] == data["summary"]["loads"] == 0
+    assert data["solver_config_issues"] == []
 
-    response = _save(draft, create_only=True, rebind=True)
-    assert _files(folder) == before
-    assert _project(session_local).id == project.id
-    assert _binding(session_local, draft) is None
-    assert session_ctx(draft) is ctx
-    assert tuple(ctx.undo.stack) == stack
-    if access == "viewer":
-        assert response.status_code == 403, response.text
-        return
-    assert response.status_code == 409, response.text
-    assert response.json()["detail"] == REFUSAL
+    blank = _project(session_local, "Blank Example")
+    path = project_registry.project_dir(blank)
+    network = pypsa.Network(path / "network.nc")
+    assert network.buses.empty and network.loads.empty
+    assert "template_id" not in projects._read_meta(path)
+    assert "blank" not in projects._TEMPLATE_DEFAULT_NAMES
+    assert _binding(session_local, client) == blank.id
+    blank_ctx = session_ctx(client)
+    assert blank_ctx is not ctx and blank_ctx.network.buses.empty
+    assert _files(project_registry.project_dir(original)) == before
+    assert list(ctx.network.buses.index) == ["Saved bus", "Unsaved bus"]
+    assert tuple(ctx.undo.stack) == undo
 
 
-def test_concurrent_creates_commit_one_project(
-    client, as_user, session_ctx, _auth_db, seeded_identity, monkeypatch
+def test_blank_refuses_params_and_an_empty_name_before_reserving(
+    client, session_ctx, bound_ctx, _auth_db
+):
+    _, session_local = _auth_db
+    original, ctx = _open_project(client, session_ctx, bound_ctx, session_local)
+    before = _files(project_registry.project_dir(original))
+    assert _blank(client, "Unused", json={}).status_code == 422
+    assert _blank(client, "   ").status_code == 422
+    with session_local() as db:
+        assert db.query(Project).count() == 1
+    assert _binding(session_local, client) == original.id
+    assert session_ctx(client) is ctx
+    assert _files(project_registry.project_dir(original)) == before
+
+
+def test_taken_name_and_id_alias_preserve_files_and_session(
+    client, session_ctx, bound_ctx, as_user, _auth_db, seeded_identity
+):
+    _, session_local = _auth_db
+    original, ctx = _open_project(client, session_ctx, bound_ctx, session_local)
+    before = _files(project_registry.project_dir(original))
+    undo = tuple(ctx.undo.stack)
+    hidden = as_user(gate._member(session_local, seeded_identity["org_id"]))
+    for requester, name in (
+        (client, original.name),
+        (client, str(original.id)),
+        (hidden, original.name),
+    ):
+        response = _blank(requester, name)
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"] == REFUSAL
+    with session_local() as db:
+        assert db.query(Project).count() == 1
+    assert _files(project_registry.project_dir(original)) == before
+    assert _binding(session_local, client) == original.id
+    assert _binding(session_local, hidden) is None
+    assert session_ctx(client) is ctx
+    assert tuple(ctx.undo.stack) == undo
+
+
+def test_two_blank_creates_share_the_database_name_rule(
+    client, as_user, _auth_db, seeded_identity, monkeypatch
 ):
     _, session_local = _auth_db
     other = as_user(seeded_identity["user_id"])
     clients = (client, other)
-    for index, tab in enumerate(clients):
-        session_ctx(tab).network.add("Bus", f"Draft {index}")
-
-    # Both requests reach the actual insert before either may create the row.
     barrier = Barrier(2, timeout=10)
     create_root = project_registry.create_root
 
@@ -125,10 +138,9 @@ def test_concurrent_creates_commit_one_project(
 
     monkeypatch.setattr(project_registry, "create_root", synchronized_create)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        responses = list(pool.map(lambda tab: _save(tab, create_only=True), clients))
-
+        responses = list(pool.map(lambda tab: _blank(tab, "Shared Blank"), clients))
     assert sorted(response.status_code for response in responses) == [200, 409]
-    project = _project(session_local)
+    project = _project(session_local, "Shared Blank")
     assert _files(project_registry.project_dir(project))
     for tab, response in zip(clients, responses, strict=True):
         if response.status_code == 200:
@@ -138,144 +150,41 @@ def test_concurrent_creates_commit_one_project(
             assert response.json()["detail"] == REFUSAL
 
 
-def test_create_only_solver_refusal_leaves_name_ready_for_retry(
-    client, session_ctx, _auth_db, monkeypatch
+def test_blank_write_failure_releases_only_its_files_and_keeps_open_project(
+    client, session_ctx, bound_ctx, _auth_db, seeded_identity, monkeypatch
 ):
-    from routers import simulation
-
     _, session_local = _auth_db
-    ctx = session_ctx(client)
-    ctx.network.add("Bus", "Draft")
-    with monkeypatch.context() as simulated:
-        simulated.setattr(simulation, "_solver_in_flight_ctx", lambda ctx: True)
-        simulated.setattr(project_registry, "create_root", _unexpected_reservation)
-        response = _save(client, create_only=True)
-    assert response.status_code == 409, response.text
-    assert response.json()["detail"]["error_kind"] == "solver_in_flight"
-    with session_local() as db:
-        assert db.query(Project).filter_by(name="Example").first() is None
-    assert _binding(session_local, client) is None
-    assert session_ctx(client) is ctx
+    original, ctx = _open_project(client, session_ctx, bound_ctx, session_local)
+    before = _files(project_registry.project_dir(original))
+    undo = tuple(ctx.undo.stack)
 
-    retry = _save(client, create_only=True)
-    assert retry.status_code == 200, retry.text
-
-
-def _unexpected_reservation(*args, **kwargs):
-    raise AssertionError("A preflight refusal must come before reserving a project")
-
-
-def test_create_only_expect_refusal_precedes_reservation(
-    client, session_ctx, monkeypatch
-):
-    session_ctx(client).network.add("Bus", "Draft")
-    assert client.post("/api/projects/Base").status_code == 200
-    with monkeypatch.context() as simulated:
-        simulated.setattr(project_registry, "create_root", _unexpected_reservation)
-        response = _save(client, create_only=True, expect="Different")
-    assert response.status_code == 409, response.text
-
-    retry = _save(client, create_only=True, expect="Base")
-    assert retry.status_code == 200, retry.text
-
-
-def test_create_only_export_failure_releases_only_its_reservation(
-    client, session_ctx, _auth_db, seeded_identity, monkeypatch
-):
-    from routers import projects
-
-    _, session_local = _auth_db
-    ctx = session_ctx(client)
-    ctx.network.add("Bus", "Draft")
     root = get_settings().projects_root
     if project_registry.use_org_segment():
         root = root / str(seeded_identity["org_id"])
-    name = "Archive Example"
-    url = f"/api/projects/{name}"
+    name = "Failed Blank"
     existing = root / name
     existing.mkdir(parents=True)
     existing.joinpath("note.txt").write_text("Existing files")
-
     attempted = []
-
-    def fail_export(_network, path):
-        attempted.append(path.parent)
-        path.write_bytes(b"partial save")
-        raise OSError("Simulated network write failure")
-
-    with monkeypatch.context() as simulated:
-        simulated.setattr(
-            projects.PyPSAService, "export_network_to_netcdf", fail_export
-        )
-        with pytest.raises(OSError, match="Simulated network write failure"):
-            client.post(url, params={"create_only": True})
-    assert attempted and not attempted[0].exists()
-    assert _files(existing) == {"note.txt": b"Existing files"}
-    with session_local() as db:
-        assert db.query(Project).filter_by(name=name).first() is None
-    assert _binding(session_local, client) is None
-    assert session_ctx(client) is ctx
-
-    retry = client.post(url, params={"create_only": True})
-    assert retry.status_code == 200, retry.text
-    assert _files(existing) == {"note.txt": b"Existing files"}
-
-
-@pytest.mark.parametrize("problem", ["io", "refusal"])
-def test_create_only_failure_after_binding_keeps_project_for_ordinary_retry(
-    client, session_ctx, _auth_db, monkeypatch, problem
-):
-    from routers import projects
-
-    _, session_local = _auth_db
-    ctx = session_ctx(client)
-    ctx.network.add("Bus", "Draft")
 
     def fail_metadata(folder, *_args, **_kwargs):
         assert folder.joinpath("network.nc").is_file()
-        if problem == "refusal":
-            raise HTTPException(
-                409, {"error_kind": "report_busy", "message": "Retry later."}
-            )
-        raise OSError("Cannot write " + str(folder))
+        attempted.append(folder)
+        raise OSError("Simulated blank metadata write failure")
 
     with monkeypatch.context() as simulated:
         simulated.setattr(projects, "_write_meta", fail_metadata)
-        response = _save(client, create_only=True)
-
-    project = _project(session_local)
-    detail = response.json()["detail"]
-    assert detail["created"] is True
-    assert detail["project_id"] == str(project.id)
-    assert str(project_registry.project_dir(project)) not in response.text
-    if problem == "refusal":
-        assert response.status_code == 409
-        assert detail["error_kind"] == "report_busy"
-        assert detail["message"] == "Retry later."
-    else:
-        assert response.status_code == 500
-        assert detail["error_kind"] == "project_save_incomplete"
-    assert _binding(session_local, client) == project.id
-    assert session_ctx(client) is ctx
-    assert project_registry.project_dir(project).joinpath("network.nc").is_file()
-
-    retry = _save(client)
-    assert retry.status_code == 200, retry.text
-    assert _project(session_local).id == project.id
-
-
-def test_project_id_cannot_be_used_as_a_new_project_name(client, session_ctx, _auth_db):
-    _, session_local = _auth_db
-    session_ctx(client).network.add("Bus", "Draft")
-    assert _save(client, create_only=True).status_code == 200
-    project = _project(session_local)
-    folder = project_registry.project_dir(project)
-    before = _files(folder)
-
-    response = client.post(f"/api/projects/{project.id}", params={"create_only": True})
-    assert response.status_code == 409, response.text
-    assert response.json()["detail"] == REFUSAL
+        with pytest.raises(OSError, match="Simulated blank metadata write failure"):
+            _blank(client, name)
+    assert attempted and not attempted[0].exists()
+    assert _files(existing) == {"note.txt": b"Existing files"}
     with session_local() as db:
-        assert db.query(Project).filter_by(name=str(project.id)).first() is None
-    assert _files(folder) == before
-    assert _binding(session_local, client) == project.id
+        assert db.query(Project).count() == 1
+    assert _files(project_registry.project_dir(original)) == before
+    assert _binding(session_local, client) == original.id
+    assert session_ctx(client) is ctx
+    assert tuple(ctx.undo.stack) == undo
+
+    retry = _blank(client, name)
+    assert retry.status_code == 200, retry.text
+    assert _files(existing) == {"note.txt": b"Existing files"}
