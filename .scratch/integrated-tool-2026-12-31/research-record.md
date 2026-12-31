@@ -22,4 +22,4 @@ How it works:
 | R10 | Load curves nobody publishes openly: port, European hospital, desalination, electrolyser, ammonia, concentrator | open | none found in R5 | these templates get a curve built from working hours, marked assumed; the user is asked to upload |
 | R11 | JRC datasets (technology costs, industry demand, load profiles) | open | read after 4 January, when the sites are back | tasks 76 and 77 |
 | R12 | Gaps of R4: price of transformers and switchgear, chargers for heavy trucks, shore power, power price outlooks, BCG, RMI, Hydrogen Europe, Getting to Zero | researcher src-gaps | running | tasks 76 and 77 |
-| R13 | CSIRO GenCost 2025-26 (uploaded by the owner): batteries, gas and hydrogen engines to 2055 | researcher src-outlooks | running | check of the decided values, paths over the years |
+| R13 | CSIRO GenCost 2025-26 (uploaded by the owner): batteries, gas and hydrogen engines to 2055 | researcher src-outlooks | done: supports battery 4 h, higher for battery 2 h and gas engine, lower for the electrolyser; decided values stay | check of the decided values, paths over the years |
