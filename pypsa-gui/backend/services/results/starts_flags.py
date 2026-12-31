@@ -2,8 +2,8 @@
 December 2026): how far the solver's precision reaches, and which plant the site as it stands cannot run, and why.
 
 The two costs the case compares come from two solves, each stopped within a gap of the best plan. The gaps, added
-and in EUR, say about how far the NPV could move; "about", since the NPV also counts price growth, its own rate and
-tax."""
+and in EUR over the years the case counts, say about how far the NPV could move; "about", since the NPV also counts
+price growth, its own rate and tax."""
 
 from __future__ import annotations
 
@@ -96,8 +96,28 @@ def reach(said) -> float | None:
     return None
 
 
-def flags(n, baseline) -> list[str]:
-    """The flags of a case whose site has process units; none for any other case, or without a solved comparison."""
+def _modelled_years(n) -> float:
+    """The years the plan's cost covers: a plan in periods covers their years, any other its hours."""
+    if isinstance(n.snapshots, pd.MultiIndex):
+        return float(n.investment_period_weightings["years"].sum())
+    return float(n.snapshot_weightings["objective"].sum()) / 8760.0
+
+
+def _gap_over(n, years: float | None) -> float | None:
+    """The gap of the plan on ``n`` in EUR, over the ``years`` the case counts: the plan's cost covers the years it
+    models, and each further year can be off by as much again. Not discounted, so it errs on the wide side."""
+    eur = real_starts.gap_eur(n)
+    if eur is None or years is None:
+        return eur
+    modelled = _modelled_years(n)
+    if not (math.isfinite(modelled) and modelled > 0):
+        return None
+    return eur * max(1.0, float(years) / modelled)
+
+
+def flags(n, baseline, years: float | None = None) -> list[str]:
+    """The flags of a case whose site has process units; none for any other case, or without a solved comparison.
+    ``years``: how many years the case counts (`analysis_years`)."""
     if baseline is None or not len(process_uc.process_committable(n)):
         return []
     if real_starts.is_relaxed(n):
@@ -106,6 +126,6 @@ def flags(n, baseline) -> list[str]:
             *check_flags(baseline.starts_check),
             *idle_flags(baseline.network, n),
         ]
-    gaps = [real_starts.gap_eur(n), real_starts.gap_eur(baseline.network)]
+    gaps = [_gap_over(n, years), _gap_over(baseline.network, years)]
     said = [PRECISION_UNKNOWN] if None in gaps else [f"{PRECISION}:{sum(gaps):.0f}"]
     return said + idle_flags(baseline.network, n)

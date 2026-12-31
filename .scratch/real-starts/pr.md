@@ -116,6 +116,12 @@ The engine gatekeeper's three asks:
 2. **Held reserves.** With the reserves held, the plan first asks for real starts only, with the reserves and then without them, and falls back to the plan without real starts only when both find none. Each of these solves takes its limit from the time the run has left. Test: the site of `test_held_reserves.py` with a process unit. Not changed: a solve with the reserves that stops at its time limit is not tried again without them; the reserves are let go only where the solver proves that no plan exists, as before.
 3. `test_mip_price_readers.py`: master's `solver/unsolved_hours.py` is on the list of files that show no price.
 
+The second pass's five asks:
+
+1. A finished plan for which the solver reports no gap counts as the gap that was asked of that solve (`real_starts.reached_gap` reads the record's own options), not as 0.1 %; where that can't be read, the ranking stays open. A plan stopped at an unknown distance has no applied gap (`solve_validity.applied_gap`).
+2. The precision of the NPV counts every year of the case: each solve's gap in EUR is scaled by the case's years over the years the plan models (`starts_flags.flags`, not discounted, so it errs on the wide side). The figures in the table below grow with it.
+3. to 5. Tests: the comparison site's own gap, the record's gap when written and when read, and the rounding of the fixed on/off values.
+
 Session: session_01G7qCumW1EjKMH9VUN6b8zK
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
