@@ -62,44 +62,53 @@ def _field(point: Any, name: str, default: Any = None) -> Any:
     return getattr(point, name, default)
 
 
+def _finite_number(value: Any, label: str, year: int | None = None) -> float:
+    where = f" for {year}" if year is not None else ""
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise PricePathError(f"{label}{where} must be finite")
+    try:
+        result = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise PricePathError(f"{label}{where} must be finite") from None
+    if not math.isfinite(result):
+        raise PricePathError(f"{label}{where} must be finite")
+    return result
+
+
+def _validate_case(case: str) -> None:
+    if case not in ("low", "middle", "high"):
+        raise PricePathError(f"unknown price case {case!r}; use low, middle or high")
+
+
 def check_path(path: Iterable[Any]) -> tuple[YearPrice, ...]:
     """Validate and return an immutable, sorted copy of a path."""
     try:
-        points = tuple(
-            YearPrice(
-                _field(p, "year"),
-                _field(p, "value"),
-                _field(p, "kind"),
-                tuple(_field(p, "sources", ())),
-                tuple(_field(p, "assumptions", ())),
-                _field(p, "low"),
-                _field(p, "high"),
-            )
-            for p in path
-        )
-    except (TypeError, AttributeError) as exc:
-        raise PricePathError(
-            "price path points must provide year, value, kind, sources and assumptions"
-        ) from exc
-    if not points:
+        raw_points = tuple(path)
+    except TypeError as exc:
+        raise PricePathError("price path must be iterable") from exc
+    if not raw_points:
         raise PricePathError("price path is empty; provide at least one year")
-    for point in points:
-        if isinstance(point.year, bool) or not isinstance(point.year, int):
-            raise PricePathError(f"price path year {point.year!r} must be a whole year")
+    points = []
+    for raw in raw_points:
         try:
-            finite = math.isfinite(point.value)
-        except (TypeError, ValueError):
-            finite = False
-        if not finite:
-            raise PricePathError(f"price value for {point.year} must be finite")
-        for label, value in (("low", point.low), ("high", point.high)):
-            if value is not None and (
-                isinstance(value, bool)
-                or not isinstance(value, Real)
-                or not math.isfinite(value)
-            ):
-                raise PricePathError(f"{label} price for {point.year} must be finite")
-    points = tuple(sorted(points, key=lambda p: p.year))
+            year = _field(raw, "year")
+            kind = _field(raw, "kind")
+            sources = tuple(_field(raw, "sources", ()))
+            assumptions = tuple(_field(raw, "assumptions", ()))
+            value = _field(raw, "value")
+            low = _field(raw, "low")
+            high = _field(raw, "high")
+        except (TypeError, AttributeError) as exc:
+            raise PricePathError(
+                "price path points must provide year, value, kind, sources and assumptions"
+            ) from exc
+        if isinstance(year, bool) or not isinstance(year, int):
+            raise PricePathError(f"price path year {year!r} must be a whole year")
+        value = _finite_number(value, "price value", year)
+        low = None if low is None else _finite_number(low, "low price", year)
+        high = None if high is None else _finite_number(high, "high price", year)
+        points.append(YearPrice(year, value, kind, sources, assumptions, low, high))
+    points = tuple(sorted(points, key=lambda point: point.year))
     for previous, current in zip(points, points[1:]):
         if current.year == previous.year:
             raise PricePathError(f"price path contains year {current.year} twice")
@@ -111,8 +120,6 @@ def check_path(path: Iterable[Any]) -> tuple[YearPrice, ...]:
 
 
 def _case_value(point: YearPrice, case: str) -> tuple[float, bool]:
-    if case not in ("low", "middle", "high"):
-        raise PricePathError(f"unknown price case {case!r}; use low, middle or high")
     value = getattr(point, case) if case != "middle" else None
     if case == "middle":
         return float(point.value), False
@@ -121,18 +128,15 @@ def _case_value(point: YearPrice, case: str) -> tuple[float, bool]:
     return float(value), False
 
 
-def in_year(path: Iterable[Any], year: int, case: str = "middle") -> Reading:
-    points = check_path(path)
+def _in_validated_year(points: tuple[YearPrice, ...], year: int, case: str) -> Reading:
     if isinstance(year, bool) or not isinstance(year, int):
         raise PricePathError(f"requested year {year!r} must be a whole year")
-    if case not in ("low", "middle", "high"):
-        raise PricePathError(f"unknown price case {case!r}; use low, middle or high")
+    _validate_case(case)
     if year < points[0].year:
         raise PricePathError(
             f"requested year {year} is before the first path year {points[0].year}"
         )
     point = next((p for p in points if p.year >= year), points[-1])
-    # A gap is invalid even if the requested year itself is populated: no implicit joining.
     value, missing = _case_value(point, case)
     return Reading(
         value,
@@ -144,6 +148,10 @@ def in_year(path: Iterable[Any], year: int, case: str = "middle") -> Reading:
         missing,
         year,
     )
+
+
+def in_year(path: Iterable[Any], year: int, case: str = "middle") -> Reading:
+    return _in_validated_year(check_path(path), year, case)
 
 
 def over_period(
@@ -158,9 +166,24 @@ def over_period(
         raise PricePathError(
             f"period starts in {start}, before the first path year {points[0].year}"
         )
-    readings = tuple(in_year(points, y, case) for y in range(start, start + years))
+    _validate_case(case)
+    readings = tuple(
+        _in_validated_year(points, y, case) for y in range(start, start + years)
+    )
+    try:
+        mean = math.fsum(reading.value for reading in readings) / years
+    except OverflowError:
+        scale = max(abs(reading.value) for reading in readings)
+        try:
+            mean = scale * math.fsum(
+                (reading.value / scale) / years for reading in readings
+            )
+        except OverflowError:
+            raise PricePathError("period mean must be finite") from None
+    if not math.isfinite(mean):
+        raise PricePathError("period mean must be finite")
     return PeriodReading(
-        sum(r.value for r in readings) / years,
+        mean,
         readings,
         tuple(r.requested_year for r in readings if r.held),
         tuple(r.requested_year for r in readings if r.missing_case),
@@ -170,14 +193,9 @@ def over_period(
 def effective(
     path: Iterable[Any], year: int, typed: Real | None, case: str = "middle"
 ) -> EffectiveReading:
+    _validate_case(case)
     if typed is not None:
-        if (
-            isinstance(typed, bool)
-            or not isinstance(typed, Real)
-            or not math.isfinite(typed)
-        ):
-            raise PricePathError("typed price must be a finite number or None")
-        return EffectiveReading(float(typed), "typed", None)
+        return EffectiveReading(_finite_number(typed, "typed price"), "typed", None)
     reading = in_year(path, year, case)
     return EffectiveReading(reading.value, "path", reading)
 
@@ -193,18 +211,13 @@ def fingerprint(
 ) -> str:
     """Return a stable digest of all inputs that determine a displayed price."""
     points = check_path(path)
-    if case not in ("low", "middle", "high"):
-        raise PricePathError(f"unknown price case {case!r}; use low, middle or high")
+    _validate_case(case)
     if not isinstance(currency, str) or not currency.strip():
         raise PricePathError("currency must be a non-empty string")
     if isinstance(money_year, bool) or not isinstance(money_year, int):
         raise PricePathError("money year must be a whole year")
-    if typed is not None and (
-        isinstance(typed, bool)
-        or not isinstance(typed, Real)
-        or not math.isfinite(typed)
-    ):
-        raise PricePathError("typed price must be a finite number or None")
+    if typed is not None:
+        typed = _finite_number(typed, "typed price")
     payload = {
         "path_id": path_id,
         "version": version,
