@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, expect, describe, it, vi } from 'vitest'
 import type { DataTableProps } from '../../../ui/contracts'
-import type { Entry, Hit, Shelves } from '../api'
+import { libraryKeys, shelvesApi, type Entry, type Hit, type Shelves } from '../api'
+import client from '../../../api/client'
 import { LibraryHome } from './LibraryHome'
 import { Shelf, type LibraryParts } from '../shelf/Shelf'
 import { useLibraryStore, safeReturnPath } from '../libraryStore'
@@ -47,6 +48,8 @@ const hits: Hit[] = entries.map((entry, i) => ({ entry, score: 100 - i, why: ['E
 const targets = { newer: vi.fn(), quality: vi.fn(), add: vi.fn() }
 const project = { id: 'p', fits: { first: 'no', third: 'yes' } as const }
 
+const shelfIds = ['equipment', 'prices', 'series', 'rules'] as const
+
 function mount({ initial = '/library', openProject = project, read = vi.fn().mockResolvedValue(data),
   search = vi.fn().mockResolvedValue({ hits }), onCompare = vi.fn(), viewer = false }:
   { initial?: string; openProject?: typeof project | null; read?: () => Promise<Shelves>;
@@ -61,13 +64,14 @@ function mount({ initial = '/library', openProject = project, read = vi.fn().moc
     const location = useLocation()
     const navigate = useNavigate()
     const onOpenEntry = (id: string) => navigate(`/entry/${id}`)
+    const shelf = location.pathname.split('/').pop() as typeof shelfIds[number]
     return (
       <>
         <output aria-label="Address">{location.pathname}{location.search}</output>
         <Routes>
           <Route path="/library" element={<LibraryHome {...contexts} onOpenEntry={onOpenEntry}
             onOpenShelf={shelf => navigate(`/library/${shelf}`)} search={search} targets={targets} />} />
-          <Route path="/library/equipment" element={<Shelf {...contexts} shelf="equipment" onOpenEntry={onOpenEntry}
+          <Route path="/library/:shelf" element={<Shelf {...contexts} shelf={shelf} onOpenEntry={onOpenEntry}
             onNavigate={navigate} unit={new URLSearchParams(location.search).has('from')
               ? { name: 'Example unit', kind: 'Transformer' } : undefined} />} />
           <Route path="/entry/:id" element={<button onClick={() => navigate(-1)}>Back</button>} />
@@ -137,6 +141,21 @@ describe('Library home and search', () => {
     expect(guided().getByText('Fit not known')).toBeTruthy()
   })
 
+
+  it('shows loading and search-specific failure, then retries without losing the search', async () => {
+    let reject!: (error: Error) => void
+    const search = vi.fn()
+      .mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+      .mockResolvedValueOnce({ hits })
+    const { user } = mount({ initial: '/library?q=example', search })
+    expect(await screen.findByText('Reading the library…')).toBeTruthy()
+    reject(new Error('Example read failure'))
+    expect(await screen.findByText('The library search could not be read.')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('3 shown, best first')).toBeTruthy()
+    expect(screen.getByLabelText('Address').textContent).toBe('/library?q=example')
+  })
+
   it('retries a failed shelves read and distinguishes empty search', async () => {
     const read = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(data)
     const { user } = mount({ read, search: vi.fn().mockResolvedValue({ hits: [] }) })
@@ -179,6 +198,17 @@ describe('Library shelf', () => {
     expect(guided().getByRole('button', { name: 'Example first' })).toBeTruthy()
   })
 
+
+  it('separates an unreadable shelf from a truly empty shelf', async () => {
+    const read = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(data)
+    const { user } = mount({ initial: '/library/rules', read })
+    expect(await screen.findByText('The library could not be read.')).toBeTruthy()
+    expect(screen.queryByText('No entries in this shelf yet.')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('No entries in this shelf yet.')).toBeTruthy()
+    expect(screen.getByText('2 entries could not be read.')).toBeTruthy()
+  })
+
   it('uses the unit kind and returns to the named unit in this app', async () => {
     const { user } = mount({ initial: '/library/equipment?from=%2Fproject%2Fnumber' })
     expect(await screen.findByText('For: Example unit')).toBeTruthy()
@@ -198,4 +228,20 @@ describe('Library shelf', () => {
     await user.click(await screen.findByRole('button', { name: 'Back to the library' }))
     expect(screen.getByLabelText('Address').textContent).toBe('/library')
   })
+})
+
+it('uses the shipped client and does not add a fit parameter to the search route', async () => {
+  const get = vi.spyOn(client, 'get').mockResolvedValue({ data })
+  try {
+    const signal = new AbortController().signal
+    expect(await shelvesApi.read(signal)).toEqual(data)
+    expect(get).toHaveBeenNthCalledWith(1, '/library/shelves', { signal, skipErrorToast: true })
+    await shelvesApi.search('a & b', signal)
+    expect(get).toHaveBeenNthCalledWith(2, '/library/shelves/search', {
+      params: { q: 'a & b' }, signal, skipErrorToast: true,
+    })
+    expect(libraryKeys.search('a', 'p', true)).not.toEqual(libraryKeys.search('a', 'p', false))
+  } finally {
+    get.mockRestore()
+  }
 })
