@@ -20,7 +20,7 @@ vi.mock('../api/campusElectrical', async () => {
 })
 const proj = vi.hoisted(() => ({ list: vi.fn(), updateSettings: vi.fn() }))
 vi.mock('../api/projects', () => ({ projectsApi: proj }))
-const net = vi.hoisted(() => ({ getBuses: vi.fn(), getLoads: vi.fn(), getLinks: vi.fn() }))
+const net = vi.hoisted(() => ({ getInvestmentPeriods: vi.fn(), getBuses: vi.fn(), getLoads: vi.fn(), getLinks: vi.fn() }))
 vi.mock('../api/network', () => ({ networkApi: net }))
 const ui = vi.hoisted(() => ({ setSlidePanel: vi.fn(), requestGridCodeScroll: vi.fn() }))
 vi.mock('../store/uiStore', () => ({ useUIStore: (sel: (s: typeof ui) => unknown) => sel(ui) }))
@@ -87,6 +87,7 @@ async function runWith(user: ReturnType<typeof userEvent.setup>, rows: IntentRow
 afterEach(() => { cleanup(); Object.values(api).forEach(m => m.mockReset()); Object.values(proj).forEach(m => m.mockReset())
   Object.values(net).forEach(m => m.mockReset()); })
 beforeEach(() => {
+  net.getInvestmentPeriods.mockResolvedValue({ periods: [], weightings: [] })
   net.getBuses.mockResolvedValue([]); net.getLoads.mockResolvedValue([])
   net.getLinks.mockResolvedValue([{ name: 'poc', bus0: 'grid', bus1: 'hub', p_min_pu: 0 }])
   api.defaults.mockResolvedValue(HELD_NONE)
@@ -102,6 +103,21 @@ describe('IntentComparisonSection', () => {
     expect(api.start.mock.calls[0][1].grid_code).toBe('eu_rfg_dcc_ce')
     expect(screen.getByTestId('intent-row-C')).toBeTruthy()
     expect(screen.getByTestId('intent-basis').textContent).toContain('UC/MIP')
+  })
+
+  it.each([
+    { periods: [2030, 2040], label: 'Total cost over all stages (€)', basis: 'capital and operating costs weighted across all stages' },
+    { periods: [], label: 'Total cost (€ per year)', basis: 'capex plus yearly opex' },
+    { periods: null, label: 'Total cost (€)', basis: 'capital and operating costs' },
+  ])('labels the total cost as $label and explains the cost in the tooltip', async ({ periods, label, basis }) => {
+    stored()
+    if (periods) net.getInvestmentPeriods.mockResolvedValue({ periods, weightings: [] })
+    else net.getInvestmentPeriods.mockRejectedValue(new Error('Periods unavailable'))
+    api.get.mockResolvedValue(job([row('A'), row('B')]))
+    renderIt()
+    const heading = await screen.findByText(label)
+    expect(heading.title).toBe(`LP total: ${basis}, not capex alone`)
+    expect(screen.getByTestId('intent-basis').textContent).toContain(`LP total (${basis})`)
   })
 
   it('disables Compare with a visible reason under two intents', async () => {
