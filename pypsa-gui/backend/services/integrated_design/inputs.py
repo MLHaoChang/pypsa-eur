@@ -564,6 +564,12 @@ def take(ctx, project_dir, into) -> Taken:
         ctx.mutation_lock.release()
 
 
+def was_busy(found: Now) -> bool:
+    """Whether a change or another read kept ``now`` from reading the project, which is open."""
+    own = (OUTAGE_INPUTS, SOLVED_SIZES, SETTINGS, SOLVE_RULES)
+    return found.network.note == study_chain.BUSY or all(found.pins[x] is None for x in own)  # fmt: skip
+
+
 def now(project_dir, ctx=None) -> Now:
     """The project as it is, for ``store.read``. ``ctx`` is its open context, None when it is not open. It never waits:
     while a change is in flight, what the network holds is not known."""

@@ -1026,7 +1026,11 @@ class PartRun(_PocketRun):
                 deficit = last(kept & (back_top > 0.0), deficit)
             return deficit
 
-        return _served(deficit, split, once), total
+        rest = _served(deficit, split, once)
+        # What a pocket still draws or could send, for a count of interruptions.
+        self.give_left = list(give[:-1])
+        self.ways_left = [np.zeros(deficit.shape) for _ in self.pockets]
+        return rest, total
 
     def _drawn_over(self, k: int, j) -> float | None:
         """The share of a MW that reaches part ``j`` of pocket ``k`` from where

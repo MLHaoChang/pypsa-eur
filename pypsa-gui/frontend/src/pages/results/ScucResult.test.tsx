@@ -171,7 +171,7 @@ describe('Cover the loss of a unit card', () => {
     expect(text(await screen.findByTestId('scuc-losses'))).toBe('One module of Engines')
     expect(text(screen.getByTestId('scuc-modules'))).toContain('not the loss of the whole unit at once.')
     expect(text(screen.getByTestId('scuc-modules'))).toContain('but not in a fuel cell or turbine built as a link.')
-    expect(text(screen.getByTestId('scuc-modules'))).toContain('and the plan can cost noticeably more.')
+    expect(text(screen.getByTestId('scuc-modules'))).not.toContain('cost')
     cleanup()
     api.get.mockResolvedValue(payload())
     renderIt()

@@ -320,7 +320,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     # Issue 34: the reserve, the cover and the renewable target read electric buses by a fixed list of names.
     "reserve_buses": (1, operating_reserve.reserve_changed),
     # Issue 33: the response of a plant of modules counted the whole plant for each module that runs.
-    "module_response": (1, scuc.module_response),
+    "module_response": (2, scuc.module_response),
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),

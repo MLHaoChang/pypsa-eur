@@ -483,7 +483,7 @@ class Run:
         now = np.zeros_like(here)
         for k, mine in enumerate(self.of_pocket):
             if mine.size:
-                lacks = self.pockets.lacks(k, h) + (mw * here)[mine].sum(axis=0)
+                lacks = self.pockets.must_give(k, h) + (mw * here)[mine].sum(axis=0)
                 self._cover(mine, lacks, h, here, now, call)
         less = [(mw * here)[mine].sum(axis=0) for mine in self.of_part]
         of_sections = [(mw * here)[mine].sum(axis=0) for mine in self.of_section]

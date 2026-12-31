@@ -5,6 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from services.adequacy import outage_frequency
 from services.adequacy.copt import CoptUnit
 from services.adequacy.lossy_run import LossyPart
 from services.adequacy.mc import MCInputs, StorageSpec, _simulate_blocks
@@ -332,3 +333,48 @@ def test_a_must_stay_on_section_over_several_parts(feeders, step):
         several += len(sec) > 1
         short += least > 1e-6
     assert several > 30 and 20 < short
+
+
+# ── how often the load is interrupted (issue 04) ────────────────────────────
+
+
+@pytest.mark.parametrize("step", [None, 1.0])
+@pytest.mark.parametrize(
+    "feeder, hub, hours, last, first",
+    [
+        # Cut off for four hours: the battery inside lasts for two, then all of the section is short.
+        ([30, 30, 0, 0, 0, 0], [30, 30, 30, 30, 30, 30], 2, 1, 1),
+        # The hub has 8 MW of 10 / 0.95 for two hours: 4 MW of other load can go first.
+        ([30, 30, 30, 30, 30, 30], [30, 30, 8, 8, 30, 30], 2, 0, 1),
+        # It has 3: less than the critical 6 MW.
+        ([30, 30, 30, 30, 30, 30], [30, 30, 3, 3, 30, 30], 2, 1, 1),
+    ],
+)
+def test_interruptions_of_a_section_behind_a_feeder_with_losses(feeder, hub, hours, last, first, step):  # fmt: skip
+    from services.adequacy.mc import PocketSpec, with_pockets
+
+    alone = min(feeder) == 0
+    stores = [_store("ups", 10.0, 20.0)] if alone else []
+    supply = replace(_unit("hub", 30.0), profile=np.array(hub) / 30.0)
+    x = _inputs(10.0, units=[supply], inside=["ups"], stores=stores, step_h=step)
+    x = replace(
+        x, weights=np.full(H, 8760.0 / H),
+        parts=(replace(x.parts[0], buses=frozenset({"it"})),),
+    )  # fmt: skip
+    mw = np.array(feeder, dtype=float)
+    pocket = PocketSpec(
+        name="ward", feeders=(("feeder", 0.0, 1.0),), load=np.full(H, 10.0), buses=("it",),
+        stores=("ups",) if alone else (), feeder_mw=(mw,), back_mw=(np.zeros(H),),
+    )  # fmt: skip
+    critical = outage_frequency.CriticalLoad(
+        np.zeros(H), np.zeros(H), {"ward": np.full(H, 6.0)}, {"ward": np.full(H, 4.0)}
+    )
+    got = outage_frequency.interruptions(
+        with_pockets(x, (pocket,)), draws=3, seed=1, critical=critical
+    )
+    year, often = got["by_period"]["ALL"], 8760.0 / H
+    assert year["all_load"]["per_year"] == pytest.approx(often)
+    assert year["all_load"]["hours_per_year"] == pytest.approx(hours * often)
+    assert year["critical_cut_last"]["per_year"] == pytest.approx(last * often)
+    assert year["critical_cut_first"]["per_year"] == pytest.approx(first * often)
+    assert outage_frequency.LOSSES_NOT_IN_IT in got["notes"]

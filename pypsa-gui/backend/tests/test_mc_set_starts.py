@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from services.adequacy import joint_unit_failures as juf
-from services.adequacy import mc, starts
+from services.adequacy import mc, outage_frequency, run_up, starts
 from services.adequacy.copt import CoptUnit
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec, simulate
 
@@ -499,3 +499,48 @@ def test_a_cut_off_section_does_not_stand_in_for_sets_of_the_site(feeder, chance
     )  # fmt: skip
     lole, _ = simulate(replace(site, pockets=(pocket,)), draws=20000, seed=1)
     _near(lole, 1 - 0.7**2 if chance else 0.3**2)
+
+
+# ── how often the load is interrupted (issue 04) ────────────────────────────
+
+
+@pytest.mark.parametrize("mttr", [1.0, 30.0])
+def test_every_call_without_a_start_is_an_interruption(mttr):
+    """One hour a day: the load is off in between, however long the repair takes."""
+    site = _site([_set("a", mttr=mttr)], _evening(365), 0.1)
+    got = outage_frequency.interruptions(site, draws=400, seed=1)
+    year = got["by_period"]["ALL"]["all_load"]
+    # Counted in a run of its own, with the year before it; the hours are those of the study.
+    alone = mc.mc_adequacy(site, draws=400, max_draws=400, seed=1, cov_target=-1.0)
+    assert year["hours_per_year"] == alone["lole_hours"]
+    assert year["per_year"] == pytest.approx(alone["lole_hours"], rel=0.02)
+    assert outage_frequency.STARTS_NOT_IN_IT in got["notes"]
+
+
+def test_a_repair_that_goes_on_is_one_interruption():
+    """Called at hour 5 and needed from then on: a second start that fails begins nothing new."""
+    load = np.where(np.arange(8760) >= 5, 10.0, 0.0)
+    site = _site([_set("a", mttr=20.0)], load, 0.3)
+    year = outage_frequency.interruptions(site, draws=4000, seed=1)["by_period"]["ALL"]
+    assert year["all_load"]["per_year"] == pytest.approx(0.3, abs=0.03)
+    assert year["all_load"]["hours_per_year"] == pytest.approx(20 * 0.3 / 0.7, rel=0.1)
+
+
+def test_the_count_has_a_year_before_it_where_a_set_can_be_under_repair(monkeypatch):
+    site, asked = _site([_set("a")], _evening(365), 0.1), []
+    real = run_up.before_alone
+
+    def before(x, *, stores):
+        asked.append(real(x, stores=stores))
+        return asked[-1]
+
+    monkeypatch.setattr(run_up, "before_alone", before)
+    for x in (site, replace(site, starts=None)):
+        outage_frequency.interruptions(x, draws=5, seed=1)
+    assert asked == [run_up.HOURS_PER_YEAR, run_up.SPAN]
+
+
+def test_without_sets_nothing_is_said_of_starts():
+    site = _site([_set("a")], _evening(365), None)
+    got = outage_frequency.interruptions(site, draws=5, seed=1)
+    assert outage_frequency.STARTS_NOT_IN_IT not in got["notes"]

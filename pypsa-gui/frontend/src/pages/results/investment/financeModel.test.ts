@@ -1,7 +1,7 @@
 // The finance form and report mappings (IC P4 WP4.7a/b), without a DOM.
 import { describe, expect, it } from 'vitest'
 import {
-  assetLabel, CAMPUS_COST_INCOMPLETE, CAMPUS_COST_PRELIMINARY, projectFlagLines, projectFlagWords, withoutOwnerWords, PROJECT_FLAG_KEYS, LCOS_REASON_KEYS, statedFlags, UNDESCRIBED_FLAG, UNDESCRIBED_REASON,
+  ABOVE_ZERO_BY_END_VALUE, assetLabel, CAMPUS_COST_INCOMPLETE, CAMPUS_COST_PRELIMINARY, projectFlagLines, projectFlagWords, withoutOwnerWords, PROJECT_FLAG_KEYS, LCOS_REASON_KEYS, statedFlags, UNDESCRIBED_FLAG, UNDESCRIBED_REASON,
   baselineCaveats, basisStatement, cashflowPivot, cashTotals, counterfactualStatement, errorKey, errorsFor, established, financeErrors, fmtCell,
   fmtHeadline, headlines, numOrNull, parseRateOrList, perYearLists, progressFraction, progressText,
   rateOrListText, studyProgress, studyStale, toTable, waccGate, withKey,
@@ -370,6 +370,39 @@ describe('headlines: of which avoided CO2 cost (H2e)', () => {
   })
 })
 
+describe('headlines: the NPV without end value (END-VALUE-1)', () => {
+  it('stands before the avoided CO2 cost, and is left out when it is missing as well', () => {
+    const ids = (bare: number | null, npv: number | null) => headlines({ sections: { project: { status: 'ok', payload: {
+      project_post_tax_npv: npv, project_post_tax_npv_without_end_value: bare,
+      counterfactual: { co2_priced: true, avoided_co2_cost: [1] } } } } } as never).map(h => h.id)
+      .filter(i => ['npv_at_wacc', 'project_npv_no_end_value', 'avoided_co2'].includes(i))
+    expect(ids(1, 2)).toEqual(['npv_at_wacc', 'project_npv_no_end_value', 'avoided_co2'])
+    expect(ids(1, null)).toEqual(['npv_at_wacc', 'project_npv_no_end_value', 'avoided_co2'])
+    expect(ids(null, null)).toEqual(['npv_at_wacc', 'avoided_co2'])
+  })
+
+  it('says when only the end value makes an NPV positive, before and after tax', () => {
+    const aside = (npv: number, bare: number) => headlines({ sections: { project: { status: 'ok', payload: {
+      project_pre_tax_npv: npv, project_pre_tax_npv_without_end_value: bare,
+      project_post_tax_npv: npv, project_post_tax_npv_without_end_value: bare } } } } as never)
+      .filter(h => ['project_npv_pre_tax', 'npv_at_wacc'].includes(h.id)).map(h => h.aside)
+    expect(aside(2, -17)).toEqual([ABOVE_ZERO_BY_END_VALUE, ABOVE_ZERO_BY_END_VALUE])
+    for (const [npv, bare] of [[2, 1], [-1, -17], [2, 0], [0, -1]]) expect(aside(npv, bare)).toEqual([undefined, undefined])
+  })
+
+  it('stands right after each NPV, and only where the case counts an end value', () => {
+    const rows = (p: object) => headlines({ sections: { project: { status: 'ok', payload: p } } } as never)
+    const all = rows({ project_pre_tax_npv: 4, project_pre_tax_npv_without_end_value: 3,
+      project_post_tax_npv: 2, project_post_tax_npv_without_end_value: 1 })
+    for (const [npv, bare, value] of [['project_npv_pre_tax', 'project_npv_pre_tax_no_end_value', 3],
+      ['npv_at_wacc', 'project_npv_no_end_value', 1]] as const) {
+      const i = all.findIndex(h => h.id === npv)
+      expect([all[i + 1].id, all[i + 1].value]).toEqual([bare, value])
+    }
+    expect(rows({ project_pre_tax_npv: 4, project_post_tax_npv: 2 }).some(h => h.id.endsWith('no_end_value'))).toBe(false)
+  })
+})
+
 describe('campus wording', () => {
   it('names an asset by its display name, else by its id in words', () => {
     expect(assetLabel('campus:TR_132_33_40#1', 'Main transformer')).toBe('Main transformer')
@@ -694,6 +727,7 @@ describe('a code with no words stays out of the text, in the title (UX rule c, G
     const reasons = ['wacc_nominal_missing', 'degradation_missing:bess_a', 'charging_cost_not_established:bess_a',
       'escalation_missing:fixed_om', 'om_not_established:fom_bess', 'capex_not_established', 'overnight_cost_missing:bess_a',
       'terminal_needs_part_lifetimes:bess_a', 'terminal_part_unknown:bess_a:power_unit', 'terminal_needs_lp_rate',
+      'terminal_needs_inflation', 'terminal_rate_unusable',
       'no_discharge:bess_a', 'real_not_established:inflation_missing']
     const row = headlines({ sections: { project: { status: 'ok', payload: {
       lcos_nominal_per_mwh: null, lcos_real_per_mwh: null, lcos: { assets: { bess_a: {} }, reasons } } } } })
@@ -705,6 +739,8 @@ describe('a code with no words stays out of the text, in the title (UX rule c, G
       'no investment cost is stated for bess a', "the value of bess a at the end of the case needs its parts' lifetimes",
       'the lifetime of bess a, power unit, is not known',
       "the value at the end of the case needs the optimisation's discount rate",
+      'the value at the end of the case needs an inflation rate',
+      'the inflation is above the discount rate, so the value at the end of the case has no usable rate',
       'bess a does not discharge in the solved dispatch', 'the real figure needs an inflation rate',
     ])
     expect(row.note).not.toMatch(SNAKE)
@@ -735,12 +771,12 @@ describe('the LCOS reason words cover what lcos.py emits (GK, exact set)', () =>
   it('words exactly the reason kinds lcos.py gives, listed by hand from lcos.py', () => {
     // lcos.py: 116 wacc_nominal_missing, 122 degradation_missing, 140 charging_cost_not_established,
     // 149/186 escalation_missing, 156 om_not_established, 162 capex_not_established, 164 overnight_cost_missing,
-    // 182 terminal_needs_part_lifetimes, 183 terminal_part_unknown, 186 terminal_needs_lp_rate,
+    // 182 terminal_needs_part_lifetimes, 183 terminal_part_unknown, 186 terminal_needs_lp_rate and the rate reasons beside it,
     // 200 no_discharge, 218 real_not_established.
     expect(LCOS_REASON_KEYS).toEqual(new Set(['wacc_nominal_missing', 'degradation_missing',
       'charging_cost_not_established', 'escalation_missing', 'om_not_established', 'capex_not_established',
       'overnight_cost_missing', 'terminal_needs_part_lifetimes', 'terminal_part_unknown', 'terminal_needs_lp_rate',
-      'no_discharge', 'real_not_established']))
+      'terminal_needs_inflation', 'terminal_rate_unusable', 'no_discharge', 'real_not_established']))
   })
 
   it('a solved PPA price that is not established says why in words, never as a code (finance-2 walk)', () => {

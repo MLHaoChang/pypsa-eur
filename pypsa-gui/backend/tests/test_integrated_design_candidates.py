@@ -347,7 +347,7 @@ def test_no_second_transformer_with_conversion_behind_it():
     load_behind_a_link(n)
     got, by = by_id(n, DC)
     assert TR2 not in by
-    assert any("chiller converts power behind it" in x.text for x in got.left_out)
+    assert any("“chiller” converts power behind it" in x.text for x in got.left_out)
 
 
 @pytest.mark.parametrize("over_time", [False, True])
@@ -438,18 +438,19 @@ def test_a_link_that_is_switched_off_converts_nothing():
 
 def test_why_there_is_no_second_transformer_is_the_real_reason():
     got, _ = by_id(T.BUILDERS["eh_microgrid"]())
-    assert any(
-        "hospital_feeder" in x.text and "on both sides" in x.text for x in got.left_out
-    )
+    assert (
+        "A second transformer beside “hospital_feeder” is not offered: “hospital_feeder” has 11 kV on both sides, "
+        "so it is no transformer; a second cable is not offered yet."
+    ) in [x.text for x in got.left_out]
     n = T.BUILDERS[DC]()
     n.links.loc["site_transformer", "p_nom_extendable"] = True
     got, by = by_id(n, DC)
     assert TR2 not in by
-    assert any("site_transformer is not decided yet" in x.text for x in got.left_out)
+    assert any("“site_transformer” is not decided yet" in x.text for x in got.left_out)
     n = T.BUILDERS[DC]()
     n.add("Transformer", "T1", bus0="dc_mv", bus1="it_bus", s_nom=80.0, x=0.1)
     got, _ = by_id(n, DC)
-    assert any("T1 is a Transformer component" in x.text for x in got.left_out)
+    assert any("“T1” is a Transformer component" in x.text for x in got.left_out)
 
 
 def test_links_and_stores_stay_at_their_minimum_and_are_named():
@@ -459,6 +460,7 @@ def test_links_and_stores_stay_at_their_minimum_and_are_named():
     assert got.network.links.at["fuel_cell", "p_nom"] == 10.0
     (x,) = [x for x in got.left_out if x.id == "not_offered:fuel_cell"]
     assert "minimum of 10 MW" in x.text and x.effect == C.BETTER
+    assert x.text.startswith("“fuel_cell” is not offered: ")
     got, _ = by_id(T.BUILDERS["eh_ammonia_staged"]())
     assert "nh3_tank" not in got.network.stores.index
     assert any("nh3_tank" in x.id and "0 MWh" in x.text for x in got.left_out)
