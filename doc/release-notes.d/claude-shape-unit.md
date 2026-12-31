@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): A project can be read as shared shapes. The first one, "unit", lists every generator, storage and converting link with its energy, size per year, capacity of one unit, years in service, failure figures, costs and place, each with its source. The assistant reads it (`get_project_shape`); no result changes.
