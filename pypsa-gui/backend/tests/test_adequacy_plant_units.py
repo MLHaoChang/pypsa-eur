@@ -306,10 +306,10 @@ def test_units_of_a_fraction_of_a_megawatt_are_not_smeared(mw, load):
 
 
 def test_the_tables_step_is_finer_only_where_the_units_need_it():
-    assert copt.table_step([_plant(1, 36.67)]) == 1.0
+    assert copt.table_step([_plant(1, 36.67)]) == 0.01  # E4-44: one unit's size counts too
     assert copt.table_step([_plant()]) == 1.0
     assert copt.table_step([_plant(mw=2.0)]) == 0.5
-    assert copt.table_step([_plant(3, 10.0)]) == 0.01  # 3.33… fits none
+    assert copt.table_step([_plant(3, 10.0)]) == 0.001  # 3.33… fits none: the finest
     huge = _plant(3, 1_000_000.0)
     assert copt.table_step([huge]) == 1.0
 

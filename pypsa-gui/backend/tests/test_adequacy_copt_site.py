@@ -296,13 +296,14 @@ def test_a_site_without_a_unit_of_its_own_gets_the_grids_figure():
         (*case, 1.0)
         for case in [
             (12.0, 30.0, 5.0, None),
-            (12.5, 30.0, 5.0, 1.0),
-            (12.0, 30.5, 5.0, 1.0),
-            (12.0, 30.0, 5.25, 1.0),
+            (12.5, 30.0, 5.0, None),  # E4-44: the step follows the import, 0.1 MW here
+            (12.345, 30.0, 5.0, 0.1),
+            (12.0, 30.55, 5.0, 0.1),
+            (12.0, 30.0, 5.25, 0.1),
             (256.0, 300.0, 5.0, 2.0),
         ]
     ]
-    + [(20.0, 30.0, 5.0, 1.0, 0.5)],
+    + [(20.0, 30.0, 5.0, 0.0833, 0.5)],
 )
 def test_a_rounded_import_is_said(link, grid, grid_load, step, efficiency):
     def change(n):
@@ -325,7 +326,7 @@ def test_the_study_says_the_same_beside_its_screening():
     from models.energy_hub import ImportOverlaySpec
     from services.adequacy import eh_stages
 
-    n = _site(DIESELS, link=(12.5, 1.0, 0.02), supply=[(30.0, 0.04)], grid_load=5.0)
+    n = _site(DIESELS, link=(12.345, 1.0, 0.02), supply=[(30.0, 0.04)], grid_load=5.0)
     study = eh_stages.freeze_fixed_plan(
         n, None, PyPSAService.get_lock(), overlay=ImportOverlaySpec()
     )
@@ -334,7 +335,7 @@ def test_the_study_says_the_same_beside_its_screening():
     assert said == _copt(n)["scope"]["statements"]
 
 
-@pytest.mark.parametrize("size, rounded", [(12.0, False), (12.5, True)])
+@pytest.mark.parametrize("size, rounded", [(12.0, False), (12.345, True)])
 def test_a_link_that_never_fails_is_rounded_too(size, rounded):
     said = _said(link=(size, 1.0, None), supply=[(30.0, 0.04)], grid_load=5.0)
     assert ("import_rounded" in [s for s, _t, _n in said]) is rounded
@@ -924,7 +925,7 @@ def test_exactly_five_names_need_no_count():
     assert quoted(["a"]) == "“a”"
 
 
-@pytest.mark.parametrize("mw, rounded", [(12.0, None), (12.5, 1.0)])
+@pytest.mark.parametrize("mw, rounded", [(12.0, None), (12.345, 0.1)])
 def test_a_grid_without_limits_of_its_own_gives_the_links_figure(mw, rounded):
     import dataclasses
 
