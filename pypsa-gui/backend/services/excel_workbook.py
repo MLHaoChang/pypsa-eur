@@ -480,7 +480,9 @@ def _all_of_the_storage_sheet(line, open_cells) -> bool:
     sheet = L.SHEET_OF["StorageUnit"].lower()
     several = line.asset.endswith(f" {sheet}") and line.asset.split(" ")[0].isdigit()
     return several and line.parameter in {
-        open_cells.labels.get(col) for cols in open_cells.by_unit.values() for col in cols
+        open_cells.labels.get(col)
+        for cols in open_cells.by_unit.values()
+        for col in cols
     }
 
 
@@ -555,7 +557,10 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
         for a in res.report.assumed
         if not (
             a.why.startswith("left empty")
-            and ((a.asset, a.parameter) in filled or _all_of_the_storage_sheet(a, open_cells))
+            and (
+                (a.asset, a.parameter) in filled
+                or _all_of_the_storage_sheet(a, open_cells)
+            )
         )
     ]
     refuse_bad_form_values(n, unchanged)
