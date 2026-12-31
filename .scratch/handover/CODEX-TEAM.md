@@ -146,7 +146,15 @@ While a team has work in hand, every 15 minutes, and also before a long test, a 
 
 **When the save doesn't work** (no push possible, or NOT SAVED): `git diff --binary origin/master > CX-NNN.patch` (new files with `git add -N` first), stored as `backup/CX-NNN.patch` on your team's `state/` branch in the private repository, through the GitHub connector if there is no other way. Read it back and compare its SHA-256. Then BLOCKED on the channel, at once. The same way from the start for a package marked confidential. Never a key, a password or restricted data in either place.
 
-**Is a team still there?** A stopped machine can't report itself, so Claude checks from outside (`tools/heartbeat.py`): 30 minutes without STATE.md or a message, and Claude writes to the team and tells the owner.
+**Is a team still there?** (owner's request, 31 December) A stopped machine can't report itself, so Claude checks from outside every 10 minutes (`tools/heartbeat.py`). A sign of life is a new STATE.md or any message.
+
+| Silent for | What happens |
+|---|---|
+| 30 minutes | Claude writes to the team by name on the channel and asks for one line. |
+| 45 minutes | Claude looks again: channel, state branch, `-wip` branches, pull requests. |
+| 60 minutes | Claude tells the owner, who can open the session (at night: in the morning summary), and notes what is saved and what isn't. Work stays with the team; only the owner releases it. |
+
+A comment on GitHub reaches a session that is running and reads the channel. It can't wake one that has stopped. So each team sets, if its app offers it, its own recurring wake-up every 15 minutes for the checkpoint, and says in STATE.md whether it has one.
 
 **After a loss:** `git fetch origin <branch>-wip`, look at `git diff HEAD FETCH_HEAD`, then `git checkout FETCH_HEAD -- .`; the first state on the new machine names the SHA it started from. Once a day try this in an empty folder.
 
