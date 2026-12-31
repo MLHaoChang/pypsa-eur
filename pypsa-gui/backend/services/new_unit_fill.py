@@ -106,14 +106,28 @@ def empty_cells_csv(folder: str | pathlib.Path) -> EmptyCells:
 def empty_cells_xlsx(path: str | pathlib.Path) -> EmptyCells:
     """The storage units' open cells of a workbook, in any of the layouts the reader takes."""
     import openpyxl
-    from gridspine.ingest import excel_layout as L
+
+    try:
+        from gridspine.ingest import excel_layout as L
+    except (
+        ImportError
+    ):  # pragma: no cover - a build without gridspine reads no input workbook
+        L = None
 
     wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
     try:
-        for sheet, key_row, first_row, name_at, label_row in (
-            (*_NATIVE_SHEET, 0, None),
-            (L.SHEET_OF["StorageUnit"], L.ROW_KEY, L.FIRST_DATA_ROW, None, L.ROW_LABEL),
-        ):
+        layouts = [(*_NATIVE_SHEET, 0, None)]
+        if L is not None:
+            layouts.append(
+                (
+                    L.SHEET_OF["StorageUnit"],
+                    L.ROW_KEY,
+                    L.FIRST_DATA_ROW,
+                    None,
+                    L.ROW_LABEL,
+                )
+            )
+        for sheet, key_row, first_row, name_at, label_row in layouts:
             if sheet not in wb.sheetnames:
                 continue
             rows = [list(r) for r in wb[sheet].iter_rows(values_only=True)]

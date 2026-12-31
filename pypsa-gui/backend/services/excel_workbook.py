@@ -477,8 +477,7 @@ def refuse_bad_fuel_curves(n, unchanged: str = "") -> list[str]:
 
 def _all_of_the_storage_sheet(line, open_cells) -> bool:
     """The reader's one line for several storage units with the same empty column ("3 storage")."""
-    from gridspine.ingest import excel_layout as L
-
+    L = _gs()[0]
     sheet = L.SHEET_OF["StorageUnit"].lower()
     several = line.asset.endswith(f" {sheet}") and line.asset.split(" ")[0].isdigit()
     return several and line.parameter in {
