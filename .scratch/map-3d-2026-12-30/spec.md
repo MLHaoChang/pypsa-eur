@@ -49,3 +49,11 @@ Working sample: `sample-realistic/` (three.js, the library the app already uses;
 For the app: use the appearance library (`src/site3d/assetLibrary.ts`, `heroes.ts`), saved positions of the Site canvas and one undo; every type in the library needs a model or keeps its block; the number of drawn units comes from the calculated size. Names step back where they would overlap.
 
 Blender: "Export for Blender" is live and needs no Blender. The .blend worker exists for administrators only. The reviewed return has a backend and no screen (site-scene-generation 06, slice c).
+
+### Order and further wishes (owner, 31 December 2026)
+
+**Order after 4 January 17:00Z, replaces MAP-PARTS-1:** (1) realistic models, (2) the user's own model for a unit, uploaded as GLB, for example made in Blender, (3) clear view, (4) site plan with cables, (5) results in the picture. An uploaded file is untrusted input: size limits, embedded data only, no outside links, Security reviews it. It changes the look only, never a value.
+
+**A click shows and changes the unit's values** (`sample-realistic`): a short card first, then "Change values" with the groups General, Technical, Failures, Cost. Each value shows where it comes from; a changed one reads "Yours, undo". A typed size sets "fixed" instead of "calculated", the drawn number of units follows, and results read "Changed since the calculation". The app shows the same fields and rules as the Expert properties, never a second set.
+
+**Site plan** = the same models straight from above, same moves, same undo. **Map** = the wide view with units away from the site; the site appears there with its site-plan picture instead of plain rectangles.
