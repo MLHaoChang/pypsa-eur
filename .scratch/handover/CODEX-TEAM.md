@@ -153,6 +153,8 @@ Shared files (`data/shared-files.json`), files with rules, stored data, rights a
 
 A result belongs to a **tree** (`git rev-parse HEAD^{tree}`). Same tree, same result: nobody runs it again, on another machine, after a merge of the same content, or for a renewed message.
 
+- **Backend Python changed:** run these four once on the handed-over head (about two minutes): `tests/test_template_names_in_engines.py`, `tests/test_investment_case_tripwires.py`, `tests/test_named_projects.py`, `tests/test_packaging_requirements.py`. They caught every red batch of 31 December.
+
 | When | Run | Not |
 |---|---|---|
 | While building | the new or changed test, alone | whole files, the suite |
