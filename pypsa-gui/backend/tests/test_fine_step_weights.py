@@ -184,3 +184,26 @@ def test_quarter_hours_on_an_hourly_axis_are_averaged_not_sampled(reset_network)
     assert len(n.snapshots) == 200
     assert n.loads_t.p_set["d"].iloc[:24].tolist() == [125.0] * 24
     assert "calendar_step_weights" in solve_rules.outdated(n, None)
+
+
+def test_the_reliability_note_names_both_highest_loads(reset_network):
+    n = _axis("3h", 16)
+    _upload(n, 48)
+    note = uts.averaged_load_note(n)
+    assert "133.3 MW" in note and "150.0 MW" in note
+    assert uts.averaged_load_note(n.copy()) == note
+    hourly = _axis("h", 48)
+    _upload(hourly, 48)
+    assert uts.averaged_load_note(hourly) is None
+
+
+def test_a_step_is_the_mean_of_the_hours_that_have_a_value(reset_network):
+    n = _axis("3h", 3)
+    values = [10.0, np.nan, 20.0, np.nan, np.nan, np.nan, 30.0]
+    uts._user_ts[("loads", "p_set", "d")] = pd.Series(
+        values, index=pd.date_range("2025-01-01", periods=7, freq="h")
+    )
+    uts._reapply_user_ts_to_network(n)
+    got = n.loads_t.p_set["d"]
+    assert got.iloc[0] == 15.0 and np.isnan(got.iloc[1]) and got.iloc[2] == 30.0
+    assert n.snapshot_weightings.objective.tolist() == [3.0] * 3

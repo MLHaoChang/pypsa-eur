@@ -973,6 +973,34 @@ def averages_a_series(n) -> bool:
     return False
 
 
+def averaged_load_note(n) -> str | None:
+    """What a reliability result says when loads stand on its steps as means of a
+    finer upload: a mean is never above its highest hour, so it can only look better.
+    Told by the values, so a copy of the project's network says it too."""
+    ctx = PyPSAService.solve_target_context()
+    if ctx is None or not len(n.snapshots):
+        return None
+    with _user_ts_lock:
+        items = [(col, s) for (comp, attr, col), s in ctx.user_ts.items()
+                 if comp == "loads" and attr == "p_set" and col in n.loads_t.p_set.columns]
+    loads = {}
+    for col, series in items:
+        means = _average_onto(n, "p_set", series)
+        if means is not None and _np.allclose(means.to_numpy(dtype=float),
+                                              n.loads_t.p_set[col].to_numpy(dtype=float),
+                                              equal_nan=True):
+            loads[col] = series
+    if not loads:
+        return None
+    uploaded = pd.concat(loads, axis=1).sum(axis=1).max()
+    averaged = n.loads_t.p_set[list(loads)].sum(axis=1).max()
+    if not uploaded > averaged * (1 + 1e-9):
+        return None
+    return (f"Loads are averaged onto these steps: the highest averaged load is "
+            f"{averaged:.1f} MW, the highest uploaded one {uploaded:.1f} MW. Hours without "
+            "supply, highest load and backup can look better than they are.")
+
+
 def _keeps_axis(n, cur: pd.DatetimeIndex, new: pd.DatetimeIndex) -> bool:
     """Whether a longer series must leave the axis as it is and be averaged onto
     it (`_step_means`). Weekly and monthly steps that weigh their real hours
