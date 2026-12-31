@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): when the assistant has prepared a change of several assets and would stop without the confirmation card, the app has it show the card or say that nothing changed. Before, a Guided answer could ask the user to confirm a card that did not exist.

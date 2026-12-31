@@ -47,9 +47,10 @@ SEVERITY_LEDGER = (
     "DC sees no voltage and underestimates loading on the critical branch (task 5); "
     "measured against task 4's AC severity over 15 synthetic hours on case39_res "
     "(load factor 0.6-1.0 x RES capacity factor 0.1-0.6, slack balancing): "
-    "Spearman rho = 1.00, worst rank gap 0 of 15 (2026-09-05) — the sample is "
-    "monotone scalings dominated by the same three base-case overloads, so it "
-    "does not exercise the reordering the blind spot could cause; re-measure on "
+    "Spearman rho = 0.50, worst rank gap 10 over the 11 hours that have a solution "
+    "with every generator and the slack within their reactive power limits (2026-12-24; without the "
+    "limits 1.00 and 0 of 15) — at low load the AC severity is high voltage, which DC "
+    "does not see; the sample is monotone scalings of one hour, so re-measure on "
     "the UC-dispatched year's selected hours (task 13). This is the "
     "dc_severity_blind_spot the ledger README declares",
     "since follow-ups F2 the ranking's max_n1_severity reads the AC screen's "

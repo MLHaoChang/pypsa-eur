@@ -26,12 +26,18 @@ def of(n, folder) -> tuple[C.InputValue, ...]:
     for df in _TABLES:
         table = getattr(n, df)
         for name in table.index[table["active"].astype(bool)]:
-            rate, repair, source = offers._outage(n, df, name)
+            rate, repair, rate_source, repair_source = offers._outage(n, df, name)
             if rate is None:
                 continue
-            for key, label, value, unit in (
-                ("rate", "share of the time out of service", rate * 100, "%"),
-                ("repair", "repair time", repair, "h"),
+            for key, label, value, unit, source in (
+                (
+                    "rate",
+                    "share of the time out of service",
+                    rate * 100,
+                    "%",
+                    rate_source,
+                ),
+                ("repair", "repair time", repair, "h", repair_source),
             ):
                 out.append(
                     C.InputValue(

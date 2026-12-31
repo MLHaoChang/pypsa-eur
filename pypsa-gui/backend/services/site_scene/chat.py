@@ -344,6 +344,8 @@ def _anchor_state(project) -> str:
     doc = anchor.read_anchor(project.directory)
     if doc.get("anchor") is None:
         return "missing"
+    if doc["anchor"].get("source") == anchor.EXAMPLE:
+        return "example"  # SITE-EXAMPLE-1: the template's place, not the user's site
     return "confirmed" if anchor.admits_creation(doc) else "draft"
 
 

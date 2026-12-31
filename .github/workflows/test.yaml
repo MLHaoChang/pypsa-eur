@@ -228,7 +228,7 @@ jobs:
   # Several jobs, because one serial run of the ~14,000 tests took ~2 h:
   #   changes              decides whether this is a full run (the job at the top)
   #   gui-backend-tests    the pytest suite, split by file into 8 shards, each run with
-  #                        pytest-xdist across the runner's cores (`-n auto --dist
+  #                        pytest-xdist on the runner's 4 threads (`-n 4 --dist
   #                        loadfile`: a file stays in one worker process)
   #                        (`--num-shards`/`--shard-id`, tests/_shard.py, packed by
   #                        the times in tests/shard_times.json)
@@ -292,7 +292,7 @@ jobs:
         mkdir -p pypsa-gui/backend/test-results
         pixi run gui-tests \
           --num-shards=8 --shard-id=$(( ${{ matrix.shard }} - 1 )) \
-          -n auto --dist loadfile --no-loadscope-reorder \
+          -n 4 --dist loadfile --no-loadscope-reorder \
           --shard-record=test-results/shard-record.json \
           --junitxml=test-results/junit.xml --durations=30 -vv \
           2>&1 | tee pypsa-gui/backend/test-results/pytest.log
@@ -427,7 +427,7 @@ jobs:
         mkdir -p pypsa-gui/backend/test-results
         pixi run gui-tests \
           --num-shards="$COUNT" --shard-id=$((JOB - 1)) \
-          -n auto --dist loadfile --no-loadscope-reorder \
+          -n 4 --dist loadfile --no-loadscope-reorder \
           --shard-record=test-results/shard-record.json \
           --junitxml=test-results/junit.xml --durations=30 -vv \
           -- "@$RUNNER_TEMP/selection/files.txt" \
@@ -699,6 +699,11 @@ jobs:
       run:
         shell: bash -l {0}
 
+    env:
+      # rule retrieve_swiss_energy_balances (rules/retrieve.smk), "primary" in data/versions.csv
+      SWISS_FILE: data/swiss_energy_balances/primary/2026-10-30/12361-VWZ_Webtabellen_2026-10-30.xlsx
+      SWISS_MD5: a438597216b77d7696ee0ad9129d6527
+
     steps:
     - uses: actions/checkout@v7
 
@@ -752,6 +757,28 @@ jobs:
           cutouts-${{ env.MONTH }}-partial-
           ${{ github.event_name == 'pull_request' && 'cutouts-' || '' }}
 
+    # The Swiss energy file comes from a server that often fails. Its copy is kept
+    # under the MD5 of its contents, so it outlives the week's data folder. A new
+    # edition gets a new line in data/versions.csv and a new MD5 here.
+    - uses: actions/cache/restore@v6
+      id: swiss
+      with:
+        path: ${{ env.SWISS_FILE }}
+        key: swiss-energy-balances-${{ env.SWISS_MD5 }}
+
+    # Checked on every run, whichever cache the file came from: a file with other
+    # contents is removed, so the rule downloads it again.
+    - name: Check the restored Swiss energy file
+      id: swiss-restored
+      run: |
+        if [[ -f $SWISS_FILE ]]; then
+          found=$(openssl md5 -r "$SWISS_FILE" | cut -d' ' -f1)
+          if [[ $found != "$SWISS_MD5" ]]; then
+            echo "::warning::$SWISS_FILE has MD5 $found, expected $SWISS_MD5: removed"
+            rm -f -- "$SWISS_FILE"
+          fi
+        fi
+
     - name: Restore git-tracked files in data/
       run: |
         git checkout HEAD -- data/
@@ -796,6 +823,26 @@ jobs:
       with:
         path: cutouts
         key: ${{ steps.save.outputs.cutouts }}
+
+    # Only a file with the expected contents is kept: never a half download or another edition.
+    - name: Check the Swiss energy file before it is kept
+      if: (success() || failure()) && steps.swiss.outputs.cache-hit != 'true'
+      id: swiss-check
+      run: |
+        if [[ -f $SWISS_FILE ]]; then
+          found=$(openssl md5 -r "$SWISS_FILE" | cut -d' ' -f1)
+          if [[ $found == "$SWISS_MD5" ]]; then
+            echo "keep=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::$SWISS_FILE has MD5 $found, expected $SWISS_MD5: not kept"
+          fi
+        fi
+
+    - uses: actions/cache/save@v6
+      if: (success() || failure()) && steps.swiss-check.outputs.keep == 'true'
+      with:
+        path: ${{ env.SWISS_FILE }}
+        key: ${{ steps.swiss.outputs.cache-primary-key }}
 
     - name: Upload artifacts
       if: always()

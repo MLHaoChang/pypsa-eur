@@ -89,14 +89,18 @@ def _series(values) -> dict:
 
 def _units(c) -> dict:
     """Per unit of a kind of component every value that is not the one PyPSA gives by itself: text such as its bus,
-    numbers, and its series."""
+    numbers, and its series. An empty cell of a column that PyPSA does not know says nothing."""
     usual = c.defaults["default"]
     out: dict = {}
     for unit, row in c.static.iterrows():
         out[str(unit)] = {
             str(col): _value(x)
             for col, x in sorted(row.items())
-            if col not in usual.index or _value(x) != _value(usual[col])
+            if (
+                _value(x) != _value(usual[col])
+                if col in usual.index
+                else _value(x) not in ("", "nan", "None", "<NA>")
+            )
         }
     for attr, df in sorted(c.dynamic.items()):
         for unit in df.columns:
@@ -105,12 +109,12 @@ def _units(c) -> dict:
 
 
 def _plain(x):
-    """Settings as JSON holds them, without what is empty or as it comes in ``SolverConfig()``, so that a new setting
-    moves no lock until a template sets it; a long list of numbers as a series."""
+    """Settings as JSON holds them, without what is as it comes in ``SolverConfig()``, so that a new setting moves no
+    lock until a template sets it, and in the island file without what is empty; a long list of numbers as a series."""
     if dataclasses.is_dataclass(x) and not isinstance(x, type):
         usual = type(x)()
-        x = {f.name: v for f in dataclasses.fields(x)
-             if (v := getattr(x, f.name)) != getattr(usual, f.name)}  # fmt: skip
+        return {f.name: _plain(v) for f in sorted(dataclasses.fields(x), key=lambda f: f.name)
+                if (v := getattr(x, f.name)) != getattr(usual, f.name)}  # fmt: skip
     if isinstance(x, dict):
         full = {str(k): v for k, v in x.items() if v is not None and v not in ("", [], {})}  # fmt: skip
         return {k: _plain(v) for k, v in sorted(full.items())}
@@ -294,6 +298,41 @@ def test_the_inputs_see_a_moved_unit_and_a_shifted_series():
     ]
     assert _differences(site()["settings"], {"discount_rate": 0.08}) == [
         "/discount_rate: 0.07 -> 0.08"
+    ]
+
+
+def test_an_empty_cell_of_the_apps_own_columns_moves_no_lock():
+    """A column of the app that one unit fills comes empty on every other unit."""
+    import pypsa
+
+    def site(**own):
+        n = pypsa.Network()
+        n.add("Bus", "a")
+        n.add("Generator", ["g1", "g2"], bus="a")
+        for col, cells in own.items():
+            n.generators[col] = cells
+        return inputs_of(n, {}, None)["Generator"]
+
+    assert site() == site(outage_range=["", None], repair_h=[np.nan, np.nan])
+    assert _differences(site(), site(outage_range=["", "1-5 %"])) == [
+        "/g2/outage_range: None -> '1-5 %'"
+    ]
+
+
+def test_a_setting_that_is_emptied_is_seen():
+    """What is empty by itself is left out; what a template empties is not."""
+
+    @dataclasses.dataclass
+    class Settings:
+        voll: float | None = 150.0
+        carriers: list = dataclasses.field(default_factory=lambda: ["gas"])
+        note: str | None = None
+
+    usual = _plain(Settings())
+    assert usual == {}
+    assert _differences(usual, _plain(Settings(voll=None, carriers=[]))) == [
+        "/carriers: None -> []",
+        "/voll: None -> 'None'",
     ]
 
 

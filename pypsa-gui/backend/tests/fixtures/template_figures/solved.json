@@ -103,13 +103,13 @@
   "template": "eh_datacenter_staged",
   "defaults_pack": "2026-12-25",
   "basis": "sum over 18 years",
-  "cost_total": 639010339.8556211,
-  "co2_t": 1460068.207183254,
+  "cost_total": 630881504.4514813,
+  "co2_t": 1441206.096218462,
   "mwh": {
-   "grid_supply": 5881217.7,
-   "genset_1 + genset_2 + genset_3 + genset_4": 5941.5,
+   "grid_supply": 5810214.1,
+   "genset_1 + genset_2 + genset_3 + genset_4": 4145.3,
    "rooftop_pv": 174366.3,
-   "genset_new_2027": 7724.0,
+   "genset_new_2027": 5424.0,
    "genset_new_2030": 0.0,
    "genset_new_2035": 0.0
   },

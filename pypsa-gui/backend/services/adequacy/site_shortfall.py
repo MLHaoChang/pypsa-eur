@@ -20,8 +20,10 @@ import numpy as np
 from services.adequacy import critical_feeders as cf
 from services.adequacy.joint_ends import sides
 
-#: ``out_of_reach``'s ``error_kind``: feeders take more hours than the goal, or it is not known how many they take.
+#: ``out_of_reach``'s ``error_kind``: feeders take more hours than the goal, they do so in the bad case of their assumed
+#: failure data but not in the good one, or it is not known how many they take.
 OUT_OF_REACH = "goal_out_of_reach"
+GOAL_UNDECIDED = "goal_undecided"
 FEEDER_UNKNOWN = "feeder_hours_unknown"
 
 
@@ -325,8 +327,14 @@ def out_of_reach(n, frozen, goal_h: float) -> dict | None:
     hours, _ = cf.pocket_terms(counted, weights)
     kind = OUT_OF_REACH
     if hours > goal_h:
-        text = feeders_bar_text(counted, weights, goal_h, years)
-        text += _bad_case_text(n, {f for p in counted for f in p.feeders})
+        good, assumed = _at_good_ends(n, counted)
+        least, _ = cf.pocket_terms(good, weights)
+        if assumed and (least <= goal_h or np.isclose(least, goal_h, rtol=1e-9)):
+            kind = GOAL_UNDECIDED
+            text = _undecided_text(counted, assumed, least, weights, goal_h, years)
+        else:
+            text = feeders_bar_text(counted, weights, goal_h, years)
+            text += _bad_case_text(assumed)
     else:
         rows = [
             r
@@ -345,7 +353,8 @@ def out_of_reach(n, frozen, goal_h: float) -> dict | None:
         kind = FEEDER_UNKNOWN
     if not text:
         return None
-    return {"error_kind": kind, "message": f"The search did not start: {text}"}
+    start = "The search did not start" + (". " if kind == GOAL_UNDECIDED else ": ")
+    return {"error_kind": kind, "message": start + text}
 
 
 def counted_text(frozen, *, credits: bool = False) -> str:
@@ -393,11 +402,14 @@ def _with_hours(found) -> str:
 def feeders_bar_text(pockets, weights, goal_h: float, years: float) -> str:
     """Why no plan reaches the goal, what to do, and what a second feeder would bring."""
     found = _by_hours(pockets, weights, years)
-    text = (
+    return (
         f"outages of {_with_hours(found)} cut off loads that must stay on, so no plan can reach the goal of "
         f"{goal_h / years:g} h/yr. Add a second supply path or supply on the load's own side, use equipment with fewer "
-        "outages, or allow more hours in the goal."
+        f"outages, or allow more hours in the goal.{_second_feeder_text(found, weights, years)}"
     )
+
+
+def _second_feeder_text(found, weights, years: float) -> str:
     # A second one helps by the product only where each carries the whole load.
     alone = [
         p
@@ -406,20 +418,53 @@ def feeders_bar_text(pockets, weights, goal_h: float, years: float) -> str:
         and np.isclose(h, _by_hours([_without_sizes(p)], weights, years)[0][0])
     ]
     if len(alone) != len(found):
-        return text
+        return ""
     twice = sum(h * float(p.u) for h, p in found)
     return (
-        f"{text} With a second {'feeder of the same kind' if len(found) == 1 else 'one of the same kind beside each'}, "
+        f" With a second {'feeder of the same kind' if len(found) == 1 else 'one of the same kind beside each'}, "
         f"outages of both at once would take {f'{twice:.2g}' if twice >= 0.01 else 'less than 0.01'} h/yr, assuming "
         "that the two fail independently."
     )
 
 
-def _bad_case_text(n, feeders) -> str:
+def _at_good_ends(n, pockets) -> tuple[list, list[str]]:
+    """``pockets`` with their feeders at the good end of their assumed failure data, and the names of those that have a
+    worse end too, which is the one ``pockets`` count."""
     from services.adequacy.range_certificate import ranged_units
+
+    ends = {
+        name: (r.good.out if r.good else 0.0, r.bad.out)
+        for (comp, name), (r, _key) in ranged_units(n).items()
+        if comp == "links" and r.bad is not None and r.bad.out > 0.0
+    }
+    out = []
+    for p in pockets:
+        there = {f: ends[f] for f in p.feeders if f in ends}
+        u = float(p.u)
+        for good, bad in there.values():
+            u *= good / bad
+        q = {f: there[f][0] if f in there else x for f, x in p.q.items()}
+        out.append(dataclasses.replace(p, u=u, q=q))
+    return out, [f for f in ends if any(f in p.feeders for p in pockets)]
+
+
+def _undecided_text(pockets, assumed, least: float, weights, goal_h: float, years: float) -> str:  # fmt: skip
+    """Why no plan can be shown to reach the goal, though the good case of the assumed failure data allows it."""
     from services.adequacy.scope_statements import quoted
 
-    names = [name for _comp, name in ranged_units(n) if name in feeders]
+    found = _by_hours(pockets, weights, years)
+    return (
+        "Reliability goal not decided, whatever is built. In the bad case of the assumed failure data, outages of "
+        f"{_with_hours(found)} cut off loads that must stay on for longer than the goal of {goal_h / years:g} h/yr. In "
+        f"the good case they take {least / years:.3g} h/yr, so the goal isn't ruled out. Enter the failure data of "
+        f"{quoted(assumed)} if you have it, or add a second supply path or supply on the load's own side."
+        f"{_second_feeder_text(found, weights, years)}"
+    )
+
+
+def _bad_case_text(names) -> str:
+    from services.adequacy.scope_statements import quoted
+
     return (
         f" This is for the bad case of the assumed failure data of {quoted(names)}: enter their own data if you have "
         "it."
