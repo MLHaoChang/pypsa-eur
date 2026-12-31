@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: MIT
+"""Independent checks for project-scale voltage matching."""
+
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+from services.library import project_fit
+
+
+@pytest.mark.parametrize(
+    ("entry_voltages", "expected"),
+    [
+        ((110, 33), "yes"),
+        ((110, 20), "no"),
+        ((110, 10.5), "yes"),
+        ((33,), "yes"),
+        ((30,), "no"),
+        ((), "unknown"),
+    ],
+)
+def test_equipment_needs_only_the_voltages_it_uses(entry_voltages, expected):
+    entry = SimpleNamespace(voltages_kv=entry_voltages, country=None, unreadable=False)
+    result, reason = project_fit.fit(entry, voltages_kv=(110, 33, 10), country="DE")
+    assert result == expected
+    assert reason
+
+
+@pytest.mark.parametrize(("entry_kv", "site_kv"), [(400, 380), (380, 400)])
+def test_five_percent_tolerance_uses_the_smaller_voltage(entry_kv, site_kv):
+    entry = SimpleNamespace(voltages_kv=(entry_kv,), country=None, unreadable=False)
+    state, reason = project_fit.fit(entry, voltages_kv=(site_kv,), country=None)
+    assert state == "no"
+    assert "380" in reason and "400" in reason
+
+
+def test_country_can_refuse_with_unknown_voltage_and_unreadable_always_unknown():
+    entry = SimpleNamespace(voltages_kv=(), country="GB", unreadable=False)
+    assert project_fit.fit(entry, voltages_kv=(), country="DE")[0] == "no"
+    entry.unreadable = True
+    assert project_fit.fit(entry, voltages_kv=(), country="DE")[0] == "unknown"
+
+
+def test_network_summary_ignores_other_carriers_and_nonphysical_values():
+    buses = pd.DataFrame(
+        {
+            "v_nom": [33, 110, 33, float("nan"), -20, 30, float("inf"), 10],
+            "carrier": ["AC", "DC", "", "AC", "AC", "H2", "DC", "heat"],
+            "country": ["de", "DE", "", "DE", "DE", "GB", "DE", "FR"],
+        }
+    )
+    assert project_fit.of_network(SimpleNamespace(buses=buses)) == ((33, 110), "DE")
+    buses.loc[1, "country"] = "FR"
+    assert project_fit.of_network(SimpleNamespace(buses=buses))[1] is None
+
+
+def test_network_voltage_count_is_bounded_and_deduplicated():
+    buses = pd.DataFrame({"v_nom": list(range(1, 102)) + [10]})
+    voltages, country = project_fit.of_network(SimpleNamespace(buses=buses))
+    assert len(voltages) == len(set(voltages)) == 50
+    assert country is None
