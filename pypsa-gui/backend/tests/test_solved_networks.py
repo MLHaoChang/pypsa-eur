@@ -295,3 +295,42 @@ def test_a_time_series_of_the_apps_own_solves_again(tmp_path):
             )
         keys.append(S.key(n, SolverConfig(), tmp_path))
     assert None not in keys and len(set(keys)) == 3 and keys[2] == keys[3]
+
+
+def test_a_kept_site_brings_its_unserved_load_back(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        PyPSAService.solve_target_context(), "storage_dir", str(tmp_path)
+    )
+    n, lost = _site(), {"load": 1.5}
+
+    def short(_cfg, _net, *_a, state_update, **_kw):
+        state_update(last_lost_load=lost)
+        return "ok", "optimal"
+
+    plan = B.plan_baseline(n, OWNED)
+    first, again = (
+        B.solve_baseline(n, SolverConfig(), plan, solve=short) for _ in range(2)
+    )
+    assert (first.solves, again.solves) == (1, 0)
+    assert first.lost_load == again.lost_load == {"load": 1.5}
+    B.clear_cache()
+
+
+def test_when_the_sizes_were_solved_is_no_reason_to_solve_again(tmp_path):
+    keys = set()
+    for stamp in ("then", "now"):
+        n = _site()
+        n.meta["sizing_record"] = {"solved_at": stamp, "revision": stamp, "sizes": {}}
+        keys.add(S.key(n, SolverConfig(), tmp_path))
+    n.meta["sizing_record"]["sizes"] = {"new": 3.0}
+    assert len(keys) == 1 and S.key(n, SolverConfig(), tmp_path) not in keys
+
+
+def test_inputs_that_cannot_be_read_are_solved_and_not_kept(monkeypatch, tmp_path):
+    def unreadable(*_a, **_kw):
+        raise ValueError("no such file")
+
+    monkeypatch.setattr(
+        "services.workflow_tools._network_input_fingerprint", unreadable
+    )
+    assert S.key(_site(), SolverConfig(), tmp_path) is None
