@@ -3678,9 +3678,9 @@
     "pypsa-gui/frontend/src/components/SourceRunLine.tsx",
     "doc/release-notes.d/codex-cx-079-one-date-format.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T12:12Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T12:13:27Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3693,7 +3693,8 @@
    ],
    "not_allowed": "everything else, in particular `projectActions.ts`, `readableTime.ts`, `runWhen.ts` and every page not named. ",
    "validation": "the module as a table; `whenPlaces.test.tsx` shows each of the eight places with one fixed moment, a missing and an unreadable one, the last two written first against today's behaviour. Mutants: \"the day in UTC\", \"seconds taken as milliseconds\", \"a calendar day moved by the zone\". Then: the present tests of the eight files, `src/pages/results/fmeaSourceWords.test.ts`, `src/pages/hubDesign/cards/PlantResult.test.tsx`, `src/uiCopyGuard.test.ts` and the type check.",
-   "reviewers": "UX (the form and the hover text), GK app. The coordinator calls them. Picture in the PR: the project list and the memory history before and after, small files."
+   "reviewers": "UX (the form and the hover text), GK app. The coordinator calls them. Picture in the PR: the project list and the memory history before and after, small files.",
+   "offer": "posted"
   },
   {
    "id": "CX-080-r1",
@@ -3710,9 +3711,9 @@
     ".scratch/integrated-tool-2026-12-31/research/land-of-many-units.md",
     "doc/release-notes.d/codex-cx-080-land-of-many-units.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T12:12Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T12:13:30Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3727,7 +3728,8 @@
    ],
    "not_allowed": "everything else. All of `site3d/` is read only besides your two files. ",
    "validation": "the above, written first. Mutants: \"rows rounded down\", \"side building left out\", \"capped at 120\", \"unknown template gives 0\". One test names the entries whose land falls today, so that it speaks up when the repair is connected. Command from `pypsa-gui/frontend`: `npx vitest run src/site3d/landOfUnits.test.ts src/site3d/templates.test.ts` and the type check.",
-   "reviewers": "GK app, second pass. The coordinator calls them. The table goes to the owner before the calculation is connected."
+   "reviewers": "GK app, second pass. The coordinator calls them. The table goes to the owner before the calculation is connected.",
+   "offer": "posted"
   },
   {
    "id": "CX-081-r1",
@@ -3746,9 +3748,9 @@
     "pypsa-gui/frontend/src/pages/reports/ReportJobStrip.test.tsx",
     "doc/release-notes.d/codex-cx-081-tests-for-deciding-files.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T12:12Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T12:13:33Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3762,7 +3764,8 @@
    ],
    "not_allowed": "everything else; the five source files are read only. ",
    "validation": "the five files. Commands from `pypsa-gui/frontend`: `npx vitest run` with the five paths, and the type check.",
-   "reviewers": "GK app, second pass. The coordinator calls them."
+   "reviewers": "GK app, second pass. The coordinator calls them.",
+   "offer": "posted"
   }
  ]
 }

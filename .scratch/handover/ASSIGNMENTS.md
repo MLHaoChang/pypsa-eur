@@ -60,9 +60,9 @@ In work: 0. Waiting in the queue: 26.
 | CX-076-r1 | Result tables can be sorted and their rows opened with the keyboard | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-077-r1 | Every field has a name: a shared check, and 21 fields in eight files repaired | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-078-r1 | What the app does when nobody touches it: requests and redraws in one minute, page by page | 14 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-079-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-080-r1 | The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new | 6 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-081-r1 | Tests for five front-end files that decide what the user sees and have none of their own | - | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-079-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-080-r1 | The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new | 6 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-081-r1 | Tests for five front-end files that decide what the user sees and have none of their own | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
