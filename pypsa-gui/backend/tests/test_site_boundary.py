@@ -6,7 +6,6 @@ feeder, or one that is built later, counted as the site's.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -18,8 +17,8 @@ from services.commercial.participants import meter_sides
 from services.results.billing import exported_under_contract, settlement_lines
 from services.results.cfe_converters import converters_per_period
 from services.results.cfe_score import compute_cfe_score, definition
-from services.results import battery_fade, finance_case
-from services.results.finance_case import _site_generation, network_rules
+from services.results import baseline, battery_fade, finance_case
+from services.results.finance_case import network_rules
 from services.results.value_flows import _export_split
 from services.solver import cfe_constraint, dc_curtailment, solve_rules
 from services.solver_service import SolverConfig
@@ -120,9 +119,8 @@ def test_a_feeder_joins_its_buses_from_the_period_it_is_built_in():
     # The target's own count is the reported one: it holds in both, exactly in the tighter one.
     scores = [got["2030"]["score"], got["2035"]["score"]]
     assert min(scores) == pytest.approx(F, abs=1e-6)
-    assert _site_generation(
-        n, PARSED, None, np.asarray(level == 2030)
-    ) == pytest.approx(float(p.loc[2030, ["pv", "gas"]].to_numpy().sum()), rel=1e-6)
+    # The plants of the site in 2030, as every reader of the case takes them.
+    assert lp.site_generators(n, PARSED, 2030) == ["pv", "gas"]
 
 
 def test_a_plant_that_burns_fuel_there_counts_from_that_period_on():
@@ -671,11 +669,11 @@ def test_the_site_of_today_sheds_and_buys_only_for_what_is_behind_the_meter(
         names = ["building_load", "heat_load"]
         return {"lost_load_t": pd.DataFrame(mw, index=n.snapshots, columns=names)}
 
-    today = SimpleNamespace(
+    today = baseline.Baseline(
         network=n,
         lost_load=lost(1.0),
         digest="today",
-        plan=SimpleNamespace(flags=(), removed=(), kept=(), fixed=()),
+        plan=baseline.BaselinePlan(removed=(), kept=(), flags=()),
     )
     case = adapter._case(
         n, cfg, adapter._fin(annualise=True), lost_load=lost(0.0), baseline=today
