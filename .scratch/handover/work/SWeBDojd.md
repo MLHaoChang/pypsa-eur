@@ -1,8 +1,10 @@
 # SWeBDojd: Build, small fixes (5)
 
-State 31 Dec 2026, 10:58Z. Session `session_01G7qCunhfVJssgNSWeBDojd`.
+State 31 Dec 2026, 11:05Z. The session closes (wrap-up of 31 December); nothing here is worked on after it. Session `session_01G7qCunhfVJssgNSWeBDojd`.
 
 ## Tasks and PRs
+
+#3383 goes to `session_01G7qCuivkC63sLKhvoffYqe`, everything else here to `session_01G7qCunEoU4EQ21Nzw9RPkd`.
 
 - **#3383** (E3-14, build years of campus cables), branch `claude/campus-build-years`,
   head `74738c125a201988a49896d5270737a2e77ce0f5`, base `master`. Planned for batch 88.
@@ -17,7 +19,7 @@ State 31 Dec 2026, 10:58Z. Session `session_01G7qCunhfVJssgNSWeBDojd`.
   `58377f51e06ddfacbbc9317bae2bda203d95de26`. OK: Security, second pass (17). Asked: GK app (9).
 - **#3671** (the figures of a saved run are checked before they are shown), branch `claude/saved-run-figures`, head
   `056cbd188e516855fe18f46a4b37b6dff7e6e7b5`. Asked: Security, GK app (9).
-- Two more small PRs follow after their test runs; what is not public goes to the coordinator by message.
+- Two more small PRs, `claude/imported-files-check` and `claude/network-values-check`, open once their tests pass.
 - #3447, #3401 and #3455 belong to other sessions since 31 Dec 02:50Z.
 
 ## Done
@@ -25,9 +27,11 @@ State 31 Dec 2026, 10:58Z. Session `session_01G7qCunhfVJssgNSWeBDojd`.
 Merged: #3090 #3104 #3110 #3132 #3175 #3207 #3210 #3240 #3330 #3340 #3341 #3342 #3346 #3349 #3360 #3362 #3371 #3374
 #3431 #3443 #3444 #3454 #3458 #3472 #3496 #3516 #3528 #3532 #3537.
 
-## Unpublished
+## Not in a PR
 
-- #3639: one small commit (limits of more than 24 days) goes with the next push that is needed anyway.
+- Branch `claude/stop-ends-solve-wip` (a421a14e876677b40bd230bdab7d4664c4d31a01): #3639 and two small commits, for its
+  next needed push or a small PR after it: limits of more than 24 days, and the docstring sentence GK A asked for.
+  `test_stop_ends_solve.py` passes there.
 
 ## Next step
 
@@ -49,7 +53,7 @@ Merged: #3090 #3104 #3110 #3132 #3175 #3207 #3210 #3240 #3330 #3340 #3341 #3342 
    solve found no contradiction, never that the plan is proven.
 4. #3374, UX wish: when the solved project file can't be read, say "Out of date: the years in service in this campus run
    could not be compared with the solve."
-5. Small: a sentence on scripts without `__main__` in the docstring of `own_process.py` (GK A, #3639); `campus_bundle.py` `_dispatch_point` to GK GridSpine; `doc/release-notes.d/island-check-every-hour.md` says 70
+5. Small: `campus_bundle.py` `_dispatch_point` to GK GridSpine; `doc/release-notes.d/island-check-every-hour.md` says 70
    of 168 hours, it is 66 now;
    #3352 is in master: one test for a stage that fails with such a reason.
 
@@ -62,7 +66,7 @@ Merged: #3090 #3104 #3110 #3132 #3175 #3207 #3210 #3240 #3330 #3340 #3341 #3342 
 - e337845576: 12 backend files, 1,246 passed; `scripts/coord/prepush.sh` passes (mapped backend tests cut at its limit).
 - 6b8e08256f: 64 mapped backend files, 3,187 passed.
 
-## Files only I should change at the moment
+## Files that the open PRs change
 
 `services/highs_worker.py`, `services/solver/own_process.py` (#3639), `services/study_chain/record.py` (#3643), and
 those of #3383, above all `gridspine/static/branch_years.py` and `gridspine/producers/service_years.py`.
