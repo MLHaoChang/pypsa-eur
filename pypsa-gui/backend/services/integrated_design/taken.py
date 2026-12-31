@@ -41,6 +41,44 @@ def note(ctx) -> dict | None:
     return held if isinstance(held, dict) else None
 
 
+#: Records a solve writes into the network. An undo of the take clears the results they belong to, so they are no
+#: change to the project. One that is missing here only makes the stored undo refuse.
+_SOLVE_RECORDS = (
+    "assistant_",
+    "assumed_lifetime",
+    "battery_wear",
+    "built_rings",
+    "capex_budget_not_applied",
+    "contingency_dispatch",
+    "dc_curtailment",
+    "firm_power",
+    "ic_",
+    "island_reserve",
+    "module_plan_gap",
+    "operational_",
+    "pypsa_gui_solve_",
+    "scuc",
+    "sizing_record",
+    "solve_snapshot",
+)
+
+
+def _without_solve_records(table: dict) -> None:
+    from services import network_table
+
+    record = f"{network_table._RECORD}: "
+    for part in (table["others"], table["whole"]):
+        for key in [k for k in part if str(k).startswith(record)]:
+            if key.removeprefix(record).startswith(_SOLVE_RECORDS):
+                del part[key]
+    for rows in table["components"].values():
+        for row in rows.values():
+            # The price and limit series a solve sets on a connection point; a series a user uploaded is compared
+            # in ``series`` below.
+            for field in [f for f in row if f.startswith("ic_") and "(series)" in f]:
+                del row[field]
+
+
 def fingerprint(ctx, directory) -> str | None:
     """Everything an undo of the take puts back, as ``ctx`` holds it now. Solve results and the take's note are not in
     it. None: something cannot be read, so nobody can say that nothing changed."""
@@ -72,6 +110,7 @@ def fingerprint(ctx, directory) -> str | None:
             return None
         table.pop("defaults")
         table.pop("problems")
+        _without_solve_records(table)
         table["others"].pop(f"{network_table._RECORD}: {take.NOTE}", None)
         island = take._island_bytes(directory)
         cutouts = weather_prefs.snapshot_cutouts(directory)

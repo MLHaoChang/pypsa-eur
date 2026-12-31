@@ -178,3 +178,22 @@ def test_copies_of_the_project_carry_no_record(client, opened):
     r = client.post(f"/api/projects/{name}/scenarios", json={"name": "child"})
     assert r.status_code < 300, r.text
     assert sorted(org.rglob(taken.FOLDER)) == records
+
+
+@pytest.mark.parametrize("tid, counts", CASES)
+def test_a_solve_does_not_count_as_a_change(client, opened, tid, counts):
+    from tests.test_ic_sensitivity_e2e import _solve
+
+    name, before = take_it(client, opened, tid, counts)
+    _solve(client)
+    reopen(client, name)
+    assert taken.status(project(name), project(name).storage_dir) == taken.CAN
+    assert undo(client, name).status_code == 200
+    save(client, name)
+    assert held(project(name))["meta"] == before["meta"]
+
+
+def test_after_the_memory_undo_it_is_not_taken(client, opened):
+    name, _ = take_it(client, opened, *ONE)
+    assert client.post("/api/network/undo").status_code == 200
+    assert shape(client, name)["undo"] == taken.NOT_TAKEN
