@@ -8,11 +8,14 @@ channel.py --file comments.json ...        (the same from a saved answer, withou
 """
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 
 EVENTS = ("OFFER", "ACK", "STATUS", "BLOCKED", "HANDOFF", "RELEASE", "WITHDRAW")
 FIELD = re.compile(r"^\*{0,2}([A-Z][A-Za-z /]+?)\*{0,2}:\*{0,2}\s*(.*)$")
@@ -21,6 +24,7 @@ NEXT = {"OFFER": "offered, not acknowledged", "ACK": "acknowledged, in work", "B
 
 # team -> the session that leads it and sends its ACKs (HYBRID-TEAM-4)
 TEAMS = {"CODEX-A": "gridspine-pilot-root", "CODEX-B": "gridspine-codex-b", "CODEX-C": "gridspine-codex-c"}
+BROADCAST = re.compile(r"^all(?:\s+(?:codex(?:\s+teams?)?|teams?))?(?:$|[,;])", re.I)
 NAMED_FROM = "2026-12-31T09:15:00Z"  # before this there was one team, and nobody named it
 
 
@@ -37,6 +41,8 @@ def add_teams(out):
     if "claude" in sender.lower():
         out["from"] = {"CLAUDE"}
         out["to"] = teams_in(out.get("recipient", "") + " " + out.get("team", ""))
+        if BROADCAST.match(out.get("recipient", "")):
+            out["to"].update(TEAMS)
         if not out["to"]:
             out["to"] = {"CODEX-A"} if old else set(TEAMS)
             if not old and out.get("event") in ("OFFER", "WITHDRAW"):
@@ -50,6 +56,8 @@ def add_teams(out):
         if len(out["from"]) != 1:
             problems.append("names no Codex team as Sender" if not out["from"] else "names two Codex teams as Sender")
         out["to"] = teams_in(out.get("recipient", "")) | ({"CLAUDE"} if "claude" in out.get("recipient", "claude").lower() else set())
+        if BROADCAST.match(out.get("recipient", "")):
+            out["to"].update(TEAMS)
     if unknown := (out["from"] | out["to"]) - set(TEAMS) - {"CLAUDE"}:
         problems.append("unknown team " + ", ".join(sorted(unknown)))
     return problems
@@ -126,6 +134,49 @@ def fetch(issue):
         if len(got) < 100:
             return out
         page += 1
+
+
+
+def comment_cursor(row):
+    """Identify the anchor and detect edits, including edits in the same second."""
+    return {
+        "id": row["id"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "digest": hashlib.sha256(row["body"].encode()).hexdigest(),
+    }
+
+
+def fetch_since(issue, anchor, page_size=100):
+    """Return all unseen comments or None when a full read is required."""
+    repo, number = issue.split("#")
+    start = datetime.fromisoformat(anchor["created_at"]) - timedelta(seconds=1)
+    since = start.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    def pages():
+        rows, page = [], 1
+        while True:
+            query = urlencode(dict(since=since, per_page=page_size, page=page,
+                                   sort="created", direction="asc"))
+            path = f"repos/{repo}/issues/{number}/comments?{query}"
+            batch = json.loads(subprocess.check_output(["gh", "api", path], text=True))
+            rows.extend(batch)
+            if len(batch) < page_size:
+                return rows, page
+            page += 1
+
+    rows, page = pages()
+    # Offset pages can shift if a comment is deleted during retrieval.
+    if page > 1 and rows != pages()[0]:
+        return None
+    ids = [row["id"] for row in rows]
+    if ids != sorted(set(ids)) or anchor["id"] not in ids:
+        return None
+    i = ids.index(anchor["id"])
+    if comment_cursor(rows[i]) != anchor:
+        return None
+    if any(row["updated_at"] >= anchor["created_at"] for row in rows[:i]):
+        return None
+    return rows[i + 1:]
 
 
 def new_for(events, side, since):

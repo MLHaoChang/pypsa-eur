@@ -5,14 +5,19 @@ resume.py --for CODEX-A|CODEX-B|CODEX-C|Codex|Claude [--channel OWNER/REPO#N]   
 For each open assignment: who holds it, the branch's head on GitHub, the pull request, the verdicts on exactly that
 head and on older ones, the last message, and the next step. Verdict lines are read like the merge check reads them;
 the merge check (scripts/coord/premerge.sh on master) decides, not this tool.
+
+--quick TEAM_CURSOR_FILE prints updates since the last verified comment. Keep the cursor
+local to that team. Use full resume for ownership checks.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 import channel
 
@@ -55,17 +60,78 @@ def next_step(state, head, pr, now, side):
     return "finish, then HANDOFF with the full head sha" if codex else "wait for the HANDOFF"
 
 
+
+def register_revision():
+    path = Path(HERE).parent / "data" / "assignments.json"
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def load_cursor(path, side, issue, register_commit):
+    try:
+        saved = json.loads(path.read_text())
+        if (saved["team"], saved["issue"], saved["register"]) != (
+            side, issue, register_commit
+        ):
+            return None
+        anchor = saved["anchor"]
+        if not isinstance(anchor["id"], int) or any(
+            not isinstance(anchor[k], str) for k in ("created_at", "updated_at", "digest")
+        ):
+            return None
+        return anchor
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def save_cursor(path, side, issue, register_commit, rows):
+    if rows:
+        path.write_text(json.dumps(dict(
+            team=side, issue=issue, register=register_commit,
+            anchor=channel.comment_cursor(rows[-1]),
+        )) + "\n")
+
+
+def print_updates(rows, side):
+    for event in channel.new_for([channel.parse(row) for row in rows], side, ""):
+        print(event["url"], event.get("event", ""), event.get("assignment id", ""))
+        for key in ("evidence", "next action"):
+            if value := event.get(key):
+                print(value)
+    print("Use full resume and fresh ownership checks before ACK or push.")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--for", dest="side", default="Codex")
     p.add_argument("--channel", default="MLHaoChang/gridspine-private#1")
+    p.add_argument("--quick", type=Path, metavar="TEAM_CURSOR_FILE",
+                   help="read new messages using a team-local cursor; fall back to full resume")
     a = p.parse_args()
     if a.side.upper() not in {"CLAUDE", "CODEX", *channel.TEAMS}:
         sys.exit(f"--for takes Claude, Codex or one of {', '.join(channel.TEAMS)}")
+    side = a.side.upper()
+    if a.quick and side not in channel.TEAMS:
+        p.error("--quick requires --for CODEX-A, CODEX-B or CODEX-C")
+    register_commit = None
+    anchor = None
     try:
-        events = [channel.parse(c) for c in channel.fetch(a.channel)]
+        if a.quick:
+            register_commit = register_revision()
+            if anchor := load_cursor(a.quick, side, a.channel, register_commit):
+                try:
+                    updates = channel.fetch_since(a.channel, anchor)
+                except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+                    updates = None
+                if updates is not None:
+                    print_updates(updates, side)
+                    save_cursor(a.quick, side, a.channel, register_commit, updates)
+                    return
+        if a.quick:
+            print("Cursor unavailable or stale. Running full resume.")
+        channel_comments = channel.fetch(a.channel)
+        events = [channel.parse(c) for c in channel_comments]
     except subprocess.CalledProcessError as e:
-        sys.exit("cannot read the channel: " + e.stderr.strip()[:200])
+        sys.exit("cannot read the channel: " + (e.stderr or str(e)).strip()[:200])
     holders, teams = {}, {}
     states = channel.standings(events, holders, teams)
     given = json.load(open(os.path.join(HERE, "..", "data", "assignments.json")))["assignments"]
@@ -116,6 +182,20 @@ def main():
     for e in events:
         if e["problems"]:
             print(f"\nmessage not understood: {e['url']}: {'; '.join(e['problems'])}")
+    if a.quick:
+        since = anchor["created_at"] if anchor else ""
+        print_updates(
+            [row for row in channel_comments if row["updated_at"] >= since],
+            side,
+        )
+        try:
+            stable = channel.fetch(a.channel) == channel_comments
+        except (subprocess.CalledProcessError, ValueError):
+            stable = False
+        if stable:
+            save_cursor(a.quick, side, a.channel, register_commit, channel_comments)
+        else:
+            print("Channel changed during full read. Cursor unchanged.")
 
 
 if __name__ == "__main__":
