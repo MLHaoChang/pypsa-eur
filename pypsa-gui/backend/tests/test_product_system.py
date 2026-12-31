@@ -11,6 +11,7 @@ import pytest
 
 from services.adequacy.product_dispatch import Dispatch
 from services.adequacy.product_system import (
+    LATE_SHIPMENT,
     WINDOW,
     ProductTerms,
     SystemRefusal,
@@ -973,3 +974,16 @@ def test_one_connection_keeps_the_limits_of_its_links():
     n.links["physical_connection"] = ["cable", "cable"]
     units = [f.unit for f in read_system(n).flows if f.machine.startswith("link:")]
     assert sorted(u is None for u in units) == [False, True]
+
+
+def test_a_contract_in_shipments_names_how_a_missed_one_comes_in():
+    """Only where a late delivery can be counted at all, and only for a contract that pauses."""
+    n = _hub()
+    n.loads_t.p_set["offtake"] = np.where(np.arange(24) < 6, 4.0 * 25.0, 0.0)
+
+    def named(system) -> bool:
+        return f"What a shipment of “h2” misses {LATE_SHIPMENT}" in system.notes
+
+    assert named(read_system(n))
+    assert not named(read_system(n, terms=[ProductTerms("h2", make_up_hours=0)]))
+    assert not named(read_system(_hub()))

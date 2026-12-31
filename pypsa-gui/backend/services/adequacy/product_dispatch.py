@@ -10,12 +10,16 @@ that its caller gives it.
   outage change. It takes the present outages as lasting; weather and demand inside the window are taken as known.
 * **Order of serving**, decided in steps (``_in_steps``): each keeps what the one before has reached, so no price has to
   weigh one against the other. First the losses: an hour before every later one, and in an hour the loads by rank, so
-  no loss is placed while a store could still serve. Then as little as possible from the product stores; then the
-  amounts at their deadline; then the other missed amounts, in the order of serving and early; then full stores.
+  no loss is placed while a store could still serve. Then as little as possible from the product stores that are
+  held back (``Dispatch.reserves``); then the amounts at their deadline; then the other missed amounts, in the order of serving and early; then full stores.
 * **Units that are off or above a minimum load** (``product_units``) run in the hours that lose least over the whole
   window, rank by rank, with the fewest trips first (``_choose``). The steps above then serve in these hours.
-* **Late delivery.** A missed amount can come in up to ``make_up_hours`` later, from production only: product stores
-  give no more than the losses ask for. The deadlines inside the window are rows of the plan.
+* **Late delivery.** A missed amount can come in up to ``make_up_hours`` later, from production only: a product store
+  with no later one gives no more than the losses ask for. The deadlines inside the window are rows of the plan.
+* **The store nearest to the delivery fills first.** Where product stores stand one behind the other, the content of
+  an earlier one moves on to the later one (``_steps_to_the_last``), and it may become a late delivery on the way:
+  only a store with no later one is held at what the losses ask for. A later store that can fail itself is filled
+  first all the same: a simplification, and its own outages stay in the draws.
 * **A reserve is kept for the whole window.** A store that leaks therefore stops a little above its lowest level.
 * **Prices play no part.** Stores fill whenever they can, as in ``mc.py``. A plant run for cost can hold less.
 * **One plan for one state.** Every plan starts cold, so it depends on its inputs alone, never on the draws
@@ -60,6 +64,10 @@ STEP = 24
 # The prices of the first and the last step, per unit of value. The first one's plan is final when nothing is missed
 # and nothing is open; else the steps decide, and these prices only fill the stores.
 _LOSS, _GONE, _MAKE_UP, _DRAW, _KEEP = 100.0, 2.0, 1.0, 3.0, 0.2
+#: How much less a full store is worth for every store that its content can still move on to. The last one is worth
+#: what a battery is, so no battery pays for a product store. Small against a difference in yield between two machines
+#: side by side: at 10 % a plan put ore through the worse of two mills only to have it nearer.
+_NEARER = 0.01
 #: How much more the first hour of the window counts than the one after its last.
 _EARLY, _EARLY_MAKE_UP = 0.1, 0.5
 #: The smallest load is one unit of value, unless the largest is more than this many times as large.
@@ -159,6 +167,57 @@ def _unit_values(system: ProductSystem) -> np.ndarray:
     return value / min(1.0, max(min(sizes), max(sizes) / _SPREAD))
 
 
+def _reached(system: ProductSystem, start: int, without: int | None = None) -> set:
+    """The buses that content at ``start`` can get to through the links, none of them by way of ``without``. A link
+    leads only the ways it can run: back as well if it runs both ways."""
+    ways = set()
+    for f in system.flows:
+        for way, runs in ((1.0, f.high.max() > 0.0), (-1.0, f.low.min() < 0.0)):
+            if runs:
+                takes = [b for b, k in f.ports if (way * k).max() < 0.0]
+                gives = [b for b, k in f.ports if (way * k).max() > 0.0]
+                ways |= {(a, b) for a in takes for b in gives}
+    found, new = {start}, [start]
+    while new:
+        here = new.pop()
+        for a, b in ways:
+            if a == here and b != without and b not in found:
+                found.add(b)
+                new.append(b)
+    return found
+
+
+def _steps_to_the_last(system: ProductSystem) -> list[int]:
+    """Per store, how many product stores its content can still move on to. A later one takes over when it stands on
+    every way from the earlier one to a load and keeps its content as well: then nothing speaks for holding the content
+    back, as what is further on is delivered with fewer machines running. Batteries are left out: electricity serves
+    other things too."""
+    loads = system.demand.keys()
+    reached = [_reached(system, s.bus) for s in system.stores]
+    later = {
+        i: [
+            j
+            for j, t in enumerate(system.stores)
+            if not (s.battery or t.battery)
+            and t.bus in reached[i]
+            and s.bus not in reached[j]
+            and t.keeps >= s.keeps
+            and reached[j] & loads
+            and not _reached(system, s.bus, without=t.bus) & loads
+        ]
+        for i, s in enumerate(system.stores)
+    }
+
+    known: dict = {}
+
+    def steps(i: int) -> int:
+        if i not in known:
+            known[i] = max((1 + steps(j) for j in later[i]), default=0)
+        return known[i]
+
+    return [steps(i) for i in later]
+
+
 class NotDecided(RuntimeError):
     """No plan was proven to be the best one. What was simulated so far says nothing about the period."""
 
@@ -237,7 +296,7 @@ class _Model:
             for cs, k in d.order
         ]
         # What a step has reached, so that the next ones keep it: free until then.
-        draws = [s.draw for s in d.stores if not s.of.battery]
+        draws = d.reserves
         self.drawn = row(
             -math.inf, math.inf, [(t, c, 1.0) for t in range(hours) for c in draws]
         )
@@ -466,6 +525,12 @@ class Dispatch:
             )
             for s in system.stores
         ]
+        steps = _steps_to_the_last(system)
+        # The draws that only the losses may ask for. A store whose content moves on to a later one is none of them.
+        self.reserves = [
+            s.draw for s, k in zip(self.stores, steps) if not s.of.battery and not k
+        ]
+        self.worth = [1.0 - _NEARER * k for k in steps]
         self.short = {
             b: column(b, system.demand[b], [(b, 1.0)])
             for group in system.ranks
@@ -553,10 +618,9 @@ class Dispatch:
         for p in self.products:
             cost[:, p.late] = -_MAKE_UP * (1.0 + _EARLY_MAKE_UP * sooner)
             cost[:, p.gone] = _GONE
-        for s in self.stores:
-            cost[:, s.level] = -_KEEP / hours
-            if not s.of.battery:
-                cost[:, s.draw] = _DRAW
+        for s, worth in zip(self.stores, self.worth):
+            cost[:, s.level] = -_KEEP / hours * worth
+        cost[:, self.reserves] = _DRAW
         for u in self.units.of:
             cost[:, u.start], cost[:, u.on] = _START, -_ON
             cost[:, u.trip] = _TRIP
@@ -696,7 +760,7 @@ class Dispatch:
             hold(np.arange(m.hours), shorts)
         late = [p for p in self.products if p.terms.make_up_hours]
         if late:
-            draws = [s.draw for s in self.stores if not s.of.battery]
+            draws = self.reserves
             if draws:
                 x = terms(draws)
                 m.keep(m.drawn, x, m.solve(x + kept), most=True)
