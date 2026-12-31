@@ -9,27 +9,27 @@
  ],
  "3": [
   "In progress",
-  "the open changes, see PRS.md"
+  "five builders at work, see the changes on their way"
  ],
  "4": [
   "In review",
-  "#3607"
+  "#3607, in batch 87"
  ],
  "5": [
   "In review",
-  "#3608"
+  "#3608, approved, batch 88"
  ],
  "26": [
   "In review",
-  "#3601, then #3615"
+  "#3601 approved, #3615 in review"
  ],
  "76": [
   "In review",
-  "#3604 and #3605; price outlooks and values by region follow"
+  "#3604, #3605, #3627; new values come to you first"
  ],
  "6": [
-  "Ready",
-  "next for the map builder"
+  "In progress",
+  "written, waits for #3600"
  ],
  "13": [
   "Needs owner",
@@ -37,7 +37,7 @@
  ],
  "17": [
   "Needs owner",
-  "starts with your yes to the new pages"
+  "example sites #3600 approved; the rest starts with your yes to the new pages"
  ],
  "#3593": [
   "Done",
@@ -136,36 +136,36 @@
   "US prices to 2050 checked; region of each value first"
  ],
  "80": [
-  "In progress",
-  "code finished on the builder's machine, not pushed yet"
+  "In review",
+  "part 1 is #3631"
  ],
  "83": [
-  "In progress",
-  "just started"
+  "In review",
+  "part 1 is #3625"
  ],
  "84": [
   "In progress",
-  "same builder as 89, just started"
+  "assigned, after 89 and an open change"
  ],
  "85": [
   "In progress",
-  "first part: measure the full year and the three ways to plan the years"
+  "full-year runs measured"
  ],
  "87": [
   "In review",
-  "first of two parts: #3622"
+  "#3622 and #3626"
  ],
  "89": [
-  "In progress",
-  "just started"
+  "In review",
+  "part 1 is #3629"
  ],
  "92": [
   "In review",
-  "first of several parts: #3620"
+  "part 1 is #3620"
  ],
  "82": [
-  "Ready",
-  "starts when #3324 and #3594 are live (#3352 is)"
+  "Blocked",
+  "waits for #3324 and #3594"
  ],
  "#3468": [
   "Done",
@@ -179,16 +179,68 @@
   "Done",
   "live 31 December, batch 85"
  ],
+ "93": [
+  "In progress",
+  "assigned, waits for a machine"
+ ],
+ "7": [
+  "In progress",
+  "assigned, starts when 04 is live"
+ ],
+ "8": [
+  "In progress",
+  "assigned, waits for #3602"
+ ],
  "9": [
-  "Blocked",
-  "after 4"
+  "In progress",
+  "assigned, starts when 04 is live"
+ ],
+ "10": [
+  "In progress",
+  "assigned, starts when 04 is live"
  ],
  "11": [
   "In review",
-  "#3613"
+  "#3613, approved"
+ ],
+ "12": [
+  "Blocked",
+  "assigned, after 05 and 10"
  ],
  "25": [
   "In progress",
-  "plan written; first: loops judge the worst stage, not the average"
+  "plan written, first tests; code waits for #3317"
+ ],
+ "86": [
+  "Blocked",
+  "after 02 and #3594"
+ ],
+ "94": [
+  "In progress",
+  "measured together with 85"
+ ],
+ "101": [
+  "In progress",
+  "assigned, waits for a machine"
+ ],
+ "103": [
+  "Needs owner",
+  "starts with your yes to the new pages"
+ ],
+ "110": [
+  "Needs owner",
+  "starts with your yes to the new pages"
+ ],
+ "104": [
+  "Ready",
+  "free, first part in new files only"
+ ],
+ "105": [
+  "Ready",
+  "free, first part in new files only"
+ ],
+ "106": [
+  "Ready",
+  "free, first part in new files only"
  ]
 }

@@ -1,7 +1,7 @@
 # GK merge rules (3)
 
 - **Session:** session_01G7qCuiPdRtbxXd9HdkofsM. Reviews gate files (merge scripts, CI workflows, decision log). Pushes no code.
-- **State:** 31 December 2026, about 08:00Z. Queue empty. No review half read, no unpublished work, no worktree open, no file reserved.
+- **State:** 31 December 2026, about 08:25Z. Queue empty. No review half read, no unpublished work, no worktree open, no file reserved.
 
 ## Verdicts, all on GitHub, each for the exact head only
 | PR | Head | Verdict | Still to come |
@@ -11,6 +11,7 @@
 | #3611 | dc005063d45e639cb703383850d34a89121800f9 | GK OK | one manual run on real Macs; performance issue 07 stays open until then |
 | #3614 | 6f2d5907184372cda40d63fa2fbb92782eea27cf | gate-file part fine; GK app gave the verdict | second pass, then the owner |
 | #3623 | 60c4a92dbd1395b3687aa9ad39a9b26ed25f65b1 | GK OK | replaces #3616 and #3621 |
+| #3630 | e87fb515bb7568a81803ae3b4985b134e6979292 | GK OK | not before #3623, whose decisions it cites |
 
 Given by message only: #3600 @4444e3bf2bfbdaa91c1548fc94b650222700150b, owner-decisions.md only: fine. The PR has a newer head (c1dc3027), not read.
 
