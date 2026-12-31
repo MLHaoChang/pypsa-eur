@@ -1,6 +1,6 @@
 # 07: an IRR that hangs on the income after a very small first payment
 
-Status: ready-for-agent
+Status: done (#3293); merged 2026-12-24, checked against master 2026-12-30
 Owner decision IRR-NOTE-1 (a night decision, 23 December 2026; the owner can still reverse it). Limits set by finance the same day.
 
 ## Problem

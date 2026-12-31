@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The note that a plan is without its reserves for running without the grid now speaks of the cost where it stands beside the cost. Where a check leaves open how long the site can run without the grid, it says how to have that checked. An integrated design that is already stored reads as out of date once; run it again.

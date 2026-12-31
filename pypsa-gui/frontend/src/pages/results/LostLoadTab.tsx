@@ -21,7 +21,7 @@ import { resolveRange, useResultsFilter } from './filterContext'
 import { useResultsWindow } from '../../hooks/useResultsWindow'
 import { useFilterableTable, TableSearchBox, SortHeader } from './useFilterableTable'
 import { NOT_RECORDED_KPI, NotRecordedDash, NotRecordedNote } from './NotRecorded'
-import { signFirstEuro } from '../../utils/format'
+import { signFirstEuro, fmtPrice } from '../../utils/format'
 
 // ── Lost-load result tab ────────────────────────────────────────────────────
 // Unserved demand via the LP's VOLL slack generators. The backend already
@@ -229,7 +229,7 @@ export default function LostLoadTab() {
               {lostLoad?.voll_eur_per_mwh != null ? (
                 <>
                   No load was shed in this solve: with a VOLL of{' '}
-                  {Math.round(lostLoad.voll_eur_per_mwh).toLocaleString('en-US')} €/MWh the plan
+                  {fmtPrice(lostLoad.voll_eur_per_mwh, 0)} the plan
                   served all demand, so there is no lost-load breakdown to chart.
                 </>
               ) : (
@@ -283,7 +283,7 @@ export default function LostLoadTab() {
              hint="Σ slack-generator dispatch × weights across every carrier" />
         <Kpi label="Lost-load cost"
              {...(totals.cost != null ? { value: fmtCurrency(totals.cost) } : NOT_RECORDED_KPI)}
-             hint={totals.voll != null ? `MWh × VOLL (${totals.voll.toFixed(0)} €/MWh)` : 'MWh × VOLL (VOLL not recorded)'} />
+             hint={totals.voll != null ? `MWh × VOLL (${fmtPrice(totals.voll, 0)})` : 'MWh × VOLL (VOLL not recorded)'} />
         <Kpi label="VOLL price"
              {...(totals.voll != null ? { value: `${totals.voll.toFixed(0)} €/MWh` } : NOT_RECORDED_KPI)}
              hint="The Value-Of-Lost-Load price the LP paid for unserved demand" />

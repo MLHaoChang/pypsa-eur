@@ -26,7 +26,7 @@ import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 from services.integrated_design import contracts as C
 from services.integrated_design import inputs as I
@@ -67,7 +67,7 @@ ROW_WORDS = {
 #: Where in the app a cause can be put right.
 PLACES = {
     "assets": "Assets & sizing",
-    "goal": "Reliability goal",
+    "goal": "Goal of the integrated design",
     "solver": "Solver settings",
 }
 
@@ -78,6 +78,7 @@ CHANGED_PINS = {
     I.SETTINGS: "the solver settings",
     I.GRID_CODE: "the grid code",
     I.RULES: "the app’s own calculation",
+    I.SOLVE_RULES: "the app’s own calculation",
 }
 CHANGED = {
     "network": "the network",
@@ -100,7 +101,7 @@ WHOLE_RANGE = "The goal counts as reached when the whole likely range is within 
 SOURCE_UNKNOWN = "Other inputs can be assumed too; their source is not recorded."
 
 _BASELINES = {
-    C.FIRST_DIMENSIONED: "as first dimensioned",
+    C.FIRST_DIMENSIONED: "as first sized",
     C.AS_IS: "as it is today",
     C.BARE_SITE: "as the bare site",
 }
@@ -114,6 +115,7 @@ _SUBJECTS = {
 _INDICES = {
     "lole": "Expected shortfall{of}",
     "eens": "Energy not supplied{of}",
+    "eens_share": "Energy not supplied{of}",
     "outage_frequency": "Interruptions{of}{length}",
     "outage_hours": "Hours without supply{of}{length}",
     "hours_below_contract": "{what} below its contract",
@@ -122,7 +124,7 @@ _INDICES = {
     "co2": "CO₂ emissions",
 }
 #: Digits after the point; one for every other index.
-_DIGITS = {"outage_frequency": 2, "co2": 0}
+_DIGITS = {"outage_frequency": 2, "eens_share": 3, "co2": 0}
 _UNITS = {
     "h/yr": "h a year",
     "1/yr": "a year",
@@ -213,10 +215,27 @@ def _number(value: float, digits: int) -> str:
     return f"{value:,.{digits}f}"
 
 
-def _plain(value: float) -> str:
-    """A number as it was typed, without an exponent."""
-    text = f"{value:.{6 if abs(value) < 1e5 else 12}g}"
+def _plain(value: float, digits: int = 6) -> str:
+    """A number as it was typed, without an exponent. Twelve ``digits`` hold every typed one, six are for a figure."""
+    text = f"{value:.{digits if abs(value) < 1e5 else 12}g}"
     return f"{Decimal(text):,f}"
+
+
+def _whole(amount: float) -> str:
+    """An amount worked out from the model: no more digits than it has a meaning in."""
+    return _plain(round(amount) if amount >= 1000 else amount, 4)
+
+
+def contract(p: C.Product) -> str:
+    """The amount promised in a year, or that of each period."""
+    unit = _UNITS.get(p.contract_unit, _clean(p.contract_unit, 20))
+    amounts = {k: _whole(x) for k, x in (p.contract_by_period or {}).items()}
+    if len(set(amounts.values())) < 2:
+        return f"{_whole(p.contract)} {unit}"
+    return _and(
+        f"{x}{'' if i else f' {unit}'} in {_clean(k, 20)}"
+        for i, (k, x) in enumerate(amounts.items())
+    )
 
 
 def _decimals(text: str) -> int:
@@ -235,10 +254,18 @@ def same_side(value: float, shown: float, limit: float) -> bool:
     return (value > limit, value < limit) == (shown > limit, shown < limit)
 
 
+class Draft(NamedTuple):
+    """A goal before any run, with what its sentence needs of the site."""
+
+    goal: C.Goal
+    period_names: tuple[str, ...] = ()
+    short_interruption: C.Boundary | None = None
+
+
 class _Of:
     """How the figures of a target, or of an index without a goal, are named and printed."""
 
-    def __init__(self, t: C.Target | C.Index, r: C.Result):
+    def __init__(self, t: C.Target | C.Index, r: C.Result | Draft):
         self.target = t
         self.at_most = C.INDICES[t.index].rule == C.AT_MOST
         share = t.share_of is not None
@@ -259,7 +286,10 @@ class _Of:
             if t.product in products and "{what}" in _INDICES[t.index]
             else _lower(self.name)
         )
-        if share:
+        if t.share_of == C.OF_DEMAND:
+            self.unit = "%"
+            self.short = self.long = "% of the demand"
+        elif share:
             export = "export" if t.subject == C.EXPORT else "amount"
             of = (
                 "the contract"
@@ -274,11 +304,15 @@ class _Of:
             self.short = self.long = _UNITS.get(t.unit, self.unit)
         if isinstance(t, C.Index):
             return
-        self.limit = f"{'at most' if self.at_most else 'at least'} {_plain(t.limit * self.scale)}"
+        self.limit = f"{'at most' if self.at_most else 'at least'} {_plain(t.limit * self.scale, 12)}"
+        if t.index == "eens_share":
+            # A limit can be a ten-thousandth of a percent: a figure has a digit more than it.
+            typed = _decimals(_plain(t.limit * self.scale, 12))
+            self.digits = max(self.digits, typed + 1)
         #: The target inside the sentence of the goal.
         self.sentence = (
             f"{self.limit} {self.long}{whose}"
-            if share
+            if share and t.share_of != C.OF_DEMAND
             else f"{self.inside} of {self.limit} {self.long}"
         )
 
@@ -795,16 +829,21 @@ def _beside(t: _Told) -> list[dict]:
         )
     if up.count < up.of and t.goals:
         rest = (
-            "The others cost more"
+            (" " if _dearer_now(t.r) else " The others cost more")
             if up.outcome in (C.PROVEN, C.NOT_NEEDED)
-            else "More would take too long"
-        )
+            else " More would take too long"
+        ).rstrip()
         out.append(
             _line(
-                f"Simulated: {up.count:,} of {up.of:,} sets of units, the cheapest first. {rest}"
+                f"Simulated: {up.count:,} of {up.of:,} sets of units, the cheapest first.{rest}"
             )
         )
     return out
+
+
+def _dearer_now(r) -> bool:
+    """Whether the result says that another design did cost less before the chosen one was optimised again."""
+    return any(x.id == "import_room_rank" for x in r.left_out)
 
 
 def _cheaper(t: _Told) -> list[dict]:
@@ -868,7 +907,7 @@ def _goal_rows(t: _Told) -> dict:
     return _rows(rows)
 
 
-def goal_sentence(r: C.Result) -> str:
+def goal_sentence(r: C.Result | Draft) -> str:
     """The goal in one sentence, as the goal screen and the run say it."""
     least = (
         "Lowest investment" if r.goal.minimise == C.CAPEX else "Lowest lifetime cost"
@@ -882,8 +921,9 @@ def goal_sentence(r: C.Result) -> str:
         d = " or ".join(_plain(x) for x in days)
         word = "day" if days == [1] else "days"
         out += f" A missed delivery still counts when it is made up within {d} {word}."
-    if len(r.site.periods) > 1:
-        out += f" This holds in each of {_and(_clean(p.name) for p in r.site.periods)}."
+    names = r.period_names if isinstance(r, Draft) else [p.name for p in r.site.periods]
+    if len(names) > 1:
+        out += f" This holds in each of {_and(_clean(x) for x in names)}."
     return out
 
 
@@ -923,7 +963,11 @@ def _missing(t: _Told) -> list[dict]:
         out.append(_line("The goal is not reached"))
     elif t.state == C.NOT_DECIDED:
         out.append(_line("It is not decided whether the goal is reached"))
-    elif t.fits is True and t.up.outcome not in (C.PROVEN, C.NOT_NEEDED):
+    elif (
+        t.fits is True
+        and t.up.outcome not in (C.PROVEN, C.NOT_NEEDED)
+        and not _dearer_now(t.r)  # its own sentence begins with these words
+    ):
         out.append(
             _line(
                 "It is not shown that this design is the cheapest that reaches the goal"
@@ -946,7 +990,7 @@ def _missing(t: _Told) -> list[dict]:
         what = "was not made" if x.status == C.NOT_RUN else "is not decided"
         out.append(
             _line(
-                f"A grid check {what}{when}: {_lower(_clean(x.label))}. {_capital(_clean(x.detail, 150))}"
+                f"A grid check {what}{when}: {_lower(_clean(x.label))}. {_capital(_clean(x.detail, 250))}"
             )
         )
     if r.time.scaled_to_year and not r.time.same_all_year:
@@ -973,7 +1017,8 @@ def _missing(t: _Told) -> list[dict]:
         them = "it" if len(names) == 1 else "them"
         out.append(
             _line(
-                f"No failure data for {_quoted(names)}. The run takes {them} as never failing, so {t.worse}",
+                f"No failure data for {_quoted(names)}. The run takes {them} as never failing, so {t.worse}. "
+                f"Enter {'its' if len(names) == 1 else 'their'} failure rate and repair time",
                 "assets",
             )
         )
@@ -993,6 +1038,8 @@ def _missing(t: _Told) -> list[dict]:
     # A reason that the records do not give in the same words is never dropped, even where another line says it too.
     given = {x.text for x in (*r.left_out, *held)}
     given |= {y for x in r.compliance.checks for y in (x.label, x.detail)}
+    # The lines above name each check, or say why there is no answer.
+    given |= {C.CHECKS_FAIL, C.CHECKS_OPEN}
     if not t.load_flow:
         # The mark says so, and the first line says more.
         given |= {NO_LOAD_FLOW, "no load flow of the outage states"}
@@ -1070,7 +1117,7 @@ def _assumed(t: _Told, most: int = MOST_ROWS) -> dict:
             out[kind, name, value, source.kind, source.text] = {
                 "kind": kind,
                 "name": _clean(name, most),
-                "value": _clean(value),
+                "value": _clean(value, most),
                 "source": _source(source),
             }
 
@@ -1094,7 +1141,7 @@ def _assumed(t: _Told, most: int = MOST_ROWS) -> dict:
     for x in r.baseline.dimensioned:
         add(
             "others",
-            f"{_clean(x.asset, 60)}: first dimensioning",
+            f"{_clean(x.asset, 60)}: first sizing",
             f"{_plain(x.amount)} {x.unit}",
             x.source,
         )
@@ -1115,8 +1162,9 @@ def _assumed(t: _Told, most: int = MOST_ROWS) -> dict:
         add(
             "goal",
             f"{_clean(p.label, 60)}: contract",
-            f"{_plain(p.contract)} {p.contract_unit}",
+            contract(p),
             p.source,
+            2 * MOST_NAME,
         )
     if r.short_interruption is not None:
         b = r.short_interruption
@@ -1219,9 +1267,18 @@ def _state(design: S.Design) -> str:
     return design.state if design.state in STATE_WORDS else S.UNREADABLE
 
 
-def view(design: S.Design, most_inputs: int = MOST_ROWS) -> dict:
+#: Its units are the project's own now, so the result is of the project before that, and nothing else has run since.
+TAKEN = (
+    "The units of this design are in the project now. This result was calculated before that. Studies made "
+    "earlier do not have them. Run them again."
+)
+
+
+def view(
+    design: S.Design, most_inputs: int = MOST_ROWS, taken_at: str | None = None
+) -> dict:
     """What the page, the report and the assistant show of a stored design (module docstring).
-    The report lists more of the assumed inputs."""
+    The report lists more of the assumed inputs. ``taken_at``: since when the project holds exactly this design."""
     state = _state(design)
     shown = design.result if state in (S.CURRENT, S.OUT_OF_DATE, S.UNKNOWN) else None
     changed: Iterable[Mapping] = (
@@ -1235,10 +1292,13 @@ def view(design: S.Design, most_inputs: int = MOST_ROWS) -> dict:
     )
     return {
         "state": state,
-        "text": APP_CHANGED
+        "text": TAKEN
+        if taken_at
+        else APP_CHANGED
         if state == S.OUT_OF_DATE and set(design.because) == {f"pin:{I.RULES}"}
         else STATE_WORDS[state],
         "stored_at": _time(design.stored_at) if shown else None,
+        "taken_at": _time(taken_at),
         "because": _because(design.because) if shown else [],
         "changed": _rows(changed if shown else ()),
         "answer": _answer(shown, most_inputs) if shown else None,

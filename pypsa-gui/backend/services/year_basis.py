@@ -26,7 +26,7 @@ import pandas as pd
 
 from services.adequacy.activity import period_blocks
 from services.adequacy.mc import step_clock
-from services.adequacy.metrics import electrical_columns
+from services.carrier_kind import electric_buses
 from services.attribute_catalog import input_attributes
 from services.commercial.lp_bindings import (
     EXPORT_PRICE_ATTR,
@@ -258,7 +258,8 @@ def _consumes(n, c, asset: str) -> bool:
     if c.name != "Link":
         return c.name == "Load"
     ends = [str(c.static.at[asset, end]) for end in ("bus0", "bus1")]
-    return electrical_columns(n, ends) == ends[:1]
+    electric = electric_buses(n)
+    return [end for end in ends if end in electric] == ends[:1]
 
 
 def _refuse_missing_prices(n, commercial: Mapping[str, Any]) -> None:

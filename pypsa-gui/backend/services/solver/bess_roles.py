@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import re
 import pandas as pd
 
 from models.energy_hub import EH_BESS_ROLES
@@ -142,10 +143,20 @@ def schedule(n: pypsa.Network, names: list[str], snapshots) -> pd.DataFrame:
     return out
 
 
+_BATTERY_NAME = re.compile(r"batter|bess|\bli[ -]?ion|lithium|\blfp\b")
+
+
 def is_battery(carrier) -> bool:
-    """A battery by its carrier's name (battery, BESS): a role on any other storage is flagged."""
-    c = str(carrier or "").lower()
-    return "batter" in c or "bess" in c
+    """A battery by its carrier's name (battery, BESS, Li-ion): a role on any other storage is flagged."""
+    return bool(_BATTERY_NAME.search(str(carrier or "").lower()))
+
+
+def cells_wear(component: str, carrier) -> bool:
+    """Whether a storage asset has cells that wear out by the battery curve: the one rule of the sizing
+    (`battery_wear`), the finance step (`finance_case.can_degrade`) and its stored-case key. A battery by its
+    carrier, or a StorageUnit without one; never a tank, a stockpile or pumped hydro."""
+    blank = carrier is None or carrier != carrier or not str(carrier).strip()
+    return component == "StorageUnit" if blank else is_battery(carrier)
 
 
 def notes(n: pypsa.Network) -> list[str]:

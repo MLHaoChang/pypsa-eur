@@ -3,7 +3,7 @@
 
 # 06 Demand vs energization over time: one chart, Guided and Expert
 
-Status: in-progress
+Status: in-progress; partly done (#1968), checked 2026-12-30; left: The timeline chart does not mark the time-to-power date or draw served, shed and curtailed load after a run (both are text lines only).
 Blocked by: none
 Source: DC template review 2026-11-24 (`../README.md`). Stage 4.
 Severity: major

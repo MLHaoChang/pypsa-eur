@@ -85,6 +85,11 @@ _AUTH_VALUES = frozenset(["bearer", "none"])
 _CREDENTIAL_QUERY_KEYS = frozenset(["key", "token", "api_key"])
 
 
+#: Stored as the active profile, or as the one of a role, when the chosen one was
+#: deleted: no profile can have this id, so none is chosen until somebody chooses.
+NONE_CHOSEN = ""
+
+
 class ProfileValidationError(ValueError):
     """A profile (or the set being saved) fails validation."""
 
@@ -130,6 +135,10 @@ class LLMProfile:
     auth: str  # "bearer" | "none"
     fallback_model: str | None
     max_output_tokens: int | None
+    # EUR per million tokens, both or neither; 0 for a model that costs nothing.
+    # A background run counts its cost limit with them.
+    input_price_eur: float | None = None
+    output_price_eur: float | None = None
 
     @property
     def key_env(self) -> str | None:
@@ -364,6 +373,17 @@ def _validate_field_types(profile: LLMProfile) -> None:
             f"profile {profile.id!r}: max_output_tokens must be at least 1 "
             f"(or null for the default), got {profile.max_output_tokens}"
         )
+    prices = (profile.input_price_eur, profile.output_price_eur)
+    for name, price in zip(("input_price_eur", "output_price_eur"), prices):
+        _require(name, price, (int, float), "a number or null", optional=True)
+        if price is not None and not 0 <= price <= 1_000_000:  # also no NaN
+            raise ProfileValidationError(
+                f"{name} must be between 0 and 1,000,000"
+            )
+    if (prices[0] is None) != (prices[1] is None):
+        raise ProfileValidationError(
+            "give both prices, for input and for output, or neither"
+        )
 
 
 def _validate_profile(profile: LLMProfile) -> None:
@@ -575,6 +595,8 @@ def _profile_from_dict(data: dict) -> LLMProfile:
         auth=data["auth"],
         fallback_model=data.get("fallback_model"),
         max_output_tokens=data.get("max_output_tokens"),
+        input_price_eur=data.get("input_price_eur"),
+        output_price_eur=data.get("output_price_eur"),
     )
 
 
@@ -591,6 +613,8 @@ def _profile_to_dict(profile: LLMProfile) -> dict:
         "auth": profile.auth,
         "fallback_model": profile.fallback_model,
         "max_output_tokens": profile.max_output_tokens,
+        "input_price_eur": profile.input_price_eur,
+        "output_price_eur": profile.output_price_eur,
     }
 
 
@@ -712,6 +736,8 @@ def _why_active_is_unusable(active_id: str) -> str | None:
         return None
     if any(isinstance(e, dict) and e.get("id") == active_id for e in data["profiles"]):
         return "its saved settings are damaged or come from a newer version"
+    if active_id == NONE_CHOSEN:
+        return "it was deleted"
     return "it is no longer in the saved model settings"
 
 
@@ -831,14 +857,13 @@ def save_profiles(
     if (
         active_id not in seen_ids
         and active_id not in _BUILTIN_IDS
-        and active_id != stored_active
+        and active_id not in (stored_active, NONE_CHOSEN)
     ):
         raise ProfileValidationError(f"active_profile_id {active_id!r} is not a known profile")
 
-    # Profile roles (assistant-memory 04b) are kept across every save; a role
-    # whose profile is gone is dropped, so it falls back to the active one.
-    # A role on an entry this build cannot load but keeps on disk (C-14) is
-    # kept too; `resolve_role` falls back while that entry does not load.
+    # Profile roles (assistant-memory 04b) are kept across every save, also one
+    # on an entry this build cannot load but keeps on disk (C-14). A role whose
+    # profile is gone has none chosen (MEMORY-MODEL-1).
     if roles is not None:
         for role, pid in roles.items():
             if role not in PROFILE_ROLES:
@@ -851,9 +876,8 @@ def save_profiles(
         if isinstance(e, dict) and isinstance(e.get("id"), str)
     }
     roles = {
-        role: pid for role, pid in roles.items()
-        if role in PROFILE_ROLES
-        and (pid in seen_ids or pid in _BUILTIN_IDS or pid in kept_ids)
+        role: pid if pid in seen_ids | _BUILTIN_IDS | kept_ids else NONE_CHOSEN
+        for role, pid in roles.items() if role in PROFILE_ROLES
     }
 
     # C-14 — re-emit the entries this build cannot load, so a write does not
@@ -1063,9 +1087,9 @@ def set_role(role: str, profile_id: str | None) -> dict[str, str]:
 
 def resolve_role(role: str) -> LLMProfile:
     """The profile marked for `role`, or the active profile when none is
-    marked or the marked one was deleted. A marked profile still on disk
-    that does not load raises `ProfileNotConfiguredError`: the task fails
-    by name rather than silently running on another provider (GK B T7)."""
+    marked. A marked profile that was deleted (MEMORY-MODEL-1) or does not
+    load raises `ProfileNotConfiguredError`: the task fails by name rather
+    than silently running on another provider (GK B T7)."""
     by_id = {p.id: p for p in load_profiles()[0]}
     data = _read_file() or {}
     if "roles" in data and not isinstance(data["roles"], dict):
@@ -1078,12 +1102,7 @@ def resolve_role(role: str) -> LLMProfile:
         return resolve_active()
     if pid in by_id:
         return by_id[pid]
-    on_disk = data.get("profiles")
-    if isinstance(on_disk, list) and any(
-        isinstance(e, dict) and e.get("id") == pid for e in on_disk
-    ):
-        raise ProfileNotConfiguredError(f"the profile marked for {role} does not load: {pid}")
-    return resolve_active()
+    raise ProfileNotConfiguredError(f"the profile marked for {role} was deleted or does not load")
 
 
 def load_presets() -> list[dict]:

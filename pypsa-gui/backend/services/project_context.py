@@ -60,6 +60,10 @@ class WriteEpoch:
         self._cond = threading.Condition(threading.Lock())
         self._value = 0
         self._owner: int | None = None
+        #: How often a context sharing this epoch has been published in the
+        #: place of another (``set_network``, ``reset_network``). A page read
+        #: that holds the older one compares it (``study_chain.superseded``).
+        self.replacements = 0
 
     @property
     def value(self) -> int:
@@ -386,6 +390,8 @@ RESULT_STATE_KEYS = (
     # W4b: the edit counter the load flow ran at (its freshness, like the EH
     # study's `network_revision`). Persisted beside the counter in metadata.json.
     "ac_pf_network_revision",
+    # LOAD-PF-2: each load's power factor and where it came from, and the campus file's power factors at the run.
+    "ac_pf_load_mvar", "ac_pf_campus_pf",
     # P33b D-1: the on-disk mirror of a FINISHED `eh_study` record — derived
     # at save, mapped onto `eh_study` at hydrate, always None in memory.
     "eh_study_record",
@@ -411,6 +417,16 @@ def cleared_result_state() -> dict[str, None]:
     anyway, because nothing made deriving them easier than typing them.
     """
     return {key: None for key in RESULT_STATE_KEYS}
+
+def result_state_after_no_plan(earlier: dict, now: dict) -> dict:
+    """The `RESULT_STATE_KEYS` after a run that ended without a plan (E1-62): those of the run before it, which belong to
+    the results the network shows again, so that no reader takes a missing record for none, 0 or a goal that is met.
+    The failed run's own word on an unreachable CO2 limit stays."""
+    out = {key: earlier.get(key) for key in RESULT_STATE_KEYS}
+    if (now.get("last_co2_cap") or {}).get("refusal"):
+        del out["last_co2_cap"]
+    return out
+
 
 # The solve-time copy of the network (provenance-graph 14, `services/solve_snapshot.py`).
 # ★ Its own group because it fits none of the others: a solve replaces it
@@ -814,6 +830,8 @@ class ProjectSolverState:
     ac_pf_converged_count: Any = None
     ac_pf_total_snapshots: Any = None
     ac_pf_unknown_count: Any = None      # int: snapshots with unknown convergence (AA-12)
+    ac_pf_load_mvar: Any = None          # {rows: [{load, source, pf, pf_campus_file, kind}], error, campus_file, links} (`load_reactive`)
+    ac_pf_campus_pf: Any = None          # {readable, without: {load: pf}}: what `load_reactive.campus_changed` compares with
     ac_pf_network_revision: Any = None   # int: `network_revision` at the PF's start
     # P33b D-1: the on-disk mirror of a FINISHED `eh_study` record (no thread,
     # no stop event). Result state so it rides `results_state.pkl`, but it is

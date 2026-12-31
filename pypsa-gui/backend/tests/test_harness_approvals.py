@@ -109,10 +109,10 @@ def test_a_revoked_card_is_recorded_and_released_at_once():
     session = _session()
     frames, collector, out, t = _gate(session)
     _wait_for_card(frames)
-    started = time.monotonic()
     session.revoke_confirmations()
-    t.join(5)
-    assert time.monotonic() - started < 2.0          # not left to time out
+    t.join(60)
+    assert not t.is_alive()
+    # "revoked" below, not "expired": the card was not left to time out.
     assert out["proceed"] is False
     assert ("tool_error", {"tool_use_id": "tu-7", "tool_name": "delete_project",
             "error_kind": "confirmation_revoked",

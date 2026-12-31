@@ -177,7 +177,10 @@ def test_only_a_network_with_weighted_starts_or_running_costs_changes_the_case_k
     assert network_rules(n) == COUNTED
     n.generators.drop("g", inplace=True)
     assert network_rules(n) == {}
-    assert network_rules(None) == {"running_costs": 0}
+    assert network_rules(None) == {
+        "switched_off_beside": 0,
+        "running_costs": 0,
+    }
 
     base = dict(finance=None, commercial=None, dispatch="d", packs={})
     assert assumptions_digest(**base) == assumptions_digest(**base, network_rules={})
@@ -229,6 +232,7 @@ def test_the_key_holds_the_rules_of_the_settings_and_of_the_network():
         "finance": {
             "tax_pack_id": "eu_de",
             "depreciation_class_by_asset": {"g": "db_wind"},
+            "escalation": {"capex": 0.0},  # keeps E5-24's rule out
         },
         "commercial": {"contracts": [{"type": "ppa"}]},
         "dispatch": "d0",

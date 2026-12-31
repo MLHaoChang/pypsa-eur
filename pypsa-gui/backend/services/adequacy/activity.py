@@ -67,7 +67,11 @@ import math
 import numpy as np
 import pandas as pd
 
-_CLASS_OF_COMP = {"generators": "Generator", "storage_units": "StorageUnit"}
+from services.period_utils import active_assets
+
+_CLASS_OF_COMP = {"generators": "Generator", "storage_units": "StorageUnit", "links": "Link", "stores": "Store"}
+#: The restore writes a vintage's size as ``p_nom_opt`` for every class; a Store's own total is its ``e_nom_opt``.
+_SIZE_OPT = {"stores": "e_nom_opt"}
 _REL = 1e-9
 _ABS = 1e-6
 #: a series is "constant" when every block is within this of the maximum
@@ -129,13 +133,13 @@ def active_mask(n, comp: str, period) -> pd.Series:
                 "string block label is 'ALL' (the flat axis); an investment "
                 "period is an int")
         return c.get_active_assets()
-    return c.get_active_assets(int(period))
+    return active_assets(n, comp, int(period))
 
 
 def _finite(v) -> float | None:
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return f if math.isfinite(f) else None
 
@@ -151,7 +155,7 @@ def vintage_breakdown(n, comp: str, name: str, row, *, cls: str | None = None) -
     """The CONSISTENT persisted breakdown for ``(comp, name)`` as
     ``{"initial": float, "vintages": [(build_year, p_nom_opt, lifetime), …]}``
     or None: none persisted, malformed, or ``initial + Σ opt`` does not equal
-    the row's ``p_nom_opt``. ``lifetime`` falls back to the parent's finite
+    the row's ``p_nom_opt`` (a Store's ``e_nom_opt``). ``lifetime`` falls back to the parent's finite
     positive lifetime, else ``inf`` (module docstring). ``cls`` names the class
     the breakdown is stored under when ``comp`` is not one the engines score
     by vintage (``period_capacities``)."""
@@ -174,12 +178,15 @@ def vintage_breakdown(n, comp: str, name: str, row, *, cls: str | None = None) -
     parent_lt = _row_value(row, "lifetime")
     fallback_lt = parent_lt if (parent_lt is not None and parent_lt > 0) else math.inf
     vintages: list[tuple] = []
-    for per in entry.get("periods") or []:
+    periods = entry.get("periods") or []
+    if not isinstance(periods, list):
+        return None
+    for per in periods:
         if not isinstance(per, dict):
             return None
         try:
             by = int(per.get("build_year"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
         opt = _finite(per.get("p_nom_opt"))
         if opt is None:
@@ -189,8 +196,8 @@ def vintage_breakdown(n, comp: str, name: str, row, *, cls: str | None = None) -
             lt = fallback_lt
         vintages.append((by, max(opt, 0.0), lt))
     total = initial + sum(v[1] for v in vintages)
-    p_nom_opt = _row_value(row, "p_nom_opt")
-    if p_nom_opt is None or not math.isclose(total, p_nom_opt, rel_tol=_REL, abs_tol=_ABS):
+    solved = _row_value(row, _SIZE_OPT.get(comp, "p_nom_opt"))
+    if solved is None or not math.isclose(total, solved, rel_tol=_REL, abs_tol=_ABS):
         return None
     return {"initial": initial, "vintages": vintages}
 
@@ -224,10 +231,11 @@ class ActivityContext:
         """§1's rule, one value per block label. A non-integer label (the
         flat axis's ``"ALL"``) takes the plain rule: there is no period to
         compare a build year against, so the vintage line does not apply and
-        the static ``active`` column decides alone."""
+        the static ``active`` column decides alone. MW; a Store's MWh."""
         from services.adequacy.copt import solved_capacity
+        from services.solver.storage_inventory import energy_capacity
 
-        base = float(solved_capacity(row))
+        base = energy_capacity(row) if self.comp == "stores" else float(solved_capacity(row))
         bd = vintage_breakdown(self.n, self.comp, name, row, cls=self.cls)
         out: list[float] = []
         for P in self.labels:
@@ -332,7 +340,7 @@ def activity_summary(n, blocks) -> dict:
     statements.
     """
     from services.adequacy.copt import _membership_walk, solved_capacity
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
     from services.adequacy.slack import is_slack_carrier, is_slack_name
 
     blocks = tuple(blocks)
@@ -340,7 +348,7 @@ def activity_summary(n, blocks) -> dict:
     rows: list[tuple] = []          # (name, base, caps)
 
     buses = getattr(n, "buses", None)
-    elec = set(electrical_columns(n, list(buses.index))) if buses is not None else set()
+    elec = electric_buses(n) if buses is not None else set()
     gens = getattr(n, "generators", None)
     if gens is not None and not gens.empty:
         gen_ctx = ActivityContext(n, "generators", blocks)

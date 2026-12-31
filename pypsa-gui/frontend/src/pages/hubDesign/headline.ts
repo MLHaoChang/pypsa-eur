@@ -3,13 +3,14 @@
 // `review_report` from the report — and the report's own `mc_lole_h`; nothing
 // is re-computed here, only rounded for reading.
 import type { EhFeederBound, EhReferenceDesignReport, EhReview } from '../../api/simulation'
+import { averageLole, besideLole, inPeriod, judgedLole } from '../../utils/stageGoal'
 import { certificationHeadline, certificationPayload, fmeaTopRows } from '../results/EhReferenceDesignPanel'
 import { countsPartSteps } from '../results/StepClockNote'
 import { displayName } from '../../utils/displayName'
 import { plainIds } from './plainWords'
 import { verdictWord } from './verdictWords'
 import { sectionMeta } from '../../layout/flowSections'
-import { MAX_GOAL_DRAWS } from '../../hooks/useReliabilityGoal'
+import { MAX_STUDY_DRAWS } from '../../hooks/useReliabilityGoal'
 
 type OkReview = Extract<EhReview, { status: 'ok' }>
 
@@ -20,15 +21,16 @@ const num = (v: unknown): number | null =>
 const g = (v: number): string => String(Number(v.toPrecision(6)))
 
 /** The per-year interval: the report's certification block converts the
- *  horizon interval exactly as the Expert panel does; without a horizon the
- *  finding's evidence is read as it is. */
-function interval(review: OkReview, report: EhReferenceDesignReport | null): [number, number] | null {
+ *  horizon interval exactly as the Expert panel does; without a report the
+ *  finding's evidence is converted by its own horizon. */
+export function interval(review: OkReview, report: EhReferenceDesignReport | null): [number, number] | null {
   const ci = report ? certificationHeadline(report)?.ci ?? null : null
-  if (ci) return ci
+  if (ci && ci[1] !== null) return [ci[0], ci[1]]
   for (const f of review.findings ?? []) {
     const raw = f.evidence?.lole_ci_per_horizon
-    if (Array.isArray(raw) && num(raw[0]) != null && num(raw[1]) != null) {
-      return [raw[0] as number, raw[1] as number]
+    const years = num(f.evidence?.horizon_years) ?? 1
+    if (years > 0 && Array.isArray(raw) && num(raw[0]) != null && num(raw[1]) != null) {
+      return [(raw[0] as number) / years, (raw[1] as number) / years]
     }
   }
   return null
@@ -51,26 +53,27 @@ function topRisk(report: EhReferenceDesignReport | null): string {
 /** Three significant digits, as the study start's refusal words the step. */
 const g3 = (v: number): string => String(Number(v.toPrecision(3)))
 
-const runs = (k: number): string => `${k} simulation run${k === 1 ? '' : 's'}`
+const draws = (k: number): string => `${k} draw${k === 1 ? '' : 's'}`
 
 /** The below-floor sentence (template-e2e 21), or null when the report does
  *  not say the goal is under the resolution floor. */
 function belowFloor(report: EhReferenceDesignReport | null, target: number): string | null {
   const p = report ? certificationPayload(report) : null
   if (p?.below_floor !== true) return null
-  const floor = num(p.resolution_floor_h)
+  const worst = p.worst_stage
+  const floor = num(worst ? worst.resolution_floor_h_per_year : p.resolution_floor_h)
   const n = num(p.n_samples)
-  const years = num(p.horizon_years) ?? 1
+  const years = worst ? 1 : num(p.horizon_years) ?? 1
   if (floor == null || n == null || !(years > 0)) return null
   const goal = sectionMeta('scenarios')
   const where = `section ${goal.number}, ${goal.label}`
   const need = num(p.min_draws)
-  const seen = `with ${runs(n)}, ${!countsPartSteps(p.clock) ? 'the smallest shortfall it can show is'
+  const seen = `with ${draws(n)}, ${!countsPartSteps(p.clock) ? 'the smallest shortfall it can show is'
     : `one full time step without supply ${need == null ? 'counts' : 'already counts'} as`} ${g3(floor / years)} h/yr`
-  if (need != null && need > MAX_GOAL_DRAWS)
-    return `${verdictWord('inconclusive')}: ${seen}, more than your ${g(target)} h/yr goal, and even ${MAX_GOAL_DRAWS} runs (the most allowed) could not decide it. Allow more shortfall (${where}) to decide it.`
+  if (need != null && need > MAX_STUDY_DRAWS)
+    return `${verdictWord('inconclusive')}: ${seen}, more than your ${g(target)} h/yr goal, and even ${MAX_STUDY_DRAWS.toLocaleString('en-GB')} draws (the most there are) could not decide it. Allow more shortfall (${where}) to decide it.`
   return need != null
-    ? `${verdictWord('inconclusive')}: ${seen}, more than your ${g(target)} h/yr goal. Set at least ${need} runs per check (${where}) to decide it.`
+    ? `${verdictWord('inconclusive')}: ${seen}, more than your ${g(target)} h/yr goal. Run the study again: it now draws outages until the goal is decided.`
     : `${verdictWord('inconclusive')}: ${seen}, and a ${g(target)} h/yr goal allows none. Allow some shortfall (${where}) to decide it.`
 }
 
@@ -83,11 +86,11 @@ const capitalised = (text: string): string => text.charAt(0).toUpperCase() + tex
  *  tile shows (expected over the year), rounded as it is read; the bound
  *  follows as what it is, hours of that expectation the study did not
  *  resolve (GK A 51), in short sentences (UX 46). */
-function feederHeld(fb: EhFeederBound, lole: number | null, target: number): string {
+function feederHeld(fb: EhFeederBound, lole: number | null, target: number, where: string): string {
   const shown = lole == null ? null : Number(lole.toFixed(1))
   const expectedClause = lole == null || shown == null ? `${verdictWord('inconclusive')}.`
     : `${verdictWord('inconclusive')}: ${lole < 0.05 ? 'no shortfall expected'
-      : `about ${lole.toFixed(1)} h/yr of shortfall expected`}, ${shown <= target ? 'under' : 'over'} the ${g(target)} h/yr goal.`
+      : `about ${lole.toFixed(1)} h/yr of shortfall expected`}, ${shown <= target ? 'under' : 'over'} the ${g(target)} h/yr goal${where}.`
   const pk = fb.pockets ?? []
   const unbounded = (fb.unbounded ?? []).map((x) => ` ${plainIds(x)}.`).join('')
   if (!pk.length && unbounded) return `${expectedClause}${unbounded}`
@@ -113,21 +116,55 @@ function feederHeld(fb: EhFeederBound, lole: number | null, target: number): str
   return `${unresolved}, not counting ${pk.length > 1 ? 'their' : 'its'} own backup. A second feeder, or a more reliable one, would settle it.${unbounded}`
 }
 
+/** The Results card's sentence. What it assumes about the size of a plant's units stands right after the verdict. */
 export function headline(review: OkReview, report: EhReferenceDesignReport | null): string {
+  const text = sentence(review, report)
+  const undecided = verdictWord('inconclusive')
+  const oneUnit = review.summary?.one_unit ?? ''
+  // A study saved before the marks were renamed still opens with "Not decided".
+  const opening = [undecided, 'Not decided'].find((w) => text.startsWith(w))
+  return oneUnit && !text.includes(oneUnit) && opening
+    ? `${opening}${oneUnit}${text.slice(opening.length)}` : text
+}
+
+function sentence(review: OkReview, report: EhReferenceDesignReport | null): string {
   const s = review.summary ?? {}
   const verdict = typeof s.verdict === 'string' ? s.verdict : null
-  const lole = num(s.mc_lole_h_per_year) ?? num(report?.mc_lole_h)
+  const lole = num(judgedLole(s.worst_stage, s.mc_lole_h_per_year ?? averageLole(report)))
+  const where = inPeriod(s.worst_stage)
+  const most = where && `${where}, the highest`
   const target = num(s.target_lole_h)
 
+  // Supply without failure data holds back a reached goal: the study's own sentence, before every other cause.
+  if (s.no_failure_data_holds === true && s.no_failure_data) return s.no_failure_data
+  // Assumed failure data: the study's own sentence names the case that decides, and what it rests on.
+  const assumed = s.assumed_ranges
+  const oneUnit = s.one_unit ?? ''
+  if (assumed?.text) return `${assumed.text} Shortfall: ${assumed.figure}${target != null ? `, for a goal of ${g(target)} h a year` : ''}${oneUnit}.`
+
   if (verdict === 'fail' && lole != null && target != null) {
-    return `${verdictWord('fail')}: about ${lole.toFixed(1)} h/yr of shortfall vs a ${g(target)} h/yr goal, driven by ${topRisk(report)}`
+    const order = report ? certificationPayload(report)?.store_order : null
+    return `${verdictWord('fail')}${oneUnit}: about ${lole.toFixed(1)} h/yr of shortfall${where} vs a ${g(target)} h/yr goal, driven by ${topRisk(report)}${typeof order === 'string' ? `. This is ${order}.` : ''}`
   }
   // GK A F6': a pass held back by a must-stay-on bus behind one feeder is
   // not a sampling question; more runs would not settle it.
   const fb = s.feeder_bound
-  if (verdict === 'inconclusive' && fb && target != null) return feederHeld(fb, lole, target)
+  if (verdict === 'inconclusive' && fb && target != null) return feederHeld(fb, lole, target, where)
   // An outage too rare for the runs: the study's own sentence says what it may add and whether more runs help.
   if (verdict === 'inconclusive' && s.rare_outages_held) return `${verdictWord('inconclusive')}: ${s.rare_outages_held.text}`
+  // The repair time settles it, not more runs.
+  if (verdict === 'inconclusive' && s.undecided_by_start) return `${verdictWord('inconclusive')}${where}: ${s.undecided_by_start}.`
+  // The connection's data settles it, not more runs (BATTERY-RELIEF-2).
+  if (verdict === 'inconclusive' && s.undecided_by_battery && target != null) {
+    const other = besideLole(s.batteries, s.worst_stage)
+    const both = "of the two results, with and without the batteries' help,"
+    return lole != null && other != null
+      ? `${verdictWord('inconclusive')}: only one ${both} meets your ${g(target)} h/yr goal${where} (about ${other.toFixed(1)} and ${lole.toFixed(1)} h/yr of shortfall). More draws would not settle it.`
+      : `${verdictWord('inconclusive')}: only one ${both} meets your ${g(target)} h/yr goal${where}. More draws would not settle it.`
+  }
+  // E4-32: the study's own sentence says why it stayed undecided and what to do.
+  const undecided = verdict === 'inconclusive' && report ? certificationPayload(report)?.undecided : null
+  if (typeof undecided === 'string') return undecided
   // template-e2e 21: a goal under the smallest shortfall the run can show is
   // not a straddle; more runs settle it only up to the stated count.
   const floorLine = verdict === 'inconclusive' && target != null ? belowFloor(report, target) : null
@@ -135,17 +172,18 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
   if (verdict === 'inconclusive' && target != null) {
     const ci = interval(review, report)
     if (ci) {
-      return `${verdictWord('inconclusive')}: the shortfall estimate (${ci[0].toFixed(1)}–${ci[1].toFixed(1)} h/yr) straddles the ${g(target)} h/yr goal: more simulation runs would settle it.`
+      return `${verdictWord('inconclusive')}: the shortfall estimate${where} (${ci[0].toFixed(1)}–${ci[1].toFixed(1)} h/yr) straddles the ${g(target)} h/yr goal. Run the study again: it now draws outages until the goal is decided.`
     }
   }
   if (verdict === 'pass' && lole != null && target != null) {
     // A computed zero (below the one-decimal rounding) says so (UX audit M7).
-    return lole < 0.05 ? `${verdictWord('pass')}: no shortfall expected, under the ${g(target)} h/yr goal.`
-      : `${verdictWord('pass')}: about ${lole.toFixed(1)} h/yr of shortfall, under the ${g(target)} h/yr goal.`
+    return lole < 0.05 ? `${verdictWord('pass')}${oneUnit}: no shortfall expected${where && ' in any period'}, under the ${g(target)} h/yr goal.`
+      : where ? `${verdictWord('pass')}${oneUnit}: the goal of ${g(target)} h/yr is met in every period. The highest shortfall is about ${lole.toFixed(1)} h/yr,${where}.`
+      : `${verdictWord('pass')}${oneUnit}: about ${lole.toFixed(1)} h/yr of shortfall, under the ${g(target)} h/yr goal.`
   }
   if (lole != null && target == null) {
-    return lole < 0.05 ? 'No reliability goal was set: the study expects no shortfall. Set a goal to certify.'
-      : `No reliability goal was set: the study reports ${lole.toFixed(1)} h/yr of shortfall. Set a goal to certify.`
+    return lole < 0.05 ? 'No reliability goal set: the study expects no shortfall. Set a goal to get a verdict.'
+      : `No reliability goal set: the study reports ${lole.toFixed(1)} h/yr of shortfall${most}. Set a goal to get a verdict.`
   }
   // No goal and no shortfall number (decided at P24-FE, spec §5.5): the
   // engine's note ("no LOLE target …") would be jargon; ask for a goal.
@@ -153,9 +191,9 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
     // The goal lives in the Scenarios section; name it from the flow's own
     // numbering so the sentence never points at a stale step (walkthrough 05a).
     const goal = sectionMeta('scenarios')
-    return `No reliability goal is set for this site, so the study did not certify it: set an allowed shortfall in section ${goal.number}, ${goal.label}, to get a verdict.`
+    return `No reliability goal set for this site, so the study gave no verdict: set an allowed shortfall in section ${goal.number}, ${goal.label}, to get one.`
   }
   const note = report?.sections?.certification?.note
-  return `The study could not certify reliability: ${
+  return `${verdictWord('inconclusive')}: ${
     note ? String(note) : 'the reliability check was not part of this run.'}`
 }

@@ -7,7 +7,8 @@ what the project then offers (``get_island``'s ``services`` and
 
 * selecting a preset writes the sidecar through gridspine and the island
   study reads it: under ``grid_forming_support`` the I2c hand case still buys
-  its 10 MW of seamless headroom from the BESS (cost 1000); under
+  its 10 MW of seamless headroom and 0.1 MW for the losses from the BESS
+  (cost 1010); under
   ``grid_following`` the BESS is not credited, so the genset (1000/MWh)
   runs 10 MW over the 4 hours instead: objective 40 000 for 1 400;
 * an extendable BESS has no rating before sizing, so FFR leaves it out and
@@ -49,11 +50,13 @@ def test_selecting_grid_forming_support_is_written_and_the_study_reads_it(projec
     assert saved["preset"] == "grid_forming_support"
     assert out["services"]["units"]["bess"]["control"] == "gfm_vsm"
     study = ce.run_island_study(project)
-    assert study["cost_of_seamless"] == pytest.approx(1000.0, abs=1e-4)
+    assert study["cost_of_seamless"] == pytest.approx(1010.0, abs=1e-4)
 
 
 def test_under_grid_following_the_bess_is_not_credited_and_the_genset_runs(project, monkeypatch):  # noqa: F811
-    ce.save_island(project, _config())
+    config = _config()
+    config["requirements"]["island_loss_mw"] = {"value": 0.0, "source": "assumed"}
+    ce.save_island(project, config)
     out = ce.select_island_preset(project, "grid_following")
     assert out["services"]["services"] == []
     assert out["warnings"] == []                       # the genset still forms the island
@@ -148,3 +151,27 @@ def test_the_h2_hub_under_grid_following_has_no_grid_former():
     assert [w["code"] for w in warnings] == [NO_GRID_FORMER]
     assert "grid_following" in warnings[0]["message"]
     assert island_warnings(validate_island_config(T.ISLAND_CONFIG["eh_h2_hub"])) == []
+
+
+def test_the_island_study_solves_with_the_battery_wear_at_the_real_rate(project, monkeypatch):  # noqa: F811
+    from services.solver import battery_wear
+    from services.solver_service import SolverConfig
+
+    ce.save_island(project, _config())
+    monkeypatch.setattr(ce, "_solver_config", lambda _p: SolverConfig(discount_rate=0.07, inflation_rate=0.02))
+    rates, solved = [], []
+
+    def wrap(net, rows, cfg):
+        rates.append((cfg.discount_rate, cfg.inflation_rate))
+
+        def fn(n, snapshots):
+            if rows is not None:
+                rows(n, snapshots)
+            solved.append(n)
+
+        return fn
+
+    monkeypatch.setattr(battery_wear, "wrap_lp", wrap)
+    study = ce.run_island_study(project)
+    assert len(solved) == len(rates) == len(study["variants"]) >= 2  # the baseline and every scenario
+    assert all(r == (pytest.approx(1.07 / 1.02 - 1), 0.0) for r in rates)

@@ -24,6 +24,7 @@ from models.energy_hub import (
     AvailabilityTarget,
     ImportOverlaySpec,
 )
+from services.adequacy.solve_basis import reason_text
 
 IMPORT_ROLES = EH_IMPORT_ROLES
 
@@ -112,6 +113,7 @@ def _import_links_flow_blocked(n, link_ids: list[str]) -> bool:
 
 def annual_electrical_demand_mwh(n) -> float:
     """Σ electrical demand, weighted and annualised per year of horizon."""
+    from services.adequacy.demand import loads_in_service
     from services.adequacy.metrics import electrical_columns
 
     if n.loads is None or n.loads.empty:
@@ -121,7 +123,7 @@ def annual_electrical_demand_mwh(n) -> float:
     hours = float(w.sum())
     if hours <= 0:
         return 0.0
-    loads = electrical_columns(n, [str(i) for i in n.loads.index])
+    loads = electrical_columns(n, [str(i) for i in loads_in_service(n)])
     p_set_t = getattr(getattr(n, "loads_t", None), "p_set", None)
     total = 0.0
     for l in loads:
@@ -428,6 +430,7 @@ def compare_lever_scenarios(
     ``max_solves`` caps the LPs attempted (EH study budget); the loop stops
     before exceeding it and flags ``budget_exhausted``.
     """
+    from services.solver.held_reserves import state
     from services.solver_service import SolverConfig, run_simulation
 
     if kind not in DEFAULT_LEVER_KINDS:
@@ -554,7 +557,9 @@ def compare_lever_scenarios(
                 "exceeds_pack_cap": exceeds_pack_cap,
                 "status": status,
                 "condition": condition,
+                "island_reserves": state(nn) if ok else None,
                 "cost_at_target_eur": cost.get("total_system_cost_eur"),
+                "cost_reason": reason_text(cost.get("total_system_cost_reason")),
                 "achieved_ens_mwh": achieved,
                 "cap_mwh": cap,
                 "binding_metric": "ens",
@@ -589,6 +594,7 @@ def compare_lever_scenarios(
         "pack_hash": pack_hash,
         "assumptions_hash": assumptions_hash,
         "options": options,
+        "reserves_note": reserves_note(options),
         "solves_attempted": solves_attempted,
         "aborted": aborted,
         "budget_exhausted": budget_exhausted,
@@ -607,6 +613,22 @@ def _distinct_costs(solved: Iterable[dict[str, Any]]) -> list[float]:
         if not distinct or not math.isclose(cost, distinct[-1], rel_tol=1e-9):
             distinct.append(cost)
     return distinct
+
+
+#: As the page heads these rows.
+_KIND_WORDS = {"storage_duration": "Battery duration", "import_cap": "Import capacity",
+               "import_energy": "Import energy"}
+
+
+def reserves_note(options: list[dict[str, Any]], base: Iterable[tuple[str, str | None]] = ()) -> str | None:
+    """Where only some of the solved options, or of the ``base`` plans beside them, keep the reserves for running
+    without the grid."""
+    from services.adequacy.lever_text import format_lever_value
+    from services.solver.held_reserves import said_of_costs
+
+    return said_of_costs([*base, *(
+        (f"{_KIND_WORDS.get(o['kind'], o['kind'])} {format_lever_value(o['value'])} {o['unit']}", o.get("island_reserves"))
+        for o in options if o.get("status") in ("ok", "optimal"))])
 
 
 def levers_section_status(table: dict[str, Any]) -> tuple[str, str | None]:
@@ -629,6 +651,8 @@ def levers_section_status(table: dict[str, Any]) -> tuple[str, str | None]:
     if len(solved) < 2:
         return "not_established", "fewer than two comparable solved lever options"
     costs = _distinct_costs(solved)
+    if not costs and (why := reason_text(solved[0].get("cost_reason"))):
+        return "not_established", f"Cost not established: {why}"
     if len(costs) < 2:
         return (
             "not_established",

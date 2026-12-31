@@ -1,6 +1,6 @@
 # 06: The sizing's 7 % is before tax, the finance step's 7 % is after tax
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3405), checked 2026-12-30; left: The note that sizing works before tax appears only on the investment case screen, not beside the after-tax figures in the Hub design plant card, the written report or the spreadsheet.
 
 Found while explaining the table of REAL-RATE-1 (issue 01). The sizing knows no tax: it buys an asset when its savings return 7 % (4.90 % real) before tax. The finance step takes about 30 % of the profit as tax (corporate and trade tax), writes the asset off over its tax life, and still asks for 7 %. An asset that just pays in the sizing therefore loses a little after tax.
 

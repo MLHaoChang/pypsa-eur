@@ -66,13 +66,27 @@ function renderWith(a: CompareStudy | null, b: CompareStudy | null) {
 describe('Compare: Guided study headline', () => {
   beforeEach(() => vi.clearAllMocks())
 
+  it('says which study has no cost, and why', async () => {
+    renderWith(study(), study({ cost_at_target_eur: null, cost_reason: 'the solve recorded no finite objective' }))
+    expect(await screen.findByText(
+      '“What if” has no study cost: the solve recorded no finite objective.')).toBeTruthy()
+    expect(screen.queryByText(/“Base” has no study cost/)).toBeNull()
+  })
+
+  it('calls a goal that is not decided neither pass nor fail', async () => {
+    renderWith(study({ verdict: 'pass' }), study({ certified: false, verdict: 'inconclusive' }))
+    expect(await screen.findByText('Reliability goal not decided')).toBeTruthy()
+    expect(screen.getByText('Reliability goal reached')).toBeTruthy()
+    expect(screen.queryByText('Reliability goal not reached')).toBeNull()
+  })
+
   it('shows both studies side by side with plain labels, equal numbers and no delta', async () => {
     renderWith(study(), study())
     expect(await screen.findByText('Guided study')).toBeTruthy()
     expect(screen.getByText('Cost at target (€ per year)')).toBeTruthy()
     expect(screen.getAllByText('€1.23M')).toHaveLength(2)
     expect(screen.getAllByText('0.40 ‱')).toHaveLength(2)
-    expect(screen.getAllByText('Pass')).toHaveLength(2)
+    expect(screen.getAllByText('Reliability goal reached')).toHaveLength(2)
     expect(screen.getAllByText('Current')).toHaveLength(2)
   })
 
@@ -93,6 +107,15 @@ describe('Compare: Guided study headline', () => {
     expect(await screen.findByText('Cost at target (€, per year vs NPV)')).toBeTruthy()
     expect(screen.getByText('€9.00M')).toBeTruthy()
     expect(screen.queryByText(/^\+€/)).toBeNull()
+  })
+
+  it('names the worst period of a staged plan beside its hours, and gives no verdict on unreadable periods (E4-11)', async () => {
+    renderWith(study({ mc_lole_h: 4.38, worst_period: '2035', certified: false }),
+      study({ mc_lole_h: null, certified: null, periods_unreadable: true }))
+    expect(await screen.findByText('2035, the worst period')).toBeTruthy()
+    expect(screen.getByText('Reliability goal not reached')).toBeTruthy()
+    expect(screen.getByText("The study's periods cannot be read. Run the reliability study again.")).toBeTruthy()
+    expect(screen.queryByText('No reliability goal set')).toBeNull()
   })
 
   it('says that a cost from an older rule is out of date, and names the project', async () => {

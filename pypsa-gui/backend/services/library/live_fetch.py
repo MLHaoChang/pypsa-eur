@@ -51,7 +51,7 @@ UPSTREAM = "live_fetch_upstream_error"
 
 CA_FILE_ENV = "PYPSA_GUI_LIVE_FETCH_CA_FILE"
 PROXY_ENV = "PYPSA_GUI_LIVE_FETCH_PROXY"
-USER_AGENT = "PyPSA-Studio-live-fetch/1"
+USER_AGENT = "GridSpine-live-fetch/1"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 CONTENT_TYPES = ("text/html", "application/pdf", "text/csv", XLSX, "application/json")
 REDIRECTS = (301, 302, 303, 307, 308)

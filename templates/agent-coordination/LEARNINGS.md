@@ -434,3 +434,130 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Parallel PRs each regenerated one committed, generated register, and premerge treated every overlap in it as untested code.** One PR was blocked three times, each a ~2 h CI restart.
   - Fix: a generated file whose generator has a `--check` mode gets its own waiver: overlap confined to the generator and its outputs passes when, on the clean trial merge, the `--check` and the generator's tests pass. frontier and brief read the same regex from `waivers.conf` and print it as `soft`.
   - Lives in: `scripts/coord/waivers.conf` (`register_overlap_re`), `premerge.sh` (the register section). The template has no generated register, so it keeps the pattern as this note; copy the live section when a project gains one.
+
+## 22 Dec 2026: coordinator rotation retro
+
+- **Finished sessions rode into every brief.** About 130 "to archive" rows reached `sessions-issues.txt`, so each new builder's "Stay out of" named dead sessions.
+  - Fix: `brief.py` leaves "to archive" rows out; `inputs.sh` keeps them, because `frontier.py` reads the same file to see that a package is taken. Retiring a session also drops its row with `board.py --remove-session`, once the package's issue says done or its PR is merged.
+  - Lives in: `scripts/coord/brief.py`, coordinator "Tool hygiene".
+- **Rotation passed state as retyped text.** The successor wrote back out a ~5k-token brief, then replayed board edits its predecessor never uploaded.
+  - Fix: the outgoing coordinator uploads the board and the state file as assets on the board artifact, and the successor downloads them.
+  - Lives in: coordinator "Rotation", step 2.
+- **The builder count was a judgement.** "8/8 building" was 3 building and 5 landing, so a free place went unused.
+  - Fix: `board.py --count` splits the Build rows into building, landing (`doing` names an open PR), held and done.
+  - Lives in: `scripts/coord/board.py`, coordinator "Sweep" step 4.
+- **send_message went through a subagent.** 14 one-line sends cost 60k subagent tokens.
+  - Fix: `send_message` runs inline. Only calls that return big JSON go to Haiku.
+  - Lives in: coordinator "Tool hygiene".
+- **Hand-offs named directories.** A directory in `brief.py --files` overlapped every open PR under it, and a package was held.
+  - Fix: the hand-off note gains a `Likely files:` line of paths, and `brief.py` warns on a directory.
+  - Lives in: steward "Finishing a package", `scripts/coord/brief.py`.
+- **Finished sessions stayed in the owner's session list.** About 135 of 170 unarchived sessions were done, so the owner could not see what was building.
+  - Fix: the coordinator archives a session in the turn it learns the session is finished, and every final report ends "DONE, safe to archive".
+  - Lives in: coordinator "Sweep" step 2.
+- **The coordinator was replaced 13 times in about three days**, each time with an id PR, a message to every session and routines to rebind.
+  - Fix: one permanent coordinator that compacts. A capped memory file comes back through a SessionStart hook after each compaction, and a PreCompact hook tells the summary what to keep. Whatever grows lives in issue files, decisions, rulings and the board. Hook output over 10,000 characters is dropped from the context, so the file is capped at 9,000.
+  - Lives in: coordinator "Compaction" and `RECOVERY.md`, `.claude/hooks/coordinator-now.sh`, `context-guard.sh`.
+- **26 of 121 merges changed only the id file, and shared reviewers reached 300k within minutes.**
+  - Fix: fixed role titles, looked up when sending; one reviewer per PR.
+  - Lives in: coordinator "Reviewers", steward "Messages to the coordinator".
+- **Sessions were archived without a check for unpushed work.**
+  - Fix: `cleanup.py` names a session as safe only when its record says `unpushed_work: false`.
+  - Lives in: `scripts/coord/cleanup.py`, coordinator "Sweep" step 2.
+- **A model the owner had ruled out stayed in the model table as an exception.**
+  - Fix: the table lists only allowed models and applies to subagents and scheduled tasks too; the session brief repeats it.
+  - Lives in: coordinator "Opening a session", `session-brief.md` "Context budget".
+- **Work stopped overnight on questions the owner would have answered with the recommended option.**
+  - Fix: an away mode that only the owner switches on: the coordinator takes its recommended option, logs each choice and lists them when the owner is back.
+  - Lives in: coordinator "Away mode".
+- **The coordinator said a PR had every review when one was missing or on an older head (twice in a day).**
+  - Fix: `gates.py` lists the missing reviews and checks on the current head; it is run before any such statement.
+  - Lives in: `scripts/coord/gates.py`, coordinator skill.
+- **Reviewers never woke because builders had taken every place, and nothing reported it.**
+  - Fix: reviewers get a free place before builders, and the coordinator checks that a messaged reviewer is connected.
+  - Lives in: coordinator "Reviewers before builders".
+- **An owner's answer in chat contradicted a written skill, and only the coordinator knew.** OKs carried over commits that touched no reviewed file, in the steward skill and in `premerge.sh`.
+  - Fix: only a clean base-branch merge carries an OK. A decision that changes a rule is checked against the skills and scripts (`grep` the rule's words) before it is announced.
+  - Lives in: steward "Report green", `premerge.sh` `verdict_carries`.
+- **Sessions handed over at 300k after 5 to 30 minutes of work.** Each successor needed a new brief, a place on a full platform and new ids in every message; on one day about half of all sessions opened were successors.
+  - Fix: a session stays open for its package and compacts by itself. It keeps a notes file and checks it against GitHub before any push or verdict. The context-guard hook now asks for the notes file, not a hand-off.
+  - Lives in: steward "Compaction", coordinator "Sweep" step 2, `.claude/hooks/context-guard.sh`, `sessions.py`, `brief.py`, `session-brief.md`.
+- **Every builder ran on the largest model, so tokens went into work a smaller one can do.**
+  - Fix: builders start on the mid-size model and reviewers stay on the largest one. A builder gets the largest model only with a named reason. A builder at work finishes its PR first, because a switch in mid-package costs more than it saves.
+  - Lives in: coordinator "Opening a session", model table.
+
+## 24 Dec 2026: four ways to use fewer tokens (APPROVAL-CARRY-1, MERGE-ONCE-1, FEW-MESSAGES-1, COMPACT-TRIAL-1)
+
+- **Approvals were renewed without a finding.** 19 of 20 verdicts on one PR were OKs.
+  - Fix: an OK carries over merges without hand work of the base branch or a prepared batch, and over notes and screenshots under `.scratch/`. A script decides and names what to review again.
+  - A batch name proves nothing (any session can push it): a head that merged a batch waits until that batch is on the base branch, whatever its OKs say.
+  - Lives in: `scripts/coord/carries.py` (premerge and gates.py), steward step 5, review-gk, review-ux.
+- **Batches were merged into branches too often**, and each merge restarted CI and asked for reviews.
+  - Fix: a builder merges a batch only when the merger names it, just before the change lands.
+  - Lives in: steward "Merging master into a PR", coordinator "Merging".
+- **Every message made the coordinator re-read its whole history.**
+  - Fix: the coordinator hears only of decisions, blockers, wrong results found elsewhere and finished packages; one message holds everything.
+  - Lives in: steward "Messages", coordinator "Wakes".
+- **Long histories are paid for again on every turn.**
+  - Fix, as a trial: the builders' model compacts at 200k (`modelSettings` in `.claude/settings.json`); compare how often its changes are sent back and what they cost.
+  - Lives in: `.claude/settings.json`.
+
+## 24 Dec 2026: a PR that lands in a batch ran its own full test as well (OWN-RUNS-1)
+
+- **Every push to a batch member queued a full test that the batch's test repeats, and the coordinator cancelled those runs by hand.**
+  - Fix: the label `lands-in-batch` skips the main test workflow at its first job (batch branches `claude/batch-*`, master, scheduled and manual runs never skip); putting it on ends the run a push just started, taking it off starts one. A skipped check reads as green, so `premerge.sh` blocks with "own tests skipped, needs the batch's full test" and `ciwait.sh` prints UNTESTED; a skipped run never stands in for one that ran, a failure stays a failure, and a cancelled run that was later run again and passed counts no more.
+  - Lives in: reference repo `.github/workflows/test.yaml`, `scripts/coord/premerge.sh`, `ciwait.sh`.
+
+## 22 Dec 2026: one full test run per batch (BATCH-TEST-1, CI-FULL-1, GATE-FILES-1)
+
+- **Every push ran the full suite, and most runs were cancelled by the next push.**
+  - Fix: a push runs the tests its files affect. Approved PRs are merged onto one batch branch, and the full suite runs once there.
+  - Lives in: `batches_only` in `premerge.sh`, `batch_check.py`, coordinator "Merging".
+- **The members of a batch were checked by hand, under one waiver for the whole batch.** Nothing would have caught a head that moved or an OK that was withdrawn.
+  - Fix: a script reads each member's verdicts on the exact SHA in the batch, and a waiver names one member.
+  - Lives in: `batch_check.py`.
+- **The list of files that decide what may merge stood in two scripts, and they differed.**
+  - Fix: one list, used by both. It covers the agent settings, the hooks and the template copies as well.
+  - Lives in: `gate_files.py`.
+- **A PR that changed only tests needed no review, although its tests decide what later PRs pass** (TEST-REVIEW-1).
+  - Fix: a test file or `pixi.lock` needs the gatekeeper's OK, also on its own.
+  - Lives in: `gate_files.py`.
+- **The rule named the folders that need a review, so a file anywhere else needed none.**
+  - Fix: every file needs the gatekeeper and a second pass, and the exceptions are named: tests in the test folders, and notes by file type.
+  - Lives in: `gate_files.py`.
+- **The merge check ran from a checkout that test runs share.**
+  - Fix: it takes its scripts from the base branch into a folder of their own, and the tests run in their own repository and home folder, without the caller's environment.
+  - Lives in: `premerge.sh`.
+
+## 29 Dec 2026: history and wake-ups were most of the cost (COMPACT-ALL-1, QUIET-NEWS-1, SONNET-NEXT-1)
+
+- **Rereading history was about 45 % of the cost and writing it into the cache 36 %, against 19 % for answers (about 8 hours, 28 to 29 December).**
+  - Fix: every model in use compacts at 200k, and the context guard asks for the notes file from 130k. A builder on the stronger model ends after its open PRs, and the next package opens fresh on the cheaper one.
+  - Lives in: `.claude/settings.json`, `.claude/hooks/context-guard.sh`, steward "Compaction" and "Finishing a package", coordinator "Opening a session".
+- **The coordinator sent 98 messages, 77 of them saying no answer was needed, and each woke a session.**
+  - Fix: a message only when the receiver has to act now; the rest is a dated line in one news file that a session reads when it next has work.
+  - Lives in: steward "Messages", coordinator "Wakes", `session-brief.md`.
+
+## 29 Dec 2026: Security was asked after the fact (SECURITY-ASK-1)
+
+- **The merge check asked for a security review only on gate files, so whether other code needed one was a judgement someone had to remember, and several changes landed before it was made.**
+  - Fix: a change at a trust boundary (by path, or by the words on added and removed lines; unreadable counts) blocks without a SECURITY verdict; "no review needed" is a verdict only Security writes. Replay the rule on your own past verdicts before turning it on, and measure how many PRs it names. It finds places, not data flow. Set your own paths and words in `boundary.py`.
+  - Lives in: `boundary.py`, `gate_files.py`, `gates.py`, steward "Report green", `session-brief.md`.
+
+## 29 Dec 2026: batches waited for each other (two side by side)
+
+- **A batch had to hold the current base branch, so each one waited about 1.5 hours for the full run of the one before.**
+  - Fix: a batch built on the head of an earlier batch passes once that one has landed, if a merge base has the base branch's tree and every first-parent commit of the base branch the batch does not hold merges into it as its own tree. The last condition covers a run that started before a commit and its revert. Git errors block. A shallow clone fetches its history first and blocks if some is still missing: the merge script's own shallow fetch makes every clone shallow, so that alone may not block, and reading around the cut was not enough, because with two merge bases git joins them from an older commit when the cut hides a newer one. Decide it from git alone: no lookup of which PR landed is needed.
+  - Lives in: `batch_check.py`; the base branch's own run is checked by hand before the second landing.
+
+## 29 Dec 2026: a wait for a batch that will never land
+
+- **A pull request waited for a closed batch.** It had merged another open change's old head, which the closed batch held too, so the merge check asked for a landing that could not happen.
+  - Fix: no wait when the batch's own pull request is closed without a merge and the head holds none of the batch's own commits. No OK carries over a closed batch's merge. When GitHub can't be asked, the wait stays.
+  - Lives in: `carries.py`; the coordinator skill, "Merging".
+
+## 30 Dec 2026: a batch and the pull requests its members stand on
+
+- **A member can hold another open pull request's commits.** The merge check read each member's reviews from the member's own pull request, and did not ask which other open pull requests the batch brought along.
+  - Fix: a batch member that holds another open pull request's commits needs that one in the batch too, or landed first. When GitHub can't list the open pull requests, the batch blocks.
+  - Lives in: `batch_check.py`, whose docstring says which pull request a shared commit belongs to; the coordinator skill, "Merging".

@@ -51,7 +51,7 @@ def test_units_and_bases_take_the_report_currency_and_never_a_silent_euro():
     assert FW.unit("lcoe_real") == "report currency/MWh"
     assert (
         FW.basis("lcoe_real", "USD", "2024 USD")
-        == "investment case · real basis, 2024 USD"
+        == "investment case · per MWh generated, after tax · real basis, 2024 USD"
     )
     assert "None" not in FW.basis(
         "lcoe_real", "USD"
@@ -347,6 +347,8 @@ FIGURE_NAMES = {
     "cfe_score": "Carbon-free energy (CFE) score",
     "project_npv": "Project NPV at the WACC, after tax (unlevered)",
     "project_npv_pre_tax": "Project NPV at the WACC, before tax (unlevered)",
+    "project_npv_no_end_value": "Project NPV after tax, without end value",
+    "project_npv_pre_tax_no_end_value": "Project NPV before tax, without end value",
     "project_irr": "Project IRR, after tax (unlevered)",
     "project_irr_pre_tax": "Project IRR, before tax (unlevered)",
     "equity_irr": "Equity IRR, after tax",

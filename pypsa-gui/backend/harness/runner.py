@@ -176,19 +176,25 @@ def budget_spent(task):
     return budget["used"]["unmetered"] or budget["used"]["cost_eur"] >= budget["limit"]["cost_eur"]
 
 
-def charge(path, usage, model):
+def charge(path, usage, *models):
     """Meter one provider call on the run's model-cost budget, from the
-    provider's usage only. An unknown model, a missing or invalid usage count
+    provider's usage only. A turn that went on with another model names both:
+    its tokens are counted together, so each kind counts at the dearer price. An unknown model, a missing or invalid usage count
     or an invalid rate table fails closed: the budget counts as spent. A
     spent budget ends the run `needs_user` and nothing more is dispatched."""
+    from harness import run_model
+
     def change(task):
         budget = _budget(task)
         used = budget["used"]
         try:
-            rate = _rate(model)
+            rates = [run_model.rate(task, model) for model in models]
+            rate = {key: max(r[key] for r in rates) for key in USAGE_KEYS}
             counts = {}
             for key in USAGE_KEYS:
                 value = (usage or {}).get(key)
+                if value is None and not any(rate.values()):
+                    value = 0  # a model that costs nothing need not count its tokens
                 if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                     raise ValueError(f"usage {key} is missing or invalid")
                 counts[key] = value
@@ -338,7 +344,7 @@ def _email(path, task, status, data_items=None, gaps=None):
     body = (f"Your harness run {words}.\n\nProject: {_plain(name, 120)}\n"
             f"State: {status}\n{waits}\nOpen it: {link}\n")
     try:
-        email_service.send_email(to=address, subject=f"PyPSA Studio: a harness run {words}", body_text=body,
+        email_service.send_email(to=address, subject=f"GridSpine: a harness run {words}", body_text=body,
                                  metadata={"kind": "harness_run", "task_id": task["task_id"], "state": status})
         return True
     except Exception:  # noqa: BLE001 — the in-app record stands; mail is best effort
@@ -867,7 +873,7 @@ class Runner:
         if run_explore.check_step(task, step, args) is not None:
             raise _Stop("needs_user", "explore_args")  # E1: only the args harness code built from run.cases
         decision = None
-        if self._policy(session, step["tool"]) != "none":
+        if self._policy(session, step["tool"], args) != "none":
             decision = decide(task, step["id"], args)
             if decision is None and run_envelope.covers(path, step["tool"]):
                 decision = "envelope"  # the envelope decides at dispatch; a refusal waits for the user
@@ -1178,14 +1184,14 @@ class Runner:
         if _tasks()._effectful(step["tool"]):
             harness_locks.hold(task["project_id"], task["task_id"])
 
-    def _policy(self, session, tool):
+    def _policy(self, session, tool, args=None):
         """The card policy the dispatch path will apply (Guided: every write
         and run is carded, COP-1)."""
         from harness import confirm, edit_card, loop, restrictions
         tier = loop._tool_tier(session, tool)
         guided = tool not in confirm.GUIDED_UNCARDED or (tier != "read" and edit_card.is_edit(tool))
         try:
-            mode = (restrictions.capture(session) or {}).get("mode", "standard")
+            mode = (restrictions.capture(session, tool, args) or {}).get("mode", "standard")
             policy = confirm.confirmation_policy(tier, guided=guided, restriction_mode=mode)
         except Exception:  # noqa: BLE001 — an unreadable rule asks the user
             return "user"

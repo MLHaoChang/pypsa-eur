@@ -150,7 +150,11 @@ def test_an_unsaved_base_shows_no_card(
 def test_a_request_that_cannot_run_shows_no_card(
     client, studies_on, install_network, patch, kind
 ):
-    sid = _project(client, install_network, "mc-bad")
+    def install(n, name):
+        n.generators.loc["pv", ["capital_cost", "overnight_cost"]] = [0.0, float("nan")]
+        install_network(n, name=name)  # a PV without any price
+
+    sid = _project(client, install, "mc-bad")
     assert _refused(_args("mc-bad", sid, **patch))["error_kind"] == kind
 
 

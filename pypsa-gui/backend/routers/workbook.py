@@ -31,9 +31,7 @@ def download_template():
         excel_workbook.template_bytes(),
         media_type=excel_workbook.MIME,
         headers={
-            "Content-Disposition": content_disposition(
-                "PyPSA Studio input workbook.xlsx"
-            )
+            "Content-Disposition": content_disposition("GridSpine input workbook.xlsx")
         },
     )
 

@@ -3,7 +3,7 @@
 
 # E4-04 — A run that happens to see no shortfall is certified, with a 95 % range of 0 to 0
 
-Status: needs-triage
+Status: needs-triage; partly done (#3136), checked 2026-12-30; left: Sampling can still report no shortfall when it takes two rare outages together; only single rare units are covered.
 Rank: A
 Area: E4, Monte Carlo verdict
 

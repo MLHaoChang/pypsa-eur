@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ControlStrategyRow } from '../api/campusElectrical'
 import { NOTE_WORDS, noteLines,
-  BAND_WORDS, MODE_WORDS, controlStrategyStateWords, controlStrategyWords, pocWords, rowForUnit, NO_STRENGTH_WORDS, READINESS_LIST, cutOffWords } from './controlStrategyWords'
+  BAND_WORDS, MODE_WORDS, controlStrategyStateWords, controlStrategyWords, pocWords, rowForUnit, NO_STRENGTH_WORDS, READINESS_LIST, appliedWords, cutOffWords, inUseFailsWords, lossWords } from './controlStrategyWords'
 
 const ENGINE = /ESCR|GFM|GFL|gfm_|gfl_|_/
 
@@ -120,27 +120,53 @@ describe('controlStrategyStateWords', () => {
 
 describe('cutOffWords', () => {
   const at = (n: number) => Array.from({ length: n }, (_, i) => ({ bus: `B${i + 1}`, outages: [`L${i + 1}`] }))
-  const END = 'These settings are not checked for island operation.'
-  it('one sentence per bus, and once that the settings are not checked for island operation (UX (68))', () => {
+  it('one sentence per bus (UX (68))', () => {
     expect(cutOffWords([{ bus: 'HUB', outages: ['GRID-HUB-1'] }]))
-      .toBe(`The outage of GRID-HUB-1 cuts bus HUB off from the grid. ${END}`)
+      .toBe(`The outage of GRID-HUB-1 cuts bus HUB off from the grid.`)
     expect(cutOffWords([{ bus: 'HUB', outages: ['GRID-HUB-1', 'TR-2'] }]))
-      .toBe(`The outage of GRID-HUB-1 or TR-2 cuts bus HUB off from the grid. ${END}`)
+      .toBe(`The outage of GRID-HUB-1 or TR-2 cuts bus HUB off from the grid.`)
     expect(cutOffWords([{ bus: 'HUB', outages: ['A', 'B', 'C'] }])).toContain('The outage of A, B or C cuts bus HUB')
     expect(cutOffWords(at(2)))
-      .toBe(`The outage of L1 cuts bus B1 off from the grid. The outage of L2 cuts bus B2 off from the grid. ${END}`)
+      .toBe(`The outage of L1 cuts bus B1 off from the grid. The outage of L2 cuts bus B2 off from the grid.`)
   })
   it('names five buses and counts the rest; nothing without a cut-off bus', () => {
     expect(cutOffWords(at(5))).not.toContain('more')
-    expect(cutOffWords(at(6))).toMatch(/L5 cuts bus B5 off from the grid, and 1 more bus is cut off by an outage\. These/)
-    expect(cutOffWords(at(8))).toMatch(/, and 3 more buses are cut off by an outage\. These/)
+    expect(cutOffWords(at(6))).toMatch(/L5 cuts bus B5 off from the grid, and 1 more bus is cut off by an outage\.$/)
+    expect(cutOffWords(at(8))).toMatch(/, and 3 more buses are cut off by an outage\.$/)
     expect(cutOffWords([])).toBeNull()
+  })
+  it('Guided names the action as its button does; without a verdict the loss is not judged', () => {
+    const END = 'This loss is not judged, because of X. Apply them, then run the campus study again.'
+    const verdict = { verdict: 'not_judged' as const, cause: 'settings' as const, reason: END }
+    const loss = { ...verdict, outages: ['L1'], current: verdict }
+    expect(lossWords(loss)).toBe(END)
+    expect(lossWords(loss, true)).toMatch(/Apply them, then run the grid checks again\.$/)
+    expect(lossWords(null)).toBe('This loss is not judged.')
+  })
+  it('a fail of the settings in use says when the loss is only a part of the checked site', () => {
+    expect(inUseFailsWords('fails')).toBe('With the settings in use now, the island screening fails for this loss.')
+    expect(inUseFailsWords('fails_part')).toBe('With the settings in use now, the island screening fails. ' +
+      'It checks the whole site; this loss cuts off only a part of it.')
+  })
+  it('says when the settings that fail were applied and how it was before (UX (68))', () => {
+    const at_ = new Date(2026, 11, 24, 12).getTime() / 1000
+    const said = (verdict: 'passes' | 'fails' | 'not_judged') => appliedWords({ at: at_, before: { verdict, cause: 'gaps' }, rows: [] })
+    expect(said('passes')).toBe('The island screening fails with the settings applied on 24 December. Before, it passed. The values before were:')
+    expect(said('fails')).toContain('Before, it failed too.')
+    expect(said('not_judged')).toContain('Before, it was not judged.')
+    expect(appliedWords({ at: null, before: null, rows: [] }))
+      .toBe('The island screening fails with the settings applied. The values before were:')
+  })
+  it('names the open question when the grid strength was not judged, not the missing fault level', () => {
+    const why = 'the project does not say whether the links “a” and “b” are one connection.'
+    expect(controlStrategyStateWords({ state: 'incomplete', cause: null, missing: ['MV1'], not_judged: why }))
+      .toBe(`Not judged: ${why}`)
   })
 })
 
 describe('rowForUnit', () => {
   const base = { state: 'ready' as const, reason: '', cause: null, label: '', poc: null, escr_eff: {}, reachable: true, ledger: [],
-    missing: [], k_gfm_assumed: [], cut_off: [] }
+    missing: [], k_gfm_assumed: [], cut_off: [], loss: null, applied: null }
   it('matches the project element name, else the campus id, only when ready', () => {
     expect(rowForUnit({ ...base, rows: [row({ unit: 'u1', pypsa_name: 'bess A' })] }, 'bess A')?.unit).toBe('u1')
     expect(rowForUnit({ ...base, rows: [row({ unit: 'bess' })] }, 'bess')?.unit).toBe('bess')

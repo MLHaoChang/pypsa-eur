@@ -4,7 +4,9 @@ plant whose size the solve chooses."""
 from __future__ import annotations
 
 import itertools
+import queue
 import random
+import threading
 
 import numpy as np
 import pypsa
@@ -13,6 +15,7 @@ from scipy.optimize import linprog
 
 from services.solver import committable_ramp as R
 from services.solver import solve_rules
+from services.solver_service import SolverConfig, run_simulation
 
 P = 10.0
 BUY = 100.0
@@ -195,17 +198,12 @@ def test_a_plant_of_modules_costs_what_its_modules_cost_apart(seed):
         _solve(_net(load, modules=count, **limits))[0],
         _apart(load, count, **limits),
     )
-    if (
-        seed == 3
-    ):  # its running modules swap load among each other, which the rows on their sum cannot see
-        assert plant < apart
-    else:
-        assert plant == pytest.approx(apart)
+    assert plant == pytest.approx(apart)
 
 
 def test_a_module_that_stops_gave_no_more_than_its_stop_limit():
-    """2 x 10 MW give 14 MW at most in the hour before one stops at 4, not 16 (974 then). Apart they cost 1,568: the
-    one that stops could not come down from 8 to 4 in an hour, which the rows on the sum cannot see."""
+    """2 x 10 MW give 14 MW at most in the hour before one stops at 4, not 16 (974 then), and the one that stops has
+    to come down from 10 by 2 an hour."""
     load = [18.0, 20.0, 10.0, 20.0, 16.0, 8.0]
     limits = {
         "ramp_limit_up": 0.1,
@@ -215,9 +213,8 @@ def test_a_module_that_stops_gave_no_more_than_its_stop_limit():
         "start_up_cost": 30.0,
     }
     cost, plan = _solve(_net(load, modules=2, **limits))
-    assert plan[1] == 14.0
-    assert cost == pytest.approx(1172.0)
-    assert _apart(load, 2, **limits) == pytest.approx(1568.0)
+    assert plan[1] <= 14.0
+    assert cost == pytest.approx(1568.0) == pytest.approx(_apart(load, 2, **limits))
 
 
 def test_a_module_that_starts_gives_no_more_than_its_start_limit():
@@ -602,3 +599,37 @@ def test_a_gas_turbine_candidate_reads_out_of_date_only_where_the_ramp_is_slow()
     # A start of half an hour leaves 50 %, less than the 60 % an hour: the stop, without a limit, still counts.
     n.generators.loc["u", [R.RATE, R.START_H]] = [0.01, 0.5]
     assert R.touches(n)
+
+
+@pytest.mark.parametrize("kind", ["Generator", "Link"])
+@pytest.mark.parametrize("beside", [True, False])
+@pytest.mark.parametrize("strategy", ["full", "myopic"])
+def test_a_unit_built_in_a_later_stage_ramps_in_its_own_stages(strategy, beside, kind):
+    """Solved stage by stage, the first stage has no ramp rows for it, and needs none."""
+    n = _net([4.0, 6.0, 8.0], kind=kind)
+    n.set_investment_periods([2030, 2040])
+    c = n.c[kind]
+    if beside:
+        old = {
+            k: c.static.at["u", k]
+            for k in c.static
+            if k not in ("control", "sub_network", "p_nom_opt")
+        }
+        n.add(kind, "old", **{**old, "build_year": 2030, "lifetime": 5.0})
+    c.static.loc["u", ["build_year", "lifetime"]] = [2040, 20.0]
+    log = queue.SimpleQueue()
+    status = run_simulation(
+        SolverConfig(multi_investment_periods=True, solve_strategy=strategy),
+        n,
+        threading.Lock(),
+        threading.Event(),
+        log,
+        state_update=lambda **_: None,
+    )
+    assert tuple(status) == ("ok", "optimal")
+    p = n.generators_t.p["u"] if kind == "Generator" else n.links_t.p0["u"]
+    assert p.loc[2030].tolist() == [0.0] * 3
+    assert p.loc[2040].round(6).tolist() == [4.0, 6.0, 8.0]
+    if beside:
+        p = n.generators_t.p["old"] if kind == "Generator" else n.links_t.p0["old"]
+        assert p.loc[2030].round(6).tolist() == [4.0, 6.0, 8.0]
