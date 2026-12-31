@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import threading
@@ -41,6 +42,25 @@ def _copy_undo_state(src: _UndoState) -> _UndoState:
         out.total_bytes = src.total_bytes
         out.last_push = src.last_push
     return out
+
+
+def _unreadable_network(why: str):
+    from fastapi import HTTPException
+
+    return HTTPException(422, {
+        "error_kind": "import_unreadable",
+        "message": f"The network file cannot be read: {why}. "
+                   "Restore a saved version of the project, or import the network again.",
+    })
+
+
+def _readable_notes(meta, levels: int = 100) -> bool:
+    """Whether ``n.meta`` has at most ``levels`` levels, which every reader and a save can take."""
+    level = [meta]
+    for _ in range(levels):
+        level = [v for held in level if isinstance(held, (dict, list))
+                 for v in (held.values() if isinstance(held, dict) else held)]
+    return not any(isinstance(v, (dict, list)) for v in level)
 
 
 class PyPSAService:
@@ -1034,7 +1054,17 @@ class PyPSAService:
         from services.commercial.settlement_inputs import install_log_filter
 
         install_log_filter()  # the `ic:` reference frames are not buses (P2 WP2.2-0)
-        n.import_from_netcdf(str(path))
+        try:
+            n.import_from_netcdf(str(path))
+        except (json.JSONDecodeError, RecursionError, TypeError) as exc:
+            if isinstance(exc, TypeError) and not str(exc).startswith("Meta must be"):  # PyPSA's own words
+                raise
+            raise _unreadable_network("the notes saved with the network cannot be read") from exc
+        if not _readable_notes(n.meta):
+            raise _unreadable_network("the notes saved with the network cannot be read")
+        if any(kind not in "biuf" for table in n.components for df in table.dynamic.values()
+               for kind in {dtype.kind for dtype in df.dtypes}):
+            raise _unreadable_network("a time series in it holds values that are not numbers")
         from services.commercial.settlement_inputs import reserved_bus_name
 
         bad = [str(b) for b in n.buses.index if reserved_bus_name(b)]
