@@ -295,3 +295,25 @@ def test_a_plan_whose_record_no_longer_fits_keeps_its_results(
     record["alone"] = False
     record["periods"] = record["periods"][:1]  # not of the network's periods any more
     assert refusing(client)[0] == []
+
+
+def test_asking_which_run_is_shown_refuses_nothing(
+    client, api_project, install_network, session_ctx, project_row
+):
+    """The vintage results and the campus study ask only whether the study's run is the one served. They take no
+    figure of the result tables, so a flow alone with a period missing does not stop them."""
+    from services import campus_electrical_service
+    from services.pypsa_service import PyPSAService
+
+    name = api_project("staged")
+    ctx = flow_alone(
+        client, install_network, session_ctx, site_fed_by_a_link(), name=name
+    )
+    assert client.get("/api/results/carrier_kpis").status_code == 409
+    got = client.get("/api/network/vintage_results")
+    assert got.status_code == 200, got.text[:300]
+    token = PyPSAService.bind_request_context(ctx)  # as inside a request
+    try:
+        assert campus_electrical_service._active_study_record(project_row(name)) is None
+    finally:
+        PyPSAService.reset_request_context(token)
