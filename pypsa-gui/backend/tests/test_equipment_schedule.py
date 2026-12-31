@@ -1159,9 +1159,11 @@ def test_a_switchgear_row_on_an_assumed_level_says_so_in_the_schedule_and_the_wo
     out = es.build(_on_assumed(_run(tmp_path)))
     rows = {r["asset"]: r for r in out["rows"] if r["kind"] == "switchgear"}
     mv1 = rows["MV1 switchgear"]
-    assert mv1["governing"].endswith(SAID) and "fault_level_assumed" in es.flags_of(
-        mv1["flag"]
+    # the bay for the compensation follows
+    assert mv1["governing"].endswith(
+        f"{SAID} 1 of the bays is for the compensation in this schedule."
     )
+    assert "fault_level_assumed" in es.flags_of(mv1["flag"])
     other = rows["MV2 switchgear"]
     assert "assumed" not in other[
         "governing"
@@ -1171,3 +1173,14 @@ def test_a_switchgear_row_on_an_assumed_level_says_so_in_the_schedule_and_the_wo
     )
     assert sheet.at["MV1 switchgear", "Governing criterion"] == mv1["governing"]
     assert sheet.at["MV1 switchgear", "Flag"] == mv1["flag"]
+
+
+def test_a_switchgear_row_says_the_assumed_level_and_its_bays_together(tmp_path):
+    """Both notes stay in one row, the assumed level first."""
+    run = _on_assumed(_run(tmp_path))
+    path = run / cs.SWITCHGEAR_RATING_CSV
+    pd.read_csv(path).assign(bays_note="one feeder needs two bays").to_csv(
+        path, index=False
+    )
+    rows = {r["asset"]: r for r in es.build(run)["rows"]}
+    assert f"{SAID} One feeder needs two bays." in rows["MV1 switchgear"]["governing"]

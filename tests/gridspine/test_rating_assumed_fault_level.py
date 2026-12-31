@@ -441,6 +441,8 @@ def test_a_study_on_an_assumed_level_says_so_on_every_table(tmp_path):
         sg["on_assumed"].str.startswith("The highest grid fault level is assumed").all()
     )
     assert (sg["holds_to_mva"].isna() | (sg["holds_to_mva"] > 0)).all()
+    # the count of bays stands beside it (E6-10)
+    assert (sg["bays"] >= 1).all()
     # the purchase rated its buses: the scorecard with measures passes, and says on what
     invested = (
         pd.read_csv(run / cs.COMPLIANCE_INVESTED_CSV)
