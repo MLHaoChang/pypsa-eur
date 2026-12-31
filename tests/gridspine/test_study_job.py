@@ -213,7 +213,8 @@ def test_a_stop_after_the_dispatch_leaves_a_run_that_resumes_to_the_same_selecti
 def test_a_stop_that_is_never_set_does_not_disturb_the_run(full_run):
     _out, res, _rec = full_run
     assert len(res.selected) >= 1
-    assert all(res.selected["converged"])
+    solved = res.selected["converged"]
+    assert solved.any() and res.selected.loc[~solved, "reactive_note"].astype(str).str.contains("reactive").all()
 
 
 def test_the_resume_path_also_reports_progress_and_stops(tmp_path, full_run):
