@@ -1,0 +1,318 @@
+{
+  "about": [
+    "Space of one unit per kind of the 3D site view. The one place for these numbers: edit here, then run services/site_scene/unit_space.py.",
+    "unit_capacity is the size of the typical unit the dimensions belong to. It is not the capacity of a user's unit (services/adequacy/unit_sizes.py).",
+    "free_space is kept around one object, on all sides. clearance_m: two neighbours share it (the larger of the two counts, not the sum). keep_out: the distance from the named kinds, '*' for all. clearance_in_footprint_m is already inside the footprint.",
+    "width_m is east-west and length_m north-south as drawn; for upright tanks width_m is the diameter and length_m the height.",
+    "source: where the number comes from, or 'assumed'."
+  ],
+  "columns": {
+    "unitGrid": {
+      "unit_capacity": "per",
+      "width_m": "unitW",
+      "length_m": "unitD",
+      "height_m": "unitH"
+    },
+    "tankArray": {
+      "unit_capacity": "per",
+      "width_m": "diameter",
+      "length_m": "length"
+    },
+    "turbineArray": {
+      "unit_capacity": "per",
+      "height_m": "hubHeight",
+      "rotor_diameter_m": "rotorDiameter",
+      "spacing_rotor_diameters": "spacingD",
+      "tower_diameter_m": "towerDiameter"
+    },
+    "pvField": {
+      "area_ha_per_mw": "haPerMwp"
+    },
+    "pvRoof": {
+      "area_m2_per_mw": "m2PerMwp"
+    },
+    "plant": {
+      "area_m2_per_mw": "m2PerMw",
+      "min_area_m2": "minM2",
+      "height_m": "hallHeight"
+    },
+    "hall": {
+      "area_m2_per_mw": "m2PerMw",
+      "min_area_m2": "minM2",
+      "height_m": "height"
+    },
+    "reservoir": {
+      "area_m2_per_mwh": "m2PerMwh",
+      "min_area_m2": "minM2",
+      "height_m": "wallHeight"
+    },
+    "cube": {
+      "min_side_m": "minSide"
+    },
+    "transformer": {
+      "clearance_in_footprint_m": "clearance"
+    },
+    "gridEntry": {
+      "width_m": "width",
+      "length_m": "depth",
+      "height_m": "mastHeight"
+    },
+    "bay": {
+      "width_m": "width",
+      "length_m": "depth",
+      "height_m": "gantryHeight"
+    }
+  },
+  "kinds": {
+    "pvRoof": {
+      "template": "pvRoof",
+      "area_m2_per_mw": 6000,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "pv": {
+      "template": "pvField",
+      "area_ha_per_mw": 2.5,
+      "free_space": {
+        "clearance_m": 10
+      },
+      "source": "assumed"
+    },
+    "wind": {
+      "template": "turbineArray",
+      "unit_capacity_unit": "MW",
+      "unit_capacity": 5,
+      "height_m": 100,
+      "rotor_diameter_m": 140,
+      "spacing_rotor_diameters": 4,
+      "tower_diameter_m": 4,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "gasTurbine": {
+      "template": "plant",
+      "area_m2_per_mw": 12,
+      "min_area_m2": 600,
+      "height_m": 20,
+      "free_space": {
+        "keep_out": [
+          {
+            "from": [
+              "dataHall",
+              "load"
+            ],
+            "m": 30
+          }
+        ]
+      },
+      "source": "assumed"
+    },
+    "gridConnection": {
+      "template": "gridEntry",
+      "width_m": 36,
+      "length_m": 24,
+      "height_m": 14,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "thermal": {
+      "template": "unitGrid",
+      "unit_capacity_unit": "MW",
+      "unit_capacity": 2.5,
+      "width_m": 12.2,
+      "length_m": 2.44,
+      "height_m": 2.9,
+      "free_space": {
+        "keep_out": [
+          {
+            "from": [
+              "dataHall",
+              "load"
+            ],
+            "m": 30
+          }
+        ]
+      },
+      "source": "assumed"
+    },
+    "flywheel": {
+      "template": "unitGrid",
+      "unit_capacity_unit": "MW",
+      "unit_capacity": 0.5,
+      "width_m": 2.5,
+      "length_m": 2.5,
+      "height_m": 3,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "pumpedHydro": {
+      "template": "reservoir",
+      "area_m2_per_mwh": 80,
+      "min_area_m2": 2500,
+      "height_m": 6,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "caes": {
+      "template": "plant",
+      "area_m2_per_mw": 10,
+      "min_area_m2": 400,
+      "height_m": 15,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "h2store": {
+      "template": "tankArray",
+      "unit_capacity_unit": "MWh",
+      "unit_capacity": 20,
+      "width_m": 3,
+      "length_m": 20,
+      "free_space": {
+        "keep_out": [
+          {
+            "from": [
+              "*"
+            ],
+            "m": 50
+          }
+        ]
+      },
+      "source": "assumed"
+    },
+    "thermalStore": {
+      "template": "tankArray",
+      "unit_capacity_unit": "MWh",
+      "unit_capacity": 250,
+      "width_m": 12,
+      "length_m": 20,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "dcUps": {
+      "template": "unitGrid",
+      "unit_capacity_unit": "MWh",
+      "unit_capacity": 2,
+      "width_m": 6.1,
+      "length_m": 2.44,
+      "height_m": 2.9,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "bess": {
+      "template": "unitGrid",
+      "unit_capacity_unit": "MWh",
+      "unit_capacity": 4,
+      "width_m": 6.1,
+      "length_m": 2.44,
+      "height_m": 2.9,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "store": {
+      "template": "cube",
+      "min_side_m": 4,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "electrolyser": {
+      "template": "unitGrid",
+      "unit_capacity_unit": "MW",
+      "unit_capacity": 5,
+      "width_m": 12.2,
+      "length_m": 2.44,
+      "height_m": 2.9,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "fuelCell": {
+      "template": "unitGrid",
+      "unit_capacity_unit": "MW",
+      "unit_capacity": 2,
+      "width_m": 6.1,
+      "length_m": 2.44,
+      "height_m": 2.9,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "heatPump": {
+      "template": "unitGrid",
+      "unit_capacity_unit": "MW",
+      "unit_capacity": 5,
+      "width_m": 6.1,
+      "length_m": 2.44,
+      "height_m": 2.9,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "chp": {
+      "template": "plant",
+      "area_m2_per_mw": 20,
+      "min_area_m2": 300,
+      "height_m": 10,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "offtake": {
+      "template": "unitGrid",
+      "unit_capacity_unit": "MW",
+      "unit_capacity": 100,
+      "width_m": 6,
+      "length_m": 4,
+      "height_m": 3,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "dcCooling": {
+      "template": "unitGrid",
+      "unit_capacity_unit": "MW",
+      "unit_capacity": 2,
+      "width_m": 8,
+      "length_m": 3,
+      "height_m": 3.5,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "dataHall": {
+      "template": "hall",
+      "area_m2_per_mw": 800,
+      "min_area_m2": 200,
+      "height_m": 12,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "load": {
+      "template": "hall",
+      "area_m2_per_mw": 800,
+      "min_area_m2": 200,
+      "height_m": 12,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "transformer": {
+      "template": "transformer",
+      "clearance_in_footprint_m": 4,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "dcSubstation": {
+      "template": "transformer",
+      "clearance_in_footprint_m": 4,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "feeder": {
+      "template": "bay",
+      "width_m": 6,
+      "length_m": 4,
+      "height_m": 6,
+      "free_space": null,
+      "source": "assumed"
+    },
+    "dcSwitchgear": {
+      "template": "cube",
+      "min_side_m": 12,
+      "free_space": null,
+      "source": "assumed"
+    }
+  }
+}

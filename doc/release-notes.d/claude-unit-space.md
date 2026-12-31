@@ -1,0 +1,1 @@
+* Refactor(pypsa-gui): The space one unit of each kind takes in the 3D site view is now kept in one table (`backend/services/site_scene/unit_space.json`), each number with a source or marked assumed. No figure and no picture changes.
