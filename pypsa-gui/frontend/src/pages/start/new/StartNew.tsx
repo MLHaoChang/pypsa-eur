@@ -13,7 +13,7 @@ import { TEMPLATES } from '../../../layout/NewProjectWizard'
 import { exampleRequest, type TemplateId, type SiteKind } from './kinds'
 import { HowToBegin, WhatToPlan, type StartWays } from './StartChoices'
 import { OwnSite } from './OwnSite'
-import { useStartCreation, type CreateBlank } from './useStartCreation'
+import { useStartCreation } from './useStartCreation'
 
 type CreateChoice = 'blank' | 'own' | TemplateId
 type View = 'kind' | 'begin' | 'create'
@@ -21,8 +21,8 @@ type View = 'kind' | 'begin' | 'create'
 export interface StartNewProps extends StartWays {
   projects: readonly ProjectInfo[]
   disabled?: string
-  /** Foundation provides this when the create-only endpoint is available. */
-  createBlank?: CreateBlank
+  /** Enable only when the approved base supports the reserved blank operation. */
+  blankAvailable?: boolean
   onOpened: (id: string) => void
   onBack?: () => void
   // Foundation connects the shared states when both packages are available.
@@ -30,7 +30,7 @@ export interface StartNewProps extends StartWays {
   Loading: ComponentType<LoadingProps>
 }
 
-export function StartNew({ projects, disabled, createBlank, onOpened, onBack, Failed, Loading, ...ways }: StartNewProps) {
+export function StartNew({ projects, disabled, blankAvailable, onOpened, onBack, Failed, Loading, ...ways }: StartNewProps) {
   const headingId = useId()
   const nameId = useId()
   const wrapper = useRef<HTMLElement>(null)
@@ -42,7 +42,7 @@ export function StartNew({ projects, disabled, createBlank, onOpened, onBack, Fa
   const [name, setName] = useState('')
   const [touched, setTouched] = useState(false)
   const taken = projects.map(project => project.name)
-  const creation = useStartCreation({ taken, disabled, createBlank, onOpened })
+  const creation = useStartCreation({ taken, disabled, blankAvailable, onOpened })
   const title = view === 'kind' ? text.what : view === 'begin' ? text.begin : text.create
   const fault = creation.nameConflict ? text.nameTaken : touched ? nameProblem(name, taken) ?? undefined : undefined
 
@@ -69,7 +69,7 @@ export function StartNew({ projects, disabled, createBlank, onOpened, onBack, Fa
     setTouched(true)
     if (nameProblem(name, taken)) return
     if (choice === 'own' && !params) return
-    if (choice === 'blank') void creation.start({ name })
+    if (choice === 'blank') void creation.start({ name, templateId: 'blank' })
     else if (choice === 'own') void creation.start({ name, templateId: 'eh_site', params })
     else void creation.start(exampleRequest(choice, name))
   }
@@ -90,7 +90,7 @@ export function StartNew({ projects, disabled, createBlank, onOpened, onBack, Fa
             if (kind !== picked) setGrid(undefined)
             setPicked(kind)
             setView('begin')
-          }} onEmpty={createBlank && (() => choose('blank', 'kind'))} onClassic={id => choose(id, 'kind')} />}
+          }} onEmpty={blankAvailable ? () => choose('blank', 'kind') : undefined} onClassic={id => choose(id, 'kind')} />}
           {view === 'begin' && picked && <HowToBegin kind={picked} grid={grid} onGrid={setGrid}
             onDiagram={ways.onDiagram} onExample={id => choose(id, 'begin')} onBuild={() => choose('own', 'begin')} />}
           {view === 'create' && (choice === 'own'

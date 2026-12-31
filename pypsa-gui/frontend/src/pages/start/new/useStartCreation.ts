@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/PyPSA/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { networkApi } from '../../../api/network'
 import { projectsApi } from '../../../api/projects'
@@ -10,14 +9,11 @@ import { useUIStore } from '../../../store/uiStore'
 import { startNewText as text } from '../../../texts/pages/startNew'
 import { blockerMessage } from '../../../utils/blockerMessage'
 import { nameClashFrom } from '../../../utils/nameClashToast'
-import { invalidateNetworkQueries, saveProjectQuietly } from '../../../utils/projectActions'
+import { saveProjectQuietly } from '../../../utils/projectActions'
 
-export type StartRequest =
-  | { name: string; templateId: string; params?: Record<string, unknown> }
-  | { name: string; templateId?: never }
+export type StartRequest = { name: string; templateId: string; params?: Record<string, unknown> }
 type Binding = { name: string | null; id: string | null }
 type Pending = { request: StartRequest; binding: Binding }
-export type CreateBlank = (name: string) => Promise<{ saved: string }>
 
 function currentBinding(): Binding {
   const { currentProject, lastProjectId } = useUIStore.getState()
@@ -32,13 +28,12 @@ function checkBinding(before: Binding) {
   if (!sameBinding(before, currentBinding())) throw new Error(text.activeChanged)
 }
 
-export function useStartCreation({ taken, disabled, createBlank, onOpened }: {
+export function useStartCreation({ taken, disabled, blankAvailable, onOpened }: {
   taken: readonly string[]
   disabled?: string
-  createBlank?: CreateBlank
+  blankAvailable?: boolean
   onOpened: (projectId: string) => void
 }) {
-  const query = useQueryClient()
   const template = useCreateFromTemplate({ guarded: true })
   const operation = useRef(false)
   const waiting = useRef<Pending | null>(null)
@@ -62,7 +57,6 @@ export function useStartCreation({ taken, disabled, createBlank, onOpened }: {
     if (!id) throw new Error(text.openFailed)
     const store = useUIStore.getState()
     store.noteNewProjectCreated(saved.blank ? 'blank' : 'template')
-    if (saved.blank) invalidateNetworkQueries(query, saved.name)
     store.setCurrentProject(saved.name, id)
     onOpened(id)
   }
@@ -70,23 +64,17 @@ export function useStartCreation({ taken, disabled, createBlank, onOpened }: {
   async function create({ request, binding }: Pending) {
     checkBinding(binding)
     setStage('creating')
+    const blank = request.templateId === 'blank'
     try {
-      if (request.templateId !== undefined) {
-        const result = await template.mutateAsync(request)
-        created.current = { name: result.imported, blank: false, binding }
-      } else {
-        if (!createBlank) throw new Error(text.blankUnavailable)
-        const result = await createBlank(request.name)
-        created.current = { name: result.saved, blank: true, binding }
-      }
+      const result = await template.mutateAsync(request)
+      created.current = { name: result.imported, blank, binding }
     } catch (failure) {
       const response = (failure as { response?: {
         status?: number; data?: { detail?: { error_kind?: string } }
       } })?.response
       const kind = response?.data?.detail?.error_kind
-      const blank = request.templateId === undefined
       if ((response?.status === 409 && (kind === 'project_exists' ||
-        (!blank && nameClashFrom(blockerMessage(failure)) === request.name))) ||
+        nameClashFrom(blockerMessage(failure)) === request.name)) ||
         (blank && response?.status === 403 && kind === 'project_view_only')) {
         setNameConflict(true)
         return
@@ -99,7 +87,7 @@ export function useStartCreation({ taken, disabled, createBlank, onOpened }: {
 
   function denial(request: StartRequest) {
     return disabled ?? (!navigator.onLine ? text.offline : undefined) ??
-      (request.templateId === undefined && !createBlank ? text.blankUnavailable : undefined) ??
+      (request.templateId === 'blank' && !blankAvailable ? text.blankUnavailable : undefined) ??
       nameProblem(request.name, taken)
   }
 

@@ -5,7 +5,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import type { PropsWithChildren } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { useUIStore } from '../../../store/uiStore'
-import { useStartCreation, type CreateBlank } from './useStartCreation'
+import { useStartCreation } from './useStartCreation'
 
 const mocks = vi.hoisted(() => ({
   template: vi.fn(), list: vi.fn(), save: vi.fn(), open: vi.fn(), undo: vi.fn(), reset: vi.fn(), quietSave: vi.fn(),
@@ -22,11 +22,12 @@ vi.mock('../../../utils/projectActions', () => ({
 
 const request = { name: 'Example port', templateId: 'example-template' }
 const saved = { imported: request.name }
+const blankRequest = { name: request.name, templateId: 'blank' }
 
-function fixture(taken: readonly string[] = [], disabled?: string, createBlank?: CreateBlank) {
+function fixture(taken: readonly string[] = [], disabled?: string, blankAvailable?: boolean) {
   const query = new QueryClient()
   const onOpened = vi.fn()
-  const { result } = renderHook(() => useStartCreation({ taken, disabled, createBlank, onOpened }), {
+  const { result } = renderHook(() => useStartCreation({ taken, disabled, blankAvailable, onOpened }), {
     wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={query}>{children}</QueryClientProvider>,
   })
   return { result, onOpened }
@@ -105,18 +106,6 @@ it('retries identifying a created project without creating it again', async () =
   expect(mocks.template).toHaveBeenCalledTimes(1)
 })
 
-it('uses the injected create-only adapter and opens the resolved stable ID', async () => {
-  const createBlank = vi.fn().mockResolvedValue({ saved: request.name })
-  const { result, onOpened } = fixture([], undefined, createBlank)
-  await act(() => result.current.start({ name: request.name }))
-  expect(createBlank).toHaveBeenCalledExactlyOnceWith(request.name)
-  expect(mocks.reset).not.toHaveBeenCalled()
-  expect(mocks.save).not.toHaveBeenCalled()
-  expect(mocks.template).not.toHaveBeenCalled()
-  expect(onOpened).toHaveBeenCalledExactlyOnceWith('example-project-id')
-  expect(useUIStore.getState()).toMatchObject({ currentProject: request.name, lastProjectId: 'example-project-id' })
-})
-
 it('does not create after the active workspace changes while confirmation is shown', async () => {
   useUIStore.setState({ currentProject: 'Example active', lastProjectId: 'active-id' })
   mocks.undo.mockResolvedValue({ depth: 1, unsaved: true })
@@ -184,31 +173,32 @@ it('does not let a delayed opening retry replace a workspace selected after a fa
   expect(useUIStore.getState().lastProjectId).toBe('example-other-id')
 })
 
-it('cannot reset or save a blank project without the create-only adapter', async () => {
+it('cannot reset or save a blank project when Blank is unavailable', async () => {
   const { result, onOpened } = fixture()
-  await act(() => result.current.start({ name: request.name }))
+  await act(() => result.current.start(blankRequest))
   expect(mocks.reset).not.toHaveBeenCalled()
   expect(mocks.save).not.toHaveBeenCalled()
   expect(onOpened).not.toHaveBeenCalled()
+  expect(mocks.template).not.toHaveBeenCalled()
   expect(result.current.error).toMatch(/unavailable/i)
 })
 
-it('keeps the active workspace bound on a failed blank save and retries through create-only', async () => {
+it('keeps the active workspace bound on a refused Blank creation and retries the reserved operation', async () => {
   useUIStore.setState({ currentProject: 'Example active', lastProjectId: 'active-id', projectName: 'Example active' })
-  const createBlank = vi.fn()
-    .mockRejectedValueOnce({ response: { status: 500, data: { detail: 'Example save refused' } } })
-    .mockResolvedValueOnce({ saved: request.name })
-  const { result, onOpened } = fixture([], undefined, createBlank)
-  await act(() => result.current.start({ name: request.name }))
+  mocks.template
+    .mockRejectedValueOnce({ response: { status: 500, data: { detail: 'Example creation refused' } } })
+    .mockResolvedValueOnce(saved)
+  const { result, onOpened } = fixture([], undefined, true)
+  await act(() => result.current.start(blankRequest))
   expect(mocks.reset).not.toHaveBeenCalled()
   expect(mocks.save).not.toHaveBeenCalled()
   expect(onOpened).not.toHaveBeenCalled()
   expect(useUIStore.getState()).toMatchObject({
     currentProject: 'Example active', lastProjectId: 'active-id', projectName: 'Example active',
   })
-  expect(result.current.error).toContain('Example save refused')
+  expect(result.current.error).toContain('Example creation refused')
   await act(() => result.current.retry())
-  expect(createBlank.mock.calls).toEqual([[request.name], [request.name]])
+  expect(mocks.template.mock.calls).toEqual([[blankRequest], [blankRequest]])
   expect(mocks.reset).not.toHaveBeenCalled()
   expect(mocks.save).not.toHaveBeenCalled()
   expect(onOpened).toHaveBeenCalledExactlyOnceWith('example-project-id')
