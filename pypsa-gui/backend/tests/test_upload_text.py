@@ -197,3 +197,86 @@ def test_json_bounded():
     assert page["cut"] and len(json.dumps(page, allow_nan=False).encode()) < 1_000_000
     result = u.find(blob, "a.txt", "😀")
     assert len(result["hits"][0]["text"]) == 600
+
+
+def test_at_unpacked_limit():
+    from random import Random
+    import tracemalloc
+
+    # Deterministic, compressible enough for upload but below the 100x cap.
+    doc = _body(_p("OK")).encode()
+    block = Random(1).randbytes(1024) + b"a" * (65536 - 1024)
+    out = BytesIO()
+    with ZipFile(out, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", doc)
+        with archive.open("ignored.bin", "w") as member:
+            for _ in range(1599):
+                member.write(block)
+            member.write(block[: -len(doc)])
+    blob = out.getvalue()
+    assert len(blob) < 3_000_000
+    tracking = tracemalloc.is_tracing()
+    if not tracking:
+        tracemalloc.start()
+    try:
+        start = monotonic()
+        result = u.read_text(blob, "limit.docx")
+        assert monotonic() - start < 5
+        assert tracemalloc.get_traced_memory()[1] < 500_000_000
+        assert result["lines"][0]["text"] == "OK"
+    finally:
+        if not tracking:
+            tracemalloc.stop()
+
+
+def test_limit_enforced_even_after_page():
+    with pytest.raises(u.UploadTextError, match="limits"):
+        u.read_text(b"hi\n" * 250_001, "a.txt")
+    with pytest.raises(u.UploadTextError, match="limits"):
+        u.read_text(b"a" * 1_000_001 + b"\n" + b"b" * 1_000_000, "a.txt", max_chars=1)
+
+
+def test_word_tabs_and_breaks():
+    blob = _zip(
+        _body(
+            _p("A") + "<w:p><w:r><w:t>visible</w:t><w:tab/>"
+            "<w:t>B</w:t><w:br/><w:t>C</w:t></w:r></w:p>"
+        )
+    )
+    assert u.read_text(blob, "test.docx")["lines"][1]["text"] == "visible\tB\nC"
+
+
+def test_irregular_word_declarations():
+    for declaration in (
+        b"<?xml version='1.0' " + b" " * 70000 + b"encoding='cp1252'?>",
+        b"\x00<\x00!",
+        b" " * 66000 + b"<?xml encoding='utf-16'?>",
+    ):
+        with pytest.raises(u.UploadTextError) as error:
+            u.read_text(_zip(_body(_p("OK")), declaration), "x.docx")
+        assert error.value.kind == "unsafe_word"
+
+
+def test_word_row_and_character_budgets():
+    with pytest.raises(u.UploadTextError, match="limits"):
+        u.read_text(_zip(_body(_p("x" * 2_000_001))), "x.docx")
+
+
+def test_binary_media_and_style_notice():
+    doc = _body("<w:p><w:r><w:rPr><w:rStyle w:val='Custom'/></w:rPr>"
+                "<w:t>Example</w:t></w:r></w:p>")
+    page = u.read_text(_zip(doc, b"\0\x01\0\0font"), "x.docx")
+    assert page["lines"][0]["text"] == "Example"
+    assert any("hidden by styles" in note for note in page["notes"])
+
+
+def test_wrapped_paragraphs():
+    doc = _body(_p("A") + "<w:sdt><w:sdtContent>" + _p("B") + "</w:sdtContent></w:sdt>" + _p("C"))
+    page = u.read_text(_zip(doc), "x.docx")
+    assert [s["text"] for s in page["lines"]] == ["A", "B", "C"]
+
+
+def test_bounded_xml_attributes():
+    attrs = "".join(f' a{i}="x"' for i in range(10_000))
+    with pytest.raises(u.UploadTextError, match="limits"):
+        u.read_text(_zip(_body(f"<w:p{attrs}/>")), "x.docx")

@@ -30,6 +30,7 @@ _MAX_BYTES = 25 * 1024 * 1024
 _MAX_UNPACKED = 100 * 1024 * 1024
 _MAX_LINES = 250_000
 _MAX_PARTS = 2_000_000
+_MAX_LINE_CHARS = 2_000_000
 # Even escaped as surrogate pairs (12 bytes each), plus 2,000 line records,
 # a page fits under one million bytes. Search returns at most 100 x 600.
 _PAGE_CHARS = 60_000
@@ -80,6 +81,9 @@ def _check_archive(archive):
     seen = set()
     for part in members:
         _limit(part.file_size > 100 * part.compress_size)
+        if part.filename == _MAIN:
+            # Also bound parser buffers for a single huge XML attribute or text node.
+            _limit(part.file_size > _MAX_BYTES)
         if part.filename in seen or part.compress_type not in (
             ZIP_STORED,
             ZIP_DEFLATED,
@@ -92,11 +96,13 @@ def _check_archive(archive):
         tail = b""
         with archive.open(part) as stream:
             while block := stream.read(65536):
-                data = (tail + block).lower()
+                data = tail + block
+                if b"<!" in data:
+                    data = data.lower()
                 if b"<!doctype" in data or b"<!entity" in data:
                     raise UploadTextError("unsafe_word")
                 if not tail:
-                    _check_encoding(data)
+                    _check_encoding(data.lower())
                 tail = data[-16:]
     return seen
 
@@ -107,6 +113,8 @@ def _check_encoding(data):
     ):
         raise UploadTextError("unsafe_word")
     data = data.removeprefix(b"\xef\xbb\xbf").lstrip()
+    if not data:
+        raise UploadTextError("unsafe_word")
     if data.startswith(b"<?xml"):
         declaration, end, _ = data.partition(b"?>")
         if not end:
@@ -198,7 +206,7 @@ def _body(events, notes):
             if tag == _W + "t" and not fields:
                 parts.append(node.text or "")
                 chars += len(node.text or "")
-                _limit(chars > _MAX_BYTES)
+                _limit(chars > _MAX_LINE_CHARS)
             elif tag in (_W + "br", _W + "cr", _W + "tab") and not fields:
                 parts.append("\t" if tag == _W + "tab" else "\n")
             elif tag == _W + "p" and depth > 4:
@@ -211,6 +219,7 @@ def _body(events, notes):
                 if depth == 4 and parts and parts[-1] == "\t":
                     parts.pop()
                 yield "".join(parts), where
+                chars = 0
                 parts.clear()
                 where = None
         if skip == depth:
@@ -270,7 +279,7 @@ def _collect(rows, start, part, budget, wanted, hits, notes):
     n = controls = total = omitted = used = 0
     cursor = None
     for n, (text, where) in enumerate(rows, 1):
-        _limit(n > _MAX_LINES)
+        _limit(n > _MAX_LINES or len(text) > _MAX_LINE_CHARS)
         text, count = _CONTROLS.subn("�", text)
         controls += count
         if wanted is not None:
