@@ -10,6 +10,14 @@ Work handed to outside coding apps is listed in `docs/agents/outsourced.md`; che
 
 A coordinated session (one commissioned through the coordinator session, whose id is in `docs/agents/coordinator.md`) sends each question in that same form to the coordinator with `send_message`; the coordinator bundles them for the owner.
 
+## Taking over the work
+
+Everything another tool needs to go on (state, tasks, reviews, next steps) is on the branch `claude/merge-batches-list`. Start with:
+
+`git fetch origin claude/merge-batches-list && git show origin/claude/merge-batches-list:.scratch/handover/README.md`
+
+Line 1 of `MASTER-STATUS.md` beside it names the one driver. Only the owner changes it; whoever is not named there doesn't merge and doesn't give out tasks (owner decisions HANDOVER-1 to HANDOVER-3).
+
 ## Change discipline
 
 <!-- Paraphrased from karpathy-guidelines (forrestchang/andrej-karpathy-skills, MIT) and ponytail (DietrichGebert/ponytail, MIT); see .scratch/design-skills/skills-top10-assessment.md. -->

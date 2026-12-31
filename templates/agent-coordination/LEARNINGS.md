@@ -561,3 +561,9 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **A member can hold another open pull request's commits.** The merge check read each member's reviews from the member's own pull request, and did not ask which other open pull requests the batch brought along.
   - Fix: a batch member that holds another open pull request's commits needs that one in the batch too, or landed first. When GitHub can't list the open pull requests, the batch blocks.
   - Lives in: `batch_check.py`, whose docstring says which pull request a shared commit belongs to; the coordinator skill, "Merging".
+
+## 31 Dec 2026: another tool can go on (HANDOVER-1)
+
+- **Plans, verdicts read halfway and measurements lived in containers and in one session's notes**, so no other tool could have gone on.
+  - Fix: each session pushes at the end of each step and renews its state note; a handover folder on the coordination branch holds state, tasks, reviews and next steps, and names one driver.
+  - Lives in: `AGENTS.md`, "Taking over the work"; the session brief, "Leave it so that another could go on".
