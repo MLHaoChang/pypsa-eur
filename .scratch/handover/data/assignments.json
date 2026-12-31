@@ -2634,9 +2634,9 @@
     "pypsa-gui/backend/tests/test_library_shelves.py",
     "doc/release-notes.d/codex-cx-052-library-shelves.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:40Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:40:46Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -2652,7 +2652,8 @@
    ],
    "not_allowed": "everything else. No route and no change of `main.py`: we connect the module and Security reads the route. No page, no front-end file, no value, no stored field, no migration. The files named under \"What exists\" are read only. ",
    "validation": "written first; the points above; the latest pack and one regional pack. Mutants: \"illustrative counted as sourced\", \"nearest size upside down\", \"org_id ignored\", \"a missing value as 0\". Commands: `VALIDATION.md`, back end, this one test file.",
-   "reviewers": "GK app, second pass, Security (what an organisation sees). The coordinator calls them."
+   "reviewers": "GK app, second pass, Security (what an organisation sees). The coordinator calls them.",
+   "offer": "posted"
   },
   {
    "id": "CX-053-r1",
@@ -2668,9 +2669,9 @@
     "pypsa-gui/backend/tests/test_project_cards.py",
     "doc/release-notes.d/codex-cx-053-project-cards.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:40Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:40:49Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -2686,7 +2687,8 @@
    ],
    "not_allowed": "everything else. No route and no change of `main.py`: we connect the module and Security reads the route. No page, no front-end file, no value, no stored field, no migration. The files named under \"What exists\" are read only. ",
    "validation": "written first; the points above. Mutants: \"the goal shown although out of date\", \"unknown read as current\", \"a failed check left out\", \"a read error as Not calculated\". Commands: `VALIDATION.md`, back end, this one test file.",
-   "reviewers": "GK app, GK A2 (words of the verdict), second pass. The coordinator calls them."
+   "reviewers": "GK app, GK A2 (words of the verdict), second pass. The coordinator calls them.",
+   "offer": "posted"
   },
   {
    "id": "CX-054-r1",
@@ -2705,9 +2707,9 @@
     "pypsa-gui/frontend/src/texts/pages/library.ts",
     "doc/release-notes.d/codex-cx-054-library-home.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:40Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:40:51Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -2724,7 +2726,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first; the points above and each state. Mutants: \"assumed shown as sourced\", \"read error shown as empty\", \"cards filtered, table not\", \"outside address accepted\". Commands: `VALIDATION.md`, `npx vitest run src/pages/library/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or \"next package\". ",
-   "reviewers": "GK app, second pass, UX. Security when the routes are connected (ours)."
+   "reviewers": "GK app, second pass, UX. Security when the routes are connected (ours).",
+   "offer": "posted"
   },
   {
    "id": "CX-055-r1",
@@ -2741,9 +2744,9 @@
     "pypsa-gui/frontend/src/texts/pages/reports.ts",
     "doc/release-notes.d/codex-cx-055-reports-page.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:40Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:40:54Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -2760,7 +2763,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first; each state; the points above. Mutants: \"an unknown comparison counts as equal\", \"two jobs from a double click\", \"viewer can delete\", \"failed shown as done\". Commands: `VALIDATION.md`, `npx vitest run src/pages/project/reports/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or \"next package\". ",
-   "reviewers": "GK app, second pass, UX."
+   "reviewers": "GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-056-r1",
@@ -2776,9 +2780,9 @@
     "pypsa-gui/frontend/src/texts/pages/startProjects.ts",
     "doc/release-notes.d/codex-cx-056-start-projects.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:40Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:40:43Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -2794,7 +2798,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first; each state; the points above. `tests-replaced.md` rows S1 and S5 name today's tests: list for each where it is proven now. Mutants: \"error shown as no projects\", \"viewer gets the full menu\", \"missing project has a link\", \"a finished study counts as goal reached\". Commands: `VALIDATION.md`, `npx vitest run src/pages/start/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or \"next package\". ",
-   "reviewers": "GK app, second pass, UX."
+   "reviewers": "GK app, second pass, UX.",
+   "offer": "posted"
   }
  ]
 }

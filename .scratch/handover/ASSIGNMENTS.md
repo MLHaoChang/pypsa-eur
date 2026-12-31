@@ -41,7 +41,7 @@ In work: 0. Waiting in the queue: 12.
 | CX-049-r1 | ChartFrame, Bars and GoalBar: the shared chart parts | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-050-r1 | ValueOverYears: past, projection, band, stage years, points that can be dragged | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-051-r1 | SeriesOverTime: year, week, day and sorted, with the peaks kept | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-056-r1 | Start page 1: your projects, with menu, rename, copy and delete | 42 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-056-r1 | Start page 1: your projects, with menu, rename, copy and delete | 42 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
@@ -62,10 +62,10 @@ In work: 0. Waiting in the queue: 17.
 | CX-038-r1 | Extra reading of six pull requests on failure data, products and money, set B | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-036-r1 | Read a single line diagram drawn in draw.io | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-035-r1 | Prove the control strategy's tests with planted faults | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-052-r1 | One list of everything in the library, with counts and a search in plain words | 78 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-053-r1 | What a project card may say: kind, place, goal, and since when | 42 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-054-r1 | Library pages 1: home, search in plain words, shelf as cards and as table | 78 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-055-r1 | Reports page 1: list, make a report, follow the job, download | 58 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-052-r1 | One list of everything in the library, with counts and a search in plain words | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-053-r1 | What a project card may say: kind, place, goal, and since when | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-054-r1 | Library pages 1: home, search in plain words, shelf as cards and as table | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-055-r1 | Reports page 1: list, make a report, follow the job, download | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 

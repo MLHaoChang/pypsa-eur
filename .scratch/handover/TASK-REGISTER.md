@@ -2,7 +2,7 @@
 
 Written by `tools/register.py` on 31 December 2026, 09:40 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
 
-**112 tasks**, and 76 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 77 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -49,11 +49,11 @@ Written by `tools/register.py` on 31 December 2026, 09:40 UTC; don't edit by han
 | CX-049-r1 | 13 slice 4a: chart frame and bars | `codex/cx-049-chart-frame` | `pypsa-gui/frontend/src/ui/charts/frame/**`, `pypsa-gui/frontend/src/texts/parts/charts.ts`, `doc/release-notes.d/codex-cx-049-chart-frame.md` | OFFERED |
 | CX-050-r1 | 13 slice 4b: a value over the years | `codex/cx-050-value-over-years` | `pypsa-gui/frontend/src/ui/charts/years/**`, `pypsa-gui/frontend/src/texts/parts/valueOverYears.ts`, `doc/release-notes.d/codex-cx-050-value-over-years.md` | OFFERED |
 | CX-051-r1 | 13 slice 4c: a series over the hours | `codex/cx-051-series-over-time` | `pypsa-gui/frontend/src/ui/charts/time/**`, `pypsa-gui/frontend/src/texts/parts/seriesOverTime.ts`, `doc/release-notes.d/codex-cx-051-series-over-time.md` | OFFERED |
-| CX-052-r1 | 78 the server part of the library shelves | `codex/cx-052-library-shelves` | `pypsa-gui/backend/services/library/shelves.py`, `pypsa-gui/backend/tests/test_library_shelves.py`, `doc/release-notes.d/codex-cx-052-library-shelves.md` | RESERVED_CODEX |
-| CX-053-r1 | 42 the server part of the project cards | `codex/cx-053-project-cards` | `pypsa-gui/backend/services/project_cards.py`, `pypsa-gui/backend/tests/test_project_cards.py`, `doc/release-notes.d/codex-cx-053-project-cards.md` | RESERVED_CODEX |
-| CX-054-r1 | 78 slice 1: library home, search, shelves | `codex/cx-054-library-home` | `pypsa-gui/frontend/src/pages/library/api.ts`, `pypsa-gui/frontend/src/pages/library/libraryStore.ts`, `pypsa-gui/frontend/src/pages/library/home/**`, `pypsa-gui/frontend/src/pages/library/shelf/**`, `pypsa-gui/frontend/src/texts/pages/library.ts`, `doc/release-notes.d/codex-cx-054-library-home.md` | RESERVED_CODEX |
-| CX-055-r1 | 58 slice 1 and a part of 2: the list of reports and a new report | `codex/cx-055-reports-page` | `pypsa-gui/frontend/src/pages/project/reports/list/**`, `pypsa-gui/frontend/src/pages/project/reports/new/**`, `pypsa-gui/frontend/src/texts/pages/reports.ts`, `doc/release-notes.d/codex-cx-055-reports-page.md` | RESERVED_CODEX |
-| CX-056-r1 | 42 slice 1: your projects | `codex/cx-056-start-projects` | `pypsa-gui/frontend/src/pages/start/projects/**`, `pypsa-gui/frontend/src/texts/pages/startProjects.ts`, `doc/release-notes.d/codex-cx-056-start-projects.md` | RESERVED_CODEX |
+| CX-052-r1 | 78 the server part of the library shelves | `codex/cx-052-library-shelves` | `pypsa-gui/backend/services/library/shelves.py`, `pypsa-gui/backend/tests/test_library_shelves.py`, `doc/release-notes.d/codex-cx-052-library-shelves.md` | OFFERED |
+| CX-053-r1 | 42 the server part of the project cards | `codex/cx-053-project-cards` | `pypsa-gui/backend/services/project_cards.py`, `pypsa-gui/backend/tests/test_project_cards.py`, `doc/release-notes.d/codex-cx-053-project-cards.md` | OFFERED |
+| CX-054-r1 | 78 slice 1: library home, search, shelves | `codex/cx-054-library-home` | `pypsa-gui/frontend/src/pages/library/api.ts`, `pypsa-gui/frontend/src/pages/library/libraryStore.ts`, `pypsa-gui/frontend/src/pages/library/home/**`, `pypsa-gui/frontend/src/pages/library/shelf/**`, `pypsa-gui/frontend/src/texts/pages/library.ts`, `doc/release-notes.d/codex-cx-054-library-home.md` | OFFERED |
+| CX-055-r1 | 58 slice 1 and a part of 2: the list of reports and a new report | `codex/cx-055-reports-page` | `pypsa-gui/frontend/src/pages/project/reports/list/**`, `pypsa-gui/frontend/src/pages/project/reports/new/**`, `pypsa-gui/frontend/src/texts/pages/reports.ts`, `doc/release-notes.d/codex-cx-055-reports-page.md` | OFFERED |
+| CX-056-r1 | 42 slice 1: your projects | `codex/cx-056-start-projects` | `pypsa-gui/frontend/src/pages/start/projects/**`, `pypsa-gui/frontend/src/texts/pages/startProjects.ts`, `doc/release-notes.d/codex-cx-056-start-projects.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -250,7 +250,7 @@ Written by `tools/register.py` on 31 December 2026, 09:40 UTC; don't edit by han
 | `claude/elcc-small-assets-wip` | 1e9d0fe51e | #3304 | one commit with tests for #3304 | `hvoffYqe` |
 | `claude/island-static-every-hour` | 24a0fbe789 | E9-01 part 3 | static island checks at every hour; its blocker #3216 is live since 29 December, so it can go on | `hvoffYqe` |
 | `claude/switches-purchases-plan` | 8daeff4c36 | switches 5a | plan with the grid gatekeeper's conditions | `rQwSDUeG` |
-| `claude/assistant-live-tests` | af455421ee | assistant test | spending limiter and questions for tests with a real model | `Qhez9caU` |
+| `claude/assistant-live-tests` | 384b82a751 | assistant test | spending limiter and questions for tests with a real model | `Qhez9caU` |
 | `claude/gensets-fail-to-start-wip` | 105a1f757d | #3385 | failed starts, new model: counted on top of the outage rate | `Kis2Nu95` |
 | `claude/losses-in-outage-simulation-wip` | 36460498a4 | #3404 | losses in the outage simulation, joined with #3485 and #3331 | `Kis2Nu95` |
 | `claude/time-limited-solves` | c1fc65fec2 | E8-10 | solves with a time limit; its old blocker needs a check | `Kis2Nu95` |
