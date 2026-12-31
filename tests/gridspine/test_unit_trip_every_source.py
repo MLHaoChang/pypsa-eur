@@ -209,8 +209,10 @@ def test_the_search_loses_what_each_source_gives_in_the_network_of_the_period():
 
 
 def test_a_battery_must_last_as_long_as_the_slowest_trip_needs():
-    """Every trip passes. GEN1's is nearest a limit and settles in 20 s; the
-    battery's own needs 40 s, more than the 30 s the plan held."""
+    """
+    Every trip passes. GEN1's is nearest a limit and settles in 20 s; the
+    battery's own needs 40 s, more than the 30 s the plan held.
+    """
     s = spec_()
     units = s["campus"]["units"]
     units["GEN1"]["island"]["droop_pct"] = t(2.4)
