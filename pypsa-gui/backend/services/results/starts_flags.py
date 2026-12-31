@@ -115,9 +115,12 @@ def _gap_over(n, years: float | None) -> float | None:
     return eur * max(1.0, float(years) / modelled)
 
 
-def flags(n, baseline, years: float | None = None) -> list[str]:
+def flags(
+    n, baseline, years: float | None = None, *, shared: bool = False
+) -> list[str]:
     """The flags of a case whose site has process units; none for any other case, or without a solved comparison.
-    ``years``: how many years the case counts (`analysis_years`)."""
+    ``years``: how many years the case counts (`analysis_years`). ``shared``: the site's cost is split between
+    several parties; a gap bounds the site's whole cost, not one party's part of it, so that part is not known."""
     if baseline is None or not len(process_uc.process_committable(n)):
         return []
     if real_starts.is_relaxed(n):
@@ -127,5 +130,9 @@ def flags(n, baseline, years: float | None = None) -> list[str]:
             *idle_flags(baseline.network, n),
         ]
     gaps = [_gap_over(n, years), _gap_over(baseline.network, years)]
-    said = [PRECISION_UNKNOWN] if None in gaps else [f"{PRECISION}:{sum(gaps):.0f}"]
+    said = (
+        [PRECISION_UNKNOWN]
+        if shared or None in gaps
+        else [f"{PRECISION}:{sum(gaps):.0f}"]
+    )
     return said + idle_flags(baseline.network, n)

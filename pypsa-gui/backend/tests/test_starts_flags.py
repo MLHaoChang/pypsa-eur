@@ -52,6 +52,18 @@ def test_an_unknown_gap_is_never_a_figure():
     assert F.flags(_solved(100e6, None), _Site(_solved(200e6))) == [F.PRECISION_UNKNOWN]
 
 
+def test_a_cost_shared_between_parties_has_no_figure_for_one_of_them():
+    """Finance, 31 December: a gap bounds the site's whole cost, not how it is shared. Never 0."""
+    plan, site = _solved(100e6, 1e-4), _Site(_solved(200e6, 2e-4))
+    assert F.flags(plan, site, shared=True) == [F.PRECISION_UNKNOWN]
+
+
+def test_a_gap_of_nothing_prints_nothing_moved():
+    flags = F.flags(_solved(100e6, 0.0), _Site(_solved(200e6, 0.0)))
+    assert flags == ["plan_precision_eur:0"]
+    assert "by about 0 EUR, before tax." in starts_notes(flags, 5e6, "EUR")[0]
+
+
 def test_a_relaxed_plan_says_so_and_names_no_figure():
     assert F.flags(_solved(1e6, None, "linearised"), _Site(_solved(1e6))) == [F.RELAXED]
 
@@ -77,7 +89,7 @@ def test_a_plant_the_site_never_runs_is_named_with_the_reason(load, code):
 def test_the_words():
     flags = ["plan_precision_eur:20000", "site_plant_below_minimum:hb|2027", "other:x"]
     precise, plant = starts_notes(flags, 5e6, "EUR")
-    assert "about 20,000 EUR" in precise and "at most" not in precise
+    assert "about 20,000 EUR, before tax." in precise and "at most" not in precise
     assert "does not decide" not in precise
     assert plant.startswith(
         "The site as it stands does not run “hb” in 2027: on average the delivery"

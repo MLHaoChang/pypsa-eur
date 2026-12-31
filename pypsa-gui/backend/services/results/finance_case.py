@@ -3432,7 +3432,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     # on both sides of a site-today comparison.
     shortfall = _product_shortfall(n, inputs, accs, baseline if cf_lines else None)
     flags += _envelope_flags(n, parsed)
-    flags += _starts_flags.flags(n, baseline if cf_lines else None, fin.analysis_years)
+    flags += _starts_flags.flags(n, baseline if cf_lines else None, fin.analysis_years, shared=bool(vf.splits))
 
     # The storage LCOS's throughput and charging cost (owner decision 6).
     in_run = [x for x in owned_list if x not in off]

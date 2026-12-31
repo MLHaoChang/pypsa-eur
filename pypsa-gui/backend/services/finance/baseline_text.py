@@ -77,7 +77,7 @@ def starts_notes(flags, npv: float | None, currency: str) -> list[str]:
         if code == "plan_precision_eur":
             error = float(rest)
             text = (f"The plan and the site as it stands are each solved to a small remaining gap. Together the gaps "
-                    f"can move the NPV by about {_rough(error):,.0f} {currency}.")
+                    f"can move the NPV by about {_rough(error):,.0f} {currency}, before tax.")
             if npv is not None and abs(npv) <= error:
                 text += " That reaches past zero, so this case does not decide whether the project pays."
             out.append(text)

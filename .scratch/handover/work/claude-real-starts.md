@@ -10,7 +10,7 @@ E1-30, part 2: process units are planned with real starts and stops (on/off whol
 - On top of 0823886e, the asks of 31 December:
   - Finance: a stored gap above 100 % is kept; a plan that fell back without a stored gap has none; a damaged stored gap leaves a ranking open.
   - Engine gatekeeper: a ring search that ends without a built plan runs again without real starts (`real_starts.first_search`, also in the sizing loop); with held reserves the order is real starts with the reserves, real starts without them, then no real starts; `test_mip_price_readers.py` lists master's `solver/unsolved_hours.py`.
-  - Second pass: `real_starts.reached_gap` reads the gap that was asked of the solve, not a constant; the precision of the NPV counts every year of the case (`starts_flags.flags(n, baseline, years)`); three tests.
+  - Second pass: `real_starts.reached_gap` reads the gap that was asked of the solve, not a constant; the precision of the NPV counts every year of the case (`starts_flags.flags(n, baseline, years)`, the scaling finance chose; "before tax" in the text; "not known" where several parties share the cost); three tests.
 - Details per ask: `.scratch/real-starts/pr.md`, sections "After the reviews of ...".
 
 ## Next step
@@ -22,7 +22,6 @@ E1-30, part 2: process units are planned with real starts and stops (on/off whol
 
 ## Open questions
 
-- Second pass, ask 2: the scaling is by the case's years over the modelled years, not discounted. The finance reviewer was asked whether it wants that, the discounted years, or "not known"; no answer yet.
 - #3560 (ageing of solar and wind, being reworked) refuses the ageing part of a case when a solve of the plan stopped at a limit. A plan with real starts whose first solve stops, and which is then found another way, keeps that mark. Whichever of the two lands second has to decide what such a plan gets; the concentrator example is one.
 - With held reserves, a solve that stops at its time limit is not tried again without the reserves (only a proven "no plan" is). Named in the PR text for the gatekeeper.
 

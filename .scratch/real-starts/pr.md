@@ -119,7 +119,7 @@ The engine gatekeeper's three asks:
 The second pass's five asks:
 
 1. A finished plan for which the solver reports no gap counts as the gap that was asked of that solve (`real_starts.reached_gap` reads the record's own options), not as 0.1 %; where that can't be read, the ranking stays open. A plan stopped at an unknown distance has no applied gap (`solve_validity.applied_gap`).
-2. The precision of the NPV counts every year of the case: each solve's gap in EUR is scaled by the case's years over the years the plan models (`starts_flags.flags`, not discounted, so it errs on the wide side). The figures in the table below grow with it.
+2. The precision of the NPV counts every year of the case: each solve's gap in EUR is scaled by the case's years over the years the plan models (`starts_flags.flags`, not discounted, so it errs on the wide side). The figures in the table below grow with it. Finance chose this scaling. The text reads "can move the NPV by about X, before tax"; where the site's cost is shared between several parties, the precision of one party's part is "not known".
 3. to 5. Tests: the comparison site's own gap, the record's gap when written and when read, and the rounding of the fixed on/off values.
 
 Session: session_01G7qCumW1EjKMH9VUN6b8zK
