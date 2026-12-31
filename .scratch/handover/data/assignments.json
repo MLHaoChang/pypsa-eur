@@ -523,10 +523,10 @@
    "last_update": "2026-12-31T08:42Z"
   },
   "106": {
-   "status": "RESERVED_CODEX",
+   "status": "IN_DEVELOPMENT",
    "remaining": "part 1: new file; part 2 after 104 and the open PRs in solve_queue.py; part 3 after 29, 30",
    "codex": "ACKNOWLEDGE",
-   "why": "part 1 is reserved for Codex; start after the acknowledgement of exactly this assignment",
+   "why": "part 1 acknowledged by Codex 08:36Z, in work",
    "if_handed_on": "-",
    "platform": "codex",
    "last_update": "2026-12-31T08:20Z"
@@ -1207,7 +1207,7 @@
    "task": 106,
    "part": "part 1",
    "title": "How many runs at once, part 1",
-   "state": "RESERVED_CODEX",
+   "state": "IN_DEVELOPMENT",
    "branch": "codex/cx-002-run-slots",
    "pr": null,
    "depends": [],
@@ -1216,7 +1216,8 @@
     "pypsa-gui/backend/tests/test_run_slots.py",
     "doc/release-notes.d/codex-cx-002-run-slots.md"
    ],
-   "last_update": "2026-12-31T08:20Z"
+   "last_update": "2026-12-31T08:40Z",
+   "acknowledged": "2026-12-31T08:36Z"
   },
   {
    "id": "CX-003-r1",
