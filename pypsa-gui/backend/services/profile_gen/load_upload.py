@@ -129,8 +129,11 @@ def _read_table(
         source = io.BytesIO(blob)
         _check_load_columns(pd.read_csv(source, index_col=0, sep=separator, nrows=0).columns)
         source.seek(0)
-        # Keep semicolon-file spelling to distinguish decimal from thousands points.
-        table = pd.read_csv(source, index_col=0, sep=separator, dtype=str if european else None)
+        # The comma-decimal parser keeps dot spellings as text for the ambiguity check.
+        table = pd.read_csv(
+            source, index_col=0, sep=separator, decimal="," if european else ".",
+            low_memory=not european,
+        )
         return table, "semicolon" if european else "comma"
     except UploadFormatError:
         raise

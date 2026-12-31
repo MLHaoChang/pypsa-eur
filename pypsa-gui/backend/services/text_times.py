@@ -57,9 +57,11 @@ def read_times(values: Iterable[object], *, utc: bool = False) -> pd.DatetimeInd
             native |= isinstance(value, date) and value is not pd.NaT
             continue
         text = value.strip()
+        if not text or _YEAR_FIRST.match(text):
+            continue
         match = _YEAR_LAST.match(text)
         if not match:
-            if text and not (_YEAR_FIRST.match(text) or _MONTH_NAME.search(text)):
+            if not _MONTH_NAME.search(text):
                 raise TextTimeError(_AMBIGUOUS)
             continue
         year_last = True
