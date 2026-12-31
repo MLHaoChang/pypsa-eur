@@ -27,7 +27,13 @@ export function editorText(value: Cell, input: FieldInput): string {
 
 export function validateCell(input: FieldInput, text: string): string | undefined {
   if (input.type === 'number') {
-    const result = validateAndCoerce('value', text.trim().replace(',', '.'), numberInput)
+    const trimmed = text.trim()
+    const decimal = trimmed.replace(',', '.')
+    // The same string can be a decimal comma or an English thousands separator.
+    if (/^[+-]?[1-9]\d{0,2},\d{3}$/.test(trimmed)) {
+      return words.ambiguousNumber(trimmed, trimmed.replace(',', ''), decimal)
+    }
+    const result = validateAndCoerce('value', decimal, numberInput)
     return result.ok ? undefined : words.invalidNumber
   }
   if (input.type === 'select' && text && !input.options.some(option => option.id === text && !option.disabled)) {

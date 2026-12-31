@@ -23,17 +23,25 @@ export function useTableEditing<Row>(
   const scroller = useRef<HTMLDivElement>(null)
   const [cursor, setCursor] = useState<Position | null>(null)
   const [anchor, setAnchor] = useState<Position | null>(null)
-  const [draft, setDraft] = useState<Draft | null>(null)
+  const [draft, setDraftState] = useState<Draft | null>(null)
+  const latestDraft = useRef<Draft | null>(null)
+  const setDraft = (next: Draft | null) => {
+    latestDraft.current = next
+    setDraftState(next)
+  }
   const [notice, setNotice] = useState<string>()
   const [copied, setCopied] = useState(false)
   const [pending, setPending] = useState<{ edits: CellEdit[]; count: number } | null>(null)
   const [headers, setHeaders] = useState(false)
   const requestFocus = useRef(false)
+  const restoreEditor = useRef(false)
+  const byId = useMemo(() => new Map(ordered.map(row => [rowId(row), row])), [ordered, rowId])
   const indices = useMemo(() => new Map(shown.map((row, index) => [rowId(row), index])), [shown, rowId])
   const valid = (pos: Position) => indices.has(pos.rowId) && columns.some(column => column.id === pos.columnId)
   const active = cursor && valid(cursor) ? cursor
     : shown.length && columns.length ? { rowId: rowId(shown[0]), columnId: columns[0].id } : null
   const activeRow = active ? indices.get(active.rowId)! : -1
+  const draftRow = draft ? indices.get(draft.rowId) ?? -1 : -1
   const activeColumn = active ? columns.findIndex(column => column.id === active.columnId) : -1
   const anchorRow = anchor && valid(anchor) ? indices.get(anchor.rowId)! : activeRow
   const anchorColumn = anchor && valid(anchor) ? columns.findIndex(column => column.id === anchor.columnId) : activeColumn
@@ -44,12 +52,18 @@ export function useTableEditing<Row>(
   const ranged = !!anchor && (rowStart !== rowEnd || columnStart !== columnEnd)
 
   useLayoutEffect(() => {
+    if (restoreEditor.current) {
+      restoreEditor.current = false
+      const input = scroller.current?.querySelector<HTMLElement>('[data-table-editor]')
+      input?.focus({ preventScroll: true })
+      input?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
     if (!requestFocus.current) return
     requestFocus.current = false
     scroller.current?.querySelector<HTMLElement>('[data-table-cell][tabindex="0"]')?.focus()
   })
 
-  const move = (position: Position, extend = false) => {
+  const placeCursor = (position: Position, extend = false) => {
     const extendRegular = extend && activeRow < regularCount
     const rowIndex = indices.get(position.rowId)
     if (extendRegular && rowIndex !== undefined && rowIndex >= regularCount) return
@@ -57,26 +71,54 @@ export function useTableEditing<Row>(
     setAnchor(extendRegular ? anchor ?? active : null)
     setCursor(position)
   }
-  const focusCell = (position: Position) => {
-    if (sameCell(active, position)) return
-    setCursor(position)
-    setAnchor(null)
-  }
   const locked = (row: Row, column: Column<Row>) => {
     const can = column.edit?.can?.(row)
     return readOnly || (!column.edit || rowKind?.(row) === 'total' ? words.readOnly : can === true ? undefined : can)
   }
+  const saveDraft = (value: Draft) => {
+    if (latestDraft.current !== value) return false
+    const row = byId.get(value.rowId)
+    const column = columns.find(candidate => candidate.id === value.columnId)
+    if (row === undefined || !column?.edit || !indices.has(value.rowId)) {
+      setDraft(null)
+      setNotice(words.editUnavailable)
+      return false
+    }
+    const fault = locked(row, column) || validateCell(column.edit.input, value.text)
+    if (fault) {
+      setDraft({ ...value, fault })
+      return false
+    }
+    setDraft(null)
+    if (editorText(column.value(row), column.edit.input) !== value.text) {
+      onEdit?.([{ rowId: value.rowId, columnId: value.columnId, text: value.text }])
+    }
+    return true
+  }
+  const settleBeforeMoving = (position: Position) => {
+    const current = latestDraft.current
+    if (!current || sameCell(current, position) || saveDraft(current)) return true
+    restoreEditor.current = true
+    return false
+  }
+  const move = (position: Position, extend = false) => {
+    if (settleBeforeMoving(position)) placeCursor(position, extend)
+  }
+  const focusCell = (position: Position) => {
+    if (sameCell(active, position) || !settleBeforeMoving(position)) return
+    setCursor(position)
+    setAnchor(null)
+  }
   const enter = (row: Row, column: Column<Row>, seed?: string) => {
+    const position = { rowId: rowId(row), columnId: column.id }
+    if (sameCell(latestDraft.current, position) || !settleBeforeMoving(position)) return
     const reason = locked(row, column)
     if (reason || !column.edit) {
       setNotice(reason)
       return
     }
     setNotice(undefined)
-    setDraft({
-      rowId: rowId(row), columnId: column.id,
-      text: seed ?? editorText(column.value(row), column.edit.input),
-    })
+    setDraft({ ...position, text: seed ?? editorText(column.value(row), column.edit.input) })
   }
   const navigate = (event: KeyboardEvent<HTMLTableCellElement>, row: Row, column: Column<Row>, index: number, columnIndex: number) => {
     if (event.target !== event.currentTarget || event.nativeEvent.isComposing) return
@@ -96,30 +138,19 @@ export function useTableEditing<Row>(
   }
 
   const cancel = () => {
-    if (draft) move(draft)
+    if (draft) placeCursor(draft)
     setDraft(null)
   }
   const commit = (row: Row, column: Column<Row>, index: number, columnIndex: number, key?: string, backwards = false) => {
-    if (!draft || !column.edit) return
-    const fault = locked(row, column) || validateCell(column.edit.input, draft.text)
-    if (fault) {
-      setDraft({ ...draft, fault })
-      return
-    }
-    if (editorText(column.value(row), column.edit.input) !== draft.text) {
-      onEdit?.([{ rowId: draft.rowId, columnId: draft.columnId, text: draft.text }])
-    }
-    setDraft(null)
-    if (!key) return
+    if (!draft || !sameCell(draft, { rowId: rowId(row), columnId: column.id }) || !saveDraft(draft) || !key) return
     const nextRow = key === 'Enter' ? shown[Math.min(index + 1, shown.length - 1)] : row
     const nextColumn = key === 'Tab'
       ? columns[Math.max(0, Math.min(columnIndex + (backwards ? -1 : 1), columns.length - 1))]
       : column
-    move({ rowId: rowId(nextRow), columnId: nextColumn.id })
+    placeCursor({ rowId: rowId(nextRow), columnId: nextColumn.id })
   }
 
   const validateBatch = (edits: CellEdit[]) => {
-    const byId = new Map(ordered.map(row => [rowId(row), row]))
     const changes: CellEdit[] = []
     for (const edit of edits) {
       const row = byId.get(edit.rowId)
@@ -170,10 +201,15 @@ export function useTableEditing<Row>(
       event.clipboardData.setData('text/plain', copyTsv(false))
     },
     paste(event) {
-      if (!active || draft || pending || !event.clipboardData || !onEdit) return
+      if (!active || pending || !event.clipboardData || !onEdit) return
       event.preventDefault()
       setNotice(undefined)
       if (readOnly) { setNotice(readOnly); return }
+      if (latestDraft.current) { setNotice(words.finishEdit); return }
+      if (!ranged && select?.ids.some(key => !indices.has(key))) {
+        setNotice(words.checkedRowsNotShown)
+        return
+      }
       const matrix = parseTsv(event.clipboardData.getData('text/plain'))
       const start = ranged ? columnStart : activeColumn
       const targets = ranged ? shown.slice(rowStart, Math.min(rowEnd + 1, regularCount))
@@ -225,7 +261,7 @@ export function useTableEditing<Row>(
   }
 
   return {
-    active, activeRow, scroller, rowStart, rowEnd, columnStart, columnEnd, ranged,
+    active, activeRow, draftRow, scroller, rowStart, rowEnd, columnStart, columnEnd, ranged,
     draft, setDraft, cancel, commit, locked, enter, navigate, move, focusCell,
     notice, pending, dismiss: () => setPending(null), confirm, headers, setHeaders,
     copyTable, hasSelection, copied,
