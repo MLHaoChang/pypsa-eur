@@ -1,27 +1,22 @@
 # GK app (9): gatekeeper for shared projects, the server and the chat
 
 - **Session:** session_01G7qCunYJvhGRMABTaQyFGh. Reviews plans and PRs and posts verdicts. Pushes no code, no branch of its own, no file reserved.
-- **State:** 31 December 2026, about 09:15Z. Queue empty, no review half read. The second reviewer, GK app (2), is reported inactive.
+- **State:** 31 December 2026, about 12:55Z. Nothing half read; backend tests for #3678 and #3650 are still running here. The second reviewer, GK app (2), is reported inactive.
 - **Unpublished work:** none. Confidential items are with the coordinator.
 
 ## Verdicts
 All are comments on their PRs, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line "Session BTaQyFGh". No verdict waits to be posted.
 
-Open NOT OK: **#3638** @f9b94b2f00f74bb222f09d9d44f2ed6eb1f76e1f, two small asks on the PR; only the fix commit needs reading (102 backend test files passed on that head).
+Open NOT OK, the asks are on the PR; only the fix needs reading:
+- **#3650** @2c487572d47fbb798d23b33056798f20c4275d02: units that the reader renames are skipped without a word
+- **#3659** @ed2f9275, two asks; **#3663** @44c028b3, three asks (head is now 95e60164, asks still open)
+- **#3671** @056cbd188e516855fe18f46a4b37b6dff7e6e7b5: one test of the project list
+- **#3672** @91b145f5, two asks; **#3186** @94447b33, one ask
+- **#3678** @2e4ac7927ac80033100a31690e5ebb8d56ccef33: one pinned test. **#3682** @a197b95c is read and right; its verdict waits until it holds the fix of #3678
 
-OK given on 31 December:
+OK given on 31 December: #3447, #3598, #3600, #3602, #3612, #3614, #3618, #3619, #3628, #3629, #3633, #3634, #3638, #3640, #3642, #3643, #3644, #3648, #3651, #3652, #3654, #3657, #3658, #3660, #3662, #3664, #3666, #3668, #3669, #3674, #3675, #3679, #3683. The full head is in the verdict on each PR.
 
-| PR | Head |
-|---|---|
-| #3447 | 0782fc2b4e0ce3666db9c00662efffaa9784d663 |
-| #3598 | a657a9cfa96e1917a87242f7931a19d2d68fee69 |
-| #3600 | c1dc30277c3efd3dfe37e50220bbc47b4a0388da |
-| #3602 | 27a8644308c35ae3582f1fc689992d98e1d38cfa |
-| #3612 | 49052933f22505bd2f1962d7640471bf758d4ab8 |
-| #3614 | 6f2d5907184372cda40d63fa2fbb92782eea27cf |
-| #3618 | 68822175f6dc6f7b2097855d8d69fd2fb1c92392 |
-| #3619 | f1e66a1b077f72cc8af5cc108a980988888af076 |
-| #3628 (app side) | f29bd74846aee090ca80a1862c475878387d6ec3 |
+For the PR that first uses #3683: `canCalculate` and `summary` require `unplaced`; open items without a step that need a confirmation are counted.
 
 ## Plans with a GO, PR still to come: check these points
 **Issue 78, time base** (session …oRFeUQT)
