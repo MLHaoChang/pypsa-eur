@@ -406,13 +406,13 @@ class TariffItem(BaseModel):
             p0 = self.periods[0]
             if len(self.periods) != 1 or p0.weekdays or p0.start_hour is not None:
                 # Once a month on the contracted demand: a second window would bill it twice.
-                raise ValueError(f"item {self.id!r}: minimum_demand needs one window over all "
+                raise ValueError(f"item {self.id}: minimum_demand needs one window over all "
                                  "hours of the month (months may be named)")
             if self.direction != "cost" or self.measured_on == "export":
-                raise ValueError(f"item {self.id!r}: minimum_demand applies to a cost on import, "
+                raise ValueError(f"item {self.id}: minimum_demand applies to a cost on import, "
                                  "not to an item that pays the site or is measured on export")
             if self.unit != "per_kw_month":
-                raise ValueError(f"item {self.id!r}: minimum_demand is in contracted kW and needs "
+                raise ValueError(f"item {self.id}: minimum_demand is in contracted kW and needs "
                                  "the unit per_kw_month")
         with_rates = [per for per in self.periods if per.tier_rates is not None]
         if with_rates and not self.tiers:

@@ -45,9 +45,9 @@ def fuel_price(
 ) -> FuelPrice:
     """The price `value` (currency per `unit` of fuel energy on `basis`) on both heating values."""
     if unit not in ("per_mwh", "per_mmbtu"):
-        raise ValueError(f"unit must be per_mwh or per_mmbtu, got {unit!r}")
+        raise ValueError(f"unit must be per_mwh or per_mmbtu, got {unit}")
     if basis not in ("lhv", "hhv"):
-        raise ValueError(f"basis must be lhv or hhv, got {basis!r}")
+        raise ValueError(f"basis must be lhv or hhv, got {basis}")
     if not math.isfinite(value):
         raise ValueError("the price must be a finite number")
     if not (math.isfinite(lhv_per_hhv) and 0 < lhv_per_hhv <= 1):
