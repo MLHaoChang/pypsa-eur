@@ -134,7 +134,7 @@ def _read_comma_decimals(table: pd.DataFrame) -> None:
     if first is not None:
         row, column, value = first
         raise UploadFormatError(
-            f"row {row + 1}, column {column!r}: {value!r} can be a decimal or use a "
+            f"row {row + 1}, column {column}: {value} can be a decimal or use a "
             "thousands separator. Write the number without thousands separators "
             "and use a comma for decimals."
         )
