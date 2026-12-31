@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 from types import SimpleNamespace
 
 import pandas as pd
@@ -551,3 +552,39 @@ def test_every_block_of_the_campus_file_is_known_to_the_investment_table():
         ingest_campus._TOP
         == a_need_or_a_row | no_equipment_of_the_grid | no_table_with_them
     )
+
+
+@pytest.mark.parametrize(
+    ("years", "words"),
+    [
+        (
+            (2040, math.inf),
+            "nothing to buy: loaded to at most 60.0 % in every hour and case",
+        ),
+        (
+            (2050, math.inf),
+            "nothing to buy: the cable stands in no period of the study",
+        ),
+        ((2000, 10), "nothing to buy: the cable stands in no period of the study"),
+    ],
+)
+def test_a_cables_cases_are_those_of_the_periods_it_stands_in(years, words):
+    """Two periods with two cases each. A cable built in 2040 has a loading in two of the four, and that is all of its."""
+    from gridspine.static.campus_not_costed import _cable_reason
+
+    stands = years[0] <= 2040 < years[0] + years[1]
+    study = SimpleNamespace(
+        campus=SimpleNamespace(branch_years={"CB1": years}),
+        flows={(2030, 7): dict.fromkeys(range(2)), (2040, 7): dict.fromkeys(range(2))},
+        line=pd.DataFrame(
+            {
+                "cable": "CB1",
+                "loading_pct": [
+                    math.nan,
+                    math.nan,
+                    *([60.0, 55.0] if stands else [math.nan] * 2),
+                ],
+            }
+        ),
+    )
+    assert _cable_reason(study, "CB1", ()).startswith(words)

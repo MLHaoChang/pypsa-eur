@@ -594,7 +594,7 @@ def test_a_bus_without_a_bay_of_the_site_needs_no_switchgear(tmp_path, monkeypat
     from gridspine.static import campus_invest, campus_not_costed
     real = campus_invest.feeders
     for module in (campus_invest, campus_not_costed):
-        monkeypatch.setattr(module, "feeders", lambda c, bus, *a: [] if bus == "PCC" else real(c, bus, *a))
+        monkeypatch.setattr(module, "feeders", lambda c, bus, *a, **k: [] if bus == "PCC" else real(c, bus, *a, **k))
     lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)],
                   switchgear=[sg("SG110", 110.0, 31.5, 100e3), sg("SG20", 20.0, 31.5, 20e3)])
     table, sel = hourly((2030, 7, {**H7, "DC_LOAD": -20.0}, {}))

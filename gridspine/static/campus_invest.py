@@ -1664,20 +1664,25 @@ def leave_open(out, open_limits) -> dict:
     limit of ``open_limits`` (``study_open_limits``) as an unresolved need: in
     ``unresolved`` and as a row of the table, which the app reads. What was
     bought stays bought and priced; a reactive row that says ``not_needed``
-    becomes the first limit not met."""
+    becomes the first limit not met. Nothing is bought for an open limit, so
+    its row has empty costs, never 0, and the scope's ``not_costed`` counts it."""
     inv, left = out["investment"], sorted(open_limits.values(), key=lambda x: x[0] != "reactive")
     unresolved = [*out["unresolved"], *({"need": n, "reason": r} for n, r in left)]
     idle = inv.index[(inv["need"] == "reactive") & (inv["status"] == "not_needed")]
     if left and left[0][0] == "reactive" and len(idle):
         inv = inv.copy()
         inv.loc[idle[0], ["status", "reason"]] = ["unresolved", left.pop(0)[1]]
+        inv.loc[idle[0], list(COST_COLUMNS)] = math.nan
     if left:
         rows = [{"need": n, "existing": False, "kind": "none", "units": 0, "status": "unresolved", "reason": r,
-                 "capex_eur": 0.0, "opex_eur_per_a": 0.0, "annualised_eur_per_a": 0.0,
+                 **dict.fromkeys(COST_COLUMNS, math.nan),
                  "invest_period": min(out["cost"]["period"])} for n, r in left]
         more = pd.DataFrame(rows, columns=inv.columns).astype(inv.dtypes.to_dict())
         inv = pd.concat([inv, more], ignore_index=True)
-    return {**out, "investment": inv, "unresolved": unresolved}
+    out = {**out, "investment": inv, "unresolved": unresolved}
+    if "not_costed" in out.get("scope", {}):
+        out["scope"] = {**out["scope"], "not_costed": not_costed_count(inv)}
+    return out
 
 
 def _dispatch_table(study):
