@@ -50,10 +50,12 @@ export const reportViewWords = {
   tableMissing: 'This table is missing.',
   figureMissing: 'This figure is missing.',
   figureError: 'The figure could not be loaded.',
-  figureHistory: 'Figures can reflect a newer version because image files are shared across report versions.',
+  figureHistory: (version: number) => `This picture may be from a newer version of the report. The text and tables are from version ${version}.`,
+  downloadFigureHistory: 'Pictures in this file may be from a newer version.',
   figure: 'Report figure',
   table: 'Report table',
   rowsLeft: (count: number) => `${count} more ${count === 1 ? 'row' : 'rows'}.`,
+  downloads: 'Download report',
   word: 'Download Word',
   pdf: 'Download PDF',
   busy: 'Preparing download…',
@@ -61,5 +63,5 @@ export const reportViewWords = {
 } as const
 
 export function ownWord(labels: Readonly<Record<string, string>>, key: unknown, fallback: string) {
-  return typeof key === 'string' && Object.hasOwn(labels, key) ? labels[key] : fallback
+  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(labels, key) ? labels[key] : fallback
 }

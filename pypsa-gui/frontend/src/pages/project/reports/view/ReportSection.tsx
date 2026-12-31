@@ -11,7 +11,7 @@ import { rehypeReportReading, REPORT_TABLE_ROWS } from './reportMarkdown'
 
 const string = (value: unknown): value is string => typeof value === 'string'
 const own = <T,>(map: Record<string, T> | null | undefined, key: unknown): T | undefined =>
-  map && string(key) && Object.hasOwn(map, key) ? map[key] : undefined
+  map && string(key) && Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined
 const text = (value: unknown) => string(value) ? value : ''
 
 export function auditedNumbers(section: Section) {
@@ -92,11 +92,12 @@ function TableBlock({ table, caption }: { table: Table; caption: string }) {
   </div>
 }
 
-function FigureBlock({ project, report, figure, caption }: {
+function FigureBlock({ project, report, figure, caption, historical }: {
   project: string
   report: ReportDocument
   figure?: Figure
   caption: string
+  historical: boolean
 }) {
   const [failed, setFailed] = useState(false)
   return <figure className="grid min-w-0 gap-2">
@@ -104,16 +105,20 @@ function FigureBlock({ project, report, figure, caption }: {
       ? <p className="text-ui text-ink-600">{failed ? w.figureError : w.figureMissing}</p>
       : <img className="max-w-full" loading="lazy" src={reportFigureUrl(project, report.report_id, figure.figure_id)}
         alt={caption || w.figure} onError={() => setFailed(true)} />}
-    {caption && <figcaption className="break-words text-ui-small text-ink-600">{caption}</figcaption>}
+    {(caption || historical) && <figcaption className="grid gap-1 break-words text-ui-small text-ink-600">
+      {caption && <span>{caption}</span>}
+      {historical && <p>{w.figureHistory(report.version)}</p>}
+    </figcaption>}
   </figure>
 }
 
-function ReadBlock({ block, report, project, unverified, structured }: {
+function ReadBlock({ block, report, project, unverified, structured, historical }: {
   block: Block
   report: ReportDocument
   project: string
   unverified: readonly string[]
   structured: readonly string[]
+  historical: boolean
 }) {
   switch (block?.type) {
     case 'paragraph':
@@ -128,7 +133,7 @@ function ReadBlock({ block, report, project, unverified, structured }: {
         <dd className="whitespace-pre-wrap"><ReportText value={block.value} unverified={structured} /></dd>
       </dl> : <PartUnavailable />
     case 'callout':
-      return string(block.kind) && Object.hasOwn(w.callouts, block.kind) && string(block.text)
+      return string(block.kind) && Object.prototype.hasOwnProperty.call(w.callouts, block.kind) && string(block.text)
         ? <aside className="break-words border-l border-line pl-ui-field-x text-ui">
           <p className="font-semibold">{w.callouts[block.kind]}</p>
           <p className="whitespace-pre-wrap"><ReportText value={block.text} unverified={structured} /></p>
@@ -140,7 +145,7 @@ function ReadBlock({ block, report, project, unverified, structured }: {
     }
     case 'figure_ref': {
       const figure = own(report.figures, block.figure_id)
-      return <FigureBlock project={project} report={report} figure={figure}
+      return <FigureBlock project={project} report={report} figure={figure} historical={historical}
         caption={text(block.caption) || text(figure?.caption)} />
     }
     default:
@@ -148,11 +153,12 @@ function ReadBlock({ block, report, project, unverified, structured }: {
   }
 }
 
-export function ReportSection({ section, id, project, report }: {
+export function ReportSection({ section, id, project, report, historical }: {
   section: Section
   id: string
   project: string
   report: ReportDocument
+  historical: boolean
 }) {
   const { unverified, checked } = auditedNumbers(section)
   const structured = structuredNumbers(section, unverified)
@@ -165,7 +171,7 @@ export function ReportSection({ section, id, project, report }: {
     {!checked && <p className="text-ui-small text-ink-600">{w.notChecked}</p>}
     {string(section.note) && section.note !== '' && <p className="whitespace-pre-wrap break-words text-ui">{section.note}</p>}
     {Array.isArray(section.blocks) ? section.blocks.map((block, i) => <ReadPartBoundary key={i}>
-      <ReadBlock block={block} report={report} project={project} unverified={unverified} structured={structured} />
+      <ReadBlock block={block} report={report} project={project} unverified={unverified} structured={structured} historical={historical} />
     </ReadPartBoundary>) : <PartUnavailable />}
   </section>
 }
