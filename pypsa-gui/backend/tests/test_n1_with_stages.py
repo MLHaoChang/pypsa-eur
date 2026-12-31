@@ -150,8 +150,12 @@ def test_a_line_that_retires_counts_no_longer():
 
 @pytest.mark.parametrize(
     "change",
-    [{"third": 2040}, {"third": 2020, "lifetime": 15}],
-    ids=["built", "retired"],
+    [
+        {"third": 2040},
+        {"third": 2020, "lifetime": 15},
+        {"third": 0, "lifetime": 8},
+    ],
+    ids=["built", "retired", "no year entered, retired"],
 )
 def test_one_solve_is_refused_when_the_grid_changes(change):
     assert _refusals(grid(**change)) == ["sclopf_grid_changes"]
@@ -169,6 +173,11 @@ def test_looking_ahead_is_refused_when_the_grid_changes():
     assert _refusals(n, **ahead) == ["sclopf_grid_changes"]
     assert _refusals(n, **ahead, sclopf_scope="current_period") == []
     assert _solve(n, **ahead, sclopf_scope="current_period") == {2030: 30.0, 2040: 40.0}
+
+
+def test_a_line_without_a_year_is_there_from_the_first_period():
+    n = grid(third=0, lifetime=8)
+    assert _solve(n, solve_strategy="myopic") == {2030: 40.0, 2040: 30.0}
 
 
 def test_the_same_grid_in_every_period_is_solved_at_once():
@@ -190,6 +199,7 @@ def test_a_switched_off_line_does_not_change_the_grid():
         ({}, {}, True),
         ({"third": 2030}, {}, False),
         ({"sized": (2030, 2040)}, {"solve_strategy": "myopic"}, False),
+        ({"sized": (0, 2040)}, {"solve_strategy": "myopic"}, False),
         ({"sized": (2030,)}, {"solve_strategy": "myopic"}, True),
         (
             {"sized": (2030, 2040)},

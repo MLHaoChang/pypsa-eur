@@ -184,7 +184,7 @@ def test_a_build_without_gridspine_refuses_a_campus_rather_than_assume_50_hz(
 
     _campus(tmp_path, "campus:\n  f_hz: 60\n")
     monkeypatch.setattr(builtins, "__import__", no_gridspine)
-    with pytest.raises(IslandRefusal, match="gridspine is not available in this build"):
+    with pytest.raises(IslandRefusal, match="grid study engine is not available in this build"):
         campus_f_hz(tmp_path)
     # Without a campus file nothing needs gridspine: 50 Hz as before.
     assert campus_f_hz(tmp_path / "no-campus") == 50.0

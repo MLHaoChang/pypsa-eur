@@ -13,11 +13,12 @@ import threading
 import types
 from pathlib import Path
 
+import numpy as np
 import pypsa
 import pytest
 
 import project_templates.eh_templates as T
-from services.adequacy import ram_inputs
+from services.adequacy import mc, ram_inputs
 from services.adequacy.island_config import SIDECAR_NAME, load_island_config, validate
 from services.integrated_design import candidates, engine, inputs, job, store, words
 from services.integrated_design import contracts as C
@@ -118,7 +119,7 @@ def design(folder, n, *targets, cfg=None, run=None):
 ASKED = []
 
 
-def checked(n, cfg, island, folder, code, pin, of, *, stop):
+def checked(n, cfg, island, folder, code, pin, of, *, stop, **_):
     ASKED.append(types.SimpleNamespace(network=n, code=code, island=island))
     rule = C.Pinned("a test", "x")
     passed = C.Check("one", "One", C.PASS, "", "a test", ASSUMED, assumed=())
@@ -226,7 +227,7 @@ def test_every_set_runs_as_the_projects_rule_asks(tmp_path, monkeypatch, on):
     (tmp_path / SIDECAR_NAME).write_text(json.dumps({"units": units, "requirements": needs}))  # fmt: skip
     asked, dispatch = {}, normal_operation.dispatch
 
-    def seen(n, *a, island=None, stop=None):
+    def seen(n, *a, island=None, stop=None, **_):
         there = {x for x in n.generators.index if "spare" in x}
         asked[len(there)] = island and set(island["units"]) == there | {"plant"}
         why = None if there or not on else "WHY"
@@ -238,7 +239,9 @@ def test_every_set_runs_as_the_projects_rule_asks(tmp_path, monkeypatch, on):
     # The site of today keeps no reserve, and the yearly difference says so.
     assert ("reserve_cost" in {x.id for x in r.left_out}) is on
     assert bool(r.baseline.result.breaks) is on
-    assert asked == dict.fromkeys(asked, True if on else None) and {0, 1} <= set(asked)
+    assert bool(r.upgrade.row.limits) is on
+    # With the rows off the settings still go to the dispatch: they say which units are equal and share the work.
+    assert asked == dict.fromkeys(asked, True) and {0, 1} <= set(asked)
 
 
 @pytest.mark.parametrize(
@@ -331,6 +334,39 @@ def test_what_the_first_version_does_not_do_is_in_the_result(plain):
     assert "full_stores" not in there
     assert r.time.scaled_to_year and r.time.hours == 24
     assert r.money_year == 2030
+
+
+def test_what_the_start_of_the_storage_leaves_out():
+    """Full stores only where the modelled hours are the whole year; separate stretches carry nothing over."""
+
+    def said(size, **more):
+        x = mc.MCInputs(units=(), residual=np.ones(size), weights=np.full(size, 8760 / size), periods=(("ALL", 0, size),), nyears=1.0, **more)  # fmt: skip
+        return [(o.id, o.effect) for o in engine._storage_left_out(x)]
+
+    assert said(8760) == [("full_stores", C.WORSE)]
+    assert said(24) == []
+    assert said(48, stretches=(24,)) == [("stretches_alone", C.BETTER)]
+
+
+@pytest.mark.parametrize("cut, refills, said", [(True, True, "too long to tell how full"), (True, False, "does not settle"), (False, False, "does not settle")])  # fmt: skip
+def test_a_range_over_empty_and_full_storage_says_why(tmp_path, monkeypatch, cut, refills, said):  # fmt: skip
+    """In the list of what is not counted, and among the reasons of a figure that the battery counts in."""
+    n = site(outage_rate_value=0.1, mttr_hours=12.0)
+    n.links.loc["tie", "p_max_pu"] = 0.0
+    own = dict(outage_rate_value=0.1, mttr_hours=12.0, outage_rate_basis="FOR")
+    n.add("Generator", "main", bus="main", p_nom=12.0, carrier="e", **own)
+    n.add("StorageUnit", "pack", bus="main", carrier="battery", p_nom=100.0, max_hours=0.4, outage_rate_value=0.0, mttr_hours=1.0)  # fmt: skip
+    real = mc.run_up_plan
+
+    def plan(*args, **kw):
+        made = real(*args, **kw)
+        return made and dataclasses.replace(made, shortened=cut, refills=refills, longest="main")  # fmt: skip
+
+    monkeypatch.setattr(mc, "run_up_plan", plan)
+    r = design(tmp_path, n).result
+    for there in (r.left_out, figure(r.baseline.result).held_back):
+        (x,) = [x for x in there if x.id == "storage_start"]
+        assert said in x.text and ("“main”" in x.text) is refills
 
 
 def test_the_money_of_a_set(tmp_path):
@@ -505,10 +541,11 @@ def test_a_goal_that_a_battery_could_reach_is_not_missed(tmp_path):
     """Half the load comes from an engine that is out a fifth of the time, and a battery of the site could cover it."""
     n = site(q=0.001)
     n.links.loc["tie", "p_nom"] = 5.0
-    own = dict(bus="main", p_nom=5.0, outage_rate_basis="FOR")
-    n.add("Generator", "engine", carrier="old", outage_rate_value=0.2, mttr_hours=6.0, **own)  # fmt: skip
+    own = dict(bus="main", outage_rate_basis="FOR")
+    # The engine has 3 MW to spare, which refill the battery.
+    n.add("Generator", "engine", carrier="old", p_nom=8.0, outage_rate_value=0.2, mttr_hours=6.0, **own)  # fmt: skip
     n.add("Carrier", "battery")
-    n.add("StorageUnit", "store", carrier="battery", max_hours=100.0, outage_rate_value=0.0, mttr_hours=24.0, **own)  # fmt: skip
+    n.add("StorageUnit", "store", carrier="battery", p_nom=5.0, max_hours=100.0, outage_rate_value=0.0, mttr_hours=24.0, **own)  # fmt: skip
     row = design(tmp_path, n, hours(1_000.0)).result.baseline.result
     i = figure(row)
     (helped,) = i.beside
@@ -585,6 +622,18 @@ def test_one_that_cannot_supply_in_this_run_is_not_among_them(tmp_path):
     r = design(tmp_path, n).result
     assert r.baseline.no_outage_data == ()
     assert r.upgrade.outcome == C.PROVEN
+
+
+def test_a_connection_that_is_always_open_is_named_in_plain_words(tmp_path):
+    n = site()
+    n.add("Generator", "own", bus="main", p_nom=20.0, marginal_cost=90.0, carrier="e")
+    n.links.loc["tie", "p_max_pu"] = 0.0
+    told = [x.text for x in design(tmp_path, n, hours(8000.0)).result.left_out]
+    assert (
+        "“tie” has no capacity in any hour, so the grid behind it is not counted"
+        in told
+    )
+    assert not [x for x in told if "import Link" in x]
 
 
 def test_a_refused_check_without_a_reason_says_where_to_look(tmp_path, monkeypatch):
@@ -684,7 +733,7 @@ def test_a_battery_of_the_site_is_named_with_its_best_help_beside(tmp_path):
     base = r.baseline.result
     (use,) = base.batteries
     assert (use.battery, use.use) == ("pack", C.BATTERY_HELD)
-    assert {"full_stores"} <= {x.id for x in r.left_out}
+    assert "full_stores" not in {x.id for x in r.left_out}
     i = figure(base)
     # A battery whose help is not counted keeps nothing open with its own failure data.
     one_more = next(x for x in r.upgrade.simulated if x.units == C.UnitSet({"more": 1}))
@@ -790,12 +839,12 @@ def test_more_sets_than_there_is_time_for(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("out,least,most", [(0.0, 500, 700), (0.9, 800, 960)])
 def test_a_site_without_a_grid_counts_its_battery(tmp_path, out, least, most):
-    """One engine of 10 MW that is out a tenth of the time, and a battery for 4 h, or one that is seldom there: under
+    """One engine of 12 MW for 10 MW that is out a tenth of the time, and a battery for 4 h, or one that is seldom there: under
     876 h, and no second figure."""
     n = site(outage_rate_value=0.1, mttr_hours=12.0)
     n.links.loc["tie", "p_max_pu"] = 0.0
     own = dict(outage_rate_value=0.1, mttr_hours=12.0, outage_rate_basis="FOR")
-    n.add("Generator", "main", bus="main", p_nom=10.0, carrier="e", **own)
+    n.add("Generator", "main", bus="main", p_nom=12.0, carrier="e", **own)
     pack = dict(p_nom=100.0, max_hours=0.4, outage_rate_value=out, mttr_hours=1.0)
     n.add("StorageUnit", "pack", bus="main", carrier="battery", **pack)
     r = design(tmp_path, n).result
@@ -805,7 +854,8 @@ def test_a_site_without_a_grid_counts_its_battery(tmp_path, out, least, most):
     assert [b.use for b in base.batteries] == [C.BATTERY_OFF_GRID]
     assert least < i.value < most and i.beside == () and not i.battery_matters
     assert "battery_failures" in {x.id for x in r.left_out}
-    assert ({"battery_failures", "full_stores"} <= ids(base)) == (out == 0)
+    assert ("battery_failures" in ids(base)) == (out == 0)
+    assert "full_stores" not in {x.id for x in r.left_out} | ids(base)
 
 
 # --- refused by name ------------------------------------------------------------------------------------------------
@@ -1075,7 +1125,7 @@ def test_a_rule_that_cannot_be_read_or_ends_without_an_answer_proves_nothing(tmp
 
     monkeypatch.setattr(rows, "campus_f_hz", unreadable)
     limit = normal_operation.holds_island(got, own, folder)
-    cannot = "Island requirements: cannot be used for this solve. Check them in the Island block of Grid study (Expert)"
+    cannot = "Settings for running without the grid: cannot be used for this solve. Check them in the Island block of Grid study (Expert)"
     assert (limit.state, limit.reason) == (C.NOT_JUDGED, cannot)
     got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
     assert (got.impossible, got.without_rule) == (False, cannot)
@@ -1092,6 +1142,8 @@ def _short(row: str, much: str) -> str:
     ("grid-forming MVA in the steady island (GFM storage and gensets) below (1 + gfm_margin) × the critical load and the site's losses: short by 4.2 MVA. Without the site's losses (1 MW) it would hold. Nothing this solve can size adds to it", "(4.2 MVA short)"),
     (_short("Island-n1-up-bess_new", "1.234e+01"), "the others have too little power in reserve (12.3 MW short)"),
     (_short("Island-ups-bridge-ups_battery-2030", "2"), "(2 MWh short)"),
+    (_short("Island-energy", "1.2345e+04"), "(12,300 MWh short)"),
+    (_short("Island-energy", "1.2345e+06"), "(1,230,000 MWh short)"),
     (_short("Island-something-new-2030", "2"), "do not meet a limit for running without the grid"),
     ("island_config.json is not a valid island config: units: gfm", "Fix them in the Island block of Grid study (Expert)"),
     ("island constraints need evenly spaced snapshots; found steps of [1, 2] h", "Change the Snapshot window in Model Horizon"),
@@ -1099,7 +1151,16 @@ def _short(row: str, much: str) -> str:
 def test_why_the_rule_is_not_kept_is_told_in_plain_words(told, says):
     got = normal_operation.plain_reason(told)
     assert says in got and not got.endswith(".")
-    for own in ("Island-", "RoCoF", "N+k", "gfm", "GFM", ".json", "_"):
+    for own in (
+        "Island-",
+        "RoCoF",
+        "N+k",
+        "gfm",
+        "GFM",
+        ".json",
+        "_",
+        "Island requirements",
+    ):
         assert own not in got
 
 
@@ -1114,3 +1175,18 @@ def test_every_limit_that_can_refuse_fixed_units_has_words_of_its_own():
         assert any(text.startswith(start) for start, *_ in normal_operation._LIMITS), (
             text
         )
+
+
+def test_the_cost_shown_is_that_of_the_dispatch_the_checks_are_of(
+    tmp_path, monkeypatch, plain
+):
+    def dearer(*a, normal=None, kept=None, **k):
+        if kept is not None:
+            kept["normal"] = dataclasses.replace(normal, running_eur=normal.running_eur + 1_000.0)  # fmt: skip
+        return checked(*a, **k)
+
+    monkeypatch.setattr(grid_checks, "run", dearer)
+    was, got = plain[0].result, design(tmp_path, site()).result
+    was, got = was.upgrade.row, got.upgrade.row
+    assert got.annual_parts[C.OPERATION] == pytest.approx(was.annual_parts[C.OPERATION] + 1_000.0)  # fmt: skip
+    assert got.annual_cost_eur == pytest.approx(was.annual_cost_eur + 1_000.0)

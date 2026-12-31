@@ -15,9 +15,14 @@ import os
 import sys
 from pathlib import Path
 
-APP_NAME = "PyPSA Studio"
+# The tool's name, wherever a person reads it (owner decision NAME-1).
+APP_NAME = "GridSpine"
 
-# What the app was called before. `APP_NAME` is not a label — it is the
+# The folder the user's projects and settings live in. It keeps the name the
+# tool had when they were created: renaming it would hide them.
+DATA_DIR_NAME = "PyPSA Studio"
+
+# The folder of an older name still. `DATA_DIR_NAME` is not a label — it is the
 # directory the user's projects live in, so renaming it outright points a
 # working install at empty folders: the app opens, lists nothing, and the
 # projects are still on disk under the old name with nothing saying so. To the
@@ -34,7 +39,7 @@ def _preferred(base: Path) -> Path:
     cannot pin every future install to the old name forever. The legacy path is
     a fallback for machines that have real data there, not a permanent alias.
     """
-    new = (base / APP_NAME).resolve()
+    new = (base / DATA_DIR_NAME).resolve()
     if new.exists():
         return new
     legacy = (base / LEGACY_APP_NAME).resolve()

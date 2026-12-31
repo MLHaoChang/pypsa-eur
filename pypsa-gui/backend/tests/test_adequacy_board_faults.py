@@ -188,6 +188,34 @@ def test_a_fault_downstream_counts_only_for_the_loads_behind_it():
     assert "hospital" not in {p.where for p in B.board_faults(homes)}
 
 
+def _hours_named(names, power):
+    """A row of three boards with a unit on each end and a load on each; what one end sends goes through the middle."""
+    a, b, c = names
+    rows = [("g1", a), ("town", a), ("line", a), ("line", b), ("ward", b), ("cable", b), ("cable", c), ("g2", c), ("shop", c)]  # fmt: skip
+    layout = B.Layout(
+        {x: (x,) for x in names},
+        tuple(B.Connection(x, s) for x, s in rows),
+        frozenset({"g1", "g2"}),
+        frozenset({"town", "ward", "shop"}),
+        both_ways=frozenset({"line", "cable"}),
+        power={"g1": power, "g2": power, "line": 50.0, "cable": 50.0},
+        needs={"town": 10.0, "ward": 10.0, "shop": 10.0},
+    )
+    states = [layout.harmless(opened=x) for x in layout.connections]
+    states += [layout.harmless({x}) for x in names]
+    return states, B.hours_of(B.board_faults(layout))
+
+
+@pytest.mark.parametrize("power", [8.0, 15.0, 20.0, 40.0])
+@pytest.mark.parametrize("name", ["in", "out", "load", "source", "sink"])
+@pytest.mark.parametrize("at", [0, 1, 2])
+def test_the_name_of_a_board_changes_no_hour(name, at, power):
+    names = ["b0", "b1", "b2"]
+    plain = _hours_named(names, power)
+    names[at] = name
+    assert _hours_named(names, power) == plain
+
+
 def test_a_link_carries_one_way_and_a_line_both():
     def of(both):
         return B.Layout(

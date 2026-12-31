@@ -94,11 +94,19 @@ def carried(n, comp, attr, on, status) -> dict[str, window_state.Carried]:
 
 
 _later: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_beside: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def later(n, m, comp, limit, sized, **rows) -> None:
     """Plan the modules of these plants one by one when ``m`` is solved."""
     _later.setdefault(m, []).append(_Plants(weakref.ref(n), comp, limit, sized, rows))
+
+
+def beside(n, m, write, read=None) -> None:
+    """Rows that need the modules' own outputs. ``write(n, m)`` adds them each time after `module_units.add`; every name
+    starts with `module_units.label`, so they go with the modules. ``read(n, m)`` reads the plan of the solve, also of
+    one without such modules. Neither may hold on to ``n`` or ``m``."""
+    _beside.setdefault(m, []).append((weakref.ref(n), write, read))
 
 
 def install() -> None:
@@ -108,11 +116,18 @@ def install() -> None:
 
     @functools.wraps(plain)
     def solve(self, solver_name=None, *args, **kwargs):
-        plants = _later.pop(self, None)
+        plants, rows = _later.pop(self, None), _beside.pop(self, [])
         run = functools.partial(plain, self, solver_name, *args)
         if not plants or args or kwargs.get("mock_solve") or kwargs.get("remote"):
-            return run(**kwargs)
-        return _Stages(self, plants, run, str(solver_name or "highs"), kwargs).solve()
+            status = run(**kwargs)
+        else:
+            name = str(solver_name or "highs")
+            status = _Stages(self, plants, run, name, kwargs, rows).solve()
+        for network, _write, read in rows:
+            n = network()
+            if read is not None and n is not None and _has_plan(self, status):
+                read(n, self)
+        return status
 
     solve.plans_modules = True
     linopy.Model.solve = solve
@@ -135,7 +150,8 @@ def plan_caveat(n) -> str | None:
 
 
 class _Stages:
-    def __init__(self, m, plants, run, solver, options):
+    def __init__(self, m, plants, run, solver, options, beside=()):
+        self.beside = beside
         self.m, self.plants, self.run, self.options = m, plants, run, options
         self.solver = solver.lower()
         self.gap_key, self.time_key = _OPTIONS.get(self.solver, (None, None))
@@ -286,6 +302,8 @@ class _Stages:
         for x, c in zip(self.plants, counts, strict=True):
             module_units.remove(self.m, x.comp)
             module_units.add(self.m, x.comp, c["number"], x.sized, **x.rows)
+        for network, write, _read in self.beside:
+            write(network(), self.m)
 
     def _whole_numbers(self) -> dict[str, Any]:
         """The plan's value of every whole-number decision of the model."""
@@ -357,8 +375,7 @@ class _Stages:
         return self.m.variables[variable].solution.to_pandas()
 
     def _has_plan(self, status) -> bool:
-        cost = self.m.objective.value
-        return status[0] == "ok" and cost is not None and bool(np.isfinite(cost))
+        return _has_plan(self.m, status)
 
     def _cost(self, status) -> float:
         return float(self.m.objective.value) if self._has_plan(status) else np.inf
@@ -434,6 +451,11 @@ class _Stages:
         # Of a run in windows, the widest gap of them.
         gap = max(_share(cost, bound), n.meta.get(META_KEY, {}).get("gap", 0.0))
         n.meta[META_KEY] = {"plants": self._names(), "gap": gap}
+
+
+def _has_plan(m, status) -> bool:
+    cost = m.objective.value
+    return status[0] == "ok" and cost is not None and bool(np.isfinite(cost))
 
 
 def _share(cost: float, bound: float) -> float:

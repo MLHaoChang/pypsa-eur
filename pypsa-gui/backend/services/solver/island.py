@@ -281,7 +281,7 @@ def campus_f_hz(project_dir) -> float:
         # The guarded seam (tests/test_packaging_requirements.py): a build
         # without gridspine refuses by name rather than assume 50 Hz.
         raise IslandRefusal(
-            f"{CAMPUS_FILE} states the campus, but gridspine is not available in "
+            f"{CAMPUS_FILE} states the campus, but the grid study engine is not available in "
             f"this build, so its f_hz cannot be read") from exc
     try:
         spec = load_yaml(path.read_bytes())
@@ -1978,7 +1978,7 @@ def _frequency():
     try:
         from gridspine.static import frequency
     except ImportError as exc:
-        raise IslandRefusal("the battery reserve is sized by the frequency check's rule, but gridspine is not "
+        raise IslandRefusal("the battery reserve is sized by the frequency check's rule, but the grid study engine is not "
                             "available in this build") from exc
     return frequency
 

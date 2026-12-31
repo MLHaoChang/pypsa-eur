@@ -499,7 +499,7 @@ def _grid_codes():
         from gridspine.templates import grid_codes
     except ImportError as exc:
         raise BasisError(
-            "the grid-code profiles need gridspine, which this build does not have"
+            "the grid-code profiles need the grid study engine, which this build does not have"
         ) from exc
     return grid_codes
 

@@ -220,12 +220,14 @@ def test_debt_by_share_follows_the_money_paid_and_a_typed_loan_stays():
     assert drawn(amount=300.0) == pytest.approx(300.0)
 
 
-def test_the_end_value_follows_the_money_paid():
+def test_the_end_value_is_on_last_year_prices_not_on_the_money_paid():
+    """END-VALUE-1: 1000 EUR of 2031 money is 1000 x 1.02^9 = 1195.09 in 2040, the last study year; the years it was
+    paid in do not count."""
     tv = {"method": "remaining_life_annuity"}
     moved, plain = (
         _run(capex=c, terminal_value=tv).op.terminal_terms[0] for c in (0.02, 0.0)
     )
-    assert (moved.base, plain.base) == (pytest.approx(PAID), 1000.0)
+    assert (moved.base, plain.base) == (pytest.approx(1000.0 * 1.02**9), 1000.0)
 
 
 def test_the_lifecycle_cost_follows_the_money_paid():

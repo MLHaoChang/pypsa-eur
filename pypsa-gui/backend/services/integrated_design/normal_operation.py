@@ -22,6 +22,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from services.integrated_design import contracts as C
+from services.integrated_design import sharing
 from services.integrated_design.search import Stopped
 
 logger = logging.getLogger(__name__)
@@ -52,32 +53,144 @@ class Normal:
     #: asked to. ``impossible``: no dispatch of these units keeps it; else nobody knows.
     without_rule: str | None = None
     impossible: bool = False
+    #: The room on the grid import for the loss of one source that was asked for, ``import_room.Part``s.
+    room: tuple = ()
+    #: Why this dispatch does not keep that room, None where it does or none was asked for.
+    without_room: str | None = None
+    #: What the room adds to the running cost; None where it holds the dispatch back and no solve says by how much.
+    room_eur: float | None = 0.0
+    #: (MW imported, MW contracted) where the loss of one unit takes the import above its contract.
+    after_loss: tuple | None = None
+    #: Hours in which a battery charged while one equal to it discharged, before their work was shared.
+    mixed_hours: int = 0
+    mixed_units: tuple[str, ...] = ()
 
 
-def dispatch(n, cfg, folder, *, island: Mapping | None = None, stop=None) -> Normal:
-    """The dispatch of ``n``, whose sizes are all fixed. ``n`` is changed; the result is in ``solved``. ``island``: the
-    settings for running without the grid, for this set; the dispatch is held to them where the project's optimisation
-    is. ``stop``: the event that ends the solve under way, which then raises ``search.Stopped``."""
-    if island is None or not cfg.island_constraints:
-        return _dispatch(n, cfg, folder, False, stop)
-    from services.solver import island as rows
+def dispatch(n, cfg, folder, *, island: Mapping | None = None, room: tuple = (), stop=None) -> Normal:  # fmt: skip
+    """The dispatch of ``n``, whose sizes are all fixed. ``n`` is not to be used again; the result is in ``solved``.
+    ``island``: the settings for running without the grid, for this set; the dispatch is held to them where the
+    project's optimisation is. ``room``: the parts of the site behind the grid import, to keep room on it for the loss
+    of one source. ``stop``: the event that ends the solve under way, which then raises ``search.Stopped``. Equal units
+    of the result share the work (``sharing``).
 
-    held = n.copy()
-    try:
-        setattr(held, rows.HELD_ATTR, rows.with_campus(island, folder))
-    except rows.IslandRefusal as exc:
-        found = Normal(C.NOT_SOLVED, ended=f"{_REFUSED}{exc}")
-    else:
-        found = _dispatch(held, cfg, folder, True, stop)
-        delattr(held, rows.HELD_ATTR)
-    if found.state == C.SERVED or found.refused:
-        return found
-    # Whether it is the rule or the site itself, the dispatch without the rule tells.
-    plain = _dispatch(n, cfg, folder, False, stop)
+    What cannot be held together is given up in this order: the room, then the reserves of the rule; each only where a
+    solve shows that it cannot be held. A solve that ends without an answer shows nothing, and both are left."""
+    found = _chosen(n, cfg, folder, island, room, stop)
+    if found.solved is not None:
+        units = (island or {}).get("units")
+        committed: tuple = ()
+        if island and cfg.island_constraints and not found.without_rule:
+            from services.solver.island import uc_gensets
+
+            committed = tuple(uc_gensets(found.solved, island)[0])
+        kept = () if found.without_room else found.room
+        from services.integrated_design import grid_checks
+
+        # of ``n``: a solved network cannot be copied
+        campus = grid_checks.campus_units(n, folder)
+        hours, both = sharing.share(found.solved, units, kept, committed, campus)
+        found = dataclasses.replace(found, mixed_hours=hours, mixed_units=both)
+        if found.room and not found.without_room:
+            from services.solver import import_room
+
+            found = dataclasses.replace(found, after_loss=import_room.after_loss(found.solved, found.room))  # fmt: skip
+    return found
+
+
+def _chosen(n, cfg, folder, island, room: tuple, stop) -> Normal:
+    """The solve of ``dispatch``."""
+    room = tuple(x for x in room if x.limit.notna().any() and x.sources)
+    rules = refused = None
+    if island is not None and cfg.island_constraints:
+        from services.solver import island as rows
+
+        try:
+            rules = rows.with_campus(island, folder)
+        except rows.IslandRefusal as exc:
+            refused = Normal(C.NOT_SOLVED, ended=f"{_REFUSED}{exc}")
+
+    def solve(rule: bool, part: bool) -> Normal:
+        return _held(n.copy(), cfg, folder, rules if rule else None, room if part else (), stop)  # fmt: skip
+
+    #: What the first solve that held the rule of the project showed about it.
+    kept_not = refused
+    if rules is not None:
+        found = solve(True, bool(room))
+        if found.state == C.SERVED or found.refused:
+            return _priced(found, room, lambda: solve(True, False))
+        if _shown(found):
+            alone = found
+            if room and not found.ended.startswith(_REFUSED):
+                alone = solve(True, False)
+                if alone.state == C.SERVED:
+                    return dataclasses.replace(alone, room=room, without_room=ROOM_WITH_RESERVES)  # fmt: skip
+            kept_not = alone
+        else:
+            kept_not = found
+    without_room = None
+    if room and (kept_not is None or _shown(kept_not)):
+        found = solve(False, True)
+        if found.state == C.SERVED:
+            return _keeping(_priced(found, room, lambda: solve(False, False)), kept_not)
+        without_room = ROOM_NEVER if _shown(found) else ROOM_UNDECIDED
+    elif room:
+        without_room = ROOM_UNDECIDED
+    plain = solve(False, False)
     if plain.solved is None:
         return plain
-    why, impossible = _not_kept(found)
-    return dataclasses.replace(plain, without_rule=why, impossible=impossible)
+    plain = dataclasses.replace(plain, room=room, without_room=without_room)
+    return _keeping(plain, kept_not)
+
+
+#: Why a dispatch does not keep the room on the grid import.
+ROOM_WITH_RESERVES = (
+    "these units can't keep it together with the reserves for running without the grid"
+)
+ROOM_NEVER = "these units can't keep it and still serve every load"
+ROOM_UNDECIDED = "the optimisation with this room ended without an answer, so it is not known whether these units can keep it"  # fmt: skip
+
+
+def _shown(found: Normal) -> bool:
+    """Whether a solve showed that what it held cannot be held: not where it only ended without an answer."""
+    return found.state == C.NOT_SERVED or found.ended.startswith(_REFUSED)
+
+
+def _keeping(found: Normal, kept_not: Normal | None) -> Normal:
+    """``found``, which does not keep the rule of the project where ``kept_not`` says how a solve with it ended."""
+    if kept_not is None or found.solved is None:
+        return found
+    why, impossible = _not_kept(kept_not)
+    return dataclasses.replace(found, without_rule=why, impossible=impossible)
+
+
+def _priced(found: Normal, room: tuple, without) -> Normal:
+    """``found``, held to ``room``, with what that costs: nothing where no row holds it back."""
+    from services.solver import import_room
+
+    if not room:
+        return found
+    found = dataclasses.replace(found, room=room)
+    if found.solved is None or not import_room.reached(found.solved, room):
+        return found
+    other = without()
+    if other.running_eur is None:
+        return dataclasses.replace(found, room_eur=None)
+    more = found.running_eur - other.running_eur
+    return dataclasses.replace(found, room_eur=max(more, 0.0))
+
+
+def _held(n, cfg, folder, rules: Mapping | None, room: tuple, stop) -> Normal:
+    """One solve of ``n``, held to the rows of ``rules`` and of ``room``."""
+    from services.solver import import_room
+    from services.solver import island as rows
+
+    if rules is not None:
+        setattr(n, rows.HELD_ATTR, rules)
+    with import_room.held(n, room):
+        found = _dispatch(n, cfg, folder, rules is not None, stop)
+    if rules is not None:
+        delattr(n, rows.HELD_ATTR)
+    return found
 
 
 #: How the solve's word starts when the rows of the rule could not be built.
@@ -117,13 +230,19 @@ def plain_reason(told: str) -> str:
         row, much = short[1], float(short[2])
         for start, one, unit, what, helps in _LIMITS:
             if row.startswith(start):
-                return f"{what} ({much * one:.3g} {unit} short). {helps}"
+                return (
+                    f"{what} ({float(f'{much * one:.3g}'):,.15g} {unit} short). {helps}"
+                )
         logger.info("integrated design: a limit without words of its own: %s", told)
         return (
             f"These units do not meet a limit for running without the grid. {_ANOTHER}"
         )
     logger.info("integrated design: the rule for running without the grid: %s", told)
     lead, link = guided_refusal(refusal_line(f"{_REFUSED}{told}"))
+    # The pages of the design call these settings by one name.
+    lead = lead.replace(
+        "Island requirements:", "Settings for running without the grid:"
+    )
     return f"{lead} {link['label']}" if link else lead.rstrip(".")
 
 

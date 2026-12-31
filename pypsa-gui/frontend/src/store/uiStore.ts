@@ -1106,7 +1106,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   setHighlightedComponent: (c) => set({ highlightedComponent: c }),
   setProjectName: (name) => {
     try { localStorage.setItem(PROJECT_NAME_KEY, name) } catch { /* noop */ }
-    document.title = name + ' — PyPSA Studio'
+    document.title = name + ' — GridSpine'
     set({ projectName: name })
   },
   setBottomPanelHeight: (h) => set({ bottomPanelHeight: h }),

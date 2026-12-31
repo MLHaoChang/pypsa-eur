@@ -1156,3 +1156,17 @@ def test_a_cross_org_workbook_is_the_same_404_as_no_project(
     assert real.status_code == fake.status_code == 404
     assert real.content == fake.content == b'{"detail":"Project not found"}'
     assert dict(real.headers) == dict(fake.headers)
+
+
+def test_a_workbook_saved_under_the_earlier_name_still_imports(client):
+    """NAME-1 renamed the tool; a file written before it keeps its old title."""
+    import openpyxl
+
+    wb = openpyxl.load_workbook(io.BytesIO(_workbook()))
+    wb["About"]["A1"].value = "PyPSA Studio input workbook"
+    buf = io.BytesIO()
+    wb.save(buf)
+    r = _import(client, buf.getvalue(), name="Old title")
+    assert r.status_code == 200, r.text
+    # read as this app's own input workbook, not as a foreign one
+    assert r.json()["report"]["unmapped"] == []
