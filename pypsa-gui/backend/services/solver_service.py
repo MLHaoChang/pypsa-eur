@@ -2066,6 +2066,12 @@ def run_simulation(
                 obj_str = "n/a"
             phase(f"Summary — objective={obj_str}, wall_time={wall:.2f} s")
 
+            # STAGED-AC-1: the record of an earlier flow per period (`pf_stages._record`) is not this solve's. A
+            # flow after this solve writes its own; without one, no reader may take the old one for this result.
+            if config.mode != "pf" and status in ("ok", "optimal"):
+                from services.solver import pf_stages as _pf_stages
+                network.meta.pop(_pf_stages.BY_PERIOD, None)
+
             # Honour abort BEFORE kicking off Stage 2 — the LP has finished
             # by now; if the user clicked Abort while Stage 1 was running,
             # don't auto-chain another expensive non-linear PF.

@@ -223,7 +223,7 @@ def _out_of_service(n) -> dict[str, list[str]]:
     return out | ({"Bus": idle} if idle else {})
 
 
-def _record(done: list[Period], out: dict) -> dict:
+def _record(done: list[Period], out: dict, alone: bool) -> dict:
     """What is stored with the network (it goes into ``network.nc``) for every reader of the flow, after a solve
     and for a flow alone: per period why it has no result, the snapshots that did not converge, what balanced it,
     and the parts that were out. Readers take what stood from here, not from build years that may since have
@@ -259,7 +259,8 @@ def _record(done: list[Period], out: dict) -> dict:
                 ],
             }
         )
-    return {"periods": periods, "out": out}
+    # "alone": the network's own tables are this flow's; after a solve they stay the solve's
+    return {"alone": bool(alone), "periods": periods, "out": out}
 
 
 def _tables(n):
@@ -395,5 +396,5 @@ def solve(
     for c, attr in _tables(n):
         table = pd.concat([part[c.name, attr] for part in rows]).reindex(n.snapshots)
         c.dynamic[attr] = table
-    n.meta[BY_PERIOD] = _record(done, out)
+    n.meta[BY_PERIOD] = _record(done, out, alone=not sized_by_solve)
     return Flow(done, seeded_by, slack_of)

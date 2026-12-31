@@ -32,6 +32,8 @@ def record(n) -> dict | None:
     stored = n.meta.get(BY_PERIOD)
     if not isinstance(stored, dict) or not isinstance(stored.get("out"), dict):
         return None
+    if not isinstance(stored.get("alone"), bool):
+        return None
     periods = stored.get("periods")
     if not isinstance(periods, list) or not periods:
         return None
@@ -230,31 +232,43 @@ def summary(n) -> dict:
     }
 
 
-def partial(n, config) -> dict | None:
+def partial(n) -> dict | None:
     """For a run of the flow alone on a project built in stages whose periods do not all have a whole result: the
     summary that every answer of that run carries. None for every other run. After a flow alone the network's own
-    tables are the flow's, and a period without a result is empty there: a reader that summed them would show 0."""
-    mode = (
-        config.get("mode")
-        if isinstance(config, dict)
-        else getattr(config, "mode", None)
-    )
+    tables are the flow's, and a period without a result is empty there: a reader that summed them would show 0.
+
+    Whether the flow ran alone is the flow's own record, not the settings, which change without a run. A record
+    that cannot be read does not say whose tables these are, so it counts as such a run."""
     # No mark of a flow per period: a flow stored before that, which is not shown at all (`counted_every_period`).
-    if mode != "pf" or not by_period(n):
+    if not by_period(n):
+        return None
+    stored = record(n)
+    if stored is not None and not stored["alone"]:
         return None
     gaps = summary(n)
-    if gaps["not_calculated"] is None or gaps["not_calculated"] or gaps["unconverged"]:
+    if stored is None or gaps["not_calculated"] or gaps["unconverged"]:
         return gaps
     return None
 
 
-def refusal(n, config) -> str | None:
+def refusal(n) -> str | None:
     """Why a reader that cannot leave a period out gives nothing for such a run; None when it can answer."""
-    gaps = partial(n, config)
-    if gaps is None:
+    if partial(n) is None:
         return None
     return (
         "The AC power flow has no whole result for every investment period, so this figure is not shown. "
         + " ".join(not_calculated(n))
         + " Correct that and run the power flow again."
     )
+
+
+def said(gaps: dict) -> str | None:
+    """The sentence a report prints for a `summary` with a period that was not calculated; None when there is
+    none."""
+    gone = gaps.get("not_calculated")
+    if gone is None:
+        return f"the figures may leave out an investment period: {UNKNOWN}."
+    if not gone:
+        return None
+    verb = "was" if len(gone) == 1 else "were"
+    return f"the figures are without {named([one['period'] for one in gone])}, which {verb} not calculated."

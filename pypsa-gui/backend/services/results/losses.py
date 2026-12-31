@@ -221,11 +221,22 @@ def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df, hours=No
         if hasattr(snap, "groupby"):
             energy = snap.multiply(weights, axis=0) if weights is not None else snap
             level = snap.index.get_level_values(0)
-            each = [{"period": int(p), "loss_mwh": float(energy[level == p].sum()),
-                     "peak_mw": float(snap[level == p].abs().max())} for p in dict.fromkeys(level)]
-            gone = {one["period"] for one in flow_periods.missing(n) or []}
-            each = [one for one in each if one["period"] not in gone]
-        worst = max(each, key=lambda one: one["peak_mw"])["period"] if each and not nothing else None
+            # Per period the snapshots with a solution, from the flow's record: a period without one has no losses
+            # to show (None, never 0 MWh), and a figure over part of a period says over how many snapshots.
+            stored = flow_periods.record(n)
+            counts = {one["period"]: one for one in stored["periods"]} if stored else {}
+            for p in dict.fromkeys(level) if stored else ():
+                one = counts.get(int(p))
+                if one is None or one["refused"]:
+                    continue
+                solved = one["snapshots"] - one["unconverged"]
+                each.append({
+                    "period": int(p), "snapshots": one["snapshots"], "solved": solved,
+                    "loss_mwh": float(energy[level == p].sum()) if solved else None,
+                    "peak_mw": float(snap[level == p].abs().max()) if solved else None,
+                })
+        judged = [one for one in each if one["solved"]]
+        worst = max(judged, key=lambda one: one["peak_mw"])["period"] if judged and not nothing else None
         periods = {"periods": {**flow_periods.summary(n), "by_period": each, "peak_period": worst}}
     return {
         **periods,

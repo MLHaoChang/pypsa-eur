@@ -24,6 +24,7 @@ import logging
 from typing import Any
 
 from services.adequacy.lole_verdict import finite
+from services.results import flow_periods
 
 logger = logging.getLogger(__name__)
 
@@ -460,7 +461,7 @@ def _load_flow(read: dict | None) -> dict | None:
             if isinstance(r, dict)
         ],
         **(
-            {"without": periods["without"]}
+            {"without": periods["without"], "without_said": flow_periods.said(periods)}
             if (periods := (read.get("ac_pf") or {}).get("periods"))
             and periods.get("without")
             else {}
@@ -539,8 +540,6 @@ def disclosures(payload_by_id: dict[str, dict | None]) -> list[str]:
         return [LOADFLOW_PROXY]
     assumed = lf.get("load_power_factor")
     out = [f"Load flow: {assumed[0].lower()}{assumed[1:]}"] if assumed else []
-    if lf.get("without"):
-        out.append(
-            f"Load flow: the figures are {lf['without']}, which was not calculated."
-        )
+    if lf.get("without_said"):
+        out.append(f"Load flow: {lf['without_said']}")
     return out

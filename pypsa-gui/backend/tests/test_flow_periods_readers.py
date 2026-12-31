@@ -402,3 +402,56 @@ def test_a_bus_that_is_not_built_yet_is_no_voltage_fault():
 def _installed(request):
     if "staged" in request.fixturenames:
         install(request.getfixturevalue("staged"))
+
+
+def test_a_period_without_a_solved_snapshot_has_no_losses_and_none_of_zero(staged):
+    install(staged, refused=2030)
+    hours = int((staged.snapshots.get_level_values(0) == 2030).sum())
+    for one in staged.meta[pf_stages.BY_PERIOD]["periods"]:
+        if one["period"] == 2030:  # calculated, and no snapshot of it converged
+            one.update(refused=None, unconverged=hours, first_unconverged="x")
+    first, second = losses(staged)["periods"]["by_period"]
+    assert first == {
+        "period": 2030,
+        "snapshots": hours,
+        "solved": 0,
+        "loss_mwh": None,
+        "peak_mw": None,
+    }
+    assert (second["snapshots"], second["solved"]) == (hours, hours)
+    assert second["loss_mwh"] > 0
+    assert losses(staged)["periods"]["peak_period"] == 2040
+
+
+def test_the_reports_sentence_reads_for_two_periods_and_for_no_record():
+    from services.results import flow_periods
+
+    gone = [{"period": 2030, "reason": "r"}, {"period": 2040, "reason": "r"}]
+    assert (
+        flow_periods.said({"not_calculated": gone})
+        == "the figures are without 2030 and 2040, which were not calculated."
+    )
+    assert (
+        flow_periods.said({"not_calculated": None})
+        == "the figures may leave out an investment period: the periods that were calculated are not recorded."
+    )
+    assert flow_periods.said({"not_calculated": []}) is None
+
+
+def test_a_report_of_a_record_that_cannot_be_read_says_so(staged):
+    staged.meta[pf_stages.BY_PERIOD] = 1
+    chapter = network_chapters._load_flow(
+        lf.get_loadflow_summary(source="ac_pf", limit=25)
+    )
+    assert network_chapters.disclosures({network_chapters.LOAD_FLOW: chapter}) == [
+        "Load flow: the figures may leave out an investment period: "
+        "the periods that were calculated are not recorded."
+    ]
+
+
+def test_the_grid_check_with_every_branch_out_says_so():
+    n = two_lines()
+    assert run(n)[0] == ("ok", "ok")
+    for parts in n.meta[pf_stages.BY_PERIOD]["out"].values():
+        parts["Line"] = ["old", "new"]
+    assert _loading(n).code == "not_in_service"

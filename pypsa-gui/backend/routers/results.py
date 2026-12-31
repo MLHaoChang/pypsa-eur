@@ -131,7 +131,7 @@ logger = logging.getLogger("pypsa_gui.results")
 
 #: The readers that leave a period without a result out themselves and say so (`flow_periods`). Every other route
 #: under /results refuses for a run of the flow alone that has no whole result for every investment period.
-_PERIOD_READERS = frozenset({"/ac_pf/status", "/losses", "/loadflow-view"})
+_PERIOD_READERS = frozenset({"/ac_pf/status"})
 
 
 def _whole_periods(request: Request) -> None:
@@ -144,13 +144,12 @@ def _whole_periods(request: Request) -> None:
         n = PyPSAService.get_network()
     except Exception:  # noqa: BLE001 - no open project: the route answers as it always did
         return
-    config = _state.get("solver_config")
-    gaps = flow_periods.partial(n, config)
+    gaps = flow_periods.partial(n)
     if gaps is None or request.url.path.rsplit("/results", 1)[-1] in _PERIOD_READERS:
         return
     raise HTTPException(
         409,
-        detail={"error_kind": "flow_period_missing", "message": flow_periods.refusal(n, config), "periods": gaps},
+        detail={"error_kind": "flow_period_missing", "message": flow_periods.refusal(n), "periods": gaps},
     )
 
 
