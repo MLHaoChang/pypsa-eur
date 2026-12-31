@@ -1,22 +1,23 @@
 # SWeBDojd: Build, small fixes (5)
 
-State 31 Dec 2026, 15:05Z. The session closes (wrap-up of 31 December); nothing here is worked on after it. Session `session_01G7qCunhfVJssgNSWeBDojd`.
+State 31 Dec 2026, 16:00Z. The session closes (wrap-up of 31 December); nothing here is worked on after it. Session `session_01G7qCunhfVJssgNSWeBDojd`.
 
 ## Tasks and PRs
 
 #3383 goes to `session_01G7qCuivkC63sLKhvoffYqe`, everything else here to `session_01G7qCunEoU4EQ21Nzw9RPkd`.
 
 - **#3383** (E3-14, build years of campus cables), branch `claude/campus-build-years`,
-  head `74738c125a201988a49896d5270737a2e77ce0f5`, base `master`. Planned for batch 88.
-  OK at this head: GK GridSpine, Security, UX. Asked: second pass (18).
+  head `8f5de15e12f98b5e13002d7215b08f2042deeba4`, base `master`. Planned for batch 88.
+  Its reviewers have renewed there; read the verdicts on the PR.
   GitHub shows a conflict with master; `git merge-tree` of 20b89ef806 and this head has none.
   #3224 and #3606 build on it.
-- Ready and named to the merge lead, every OK on the head: **#3639** (a stopped run ends its solve at once)
+- Ready and named to the merge lead, OK of GK and Security on the head: **#3639** (a stopped run ends its solve at once)
   @f7fb0d3d86, **#3643** (a failed study stage always says why) @d4ab2b1d07, **#3651** (very large workbooks) @58377f51e0,
-  **#3671** (figures of a saved run) @d8afdc04ce, **#3690** (imported project files) @8e54ade44f.
-- **#3694** (a network file that cannot be read says so), branch `claude/network-values-check`,
-  head `5795720bf15be72ea351512b58b8ff858749c16a`. Asked: Security, GK app (9), second pass (17). No label
-  `lands-in-batch`: its own CI runs.
+  **#3671** (figures of a saved run) @d8afdc04ce (the merge lead asked second pass (17) too).
+- **#3690** (imported project files) @e7182faba44ba40813276850f034a6a52666552a. Holds #3272 @19abce53, which lands first
+  together with #3383. Asked: GK app (9), Security, second pass (17).
+- **#3694** (a network file that cannot be read says so) @2caedfad50b072ad54e57e8887cb18540272b50d. Asked: the same three.
+  No label `lands-in-batch`: its own CI runs.
 - #3447, #3401 and #3455 belong to other sessions since 31 Dec 02:50Z.
 
 ## Done
