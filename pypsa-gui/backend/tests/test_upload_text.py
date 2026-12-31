@@ -317,3 +317,29 @@ def test_other_encodings_and_split_declaration():
         with pytest.raises(u.UploadTextError) as error:
             u.read_text(_zip(_body(_p("OK")), extra), "x.docx")
         assert error.value.kind == "unsafe_word"
+
+
+def test_wrapped_word_row():
+    def row(value):
+        return f"<w:tr><w:tc>{_p(value)}</w:tc></w:tr>"
+
+    table = (
+        "<w:tbl><w:sdt><w:sdtPr/><w:sdtContent>"
+        + row("A")
+        + "</w:sdtContent></w:sdt>"
+        + row("B")
+        + "</w:tbl>"
+    )
+    lines = u.read_text(_zip(_body(table)), "x.docx")["lines"]
+    assert [(s["where"], s["text"]) for s in lines] == [
+        ("table 1, row 1", "A"),
+        ("table 1, row 2", "B"),
+    ]
+
+
+def test_disabled_vanish_flag_and_nul_in_xml():
+    text = '<w:p><w:r><w:rPr><w:vanish w:val="0"/></w:rPr><w:t>ABC</w:t></w:r></w:p>'
+    assert u.read_text(_zip(_body(text)), "x.docx")["lines"][0]["text"] == "ABC"
+    with pytest.raises(u.UploadTextError) as error:
+        u.read_text(_zip(_body(text), b"<w>\0</w>"), "x.docx")
+    assert error.value.kind == "unsafe_word"

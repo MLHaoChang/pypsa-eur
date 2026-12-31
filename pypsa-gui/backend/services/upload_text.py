@@ -122,6 +122,8 @@ def _check_archive(archive):
 
 
 def _check_utf8(decoder, block):
+    if b"\x00" in block:
+        raise UploadTextError("unsafe_word")
     try:
         decoder.decode(block, final=not block)
     except UnicodeDecodeError:
@@ -203,7 +205,7 @@ def _body(events, notes):
     parts = []
     elements = chars = paragraphs = tables = row = fields = skip = 0
     body = False
-    wrappers = 0
+    path = []  # Logical ancestry without transparent Word content controls.
     where = None
     for event, node in events:
         tag = node.tag
@@ -212,9 +214,9 @@ def _body(events, notes):
             elements += 1
             _limit(len(stack) > 128 or elements > 1_000_000)
             if tag in (_W + "sdt", _W + "sdtContent"):
-                wrappers += 1
                 continue
-            depth = len(stack) - wrappers
+            path.append(tag)
+            depth = len(path)
             if depth == 1 and tag != _W + "document":
                 raise UploadTextError("damaged_word")
             if tag == _W + "txbxContent":
@@ -237,13 +239,11 @@ def _body(events, notes):
                 skip = depth
                 notes.add("Some Word content was omitted.")
             elif tag in (_W + "vanish", _W + "webHidden", _W + "specVanish"):
+                if node.get(_W + "val") in ("0", "false", "off"):
+                    continue
                 # A run's properties precede the run's text.
                 skip = next(
-                    (
-                        i - wrappers
-                        for i in range(len(stack), 0, -1)
-                        if stack[i - 1].tag == _W + "r"
-                    ),
+                    (i for i in range(depth, 0, -1) if path[i - 1] == _W + "r"),
                     depth,
                 )
                 notes.add("Hidden text was omitted.")
@@ -257,16 +257,17 @@ def _body(events, notes):
             elif depth == 3 and tag == _W + "tbl":
                 tables += 1
                 row = 0
-            elif depth == 4 and tag == _W + "tr" and stack[-2].tag == _W + "tbl":
+            elif depth == 4 and tag == _W + "tr" and path[-2] == _W + "tbl":
                 row += 1
                 where = f"table {tables}, row {row}"
             continue
 
-        depth = len(stack) - wrappers
         stack.pop()
         if tag in (_W + "sdt", _W + "sdtContent"):
-            wrappers -= 1
             depth = -1
+        else:
+            depth = len(path)
+            path.pop()
         if not skip and where:
             if tag == _W + "t" and not fields:
                 parts.append(node.text or "")
