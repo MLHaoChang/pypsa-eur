@@ -108,10 +108,12 @@ describe('Library home and search', () => {
     expect(targets.newer).toHaveBeenCalledOnce()
   })
 
-  it('preserves search in the address and selection across entry and back, restoring focus', async () => {
+  it('restores search selection and focus on Back', async () => {
     const search = vi.fn().mockResolvedValue({ hits })
-    const { user, onCompare } = mount({ search })
-    await user.type(screen.getByRole('textbox', { name: /Search/ }), 'transformer{Enter}')
+    const { user } = mount({ search })
+    screen.getByRole('textbox', { name: /Search/ }).focus()
+    await user.paste('transformer')
+    await user.keyboard('{Enter}')
     expect(await screen.findByText('3 shown, best first')).toBeTruthy()
     expect(screen.getByLabelText('Address').textContent).toBe('/library?q=transformer')
     expect(search).toHaveBeenLastCalledWith('transformer', false, expect.any(AbortSignal))
@@ -121,14 +123,27 @@ describe('Library home and search', () => {
     await user.tab()
     expect(document.activeElement).toBe(guided().getByRole('checkbox', { name: 'Compare Example first' }))
     await user.keyboard(' ')
-    await user.click(guided().getByRole('checkbox', { name: /Compare Example second/ }))
-    await user.click(screen.getByRole('button', { name: 'Compare 2 entries' }))
-    expect(onCompare).toHaveBeenCalledWith(['first', 'second'])
     guided().getByRole('button', { name: 'Example first' }).focus()
     await user.keyboard('{Enter}')
     await user.click(screen.getByRole('button', { name: 'Back' }))
     await waitFor(() => expect(document.activeElement).toBe(guided().getByRole('button', { name: 'Example first' })))
     expect(guided().getByRole('checkbox', { name: /Compare Example first/ })).toHaveProperty('checked', true)
+  })
+
+  it('offers comparison after two ticks on a bookmarked search', async () => {
+    const { user, onCompare } = mount({ initial: '/library?q=transformer' })
+    await screen.findByText('3 shown, best first')
+    await user.click(guided().getByRole('checkbox', { name: 'Compare Example first' }))
+    expect(screen.queryByRole('button', { name: /Compare \d entries/ })).toBeNull()
+    await user.click(guided().getByRole('checkbox', { name: 'Compare Example second' }))
+    await user.click(screen.getByRole('button', { name: 'Compare 2 entries' }))
+    expect(onCompare).toHaveBeenCalledWith(['first', 'second'])
+  })
+
+  it('reports unreadable entries on a direct search link', async () => {
+    mount({ initial: '/library?q=example' })
+    expect(await screen.findByText('3 shown, best first')).toBeTruthy()
+    expect(await screen.findByText('2 entries could not be read.')).toBeTruthy()
   })
 
   it('reads a bookmarked search and sends fit to the caller before receiving hits', async () => {
@@ -183,6 +198,22 @@ describe('Library shelf', () => {
     expect(expert().getByText('25 EUR')).toBeTruthy()
     expect(expert().getAllByText('2021')).toHaveLength(2)
     expect(expert().getAllByText('2024')).toHaveLength(2)
+  })
+
+  it('keeps the origin of each expert figure and filters by the displayed primary source year', async () => {
+    const reliability = { label: 'Failures a year', value: 0.02, unit: '/year', source: 'Example reliability study', source_year: 2018 }
+    const life = { label: 'Life', value: 32, unit: 'years', source: 'Example equipment manual', source_year: 2020 }
+    const price = { ...figure, source: 'Example price catalogue', source_year: 2025 }
+    const entry = makeEntry('independent', { figures: [price, reliability, life], source_year: 2019 })
+    const { user } = mount({ initial: '/library/equipment', read: vi.fn().mockResolvedValue({ ...data, entries: [entry, entries[1]] }) })
+    await screen.findByRole('table', { name: 'Library entries' })
+    expect(expert().getByText('Example price catalogue')).toBeTruthy()
+    expect(expert().getByText('2025')).toBeTruthy()
+    expect(expert().getByText('Example reliability study · 2018')).toBeTruthy()
+    expect(expert().getByText('Example equipment manual · 2020')).toBeTruthy()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Source year' }), '2025')
+    expect(expert().getAllByRole('row').map(row => row.getAttribute('data-row-id'))).toEqual(['independent'])
+    expect(guided().getByText('Example price catalogue · 2025')).toBeTruthy()
   })
 
   it('shows its true provenance and keeps unknown-fit entries', async () => {

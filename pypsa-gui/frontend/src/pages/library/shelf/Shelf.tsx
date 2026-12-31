@@ -48,8 +48,26 @@ function primaryFigure(entry: Entry) {
   return entry.figures.find(figures.price) ?? (entry.shelf === 'equipment' ? undefined : entry.figures[0])
 }
 
+function primarySource(entry: Entry) {
+  const figure = primaryFigure(entry)
+  return figure ? { source: figure.source, year: figure.source_year }
+    : { source: entry.source, year: entry.source_year }
+}
+
 function valueOf(figure?: Figure) {
   return figure?.value == null ? w.unknown : [figure.value, figure.unit].filter(v => v !== '').join(' ')
+}
+
+function FigureCell({ figure }: { figure?: Figure }) {
+  return (
+    <>
+      <span>{valueOf(figure)}</span>
+      {figure && <p className="text-ui-small text-ink-600">
+        {[figure.source ?? w.unknown, figure.source_year].filter(part => part != null).join(' · ')}
+        {figure.money_year != null && <span> · {w.priceYear(figure.money_year)}</span>}
+      </p>}
+    </>
+  )
 }
 
 function markOf(entry: Entry): Status {
@@ -102,10 +120,12 @@ export function LibraryEntries({ rows, scope, project, parts: { DataTable }, onC
     { id: 'price', label: rows.every(({ entry }) => entry.shelf === 'equipment') ? w.columns.price : w.columns.value,
       value: ({ entry }) => valueOf(primaryFigure(entry)) },
     { id: 'price-year', label: w.columns.priceYear, value: ({ entry }) => primaryFigure(entry)?.money_year ?? w.unknown },
-    { id: 'failure', label: w.columns.failure, value: ({ entry }) => valueOf(entry.figures.find(figures.failure)) },
-    { id: 'life', label: w.columns.life, value: ({ entry }) => valueOf(entry.figures.find(figures.life)) },
-    { id: 'source', label: w.columns.source, value: ({ entry }) => primaryFigure(entry)?.source ?? entry.source ?? w.unknown },
-    { id: 'source-year', label: w.columns.sourceYear, value: ({ entry }) => primaryFigure(entry)?.source_year ?? entry.source_year ?? w.unknown },
+    { id: 'failure', label: w.columns.failure, value: ({ entry }) => valueOf(entry.figures.find(figures.failure)),
+      show: ({ entry }) => <FigureCell figure={entry.figures.find(figures.failure)} /> },
+    { id: 'life', label: w.columns.life, value: ({ entry }) => valueOf(entry.figures.find(figures.life)),
+      show: ({ entry }) => <FigureCell figure={entry.figures.find(figures.life)} /> },
+    { id: 'source', label: w.columns.source, value: ({ entry }) => primarySource(entry).source ?? w.unknown },
+    { id: 'source-year', label: w.columns.sourceYear, value: ({ entry }) => primarySource(entry).year ?? w.unknown },
     { id: 'mark', label: w.columns.mark, value: ({ entry }) => w.marks[entry.mark],
       show: ({ entry }) => <StatusWord {...markOf(entry)} /> },
     ...(project ? [{ id: 'fit', label: w.columns.fit, value: ({ entry }: LibraryRow) => w.fit[entryFit(entry, project)] }] : []),
@@ -120,8 +140,7 @@ export function LibraryEntries({ rows, scope, project, parts: { DataTable }, onC
         <ChoiceCards label={w.entries} starts>
           {rows.map(({ entry, why }) => {
             const figure = primaryFigure(entry)
-            const source = figure?.source ?? entry.source
-            const year = figure?.source_year ?? entry.source_year
+            const { source, year } = primarySource(entry)
             const summary = [entry.kind, entry.voltages_kv.length && voltageOf(entry), entry.size?.join(' ')].filter(Boolean).join(' · ')
             const detail = [valueOf(figure), figure?.money_year != null && w.priceYear(figure.money_year)].filter(Boolean).join(' · ')
             const Symbol = shelfSymbols[entry.shelf]
@@ -169,7 +188,10 @@ function filterValues(entry: Entry, filter: Filter, project?: LibraryProject): s
     case 'size': return entry.size ? [entry.size.join(' ')] : []
     case 'country': return entry.country ? [entry.country] : []
     case 'mark': return [entry.mark]
-    case 'sourceYear': return entry.source_year == null ? [] : [String(entry.source_year)]
+    case 'sourceYear': {
+      const { year } = primarySource(entry)
+      return year == null ? [] : [String(year)]
+    }
     case 'priceYear': {
       const price = primaryFigure(entry)
       return price?.money_year == null ? [] : [String(price.money_year)]
