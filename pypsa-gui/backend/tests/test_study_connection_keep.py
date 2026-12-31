@@ -244,7 +244,8 @@ def test_two_links_on_one_connection_share_the_cap_by_their_size():
     row = next(r for r in rows if r["kind"] == "connection_limit")
     assert (row["before_mw"], row["after_mw"]) == (50.0, 60.0)
     assert [(w["link"], w["before"], w["after"]) for w in row["writes"]] == [
-        ("feeder_a", 30.0, 36.0), ("feeder_b", 20.0, 24.0)
+        ("feeder_a", 30.0, 36.0),
+        ("feeder_b", 20.0, 24.0),
     ]
     assert "2 connections" in row["text"] and not _RAW.search(row["text"])
 
@@ -254,7 +255,9 @@ def test_the_networks_own_sum_keeps_every_link_rating():
     pack = RUN.apply_pack_overrides(
         default_weak_flexible_pack(), {"import_p_nom_mw": 50.0}
     )
-    assert not [r for r in A.planned_changes(n, pack) if r["kind"] == "connection_limit"]
+    assert not [
+        r for r in A.planned_changes(n, pack) if r["kind"] == "connection_limit"
+    ]
     A.apply_archetype_pack_detailed(n, pack)
     assert n.links.loc[["feeder_a", "feeder_b"], "p_nom"].tolist() == [30.0, 20.0]
 

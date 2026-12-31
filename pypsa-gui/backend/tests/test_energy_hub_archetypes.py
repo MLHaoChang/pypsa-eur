@@ -111,7 +111,7 @@ def test_energy_import_field_is_power_only_on_apply():
     result.undo()
 
 
-def test_weak_flexible_splits_import_p_nom():
+def test_weak_flexible_splits_import_p_nom_by_link_size():
     n = _hub_network()
     # Second import link sharing the role.
     n.add("Link", "import_b", bus0="grid", bus1="hub", p_nom=80.0,
@@ -119,8 +119,8 @@ def test_weak_flexible_splits_import_p_nom():
     pack = default_weak_flexible_pack()
     assert pack.import_overlay.import_p_nom_mw == 50.0
     undo = A.apply_archetype_pack(n, pack)
-    assert float(n.links.at["import", "p_nom"]) == 25.0
-    assert float(n.links.at["import_b", "p_nom"]) == 25.0
+    assert float(n.links.at["import", "p_nom"]) == pytest.approx(50.0 * 100 / 180)
+    assert float(n.links.at["import_b", "p_nom"]) == pytest.approx(50.0 * 80 / 180)
     undo()
     assert float(n.links.at["import", "p_nom"]) == 100.0
     assert float(n.links.at["import_b", "p_nom"]) == 80.0
