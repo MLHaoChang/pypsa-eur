@@ -1308,8 +1308,8 @@ OTHER_RULE = {
     ("solve_queue.py", "_run_solve_job"): "the run",
     # The closing solve that puts the base plan back: nothing is compared with
     # it, and `restore_is_clean` reads its ending.
-    ("adequacy/coupling_loop_runner.py", "_restore_closing"): "restore",
-    ("adequacy/margin_loop_runner.py", "_restore_closing"): "restore",
+    # Both loops' closing solve: it is published as a run is, and the loop reads its word.
+    ("adequacy/private_study.py", "closing_solve"): "restore",
     ("adequacy/frontier.py", "_restore_base"): "restore",
     ("adequacy/sweep.py", "_restore_base_guarded"): "restore",
     # Inside `solve_once`, which judges what it returns.
