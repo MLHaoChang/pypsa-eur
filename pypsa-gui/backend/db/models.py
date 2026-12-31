@@ -134,6 +134,22 @@ class ProjectMembership(Base):
     role: Mapped[str | None] = mapped_column(String(16), nullable=True, server_default="editor")
 
 
+class ProjectEditRequest(Base):
+    __tablename__ = "project_edit_requests"
+    __table_args__ = (
+        UniqueConstraint("project_id", "user_id"),
+        CheckConstraint("state IN ('open', 'accepted', 'refused')", name="ck_project_edit_requests_state"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    state: Mapped[str] = mapped_column(String(16))
+    asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ChatRestriction(Base):
     """Current personal project rule; never an imported preference or grant."""
 

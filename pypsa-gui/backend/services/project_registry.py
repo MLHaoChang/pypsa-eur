@@ -667,6 +667,23 @@ def list_root_members(db: DBSession, project: Project) -> list[dict[str, str | b
     return members
 
 
+def make_editor(db: DBSession, root: Project, user_id: uuid.UUID) -> bool:
+    """Promote one existing root member as part of the caller's transaction."""
+    from sqlalchemy import update
+
+    from db.models import OrgMembership
+
+    in_org = select(OrgMembership.id).where(
+        OrgMembership.user_id == user_id, OrgMembership.org_id == root.org_id,
+    ).exists()
+    result = db.execute(
+        update(ProjectMembership)
+        .where(ProjectMembership.project_id == root.id, ProjectMembership.user_id == user_id, in_org)
+        .values(role="editor")
+    )
+    return bool(result.rowcount)
+
+
 def set_root_members(
     db: DBSession,
     actor: User,
@@ -680,9 +697,10 @@ def set_root_members(
     Fixed roles are display values. Their underlying assignments stay untouched.
     A missing role preserves an existing assignment and defaults to editor for a new one.
     """
+    from sqlalchemy import delete
     from sqlalchemy.orm import load_only
 
-    from db.models import OrgMembership
+    from db.models import OrgMembership, ProjectEditRequest
 
     roles = roles or {}
     root_id = project_acl.resolve_tree_root(db, project).id
@@ -768,11 +786,18 @@ def set_root_members(
                 role=roles.get(member_id, "editor"),
             )
         )
+    changed_members = set(existing) - desired - fixed
+    for member_id in changed_members:
+        db.delete(existing[member_id])
     for member_id in (desired & set(existing)) - fixed:
         if member_id in roles:
+            if _stored_role(existing[member_id]) != roles[member_id]:
+                changed_members.add(member_id)
             existing[member_id].role = roles[member_id]
-    for member_id in set(existing) - desired - fixed:
-        db.delete(existing[member_id])
+    if changed_members:
+        db.execute(delete(ProjectEditRequest).where(
+            ProjectEditRequest.project_id == root.id, ProjectEditRequest.user_id.in_(changed_members),
+        ))
 
     db.commit()
     return list_root_members(db, root)
