@@ -310,9 +310,24 @@ STEADY_LIMITS = {"qss_band_hz": "the band the frequency may settle in", "f_min_h
                  "f_max_hz": "the highest frequency"}
 
 
+def _steady_limits_of(campus: dict) -> dict:
+    """The island block of the campus file's ``campus`` with the ``STEADY_LIMITS`` alone, each a finite number or None.
+    The file can come with an imported project, and the comparison goes into the records of a solve."""
+    from services.adequacy.lole_verdict import finite
+
+    def part(block, name) -> dict:
+        held = block.get(name)
+        return held if isinstance(held, dict) else {}
+
+    steady = part(part(part(campus, "island"), "frequency_limits"), "steady_island")
+    values = {name: steady[name] for name in STEADY_LIMITS if name in steady}
+    return {"frequency_limits": {"steady_island": {
+        name: finite(v.get("value") if isinstance(v, dict) else v) for name, v in values.items()}}}
+
+
 def steady_limits_with_two_values(project_dir, island) -> dict[str, list]:
     """``{limit: [settings' value, campus file's value]}`` of the ``STEADY_LIMITS`` that the island settings and the
-    campus file hold differently. The frequency check judges none of them, so no row is built on one. Empty without a
+    campus file hold differently, None for a value that is missing or no finite number. The frequency check judges none of them, so no row is built on one. Empty without a
     campus file, or where its island block states no requirements. Reads the file after ``campus_f_hz`` did, which
     refuses one that is not YAML."""
     from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
@@ -324,8 +339,10 @@ def steady_limits_with_two_values(project_dir, island) -> dict[str, list]:
 
     from services.campus_island_sync import requirements_of_two
 
-    spec = load_yaml(path.read_bytes())
-    found = requirements_of_two(island, spec["campus"])
+    campus = load_yaml(path.read_bytes())["campus"]
+    if not isinstance(campus.get("island"), dict):
+        return {}
+    found = requirements_of_two(island, {"island": _steady_limits_of(campus)})
     return {name: list(found[key]) for name in STEADY_LIMITS
             if (key := f"frequency_limits.steady_island.{name}") in found}
 

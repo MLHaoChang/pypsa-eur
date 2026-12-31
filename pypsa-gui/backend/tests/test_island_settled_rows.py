@@ -592,6 +592,86 @@ def test_a_limit_the_campus_file_holds_differently_is_an_input_of_the_solve(tmp_
     assert inputs() == same
 
 
+@pytest.mark.parametrize(
+    "held",
+    [
+        pytest.param("1" + "0" * 400, id="a number too long"),
+        ".inf",
+        ".nan",
+        "2030-01-01",
+        "2030-01-01T10:00:00Z",
+        "!!binary aGVsbG8=",
+        "!!set {a, b}",
+        "[[1.0]]",
+        "{a: {b: 1}}",
+        "true",
+        "text",
+        "null",
+    ],
+)
+@pytest.mark.parametrize("tagged", [True, False], ids=["value", "bare"])
+@pytest.mark.parametrize("name", sorted(isl.STEADY_LIMITS))
+def test_a_limit_of_the_campus_file_that_is_no_number_is_another_value(
+    name, tagged, held, tmp_path, monkeypatch
+):
+    """An imported campus file can hold anything there. Every record of a solve takes it, and a correct file can
+    still be saved over it."""
+    import yaml
+
+    from services import campus_electrical_service as ce, project_registry
+    from services.adequacy.front_runner import study_basis
+    from services.results.baseline import _island_sidecar
+    from services.solver_service import SolverConfig
+
+    path = _project(tmp_path) / ce.SUBDIR / ce.CAMPUS_FILE
+    good = path.read_text()
+    spec = yaml.safe_load(good)
+    steady = spec["campus"]["island"]["frequency_limits"]["steady_island"]
+    was = steady[name]["value"]
+    steady[name] = {"value": "HERE"} if tagged else "HERE"
+    path.write_text(yaml.safe_dump(spec).replace("HERE", held))
+
+    assert _loaded(tmp_path)["two_values"] == {name: [was, None]}
+    part = isl.fingerprint_part(SolverConfig(island_constraints=True), tmp_path, [])
+    assert json.loads(part)["two_values"] == {name: [was, None]}
+    json.dumps(_island_sidecar(tmp_path))
+    assert "two_values" in str(study_basis(tmp_path))
+
+    monkeypatch.setattr(project_registry, "project_dir", lambda _: tmp_path)
+    monkeypatch.setattr(ce, "require_capacity_expansion", lambda _: None)
+    monkeypatch.setattr(ce, "check_campus_text", lambda _: None)
+    ce.save_campus("p", good)
+    assert path.read_text() == good and isl.two_values_in(tmp_path) == {}
+
+
+@pytest.mark.parametrize("block", ["island", "frequency_limits", "steady_island"])
+@pytest.mark.parametrize("held", ["text", [1], 3, {}], ids=str)
+def test_a_damaged_block_of_the_campus_file_holds_no_limit(block, held, tmp_path):
+    import yaml
+
+    from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
+
+    path = _project(tmp_path) / SUBDIR / CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    at = spec["campus"]
+    for name in ("island", "frequency_limits", "steady_island"):
+        if name == block:
+            at[name] = held
+            break
+        at = at[name]
+    path.write_text(yaml.safe_dump(spec))
+    states_none = block == "island" and held != {}  # as without requirements
+    assert isl.two_values_in(tmp_path) == (
+        {}
+        if states_none
+        else {
+            "qss_band_hz": [1.0, None],
+            "f_min_hz": [47.5, None],
+            "f_max_hz": [51.5, None],
+        }
+    )
+
+
 def test_the_solve_reads_the_limits_of_the_campus_file(tmp_path, monkeypatch):
     from services.pypsa_service import PyPSAService
 
