@@ -41,7 +41,6 @@ Rules — strict on what cannot be known, explicit about every repair:
   * The series QA (`services/timeseries_qa.check_series`) runs on every
     column; findings ride along as warnings and never block.
 """
-
 from __future__ import annotations
 
 import datetime as _dt
@@ -97,7 +96,7 @@ class UploadNoLoadError(LoadUploadError):
 
 @dataclass
 class MeasuredLoad:
-    frame: pd.DataFrame  # hourly MW, one column per load, UTC hours
+    frame: pd.DataFrame           # hourly MW, one column per load, UTC hours
     meta: dict[str, Any]
     notes: list[str] = field(default_factory=list)
     warnings: list[dict[str, str]] = field(default_factory=list)
@@ -141,23 +140,17 @@ def _read_comma_decimals(table: pd.DataFrame) -> None:
         )
 
 
-def _utc_index(
-    raw: pd.Index,
-    timezone: str | None,
-    default_timezone: str | None,
-) -> tuple[pd.DatetimeIndex, str, list[str], str | None]:
+def _utc_index(raw: pd.Index, timezone: str | None, default_timezone: str | None,
+               ) -> tuple[pd.DatetimeIndex, str, list[str], str | None]:
     """The timestamps as naive UTC, the basis in words, notes, and the zone
     actually used to read a wall clock."""
     as_text = pd.Index(raw).astype(str).str.strip()
-    has_offset = as_text.str.contains(_OFFSET) & ~as_text.str.fullmatch(
-        _HYPHEN_DATE_ONLY
-    )
+    has_offset = as_text.str.contains(_OFFSET) & ~as_text.str.fullmatch(_HYPHEN_DATE_ONLY)
     if has_offset.any():
         if not has_offset.all():
             raise UploadFormatError(
                 "some timestamps carry a UTC offset and some do not; export "
-                "them all with offsets, or all on one wall clock"
-            )
+                "them all with offsets, or all on one wall clock")
         try:
             idx = read_times(as_text, utc=True)
         except (TypeError, ValueError) as exc:
@@ -169,20 +162,11 @@ def _utc_index(
     except (TypeError, ValueError) as exc:
         raise UploadFormatError(f"unreadable timestamps ({exc})") from None
     if idx.tz is not None:
-        return (
-            idx.tz_convert("UTC").tz_localize(None),
-            "UTC (from the file's offsets)",
-            [],
-            None,
-        )
+        return idx.tz_convert("UTC").tz_localize(None), "UTC (from the file's offsets)", [], None
     zone = timezone or default_timezone
     if not zone:
-        return (
-            idx,
-            "UTC (assumed; the file states no zone)",
-            ["time_basis_assumed_utc"],
-            None,
-        )
+        return (idx, "UTC (assumed; the file states no zone)",
+                ["time_basis_assumed_utc"], None)
     try:
         local = idx.tz_localize(zone, ambiguous="infer", nonexistent="NaT")
         notes = []
@@ -194,19 +178,12 @@ def _utc_index(
         except Exception:  # noqa: BLE001 — zoneinfo's text can carry the tzdata path
             raise UploadFormatError(f"timezone {zone!r} is not an IANA zone") from None
         notes = ["dst_ambiguous_hours_dropped"]
-    return (
-        local.tz_convert("UTC").tz_localize(None),
-        f"UTC (read from {zone} wall clock)",
-        notes,
-        zone,
-    )
+    return (local.tz_convert("UTC").tz_localize(None),
+            f"UTC (read from {zone} wall clock)", notes, zone)
 
 
-def _columns(
-    columns,
-    unit: str | None,
-    only: set[str] | None,
-) -> tuple[list[tuple[Any, str, str]], list[str]]:
+def _columns(columns, unit: str | None, only: set[str] | None,
+             ) -> tuple[list[tuple[Any, str, str]], list[str]]:
     """[(raw header, load name, unit)] for the columns to read, and the
     headers that name no load."""
     stated = None
@@ -214,8 +191,7 @@ def _columns(
         stated = _CANONICAL.get(str(unit).lower())
         if stated is None:
             raise UploadUnitError(
-                f"unit {unit!r} is not one of {', '.join(_CANONICAL.values())}"
-            )
+                f"unit {unit!r} is not one of {', '.join(_CANONICAL.values())}")
     keep, unmatched = [], []
     for col in columns:
         raw = str(col).strip()
@@ -231,13 +207,11 @@ def _columns(
         if named and stated and named != stated:
             raise UploadUnitError(
                 f"column {raw!r} says {named} but the upload says {stated}; "
-                "correct one of them"
-            )
+                "correct one of them")
         used = named or stated
         if used is None:
             raise UploadUnitError(
-                f"column {raw!r} names no unit; state the unit (e.g. kW or MWh)"
-            )
+                f"column {raw!r} names no unit; state the unit (e.g. kW or MWh)")
         keep.append((col, name, used))
     names = [k[1] for k in keep]
     if len(set(names)) != len(names):
@@ -260,12 +234,9 @@ def _covered_years(idx: pd.DatetimeIndex) -> list[int]:
         return []
     first, last = idx.min(), idx.max()
     slack = pd.Timedelta(hours=EDGE_TOLERANCE_H)
-    return [
-        y
-        for y in range(first.year, last.year + 1)
-        if first <= pd.Timestamp(year=y, month=1, day=1) + slack
-        and last >= pd.Timestamp(year=y, month=12, day=31, hour=23) - slack
-    ]
+    return [y for y in range(first.year, last.year + 1)
+            if first <= pd.Timestamp(year=y, month=1, day=1) + slack
+            and last >= pd.Timestamp(year=y, month=12, day=31, hour=23) - slack]
 
 
 def _fill_gaps(s: pd.Series, name: str) -> tuple[pd.Series, dict[str, int]]:
@@ -280,14 +251,11 @@ def _fill_gaps(s: pd.Series, name: str) -> tuple[pd.Series, dict[str, int]]:
         if length > MAX_COPY_H:
             raise UploadCoverageError(
                 f"{name!r} has {length} missing hours from {s.index[start]}; "
-                f"gaps longer than {MAX_COPY_H} h are not filled"
-            )
+                f"gaps longer than {MAX_COPY_H} h are not filled")
         inner = start > 0 and end < len(v)
         if length <= MAX_INTERPOLATE_H and inner:
             left, right = v[start - 1], v[end]
-            v[start:end] = left + (right - left) * (
-                np.arange(1, length + 1) / (length + 1)
-            )
+            v[start:end] = left + (right - left) * (np.arange(1, length + 1) / (length + 1))
             counts["interpolated_h"] += int(length)
             continue
         src = np.arange(start, end) - MAX_COPY_H
@@ -296,47 +264,35 @@ def _fill_gaps(s: pd.Series, name: str) -> tuple[pd.Series, dict[str, int]]:
         if src[-1] >= len(v) or np.isnan(v[src]).any():
             raise UploadCoverageError(
                 f"{name!r}: the {length} missing hours from {s.index[start]} have "
-                "no complete week before or after to copy from"
-            )
+                "no complete week before or after to copy from")
         v[start:end] = v[src]
         counts["copied_week_h"] += int(length)
     return pd.Series(v, index=s.index, name=s.name), counts
 
 
-def read_load_upload(
-    blob: bytes,
-    filename: str,
-    *,
-    unit: str | None,
-    timezone: str | None = None,
-    default_timezone: str | None = None,
-    year: int | None = None,
-    annual_mwh: float | None = None,
-    only: set[str] | None = None,
-    now: _dt.datetime | str | None = None,
-) -> MeasuredLoad:
+def read_load_upload(blob: bytes, filename: str, *, unit: str | None,
+                     timezone: str | None = None,
+                     default_timezone: str | None = None,
+                     year: int | None = None,
+                     annual_mwh: float | None = None,
+                     only: set[str] | None = None,
+                     now: _dt.datetime | str | None = None) -> MeasuredLoad:
     """Read a meter export into hourly MW columns (see the module rules).
     ``now`` pins ``generated_at`` for reproducible records, as the engine's
     does."""
     from services.timeseries_qa import check_series
 
-    if annual_mwh is not None and not (
-        math.isfinite(float(annual_mwh)) and float(annual_mwh) > 0
-    ):
-        raise UploadFormatError(
-            f"annual_mwh must be a positive number, got {annual_mwh!r}"
-        )
+    if annual_mwh is not None and not (math.isfinite(float(annual_mwh))
+                                       and float(annual_mwh) > 0):
+        raise UploadFormatError(f"annual_mwh must be a positive number, got {annual_mwh!r}")
     table, european = _read_table(blob, filename)
     if table.shape[1] == 0:
-        raise UploadFormatError(
-            "the file needs a timestamp column and at least one load column"
-        )
+        raise UploadFormatError("the file needs a timestamp column and at least one load column")
     keep, unmatched = _columns(table.columns, unit, only)
     if not keep:
         raise UploadNoLoadError(
             f"no column names a load on the network (columns {unmatched}; "
-            f"loads {sorted(only or [])[:20]})"
-        )
+            f"loads {sorted(only or [])[:20]})")
     idx, basis, notes, zone = _utc_index(table.index, timezone, default_timezone)
     table = table[[k[0] for k in keep]]
     if european:
@@ -349,8 +305,7 @@ def read_load_upload(
         dupes = table.index[table.index.duplicated()][:3]
         raise UploadFormatError(
             f"repeated timestamps {list(map(str, dupes))}; a wall-clock export "
-            "needs its timezone stated so DST's repeated hour can be read"
-        )
+            "needs its timezone stated so DST's repeated hour can be read")
     if len(table) < 2:
         raise UploadFormatError("the file holds fewer than two timestamps")
 
@@ -359,8 +314,7 @@ def read_load_upload(
     if median_min > 60.0 + 1e-6:
         raise UploadFormatError(
             f"the file's step is {median_min:g} min; a load profile needs hourly "
-            "or finer readings (a coarser mean loses the shape)"
-        )
+            "or finer readings (a coarser mean loses the shape)")
 
     cols: dict[str, pd.Series] = {}
     for col, name, u in zip(table.columns, table.columns, (k[2] for k in keep)):
@@ -368,14 +322,13 @@ def read_load_upload(
         bad = raw.isna() & table[col].notna()
         if bad.any():
             raise UploadFormatError(
-                f"column {name!r}: {table[col][bad].iloc[0]!r} is not a number"
-            )
+                f"column {name!r}: {table[col][bad].iloc[0]!r} is not a number")
         if (raw < 0).any():
             raise UploadFormatError(
                 f"column {name!r} has a negative reading at {raw[raw < 0].index[0]}; "
-                "a net export is a generator beside the load, not a negative load"
-            )
-        cols[name] = raw * _POWER[u] if u in _POWER else raw * _ENERGY[u] / steps_h
+                "a net export is a generator beside the load, not a negative load")
+        cols[name] = (raw * _POWER[u] if u in _POWER
+                      else raw * _ENERGY[u] / steps_h)
     frame = pd.DataFrame(cols).resample("h").mean()
     resolution_in = "hourly" if abs(median_min - 60.0) < 1e-6 else f"{median_min:g}min"
     if resolution_in != "hourly":
@@ -386,24 +339,19 @@ def read_load_upload(
         if int(year) not in years:
             raise UploadCoverageError(
                 f"the file does not cover {year} in full; it covers "
-                f"{', '.join(map(str, years)) or 'no full calendar year'}"
-            )
+                f"{', '.join(map(str, years)) or 'no full calendar year'}")
         year = int(year)
     elif len(years) == 1:
         year = years[0]
     elif not years:
         raise UploadCoverageError(
             f"the file runs {frame.index.min()} to {frame.index.max()}; a load "
-            "upload must cover one full calendar year"
-        )
+            "upload must cover one full calendar year")
     else:
         raise UploadCoverageError(
-            f"the file covers {', '.join(map(str, years))}; name the year to use"
-        )
+            f"the file covers {', '.join(map(str, years))}; name the year to use")
 
-    hours = pd.date_range(
-        f"{year}-01-01", f"{year + 1}-01-01", freq="h", inclusive="left"
-    )
+    hours = pd.date_range(f"{year}-01-01", f"{year + 1}-01-01", freq="h", inclusive="left")
     frame = frame.reindex(hours)
     gaps: dict[str, dict[str, int]] = {}
     rescaled: dict[str, float] = {}
@@ -420,11 +368,9 @@ def read_load_upload(
     if annual_mwh is not None:
         notes.append("rescaled_to_annual_mwh")
 
-    warnings = [
-        {"column": name, "code": i.code, "message": i.message}
-        for name in frame.columns
-        for i in check_series("Load", name, "p_set", frame[name].to_numpy())
-    ]
+    warnings = [{"column": name, "code": i.code, "message": i.message}
+                for name in frame.columns
+                for i in check_series("Load", name, "p_set", frame[name].to_numpy())]
 
     if now is None:
         generated_at = _dt.datetime.now(_dt.UTC)
@@ -433,27 +379,17 @@ def read_load_upload(
     else:
         generated_at = now
     upload: dict[str, Any] = {
-        "filename": filename,
-        "sha256": hashlib.sha256(blob).hexdigest(),
-        "units": {k[1]: k[2] for k in keep},
-        "timezone": zone,
-        "resolution_in": resolution_in,
-        "gaps_filled": gaps,
+        "filename": filename, "sha256": hashlib.sha256(blob).hexdigest(),
+        "units": {k[1]: k[2] for k in keep}, "timezone": zone,
+        "resolution_in": resolution_in, "gaps_filled": gaps,
     }
     if rescaled:
         upload["rescaled_from_mwh"] = rescaled
     meta = {
-        "family": "load",
-        "source": "upload",
-        "provenance": PROVENANCE,
-        "unit": "MW",
-        "weather_year": year,
-        "resolution": "hourly",
-        "leap_day": "kept",
-        "generated_at": generated_at.isoformat(),
-        "source_time_basis": basis,
-        "upload": upload,
+        "family": "load", "source": "upload", "provenance": PROVENANCE,
+        "unit": "MW", "weather_year": year, "resolution": "hourly",
+        "leap_day": "kept", "generated_at": generated_at.isoformat(),
+        "source_time_basis": basis, "upload": upload,
     }
-    return MeasuredLoad(
-        frame=frame, meta=meta, notes=notes, warnings=warnings, unmatched=unmatched
-    )
+    return MeasuredLoad(frame=frame, meta=meta, notes=notes, warnings=warnings,
+                        unmatched=unmatched)
