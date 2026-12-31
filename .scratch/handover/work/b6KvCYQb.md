@@ -1,6 +1,6 @@
 # GK GridSpine (12): grid gatekeeper
 
-Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 22:15Z.
+Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 22:40Z.
 
 **Where the verdicts are:** as a comment on each PR, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line `b6KvCYQb`. An OK holds for that head, and over clean merges of master and commits in `.scratch/` only.
 
@@ -20,7 +20,7 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 | #3238 fault currents with motors, on master | 47a9c2ccbd2ba957b313322912072558b3d0e5af | OK posted; joins with #3224/#3256, #3383, #3239 to me |
 | #3655 gaps in a measured record | 2a5184d58e09d832b5e8fd1bc3fa7ecf1a963fdf | OK posted |
 | #3296 hours without a load flow | 0098d7d6fd0457c177c811b03d6c3638434a4132 | OK posted; with #3635 and #3383 or after them |
-| #3680 trip of every source | c7e6045d1f30d32147a3e91a883d452dcf4a6d1d | OK posted; join with #3296 to me: both raise EVENT_RULE to 6, the second to land takes 7 |
+| #3680 trip of every source | 295c0375f054231cf5d892f2101ca60e4d62e565 | OK posted; join with #3296 to me: both raise EVENT_RULE to 6, the second to land takes 7 |
 | #3681 shipped files read once | dd798aa1e722f549a6cb245b257ca71e8c2c4347 | OK posted |
 | #3269 generating plants | fae7f4f722087e0aecdddff4ac6174064fee041b | OK posted; conflict with its base, joined head to me |
 | #3740 board not built yet | 1d7ff970c1638b57933ce048138155d8d0debeb0 | OK posted |
