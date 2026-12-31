@@ -45,6 +45,7 @@ import math
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+from gridspine.static.branch_years import in_service
 from gridspine.static.contingency import V_MIN_PU
 from gridspine.templates.campus_assets import value
 from gridspine.templates.grid_codes import band_for
@@ -133,20 +134,35 @@ def read_currents(path) -> dict:
     }
 
 
-def feeders(campus: dict, bus: str, built, grid_side: bool = True) -> list:
+def never_standing(branch_years: dict, periods) -> frozenset:
+    """The transformers and cables whose years of service (``static/branch_years``) lie outside every one of ``periods``."""
+    return frozenset(
+        str(b)
+        for b, years in branch_years.items()
+        if years is not None and not any(in_service(years, p) for p in periods)
+    )
+
+
+def feeders(
+    campus: dict, bus: str, built, grid_side: bool = True, absent=frozenset()
+) -> list:
     """
     The feeders at ``bus`` of a campus file's ``campus``; of the units only
     those in ``built`` (``campus_invest.ever_built``). ``grid_side`` False
     leaves out the grid connection's bay, which the grid operator then buys.
+    The transformers and cables in ``absent`` stand in no period of the study
+    (``never_standing``) and get no bay, like a unit that is never built.
     """
     trafos, cables = campus.get("transformers") or {}, campus.get("cables") or {}
     out = [
-        str(k) for k, t in trafos.items() if bus in (str(t["hv_bus"]), str(t["lv_bus"]))
+        str(k)
+        for k, t in trafos.items()
+        if bus in (str(t["hv_bus"]), str(t["lv_bus"])) and str(k) not in absent
     ]
     out += [
         str(k)
         for k, c in cables.items()
-        if bus in (str(c["from_bus"]), str(c["to_bus"]))
+        if bus in (str(c["from_bus"]), str(c["to_bus"])) and str(k) not in absent
     ]
     out += [
         str(k)
@@ -220,6 +236,8 @@ class BayRule:
     margin: float
     grid_side: bool = True
     profile: dict | None = None
+    #: The transformers and cables that stand in no period of the study (``never_standing``): no bay.
+    absent: frozenset = frozenset()
     #: The file's own ``campus``, before the design: what stands already (``campus_standing``).
     before: dict | None = None
 
@@ -228,7 +246,7 @@ class BayRule:
         rated, out = rated_currents(campus, bus), {}
         for f in _capacitors(campus) & set(rated):
             rated[f] *= CAPACITOR_OVERCURRENT
-        for f in feeders(campus, bus, self.built, self.grid_side):
+        for f in feeders(campus, bus, self.built, self.grid_side, self.absent):
             known = [x for x in (currents.get((bus, f)), rated.get(f)) if x is not None]
             nameplate = f in rated and not _is_load(campus, f)
             margin = 0.0 if nameplate else self.margin

@@ -102,7 +102,7 @@ def _study_of(loadings, cases=1, **board):
 
 
 def _reasons(study, covered=(), grid_side=True, campus=None, no_solution=()):
-    bays = SimpleNamespace(built=(), grid_side=grid_side)
+    bays = SimpleNamespace(built=(), grid_side=grid_side, absent=frozenset())
     return dict(
         not_costed(
             campus or wide_cable_spec()["campus"],
@@ -251,9 +251,9 @@ def test_a_bay_the_grid_operator_pays_says_so(tmp_path, monkeypatch):
     # only the grid's bay at the bus: its price is not the question
     from gridspine.static import campus_not_costed
 
-    def only_grid(campus, bus, built, grid_side=True):
+    def only_grid(campus, bus, built, grid_side=True, absent=frozenset()):
         if bus != "PCC":
-            return feeders(campus, bus, built, grid_side)
+            return feeders(campus, bus, built, grid_side, absent)
         return [GRID_FEEDER] if grid_side else []
 
     monkeypatch.setattr(campus_not_costed, "feeders", only_grid)
