@@ -999,6 +999,9 @@ def run_simulation(
             # deletes the network attribute, so an infeasible PRM run would
             # otherwise get the generic "no obvious structural cause" hint.
             _margin_targets = None
+            # Task 83: the planned stops that are in this solve, to name them
+            # if it finds no plan (their record goes with the undo).
+            _stop_causes: list[str] = []
             # A run that failed between the wrapper and the report step left
             # its stash on the network: the delete at the report step is inside
             # the try body and none of the outer handlers touch it, and each
@@ -1267,6 +1270,7 @@ def run_simulation(
                 try:
                     _energization_undo = apply_energization(network)
                     _stops_undo = planned_stops.apply(network)
+                    _stop_causes = planned_stops.causes(network)
                     _real_restore, captured = _apply_modelling_assumptions(network, config, phase, sclopf=use_sclopf)
                 except BaseException:
                     _stops_undo()
@@ -1996,6 +2000,10 @@ def run_simulation(
                         margin_targets=_margin_targets)
                 except Exception as _dexc:
                     phase(f"Infeasibility diagnosis skipped: {_dexc}")
+                from services.solver.diagnostics import add_constraint_hint
+                for _cause in _stop_causes:
+                    phase(f"[PLANNED STOP] {_cause}")
+                    add_constraint_hint("planned_stop", _cause, "maintenance")
 
             # CO2 limit goal (DC review 02): its caps and duals, and after a
             # confirmed-infeasible solve its typed refusal with the least

@@ -31,6 +31,8 @@ __all__ = [
     "NOT_PLACED_KEY",
     "apply",
     "carry",
+    "causes",
+    "carry_from",
     "fingerprint_part",
     "placed",
     "result_notes",
@@ -66,6 +68,20 @@ def carry(n, windows: Sequence) -> None:
         ]
 
 
+def carry_from(n, folder) -> None:
+    """Give ``n`` the windows saved in ``folder`` as they are now: for a copy that is solved in another folder (a
+    private study). A file that cannot be read is carried as that, so the plan says it."""
+    from services.adequacy import ram_inputs as R
+
+    n.meta.pop(_CARRIED_KEY, None)
+    if not folder:
+        return
+    try:
+        carry(n, R.load_windows(folder).windows)
+    except R.RamInputError as why:
+        n.meta[_CARRIED_KEY] = str(why)
+
+
 def _folder():
     from services.pypsa_service import PyPSAService
 
@@ -83,6 +99,8 @@ def stops_of(n) -> dict:
     units = R.process_units(n)
     if not units:
         return {}
+    if isinstance(n.meta.get(_CARRIED_KEY), str):
+        raise R.RamInputError("mw_unreadable", n.meta[_CARRIED_KEY])
     if _CARRIED_KEY in n.meta:
         windows = [R.Window(str(c), int(a), int(z)) for c, a, z in n.meta[_CARRIED_KEY]]
     else:
@@ -210,6 +228,31 @@ def placed(n) -> dict:
     return {
         link: _mask(n, runs) for link, runs in (n.meta.get(_PLACED_KEY) or {}).items()
     }
+
+
+#: What an unsolvable plan says of each stop that was in it (GK A2 (14), Q2: refused, no row is relaxed).
+MAY_BE_THE_CAUSE = (
+    "The planned stop of “{}” from {} to {} was in this plan and may be why it has no solution: the unit is out in "
+    "these hours. Check that a stock or another unit can cover them, and that the stop does not cut a running time "
+    "or a ramp that the unit has to keep."
+)
+
+
+def causes(n) -> list[str]:
+    """``MAY_BE_THE_CAUSE`` for each stop ``apply`` holds in ``n`` now: read before its undo, said if the solve
+    then finds no plan."""
+    out = []
+    last = n.snapshots[-1]
+    for link, runs in sorted((n.meta.get(_PLACED_KEY) or {}).items()):
+        for a, z in runs:
+            first, end = n.snapshots[a], n.snapshots[z - 1]
+            first, end = (x[-1] if isinstance(x, tuple) else x for x in (first, end))
+            out.append(
+                MAY_BE_THE_CAUSE.format(
+                    link, first, end if z <= len(n.snapshots) else last
+                )
+            )
+    return out
 
 
 def result_notes(n) -> list[str]:

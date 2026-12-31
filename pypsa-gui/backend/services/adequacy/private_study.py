@@ -100,7 +100,13 @@ def enter_private_study(
         project_dir = getattr(source_ctx, "storage_dir", None)
         snap, digests = front_runner._snapshot_sidecars(project_dir)
         cc_note = not_modelled_note(project_dir)
-        mw_note = maintenance_note(project_dir)
+        # Task 83: the copy solves in a snapshot folder, so it carries the
+        # planned stops with it; its plan counts those of process units.
+        from services.adequacy import planned_stops
+        from services.adequacy.ram_inputs import process_units
+
+        planned_stops.carry_from(copy, project_dir)
+        mw_note = maintenance_note(project_dir, process_units(copy))
         if snap:
             cleanup.callback(shutil.rmtree, snap, ignore_errors=True)
         revision = dirty_state.revision(source_ctx) if source_ctx is not None else 0

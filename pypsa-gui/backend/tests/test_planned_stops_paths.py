@@ -17,14 +17,25 @@ from tests.test_planned_stops_in_plan import _site
 
 
 def _run(n, **cfg) -> tuple:
+    _run.log = queue.SimpleQueue()
     return run_simulation(
         SolverConfig(**cfg),
         n,
         threading.Lock(),
         threading.Event(),
-        queue.SimpleQueue(),
+        _run.log,
         state_update=lambda **kw: None,
     )
+
+
+def _causes() -> list[str]:
+    """The lines of the last run's log that name a planned stop as a possible cause."""
+    out = []
+    while not _run.log.empty():
+        line = str(_run.log.get())
+        if "[PLANNED STOP]" in line:
+            out.append(line)
+    return out
 
 
 def _with_stop(hours: int = 72, stop=(20, 30), **unit):
@@ -82,12 +93,20 @@ def test_a_unit_with_on_and_off_is_off_in_the_stop_on_the_full_solve():
 
 def test_a_stop_inside_a_running_time_that_has_to_be_kept_cannot_be_solved():
     """The mill runs as the plan begins and has to for 24 h; a stop from hour 20 breaks that. The plan is refused, the
-    rows are not relaxed (GK A2 (14), Q2)."""
+    rows are not relaxed, and the stop is named as the possible cause (GK A2 (14), Q2)."""
     limits = dict(committable=True, p_min_pu=0.4, min_up_time=24, start_up_cost=1000.0)
     n = _with_stop(stop=(20, 30), **limits)
     status, condition = _run(n)
     assert (status, condition) == ("warning", "infeasible")
     assert _restored(n)
+    said = _causes()
+    assert len(said) == 1 and "“mill”" in said[0]
+    assert "2030-01-01 20:00" in said[0] and "2030-01-02 05:00" in said[0]
+
+
+def test_a_plan_that_is_solved_names_no_stop_as_a_cause():
+    assert _run(_with_stop())[0] in ("ok", "optimal")
+    assert _causes() == []
 
 
 def test_the_series_come_back_after_a_solve_that_fails():
@@ -98,3 +117,4 @@ def test_the_series_come_back_after_a_solve_that_fails():
     status, _condition = _run(n)
     assert status not in ("ok", "optimal")
     assert _restored(n)
+    assert len(_causes()) == 1
