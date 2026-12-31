@@ -35,3 +35,8 @@ Everything is pushed; no work is only in this session. No new slice is started.
 - Spacing row, clearer line from UX: "How close the rows stand in the tables under the diagram. You see it in Expert."
 - When the switch goes on: take colours and spacing out of the old sidebar.
 - Places on the server that still ask only for unsaved results, and the second pass's extra restore test: listed in the text of PR 3696.
+
+## 31 December, test repair (coordinator's 21:55Z order)
+
+- #3745 `claude/test-locks-own-db` @b503d7d7b1: `test_project_locks.py` on its own database file. Second thread, 20 runs: before 8 pass, after 20. Prepush PASS. Waits for GK app, then the merge lead.
+- Five sibling files have the same weakness and need more than one line each; not touched, the coordinator is asked.
