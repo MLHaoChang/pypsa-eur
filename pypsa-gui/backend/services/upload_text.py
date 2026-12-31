@@ -6,6 +6,7 @@ It reads only main-body paragraphs and table rows. No external references.
 
 from __future__ import annotations
 
+import codecs
 import re
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
@@ -94,25 +95,77 @@ def _check_archive(archive):
     # name. Do not load its tree, resolve a relationship or run a field.
     for part in members:
         tail = b""
+        pending = b""
+        decoder = None
         with archive.open(part) as stream:
-            while block := stream.read(65536):
-                data = tail + block
-                if b"<!" in data:
-                    data = data.lower()
-                if b"<!doctype" in data or b"<!entity" in data:
-                    raise UploadTextError("unsafe_word")
+            while block := stream.read(262144):
                 if not tail:
-                    _check_encoding(data.lower())
-                tail = data[-16:]
+                    _check_encoding(block[:65536])
+                    if part.filename.endswith(
+                        (".xml", ".rels")
+                    ) or block.lstrip().startswith(b"<"):
+                        decoder = codecs.getincrementaldecoder("utf-8")()
+                if decoder:
+                    _check_utf8(decoder, block)
+                if b"<" in block or b"<" in tail:
+                    data = tail + block
+                    if b"<!" in data:
+                        lower = data.lower()
+                        if b"<!doctype" in lower or b"<!entity" in lower:
+                            raise UploadTextError("unsafe_word")
+                tail = block[-16:]
+                if part.filename == _MAIN:
+                    pending = _check_tags(pending + block)
+        if decoder:
+            _check_utf8(decoder, b"")
     return seen
+
+
+def _check_utf8(decoder, block):
+    try:
+        decoder.decode(block, final=not block)
+    except UnicodeDecodeError:
+        raise UploadTextError("unsafe_word") from None
+
+
+def _check_tags(data):
+    # ElementTree materialises the entire opening tag before the start event.
+    # Check each one first, carrying any incomplete tag into the next chunk.
+    sections = data.split(b"<")
+    for i, section in enumerate(sections[1:], 1):
+        quote = None
+        for token in re.finditer(rb"""["'>]""", section):
+            if quote:
+                if token[0] == quote:
+                    quote = None
+            elif token[0] == b">":
+                _limit(
+                    token.start() > 16384 or section.count(b"=", 0, token.start()) > 256
+                )
+                break
+            else:
+                quote = token[0]
+        else:
+            _limit(len(section) > 16384)
+            if i == len(sections) - 1:
+                return b"<" + section
+    return b""
 
 
 def _check_encoding(data):
     if data.startswith(
-        (b"\xff\xfe", b"\xfe\xff", b"\x00", b"<\x00", b"\x4c\x6f\xa7\x94")
+        (
+            b"\xff\xfe",
+            b"\xfe\xff",
+            b"\x00<",
+            b"\x00\x00\x00<",
+            b"\x00\x00\xfe\xff",
+            b"<\x00",
+            b"\x4c\x6f\xa7\x94",
+        )
     ):
         raise UploadTextError("unsafe_word")
-    data = data.removeprefix(b"\xef\xbb\xbf").lstrip()
+    data = data.removeprefix(b"\xef\xbb\xbf").lstrip().lower()
     if not data:
         raise UploadTextError("unsafe_word")
     if data.startswith(b"<?xml"):
@@ -137,6 +190,7 @@ def _word(blob, notes):
     _limit(blob.count(b"PK\x01\x02") > 4096)
     with ZipFile(BytesIO(blob)) as archive:
         members = _check_archive(archive)
+        notes.add("Text hidden by styles may be included because styles are not read.")
         if "word/footnotes.xml" in members:
             notes.add("Footnotes are not read.")
         with archive.open(_MAIN) as stream:
@@ -149,14 +203,18 @@ def _body(events, notes):
     parts = []
     elements = chars = paragraphs = tables = row = fields = skip = 0
     body = False
+    wrappers = 0
     where = None
     for event, node in events:
         tag = node.tag
         if event == "start":
             stack.append(node)
-            depth = len(stack)
             elements += 1
-            _limit(depth > 128 or elements > 1_000_000)
+            _limit(len(stack) > 128 or elements > 1_000_000)
+            if tag in (_W + "sdt", _W + "sdtContent"):
+                wrappers += 1
+                continue
+            depth = len(stack) - wrappers
             if depth == 1 and tag != _W + "document":
                 raise UploadTextError("damaged_word")
             if tag == _W + "txbxContent":
@@ -181,7 +239,11 @@ def _body(events, notes):
             elif tag in (_W + "vanish", _W + "webHidden", _W + "specVanish"):
                 # A run's properties precede the run's text.
                 skip = next(
-                    (i for i in range(depth, 0, -1) if stack[i - 1].tag == _W + "r"),
+                    (
+                        i - wrappers
+                        for i in range(len(stack), 0, -1)
+                        if stack[i - 1].tag == _W + "r"
+                    ),
                     depth,
                 )
                 notes.add("Hidden text was omitted.")
@@ -200,8 +262,11 @@ def _body(events, notes):
                 where = f"table {tables}, row {row}"
             continue
 
-        depth = len(stack)
+        depth = len(stack) - wrappers
         stack.pop()
+        if tag in (_W + "sdt", _W + "sdtContent"):
+            wrappers -= 1
+            depth = -1
         if not skip and where:
             if tag == _W + "t" and not fields:
                 parts.append(node.text or "")

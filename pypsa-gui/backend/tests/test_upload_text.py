@@ -138,6 +138,17 @@ def test_word_omissions():
         (_zip("<unexpected/>"), "x.docx", "damaged_word"),
         (_zip(_body("<w:p>" * 100_000)), "x.docx", "too_large"),
     ],
+    ids=[
+        "empty",
+        "nul",
+        "surrogate",
+        "unknown",
+        "name",
+        "invalid",
+        "truncated",
+        "root",
+        "deep",
+    ],
 )
 def test_refusals(blob, name, kind):
     with pytest.raises(u.UploadTextError) as caught:
@@ -162,6 +173,7 @@ def test_invalid_options(bad):
         b'<?xml version="1.0" encoding="UTF-7"?>',
         "<!DOCTYPE doc>".encode("utf-16"),
     ],
+    ids=["doctype", "entity", "utf7", "utf16"],
 )
 def test_other_member(bad):
     with pytest.raises(u.UploadTextError) as error:
@@ -263,15 +275,23 @@ def test_word_row_and_character_budgets():
 
 
 def test_binary_media_and_style_notice():
-    doc = _body("<w:p><w:r><w:rPr><w:rStyle w:val='Custom'/></w:rPr>"
-                "<w:t>Example</w:t></w:r></w:p>")
+    doc = _body(
+        "<w:p><w:r><w:rPr><w:rStyle w:val='Custom'/></w:rPr>"
+        "<w:t>Example</w:t></w:r></w:p>"
+    )
     page = u.read_text(_zip(doc, b"\0\x01\0\0font"), "x.docx")
     assert page["lines"][0]["text"] == "Example"
     assert any("hidden by styles" in note for note in page["notes"])
 
 
 def test_wrapped_paragraphs():
-    doc = _body(_p("A") + "<w:sdt><w:sdtContent>" + _p("B") + "</w:sdtContent></w:sdt>" + _p("C"))
+    doc = _body(
+        _p("A")
+        + "<w:sdt><w:sdtContent>"
+        + _p("B")
+        + "</w:sdtContent></w:sdt>"
+        + _p("C")
+    )
     page = u.read_text(_zip(doc), "x.docx")
     assert [s["text"] for s in page["lines"]] == ["A", "B", "C"]
 
@@ -280,3 +300,20 @@ def test_bounded_xml_attributes():
     attrs = "".join(f' a{i}="x"' for i in range(10_000))
     with pytest.raises(u.UploadTextError, match="limits"):
         u.read_text(_zip(_body(f"<w:p{attrs}/>")), "x.docx")
+
+
+def test_tag_limit_counts_attributes_after_quoted_greater_than():
+    attrs = "".join(f' x{i}="a"' for i in range(300))
+    with pytest.raises(u.UploadTextError, match="limits"):
+        u.read_text(_zip(_body(f'<w:p first=">"{attrs}/>')), "test.docx")
+
+
+def test_other_encodings_and_split_declaration():
+    for extra in (
+        b"<" + b"a" * 262140 + b"<!DOCTYPE doc>",
+        b"\x4c\x6f\xa7\x94",
+        b"<header>\xff</header>",
+    ):
+        with pytest.raises(u.UploadTextError) as error:
+            u.read_text(_zip(_body(_p("OK")), extra), "x.docx")
+        assert error.value.kind == "unsafe_word"
