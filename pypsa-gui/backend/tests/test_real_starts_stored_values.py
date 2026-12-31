@@ -22,7 +22,6 @@ BAD = [
     {"a": 1},
     True,
     -0.1,
-    1.5,
 ]
 
 
@@ -31,17 +30,45 @@ def test_a_damaged_gap_is_no_gap(value):
     assert V._is_gap(value) is False
 
 
-@pytest.mark.parametrize("value", [0, 0.0, 1e-4, 1, 1.0])
+@pytest.mark.parametrize("value", [0, 0.0, 1e-4, 1, 1.0, 2.5, 1e6])
 def test_a_gap_is_a_finite_share_of_the_cost(value):
     assert V._is_gap(value) is True
 
 
 @pytest.mark.parametrize("value", BAD)
-def test_a_damaged_gap_of_a_stored_option_decides_nothing(value):
+def test_a_damaged_gap_of_a_stored_option_leaves_the_ranking_open(value):
+    """GK finance on 0823886e: a value that is there but is no gap is not a plan known to be exact."""
     a = {"cost_at_target_eur": 100.0, "reached_gap": value}
-    b = {"cost_at_target_eur": 100.5}
-    assert RS.too_close(a, b) is False
-    assert RS.too_close(a | {"reached_gap": 0.01}, b) is True
+    b = {"cost_at_target_eur": 101.0}
+    assert RS.too_close(a, b) is True
+    assert RS.too_close(a | {"reached_gap": 0.05}, b) is True
+    assert RS.too_close(a | {"reached_gap": None}, b) is False
+    assert RS.too_close(b, {"cost_at_target_eur": 100.0}) is False
+
+
+def test_a_plan_stopped_more_than_its_cost_from_its_bound_keeps_its_gap():
+    """GK finance on 0823886e: the gap is measured on the cost net of revenue, so it can pass 100 %."""
+    gap = RS.Gap(1_000_000.0, -1_500_000.0)
+    plan = RS.Plan("ok", "optimal", RS.REAL, "binary", {}, gap, None, "time_limit")
+    options = {"mip_rel_gap": 1e-4, "time_limit": 3600.0}
+    n = _process_net()
+    n.meta[V.APPLIED_KEY] = V.applied_record("highs", options, {}, "binary", plan)
+    n._objective = 1_000_000.0
+    assert V.applied_record_of(n)["reached_gap"] == 2.5
+    assert V.applied_gap(n, None) == 2.5
+    assert (
+        V.classify(n, None)["gap"] == 2.5
+        and "gap of 2.5;" in V.classify(n, None)["disclosure"]
+    )
+    assert RS.gap_eur(n) == 2_500_000.0
+    # Stopped, and no gap on the record: never the gap that was asked for.
+    unknown = RS.Plan("ok", "optimal", RS.REAL, "binary", {}, None, None, "time_limit")
+    n.meta[V.APPLIED_KEY] = V.applied_record("highs", options, {}, "binary", unknown)
+    assert V.applied_gap(n, None) is None
+    assert V.classify(n, None)["disclosure"].endswith("was not recorded.")
+    finished = RS.Plan("ok", "optimal", RS.REAL, "binary", {}, None, None, None)
+    n.meta[V.APPLIED_KEY] = V.applied_record("highs", options, {}, "binary", finished)
+    assert V.applied_gap(n, None) == 1e-4
 
 
 @pytest.mark.parametrize(

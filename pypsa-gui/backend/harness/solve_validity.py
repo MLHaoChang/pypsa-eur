@@ -183,9 +183,10 @@ def applied_record_of(n):
     return rec
 
 
-#: The widest gap a record may state: 1 is the whole cost (`real_starts.UNKNOWN_GAP`). A stored value beyond it is
-#: damage, and would make the amount in EUR infinite.
-MAX_GAP = 1.0
+#: The widest gap a record may state, far above any real one: a plan that earns nearly what it spends can stop more
+#: than 100 % of its net cost from its bound. A stored value beyond this is damage; the amount in EUR is checked for
+#: itself (`real_starts.gap_eur`).
+MAX_GAP = 1e9
 
 
 def _is_gap(value) -> bool:
@@ -261,6 +262,8 @@ def applied_gap(n, config) -> float | None:
     if rec is not None:
         if "reached_gap" in rec:
             return float(rec["reached_gap"])
+        if rec.get("plan_why") is not None:
+            return None  # a stopped plan without a recorded gap: the gap asked for says nothing about it
         return _gap_in(rec["solver"], rec["options"])
     solver = _field(config, "solver_name")
     if not isinstance(solver, str) or solver.lower() not in _MIP_KEYS_BY_SOLVER:

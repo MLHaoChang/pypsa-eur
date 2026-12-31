@@ -343,11 +343,14 @@ def too_close(a: dict, b: dict, cost: str = "cost_at_target_eur") -> bool:
 
 
 def _stored_gap(row: dict) -> float:
-    """``reached_gap`` of a stored row; 0 for anything that is no gap: the row comes with the project."""
+    """``reached_gap`` of a stored row, 0 where it has none. The row comes with the project: a value that is there but
+    is no gap leaves the comparison open (`UNKNOWN_GAP`), it does not decide it."""
     from harness.solve_validity import _is_gap
 
     gap = row.get("reached_gap")
-    return float(gap) if _is_gap(gap) else 0.0
+    if gap is None:
+        return 0.0
+    return float(gap) if _is_gap(gap) else UNKNOWN_GAP
 
 
 def gap_eur(n) -> float | None:
