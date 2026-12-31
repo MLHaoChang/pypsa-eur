@@ -14,7 +14,7 @@ import { useTableEditing } from './useTableEditing'
 const ROW_CAP = 1000
 const VIEW_ROWS = 12
 
-function isMissing(value: Cell): value is null {
+function isMissing(value: Cell): boolean {
   return value === null || (typeof value === 'number' && Number.isNaN(value))
 }
 
@@ -147,7 +147,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
             && index >= edit.rowStart && index <= edit.rowEnd && columnIndex >= edit.columnStart && columnIndex <= edit.columnEnd
           const background = selectedCell ? 'bg-chosen-tint' : tint || (column.current ? 'bg-chosen-tint' : 'bg-bg')
           const staleFault = column.edit?.fault?.(row)
-          const locked = kind === 'total' ? words.readOnly : edit.locked(row, column)
+          const locked = edit.locked(row, column)
           const fault = draft?.fault ?? staleFault
           const faultId = `${id}-fault-${index}-${columnIndex}`
           const editor = draft && column.edit ? (() => {

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import type { Column, DataTableProps } from '../contracts'
@@ -21,6 +21,7 @@ const defaults: DataTableProps<Row> = {
   empty: { text: 'No examples' },
 }
 const cell = (name: string) => screen.getByRole('gridcell', { name })
+const focus = (node: HTMLElement) => act(() => node.focus())
 const paste = (target: EventTarget, text: string) =>
   fireEvent.paste(target as HTMLElement, { clipboardData: { getData: () => text } })
 
@@ -48,7 +49,7 @@ it('cancels with Escape, keeps a tabbed edit, and offers row actions by keyboard
   const onOpenRow = vi.fn()
   const user = userEvent.setup()
   render(<DataTable {...defaults} onEdit={onEdit} onOpenRow={onOpenRow} />)
-  cell('Example 1').focus()
+  focus(cell('Example 1'))
   await user.keyboard('{Enter}X{Escape}')
   expect(document.activeElement).toBe(cell('Example 1'))
   expect(onEdit).not.toHaveBeenCalled()
@@ -77,7 +78,7 @@ it('shows the authoritative value after a refusal and describes the affected cel
 it('sends a block as one edit on the real clipboard gesture, including WebKit body retargeting', () => {
   const onEdit = vi.fn()
   render(<DataTable {...defaults} onEdit={onEdit} />)
-  cell('Example 1').focus()
+  focus(cell('Example 1'))
   paste(document.body, 'Example pasted\t22\nExample next\t23')
   expect(onEdit).toHaveBeenCalledExactlyOnceWith([
     { rowId: 'Example 1', columnId: 'name', text: 'Example pasted' },
@@ -91,7 +92,7 @@ it('fills five cells selected by keyboard and supports one value per selected ro
   const onEdit = vi.fn()
   const user = userEvent.setup()
   render(<DataTable {...defaults} onEdit={onEdit} />)
-  cell('10').focus()
+  focus(cell('10'))
   await user.keyboard('{Shift>}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{/Shift}')
   expect(screen.getAllByRole('gridcell', { selected: true })).toHaveLength(5)
   paste(document.activeElement!, '30')
@@ -104,13 +105,13 @@ it('rejects an entire paste across locked, invalid or out-of-bounds cells', () =
   const onEdit = vi.fn()
   const sample = [{ ...rows[0], locked: true }, ...rows.slice(1)]
   render(<DataTable {...defaults} rows={sample} onEdit={onEdit} />)
-  cell('Example 1').focus()
+  focus(cell('Example 1'))
   paste(document.activeElement!, 'Example pasted\t23')
   expect(screen.getByRole('alert').textContent).toContain('Example cell is locked')
-  cell('Example 2').focus()
+  focus(cell('Example 2'))
   paste(document.activeElement!, 'Example pasted\tbad')
   expect(screen.getByRole('alert').textContent).toMatch(/number/i)
-  cell('15').focus()
+  focus(cell('15'))
   paste(document.activeElement!, '21\t22\n23\t24')
   expect(screen.getByRole('alert').textContent).toMatch(/paste target/i)
   expect(onEdit).not.toHaveBeenCalled()
@@ -120,7 +121,7 @@ it('prevents typed and pasted edits while the whole table is read-only', () => {
   const onEdit = vi.fn()
   render(<DataTable {...defaults} onEdit={onEdit} readOnly="Example is view only" />)
   const target = cell('10')
-  target.focus()
+  focus(target)
   fireEvent.keyDown(target, { key: '7' })
   expect(screen.queryByRole('textbox')).toBeNull()
   paste(target, '20')
@@ -132,13 +133,13 @@ it('copies with optional headers, guards formulas, and leaves numeric negatives 
   const onEdit = vi.fn()
   const user = userEvent.setup()
   render(<DataTable {...defaults} rows={[{ name: '=Example', size: -12 }]} onEdit={onEdit} />)
-  cell('=Example').focus()
+  focus(cell('=Example'))
   await user.keyboard('{Shift>}{ArrowRight}{/Shift}')
   const setData = vi.fn()
   fireEvent.copy(document.activeElement!, { clipboardData: { setData } })
   expect(setData).toHaveBeenLastCalledWith('text/plain', "'=Example\t-12")
   await user.click(screen.getByRole('checkbox', { name: 'Include column headers' }))
-  cell('-12').focus()
+  focus(cell('-12'))
   fireEvent.copy(document.activeElement!, { clipboardData: { setData } })
   expect(setData).toHaveBeenLastCalledWith('text/plain', "Name\tSize\r\n'=Example\t-12")
 })
@@ -148,8 +149,12 @@ it('prompts with the cell count above 200, supports cancellation, and commits on
   const sample = Array.from({ length: 101 }, (_, i) => ({ name: `Example ${i + 1}`, size: i }))
   render(<DataTable {...defaults} rows={sample} onEdit={onEdit} />)
   const target = cell('Example 1')
-  target.focus()
+  focus(target)
   const block = sample.map((_, i) => `Paste ${i + 1}\t200`).join('\n')
+  paste(target, block.split('\n').slice(0, 100).join('\n'))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(onEdit.mock.calls[0][0]).toHaveLength(200)
+  onEdit.mockClear()
   paste(target, block)
   let dialog = screen.getByRole('dialog', { name: /202 cells/i })
   expect(onEdit).not.toHaveBeenCalled()

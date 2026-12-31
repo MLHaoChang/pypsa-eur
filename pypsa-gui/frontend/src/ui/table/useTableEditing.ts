@@ -15,7 +15,7 @@ const directions: Record<string, readonly [number, number]> = {
 }
 
 export function useTableEditing<Row>(
-  { columns, rowId, select, onEdit, readOnly }: DataTableProps<Row>,
+  { columns, rowId, rowKind, select, onEdit, readOnly }: DataTableProps<Row>,
   ordered: readonly Row[],
   shown: readonly Row[],
   regularCount: number,
@@ -60,7 +60,7 @@ export function useTableEditing<Row>(
   }
   const locked = (row: Row, column: Column<Row>) => {
     const can = column.edit?.can?.(row)
-    return readOnly || (!column.edit ? words.readOnly : can === true ? undefined : can)
+    return readOnly || (!column.edit || rowKind?.(row) === 'total' ? words.readOnly : can === true ? undefined : can)
   }
   const enter = (row: Row, column: Column<Row>, seed?: string) => {
     const reason = locked(row, column)
