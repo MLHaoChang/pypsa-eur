@@ -8,8 +8,6 @@ import contextlib
 import queue
 import threading
 
-import pytest
-
 from services import solver_service
 from services.adequacy import planned_stops as S
 from services.adequacy import ram_inputs as R
@@ -18,10 +16,11 @@ from services.pypsa_service import PyPSAService
 from services.results.asset_economics import compute_asset_economics
 from services.solve_capture import capture
 from services.workflow_tools import _network_input_fingerprint, _record_solve_inputs
-from tests.test_planned_stops_fingerprint import _save, ctx  # noqa: F401
+from tests import test_planned_stops_fingerprint as fingerprint
 from tests.test_planned_stops_in_plan import _site
 
 COMMIT = dict(committable=True, p_min_pu=0.4)
+ctx, _save = fingerprint.ctx, fingerprint._save
 
 
 def test_a_capture_holds_the_saved_stops(ctx, tmp_path):
