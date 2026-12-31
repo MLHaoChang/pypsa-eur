@@ -55,6 +55,7 @@ export const libraryEntryText = {
   failed: 'Could not use these values.',
   applyBusy: 'Using these values…',
   applied: 'Values applied',
+  appliedFollowup: 'Open the project to see the applied values.',
   uncertain: 'Check the values in the project.',
   resultsStale: 'The results are out of date.',
   undo: 'Undo',
@@ -67,6 +68,7 @@ export const libraryEntryText = {
   copyExists: 'This library already has an entry with that name.',
   copySave: 'Save copy',
   copySaved: 'Copy saved.',
+  copyFollowup: 'Open the library to see the copy.',
   copyBusy: 'Saving the copy…',
   copyFailed: 'Could not save the copy.',
 } as const
