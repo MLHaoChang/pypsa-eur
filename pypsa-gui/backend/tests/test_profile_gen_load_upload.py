@@ -371,3 +371,26 @@ def test_semicolon_readings_honor_clear_decimal_comma_and_thousands():
         data.to_csv(sep=";").encode(), "load.csv", unit=None, only={"office"}
     )
     np.testing.assert_array_equal(result.frame.iloc[:4, 0], [980, 1.25, 1250.5, 2350500])
+
+
+def test_date_only_hyphen_midnights_stay_on_the_naive_wall_clock():
+    hours = _year(2025)
+    labels = [
+        stamp.strftime("%d-%m-%Y" if stamp.hour == 0 else "%d-%m-%Y %H:%M")
+        for stamp in hours
+    ]
+    values = np.asarray(hours.month * 100 + hours.day, dtype=float)
+    result = read_load_upload(
+        _csv(pd.DataFrame({"office [MW]": values}, index=labels)),
+        "readings.csv",
+        unit=None,
+    )
+    np.testing.assert_array_equal(result.frame["office"], values)
+    assert result.frame.loc["2025-02-01 12:00", "office"] == 201
+    assert "time_basis_assumed_utc" in result.notes
+
+
+def test_date_only_hyphen_row_does_not_supply_a_utc_offset():
+    csv = b"time,office [MW]\n31-01-2025,131\n31-01-2025 01:00+0000,132\n"
+    with pytest.raises(UploadFormatError, match="some timestamps carry a UTC offset"):
+        read_load_upload(csv, "readings.csv", unit=None)
