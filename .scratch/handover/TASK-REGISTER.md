@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 17:42 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `6811403487fa`.
+Written by `tools/register.py` on 31 December 2026, 17:43 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `6811403487fa`.
 
 **112 tasks**, and 120 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -106,6 +106,7 @@ Written by `tools/register.py` on 31 December 2026, 17:42 UTC; don't edit by han
 | CX-107-r1 | 78 slice 4, compare | `codex/cx-107-library-compare` | `pypsa-gui/frontend/src/pages/library/compare/**`, `pypsa-gui/frontend/src/texts/pages/libraryCompare.ts`, `doc/release-notes.d/codex-cx-107-library-compare.md` | OFFERED |
 | CX-108-r1 | 77 values by region, read and shown | `codex/cx-108-library-regions` | `pypsa-gui/backend/services/library/regional_values.py`, `pypsa-gui/backend/tests/test_library_regional_values.py`, `pypsa-gui/frontend/src/pages/library/region/**`, `pypsa-gui/frontend/src/texts/pages/libraryRegion.ts`, `doc/release-notes.d/codex-cx-108-library-regions.md` | OFFERED |
 | CX-109-r1 | 77 price outlook, the reader only | `codex/cx-109-price-path-reader` | `pypsa-gui/backend/services/library/price_path.py`, `pypsa-gui/backend/tests/test_library_price_path.py`, `doc/release-notes.d/codex-cx-109-price-path-reader.md` | OFFERED |
+| CX-110-r1 | 0 ALT-08, slice 1, and the selection as a model | `codex/cx-110-offer-token-count` | `pypsa-gui/backend/tools/count_offer_tokens.py`, `pypsa-gui/backend/tests/test_count_offer_tokens.py`, `doc/release-notes.d/claude-offer-token-count.md`, `pypsa-gui/backend/tools/model_offer_selection.py`, `pypsa-gui/backend/tests/test_model_offer_selection.py` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

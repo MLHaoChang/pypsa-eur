@@ -75,6 +75,8 @@ pr	file
 #3709	pypsa-gui/frontend/src/ui/charts/frame/axisTicks.ts
 #3709	pypsa-gui/frontend/src/ui/charts/frame/chartScale.ts
 #3709	pypsa-gui/frontend/src/ui/charts/frame/frame.test.tsx
+#3709	pypsa-gui/frontend/src/ui/charts/frame/frameAxes.ts
+#3709	pypsa-gui/frontend/src/ui/charts/frame/frameReview.test.tsx
 #3708	doc/release-notes.d/codex-cx-021-hardest-year.md
 #3708	pypsa-gui/backend/services/growth_between_years.py
 #3708	pypsa-gui/backend/services/hardest_years.py

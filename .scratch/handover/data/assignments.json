@@ -4880,6 +4880,41 @@
    "validation": "the points above, only made-up paths. No price of a publisher in code, test or PR text. Faults: \"held value not named\", \"typed 0 ignored\", \"mean over the path's years instead of the period's\", \"case missing without a word\".",
    "reviewers": "GK A2, finance, second pass.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-110-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "ALT-08, slice 1, and the selection as a model",
+   "title": "What one assistant request carries, and what a smaller tool list would save",
+   "branch": "codex/cx-110-offer-token-count",
+   "files": [
+    "pypsa-gui/backend/tools/count_offer_tokens.py",
+    "pypsa-gui/backend/tests/test_count_offer_tokens.py",
+    "doc/release-notes.d/claude-offer-token-count.md",
+    "pypsa-gui/backend/tools/model_offer_selection.py",
+    "pypsa-gui/backend/tests/test_model_offer_selection.py"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T17:43Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "c95946790f8ee190b87be815c18352f59702cccb",
+   "specification": "this offer is complete",
+   "acceptance": [
+    "With no change of the list, everything before the new turn is read from cache.",
+    "The growing list keeps its order: each offer starts with the one before, except after a drop.",
+    "An extra request is counted in every total, so a smaller list can come out dearer; one test shows such a case.",
+    "Without a key all works; no test and no command here calls a model or the network. `--tokens` stays as it is and is NOT run.",
+    "No file of `harness/` changes, and the assistant sends what it sends today."
+   ],
+   "not_allowed": "everything else; shared files stay closed.",
+   "validation": "the points above. Faults: \"new tool put first\", \"one dropped per call\", \"extra request not counted\".",
+   "reviewers": "GK app, second pass."
   }
  ]
 }

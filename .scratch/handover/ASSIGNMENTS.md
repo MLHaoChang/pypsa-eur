@@ -86,7 +86,7 @@ In work: 0. Waiting in the queue: 37.
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 28.
+In work: 0. Waiting in the queue: 29.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -118,6 +118,7 @@ In work: 0. Waiting in the queue: 28.
 | CX-107-r1 | Library pages 4: compare entries side by side | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-108-r1 | The same value in Europe, the UK, the US and Canada | 77 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-109-r1 | Read a price path by year and by period | 77 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-110-r1 | What one assistant request carries, and what a smaller tool list would save | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1682,3 +1683,20 @@ In work: 0. Waiting in the queue: 28.
 - **Depends on:** nothing
 - **Tests and mutants:** the points above, only made-up paths. No price of a publisher in code, test or PR text. Faults: "held value not named", "typed 0 ignored", "mean over the path's years instead of the period's", "case missing without a word".
 - **Reviewers outside Codex:** GK A2, finance, second pass.
+
+### CX-110-r1: What one assistant request carries, and what a smaller tool list would save
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer is complete
+- **Accepted when:**
+  - With no change of the list, everything before the new turn is read from cache.
+  - The growing list keeps its order: each offer starts with the one before, except after a drop.
+  - An extra request is counted in every total, so a smaller list can come out dearer; one test shows such a case.
+  - Without a key all works; no test and no command here calls a model or the network. `--tokens` stays as it is and is NOT run.
+  - No file of `harness/` changes, and the assistant sends what it sends today.
+- **Allowed files:** `pypsa-gui/backend/tools/count_offer_tokens.py`, `pypsa-gui/backend/tests/test_count_offer_tokens.py`, `doc/release-notes.d/claude-offer-token-count.md`, `pypsa-gui/backend/tools/model_offer_selection.py`, `pypsa-gui/backend/tests/test_model_offer_selection.py`
+- **Not allowed:** everything else; shared files stay closed.
+- **Branch and base:** `codex/cx-110-offer-token-count` from `c95946790f8ee190b87be815c18352f59702cccb`
+- **Depends on:** nothing
+- **Tests and mutants:** the points above. Faults: "new tool put first", "one dropped per call", "extra request not counted".
+- **Reviewers outside Codex:** GK app, second pass.
