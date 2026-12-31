@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import time
+
 import numpy as np
 import pandas as pd
 import pypsa
@@ -309,3 +311,39 @@ def test_a_site_without_process_units_has_no_stops_even_where_the_file_was_unrea
 def test_without_a_folder_or_carried_windows_there_are_no_stops(monkeypatch):
     monkeypatch.setattr(S, "_folder", lambda: None)
     assert S.stops_of(_site()) == {}
+
+
+def test_a_file_cannot_bring_a_stop_that_no_page_shows():
+    """``n.meta`` is saved with a network and comes in with an imported project."""
+    n = _site()
+    n.meta["planned_stop_windows"] = [["mill", 10, 40]]
+    n.meta["planned_stops_placed"] = {"mill": [str(n.snapshots[0])]}
+    assert S.placed(n) == {}
+    undo = S.apply(n)
+    assert "mill" not in n.links_t.p_max_pu.columns
+    undo()
+    for odd in ("nope", [["mill", float("inf"), "x"]], {"by": "someone", "value": 1}):
+        n.meta["planned_stop_windows"] = odd
+        S.apply(n)()
+
+
+@pytest.mark.parametrize(
+    "saved",
+    [5, "a text", [5], ["x" * 601], ["a", "b", "c", "d"], [chr(0xD800)], {}, []],
+)
+def test_a_saved_line_that_apply_did_not_write_still_says_not_placed(saved):
+    n = _site()
+    n.meta[S.NOT_PLACED_KEY] = saved
+    assert S.result_notes(n) == [S.UNREADABLE]
+
+
+def test_many_stops_over_a_full_year_are_matched_quickly():
+    n = _site(8760)
+    for i in range(9):
+        n.add("Link", f"mill{i}", bus0="site", bus1="concentrate", p_nom=1.0, efficiency=10.0, eh_process=True)  # fmt: skip
+    units = ["mill"] + [f"mill{i}" for i in range(9)]
+    start = time.perf_counter()
+    n, undo = _stopped(n, *((u, 0, 8760) for u in units))
+    assert len(S.causes(n)) == 10
+    assert time.perf_counter() - start < 5.0  # each with each took over 15 s
+    undo()

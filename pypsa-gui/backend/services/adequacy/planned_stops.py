@@ -25,6 +25,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import json
+import secrets
 from collections.abc import Callable, Sequence
 
 import numpy as np
@@ -45,9 +46,14 @@ __all__ = [
 
 #: ``n.meta``: the lines about stops that this plan does not hold. Written anew by each ``apply``.
 NOT_PLACED_KEY = "planned_stops_not_in_plan"
-#: ``n.meta``: the windows a network carries with it, ``[[component, start_h, end_h], ...]`` (``carry``).
+#: ``n.meta``: the windows a network carries with it (``carry``).
 _CARRIED_KEY = "planned_stop_windows"
 #: ``n.meta``: what ``apply`` placed, ``{link: [the snapshots of its stops, as text]}``, until its undo.
+#: ``n.meta`` is saved with a network and comes in with an imported project, so both are taken only from this
+#: process (``_own``): a file cannot bring a stop that no page shows.
+_TOKEN = secrets.token_hex(16)
+#: A saved line longer than this, or more lines than these, is not one of ``apply``.
+_LINE_MAX, _LINES_MAX = 600, 3
 _PLACED_KEY = "planned_stops_placed"
 #: ``n.meta``: the fingerprint part of what the last ``apply`` read, until ``as_read`` takes it.
 _READ_KEY = "planned_stops_read"
@@ -66,14 +72,25 @@ UNREADABLE = "The saved planned stops cannot be read, so none of them is in this
 WHOLE_STEPS = "A time step that a planned stop touches is out in full in the plan, as the steps are longer than an hour."
 
 
+def _keep(n, key: str, value) -> None:
+    n.meta[key] = {"by": _TOKEN, "value": value}
+
+
+def _own(n, key: str):
+    """What ``_keep`` wrote under ``key`` in this process; None for anything else."""
+    kept = n.meta.get(key)
+    if isinstance(kept, dict) and kept.get("by") == _TOKEN:
+        return kept["value"]
+    return None
+
+
 def carry(n, windows: Sequence) -> None:
     """Give ``n`` the windows (``ram_inputs.Window``) to solve with, whatever folder its solve runs in; None: those
     of the folder again."""
     n.meta.pop(_CARRIED_KEY, None)
     if windows is not None:
-        n.meta[_CARRIED_KEY] = [
-            [w.component, int(w.start_h), int(w.end_h)] for w in windows
-        ]
+        _keep(n, _CARRIED_KEY,
+              [[w.component, int(w.start_h), int(w.end_h)] for w in windows])
 
 
 def carry_from(n, folder) -> None:
@@ -87,7 +104,7 @@ def carry_from(n, folder) -> None:
     try:
         carry(n, R.load_windows(folder).windows)
     except R.RamInputError as why:
-        n.meta[_CARRIED_KEY] = str(why)
+        _keep(n, _CARRIED_KEY, str(why))
 
 
 def _folder():
@@ -107,10 +124,11 @@ def stops_of(n) -> dict:
     units = R.process_units(n)
     if not units:
         return {}
-    if isinstance(n.meta.get(_CARRIED_KEY), str):
-        raise R.RamInputError("mw_unreadable", n.meta[_CARRIED_KEY])
-    if _CARRIED_KEY in n.meta:
-        windows = [R.Window(str(c), int(a), int(z)) for c, a, z in n.meta[_CARRIED_KEY]]
+    carried = _own(n, _CARRIED_KEY)
+    if isinstance(carried, str):
+        raise R.RamInputError("mw_unreadable", carried)
+    if carried is not None:
+        windows = [R.Window(c, a, z) for c, a, z in carried]
     else:
         folder = _folder()
         windows = R.load_windows(folder).windows if folder else ()
@@ -197,7 +215,7 @@ def apply(n) -> Callable[[], None]:
             n.snapshots, n.snapshot_weightings["generators"].to_numpy(dtype=float)
         )
     except MaintenanceError as why:
-        n.meta[NOT_PLACED_KEY] = [NO_DATES.format(why, _names(stops))]
+        n.meta[NOT_PLACED_KEY] = [NO_DATES.format(why, _names(stops))[:_LINE_MAX]]
         return lambda: None
     lines = []
     if weighted.any():
@@ -218,7 +236,7 @@ def apply(n) -> Callable[[], None]:
             # 0 in the stop; outside it the series as it is, so a limit that is lower already stays.
             frame[link] = np.where(off, 0.0, now)
     if held:
-        n.meta[_PLACED_KEY] = held
+        _keep(n, _PLACED_KEY, held)
         if (
             float(
                 step[
@@ -229,7 +247,7 @@ def apply(n) -> Callable[[], None]:
         ):
             lines.append(WHOLE_STEPS)
     if lines:
-        n.meta[NOT_PLACED_KEY] = lines
+        n.meta[NOT_PLACED_KEY] = [x[:_LINE_MAX] for x in lines]
 
     done = {"v": False}
 
@@ -251,14 +269,14 @@ def apply(n) -> Callable[[], None]:
 def _mask(n, labels) -> np.ndarray:
     """The snapshots of ``n`` among ``labels``. By label, not by position: a copy that holds only some of the
     snapshots (a window of the integer check) keeps each stop on its hours."""
-    return np.isin(np.array([str(x) for x in n.snapshots], dtype=object), list(labels))
+    return pd.Index([str(x) for x in n.snapshots]).isin(labels)
 
 
 def placed(n) -> dict:
     """``{link: (snapshots,) bool}`` of the stops ``apply`` holds in ``n`` now; empty after its undo."""
     return {
         link: _mask(n, labels)
-        for link, labels in (n.meta.get(_PLACED_KEY) or {}).items()
+        for link, labels in (_own(n, _PLACED_KEY) or {}).items()
     }
 
 
@@ -286,7 +304,21 @@ def causes(n) -> list[str]:
 
 def result_notes(n) -> list[str]:
     """What a result must say about planned stops that its plan does not hold (``apply``)."""
-    return [str(x) for x in n.meta.get(NOT_PLACED_KEY) or ()]
+    lines = n.meta.get(NOT_PLACED_KEY)
+    if lines is None:
+        return []
+    # Anything ``apply`` cannot have written still says "not placed", so that no goal reads as reached.
+    if (
+        isinstance(lines, list)
+        and 0 < len(lines) <= _LINES_MAX
+        and all(isinstance(x, str) and len(x) <= _LINE_MAX for x in lines)
+    ):
+        try:
+            "".join(lines).encode("utf-8")
+            return list(lines)
+        except UnicodeEncodeError:
+            pass
+    return [UNREADABLE]
 
 
 def status_rows(n, snapshots) -> None:
