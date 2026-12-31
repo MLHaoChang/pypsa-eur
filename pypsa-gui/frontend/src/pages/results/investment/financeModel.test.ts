@@ -431,6 +431,17 @@ describe('campus wording', () => {
 
 
 describe('project finance flags in plain words', () => {
+  it('names the losses of the comparison site', () => {
+    expect(projectFlagWords([
+      'counterfactual_includes_losses:2030:1234.56', 'counterfactual_includes_losses:2035:12.34',
+      'counterfactual_not_established:lossy_poc', 'counterfactual_not_established:conversion_load_unknown',
+    ])).toEqual([
+      `In 2030 the comparison site also buys ${(1235).toLocaleString()} MWh that is lost between the meter and the load.`,
+      `In 2035 the comparison site also buys ${(12.34).toLocaleString()} MWh that is lost between the meter and the load.`,
+      "The comparison site is not established: its connection loses energy in a way the comparison can't follow.",
+      'The comparison site is not established: conversion load unknown.',
+    ])
+  })
   it('explains the excluded load, annualisation, degradation and money basis with their values', () => {
     expect(projectFlagWords([
       'load_shed_excluded:12.5', 'template_annualised:52',
