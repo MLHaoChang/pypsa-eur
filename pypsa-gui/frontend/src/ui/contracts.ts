@@ -386,10 +386,12 @@ export interface Column<Row> {
   value: (row: Row) => Cell
   /** How it is shown; absent = the value as text. A null value is shown as "not calculated". */
   show?: (row: Row) => ReactNode
-  /** Read out beside "–" for a missing cell; absent or undefined leaves just the missing value. */
+  /** Why a cell is missing: visible beside "–" or on hover and focus, and read out. Absent or undefined leaves just the missing value. */
   missingReason?: (row: Row) => string | undefined
   align?: 'start' | 'end'
   sortable?: boolean
+  /** The label in the table head is a link that calls this, such as a year that opens its stage. Sorting keeps its own button. */
+  onOpen?: () => void
   /** The stage or scenario in view: a tinted column. */
   current?: boolean
   /** Editable when given. False or a reason closes a single cell. */
@@ -409,12 +411,17 @@ export interface CellEdit {
 
 export type SortBy = { columnId: string; down: boolean } | null
 
+/** total: bold. different: tinted, and the row says "different" in words. */
+export type RowKind = 'total' | 'different'
+
 export interface DataTableProps<Row> {
   /** Names the table for a screen reader. */
   label: string
   columns: readonly Column<Row>[]
   rows: readonly Row[]
   rowId: (row: Row) => string
+  /** Absent or undefined = a plain row. */
+  rowKind?: (row: Row) => RowKind | undefined
   /** Absent = the table sorts by itself. */
   sort?: { by: SortBy; onSort: (by: SortBy) => void }
   select?: { ids: readonly string[]; onSelect: (ids: string[]) => void; several?: boolean }
@@ -432,7 +439,9 @@ export interface DataTableProps<Row> {
   empty: EmptyProps
   /** Explains why the list could not be read and takes precedence over empty; absent leaves empty in use. */
   error?: string
-  /** Shows Out of date and reads the reason with the title; absent omits the status. Figures stay visible. */
+  /** Shows "Try again" beside `error`; without `error` it does nothing. */
+  onRetry?: () => void
+  /** Shows Out of date with this reason, visible to everyone and read out with the title; absent omits the status. Figures stay visible. */
   outOfDate?: string
 }
 
@@ -489,7 +498,7 @@ export interface GoalBarProps {
   }
   /** Lets the bar flag figures that contradict the caller's verdict; absent omits that notice. */
   better?: 'higher' | 'lower'
-  /** Shows Out of date and reads the reason with the title without pass colour; absent keeps verdict styling. */
+  /** Shows Out of date with this reason, visible to everyone and read out with the title, without pass colour; absent keeps verdict styling. */
   outOfDate?: string
 }
 
@@ -532,7 +541,9 @@ export interface ChartFrameProps {
   controls?: ReactNode
   /** Explains why the chart could not be read and takes precedence over empty; absent leaves empty in use. */
   error?: string
-  /** Shows Out of date and reads the reason with the title; absent omits the status. Figures stay visible. */
+  /** Shows "Try again" beside `error`; without `error` it does nothing. */
+  onRetry?: () => void
+  /** Shows Out of date with this reason, visible to everyone and read out with the title; absent omits the status. Figures stay visible. */
   outOfDate?: string
 }
 
@@ -579,6 +590,12 @@ export interface ValueOverYearsProps {
   table: { open: boolean; onToggle: () => void }
   loading?: boolean
   empty: string
+  /** Explains why the values could not be read and takes precedence over empty; absent leaves empty in use. */
+  error?: string
+  /** Shows "Try again" beside `error`; without `error` it does nothing. */
+  onRetry?: () => void
+  /** Shows Out of date with this reason, visible to everyone and read out with the title; absent omits the status. Figures stay visible. */
+  outOfDate?: string
 }
 
 export type SeriesView = 'year' | 'week' | 'day' | 'sorted'
@@ -610,11 +627,15 @@ export interface SeriesOverTimeProps {
   marks?: readonly { value: number; label: string }[]
   loading?: boolean
   empty: string
+  /** Explains why the values could not be read and takes precedence over empty; absent leaves empty in use. */
+  error?: string
+  /** Shows "Try again" beside `error`; without `error` it does nothing. */
+  onRetry?: () => void
   /** Shows the sum with this unit; absent omits the sum. */
   sumUnit?: string
   /** Draws a line or steps; absent draws a line. */
   form?: 'line' | 'steps'
-  /** Shows Out of date and reads the reason with the title; absent omits the status. Figures stay visible. */
+  /** Shows Out of date with this reason, visible to everyone and read out with the title; absent omits the status. Figures stay visible. */
   outOfDate?: string
 }
 
