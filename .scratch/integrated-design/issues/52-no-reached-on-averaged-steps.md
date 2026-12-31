@@ -15,7 +15,7 @@ A project may calculate in steps of 3 h, 6 h or a day while its uploaded load is
 
 ## Wanted
 
-1. When a series the reliability figure reads was averaged, "reached" becomes "not decided". The reason names the step and the highest load, averaged and uploaded, in MW. The test for "was averaged" is the one from the time-step PR, never a second one.
+1. When a series the reliability figure reads was averaged, "reached" becomes "not decided". The reason names the step and the highest load, averaged and uploaded, in MW. The test for "was averaged" is the one from the time-step PR, never a second one. For loads it is `services.user_timeseries.averaged_load_peaks(n)`: (highest averaged MW, highest uploaded MW) or None. It speaks of loads only. An averaged availability (solar, wind, `p_max_pu`) hides the calm hours in the same direction, so it counts too: extend that function's module for it, with the lowest value of the step and of the upload, and test a site where only the availability was averaged.
 2. "Not reached" stays: a goal missed on the better-looking figures is missed on the hourly ones too.
 3. The hours without supply before and after stay visible, with the note beside them, also on the Run page, in Results, in the report and in what the assistant reads.
 4. The check before the run says it as well, so that nobody waits hours for "not decided". It doesn't block the run. The next step it names: calculate in hourly steps.
