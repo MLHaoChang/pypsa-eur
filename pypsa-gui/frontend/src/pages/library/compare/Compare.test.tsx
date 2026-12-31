@@ -1,0 +1,117 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { shelvesApi, type Entry, type Shelves } from '../api'
+import { useLibraryStore } from '../libraryStore'
+import type { YearSeries } from '../years/api'
+import { Compare } from './Compare'
+
+const a = 'pack:example-one'
+const b = 'pack:example-two'
+const example = (id: string, name: string, moneyYear: number): Entry => ({
+  id, name, kind: 'Transformer', figures: [
+    { label: 'Lifetime', unit: 'years', value: 0, money_year: null, pack_key: `${id}.investment.lifetime`,
+      source: 'Example service record', source_year: 2024, assumed: id === a },
+    { label: 'Overnight cost', unit: 'EUR/MW', value: 255, money_year: moneyYear,
+      pack_key: `${id}.investment.overnight`, source: 'Example price source', source_year: 2022 },
+  ],
+  shelf: 'equipment', mark: 'sourced', size: null, voltages_kv: [], source: 'Example entry source',
+  source_year: 2023, origin_version: 'example', missing: [], assumed_because: [],
+  pack_technology: null, country: null, unreadable: false,
+})
+const entries = [example(a, 'Example One', 2024), example(b, 'Example Two', 2025),
+  { ...example('type:unreadable', 'Example unreadable', 2025), unreadable: true }]
+const shelves: Shelves = {
+  entries, unreadable: 1,
+  counts: Object.fromEntries(['equipment', 'prices', 'series', 'rules'].map(shelf =>
+    [shelf, { total: 0, sourced: 0, assumed: 0, yours: 0, missing: 0 }])) as Shelves['counts'],
+}
+
+function cost(entry: string, values: [number, number]): YearSeries {
+  return {
+    id: entry, label: 'Investment', quantity: 'investment', unit: 'EUR/MWh', money_year: 2025,
+    source: 'Example central cost', source_year: 2024, country: null, group: 'studies',
+    licence: null, notes: [],
+    points: values.map((value, i) => ({ year: 2030 + i * 10, value, kind: i === 0 ? 'assumed' : 'published' })),
+  }
+}
+
+function mount(ids: string[], options: Partial<React.ComponentProps<typeof Compare>> = {}) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const onOpenEntry = vi.fn()
+  const onBack = vi.fn()
+  const readYears = vi.fn(async (id: string) => ({
+    entry_id: id, series: [cost(id, id === a ? [0.21, 0.16] : [0.235, 0.145])], left_out: [],
+  }))
+  render(<QueryClientProvider client={queryClient}>
+    <Compare scope="test-org" ids={ids} onOpenEntry={onOpenEntry} onBack={onBack} readYears={readYears} {...options} />
+  </QueryClientProvider>)
+  return { onOpenEntry, onBack, readYears, user: userEvent.setup() }
+}
+
+beforeEach(() => {
+  useLibraryStore.getState().clear()
+  vi.spyOn(shelvesApi, 'read').mockResolvedValue(shelves)
+})
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+it('renders the chart, money years and keyboard-reachable figure source', async () => {
+  const { onOpenEntry, readYears, user } = mount([a, b])
+  expect(await screen.findByText('From 2037 Example Two costs less per MWh.')).toBeTruthy()
+  expect(screen.getByText('2030: 0.21 EUR/MWh (Assumed)')).toBeTruthy()
+  const table = screen.getByRole('table', { name: 'Compare figures' })
+  const overnight = within(table).getByRole('row', { name: /Overnight cost/ })
+  expect(within(overnight).getByText('Not comparable')).toBeTruthy()
+  expect(within(overnight).getByText('Prices of 2024')).toBeTruthy()
+  expect(within(overnight).getByText('Prices of 2025')).toBeTruthy()
+  const source = within(overnight).getByLabelText('Source for Example One')
+  source.focus()
+  expect(document.activeElement).toBe(source)
+  await user.keyboard('{Enter}')
+  expect(within(overnight).getAllByText('Example price source · 2022')).toHaveLength(2)
+  expect(within(table).getAllByText('0 years')).toHaveLength(2)
+  expect(within(table).getByText('Assumed')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Example Two' }))
+  expect(onOpenEntry).toHaveBeenCalledWith(b)
+  expect(readYears).toHaveBeenCalledWith(a, expect.any(AbortSignal))
+})
+
+it('deduplicates, keeps unknown and unreadable columns, and caps at four distinct selections', async () => {
+  mount([a, a, 'unknown-a', 'type:unreadable', b, 'unknown-b'])
+  const table = await screen.findByRole('table', { name: 'Compare figures' })
+  expect(within(table).getAllByRole('columnheader')).toHaveLength(5)
+  expect(screen.getByText('Showing the first four entries.')).toBeTruthy()
+  expect(within(table).getByRole('columnheader', { name: /Unknown entry/ })).toBeTruthy()
+  expect(within(table).getByText('This entry could not be read.')).toBeTruthy()
+})
+
+it('updates the shared selection on removal and offers a way back with one left', async () => {
+  useLibraryStore.getState().select('test-org', [], [a, b])
+  const { onBack, user } = mount([a, b])
+  await user.click(await screen.findByRole('button', { name: 'Remove Example Two' }))
+  expect(useLibraryStore.getState().compared).toEqual([a])
+  expect(screen.getByText('Choose a second entry.')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Back to the library' }))
+  expect(onBack).toHaveBeenCalledTimes(1)
+})
+
+it.each(['money year', 'capacity basis'] as const)(
+  'omits series with a different %s and leaves the source table available', async difference => {
+    const readYears = vi.fn(async (id: string) => ({
+      entry_id: id, series: [{
+        ...cost(id, [12, 13]),
+        money_year: id === a && difference === 'money year' ? 2024 : 2025,
+        capacity_basis: id === a && difference === 'capacity basis' ? 'input_electric' : 'output_electric',
+      }],
+      left_out: [],
+    }))
+    mount([a, b], { readYears })
+    expect(await screen.findByText('There are no comparable price series.')).toBeTruthy()
+    expect(screen.queryByText(/costs less/)).toBeNull()
+    expect(screen.getByRole('table', { name: 'Compare figures' })).toBeTruthy()
+  })
