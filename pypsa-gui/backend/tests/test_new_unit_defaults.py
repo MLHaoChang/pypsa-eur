@@ -849,3 +849,27 @@ def test_a_unit_the_csv_reader_renames_is_filled_too(tmp_path):
         n.import_from_csv_folder(folder)
         said = new_unit_fill.fill(n, new_unit_fill.empty_cells_csv(folder))
         assert list(n.storage_units["max_hours"]) == [4.0] * len(written), said
+
+
+def test_the_library_is_asked_once_for_units_alike(monkeypatch):
+    """A file may hold many thousand units of one carrier."""
+    import pypsa
+
+    from services import new_unit_fill
+    from services.asset_schema import new_unit_defaults
+
+    n = pypsa.Network()
+    n.add("Bus", "bus")
+    n.add("StorageUnit", ["a", "b", "c"], bus="bus", carrier="battery")
+    asked = []
+    real = new_unit_defaults.library_stamps
+    monkeypatch.setattr(
+        new_unit_defaults,
+        "library_stamps",
+        lambda *args: asked.append(args) or real(*args),
+    )
+    cells = new_unit_fill.EmptyCells()
+    cells.by_unit = {name: ["max_hours"] for name in ("a", "b", "c")}
+    new_unit_fill.fill(n, cells)
+    assert len(asked) == 1
+    assert list(n.storage_units.max_hours) == [4.0, 4.0, 4.0]

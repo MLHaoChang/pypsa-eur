@@ -177,6 +177,8 @@ def fill(n, cells: EmptyCells) -> list[str]:
     done: set[str] = set()
     #: carrier -> (battery, its values): read once for each, a file may hold many thousand units
     kinds: dict[Any, tuple[bool, dict[str, Any]]] = {}
+    #: (carrier, the values written) -> the library stamps: the library is asked once for each
+    stamps: dict[tuple, dict[str, str]] = {}
     #: (column, value) -> the rows that get it: a column is written at once
     cells_to_write: dict[tuple[str, Any], list[int]] = {}
     #: (battery, the values written) -> the units that got them
@@ -200,7 +202,10 @@ def fill(n, cells: EmptyCells) -> list[str]:
             if col in frame.columns:
                 written[col] = values[col]
                 cells_to_write.setdefault((col, values[col]), []).append(row)
-        for col, source in new_unit_defaults.library_stamps(carrier, written).items():
+        key = (carrier, tuple(written.items()))
+        if key not in stamps:
+            stamps[key] = new_unit_defaults.library_stamps(carrier, written)
+        for col, source in stamps[key].items():
             provenance.record(
                 n, "StorageUnit", name, col, status="default", source=source
             )
