@@ -11,14 +11,14 @@ Successor of KKejDsvN. Order: slice 2, slice 1, the losses (DC-LOSSES-1), #3447,
 | #3447 | @0782fc2b4e | waits for the merge lead's word on #3560's new head; then join once and renew GK app, second pass app, Security |
 | Issue 53 | `claude/loops-judge-every-stage` @f20f38bccb (tests only) | waits until #3317 has taken in master; GK A2's conditions are in `KKejDsvN.md` |
 
-## State 31 December 19:55Z (newer than everything below)
+## State 31 December 21:10Z (newer than everything below)
 
 On "STOP 97": push, note, end the turn. No new package.
 
-- **#3392**: the pull request has @43721bc5 (UX OK, GK GridSpine OK, **Security NOT OK**: the search for how high a rating holds needs a stop, one shared search and a limit). Fixed with tests at `claude/rating-names-assumed-fault-level-wip` @f2e70822; the module's tests, the switch study and the run pin pass there; backend files, mutants and prepush are running. Then push to `claude/rating-names-assumed-fault-level`, add the result to the text, ask Security (the fix commit only), GK GridSpine, UX and second pass SP18 for this head.
-- **Repair of the unsupplied board**: `claude/island-unsupplied-board-wip` @1d7ff970, mutants 3 of 3 killed; tests/gridspine 80 % through without a failure, prepush follows. Then its pull request (`lands-in-batch`, GK GridSpine and second pass).
+- **#3392** @5e44267e, pushed 21:05Z: stop, one shared search, limit of 400 calculations, six tests the second pass asked for. Reviews asked: Security, GK GridSpine, second pass 18, UX. Then premerge and "ready for batch".
+- **#3740** @1d7ff970 (repair of the unsupplied board), opened 21:05Z, `lands-in-batch`; all of tests/gridspine and prepush passed. Reviews asked: GK GridSpine, second pass 18. Then number and sha to the merge lead (first batch after 93).
 - **#3680**: `claude/unit-trip-every-source-wip` @b3f10a3c; one test of #3383 got a larger engine, since the battery's trip failed every hour of its small plant (assertions unchanged). tests/gridspine and prepush running. Then push, text, out of draft, reviews: GK GridSpine, GK A2, second pass, UX.
-- **#3692**: new head @dcc9005e (20:05Z), asked by the merge lead: one yearly factor for the losses note, so the hourly audit passes on master. Renewals asked of Finance, GK, second pass, Security, UX. Goes into the batch after next; #3560 joins it after that. Push nothing more.
+- **#3692** @dcc9005e: all five OKs, merge lead told. Batch after next; #3560 joins it after that. Push nothing more.
 - Unchanged: #3408, #3296 (wait for #3635's head), #3661 (push nothing), template values, #3336, #3455.
 
 ## State 31 December 19:05Z
