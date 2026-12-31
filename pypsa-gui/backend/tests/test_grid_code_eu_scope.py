@@ -9,4 +9,7 @@ def test_the_reactive_range_row_carries_the_scope_of_the_dcc(tmp_path):
     source = _rows(G.grid_readiness(d, n, PROFILE))["reactive_range"]["source"]
     assert "DCC Art. 15(1)(a)" in source
     assert "binds new sites connected to the transmission system (Art. 3(1))" in source
-    assert "on a distribution grid the value is indicative and the national rule decides" in source
+    assert (
+        "on a distribution grid the value is indicative and the national rule decides"
+        in source
+    )
