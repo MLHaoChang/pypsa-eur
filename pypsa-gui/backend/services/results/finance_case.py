@@ -1095,8 +1095,12 @@ def _site_generation(n, parsed, result_df, mask) -> float | None:
 # ── C13: the counterfactual ──────────────────────────────────────────────────
 
 _LOSSY_POC = "counterfactual_not_established:lossy_poc"
-_SITE_TODAY_WAY_OUT = ("; enter the equipment the site already has with an overnight cost of 0 and in the owner's name: "
-                       "the case then solves the site as it stands today and needs no such rule")
+_SITE_TODAY_WAY_OUT = (". To get a case, enter the equipment the site already has, with an overnight cost of 0 and the "
+                       "same owner. The app then compares with the site as it stands today.")
+_NOT_BY_HOUR = "and the app does not calculate the site without the investment hour by hour"
+#: Buses with a second way of other losses that are searched one by one; with more, each counts as unknown. The search
+#: runs under the network lock.
+_MAX_WAY_SEARCHES = 200
 
 
 def _efficiency_from_meter(n, parsed, owned, load: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
@@ -1137,6 +1141,9 @@ def _efficiency_in_period(n, parsed, owned, load, period, at) -> dict[str, np.nd
     def same(a, b):
         return a is not None and bool(np.allclose(a, b, rtol=0.0, atol=1e-12))
 
+    def a_share(eff):
+        return bool(np.all((eff > 0.0) & np.isfinite(eff)))
+
     members = [m for m in _lp.import_links(parsed) if m in links.index and size("Link", m) > _EPS_MW]
     # An import Link the owner builds is not there without the investment; an uncosted one is the connection.
     built = {m for m in members if ("Link", m) in owned} - set(_uncosted_meter_links(n, parsed, owned))
@@ -1145,9 +1152,9 @@ def _efficiency_in_period(n, parsed, owned, load, period, at) -> dict[str, np.nd
     if built == set(members) and not all(same(e, one) for e in imports):
         raise FinanceRefused(_LOSSY_POC, "only an import link the owner builds, one that loses energy, leads to the "
                              "site: without the owner's assets it has no supply" + _SITE_TODAY_WAY_OUT)
-    if not all(same(e, imports[0]) for e in imports) or not np.all(imports[0] > 0.0):
+    if not all(same(e, imports[0]) for e in imports) or not a_share(imports[0]):
         raise FinanceRefused(_LOSSY_POC, "the import links lose different shares of what they carry: how the "
-                             "import splits between them is not known without a solve" + _SITE_TODAY_WAY_OUT)
+                             f"import splits between them is not known, {_NOT_BY_HOUR}" + _SITE_TODAY_WAY_OUT)
 
     electric = _lp._electric_bus_test(n, parsed)
     meter = set(_lp.import_links(parsed)) | ({parsed.export_link} if parsed.export_link else set())
@@ -1166,7 +1173,7 @@ def _efficiency_in_period(n, parsed, owned, load, period, at) -> dict[str, np.nd
         eff: np.ndarray | None = series("efficiency", name)
         back = -series("p_min_pu", name)
         both = bool(np.any(back > 0.0))
-        if not same(eff, one) and (both or not np.all(eff > 0.0)):
+        if not same(eff, one) and (both or not a_share(eff)):
             eff = None
         mw, mine = size("Link", name), ("Link", str(name)) in owned
         kind = (eff, mine, electric(a) and electric(b))
@@ -1175,13 +1182,19 @@ def _efficiency_in_period(n, parsed, owned, load, period, at) -> dict[str, np.nd
                   if electric(c)]
     edges = [e for e in edges if np.any(e[5] > _EPS_MW)]
 
-    def reach(among, starts, closed=frozenset()) -> set[str]:
+    def leaving(among) -> dict[str, list]:
+        out: dict[str, list] = {}
+        for e in among:
+            out.setdefault(e[0], []).append(e)
+        return out
+
+    def reach(among: dict[str, list], starts, closed=frozenset()) -> set[str]:
         seen, todo = set(), [b for b in starts if b not in closed]
         while todo:
             bus = todo.pop()
             if bus not in seen:
                 seen.add(bus)
-                todo += [e[1] for e in among if e[0] == bus and e[1] not in closed]
+                todo += [e[1] for e in among.get(bus, ()) if e[1] not in closed]
         return seen
 
     starts = [str(n.links.at[m, "bus1"]) for m in there]
@@ -1189,13 +1202,13 @@ def _efficiency_in_period(n, parsed, owned, load, period, at) -> dict[str, np.nd
     def ways(among) -> tuple[dict[str, np.ndarray | None], set[str]]:
         """The share that arrives at each bus `among` reaches, and the buses where it depends on the flow."""
         free = [e for e in among if same(e[2], one)]
-        clean = reach(free, starts)
+        clean, by_bus = reach(leaving(free), starts), leaving(among)
         share: dict[str, np.ndarray | None] = dict.fromkeys(clean, one)
         todo = list(clean)
         while todo:
             bus = todo.pop()
-            for a, b, eff, *_ in among:
-                if a == bus and b not in share:
+            for a, b, eff, *_ in by_bus.get(bus, ()):
+                if b not in share:
                     share[b] = None if eff is None or share[a] is None else share[a] * eff
                     todo.append(b)
         # The loss-free ways that carry the whole load, metered: behind a narrower one a lossy way may run beside it.
@@ -1203,16 +1216,19 @@ def _efficiency_in_period(n, parsed, owned, load, period, at) -> dict[str, np.nd
         width: dict[tuple[str, str], np.ndarray] = {}
         for a, b, _eff, _mine, _el, mw in free:
             width[a, b] = width.get((a, b), 0.0) + mw
-        wide = reach([e for e in free if np.all(width[e[0], e[1]] >= need - _EPS_MW)], starts)
+        wide = reach(leaving(e for e in free if np.all(width[e[0], e[1]] >= need - _EPS_MW)), starts)
         # A bus with a second way (one that does not pass the bus itself) of other losses, and all behind it.
-        unsure = {b for a, b, eff, *_ in among if a in share and b not in wide
-                  and (eff is None or share[a] is None or not same(share[b], share[a] * eff))
-                  and a in reach(among, starts, {b})}
-        return share, reach(among, unsure, wide)
+        second: dict[str, set[str]] = {}
+        for a, b, eff, *_ in among:
+            if a in share and b not in wide and (eff is None or share[a] is None or not same(share[b], share[a] * eff)):
+                second.setdefault(b, set()).add(a)
+        unsure = {b for b, froms in second.items()
+                  if len(second) > _MAX_WAY_SEARCHES or froms & reach(by_bus, starts, {b})}
+        return share, reach(by_bus, unsure, wide)
 
     share, unsure = ways([e for e in edges if not e[3] and e[4]])
-    unowned = reach([e for e in edges if not e[3]], starts)
-    anyway = reach(edges, starts)
+    unowned = reach(leaving(e for e in edges if not e[3]), starts)
+    anyway = reach(leaving(edges), starts)
     with_free, unsure_free = ways([e for e in edges if same(e[2], one) or (not e[3] and e[4])])
     out: dict[str, np.ndarray] = {}
     for b in sorted(load):
@@ -1221,10 +1237,10 @@ def _efficiency_in_period(n, parsed, owned, load, period, at) -> dict[str, np.nd
         else:
             way, depends = share.get(b, one), b in unsure or (b not in share and b in unowned)
         if depends or way is None:
-            raise FinanceRefused(_LOSSY_POC, f"what is lost between the meter and {b} depends on the way the power "
-                                 "takes, which is not known without a solve" + _SITE_TODAY_WAY_OUT)
+            raise FinanceRefused(_LOSSY_POC, f"what is lost between the meter and “{b}” depends on the way the "
+                                 f"power takes, {_NOT_BY_HOUR}" + _SITE_TODAY_WAY_OUT)
         if b not in share and b not in with_free and b in anyway:
-            raise FinanceRefused(_LOSSY_POC, f"only a link of the owner that loses energy leads to {b}: the site "
+            raise FinanceRefused(_LOSSY_POC, f"only a link of the owner that loses energy leads to “{b}”: the site "
                                  "without the owner's assets has no way to supply it" + _SITE_TODAY_WAY_OUT)
         out[b] = imports[0] * way
     return out
@@ -1232,10 +1248,11 @@ def _efficiency_in_period(n, parsed, owned, load, period, at) -> dict[str, np.nd
 
 def _further_outputs(n, link) -> list[str]:
     """The buses beyond ``bus1`` that a Link delivers to (an input has a negative efficiency)."""
-    ports = [c[3:] for c in n.links.columns if c.startswith("bus") and c[3:].isdigit() and int(c[3:]) > 1]
-    return [str(n.links.at[link, f"bus{k}"]) for k in ports
-            if str(n.links.at[link, f"bus{k}"]).strip() not in ("", "nan") and np.any(
-                _series(n, "links_t", f"efficiency{k}", link, n.links.at[link, f"efficiency{k}"]) > 0.0)]
+    row = n.links.loc[link]
+    ports = [c[3:] for c in n.links.columns if re.fullmatch("bus[0-9]+", c) and int(c[3:]) > 1]
+    return [str(row[f"bus{k}"]) for k in ports
+            if str(row[f"bus{k}"]).strip() not in ("", "nan")
+            and np.any(_series(n, "links_t", f"efficiency{k}", link, row.get(f"efficiency{k}", 0.0)) > 0.0)]
 
 
 def _loses_on_the_way(n, commercial) -> bool:
