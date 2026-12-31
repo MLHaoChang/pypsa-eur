@@ -749,16 +749,18 @@ def _inner_uc(n, uc_kwargs: dict, relaxed: bool) -> tuple[dict, str]:
     return uc_kwargs, UC_LINEARISED if uc_kwargs.get("linearized_unit_commitment") else UC_BINARY
 
 
-def _solve_real_starts(n, cfg, solver_options, kw: dict, solver_name: str, info: dict,
+def _solve_real_starts(n, cfg, solver_options, kw: dict, solver_name: str, info: dict, planned: dict,
                        relaxed_why: str | None = None) -> tuple[str, str]:
     """A round with process units: planned with real starts and stops, as the project's own solve is
     (`real_starts.solve_plan_of`; E1-30, part 2). How it was made goes on `info`. With ``relaxed_why`` the relaxed
     plan alone: a search in a ring found no plan with real starts, for that reason."""
     from services import solver_service as ss
-    from services.solver import real_starts
+    from services.solver import process_uc, real_starts
 
     extra = dict(solver_options or {})
-    opts, _proc = ss.plan_uc(n, cfg, dict(extra.pop("solver_options", None) or {}), solver_name=solver_name)
+    extra.pop("solver_options", None)
+    # ``planned``: the round's solver options (`solver_service.plan_uc`). Each solve gets what the run has left now.
+    opts = process_uc.options_for_next_trial(n, cfg, planned, solver_name)
 
     def solve(process_kwargs, options):
         with ss.full_solve_uc(n, cfg, process_kwargs) as uc_kwargs:
@@ -896,16 +898,21 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
             from services.solver import real_starts
 
             # As in `run_simulation`: the search compares its solves by cost, so none of them falls back by itself.
+            from services import solver_service as ss
+
             in_ring = bool(built_rings.candidates(n, n.snapshots))
+            # Once for the round, which is one of the study's solves however often a search solves.
+            planned, _proc = ss.plan_uc(
+                n, cfg, dict((solver_options or {}).get("solver_options") or {}), solver_name=solver_name)
             real_only = real_starts.searches_for_real_starts_only(n, cfg) if in_ring else None
             status, condition = size(
-                lambda: _solve_real_starts(n, real_only or cfg, solver_options, kw, solver_name, info))
+                lambda: _solve_real_starts(n, real_only or cfg, solver_options, kw, solver_name, info, planned))
             if real_only is not None and status not in ("ok", "optimal", "aborted"):
                 logger.info("sizing loop: no size of the lines in the ring has a plan with real starts (%s); "
                             "searching once more without them", condition)
                 why = str((info.get("plan") or {}).get("why") or condition)
                 status, condition = size(
-                    lambda: _solve_real_starts(n, cfg, solver_options, kw, solver_name, info, relaxed_why=why))
+                    lambda: _solve_real_starts(n, cfg, solver_options, kw, solver_name, info, planned, relaxed_why=why))
         else:
             with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                           relaxed=speed) as (uc_kw, info["uc"]):

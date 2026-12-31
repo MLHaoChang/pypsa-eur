@@ -94,3 +94,30 @@ def test_the_long_window_is_planned_to_a_tenth_of_a_percent(process_uc, gap):
     n.meta["time_base"] = PU.WINDOW_TIME_BASE
     assert PU.plan_gap(n, SolverConfig(process_uc=process_uc)) == gap
     assert PU.plan_time_limit(n, SolverConfig()) == 3600
+
+
+def test_each_solve_of_a_search_gets_what_the_run_has_left(monkeypatch):
+    """GK A on #3416, ask 4: with the first solve's limit for every solve of a search in a ring, a site with four lines
+    to size ended after 25 hours."""
+    from services.solver import process_uc as PU
+    from services.solver import run_deadline
+    from services.solver_service import SolverConfig
+    from tests.test_process_uc_solve_path import _process_net
+
+    now = [0.0]
+    monkeypatch.setattr(run_deadline, "_now", lambda: now[0])
+    n, cfg, day = _process_net(), SolverConfig(), 24 * 3600.0
+    with run_deadline.one_run(day):
+        first = PU.next_time_limit(n, cfg)
+        assert first == PU.REAL_STARTS_LIMIT_S
+        options, solves = {"time_limit": first, "mip_rel_gap": 1e-4}, 0
+        while run_deadline.left() > 0:
+            limit = PU.options_for_next_trial(n, cfg, options)["time_limit"]
+            assert limit <= max(PU._LEAST_S, run_deadline.left() / 2)
+            now[0] += 1.5 * limit  # a plan can take two on/off solves; here the second ends early
+            solves += 1
+        assert solves > 16 and now[0] <= day + 2 * PU._LEAST_S
+        # The user's own limit stays, and options without a limit stay as they are.
+        own = SolverConfig(mip_time_limit_s=3600)
+        assert PU.options_for_next_trial(n, own, {"time_limit": 3600.0}) == {"time_limit": 3600.0}
+        assert PU.options_for_next_trial(n, cfg, {"mip_rel_gap": 1e-4}) == {"mip_rel_gap": 1e-4}

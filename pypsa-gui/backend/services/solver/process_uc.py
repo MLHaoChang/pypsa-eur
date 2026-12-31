@@ -309,6 +309,26 @@ def next_time_limit(n, cfg) -> float:
     return max(_LEAST_S, min(limit, share))
 
 
+def trial_time_limit(n, cfg, limit: float) -> float:
+    """The limit of one more on/off solve of a search that took `next_time_limit` once (lines sized in a ring):
+    ``limit``, but where the app chose it at most half of what the run has left now, as a plan can take two on/off
+    solves. The whole search is one solve of its study, so this counts as none."""
+    if not limit or limit == float(getattr(cfg, "mip_time_limit_s", 0) or 0):
+        return limit  # none needed, or the user's own
+    return max(_LEAST_S, min(limit, run_deadline.left() / 2))
+
+
+def options_for_next_trial(n, cfg, options: dict, solver_name: str | None = None) -> dict:
+    """``options`` for the solve of a search that starts now: its time limit by `trial_time_limit`."""
+    from services.solver.assumptions import _MIP_KEYS_BY_SOLVER
+
+    _gap_key, time_key = _MIP_KEYS_BY_SOLVER.get(str(solver_name or cfg.solver_name).lower(), (None, None))
+    limit = options.get(time_key) if time_key else None
+    if not limit:
+        return options
+    return {**options, time_key: trial_time_limit(n, cfg, float(limit))}
+
+
 def may_fall_back(n, cfg) -> bool:
     """Whether a plan that finds no real starts may solve the relaxed method: for its sizes, and under ``auto``
     also as the plan. Never where that would relax a unit that is no process unit."""

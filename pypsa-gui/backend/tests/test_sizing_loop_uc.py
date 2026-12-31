@@ -573,20 +573,28 @@ def test_in_a_ring_a_round_asks_for_real_starts_and_falls_back_only_as_a_whole(m
     n.links["eh_process"] = n.links.index == "elec"
     asked, real = [], slr._solve_real_starts
 
-    def no_real_starts(n, cfg, options, kw, solver, info, relaxed_why=None):
+    def no_real_starts(n, cfg, options, kw, solver, info, planned, relaxed_why=None):
         if relaxed_why is not None:
-            return real(n, cfg, options, kw, solver, info, relaxed_why=relaxed_why)
+            return real(n, cfg, options, kw, solver, info, planned, relaxed_why=relaxed_why)
         asked.append(cfg.process_uc)
         info["plan"] = {"method": "real_starts", "why": "infeasible", "gap": None}
         return "warning", "infeasible"
 
     monkeypatch.setattr(slr, "_solve_real_starts", no_real_starts)
+    from services import solver_service as ss
+    from services.solver import process_uc
+
+    rounds, plan_uc = [], ss.plan_uc
+    monkeypatch.setattr(ss, "plan_uc", lambda *a, **k: rounds.append(1) or plan_uc(*a, **k))
     first, found = iter([ring]), slr.built_rings.candidates
     # Only the loop's own question whether lines are sized in a ring: the search itself then solves once.
     monkeypatch.setattr(
         slr.built_rings, "candidates", lambda *a, **k: ["a line"] if next(first, False) else found(*a, **k)
     )
-    res = slr.solve_once(n, _config(), _inputs(), {"cuts": {}, "frozen": {}}, reduce=False)
+    with process_uc.one_study(5):
+        res = slr.solve_once(n, _config(), _inputs(), {"cuts": {}, "frozen": {}}, reduce=False)
+        # Ask 4: both searches together are one of the study's solves.
+        assert len(rounds) == 1 and process_uc._STUDY.get().solves_left == 4
     if not ring:  # a single solve falls back by itself, inside `real_starts.solve_plan`
         assert asked == ["auto"] and res["status"] != "ok"
         return

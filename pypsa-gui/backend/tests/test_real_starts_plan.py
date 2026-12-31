@@ -512,13 +512,18 @@ def _ring(n):
 
 @pytest.mark.live_solve
 def test_in_a_ring_a_plan_without_real_starts_does_not_win_over_one_with_them(
-    reset_backend,
+    reset_backend, monkeypatch
 ):
     """Without the line the unit can't reach its minimum load of 4 MW: that trial has no plan with real starts, and
     its relaxed plan, which looks cheaper, is no rival of the trial that builds the line."""
     n = _ring(_process_net(load=1.0))
     n.remove("Generator", "__lost_NH3")
+    limits, plain = [], PU.options_for_next_trial
+    monkeypatch.setattr(
+        PU, "options_for_next_trial", lambda *a, **k: limits.append(1) or plain(*a, **k)
+    )
     n, (status, condition), _, lines = _run(n)
+    assert len(limits) >= 2  # ask 4: every solve of the search takes its limit from the time that is left
     rec = _record(n)
     assert (status, condition) == ("ok", "optimal"), lines[-5:]
     assert rec["process_uc_mode"] == "binary"

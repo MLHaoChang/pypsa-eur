@@ -1674,10 +1674,17 @@ def run_simulation(
                                         got = _ramp_limits.broken_is_a_failure(network, *got, phase)
                                     return *got, uc_kwargs
 
+                            def _options_now() -> dict:
+                                # A search solves many times: each solve gets what the run has left, not the limit
+                                # that was right before the first.
+                                if not _in_ring:
+                                    return merged_solver_options
+                                return _process_uc.options_for_next_trial(network, config, merged_solver_options)
+
                             def _plan(cfg) -> tuple[str, str]:
                                 nonlocal _real_plan
                                 _real_plan = _real_starts.solve_plan_of(
-                                    network, cfg, _attempt, options=merged_solver_options, phase=phase)
+                                    network, cfg, _attempt, options=_options_now(), phase=phase)
                                 # The search in a ring takes "optimal" as proven to the solver's own gap.
                                 if _in_ring and _real_plan.status == "ok" and _real_plan.why:
                                     return "ok", "time_limit"
@@ -1686,7 +1693,7 @@ def run_simulation(
                             def _relaxed_plan(why) -> tuple[str, str]:
                                 nonlocal _real_plan
                                 _real_plan = _real_starts.relaxed_plan_of(
-                                    network, config, _attempt, options=merged_solver_options, why=why)
+                                    network, config, _attempt, options=_options_now(), why=why)
                                 return _real_plan.status, _real_plan.condition
 
                             def _search() -> tuple[str, str]:
