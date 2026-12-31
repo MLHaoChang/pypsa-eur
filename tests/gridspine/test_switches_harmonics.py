@@ -179,3 +179,37 @@ def test_an_open_question_is_a_row_even_when_no_resonance_was_found(monkeypatch)
     assert list(cut.resonance["note"]) == ["1 of 2 switch positions are not scanned"]
     monkeypatch.setattr(hs, "MAX_SCANS", 2 * len(CASES))
     assert scanned(spec).resonance.empty
+
+
+def test_a_position_with_nothing_connected_is_named_and_holds_nothing_back():
+    spec = with_bank(two_bars())
+    c = spec["campus"]
+    c["buses"]["HV"] = {"vn_kv": 110.0}
+    for tr in c["transformers"].values():
+        tr["hv_bus"] = "HV"
+    c["switches"] = {"Q0": {"kind": "tie", "from_bus": "PCC", "to_bus": "HV", "normal_position": "closed"}}
+    c["compensation"][0]["bus"] = "MV1"
+    c["transformers"]["TR2"]["lv_bus"] = "MV1"
+    del c["buses"]["MV3"], c["units"]["DC_2"]
+    study = scanned(spec)
+    assert set(study.scan[hs.POSITION]) == {hs.NORMAL}
+    assert ("with “Q0” open: nothing of the site is connected to the PoC, so there is nothing to scan"
+            in study.notes)
+    assert "clear" in set(study.resonance["verdict"])            # the open position holds no verdict back
+    assert hs.NOT_SCANNED not in set(study.resonance["verdict"])
+
+
+def test_a_switch_closed_across_a_series_capacitor_leaves_that_position_unjudged():
+    from tests.gridspine.test_campus_series_capacitors import cap_spec
+
+    spec = cap_spec()
+    c = spec["campus"]
+    c["compensation"] = [{**BANK, "bus": "MV2"}]
+    c["switches"] = {"BYP": {"kind": "tie", "from_bus": "MV1", "to_bus": "MV1C", "normal_position": "open"}}
+    study = scanned(spec)
+    assert set(study.scan[hs.POSITION]) == {hs.NORMAL}
+    said = [n for n in study.notes if n.startswith("with “BYP” closed: not scanned: ")]
+    assert len(said) == 1 and "['SC1'] have a closed bus-bus switch across them" in said[0]
+    assert "1 of 2 switch positions are not scanned" in study.notes
+    assert "clear" not in set(study.resonance["verdict"])
+    assert hs.NOT_SCANNED in set(study.resonance["verdict"])

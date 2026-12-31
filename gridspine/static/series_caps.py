@@ -190,8 +190,7 @@ def series_branches(net) -> list:
     if not dead.empty:
         raise ContractError(
             f"harmonic impedance scan: series capacitor(s) {sorted(map(str, dead['name']))} are out of "
-            f"service (bypassed for faults or switched out); this scan walks no bus-bus switch, so "
-            f"scan the net with them in service"
+            f"service (bypassed for faults or switched out): scan the net with them in service"
         )
     shorted = _switched(net)
     across = [
@@ -202,8 +201,7 @@ def series_branches(net) -> list:
     if across:
         raise ContractError(
             f"harmonic impedance scan: series capacitor(s) {sorted(across)} have a closed bus-bus "
-            f"switch across them, which shorts them; this scan walks no bus-bus switch, so open it "
-            f"or take the capacitor out"
+            f"switch across them, which shorts them: open it or take the capacitor out"
         )
     vn = net.bus["vn_kv"].astype(float)
     out = []
