@@ -69,3 +69,5 @@ Diagram, map, site plan and 3D show the same model; none has its own copy of a u
 - moving in map, plan or 3D moves the unit in all three. In the diagram, moving only tidies the drawing and changes no place;
 - connections are made in the diagram; the cable's route is drawn on the map or the plan. A route changes length and cost only after the user confirms;
 - a test changes one unit in each view and reads the same result in the other three.
+
+**Sample of the four views** (31 December): `sample-realistic` now holds Diagram, Map (map or satellite), Site plan and 3D on one list of units; `four.js` is the test that a change in one view reads the same in the others. Known limits of the sample, not of the plan: example ground instead of a real map, no address search, units join the one main busbar by themselves, no free drawing of connections, small diagram on a phone.
