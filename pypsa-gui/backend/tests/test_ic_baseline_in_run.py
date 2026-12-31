@@ -13,6 +13,7 @@ from __future__ import annotations
 import threading
 from types import SimpleNamespace
 
+import pypsa
 import pytest
 from harness import run_ic
 from services import assistant_tasks, run_envelope, run_profiles
@@ -39,9 +40,13 @@ def fake_solve(monkeypatch):
     are popped from `statuses` (one per LP): a status that is its own condition, or the two apart."""
     from services.pypsa_service import PyPSAService
 
-    monkeypatch.setattr(B, "baseline_network", lambda n, plan, supplies: object())
+    monkeypatch.setattr(
+        B, "baseline_network", lambda n, plan, supplies: pypsa.Network()
+    )
     monkeypatch.setattr(B, "reference_supplies", lambda n, cfg: ())
     monkeypatch.setattr(B, "_key", lambda *a, **k: "key")
+    # The fake inputs' key is the fake mark of the site.
+    monkeypatch.setattr(B.solved_networks, "key", lambda *a, site, **k: site)
     monkeypatch.setattr(B, "_STORE", B.solved_networks.Store(most=4))
     monkeypatch.setattr(
         PyPSAService, "solve_target_context", staticmethod(lambda: None), raising=False

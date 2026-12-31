@@ -41,7 +41,7 @@ MAX_BYTES = 1_000_000_000
 def _meta(n) -> dict:
     meta = {k: v for k, v in n.meta.items() if k not in SOLVE_STAMPS}
     record = meta.get("sizing_record")
-    if isinstance(record, dict):
+    if (not isinstance(record, dict)):
         meta["sizing_record"] = {
             k: v for k, v in record.items() if k not in ("solved_at", "revision")
         }
