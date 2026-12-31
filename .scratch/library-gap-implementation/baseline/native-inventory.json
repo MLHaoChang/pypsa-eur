@@ -15,7 +15,7 @@
     "illustrative": 118
   },
   "cost_rows": 440,
-  "latest_generic_version": "2026-12-25",
+  "latest_generic_version": "2026-12-26",
   "load_profiles": [
     "commercial_office",
     "industrial_two_shift"
@@ -231,6 +231,12 @@
       "technologies": 120,
       "values_rows": 440,
       "version": "2026-12-25"
+    },
+    {
+      "region": null,
+      "technologies": 120,
+      "values_rows": 440,
+      "version": "2026-12-26"
     }
   ],
   "reference_snapshots": 24,

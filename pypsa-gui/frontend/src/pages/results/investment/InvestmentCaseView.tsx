@@ -23,6 +23,7 @@ import {
   type CampusLink,
   type GateState, type Table,
 } from './financeModel'
+import { AGEING_KEY, ageingNote, ageingWords, seeAbove } from './ageingWords'
 import { fmtAmount } from './valueFlows'
 import RevenueByStream from './RevenueByStream'
 import CaptureTable from './CaptureTable'
@@ -123,18 +124,27 @@ function PayloadView({ value, caption, depth = 0, omit, axis }: {
   )
 }
 
+/** The case's one ageing sentence, said above the headline rows (E5-21); the rest point back to it. */
+function ageingAbove(report: InvestmentCaseReportPayload): string | null {
+  const flag = reportFlags(report, 'project').find(f => f.startsWith(AGEING_KEY))
+  return flag ? ageingWords(flag.slice(AGEING_KEY.length)) : null
+}
+
 /** A report section: its status and note, then its payload when it has one. */
 function SectionBlock({ report, name, title, testId, omit }: {
   report: InvestmentCaseReportPayload; name: string; title: string; testId: string; omit?: Set<string>
 }) {
   const s = sectionOf(report, name)
   const status = s?.status ?? report.completeness?.[name] ?? null
+  const note = s?.note ? seeAbove(ageingNote(s.note), ageingAbove(report)) : null
   return (
     <section className="space-y-1" data-testid={testId} data-status={status ?? 'absent'}>
       <h3 className="text-[11px] font-semibold">{title}</h3>
       {status !== 'ok' && (
-        <p className="text-muted">
-          {status === 'skipped' ? 'Skipped' : 'Not established'}{s?.note ? `: ${s.note}` : '.'}</p>
+        note?.startsWith('Not established:')
+          ? <p className="text-muted" title={s?.note ?? undefined}>{note}</p>
+          : <p className="text-muted">
+              {status === 'skipped' ? 'Skipped' : 'Not established'}{note ? `: ${note}` : '.'}</p>
       )}
       {s?.payload && Object.keys(s.payload).length > 0 ? (
         <PayloadView value={s.payload} omit={omit} axis={reportYears(report)} />
@@ -171,6 +181,7 @@ export function sameFigureCaveat(card: HeadlineCard | undefined, value: number |
 
 export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
   const rows = headlines(report)
+  const ageing = ageingAbove(report)
   const currency = reportCurrency(report)
   const caveats = baselineCaveats(report)
   const cf = counterfactualBasis(report)
@@ -179,13 +190,16 @@ export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
     rows.find(h => h.id === 'lcoe_real')?.value)
   return (
     <>
+    {ageing && <p data-testid="ic-ageing-not-known">{ageing}</p>}
     <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5" data-testid="ic-headlines">
       {rows.map(h => (
         <div key={h.id} className="contents">
           <dt className="text-muted">{h.label}</dt>
           <dd data-testid={`ic-headline-${h.id}`} data-established={h.value !== null}
               className={h.value === null ? 'text-muted' : ''} title={h.notApplicable ? undefined : h.noteCode ?? h.note ?? undefined}>
-            {h.notApplicable ? `n/a: ${h.notApplicable}` : fmtHeadline(h.kind, h.value, currency)}{h.value === null && h.note && !h.notApplicable ? ` (${h.note})` : ''}
+            {h.notApplicable ? `n/a: ${h.notApplicable}`
+              : h.value === null && h.note?.startsWith('Not established:') ? seeAbove(h.note, ageing)
+              : <>{fmtHeadline(h.kind, h.value, currency)}{h.value === null && h.note ? ` (${h.note})` : ''}</>}
           </dd>
           {h.asks && <dd className="col-span-2 text-muted pl-3 pb-0.5" data-testid={`ic-headline-asks-${h.id}`}>{h.asks}</dd>}
           {h.aside && <dd className="col-span-2 text-muted pl-3 pb-0.5" data-testid={`ic-headline-aside-${h.id}`}>{h.aside}</dd>}
@@ -219,6 +233,7 @@ export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
 function Counterfactual({ report }: { report: InvestmentCaseReportPayload }) {
   const stated = counterfactualStatement(report)
   const flags = projectFlagLines(reportFlags(report, 'project'), statedFlags(report))
+    .filter(f => f.text !== ageingAbove(report))
   return (
     <div className="space-y-1" data-testid="ic-counterfactual">
       <h3 className="text-[11px] font-semibold">Incremental against the counterfactual</h3>
@@ -375,6 +390,13 @@ function CampusEquipmentBlock({ report }: { report: InvestmentCaseReportPayload 
             : `${c.illustrative} of ${c.rows.length} campus costs are`} assumed in the campus asset
           {' '}library, not quotes.</p>
       )}
+      {c.notCosted !== 0 && (
+        <p className={c.notCosted == null ? 'text-muted' : ''} data-testid="ic-campus-not-costed">
+          {c.notCosted == null
+            ? `The ${c.studyRun} did not record which campus items have no cost. Run it again to see them.`
+            : `${c.notCosted === 1 ? '1 campus item has no cost and is' : `${c.notCosted} campus items have no cost and are`} not in this case. The ${c.studyRun}’s investment table gives the ${c.notCosted === 1 ? 'reason' : 'reasons'}.`}
+        </p>
+      )}
       {c.lifeNotes.map((t, i) => (
         <p key={i} className="text-muted" data-testid="ic-campus-life">{t}</p>
       ))}
@@ -437,7 +459,9 @@ function Cashflows({ report }: { report: InvestmentCaseReportPayload }) {
               supply cost the site would pay without the investment, negated (returns are on the incremental
               cash) — avoided cost, not money received</span>}
             {incomplete && <span className="text-warn" data-testid="ic-cashflows-incomplete">
-              {' '}— incomplete: {incomplete}; those totals are {NOT_ESTABLISHED}</span>}
+              {' '}{ageingNote(incomplete).startsWith('Not established:')
+                ? <>— incomplete, those totals are {NOT_ESTABLISHED}. {seeAbove(ageingNote(incomplete), ageingAbove(report))}</>
+                : <>— incomplete: {incomplete}; those totals are {NOT_ESTABLISHED}</>}</span>}
             {mismatch.length > 0 && <span className="text-warn" data-testid="ic-cashflows-mismatch">
               {' '}— the lines do not sum to the equity cash in {mismatch.join(', ')}</span>}</caption>
           <thead><tr>

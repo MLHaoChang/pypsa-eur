@@ -56,12 +56,28 @@ const dotColour = (r: HarmonicResonance): string => r.verdict === 'flag' ? 'var(
 /** Only "clear" passes: any verdict this build does not know is not a pass. */
 const chipOf = (v: HarmonicResonance['verdict']) => v === 'flag' ? 'warn' : v === 'clear' ? 'pass' : 'unknown'
 
+/** A row with figures; the row that stands for switch positions not scanned has none. */
+const hasFigures = (r: HarmonicResonance) => r.h_r != null
+
 function ResonanceRow({ r }: { r: HarmonicResonance }) {
   const caps = capStateText(r.cap_state)
+  if (!hasFigures(r)) {
+    return (
+      <tr data-testid="scan-unscanned" className="border-t border-border">
+        <td colSpan={4} className="py-1 pr-3 align-top">{r.note ?? 'Switch positions that were not scanned.'}</td>
+        <td className="align-top"><VerdictChip verdict="unknown" word="Not judged" /></td>
+      </tr>
+    )
+  }
   return (
     <tr data-testid="scan-resonance" className="border-t border-border">
       <td className="py-1 pr-3 align-top whitespace-nowrap">
         {CASE_LABEL[r.case] ?? r.case}
+        {r.position && (
+          <span data-testid="scan-position" className="block text-muted whitespace-normal max-w-[28ch]">
+            {r.position === 'normal' ? 'Normal switch position' : `Switch position ${r.position}`}
+          </span>
+        )}
         {caps && <span className="block text-muted">{caps}</span>}
       </td>
       <td className="pr-3 align-top whitespace-nowrap tabular-nums">
@@ -133,10 +149,16 @@ export default function CampusHarmonicScanSection(
   }
   const hMax = scan.envelope.length ? scan.envelope[scan.envelope.length - 1].h : 50
   const orders = characteristicOrders(hMax)
-  const inside = scan.resonance.filter(r => r.verdict === 'flag').length
+  const shown = scan.resonance.filter(hasFigures)
+  const counts = scan.resonance_counts
+  const found = counts?.found ?? shown.length
+  // The row for positions that were not scanned says its note in full: not a second time below.
+  const said = new Set(scan.resonance.filter(r => !hasFigures(r)).map(r => r.note))
+  const notes = scan.notes.filter(n => !said.has(n))
+  const inside = counts?.inside ?? scan.resonance.filter(r => r.verdict === 'flag').length
   // The chosen set's envelope drawn over the scan's: only a chosen set has one (an indicative best has none).
   const withFilter = filter && chosenRow(filter) && filter.envelope.length > 0 ? filter.envelope : null
-  const open = scan.resonance.filter(r => chipOf(r.verdict) === 'unknown').length
+  const open = counts?.open ?? scan.resonance.filter(r => chipOf(r.verdict) === 'unknown').length
   const flagged = scan.resonance.filter(r => r.verdict === 'flag')
   const data = scan.envelope.map(p => ({
     ...p, z_with_ohm: withFilter?.find(q => q.h === p.h)?.z_max_ohm ?? null,
@@ -144,7 +166,7 @@ export default function CampusHarmonicScanSection(
   return (
     <PageSection title={title}
       hint={scan.resonance.length
-        ? `${scan.resonance.length} ${scan.resonance.length === 1 ? 'resonance' : 'resonances'} · ${inside} inside the clearance${open ? ` · ${open} not judged` : ''}`
+        ? `${found} ${found === 1 ? 'resonance' : 'resonances'} · ${inside} inside the clearance${open ? ` · ${open} not judged` : ''}`
         : 'no resonance found'}>
       <div className="px-4 py-3 flex flex-col gap-2">
         <div data-testid="scan-legend" className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted">
@@ -177,7 +199,7 @@ export default function CampusHarmonicScanSection(
                 <Line type="monotone" dataKey="z_with_ohm" dot={false} isAnimationActive={false} connectNulls
                   stroke="var(--color-text)" strokeWidth={2} />
               )}
-              {scan.resonance.map((r, i) => (
+              {shown.map((r, i) => (
                 <ReferenceDot key={i} x={r.h_r} y={r.z_peak_ohm} r={3.5}
                   fill={isSeries(r) ? 'none' : dotColour(r)}
                   stroke={isSeries(r) ? dotColour(r) : 'none'} strokeWidth={1.5} />
@@ -192,7 +214,7 @@ export default function CampusHarmonicScanSection(
           {flagged.length > 0 && <> Dashed amber band: {OVERLAY_WORDS.clearance(scan.limit_h)} around the nearest order.</>}
           {' '}|Z| in Ω throughout.
         </p>
-        {scan.resonance.length > 0 ? (
+        {scan.resonance.length > 0 ? (<>
           <TableScroll>
             <table className="w-full text-[12px]">
               <thead>
@@ -207,7 +229,13 @@ export default function CampusHarmonicScanSection(
               </tbody>
             </table>
           </TableScroll>
-        ) : (
+          {(counts?.more ?? 0) > 0 && (
+            <p data-testid="scan-more" className="text-[11px] text-muted">
+              {counts!.more.toLocaleString('en-US')} more {counts!.more === 1 ? 'row is' : 'rows are'} not shown.
+              Rows inside the clearance are kept first, then rows not judged.
+            </p>
+          )}
+        </>) : (
           <p data-testid="scan-none" className="text-[12px] text-muted">
             No parallel or series resonance up to h {fig(hMax)} in any case.
           </p>
@@ -219,8 +247,8 @@ export default function CampusHarmonicScanSection(
             : <><Tag tone="warn">assumed</Tag>
               <span>The grid code sets no resonance clearance, so the screen takes ±{fig(scan.limit_h)}&nbsp;h.</span></>}
         </div>
-        {scan.notes.length > 0 && (
-          <p data-testid="scan-notes" className="text-[11px] text-muted">{scan.notes.join('. ')}.</p>
+        {notes.length > 0 && (
+          <p data-testid="scan-notes" className="text-[11px] text-muted">{notes.map(n => n.replace(/\.$/, '')).join('. ')}.</p>
         )}
         <CampusHarmonicFilterBlock filter={filter} />
         <details className="text-[11px] text-muted">

@@ -60,6 +60,8 @@ GET     /api/campus-electrical/{name}/judgment                                  
 POST    /api/campus-electrical/{name}/psse/{bundle}/emt/judge                      -> judge_pack_api_campus_electrical__name__psse__bundle__emt_judge_post
 GET     /api/campus-electrical/{name}/owner-assets                                 -> owner_assets_api_campus_electrical__name__owner_assets_get
 POST    /api/campus-electrical/{name}/run                                          -> run_api_campus_electrical__name__run_post
+GET     /api/campus-electrical/{name}/switchgear-bays                              -> get_switchgear_bays_api_campus_electrical__name__switchgear_bays_get
+PUT     /api/campus-electrical/{name}/switchgear-bays                              -> save_switchgear_bays_api_campus_electrical__name__switchgear_bays_put
 GET     /api/catalogue                                                             -> get_catalogue_api_catalogue_get
 DELETE  /api/changelog/                                                            -> clear_changelog_api_changelog__delete
 GET     /api/changelog/                                                            -> get_changelog_api_changelog__get

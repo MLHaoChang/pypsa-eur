@@ -280,8 +280,12 @@ def horizon_cost_cells(n, cfg) -> list[CostCell] | None:
     # `n.statistics()` (applied for the solve and undone). Same items and
     # weighting as `/results/cost_breakdown`, so the two totals keep agreeing.
     from services.commercial.cost_rows import commercial_cost_terms
-    for label, period, cx, ox in commercial_cost_terms(
-            n, getattr(cfg, "commercial", None))["items"]:
+    commercial = commercial_cost_terms(n, getattr(cfg, "commercial", None))
+    if "demand_record_unreadable" in (commercial.get("flags") or ()):
+        # The stored demand charge can't be read: no total rather than one without it. Nothing beside this figure
+        # could say that it is incomplete (the solve queue, the status bar, the lifecycle cost).
+        return None
+    for label, period, cx, ox in commercial["items"]:
         cell(f"commercial:{label}", "", period, [(lc.CAPEX, cx), (lc.VARIABLE_OPEX, ox)])
 
     # The CO2 price, taken off the network after the solve like the commercial terms

@@ -12,6 +12,7 @@ kind, never a missing chapter."""
 from __future__ import annotations
 
 import contextvars
+import copy
 import json
 import os
 import threading
@@ -19,6 +20,7 @@ import time
 from datetime import datetime, timedelta, UTC
 from types import SimpleNamespace
 
+import pypsa
 import pytest
 from harness import run_handoff, run_ic
 from services import assistant_tasks, ic_counterfactual, run_envelope, run_profiles
@@ -94,7 +96,7 @@ def test_the_worst_case_of_solves_fits_the_v4_budget():
     )
     assert (queued, loop) == (1, 3)
     assert (
-        queued + loop + run_envelope.CASE_BASELINE_SOLVES
+        queued + loop + run_envelope.BASELINE_SOLVES_BOUND
         <= v4["envelope"]["budget"]["solves"]
         == 8
     )
@@ -112,8 +114,9 @@ def test_the_baseline_runs_at_most_the_reserved_solves(monkeypatch):
         calls.append(conf.island_constraints)
         return "infeasible", "infeasible"
 
-    monkeypatch.setattr(B, "baseline_network", lambda n, plan, supplies: object())
-    monkeypatch.setattr(B, "_CACHE", {})
+    monkeypatch.setattr(
+        B, "baseline_network", lambda n, plan, supplies: pypsa.Network()
+    )
     monkeypatch.setattr(
         PyPSAService, "solve_target_context", staticmethod(lambda: None), raising=False
     )
@@ -123,7 +126,7 @@ def test_the_baseline_runs_at_most_the_reserved_solves(monkeypatch):
         B.solve_baseline(SimpleNamespace(loads=None), cfg, plan, solve=solve)
     except B.BaselineRefused:
         pass
-    assert len(calls) == run_envelope.CASE_BASELINE_SOLVES == 2
+    assert len(calls) == run_envelope.BASELINE_SOLVES_BOUND == 2
     assert calls == [True, False]
 
 
@@ -265,6 +268,9 @@ def test_a_grant_without_it_keeps_the_baseline_refusal(monkeypatch):
 
 
 def test_a_case_with_no_baseline_reserves_nothing(monkeypatch):
+    monkeypatch.setattr(
+        run_envelope, "_case_ages", lambda ctx: False
+    )  # no unit ages either
     reason, note = _case_refusal(
         monkeypatch, runs=[{"tool": run_ic.TOOL, "baseline_solves": 2}], kept=False
     )
@@ -288,7 +294,9 @@ def _envelope(used):
 )
 def test_the_baseline_runs_only_when_its_solves_fit(used, refused):
     """A2: exactly 2 left runs it; 1 left is `ic_budget` (no LP runs)."""
-    got = run_envelope.case_budget_refusal(_envelope(used), {"case_solves": 2})
+    got = run_envelope.case_budget_refusal(
+        _envelope(used), {"case_solves": 2, "case_needs": 2}
+    )
     assert got == (run_envelope.IC_BUDGET_KIND if refused else None)
 
 
@@ -574,6 +582,9 @@ def test_a_case_with_no_baseline_to_solve_is_admitted_reserving_nothing(
 ):
     """A2: the case solves no LP of its own: admitted with no reservation,
     and the solves left are not checked for it."""
+    monkeypatch.setattr(
+        run_envelope, "_case_ages", lambda ctx: False
+    )  # no unit ages either
     go, admit = case_run
     task, path = go(CASE_BLOCK["budget"]["solves"])
     monkeypatch.setattr(run_envelope, "_case_solves_baseline", lambda *a: False)
@@ -1835,7 +1846,7 @@ def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(
 
     spy = _spies(monkeypatch)
     path, record, audit, clicks = _pilot(
-        goal_host, session, site, monkeypatch, left=run_envelope.CASE_BASELINE_SOLVES
+        goal_host, session, site, monkeypatch, left=run_envelope.BASELINE_SOLVES_BOUND
     )
     run = record["run"]
     assert run["status"] == "completed", (run.get("reason"), run["stage"])
@@ -1879,7 +1890,9 @@ def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(
             rows[kpi["id"]]
         )
         assert rows[kpi["id"]]["status"] in ("read", "not_established"), rows[kpi["id"]]
-    assert rows["ic_pre_tax_irr"]["status"] == "read", rows
+    # E5-21: @4 grants the case no aged solve and two are all that is left, so the effect of
+    # ageing is not established and no return is read as if it were nothing.
+    assert rows["ic_pre_tax_irr"]["status"] == "not_established", rows
     verdicts = {
         r["rule"]: r["verdict"] for r in run["stages"]["handoff"]["gate"]["rules"]
     }
@@ -1894,6 +1907,28 @@ def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(
         ctx, run_handoff.read_kpis, {"kpis": run_profiles.EH_SITE_IC_KPIS}
     )
     assert {(r["status"], r["value"]) for r in stale} == {("not_current", None)}, stale
+
+
+def test_pilot_granted_the_aged_solves_reads_the_return(
+    goal_host, session, site, fake_report, monkeypatch
+):
+    """E5-21: with the grant eh_site@8 adds (the baseline's solves and the aged solves) the case states the ageing and the return is read."""
+    profile = copy.deepcopy(run_profiles.PROFILES[REF])
+    (entry,) = [r for r in profile["envelope"]["runs"] if r["tool"] == run_ic.TOOL]
+    entry["baseline_solves"] = run_envelope.CASE_BASELINE_SOLVES
+    profile["envelope"]["budget"]["solves"] += 8
+    monkeypatch.setitem(run_profiles.PROFILES, REF, profile)
+    path, record, audit, _ = _pilot(goal_host, session, site, monkeypatch)
+    run = record["run"]
+    assert run["status"] == "completed", (run.get("reason"), run["stage"])
+    (used,) = [
+        a for a in audit if a.get("event") == "used" and a.get("tool") == run_ic.TOOL
+    ]
+    assert used["reserved"] == run_envelope.CASE_BASELINE_SOLVES
+    case = next(s for s in record["steps"] if s["tool"] == run_ic.TOOL)
+    assert used["solves"] == case["result"]["solves"] <= used["reserved"]
+    rows = {r["id"]: r for r in run["handoff"]["kpis"]}
+    assert rows["ic_pre_tax_irr"]["status"] == "read", rows
 
 
 def _refused(raw):

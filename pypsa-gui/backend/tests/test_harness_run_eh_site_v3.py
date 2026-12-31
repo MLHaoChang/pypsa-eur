@@ -933,7 +933,8 @@ def _start_task_run_args(profile):
 
 
 @pytest.mark.parametrize(
-    "profile", ["eh_site@2", "eh_site@3", "eh_site@4", "eh_site@5", "eh_site@7"]
+    "profile",
+    ["eh_site@2", "eh_site@3", "eh_site@4", "eh_site@5", "eh_site@7", "eh_site@8"],
 )
 def test_start_task_offers_v2_and_v3(profile):
     from harness import catalogue, guards
@@ -947,6 +948,7 @@ def test_start_task_offers_v2_and_v3(profile):
         "eh_site@5",
         "eh_site@6",
         "eh_site@7",
+        "eh_site@8",
     ]
     assert guards.check("start_task", _start_task_run_args(profile), "write") is None
 

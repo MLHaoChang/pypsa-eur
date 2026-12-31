@@ -380,6 +380,8 @@ def _project_payload(result, case) -> dict[str, Any]:
         "project_post_tax_irr": _num(m.get("project_post_tax_irr")),
         "project_pre_tax_npv": _num(m.get("project_pre_tax_npv")),
         "project_post_tax_npv": _num(m.get("project_post_tax_npv")),
+        # E5-21: beside an NPV ageing leaves unknown, the same case without it.
+        **{k: _num(v) for k, v in m.items() if k.endswith("_without_ageing")},
         # The same two without any end value (END-VALUE-1); absent when the case counts none.
         **({k: _num(m[k]) for k in ("project_pre_tax_npv_without_end_value",
                                     "project_post_tax_npv_without_end_value") if k in m}),
@@ -568,9 +570,11 @@ def _money_conversion_block(case) -> dict[str, Any]:
 
 def _campus_study_block(summary) -> dict[str, Any]:
     """The campus study's summary (campus-IC 02/05): its method and its unmet
-    needs, as the route passed them (already cut; data, never interpreted)."""
+    needs, as the route passed them (already cut; data, never interpreted), and
+    how many items it left out of its costs (None: the study does not say)."""
     return {"study_method": summary.study_method, "preliminary": summary.preliminary,
-            "unresolved": [{"need": n, "reason": r} for n, r in summary.unresolved]}
+            "unresolved": [{"need": n, "reason": r} for n, r in summary.unresolved],
+            "not_costed": summary.not_costed}
 
 
 def _terminal_block(result, case) -> dict[str, Any]:

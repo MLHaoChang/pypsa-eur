@@ -25,6 +25,7 @@ import time
 import uuid
 from contextlib import contextmanager
 
+import pypsa
 import pytest
 from fastapi import HTTPException
 
@@ -112,7 +113,7 @@ def _fake_adapter(monkeypatch):
     calls: list[dict] = []
 
     def fake(n, cfg, fin, *, result_df, lost_load=None, owner=None, extra_assets=(),
-             baseline=None):
+             baseline=None, ageing=True):
         calls.append({"extra_assets": tuple(extra_assets), "owner": owner})
         return S.to_finance_case("s2")
 
@@ -692,12 +693,12 @@ def test_the_factory_without_campus_behaves_as_before(monkeypatch):
     seen = {}
 
     def fake(n, cfg, fin, *, result_df, lost_load=None, owner=None, extra_assets=(),
-             baseline=None):
+             baseline=None, ageing=True):
         seen["extra_assets"] = extra_assets
         return S.to_finance_case("s2")
     monkeypatch.setattr(FC, "build_finance_case", fake)
     cfg = type("Cfg", (), {"finance": _s2_inputs()})()
-    case = R._ic_build_case(None, cfg, owner="o", lost_load=None)()
+    case = R._ic_build_case(pypsa.Network(), cfg, owner="o", lost_load=None)()
     assert tuple(seen["extra_assets"]) == ()
     assert case.flags == S.to_finance_case("s2").flags
 
@@ -710,7 +711,7 @@ def test_the_factory_applies_a_source_extras_flags_and_refusal(monkeypatch):
     seen = {}
 
     def fake(n, cfg, fin, *, result_df, lost_load=None, owner=None, extra_assets=(),
-             baseline=None):
+             baseline=None, ageing=True):
         seen["extra_assets"] = extra_assets
         return S.to_finance_case("s2")
     monkeypatch.setattr(FC, "build_finance_case", fake)
@@ -718,11 +719,11 @@ def test_the_factory_applies_a_source_extras_flags_and_refusal(monkeypatch):
     names = [f.name for f in dataclasses.fields(ExtraOwnerAsset) if f.default is dataclasses.MISSING]
     extra = ExtraOwnerAsset(**{k: _asset()[k] for k in names})
     src = R.CampusSource(extras=(extra,), flags=("campus_study_stale",), unsaved=True, digest="d")
-    case = R._ic_build_case(None, cfg, owner="o", lost_load=None, campus=src)()
+    case = R._ic_build_case(pypsa.Network(), cfg, owner="o", lost_load=None, campus=src)()
     assert seen["extra_assets"] == (extra,)
     assert case.flags[-2:] == ("campus_study_stale", "campus_study_network_unsaved")
     with pytest.raises(FinanceRefused) as exc:
-        R._ic_build_case(None, cfg, owner="o", lost_load=None,
+        R._ic_build_case(pypsa.Network(), cfg, owner="o", lost_load=None,
                          campus=R.CampusSource.refused("campus_assets_invalid", "x"))()
     assert exc.value.code == "campus_assets_invalid"
 
@@ -756,7 +757,7 @@ def test_the_route_and_solve_ppa_price_hand_the_seam_the_same_source(install_net
     monkeypatch.setattr(R, "_ic_case_hash", lambda case: "case-hash-for-test")
     monkeypatch.setattr(FC, "build_finance_case",
                         lambda n, cfg, fin, *, result_df, lost_load=None, owner=None,
-                        extra_assets=(), baseline=None: dataclasses.replace(S.to_finance_case("s1b", solve=True),
+                        extra_assets=(), baseline=None, ageing=True: dataclasses.replace(S.to_finance_case("s1b", solve=True),
                                                              extra_assets=tuple(extra_assets)))
 
     install_network(build_network(solve=True))
@@ -802,7 +803,7 @@ def test_solve_ppa_price_carries_the_cases_campus_flags(install_network, monkeyp
     monkeypatch.setattr(R, "_ic_campus_source", lambda finance: source)
     monkeypatch.setattr(FC, "build_finance_case",
                         lambda n, cfg, fin, *, result_df, lost_load=None, owner=None,
-                        extra_assets=(), baseline=None: S.to_finance_case("s1b", solve=True))
+                        extra_assets=(), baseline=None, ageing=True: S.to_finance_case("s1b", solve=True))
     monkeypatch.setattr(E, "solve_ppa", lambda case, pack=None, layers=None: {
         "solved_ppa_price": 55.0, "solve_ppa_status": "ok", "solved_ppa_price_money_year": 2026,
         "solve_ppa_flags": ["solve_ppa_flag_for_test"]})
@@ -850,7 +851,7 @@ def test_unresolved_needs_flag_the_case_list_the_needs_and_keep_the_assets(
     assert "campus_needs_unresolved" in payload["flags"]
     # Listed once (a repeated need and reason is one line), with the method it came from.
     assert payload["campus_study"] == {"study_method": "least_cost", "preliminary": True,
-                                       "unresolved": [NEED]}
+                                       "unresolved": [NEED], "not_costed": None}
     assert "campus_cost_preliminary" in body["flags"] and "campus_cost_preliminary" in payload["flags"]
 
 
@@ -1037,7 +1038,7 @@ def test_solve_ppa_price_carries_campus_needs_unresolved(install_network, monkey
     monkeypatch.setattr(R, "_ic_campus_source", lambda finance: source)
     monkeypatch.setattr(FC, "build_finance_case",
                         lambda n, cfg, fin, *, result_df, lost_load=None, owner=None,
-                        extra_assets=(), baseline=None: S.to_finance_case("s1b", solve=True))
+                        extra_assets=(), baseline=None, ageing=True: S.to_finance_case("s1b", solve=True))
     monkeypatch.setattr(E, "solve_ppa", lambda case, pack=None, layers=None: {
         "solved_ppa_price": 55.0, "solve_ppa_status": "ok", "solved_ppa_price_money_year": 2026,
         "solve_ppa_flags": []})
@@ -1091,7 +1092,8 @@ def test_the_report_rows_carry_the_cost_tag_and_the_case_hash_ignores_no_summary
     assert (_extra_assets_block(case)[0]["provenance"], _extra_assets_block(case)[0]["illustrative"]) \
         == (None, None)
     assert _campus_study_block(summary) == {"study_method": "least_cost", "preliminary": None,
-                                            "unresolved": [{"need": "reactive", "reason": "why"}]}
+                                            "unresolved": [{"need": "reactive", "reason": "why"}],
+                                            "not_costed": None}
     plain = S.to_finance_case("s2")
     assert finance_case_hash(dataclasses.replace(plain, campus=None)) == finance_case_hash(plain)
     assert finance_case_hash(dataclasses.replace(plain, campus=summary)) != finance_case_hash(plain)

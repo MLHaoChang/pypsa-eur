@@ -3073,6 +3073,8 @@ def _section(report: dict, name: str) -> dict:
 
 
 def _ic_headlines(report: dict) -> dict:
+    from services.finance.engine import NPV_WITHOUT_AGEING
+
     p = _section(report, "project").get("payload") or {}
     d = _section(report, "debt").get("payload") or {}
 
@@ -3091,6 +3093,8 @@ def _ic_headlines(report: dict) -> dict:
         "project_post_tax_npv_at_wacc": pick("project_post_tax_npv", "npv_at_wacc", nd=2),
         **({"project_post_tax_npv_without_end_value": pick("project_post_tax_npv_without_end_value", nd=2)}
            if "project_post_tax_npv_without_end_value" in p else {}),
+        # E5-21: the NPVs without ageing, where its effect is not established.
+        **{k: pick(k, nd=2) for k in NPV_WITHOUT_AGEING if k in p},
         "lifecycle_npv": pick("lifecycle_npv", nd=2),
         "payback_years": pick("payback_years", nd=2),
         "lcoe_nominal_per_mwh": pick("lcoe_nominal_per_mwh",
@@ -3163,6 +3167,11 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
             else "none",
             "text": _cut(cf.get("basis"), 300),
             "notes": [_cut(x, 300) for x in (cf.get("notes") or [])[:4]]}
+    # What the campus study left out of its costs, and so out of these figures (E6-09).
+    campus = p.get("campus_study")
+    if isinstance(campus, dict) and campus.get("not_costed") != 0:
+        left_out = campus.get("not_costed")
+        out["campus_items_not_costed"] = _NE if left_out is None else left_out
     be = p.get("island_breakeven")
     if isinstance(be, dict):
         out["island_breakeven"] = {k: _ne(be.get(k), 2) for k in (

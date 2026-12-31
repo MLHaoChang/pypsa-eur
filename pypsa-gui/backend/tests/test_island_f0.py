@@ -98,7 +98,10 @@ def _per_unit_pair(build, island, *, rocof=None, qss=None, comp="bess"):
             kw["rocof"] = rocof * f0 / 50.0
         if qss is not None:
             kw["qss"] = qss * f0 / 50.0
-        n = _solve(build(), _at(island(**kw), f0))
+        settings = _at(island(**kw), f0)
+        steady = settings["requirements"]["frequency_limits"]["steady_island"]["values"]
+        steady.update({name: steady[name] * f0 / 50.0 for name in ("f_min_hz", "f_max_hz")})
+        n = _solve(build(), settings)
         out[f0] = (_p_nom(n) if comp == "bess" else float(n.generators.at[comp, "p_nom_opt"]))
     return out
 
@@ -111,12 +114,12 @@ def test_the_rocof_rows_size_the_same_bess_per_unit(bess):
 
 
 def test_the_qss_rows_size_the_same_bess_per_unit():
-    """test_island_rows' 15 MW case (band 0.5 Hz at 50) at 60 Hz with a 0.6 Hz band."""
+    """test_island_rows' 16 MW case (band 0.5 Hz at 50) at 60 Hz with a 0.6 Hz band."""
     gensets = {"g1": _genset(), "g2": _genset()}
     sizes = _per_unit_pair(lambda: _hub(load=4.0, gensets=[("g1", 2.0), ("g2", 1.0)]),
                            lambda **kw: _seamless(_units(gensets=gensets), k=1, **kw), qss=0.5)
-    assert sizes[50.0] == pytest.approx(15.0, abs=TOL)
-    assert sizes[60.0] == pytest.approx(15.0, abs=TOL)
+    assert sizes[50.0] == pytest.approx(16.0, abs=TOL)
+    assert sizes[60.0] == pytest.approx(16.0, abs=TOL)
 
 
 def test_the_rocof_block_row_sizes_the_same_gensets_per_unit():
@@ -183,6 +186,8 @@ def test_a_build_without_gridspine_refuses_a_campus_rather_than_assume_50_hz(
     monkeypatch.setattr(builtins, "__import__", no_gridspine)
     with pytest.raises(IslandRefusal, match="grid study engine is not available in this build"):
         campus_f_hz(tmp_path)
+    with pytest.raises(IslandRefusal, match="so its frequency limits cannot be read"):
+        island_mod.steady_limits_with_two_values(tmp_path, {})
     # Without a campus file nothing needs gridspine: 50 Hz as before.
     assert campus_f_hz(tmp_path / "no-campus") == 50.0
 
@@ -199,7 +204,9 @@ def test_the_solve_path_carries_a_60_hz_campus(tmp_path, monkeypatch):
 
     from tests.test_campus_island_service import _config
 
-    (tmp_path / SIDECAR_NAME).write_text(json.dumps(_config()))
+    settings = _config()
+    settings["requirements"]["frequency_limits"]["steady_island"].update(f_min_hz=_a(57.0), f_max_hz=_a(61.8))
+    (tmp_path / SIDECAR_NAME).write_text(json.dumps(settings))
     _campus(tmp_path, "campus:\n  f_hz: 60\n")
     _bind(monkeypatch, tmp_path)
     island = island_mod.load_project_island()
@@ -241,6 +248,25 @@ def test_a_campus_save_that_changes_f_hz_drops_the_island_study(hub):
     ce.draft(hub, overwrite=True)                            # the redraft keeps the file's 60 Hz
     assert campus_f_hz(project_registry.project_dir(hub)) == 60.0
     assert study.is_file()                                   # f0 unchanged: the study stays
+
+
+def test_a_campus_save_that_changes_a_limit_the_study_reads_drops_the_island_study(hub):
+    """The study leaves out a steady limit that the campus file holds differently."""
+    from services.adequacy.island_config import SIDECAR_NAME
+    from tests.test_campus_island_service import _config
+
+    settings = _config()
+    spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
+    (project_registry.project_dir(hub) / SIDECAR_NAME).write_text(json.dumps(settings))
+    spec["campus"]["island"] = json.loads(json.dumps(settings["requirements"]))
+    ce.save_campus(hub, yaml.safe_dump(spec))
+    study = ce._island_paths(hub)[1]
+    study.write_text("{}")
+    ce.save_campus(hub, yaml.safe_dump(spec))
+    assert study.is_file()
+    spec["campus"]["island"]["frequency_limits"]["steady_island"]["f_min_hz"]["value"] -= 0.1
+    ce.save_campus(hub, yaml.safe_dump(spec))
+    assert not study.is_file()
 
 
 # ── no 50 Hz value outside the stated default ───────────────────────────────

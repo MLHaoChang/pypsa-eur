@@ -289,7 +289,7 @@ def _diagnose_infeasibility(network, config, log_queue,
             emit("[INFEASIBLE]   • The island rows are on (island_constraints): "
                  + ", ".join(families) + ". The plan may not be able to hold the islanding "
                  "step or the seamless island's own events (Island-e2-up: the largest load "
-                 "step; Island-n1-up/-down-<unit>: that unit tripping; Island-e5-up: the PV "
+                 "step; Island-n1-up/-down/-settled-<unit>: that unit tripping; Island-e5-up: the PV "
                  "lost) with what it can build; solve with island_constraints off to check, "
                  "or raise the candidates' p_nom_max.")
             hints += 1

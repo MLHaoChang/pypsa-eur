@@ -295,7 +295,7 @@ def card(frozen) -> dict:
 
 # ── the microgrid island check's record (study harness 12b) ─────────────────
 
-MG_VERSION = 2  # the mg record's and its step result's shape (GK B (46) C4)
+MG_VERSION = 3  # the mg record's and its step result's shape (GK B (46) C4)
 MG_EVENT = "mg_island"  # the envelope ledger row of the check's reservation
 # The check's solve stops here, well inside the runner's 90 s lease (C3, M5):
 # the step holds the runner's one worker thread while it solves.
@@ -303,7 +303,8 @@ MG_TIME_LIMIT_S = 60
 
 
 def island_settings(project_dir) -> dict:
-    """The validated island sidecar in `project_dir` (never the raw file). Raises
+    """The validated island sidecar in `project_dir` (never the raw file), with
+    what the rows read from the campus file (`island.with_campus`). Raises
     FreezeError: `no_island` when the project has none, `island_unreadable`
     when it cannot be read or does not validate."""
     from services.adequacy.island_config import (
@@ -311,6 +312,7 @@ def island_settings(project_dir) -> dict:
         ContractError,
         load_island_config,
     )
+    from services.solver.island import IslandRefusal, with_campus
 
     try:
         island = load_island_config(Path(project_dir) / SIDECAR_NAME)
@@ -323,7 +325,12 @@ def island_settings(project_dir) -> dict:
             "no_island",
             "the project has no island settings: set them on the island card",
         )
-    return island
+    try:
+        return with_campus(island, project_dir)
+    except IslandRefusal as exc:
+        raise FreezeError(
+            "island_unreadable", f"the project's campus cannot be read ({exc})"
+        ) from exc
 
 
 def settings_digest(island) -> str:
@@ -453,7 +460,7 @@ SETTING_WORDS = {
     "k": "Contingency depth (k)",
     "pf": "Power factor",
     "margin": "Sizing margin",
-    "pcc_switchgear_by_operator": "PCC switchgear owned by the operator",
+    "pcc_switchgear_by_operator": "Grid operator pays the bay of the grid connection",
     "pcc_tap_control": "PCC transformer taps moved by",
     "cable_derating": "Usable cable current, of rated",
 }

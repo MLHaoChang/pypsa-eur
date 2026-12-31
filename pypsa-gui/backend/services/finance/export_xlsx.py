@@ -31,6 +31,7 @@ from models.finance import (
 )
 from services.finance import irr_note
 from services.finance import money_text as T
+from services.finance.ageing_words import ageing_note
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.campus_cost import cost_marks
 from services.finance.debt import CFADS_DEFINITION
@@ -62,6 +63,15 @@ def _put(ws, row: int, col: int, value: Any) -> None:
     cell.value = value
     if value.startswith(_FORMULA_LEADS):
         cell.data_type = "s"                 # never a formula
+
+
+def say_ageing(wb) -> None:
+    """E5-21: wherever a cell names why ageing is not known, it says the sentence."""
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str) and "ageing_not_established:" in cell.value:
+                    _put(ws, cell.row, cell.column, ageing_note(cell.value))
 
 
 def _rows(ws, rows: list[list[Any]], start: int = 1) -> int:
@@ -255,6 +265,11 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
         rows.append(["Extra asset", f"{e.get('name')}: {e.get('kind')}, {e.get('quantity')} "
                      f"{e.get('basis')}, overnight {e.get('overnight_cost')}, built "
                      f"{e.get('build_year')}, source {e.get('source')} ({e.get('source_hash')})"])
+    # What the campus study left out of its costs, and so out of this case; "not recorded" for an older study.
+    campus = project_payload.get("campus_study")
+    if campus:
+        n = campus.get("not_costed")
+        rows.append(["Campus items without a cost", "not recorded" if n is None else n])
     rows += _money_conversion_rows(project_payload)
     for jur, h in sorted(report.packs.items()):
         rows.append([f"Pack {jur}", h])
@@ -327,6 +342,8 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
                          m.get("value_stream"), None, None, None, m.get("source"), None, None,
                          None, m.get("key"), None, None])
     _rows(cf, [header] + body)
+
+    say_ageing(wb)
 
     buf = io.BytesIO()
     wb.save(buf)

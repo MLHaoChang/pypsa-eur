@@ -108,6 +108,8 @@ from services.profile_gen.load_upload import (
 )
 from services.profile_gen.load_archetypes import (
     ARCHETYPES,
+    COUNT_KINDS,
+    answer_record,
     InvalidArchetypeParamsError,
     UnknownArchetypeError,
     list_presets as list_load_presets,
@@ -979,10 +981,17 @@ def generate_load_profiles(
         tz = commercial_timezone(ctx)
         if tz:
             params["timezone"] = tz
+    year = body.year
+    if year is None and body.archetype.strip().lower() in COUNT_KINDS:
+        # Counts run by the weekday: the project's own year, so that its
+        # Mondays are Mondays.
+        from services.profile_gen.defaults import _year as project_year
+
+        year = project_year(ctx)
     try:
         result = engine.generate_profile(
             body.loads, body.archetype, params=params,
-            year=body.year, resolution=body.resolution, family="load",
+            year=year, resolution=body.resolution, family="load",
         )
     except ProfileGenError as exc:
         raise HTTPException(
@@ -1007,7 +1016,7 @@ def generate_load_profiles(
     warnings = _preview_load_energy(ctx, result.series, record, stats)
     dry, weeks = _dry_run(ctx, result.series, record)
     replayed = record.get("replay_warnings") or []
-    return {**record, **replay, "stats": stats,
+    return {**answer_record(record), **replay, "stats": stats,
             "warnings": sorted({*warnings, *dry, *replayed}), "weeks": weeks}
 
 
@@ -1382,7 +1391,7 @@ def _pending_series_response(ctx, proj, component_type: str, component: str,
         if component_type == "loads":
             _preview_load_energy(ctx, frame, record, stats)  # modelled_mwh, as generated loads show
     warnings, weeks = _dry_run(ctx, frame, record)
-    return {**record, "stats": stats, "warnings": warnings, "weeks": weeks}
+    return {**answer_record(record), "stats": stats, "warnings": warnings, "weeks": weeks}
 
 
 @project_router.post("/{name}/profiles/defaults/preview")
@@ -1570,7 +1579,8 @@ def refine_profile(
     record["points"] = list(new.columns)
     write_pending(str(proj.directory), job_id, new, record)
     dry, weeks = _dry_run(ctx, new, record)
-    return {**record, "stats": stats, "warnings": sorted({*warnings, *dry}), "weeks": weeks}
+    return {**answer_record(record), "stats": stats,
+            "warnings": sorted({*warnings, *dry}), "weeks": weeks}
 
 
 @project_router.get("/{name}/profiles/pending")
@@ -1588,7 +1598,8 @@ def list_pending_profiles(
         and j.get("project_id") == proj.name
         and j.get("status") in ("queued", "running")
     ]
-    return {"pending": records, "jobs": live, "keep": KEEP_PENDING}
+    return {"pending": [answer_record(r) for r in records], "jobs": live,
+            "keep": KEEP_PENDING}
 
 
 def _read_point_series(nc, job_id: str, point_id: str, component: str) -> pd.Series:

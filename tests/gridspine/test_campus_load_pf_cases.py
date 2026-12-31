@@ -181,6 +181,18 @@ def test_the_lower_case_is_the_full_load_flow_of_the_selected_hours():
     assert (volt["worst_hour"], q["worst_hour"], volt["worst_case"][:3]) == (1, 1, "N-1")
 
 
+def test_the_cable_row_stays_when_no_cable_gave_a_result(monkeypatch):
+    """Only a campus without cables has no cable row."""
+    real = clp._compliance
+
+    def compliance(study, *args, **kw):
+        study.line.drop(study.line.index, inplace=True)
+        return real(study, *args, **kw)
+
+    monkeypatch.setattr(clp, "_compliance", compliance)
+    assert check(cases(), "lower", "cable_loading")["status"] == "unknown"
+
+
 def test_an_overload_of_the_equipment_in_place_fails_although_a_larger_size_exists():
     assert check(cases(), "lower", "transformer_loading")["status"] == "fail"
     assert check(cases(spec(sn=80.0)), "lower", "transformer_loading")["status"] == "pass"

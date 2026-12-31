@@ -69,7 +69,10 @@ downward power (GFM p_s + p_nom ≥ ΔP⁻), SoC room
 units; none, and the exporting hours are reported by
 ``not_islandable_hours`` instead), the GFM MVA at 0⁺ (GFM plus spinning
 gensets), RoCoF 2M ≥ f0·ΔP/RoCoF_max on both steps, and the quasi-steady
-state ΣK·Δf_qss ≥ ΔP⁺, ΔP⁻_j. ``ups_bridged`` adds the pickup row
+state (c and B below): Σ_GFM c + Σ_droop gensets min(1, B/(R·f0))·p_nom, less
+the k largest, + the credit of the running isochronous gensets ≥ ΔP⁺, and
+Σ_GFM c + Σ_gensets c ≥ ΔP⁻_j (a genset's c down is at most its output, so
+one that joins from 0 takes no surplus). ``ups_bridged`` adds the pickup row
 Σ ls·p_nom − k·max(ls·U) ≥ max block, RoCoF on the largest block from the
 gensets' inertia at N+k, and ΣK on that block. M sums H·s_nom over spinning
 gensets, H_v·s_nom over VSMs and τ_f·p_nom/(2R) over droop GFMs; ΣK sums
@@ -84,14 +87,26 @@ more than the islanding step (E1): E2, the largest load step; E3, a unit
 trip; E5, the PV lost (gridspine ``frequency.campus_frequency_study``). A
 plan sized for E1 alone then fails the check whenever one of them is larger
 (the staged microgrid: a charging battery's trip with the other one already
-at its charge limit). ``seamless`` therefore adds, on (b↑)/(b↓)'s own
-headroom (``_event_rows``):
+at its charge limit). ``seamless`` therefore adds, on what each unit has
+given once the event has settled (``_event_rows``):
 
-    up ≥ max(pickup_blocks), else the hour's largest draw      Island-e2-up(-<s>)
+    c_u ≤ u's share of (b↑)/(b↓)                 Island-settled-<side>-<u>
+    c_u ≤ K_u·B, K_u = P_n/(R·f0)                Island-droop-<side>-<u>
+    B up = min(qss_band, f0 − f_min), down = min(qss_band, f_max − f0)
+
+    Σc ≥ max(pickup_blocks), else the hour's largest draw      Island-e2-up(-<s>)
          (a load, or a GFM battery charging)
-    up without u ≥ p_u, for each source u                       Island-n1-up-<u>
-    down without s ≥ −p_s, for each GFM storage s               Island-n1-down-<s>
-    up ≥ Σ p_pv                                                 Island-e5-up
+    Σc without u ≥ p_u, for each source u                       Island-n1-up-<u>
+    Σc down without s ≥ −p_s, for each GFM storage s            Island-n1-down-<s>
+         (with gensets, whose c is at most their output:        Island-n1-settled-<s>,
+         and the batteries' room alone in Island-n1-down-<s>)
+    Σc ≥ Σ p_pv                                                 Island-e5-up
+
+The check settles the same way (gridspine ``_settled_hz``). c enters only
+rows that a larger one loosens, so it can stand at the smaller of the two;
+its value is no result. An isochronous genset has its share alone. A steady
+limit with two values (settings and campus file) is not judged, so it is no
+part of B (``steady_limits_with_two_values``).
 
 A trip that leaves no grid-forming unit gets no row (no dispatch survives
 it; facts ``n1_no_former``); a PV unit's own trip is implied by E5's row, and
@@ -108,8 +123,8 @@ hub's one-way site transformer is not seen here; I4 catches it at the island
 hours); U_max over-subtracts when an extendable genset is not built
 (conservative); the occurrence derating is not applied, since N+k covers
 outages. I2b: only ``spinning`` gensets are online at 0⁺, whatever they
-dispatch (linearised UC is I2c); isochronous gensets add no droop gain
-(conservative); the instantaneous RoCoF at 0⁺ is stricter than I6's window.
+dispatch (linearised UC is I2c); an isochronous genset that only joins adds
+no gain (conservative); the instantaneous RoCoF at 0⁺ is stricter than I6's window.
 
 **Linearised UC (I2c, Q7).** With the sidecar's ``linearised_uc`` on, the
 fixed-size gensets are committed for the solve (``linearised_uc``: PyPSA's
@@ -240,14 +255,27 @@ def load_project_island() -> dict | None:
         data = read_cuts_file(storage)
         island["cuts"] = [] if set_aside(storage, data) else list(data.get("cuts") or [])
         island["cuts_found_for"] = data.get("found_for")
-        island["f_hz"] = campus_f_hz(storage)
+        island = with_campus(island, storage)
     return island
+
+
+def with_campus(island: dict, project_dir) -> dict:
+    """The validated settings ``island`` with what the rows read from the project's campus file: its nominal frequency,
+    and the steady limits it holds differently. Every solve that is given settings gets them from here."""
+    return {**island, "f_hz": campus_f_hz(project_dir), "two_values": steady_limits_with_two_values(project_dir, island)}
 
 
 def _settings_of(network) -> dict | None:
     """The settings the solve of ``network`` keeps: those it is held to, else the project's."""
     held = getattr(network, HELD_ATTR, None)
     return load_project_island() if held is None else held
+
+
+def _no_engine_to_read(what) -> IslandRefusal:
+    from services.campus_electrical_service import CAMPUS_FILE
+
+    return IslandRefusal(f"{CAMPUS_FILE} states the campus, but the grid study engine is not available in "
+                         f"this build, so {what} cannot be read")
 
 
 def campus_f_hz(project_dir) -> float:
@@ -269,9 +297,7 @@ def campus_f_hz(project_dir) -> float:
     except ImportError as exc:
         # The guarded seam (tests/test_packaging_requirements.py): a build
         # without gridspine refuses by name rather than assume 50 Hz.
-        raise IslandRefusal(
-            f"{CAMPUS_FILE} states the campus, but the grid study engine is not available in "
-            f"this build, so its f_hz cannot be read") from exc
+        raise _no_engine_to_read("its f_hz") from exc
     try:
         spec = load_yaml(path.read_bytes())
     except yaml.YAMLError as exc:
@@ -283,6 +309,63 @@ def campus_f_hz(project_dir) -> float:
         return float(rule(campus))
     except ContractError as exc:
         raise IslandRefusal(f"{CAMPUS_FILE}: {exc}") from exc
+
+
+#: The steady-island limits that bound how far the frequency may settle from the site's own.
+STEADY_LIMITS = {"qss_band_hz": "the band the frequency may settle in", "f_min_hz": "the lowest frequency",
+                 "f_max_hz": "the highest frequency"}
+
+
+def _steady_limits_of(campus: dict) -> dict:
+    """The island block of the campus file's ``campus`` with the ``STEADY_LIMITS`` alone, each a finite number or None.
+    The file can come with an imported project, and the comparison goes into the records of a solve."""
+    from services.adequacy.lole_verdict import finite
+
+    def part(block, name) -> dict:
+        held = block.get(name)
+        return held if isinstance(held, dict) else {}
+
+    steady = part(part(part(campus, "island"), "frequency_limits"), "steady_island")
+    values = {name: steady[name] for name in STEADY_LIMITS if name in steady}
+    return {"frequency_limits": {"steady_island": {
+        name: finite(v.get("value") if isinstance(v, dict) else v) for name, v in values.items()}}}
+
+
+def steady_limits_with_two_values(project_dir, island) -> dict[str, list]:
+    """``{limit: [settings' value, campus file's value]}`` of the ``STEADY_LIMITS`` that the island settings and the
+    campus file hold differently, None for a value that is missing or no finite number. The frequency check judges none of them, so no row is built on one. Empty without a
+    campus file, or where its island block states no requirements. Reads the file after ``campus_f_hz`` did, which
+    refuses one that is not YAML."""
+    from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
+
+    path = pathlib.Path(project_dir) / SUBDIR / CAMPUS_FILE
+    if island is None or not path.is_file():
+        return {}
+    try:
+        from gridspine.schema.refusal import load_yaml
+    except ImportError as exc:
+        raise _no_engine_to_read("its frequency limits") from exc
+
+    from services.campus_island_sync import requirements_of_two
+
+    campus = load_yaml(path.read_bytes())["campus"]
+    if not isinstance(campus.get("island"), dict):
+        return {}
+    found = requirements_of_two(island, {"island": _steady_limits_of(campus)})
+    return {name: list(found[key]) for name in STEADY_LIMITS
+            if (key := f"frequency_limits.steady_island.{name}") in found}
+
+
+def two_values_in(project_dir) -> dict[str, list]:
+    """``steady_limits_with_two_values`` for the settings of the project at ``project_dir``, for what records the inputs
+    of a solve. ``{}`` where the settings are missing or refused: that is recorded beside it."""
+    from services.adequacy.island_config import SIDECAR_NAME, ContractError, load_island_config
+
+    try:
+        island = load_island_config(pathlib.Path(project_dir) / SIDECAR_NAME)
+    except ContractError:
+        return {}
+    return steady_limits_with_two_values(project_dir, island)
 
 
 #: The frequency cuts the user applied (I7, owner QB), beside the sidecar.
@@ -355,7 +438,8 @@ def fingerprint_part(cfg, storage_dir, snapshots) -> str | None:
     """What the input fingerprint appends for the island rows: None while they
     are off (every digest stays byte-identical); else what they read outside
     the network and the config, as JSON: the sidecar as written, the applied
-    cuts a solve over ``snapshots`` uses, and the campus frequency. A file a
+    cuts a solve over ``snapshots`` uses, the campus frequency, and the steady
+    limits the campus file holds differently, where there are any. A file a
     solve would refuse, or that cannot be read, hashes as its refusal."""
     if not getattr(cfg, "island_constraints", False) or getattr(cfg, "mode", "lopf") != "lopf":
         return None
@@ -367,6 +451,8 @@ def fingerprint_part(cfg, storage_dir, snapshots) -> str | None:
     try:
         inputs = {"island": json.loads(sidecar.read_text()) if sidecar.is_file() else None,
                   "cuts": load_applied_cuts(storage_dir, snapshots), "f_hz": campus_f_hz(storage_dir)}
+        if two := two_values_in(storage_dir):
+            inputs["two_values"] = two
     except (ValueError, OSError, RecursionError, IslandRefusal) as exc:
         return json.dumps({"invalid": str(exc)})
     return json.dumps(inputs, sort_keys=True)
@@ -393,7 +479,8 @@ def _effective_path(network, cfg) -> dict:
 
 
 #: What a short row's hint tells the user to do.
-SHORTFALL_ADVICE = "Raise a grid-forming battery's p_nom_max, or commit or add a genset."
+SHORTFALL_ADVICE = "Raise the “Largest size” of a grid-forming battery, or commit or add a generator."
+DROOP_ADVICE = "Lower the “Frequency droop” of a grid-forming battery (Controls, in its properties), or raise its “Largest size”."
 
 
 def island_shortfalls(facts, idle=False) -> list[dict]:
@@ -403,11 +490,15 @@ def island_shortfalls(facts, idle=False) -> list[dict]:
     infeasibility log line and for the study's failure reason (UX review N8). Only rows that are
     actually short appear. ``idle``, for a solve known to be infeasible: also the rows the storage
     holds only while it charges, marked ``idle``, with what an idle one misses; a feasible plan may
-    well charge then, so these prove nothing on their own."""
+    well charge then, so these prove nothing on their own. ``band_hz``: their power is enough, and what they give before
+    the frequency has moved this far is not."""
     out = []
     for ev in ((facts or {}).get("events") or []):
+        power = ev.get("power_mw") or {}
         for gfm_mw, extra in ((ev["gfm_mw"], {}), *([(ev.get("gfm_idle_mw", ev["gfm_mw"]), {"idle": True})] if idle else [])):
             reach = gfm_mw + ev["genset_mw"]
+            if power and power["idle" if extra else "most"] >= ev["step_mw"] - 1e-6:
+                extra = {**extra, "band_hz": ev["band_hz"]}
             if ev["step_mw"] > reach + 1e-6:
                 out.append({"row": ev["row"], "step_mw": ev["step_mw"], "reach_mw": reach,
                             "missing_mw": ev["step_mw"] - reach,
@@ -418,7 +509,7 @@ def island_shortfalls(facts, idle=False) -> list[dict]:
 
 def shortfall_line(sh: dict) -> str:
     """A short row, its sentence and what to do: the text of the log line and of the study's reason."""
-    return f"{sh['row']}: {shortfall_sentence(sh)} {SHORTFALL_ADVICE}"
+    return f"{sh['row']}: {shortfall_sentence(sh)} {DROOP_ADVICE if 'band_hz' in sh else SHORTFALL_ADVICE}"
 
 
 def _mw_words(mw: float) -> str:
@@ -431,6 +522,13 @@ def shortfall_sentence(sh: dict) -> str:
     step = f"the largest load step is {_mw_words(sh['step_mw'])}, but the units that can form the island "
     batteries = f"grid-forming batteries {_mw_words(sh['gfm_mw'])}"
     gensets = f"running gensets {_mw_words(sh['genset_mw'])}"
+    if "band_hz" in sh:
+        within = f"while the frequency stays within {sh['band_hz']:g} Hz of its nominal value"
+        if sh.get("idle"):
+            return (f"{step}pick up only {_mw_words(sh['reach_mw'])} {within} and the batteries are idle: {batteries}, "
+                    f"{gensets}. Their rating would do; their droop is too large.")
+        return (f"{step}can pick up at most {_mw_words(sh['reach_mw'])} {within}: {batteries}, {gensets}. "
+                f"{_mw_words(sh['missing_mw'])} is missing. Their power would do; their droop is too large.")
     if sh.get("idle"):
         return (f"{step}pick up only {_mw_words(sh['reach_mw'])} at once while the batteries are idle: {batteries}, "
                 f"{gensets}. The plan works only in hours when the batteries charge at {_mw_words(sh['missing_mw'])} "
@@ -745,13 +843,19 @@ def _default_solve(n, extra_functionality, **kw):
     return n.optimize(solver_name="highs", extra_functionality=wrap_lp(n, extra_functionality), **kw)
 
 
+#: How the rows hold the frequency after a loss; a study stored under another rule is not read.
+SETTLED_RULE = "room-or-gain-1"
+#: What a unit gives after a loss stays under its room. The row of the loss is reported; this one says nothing more.
+SETTLED_ROW = "Island-settled-"
+
+
 def binding_rows(n, tol=1e-6) -> list[dict]:
     """The island rows whose dual is non-zero, after a solve: ``hours`` (None
     for a static row) and ``duals`` at them, in objective units per unit of
     the row."""
     out = []
     for name in n.model.constraints:
-        if not name.startswith("Island-"):
+        if not name.startswith("Island-") or name.startswith(SETTLED_ROW):
             continue
         dual = n.model.constraints[name].dual
         if "snapshot" in dual.dims:
@@ -871,6 +975,10 @@ def not_checked_reason(variant) -> str | None:
             which = _first_five([f"{_named([name])} ({kind})" for name, kind in kinds.items()])
             reasons.append(f"the island requirements name {which}, which the network does not have, so the "
                            "study left out of its limits what they ask for.")
+        if "seamless" in ((facts.get("instant") or {}).get("scenarios") or ()) \
+                and facts.get("settled_rule") != SETTLED_RULE:
+            reasons.append("the study was stored before the island limits kept the frequency in range after a loss. "
+                           "Run the study again.")
         if not facts.get("critical_loads"):
             reasons.append("the network has no critical load for the island to carry, so the study had no "
                            "load to hold.")
@@ -903,6 +1011,8 @@ _REFUSED_ROW = re.compile(r"^(Island-[^:]+): short by (\S+) with nothing this so
 _LIMIT_WORDS = (
     (re.compile(r"^Island-n1-(up|down)-(.+)$"),
      lambda m: f"Island N-1: loss of {_display(m[2])}, {_RESERVE[m[1]]} reserve"),
+    (re.compile(r"^Island-n1-settled-(.+)$"),
+     lambda m: f"Island N-1: loss of {_display(m[1])}, downward reserve once the frequency has settled"),
     (re.compile(r"^Island-e2-up(?:-(.+))?$"),
      lambda m: "Island: largest load step, upward reserve" + (f" ({_display(m[1])})" if m[1] else "")),
     (re.compile(r"^Island-e5-up$"), lambda m: "Island: loss of the PV output, upward reserve"),
@@ -911,7 +1021,7 @@ _LIMIT_WORDS = (
 #: The unit a limit's shortfall is in; a limit not listed states its number alone.
 _LIMIT_UNITS = (
     (re.compile(r"^Island-(n1|e2|e5|headroom)-(up|down)\b"), " MW"),
-    (re.compile(r"^Island-min-load-"), " MW"),
+    (re.compile(r"^Island-(min-load|n1-settled)-"), " MW"),
     (re.compile(r"^Island-(ups-bridge-|gfm-bridge|energy|soc-room)"), " MWh"),
 )
 _RESERVE = {"up": "upward", "down": "downward"}
@@ -1421,6 +1531,13 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
                          "late_ups": [], "pcc": pcc}}
     if not_built:
         facts["not_built"] = not_built
+    if "seamless" in scenarios:
+        facts["settled_rule"] = SETTLED_RULE
+    if "seamless" in scenarios and (two := island.get("two_values")):
+        facts["two_values"] = list(two)
+        emit("the island settings and the campus file state different values, or only one of them states a value, for "
+             + ", ".join(STEADY_LIMITS[name] for name in two)
+             + " in the steady island: the frequency check judges neither, so the plan does not keep to it")
 
     # The unit the N+k test takes out of each genset: its sidecar unit_mw
     # (a fleet modelled as one asset), else a fixed unit's own rating. An
@@ -2214,6 +2331,7 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
     df_qss = limits["steady_island"]["values"]["qss_band_hz"]
     margin = 1.0 + vals["gfm_margin"]
     seamless, bridged = "seamless" in scenarios, "ups_bridged" in scenarios
+    allowed = _allowed_deviation(island, f0) if seamless else {}
     sv = lambda name: m.variables[name]                                  # noqa: E731
 
     def spec(x):
@@ -2285,6 +2403,15 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
                  for g in droop_gensets), default=0.0)
     k_sum.plus(-k * k_max)
 
+    def joined(hz):
+        """What the droop gensets give once they have joined and the frequency has moved by ``hz``, less the k largest
+        units: their gain, at most their rating."""
+        given = _Lin()
+        part = {g: _part_within(spec(g)["droop_pct"], f0, hz) for g in droop_gensets}
+        for g in droop_gensets:
+            nom_out(given, g, part[g])
+        return given.plus(-k * max((unit_rating[g] * part[g] for g in droop_gensets), default=0.0))
+
     bridge = _Lin(sns_p)
     cut_lhs: dict = {}
     if seamless:
@@ -2299,8 +2426,8 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
             gfm=gfm, upss=upss, l_c=l_c, joins_s=joins_s, links=links, fw_units=fw_units,
             delta_p_plus=delta_p_plus, facts=facts, active=active, period=period,
             p_out=p_out, nom_out=nom_out, on_out=on_out, online=online, p_store=p_store,
-            k_sum=k_sum, margin=margin, f0=f0,
-            rocof_max=rocof_max, df_qss=df_qss, cut_lhs=cut_lhs, blocks=vals.get("pickup_blocks"),
+            joined=joined, margin=margin, f0=f0, unit_rating=unit_rating,
+            rocof_max=rocof_max, allowed=allowed, cut_lhs=cut_lhs, blocks=vals.get("pickup_blocks"),
             event_rows=event_rows, loss_mw=loss_mw, reserve_s=reserve["seconds"])
         cut_lhs["droop_gain"] = k_sum
         for cut in cuts:
@@ -2335,7 +2462,7 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
 
 def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gfm, upss, l_c,
                    joins_s, links, fw_units, delta_p_plus, facts, active, period, p_out,
-                   nom_out, on_out, online, p_store, k_sum, margin, f0, rocof_max, df_qss,
+                   nom_out, on_out, online, p_store, joined, margin, f0, unit_rating, rocof_max, allowed,
                    cut_lhs=None, blocks=None, event_rows=True, loss_mw=0.0, mva_short=None, reserve_s=None):
     """The ``seamless`` rows: the steps ΔP⁺ and ΔP⁻, headroom both ways, the
     MVA and inertia online at 0⁺, the droop gain, and B(t). ``cut_lhs``
@@ -2389,8 +2516,7 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
         step.plus(loss_mw)
 
     # (b↑) upward headroom at 0⁺: the GFM storage, and the gensets online
-    # (spinning, or committed: u·p_max_pu·η·p_nom − η·p). ``without``: the
-    # same less one unit's own share (the N-1 rows below).
+    # (spinning, or committed: u·p_max_pu·η·p_nom − η·p).
     def genset_room(g):
         """One online genset's share of (b↑)."""
         room = _Lin(sns_p)
@@ -2407,25 +2533,10 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
             room.plus(avail * fixed * eta)
         return p_out(room, g, -1.0)
 
-    # Each GFM battery's share of (b↑) and (b↓), built once: every headroom
-    # row below sums them.
+    # Each GFM battery's share of (b↑) and (b↓), built once.
     share_up, share_down = (
         {s: p_store(_add_nominal(_Lin(sns_p), n, "StorageUnit", s, 1.0), s, sign) for s in gfm}
         for sign in (-1.0, 1.0))
-
-    def headroom_up(without=None, credit=None):
-        """(b↑) less ``without``'s own share; ``credit``: a genset's share
-        replaced by its step credit (E1's up row and the event rows)."""
-        up = _Lin(sns_p)
-        for s in gfm:
-            if s == without:
-                continue
-            up.add(share_up[s])
-        for g in online + spinning:
-            if g == without:
-                continue
-            up.add(credit[g] if credit is not None else genset_room(g))
-        return up
 
     # Every up row (E1's and the event rows) credits a genset at min(its (b↑)
     # share, its load step): inside I6's window a joined genset gives at most
@@ -2441,25 +2552,54 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
              f"Island-genset-step-{g}{tag}", coord)
         credit[g] = _Lin(sns_p).var(x)
 
-    # (b↓) downward power: the GFM storage absorbs the surplus.
-    def headroom_down(without=None):
-        down = _Lin(sns_p)
-        for s in gfm:
-            if s == without:
-                continue
-            down.add(share_down[s])
-        return down
+    # What each unit has given once an event has settled: at most its room, and at most its gain K = P_n/(R·f0) times
+    # the deviation the steady limits allow (``allowed``). It enters only rows that a larger one loosens, so where a row
+    # needs it, it can stand at the smaller of the two, as the check settles (gridspine ``_settled_hz``). Nothing reads
+    # its value.
+    def isochronous(u):
+        return units[u].get("governor") == "isochronous"
 
-    up, down = headroom_up(credit=credit), headroom_down()
+    def settled(u, side, room, rating):
+        """``room`` of ``u``, or a variable under it and under the gain of ``rating(lin, per MW)``."""
+        droop = spec(u).get("droop_pct")
+        if allowed[side] is None or droop is None or isochronous(u):
+            return room
+        c = m.add_variables(lower=0.0, coords=[coord], name=f"Island-settled-{side}-{u}{tag}")
+        _row(m, room, _Lin(sns_p).var(c), f"{SETTLED_ROW}{side}-{u}{tag}", coord)
+        _row(m, rating(_Lin(sns_p), _gain_within(droop, f0, allowed[side])), _Lin(sns_p).var(c),
+             f"Island-droop-{side}-{u}{tag}", coord)
+        return _Lin(sns_p).var(c)
+
+    given_up, given_down = (
+        {s: settled(s, side, share[s], lambda lin, per_mw, s=s: _add_nominal(lin, n, "StorageUnit", s, per_mw))
+         for s in gfm} for side, share in (("up", share_up), ("down", share_down)))
+
+    def running_rating(g):
+        """``rating`` of a genset that gives less than it runs at. Of one with several units only those that run count, and
+        their rating is at least what they give."""
+        several = _nominal(n, _genset_out(n, g)[0], g)[0] is not None or unit_rating[g] < _online_max(n, g) - 1e-9
+        return lambda lin, per_mw: (p_out if several else on_out)(lin, g, per_mw)
+
+    less = {g: settled(g, "down", p_out(_Lin(sns_p), g, 1.0), running_rating(g)) for g in gensets}
+
+    # (b↓) downward power: the GFM storage absorbs the surplus.
+    up, down = _sum_of(sns_p, {**share_up, **credit}), _sum_of(sns_p, share_down)
     _row(m, up, dp_up, f"Island-headroom-up{tag}", coord, facts=facts)
     _row(m, down, dp_down, f"Island-headroom-down{tag}", coord, facts=facts)
     steps = [("e1-up", "up", dp_up), ("e1-down", "down", dp_down)]
     if event_rows:
+        given_up |= {g: settled(g, "up", credit[g], lambda lin, per_mw, g=g: on_out(lin, g, per_mw))
+                     for g in online + spinning}
+        given_down |= less
+
+        def given(side, without=None):
+            """What the units left without ``without`` have given once the event has settled."""
+            return _sum_of(sns_p, given_up if side == "up" else given_down, without)
+
         steps += _event_rows(n, m, sns_p, coord, tag, units=units, gfm=gfm, gensets=gensets,
                     active=active, period=period, p_out=p_out, p_store=p_store,
-                    headroom_up=lambda without=None: headroom_up(without, credit),
-                    headroom_down=headroom_down, blocks=blocks, facts=facts, loss_mw=loss_mw,
-                    genset_credit_max=sum(_genset_credit_max(n, g, spec(g)) for g in online + spinning))
+                    given=given, room_down=lambda u: _sum_of(sns_p, share_down, u), blocks=blocks, facts=facts, loss_mw=loss_mw, band_hz=allowed["up"], f0=f0,
+                    running=online + spinning)
 
     # (b↓) SoC room until frequency-watt has curtailed the surplus.
     t_curt = max((spec(f)["fw_delay_s"] + spec(f)["fw_p_limit_mw"] / spec(f)["fw_ramp_mw_per_s"]
@@ -2512,10 +2652,23 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
              f"Island-rocof-{side}{tag}", coord, facts=facts)
     if cut_lhs is not None:
         cut_lhs.update(inertia=two_m.scaled(0.5), headroom_up=up, headroom_down=down)
-    # (e) quasi-steady state, both steps, once the gensets have joined.
+    # (e) quasi-steady state, both steps: each battery at the smaller of its room and its gain, as in the event rows.
+    # Up, the droop gensets have joined; one that runs near its rating counts its whole gain (the check judges it), and a
+    # running isochronous one its credit. Down, a genset gives what it runs at, so one that joined gives nothing.
+    of_gensets = {"up": (joined(allowed["up"]), {g: credit[g] for g in online + spinning if isochronous(g)}),
+                  "down": (_Lin(), less)}
     for side, dp in (("up", dp_up), ("down", dp_down_joined)):
-        _row(m, _Lin(sns_p).add(k_sum.scaled(df_qss)), dp,
-             f"Island-qss-{side}{tag}", coord, facts=facts)
+        start, part = of_gensets[side]
+        name = f"Island-qss-{side}{tag}"
+        if allowed[side] is not None and not dp.terms and not part:
+            # A given step and fixed sizes: a gain too small by itself is refused by name, as a check of figures.
+            gain = _Lin().add(start)
+            for s in gfm:
+                _add_nominal(gain, n, "StorageUnit", s, _gain_within(spec(s)["droop_pct"], f0, allowed[side]))
+            if not gain.terms:
+                _row(m, gain, dp, name, coord)
+        lhs = _sum_of(sns_p, {**{s: given_up[s] if side == "up" else given_down[s] for s in gfm}, **part})
+        _row(m, lhs.add(start), dp, name, coord, facts=facts)
 
     # B(t) = max(ΔP⁺, 0)·(start_s + sync_s)/3600: b ≥ ΔP⁺, b ≥ 0, and b
     # only tightens the energy row it enters, so it settles at the max.
@@ -2535,6 +2688,51 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
     elif facts["seamless_bridge"] is None:
         facts["seamless_bridge"] = "zero step"
     return bridge
+
+
+def _sum_of(sns_p, parts: dict, without=None) -> _Lin:
+    """The sum of ``parts``, ``{unit: its share}``, less ``without``'s."""
+    total = _Lin(sns_p)
+    for u, part in parts.items():
+        if u != without:
+            total.add(part)
+    return total
+
+
+def _gain_within(droop_pct, f0, hz) -> float:
+    """What a unit gives per MW of its rating once the frequency has moved by ``hz``, by its droop alone. No limit
+    without a droop, or where ``hz`` is None."""
+    return math.inf if droop_pct is None or hz is None else hz / (droop_pct / 100.0 * f0)
+
+
+def _part_within(droop_pct, f0, hz) -> float:
+    """``_gain_within`` of a unit that starts from 0: at most its rating."""
+    return min(1.0, _gain_within(droop_pct, f0, hz))
+
+
+def _allowed_deviation(island, f0) -> dict[str, float | None]:
+    """How far the frequency may settle from ``f0``, Hz, by the steady island's limits: ``up`` after a loss, when the
+    units have to give more (the frequency falls), and ``down`` after a surplus. The tighter of the band and the limit
+    on that side. A limit with two values (``two_values``) is not judged by the check, so it is left out; None where
+    none is left. Limits that do not lie around ``f0`` are refused."""
+    steady = island["requirements"]["frequency_limits"]["steady_island"]["values"]
+    two = island.get("two_values") or {}
+    out: dict[str, float | None] = {}
+    for side, name, room in (("up", "f_min_hz", f0 - steady["f_min_hz"]), ("down", "f_max_hz", steady["f_max_hz"] - f0)):
+        kept = [hz for limit, hz in (("qss_band_hz", steady["qss_band_hz"]), (name, room)) if limit not in two]
+        if kept and min(kept) <= 0.0:
+            what = "lowest" if name == "f_min_hz" else "highest"
+            raise IslandRefusal(
+                f"the {what} frequency allowed in the steady island is {steady[name]:g} Hz, and the site runs at {f0:g} Hz, "
+                f"so no event could settle within it. Enter limits for {f0:g} Hz")
+        out[side] = min(kept) if kept else None
+    return out
+
+
+def _online_max(n, g) -> float:
+    """The most a genset is built to, on the delivered side."""
+    comp, eta = _genset_out(n, g)
+    return _rating_max(n, comp, g) * eta
 
 
 def _rating_max(n, comp, name) -> float:
@@ -2564,10 +2762,12 @@ def _genset_credit_max(n, g, values) -> float:
 
 
 def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period, p_out, p_store,
-                headroom_up, headroom_down, blocks, facts, genset_credit_max=0.0, loss_mw=0.0):
-    """The seamless island's own events at 0⁺, as I6 judges them (gridspine
-    ``frequency.campus_frequency_study``), on the same headroom as (b↑)/(b↓),
-    a genset credited at min(its share, its load step):
+                given, room_down, blocks, facts, band_hz, f0, running=(), loss_mw=0.0):
+    """The seamless island's own events, as I6 judges them (gridspine
+    ``frequency.campus_frequency_study``), each on what the units have given
+    once it has settled within ``band_hz`` (``settled`` in ``_seamless_rows``):
+    at most their share of (b↑)/(b↓), a genset also at most its load step, so
+    the power at 0⁺ is held too:
 
     * E2, the largest load step: ``max(pickup_blocks)`` when given, else the
       hour's largest draw of any unit (frequency.py:1277): the largest load,
@@ -2577,15 +2777,14 @@ def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period,
     * E3, a unit trips: I6 trips the source that loses the most power (every
       model but ups/none, ``frequency.largest_trip``), of a genset of known
       unit size one unit. Here a row per source loses the whole genset, the
-      harder case, so a plan that holds it holds the loss of one unit: the headroom without it ≥ p_u up, and for storage
+      harder case, so a plan that holds it holds the loss of one unit: what the others give ≥ p_u up, and for storage
       ≥ −p_u down (a charging battery's trip is surplus). A trip that leaves
       no grid-forming unit gets no row: no dispatch survives it (facts
       ``n1_no_former``);
     * E5, the island's PV output is lost (``kind`` pv only,
-      frequency.py:1290): up headroom ≥ Σ p_pv.
+      frequency.py:1290): up ≥ Σ p_pv.
 
-    ``headroom_up(without)`` / ``headroom_down(without)``: (b↑)/(b↓) less
-    one unit's own share. Every row holds ``loss_mw`` on top: the site's
+    ``given(side, without)``: what the units give, less one unit's own share. Every row holds ``loss_mw`` on top: the site's
     losses, which the solve does not have. Returns the steps, as
     ``_event_reserve_rows`` takes them."""
     steps: list = []
@@ -2612,26 +2811,40 @@ def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period,
     else:
         step = None
     if step is not None:
-        event(headroom_up(), _Lin(sns_p).plus(step), f"Island-e2-up{tag}")
+        event(given("up"), _Lin(sns_p).plus(step), f"Island-e2-up{tag}")
         # what the row can reach at most, for the infeasibility hint: the GFM
         # storage from full charging (its lowest p_min_pu in the period) to its
         # rating, from 0 to it when idle, and the gensets' step credit
         rating = {s: _rating_max(n, "StorageUnit", s) for s in gfm}
         lowest = _dense(n, "StorageUnit", "p_min_pu", sns_p, gfm).min()
+
+        def spec(u):
+            return units[u]["values"]
+
+        def reach(hz):
+            """(from full charging, idle, gensets) in MW, before the frequency has moved by ``hz``."""
+            most = [(mw, mw * (1.0 - min(float(lowest[s]), 0.0)), mw * _gain_within(spec(s)["droop_pct"], f0, hz))
+                    for s, mw in rating.items()]
+            gens = [min(_genset_credit_max(n, g, spec(g)), _online_max(n, g) * _gain_within(
+                None if units[g].get("governor") == "isochronous" else spec(g).get("droop_pct"), f0, hz))
+                for g in running]
+            return (float(sum(min(full, gain) for _, full, gain in most)),
+                    float(sum(min(mw, gain) for mw, _, gain in most)), float(sum(gens)))
+
+        full, idle, gens = reach(band_hz)
+        power = reach(None)
         facts.setdefault("events", []).append({
-            "row": f"Island-e2-up{tag}", "step_mw": float(step.max()),
-            "gfm_mw": float(sum(mw * (1.0 - min(float(lowest[s]), 0.0)) for s, mw in rating.items())),
-            "gfm_idle_mw": float(sum(rating.values())),
-            "genset_mw": float(genset_credit_max)})
+            "row": f"Island-e2-up{tag}", "step_mw": float(step.max()), "gfm_mw": full, "gfm_idle_mw": idle,
+            "genset_mw": gens, "band_hz": band_hz, "power_mw": {"most": power[0] + power[2], "idle": power[1] + power[2]}})
     if not blocks:
         # I6's "largest load" is the most negative p_mw of any campus unit in
         # the hour (frequency.py:1277 over ``_hour_rows``): a charging battery's
         # draw counts as a load step too.
         for s in gfm:
-            event(headroom_up(), p_store(_Lin(sns_p), s, -1.0), f"Island-e2-up-{s}{tag}")
+            event(given("up"), p_store(_Lin(sns_p), s, -1.0), f"Island-e2-up-{s}{tag}")
         # ... and so does a process unit's draw (ticket 08): its p0 is a decision here, a row each.
         for u in active(_island_process_units(n), lambda _: "Link", period):
-            event(headroom_up(), _Lin(sns_p).var(m.variables["Link-p"].sel(snapshot=sns_p, name=u), 1.0),
+            event(given("up"), _Lin(sns_p).var(m.variables["Link-p"].sel(snapshot=sns_p, name=u), 1.0),
                   f"Island-e2-up-{u}{tag}")
     # E3. Left out, as they cannot bind: a PV unit's own trip when E5's row
     # (every PV unit lost, none below 0) is built, and a unit that cannot run
@@ -2659,16 +2872,21 @@ def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period,
             p_u.var(m.variables["Generator-p"].sel(snapshot=sns_p, name=u), 1.0)
         else:
             p_out(p_u, u, 1.0)
-        event(headroom_up(u), p_u, f"Island-n1-up-{u}{tag}")
+        event(given("up", u), p_u, f"Island-n1-up-{u}{tag}")
         if comp == "StorageUnit":
             # no step to hold energy for: with one battery there is no row, with several each holds its rating
-            _row(m, headroom_down(u), p_u.scaled(-1.0).plus(loss_mw), f"Island-n1-down-{u}{tag}", coord, facts=facts)
+            surplus = p_u.scaled(-1.0).plus(loss_mw)
+            if gensets:     # they help once it has settled, but at 0⁺ the batteries take the surplus alone
+                _row(m, room_down(u), surplus, f"Island-n1-down-{u}{tag}", coord, facts=facts)
+                _row(m, given("down", u), surplus, f"Island-n1-settled-{u}{tag}", coord, facts=facts)
+            else:
+                _row(m, given("down", u), surplus, f"Island-n1-down-{u}{tag}", coord, facts=facts)
     # E5
     if pv:
         lost = _Lin(sns_p)
         for u in pv:
             lost.var(m.variables["Generator-p"].sel(snapshot=sns_p, name=u), 1.0)
-        event(headroom_up(), lost, f"Island-e5-up{tag}")
+        event(given("up"), lost, f"Island-e5-up{tag}")
     return steps
 
 

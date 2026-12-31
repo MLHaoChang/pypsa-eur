@@ -13,6 +13,7 @@ from __future__ import annotations
 import threading
 from types import SimpleNamespace
 
+import pypsa
 import pytest
 from harness import run_ic
 from services import assistant_tasks, run_envelope, run_profiles
@@ -39,10 +40,14 @@ def fake_solve(monkeypatch):
     are popped from `statuses` (one per LP): a status that is its own condition, or the two apart."""
     from services.pypsa_service import PyPSAService
 
-    monkeypatch.setattr(B, "baseline_network", lambda n, plan, supplies: object())
+    monkeypatch.setattr(
+        B, "baseline_network", lambda n, plan, supplies: pypsa.Network()
+    )
     monkeypatch.setattr(B, "reference_supplies", lambda n, cfg: ())
     monkeypatch.setattr(B, "_key", lambda *a, **k: "key")
-    monkeypatch.setattr(B, "_CACHE", {})
+    # The fake inputs' key is the fake mark of the site.
+    monkeypatch.setattr(B.solved_networks, "key", lambda *a, site, **k: site)
+    monkeypatch.setattr(B, "_STORE", B.solved_networks.Store(most=4))
     monkeypatch.setattr(
         PyPSAService, "solve_target_context", staticmethod(lambda: None), raising=False
     )
@@ -110,7 +115,7 @@ def test_an_error_that_names_a_limit_is_no_stop_at_one(fake_solve, condition):
     assert got.solves == 2 == len(lps)
     assert "baseline_island_rows_relaxed" in got.plan.flags
 
-    B._CACHE.clear()
+    B.clear_cache()
     statuses.extend([("error", condition), ("error", condition)])
     with pytest.raises(B.BaselineRefused) as err:
         run()
@@ -168,6 +173,8 @@ def build_for(monkeypatch):
     monkeypatch.setattr(
         finance_case, "build_finance_case", lambda *a, **k: SimpleNamespace(flags=())
     )
+    # No unit ages here (the inputs are a stand-in); the aged solves have their own test below.
+    monkeypatch.setattr("services.results.ageing.ageing_units", lambda n, fin: [])
     monkeypatch.setattr("services.workflow_tools._network_copy", lambda n: n)
     monkeypatch.setattr(
         "models.finance.FinanceInputs.model_validate", classmethod(lambda cls, raw: raw)
@@ -398,7 +405,9 @@ def test_a_record_that_does_not_say_keeps_the_whole_reservation(
 
 def test_the_settle_is_clamped_to_the_reservation_and_idempotent(envelope):
     assert (
-        run_envelope.settle_case_solves("task.json", "solve.2", 7)
+        run_envelope.settle_case_solves(
+            "task.json", "solve.2", run_envelope.CASE_BASELINE_SOLVES + 3
+        )
         == run_envelope.CASE_BASELINE_SOLVES
     )
     assert envelope["counted"] == []  # nothing changed
@@ -512,8 +521,8 @@ def test_v2_runs_the_case_after_the_queued_solve_on_a_counted_reservation():
     steps = run_profiles.materialise(v2, "solve", "p")
     assert [s["tool"] for s in steps] == ["solve_queue_enqueue", run_ic.TOOL]
     case = next(r for r in v2["envelope"]["runs"] if r["tool"] == run_ic.TOOL)
-    assert case["baseline_solves"] == run_envelope.CASE_BASELINE_SOLVES
-    baseline = run_envelope.CASE_BASELINE_SOLVES
+    assert case["baseline_solves"] == run_envelope.BASELINE_SOLVES_BOUND
+    baseline = run_envelope.BASELINE_SOLVES_BOUND
     # the plan and its baseline; each L2 round's re-solve and its case's baseline
     assert (
         v2["envelope"]["budget"]["solves"]
@@ -567,32 +576,39 @@ def test_v2_refuses_a_case_whose_baseline_the_solves_left_cannot_cover():
         "budget": {"solves": budget},
         "audit": [dict(PLAN_ROW, call_id=f"s{i}") for i in range(budget - 1)],
     }
-    assert (
-        run_envelope.case_budget_refusal(
-            env, {"case_solves": run_envelope.CASE_BASELINE_SOLVES}
-        )
-        == run_envelope.IC_BUDGET_KIND
-    )
+
+    def admit():
+        # The note of a case that keeps existing assets and has ageing solar or wind.
+        note = {
+            "case_solves": run_envelope.CASE_BASELINE_SOLVES,
+            "case_needs": run_envelope.BASELINE_SOLVES_BOUND,
+        }
+        return run_envelope.case_budget_refusal(env, note), note
+
+    assert admit()[0] == run_envelope.IC_BUDGET_KIND
     env["audit"].pop()
-    assert (
-        run_envelope.case_budget_refusal(
-            env, {"case_solves": run_envelope.CASE_BASELINE_SOLVES}
-        )
-        is None
-    )
+    # Room for the baseline, not for the aged solves: admitted, with what is left.
+    refused, note = admit()
+    assert refused is None and note["case_solves"] == run_envelope.BASELINE_SOLVES_BOUND
 
 
 @pytest.mark.live_solve
-def test_a_hit_and_a_fresh_baseline_give_the_same_case_hash(reset_backend):
+def test_a_hit_and_a_fresh_baseline_give_the_same_case_hash(
+    reset_backend, monkeypatch, tmp_path
+):
     """GK B (71) 3: the LP count is no case input: a case on a fresh
     baseline and one on its cache hit hash alike."""
     from routers.results import _ic_case_hash
+    from services.pypsa_service import PyPSAService
     from services.results.finance_case import baseline_plan
     from tests.test_finance_baseline_purchase import _site_today
     from tests.test_finance_case_adapter import _case
     from tests.test_finance_counterfactual_purchase import PURCHASE, _fin_h2
 
     B.clear_cache()
+    monkeypatch.setattr(
+        PyPSAService.solve_target_context(), "storage_dir", str(tmp_path)
+    )
     try:
         n, cfg, ll, fresh = _site_today(reference_purchases=[PURCHASE])
         hit = B.solve_baseline(n, cfg, baseline_plan(n, cfg))
@@ -653,3 +669,22 @@ def test_a_retried_step_settles_its_later_admission(envelope, settled):
         run_envelope.CASE_BASELINE_SOLVES,
         0,
     )
+
+
+@pytest.mark.parametrize("outcome, used", [("miss", 1), ("hit", 0)])
+def test_the_aged_solves_are_counted_with_the_baseline_lps(
+    build_for, monkeypatch, outcome, used
+):
+    """E5-21: the record counts the two aged solves on top of the baseline's."""
+    from services.results import finance_case
+
+    build, state = build_for
+    state["outcomes"].append(outcome)
+    monkeypatch.setattr("services.results.ageing.ageing_units", lambda n, fin: ["g"])
+
+    def add_ageing(case, *a, stats, **k):
+        stats["ageing_solves"] = 2
+        return case
+
+    monkeypatch.setattr(finance_case, "add_ageing", add_ageing)
+    assert _kept(build) == used + 2

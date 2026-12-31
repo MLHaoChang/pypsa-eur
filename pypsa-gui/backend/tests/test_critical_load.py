@@ -539,10 +539,11 @@ def test_the_break_even_carries_the_flag_of_the_other_critical_loads(
     from services.pypsa_service import PyPSAService
     from services.results import baseline as B
 
-    monkeypatch.setattr(B, "baseline_network", lambda n, plan, supplies: object())
+    monkeypatch.setattr(
+        B, "baseline_network", lambda n, plan, supplies: pypsa.Network()
+    )
     monkeypatch.setattr(B, "reference_supplies", lambda n, cfg: ())
     monkeypatch.setattr(B, "_key", lambda *a, **k: "key")
-    monkeypatch.setattr(B, "_CACHE", {})
     monkeypatch.setattr(
         PyPSAService, "solve_target_context", staticmethod(lambda: None)
     )

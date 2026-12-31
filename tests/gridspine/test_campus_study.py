@@ -374,7 +374,8 @@ def test_the_pcc_switchgear_scope_is_a_study_setting_and_is_written(tmp_path, pr
     rank_campus(run, k=1)
     pcc = draft_from_project(project).spec["campus"]["pcc"]["bus"]
     by_operator = invest_campus(run, pcc_switchgear=False)
-    assert f"switchgear {pcc}" not in set(by_operator["investment"]["need"])
+    bays = lambda out: out["investment"].set_index("need").at[f"switchgear {pcc}", "units"]
+    assert bays(by_operator) == 1                                 # the site's transformer; the grid's own bay is not its
     from gridspine.static.campus_invest import ParallelRules
     rules = ParallelRules().scope()
     hours = {"hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}
@@ -385,10 +386,14 @@ def test_the_pcc_switchgear_scope_is_a_study_setting_and_is_written(tmp_path, pr
         # the bought site's distance to the reactive limit, both ways (CAP-RESERVE-1)
         assert [d["direction"] for d in got["band_distance"]] == ["import", "export"]
         assert got["band_hours_outside"] == 0
-        return {k: v for k, v in got.items() if k not in ("horizon", "band_distance", "band_hours_outside")}
-    assert scope() == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus", **hours}
-    invest_campus(run)
-    assert scope() == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus", **hours}
+        assert got["cable_judging"] == 2
+        return {k: v for k, v in got.items() if k not in ("horizon", "band_distance", "band_hours_outside",
+                                                         "cable_judging")}
+    assert scope() == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus", "not_costed": 0,
+                       **hours}
+    assert bays(invest_campus(run)) == 2
+    assert scope() == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus", "not_costed": 0,
+                       **hours}
     # the rules for adding units next to existing ones are passed on and written with the run (plan C13)
     invest_campus(run, parallel=ParallelRules(uk_tol=0.075))
     written = json.loads((run / INVEST_SCOPE_JSON).read_text())["parallel"]

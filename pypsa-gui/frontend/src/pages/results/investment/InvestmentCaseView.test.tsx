@@ -99,6 +99,22 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('InvestmentCaseView', () => {
+  it('says why ageing is not known once, above the rows (E5-21)', async () => {
+    const flag = 'ageing_not_established:no_solve_left_in_run_budget'
+    const note = `operating:line_not_established:${flag}`
+    api.getReport.mockResolvedValue({ ...REPORT, project_irr_pre_tax: null, npv_at_wacc: null,
+      sections: { ...REPORT.sections,
+        tax: { status: 'not_established', note, payload: {} },
+        project: { status: 'not_established', note, payload: { years: YEARS, flags: [flag],
+          project_post_tax_npv: null, project_post_tax_irr: null } } } })
+    renderView()
+    const report = await screen.findByTestId('ic-report')
+    expect(report.textContent!.split('the effect of solar and wind ageing is not known')).toHaveLength(2)
+    expect(screen.getByTestId('ic-ageing-not-known').textContent).toMatch(/^Not established: the effect/)
+    expect(screen.getByTestId('ic-headline-npv_at_wacc').textContent)
+      .toBe('Not established: ageing of solar and wind, see above')
+  })
+
   it('runs, shows the progress, and aborts', async () => {
     const { container } = renderView()
     expect((await screen.findByTestId('ic-not-run')).textContent).toMatch(/^Not run yet\. /)
@@ -652,6 +668,34 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
       expect(line).toContain(words)
       expect(line).not.toMatch(/MILP/)
     })
+
+  it.each([
+    [3, '3 campus items have no cost and are not in this case. The grid study’s investment table gives the reasons.'],
+    [1, '1 campus item has no cost and is not in this case. The grid study’s investment table gives the reason.'],
+    [undefined, 'The grid study did not record which campus items have no cost. Run it again to see them.'],
+  ])('says how many campus items the case leaves out (%s)', async (count, words) => {
+    await renderCampus({ extra_assets: [campusAsset('campus:TR_132_33_40#1')],
+                         campus_study: { study_method: 'least_cost', unresolved: [], not_costed: count } })
+    expect(screen.getByTestId('ic-campus-not-costed').textContent).toBe(words)
+  })
+
+  it.each([
+    [2, /The joint optimisation’s investment table gives the reasons\.$/],
+    [null, /^The joint optimisation did not record which campus items have no cost\. Run it again to see them\.$/],
+  ])('names the joint optimisation when the case took its result (%s)', async (count, words) => {
+    await renderCampus({ extra_assets: [campusAsset('campus:TR_132_33_40#1')],
+                         campus_study: { study_method: 'milp', unresolved: [], not_costed: count } })
+    expect(screen.getByTestId('ic-campus-not-costed').textContent).toMatch(words)
+  })
+
+  it('says it when the study bought nothing, and says nothing when no item is left out', async () => {
+    await renderCampus({ campus_study: { study_method: null, unresolved: [], not_costed: 3 } })
+    expect(screen.getByTestId('ic-campus-not-costed')).toBeTruthy()
+    cleanup()
+    await renderCampus({ extra_assets: [campusAsset('campus:TR_132_33_40#1')],
+                         campus_study: { study_method: 'least_cost', unresolved: [], not_costed: 0 } })
+    expect(screen.queryByTestId('ic-campus-not-costed')).toBeNull()
+  })
 
   it.each([[undefined, [], true, false], [true, [], true, false], [false, [], false, false],
            [false, [{ need: 'reactive', reason: 'none' }], false, true]])(

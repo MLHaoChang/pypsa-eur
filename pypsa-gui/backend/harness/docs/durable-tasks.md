@@ -655,8 +655,11 @@ filled and dispatched only with a record of its own kind, and an unknown
 kind refuses (GK B (46) M2). The data-centre record is unchanged (M1).
 
 - **Record.** `{kind, version, settings_digest, solves: 1, digest}`, where
-  `settings_digest` is the canonical digest of the validated island sidecar.
-  No sidecar, or one that does not validate, leaves the step `unfrozen`
+  `settings_digest` is the canonical digest of the validated island sidecar
+  with what the solve reads from the campus file: its nominal frequency and the
+  steady limits that the two files hold differently (`island.with_campus`).
+  No sidecar, or one that does not validate or whose campus file cannot be
+  read, leaves the step `unfrozen`
   (`mg_no_island`, `mg_island_unreadable`); a record without a digest of
   64 hex characters, or of another version, stops it (`mg_args`).
 - **Run (GK B (46): M4-M8, C1-C3).** Synchronous, in the
@@ -920,6 +923,19 @@ the preset turns off (grid, control, reliability), with its reason, read from
   network revision and fingerprint, the target and the price. A model turn
   never solves it: the stage allowlists do not offer `solve_ppa_price`, and
   `run_envelope.PPA_TOOLS` refuses it as defence in depth.
+- **The aged solves (`eh_ipp_hybrid@4`, E5-21).** The investment case solves each
+  side again with aged solar and wind, so @4 grants `run_investment_case`
+  `baseline_solves: 10`. Its budget is the hard cap of 20 solves; the worst case
+  ((1 + 2 rounds) x 11 + 2 forks = 35) is above it, and a case that finds too few
+  left states the ageing as not established. @1 to @3 grant none of them.
+- **The aged solves of a site or concentrator run (E5-21).** `eh_site@8` and
+  `eh_concentrator_staged@3` grant `baseline_solves: 10`: the baseline's two and,
+  for each side, two loss points and, where the aged side misses a yearly target,
+  the refused solve and one at full output without the targets. The case is
+  admitted when the baseline's two fit and reserves what is left of the ten. The
+  concentrator's budget is the hard cap of 20 (its worst case is 33). Earlier
+  versions grant 2: their case solves the baseline only and states the ageing as
+  not established, unless the aged solves are cached.
 - **Record KPIs.** A profile KPI with `record` (not `section`) is read by
   `run_handoff.read_kpis` from the run's record only (`run_ppa.read`), never
   from retained results. A malformed record is not evaluated and a broken

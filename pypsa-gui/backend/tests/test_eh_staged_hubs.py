@@ -288,7 +288,9 @@ def test_the_h2_hub_plans_electrolysis_for_the_growing_offtake(reset_backend, mo
     # input, not x0.68; the demo NPV was +14.6 M EUR, is -2.65 M (same tolerance).
     # REAL-RATE-1: sized at 4.9 % real it is +0.31 M; on the nominal basis -2 645 035 comes back exactly.
     # END-VALUE-1, 2026-12-23 (the end value at the real rate): 307 936 before it.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(6_495_455.0, rel=0.01)
+    # E5-21: 307 936 before the aged solves replaced the share-of-saving charge; 418 838
+    # read at half the loss alone.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(6_547_732.0, rel=0.001)
 
 
 def _h2_case(n, cfg, state):
@@ -331,7 +333,13 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     # 7 990 327 before E5-24 and END-VALUE-1: the first investment of 77 899 331 is paid in 2029 money, a 1.02nd less
     # (1 527 438), and the end value at the real rate in last-year prices adds 4 394 073. E5-23 leaves it: no new battery.
     # HiGHS 1.16.1 splits wind and solar another way at the same cost: 19 926 more.
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(13_931_764.0, rel=0.01)
+    # E5-24: 7 990 327 before it, and below 11 667 705. The first investment of 77 899 331 is paid in 2029 money, a
+    # 1.02nd less (1 527 438), and 1 069 359 less of it is left in 2044, worth 387 584 at 7 %: both rise by 1 139 853.
+    # E5-23 leaves both: the hub buys no new battery.
+    # HiGHS 1.16.1: 9 130 180 before it, and below 12 807 558. Same cost and same sizes; another split between wind and
+    # solar that costs the same, which the case reads.
+    # E5-21: 13 931 764 with END-VALUE-1 and before the aged solves replaced the share-of-saving charge.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(14_579_503.0, rel=0.01)
     # Without the reference purchase the case is still established: the hub
     # as it stands today serves the flat 25 MW offtake with its existing 60 MW
     # electrolyser (40.8 MW of H2), so nothing is unserved and nothing is
@@ -347,7 +355,9 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     assert not any(f.startswith(("counterfactual_buys", "counterfactual_not_established"))
                    for f in case.flags)
     # 11 667 705 before them; the same changes as above.
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(17_730_443.0, rel=0.01)
+    # E5-21: 12 948 785 before the aged solves. Today's solar park ages too, and loses more
+    # than the project's two arrays do, so ageing raises the NPV.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(19_287_322.0, rel=0.01)
 
 
 @pytest.mark.live_solve
@@ -400,7 +410,15 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
     # re-derive it if the plan or the solver changes, never loosen the tolerance.
     # E5-24, the first stage paid a year earlier, and MG-REPAIR-1 moved it to 40,135,024; the end value at the real
     # rate in last-year prices (END-VALUE-1) adds 1,452,993.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(41_588_017.0, rel=0.01)
+    # E5-24: 40,168,839 before it. The first stage of 15,809,873 is paid in 2026 money, a 1.02nd less (309,998), and
+    # 143,062 less of it is left after 18 years, worth 42,328 at 7 %.
+    # The settled frequency (issue 49): 41,588,017 before it. Both plans cost the same with the same sizes; the dispatch
+    # differs, and with it the batteries' wear and replacements.
+    # E5-21: 41,577,294 before the aged solves (the island's own solar ages too).
+    # Both together: 42,931,323 before issue 49 came in. Costs, sizes and the energy bill of every year are the same, also
+    # in the aged solves; an equally cheap dispatch cycles the batteries otherwise, so one is replaced a year later and
+    # two wear out two years earlier. So far the figure moves (0.3 %) without anything real changing.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(42_821_295.0, rel=0.005)
 
 
 

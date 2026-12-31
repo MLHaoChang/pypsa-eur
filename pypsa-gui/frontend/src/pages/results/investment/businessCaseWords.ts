@@ -118,6 +118,11 @@ export function outputLabelWords(label: string): string {
   return head.replace(/\b[a-z0-9]+(?:_[a-z0-9]+)+\b/g, idWords)
 }
 
+/** `asset:<kind>:…`, the cost of a unit a line is. */
+const ASSET_COST: Record<string, string> = {
+  opex: 'operating cost', fom: 'fixed operating cost', capex: 'investment cost', fixed: 'fixed cost',
+}
+
 /** The ledger key of a locked energy-model row in words (walk 06, UX 2):
  *  `bill:network_charges` → "Network charges", `asset:fom:Generator:pv_plant` →
  *  "PV plant", `contract:ppa:ppa_energy` → "PPA energy", `bill_degradation:pv_plant`
@@ -130,6 +135,15 @@ export function ledgerKeyWords(key: string, full = false): string {
     // Every segment but a component class ("Generator"), to tell two rows apart.
     const w = parts.filter(p => ID.test(p) || p === last).map(p => (ID.test(p) ? idWords(p) : p))
     return w.filter((x, i) => x !== w[i - 1]).join(' · ')
+  }
+  // A change from ageing, a pair per loss point: `ageing_base:<point>:<key>` is the whole change
+  // there, `ageing:<point>:<key>` takes back the part not reached yet in a year.
+  if ((parts[0] === 'ageing' || parts[0] === 'ageing_base') && parts.length > 2) {
+    const rest = parts.slice(2)
+    const item = ledgerKeyWords(rest.join(':'), full)
+    const of = rest[0] === 'asset' && ASSET_COST[rest[1]] ? `${ASSET_COST[rest[1]]} of ${item}`
+      : rest[0] === 'bill' ? `${item} bill` : item
+    return `Ageing of solar and wind (step ${parts[1]}), effect on: ${of}${parts[0] === 'ageing' ? ', less the part not reached yet' : ''}`
   }
   return parts[0] === 'bill_degradation' ? `Degradation, ${name}` : name
 }
