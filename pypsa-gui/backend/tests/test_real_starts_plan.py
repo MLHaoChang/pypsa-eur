@@ -438,3 +438,59 @@ def test_a_line_sized_in_a_ring_is_found_with_real_starts(
     flow = n.links_t.p0["hb"]
     assert not flow.between(1e-3, 4.0 - 1e-3).any()  # off, or at its minimum load
     assert (n.lines_t.p0.abs() <= n.lines.s_nom_opt + 1e-3).all().all()
+
+
+# ── a process unit of several modules (GK A on #3416, ask 2) ──────────────────────────────────────
+
+
+def _three_modules(ramp: bool):
+    """The unit as 3 x 4 MW, for which PyPSA builds no linearised commitment."""
+    n = _process_net(p_nom=12.0)
+    n.links["p_nom_mod"] = 0.0
+    n.links.loc["hb", "p_nom_mod"] = 4.0
+    if ramp:
+        n.links["ramp_limit_up"] = n.links["ramp_limit_down"] = 0.3
+    return n
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("ramp", [False, True])
+def test_a_unit_of_several_modules_never_falls_back(reset_backend, ramp):
+    n = _three_modules(ramp)
+    assert PU.modular_committable(n) == ["Link:hb"]
+    from services.solver_service import SolverConfig
+
+    assert not PU.may_fall_back(n, SolverConfig())
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("ramp", [False, True])
+@pytest.mark.parametrize("far", [False, True])
+def test_a_unit_of_several_modules_keeps_the_plan_that_was_found(
+    reset_backend, monkeypatch, ramp, far
+):
+    if far:  # every plan counts as stopped far from the best one, which started the fallback
+        monkeypatch.setattr(RS, "COMPARE_ABOVE", -1.0)
+    n, (status, cond), _, lines = _run(_three_modules(ramp))
+    rec = _record(n)
+    assert (status, cond) == ("ok", "optimal"), lines[-5:]
+    assert (rec["plan_method"], rec["process_uc_mode"]) == (RS.REAL, "binary")
+    assert 0.0 <= rec["reached_gap"] <= PU.DEFAULT_GAP
+    assert not any("without them" in ln for ln in lines)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("ramp", [False, True])
+def test_a_unit_of_several_modules_without_a_plan_in_time_says_so(
+    reset_backend, monkeypatch, ramp
+):
+    _first_solve(monkeypatch, ("ok", "time_limit"))
+    n, (status, cond), _, lines = _run(_three_modules(ramp))
+    assert status not in ("ok", "optimal") and "time_limit" in str(cond), (status, cond)
+    assert not any("linearized_unit_commitment" in ln for ln in lines)
+
+
+@pytest.mark.live_solve
+def test_without_real_starts_a_unit_of_several_modules_is_still_refused(reset_backend):
+    _, (status, cond), _, _ = _run(_three_modules(False), process_uc=PU.RELAXED)
+    assert status == "error" and cond.startswith("linearised_modular_refused:") and "Link:hb" in cond

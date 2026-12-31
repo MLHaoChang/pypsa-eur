@@ -312,7 +312,11 @@ def next_time_limit(n, cfg) -> float:
 def may_fall_back(n, cfg) -> bool:
     """Whether a plan that finds no real starts may solve the relaxed method: for its sizes, and under ``auto``
     also as the plan. Never where that would relax a unit that is no process unit."""
-    return _setting(cfg) in _APPS_CHOICE and planning_uc_mode(n, cfg) == "binary" and relaxed_uc_mode(n) != "binary"
+    if _setting(cfg) not in _APPS_CHOICE or planning_uc_mode(n, cfg) != "binary":
+        return False
+    relaxed = relaxed_uc_mode(n)
+    # PyPSA builds no linearised commitment for a unit of several modules: there the plan with real starts stands.
+    return relaxed != "binary" and not (relaxed == "linearised" and modular_committable(n))
 
 
 def planning_uc_kwargs(n, cfg) -> dict:
