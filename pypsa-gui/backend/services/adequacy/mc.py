@@ -62,7 +62,6 @@ import pandas as pd
 
 from services.adequacy.battery_relief import Relief, ReliefControl, Split, refuse_worse_order
 from services.adequacy.grid_connection import battery_field, beside_helps, with_range_note
-from services.user_timeseries import averaged_load_note
 
 logger = logging.getLogger(__name__)
 
@@ -879,6 +878,10 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     stores_w = n.snapshot_weightings["stores"].reindex(snapshots).to_numpy(
         dtype=np.float64)
     step_h, clock = step_clock(snapshots, stores_w, blocks)
+    # Imported here: at module level it would load the solve stack into every
+    # reader of `models.schemas`.
+    from services.user_timeseries import averaged_load_note
+
     averaged = averaged_load_note(n)
     if averaged:
         clock = clock or {"step_hours": [1.0], "notes": [],
