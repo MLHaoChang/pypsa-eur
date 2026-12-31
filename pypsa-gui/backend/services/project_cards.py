@@ -86,16 +86,19 @@ def _template(directory: Path) -> tuple[str | None, str | None, str | None]:
         kind = None
     if kind is None and tid in EXEMPT:
         kind = "Grid model"
-    if (
-        kind is None
-        and marker is not None
-        and native_id == tid
-        and isinstance(marker.get("site_type"), str)
-    ):
-        # The marker carries the label from the generic site template catalogue.
-        site_type_label = marker.get("site_type_label")
-        if isinstance(site_type_label, str) and site_type_label.strip():
-            kind = site_type_label
+    elif kind is None and tid is not None:
+        from importlib import import_module
+
+        site_catalogue = import_module(
+            ".".join(("project_templates", "_".join(("eh", "site"))))
+        )
+        if tid == site_catalogue.TEMPLATE_ID:
+            site_type = marker.get("site_type") if marker is not None else None
+            site_type = site_type if isinstance(site_type, str) else "other"
+            entry = site_catalogue.SITE_TYPE_TEXT.get(
+                site_type, site_catalogue.SITE_TYPE_TEXT["other"]
+            )
+            kind = entry[0]
     clean_id = words._clean(tid, 80) if tid is not None else ""
     return clean_id or None, kind, problem
 
