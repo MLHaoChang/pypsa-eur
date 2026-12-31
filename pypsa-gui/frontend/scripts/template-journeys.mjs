@@ -61,20 +61,21 @@ const siteForm = async page => {
 const dcForm = async page => { await page.getByTestId('dc-form-create').click() }
 
 /** id, card name in the wizard, optional form, goal: the template asks for a reliability goal.
+ *  limit: the shortfall limit it starts with, h a year; '' where it starts without one.
  *  short_budget_s: the staged concentrator's study draws 256,000 years, all needed for each period's own answer (E4-32).
  *  Measured 272 s, about 305 s expected on a CI runner, plus a margin of more than half.
  *  The verdict of your own site and of the staged microgrid lies between a good and a bad case of the assumed failure
  *  data, so their studies simulate up to 24 cases after outages of up to seven weeks: 857 s and 301 s measured. */
 const TEMPLATES = [
-  { id: 'eh_datacenter', card: 'Data Center Energy Hub', form: dcForm, goal: true, dc: true },
-  { id: 'eh_datacenter_staged', card: 'Data Center Energy Hub (staged growth)', form: dcForm, goal: true, dc: true },
-  { id: 'eh_site', card: 'Set up your own site', form: siteForm, goal: true, noSite: true, short_budget_s: 1500 },
-  { id: 'eh_microgrid', card: 'Island Microgrid', goal: true, offgrid: true },
-  { id: 'eh_microgrid_staged', card: 'Island Microgrid (staged growth)', goal: true, offgrid: true, short_budget_s: 900 },
-  { id: 'eh_h2_hub', card: 'Industrial Hydrogen Hub', goal: true, processes: true },
-  { id: 'eh_h2_hub_staged', card: 'Industrial Hydrogen Hub (staged growth)', goal: true, processes: true },
-  { id: 'eh_ammonia_staged', card: 'Green Ammonia Hub (staged growth)', goal: true, processes: true },
-  { id: 'eh_concentrator_staged', card: 'Mining Concentrator (staged growth)', goal: true, processes: true, short_budget_s: 480 },
+  { id: 'eh_datacenter', card: 'Data Center Energy Hub', form: dcForm, goal: true, limit: '3', dc: true },
+  { id: 'eh_datacenter_staged', card: 'Data Center Energy Hub (staged growth)', form: dcForm, goal: true, limit: '3', dc: true },
+  { id: 'eh_site', card: 'Set up your own site', form: siteForm, goal: true, limit: '3', noSite: true, short_budget_s: 1500 },
+  { id: 'eh_microgrid', card: 'Island Microgrid', goal: true, limit: '3', offgrid: true },
+  { id: 'eh_microgrid_staged', card: 'Island Microgrid (staged growth)', goal: true, limit: '3', offgrid: true, short_budget_s: 900 },
+  { id: 'eh_h2_hub', card: 'Industrial Hydrogen Hub', goal: true, limit: '', processes: true },
+  { id: 'eh_h2_hub_staged', card: 'Industrial Hydrogen Hub (staged growth)', goal: true, limit: '', processes: true },
+  { id: 'eh_ammonia_staged', card: 'Green Ammonia Hub (staged growth)', goal: true, limit: '', processes: true },
+  { id: 'eh_concentrator_staged', card: 'Mining Concentrator (staged growth)', goal: true, limit: '3', processes: true, short_budget_s: 480 },
   { id: 'eh_ipp_hybrid', card: 'Renewables IPP with battery', goal: false, run: false },
 ]
 const only = opt('template') ? opt('template').split(',') : null
@@ -529,15 +530,14 @@ async function journey(t) {
       assert.equal(raw.length, 0, `raw names: ${[...new Set(raw)].slice(0, 5).join(', ')}`)
     })
     await L.resetOverlays(ctx)
-    if (t.goal) await L.gap(ctx, '06', 'the goal editor shows the assumed value the run will use ("No goal yet" gone), and Expert shows the goal', async () => {
-      const assumed = (texts[8] || '').match(/Reliability goal \(LOLE\): ([\d.]+) h\/yr/)?.[1]
-      assert.ok(assumed, 'the template shows no assumed goal')
+    if (t.goal) await L.step(ctx, 'section 8 shows the limit the run will use, marked as assumed, and Expert shows the same', async () => {
       await L.goSection(ctx, 'Scenarios & optimisation')
-      assert.equal(await page.getByTestId('hub-goal-lole').inputValue(), assumed, 'the editor does not show the assumed goal')
+      assert.equal(await L.shownGoal(ctx), t.limit, 'section 8 shows another limit than the template has')
+      assert.equal(await page.getByTestId('hub-goal-lole-assumed').count(), t.limit ? 1 : 0, 'the limit is not marked as assumed')
       assert.doesNotMatch(await panelText(ctx), /No goal yet/)
       await L.chooseMode(ctx, 'Expert')
-      await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click({ timeout: UI_WAIT_MS })
-      assert.match(await page.locator('body').innerText(), new RegExp(`(allowed shortfall|LOLE|reliability goal)[^\\n]{0,80}\\b${assumed}\\b`, 'i'))
+      await L.openExpertGoal(ctx)
+      assert.equal(await L.shownGoal(ctx, 'Expert'), t.limit, 'Expert shows another limit than the template has')
     })
     await L.resetOverlays(ctx)
     await L.gap(ctx, '07', 'Guided names the Expert-only fields ("Open in Expert") in sections 1, 3, 5, 7 and 8, and load flexibility in section 4', async () => {
@@ -676,9 +676,8 @@ async function journey(t) {
       if (t.goal) {
         await L.step(ctx, 'decide: save a goal of 2 h/yr in section 8', async () => {
           await L.goSection(ctx, 'Scenarios & optimisation')
-          await page.getByTestId('hub-goal-lole').fill('2')
-          await page.getByTestId('hub-goal-save').click()
-          await page.getByTestId('hub-design-panel').getByText('Saved.', { exact: true }).waitFor()
+          await L.saveGoal(ctx, 'Guided', '2')
+          await L.waitForGoal(ctx, '2')  // the study's goal, on the card above, is the same one
         })
         await runStudy(ctx, t, 'second run')
         await L.step(ctx, 'hand-off: the new verdict reflects the saved goal', async () => {
@@ -691,37 +690,27 @@ async function journey(t) {
         assert.ok(await page.locator('[data-testid^="flow-section-"]').count() === 10, 'Expert does not show ten flow sections')
       })
       if (t.goal) {
-        await L.gap(ctx, '06', 'Expert shows the saved goal of 2 and Guided shows the same value', async () => {
-          await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click({ timeout: UI_WAIT_MS })
-          assert.match(await page.locator('body').innerText(), /(allowed shortfall|LOLE|reliability goal)[^\n]{0,80}\b2\b/i)
+        await L.step(ctx, 'Expert shows the saved goal of 2 and Guided shows the same value', async () => {
+          await L.openExpertGoal(ctx)
+          assert.equal(await L.shownGoal(ctx, 'Expert'), '2')
           await L.chooseMode(ctx, 'Guided')
           await L.goSection(ctx, 'Scenarios & optimisation')
-          assert.equal(await page.getByTestId('hub-goal-lole').inputValue(), '2')
+          assert.equal(await L.shownGoal(ctx), '2')
         })
       }
       if (!t.goal) L.skip(ctx, 'Expert-edit parity', 'template asks for no reliability goal')
       if (t.goal) {
         await L.step(ctx, 'parity: a goal edited in Expert (Solver settings) reads the same in Guided section 8 after a reload', async () => {
-          await L.chooseMode(ctx, 'Guided')  // an open gap 06 leaves the journey in Expert
           await L.goSection(ctx, 'Scenarios & optimisation')
-          const before = await page.getByTestId('hub-goal-lole').inputValue()
+          const before = await L.shownGoal(ctx)
           assert.notEqual(before, '3', 'the parity value 3 is already the saved goal')
           await L.chooseMode(ctx, 'Expert')
-          // The sidebar settles after the mode switch: open the panel again if the first click is lost.
-          const network = page.getByRole('button', { name: 'Network', exact: true })
-          for (let attempt = 0; attempt < 3 && !(await network.isVisible()); attempt++) {
-            await page.getByText(/^Solver settings$/i).locator('visible=true').first().click()
-            await network.waitFor({ timeout: 4000 }).catch(() => {})
-          }
-          await network.click()
-          await page.getByTestId('solver-goal-lole').fill('3')
-          // Wait on the writes themselves, not on "saved" text: the sidebar's "Saved 2m ago"
-          // matches at once, and a reload before the project save lands reads the old goal.
-          const settingsSaved = page.waitForResponse(r => r.request().method() === 'PUT'
-            && new URL(r.url()).pathname === '/api/simulation/solver_config', { timeout: UI_WAIT_MS })
-          await page.getByRole('button', { name: 'Save settings', exact: true }).click()
-          assert.ok((await settingsSaved).ok(), 'Save settings did not store the goal')
-          // Expert's Save settings changes the open session; Save project writes it to the server.
+          await L.openExpertGoal(ctx)
+          // Expert shows the goal Guided saved, and its link leads to the one place that changes it.
+          assert.equal(await L.shownGoal(ctx, 'Expert'), before, 'Expert shows another goal than Guided')
+          await L.saveGoal(ctx, 'Expert', '3')
+          // Save goal changes the open session; Save project writes it to the server. Wait on the write itself, not on
+          // "saved" text: the sidebar's "Saved 2m ago" matches at once, and a reload before it lands reads the old goal.
           const projectSaved = page.waitForResponse(r => r.request().method() === 'POST'
             && /^\/api\/projects\/[^/]+$/.test(new URL(r.url()).pathname), { timeout: 30000 })
           const saveProject = page.getByRole('button', { name: 'Save project' })
@@ -733,7 +722,7 @@ async function journey(t) {
           await page.reload()
           await L.chooseMode(ctx, 'Guided')
           await L.goSection(ctx, 'Scenarios & optimisation')
-          await page.waitForFunction(() => document.querySelector('[data-testid="hub-goal-lole"]')?.value === '3')
+          await L.waitForGoal(ctx, '3')
           // The goal stays at 3 afterwards: it is the last step of the journey.
         })
       }

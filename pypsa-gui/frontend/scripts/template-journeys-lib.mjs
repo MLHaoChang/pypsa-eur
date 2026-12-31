@@ -104,14 +104,16 @@ export function skip(ctx, what, why) { ctx.skips.push({ what, why }) }
 export async function gap(ctx, id, what, fn) {
   ctx.at = `gap ${id}`
   let passed = false
+  let why = ''  // expected: the gap is still open. The report says why, so that a check that can't pass is seen.
   try { await fn(); passed = true } catch (error) {
     if (error instanceof ModeClickLost) throw error  // a fault of the app, not the gap this step expects
+    why = errorText(error)
   }
   if (passed) {
     ctx.unexpected.push({ id, what })
     ctx.steps.push({ name: `gap ${id}: ${what}`, ok: false, ms: 0, error: `gap ${id} is fixed; remove its expected-fail marker` })
   } else {
-    ctx.xfails.push({ id, what })
+    ctx.xfails.push({ id, what, why })
     ctx.steps.push({ name: `gap ${id}: ${what}`, ok: true, xfail: true, ms: 0 })
   }
 }
@@ -151,6 +153,53 @@ export async function goSection(ctx, label) {
 }
 
 export function esc(text) { return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }
+
+// The allowed shortfall is stored once and changed in the goal of the integrated design (#3495). Guided's section 8 and
+// Expert's Solver settings show it as text, with a link there.
+const GOAL_CHECK_MS = 90000
+export const GOAL_LINE = { Guided: 'hub-goal-lole-shared', Expert: 'solver-goal-lole-shared' }
+
+/** Expert's Solver settings with the reliability goal in view. */
+export async function openExpertGoal(ctx) {
+  // The sidebar settles after the mode switch: open the panel again if the first click is lost.
+  const network = ctx.page.getByRole('button', { name: 'Network', exact: true })
+  for (let attempt = 0; attempt < 3 && !(await network.isVisible()); attempt++) {
+    await ctx.page.getByText(/^Solver settings$/i).locator('visible=true').first().click()
+    await network.waitFor({ timeout: 4000 }).catch(() => {})
+  }
+  await network.click()
+}
+
+/** The allowed shortfall that `mode` shows, in hours a year; '' where no limit is set. */
+export async function shownGoal(ctx, mode = 'Guided') {
+  const text = await ctx.page.getByTestId(GOAL_LINE[mode]).innerText()
+  const hours = text.match(/([\d.]+) h a year/)?.[1]
+  assert(hours || text.includes('No limit set'), `the goal line shows neither a limit nor its absence: ${text}`)
+  return hours ?? ''
+}
+
+/** Waits until `mode` shows `hours`: after a save the line follows a moment later. */
+export async function waitForGoal(ctx, hours, mode = 'Guided') {
+  await ctx.page.getByTestId(GOAL_LINE[mode]).filter({ hasText: new RegExp(`(^|[^\\d.])${esc(hours)} h a year`) }).waitFor()
+}
+
+/** Follows the link of `mode`, ticks the limit where it is off, types `hours` and saves the goal. */
+export async function saveGoal(ctx, mode, hours) {
+  const { page } = ctx
+  await page.getByTestId(GOAL_LINE[mode]).getByRole('button', { name: /Change it in/ }).click()
+  const row = page.locator('[id="integrated-goal-row-lole/all_load//any"]')
+  await row.getByRole('checkbox').check()
+  await row.getByRole('spinbutton').fill(hours)
+  const card = page.locator('#integrated-goal-card')
+  // The button stays disabled while the card checks the typed value against the project; on a large site (the staged
+  // concentrator) that takes longer than a click waits. Both waits start together, so neither is left unanswered.
+  const [stored] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/simulation/solver_config', { timeout: GOAL_CHECK_MS + 30000 }),
+    card.getByRole('button', { name: 'Save goal', exact: true }).click({ timeout: GOAL_CHECK_MS }),
+  ])
+  assert(stored.ok(), 'Save goal did not store the goal')
+  await card.getByText('Saved.', { exact: true }).waitFor()
+}
 
 /** New project → From template → card; waits for the toast and /app. Returns the project name. */
 export async function createFromTemplate(ctx, cardName, { form } = {}) {
