@@ -15,6 +15,8 @@ import pathlib
 from dataclasses import dataclass, field
 from typing import Any
 
+import pandas as pd
+
 from services.asset_schema import new_unit_defaults, provenance
 
 #: Sheet of the storage units and the 1-based rows of its column keys and its first unit: the engine's own workbook and
@@ -91,8 +93,14 @@ def empty_cells_csv(folder: str | pathlib.Path) -> EmptyCells:
     if not path.is_file():
         return EmptyCells()
     with path.open(newline="", encoding="utf-8-sig") as fh:
-        rows = list(csv.reader(fh))
-    return _from_table(rows[0], rows[1:], 0) if rows else EmptyCells()
+        rows = [r for r in csv.reader(fh) if r]
+    if not rows:
+        return EmptyCells()
+    # The names as the engine's reader takes them ("007" is 7, "1" beside "2.0" is 1.0, "true" is True).
+    names = pd.read_csv(path, index_col=0, encoding="utf-8-sig").index.astype(str)
+    if len(names) == len(rows) - 1:
+        rows[1:] = [[name, *r[1:]] for name, r in zip(names, rows[1:])]
+    return _from_table(rows[0], rows[1:], 0)
 
 
 def empty_cells_xlsx(path: str | pathlib.Path) -> EmptyCells:
@@ -126,7 +134,7 @@ def empty_cells_xlsx(path: str | pathlib.Path) -> EmptyCells:
         wb.close()
 
 
-def _in_network(n, name: str) -> str | None:
+def _in_network(units, name: str) -> str | None:
     """The unit a file's name stands for: as written, without the spaces around it, or without the mark the app's
     own export puts before a name that would read as a formula."""
     from routers.io import _unescape_formula
@@ -137,7 +145,7 @@ def _in_network(n, name: str) -> str | None:
         _unescape_formula(name),
         _unescape_formula(name.strip()),
     ):
-        if candidate in n.storage_units.index:
+        if candidate in units:
             return candidate
     return None
 
@@ -147,30 +155,45 @@ def fill(n, cells: EmptyCells) -> list[str]:
     values, and one for the columns the file lacks. Nothing is written for a unit the network does not hold."""
     frame = n.storage_units
     engine = new_unit_defaults.engine_defaults()
+    # A name the network holds twice stands for its first row, the one the file's empty cells were read from.
+    first: dict[str, int] = {}
+    for row, name in enumerate(frame.index):
+        first.setdefault(name, row)
+    carriers = frame["carrier"].to_numpy() if "carrier" in frame.columns else None
     done: set[str] = set()
+    #: carrier -> (battery, its values): read once for each, a file may hold many thousand units
+    kinds: dict[Any, tuple[bool, dict[str, Any]]] = {}
+    #: (column, value) -> the rows that get it: a column is written at once
+    cells_to_write: dict[tuple[str, Any], list[int]] = {}
     #: (battery, the values written) -> the units that got them
     same: dict[tuple, list[str]] = {}
     for written_as, columns in cells.by_unit.items():
-        name = _in_network(n, written_as)
+        name = _in_network(first, written_as)
         if name is None or name in done:
             continue
         done.add(name)
-        carrier = frame.at[name, "carrier"] if "carrier" in frame.columns else ""
-        battery = new_unit_defaults.is_battery(carrier)
-        values = new_unit_defaults.class_defaults(
-            "StorageUnit"
-        ) | new_unit_defaults.storage_unit_defaults(carrier)
+        row = first[name]
+        carrier = carriers[row] if carriers is not None else ""
+        if carrier not in kinds:
+            kinds[carrier] = (
+                new_unit_defaults.is_battery(carrier),
+                new_unit_defaults.class_defaults("StorageUnit")
+                | new_unit_defaults.storage_unit_defaults(carrier),
+            )
+        battery, values = kinds[carrier]
         written = {}
         for col in columns:
             if col in frame.columns:
-                frame.at[name, col] = values[col]
                 written[col] = values[col]
+                cells_to_write.setdefault((col, values[col]), []).append(row)
         for col, source in new_unit_defaults.library_stamps(carrier, written).items():
             provenance.record(
                 n, "StorageUnit", name, col, status="default", source=source
             )
         if written:
             same.setdefault((battery, tuple(written.items())), []).append(name)
+    for (col, value), rows in cells_to_write.items():
+        frame.iloc[rows, frame.columns.get_loc(col)] = value
     said = [
         _filled_line(battery, written, names)
         for (battery, written), names in same.items()

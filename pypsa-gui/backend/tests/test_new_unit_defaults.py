@@ -12,6 +12,8 @@ import pathlib
 import re
 
 import openpyxl
+import pandas as pd
+import pypsa
 import pytest
 
 from models import schemas
@@ -805,3 +807,45 @@ def test_units_with_the_same_values_share_one_line_and_both_imports_answer_and_l
     assert filled[0] in json.dumps(
         client.get("/api/changelog/").json(), ensure_ascii=False
     )
+
+
+@pytest.mark.parametrize("kind", ["excel", "csv"])
+def test_a_name_held_twice_gets_the_first_row_alone(client, tmp_path, kind):
+    """Both rows have empty cells and different carriers: the file imports, and only the first row is filled."""
+    head = ["name", "bus", "carrier", "p_nom", "max_hours"]
+    rows = [["S1", "B1", "hydro", 10.0, None], ["S1", "B1", "battery", 10.0, None]]
+    from services import new_unit_fill
+
+    if kind == "excel":
+        (tmp_path / "x.xlsx").write_bytes(_workbook(*rows, head=head))
+        cells = new_unit_fill.empty_cells_xlsx(tmp_path / "x.xlsx")
+        _read_xlsx(client, _workbook(*rows, head=head))
+    n = pypsa.Network()
+    n.add("Bus", "B1")
+    n.add("StorageUnit", "S1", bus="B1", carrier="hydro", max_hours=1.0)
+    twice = pd.concat([n.storage_units, n.storage_units.assign(carrier="battery")])
+    if kind == "csv":
+        (tmp_path / "storage_units.csv").write_text(
+            "name,bus,carrier,p_nom,max_hours\nS1,B1,hydro,10,\nS1,B1,battery,10,\n"
+        )
+        cells = new_unit_fill.empty_cells_csv(tmp_path)
+    n.components["StorageUnit"].static = twice
+    new_unit_fill.fill(n, cells)
+    assert list(n.storage_units["max_hours"]) == [6.0, 1.0]
+
+
+def test_a_unit_the_csv_reader_renames_is_filled_too(tmp_path):
+    """ "007" is read as 7 and "1" beside "2.0" as 1.0: the empty cells are still found."""
+    from services import new_unit_fill
+
+    for i, written in enumerate((["007"], ["1", "2.0"])):
+        folder = tmp_path / str(i)
+        folder.mkdir()
+        (folder / "storage_units.csv").write_text(
+            "name,bus,max_hours\n" + "".join(f"{w},B1,\n" for w in written)
+        )
+        (folder / "buses.csv").write_text("name\nB1\n")
+        n = pypsa.Network()
+        n.import_from_csv_folder(folder)
+        said = new_unit_fill.fill(n, new_unit_fill.empty_cells_csv(folder))
+        assert list(n.storage_units["max_hours"]) == [4.0] * len(written), said
