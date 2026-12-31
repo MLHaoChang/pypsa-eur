@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
 // The first shared parts: each state, and each by keyboard alone.
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { Dialog } from '../components/Dialog'
 import { Button, IconButton, MainButton, TextLink } from './Button'
@@ -43,6 +44,22 @@ describe('buttons', () => {
     await userEvent.keyboard('{Enter} ')
     await userEvent.click(button)
     expect(onClick).not.toHaveBeenCalled()
+  })
+
+  it('one that becomes unusable and usable again keeps the keyboard focus', async () => {
+    function Save() {
+      const [saving, setSaving] = useState(false)
+      return <><Button disabled={saving ? 'Saving' : undefined} label="Save" onClick={() => setSaving(true)} /><p onClick={() => setSaving(false)}>saved</p></>
+    }
+    render(<Save />)
+    await userEvent.tab()
+    const button = screen.getByRole('button', { name: 'Save' })
+    await userEvent.keyboard('{Enter}')
+    expect(description(button)).toBe('Saving')
+    expect(document.activeElement).toBe(button)
+    fireEvent.click(screen.getByText('saved'))
+    expect(button.getAttribute('aria-disabled')).toBeNull()
+    expect(document.activeElement).toBe(button)
   })
 
   it('one that cannot be used does not send its form', async () => {
