@@ -57,5 +57,4 @@ A closed or open two-ended switch is one bay at each of its two buses (a coupler
 Without switches: none may move (S10). Proof in the PR: for each of the nine campus templates, sha256 of `campus_investment.csv`, the cost, the compliance table, the joint result and the schedule workbook, before and after, on plain and on doubled transformers with on-load taps, as for #3188. No template has switches, so no template figure moves at all; a difference stops the PR.
 
 ## Left out
-
 Issue 35 (the row reads "pass" on a site without a cable) moves figures without switches, so it stays its own PR. Buying or re-rating a switch. A picture of the schedule's two flags goes to UX with 5a-2.
