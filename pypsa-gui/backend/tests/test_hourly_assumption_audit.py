@@ -30,6 +30,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
                                  "occurrence.py formula, a unit"),
     "adequacy/bop.py": (4, "8760 h/yr in q = λr/(8760 + λr) and λ = 8760·q/((1−q)·MTTR), "
                            "the docstrings naming the hour-year convention — a unit"),
+    "adequacy/board_faults.py": (1, "issue 37: HOURS_A_YEAR = 8760, the share of the year the grid is out "
+                                    "(grid hours a year / 8760) in the board-fault coincidence — a unit"),
     "adequacy/ram.py": (2, "docstrings: planned downtime (Ac − Ao)·8760 and Ao with PM/8760, "
                            "hours per year — a unit"),
     "adequacy/ram_inputs.py": (2, "DC 72: YEAR_H = 8760, the maintenance-window year (hours "
@@ -239,6 +241,7 @@ def test_the_inventory_is_pinned():
     # Integrated design P0: integrated_design/contracts.py (1), the [0, 8760] h/yr bound of its records.
     # Integrated design slice 1: adequacy/eh_study.py +1, a repair longer than a full year (repair_note).
     # solver/minimum_times.py (1), the upper bound of a minimum up or down time.
-    assert sum(c for c, _ in ALLOWED.values()) == 128
-    assert len(ALLOWED) == 68
+    # Issue 37 slice 1: adequacy/board_faults.py (1), the share of the year the grid is out.
+    assert sum(c for c, _ in ALLOWED.values()) == 129
+    assert len(ALLOWED) == 69
     assert all(reason for _, reason in ALLOWED.values())
