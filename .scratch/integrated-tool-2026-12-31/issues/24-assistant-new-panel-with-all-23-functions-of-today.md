@@ -5,6 +5,8 @@ Blocked by: 23
 
 Package C6 a of `../plan.md`, step 2 of its order. Builder track: **Assistant**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check, Security.
 
+Build order (files, slices, tests): `../orders/24-assistant-new-panel-with-all-23-functions-of-today.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Panel, look with the moving figure, suggestion cards with old and new value, defined state without a key; on a phone it only explains.
