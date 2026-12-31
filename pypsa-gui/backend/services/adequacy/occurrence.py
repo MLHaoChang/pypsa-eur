@@ -35,6 +35,7 @@ given a guessed number.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import pandas as pd
@@ -358,7 +359,15 @@ class OutageRateError(ValueError):
     """An asset carries an outage rate no engine can use — non-finite, or
     outside [0, 1). Raised by the engines' membership walk (never by the
     resolver, which preflight and the margin also read and must not crash),
-    and mapped to a 422 by every study route. Whole-branch review, S1."""
+    and mapped to a 422 by every study route. Whole-branch review, S1.
+    ``bad`` holds the same assets as ``(asset, rate)`` pairs, from the
+    ``"<asset> (rate X)"`` entries of the message, so a consumer reads them as
+    data and never parses the message."""
+
+    def __init__(self, message: str = "", bad: Iterable[str] = ()):
+        super().__init__(message)
+        pairs = (entry.rpartition(" (rate ") for entry in bad)
+        self.bad = tuple((asset, rate.removesuffix(")")) for asset, _sep, rate in pairs)
 
 
 class OutageBasisError(OutageRateError):

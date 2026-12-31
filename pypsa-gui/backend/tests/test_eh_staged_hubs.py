@@ -412,7 +412,9 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
     # rate in last-year prices (END-VALUE-1) adds 1,452,993.
     # E5-24: 40,168,839 before it. The first stage of 15,809,873 is paid in 2026 money, a 1.02nd less (309,998), and
     # 143,062 less of it is left after 18 years, worth 42,328 at 7 %.
-    # E5-21: 41 588 017 with END-VALUE-1 and before the aged solves (the island's own solar ages too).
+    # The settled frequency (issue 49): 41,588,017 before it. Both plans cost the same with the same sizes; the dispatch
+    # differs, and with it the batteries' wear and replacements.
+    # E5-21: 41,577,294 before the aged solves (the island's own solar ages too).
     assert r.metrics["project_pre_tax_npv"] == pytest.approx(42_931_323.0, rel=0.01)
 
 

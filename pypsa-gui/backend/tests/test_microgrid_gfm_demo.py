@@ -65,6 +65,7 @@ def _frequency_check(row, prepared=lambda run: None):
     ce.cs.rank_campus(run, k=ce.DEFAULTS["k"])
     ce.cs.island_static_campus(run)
     ce.cs.island_frequency_campus(run)
+    ce._record_plan_rule(run)
     return run
 
 

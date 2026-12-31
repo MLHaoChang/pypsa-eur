@@ -9,7 +9,7 @@ beside the cuts what they were found for (`found_for`), in parts:
   `solver.island` then leaves it out and records why.
 - ``island``: `island_config.json`.
 - ``campus``: the campus file, without the sizes the loop refreshes.
-- ``rules``: every rule the frequency check records.
+- ``rules``: every rule the frequency check records, and the one the plan keeps the frequency by.
 
 `record` compares them at each solve and keeps the answer in ``n.meta``, so a result, its copy and its exports say
 what the solve used. Cuts stay in force when the site changed: they can only ask for more than needed.
@@ -108,8 +108,11 @@ def campus_digest(project_dir) -> str | None:
 
 
 def engine_rules() -> dict | None:
-    """The rules of the frequency check as the app has them now, by the name a run's summary records them under;
-    None in a build without the engine."""
+    """The rules of the frequency check and of the plan it reads as the app has them now, by the name a run's summary
+    records them under; None in a build without the engine."""
+    from services.campus_electrical_service import PLAN_RULE_KEY
+    from services.solver.island import SETTLED_RULE
+
     try:
         from gridspine.static import every_hour, frequency
     except ImportError:
@@ -120,7 +123,7 @@ def engine_rules() -> dict | None:
         if name.endswith("_RULE")
         and not name.startswith("_")
         and isinstance(value, str)
-    }
+    } | {PLAN_RULE_KEY: SETTLED_RULE}
 
 
 def _run_rules(project_dir) -> dict | None:
