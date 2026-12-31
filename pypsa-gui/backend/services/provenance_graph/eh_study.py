@@ -203,7 +203,8 @@ def _shared_text(row: dict | None) -> str:
     return "no such generators" if row is None else f"{row['entity']}: {row['shown']}"
 
 
-def _shared_now(ctx, key: str) -> str:
+def _shared_now(ctx) -> dict[str, dict]:
+    """The rows a study would write now, by their key."""
     from services.adequacy.island_config import project_island
     from services.adequacy.run_assumptions import start_rows
 
@@ -211,7 +212,7 @@ def _shared_now(ctx, key: str) -> str:
     rows = start_rows(
         ctx.network, cfg, project_island(getattr(ctx, "storage_dir", None))
     )
-    return _shared_text(next((r for r in rows if r["key"] == key), None))
+    return {r["key"]: r for r in rows}
 
 
 def _row_units(row: dict) -> list[str]:
@@ -531,10 +532,20 @@ def _current(ctx, state: dict, record: Record) -> tuple[dict[str, Any], tuple]:
         "network_revision": runs._revision(ctx),
     }
     rows = record.assumptions if isinstance(record.assumptions, tuple) else ()
+    # Once per read, however many rows a record holds: the project is locked meanwhile.
+    shared = (
+        _try(lambda: _shared_now(ctx))
+        if any(isinstance(r, dict) and _is_shared_row(r) for r in rows)
+        else {}
+    )
     return current, tuple(
         ()
         if _row_problem(r) is not None
-        else (_try(lambda r=r: _shared_now(ctx, r["key"])),)
+        else (
+            shared
+            if isinstance(shared, Exception)
+            else _shared_text(shared.get(r["key"])),
+        )
         if _is_shared_row(r)
         else (current[GOAL_ROWS[r["field"]]],)
         if _is_goal_row(r)

@@ -1543,7 +1543,8 @@ def _shock_paths(rng, units, common_cause, H, draws, blocks,  # noqa: N803
 
 def sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
                     periods=None, common_cause=(), planned_out=(),
-                    step_h=None, run_up=(), states=None, aside=()) -> np.ndarray:
+                    step_h=None, run_up=(), states=None, aside=(),
+                    stop_event=None) -> np.ndarray:
     """
     Available capacity, ``(draws, H)`` float64, summed over the fleet.
     ``_sample_capacity`` does the work; see it for the stream contract.
@@ -1551,7 +1552,8 @@ def sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
     acc, _ = _sample_capacity(units, H, draws, seed, exclude=exclude,
                               periods=periods, common_cause=common_cause,
                               planned_out=planned_out, step_h=step_h,
-                              run_up=run_up, states=states, aside=aside)
+                              run_up=run_up, states=states, aside=aside,
+                              stop_event=stop_event)
     return np.ascontiguousarray(acc.T)
 
 
@@ -1615,7 +1617,8 @@ def _no_failure_capacity(units, H, *, exclude=frozenset(),  # noqa: N803
 
 def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
                      periods=None, common_cause=(), groups=(),
-                     planned_out=(), step_h=None, run_up=(), states=None, aside=()) -> tuple:
+                     planned_out=(), step_h=None, run_up=(), states=None, aside=(),
+                     stop_event=None) -> tuple:
     """
     ``(acc, parts)``, both hour-major ``(H, draws)`` float64: the fleet's
     available capacity, and per entry of ``groups`` (a set of unit
@@ -1680,6 +1683,7 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
                 f"expected ({H},)")
 
     for i, u in enumerate(units):
+        _check_stop(stop_event)
         cap = _unit_capacity(u, H)
         q = float(u.q)
         included = i not in exclude
@@ -3069,7 +3073,7 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
     sets = getattr(inputs, "starts", None)
     states = None if sets is None else {i: None for i, _p in sets.sets}
     if states:
-        shared["states"] = states
+        shared |= {"states": states, "stop_event": stop_event}
     behind = _behind(inputs, H, draws)
     if behind is not None:
         shared["aside"] = behind.sinks
@@ -3104,6 +3108,8 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
 
     calls = _starts.Run(inputs, states, draws, seed, exclude=exclude,
                         pockets=run) if states else None
+    if states:
+        states.clear()  # ``calls`` has them now
     if calls is not None and behind is not None:
         behind.without_failed_starts(inputs, calls)
     firm = float(extra_firm_mw)

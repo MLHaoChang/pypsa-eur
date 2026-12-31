@@ -115,7 +115,7 @@ const KNOWN_SECTIONS = new Set<string>(SECTION_META.map(m => m.id))
 export function editFor(row: EhStudyAssumption, unit: string | null): { label: string; run: () => void } | null {
   if (!KNOWN_SECTIONS.has(row.section)) return null
   // Failures several generators share are replaced by a common-cause group, which is no field of theirs.
-  if (row.key.startsWith('shared_failures:')) return { label: 'Edit in Expert ›', run: openCommonCauseGroups }
+  if (String(row.key).startsWith('shared_failures:')) return { label: 'Edit in Expert ›', run: openCommonCauseGroups }
   const section = row.section as FlowSectionId
   const step = SECTION_STEP[section]
   if (step) {

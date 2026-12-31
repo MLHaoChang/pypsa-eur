@@ -802,12 +802,12 @@ export function McPanel() {
                   {result.maintenance.summary}.
                 </span>
               )}
-              {m.worst_starts && (
+              {typeof m.worst_starts?.text === 'string' && (
                 <span data-testid="mc-worst-starts" className="text-[10px] text-muted self-end">
                   {m.worst_starts.text}
                 </span>
               )}
-              {m.starts_made && (
+              {typeof m.starts_made?.text === 'string' && (
                 <span data-testid="mc-starts-made" className="text-[10px] text-muted self-end">
                   {m.starts_made.text}
                 </span>

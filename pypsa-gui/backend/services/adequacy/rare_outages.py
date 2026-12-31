@@ -1185,7 +1185,10 @@ def _starts_text(line: dict, n_samples: int, max_draws: int) -> str:
         "the range counts that. "
         + (
             f"Run the study again to the end: at least {need:,} draws can settle it."
-            if need <= max_draws
+            if n_samples < need <= max_draws
+            else "More draws don't settle it. Enter the chance your generators have, or plan supply for several "
+            "generators out at once."
+            if need <= n_samples
             else f"More draws can't settle it: it would take {need:,}, and the limit is {max_draws:,}. Plan supply "
             "for several generators out at once."
         )

@@ -119,7 +119,7 @@ def events(inputs) -> list[Event]:
         own = 1.0 - sum(x for _k, x in g.starts)
         out.append(Event(n, None, 1, False, tuple(found * own)))
         out += [Event(n, None, k, False, tuple(found * x / k)) for k, x in g.starts]
-        going = len(mine) * float(fails[mine].mean()) * hours
+        going = float(fails[list(g.failing)].sum()) * hours
         out += [Event(n, None, k, True, tuple(going * x / k)) for k, x in g.running]
     out += [
         Event(None, k, 1, False, tuple(failed[k]))
@@ -301,6 +301,7 @@ def crude(inputs, few: list[Event], *, store: bool, draws: int, least: float):
         tuple(p * float(weights[x].sum()) for p, x in zip(part, spans)),
         tuple(p * float((weights[x] * load[x]).sum()) for p, x in zip(part, spans)),
         math.ceil(least / min(seen)),
+        least=least,
     )
 
 
@@ -369,6 +370,7 @@ def unknown(inputs):
         tuple(float(weights[x].sum()) for x in spans),
         tuple(float((weights[x] * load[x]).sum()) for x in spans),
         10**9,
+        least=10**9,
     )
 
 
@@ -398,16 +400,24 @@ def raised_by(res: dict, other: dict, inputs) -> dict:
     if periods:
         out["by_period"] = periods
     years = float(inputs.nyears) or 1.0
-    out["worst_starts"] = {
+    worst = {
         "lole_hours": float(other["lole_hours"]),
         "lole_h_per_year": float(other["lole_hours"]) / years,
-        "text": worst_text(
-            float(other["lole_hours"]) / years,
-            float(res["lole_hours"]) / years,
-            apart=_below(other, res),
-        ),
+        "usual_h_per_year": float(res["lole_hours"]) / years,
+        "apart": _below(other, res),
+        "staged": len(periods) > 1,
     }
+    out["worst_starts"] = {**worst, "text": worst_text(worst)}
     return out
+
+
+def in_bad_case(res: dict) -> dict:
+    """``res``, the bad case of a study that runs the good one too, with ``worst_starts`` that say so."""
+    worst = res.get("worst_starts")
+    if not worst:
+        return res
+    said = {**worst, "text": worst_text(worst, bad_case=True)}
+    return {**res, "worst_starts": said}
 
 
 def _below(other: dict, res: dict) -> bool:
@@ -418,26 +428,34 @@ def _below(other: dict, res: dict) -> bool:
     return high is not None and float(high) < float(res["lole_ci"][0])
 
 
-def worst_text(per_year: float, usual: float, *, apart: bool = False) -> str:
-    """``usual``: the hours a year at the assumed chance. More failures never help, so fewer hours are chance, unless
-    the two ranges lie ``apart``: then no reader should trust them."""
+def worst_text(worst: dict, *, bad_case: bool = False) -> str:
+    """``worst``: ``raised_by``'s, with the hours a year at the assumed chance (``usual_h_per_year``). More failures
+    never help, so fewer hours are chance, unless the two ranges lie ``apart``: then no reader should trust them. The
+    hours are the whole plan's, which a ``staged`` one says, as other figures beside them are one period's."""
     from services.adequacy.start_failures import START_FAILURE_HIGH
 
+    per_year, usual = worst["lole_h_per_year"], worst["usual_h_per_year"]
     often = f"({100 * START_FAILURE_HIGH:.3g} % of the starts)"
-    if per_year < usual and apart:
+    if per_year < usual and worst.get("apart"):
         return (
             f"The simulation with generators that fail to start as often as the worst ones measured {often} gave fewer "
             f"hours than this one ({per_year:.3g} h/yr), by more than chance explains. That can't be right: don't rely "
             "on this result, and run the study again with another random seed."
         )
-    if per_year < usual:
+    now, then = f"{usual:.3g}", f"{per_year:.3g}"
+    if per_year < usual or now == then:
         return (
             f"Generators that fail to start as often as the worst ones measured {often} make no difference that this "
             "simulation can show. The upper end of the range covers them too."
         )
+    where = " and ".join(
+        (["over all periods together"] if worst.get("staged") else [])
+        + (["in the bad case of the failure data"] if bad_case else [])
+    )
+    who = f"{where}, generators" if where else "generators"
     return (
-        f"With generators that fail to start as often as the worst ones measured {often}, {per_year:.3g} h/yr are "
-        "expected. The upper end of the range covers that."
+        f"{who[0].upper()}{who[1:]} that fail to start as often as the worst ones measured {often} raise the shortfall "
+        f"from {now} to {then} h/yr. The upper end of the range covers that."
     )
 
 

@@ -21,6 +21,7 @@ from services.adequacy import joint_ends, range_text
 from services.adequacy.joint_ends import PLANTS
 from services.adequacy.occurrence import RANGE_SOURCE
 from services.adequacy.start_failures import REPAIR_COL, repair_of
+from services.adequacy.start_range import in_bad_case
 from services.adequacy.lole_verdict import (
     CASE_MISSING,
     span,
@@ -123,10 +124,12 @@ def network_at(n, ends: dict[tuple[str, str], ranges.End | None]):
                 [
                     (
                         REPAIR_COL,
-                        repair_of(df.loc[name], end.hours_to_repair, RANGE_SOURCE),
+                        0.0
+                        if never
+                        else repair_of(df.loc[name], end.hours_to_repair, RANGE_SOURCE),
                     )
                 ]
-                if component == "generators" and not never
+                if component == "generators"
                 else []
             ),
         ):
@@ -361,7 +364,7 @@ def check(
         else None,
     )
     if shown is None:
-        return found.result, goal, said
+        return in_bad_case(found.result), goal, said
     return _widened(shown, found.result), _hours_of(goal, goal_of(shown)), said
 
 
@@ -572,7 +575,7 @@ def _certify(st, once, fixed_plan) -> None:
         st.sections["certification"] = tuple(section)
         return None
 
-    payload, good = found.result, found.good
+    payload, good = in_bad_case(found.result), found.good
     verdict = found.verdict if payload["verdict"] is not None else None
     note = payload.pop("_note")
     case = payload

@@ -395,6 +395,7 @@ def not_counted(
     from services.adequacy.copt import _membership_walk, solved_capacity
     from services.adequacy.demand import demand_frame_for, loads_in_service
     from services.adequacy.metrics import electrical_buses, electrical_columns
+    from services.adequacy.start_failures import without_a_start
     from services.solver.assumptions import _canonical_load_carrier_key
     from services.solver.process_uc import process_mask
 
@@ -453,6 +454,13 @@ def not_counted(
             f"The failures of {quoted(batteries)} are counted on average only: a part of {'its' if one else 'their'} power "
             f"and energy is always taken off, but {'it never stops' if one else 'none of them ever stops'} altogether. The "
             "real shortfall can therefore be higher."
+        )
+    idle = without_a_start(
+        n, [str(g) for g in gens.index if str(gens.at[g, "bus"]) in side]
+    )
+    if idle:
+        out.append(
+            f"The chance to fail at a start entered on {quoted(idle)} is not counted: solar and wind have nothing to start."
         )
     if makers:
         loads = [

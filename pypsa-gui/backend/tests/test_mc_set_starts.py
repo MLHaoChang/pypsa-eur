@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import replace
 
 import numpy as np
@@ -696,3 +697,58 @@ def test_hours_that_call_no_set_are_worked_out_the_short_way_with_the_same_figur
     assert quick[1].keys() == slow[1].keys()
     for key, x in quick[1].items():
         np.testing.assert_array_equal(x, slow[1][key])
+
+
+@pytest.mark.parametrize("many", [2, 30])
+def test_the_memory_of_many_sets_stays_within_its_limit(many, monkeypatch):
+    """The state of each set in each hour and draw is kept, so a batch counts the sets as well (Security): in the
+    measurement, the run-up and the study."""
+    from services.adequacy import enough_draws
+
+    monkeypatch.setattr(run_up, "SET_CELLS", 10_000_000)
+    monkeypatch.setattr(run_up, "TRIAL_DRAWS", 100)
+    for name, small in (
+        ("MEASURE_DRAWS", 400),
+        ("MEASURE_ROUNDS", 1),
+        ("MEASURE_REPEATS", 1),
+    ):
+        monkeypatch.setattr(starts, name, small)
+    sizes, real, stop = [], starts.Run.__init__, threading.Event()
+
+    def seen(self, *a, **kw):
+        real(self, *a, **kw)
+        sizes.append(self.up.size)
+        if len(sizes) > 11:
+            stop.set()  # also between batches and within one
+
+    monkeypatch.setattr(starts.Run, "__init__", seen)
+    units = [_set(f"u{k}", 20.0 / many, 0.02, 10.0) for k in range(many)]
+    battery = StorageSpec("bat", 2.0, 4.0, 0.95, 0.95)
+    site = _site(units, np.full(168, 15.0), 0.02, weight=52.0, storage=[battery])
+    try:
+        enough_draws.draw_plan(
+            lambda hub, _areas, **kw: mc.mc_adequacy(hub, **kw), site, 3.0, first=2000, stop_event=stop,
+        )  # fmt: skip
+    except mc.BatchStopped:
+        pass
+    assert max(sizes) <= 10_000_000 and len(sizes) in (6, 12)
+    assert many == 2 or max(sizes) > 5_000_000
+
+
+@pytest.mark.parametrize("q, repair", [(0.99999, 1e6), (0.99999, 1e300), (0.01, 1e300)])
+def test_shared_failures_of_the_past_have_a_limit_at_very_long_repairs(
+    q, repair, monkeypatch
+):
+    """A later cause takes a set again, so what came long before it is not drawn (Security)."""
+    came, real = [], starts._partners
+    monkeypatch.setattr(starts, "_partners", lambda *a: came.append(1) or real(*a))
+    group = starts.Group((0, 1, 2), starts=((2, 0.02),), running=((2, 0.03), (3, 0.02)))
+    site = _site(
+        [_set(x, 10.0, q, repair) for x in "abc"],
+        np.full(168, 15.0),
+        0.01,
+        groups=[group],
+    )
+    lole, _eue = simulate(site, draws=50, seed=1)
+    assert np.isfinite(lole).all() and (q < 0.5 or lole.mean() == 168.0)
+    assert len(came) < 1_000_000

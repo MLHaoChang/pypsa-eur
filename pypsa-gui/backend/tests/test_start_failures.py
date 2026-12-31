@@ -15,11 +15,12 @@ import pytest
 
 from services.adequacy import rare_outages as ro
 from services.adequacy import start_failures as sf
-from services.adequacy import start_range, starts
+from services.adequacy import range_text, start_range, starts
 from services.adequacy.enough_draws import draw_plan
 from services.adequacy.joint_unit_failures import joint_shares
 from services.adequacy.link_supply import sampled_fleet
 from services.adequacy.mc import BatchStopped, mc_adequacy, simulate
+from services.adequacy.range_certificate import network_at
 from services.adequacy.run_assumptions import start_rows
 from tests.test_mc_set_starts import YEAR, _evening, _set, _site
 
@@ -95,8 +96,107 @@ def test_sets_switched_off_give_the_same_draws_as_before():
     assert start_rows(n) == []
 
 
-def test_a_set_without_a_single_outage_has_no_failed_starts():
-    assert sampled_fleet(_net(rate=0.0)).starts is None
+def _an_hour_a_day(rate, **columns):
+    """One diesel, 6 MW for one hour a day: the hours short in a year."""
+    n = _net(("one",), load=0.0, rate=rate, **columns)
+    n.remove("Generator", "sun")
+    n.loads_t.p_set["load"] = [6.0 if h % 24 == 12 else 0.0 for h in range(HOURS)]
+    fleet = replace(sampled_fleet(n), weights=np.full(HOURS, YEAR / HOURS))
+    return mc_adequacy(fleet, draws=20_000, max_draws=20_000, seed=1)["lole_hours"]
+
+
+@pytest.mark.parametrize("rate", [0.0, 1e-6])
+def test_a_set_that_never_fails_while_it_runs_fails_to_start_all_the_same(rate):
+    """5 % of 365 calls, and 37.3 h away from the next ones (GK A2)."""
+    fleet = sampled_fleet(_net(("one",), rate=rate, start_failure_rate={"one": 0.05}))
+    assert _names(fleet) == {"one": 0.05}
+    hours = _an_hour_a_day(rate, start_failure_rate={"one": 0.05})
+    assert hours == pytest.approx(25.2, abs=2.5)
+    assert _an_hour_a_day(rate, start_failure_rate={"one": 0.0}) < 0.1
+
+
+def test_a_profile_that_holds_the_outages_leaves_the_failed_starts():
+    n = _net(p_max_pu_includes_outages={"one": True, "two": True})
+    n.generators_t.p_max_pu["one"] = [0.9] * HOURS
+    assert _names(sampled_fleet(n)) == {"one": 0.0094, "two": 0.0094}
+    assert sf.sets_of(n) == ["one", "two"]
+
+
+def test_the_assumed_chance_holds_at_an_outage_rate_of_zero_too():
+    n = _net(rate=0.0)
+    fleet = sampled_fleet(n)
+    assert _names(fleet) == {"one": 0.0094, "two": 0.0094}
+    assert sf.sets_of(n) == ["one", "two"]
+    (group,) = fleet.starts.groups
+    assert group.starts and not group.running and group.spared == (0, 1)
+    assert start_range.events(starts.settled(fleet))
+
+
+def test_only_the_sets_that_fail_while_running_share_that():
+    n = _net(("a", "b", "c"))
+    n.generators.loc["b", "outage_rate_value"] = 0.0
+    fleet = sampled_fleet(n)
+    (group,) = fleet.starts.groups
+    assert group.members == (0, 1, 2) and group.failing == (0, 2)
+    assert {k for k, _x in group.running} == {2} and group.starts
+    struck, count = np.zeros(3), starts.Run.count
+
+    def seen(self, h, *a):
+        struck[:] += self.hit.sum(axis=1)
+        return count(self, h, *a)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(starts.Run, "count", seen)
+        settled = starts.settled(fleet)
+    assert struck[1] == 0 and struck[0] > 0 and struck[2] > 0
+    going = [e for e in start_range.events(settled) if e.running]
+    each = starts.settled(sampled_fleet(_net(("a", "c"))))
+    both = [e for e in start_range.events(each) if e.running]
+    assert going[0].per_draw == pytest.approx(both[0].per_draw, rel=0.02)
+
+
+def test_a_set_that_a_case_says_never_fails_does_not_fail_to_start_either():
+    """The assumed data's best case (``network_at``): not the same as a rate of 0 % that somebody entered."""
+    n = _net(start_failure_rate={"one": 0.05})
+    case = network_at(n, {("generators", "one"): None})
+    assert _names(sampled_fleet(case)) == {"two": sf.START_FAILURE}
+    assert sf.sets_of(case) == ["two"]
+
+
+@pytest.mark.parametrize(
+    "carrier, park", [("solar", "solar_park"), ("onwind", "wind_farm")]
+)
+@pytest.mark.parametrize("mw", [0.05, 20.0])
+def test_a_park_has_nothing_to_start(carrier, park, mw):
+    """Also one of several machines, on which the study broke off (GK A2). The result says so."""
+    n = _net(start_failure_rate={"sun": 0.01}, outage_range={"sun": park})
+    n.generators.loc["sun", ["carrier", "p_nom"]] = [carrier, mw]
+    n.generators.loc["sun", "outage_rate_basis"] = None
+    n.generators.loc["sun", ["outage_rate_value", "mttr_hours"]] = np.nan
+    fleet = sampled_fleet(n)
+    (sun,) = [u for u in fleet.units if u.name == "sun"]
+    assert (sun.machines > 1) == (mw > 1)
+    assert "sun" not in _names(fleet) and sf.sets_of(n) == ["one", "two"]
+    assert mc_adequacy(fleet, draws=200, max_draws=200, seed=1)["n_samples"] == 200
+    said = " ".join(range_text.not_counted(n))
+    assert (
+        "a start entered on “sun” is not counted: solar and wind have nothing" in said
+    )
+    n.generators["start_failure_rate"] = np.nan
+    assert "nothing to start" not in " ".join(range_text.not_counted(n))
+
+
+def test_a_period_asks_for_as_many_draws_as_the_whole_plan():
+    """Never for fewer than were made (GK A2)."""
+    fleet = sampled_fleet(_net())
+    model = starts.settled(fleet)
+    few = start_range.rare(start_range.events(model), 4_000, 30)
+    line = start_range.crude(model, few, store=False, draws=4_000, least=30)
+    row = {"years": 1.0}
+    per = ro._stage_line(line, 0, row, {"n_samples": 4_000})
+    assert per["draws_needed"] == line.draws_needed > 4_000
+    none = start_range.unknown(fleet)
+    assert ro._stage_line(none, 0, row, {"n_samples": 1})["draws_needed"] == 10**9
 
 
 def test_sets_of_one_fuel_share_causes_and_others_do_not():
@@ -504,11 +604,56 @@ def test_sampled_weeks_beside_a_grid_measure_the_sets_like_a_site_without():
 
 
 def test_fewer_hours_at_the_worst_values_are_called_chance():
-    assert "19 h/yr are expected" in start_range.worst_text(19.0, 3.0)
-    said = start_range.worst_text(2.8, 3.1)
-    assert (
-        "make no difference that this simulation can show" in said and "2.8" not in said
+    for worst, usual in ((2.8, 3.1), (3.101, 3.1)):
+        said = start_range.worst_text(
+            {"lole_h_per_year": worst, "usual_h_per_year": usual}
+        )
+        assert "make no difference that this simulation can show" in said
+        assert "2.8" not in said and "3.1" not in said
+
+
+@pytest.mark.parametrize(
+    "staged, bad_case, start",
+    [
+        (False, False, "Generators"),
+        (True, False, "Over all periods together, generators"),
+        (False, True, "In the bad case of the failure data, generators"),
+        (
+            True,
+            True,
+            "Over all periods together and in the bad case of the failure data, generators",
+        ),
+    ],
+)
+def test_the_hours_at_the_worst_values_stand_beside_their_own_kind(
+    staged, bad_case, start
+):
+    """UX (68): "23 h/yr are expected" stood beside the good case's 2 h, or one period's hours."""
+    worst = {"lole_h_per_year": 23.02, "usual_h_per_year": 17.92, "staged": staged}
+    assert start_range.worst_text(worst, bad_case=bad_case) == (
+        f"{start} that fail to start as often as the worst ones measured (1.88 % of the starts) raise the shortfall "
+        "from 17.9 to 23 h/yr. The upper end of the range covers that."
     )
+    res = {"worst_starts": {**worst, "text": "old"}}
+    assert start_range.in_bad_case(res)["worst_starts"]["text"].startswith(
+        "Over all periods together and in the bad case" if staged else "In the bad case"
+    )
+    assert res["worst_starts"]["text"] == "old" and start_range.in_bad_case({}) == {}
+
+
+@pytest.mark.parametrize(
+    "drawn, need, says",
+    [
+        (500, 6000, "Run the study again to the end: at least 6,000 draws can settle"),
+        (64_000, 27_047, "More draws don't settle it. Enter the chance your generator"),
+        (6000, 6000, "More draws don't settle it. Enter the chance your generators ha"),
+        (64_000, 82_380, "it would take 82,380, and the limit is 64,000"),
+    ],
+)
+def test_more_draws_are_only_advised_where_the_run_holds_fewer(drawn, need, says):
+    line = {"kind": start_range.STARTS, "name": start_range.NAME, "draws_needed": need}
+    text = ro.rare_text([{**line, "upper_h_per_year": 0.2}], drawn, 64_000)
+    assert says in text and ("Run the study again" in text) == (drawn < need <= 64_000)
 
 
 @pytest.mark.parametrize(

@@ -662,7 +662,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                       for i, u in enumerate(units))
     sets = getattr(hub, "starts", None)
     states = None if sets is None else {i: None for i, _p in sets.sets}
-    seen = {"states": states} if states else {}
+    seen = {"states": states, "stop_event": stop_event} if states else {}
     pockets = tuple(getattr(hub, "pockets", ()) or ())
     behind = _behind(hub, H, draws, tuple(a.aside for a in z.areas))
     if not pockets:
@@ -695,6 +695,8 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
     residual_raw = residual + firm_total
 
     calls = _starts.Run(hub, states, draws, seed, pockets=run) if states else None
+    if states:
+        states.clear()  # ``calls`` has them now
     if calls is not None and behind is not None:
         behind.without_failed_starts(hub, calls)
 

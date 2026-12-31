@@ -59,7 +59,7 @@ from services.adequacy.joint_outages import ERROR as JOINT_ERROR
 from services.adequacy.joint_outages import shares_of
 from services.adequacy.mc import SHORTFALL_TOL
 from services.adequacy.metrics import HOURS_PER_YEAR
-from services.adequacy.run_up import over_both_starts, plan_of, ran_once, repeated
+from services.adequacy.run_up import over_both_starts, plan_of, ran_once, repeated, sets_at_once
 
 __all__ = [
     "LOOP_STREAM",
@@ -720,7 +720,7 @@ def _batch(inputs, areas=(), *, stop_event=None) -> int:
     if plan := plan_of(inputs, areas, stop_event=stop_event):
         again = zip(inputs.periods, repeated(inputs))
         steps += plan.repeats * sum(end - start for (_lab, start, end), x in again if x)
-    return max(BATCH_CELLS // steps, 1)
+    return max(min(BATCH_CELLS // steps, sets_at_once(inputs, steps)), 1)
 
 
 def study_seed(seed: int) -> np.random.SeedSequence:

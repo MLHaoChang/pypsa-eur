@@ -62,7 +62,7 @@ SOURCE_HIGH = "Marqusee and Jenket 2020, table 3"
 #: a start that failed.
 START_REPAIR_HOURS = 37.3
 #: The same beside a case's typed rate, on the copy a case runs on only
-#: (``range_certificate.network_at``, as ``assumed_ranges.MACHINE_COL``).
+#: (``range_certificate.network_at``, as ``assumed_ranges.MACHINE_COL``). 0 where the case says that it never fails.
 REPAIR_COL = "_start_repair_hours"
 
 #: What burns a fuel on the site and stands still until it is called.
@@ -104,22 +104,43 @@ def _carrier(n, name: str) -> str:
     return str(n.generators.at[name, "carrier"]).strip().lower()
 
 
+def _nothing_to_start(n, name: str) -> bool:
+    """Sun and wind give what they give: no chance entered there counts."""
+    from services.adequacy.assumed_ranges import machine_mw_of
+    from services.profile_gen.families import is_weather_carrier
+
+    return is_weather_carrier(_carrier(n, name)) or bool(
+        machine_mw_of(n.generators.loc[name])
+    )
+
+
+def without_a_start(n, names) -> list[str]:
+    """Those of ``names`` whose entered chance doesn't count, as they have nothing to start."""
+    return [
+        x
+        for x in names
+        if x in n.generators.index and entered(n, x) and _nothing_to_start(n, x)
+    ]
+
+
 def _has_to_start(n, name: str) -> bool:
-    """A chance the user entered counts for any generator, 0 for none: it then
-    fails as before, by itself and at any hour."""
+    """A chance the user entered counts for any generator but sun and wind, 0 for none: it then
+    fails as before, by itself and at any hour. One without a single outage while it runs can fail to start as well,
+    but not where a case of the assumed failure data says that it never fails."""
+    if _nothing_to_start(n, name):
+        return False
+    if REPAIR_COL in n.generators.columns and n.generators.at[name, REPAIR_COL] == 0.0:
+        return False
     p = entered(n, name)
     return p > 0.0 if p is not None else _carrier(n, name) in CARRIERS
 
 
 def _sets(n, units) -> list[tuple[int, str]]:
-    """``(place, name)`` of the units that have to start. One without a single
-    outage never fails, and so starts too."""
+    """``(place, name)`` of the units that have to start."""
     return [
         (i, u.name)
         for i, u in enumerate(units)
-        if u.name in n.generators.index
-        and float(u.q) > 0.0
-        and _has_to_start(n, u.name)
+        if u.name in n.generators.index and _has_to_start(n, u.name)
     ]
 
 
@@ -127,23 +148,22 @@ def sets_of(n) -> list[str]:
     """The generators of ``n`` that have to start in a study."""
     from services.adequacy.copt import occurrence_units
 
-    q = resolve_outage_params(n, "generators")["rate"]
-    return [
-        name
-        for name, _mw, _row in occurrence_units(n)
-        if float(q[name]) > 0.0 and _has_to_start(n, name)
-    ]
+    return [name for name, _mw, _row in occurrence_units(n) if _has_to_start(n, name)]
 
 
-def _group(members: tuple, sets, high: bool) -> Group:
+def _group(members: tuple, inputs, high: bool) -> Group:
     """The units of one row already fail together while running (``plant_chain``,
     E4-56), so only their starts are left to share; with another row beside, all
-    of them share both here."""
-    start, run = (
-        joint_shares(len(members), m, high=high).of_one() for m in ("start", "run")
+    of them share both here. One that never fails while it runs shares its starts alone."""
+    sets = inputs.starts.sets
+    fail = [k for k in members if float(inputs.units[sets[k][0]].q) > 0.0]
+    several = len({sets[k][0] for k in fail}) > 1
+    return Group(
+        members,
+        starts=joint_shares(len(members), "start", high=high).of_one(),
+        running=joint_shares(len(fail), "run", high=high).of_one() if several else (),
+        spared=tuple(k for k in members if k not in fail),
     )
-    rows = {sets[k][0] for k in members}
-    return Group(members, starts=start, running=run if len(rows) > 1 else ())
 
 
 def _with_groups(inputs, groups: list[tuple]):
@@ -151,13 +171,13 @@ def _with_groups(inputs, groups: list[tuple]):
     failure while running counted by the row and by its group."""
 
     def grouped(model: Starts, high: bool) -> Starts:
-        made = tuple(_group(g, model.sets, high) for g in groups if len(g) > 1)
+        made = tuple(_group(g, inputs, high) for g in groups if len(g) > 1)
         return dataclasses.replace(model, groups=made, measured={})
 
     own = inputs.starts
     high = None if own.high is None else grouped(own.high, True)
     starts = dataclasses.replace(grouped(own, False), high=high)
-    beside = {starts.sets[k][0] for g in starts.groups if g.running for k in g.members}
+    beside = {starts.sets[k][0] for g in starts.groups if g.running for k in g.failing}
     units = list(inputs.units)
     for i in {i for i, _p in starts.sets}:
         if getattr(units[i], "shares", ()):

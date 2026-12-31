@@ -311,7 +311,7 @@ export interface McMetrics {
   starts_made?: StartsMade | null
 }
 
-export interface WorstStarts { lole_h_per_year: number; text: string }
+export interface WorstStarts { lole_h_per_year: number; usual_h_per_year?: number; text: string }
 /** How often each generator starts in a simulated year, for comparison with the log of the site. */
 export interface StartsMade { per_year: Record<string, number>; text: string }
 

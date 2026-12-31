@@ -541,6 +541,16 @@ describe('McPanel ELCC table', () => {
       .toBe('These credits use the assumed chance that a generator fails to start, not the worst one measured.')
   })
 
+  it('shows neither line on starts where the result holds no text', async () => {
+    const no = { text: { a: 1 } } as never
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!,
+      metrics: { ...METRICS, worst_starts: no, starts_made: no } } })
+    await openPanel()
+    await screen.findByTestId('elcc-worst-starts')
+    expect(screen.queryByTestId('mc-worst-starts')).toBeNull()
+    expect(screen.queryByTestId('mc-starts-made')).toBeNull()
+  })
+
   it('says how often each generator starts', async () => {
     const text = 'Starts a year in this simulation: “diesel” 320.'
     vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!,

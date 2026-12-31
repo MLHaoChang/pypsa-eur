@@ -60,6 +60,8 @@ REPAIRS = 5.0
 STEPS_MAX = 876_000
 #: Steps x draws simulated at once (``draws_at_once``): 2,000 draws of ten years.
 CELLS_MAX = 175_200_000
+#: Sets x steps x draws at once: a quarter of a gigabyte for their states, and as much again while they are sorted.
+SET_CELLS = 250_000_000
 #: Of a store's size: two levels that count as the same.
 LEVEL_TOL = 1e-6
 #: ``_met``: its draws, how many of 100 may still differ, and by how much of a
@@ -275,11 +277,12 @@ def _trial(inputs, run, areas, full: dict, repeats: int) -> tuple:
     apart, more = 0.0, {lab: np.zeros(2) for lab in which}
     for share, x in copies(inputs, repeats):
         ends: list[dict] = [{}, {}]
+        draws = min(TRIAL_DRAWS, sets_at_once(x, np.asarray(x.residual).size))
         first, then = (
-            run(x, there, start, end, None, TRIAL_DRAWS)
+            run(x, there, start, end, None, draws)
             for start, end in zip((full, empty), ends)
         )
-        differs = np.zeros(TRIAL_DRAWS, dtype=bool)
+        differs = np.zeros(draws, dtype=bool)
         for _, k, _, _ in places:
             for a, b, size in zip(ends[0][k], ends[1][k], full[k]):
                 differs |= np.any(
@@ -626,7 +629,15 @@ def draws_at_once(inputs, plan: Plan | None, repeats: int = 0) -> int:
     steps = np.asarray(inputs.residual).size
     if repeats := repeats if plan is None else plan.repeats:
         steps += repeats * sum(b - a for *_, a, b in _repeated_stretches(inputs))
-    return max(CELLS_MAX // max(steps, 1), 2)
+    return max(min(CELLS_MAX // max(steps, 1), sets_at_once(inputs, steps)), 2)
+
+
+def sets_at_once(inputs, steps: int) -> int:
+    """How many draws of ``steps`` fit the memory that the state of each generator that has to start takes: one cell a
+    set, step and draw (``starts.Run.up``). Without such sets nothing limits it."""
+    if inputs.starts is None:
+        return CELLS_MAX
+    return max(SET_CELLS // max(steps * len(inputs.starts.sets), 1), 1)
 
 
 def most_repeats(inputs) -> int:

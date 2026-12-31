@@ -59,11 +59,17 @@ class Group:
     ``Starts.sets``. ``starts`` and ``running``: ``((k, share), ...)``, the
     share of one set's failures that take k sets of the group, itself among
     them. Such a cause comes m / k x share x the chance of one set (m: the
-    group's size) and takes any k of them alike."""
+    group's size) and takes any k of them alike. ``spared``: the members that never
+    fail while running, so ``running`` is of the others."""
 
     members: tuple
     starts: tuple = ()
     running: tuple = ()
+    spared: tuple = ()
+
+    @property
+    def failing(self) -> tuple:
+        return tuple(k for k in self.members if k not in self.spared)
 
 
 def _partners(others, k: int, v: float) -> list:
@@ -137,7 +143,7 @@ def _shared(model) -> np.ndarray:
     """Per set the share of its failures while running that others share."""
     return np.array(
         [
-            sum(x for g in model.groups if k in g.members for _k, x in g.running)
+            sum(x for g in model.groups if k in g.failing for _k, x in g.running)
             for k in range(len(model.sets))
         ]
     )
@@ -214,6 +220,8 @@ def _measure(inputs, run) -> tuple:
     the time its own failed starts take it out."""
     from services.adequacy.mc import without_certain_outages
 
+    from services.adequacy.run_up import sets_at_once
+
     # What ``rare_outages`` brings about in every draw is measured without it.
     # Without the stores: they make a set start less often, not more.
     plain = without_certain_outages(inputs)
@@ -233,19 +241,18 @@ def _measure(inputs, run) -> tuple:
         for share, x in years:
             part: dict = {}
             draws = MEASURE_CELLS // max(x.residual.size * len(years), 1)
-            run(
-                _lowered(x, q, blocked),
-                max(50, min(MEASURE_DRAWS, draws)),
-                MEASURE_SEED,
-                part,
-            )
+            left, seed = max(50, min(MEASURE_DRAWS, draws)), MEASURE_SEED
+            at_once = sets_at_once(x, x.residual.size)
+            while left > 0:
+                run(_lowered(x, q, blocked), min(left, at_once), seed, part)
+                left, seed = left - at_once, seed + 1
             for k, v in part.items():
                 seen[k] = seen.get(k, 0.0) + share * v
         # Of the time its own outages leave it.
         up = np.maximum(seen["up"], 1e-300)
         away = _by_row(plain.starts, seen["struck"] / up)
         blocked = np.maximum(seen["blocked"] / up, 1e-12)
-        goal = np.clip(1.0 - (1.0 - stated) / (1.0 - away), 0.0, None)
+        goal = np.clip(1.0 - (1.0 - stated) / np.maximum(1.0 - away, 1e-12), 0.0, None)
         moved = way * (goal - q)
         q = q + moved
         if np.all(np.abs(moved) <= MEASURE_TOL * np.maximum(stated, 1e-9)):
@@ -296,7 +303,13 @@ def key(inputs) -> bytes:
     def said(m) -> str:
         sets = [(x, float(p)) for x, (_i, p) in zip(names, m.sets)]
         groups = [
-            ([names[k] for k in g.members], g.starts, g.running) for g in m.groups
+            (
+                [names[k] for k in g.members],
+                g.starts,
+                g.running,
+                *([[names[k] for k in g.spared]] if g.spared else []),
+            )
+            for g in m.groups
         ]
         hours = [float(x) for x in m.repair]
         return repr((sets, groups, hours))  # repr-ok: hash key material
@@ -331,7 +344,7 @@ def made(inputs, seen: dict) -> dict | None:
         said += f" and {len(order) - NAMED} more, which start less often"
     return {
         "per_year": per_year,
-        "text": f"Starts a year in this simulation: {said}. A generator stops here as soon as it isn't needed. Compare "
+        "text": f"Starts a year in this simulation: {said}. The simulation stops a generator as soon as it isn't needed. Compare "
         "this with the log of your site: one that is kept running starts less often, so it fails to start less often "
         "too. Failed starts come on top of the outage rate of the generator.",
     }
@@ -432,9 +445,9 @@ class Run:
         )
         self.groups = []
         for g in model.groups:
-            mine = np.array(g.members)
+            mine = np.array(g.failing)
             fail = {}
-            for d in repair:
+            for d in repair if g.running else ():
                 rate = np.mean(
                     [
                         transition_probs(
@@ -448,10 +461,8 @@ class Run:
                 fail[d] = tuple(
                     (k, mine.size / k * x * rate) for k, x in g.running if x > 0.0
                 )
-            self.groups.append((mine, g, [fail[float(d)] for d in length]))
-        self.of_group = {
-            int(k): n for n, (mine, _g, _f) in enumerate(self.groups) for k in mine
-        }
+            self.groups.append((mine, g, [fail.get(float(d), ()) for d in length]))
+        self.of_group = {k: n for n, g in enumerate(model.groups) for k in g.members}
         # The run-up on a stream of its own: the counted steps keep their numbers.
         streams = [np.random.default_rng(x) for x in root.spawn(5)]
         self.rng, self.rng_before, self.shared, self.shared_before, self.past = streams
@@ -483,8 +494,10 @@ class Run:
         often = sum(x for _k, x in chances)
         if often <= 0.0:
             return
-        slowest = min(max(float(repaired[mine].min()), 1e-12), 0.5)
-        steps = math.ceil(-math.log(PAST_LEFT) / slowest)
+        slowest = float(repaired[mine].min())
+        # A later cause takes a set again, too: what came before it doesn't count. So long repairs need no more causes.
+        again = sum(x * k / mine.size for k, x in chances)
+        steps = math.ceil(-math.log(PAST_LEFT) / min(max(slowest, again, 1e-12), 0.5))
         came = self.past.binomial(steps, min(often, 1.0), self.draws)
         draws = np.repeat(np.arange(self.draws), came)
         ago, which = (
@@ -598,7 +611,7 @@ class Run:
         every set their cause takes from starting. Any of the k sets a cause
         takes can be the one that finds it, so each finds one in k of them: then
         the sets hit add up to the failed starts the sets have."""
-        mine, group, _f = self.groups[self.of_group[i]]
+        _mine, group, _f = self.groups[self.of_group[i]]
         found = tuple((k, x / k) for k, x in group.starts)
         ends = 1.0 - sum(x for _k, x in group.starts)
         at = call / self.p[i]
@@ -607,7 +620,7 @@ class Run:
             fails[d] = False
             if v < sum(x for _k, x in found):
                 k, v = _which(found, v)
-                others = [int(x) for x in mine if x != i]
+                others = [int(x) for x in group.members if x != i]
                 self.blocked[[i, *_partners(others, k - 1, v)], d] = True
         return fails
 

@@ -1305,6 +1305,23 @@ def test_a_study_of_sets_that_share_failures_reads_fresh(assumed):
     assert _row_steps(out)[rows["shared_failures:Generator:gas"]["label"]] == "fresh"
 
 
+def test_the_shared_failures_are_worked_out_once_a_read(assumed, monkeypatch):
+    """However many rows a record holds: the project is locked meanwhile (Security)."""
+    from services.adequacy import run_assumptions
+
+    rows = _with_starts(assumed)
+    row = rows["shared_failures:Generator:gas"]
+    assumed.solver_state["eh_study"]["assumptions"] += [
+        {**row, "key": f"shared_failures:{k}"} for k in range(50)
+    ]
+    calls, real = [], run_assumptions.start_rows
+    monkeypatch.setattr(
+        run_assumptions, "start_rows", lambda *a: calls.append(1) or real(*a)
+    )
+    out = explain_study_figure("expected_shortfall")
+    assert out["outcome"]["state"] == "stale" and len(calls) == 1
+
+
 @pytest.mark.parametrize(
     "edit",
     [

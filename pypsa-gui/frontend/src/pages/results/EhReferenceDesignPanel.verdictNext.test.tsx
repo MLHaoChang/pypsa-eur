@@ -243,6 +243,13 @@ describe('Expert says the verdict in the words Guided uses (asset-walk 2026-11-1
     expect(screen.getByTestId('eh-certification-starts-made').textContent).toBe(text)
   })
 
+  it('shows neither line where what a file holds is no text', async () => {
+    const no = { text: { a: 1 } } as never
+    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1, worst_starts: no, starts_made: no })
+    expect(screen.queryByTestId('eh-certification-starts')).toBeNull()
+    expect(screen.queryByTestId('eh-certification-starts-made')).toBeNull()
+  })
+
   it('shows no line without that note', async () => {
     await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1 })
     expect(screen.queryByTestId('eh-certification-repair')).toBeNull()

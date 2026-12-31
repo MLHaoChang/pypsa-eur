@@ -2014,17 +2014,17 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                           {plainIds(certification.critical_feeder_note)}
                         </span>
                       )}
-                      {certification.worst_starts && (
+                      {typeof certification.worst_starts?.text === 'string' && (
                         <span data-testid="eh-certification-starts" className="text-muted">
                           {certification.worst_starts.text}
                         </span>
                       )}
-                      {certification.starts_made && (
+                      {typeof certification.starts_made?.text === 'string' && (
                         <span data-testid="eh-certification-starts-made" className="text-muted">
                           {certification.starts_made.text}
                         </span>
                       )}
-                      {certification.repair_note && (
+                      {typeof certification.repair_note === 'string' && certification.repair_note && (
                         <span data-testid="eh-certification-repair" className="text-muted">
                           {certification.repair_note}
                         </span>
