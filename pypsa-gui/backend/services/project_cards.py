@@ -14,7 +14,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from time import monotonic
 
-from project_templates import eh_templates
 from services import project_meta, template_marker
 from services.integrated_design import contracts as C
 from services.integrated_design import store, words
@@ -79,7 +78,12 @@ def _template(directory: Path) -> tuple[str | None, str | None, str | None]:
     native_id = marker.get("id") if marker else None
     if tid is None and isinstance(native_id, str):
         tid = native_id
-    kind = (eh_templates.TEMPLATE_META.get(tid) or {}).get("name")
+    if tid is not None:
+        from project_templates import eh_templates
+
+        kind = (eh_templates.TEMPLATE_META.get(tid) or {}).get("name")
+    else:
+        kind = None
     if kind is None and tid in EXEMPT:
         kind = "Grid model"
     if (
