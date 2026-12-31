@@ -1,6 +1,6 @@
 # First packages for Codex
 
-Written by `tools/register.py` on 31 December 2026, 09:27 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
+Written by `tools/register.py` on 31 December 2026, 09:40 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
 
 **The first two packages are CX-001-r1 (task 105 part 1) and CX-002-r1 (task 106 part 1).** Both are reserved and start with Codex's ACK. The candidates below come later and only by an OFFER; being on this list is no permission. W1, W7 and W8 stay with Claude.
 
@@ -220,7 +220,6 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **55** All results: reliability and failures: 53
 - **56** All results: grid checks: 53
 - **57** All results: money: 53, 39
-- **58** Reports and the result workbook: 53, 37
 - **60** Expert: diagram, tree and properties: 14, 20
 - **61** Expert: inputs: 60, 47
 - **62** Expert: goals, limits, CO2, money: 60, 51
@@ -236,7 +235,6 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **73** Proof: blank project, imported model, workbook, diagram, desktop: 72, 49
 - **74** Proof: the whole job by chat only: 72, 66
 - **75** Comparison with outside tools and published cases: 72
-- **78** Library pages in the new design: 14, 76
 - **79** The assistant in the library: 24, 78
 - **81** Search: grid checks, strategy and one result for every site: 30, 80
 - **82** Fuel on site and the next delivery count: #3324, #3352, #3594
@@ -247,6 +245,8 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **98** Load flow after a stage-by-stage plan: 26
 - **99** The integrated design plans in each of the three ways: 30, 97
 - **100** The result says how the years were planned, and no figure is missing: 93
+- **103** The page "Calculation settings", directly before Calculate: 14, 16, 93, 94
+- **110** Pages: the scenario table, "also as scenario", calculate all: 14, 43, 105, 107, 109
 - **111** The assistant makes, calculates and compares scenarios: 23, 24, 105, 107, 109
 
 ### Need the owner

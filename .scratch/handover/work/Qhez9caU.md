@@ -5,28 +5,37 @@
 
 Role: tester of the in-app assistant with a real Claude model (owner decision ASSISTANT-TEST-1). Session `session_01G7qCuo9ocqTVCTQhez9caU`.
 
-## Task and branch
+## Task and branches
 
-- Branch `claude/assistant-live-tests`, head `af455421e` (three commits). No PR, on purpose: findings only, no fix.
+- Findings: branch `claude/assistant-live-tests`, head `af455421e`. No PR, on purpose.
+- Since 31 December the coordinator's order is: fix ALT-03 to ALT-07 as small PRs, put the runner into a PR, then repeat the failed turns, then round two, then the two-model comparison. ALT-01, ALT-02 and ALT-08 belong to session `session_01G7qCumeDMXRJNgTZxjhsx4`.
+
+| PR | Fault | Branch | Head |
+|---|---|---|---|
+| #3633 | runner, spend cap, conversation file | `claude/assistant-live-runner` | `1d20d9f4b427bf317a9911c2175fefd50e2b48d3` |
+| #3634 | ALT-07 | `claude/alt-07-growth-words` | `77e0a377ba360a67c1ac90f50eb1fde1145c13d9` |
+| #3648 | ALT-03 | `claude/alt-03-energy-period` | `03f6c94f68257da465cac1d10b63b47550886ffd` |
+| #3640 | ALT-06 | `claude/alt-06-class-overview` | `f03c892bede184ecf19e880d514fecb94666bfd3` |
+| #3642 | ALT-04 | `claude/alt-04-template-source` | `2afdd920cab619a00b01a61729112bbe952b6e51` |
+| #3644 | ALT-05 | `claude/alt-05-text-attachment` | `0acea20ce60aa1333b631a04ed142c5882d9ecaa` |
 
 ## Done
 
-- `pypsa-gui/backend/tools/live_spend.py`: one spend cap for all processes; every request is reserved before send and settled to the reported usage. `tests/test_live_spend.py`: 6 tests, offline.
-- `tools/run_assistant_live.py`: a script plays the user; `--count` is free (token counts only). Questions: `tools/assistant_live_scenarios.json` (14 conversations).
-- Round one, `claude-sonnet-5`, templates `eh_datacenter` and `eh_microgrid`, Guided and Expert; each failing conversation repeated once.
-- Results: `.scratch/assistant-live-tests/README.md`; eight issues `issues/01` to `08`, all `needs-triage`.
-- Report sent to the coordinator (results, cost, one security finding by message only).
+- Round one (see below) and its eight issue files.
+- The six PRs above. Each fix has an offline test that failed before the change; `scripts/coord/prepush.sh` passed on each (its shuffled step was cut at its time limit on four of them, with no failure).
+- Review asked on 31 December: GK app for all six, Security for #3644, #3633 and #3642. Second pass is not asked yet; ask it when GK app has answered.
 
 ## Unpublished
 
 - Transcripts and the spend file are outside the repository on this session's machine (`~/.local/share/assistant-live-tests/`); they are lost with the container. The issue files quote what matters.
+- Nothing else: every branch above is pushed.
 
 ## Next step, waiting for
 
-- Waiting for the ASSISTANT-TEST-1 row (PR #3623) on master before any further paid run.
-- Then round two: the other templates, one short conversation each; add a wait of about three minutes before the question on the grid study's results (not tested in round one).
-- Then the default model against `claude-opus-5` on six conversations.
-- After the faults are fixed: repeat round one.
+- Waiting for CI and the verdicts on the six PRs; then `scripts/coord/premerge.sh <pr>` and `ready for batch <sha>` to the merge lead.
+- No paid run before the fixes have landed and the ASSISTANT-TEST-1 row (PR #3623) is on master.
+- Then, in this order: repeat the failed turns of round one (`tools/run_assistant_live.py --only <ids>`); round two, the other templates, one short conversation each, with a wait of about three minutes before the question on the grid study's results; the default model against `claude-opus-5` on six conversations.
+- Not fixed by these PRs: the second half of ALT-07 (the study years are in the template's ledger rows that belong to no component; `get_eh_template` returns them, `why_this_number` does not).
 
 ## Findings not on GitHub elsewhere
 

@@ -1,13 +1,14 @@
 # Library builder — session_01G7qCummeaVkKLjxZdT9vfc
 
-State of 31 December 2026, 10:40 UTC. Tasks 76 (in work) and 77 (not started).
+State of 31 December 2026, 12:20 UTC. Tasks 76 (in work) and 77 (not started).
 
 ## Tasks and PRs
 | PR | Branch | Head | State |
 |---|---|---|---|
-| #3604 grid-code citations (G3, G4) | `claude/library-grid-code-citations` | `5c980eb3be48e03f11727978d1c73ed0dfd70525` | second pass (SP20) asked one wording change, done in this head; SP20 and GridSpine asked to renew; then `premerge.sh`, "ready for batch" |
-| #3605 money labels (T4, M7) | `claude/library-money-labels` | `1010b0a4968e9e8116b48399751dc0bd3fb0d390` | UX OK on this head; Finance OK and GK A2 "nothing open" were on earlier heads, renewal asked; then SP20 |
-| #3627 region of a library value (step 2, part 2-0a) | `claude/library-region-field` | `78ff4728cac8d7efacab33063d098ca515cee149` | review asked: GK A2, Finance (currency rule); words changed to the UX reviewer's; then SP20 |
+| #3604 grid-code citations (G3, G4) | `claude/library-grid-code-citations` | `15189871fbbb0717409b9e959629edcb70ca04f2` | joined once with #3256's head c40c06d6 at the merge lead's ask (batch 91); GK GridSpine OK on this head; second pass was OK on 5c980eb3 and must renew for the join; CI queued; then `premerge.sh`, "ready for batch" |
+| #3605 money labels (T4, M7) | `claude/library-money-labels` | `1010b0a4968e9e8116b48399751dc0bd3fb0d390` | CI green; GK A2, UX and Finance OK on this head; waits for the second pass only |
+| #3627 region of a library value (step 2, part 2-0a) | `claude/library-region-field` | `78ff4728cac8d7efacab33063d098ca515cee149` | CI green; GK A2 OK on this head; Finance OK on be4ec76c (words only since), renewal asked; then second pass |
+| #3649 price outlook data and joining rule (step 3, part a) | `claude/library-price-outlook-data` | `9426dc967d1d1c7774d9746e3fc4a315d53b8540` | no reader, no result changes; review asked: GK A2, Finance; then second pass |
 
 ## Done
 - Step 1 of task 76 (labels, citations, money years) is in #3604 and #3605.
@@ -43,3 +44,6 @@ Nothing in the repository's files: the three branches above hold all code. Worki
 
 ## Files only I should change at the moment
 `pypsa-gui/backend/services/library/defaults_pack/region.py`, `regions.json`, the pack README's section "The region of a value"; `services/library/reference_data/eu-dea-2026-08*.json` and `europe_reference.py` until #3605 lands.
+
+- 12:20: the second-pass session `session_01G7qCukVYvwPT5cwPsYX8X8` refuses messages as inactive; the coordinator is told. All four pull requests wait for it.
+- Answers in: fallback order own, worldwide, other region converted and marked (worldwide layer with the first worldwide rows); the ten-template table shows both power defaults (with and without the TYNDP 2040 point); GK A2 GO for the outlook's CO2 and gas readers with eight points (stage mean in the solve, no growth on top of a path, held outside the path, typed price wins, path in the fingerprint, one place for all gas users, power as its own plan, assumed label) and for the "Site region" rule with four; storage and routes of "Site region" are with GK app.
