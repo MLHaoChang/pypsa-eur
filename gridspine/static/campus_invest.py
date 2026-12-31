@@ -1213,14 +1213,33 @@ def _reason(need):
     return ". ".join(x for x in (need.unresolved, sized) if x)
 
 
+def _voltage_open(final) -> bool:
+    """A voltage of the compliance table ``final`` fails or is unknown with the measures."""
+    voltage = final[final["check"].isin(("pcc_voltage", "campus_voltage"))]
+    return bool(voltage["status_with_measures"].isin(("fail", "unknown")).any())
+
+
+def demand_only_as_stored(out) -> dict:
+    """``out`` (``investment``, ``unresolved``, ``compliance``) with the mark
+    "for the limit of demand sites only" decided from the compliance table as
+    it is now: the caller may have turned a voltage pass into "unknown" after
+    the selection (``_demand_only``), and the table that is stored decides.
+    The mark is only ever taken away here."""
+    if not _voltage_open(out["compliance"]):
+        return out
+    inv = out["investment"].copy()
+    inv["demand_limit_only"] = False
+    return {**out, "investment": inv,
+            "unresolved": [{k: v for k, v in u.items() if k != "demand_limit_only"} for u in out["unresolved"]]}
+
+
 def _demand_only(needs, final) -> set:
     """The keys of the unresolved needs that only the limit of demand sites
     asks for: sized for it (``target["note"]``), while no voltage of the final
     compliance table fails or is unknown with the measures. Decided from the
     table and never from the words of a reason: a failing voltage is the
     site's own limit, whether a reason names it or not."""
-    voltage = final[final["check"].isin(("pcc_voltage", "campus_voltage"))]
-    if voltage["status_with_measures"].isin(("fail", "unknown")).any():
+    if _voltage_open(final):
         return set()
     return {n.key for n in needs if n.unresolved and n.target.get("note") == SIZED_FOR_DEMAND}
 
@@ -1531,6 +1550,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, built, s
             rows += _existing_rows(f"compensation {x['name']}", [(str(x["name"]), x)], x["kind"], hz, library,
                                    lib_by_id)
     inv = pd.DataFrame(rows, columns=[*COLUMNS, "lifetime_a"])
+    inv["demand_limit_only"] = False                         # ``select_assets`` decides it; a row never says "empty"
     for col in ("purchase", "build_year", "commissioned"):
         inv[col] = pd.array(inv[col].astype(float), dtype="Int64")
     end = inv["service_to"].astype(float)
@@ -1596,7 +1616,8 @@ def _pcc_table(study):
 def reactive_scope(study, req, profile) -> dict:
     """The distance to the operator's reactive limits in a re-check, for ``scope``."""
     pcc, limits = _pcc_table(study), {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}
-    return {"band_distance": band_distance(pcc, limits, profile),
+    # the constant limit is the one of demand sites: it is no limit of a generating plant that states no power factor
+    return {"band_distance": band_distance(pcc, limits, profile, constant=not req.sized_for_demand(study.campus)),
             "band_hours_outside": hours_outside_curve(pcc, limits, profile)}
 
 
@@ -1611,16 +1632,17 @@ def leave_open(out, open_limits) -> dict:
     limit of ``open_limits`` (``study_open_limits``) as an unresolved need: in
     ``unresolved`` and as a row of the table, which the app reads. What was
     bought stays bought and priced; a reactive row that says ``not_needed``
-    becomes the first limit not met."""
+    becomes the first limit not met. A limit left open here is the operator's
+    own, so none of these rows is "for the limit of demand sites only"."""
     inv, left = out["investment"], sorted(open_limits.values(), key=lambda x: x[0] != "reactive")
     unresolved = [*out["unresolved"], *({"need": n, "reason": r} for n, r in left)]
     idle = inv.index[(inv["need"] == "reactive") & (inv["status"] == "not_needed")]
     if left and left[0][0] == "reactive" and len(idle):
         inv = inv.copy()
-        inv.loc[idle[0], ["status", "reason"]] = ["unresolved", left.pop(0)[1]]
+        inv.loc[idle[0], ["status", "reason", "demand_limit_only"]] = ["unresolved", left.pop(0)[1], False]
     if left:
         rows = [{"need": n, "existing": False, "kind": "none", "units": 0, "status": "unresolved", "reason": r,
-                 "capex_eur": 0.0, "opex_eur_per_a": 0.0, "annualised_eur_per_a": 0.0,
+                 "demand_limit_only": False, "capex_eur": 0.0, "opex_eur_per_a": 0.0, "annualised_eur_per_a": 0.0,
                  "invest_period": min(out["cost"]["period"])} for n, r in left]
         more = pd.DataFrame(rows, columns=inv.columns).astype(inv.dtypes.to_dict())
         inv = pd.concat([inv, more], ignore_index=True)

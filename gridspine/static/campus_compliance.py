@@ -754,7 +754,7 @@ def hours_outside_curve(pcc, requirement, profile) -> int:
     return sum(q_band_at(curve, p / p_ref) is None for _, p, _ in _intact_hours(pcc))
 
 
-def band_distance(pcc, requirement, profile) -> list[dict]:
+def band_distance(pcc, requirement, profile, constant=True) -> list[dict]:
     """
     How far the PCC stays from the operator's reactive limits with everything
     in service: the smallest distance in Mvar over the hours of ``pcc``, each
@@ -764,8 +764,14 @@ def band_distance(pcc, requirement, profile) -> list[dict]:
     that hour's limit. An hour without a solution has no distance and is left
     out here: it is named with the hours judged and blocks a pass. So is an
     hour without a known limit (``hours_outside_curve`` counts them).
+
+    ``constant=False`` leaves the constant limit ``q_limit_mvar`` out: it is
+    the limit of demand sites and none of a generating plant that states no
+    power factor. The distance is then to the operator's curve and power
+    factor limits alone; a direction that neither limits in any hour has no
+    entry, and so there is none at all where the profile has neither.
     """
-    limit, p_ref = float(requirement["q_limit_mvar"]), requirement.get("p_ref_mw")
+    limit, p_ref = float(requirement["q_limit_mvar"]) if constant else math.inf, requirement.get("p_ref_mw")
     best = {}
     for r, p, q in _intact_hours(pcc):
         limits = _q_limits(p, limit, profile, p_ref)
@@ -773,6 +779,8 @@ def band_distance(pcc, requirement, profile) -> list[dict]:
             continue
         lo, hi = limits
         for direction, left, edge in (("import", hi - q, hi), ("export", q - lo, -lo)):
+            if not math.isfinite(edge):
+                continue
             if direction not in best or left < best[direction]["mvar"]:
                 best[direction] = {"direction": direction, "mvar": left, "period": int(r.period), "hour": int(r.hour),
                                    "band_mvar": edge}

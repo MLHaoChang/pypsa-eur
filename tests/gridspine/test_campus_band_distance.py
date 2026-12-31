@@ -156,3 +156,33 @@ def test_a_power_factor_without_the_connection_capacity_gives_no_distance():
 def test_of_two_hours_equally_close_the_first_is_named():
     pcc = _pcc((4, "intact", 40, 7.0, True), (9, "intact", 40, 7.0, True))
     assert _by(band_distance(pcc, REQ, {}))["import"] == (3.0, 4, 10.0)
+
+
+def test_without_the_constant_limit_only_the_operators_own_limits_are_measured():
+    """
+    A generating plant that states no power factor (GK on #3269): 10 Mvar is the limit of demand sites and none of
+    its own. The curve allows 20 Mvar at 50 MW, so 12 Mvar is 8 inside it and 2 outside the constant limit.
+    """
+    band = {"q_capability_pq": {"points": [[0.0, -0.1, 0.1], [1.0, -0.4, 0.4]]}}
+    pcc = _pcc((0, "intact", 50, 12.0, True))
+    assert _by(band_distance(pcc, REQ, band))["import"] == (-2.0, 0, 10.0)
+    assert _by(band_distance(pcc, REQ, band, constant=False)) == {
+        "import": (8.0, 0, 20.0),
+        "export": (32.0, 0, 20.0),
+    }
+
+
+def test_without_the_constant_limit_a_power_factor_limit_is_measured_alone():
+    """0.95 lagging at 40 MW allows 13.147 Mvar drawn; nothing limits the other direction, so it has no entry."""
+    lagging = {"pf_min_lagging": {"value": 0.95}}
+    pcc = _pcc((0, "intact", 40, 12.0, True), (1, "intact", 2, 9.0, True))
+    out = _by(band_distance(pcc, REQ, lagging, constant=False))
+    assert out == {
+        "import": (1.147364, 0, 13.147364)
+    }  # hour 1 is below a tenth of the capacity: no limit there
+
+
+def test_without_the_constant_limit_and_without_another_there_is_no_distance():
+    pcc = _pcc((0, "intact", 40, 12.0, True))
+    assert band_distance(pcc, REQ, {}, constant=False) == []
+    assert band_distance(pcc, {**REQ, "p_ref_mw": None}, {}, constant=False) == []

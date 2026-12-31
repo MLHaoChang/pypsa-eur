@@ -233,7 +233,9 @@ from gridspine.static.campus_reactive import (
     supplier_rating,
 )
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, Supply, campus_compliance, require_solved
-from gridspine.static.campus_invest import HourRun, ParallelRules, period_spans, select_assets, unsolved_hours
+from gridspine.static.campus_invest import (
+    HourRun, ParallelRules, demand_only_as_stored, period_spans, select_assets, unsolved_hours,
+)
 from gridspine.static.campus_joint import JointLimit, select_joint
 from gridspine.static.campus_load_pf import COLUMNS as LOAD_PF_COLUMNS
 from gridspine.static.campus_load_pf import demand_table, leading_left_out, load_pf_cases, withhold_leading
@@ -1808,11 +1810,14 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     out["compliance"] = _compliance_not_judged(run_dir, out["compliance"])
     _reactive_not_judged(run_dir, out)
     _bays_as_drawn(run_dir, out["investment"])
+    demands = _load_demands(run_dir)
+    out["compliance"] = withhold_leading(out["compliance"], demands)
+    # The selection decided "for the limit of demand sites only" before the two changes to the compliance table
+    # above; the table that is stored decides, so this comes before the investment is written.
+    out = demand_only_as_stored(out)
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
     _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
     _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
-    demands = _load_demands(run_dir)
-    out["compliance"] = withhold_leading(out["compliance"], demands)
     if left := leading_left_out(demands):
         # Beside ``band_distance``: it was measured without these loads' reactive power.
         out["scope"]["leading_left_out"] = left

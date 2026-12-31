@@ -411,8 +411,13 @@ def test_the_failure_that_makes_the_choice_larger_names_whose_limit_it_is(
 
 def test_a_demand_site_buys_compensation_without_the_sentence(tmp_path):
     _, run, _ = _run(tmp_path)
-    inv = invest_campus(run)["investment"]
+    out = invest_campus(run)
+    inv = out["investment"]
     assert (inv.query("need == 'reactive'")["capex_eur"] > 0).any()
+    assert {d["direction"] for d in out["scope"]["band_distance"]} == {
+        "import",
+        "export",
+    }
     assert (
         not inv["reason"].fillna("").str.contains(SIZED_FOR_DEMAND, regex=False).any()
     )
@@ -528,3 +533,62 @@ def test_a_harmonic_filter_design_records_its_band_as_before(tmp_path):
     campus = cs.load_run_campus(run)
     band = cs._filter_q_band(run, PROFILE, campus)
     assert set(band) == {"q_limit_mvar", "clause", "source", "p_ref_mw"}
+
+
+# --- the mark follows the compliance table as it is stored (GK on #3269) ---
+
+
+def _open_need_of_a_plant(tmp_path, change=None):
+    """A stated plant and a library without compensation: the reactive need stays open."""
+    import yaml
+
+    from gridspine.templates.campus_assets import DEFAULT_PATH
+
+    _, run, _ = _run(tmp_path, change=change, stated=True)
+    lib = yaml.safe_load(DEFAULT_PATH.read_text())
+    lib.update(capacitor_banks=[], statcoms=[])
+    path = tmp_path / "library.yaml"
+    path.write_text(yaml.safe_dump(lib, sort_keys=False))
+    return run, path
+
+
+def _mark(run, out):
+    """(the row's mark as the app reads it from the stored table, the entry's mark, campus_voltage with the measures)"""
+    stored = pd.read_csv(run / cs.INVESTMENT_CSV).query(
+        "need == 'reactive' and status == 'unresolved'"
+    )
+    assert len(stored) and stored["reason"].str.contains(SIZED_FOR_DEMAND).all()
+    entries = [x for x in out["unresolved"] if x["need"] == "reactive"]
+    voltage = pd.read_csv(run / cs.COMPLIANCE_INVESTED_CSV).set_index("check")
+    return (
+        stored["demand_limit_only"].astype(str).str.lower().eq("true").any(),
+        any(x.get("demand_limit_only") for x in entries),
+        voltage.at["campus_voltage", "status_with_measures"],
+    )
+
+
+def _leading(n):
+    n.loads["q_set"] = -2.0
+
+
+@pytest.mark.parametrize("change, only", [(None, True), (_leading, False)])
+def test_a_leading_demand_left_out_takes_the_mark_away(tmp_path, change, only):
+    """``withhold_leading`` turns the voltage's pass into "unknown" after the selection has decided the mark."""
+    run, lib = _open_need_of_a_plant(tmp_path, change)
+    out = invest_campus(run, library=lib)
+    assert _mark(run, out) == (only, only, "pass" if only else "unknown")
+    # the constant limit is none of this site's, and the profile has no other: no distance to "the operator's limit"
+    assert out["scope"]["band_distance"] == []
+
+
+@pytest.mark.parametrize(
+    "unstated, only", [({}, True), ({"A": ["A", "B"], "B": ["A", "B"]}, False)]
+)
+def test_two_links_that_may_be_one_connection_take_the_mark_away(
+    tmp_path, monkeypatch, unstated, only
+):
+    """``_compliance_not_judged`` does the same for a split that is not stated."""
+    run, lib = _open_need_of_a_plant(tmp_path)
+    monkeypatch.setattr(cs, "run_unstated", lambda run_dir: unstated)
+    out = invest_campus(run, library=lib)
+    assert _mark(run, out) == (only, only, "pass" if only else "unknown")
