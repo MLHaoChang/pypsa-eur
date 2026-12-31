@@ -231,6 +231,52 @@ def test_only_viewers_are_listed_in_order_with_total_and_cap(
     )
 
 
+@pytest.mark.parametrize(
+    ("qualification", "still_listed"),
+    [("creator", False), ("admin", False), ("editor", False), ("empty role", True)],
+)
+def test_listing_rechecks_whether_each_requester_can_edit(
+    world, mount, client, as_user, qualification, still_listed
+):
+    sessions = world["session_local"]
+    org_id = _org_of(world)
+    project_id = UUID(world["project"])
+    candidate = _member(sessions, org_id)
+    _grant(sessions, project_id, candidate, "viewer", by=_creator(world))
+    for person in (world["viewer"], candidate):
+        assert as_user(person).post(mount).status_code == 200
+    requests = {row.user_id: str(row.id) for row in _stored(world)}
+    initial = client.get(mount + "s")
+    assert initial.status_code == 200, initial.text
+    assert {row["id"] for row in initial.json()["requests"]} == set(requests.values())
+
+    # Isolate the listing check from the Members save that purges stale requests.
+    with sessions() as db:
+        if qualification == "creator":
+            db.get(Project, project_id).created_by = candidate
+        elif qualification == "admin":
+            db.scalar(
+                select(OrgMembership).filter_by(user_id=candidate, org_id=org_id)
+            ).role = "admin"
+        else:
+            db.scalar(
+                select(ProjectMembership).filter_by(
+                    user_id=candidate, project_id=project_id
+                )
+            ).role = "editor" if qualification == "editor" else None
+        db.commit()
+    assert all(row.state == "open" for row in _stored(world))
+
+    response = client.get(mount + "s")
+    assert response.status_code == 200, response.text
+    listing = response.json()
+    expected = {requests[world["viewer"]]}
+    if still_listed:
+        expected.add(requests[candidate])
+    assert listing["total"] == len(expected)
+    assert {row["id"] for row in listing["requests"]} == expected
+
+
 def _creator(world):
     with world["session_local"]() as db:
         return db.get(Project, UUID(world["project"])).created_by
@@ -353,6 +399,50 @@ def test_members_save_only_invalidates_a_changed_or_removed_person(
     )
     assert result.status_code == 200, result.text
     assert len(_stored(world)) == (1 if change == "keep" else 0)
+
+
+def test_listing_accepting_and_saving_members_are_scoped_to_one_project(
+    world, mount, client, as_user
+):
+    sessions = world["session_local"]
+    viewer_id = world["viewer"]
+    other_id = _make_project(world, "Second project")
+    other = f"/api/projects/{other_id}/edit-request"
+    _grant(sessions, other_id, viewer_id, "viewer", by=_creator(world))
+    viewer = as_user(viewer_id)
+    assert viewer.post(mount).status_code == 200
+    assert viewer.post(other).status_code == 200
+
+    # The same viewer has two distinct open requests. The manager sees one per project.
+    first = client.get(mount + "s")
+    second = client.get(other + "s")
+    assert first.status_code == second.status_code == 200
+    assert first.json()["total"] == second.json()["total"] == 1
+    (first_request,) = first.json()["requests"]
+    (other_request,) = second.json()["requests"]
+    assert first_request["id"] != other_request["id"]
+    assert first_request["email"] == other_request["email"]
+    assert first.json()["project_id"] == world["project"]
+    assert second.json()["project_id"] == str(other_id)
+
+    assert _answer(client, mount, first_request["id"]).status_code == 200
+    assert _role(sessions, world["project"], viewer_id) == "edit"
+    assert _role(sessions, other_id, viewer_id) == "view"
+    assert client.get(mount + "s").json()["requests"] == []
+    assert viewer.get(mount).json()["state"] == "accepted"
+
+    result = client.put(
+        f"/api/projects/{world['project']}/members",
+        json={"user_ids": [str(world["editor"])], "roles": {}},
+    )
+    assert result.status_code == 200, result.text
+    assert viewer.get(mount).status_code == 404
+    assert _stored(world) == []
+    assert viewer.get(other).json()["state"] == "open"
+    assert _role(sessions, other_id, viewer_id) == "view"
+    remaining = client.get(other + "s")
+    assert remaining.status_code == 200, remaining.text
+    assert remaining.json() == second.json()
 
 
 @pytest.mark.parametrize("remove", ["user", "project"])
