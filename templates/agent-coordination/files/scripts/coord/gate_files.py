@@ -6,7 +6,7 @@
 """
 Say which reviews the files changed between two commits need.
 
-    python3 scripts/coord/gate_files.py <from> <to>
+    python3 scripts/coord/gate_files.py <from> <to> [<tree>...]
 
 Prints "<reviewer><TAB><a file that asks for it>", and "GATE<TAB><file>" for the first
 gate file. premerge.sh asks for these reviews and gates.py shows them.
@@ -16,6 +16,16 @@ test file or pixi.lock needs GK alone, also when nothing else changes (owner dec
 TEST-REVIEW-1). A note, which is a text or image file under docs/, doc/ or .scratch/ or a
 .md file in the root, needs no review. An executable or a link is no note, and neither is
 what agents work by: docs/agents/ and the files in FILES and NAME.
+
+One more exception (owner decision ONE-READER-1): a change that only adds new parts that
+nothing uses yet needs no SECOND PASS. All of these hold, or the second reader stays:
+every file that is no test and no note is an added module under UNREAD_FOLDERS; none is a
+gate file or one ``boundary.py`` asks about; and in <to> and every <tree>, no other file
+than the change's own and the tests names a new module. A name counts wherever it stands
+as a word, so an import of any form and a list of file names are all found. Where a file
+that loads modules by a computed name or by a pattern lies in a new module's folder or
+names that folder, it cannot be decided. Then
+"UNREAD<TAB><file>" lists each such file.
 
 Gate files are the workflows, the coordination scripts, the agent settings, hooks and
 instructions, the template copies of all these, and what could make a test run pass
@@ -82,6 +92,17 @@ AGENT_NOTES = "docs/agents/"
 LOCK = "pixi.lock"
 NPM_LOCK = "package-lock.json"
 PLAIN = ("000000", "100644")  # git's modes of an absent and of an ordinary file
+# ONE-READER-1: where a new module can be read by one reader, and as what kind of file.
+UNREAD_FOLDERS = re.compile(
+    rf"(pypsa-gui/backend/services|gridspine)/.+\.py|pypsa-gui/frontend/src/.+\.tsx?"
+)
+# Words of a line that loads whatever files a folder holds.
+DISCOVERS = (
+    r"iter_modules|walk_packages|import\.meta\.glob|glob\([^)]*\.(py|tsx?)\b"
+)
+ROOTS = ("pypsa-gui/backend/services", "gridspine", "pypsa-gui/frontend/src")
+# A line that lists the files of one of those folders.
+LISTS_ROOT = r"\b(services|gridspine|src)(\.__path__|[\"')]*\.r?glob\()"
 
 
 def is_test(path):
@@ -117,13 +138,14 @@ def asks_security(path):
     return bool(listed) or is_code(path) and not path.startswith(".scratch/")
 
 
-def required(files, gate=None, odd=(), asked=None):
+def required(files, gate=None, odd=(), asked=None, unread=()):
     """
     ``{reviewer: a file that asks for it}`` for the changed ``files``.
 
     ``gate`` is the first gate file, for a caller that has compared the contents, and
     ``odd`` the executables and links, which no name shows. ``asked`` is the ``(file,
     why)`` that ``boundary.asks`` found: a SECURITY verdict, with no exact head.
+    ``unread`` is what ``unread_parts`` returned: any file there means no SECOND PASS.
     """
     gate = gate or next(filter(is_gate_file, files), None)
     code = next((f for f in files if is_code(f) or f in odd and not is_test(f)), None)
@@ -131,7 +153,7 @@ def required(files, gate=None, odd=(), asked=None):
     screen = next((f for f in files if SCREEN.match(f) and is_code(f)), None)
     need = {
         "GK": gate or code or test,
-        "SECOND PASS": code,
+        "SECOND PASS": None if unread else code,
         "SECURITY": gate or asked and ", ".join(asked),
         "UX": screen,
     }
@@ -254,18 +276,87 @@ def gate_files(old, new):
     ]
 
 
+def naming(tree, pattern, *options):
+    """The files of ``tree`` with a match of ``pattern``."""
+    run = subprocess.run(
+        ["git", "grep", "-z", "-l", "-I", *options, "-e", pattern, tree],
+        capture_output=True,
+        text=True,
+        errors="replace",
+    )
+    if run.returncode > 1:
+        raise RuntimeError(f"git grep: {run.stderr.strip()[-200:]}")
+    return [name.split(":", 1)[1] for name in run.stdout.split("\0") if name]
+
+
+def unread_parts(old, new, trees=()):
+    """
+    The new modules that one reader is enough for (ONE-READER-1), or ``[]``.
+
+    ``trees`` are searched besides ``new`` for a file that names one of them.
+    """
+    fields = git("diff", "-z", "--raw", "--no-renames", old, new).split("\0")
+    status = {
+        name: entry.split()[-1]
+        for entry, name in zip(fields[:-1:2], fields[1::2], strict=True)
+    }
+    odd = changes(old, new)
+    parts = [name for name in status if is_code(name) or odd[name] and not is_test(name)]
+    if not parts or gate_files(old, new) or boundary.asks(old, new, asks_security):
+        return []
+    for name in parts:
+        if status[name] != "A" or odd[name] or not UNREAD_FOLDERS.fullmatch(name):
+            return []
+    for name in parts:
+        path = PurePosixPath(name)
+        # A package or an index file goes by the name of its folder.
+        module = path.parent.name if path.stem in ("__init__", "index") else path.stem
+        folder = path.parent
+        for tree in (new, *trees):
+            users = set(naming(tree, module, "-F", "-w"))
+            found = {PurePosixPath(f) for f in naming(tree, DISCOVERS, "-E")}
+            if str(folder) in ROOTS:
+                near = {f for f in found if f.parent == folder}
+                near |= set(map(PurePosixPath, naming(tree, LISTS_ROOT, "-E")))
+            else:
+                # The folder as a package or a path of its own, and a module path built under it.
+                own = re.escape(folder.name)
+                package = (
+                    rf"""["']([A-Za-z_]+[./])?{own}(/\*)?["']|{own}\.__path__"""
+                )
+                built = rf"""(^|["'./]){own}[./](\{{|%|\$\{{|["'] *\+)"""
+                near = found & set(map(PurePosixPath, naming(tree, package, "-E")))
+                near |= set(map(PurePosixPath, naming(tree, built, "-E")))
+                near |= {
+                    f
+                    for f in found
+                    if f.parent in path.parents and str(f.parent).startswith(ROOTS)
+                }
+            # Only the app's own code loads a part; a coordination script lists no app folder.
+            near = {f for f in near if f.parts[0] in ("pypsa-gui", "gridspine")}
+            for user in users | {str(f) for f in near}:
+                if user.startswith(".scratch/") or user in status:
+                    continue
+                if not is_test(user) and is_code(user):
+                    return []
+    return parts
+
+
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) < 3:
         sys.exit(__doc__)
-    old, new = sys.argv[1:]
+    old, new, *trees = sys.argv[1:]
     gate = next(iter(gate_files(old, new)), None)
     files = changes(old, new)
     asked = None if gate else boundary.asks(old, new, asks_security)
-    rows = {
-        **({"GATE": gate} if gate else {}),
-        **required(files, gate, [name for name, odd in files.items() if odd], asked),
-    }
-    for who, name in rows.items():
+    unread = unread_parts(old, new, trees)
+    odd = [name for name, is_odd in files.items() if is_odd]
+    rows = [
+        *([("GATE", gate)] if gate else []),
+        *required(files, gate, odd, asked, unread).items(),
+        *(("UNREAD", name) for name in unread),
+    ]
+    for who, name in rows:
         print(f"{who}\t{name if name.isprintable() else repr(name)}")
 
 

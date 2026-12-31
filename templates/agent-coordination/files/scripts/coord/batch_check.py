@@ -406,12 +406,18 @@ def read_waivers(text, members):
     return {n: "; ".join(entries) for n, entries in out.items()}, problems
 
 
-def reviewed(pr, waiver):
-    """Whether premerge.sh finds the member's reviews complete on this exact head."""
+def reviewed(pr, waiver, tree):
+    """
+    Whether premerge.sh finds the member's reviews complete on this exact head.
+
+    ``tree`` is the batch: a member's new part that the batch uses needs a SECOND PASS
+    again (ONE-READER-1).
+    """
     env = {
         **os.environ,
         "PREMERGE_WAIVE": waiver,
         "PREMERGE_EXPECT_HEAD": pr["head"]["sha"],
+        "PREMERGE_TREE": tree,
     }
     env.pop("PREMERGE_HEAD_REF", None)
     res = subprocess.run(
@@ -522,7 +528,7 @@ def check(number):
                 )
             else:
                 print("  from a fork: accepted by PREMERGE_ALLOW_FORK")
-        if not reviewed(pr, waivers.get(n, "")):
+        if not reviewed(pr, waivers.get(n, ""), head):
             problems.append(f"#{n} is not fully reviewed")
 
     print("\n== full test run")

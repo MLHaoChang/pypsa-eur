@@ -2378,3 +2378,75 @@ def test_a_file_the_pr_edits_and_master_moves_away_is_an_overlap(repos):
     res = run(clone)
     section = res.stdout.split("== files changed on both sides")[1].split("\n== ")[0]
     assert "gridspine/a.py" in section, res.stdout
+
+
+SERVICES = "pypsa-gui/backend/services"
+
+
+@pytest.mark.parametrize(
+    "files, on_master, unread",
+    [
+        ({f"{SERVICES}/fresh.py": "x = 1\n"}, {}, True),
+        (
+            {f"{SERVICES}/fresh.py": "x = 1\n", "test/test_fresh.py": "fresh\n"},
+            {"docs/x.md": "fresh\n"},
+            True,
+        ),
+        (
+            {f"{SERVICES}/fresh.py": "x = 1\n", f"{SERVICES}/two.py": "from . import fresh\n"},
+            {},
+            True,  # named by a file of the same change
+        ),
+        # Each condition off.
+        ({f"{SERVICES}/fresh.py": "x = 1\n", "a.py": "changed = 1\n"}, {}, False),
+        ({"pypsa-gui/backend/routers/fresh.py": "x = 1\n"}, {}, False),
+        ({f"{SERVICES}/fresh.json": "{}\n"}, {}, False),
+        ({f"{SERVICES}/fresh.py": "import subprocess\n"}, {}, False),
+        ({f"{SERVICES}/fresh.py": "x = 1\n", "scripts/coord/x.py": "x = 1\n"}, {}, False),
+        ({f"{SERVICES}/fresh.py": "x = 1\n"}, {"u.py": "from services import fresh\n"}, False),
+        ({f"{SERVICES}/fresh.py": "x = 1\n"}, {"u.py": "from .fresh import x\n"}, False),
+        (
+            {f"{SERVICES}/fresh.py": "x = 1\n"},
+            {"u.py": 'importlib.import_module("services.fresh")\n'},
+            False,
+        ),
+        ({f"{SERVICES}/fresh.py": "x = 1\n"}, {"u.py": 'PARTS = ["fresh"]\n'}, False),
+        (
+            {f"{SERVICES}/plug/fresh.py": "x = 1\n"},
+            {"u.py": 'importlib.import_module(f"services.plug.{name}")\n'},
+            False,
+        ),
+        (
+            {"pypsa-gui/frontend/src/lib/Fresh.ts": "export const x = 1\n"},
+            {"pypsa-gui/frontend/src/u.ts": "import { x } from './lib/Fresh'\n"},
+            False,
+        ),
+    ],
+)
+def test_one_reader_for_a_new_part_that_nothing_uses(repos, files, on_master, unread):
+    remote, clone = repos
+    if on_master:
+        commit(remote, on_master, "there before")
+    publish_pr(remote, files)
+    res = run(clone, comments=[], PREMERGE_WAIVE="", PREMERGE_TEMPLATE_SYNC="skip")
+    assert ("SECOND PASS OK missing" not in res.stdout) is unread, res.stdout
+    assert ("new part that nothing uses (ONE-READER-1)" in res.stdout) is unread
+
+
+def test_a_batch_that_uses_the_new_part_asks_the_second_reader(repos):
+    remote, clone = repos
+    publish_pr(remote, {f"{SERVICES}/fresh.py": "x = 1\n"})
+    git(remote, "checkout", "-q", "-b", "claude/batch-x", "master")
+    batch = commit(remote, {"u.py": "from services import fresh\n"}, "connects")
+    git(remote, "checkout", "-q", "master")
+    git(clone, "fetch", "-q", "origin", "claude/batch-x")
+    res = run(clone, comments=[], PREMERGE_WAIVE="", PREMERGE_TREE=batch)
+    assert "SECOND PASS OK missing" in res.stdout, res.stdout
+
+
+def test_a_second_pass_not_ok_still_blocks_a_new_part(repos):
+    remote, clone = repos
+    head = publish_pr(remote, {f"{SERVICES}/fresh.py": "x = 1\n"})
+    notes = [f"GK OK @{head}: checked", f"SECOND PASS NOT OK @{head}: no"]
+    res = run(clone, comments=notes, PREMERGE_WAIVE="")
+    assert "SECOND PASS NOT OK" in res.stdout and res.returncode == 1, res.stdout

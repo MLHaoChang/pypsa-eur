@@ -274,7 +274,8 @@ echo "== reviewer verdicts"
 # not blocking: premerge cannot know whether this PR needs that review. With
 # batches_only=1 it blocks when the PR's files need it, unless PREMERGE_WAIVE waives it;
 # gate_files.py holds the rules, and a PR that changes only tests or pixi.lock needs a
-# GK OK too. Gate files then need a GK and a
+# GK OK too, and a change that only adds parts
+# nothing uses needs no SECOND PASS (ONE-READER-1). Gate files then need a GK and a
 # SECURITY OK on the exact head, with no carrying over, and only the UX OK can be waived
 # on a PR that changes one. A batch PR needs no OK of its own: batch_check.py checks that
 # all its files come from fully reviewed member PRs.
@@ -283,7 +284,10 @@ echo "== reviewer verdicts"
 # mutant survivors (below). Empty means every PR.
 gk_gated() { if [[ -n ${PREMERGE_GK_RE:-} ]]; then grep -E "$PREMERGE_GK_RE" || true; else cat; fi; }
 need_rows=
-if ((batches_only)) && [[ $kind != batch ]] && ! need_rows=$(python3 -I "$script_dir/gate_files.py" "${own[@]}"); then
+# ONE-READER-1: the merged tree and base are searched for a user of a new part, and
+# PREMERGE_TREE, the batch a member is checked for. More trees can only ask for more.
+trees=("${merged:-$head}" "$master" ${PREMERGE_TREE:-})
+if ((batches_only)) && [[ $kind != batch ]] && ! need_rows=$(python3 -I "$script_dir/gate_files.py" "${own[@]}" "${trees[@]}"); then
   echo "required reviews: not read"
   fail=1
   reasons+=("required reviews: not read")
@@ -293,6 +297,12 @@ while IFS=$'\t' read -r who file; do [[ -z $who ]] || need[$who]=$file; done <<<
 gate=${need[GATE]:-}
 waive=
 if ((batches_only)) && [[ $kind != batch ]]; then waive=${PREMERGE_WAIVE:-}; fi
+if [[ -n ${need[UNREAD]:-} ]]; then
+  echo "SECOND PASS: not needed, new part that nothing uses (ONE-READER-1)"
+  while IFS=$'\t' read -r who file; do
+    [[ $who != UNREAD ]] || echo "    read by one reader: $file"
+  done <<<"$need_rows"
+fi
 declare -A posted=() ok_held=([GK]=0 [UX]=0 ["SECOND PASS"]=0 [SECURITY]=0 [FINANCE]=0)
 carry_why=
 # Every page of a list: `gh api --paginate` can stop silently after the first one.
