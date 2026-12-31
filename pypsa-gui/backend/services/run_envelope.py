@@ -65,10 +65,17 @@ ENGINE_TOOLS = frozenset({"run_margin_loop", "run_coupling_loop"})
 CASE_TOOLS = frozenset({"run_investment_case"})
 # Study harness 36 (GK B (60) Q2 (a), A1-A5): a grant whose case entry names
 # `baseline_solves` admits a case that re-solves its baseline, reserving that
-# many solves at admission (the bound: `results.baseline.solve_baseline` tries
-# at most twice), atomically with the check; with fewer left it is refused
-# `ic_budget` and no LP runs. Without the key, (53) B2's refusal stands.
-CASE_BASELINE_SOLVES = 2
+# many solves at admission, atomically with the check: the baseline's bound
+# (`results.baseline.solve_baseline` tries at most twice) and the aged solves of
+# each side at their worst (E5-21: two loss points, and where the aged side
+# misses a yearly target, the refused solve and one at full output without the
+# targets: 2 x (2 + 2)). With fewer left than the baseline needs it is refused
+# `ic_budget` and no LP runs; an aged solve with no room left says so in the
+# case. Without the key, (53) B2's refusal stands.
+BASELINE_SOLVES_BOUND = 2
+CASE_BASELINE_SOLVES = BASELINE_SOLVES_BOUND + 8
+#: A grant stored before E5-21 names the baseline's bound alone, and keeps it.
+CASE_GRANT_SOLVES = (BASELINE_SOLVES_BOUND, CASE_BASELINE_SOLVES)
 IC_BUDGET_KIND = "ic_budget"
 # Study harness 14 S-C (GK B (56) C8): the PPA price is the runner's native read
 # of the run's own case (`harness/run_ppa.py`); no call is ever its step, so a
@@ -239,7 +246,7 @@ def _check_run(entry):
             or not set(entry) <= {"tool", "kind", "restore", "baseline_solves"} \
             or entry["tool"] not in RUN_TOOLS | ENGINE_TOOLS | REPORT_TOOLS | CASE_TOOLS | set(SETTING_TOOLS) \
             or ("baseline_solves" in entry and (entry["tool"] not in CASE_TOOLS
-                                                or entry["baseline_solves"] != CASE_BASELINE_SOLVES
+                                                or entry["baseline_solves"] not in CASE_GRANT_SOLVES
                                                 or type(entry["baseline_solves"]) is not int)) \
             or not isinstance(entry.get("kind", ""), str) \
             or ("kind" in entry and entry["tool"] in REPORT_TOOLS) \
@@ -1645,17 +1652,33 @@ def _case_baseline_solves(envelope):
     `baseline_solves`), or None when the grant does not cover a baseline."""
     entry = next((r for r in envelope.get("runs") or [] if r.get("tool") in CASE_TOOLS), None)
     value = (entry or {}).get("baseline_solves")
-    return value if type(value) is int and value == CASE_BASELINE_SOLVES else None
+    return value if type(value) is int and value in CASE_GRANT_SOLVES else None
 
 
 def case_budget_refusal(envelope, note):
-    """A2: `ic_budget` when the case's baseline solves (`note["case_solves"]`)
-    do not fit in the solves left; None when they fit or none are needed."""
+    """A2: `ic_budget` when the solves the case's baseline needs
+    (`note["case_needs"]`) do not fit in the solves left; else the grant's
+    reservation (`note["case_solves"]`) is cut to what is left (E5-21)."""
     if "case_solves" not in note:
         return None
-    if solves_used(envelope) + note["case_solves"] > envelope["budget"]["solves"]:
+    left = max(envelope["budget"]["solves"] - solves_used(envelope), 0)
+    if note.pop("case_needs", 0) > left:
         return IC_BUDGET_KIND
+    note["case_solves"] = min(note["case_solves"], left)
     return None
+
+
+def _case_ages(ctx) -> bool:
+    """Whether the case would solve with aged units (E5-21: a generator of the
+    network has a stated degradation rate). Unreadable counts as yes."""
+    try:
+        from models.finance import FinanceInputs
+        from services.results.ageing import ageing_units
+
+        fin = FinanceInputs.model_validate(ctx.solver_state.get("solver_config").finance)
+        return bool(ageing_units(ctx.network, fin))
+    except Exception:  # noqa: BLE001 - reserve rather than guess
+        return True
 
 
 def settle_case_solves(task_path, step_id, solves):
@@ -1689,6 +1712,11 @@ def case_baseline_reserved(task_id) -> bool:
     """A2: the run's latest admitted case reserved its baseline's solves (its
     `used` row carries `reserved`), so the case may solve the baseline. False
     for no run, no envelope, or a case admitted with nothing reserved."""
+    return case_solves_reserved(task_id) >= BASELINE_SOLVES_BOUND
+
+
+def case_grants_ageing(task_id) -> bool:
+    """Whether the run's grant names the aged solves on top of the baseline's."""
     from services import assistant_tasks
     if not task_id:
         return False
@@ -1698,9 +1726,24 @@ def case_baseline_reserved(task_id) -> bool:
             envelope = _load(path)
     except (HTTPException, OSError, ValueError):
         return False
+    return _case_baseline_solves(envelope or {}) == CASE_BASELINE_SOLVES
+
+
+def case_solves_reserved(task_id) -> int:
+    """The solves the run's latest admitted case reserved (0 when none)."""
+    from services import assistant_tasks
+    if not task_id:
+        return 0
+    try:
+        with assistant_tasks._LOCK:
+            path, _ = assistant_tasks._read(task_id)
+            envelope = _load(path)
+    except (HTTPException, OSError, ValueError):
+        return 0
     last = next((a for a in reversed((envelope or {}).get("audit", []))
                  if a.get("event") == "used" and a.get("tool") in CASE_TOOLS), None)
-    return last is not None and last.get("reserved") == CASE_BASELINE_SOLVES
+    reserved = None if last is None else last.get("reserved")
+    return reserved if type(reserved) is int else 0
 
 
 def _refusal(session, envelope, task, tool, args, tier, external, edit_card, ctx, note):
@@ -1724,11 +1767,15 @@ def _refusal(session, envelope, task, tool, args, tier, external, edit_card, ctx
         if not note.get("call_id") or note["call_id"] != getattr(session, "run_step_call", None):
             return "own_step_only"
         # the owner the case will be built for (`InvestmentCaseRequest.owner`), as the route reads it
-        if _case_solves_baseline(ctx, args.get("owner") if isinstance(args, dict) else None):
-            granted = _case_baseline_solves(envelope)
-            if granted is None:
-                return "baseline_solve"
+        baseline = _case_solves_baseline(ctx, args.get("owner") if isinstance(args, dict) else None)
+        granted = _case_baseline_solves(envelope)
+        if baseline and granted is None:
+            return "baseline_solve"
+        # A grant of the baseline's bound alone grants the ageing nothing.
+        if granted is not None and (baseline or (granted == CASE_BASELINE_SOLVES
+                                                 and _case_ages(ctx))):
             note["case_solves"] = granted  # reserved where it is recorded (A2)
+            note["case_needs"] = BASELINE_SOLVES_BOUND if baseline else 0
     if tool in PPA_TOOLS:
         return "own_step_only"
     if tool == "import_urdb_tariff" and (not note.get("call_id")

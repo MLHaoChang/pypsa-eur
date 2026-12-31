@@ -19,6 +19,7 @@ import { nk } from '../../../utils/queryKeys'
 import { RUN_NAME } from '../../../utils/runStatus'
 import { figureBasis, figureName } from '../../../utils/figureWords'
 import { guidedCostWords, netRevenueBasis } from '../../results/costBasis'
+import { ageingOnce } from '../../results/investment/ageingWords'
 import { endValueCarries, fmtHeadline, HEADLINES, headlines, costConversion, reportCurrency, studyStale } from '../../results/investment/financeModel'
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
@@ -43,6 +44,10 @@ type IcReport = Parameters<typeof headlines>[0]
 
 /** The IRR the investment case established: after tax, else before tax under its own name; the reason in
  *  plain words when neither is (GK B3 P4). */
+/** A reason that is already the whole sentence (E5-21, ageing) stands as written. */
+const notEstablished = (note: string) =>
+  note.startsWith('Not established:') ? note : `Not established: ${plainReason(note)}.`
+
 function irrOf(report: IcReport) {
   const all = headlines(report)
   const post = all.find(h => h.id === 'project_irr_post_tax')
@@ -118,13 +123,19 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
       </>)
     }
     // A blocker's reason stands in the run panel below, once (as the study headline does).
+    // E5-21: the ageing sentence once on the card.
+    const [npvReason, irrReason] = ageingOnce([
+      npv.value != null || icRun.blocker ? undefined
+        : npvNote ? notEstablished(npvNote) : 'Not established: the investment case says why in Expert.',
+      irr.value != null || irr.marked || icRun.blocker ? undefined
+        : irr.note ? notEstablished(irr.note) : 'Not established.',
+    ])
     return (<>
       <Kpi testId="hub-plant-npv" label={figureName(npv.id)}
         value={npv.value != null ? signedMoney(npv.value, icCurrency) : '—'} state={npv.value != null ? 'ready' : 'unavailable'}
         basis={npv.id === 'project_npv' ? figureBasis('project_npv') : preTaxBasis(icReport)}
         caveat={endValueCarries(npv.value, bareNpv?.value)}
-        reason={npv.value != null || icRun.blocker ? undefined
-          : npvNote ? `Not established: ${plainReason(npvNote)}.` : 'Not established: the investment case says why in Expert.'}
+        reason={npvReason}
         link={OPEN_CASE} />
       {bareNpv && (
         <Kpi testId="hub-plant-npv-no-end-value" label={figureName(bareNpv.id)}
@@ -133,8 +144,7 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
       <Kpi testId="hub-plant-irr" label={irr.label}
         value={irr.value != null ? fmtHeadline('pct', irr.value) : '—'} state={irr.value != null || irr.marked ? 'ready' : 'unavailable'}
         caveat={irr.marked && `Not shown as a main figure. ${irr.marked}`}
-        reason={irr.value != null || irr.marked || icRun.blocker ? undefined
-          : `Not established${irr.note ? `: ${plainReason(irr.note)}` : ''}.`} />
+        reason={irrReason} />
       {equityNpv != null && (
         <Kpi testId="hub-plant-equity-npv" label={figureName('equity_npv')}
           value={signedMoney(equityNpv, icCurrency)} state="ready" basis={figureBasis('equity_npv')} link={OPEN_CASE} />

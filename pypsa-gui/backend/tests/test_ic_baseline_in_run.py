@@ -168,6 +168,8 @@ def build_for(monkeypatch):
     monkeypatch.setattr(
         finance_case, "build_finance_case", lambda *a, **k: SimpleNamespace(flags=())
     )
+    # No unit ages here (the inputs are a stand-in); the aged solves have their own test below.
+    monkeypatch.setattr("services.results.ageing.ageing_units", lambda n, fin: [])
     monkeypatch.setattr("services.workflow_tools._network_copy", lambda n: n)
     monkeypatch.setattr(
         "models.finance.FinanceInputs.model_validate", classmethod(lambda cls, raw: raw)
@@ -398,7 +400,9 @@ def test_a_record_that_does_not_say_keeps_the_whole_reservation(
 
 def test_the_settle_is_clamped_to_the_reservation_and_idempotent(envelope):
     assert (
-        run_envelope.settle_case_solves("task.json", "solve.2", 7)
+        run_envelope.settle_case_solves(
+            "task.json", "solve.2", run_envelope.CASE_BASELINE_SOLVES + 3
+        )
         == run_envelope.CASE_BASELINE_SOLVES
     )
     assert envelope["counted"] == []  # nothing changed
@@ -512,8 +516,8 @@ def test_v2_runs_the_case_after_the_queued_solve_on_a_counted_reservation():
     steps = run_profiles.materialise(v2, "solve", "p")
     assert [s["tool"] for s in steps] == ["solve_queue_enqueue", run_ic.TOOL]
     case = next(r for r in v2["envelope"]["runs"] if r["tool"] == run_ic.TOOL)
-    assert case["baseline_solves"] == run_envelope.CASE_BASELINE_SOLVES
-    baseline = run_envelope.CASE_BASELINE_SOLVES
+    assert case["baseline_solves"] == run_envelope.BASELINE_SOLVES_BOUND
+    baseline = run_envelope.BASELINE_SOLVES_BOUND
     # the plan and its baseline; each L2 round's re-solve and its case's baseline
     assert (
         v2["envelope"]["budget"]["solves"]
@@ -567,19 +571,20 @@ def test_v2_refuses_a_case_whose_baseline_the_solves_left_cannot_cover():
         "budget": {"solves": budget},
         "audit": [dict(PLAN_ROW, call_id=f"s{i}") for i in range(budget - 1)],
     }
-    assert (
-        run_envelope.case_budget_refusal(
-            env, {"case_solves": run_envelope.CASE_BASELINE_SOLVES}
-        )
-        == run_envelope.IC_BUDGET_KIND
-    )
+
+    def admit():
+        # The note of a case that keeps existing assets and has ageing solar or wind.
+        note = {
+            "case_solves": run_envelope.CASE_BASELINE_SOLVES,
+            "case_needs": run_envelope.BASELINE_SOLVES_BOUND,
+        }
+        return run_envelope.case_budget_refusal(env, note), note
+
+    assert admit()[0] == run_envelope.IC_BUDGET_KIND
     env["audit"].pop()
-    assert (
-        run_envelope.case_budget_refusal(
-            env, {"case_solves": run_envelope.CASE_BASELINE_SOLVES}
-        )
-        is None
-    )
+    # Room for the baseline, not for the aged solves: admitted, with what is left.
+    refused, note = admit()
+    assert refused is None and note["case_solves"] == run_envelope.BASELINE_SOLVES_BOUND
 
 
 @pytest.mark.live_solve
@@ -653,3 +658,22 @@ def test_a_retried_step_settles_its_later_admission(envelope, settled):
         run_envelope.CASE_BASELINE_SOLVES,
         0,
     )
+
+
+@pytest.mark.parametrize("outcome, used", [("miss", 1), ("hit", 0)])
+def test_the_aged_solves_are_counted_with_the_baseline_lps(
+    build_for, monkeypatch, outcome, used
+):
+    """E5-21: the record counts the two aged solves on top of the baseline's."""
+    from services.results import finance_case
+
+    build, state = build_for
+    state["outcomes"].append(outcome)
+    monkeypatch.setattr("services.results.ageing.ageing_units", lambda n, fin: ["g"])
+
+    def add_ageing(case, *a, stats, **k):
+        stats["ageing_solves"] = 2
+        return case
+
+    monkeypatch.setattr(finance_case, "add_ageing", add_ageing)
+    assert _kept(build) == used + 2
