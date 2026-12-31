@@ -126,7 +126,8 @@ def _said(verdict):
     good, bad = (
         {"lole_h_per_year": h, "lole_ci_h_per_year": [h / 2, 2 * h]} for h in (0.1, 0.6)
     )
-    found = Bracket(result={}, good=good, verdict=verdict)  # the engine's own type, so its new fields come along
+    # The engine's own type, so its new fields come along.
+    found = Bracket(result={}, good=good, verdict=verdict)
     return RC._said(found, {}, good, bad, verdict=verdict, shared=False)
 
 
