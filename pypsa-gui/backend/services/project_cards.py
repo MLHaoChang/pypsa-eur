@@ -5,7 +5,7 @@
 
 The integrated design reader already knows when its own stored records are
 stale. This list has no live input comparison, so an otherwise readable result
-is described as the last calculation. An anchor records coordinates, not a
+is described as a past calculation. An anchor records coordinates, not a
 place name. Only a project's recorded template and own marker identify its kind.
 """
 
@@ -18,6 +18,7 @@ from services import project_meta, template_marker
 from services.integrated_design import contracts as C
 from services.integrated_design import store, words
 from services.site_scene import anchor
+from services.study_chain import record as R
 
 _TEMPLATE_KINDS = {
     "3bus": "Grid model",
@@ -51,7 +52,6 @@ _RESULT_STATES = {
 _RESULT_CHIPS = {
     "out_of_date": ("attention", "Out of date"),
     "unreadable": ("attention", "Result could not be read"),
-    "none": ("neutral", "Not calculated"),
     "not_read": ("neutral", "Result not read"),
 }
 _GOAL_CHIPS = {
@@ -79,6 +79,8 @@ class Card:
     validated: bool = False
     calculated_at: str | None = None
     problem: str | None = None
+    attempt: str | None = None
+    answer_fits: bool | None = None
 
 
 def _template(directory: Path) -> tuple[str | None, str | None, str | None]:
@@ -125,9 +127,15 @@ def _stored_result(directory: Path) -> Card:
     try:
         design = store.read(directory)
         state = _RESULT_STATES[design.state]
+        # The job clears past attempts when a new calculation starts, and each
+        # successfully recorded step removes its own attempt.
+        statuses = {attempt["status"] for attempt in design.attempts.values()}
+        attempt = next(
+            (status for status in (R.FAILED, R.RUNNING) if status in statuses), None
+        )
         if design.result is None:
             problem = words._clean(design.problem, 200) if design.problem else None
-            return Card(result=state, problem=problem)
+            return Card(result=state, problem=problem, attempt=attempt)
 
         view = words.view(design)
         answer = view["answer"]
@@ -142,6 +150,8 @@ def _stored_result(directory: Path) -> Card:
             checks_failed=failed,
             validated=bool(answer["validated"]),
             calculated_at=view["stored_at"],
+            attempt=attempt,
+            answer_fits=design.result.upgrade.answer.fits(),
         )
     except Exception:  # noqa: BLE001 - one damaged result must not break a page of cards.
         return Card(result="unreadable", problem="The stored result could not be read")
@@ -189,14 +199,30 @@ def card(project_dir: str | Path) -> Card:
 def chip(card: Card) -> dict[str, str]:
     """Summarize the stored result and its freshness in one sentence."""
     when = " at the last calculation" if card.result == "not_compared" else ""
+    if card.attempt == R.RUNNING:
+        when = " at an earlier calculation"
     if card.result in _RESULT_CHIPS:
         kind, text = _RESULT_CHIPS[card.result]
-    elif card.result not in ("current", "not_compared"):
+    elif card.result not in ("none", "current", "not_compared"):
         kind, text = _RESULT_CHIPS["unreadable"]
-    elif card.checks_failed:
+    elif card.attempt == R.FAILED:
+        kind, text = "attention", "Last calculation failed"
+    elif card.result != "none" and card.checks_failed:
         name, *other = card.checks_failed
         more = f" and {len(other)} more" if other else ""
         kind, text = "attention", f"Grid check failed{when}: {name}{more}"
+    elif card.result == "none":
+        kind = "neutral"
+        text = (
+            "Calculation in progress" if card.attempt == R.RUNNING else "Not calculated"
+        )
+    elif card.goal == C.REACHED and card.answer_fits is not True:
+        qualifier = (
+            "a project rule is broken"
+            if card.answer_fits is False
+            else "it is not known whether the project rules hold"
+        )
+        kind, text = "attention", f"Goal reached{when}, but {qualifier}"
     else:
         kind, text = _GOAL_CHIPS.get(card.goal, ("neutral", "Calculated, open to see"))
         if card.goal in _GOAL_CHIPS:
