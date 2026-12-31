@@ -135,3 +135,6 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 - Four more points stand under "Later" on #3728.
 - GK A2: where the optimisation discounts within a stage, weight the stage's yearly prices with the same factors, not the plain mean (at 7 %: 33.73 instead of 34).
 - GK A2: years from the network are numpy numbers; the reader refuses them today. The caller converts them, or the reader accepts whole numpy numbers.
+
+### Condition before anything calls the file scanner (#3719, CX-031; second pass, 31 December)
+- An equipment name of the project with an invisible character ("PV ☀️") must not make the scanner refuse every file: clean the project's own names the same way as the file's text. One test.
