@@ -21,7 +21,7 @@ import { REPORT_DOC_KEY } from '../../../reports/ReportViewer'
 import { sectionTitle } from '../../../reports/ReportJobStrip'
 import { REPORT_EVIDENCE_HASH_KEY, REPORT_JOB_KEY, REPORTS_LIST_KEY, useReportJob } from '../../../reports/useReportJob'
 import type { ReportStates } from '../list/ReportList'
-import { reportWriteReason } from './reportAccess'
+import { isOpenReportProject, reportWriteReason } from './reportAccess'
 
 interface NewReportProps {
   projectId: string
@@ -93,6 +93,7 @@ function NewReportForProject({ projectId, result, onOpen, onEdited, onReadEviden
   const client = useQueryClient()
   const ids = useId()
   const writeReason = useUIStore(s => reportWriteReason(projectId, s))
+  const openHere = useUIStore(s => isOpenReportProject(projectId, s))
   const viewer = useUIStore(s => s.readOnlyReason === 'viewer')
   const [open, setOpen] = useState(false)
   const [written, setWritten] = useState(false)
@@ -108,11 +109,15 @@ function NewReportForProject({ projectId, result, onOpen, onEdited, onReadEviden
   const [refusal, setRefusal] = useState<{ message: string; model?: boolean } | null>(null)
   const [stopError, setStopError] = useState<string | null>(null)
   const [made, setMade] = useState<{ id: string; plainFallback?: boolean; modelProblem?: string } | null>(null)
-  const job = useReportJob(projectId, {
-    onFinished: (record) => {
-      if (record.mode === 'generate' && (record.status === 'done' || record.status === 'aborted')) onEdited?.()
-    },
-  })
+  const reportedTerminal = useRef<string | null>(null)
+  function noteTerminal(record: ReportJobRecord) {
+    if (record.mode !== 'generate' || (record.status !== 'done' && record.status !== 'aborted')) return
+    const key = `${record.report_id}:${record.started_at}`
+    if (reportedTerminal.current === key) return
+    reportedTerminal.current = key
+    onEdited?.()
+  }
+  const job = useReportJob(openHere ? projectId : null, { onFinished: noteTerminal })
   // Observe the hook's query without starting a second poll.
   const status = useQuery({
     queryKey: REPORT_JOB_KEY(projectId), queryFn: () => getGenerateStatus(projectId),
@@ -128,8 +133,10 @@ function NewReportForProject({ projectId, result, onOpen, onEdited, onReadEviden
   const choices = availableSections?.length ? availableSections : DEFAULT_SECTION_CHOICES
   const titles = availableSections && Object.fromEntries(availableSections.map(section => [section.id, section.title]))
   const unusable = written && (health.isPending ? text.modelCheck : health.data?.chat_ready === false || refusal?.model ? text.noModel : undefined)
+  const statusError = status.error
+  const interrupted = !job.record && isReportError(statusError) && statusError.detail.error_kind === 'report_interrupted'
   const cannotStart = writeReason ?? (starting ? text.starting : job.isRunning ? text.busy :
-    status.isPending ? text.jobCheck : status.isError ? text.jobUnavailable :
+    status.isPending ? text.jobCheck : status.isError && !interrupted ? text.jobUnavailable :
     result === 'checking' ? text.checking : result === 'calculating' ? text.solving : result === 'missing' ? text.noResult :
     result === 'unknown' ? text.evidenceUnavailable : undefined)
   const formBlocked = cannotStart ?? unusable ?? (written && !language.trim() ? text.languageNeeded : undefined)
@@ -181,7 +188,7 @@ function NewReportForProject({ projectId, result, onOpen, onEdited, onReadEviden
           if (first.data?.report_id === response.report_id && first.data.status !== 'running') {
             void client.invalidateQueries({ queryKey: REPORTS_LIST_KEY(projectId) })
             void client.invalidateQueries({ queryKey: REPORT_EVIDENCE_HASH_KEY(projectId) })
-            if (first.data.status === 'done' || first.data.status === 'aborted') onEdited?.()
+            noteTerminal(first.data)
           }
         }
       }
@@ -214,9 +221,15 @@ function NewReportForProject({ projectId, result, onOpen, onEdited, onReadEviden
   const make = { label: refusal ? text.retry : text.submit, onClick: () => { void start() }, disabled: formBlocked }
   return (
     <div className="grid gap-3">
+      {openHere && interrupted && !made && (
+        <div role="alert">
+          <p>{statusError.detail.message}</p>
+          <Button label={text.retry} disabled={cannotStart} onClick={() => openForm(true)} />
+        </div>
+      )}
       <div>
         <Button label={text.start} disabled={cannotStart} onClick={() => openForm()} />
-        {status.isError && <Button label={text.retry} onClick={() => { void status.refetch() }} />}
+        {openHere && status.isError && !interrupted && <Button label={text.retry} onClick={() => { void status.refetch() }} />}
         {result === 'unknown' && onReadEvidence && <Button label={text.retry} onClick={onReadEvidence} />}
       </div>
       {made && (!job.record || !job.isRunning) && (

@@ -108,7 +108,9 @@ describe('new project report', () => {
       vi.mocked(api.getGenerateStatus).mockResolvedValue(running)
       throw new api.ReportsError({ error_kind: 'report_job_in_flight', message: 'Example refusal' }, 409)
     })
-    mount()
+    const client = new QueryClient()
+    client.setQueryData(REPORT_JOB_KEY(project), null)
+    mount({}, client)
     await written()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Make the report' }).hasAttribute('aria-disabled')).toBe(false))
     click('Make the report')
@@ -166,6 +168,16 @@ describe('new project report', () => {
     await screen.findByText('Report written')
     expect(client.getQueryState(list)?.isInvalidated).toBe(true)
     expect(onEdited).toHaveBeenCalledTimes(1)
+  })
+
+  it('allows a new report after the server says its previous job was interrupted', async () => {
+    vi.mocked(api.getGenerateStatus).mockRejectedValue(new api.ReportsError({
+      error_kind: 'report_interrupted', message: 'Example report interrupted by a restart.',
+    }, 409))
+    mount()
+    await screen.findByText('Example report interrupted by a restart.')
+    click('Try again')
+    expect(screen.getByRole('dialog')).toBeTruthy()
   })
 
   it('shows the failure reason and retry without an Open action', async () => {
