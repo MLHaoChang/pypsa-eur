@@ -153,7 +153,7 @@ Shared files (`data/shared-files.json`), files with rules, stored data, rights a
 
 A result belongs to a **tree** (`git rev-parse HEAD^{tree}`). Same tree, same result: nobody runs it again, on another machine, after a merge of the same content, or for a renewed message.
 
-- **Every handoff:** the PR's Guards check on GitHub is green (it runs within minutes and catches format and wording); on 31 December three approved PRs had to come back for it.
+- **Every handoff:** the PR's Guards check on GitHub is green (it runs within minutes and catches format and wording); on 31 December three approved PRs had to come back for it. A draft whose base is not master gets no Guards on GitHub: run its steps locally against the stack base and name them.
 - **Backend Python changed:** run these four once on the handed-over head (about two minutes): `tests/test_template_names_in_engines.py`, `tests/test_investment_case_tripwires.py`, `tests/test_named_projects.py`, `tests/test_packaging_requirements.py`. They caught every red batch of 31 December. New library field names in backend services or `gridspine`: also `tests/gridspine/test_campus_assets_lg05.py` (batch 92 was red on it).
 
 | When | Run | Not |
