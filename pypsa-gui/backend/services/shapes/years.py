@@ -18,6 +18,12 @@ It is read from what the project stores and keeps nothing of its own:
   typed when it equals what a rate would give. ``even`` and ``own`` (``WAYS``) have no stored input yet.
 * **Inside a stage** the load is that of the stage's first year (``FLAT``), so growth inside a stage is not judged.
 
+* **Loads** (LOAD-SPLIT-1). Per energy type and stage the total and its split into loads: the energy of one year
+  and the highest value, from the demand the calculation is given (``adequacy.demand.lp_demand_frame``, growth
+  included), for the loads in service. A total is the sum of its parts and the shares add up to 1; energy types are
+  never added together. ``Total.highest_mw`` is the highest sum of the loads at one time, so it can be below the sum
+  of their own highest values. Every load reads ``typed`` today: nothing stores yet whether a load is locked, what it
+  is calculated from, or a typed total or share (``NOT_STORED``; tasks 33 and 45 build them).
 * **Values by year** (``ByYear``, LIBRARY-YEARS-1): the place for a price, upkeep, efficiency or energy price that
   follows a projection per year. Nothing stores one yet, so the list is empty; task 33 fills it.
 
@@ -44,9 +50,17 @@ OF_TYPE, OF_ALL_TYPES = "energy type", "all energy types"
 FLAT = "flat"
 ONLY_FIRST_YEAR = "Only the first year of this stage is judged."
 INSIDE_NOT_JUDGED = "Growth inside a stage is not judged: every year of a stage has the load of the stage's first year."
-STAGES, GROWTH = "expansion years", "growth"
+STAGES, GROWTH, LOADS = "expansion years", "growth", "loads"
 #: The parts ``Years.cannot_be_read`` can name.
-PARTS = (STAGES, GROWTH)
+PARTS = (STAGES, GROWTH, LOADS)
+#: ``LoadPart.set``: the load's own values are stored. "locked" and "calculated" come with what stores them.
+TYPED = "typed"
+#: What LOAD-SPLIT-1 asks of a load and no store holds yet, for tasks 33 and 45.
+NOT_STORED = (
+    "whether a load is locked",
+    "what a load is calculated from",
+    "a total or a share typed for an energy type",
+)
 #: No more stages and no more growth rows than this are read; ``left_out`` counts the rest.
 MOST_STAGES, MOST_GROWTH = 50, 500
 _YEARS = range(1900, 2201)
@@ -87,6 +101,32 @@ class Growth:
     rate_not_used_pct: float | None = None
 
 
+@dataclass(frozen=True)
+class Total:
+    """All loads of one energy type in the stage of ``year``: the energy of one year, and the highest sum at one time."""
+
+    energy: str
+    year: int
+    mwh_a_year: float
+    highest_mw: float
+    loads: int
+
+
+@dataclass(frozen=True)
+class LoadPart:
+    """One load's part of its energy type's total. ``share`` is None when the total is 0."""
+
+    energy: str
+    year: int
+    load: str
+    mwh_a_year: float
+    share: float | None
+    highest_mw: float
+    set: str = TYPED
+    locked: bool | None = None
+    calculated_from: str | None = None
+
+
 #: The projections a value by year can follow (LIBRARY-YEARS-1).
 PROJECTIONS = ("central", "low", "high", "constant", "own")
 
@@ -108,6 +148,9 @@ class Years:
     stages: tuple[Stage, ...]
     growth: tuple[Growth, ...]
     by_year: tuple[ByYear, ...] = ()
+    totals: tuple[Total, ...] = ()
+    loads: tuple[LoadPart, ...] = ()
+    not_stored: tuple[str, ...] = NOT_STORED
     inside_stage: str = FLAT
     inside_stage_judged: str = INSIDE_NOT_JUDGED
     cannot_be_read: tuple[str, ...] = ()
@@ -171,6 +214,65 @@ def _growth(network, config, years: list[int]) -> tuple[list[Growth], int]:
     return rows[:MOST_GROWTH], max(0, len(rows) - MOST_GROWTH)
 
 
+def _finite(value) -> float:
+    out = common.number(value)
+    if out is None:
+        raise ValueError("not a finite number")
+    return out
+
+
+def _loads(
+    network, config, years: list[int]
+) -> tuple[list[Total], list[LoadPart], int]:
+    from services.adequacy import demand
+    from services.integrated_design.words import _clean
+    from services.solver.assumptions import _canonical_load_carrier_key
+
+    frame = demand.with_constant_loads(network, demand.lp_demand_frame(network, config))
+    if frame is None or frame.empty:
+        return [], [], 0
+    names = [x for x in demand.loads_in_service(network) if x in frame.columns]
+    energy_of = {
+        x: _clean(_canonical_load_carrier_key(network.loads.at[x, "carrier"]))
+        for x in names
+    }
+    hours = network.snapshot_weightings["objective"]
+    staged = frame.index.nlevels > 1
+    totals, parts = [], []
+    for year in years:
+        if staged and year not in frame.index.get_level_values(0):
+            continue
+        power = frame.loc[year, names] if staged else frame[names]
+        mwh = power.mul(hours.loc[year] if staged else hours, axis=0).sum(skipna=False)
+        for energy in sorted(set(energy_of.values())):
+            own = [x for x in names if energy_of[x] == energy]
+            each = [_finite(mwh[x]) for x in own]
+            total = _finite(sum(each))
+            totals.append(
+                Total(
+                    energy,
+                    year,
+                    total,
+                    _finite(power[own].sum(axis=1, skipna=False).max(skipna=False)),
+                    len(own),
+                )
+            )
+            for x, value in zip(own, each):
+                share = value / total if total else None
+                parts.append(
+                    LoadPart(
+                        energy,
+                        year,
+                        _clean(x),
+                        value,
+                        share,
+                        _finite(power[x].max(skipna=False)),
+                    )
+                )
+    more = max(0, len(totals) - MOST_GROWTH) + max(0, len(parts) - MOST_GROWTH)
+    return totals[:MOST_GROWTH], parts[:MOST_GROWTH], more
+
+
 def of(network, config) -> Years:
     """The shape of a network with its settings, as they are."""
     try:
@@ -178,23 +280,44 @@ def of(network, config) -> Years:
     except _DAMAGED:
         return Years((), (), cannot_be_read=PARTS)
     stages = tuple(Stage(y, (y,)) for y in years)
+    unread, rows, totals, parts, more = [], [], [], [], more_stages
     try:
         rows, more_rows = _growth(network, config, years)
+        more += more_rows
     except _DAMAGED:
-        return Years(stages, (), cannot_be_read=(GROWTH,), left_out=more_stages)
-    return Years(stages, tuple(rows), left_out=more_stages + more_rows)
+        unread.append(GROWTH)
+    try:
+        totals, parts, more_loads = _loads(network, config, years)
+        more += more_loads
+    except _DAMAGED:
+        unread.append(LOADS)
+    return Years(
+        stages,
+        tuple(rows),
+        totals=tuple(totals),
+        loads=tuple(parts),
+        cannot_be_read=tuple(unread),
+        left_out=more,
+    )
 
 
 def read(source, *, offset: int = 0, only: str | None = None) -> dict:
-    """The shape for the one read route and tool: every stage, and a page of the growth rows from ``offset``;
-    ``only`` keeps the rows of that energy type. Settings that could not be opened are no settings without growth."""
+    """The shape for the one read route and tool: every stage, and a page of the growth rows and of the loads from
+    ``offset``; ``only`` keeps the rows of that energy type. Settings that could not be opened are no settings without
+    growth, so growth and the loads it scales then read "cannot be read"."""
     shape = of(source.network, source.config)
     out = shape.to_dict()
-    if source.problems.get("solver settings") and GROWTH not in shape.cannot_be_read:
-        out["growth"], out["cannot_be_read"] = [], [*shape.cannot_be_read, GROWTH]
-    start = max(offset, 0)
-    rows = [g for g in out["growth"] if only is None or g["energy"] == only]
-    out["growth"] = rows[start : start + common.LIST_ITEMS]
-    out["total"], out["offset"] = len(rows), start
-    out["left_out"] = shape.left_out + max(len(rows) - start - len(out["growth"]), 0)
+    if source.problems.get("solver settings"):
+        out["growth"], out["totals"], out["loads"] = [], [], []
+        out["cannot_be_read"] = sorted({*shape.cannot_be_read, GROWTH, LOADS})
+    start, rest, most = max(offset, 0), 0, 0
+    for key in ("growth", "loads"):
+        rows = [x for x in out[key] if only is None or x["energy"] == only]
+        out[key] = rows[start : start + common.LIST_ITEMS]
+        rest += max(len(rows) - start - len(out[key]), 0)
+        most = max(most, len(rows))
+    totals = [x for x in out["totals"] if only is None or x["energy"] == only]
+    out["totals"] = totals[: common.LIST_ITEMS]
+    rest += len(totals) - len(out["totals"])
+    out["total"], out["offset"], out["left_out"] = most, start, shape.left_out + rest
     return out

@@ -77,10 +77,44 @@ def test_a_template_reads_as_the_calculation_reads_it(template):
         for stage in shape.stages if periods else ():
             want = loads.loc[stage.year, load] * factor.get((stage.year, energy), 1.0)
             pd.testing.assert_series_equal(lp.loc[stage.year, load], want)
+    # LOAD-SPLIT-1: per energy type and stage the parts are the total, worked out here from the same demand.
+    hours = n.snapshot_weightings["objective"]
+    assert LG_KEYS(n) == {t.energy for t in shape.totals}
+    for load in n.loads.index.difference(lp.columns):  # a load typed as one number
+        lp = lp.assign(**{load: float(n.loads.at[load, "p_set"])})
+    for total in shape.totals:
+        own = [
+            x for x in shape.loads if (x.energy, x.year) == (total.energy, total.year)
+        ]
+        assert len(own) == total.loads and sum(
+            x.mwh_a_year for x in own
+        ) == pytest.approx(total.mwh_a_year)
+        if total.mwh_a_year:
+            assert sum(x.share for x in own) == pytest.approx(1.0)
+        names = [x for x in n.loads.index if _energy(n, x) == total.energy]
+        power = lp.loc[total.year, names] if periods else lp[names]
+        weight = hours.loc[total.year] if periods else hours
+        assert total.mwh_a_year == pytest.approx(
+            float(power.sum(axis=1).mul(weight).sum())
+        )
+        assert total.highest_mw == pytest.approx(float(power.sum(axis=1).max()))
+        assert total.highest_mw <= sum(x.highest_mw for x in own) + 1e-9
+    assert all(
+        x.set == Y.TYPED and x.locked is None and x.calculated_from is None
+        for x in shape.loads
+    )
     # Reading changes nothing.
     pd.testing.assert_frame_equal(n.loads_t.p_set, loads)
     assert cfg.model_dump_json() == stored
     json.dumps(shape.to_dict(), allow_nan=False)
+
+
+def _energy(n, load) -> str:
+    return load_growth.canonical_rates({n.loads.at[load, "carrier"]: 0}).popitem()[0]
+
+
+def LG_KEYS(n) -> set:
+    return {_energy(n, x) for x in n.loads.index}
 
 
 def _staged(**settings) -> tuple[pypsa.Network, SolverConfigSchema]:
@@ -381,9 +415,9 @@ def test_the_read_of_the_tool_gives_pages_and_filters_by_energy_type():
     n, cfg = _staged(load_scalers={"2035": 1.5, "2040": 2.0})
     out = Y.read(_source(n, cfg))
     assert [s["year"] for s in out["stages"]] == [2030, 2035, 2040]
-    assert (out["total"], out["offset"], out["left_out"]) == (4, 0, 0)
+    assert (out["total"], out["offset"], out["left_out"]) == (6, 0, 0)
     heat = Y.read(_source(n, cfg), only="heat")
-    assert {g["energy"] for g in heat["growth"]} == {"heat"} and heat["total"] == 2
+    assert {g["energy"] for g in heat["growth"]} == {"heat"} and heat["total"] == 3
     rest = Y.read(_source(n, cfg), offset=3)
     assert (
         len(rest["growth"]) == 1
@@ -399,13 +433,13 @@ def test_a_page_holds_fifty_rows_and_counts_the_rest():
         n.add("Bus", f"b{k}", carrier=f"type{k}")
         n.add("Load", f"l{k}", bus=f"b{k}", carrier=f"type{k}", p_set=1.0)
     out = Y.read(_source(n, _Settings(load_scalers={"2035": 1.5})))
-    assert (len(out["growth"]), out["total"], out["left_out"]) == (50, 62, 12)
+    assert (len(out["growth"]), out["total"], out["left_out"]) == (50, 186, 284)
 
 
 def test_settings_that_could_not_be_opened_are_not_read_as_no_growth():
     n, _ = _staged()
     out = Y.read(_source(n, None, **{"solver settings": True}))
-    assert out["growth"] == [] and out["cannot_be_read"] == [Y.GROWTH]
+    assert out["growth"] == [] and out["cannot_be_read"] == [Y.GROWTH, Y.LOADS]
     assert [s["year"] for s in out["stages"]] == [2030, 2035, 2040]
 
 
@@ -415,3 +449,81 @@ def test_the_shape_is_offered_by_the_one_tool():
 
     assert Y.KIND in schema.SHAPE_ENUM and kinds()[Y.KIND] is Y
     assert "shape 'years'" in json.dumps(schema.TOOLS[0])
+
+
+def test_loads_by_hand_with_growth_and_never_two_energy_types_together():
+    n, cfg = _staged(
+        load_scalers={"2040": 3.0}, load_scalers_by_carrier={"heat": {"2040": 2.0}}
+    )
+    n.add("Load", "cooling", bus="b", carrier="AC", p_set=[4.0, 3.0, 2.0, 1.0] * 3)
+    shape = Y.of(n, cfg)
+    totals = {(t.energy, t.year): t for t in shape.totals}
+    parts = {(x.load, x.year): x for x in shape.loads}
+    assert (
+        totals[("electrical", 2030)].mwh_a_year,
+        totals[("electrical", 2030)].highest_mw,
+    ) == (20.0, 5.0)
+    assert (
+        totals[("electrical", 2040)].mwh_a_year,
+        totals[("electrical", 2040)].highest_mw,
+    ) == (60.0, 15.0)
+    assert (totals[("heat", 2040)].mwh_a_year, totals[("heat", 2040)].loads) == (
+        80.0,
+        1,
+    )
+    assert (
+        parts[("power", 2040)].mwh_a_year,
+        parts[("power", 2040)].share,
+        parts[("power", 2040)].highest_mw,
+    ) == (
+        30.0,
+        0.5,
+        12.0,
+    )
+    assert (
+        parts[("warmth", 2030)].share == 1.0
+        and parts[("warmth", 2030)].energy == "heat"
+    )
+    assert shape.not_stored == Y.NOT_STORED and shape.cannot_be_read == ()
+
+
+def test_a_load_that_is_off_is_no_part_and_a_total_of_nothing_has_no_share():
+    n, cfg = _staged()
+    n.add("Load", "spare", bus="b", carrier="AC", p_set=5.0, active=False)
+    n.loads_t.p_set["power"] = 0.0
+    shape = Y.of(n, cfg)
+    assert "spare" not in {x.load for x in shape.loads}
+    assert {x.share for x in shape.loads if x.load == "power"} == {None}
+
+
+def test_the_hours_a_step_stands_for_count_in_the_energy():
+    n, cfg = _staged()
+    n.snapshot_weightings.loc[:, "objective"] = 2190.0
+    assert {t.mwh_a_year for t in Y.of(n, cfg).totals if t.energy == "heat"} == {
+        87600.0
+    }
+
+
+def test_a_load_that_is_no_number_makes_the_loads_unreadable_not_zero():
+    n, cfg = _staged()
+    n.loads_t.p_set.iloc[1, 0] = float("nan")
+    shape = Y.of(n, cfg)
+    assert (
+        shape.cannot_be_read == (Y.LOADS,) and shape.totals == () and shape.loads == ()
+    )
+    assert [s.year for s in shape.stages] == [2030, 2035, 2040]
+
+
+def test_the_tool_filters_and_pages_the_loads_too():
+    n, cfg = _staged()
+    for k in range(60):
+        n.add("Load", f"l{k}", bus="b", carrier="AC", p_set=1.0)
+    out = Y.read(_source(n, cfg), only="electrical")
+    assert len(out["loads"]) == 50 and out["total"] == 183 and out["left_out"] == 133
+    assert {x["energy"] for x in out["totals"]} == {"electrical"}
+    nothing = Y.read(_source(n, None, **{"solver settings": True}))
+    assert (
+        nothing["loads"] == []
+        and nothing["totals"] == []
+        and nothing["cannot_be_read"] == [Y.GROWTH, Y.LOADS]
+    )
