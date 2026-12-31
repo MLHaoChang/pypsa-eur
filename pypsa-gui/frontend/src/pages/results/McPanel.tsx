@@ -135,6 +135,8 @@ function stagedGoalText(g: McGoalVerdict, worst: EhStage): string {
       : missed.length > 1 ? `${missed.slice(0, -1).join(', ')} and ${missed[missed.length - 1]}` : worst.period
     return `Reliability goal not reached in ${years}${missed.length > 1 ? `, worst in ${worst.period}` : ''}: ${hours}${g.store_order ? `, ${g.store_order}` : ''}. ${goal}`
   }
+  // A verdict held back for the critical load names that reason, as for a plan of one period.
+  if (g.withheld) return `${verdictWord('inconclusive')} in ${worst.period}: ${hours}, but not a pass. ${g.withheld} ${goal}`
   if (g.undecided) return g.undecided
   const settle = g.settle_draws != null
     ? ` About ${g.settle_draws.toLocaleString('en-GB')} draws would settle it.` : ''
