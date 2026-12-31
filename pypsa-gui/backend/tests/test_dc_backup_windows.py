@@ -80,3 +80,29 @@ def test_a_period_too_short_for_the_outage_is_named_and_blocks_a_pass():
     assert proof["not_tried_note"] == note
     assert (proof["verdict"], proof["reason"]) == ("not_shown", note)
     assert out["verdict"] == "not_shown"
+
+
+@pytest.mark.live_solve
+def test_a_period_without_critical_load_is_named_not_passed():
+    from project_templates import eh_templates as t
+
+    n, island = _two_periods()
+    for load in dc_backup.critical_loads(island):
+        n.loads.loc[load, "p_set"] = 0.0
+        if load in n.loads_t.p_set.columns:
+            n.loads_t.p_set.loc[2030, load] = 0.0
+        else:
+            n.loads_t.p_set[load] = [0.0 if p == 2030 else 8.0 for p, _ in n.snapshots]
+    out = dc_backup.assess(
+        n,
+        island,
+        _dc("genset"),
+        years=10,
+        prices=dc_backup.pack_prices(t.TEMPLATE_PACK_VERSION),
+        **_run(),
+    )
+    proof = out["proofs"]["genset"]
+    assert proof["period"] == 2040
+    assert [(o["period"], o["no_critical_load"]) for o in proof["other_windows"]] == [
+        (2030, True)
+    ]

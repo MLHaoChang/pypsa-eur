@@ -175,6 +175,7 @@ describe('DcBackupSection', () => {
     campus.assessDcBackup.mockResolvedValue(assessment({ proofs: {
       genset: { ...proof('fail'), window: w, other_windows: [
         { period: 2040, window_first: '2030-01-01 00:00:00', verdict: 'pass', window_unserved_mwh: 0 },
+        { period: 2050, window_first: '2030-01-01 00:00:00', verdict: 'pass', window_unserved_mwh: 0, no_critical_load: true },
       ] },
       bess: proof('pass'),
     } }))
@@ -182,7 +183,7 @@ describe('DcBackupSection', () => {
     renderIt()
     await user.click(await screen.findByTestId('dc-backup-assess'))
     expect(text(await screen.findByTestId('dc-backup-windows-genset'))).toBe(
-      'Gensets: the verdict is for the window from 1 Jan 00:00 (period 2030). Also tried: 1 Jan 00:00 (period 2040) passes.')
+      'Gensets: the verdict is for the window from 1 Jan 00:00 (period 2030). Also tried: 1 Jan 00:00 (period 2040) passes; no critical load in 2050.')
     expect(screen.queryByTestId('dc-backup-windows-bess')).toBeNull()
   })
 

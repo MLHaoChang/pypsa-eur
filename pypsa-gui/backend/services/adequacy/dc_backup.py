@@ -1393,7 +1393,8 @@ def _proof_in_every_period(
     """``_proof`` on ``headline`` (the leg's window over all periods) and each
     of ``period_windows``; the worst is the result (a fail, then one that is
     not shown; the most unserved; then ``headline``, then the earliest), with
-    its ``window`` and ``period``, and the rest under ``other_windows``. A
+    its ``window`` and ``period``, and the rest under ``other_windows``, where
+    ``no_critical_load`` marks a period with nothing to carry. A
     period too short for the outage is tried in no window: it is named in
     ``not_tried_note``, and the leg is not ``pass``."""
     periods = _periods(n)
@@ -1454,8 +1455,16 @@ def _proof_in_every_period(
         **result,
         "other_windows": [
             {
-                k: r.get(k)
-                for k in ("period", "window_first", "verdict", "window_unserved_mwh")
+                **{
+                    k: r.get(k)
+                    for k in (
+                        "period",
+                        "window_first",
+                        "verdict",
+                        "window_unserved_mwh",
+                    )
+                },
+                "no_critical_load": r["window"]["energy_mwh"] <= 0.0,
             }
             for r in proofs
             if r is not worst

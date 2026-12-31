@@ -1628,6 +1628,8 @@ export interface DcBackupProof {
     window_first: string
     verdict: DcBackupProof['verdict']
     window_unserved_mwh: number | null
+    /** The period has no critical load, so this window tested nothing. */
+    no_critical_load?: boolean
   }[]
 }
 

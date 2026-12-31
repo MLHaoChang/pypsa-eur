@@ -237,7 +237,7 @@ function Assessment({ result, stale, stored }: { result: DcBackupAssessment; sta
           return (
             <p key={m} className="text-[11px] text-muted" data-testid={`dc-backup-windows-${m}`}>
               {MODE_LABEL[m]}: the verdict is for the window from {windowStart(p.window.first, p.window.period)}. Also tried:{' '}
-              {p.other_windows.map(o => `${windowStart(o.window_first, o.period)} ${WINDOW_WORD[o.verdict]}`).join('; ')}.
+              {p.other_windows.map(o => o.no_critical_load ? `no critical load in ${o.period}` : `${windowStart(o.window_first, o.period)} ${WINDOW_WORD[o.verdict]}`).join('; ')}.
             </p>
           )
         })}
