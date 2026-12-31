@@ -103,6 +103,7 @@ Gas is 67.65 EUR/MWh for ever, CO2 costs nothing in the sizing, power is the sam
 ### 5. How often the supply fails (F1, F2, F3)
 
 1. **Show a typical and a pessimistic case for the single transformer: 4 h a year (3 to 8) and 18.1 (recommended), take the battery from the Danish sheet (35 h a year), and add failures per running hour for standby engines once #3385 is merged.** The sources agree on how often a transformer fails and differ only on how long it is out, which is the spare; two named cases say that honestly. The data centres' "missed" becomes "not decided" in the typical case.
+   **Correction (GK A2, 31 December):** the data centre templates do not become "not decided" in the typical case; they stay "missed", because all IT load hangs on one transformer and 4 h a year is above their goal of 3 h. **Owner decision OUTAGE-DATA-6:** "goal reached" must hold at 94 h a year, the worst case grid operators reported; 4 h and 18.1 h are shown beside it.
 2. Keep 18.1 as the only good case (the owner's earlier choice, OUTAGE-DATA-2 and -4) and add the others to the note. Safe side; the data centre templates keep missing their goal for a reason most sites would not share.
 3. Replace 18.1 by 4. Simplest; it hides the case that matters most to a site with one transformer and no spare.
 

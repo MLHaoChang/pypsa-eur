@@ -12,3 +12,5 @@ Keys as in docs/agents/owner-decisions.md: LIBRARY-PRICE-PATH-1, LIBRARY-BATTERY
 | 2026-12-31 | OUTAGE-DATA-5 | Hours without supply for one transformer without a spare? | Owner: two cases, 4 h a year typical (3 to 8) and 18.1 h pessimistic; replaces the single figure of OUTAGE-DATA-2 and -4. | coordinator (ume5QucS) |
 | 2026-12-31 | LIBRARY-TRAFO-1 | Equipment above 40 MVA? | Owner: sizes to 200 MVA from the same list, substation works as its own kind, losses at the EU limit for new units. | coordinator (ume5QucS) |
 | 2026-12-31 | LIBRARY-OUTLOOK-1 | Which outlook is the default for gas, CO2 and power? | Owner: "try to integrate danish and tyndp both values but keep tyndp mainly for future projections". | coordinator (ume5QucS) |
+
+**OUTAGE-DATA-6 (31 December, after the above):** without a spare, "goal reached" must hold at 94 h a year (worst reported case); 4 h and 18.1 h are shown.
