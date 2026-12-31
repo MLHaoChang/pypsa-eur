@@ -167,3 +167,60 @@ def test_the_pack_top_n_bounds_the_ranking():
     assert len(payload["rows"]) == 1
     assert len(payload["class_a"]["rows"]) == 1
     assert payload["class_a"]["n_modes"] > 1
+
+
+def _links(*scopes):
+    return [{"meta": {"name": f"l{i}", "in_metric_scope": s}} for i, s in enumerate(scopes)]
+
+
+def test_all_links_are_examined_where_the_solves_allow_it():
+    assert S.fmea_links(_links(True, False, False), 4) == (["l0", "l1", "l2"], [])
+
+
+def test_with_too_few_solves_the_supply_links_are_examined_as_one_group():
+    links = _links(False, True, False, True)
+    assert S.fmea_links(links, 4) == (["l1", "l3"], ["l0", "l2"])
+    assert S.fmea_links(links, 3) == (["l1", "l3"], ["l0", "l2"])
+    # Never a part of the supply links, nor a part of the others.
+    assert S.fmea_links(links, 2) == (["l0", "l1", "l2", "l3"], [])
+    assert S.fmea_links(_links(False, False), 2) == (["l0", "l1"], [])
+
+
+def _with_process_machines():
+    """The weak site with two machines of a process that have failure data."""
+    n = certifiable_weak_network()
+    n.add("Carrier", "ground_ore")
+    n.add("Bus", "ground", carrier="ground_ore")
+    n.add("Load", "ground_demand", bus="ground", carrier="ground_ore", p_set=1.0)
+    n.add("Link", ["mill_1", "mill_2"], bus0="hub", bus1="ground", p_nom=2.0)
+    for col, value in (("outage_rate_value", 0.05), ("mttr_hours", 20.0)):
+        n.links.loc[["mill_1", "mill_2"], col] = value
+    n.links.loc[["mill_1", "mill_2"], "outage_rate_basis"] = "FOR"
+    return n
+
+
+@pytest.mark.live_solve
+def test_process_machines_do_not_take_the_ranking_away_from_the_supply():
+    stages = ("apply_pack", "ens_solve", "fmea_top", "assemble")
+    full = _run(_with_process_machines(), _pack(10.0), stages=stages, budget=30)
+    tight = _run(_with_process_machines(), _pack(10.0), stages=stages, budget=3)
+    before = _run(certifiable_weak_network(), _pack(10.0), stages=stages, budget=3)
+
+    assert full.sections["fmea_top"].payload["ranked"] == 3
+    assert "not_examined" not in full.sections["fmea_top"].payload
+    section = tight.sections["fmea_top"]
+    assert section.status == "ok"
+    assert section.payload["not_examined"] == ["mill_1", "mill_2"]
+    assert "it would need at least 5" in section.note
+    assert [r["name"] for r in section.payload["rows"]] == \
+        [r["name"] for r in before.sections["fmea_top"].payload["rows"]]
+    assert tight.pipeline.solves_consumed <= 3
+
+
+def test_readiness_foresees_the_smaller_ranking():
+    from services.adequacy.eh_readiness import eh_readiness
+
+    out = eh_readiness(_with_process_machines(), _pack(10.0), voll=VOLL, budget_solves=3,
+                       stages=("apply_pack", "ens_solve", "fmea_top", "assemble"))
+    row = next(r for r in out["stages"] if r["stage"] == "fmea_top")
+    assert (row["prediction"], row["solves"]) == ("run", 2)

@@ -25,6 +25,7 @@ tests' fixtures give.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import pathlib
@@ -67,13 +68,50 @@ def _read(answer):
     return json.loads(answer.body) if getattr(answer, "body", None) else answer
 
 
-def test_solve(tid, monkeypatch, tmp_path):
-    import routers.results as R
+@contextlib.contextmanager
+def open_as_project(tid, client, bound_ctx, monkeypatch, tmp_path):
+    """The template as a project that the app has made from it: yields ``(network, settings)``.
 
-    from tests.test_eh_staged_hubs import _solve
+    The app's own route does it, so prices are bound as in the app
+    (``_bind_template_solver_config``): a template that sells or buys at a price series
+    cannot be solved without. Inside the block the new project is the one that services
+    read. The island file is read without its cuts, as ``tests.test_eh_staged_hubs._open``
+    reads it.
+    """
+    import routers.simulation as sim_router
+    from project_templates import eh_templates as T
+    from services.adequacy.island_config import SIDECAR_NAME, load_island_config
+    from services.pypsa_service import PyPSAService
+    from services.solver import island as I
 
+    made = client.post(f"/api/projects/from_template/{tid}", params={"name": tid})
+    assert made.status_code == 200, (tid, made.text)
+    issues = made.json().get("solver_config_issues", [])
+    assert issues == [], (tid, issues)
+    if tid in T.ISLAND_CONFIG:
+        (tmp_path / SIDECAR_NAME).write_text(json.dumps(T.ISLAND_CONFIG[tid]))
+        isl = load_island_config(tmp_path / SIDECAR_NAME)
+        isl["cuts"] = []
+        monkeypatch.setattr(I, "load_project_island", lambda: isl)
+    with bound_ctx(client):  # after the create: the route made a new project
+        yield PyPSAService.get_network(), sim_router._state["solver_config"]
+
+
+def test_solve(tid, client, tmp_projects_dir, bound_ctx, monkeypatch, tmp_path):
     start = time.time()
-    n, _cfg, _state = _solve(tid, monkeypatch, tmp_path)
+    with open_as_project(tid, client, bound_ctx, monkeypatch, tmp_path) as (n, cfg):
+        _solve_and_write(tid, n, cfg, start)
+
+
+def _solve_and_write(tid, n, cfg, start):
+    import routers.results as R
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import run_simulation
+
+    status, cond = run_simulation(
+        cfg, n, PyPSAService.get_lock(), threading.Event(), queue.SimpleQueue()
+    )
+    assert status in ("ok", "optimal"), (tid, status, cond)
     periods = len(n.investment_periods) > 0
     energy = n.generators_t.p.mul(n.snapshot_weightings.generators, axis=0)
     years = 1.0
