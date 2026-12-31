@@ -570,6 +570,33 @@ def test_a_new_rate_solves_the_aged_side_again(reset_backend):
     assert _lines(again) == _lines(_run(*_site(), rate=2 * RATE))
 
 
+@pytest.mark.parametrize(
+    "column, value, reused",
+    [
+        pytest.param("capital_cost", 5e4, True, id="capex"),
+        pytest.param("fom_cost", 2e4, True, id="opex"),
+        pytest.param("marginal_cost", 1.0, False, id="operating_cost"),
+    ],
+)
+def test_a_changed_cost_gives_the_same_lines_with_and_without_reuse(
+    reset_backend, column, value, reused
+):
+    """A stored aged solve serves a change that cannot alter operation, and the
+    case is priced as if it had solved again."""
+
+    def changed():
+        n, com = _site(grid_mw=0.3, grid_eur=60.0)
+        n.generators.loc["pv", column] = value
+        return n, com
+
+    _run(*_site(grid_mw=0.3, grid_eur=60.0))
+    stats: dict = {}
+    warm = _lines(_run(*changed(), stats=stats))
+    assert (stats["ageing_solves"] == 0) is reused
+    A.clear_cache()
+    assert warm == pytest.approx(_lines(_run(*changed())), rel=1e-9)
+
+
 def test_a_battery_keeps_the_plans_life_and_the_case_says_so(reset_backend):
     n, com = _site()
     assert "ageing_battery_life_from_plan" not in _run(n, com).flags

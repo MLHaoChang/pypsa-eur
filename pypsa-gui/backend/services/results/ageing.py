@@ -31,6 +31,8 @@ from __future__ import annotations
 import copy
 import bisect
 import dataclasses
+import hashlib
+import json
 import threading
 from dataclasses import dataclass
 
@@ -390,7 +392,7 @@ def _value(v: float) -> str:
 
 _CACHE: dict[str, Aged] = {}
 _CACHE_LOCK = threading.Lock()
-_CACHE_MAX = 8
+_CACHE_MAX = 24  # a sensitivity chain's steps, so the base's entries outlast them
 
 
 def clear_cache() -> None:
@@ -407,6 +409,115 @@ def _island_settings(storage) -> dict | None:
     ctx.storage_dir = storage
     with PyPSAService.solving_context(ctx):
         return rows.load_project_island()
+
+
+#: Cost columns the LP does not read once every size is fixed, as in the aged solve.
+_FIXED_COSTS = ("capital_cost", "overnight_cost", "fom_cost")
+#: `n.meta` entries that only say when a solve ran and of what.
+_SOLVE_STAMPS = (
+    "assistant_solve_at",
+    "assistant_solve_input_fingerprint",
+    "assistant_solve_exact_input_fingerprint",
+    "solve_snapshot_tag",
+)
+
+
+def _lp_inputs(n) -> str:
+    """A digest of what the aged LP is built from: every input column and time
+    series but the fixed-cost columns (`_FIXED_COSTS`, `*_fom_share`), the
+    hours, their weights and `n.meta`. Solved outputs are left out, so the
+    same LP gives the same digest."""
+    h = hashlib.sha256()
+
+    def add(label, frame):
+        frame = frame[sorted(frame.columns, key=str)]
+        frame = frame.astype(
+            {c: str for c in frame.columns if frame[c].dtype == object}
+        )
+        h.update(json.dumps([label, [str(c) for c in frame.columns]]).encode())
+        h.update(pd.util.hash_pandas_object(frame, index=True).to_numpy().tobytes())
+
+    add("snapshots", n.snapshot_weightings)
+    add("periods", n.investment_period_weightings)
+    for c in sorted(n.components, key=lambda c: c.name):
+        attrs = c.defaults
+        out = set(attrs.index[attrs.status.str.startswith("Output")])
+        if len(c.static):
+            add(
+                c.name,
+                c.static[
+                    [
+                        x
+                        for x in c.static.columns
+                        if x not in out
+                        and x not in _FIXED_COSTS
+                        and not x.endswith("_fom_share")
+                    ]
+                ],
+            )
+        for attr, frame in sorted(c.dynamic.items()):
+            if attr not in out and attr not in _FIXED_COSTS and len(frame.columns):
+                add(f"{c.name}.{attr}", frame)
+    meta = {k: v for k, v in n.meta.items() if k not in _SOLVE_STAMPS}
+    if isinstance(meta.get("sizing_record"), dict):
+        meta["sizing_record"] = {
+            k: v
+            for k, v in meta["sizing_record"].items()
+            if k not in ("solved_at", "revision")
+        }
+    h.update(json.dumps(meta, sort_keys=True, default=str).encode())
+    return h.hexdigest()
+
+
+def _lp_config(cfg) -> dict:
+    """The solver settings the aged LP reads: not the money inputs, not the goal,
+    and not the price of a PPA that leaves dispatch alone (the case reads it
+    from `cfg` itself)."""
+    from services.reliability_goal import goal_free_config
+
+    try:
+        conf = dataclasses.asdict(cfg)
+    except TypeError:
+        conf = dict(vars(cfg))
+    conf.pop("finance", None)
+    conf = goal_free_config(conf)
+    com = conf.get("commercial")
+    if com:
+        com = com.model_dump(mode="json") if hasattr(com, "model_dump") else dict(com)
+        com["contracts"] = [
+            {k: v for k, v in c.items() if k not in ("price", "premium_eur_per_mwh")}
+            if c.get("type", "ppa") == "ppa" and not c.get("changes_dispatch")
+            else c
+            for c in com.get("contracts") or []
+        ]
+        conf["commercial"] = com
+    return conf
+
+
+def _key(aged, cfg, points, island) -> str:
+    blob = {
+        "inputs": _lp_inputs(aged),
+        "config": _lp_config(cfg),
+        "island": island,
+        "points": [sorted(p.items()) for p in points],
+    }
+    return hashlib.sha256(
+        json.dumps(blob, sort_keys=True, default=str).encode()
+    ).hexdigest()
+
+
+def _reused(solved, aged, n):
+    """A stored aged solve for the same LP, carrying the current network's fixed
+    costs and extendable flags: the case prices what was built from those."""
+    net = solved.copy()
+    for c in aged.components:
+        if not len(c.static):
+            continue
+        for col in c.static.columns:
+            if col in _FIXED_COSTS or col.endswith("_fom_share"):
+                net.components[c.name].static[col] = c.static[col]
+    _restore_flags(net, n)
+    return net
 
 
 def solve_aged(
@@ -436,20 +547,13 @@ def solve_aged(
         and not (getattr(n, "_island_facts", None) or {}).get("skipped")
         and not (settings is not None and rows.dispatch_only(n, settings))
     )
-    # The points too: the digest reads the solved frames, which a copy of `n`
-    # carries over unchanged, so another rate would hit the old solve.
-    key = B._key(
-        aged,
-        cfg,
-        B.BaselinePlan(removed=(), kept=(), flags=()),
-        B._island_sidecar(storage),
-        supplies=[sorted(p.items()) for p in points]
-        + [["limits", *map(str, aged.global_constraints.index)]],
-    )
+    key = _key(aged, cfg, points, B._island_sidecar(storage))
     with _CACHE_LOCK:
-        hit = _CACHE.get(key)
+        hit = _CACHE.pop(key, None)
+        if hit is not None:
+            _CACHE[key] = hit  # last used is last dropped
     if hit is not None:
-        return dataclasses.replace(hit, solves=0)
+        return dataclasses.replace(hit, network=_reused(hit.network, aged, n), solves=0)
     if not allow_solve:
         raise AgeingRefused("no_solve_left_in_run_budget")
     # Every size is fixed there, so the solve would read itself as dispatch-only
@@ -470,6 +574,9 @@ def solve_aged(
     if ruled and skipped:
         raise AgeingRefused(f"island_rule_dropped:{skipped}", solves=1)
     _restore_flags(aged, n)
+    aged._model = (
+        None  # the LP itself: large, read by nothing here, and `copy` refuses it
+    )
     got = Aged(network=aged, lost_load=sink.get("last_lost_load"))
     with _CACHE_LOCK:
         if len(_CACHE) >= _CACHE_MAX:
