@@ -158,3 +158,86 @@ def test_a_second_read_of_a_project_being_read_is_refused():
             assert refused.value.status == 409
     with _one_read("a"):
         pass
+
+
+def _hub(**kwargs):
+    import pypsa
+
+    n = pypsa.Network()
+    for bus, carrier in (("e", "AC"), ("e2", "AC"), ("h", "H2"), ("b", "battery")):
+        n.add("Bus", bus, carrier=carrier, x=1.0, y=2.0)
+    n.add("Link", "tie", bus0="e", bus1="e2", p_nom=7.0)
+    n.add("Link", "electrolyser", bus0="e", bus1="h", p_nom=10.0, carrier="electrolysis", capital_cost=3.0,
+          overnight_cost=4.0, build_year=2025, lifetime=20)
+    n.add("Generator", "gas", bus="e", p_nom=50.0, p_nom_extendable=True, carrier="OCGT", marginal_cost=9.0)
+    n.add("StorageUnit", "psh", bus="e", p_nom=4.0, carrier="PHS")
+    return n
+
+
+def _by_name(n, **kwargs):
+    return {u["name"]: u for u in _all_units(n, **kwargs)}
+
+
+def test_a_link_between_two_kinds_of_energy_is_a_unit_and_between_one_is_not():
+    got = _by_name(_hub())
+    assert "electrolyser" in got and "tie" not in got
+    el = got["electrolyser"]
+    assert (el["buses"], el["energy"], el["kind"]) == (["e", "h"], ["AC", "H2"], "electrolysis")
+    assert el["size"] == [{"year": "all", "unit": "MW", "value": 10.0, "how": "as stored in the network"}]
+    assert el["place"] == {"bus": "e", "coordinates": [1.0, 2.0]}
+
+
+def test_costs_years_and_their_sources():
+    from types import SimpleNamespace
+
+    got = _by_name(_hub(), config=SimpleNamespace(finance={"currency_year": 2024}))["electrolyser"]
+    assert got["years"]["built"]["value"] == 2025 and got["years"]["lifetime"]["value"] == 20
+    assert got["cost"]["capital_cost"] == {"value": 3.0, "source": {"kind": "imported",
+                                                                  "text": "capital_cost in the network"}}
+    assert got["cost"]["overnight_cost"]["value"] == 4.0 and got["cost"]["purchase_year"]["value"] == 2025
+    assert got["cost"]["marginal_cost"]["value"] == "0 or not set"
+    assert got["cost"]["money_year"]["value"] == 2024
+    for bad in (True, "2024", 10 ** 30, None):
+        other = _by_name(_hub(), config=SimpleNamespace(finance={"currency_year": bad}))["gas"]
+        assert other["cost"]["money_year"]["value"] == "not set"
+    lost = _by_name(_hub(), problems={"solver settings": True})["gas"]
+    assert lost["cost"]["money_year"]["value"] == "cannot be read"
+    assert lost["cost"]["marginal_cost"]["value"] == 9.0
+
+
+def test_a_solved_capacity_is_the_one_the_solve_chose_even_when_it_is_nothing():
+    n = _hub()
+    for chosen in (33.0, 0.0):
+        n.generators.loc["gas", "p_nom_opt"] = chosen
+        got = next(u for u in _all_units(n, solved=True) if u["name"] == "gas")
+        assert got["size"][0] == {"year": "all", "unit": "MW", "value": chosen, "how": "calculated"}
+    stale = unit.read(Source(n, None, None, "x", True, True, {}), only="gas")["units"][0]
+    assert stale["size"][0]["how"] == "calculated; the solve is out of date"
+
+
+def test_each_year_says_whether_the_row_is_in_service_and_how_large_it_is():
+    n = _hub()
+    n.set_investment_periods([2025, 2030, 2050])
+    n.meta = {"vintage_results": {"Generator": {"gas": {"per_period": {}}}}}
+    got = _by_name(n)["electrolyser"]
+    assert got["years"]["in_service"] == [2025, 2030]
+    assert [(s["year"], s["value"]) for s in got["size"]] == [(2025, 10.0), (2030, 10.0), (2050, 0.0)]
+
+
+def test_a_failure_rate_is_the_one_a_study_uses_with_its_source():
+    n = _hub()
+    n.generators.loc["gas", ["outage_rate_value", "mttr_hours"]] = [0.05, 12.0]
+    got = _by_name(n)
+    assert got["gas"]["failures"] == {"rate": 0.05, "basis": "FOR", "hours_to_repair": 12.0, "assumed": False,
+                                      "source": {"kind": "user", "text": "asset"}}
+    assert got["psh"]["failures"] == "not set" or got["psh"]["failures"]["assumed"]
+
+
+def test_one_row_by_name_and_a_page_from_an_offset():
+    n = _hub()
+    for i in range(60):
+        n.add("Generator", f"g{i}", bus="e", p_nom=1.0)
+    first, rest = unit.read(_source(n)), unit.read(_source(n), offset=50)
+    assert (len(first["units"]), first["left_out"], first["total"]) == (50, 13, 63)
+    assert (len(rest["units"]), rest["left_out"], rest["offset"]) == (13, 0, 50)
+    assert [u["name"] for u in unit.read(_source(n), only="psh")["units"]] == ["psh"]
