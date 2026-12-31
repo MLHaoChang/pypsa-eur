@@ -102,7 +102,7 @@ def run_slots(
         reason += ", one place kept for another project"
     return Decision(
         starts,
-        f"Start {starts}: {available / GB:g} GB available, about {peak / GB:g} GB each. Limited by {reason}.",
+        f"Start {starts}: {round(available / GB, 1):g} GB available, about {round(peak / GB, 1):g} GB each. Limited by {reason}.",
     )
 
 
@@ -170,6 +170,23 @@ def _groups():
                 ):
                     break
                 resources = {controller} if controller else unified_resources
+                if not controller:
+                    # A controller may be disabled at this level alone. Never
+                    # discard a readable limit or mask a missing advertised one.
+                    resources = {
+                        name
+                        for name in resources
+                        if _present(here / f"{name}.max")
+                        or name in _read(here / "cgroup.controllers").split()
+                    }
+                elif (
+                    controller == "cpu"
+                    and here == mount
+                    and root == Path("/")
+                    and not _present(here / "cpu.cfs_quota_us")
+                ):
+                    # v1 has no CFS quota at the hierarchy root.
+                    break
                 yield resources, not controller, here
                 if here == mount:
                     break

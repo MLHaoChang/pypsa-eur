@@ -257,3 +257,40 @@ def test_negative_container_usage_is_not_free_memory(monkeypatch):
         "/cg/cpu.max": "max 100000",
     }
     assert linux(monkeypatch, "0::/", V2, files).available_bytes is None
+
+
+@pytest.mark.parametrize("missing", ["cpu", "memory"])
+def test_v2_missing_controller_still_checks_parent(monkeypatch, missing):
+    enabled = "memory" if missing == "cpu" else "cpu"
+    files = {
+        "/cg/memory.max": str(10 * GB),
+        "/cg/memory.current": str(3 * GB),
+        "/cg/cpu.max": "400000 100000",
+        "/cg/job/cgroup.controllers": f"{enabled} pids",
+        "/cg/job/memory.max": "max",
+        "/cg/job/cpu.max": "max 100000",
+    }
+    del files[f"/cg/job/{missing}.max"]
+    assert linux(monkeypatch, "0::/tenant/job", V2, files) == slots.Readings(7 * GB, 4)
+    files["/cg/job/cgroup.controllers"] = "cpu memory"
+    assert linux(monkeypatch, "0::/tenant/job", V2, files) == slots.Readings(None, None)
+
+
+def test_v1_only_hierarchy_root_can_omit_cpu_quota(monkeypatch):
+    mount = "31 12 0:28 / /cpu rw - cgroup cgroup rw,cpu"
+    files = {
+        "/cpu/job/cpu.cfs_quota_us": "300000",
+        "/cpu/job/cpu.cfs_period_us": "100000",
+    }
+    assert linux(monkeypatch, "3:cpu:/job", mount, files) == slots.Readings(20 * GB, 3)
+    assert linux(monkeypatch, "3:cpu:/job", mount, {}) == slots.Readings(None, None)
+    private = mount.replace(" / /cpu", " /tenant /cpu")
+    assert linux(monkeypatch, "3:cpu:/", private, {}) == slots.Readings(None, None)
+
+
+def test_memory_reason_rounds_only_the_display():
+    result = slots.run_slots(
+        slots.Readings(6_269_120_000, 10), limit=8, template_peak_bytes=GB
+    )
+    assert "6.3 GB available" in result.reason
+    assert result.starts == 2
