@@ -197,7 +197,10 @@ def test_an_open_question_is_a_row_even_when_no_resonance_was_found(monkeypatch)
     assert list(cut.resonance["verdict"]) == [hs.NOT_SCANNED]
     assert list(cut.resonance["note"]) == [why(2, "1 switch position")]  # too few even to list it
     monkeypatch.setattr(hs, "MAX_SCANS", 2 * len(CASES))
-    assert scanned(spec).resonance.empty
+    full = scanned(spec)
+    assert full.resonance.empty
+    # cables and transformers alone are a site to scan: no bank is needed for a position to count
+    assert set(full.scan[hs.POSITION]) == {hs.NORMAL, CLOSED}
 
 
 def test_a_position_with_nothing_connected_is_named_and_holds_nothing_back():
@@ -393,3 +396,36 @@ def test_a_resonance_that_only_the_closed_coupler_brings_is_flagged_with_its_pos
     locked = scanned(spec, spectrum_orders=[order], limit_h=max(limit, abs(only_closed[0] - order) + 0.05))
     assert set(locked.scan[hs.POSITION]) == {hs.NORMAL}
     assert only_closed[0] not in set(locked.resonance["h_r"].round(1))
+
+
+def test_a_filter_counts_as_part_of_the_site_and_one_without_a_path_is_named():
+    def filter_z(h):
+        return 5.0 + 1j * (0.2 * np.asarray(h) - 20.0 / np.asarray(h))
+
+    spec = isolated("MV1")
+    campus = build_campus(spec, READER)
+    bus = {str(n): int(i) for i, n in campus.net.bus["name"].items()}
+    at_poc = hs.campus_scan(campus, bus["PCC"], CASES, filters=[(bus["PCC"], filter_z)])
+    opened = "with “Q0” open"
+    assert set(at_poc.scan[hs.POSITION]) == {hs.NORMAL, opened}  # grid and filter alone are scanned
+    inside = hs.campus_scan(campus, bus["PCC"], CASES, filters=[(bus["MV1"], filter_z)])
+    assert set(inside.scan[hs.POSITION]) == {hs.NORMAL}          # with Q0 open nothing is left at the PoC
+    placed = hs.in_position(campus, {"Q0": "open"}).net
+    series, _ = hs.branches(placed, 50.0)
+    _, notes = hs.unreached(placed, bus["PCC"], series, hs.SC.series_branches(placed), [(bus["MV1"], filter_z)])
+    assert notes[1] == ("harmonic filter 1 at bus MV1 has no connection to the PoC in this switch position and is "
+                        "not in the scan")
+    assert not [n for n in hs.unreached(placed, bus["PCC"], series, hs.SC.series_branches(placed),
+                                        [(bus["PCC"], filter_z)])[1] if "filter" in n]
+
+
+def test_a_closed_switch_to_a_bus_that_is_out_of_service_joins_nothing():
+    spec = with_bank(two_bars(normal_position="closed"))
+    campus = build_campus(spec, READER)
+    net = campus.net
+    net.bus.loc[net.bus["name"] == "MV3", "in_service"] = False
+    net.trafo.loc[net.trafo["name"] == "TR2", "in_service"] = False
+    net.shunt["in_service"] = False                               # the bank stands on MV3
+    want = build_campus(without_second_bar(spec))
+    want.net.shunt["in_service"] = False
+    np.testing.assert_allclose(z_all_in(campus), z_all_in(want), rtol=1e-9, atol=0)

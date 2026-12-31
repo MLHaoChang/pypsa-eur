@@ -526,8 +526,6 @@ def _alone(net, poc_bus: int, filters=None) -> bool:
     series capacitor, shunt or filter (``z_poc``'s). Then there is nothing to scan."""
     series, _ = branches(net, float(net.f_hz))
     pos, series, caps = poc_component(net, poc_bus, series, SC.series_branches(net))
-    if len(_in_service(net.bus)) == len(pos):
-        return False
     shunts = _in_service(net.shunt)["bus"].isin(list(pos)).any()
     return not (shunts or any(a in pos for a, *_ in series + caps) or any(int(b) in pos for b, _ in filters or ()))
 
@@ -605,7 +603,7 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), **kw) -> ScanStu
                      [pd.DataFrame(columns=[POSITION, *SCAN_COLUMNS])], ignore_index=True)
     res = pd.concat([st.resonance.assign(**{POSITION: label}) for label, st in studies] or
                     [pd.DataFrame(columns=[POSITION, *RESONANCE_COLUMNS])], ignore_index=True)
-    if open_question and len(res):
+    if open_question:
         clear = res["verdict"] == "clear"
         res["note"] = res["note"].astype(object)
         res.loc[clear, "note"] = [f"{n}; {HELD_BACK}" if n else HELD_BACK for n in res.loc[clear, "note"]]
