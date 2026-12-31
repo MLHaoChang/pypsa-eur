@@ -1576,7 +1576,7 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     def genset_comp(g):
         return "Generator" if g in n.generators.index else "Link"
 
-    carried = {}                                       # per period the energy row for another outage
+    carried = {}                                       # per period the energy rows for another outage
     for period, sns_p in _periods(sns):
         g_p = active(gensets, genset_comp, period)
         rt_p = active(rt, lambda _: "StorageUnit", period)
@@ -1668,7 +1668,10 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
             if rt_p else True
         if not cyclic_all and steps > 1:
             facts["truncated"] = True
+        energy_rows = []                               # what a longer outage has to hold again
+
         def energy_row(output, storages, need, name):
+            energy_rows.append((output, storages, need, name.replace("Island-energy", "Island-fuel-ride", 1)))
             lhs = _Lin(sns_p).var(-dt * _window_sum(output, steps, cyclic_all))
             for s in storages:
                 _add_soc_before(lhs, n, sns, sns_p, s, float(n.storage_units.at[s, "efficiency_dispatch"]))
@@ -1685,7 +1688,7 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
             for bus, output in case.storage.items() if len(case.storage) > 1 else ():
                 there = [s for s in rt_p if str(n.storage_units.at[s, "bus"]) == bus]
                 energy_row(output, there, _Lin(sns_p), f"Island-energy-{bus}{case.name}{tag}")
-        carried[period] = partial(_longer_outage_row, n, m, sns, sns_p, coord, tag, d, rt_p, e_rhs, dt,
+        carried[period] = partial(_longer_outage_rows, n, m, sns, sns_p, coord, energy_rows, dt,
                                   cyclic_all, vals["sustained_h"])
 
         # B(t) for GFM storage outside RT: its own row.
@@ -2037,15 +2040,17 @@ def cut_estimates(n, island, cuts, cfg) -> list[dict]:
     return rows
 
 
-def _longer_outage_row(n, m, sns, sns_p, coord, tag, d, rt, held: _Lin, dt, cyclic, sustained_h, hours) -> None:
-    """``Island-energy`` for the ``hours`` the fuel has to last, where they are more than the ride-through's
-    ``sustained_h``: with fuel that has no limit the batteries carry what the gensets do not (GK A2)."""
+def _longer_outage_rows(n, m, sns, sns_p, coord, energy_rows, dt, cyclic, sustained_h, hours) -> None:
+    """Each ``Island-energy`` row (``(output, storages, need, name)``) for the ``hours`` the fuel has to last, where they
+    are more than the ride-through's ``sustained_h``: with fuel that has no limit the batteries carry what the gensets do
+    not (GK A2), in each case and at each bus."""
     if hours <= sustained_h + 1e-9:
         return
-    lhs = _Lin(sns_p).var(-1.0 * _outage_sum(d, hours, dt, len(sns_p), cyclic))
-    for s in rt:
-        _add_soc_before(lhs, n, sns, sns_p, s, float(n.storage_units.at[s, "efficiency_dispatch"]))
-    _row(m, lhs, held, f"Island-fuel-ride{tag}", coord)
+    for output, storages, need, name in energy_rows:
+        lhs = _Lin(sns_p).var(-1.0 * _outage_sum(output, hours, dt, len(sns_p), cyclic))
+        for s in storages:
+            _add_soc_before(lhs, n, sns, sns_p, s, float(n.storage_units.at[s, "efficiency_dispatch"]))
+        _row(m, lhs, need, name, coord)
 
 
 def _add_soc_before(lin: _Lin, n, sns, sns_p, name, coef):

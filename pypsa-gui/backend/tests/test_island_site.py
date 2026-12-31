@@ -864,3 +864,126 @@ def test_the_design_keeps_the_sentence_of_a_site_that_cannot_serve_a_load(told):
         True,
     )  # these units cannot keep the rule
     assert not island_site.cannot_serve("sustained_h (100 h) is not a whole number")
+
+
+# ── the longer outage of the fuel, at each bus and in each case ────────────
+
+
+def _day_of_fuel(units, *, fuel_h=24.0, sustained_h=4.0, **kw):
+    """Gas from a pipeline that is stated to hold: the fuel lasts, so the batteries carry what the engines cannot."""
+    island = _island(units=units, sustained_h=sustained_h, fuel_h=fuel_h, **kw)
+    island["requirements"]["fuel_pipeline_holds"] = True
+    return island
+
+
+def _hall_with_its_own_battery():
+    """An engine of 10 MW and a large battery on the main bus, a feeder of 5 MW, the sized battery in the hall."""
+    n = _behind(p_nom=5.0, gensets=[("a", 10.0)])
+    n.generators.loc["a", ["carrier", "efficiency"]] = ["gas", 0.4]
+    n.add(
+        "StorageUnit",
+        "big",
+        bus="site",
+        p_nom=100.0,
+        max_hours=8.0,
+        cyclic_state_of_charge=True,
+    )
+    n.storage_units.loc["bess", "bus"] = "hall"
+    units = {b: dict(_BESS) for b in ("bess", "big")}
+    return n, units | {"crit": dict(CRIT), "a": _genset()}
+
+
+@pytest.mark.parametrize("sustained_h", [4.0, 24.0])
+def test_the_battery_behind_a_small_feeder_lasts_as_long_as_the_fuel(sustained_h):
+    """Gatekeeper on #3408: 5 of 10 MW arrive, so the hall needs 5 MW for 24 h, 60 MW at 2 h. The large battery fills
+    the sum of the site, but not the feeder."""
+    n, units = _hall_with_its_own_battery()
+    island = _day_of_fuel(units, k=0, sustained_h=sustained_h, rt=["bess", "big"])
+    assert _p_nom(_solve(n, island)) == pytest.approx(60.0, abs=TOL)
+
+
+@pytest.mark.parametrize(
+    "size, state",
+    [
+        (10.0, island_survival.FAILS),
+        (59.9, island_survival.FAILS),
+        (60.1, island_survival.SURVIVES),
+    ],
+)
+def test_the_check_holds_the_battery_behind_a_small_feeder_to_the_hours_of_the_fuel(
+    size, state
+):
+    n, units = _hall_with_its_own_battery()
+    n.optimize(solver_name="highs")
+    n.storage_units.loc["bess", "p_nom_opt"] = size
+    island = _day_of_fuel(units, k=0, rt=["bess", "big"])
+    assert island_survival.survival(n, island)["state"] == state
+
+
+def test_the_longer_outage_loses_the_genset_at_its_own_bus():
+    """Without the engine in the hall 4 MW arrive: 6 MW for 24 h, 72 MW at 2 h. The sum of the site lacks nothing."""
+    n = _two_halls()
+    n.generators.loc[["a", "b", "c"], "carrier"] = "gas"
+    n.generators.loc[["a", "b", "c"], "efficiency"] = 0.4
+    units = {"bess": dict(_BESS), "crit": dict(CRIT)}
+    units |= {g: _genset() for g in ("a", "b", "c")}
+    assert _p_nom(_solve(n, _day_of_fuel(units, k=1))) == pytest.approx(72.0, abs=TOL)
+
+
+@pytest.mark.parametrize("loss, mw", [(0.0, 19.0), (1.0, 21.0)])
+def test_batteries_on_two_buses_hold_the_losses_of_the_site_as_well(loss, mw):
+    """10 MW and the loss entered for the site for 4 h; 2 MWh of it are in the hall."""
+    n = _behind()
+    n.add(
+        "StorageUnit",
+        "small",
+        bus="hall",
+        p_nom=10.0,
+        max_hours=0.2,
+        cyclic_state_of_charge=True,
+    )
+    island = _with(more=["small"], rt=["bess", "small"], scenarios=("seamless",))
+    n = _solve(n, _losses(island, loss), delta_p_plus=0.0)
+    assert _p_nom(n) == pytest.approx(mw, abs=TOL)
+
+
+def test_the_tank_of_a_year_does_not_hold_a_burner_that_waits_for_its_genset():
+    """The burner stands on the diesel bus, whose genset comes in 2040. The tank of the engine that runs from 2030
+    holds the 10 MW on the site's bus, not the burner's 2 MW: 10 MW x 24 h / 0.4."""
+    n = _net(hours=24)
+    n.add("Bus", ["diesel", "oil"], carrier="diesel")
+    n.add("Generator", "supply", bus="diesel", p_nom=100.0, marginal_cost=5.0)
+    n.add("Load", "burner", bus="diesel", p_set=2.0)
+    n.add("Store", "full", bus="diesel", e_nom=1e4, e_cyclic=True)
+    n.add(
+        "Store",
+        "tank",
+        bus="oil",
+        e_nom_extendable=True,
+        capital_cost=1.0,
+        e_cyclic=True,
+    )
+    n.add(
+        "Link",
+        ["g", "old"],
+        bus0=["diesel", "oil"],
+        bus1="site",
+        efficiency=0.4,
+        p_nom=[0.1, 50.0],
+    )
+    sns = pd.MultiIndex.from_product(
+        [[2030, 2040], n.snapshots], names=["period", "timestep"]
+    )
+    n.set_snapshots(sns)
+    n.investment_periods = [2030, 2040]
+    n.loads_t.p_set = pd.DataFrame({"crit": 10.0, "burner": 2.0}, index=n.snapshots)
+    n.generators_t.p_max_pu = pd.DataFrame(index=n.snapshots)
+    n.links.loc["g", ["build_year", "lifetime"]] = [2040, 30.0]
+    units = {"bess": dict(_BESS), "crit": dict(CRIT), "burner": dict(CRIT)}
+    units |= {"g": _genset(), "old": _genset()}
+    rows = island_extra_functionality(_island(units=units, k=0, fuel_h=24.0))
+    status = n.optimize(
+        solver_name="highs", extra_functionality=rows, multi_investment_periods=True
+    )[0]
+    assert status == "ok"
+    assert n.stores.at["tank", "e_nom_opt"] == pytest.approx(600.0, abs=0.01)
