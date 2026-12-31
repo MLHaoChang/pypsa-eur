@@ -5,6 +5,8 @@ Blocked by: 04, 07, 14, 17
 
 Package D2 of `../plan.md`, step 3 of its order. Builder track: **Views**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check.
 
+Build order (files, slices, tests): `../orders/18-diagram-and-map-as-two-views-of-one-site.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 In place of Blank, Satellite and Hybrid. Same units, colours and selection; names never crossed by lines; units off site at their coordinates.

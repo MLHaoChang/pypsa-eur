@@ -5,6 +5,8 @@ Blocked by: 13, 09
 
 Package D1 of `../plan.md`, step 2 of its order. Builder track: **Page frame**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check.
 
+Build order (files, slices, tests): `../orders/14-page-frame-step-list-header-mode-switch-undo-lock.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Step list at the side with finished groups folded (one button where it does not fit), Guided and Expert, saved state, undo button, edit lock, interrupted save, search, shortcuts, the assistant's place.
