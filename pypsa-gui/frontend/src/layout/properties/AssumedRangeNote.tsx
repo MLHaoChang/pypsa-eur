@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { assumedRangesApi, type RangeEnd } from '../../api/assumedRanges'
 import { AssumedChip } from '../../components/AssumedChip'
 import type { FS } from './cardKit'
@@ -51,9 +51,11 @@ export function ownCaseProblem(fs: FS): string | null {
 /** What the studies assume for an asset without a forced-outage rate, under its "Without failure data, assume" choice. */
 export function AssumedRangeNote({ fs }: { fs: FS }) {
   const choice = (fs.outage_range ?? '').trim()
+  const typedHours = typed(fs, 'replacement_hours')
+  const hours = typedHours !== null && typedHours > 0 ? typedHours : null
   const { data } = useQuery({
-    queryKey: ['assumedRanges'], queryFn: assumedRangesApi.classes, enabled: choice !== '' && choice !== 'own',
-    staleTime: Infinity, gcTime: Infinity,
+    queryKey: ['assumedRanges', hours], queryFn: () => assumedRangesApi.classes(hours),
+    enabled: choice !== '' && choice !== 'own', staleTime: Infinity, gcTime: Infinity, placeholderData: keepPreviousData,
   })
   if ((fs.outage_rate_value ?? '').trim() !== '') {
     return choice === '' ? null
@@ -74,13 +76,22 @@ export function AssumedRangeNote({ fs }: { fs: FS }) {
   }
   const picked = data?.find(c => c.key === choice)
   if (!picked) return null
+  const noHours = picked.asks_replacement_hours && hours === null
   return (
     <>
-      <CaseLine name="Good" end={picked.good} />
-      {picked.bad ? <CaseLine name="Bad" end={picked.bad} />
-        : <div className={`${LINE} text-muted`} data-testid="assumed-range-bad">
-            No bad case: no failures in operation are published. A goal that depends on this machine stays undecided.
-          </div>}
+      {noHours && (
+        <div className={`${LINE} text-warn`} role="note" data-testid="assumed-range-hours-missing">
+          Enter the hours until the transformer is replaced. The reliability studies cannot run without them.
+        </div>
+      )}
+      {!noHours && picked.good && <CaseLine name="Good" end={picked.good} />}
+      {!noHours && picked.bad && <CaseLine name="Bad" end={picked.bad} />}
+      {picked.good && !picked.bad && (
+        <div className={`${LINE} text-muted`} data-testid="assumed-range-bad">
+          No bad case: no failures in operation are published. A goal that depends on this machine stays undecided.
+        </div>
+      )}
+      {picked.note && <div className={`${LINE} text-muted`} data-testid="assumed-range-note">{picked.note}</div>}
     </>
   )
 }

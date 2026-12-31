@@ -304,7 +304,10 @@ def rename_component_on_disk(project_dir: pathlib.Path | str | None, component_c
         # below takes the network lock, so the order cannot invert.
         with scene_store.project_lock(pdir):
             doc = read_sites(pdir)
-            if rename_component(_legacy_view(pdir, doc), component_class, old, new):
+            changed = rename_component(_legacy_view(pdir, doc), component_class, old, new)
+            if _rename_away(doc, f"{component_class}:{old}", f"{component_class}:{new}"):
+                changed = True
+            if changed:
                 write_sites(pdir, doc)
     except Exception as exc:  # noqa: BLE001 — best-effort by design
         log.warning("sites.json rename hook failed for %s %r→%r: %s", component_class, old, new, exc)
@@ -313,6 +316,18 @@ def rename_component_on_disk(project_dir: pathlib.Path | str | None, component_c
         _rename_binding(pdir, component_class, old, new)
     except Exception as exc:  # noqa: BLE001 — best-effort: a lost binding reads unbound, never aliased
         log.warning("sites.json binding rename failed for %s %r→%r: %s", component_class, old, new, exc)
+
+
+def _rename_away(doc: dict, old_key: str, new_key: str) -> bool:
+    """Re-key the units an example site draws away from its plot."""
+    changed = False
+    for site in doc.get("sites", []):
+        away = site.get("away")
+        units = away.get("units") if isinstance(away, dict) else None
+        if isinstance(units, list) and old_key in units:
+            away["units"] = [new_key if u == old_key else u for u in units]
+            changed = True
+    return changed
 
 
 def _rename_binding(pdir: pathlib.Path, component_class: str, old: str, new: str) -> None:

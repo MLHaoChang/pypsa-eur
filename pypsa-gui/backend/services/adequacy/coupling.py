@@ -651,6 +651,10 @@ def snapshot_hash(mc_inputs) -> str:
              + b"\x1e"
              + (b"" if getattr(u, "capacity_series", None) is None
                 else _np.asarray(u.capacity_series, dtype=_np.float64).tobytes())
+             # The sampler draws how many of a park's k machines are out; the
+             # capacity series above decides k where the park grows.
+             + (b"" if getattr(u, "machines", 1) <= 1
+                else f"\x1emachines={u.machines}".encode())
              + (b"" if getattr(u, "aside", None) is None or not getattr(mc_inputs, "aside", ())
                 else b"\x13" + _np.asarray(u.aside, dtype=_np.float64).tobytes())
              # E4-56: …and the units it stands for.

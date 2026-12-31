@@ -235,7 +235,8 @@ def test_a_study_replaced_during_the_read_is_read_again_whole(
 ):
     calls = _replace_study_during(monkeypatch, after_study, template, times=1)
     record = _run(client, after_study)
-    assert len(calls) == 2
+    # The two reads, then the site at the good case of its assumed failure data.
+    assert len(calls) == 3
     assert _fleet(sampled["inputs"].units)[BUILT][0] == 21.0
     assert record["solve_source"] == "study:91.0"
 
