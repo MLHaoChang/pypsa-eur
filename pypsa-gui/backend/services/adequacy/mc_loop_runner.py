@@ -593,10 +593,11 @@ def _ram_steps(n, project_dir):
         return lambda fleet: fleet
     groups, windows = R.load_groups(project_dir).groups, R.load_windows(project_dir).windows
     snapshots, names = n.snapshots.copy(), _diagram_names(n)
+    units = R.process_units(n)  # task 83: named, not sampled
 
     def steps(fleet):
         fleet, _block = R.apply_to_fleet(fleet, groups, names)
-        return R.apply_windows_to_fleet(fleet, windows, snapshots, names)[0]
+        return R.apply_windows_to_fleet(fleet, windows, snapshots, names | units)[0]
 
     return steps
 
@@ -638,8 +639,13 @@ def _maintenance(n, inputs, project_dir, basis, *, capacity_credit=False) -> tup
         return inputs, {"applied": [], "not_in_fleet": [], "summary": ""}, basis
     try:
         stored = load_windows(project_dir)
+        from services.adequacy.ram_inputs import process_units, process_windows_note
+
+        units = process_units(n)
         inputs, block = apply_windows_to_fleet(
-            inputs, stored.windows, n.snapshots, _diagram_names(n))
+            inputs, stored.windows, n.snapshots, _diagram_names(n) | units)
+        if said := process_windows_note(stored.windows, units):
+            block["process_units"] = said
         if capacity_credit and inputs.planned_states:
             raise MaintenanceError(
                 "mw_capacity_credit_needs_full_year",

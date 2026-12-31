@@ -721,6 +721,50 @@ def apply_to_fleet(inputs, groups, diagram_names=frozenset()) -> tuple:
     return inputs, block
 
 
+def process_units(n) -> frozenset:
+    """The process units of ``n`` (a mill, an electrolyser: links marked
+    ``eh_process``) that its reliability diagram does not hold. A window may
+    name one (task 83): the product simulation takes it out, the electricity
+    views do not sample it and say so."""
+    from services.adequacy import rbd
+    from services.solver.process_uc import process_mask
+
+    links = getattr(n, "links", None)
+    if links is None or not len(links):
+        return frozenset()
+    names = set(links.index[process_mask(links)].astype(str))
+    if not names:
+        return frozenset()
+    try:
+        names -= {c.name for c in rbd.components(rbd.template_rbd(n).root)}
+    except ValueError:  # no diagram
+        pass
+    return frozenset(names)
+
+
+def without_process_units(windows, units) -> tuple:
+    """``windows`` without those on the process units ``units``: what a view
+    of the electricity diagram can place."""
+    return tuple(w for w in windows if w.component not in units)
+
+
+#: Beside a figure of the electricity views when windows name process units.
+PROCESS_WINDOWS = (
+    "{n} planned stop{s} of process units {are} not part of this figure: it is "
+    "about the electricity supply. The product simulation counts them."
+)
+
+
+def process_windows_note(windows, units) -> str | None:
+    """``PROCESS_WINDOWS`` for the windows on ``units``, None for none."""
+    n = sum(w.component in units for w in windows)
+    if not n:
+        return None
+    return PROCESS_WINDOWS.format(
+        n=n, s="" if n == 1 else "s", are="is" if n == 1 else "are"
+    )
+
+
 def missing_components(windows, known, refused=None) -> None:
     """``MaintenanceError`` ``mw_component_not_in_diagram`` naming every
     window component not in ``known`` (renamed or deleted since the save):
