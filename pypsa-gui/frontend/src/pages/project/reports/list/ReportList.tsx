@@ -34,8 +34,8 @@ interface ReportListProps {
 }
 
 function freshness(stored: string, live: string | undefined): Status | undefined {
-  if (!stored?.trim() || !live?.trim()) return { kind: 'attention', label: text.unknown }
-  if (stored !== live) return { kind: 'outOfDate', label: text.changed }
+  if (!stored?.trim() || !live?.trim()) return { kind: 'attention', word: text.unknown }
+  if (stored !== live) return { kind: 'outOfDate', word: text.changed }
 }
 
 function ReportDate({ at }: { at: string }) {
@@ -115,12 +115,13 @@ function ReportsForProject({ projectId, onOpen, onEdited, states }: ReportListPr
     download.mutate({ meta, format })
   }
   const retry = { label: text.retry, onClick: () => { void list.refetch() } }
-  const reports = (list.data ?? []).slice().sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+  const reports = (list.data ?? []).slice().sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0))
+  const evidenceReportId = reports.find(meta => meta.mode === 'evidence_only')?.report_id
   const error = list.isError ? reportErrorMessage(list.error, text.listFailed) : null
   return (
     <section aria-label={text.heading} className="grid gap-4 text-ui text-text">
       {viewer ? <Band kind="viewOnly" text={text.viewOnly} /> : (
-        <NewReport projectId={projectId} onOpen={onOpen} onEdited={onEdited} states={states}
+        <NewReport projectId={projectId} onOpen={onOpen} onEdited={onEdited} states={states} evidenceReportId={evidenceReportId}
           result={!openHere || hash.isFetching ? 'checking' : !evidence ? 'unknown' :
             evidence.sections_ok > 0 ? (outOfDate ? 'outOfDate' : 'current') : 'missing'}
           onReadEvidence={() => { void hash.refetch() }}

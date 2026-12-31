@@ -8,6 +8,7 @@ import * as api from '../../../../api/reports'
 import { useUIStore } from '../../../../store/uiStore'
 import { REPORT_JOB_KEY, REPORTS_LIST_KEY } from '../../../reports/useReportJob'
 import { NewReport } from './NewReport'
+import { reportsText as text } from '../../../../texts/pages/reports'
 
 vi.mock('../../../../api/reports', { spy: true })
 vi.mock('../../../../api/chat', () => ({ getChatHealth: vi.fn() }))
@@ -34,6 +35,7 @@ function click(name: string, role = 'button') {
 }
 
 async function written() {
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Make a report' }).hasAttribute('aria-disabled')).toBe(false))
   click('Make a report')
   click('Written report', 'radio')
   await screen.findByLabelText('Readers')
@@ -49,7 +51,7 @@ beforeEach(() => {
 describe('new project report', () => {
   it('explains a missing calculation beside the unavailable action', async () => {
     mount({ result: 'missing' })
-    expect(screen.getByText('Run a study before making a report.')).toBeTruthy()
+    await screen.findByText('Run a study before making a report.')
     click('Make a report')
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(api.createEvidenceOnlyReport).not.toHaveBeenCalled()
@@ -59,6 +61,7 @@ describe('new project report', () => {
     let finish!: (out: Awaited<ReturnType<typeof api.createEvidenceOnlyReport>>) => void
     vi.mocked(api.createEvidenceOnlyReport).mockReturnValue(new Promise(resolve => { finish = resolve }))
     const { onEdited, onOpen } = mount({ result: 'outOfDate' })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make a report' }).hasAttribute('aria-disabled')).toBe(false))
     click('Make a report')
     expect(screen.getByText('Inputs changed after the calculation. This report uses the earlier results.')).toBeTruthy()
     const make = screen.getByRole('button', { name: 'Make the report' })
@@ -77,7 +80,7 @@ describe('new project report', () => {
     await written()
     const make = await screen.findByRole('button', { name: 'Make the report' })
     await waitFor(() => expect(make.getAttribute('aria-disabled')).toBe('true'))
-    expect(screen.getByRole('button', { name: /Add an LLM profile/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: text.modelSettings })).toBeTruthy()
     click('Make the report')
     expect(api.generateReport).not.toHaveBeenCalled()
   })
@@ -96,7 +99,7 @@ describe('new project report', () => {
     vi.mocked(api.getGenerateStatus).mockResolvedValue(running)
     click('Try again')
     await screen.findByText('Writing the report')
-    expect(api.generateReport).toHaveBeenNthCalledWith(2, project, { instruction: 'Style: Example style\nReaders: Example readers' })
+    expect(api.generateReport).toHaveBeenNthCalledWith(2, project, { language: 'en', instruction: 'Style: Example style\nReaders: Example readers' })
   })
 
   it('finds a running job after returning, stops it, and shows partial progress', async () => {
@@ -105,7 +108,7 @@ describe('new project report', () => {
     await screen.findByText('Writing the report')
     initial.unmount()
     const { client, onOpen } = mount({}, initial.client)
-    expect(await screen.findByText('<b>Example section</b>')).toBeTruthy()
+    expect(await screen.findByText(/<b>Example section<\/b>/)).toBeTruthy()
     expect(screen.getByRole('progressbar').getAttribute('value')).toBe('33')
     vi.mocked(api.abortGenerate).mockImplementation(async () => {
       vi.mocked(api.getGenerateStatus).mockResolvedValue({ ...running, status: 'aborted', version: 1 })

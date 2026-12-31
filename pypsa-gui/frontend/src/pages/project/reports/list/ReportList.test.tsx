@@ -10,6 +10,7 @@ import { ReportList } from './ReportList'
 const download = vi.hoisted(() => vi.fn())
 vi.mock('../../../reports/ReportViewer', () => ({
   REPORT_CAPABILITIES_KEY: (project: string) => ['reports', 'capabilities', project],
+  REPORT_DOC_KEY: (project: string, id: string) => ['reports', 'doc', project, id, null],
   downloadExport: download,
 }))
 vi.mock('../../../../api/reports', { spy: true })
