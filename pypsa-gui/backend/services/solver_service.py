@@ -1676,10 +1676,18 @@ def run_simulation(
                                         got = _ramp_limits.broken_is_a_failure(network, *got, phase)
                                     return *got, uc_kwargs
 
+                            _held = bool(getattr(config, "island_constraints", False))
+                            # Where solves are compared by cost (lines sized in a ring) or run again without the held
+                            # reserves, none of them may fall back by itself: a plan without real starts looks
+                            # cheaper, and it would come before anybody looked for real starts without the reserves.
+                            _real_only = (
+                                _real_starts.searches_for_real_starts_only(network, config)
+                                if _in_ring or _held else None)
+
                             def _options_now() -> dict:
-                                # A search solves many times: each solve gets what the run has left, not the limit
+                                # Several plans are solved: each solve gets what the run has left, not the limit
                                 # that was right before the first.
-                                if not _in_ring:
+                                if not (_in_ring or _held):
                                     return merged_solver_options
                                 return _process_uc.options_for_next_trial(network, config, merged_solver_options)
 
@@ -1698,28 +1706,37 @@ def run_simulation(
                                     network, config, _attempt, options=_options_now(), why=why)
                                 return _real_plan.status, _real_plan.condition
 
-                            def _search() -> tuple[str, str]:
-                                # The search compares its solves by cost, and a plan without real starts looks
-                                # cheaper: only a search that finds none with them runs again, as a whole, without.
-                                real_only = _real_starts.searches_for_real_starts_only(network, config) if _in_ring else None
-                                got = _size(functools.partial(_plan, real_only or config))
-                                if real_only is None or got[0] in ("ok", "optimal", "aborted"):
-                                    return got
-                                phase("Process units: no size of the lines in the ring has a plan with real starts "
-                                      f"({got[1]}); searching once more without them")
-                                why = str(_real_plan.why or got[1]) if _real_plan is not None else str(got[1])
-                                return _size(functools.partial(_relaxed_plan, why))
-
-                            def _solve_plan() -> tuple[str, str]:
-                                got = _search()
+                            def _checked(got) -> tuple[str, str]:
                                 if _real_plan.relaxed:
                                     return got
                                 return _ramp_limits.broken_is_a_failure(network, *got, phase)
 
-                            if getattr(config, "island_constraints", False):
-                                status, condition = _held_reserves.solve(network, config, _solve_plan, phase)
+                            def _held_or_not(solve) -> tuple[str, str]:
+                                # With the reserves, and without them where they can be why no plan was found.
+                                return _held_reserves.solve(network, config, solve, phase) if _held else solve()
+
+                            _no_plan: list = [None]  # why the last search with real starts only found none
+
+                            def _real_search() -> tuple[str, str]:
+                                *got, _no_plan[0] = _real_starts.first_search(
+                                    _size, functools.partial(_plan, _real_only),
+                                    lambda: _real_plan.why if _real_plan is not None else None)
+                                return (got[0], got[1]) if _no_plan[0] is not None else _checked((got[0], got[1]))
+
+                            if _real_only is None:
+                                status, condition = _held_or_not(
+                                    lambda: _checked(_size(functools.partial(_plan, config))))
                             else:
-                                status, condition = _solve_plan()
+                                status, condition = _held_or_not(_real_search)
+                                if _no_plan[0] is not None and status != "aborted":
+                                    # Only now, as a whole, without real starts.
+                                    phase(
+                                        ("Process units: no size of the lines in the ring has a plan with real starts "
+                                         if _in_ring else "Process units: no plan with real starts was found ")
+                                        + f"({_no_plan[0]}); "
+                                        + ("searching" if _in_ring else "solving") + " once more without them")
+                                    status, condition = _held_or_not(
+                                        lambda: _size(functools.partial(_relaxed_plan, _no_plan[0])))
                             plan_uc_kwargs, _uc_mode = _real_plan.uc_kwargs, _real_plan.mode
                             _plain = _uc_mode == "plain"
                         else:

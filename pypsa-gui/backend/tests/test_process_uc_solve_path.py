@@ -202,7 +202,8 @@ def test_every_bundled_template_passes_the_template_rules():
 
 @pytest.mark.live_solve
 def test_a_binary_check_stopped_early_does_not_mark_the_finished_plan(reset_backend, monkeypatch):
-    """E5-21: the case reads the mark, and a plan so marked has no NPV. The check's solves are not the plan's."""
+    """E5-21: the case reads the mark, and a plan so marked has no NPV. The check's solves are not the plan's.
+    Asked without real starts: only such a plan is checked against them (E1-30, part 2)."""
     from services.solver import process_uc, stopped_solves
 
     real = process_uc.binary_check
@@ -213,7 +214,7 @@ def test_a_binary_check_stopped_early_does_not_mark_the_finished_plan(reset_back
         return out
 
     monkeypatch.setattr(process_uc, "binary_check", stops)
-    n, (status, _), state, _ = _run(_process_net(load=1.0, store=False))
+    n, (status, _), state, _ = _run(_process_net(load=1.0, store=False), process_uc="linearised")
     assert status in ("ok", "optimal") and state["last_process_uc_check"]["periods"]
     assert stopped_solves.stopped(n) is None
 

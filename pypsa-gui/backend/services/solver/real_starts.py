@@ -21,7 +21,7 @@ import logging
 import math
 from dataclasses import dataclass
 
-from services.solver import inactive_parts, process_uc, whole_numbers
+from services.solver import built_rings, inactive_parts, process_uc, whole_numbers
 from services.solver.assumptions import _MIP_KEYS_BY_SOLVER
 from services.solver.link_ports import ensure_link_port_frames
 
@@ -432,6 +432,29 @@ def searches_for_real_starts_only(n, cfg):
     out = copy.copy(cfg)
     out.process_uc = process_uc.REAL_ONLY
     return out
+
+
+def first_search(size, solve, why_of) -> tuple[str, str, str | None]:
+    """The search whose solves take real starts only: ``size(solve)``. Gives how it ended and, where it found no plan,
+    why: the limit at which one of its solves stopped if one did, else what the solver said. ``why_of()`` is the last
+    solve's own reason. A search that ends with `built_rings.NoPlan` found none either."""
+    stops: list[str] = []
+
+    def trial() -> tuple[str, str]:
+        got = solve()
+        why = why_of()
+        if got[0] not in ("ok", "optimal") and why and str(why) not in built_rings.IMPOSSIBLE:  # fmt: skip
+            stops.append(str(why))
+        return got
+
+    try:
+        status, condition = size(trial)
+    except built_rings.NoPlan as exc:
+        status = "warning"
+        condition = "time_limit" if str(exc) == built_rings.STOPPED else "infeasible"
+    if status in ("ok", "optimal", "aborted"):
+        return status, condition, None
+    return status, condition, stops[0] if stops else str(why_of() or condition)
 
 
 def relaxed_plan_of(n, cfg, solve, *, options: dict, why: str | None, solver_name=None) -> Plan:  # fmt: skip

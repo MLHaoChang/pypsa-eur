@@ -7,3 +7,5 @@
 * Feat(pypsa-gui): The sensitivities of an investment case with process units say how far the precision of their solves reaches, and which steps move the NPV by less than that. A purchase of product equipment under 1 % of all purchases no longer takes the cost of electricity (LCOE) away.
 
 * Fix(pypsa-gui): Where lines are sized in a ring, a plan without real starts can no longer win over one with them. A process unit of several modules keeps the plan that was found, and the precision stated for a plan solved in stages is the proven one. A search in a ring stays within the time limit of its run.
+
+* Fix(pypsa-gui): A site that keeps reserves for running without the grid looks for a plan with real starts without those reserves before it plans without real starts, and a search for line sizes in a ring that finds no plan with real starts runs once more without them instead of ending in an error.
