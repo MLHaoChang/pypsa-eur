@@ -232,6 +232,7 @@ describe('project application', () => {
     await screen.findByText('Example values changed')
     expect(libraryReferencesApi.preview).toHaveBeenCalledTimes(3)
     expect(libraryReferencesApi.apply).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Use these values' }).hasAttribute('aria-disabled')).toBe(false))
     click('Use these values')
     await waitFor(() => expect(libraryReferencesApi.apply).toHaveBeenLastCalledWith(expect.objectContaining({ digest: 'fresh' })))
   })
