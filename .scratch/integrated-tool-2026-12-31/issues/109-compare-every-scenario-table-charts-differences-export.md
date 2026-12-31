@@ -23,3 +23,5 @@ Extends task 37 ("compare more than two") and feeds task 43's `Compare` part; it
 ## Tests
 
 Three scenarios with known differences; one out of date; one with other hours; mutant: difference against the neighbour instead of the base.
+
+**From Finance's reading of PR 1 (31 Dec):** the PR that fills the table sets `investment_case` on net present value, rate of return, levelised cost and payback; otherwise cases of different length compare without a warning. One test per figure.
