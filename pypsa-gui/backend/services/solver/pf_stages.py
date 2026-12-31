@@ -162,6 +162,7 @@ def _say_slacks(n, one: Period, sized_by_solve: bool, say) -> None:
         # A figure only where the flow wrote one: a unit may have no column in a table.
         p, q = (_most(getattr(n.generators_t, attr), name, hours) for attr in "pq")
         slack["over_size"] = p is not None and p > size * (1 + 1e-6)
+        slack["mw"], slack["mvar"] = p, q
         given = " and ".join(
             f"{value:.4g} {unit}"
             for value, unit in ((p, "MW"), (q, "Mvar"))
@@ -201,6 +202,55 @@ def _idle_buses(n) -> pd.Index:
         for column in on.columns[on.columns.str.fullmatch(r"bus\d*")]:
             used.update(on[column])
     return n.buses.index.difference(list(used))
+
+
+def _out_of_service(n) -> dict[str, list[str]]:
+    """Per component the parts that are out, and the buses on which nothing stands; called while only the
+    period's parts are switched on, so a part the user switched off is out as well."""
+    out = {}
+    for c in n.components:
+        if (
+            c.name in ("Bus", "SubNetwork")
+            or c.static.empty
+            or "active" not in c.static
+        ):
+            continue
+        names = [str(name) for name in c.static.index[~c.static["active"].astype(bool)]]
+        if names:
+            out[c.name] = names
+    idle = [str(name) for name in _idle_buses(n)]
+    return out | ({"Bus": idle} if idle else {})
+
+
+def _record(done: list[Period], out: dict) -> dict:
+    """What is stored with the network (it goes into ``network.nc``) for every reader of the flow, after a solve
+    and for a flow alone: per period why it has no result, the snapshots that did not converge, what balanced it,
+    and the parts that were out. Readers take what stood from here, not from build years that may since have
+    been edited."""
+    periods = []
+    for one in done:
+        failed = [
+            str(hour)
+            for hour, ok in zip(one.hours.get_level_values(1), one.ok)
+            if ok is not True
+        ]
+        periods.append(
+            {
+                "period": int(one.period),
+                "refused": one.refused,
+                "snapshots": len(one.hours),
+                "unconverged": 0 if one.refused else len(failed),
+                "first_unconverged": None if one.refused or not failed else failed[0],
+                "slacks": [
+                    {
+                        key: slack.get(key)
+                        for key in ("bus", "generator", "over_size", "mw", "mvar")
+                    }
+                    for slack in one.slacks
+                ],
+            }
+        )
+    return {"periods": periods, "out": out}
 
 
 def _tables(n):
@@ -253,11 +303,13 @@ def solve(
     rows: list[dict] = []
     seeded_by: list[str] = []
     slack_of = pd.Series(n.buses.index, n.buses.index)
+    out: dict[str, dict] = {}
     try:
         for period, hours in periods(n):
             one = Period(period, hours)
             done.append(one)
             with inactive_parts.standing(n, period):
+                out[str(period)] = _out_of_service(n)
                 controls = {
                     name: n.c[name].static["control"].copy()
                     for name in ("Bus", "Generator")
@@ -334,5 +386,5 @@ def solve(
     for c, attr in _tables(n):
         table = pd.concat([part[c.name, attr] for part in rows]).reindex(n.snapshots)
         c.dynamic[attr] = table
-    n.meta[BY_PERIOD] = 1
+    n.meta[BY_PERIOD] = _record(done, out)
     return Flow(done, seeded_by, slack_of)

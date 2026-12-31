@@ -7,6 +7,7 @@ carries 40.148 MW and 1.47 Mvar (67.0 % of 60 MVA) and the new one is not in ser
 
 from __future__ import annotations
 
+import copy
 from types import SimpleNamespace
 
 import numpy as np
@@ -18,7 +19,7 @@ from services import run_evidence, run_grid_pf
 from services.asset_results import compute
 from services.pypsa_service import PyPSAService
 from services.reports import network_chapters
-from services.results import solved_hours, stored_flow
+from services.results import solved_hours
 from services.results.losses import compute_losses_summary
 from services.solver import pf_stages
 from tests.test_ac_pf_stages import ring, run, two_lines
@@ -57,23 +58,18 @@ def install(n, refused: int | None = None):
         ac_pf_converged_count=sum(ok),
         ac_pf_unknown_count=0,
         ac_pf_total_snapshots=len(ok),
-        ac_pf_notes={
-            "unserved": None,
-            "no_balance": 0,
-            "above_rating": [],
-            "balancing": [],
-            "without_generator": [],
-            "single_buses": [],
-            "periods": [
-                {
-                    "period": int(p),
-                    "refused": REFUSED if p == refused else None,
-                    "slacks": [],
-                }
-                for p in dict.fromkeys(n.snapshots.get_level_values(0))
-            ],
-        },
     )
+    # the flow's own record of its periods, as it leaves a period that it refused
+    whole = getattr(n, "_whole_record", None) or copy.deepcopy(
+        n.meta[pf_stages.BY_PERIOD]
+    )
+    n._whole_record = whole
+    n.meta[pf_stages.BY_PERIOD] = copy.deepcopy(whole)
+    for one in n.meta[pf_stages.BY_PERIOD]["periods"]:
+        if one["period"] == refused:
+            one.update(
+                refused=REFUSED, unconverged=0, first_unconverged=None, slacks=[]
+            )
     return n
 
 
@@ -114,6 +110,8 @@ def test_a_line_that_is_not_built_yet_has_no_loading_there(staged):
     assert out["ac_pf"]["periods"] == {
         "worst": 2030,
         "not_calculated": [],
+        "unconverged": [],
+        "over_size": [],
         "without": None,
     }
 
@@ -132,6 +130,8 @@ def test_a_period_that_was_not_calculated_is_named_with_its_reason(staged):
     assert out["ac_pf"]["periods"] == {
         "worst": 2040,
         "not_calculated": [{"period": 2030, "reason": REFUSED}],
+        "unconverged": [],
+        "over_size": [],
         "without": "without 2030",
     }
     assert (
@@ -143,8 +143,9 @@ def test_a_period_that_was_not_calculated_is_named_with_its_reason(staged):
 def test_a_flow_that_did_not_run_per_period_reads_as_before(staged):
     before = None
     for mark in (1, 0):
-        staged.meta[pf_stages.BY_PERIOD] = mark
         install(staged)
+        if not mark:
+            staged.meta[pf_stages.BY_PERIOD] = 0
         out = lf.get_loadflow_summary(source="ac_pf", limit=25)
         if mark:
             before = out
@@ -163,7 +164,6 @@ def losses(n) -> dict:
         True,
         result_df=lambda *a: _result_df(*a, state=state),
         hours=solved_hours.summary(state, n.snapshots),
-        notes=stored_flow.notes(state["ac_pf_notes"]),
     )
 
 
@@ -192,19 +192,27 @@ def test_the_losses_are_per_period_and_say_which_one_they_leave_out(staged):
     )
 
 
-def test_notes_that_cannot_be_read_never_say_every_period_was_calculated(staged):
-    PyPSAService.get_solver_state()["ac_pf_notes"] = "?"
+@pytest.mark.parametrize(
+    "stored", [1, {"periods": [], "out": {}}, {"periods": [{"period": "x"}], "out": {}}]
+)
+def test_a_record_that_cannot_be_read_never_says_every_period_was_calculated(
+    staged, stored
+):
+    staged.meta[pf_stages.BY_PERIOD] = stored
     unknown = "the periods that were calculated are not recorded"
     assert losses(staged)["periods"]["not_calculated"] is None
     assert losses(staged)["periods"]["without"] == unknown
     out = lf.get_loadflow_summary(source="ac_pf", limit=25)
-    assert out["ac_pf"]["periods"] == {
-        "worst": 2030,
-        "not_calculated": None,
-        "without": unknown,
-    }
+    periods = out["ac_pf"]["periods"]
+    assert (periods["not_calculated"], periods["without"]) == (None, unknown)
     assert out["missing_evidence"][0] == f"Investment periods: {unknown}."
     assert network_chapters._load_flow(out)["without"] == unknown
+
+
+def test_an_edit_of_a_build_year_after_the_flow_does_not_change_what_stood(staged):
+    staged.lines.loc["new", "build_year"] = 2030
+    new = compute.build_ctx(staged, "Line", "new", source="ac_pf", sns=staged.snapshots)
+    assert compute.br_loading(new).loc[2030].isna().all()
 
 
 def test_a_bus_has_its_mean_voltage_over_the_hours_in_which_it_stands():
@@ -277,8 +285,8 @@ def test_the_grid_check_judges_a_branch_only_where_it_stands():
 
 
 def test_losses_of_a_flow_that_did_not_run_per_period_name_no_period(staged):
-    staged.meta[pf_stages.BY_PERIOD] = 0
     install(staged)
+    staged.meta[pf_stages.BY_PERIOD] = 0
     assert "periods" not in losses(staged)
 
 

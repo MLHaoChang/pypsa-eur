@@ -40,7 +40,7 @@ import pandas as pd
 from fastapi import HTTPException
 
 from services import assumed_rating, load_reactive, retained_results, run_evidence
-from services.results import flow_periods, stored_flow
+from services.results import flow_periods
 from services.pypsa_service import PyPSAService
 
 SOURCES = ("lopf", "ac_pf")
@@ -635,12 +635,11 @@ def _loadflow(source: str, limit: int, window_from: int | None,
         if flow_periods.by_period(n):
             # No figure of a plan in stages without its period (issue 43, point 8): the worst is named with its
             # period, and a period that was not calculated is named with its reason, never left out silently.
-            notes = stored_flow.notes((PyPSAService.get_solver_state() if state is None else state).get("ac_pf_notes"))
             out["ac_pf"]["periods"] = {
                 "worst": rows[0]["peak_period"],
-                **flow_periods.summary(notes),
+                **flow_periods.summary(n),
             }
-            out["missing_evidence"] = [m[:160] for m in (flow_periods.not_calculated(notes) + missing)[:5]]
+            out["missing_evidence"] = [m[:160] for m in (flow_periods.not_calculated(n) + missing)[:5]]
     # Shed the weakest-ranked rows, then the skipped list, until the whole
     # payload (claims and missing evidence included) fits the per-result cap.
     # Reserve room for the final truncation flags before enforcing the wire cap.

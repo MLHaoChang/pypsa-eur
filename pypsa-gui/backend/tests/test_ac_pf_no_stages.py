@@ -489,7 +489,7 @@ def test_a_flow_that_ran_per_period_is_kept_by_save_copy_and_import(
         assert loaded.status_code == 200, loaded.text
         ctx = session_ctx(client)
         assert ctx.solver_state.get("ac_pf_error") is None
-        assert ctx.network.meta["ac_pf_by_period"] == 1
+        assert ctx.network.meta["ac_pf_by_period"]["periods"]
         # the line that is built in 2040 carries nothing in 2030
         flows = (
             ctx.network.lines_t.p0
@@ -550,9 +550,9 @@ def test_one_period_in_which_everything_stands_has_a_flow(way):
     assert n.lines_t.p0.iloc[0].round(1).to_dict() == {"old": 20.0, "new": 20.0}
     early = _one_period(2030)
     assert _run(early, multi_investment_periods=True, **way)[0][0] == "ok"
-    assert (
-        early.meta["ac_pf_by_period"] == 1
-    )  # the flow by period, without the line of 2040
+    assert early.meta["ac_pf_by_period"]["out"] == {
+        "2030": {"Line": ["new"]}
+    }  # the flow by period, without the line of 2040
 
 
 def test_a_line_without_a_year_stands_in_the_one_period():

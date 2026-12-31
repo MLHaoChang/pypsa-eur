@@ -72,7 +72,7 @@ def _component_summary(rows) -> dict:
     return out
 
 
-def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df, hours=None, notes=None):
+def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df, hours=None):
     """
     Transmission-loss summary: per-branch MWh and peak MW, and the share of
     served demand.
@@ -89,8 +89,8 @@ def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df, hours=No
     `hours` is the AC flow's `solved_hours.summary`. `result_df` gives no value for an hour without a solution, so
     neither the losses nor the demand count it; without any solved hour the totals are None.
 
-    `notes` is the AC flow's checked notes (`stored_flow.notes`). When the flow ran per investment period, `periods`
-    names the periods that the totals leave out because they were not calculated (STAGED-AC-1).
+    When the flow ran per investment period, `periods` gives the losses of each and names the periods that the
+    totals leave out because they were not calculated (STAGED-AC-1).
     """
     import math
     # Per-snapshot ENERGY weight = generators column × investment-period years.
@@ -223,10 +223,10 @@ def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df, hours=No
             level = snap.index.get_level_values(0)
             each = [{"period": int(p), "loss_mwh": float(energy[level == p].sum()),
                      "peak_mw": float(snap[level == p].abs().max())} for p in dict.fromkeys(level)]
-            gone = {one["period"] for one in flow_periods.missing(notes) or []}
+            gone = {one["period"] for one in flow_periods.missing(n) or []}
             each = [one for one in each if one["period"] not in gone]
         worst = max(each, key=lambda one: one["peak_mw"])["period"] if each and not nothing else None
-        periods = {"periods": {**flow_periods.summary(notes), "by_period": each, "peak_period": worst}}
+        periods = {"periods": {**flow_periods.summary(n), "by_period": each, "peak_period": worst}}
     return {
         **periods,
         "enabled": bool(enabled),

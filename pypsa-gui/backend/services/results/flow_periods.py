@@ -4,15 +4,15 @@
 
 Such a flow leaves a part that does not stand in a period at 0 MW and 0 Mvar, and a period that was refused empty.
 A reader that took those as figures would show a line that is not built as lightly loaded, and a plan with a period
-missing as a pass. This module is the one place that says which part stands in which snapshot (the flow's own rule,
-`adequacy.activity.active_mask`), which periods have no result, and the words for both.
+missing as a pass. This module is the one place that says which part stood in which snapshot, which periods have
+no result, and the words for both. It reads the record that the flow stores with the network (`pf_stages._record`),
+after a solve and after a flow alone, so an edit of a build year after the flow changes nothing here.
 """
 
 from __future__ import annotations
 
 import pandas as pd
 
-from services.adequacy.activity import active_mask
 from services.solver import pf_stages
 from services.solver.pf_stages import BY_PERIOD
 
@@ -25,91 +25,153 @@ def by_period(n) -> bool:
     return bool(n.meta.get(BY_PERIOD)) and pf_stages.periods(n) is not None
 
 
+def record(n) -> dict | None:
+    """The flow's own record of its periods (`pf_stages._record`), stored with the network after a solve and after
+    a flow alone. Whole or not at all: None when it is missing or cannot be read, which every reader takes as
+    "not known", never as "every period calculated"."""
+    stored = n.meta.get(BY_PERIOD)
+    if not isinstance(stored, dict) or not isinstance(stored.get("out"), dict):
+        return None
+    periods = stored.get("periods")
+    if not isinstance(periods, list) or not periods:
+        return None
+    for one in periods:
+        if (
+            not isinstance(one, dict)
+            or isinstance(one.get("period"), bool)
+            or not isinstance(one.get("period"), int)
+        ):
+            return None
+        if not (
+            one.get("refused") is None
+            or (isinstance(one["refused"], str) and one["refused"])
+        ):
+            return None
+        if not all(
+            isinstance(one.get(key), int) and one[key] >= 0
+            for key in ("snapshots", "unconverged")
+        ):
+            return None
+        if not isinstance(one.get("slacks"), list) or not all(
+            isinstance(s, dict) for s in one["slacks"]
+        ):
+            return None
+    for parts in stored["out"].values():
+        if not isinstance(parts, dict) or not all(
+            isinstance(names, list) for names in parts.values()
+        ):
+            return None
+    return stored
+
+
 def _periods(index) -> list:
     return list(dict.fromkeys(index.get_level_values(0)))
 
 
-def standing(n, component: str, index=None) -> pd.DataFrame:
-    """Per snapshot of ``index`` and part of ``component``: whether the part stands in that snapshot's period.
-    All true when the flow did not run per period."""
-    index = n.snapshots if index is None else index
-    names = n.c[component].static.index
-    out = pd.DataFrame(True, index=index, columns=names)
-    if not by_period(n) or not len(names):
-        return out
+def _out(n, component: str, index, names) -> pd.DataFrame:
+    stored = record(n) if by_period(n) else None
+    table = pd.DataFrame(True, index=index, columns=names)
+    if stored is None or not len(names):
+        return table
     level = index.get_level_values(0)
     for period in _periods(index):
-        mask = active_mask(n, component, int(period)).reindex(names, fill_value=False)
-        out.loc[level == period, :] = mask.to_numpy(bool)
-    return out
+        gone = stored["out"].get(str(int(period)), {}).get(component, [])
+        table.loc[level == period, :] = ~names.astype(str).isin(gone)
+    return table
+
+
+def standing(n, component: str, index=None) -> pd.DataFrame:
+    """Per snapshot of ``index`` and part of ``component``: whether the part was in service in that snapshot's
+    period, as the flow recorded it (out of its years, or switched off). All true when the flow did not run per
+    period."""
+    return _out(
+        n,
+        component,
+        n.snapshots if index is None else index,
+        n.c[component].static.index,
+    )
 
 
 def buses_standing(n, index=None) -> pd.DataFrame:
     """The same for the buses: a bus stands where a part on it stands. The flow gives the others no voltage."""
-    index = n.snapshots if index is None else index
-    out = pd.DataFrame(True, index=index, columns=n.buses.index)
-    if not by_period(n):
-        return out
-    level = index.get_level_values(0)
-    for period in _periods(index):
-        used: set = set()
-        for c in n.components:
-            static = c.static
-            if (
-                c.name in ("Bus", "SubNetwork")
-                or static.empty
-                or "active" not in static
-            ):
-                continue
-            on = static[
-                active_mask(n, c.name, int(period))
-                .reindex(static.index, fill_value=False)
-                .to_numpy(bool)
-            ]
-            for column in on.columns[on.columns.str.fullmatch(r"bus\d*")]:
-                used.update(on[column])
-        out.loc[level == period, :] = n.buses.index.isin(list(used))
-    return out
+    return _out(n, "Bus", n.snapshots if index is None else index, n.buses.index)
 
 
 #: The parts whose loading, power or voltage a page shows.
-SHOWN = ("Line", "Transformer", "Link", "Generator", "StorageUnit", "Store", "Load")
-
-
-def out_of_service(n) -> dict | None:
-    """``{period: {component: [names]}}`` of the parts and buses that do not stand in a period, for the pages;
-    None when the flow did not run per period."""
-    if not by_period(n):
-        return None
-    first = n.snapshots[~n.snapshots.get_level_values(0).duplicated()]
-    out: dict = {}
-    for component in (*SHOWN, "Bus"):
-        stands = (
-            buses_standing(n, first)
-            if component == "Bus"
-            else standing(n, component, first)
-        )
-        for (period, _), row in stands.iterrows():
-            names = [str(name) for name in row.index[~row.to_numpy(bool)]]
-            if names:
-                out.setdefault(str(int(period)), {})[component] = names
-    return out
-
-
-#: Beside a total when the stored notes of a per-period flow cannot be read: nothing says every period is in it.
+SHOWN = (
+    "Line",
+    "Transformer",
+    "Link",
+    "Generator",
+    "StorageUnit",
+    "Store",
+    "Load",
+    "Bus",
+)
+#: Beside a total when the record of a per-period flow cannot be read: nothing says every period is in it.
 UNKNOWN = "the periods that were calculated are not recorded"
 
 
-def missing(notes) -> list[dict] | None:
-    """``{"period", "reason"}`` of each period that was not calculated, from the flow's checked notes
-    (`stored_flow.notes`). None when the notes do not say: unreadable notes never read as "every period"."""
-    periods = (notes or {}).get("periods")
-    if periods is None:
+def out_of_service(n) -> dict | None:
+    """``{period: {component: [names]}}`` of the parts and buses that were out in a period, for the pages; None
+    when the flow did not run per period or left no record."""
+    stored = record(n) if by_period(n) else None
+    if stored is None:
+        return None
+    out = {
+        period: {
+            c: list(map(str, names))
+            for c, names in parts.items()
+            if c in SHOWN and names
+        }
+        for period, parts in stored["out"].items()
+    }
+    return {period: parts for period, parts in out.items() if parts}
+
+
+def missing(n) -> list[dict] | None:
+    """``{"period", "reason"}`` of each period that was not calculated. None when the record does not say."""
+    stored = record(n)
+    if stored is None:
         return None
     return [
         {"period": one["period"], "reason": one["refused"]}
-        for one in periods
-        if one.get("refused")
+        for one in stored["periods"]
+        if one["refused"]
+    ]
+
+
+def unconverged(n) -> list[dict] | None:
+    """``{"period", "snapshots", "of", "first"}`` of each calculated period with snapshots that did not converge."""
+    stored = record(n)
+    if stored is None:
+        return None
+    return [
+        {
+            "period": one["period"],
+            "snapshots": one["unconverged"],
+            "of": one["snapshots"],
+            "first": one.get("first_unconverged"),
+        }
+        for one in stored["periods"]
+        if not one["refused"] and one["unconverged"]
+    ]
+
+
+def over_size(n) -> list[dict] | None:
+    """``{"period", "generator", "bus"}`` where the unit that balanced a period gave more than its size."""
+    stored = record(n)
+    if stored is None:
+        return None
+    return [
+        {
+            "period": one["period"],
+            "generator": slack.get("generator"),
+            "bus": slack.get("bus"),
+        }
+        for one in stored["periods"]
+        for slack in one["slacks"]
+        if slack.get("over_size") is True
     ]
 
 
@@ -119,24 +181,49 @@ def named(periods) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def without(notes) -> str | None:
+def without(n) -> str | None:
     """``without 2030``: what stands beside a total when a period has no result; None when every period has one."""
-    gone = missing(notes)
+    gone = missing(n)
     if gone is None:
         return UNKNOWN
     return f"without {named([one['period'] for one in gone])}" if gone else None
 
 
-def not_calculated(notes) -> list[str]:
-    """One sentence per period that was not calculated, with the flow's reason."""
-    gone = missing(notes)
+def not_calculated(n) -> list[str]:
+    """One sentence per period that has no whole result, with the flow's reason."""
+    gone, failed = missing(n), unconverged(n)
     if gone is None:
         return [f"Investment periods: {UNKNOWN}."]
     return [
         f"Period {one['period']} was not calculated: {one['reason']}" for one in gone
+    ] + [
+        f"Period {one['period']} did not converge in {one['snapshots']} of {one['of']} snapshots"
+        + (f", the first at {one['first']}." if one["first"] else ".")
+        for one in failed
     ]
 
 
-def summary(notes) -> dict:
+FAIL, NOT_JUDGED, PASS = "fail", "not judged", "pass"
+
+
+def status(n, broken: bool) -> str:
+    """The status of the whole plan for one check of the flow: a limit broken in a calculated period is a failure;
+    otherwise the plan is not judged while a period has no result, has snapshots that did not converge, was
+    balanced beyond a unit's size, or the record does not say; else it passes. fail > not judged > pass."""
+    if broken:
+        return FAIL
+    if not by_period(n):
+        return PASS
+    if missing(n) is None or missing(n) or unconverged(n) or over_size(n):
+        return NOT_JUDGED
+    return PASS
+
+
+def summary(n) -> dict:
     """What every reader of a per-period flow carries beside its figures."""
-    return {"not_calculated": missing(notes), "without": without(notes)}
+    return {
+        "not_calculated": missing(n),
+        "unconverged": unconverged(n),
+        "over_size": over_size(n),
+        "without": without(n),
+    }

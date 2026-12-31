@@ -11,6 +11,7 @@ import pypsa
 import pytest
 
 from services.results import flow_periods, stored_flow
+from services.solver.pf_stages import BY_PERIOD
 from tests.test_ac_pf_stages import ring, run, two_lines
 from tests.test_stored_flow_fields import NOTES
 
@@ -122,31 +123,81 @@ def test_the_pages_are_told_what_does_not_stand_in_each_period():
     n = ring([2030, 2040])
     assert run(n)[0] == ("ok", "ok")
     assert flow_periods.out_of_service(n) == {"2030": {"Line": ["ca", "join"]}}
+    # what stood is the flow's record: a bus added afterwards changes nothing until the flow runs again
     n.add("Bus", "later", v_nom=110.0, carrier="AC")
-    assert flow_periods.out_of_service(n)["2040"] == {"Bus": ["later"]}
+    assert flow_periods.out_of_service(n) == {"2030": {"Line": ["ca", "join"]}}
 
 
-def test_the_periods_without_a_result_are_named():
-    notes = stored_flow.notes({**NOTES, "periods": PERIODS})
-    assert flow_periods.missing(notes) == [
-        {"period": 2030, "reason": "Nothing delivers power."}
-    ]
-    assert flow_periods.without(notes) == "without 2030"
-    assert flow_periods.not_calculated(notes) == [
-        "Period 2030 was not calculated: Nothing delivers power."
-    ]
-    # notes that cannot be read do not say that every period was calculated
-    assert (
-        flow_periods.missing(None) is None
-        and flow_periods.missing(stored_flow.notes(NOTES)) is None
-    )
-    assert flow_periods.without(None) == flow_periods.UNKNOWN
-    assert flow_periods.summary({"periods": PERIODS[1:]}) == {
+def test_the_periods_without_a_whole_result_are_named():
+    n = two_lines()
+    assert run(n)[0] == ("ok", "ok")
+    assert flow_periods.summary(n) == {
         "not_calculated": [],
+        "unconverged": [],
+        "over_size": [],
         "without": None,
     }
+    assert (
+        flow_periods.status(n, broken=False) == "pass"
+        and flow_periods.status(n, broken=True) == "fail"
+    )
+    first, second = n.meta[BY_PERIOD]["periods"]
+    first["refused"] = "Nothing delivers power."
+    second.update(unconverged=1, first_unconverged="2030-01-01 00:00:00")
+    second["slacks"][0]["over_size"] = True
+    assert flow_periods.missing(n) == [
+        {"period": 2030, "reason": "Nothing delivers power."}
+    ]
+    assert flow_periods.without(n) == "without 2030"
+    assert flow_periods.not_calculated(n) == [
+        "Period 2030 was not calculated: Nothing delivers power.",
+        "Period 2040 did not converge in 1 of 1 snapshots, the first at 2030-01-01 00:00:00.",
+    ]
+    assert flow_periods.over_size(n) == [{"period": 2040, "generator": "g", "bus": "a"}]
     assert flow_periods.named([2030, 2040]) == "2030 and 2040"
     assert flow_periods.named([2030, 2040, 2050]) == "2030, 2040 and 2050"
+
+
+@pytest.mark.parametrize("fault", ["refused", "unconverged", "over_size", "unreadable"])
+def test_a_plan_with_a_period_that_has_no_whole_result_is_not_judged(fault):
+    n = two_lines()
+    assert run(n)[0] == ("ok", "ok")
+    one = n.meta[BY_PERIOD]["periods"][0]
+    if fault == "refused":
+        one["refused"] = "Nothing delivers power."
+    elif fault == "unconverged":
+        one["unconverged"] = 1
+    elif fault == "over_size":
+        one["slacks"][0]["over_size"] = True
+    else:
+        n.meta[BY_PERIOD] = 1
+        assert (
+            flow_periods.without(n) == flow_periods.UNKNOWN
+            and flow_periods.missing(n) is None
+        )
+    assert flow_periods.status(n, broken=False) == "not judged"
+    assert (
+        flow_periods.status(n, broken=True) == "fail"
+    )  # a limit broken in a calculated period stays a failure
+
+
+def test_the_record_holds_what_the_flow_found_per_period():
+    from tests.test_ac_pf_stages import site_fed_by_a_link
+
+    n = site_fed_by_a_link()
+    status, log = run(n)
+    assert status == ("ok", "ok"), log
+    refused, solved = n.meta[BY_PERIOD]["periods"]
+    assert (refused["period"], solved["period"], solved["refused"]) == (
+        2030,
+        2040,
+        None,
+    )
+    assert (
+        refused["refused"] and refused["slacks"] == [] and refused["unconverged"] == 0
+    )
+    assert flow_periods.without(n) == "without 2030"
+    assert flow_periods.status(n, broken=False) == "not judged"
 
 
 def test_the_notes_keep_the_periods_and_the_period_of_a_part():
