@@ -176,3 +176,11 @@ def test_going_back_to_hourly_returns_the_uploaded_series_exactly(reset_network)
     uts._reapply_user_ts_to_network(n)
     assert n.loads_t.p_set["d"].tolist() == series.tolist()
     assert uts._user_ts[("loads", "p_set", "d")].tolist() == series.tolist()
+
+
+def test_quarter_hours_on_an_hourly_axis_are_averaged_not_sampled(reset_network):
+    n = _axis("h", 200)
+    _upload(n, 96, "15min")  # one day of quarter-hours on a longer hourly axis
+    assert len(n.snapshots) == 200
+    assert n.loads_t.p_set["d"].iloc[:24].tolist() == [125.0] * 24
+    assert "calendar_step_weights" in solve_rules.outdated(n, None)

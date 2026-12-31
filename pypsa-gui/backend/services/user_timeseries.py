@@ -949,9 +949,9 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
 def averages_a_series(n) -> bool:
     """Whether an uploaded series of the project this thread works on (a queued
     solve's own, else the open one) is finer than the steps of its axis, which
-    are longer than an hour, so its means stand on the network."""
+    so its means stand on the network."""
     ctx = PyPSAService.solve_target_context()
-    if ctx is None or n is not ctx.network or not has_multi_hour_step(n):
+    if ctx is None or n is not ctx.network or not len(n.snapshots):
         return False
     first = n.snapshots
     if isinstance(first, pd.MultiIndex):
@@ -1045,9 +1045,9 @@ _POINT_IN_TIME_ATTRS = frozenset({"state_of_charge_set", "e_set"})
 
 
 def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> _np.ndarray | None:
-    """`series` averaged over each step longer than an hour, so mean power × the
-    step's hours is the series' own energy. None where this does not apply (the
-    axis is hourly or finer, or the series is no finer than it): the caller then
+    """`series` averaged over each step, so mean power × the step's hours is the
+    series' own energy. None where this does not apply (the series is no finer
+    than the axis): the caller then
     aligns it label by label.
 
     A step runs up to the next label; the last one for the hours it weighs. A
@@ -1058,8 +1058,6 @@ def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> _np.ndarray
         if len(src) < 2 or len(axis) == 0 or not axis.is_monotonic_increasing:
             return None
         coarse = is_coarse_axis(axis, hours)
-        if not coarse and not typical_step_hours(axis) > 1.0:
-            return None
         src_step = (src.sort_values()[1:] - src.sort_values()[:-1]).to_series().median()
         last_hours = float(hours[-1])
         # A weight of zero or less, not finite, or longer than a leap year is no
@@ -1089,6 +1087,18 @@ def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> _np.ndarray
     means = pd.Series(series.to_numpy(dtype=float)[inside]).groupby(step_of[inside]).mean()
     out[means.index.to_numpy()] = means.to_numpy()
     return out
+
+
+def _sub_hourly(series: pd.Series) -> bool:
+    """Whether a stored series starts in steps shorter than an hour, so even an
+    hourly axis takes its means. A look at two labels: an hourly project pays
+    nothing more."""
+    idx = series.index
+    if isinstance(idx, pd.MultiIndex):
+        idx = idx.get_level_values(1)
+    if len(idx) < 2 or not isinstance(idx, pd.DatetimeIndex):
+        return False
+    return 0 < (idx[1] - idx[0]).total_seconds() < 3600
 
 
 def _average_onto(n, attr: str, series: pd.Series) -> pd.Series | None:
@@ -1243,7 +1253,7 @@ def _reapply_user_ts_to_network(n=None, store: dict | None = None) -> None:
         return cached is None or attr_name in cached
 
     grouped: dict[tuple[str, str], dict[str, pd.Series]] = defaultdict(dict)
-    long_steps = has_multi_hour_step(n)  # once: an hourly axis skips the averaging
+    long_steps = has_multi_hour_step(n)  # once, for the series gate below
     for (comp, attr, col), series in store.items():
         ts_store = getattr(n, f"{comp}_t", None)
         if ts_store is None:
@@ -1256,7 +1266,7 @@ def _reapply_user_ts_to_network(n=None, store: dict | None = None) -> None:
             _log.debug("_reapply: skipping %s/%s/%s — component not in network", comp, attr, col)
             continue
         series_is_multi = isinstance(series.index, pd.MultiIndex)
-        averaged = _average_onto(n, attr, series) if long_steps else None
+        averaged = _average_onto(n, attr, series) if long_steps or _sub_hourly(series) else None
         if averaged is not None:
             aligned = averaged
         elif series_is_multi and is_multi:

@@ -981,9 +981,11 @@ def _index_name(extra: Mapping) -> dict:
 
 
 def _step_hours(snapshots: pd.Index) -> np.ndarray:
-    """The hours each time step covers, read from the dates, period by period:
+    """
+    The hours each time step covers, read from the dates, period by period:
     weeks and months each up to the next one, finer steps their usual spacing.
-    1 where the steps are not dates."""
+    1 where the steps are not dates.
+    """
     out = np.ones(len(snapshots))
     if isinstance(snapshots, pd.MultiIndex):
         periods = snapshots.get_level_values(0)

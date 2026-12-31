@@ -291,7 +291,9 @@ def _calendar_step_weights(n, cfg) -> bool:
     from services.snapshot_index import has_miscounted_step, has_unweighed_coarse_step
     from services.user_timeseries import averages_a_series
 
-    return has_unweighed_coarse_step(n) or has_miscounted_step(n) or averages_a_series(n)
+    return (
+        has_unweighed_coarse_step(n) or has_miscounted_step(n) or averages_a_series(n)
+    )
 
 
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
