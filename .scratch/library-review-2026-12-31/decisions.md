@@ -43,3 +43,9 @@ LIBRARY-CITE-1 (owner): single figures from public reports without printed reuse
 | | e-methanol synthesis per MW of methanol, 2025 money | 1.65 million | half | one and a half | Danish catalogue, 69 MW | unsure |
 
 Charger price holds a share of the grid connection: a template must not add that share twice. Switchgear prices rose 13 to 14 % since 2022, transformers 7.5 to 9 %.
+
+## NREL, 31 December 2026
+
+- **OUTAGE-DATA-7 (owner):** diesel set, well maintained: 0.94 % failed starts, 1,100 h until failure, 37 h repair; choice "poorly maintained": 1.65 % and 61 h.
+- Taken as further values (checked): lowest load of a gas engine 25 %, planned outage 432 h a year (REopt). Not checked a second time: solar ageing 0.75 % a year median, 0.48 % in a cool climate; depot chargers used 18 to 19 % of installed power.
+- Example weeks for hospital, office and warehouse (ComStock, CC BY 4.0) are US buildings; the hospital curve rests on 20 models and is not to be offered as typical.
