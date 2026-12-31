@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 31 December 2026, 13:08 UTC; don't edit by hand. 120 open, 17 old drafts. PR_SUBMITTED 74, IN_REVIEW 14, CHANGES_REQUESTED 14, AWAITING_CI 7, AWAITING_MERGE 6, APPROVED 4, OWNER_DECISION 1.
+Written by `tools/register.py` on 31 December 2026, 13:20 UTC; don't edit by hand. 122 open, 17 old drafts. PR_SUBMITTED 76, IN_REVIEW 14, CHANGES_REQUESTED 14, AWAITING_CI 7, AWAITING_MERGE 6, APPROVED 4, OWNER_DECISION 1.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -80,7 +80,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3630](https://github.com/MLHaoChang/pypsa-eur/pull/3630) | Docs: where another tool finds the state of the work | `claude/coordinator-v100-1797821935` @8be44e44a9 | - | `EycvVWxS` | OWNER_DECISION | - | reviews of this version not read yet | - | the owner's yes, then a batch | - |
 | [#3633](https://github.com/MLHaoChang/pypsa-eur/pull/3633) | Test(pypsa-gui): live assistant runner with a shared spend cap | `claude/assistant-live-runner` @fef1226a3b | - | `Qhez9caU` | PR_SUBMITTED | - | reviews of this version not read yet | - | first reviews; the paid runs themselves go on beside it | - |
 | [#3634](https://github.com/MLHaoChang/pypsa-eur/pull/3634) | Fix(pypsa-gui): the parameter search finds load growth by a planner's words (ALT-07) | `claude/alt-07-growth-words` @77e0a377ba | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3635](https://github.com/MLHaoChang/pypsa-eur/pull/3635) | Fix(pypsa-gui): the off-grid plan keeps the frequency in range after a loss (issue 49) | `claude/island-settled-frequency` @9011d06ba2 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3635](https://github.com/MLHaoChang/pypsa-eur/pull/3635) | Fix(pypsa-gui): the off-grid plan keeps the frequency in range after a loss (issue 49) | `claude/island-settled-frequency` @37b8380f77 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3637](https://github.com/MLHaoChang/pypsa-eur/pull/3637) | refactor(pypsa-gui): one way to ask how many investment periods a project has | `claude/one-predicate-for-stages` @e13131d036 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3638](https://github.com/MLHaoChang/pypsa-eur/pull/3638) | Fix: a turn that ends on a preview gets the card or says nothing changed | `claude/preview-needs-apply` @20caac4306 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3639](https://github.com/MLHaoChang/pypsa-eur/pull/3639) | Fix(pypsa-gui): a stopped run ends its solve at once | `claude/stop-ends-solve` @f7fb0d3d86 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
@@ -116,16 +116,18 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3673](https://github.com/MLHaoChang/pypsa-eur/pull/3673) | Check saved results across concurrent runs and measure template memory (draft) | `codex/cx-004-run-memory` @1a6cc1e4cb | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3674](https://github.com/MLHaoChang/pypsa-eur/pull/3674) | refactor(gui): run controls and asset palette move out of the header and sidebar (order 14 slice 1b) | `claude/design-frame-moves` @9d55a3e331 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3675](https://github.com/MLHaoChang/pypsa-eur/pull/3675) | Template journeys set the reliability goal in its card | `claude/journeys-goal-card` @3d2bdddca2 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3676](https://github.com/MLHaoChang/pypsa-eur/pull/3676) | Merge batch 88: six PRs (off-grid frequency, campus service years, electric buses) | `claude/batch-1228-171` @8b2c2d61fe | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3677](https://github.com/MLHaoChang/pypsa-eur/pull/3677) | Weak-grid study: share the connection cap by each link's size | `claude/checks-weak-split` @5cc7a5c66b | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3678](https://github.com/MLHaoChang/pypsa-eur/pull/3678) | Page frame, slice 2a: one way to save, and "saved" means the file holds the work | `claude/design-frame-save` @63ccec4e86 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3679](https://github.com/MLHaoChang/pypsa-eur/pull/3679) | GUI: Search visible projects and group matching scenarios | `codex/cx-043-project-search` @31b6e56be6 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3680](https://github.com/MLHaoChang/pypsa-eur/pull/3680) | The unit trip (E3) tries every source and the worst decides (draft) | `claude/unit-trip-every-source` @0e4d19838c | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3681](https://github.com/MLHaoChang/pypsa-eur/pull/3681) | Perf(gridspine): reuse unchanged shipped YAML parses and isolate callers (draft) | `codex/cx-066-shipped-yaml-once` @b50f7adeb4 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3682](https://github.com/MLHaoChang/pypsa-eur/pull/3682) | Page frame, slice 2b: the header, with who edits and whether it is saved | `claude/design-frame-header` @a197b95cf9 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3682](https://github.com/MLHaoChang/pypsa-eur/pull/3682) | Page frame, slice 2b: the header, with who edits and whether it is saved | `claude/design-frame-header` @9073d7c7d2 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3683](https://github.com/MLHaoChang/pypsa-eur/pull/3683) | GUI: Compute Guided step progress and calculation readiness (draft) | `codex/cx-042-guided-progress` @9bf7bae11c | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3684](https://github.com/MLHaoChang/pypsa-eur/pull/3684) | Merge batch 89: example sites and sourced failure data for the templates | `claude/batch-1228-172` @47e478bd60 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3685](https://github.com/MLHaoChang/pypsa-eur/pull/3685) | Fix(pypsa-gui): Saving the people of a project keeps the roles you did not change (draft) | `codex/cx-082-members-save-rules` @ad3cc700f4 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3686](https://github.com/MLHaoChang/pypsa-eur/pull/3686) | Merge batch 88: hours weigh what they last, planned stops of units, clearer words | `claude/batch-1228-173` @1235a84108 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3687](https://github.com/MLHaoChang/pypsa-eur/pull/3687) | Merge batch 89: a realistic example site per template | `claude/batch-1228-174` @d4767d86f3 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3688](https://github.com/MLHaoChang/pypsa-eur/pull/3688) | Feat(pypsa-gui): Show whether a report is being written for this project (draft) | `codex/cx-084-report-being-written` @d1aca273be | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3689](https://github.com/MLHaoChang/pypsa-eur/pull/3689) | Feat(pypsa-gui): Read project cards from stored results and qualify their status (draft) | `codex/cx-053-project-cards` @20133fd228, base `codex/cx-066-shipped-yaml-once` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 
@@ -167,7 +169,7 @@ Is its test or text still missing on master? Then a new small PR takes it over; 
 | `claude/fuel-tank-in-simulation` | f98abd2d48 | Assumed fuel tank in the reliability simulation; which template's plan it changes. Base for task 82. |
 | `claude/fuel-tank-runs-empty-join` | 40ca3dabc2 | Hand-over note for joining #3324 with master. |
 | `claude/gas-tank-on-site` | 3fc32e8245 | Price and size of a gas tank on the site (GAS-TANK-PRICE-1). |
-| `claude/island-settled-frequency` | 9011d06ba2 | The off-grid plan keeps the settled frequency after a loss (issue 49). |
+| `claude/island-settled-frequency` | 37b8380f77 | The off-grid plan keeps the settled frequency after a loss (issue 49). |
 | `claude/must-stay-on-loads-wip` | 0b35ee7150 | Notes on loads that must stay on. |
 | `wip/one-list-of-carriers` | 03baf9b22e | One list of energy carriers in place of several. |
 | `wip/stage-capital-build-year` | a47096dcdf | Capital cost of a stage by build year. |

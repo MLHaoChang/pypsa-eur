@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A (`gridspine-pilot-root`)
 
-In work: 4. Waiting in the queue: 24.
+In work: 4. Waiting in the queue: 25.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -36,6 +36,7 @@ In work: 4. Waiting in the queue: 24.
 | CX-093-r1 | The two reliability loops test the user's own plan first, search both sides and prove "unreachable": #3170 finished | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-089-r1 | The joint optimisation of a campus judges its steps rightly, buys nothing in vain and no longer stops at one missing product | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-090-r1 | A test holds the search loops, the Reliability tab and the study to one answer for a site with inner feeders | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-091-r1 | The optimisation of normal and emergency operation lets no supply reach a load against a one-way connection | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
@@ -1405,3 +1406,20 @@ In work: 0. Waiting in the queue: 23.
 - **Depends on:** nothing
 - **Tests and mutants:** the file itself, twice in a row with the same result. Mutants, on a local copy: "loops drop the feeders" (`site_shortfall.read_loop` returns none), "feeder hours added twice", "assumed data read as certain in the loop only". Each must be caught.
 - **Reviewers outside Codex:** GK A2 (whether the cases are the right ones; he then closes E4-59), second pass. The coordinator calls them.
+
+### CX-091-r1: The optimisation of normal and emergency operation lets no supply reach a load against a one-way connection
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** none; this offer is complete and holds GK A2's decision
+- **Accepted when:**
+  - A site with one zone gives today's result: no new variable, same cost to the cent.
+  - The new variables count in `stage2_variables` and its cap; the count equals what the model really gets.
+  - Critical loads with no way between them at all: today's refusal, word for word.
+  - Stored results of this calculation read as out of date (`inputs_record`), and a project that doesn't use it notices nothing.
+  - No shipped template has an emergency list set, so nothing moves as shipped. For a project that uses it the plan can get larger or dearer. **Before it lands**, send the coordinator by STATUS both data centre templates with a grid loss, before and after: sizes, cost, missing load per emergency. If the staged one is refused before and after, write that.
+- **Allowed files:** `pypsa-gui/backend/services/solver/contingency_dispatch.py`, `pypsa-gui/backend/services/solver/contingency_dispatch_view.py`, `pypsa-gui/backend/services/solver/contingency_zones.py`, `pypsa-gui/backend/tests/test_contingency_one_way.py`, `doc/release-notes.d/codex-cx-091-one-way-connections.md`
+- **Not allowed:** everything else; `services/adequacy/` is read only. 
+- **Branch and base:** `codex/cx-091-one-way-connections` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** red first. The data centre case (14 MW missing, not 11.54; battery full), and the same with the battery in front of the transformer (it then serves both sides). A transformer too small for what must pass; an efficiency of 0.97; a way open only in some hours; two one-way ways in a row; a way that is itself being sized; a way that the emergency takes away. A random comparison with a separate flow calculation written in the test, at least 500 sites with losses and size limits, no difference. One zone: variables, rows and cost as on master. Then all `test_contingency_*` files; an old expectation that changes is named in the PR.
+- **Reviewers outside Codex:** GK A2, second pass, UX (the zone's name and the scope text). The coordinator calls them.

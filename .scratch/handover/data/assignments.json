@@ -4319,6 +4319,41 @@
    "validation": "the file itself, twice in a row with the same result. Mutants, on a local copy: \"loops drop the feeders\" (`site_shortfall.read_loop` returns none), \"feeder hours added twice\", \"assumed data read as certain in the loop only\". Each must be caught.",
    "reviewers": "GK A2 (whether the cases are the right ones; he then closes E4-59), second pass. The coordinator calls them.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-091-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "E4-53, `e4-53-joint-optimisation-one-way-connections.md` (another issue has the same number)",
+   "title": "The optimisation of normal and emergency operation lets no supply reach a load against a one-way connection",
+   "branch": "codex/cx-091-one-way-connections",
+   "files": [
+    "pypsa-gui/backend/services/solver/contingency_dispatch.py",
+    "pypsa-gui/backend/services/solver/contingency_dispatch_view.py",
+    "pypsa-gui/backend/services/solver/contingency_zones.py",
+    "pypsa-gui/backend/tests/test_contingency_one_way.py",
+    "doc/release-notes.d/codex-cx-091-one-way-connections.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T13:19Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "none; this offer is complete and holds GK A2's decision",
+   "acceptance": [
+    "A site with one zone gives today's result: no new variable, same cost to the cent.",
+    "The new variables count in `stage2_variables` and its cap; the count equals what the model really gets.",
+    "Critical loads with no way between them at all: today's refusal, word for word.",
+    "Stored results of this calculation read as out of date (`inputs_record`), and a project that doesn't use it notices nothing.",
+    "No shipped template has an emergency list set, so nothing moves as shipped. For a project that uses it the plan can get larger or dearer. **Before it lands**, send the coordinator by STATUS both data centre templates with a grid loss, before and after: sizes, cost, missing load per emergency. If the staged one is refused before and after, write that."
+   ],
+   "not_allowed": "everything else; `services/adequacy/` is read only. ",
+   "validation": "red first. The data centre case (14 MW missing, not 11.54; battery full), and the same with the battery in front of the transformer (it then serves both sides). A transformer too small for what must pass; an efficiency of 0.97; a way open only in some hours; two one-way ways in a row; a way that is itself being sized; a way that the emergency takes away. A random comparison with a separate flow calculation written in the test, at least 500 sites with losses and size limits, no difference. One zone: variables, rows and cost as on master. Then all `test_contingency_*` files; an old expectation that changes is named in the PR.",
+   "reviewers": "GK A2, second pass, UX (the zone's name and the scope text). The coordinator calls them."
   }
  ]
 }
