@@ -127,3 +127,44 @@ it('pairs known lifetime values for the European onshore wind and ground-mounted
   ])
   expect(rows.map(row => [row.label, row.figures.map(figure => figure?.value)])).toEqual([['Lifetime', [30, 40]]])
 })
+
+it('uses any paired pack figure label as a fallback for an unkeyed entry', () => {
+  const rows = compareRows([
+    entry('wind', [fig('Wind lifetime', 30, { pack_key: 'onwind.investment.lifetime' })]),
+    entry('solar', [fig('Rooftop solar lifetime', 40, { pack_key: 'solar-rooftop.investment.lifetime' })]),
+    entry('own', [fig('Rooftop solar lifetime', 35)]),
+  ])
+  expect(rows.map(row => row.figures.map(figure => figure?.value))).toEqual([[30, 40, 35]])
+})
+
+it('prefers an exact pack-key match over an earlier unkeyed label match', () => {
+  const rows = compareRows([
+    entry('first', [fig('Solar overnight cost', 11),
+      fig('Wind overnight cost', 22, { pack_key: 'onwind.investment.overnight' })]),
+    entry('second', [fig('Solar overnight cost', 33, { pack_key: 'solar-rooftop.investment.overnight' })]),
+  ])
+  expect(rows.map(row => row.figures.map(figure => figure?.value))).toEqual([[11, undefined], [22, 33]])
+})
+
+it('joins all three shipped onshore wind and rooftop solar investment figures', () => {
+  // European defaults pack 2026-12-25, with the loader's EUR/kW and percent conversions.
+  const rows = compareRows([
+    entry('onwind', [
+      fig('Onshore wind overnight cost', 1383.3059 * 1000, { pack_key: 'onwind.investment.overnight' }),
+      fig('Onshore wind fixed O&M (share of overnight cost per year)', 1.2167 * 0.01,
+        { pack_key: 'onwind.investment.fom_share', unit: 'share/year', money_year: null }),
+      fig('Onshore wind lifetime', 30, { pack_key: 'onwind.investment.lifetime', unit: 'years', money_year: null }),
+    ]),
+    entry('solar-rooftop', [
+      fig('Solar PV (rooftop) overnight cost', 883.8138 * 1000, { pack_key: 'solar-rooftop.investment.overnight' }),
+      fig('Solar PV (rooftop) fixed O&M (share of overnight cost per year)', 1.4234 * 0.01,
+        { pack_key: 'solar-rooftop.investment.fom_share', unit: 'share/year', money_year: null }),
+      fig('Solar PV (rooftop) lifetime', 40, { pack_key: 'solar-rooftop.investment.lifetime', unit: 'years', money_year: null }),
+    ]),
+  ])
+  expect(rows.map(row => [row.label, row.figures.map(figure => figure?.value)])).toEqual([
+    ['Overnight cost', [1383.3059 * 1000, 883.8138 * 1000]],
+    ['Fixed operation and maintenance', [1.2167 * 0.01, 1.4234 * 0.01]],
+    ['Lifetime', [30, 40]],
+  ])
+})
