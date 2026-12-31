@@ -69,6 +69,11 @@ async function shownGoal(page, place) {
   await row.waitFor({ timeout: UI_WAIT_MS })
   return (await row.innerText()).match(/([\d.]+) h a year/)?.[1] ?? null
 }
+/** Waits until the old place shows `hours`: it reads the stored goal again after a save. */
+async function showsGoal(page, place, hours) {
+  await page.waitForFunction(([id, h]) => new RegExp(`(^|[^\\d.])${h} h a year`).test(
+    document.querySelector(`[data-testid="${id}"]`)?.textContent ?? ''), [`${place}-goal-lole-shared`, hours], { timeout: UI_WAIT_MS })
+}
 /** Follows the link from the old place to the card, types the hours there and saves, as a user does. */
 async function saveGoalInCard(page, place, hours) {
   await sharedGoal(page, place).getByRole('button', { name: /^Change it in/ }).click()
@@ -76,10 +81,13 @@ async function saveGoalInCard(page, place, hours) {
   await input.waitFor({ timeout: UI_WAIT_MS })
   await input.fill(hours)
   // Wait on the write itself: the card's "Saved." also stands there after an earlier save.
-  const stored = page.waitForResponse(r => r.request().method() === 'PUT'
-    && new URL(r.url()).pathname === '/api/simulation/solver_config', { timeout: UI_WAIT_MS })
-  await page.getByRole('button', { name: 'Save goal', exact: true }).click()
-  assert.ok((await stored).ok(), 'Save goal did not store the goal')
+  // The card's own button: the reliability card beside it has a "Save goal" too.
+  const [stored] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === 'PUT'
+      && new URL(r.url()).pathname === '/api/simulation/solver_config', { timeout: UI_WAIT_MS }),
+    page.getByTestId('integrated-goal').getByRole('button', { name: 'Save goal', exact: true }).click(),
+  ])
+  assert.ok(stored.ok(), 'Save goal did not store the goal')
   await page.locator('#integrated-goal-why').getByText('Saved.', { exact: true }).waitFor({ timeout: UI_WAIT_MS })
   assert.equal(await input.inputValue(), hours, 'the card does not show the saved goal')
 }
@@ -684,7 +692,7 @@ async function journey(t) {
         await L.step(ctx, 'decide: save a goal of 2 h/yr in section 8', async () => {
           await L.goSection(ctx, 'Scenarios & optimisation')
           await saveGoalInCard(page, 'hub', '2')
-          assert.equal(await shownGoal(page, 'hub'), '2', 'the old place in section 8 does not show the saved goal')
+          await showsGoal(page, 'hub', '2')  // the old place follows the card
         })
         await runStudy(ctx, t, 'second run')
         await L.step(ctx, 'hand-off: the new verdict reflects the saved goal', async () => {
@@ -734,8 +742,7 @@ async function journey(t) {
           await page.reload()
           await L.chooseMode(ctx, 'Guided')
           await L.goSection(ctx, 'Scenarios & optimisation')
-          await page.waitForFunction(() => /(^|[^\d.])3 h a year/.test(
-            document.querySelector('[data-testid="hub-goal-lole-shared"]')?.textContent ?? ''), null, { timeout: UI_WAIT_MS })
+          await showsGoal(page, 'hub', '3')
           // The goal stays at 3 afterwards: it is the last step of the journey.
         })
       }
