@@ -133,3 +133,5 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 - The yearly cash flows of the investment case take the yearly values, not the mean.
 - No escalation rate of its own comes on top of a path.
 - Four more points stand under "Later" on #3728.
+- GK A2: where the optimisation discounts within a stage, weight the stage's yearly prices with the same factors, not the plain mean (at 7 %: 33.73 instead of 34).
+- GK A2: years from the network are numpy numbers; the reader refuses them today. The caller converts them, or the reader accepts whole numpy numbers.
