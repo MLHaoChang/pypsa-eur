@@ -104,6 +104,50 @@ def test_the_replacement_rule_that_prices_battery_wear_solves_again():
     assert A._lp_config(cells) != A._lp_config(other)
 
 
+def _wearing(**settings):
+    from services.solver_service import SolverConfig
+    from tests.test_battery_wear import net
+
+    n = net(fixed=1.0)
+    n.storage_units["discount_rate"] = float("nan")  # empty: the solve fills it in
+    finance = {"replacement_rule": "part_lifetimes"}
+    return n, SolverConfig(
+        **{"annuity_rate_basis": "real", **settings}, finance=finance
+    )
+
+
+@pytest.mark.parametrize(
+    "settings", [{"discount_rate": 0.12}, {"inflation_rate": 0.03}]
+)
+def test_a_rate_that_prices_battery_wear_solves_again(settings):
+    from services.solver.battery_wear import batteries
+
+    n, base = _wearing()
+    _, moved = _wearing(**settings)
+    assert batteries(n, base) != batteries(n, moved)
+    assert A._key(n, base, [], None) != A._key(n, moved, [], None)
+
+
+def test_an_input_the_solve_fills_in_decides_what_is_reused(tmp_path):
+    """The key is taken while the battery's rate is empty; the solve fills it from
+    the settings. Other settings fill in another rate, so nothing is reused."""
+    A.clear_cache()
+    n, base = _wearing()
+    _, moved = _wearing(discount_rate=0.12)
+    points = [{"cheap": 0.1}]
+
+    def solves(network, cfg):
+        return A.solve_aged(network, cfg, points, tmp_path).solves
+
+    assert [solves(n, base), solves(n, base)] == [1, 0]
+    assert [solves(n, moved), solves(n, moved)] == [1, 0]
+    typed = n.copy()
+    typed.storage_units["discount_rate"] = 0.12  # the same rate, typed
+    assert solves(typed, base) == 1
+    assert pd.isna(n.storage_units.discount_rate["bat"])  # the fill was taken back
+    A.clear_cache()
+
+
 def test_a_limit_per_stage_builds_nothing_in_the_aged_solve(tmp_path):
     """Every size is fixed there; a stage's limit opened a second build on top."""
     from services.results.baseline import solve_isolated
