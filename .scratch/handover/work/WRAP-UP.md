@@ -19,3 +19,5 @@ Owner's words: "Let's wrap up the implementation so that we have in total 15 ses
 | Everything else (app, imports, checks, shared project data, planned stops) | session_01G7qCunEoU4EQ21Nzw9RPkd |
 
 New building goes to Codex through the coordinator.
+
+**Changed 31 Dec 11:20Z:** session_01G7qCummeaVkKLjxZdT9vfc closes too (its model is no longer used). Everything this file and the notes hand to it (library, money, prices, template values, claude/wip-first-purchase) waits for a fresh session; the coordinator names it. SP19 has closed: its open second passes are with SP17.
