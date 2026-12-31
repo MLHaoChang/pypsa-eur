@@ -116,7 +116,7 @@ from services.results.curtailment import compute_curtailment
 from services.results.unit_commitment import compute_unit_commitment
 from services.results.statistics import compute_statistics
 from services.results.loads import compute_load_results
-from services.results import solved_hours, stored_flow
+from services.results import flow_periods, solved_hours, stored_flow
 from services.results.losses import compute_losses_summary
 from services.results.economics_by_carrier import compute_economics_by_carrier
 from services.results.process_view import compute_process_view
@@ -966,6 +966,9 @@ def get_ac_pf_status():
         "loads_at_pf_one": load_reactive.counted_at_one(ctx, s),
         # Null for a flow run before these notes existed, and for stored notes that can't be read.
         "notes": stored_flow.notes(s.get("ac_pf_notes")),
+        # STAGED-AC-1: per investment period the parts and buses that do not stand in it; they have no loading and
+        # no voltage there. Only for a flow that ran per period.
+        **({"not_in_service": gone} if (gone := flow_periods.out_of_service(ctx.network)) is not None else {}),
         # `converged_per_snapshot` is the legacy `{iso: bool}` dict; on
         # multi-period the same ISO can map to multiple periods so the map
         # is ambiguous. New consumers should use `converged_list` —

@@ -50,6 +50,18 @@ def test_a_bus_stands_where_the_flow_gave_it_a_voltage():
     assert (stands.to_numpy() == np.isfinite(n.buses_t.v_mag_pu[stands.columns].to_numpy())).all()
 
 
+def test_the_pages_are_told_what_does_not_stand_in_each_period():
+    n = two_lines()
+    assert flow_periods.out_of_service(n) is None  # no flow per period yet
+    assert run(n)[0] == ("ok", "ok")
+    assert flow_periods.out_of_service(n) == {"2030": {"Line": ["new"]}}
+    n = ring([2030, 2040])
+    assert run(n)[0] == ("ok", "ok")
+    assert flow_periods.out_of_service(n) == {"2030": {"Line": ["ca", "join"]}}
+    n.add("Bus", "later", v_nom=110.0, carrier="AC")
+    assert flow_periods.out_of_service(n)["2040"] == {"Bus": ["later"]}
+
+
 def test_the_periods_without_a_result_are_named():
     notes = stored_flow.notes({**NOTES, "periods": PERIODS})
     assert flow_periods.missing(notes) == [{"period": 2030, "reason": "Nothing delivers power."}]

@@ -64,6 +64,26 @@ def buses_standing(n, index=None) -> pd.DataFrame:
     return out
 
 
+#: The parts whose loading, power or voltage a page shows.
+SHOWN = ("Line", "Transformer", "Link", "Generator", "StorageUnit", "Store", "Load")
+
+
+def out_of_service(n) -> dict | None:
+    """``{period: {component: [names]}}`` of the parts and buses that do not stand in a period, for the pages;
+    None when the flow did not run per period."""
+    if not by_period(n):
+        return None
+    first = n.snapshots[~n.snapshots.get_level_values(0).duplicated()]
+    out: dict = {}
+    for component in (*SHOWN, "Bus"):
+        stands = buses_standing(n, first) if component == "Bus" else standing(n, component, first)
+        for (period, _), row in stands.iterrows():
+            names = [str(name) for name in row.index[~row.to_numpy(bool)]]
+            if names:
+                out.setdefault(str(int(period)), {})[component] = names
+    return out
+
+
 def missing(notes) -> list[dict]:
     """``{"period", "reason"}`` of each period that was not calculated, from the flow's checked notes
     (`stored_flow.notes`)."""

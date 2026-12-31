@@ -17,6 +17,7 @@ from services import loadflow_summary as lf
 from services import run_evidence, run_grid_pf
 from services.asset_results import compute
 from services.pypsa_service import PyPSAService
+from services.reports import network_chapters
 from services.results import solved_hours, stored_flow
 from services.results.losses import compute_losses_summary
 from services.solver import pf_stages
@@ -157,6 +158,23 @@ def test_an_assets_own_loading_is_of_the_hours_in_which_it_stands(staged):
     staged.meta[pf_stages.BY_PERIOD] = 0
     assert compute.br_loading(new).loc[2030].iloc[0] == 0.0
     assert compute.br_mean_loading(new) == pytest.approx(33.4 / 2, abs=0.02)
+
+
+def test_the_report_names_the_period_of_each_loading_and_the_one_left_out(staged):
+    install(staged, refused=2030)
+    chapter = network_chapters._load_flow(lf.get_loadflow_summary(source="ac_pf", limit=25))
+    assert [(row["name"], row["period"]) for row in chapter["top"]] == [("new", "2040"), ("old", "2040")]
+    assert chapter["without"] == "without 2030"
+    assert chapter["missing_evidence"][0].startswith("Period 2030 was not calculated: ")
+    assert network_chapters.disclosures({network_chapters.LOAD_FLOW: chapter}) == [
+        "Load flow: the figures are without 2030, which was not calculated."
+    ]
+    # the period is a label: it takes none of the chapter's figures
+    assert network_chapters.limit_facts(chapter)["top"] == chapter["top"]
+    install(staged)
+    whole = network_chapters._load_flow(lf.get_loadflow_summary(source="ac_pf", limit=25))
+    assert "without" not in whole and network_chapters.disclosures({network_chapters.LOAD_FLOW: whole}) == []
+    assert {row["name"]: row["period"] for row in whole["top"]} == {"old": "2030", "new": "2040"}
 
 
 def _voltage(n):

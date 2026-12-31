@@ -454,9 +454,16 @@ def _load_flow(read: dict | None) -> dict | None:
         },
         "top": [
             {k: r.get(k) for k in ("name", "max_loading_pct", "h_over_limit") if k in r}
+            # STAGED-AC-1: the period of a branch's highest loading, in words (a label, not a figure)
+            | ({"period": str(r["peak_period"])} if "peak_period" in r else {})
             for r in read.get("top") or []
             if isinstance(r, dict)
         ],
+        **(
+            {"without": periods["without"]}
+            if (periods := (read.get("ac_pf") or {}).get("periods")) and periods.get("without")
+            else {}
+        ),
         "missing_evidence": list(read.get("missing_evidence") or []),
         **(
             {"load_power_factor": assumed}
@@ -530,4 +537,7 @@ def disclosures(payload_by_id: dict[str, dict | None]) -> list[str]:
     if lf.get("source") != "ac_pf":
         return [LOADFLOW_PROXY]
     assumed = lf.get("load_power_factor")
-    return [f"Load flow: {assumed[0].lower()}{assumed[1:]}"] if assumed else []
+    out = [f"Load flow: {assumed[0].lower()}{assumed[1:]}"] if assumed else []
+    if lf.get("without"):
+        out.append(f"Load flow: the figures are {lf['without']}, which was not calculated.")
+    return out
