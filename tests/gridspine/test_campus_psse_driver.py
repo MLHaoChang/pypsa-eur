@@ -77,7 +77,7 @@ MASTER_SHA256 = {
     "TEST_HUB_p2030_h2/emt/network/shunts.csv": "a4ac00c367698ba2e29fb1ff614b3e2c1c124ac012ca0ae6a6f30548ff88f276",  # DC 50 PR-1
     "TEST_HUB_p2030_h2/model_assignment.csv": "52d16a2bd5aa265465378de0f12344c728ecabfe920abb4d0076074409fc00b6",
     "TEST_HUB_p2030_h0/model_assignment.csv": "52d16a2bd5aa265465378de0f12344c728ecabfe920abb4d0076074409fc00b6",
-    "TEST_HUB_p2030_h0/README.md": "713bd6f15955da5d1546877ec724e90c25caf7b28fc0aedb5dc7374e662dfad2",
+    "TEST_HUB_p2030_h0/README.md": "e4c23f72c3d70ac877c93480f979c75855e6cdc3dfcdd76250bddc87e95010bc",  # the unit trip tries every source: one line of the assumptions
     "TEST_HUB_p2030_h0/TEST_HUB_p2030_h0.dyr": "bcb922af747ce3d9831b314c6fb48ee390c71919ba3d5b3f206c28a89b5decd2",
     "TEST_HUB_p2030_h0/TEST_HUB_p2030_h0.raw": "86b2d3133bc332049baf4c5225a58c3b1ebf3cba31219f55b6703b9bd14f3d2f",
     "TEST_HUB_p2030_h0/emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",
@@ -108,7 +108,7 @@ MASTER_SHA256 = {
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.seq": "e92ca7eac5e470b7080a4995ed37f1231f96abc11251b62b84ddd7e164f057b0",
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
     "TEST_HUB_p2030_h0/psse_v35/manifest.json": "ed5af7060f07ebe173005295b931cbe17d158bd04d4d38e6bb3556ce06d98138",
-    "TEST_HUB_p2030_h2/README.md": "a72d32edc54bfc16add6cb54269dadbdb8ad757dada7e5e33ea3abb5820d4391",
+    "TEST_HUB_p2030_h2/README.md": "6eed5950beeb1e4a3e4b1282d6c8d081e857c9bbe03e504911333beb9357ab08",  # the same line
     "TEST_HUB_p2030_h2/TEST_HUB_p2030_h2.dyr": "bcb922af747ce3d9831b314c6fb48ee390c71919ba3d5b3f206c28a89b5decd2",
     "TEST_HUB_p2030_h2/TEST_HUB_p2030_h2.raw": "0ef76ab523c2cca01f59de8bf7ffb480444635952e81db9d89f8264369b6f373",
     "TEST_HUB_p2030_h2/emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",

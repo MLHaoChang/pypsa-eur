@@ -3193,6 +3193,7 @@ def every_trip(campus, hourly, iu, events, ctx, tie_open=frozenset()):
     added rows carry the event, the source and the loss, and no result."""
     import pandas as pd
 
+    refuse_built(campus)
     out = []
     for r in events.to_dict("records"):
         out.append(r)

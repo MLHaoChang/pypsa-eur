@@ -50,10 +50,15 @@ def test_an_hour_no_criterion_picks_still_fails_the_check(tmp_path, case):
     run = run_of(tmp_path / "run", [GOOD, GOOD, UNSEEN[case]], blocks)
     summary = D.island_frequency_campus(run)
     assert D.island_hours(run) == [(2030, 0)]  # the ranking's choice is unchanged
-    assert summary["failing_hours"] == [[2030, 2]]
+    # every hour fails the trip of the battery, the island's only grid former;
+    # hour 2 alone fails the event of its case as well
+    assert summary["failing_hours"] == [[2030, 0], [2030, 1], [2030, 2]]
     assert summary["hours_judged"] == summary["hours_total"] == 3
     rows = failing(pd.read_csv(run / D.FREQ_EVENTS_CSV))
-    assert set(rows["hour"]) == {2}
+    trips = rows[rows["event"] == "E3"]
+    assert set(trips["hour"]) == {0, 1, 2}
+    assert set(trips.loc[trips["hour"] < 2, "unit"]) == {"BESS1"}
+    assert set(rows.loc[rows["event"] != "E3", "hour"]) == {2}
     if case in ("E2", "E5"):
         assert case in set(rows["event"])
 
@@ -176,7 +181,8 @@ def test_the_same_failing_event_is_cut_once_and_each_hour_has_its_cuts(
         F, "_event_cuts", lambda c, r: ran.append((r["hour"], r["event"])) or real(c, r)
     )
     cuts = D.cuts_campus(run)
-    assert ran and {h for h, _ in ran} == {1}
+    # hour 0 fails the battery's trip only; hours 1 and 2 are alike and cut once
+    assert {h for h, _ in ran} == {0, 1} and {e for h, e in ran if h == 0} == {"E3"}
     one, two = (
         cuts[cuts["hour"] == h].drop(columns="hour").reset_index(drop=True)
         for h in (1, 2)
@@ -210,7 +216,8 @@ def test_hours_with_the_same_inputs_are_run_once_and_each_has_its_rows(
     ran = spy_hours(monkeypatch)
     summary = D.island_frequency_campus(run)
     assert ran == [(2030, 0), (2030, 1)]
-    assert summary["failing_hours"] == [[2030, 1], [2030, 2]]
+    # hour 0 fails the battery's trip; hours 1 and 2 fail the load step as well
+    assert summary["failing_hours"] == [[2030, 0], [2030, 1], [2030, 2]]
     assert summary["hours_judged"] == 3
     events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
     one, two = (
