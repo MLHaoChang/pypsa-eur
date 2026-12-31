@@ -16,26 +16,23 @@ function Pressable({ look, children, main, ...p }: ButtonProps & { look: string;
     if (p.disabled) e.preventDefault() // also keeps a submit button from sending its form
     else p.onClick()
   }
-  const button = (
-    <button
-      aria-controls={p.controls}
-      aria-describedby={p.disabled ? reasonId : undefined}
-      aria-disabled={p.disabled ? true : undefined}
-      aria-expanded={p.expanded}
-      aria-label={p.ariaLabel}
-      className={`${BASE} ${look}`}
-      data-main-button={main ? '' : undefined}
-      onClick={click}
-      type={p.type ?? 'button'}
-    >
-      {children}
-    </button>
-  )
-  if (!p.disabled) return button
   return (
-    <span className="inline-flex flex-col items-start gap-1">
-      {button}
-      <span className="text-ui-small text-ink-600" id={reasonId}>{p.disabled}</span>
+    // The same elements in both states: a new button would drop the keyboard focus.
+    <span className={p.disabled ? 'inline-flex flex-col items-start gap-1' : 'contents'}>
+      <button
+        aria-controls={p.controls}
+        aria-describedby={p.disabled ? reasonId : undefined}
+        aria-disabled={p.disabled ? true : undefined}
+        aria-expanded={p.expanded}
+        aria-label={p.ariaLabel}
+        className={`${BASE} ${look}`}
+        data-main-button={main ? '' : undefined}
+        onClick={click}
+        type={p.type ?? 'button'}
+      >
+        {children}
+      </button>
+      {p.disabled && <span className="text-ui-small text-ink-600" id={reasonId}>{p.disabled}</span>}
     </span>
   )
 }
