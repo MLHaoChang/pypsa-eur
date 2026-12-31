@@ -187,6 +187,25 @@ def test_an_undo_that_cannot_be_read_changes_nothing(client, saved, tmp_path):
     assert (_open(client), undo_service.depth()) == before
 
 
+def test_an_undo_keeps_its_step_when_a_study_starts_meanwhile(
+    client, saved, monkeypatch
+):
+    from fastapi import HTTPException
+
+    from services import undo_service
+
+    assert client.post("/api/projects/saved/activate").status_code == 200
+    undo_service.push((saved / "network.nc").read_bytes(), {})
+    before = undo_service.depth()
+
+    def refuses(**_):
+        raise HTTPException(409, "a study is running")
+
+    monkeypatch.setattr(PyPSAService, "reset_network", refuses)
+    assert client.post("/api/network/undo").status_code == 409
+    assert undo_service.depth() == before
+
+
 def test_true_and_false_with_missing_values_are_numbers(client, saved):
     n = pypsa.Network(saved / "network.nc")
     marks = pd.Series([True, None, False, True], index=n.snapshots, dtype=object)

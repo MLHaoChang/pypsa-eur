@@ -171,7 +171,7 @@ def apply_undo():
     with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as f:
         tmp = pathlib.Path(f.name)
         f.write(netcdf_bytes)
-    n = None
+    undone = False
     try:
         with PyPSAService.get_lock():
             # Undo is an in-place edit of the CURRENT project (not a project
@@ -201,6 +201,7 @@ def apply_undo():
             had = unit_size_entry.names(PyPSAService.get_network())
             n = PyPSAService.read_network_file(tmp)
             PyPSAService.reset_network(carry="same", network=n)  # same project, in place
+            undone = True
             PyPSAService.set_binding(prev_binding)
             # ★ P33b step 0 (D-5): under session routing `reset_network()`
             # published the re-imported ctx into the session's SCRATCH slot
@@ -224,7 +225,7 @@ def apply_undo():
             candidate_plan.rollback()
         if taken is not None:
             taken.rollback()
-        if n is None:  # nothing was undone yet
+        if not undone:
             keep_the_step()
         raise
     finally:

@@ -4664,6 +4664,14 @@ def _moved_since(ctx, mark: tuple[int, list]) -> bool:
     )
 
 
+def _changed_while_opening(name: str) -> HTTPException:
+    return HTTPException(409, {
+        "error_kind": "project_changed_while_opening",
+        "message": f"{name} changed while it was being opened, so it was not "
+                   "opened and the new changes are kept. Try again.",
+    })
+
+
 @router.get("/{name}", response_model=None)
 def load_project(
     name: str,
@@ -4804,8 +4812,14 @@ def load_project(
     fresh_mark = (_saved_network_revision(src), [])
     read_from = nc_path.stat().st_mtime_ns
     with PyPSAService.get_lock():
+        PyPSAService.refuse_if_study_running()
         n = PyPSAService.read_network_file(nc_path)
-        PyPSAService.reset_network(network=n)
+        try:
+            PyPSAService.reset_network(network=n)
+        except HTTPException:  # a study started during the read
+            if displaced is None or displaced is not PyPSAService.get_active_context():
+                raise
+            raise _changed_while_opening(project.name) from None
         undo_service.clear()
         dirty_state.clear()  # memory and disk now agree
         # Bind identity atomically with the swap — inside the SAME lock that
@@ -4961,11 +4975,7 @@ def load_project(
         ):
             with PyPSAService.get_lock():
                 PyPSAService.reset_network()
-            raise HTTPException(409, {
-                "error_kind": "project_changed_while_opening",
-                "message": f"{project.name} changed while it was being opened, so it was not "
-                           "opened and the new changes are kept. Try again.",
-            })
+            raise _changed_while_opening(project.name)
         # Under the project's own key only, as `_register_created_context` does.
         # After the refusals above: this replaces the project's resident entry.
         PyPSAService.rekey_context(ctx)
