@@ -185,3 +185,17 @@ def test_the_store_is_limited_by_number_and_by_memory(monkeypatch):
     monkeypatch.setattr(S, "MAX_BYTES", 1)
     store.put("8", n, store.before(n))
     assert list(store._kept) == ["7", "8"]
+
+
+@pytest.mark.parametrize("column", ["capital_cost", "inv_power_fom_share"])
+@pytest.mark.parametrize("sized", [False, True])
+def test_a_yearly_cost_counts_only_where_the_solve_chooses_the_size(
+    tmp_path, column, sized
+):
+    def key(value):
+        n = _site()
+        n.add("StorageUnit", "bess", bus="b", p_nom=1.0, p_nom_extendable=sized)
+        n.storage_units[column] = value
+        return S.key(n, SolverConfig(), tmp_path)
+
+    assert (key(0.1) != key(0.2)) == sized

@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 
 #: Cost columns a solve reads only where it may choose the size.
 FIXED_COSTS = ("capital_cost", "overnight_cost", "fom_cost")
+#: The yearly upkeep of an asset's parts, as a share of what they cost: part of `fom_cost`.
+FIXED_SHARE = "_fom_share"
 
 #: ``n.meta`` entries that only say when a solve ran and of what.
 SOLVE_STAMPS = (
@@ -56,7 +58,7 @@ def _own_columns(component) -> list[str]:
 
 
 def _without_fixed_costs(n):
-    """A copy with the costs of every row of a fixed size at 0."""
+    """A copy with the costs of every row of a fixed size left out."""
     from services.workflow_tools import _network_copy
 
     out = _network_copy(n)
@@ -67,9 +69,13 @@ def _without_fixed_costs(n):
         if flag is None:
             continue
         fixed = ~c.static[flag].astype(bool)
-        for col in FIXED_COSTS:
-            if col in c.static.columns:
+        for col in list(c.static.columns):
+            if col in FIXED_COSTS:
                 c.static.loc[fixed, col] = 0.0
+            elif col.endswith(FIXED_SHARE):
+                c.static.loc[fixed, col] = float("nan")
+                if c.static[col].isna().all():
+                    del c.static[col]
     return out
 
 

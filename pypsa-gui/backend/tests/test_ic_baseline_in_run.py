@@ -110,7 +110,7 @@ def test_an_error_that_names_a_limit_is_no_stop_at_one(fake_solve, condition):
     assert got.solves == 2 == len(lps)
     assert "baseline_island_rows_relaxed" in got.plan.flags
 
-    B._CACHE.clear()
+    B.clear_cache()
     statuses.extend([("error", condition), ("error", condition)])
     with pytest.raises(B.BaselineRefused) as err:
         run()
