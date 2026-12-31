@@ -42,7 +42,7 @@ In work: 4. Waiting in the queue: 27.
 
 ## CODEX-B (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 37.
+In work: 0. Waiting in the queue: 38.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -83,6 +83,7 @@ In work: 0. Waiting in the queue: 37.
 | CX-101-r1 | Guided 7: how reliable must it be? The goal, set once | 50 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-102-r1 | Guided 8a: what can fail: failures a year and repair time per kind, with source and range | 50 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-103-r1 | Guided 8b: when is it serviced, and what fails together | 50 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-116-r1 | A copied text stays a text | 31 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
@@ -1799,3 +1800,16 @@ In work: 0. Waiting in the queue: 35.
 - **Depends on:** nothing
 - **Tests and mutants:** each form in 1 once; the mixed column; a column of real dates only (accepted); the two number cases and "1.250" alone (still refused); the row number. Faults: "refusal only for the first cell", "a mixed column passes when the first 200 rows are alike".
 - **Reviewers outside Codex:** GK app, second pass 17, Security (short).
+
+### CX-116-r1: A copied text stays a text
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** this offer; private repository, `findings/OPEN.md`, entry CB1
+- **Accepted when:**
+  - each skipped character once before each of the four signs; ordinary tables copy byte for byte as today.
+- **Allowed files:** `pypsa-gui/frontend/src/utils/clipboardTsv.ts`, `pypsa-gui/frontend/src/utils/clipboardTsv.test.ts`, `doc/release-notes.d/codex-cx-116-copied-cells.md`
+- **Not allowed:** everything else.
+- **Branch and base:** `codex/cx-116-copied-cells` from `c0985aa59a13c614ed1c2207dd3ffd4695943fe7`
+- **Depends on:** nothing
+- **Tests and mutants:** the table above; negative numbers. Fault: "only the first skipped character is removed".
+- **Reviewers outside Codex:** GK app, second pass, Security.

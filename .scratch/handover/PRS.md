@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 31 December 2026, 19:24 UTC; don't edit by hand. 138 open, 17 old drafts. PR_SUBMITTED 102, IN_REVIEW 12, CHANGES_REQUESTED 12, AWAITING_CI 5, AWAITING_MERGE 4, APPROVED 3.
+Written by `tools/register.py` on 31 December 2026, 19:31 UTC; don't edit by hand. 139 open, 17 old drafts. PR_SUBMITTED 103, IN_REVIEW 12, CHANGES_REQUESTED 12, AWAITING_CI 5, AWAITING_MERGE 4, APPROVED 3.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -90,7 +90,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3663](https://github.com/MLHaoChang/pypsa-eur/pull/3663) | Library: a project states the region of its site (setting, routes, copies) | `claude/library-site-region` @95e601640e, base `claude/library-region-field` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3664](https://github.com/MLHaoChang/pypsa-eur/pull/3664) | GUI: Add UTC and time-weighted series views | `codex/cx-040-series-views` @0d2aac540f | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3665](https://github.com/MLHaoChang/pypsa-eur/pull/3665) | Feat(pypsa-gui): a reader of what was taken and one stored undo of a take (shape task 09) | `claude/taken-undo` @7aa66a9a0e | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3666](https://github.com/MLHaoChang/pypsa-eur/pull/3666) | Feat(pypsa-gui): list and search library shelves by organization | `codex/cx-052-library-shelves` @d39278f2ac | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3666](https://github.com/MLHaoChang/pypsa-eur/pull/3666) | Feat(pypsa-gui): list and search library shelves by organization | `codex/cx-052-library-shelves` @f285baf69f | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3667](https://github.com/MLHaoChang/pypsa-eur/pull/3667) | Planned stops of process units count in the plan (task 83, PR 1b) | `claude/process-stops-in-plan` @d9bcd2f25a | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3668](https://github.com/MLHaoChang/pypsa-eur/pull/3668) | fix(pypsa-gui): the change history shows the edits of the project you are working on | `claude/change-history-project` @15727a329c | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3669](https://github.com/MLHaoChang/pypsa-eur/pull/3669) | feat(gui): page frame with the step list, behind a switch that is off (order 14 slice 1a) | `claude/design-frame` @c920337bf4 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
@@ -143,7 +143,8 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3725](https://github.com/MLHaoChang/pypsa-eur/pull/3725) | Compare regional Library values without converting prices (draft) | `codex/cx-108-library-regions` @1ba92bf779, base `codex/cx-054-library-home` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3726](https://github.com/MLHaoChang/pypsa-eur/pull/3726) | Merge batch 92: comparing scenarios, project search, file names | `claude/batch-1228-178` @6e47cfb2d0 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3728](https://github.com/MLHaoChang/pypsa-eur/pull/3728) | Use one price path reader for years and periods (draft) | `codex/cx-109-price-path-reader` @a7667a6acd | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3729](https://github.com/MLHaoChang/pypsa-eur/pull/3729) | Read day-first load dates and refuse ambiguous input (draft) | `codex/cx-112-day-first-dates` @d18cddf063 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3729](https://github.com/MLHaoChang/pypsa-eur/pull/3729) | Read day-first load dates and refuse ambiguous input | `codex/cx-112-day-first-dates` @d18cddf063 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3730](https://github.com/MLHaoChang/pypsa-eur/pull/3730) | Expose authenticated Library shelf and project fit reads (draft) | `codex/cx-106-library-shelves-routes` @68b6a10468, base `codex/cx-052-library-shelves` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 

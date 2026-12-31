@@ -1,6 +1,6 @@
 # Who may change which file
 
-The tables are written by `tools/register.py` on 31 December 2026, 19:24 UTC. 3376 files are touched by more than one open pull request, 1099 of them code. All of them: `data/file-owners.tsv`.
+The tables are written by `tools/register.py` on 31 December 2026, 19:31 UTC. 3376 files are touched by more than one open pull request, 1099 of them code. All of them: `data/file-owners.tsv`.
 
 ## The rule
 
@@ -226,6 +226,7 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/frontend/src/test/fixtures/assetSchema.json` | 14 | #3301 | #3301 #3276 #3317 #3390 #3437 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3335 #3677 |
 | `gridspine/static/campus_taps.py` | 13 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3296 #3617 #3243 #3690 #3668 |
 | `gridspine/static/governor.py` | 13 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3296 #3617 #3243 #3690 #3668 |
+| `gridspine/templates/campus_assets.py` | 13 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3617 #3243 #3690 #3668 #3666 |
 | `gridspine/templates/data/campus_assets.yaml` | 13 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3617 #3243 #3231 #3690 #3668 |
 | `pypsa-gui/backend/harness/prompts/adequacy_guide.md` | 13 | #3497 | #3497 #3317 #3390 #3437 #3343 #3391 #3508 #3439 #3455 #3385 #3404 #3231 #3335 |
 | `pypsa-gui/backend/main.py` | 13 | #3608 | #3608 #3613 #3276 #3401 #3615 #3632 #3439 #3243 #3231 #3335 #3668 #3665 #3663 |
@@ -246,7 +247,6 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/frontend/src/layout/Sidebar.tsx` | 13 | #3276 | #3276 #3401 #3243 #3335 #3720 #3715 #3713 #3700 #3696 #3693 #3691 #3682 #3678 |
 | `pypsa-gui/frontend/src/pages/results/investment/businessCaseReport.ts` | 13 | #3560 | #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3385 #3404 #3231 #3335 #3620 |
 | `pypsa-gui/frontend/src/utils/projectActions.ts` | 13 | #3276 | #3276 #3390 #3437 #3243 #3720 #3715 #3713 #3700 #3696 #3693 #3691 #3682 #3678 |
-| `gridspine/templates/campus_assets.py` | 12 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3617 #3243 #3690 #3668 |
 | `pypsa-gui/backend/project_templates/eh_h2_hub_staged/eh_template.json` | 12 | #3301 | #3301 #3276 #3317 #3390 #3437 #3401 #3243 #3231 #3157 #3186 #3335 #3677 |
 | `pypsa-gui/backend/routers/io.py` | 12 | #3314 | #3314 #3328 #3331 #3276 #3455 #3243 #3385 #3404 #3231 #3335 #3694 #3650 |
 | `pypsa-gui/backend/services/adequacy/battery_relief.py` | 12 | #3301 | #3301 #3314 #3328 #3331 #3497 #3324 #3508 #3401 #3547 #3385 #3404 #3231 |

@@ -792,6 +792,15 @@
    "last_update": "2026-12-31T19:18Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
+  },
+  "31": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-116-r1 (A copied text stays a text) reserved for CODEX-B",
+   "last_update": "2026-12-31T19:30Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
   }
  },
  "prs": {
@@ -5137,6 +5146,35 @@
    "validation": "each form in 1 once; the mixed column; a column of real dates only (accepted); the two number cases and \"1.250\" alone (still refused); the row number. Faults: \"refusal only for the first cell\", \"a mixed column passes when the first 200 rows are alike\".",
    "reviewers": "GK app, second pass 17, Security (short).",
    "offer": "posted"
+  },
+  {
+   "id": "CX-116-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 31,
+   "part": "copied cells",
+   "title": "A copied text stays a text",
+   "branch": "codex/cx-116-copied-cells",
+   "files": [
+    "pypsa-gui/frontend/src/utils/clipboardTsv.ts",
+    "pypsa-gui/frontend/src/utils/clipboardTsv.test.ts",
+    "doc/release-notes.d/codex-cx-116-copied-cells.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T19:30Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "c0985aa59a13c614ed1c2207dd3ffd4695943fe7",
+   "specification": "this offer; private repository, `findings/OPEN.md`, entry CB1",
+   "acceptance": [
+    "each skipped character once before each of the four signs; ordinary tables copy byte for byte as today."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "the table above; negative numbers. Fault: \"only the first skipped character is removed\".",
+   "reviewers": "GK app, second pass, Security."
   }
  ]
 }

@@ -295,6 +295,7 @@ tests/gridspine/test_campus_study.py	14	#3606	#3606 #3604 #3224 #3256 #3272 #333
 docs/superpowers/plans/2026-10-05-one-investment-engine-two-faces.md	13	#3301	#3301 #3276 #3401 #3447 #3547 #3430 #3269 #3594 #3455 #3243 #3385 #3404 #3186
 gridspine/static/campus_taps.py	13	#3606	#3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3296 #3617 #3243 #3690 #3668
 gridspine/static/governor.py	13	#3606	#3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3296 #3617 #3243 #3690 #3668
+gridspine/templates/campus_assets.py	13	#3606	#3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3617 #3243 #3690 #3668 #3666
 gridspine/templates/data/campus_assets.yaml	13	#3606	#3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3617 #3243 #3231 #3690 #3668
 pypsa-gui/backend/harness/prompts/adequacy_guide.md	13	#3497	#3497 #3317 #3390 #3437 #3343 #3391 #3508 #3439 #3455 #3385 #3404 #3231 #3335
 pypsa-gui/backend/main.py	13	#3608	#3608 #3613 #3276 #3401 #3615 #3632 #3439 #3243 #3231 #3335 #3668 #3665 #3663
@@ -334,7 +335,6 @@ tests/gridspine/test_campus_built_limit.py	13	#3606	#3606 #3604 #3224 #3256 #327
 tests/gridspine/test_campus_milp.py	13	#3606	#3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3617 #3243 #3231 #3690 #3668
 tests/gridspine/test_campus_ratings.py	13	#3606	#3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3617 #3243 #3231 #3690 #3668
 tests/gridspine/test_dyr_wecc.py	13	#3606	#3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3617 #3243 #3231 #3690 #3668
-gridspine/templates/campus_assets.py	12	#3606	#3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3617 #3243 #3690 #3668
 pypsa-gui/backend/project_templates/eh_h2_hub_staged/eh_template.json	12	#3301	#3301 #3276 #3317 #3390 #3437 #3401 #3243 #3231 #3157 #3186 #3335 #3677
 pypsa-gui/backend/routers/io.py	12	#3314	#3314 #3328 #3331 #3276 #3455 #3243 #3385 #3404 #3231 #3335 #3694 #3650
 pypsa-gui/backend/services/adequacy/battery_relief.py	12	#3301	#3301 #3314 #3328 #3331 #3497 #3324 #3508 #3401 #3547 #3385 #3404 #3231

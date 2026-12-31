@@ -1,4 +1,9 @@
 pr	file
+#3730	doc/release-notes.d/codex-cx-106-library-shelves-routes.md
+#3730	pypsa-gui/backend/routers/library_shelves.py
+#3730	pypsa-gui/backend/services/library/project_fit.py
+#3730	pypsa-gui/backend/tests/test_library_project_fit.py
+#3730	pypsa-gui/backend/tests/test_library_shelves_routes.py
 #3729	doc/release-notes.d/codex-cx-112-day-first-dates.md
 #3729	pypsa-gui/backend/services/profile_gen/load_upload.py
 #3729	pypsa-gui/backend/services/study/packs.py
@@ -2405,6 +2410,7 @@ pr	file
 #3667	pypsa-gui/backend/tests/test_queued_solve_keeps_project_state.py
 #3667	pypsa-gui/tool-error-kinds.d/claude-process-stops-in-plan.json
 #3666	doc/release-notes.d/codex-cx-052-library-shelves.md
+#3666	gridspine/templates/campus_assets.py
 #3666	pypsa-gui/backend/services/library/shelves.py
 #3666	pypsa-gui/backend/tests/test_library_shelves.py
 #3665	.scratch/shapes-second-half/plan.md
