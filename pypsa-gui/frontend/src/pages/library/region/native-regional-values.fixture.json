@@ -1,0 +1,225 @@
+{
+  "sofc": {
+    "technology": "sofc",
+    "regions": [
+      {
+        "id": "eu",
+        "name": "Europe",
+        "currency": "EUR",
+        "pack_version": "2026-12-25"
+      }
+    ],
+    "rows": [
+      {
+        "key": "sofc.stack.overnight",
+        "label": "Solid-oxide fuel cell (SOFC, natural gas) stack overnight cost",
+        "values": [
+          {
+            "region": "eu",
+            "basis": "own",
+            "value": 801481.9,
+            "unit": "EUR/MW",
+            "money_year": 2025,
+            "projection_year": 2030,
+            "source": "Danish Energy Agency, Technology Data for Generation of Electricity and District Heating, sheet '11 SOFC-CHP', row 'Nominal investment (M\u20ac/MW)', 2030",
+            "source_year": 2026,
+            "low": 561037.2999999999,
+            "high": 1041926.5,
+            "why": null,
+            "assumed": true,
+            "source_technology": "SOFC",
+            "includes_grid_connection": "unknown",
+            "range_kind": "assumed"
+          }
+        ]
+      },
+      {
+        "key": "sofc.bop.overnight",
+        "label": "Solid-oxide fuel cell (SOFC, natural gas) balance of plant overnight cost",
+        "values": [
+          {
+            "region": "eu",
+            "basis": "own",
+            "value": 1870124.3,
+            "unit": "EUR/MW",
+            "money_year": 2025,
+            "projection_year": 2030,
+            "source": "Danish Energy Agency, Technology Data for Generation of Electricity and District Heating, sheet '11 SOFC-CHP', row 'Nominal investment (M\u20ac/MW)', 2030",
+            "source_year": 2026,
+            "low": 1309087.0,
+            "high": 2431161.6,
+            "why": null,
+            "assumed": true,
+            "source_technology": "SOFC",
+            "includes_grid_connection": "unknown",
+            "range_kind": "assumed"
+          }
+        ]
+      }
+    ]
+  },
+  "pemfc": {
+    "technology": "pemfc",
+    "regions": [
+      {
+        "id": "eu",
+        "name": "Europe",
+        "currency": "EUR",
+        "pack_version": "2026-12-25"
+      }
+    ],
+    "rows": [
+      {
+        "key": "pemfc.stack.overnight",
+        "label": "Low-temperature PEM fuel cell (hydrogen) stack overnight cost",
+        "values": [
+          {
+            "region": "eu",
+            "basis": "own",
+            "value": 440815.0,
+            "unit": "EUR/MW",
+            "money_year": 2025,
+            "projection_year": 2030,
+            "source": "Danish Energy Agency, Technology Data for Generation of Electricity and District Heating, sheet '12 LT-PEMFC CHP', row 'Nominal investment (M\u20ac/MW)', 2030",
+            "source_year": 2026,
+            "low": 308570.5,
+            "high": 573059.5,
+            "why": null,
+            "assumed": true,
+            "source_technology": "LT-PEMFC",
+            "includes_grid_connection": "unknown",
+            "range_kind": "assumed"
+          }
+        ]
+      },
+      {
+        "key": "pemfc.bop.overnight",
+        "label": "Low-temperature PEM fuel cell (hydrogen) balance of plant overnight cost",
+        "values": [
+          {
+            "region": "eu",
+            "basis": "own",
+            "value": 1028568.4000000001,
+            "unit": "EUR/MW",
+            "money_year": 2025,
+            "projection_year": 2030,
+            "source": "Danish Energy Agency, Technology Data for Generation of Electricity and District Heating, sheet '12 LT-PEMFC CHP', row 'Nominal investment (M\u20ac/MW)', 2030",
+            "source_year": 2026,
+            "low": 719997.8999999999,
+            "high": 1337138.9,
+            "why": null,
+            "assumed": true,
+            "source_technology": "LT-PEMFC",
+            "includes_grid_connection": "unknown",
+            "range_kind": "assumed"
+          }
+        ]
+      }
+    ]
+  },
+  "gas-genset": {
+    "technology": "gas-genset",
+    "regions": [
+      {
+        "id": "eu",
+        "name": "Europe",
+        "currency": "EUR",
+        "pack_version": "2026-12-25"
+      },
+      {
+        "id": "ca_federal",
+        "name": "Canada",
+        "currency": "CAD",
+        "pack_version": "2026-12-20+ca_federal"
+      },
+      {
+        "id": "uk",
+        "name": "United Kingdom",
+        "currency": "GBP",
+        "pack_version": "2026-12-20+uk"
+      },
+      {
+        "id": "us_federal",
+        "name": "United States",
+        "currency": "USD",
+        "pack_version": "2026-12-20+us_federal"
+      }
+    ],
+    "rows": [
+      {
+        "key": "gas-genset.investment.overnight",
+        "label": "Gas genset (gas engine plant) overnight cost",
+        "values": [
+          {
+            "region": "eu",
+            "basis": "own",
+            "value": 633170.7,
+            "unit": "EUR/MW",
+            "money_year": 2025,
+            "projection_year": 2030,
+            "source": "Danish Energy Agency, Technology Data for Generation of Electricity and District Heating, version 0017 (May 2025), sheet '51 Natural Gas Engine Plant', row 'Specific investment', 2030",
+            "source_year": 2025,
+            "low": 591760.8,
+            "high": 822854.7,
+            "why": null,
+            "assumed": false,
+            "source_technology": "gas engine plant",
+            "includes_grid_connection": "unknown",
+            "range_kind": "published"
+          },
+          {
+            "region": "ca_federal",
+            "basis": "own",
+            "value": 1563460.0,
+            "unit": "CAD/MW",
+            "money_year": 2025,
+            "projection_year": 2030,
+            "source": "cost_canada_cer_ef2026: Overnight Capital Cost, Natural Gas Simple Cycle, ON, CM, 2030",
+            "source_year": 2026,
+            "low": null,
+            "high": null,
+            "why": null,
+            "assumed": false,
+            "source_technology": "Natural Gas Simple Cycle",
+            "includes_grid_connection": false,
+            "range_kind": null
+          },
+          {
+            "region": "uk",
+            "basis": "own",
+            "value": 620000.0,
+            "unit": "GBP/MW",
+            "money_year": 2024,
+            "projection_year": 2030,
+            "source": "cost_uk_desnz_2025: 'Technical and Cost Assumptions' AR8+AR20 (Gas OCGT 300MW 30% Load Factor)",
+            "source_year": 2025,
+            "low": null,
+            "high": null,
+            "why": null,
+            "assumed": false,
+            "source_technology": "Gas OCGT 300MW 30% Load Factor",
+            "includes_grid_connection": false,
+            "range_kind": null
+          },
+          {
+            "region": "us_federal",
+            "basis": "own",
+            "value": 836000.0,
+            "unit": "USD/MW",
+            "money_year": 2023,
+            "projection_year": null,
+            "source": "cost_eia_reference_plants: Table 1-2, Case 4, Capital Cost ($/kW)",
+            "source_year": 2025,
+            "low": null,
+            "high": null,
+            "why": null,
+            "assumed": false,
+            "source_technology": "CTs - Simple Cycle, 1 x H-Class, 419 MW",
+            "includes_grid_connection": "unknown",
+            "range_kind": null
+          }
+        ]
+      }
+    ]
+  }
+}
