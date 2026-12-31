@@ -464,20 +464,6 @@
    "platform": "claude",
    "last_update": "2026-12-31T08:20Z"
   },
-  "93": {
-   "status": "ASSIGNED_WAITING",
-   "assigned": "t93",
-   "remaining": "everything, new files only",
-   "codex": "WAIT",
-   "why": "given to a session that has not started: no machine free",
-   "if_handed_on": "later candidate for Codex, by OFFER only",
-   "files": [
-    "pypsa-gui/backend/services/solver/planning_way.py",
-    "pypsa-gui/backend/tests/test_planning_way_matrix.py"
-   ],
-   "platform": "claude",
-   "last_update": "2026-12-31T08:20Z"
-  },
   "94": {
    "status": "ASSIGNED_WAITING",
    "assigned": "t85",
@@ -490,14 +476,14 @@
    "last_update": "2026-12-31T08:20Z"
   },
   "101": {
-   "status": "ASSIGNED_WAITING",
-   "assigned": "t93",
+   "status": "BLOCKED",
+   "assigned": "",
    "remaining": "part 1: new files; part 2 after the open PRs in flow_service.py",
    "codex": "WAIT",
-   "why": "given to the same session as 93, which has not started; its dependencies alone make it look free",
+   "why": "part 1 reads the table of 93 (CX-003); free to give out after it",
    "if_handed_on": "part 1: later candidate for Codex, by OFFER only",
-   "platform": "claude",
-   "last_update": "2026-12-31T08:20Z"
+   "platform": "none",
+   "last_update": "2026-12-31T08:42Z"
   },
   "102": {
    "status": "BLOCKED",
@@ -519,22 +505,22 @@
    "last_update": "2026-12-31T08:20Z"
   },
   "104": {
-   "status": "UNASSIGNED_READY",
-   "remaining": "everything, new files only",
-   "codex": "BY_OFFER",
-   "why": "free, new files only; starts only with an OFFER",
-   "if_handed_on": "later candidate for Codex",
-   "platform": "none",
-   "last_update": "2026-12-31T08:20Z"
-  },
-  "105": {
    "status": "RESERVED_CODEX",
-   "remaining": "part 1: new files; part 2 after 11 and 37",
+   "remaining": "everything, new files only",
    "codex": "ACKNOWLEDGE",
-   "why": "part 1 is reserved for Codex; start after the acknowledgement of exactly this assignment",
+   "why": "reserve: offered to Codex; starts when fewer than two Codex packages are in work",
    "if_handed_on": "-",
    "platform": "codex",
-   "last_update": "2026-12-31T08:20Z"
+   "last_update": "2026-12-31T08:42Z"
+  },
+  "105": {
+   "status": "IN_DEVELOPMENT",
+   "remaining": "part 1: new files; part 2 after 11 and 37",
+   "codex": "ACKNOWLEDGE",
+   "why": "part 1 acknowledged by Codex 08:35Z, in work",
+   "if_handed_on": "-",
+   "platform": "codex",
+   "last_update": "2026-12-31T08:42Z"
   },
   "106": {
    "status": "RESERVED_CODEX",
@@ -554,6 +540,15 @@
    "if_handed_on": "after the yes and its blockers",
    "platform": "none",
    "last_update": "2026-12-31T08:20Z"
+  },
+  "93": {
+   "status": "RESERVED_CODEX",
+   "remaining": "everything, new files only",
+   "codex": "ACKNOWLEDGE",
+   "why": "reserve: offered to Codex; starts when fewer than two Codex packages are in work",
+   "if_handed_on": "-",
+   "platform": "codex",
+   "last_update": "2026-12-31T08:42Z"
   }
  },
  "prs": {
@@ -1194,7 +1189,7 @@
    "task": 105,
    "part": "part 1",
    "title": "The scenario table, part 1",
-   "state": "RESERVED_CODEX",
+   "state": "IN_DEVELOPMENT",
    "branch": "codex/cx-001-scenario-table",
    "pr": null,
    "depends": [],
@@ -1203,7 +1198,8 @@
     "pypsa-gui/backend/tests/test_scenario_table.py",
     "doc/release-notes.d/codex-cx-001-scenario-table.md"
    ],
-   "last_update": "2026-12-31T08:20Z"
+   "last_update": "2026-12-31T08:42Z",
+   "acknowledged": "2026-12-31T08:35Z"
   },
   {
    "id": "CX-002-r1",
@@ -1221,6 +1217,42 @@
     "doc/release-notes.d/codex-cx-002-run-slots.md"
    ],
    "last_update": "2026-12-31T08:20Z"
+  },
+  {
+   "id": "CX-003-r1",
+   "platform": "codex",
+   "task": 93,
+   "part": "all",
+   "title": "The three ways to plan years in one place, with a test of every engine",
+   "state": "RESERVED_CODEX",
+   "branch": "codex/cx-003-planning-way",
+   "pr": null,
+   "depends": [],
+   "files": [
+    "pypsa-gui/backend/services/solver/planning_way.py",
+    "pypsa-gui/backend/tests/test_planning_way_matrix.py",
+    "doc/release-notes.d/codex-cx-003-planning-way.md"
+   ],
+   "last_update": "2026-12-31T08:42Z",
+   "start": "reserve: when fewer than two Codex packages are in work"
+  },
+  {
+   "id": "CX-004-r1",
+   "platform": "codex",
+   "task": 104,
+   "part": "all",
+   "title": "Measure a run's memory; side by side gives the same figures",
+   "state": "RESERVED_CODEX",
+   "branch": "codex/cx-004-run-memory",
+   "pr": null,
+   "depends": [],
+   "files": [
+    "pypsa-gui/backend/tests/test_side_by_side_same_figures.py",
+    "pypsa-gui/backend/smoke/memory_per_run.py",
+    ".scratch/integrated-tool-2026-12-31/research/memory-per-run.md"
+   ],
+   "last_update": "2026-12-31T08:42Z",
+   "start": "reserve: when fewer than two Codex packages are in work"
   }
  ]
 }

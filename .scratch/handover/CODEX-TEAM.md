@@ -41,6 +41,14 @@ One private issue: "GridSpine coordination | Codex and Claude" in the owner's pr
 
 The coordinator answers without the owner, unless it is about product, scope, cost or an open engineering question.
 
+## When the owner gives work to Codex, and when Claude pauses
+
+**The owner says it in a sentence to the coordinator** ("give the library charts to Codex"). The coordinator splits it into packages that share no file with other work, reserves them, writes the OFFERs, and tells the owner which parts can't be given away now and why. **The owner may also say it to Codex.** Then Codex posts STATUS with the wish and its proposal of files, and starts only after an OFFER, because only the register knows what is taken.
+
+**The reserve.** The coordinator keeps at least two packages offered beyond the two in work, marked "Start: reserve". Codex may acknowledge and start the next reserve package, in the order of their numbers, as soon as it has fewer than two packages in work (a package after its HANDOFF doesn't count until findings come back). It doesn't need to ask. So Codex goes on when Claude pauses, for example because its tokens are used up.
+
+**While Claude pauses, Codex still** builds the packages it holds and the reserve, answers findings, and hands over. **It doesn't** merge, give out tasks, or take anything that isn't offered. Finished PRs wait. When the reserve is empty too, Codex says so in the channel and stops; a takeover needs the owner's written word (`README.md`).
+
 ## Starting again without a memory
 
 A new Codex session needs nothing but GitHub:

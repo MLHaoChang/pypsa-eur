@@ -1,6 +1,6 @@
 # First packages for Codex
 
-Written by `tools/register.py` on 31 December 2026, 08:28 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
+Written by `tools/register.py` on 31 December 2026, 08:36 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
 
 **The first two packages are CX-001-r1 (task 105 part 1) and CX-002-r1 (task 106 part 1).** Both are reserved and start with Codex's ACK. The candidates below come later and only by an OFFER; being on this list is no permission. W1, W7 and W8 stay with Claude.
 
@@ -113,12 +113,14 @@ Written long ago, not looked after now. Bring each to a version that can be revi
 
 ### Reserved for Codex
 
+- **93** The three ways in one place, and a test of every engine with each: CX-003-r1; everything, new files only
+- **104** Measure a run's memory, and prove that side by side gives the same figures: CX-004-r1; everything, new files only
 - **105** The scenario table: what differs, filled once: CX-001-r1; part 1: new files; part 2 after 11 and 37
 - **106** As many at once as the machine holds, the rest waits: CX-002-r1; part 1: new file; part 2 after 104 and the open PRs in solve_queue.py; part 3 after 29, 30
 
 ### Free, start only by an OFFER
 
-- **104** Measure a run's memory, and prove that side by side gives the same figures: everything, new files only
+- none
 
 ### Continue from an existing branch, never write again
 
@@ -180,9 +182,7 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **87** Needs made from arrivals, calls and counts (`DEjDwVqP`)
 - **89** One default per parameter (`QD9oz9dA`)
 - **92** Sites in the United States (`UiSoSBt6`)
-- **93** The three ways in one place, and a test of every engine with each (`jyA22Skv`, not started)
 - **94** Measure the three ways on every site in stages (`g7cgycg6`)
-- **101** One check before a run: every engine in the one list (`jyA22Skv`, not started)
 
 ### Wait for work that is not live yet
 
@@ -260,6 +260,7 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **98** Load flow after a stage-by-stage plan: 26
 - **99** The integrated design plans in each of the three ways: 30, 97
 - **100** The result says how the years were planned, and no figure is missing: 93
+- **101** One check before a run: every engine in the one list: PR 1: -. PR 2: the open PRs in `flow_service.py` (27) and `routers/integrated_design.py` (13), so after waves 1 and 2
 - **102** An unusual value is confirmed before the run: 101
 - **107** Calculate all: one check, one confirmation, every scenario: 105, 106, 101, 102
 - **108** A scenario doesn't calculate again what its change can't reach: 28, 37, 107
@@ -288,7 +289,6 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - [#3256](https://github.com/MLHaoChang/pypsa-eur/pull/3256): built on #3224
 - [#3269](https://github.com/MLHaoChang/pypsa-eur/pull/3269): holds the withdrawn version 072d2cda of #3560
 - [#3272](https://github.com/MLHaoChang/pypsa-eur/pull/3272): built on #3256
-- [#3295](https://github.com/MLHaoChang/pypsa-eur/pull/3295): gets closed when its successor is open; its head contains a closed batch
 - [#3317](https://github.com/MLHaoChang/pypsa-eur/pull/3317): base of "loops judge every stage" (claude/loops-judge-every-stage)
 - [#3324](https://github.com/MLHaoChang/pypsa-eur/pull/3324): base of task 82
 - [#3336](https://github.com/MLHaoChang/pypsa-eur/pull/3336): built on #3272
