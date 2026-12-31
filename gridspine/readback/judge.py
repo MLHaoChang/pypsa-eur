@@ -974,7 +974,10 @@ def _means(case, check):
     pre = (case.t_event - case.pre_window, case.t_event, "pre-event mean")
     end = (float(t[-1]) - case.end_window, float(t[-1]), "end-of-record mean")
     windows = {
-        "reactive_current_rise": [pre, (case.t_event, case.t_clear, "mean over the fault")],
+        "reactive_current_rise": [
+            pre,
+            (case.t_event, case.t_clear, "mean over the fault"),
+        ],
         "active_power_recovery": [pre],
         "active_power_ramp": [pre],
         "rise_time": [pre],
@@ -1014,12 +1017,23 @@ def _connected_hold(case, profile):
     case's other checks, or of the profile where they have none (droop).
     """
     if case.kind in ("lvrt", "hvrt"):
-        points = profile["lvrt_curve" if case.kind == "lvrt" else "hvrt_curve"]["points"]
+        points = profile["lvrt_curve" if case.kind == "lvrt" else "hvrt_curve"][
+            "points"
+        ]
         lengths = [b[0] - a[0] for a, b in zip(points, points[1:]) if b[0] > a[0]]
     else:
-        step = profile.get("setpoint_step_response") if case.kind == "setpoint_step" else None
+        step = (
+            profile.get("setpoint_step_response")
+            if case.kind == "setpoint_step"
+            else None
+        )
         envs = [step] if step else [e for e in profile.values() if isinstance(e, dict)]
-        lengths = [e[k] for e in envs for k in ("rise_time_s", "settling_time_s", "time_s") if e.get(k, 0) > 0]
+        lengths = [
+            e[k]
+            for e in envs
+            for k in ("rise_time_s", "settling_time_s", "time_s")
+            if e.get(k, 0) > 0
+        ]
     return min(lengths) / 2 if lengths else None
 
 
@@ -1038,10 +1052,18 @@ def _gap_reason(case, profile, row, rows):
         curve = case.kind in ("lvrt", "hvrt")
         end = float(t[-1])
         if curve:
-            left = [r["at_s"] for r in rows if r["check"] == "voltage_within_curve" and r["status"] == FAIL]
+            left = [
+                r["at_s"]
+                for r in rows
+                if r["check"] == "voltage_within_curve" and r["status"] == FAIL
+            ]
             end = left[0] if left else end
         if check == "voltage_within_curve":
-            return _curve_hole(case, profile["lvrt_curve" if case.kind == "lvrt" else "hvrt_curve"], end)
+            return _curve_hole(
+                case,
+                profile["lvrt_curve" if case.kind == "lvrt" else "hvrt_curve"],
+                end,
+            )
         hold = _connected_hold(case, profile)
         if hold is None:
             return "no curve segment or time limit says how close the samples must be"
@@ -1052,12 +1074,17 @@ def _gap_reason(case, profile, row, rows):
         if status == FAIL:
             return ""
         env = profile["setpoint_step_response"]
-        return _hole(t, case.t_event, float(t[-1]), env["rise_time_s"] / 2)  # a peak counts to the end
+        return _hole(
+            t, case.t_event, float(t[-1]), env["rise_time_s"] / 2
+        )  # a peak counts to the end
     # a time (or the ramp read off the recovery time)
     if check in ("active_power_recovery", "active_power_ramp"):
         start, limit = case.t_clear, profile["active_power_recovery"]["time_s"]
     elif check == "reactive_current_rise":
-        start, limit = case.t_event, profile["reactive_current_injection"]["rise_time_s"]
+        start, limit = (
+            case.t_event,
+            profile["reactive_current_injection"]["rise_time_s"],
+        )
     else:
         start, limit = case.t_event, profile["setpoint_step_response"][f"{check}_s"]
     until = start + limit
@@ -1065,7 +1092,9 @@ def _gap_reason(case, profile, row, rows):
         until = min(until, case.t_clear)
     measured, at = row["measured"], row["at_s"]
     if measured is None or at is None:  # never reached, never settled
-        if check == "settling_time" or (check.startswith("active_power") and t[-1] >= until):
+        if check == "settling_time" or (
+            check.startswith("active_power") and t[-1] >= until
+        ):
             return ""  # the last samples show it
         return _hole(t, start, until, limit / 2)
     if status == PASS:
@@ -1079,7 +1108,11 @@ def _gap_reason(case, profile, row, rows):
     late = f"the time is known only to within the {front:g} s before the sample at {at:g} s"
     if check == "active_power_ramp":
         took = at - start
-        return late if front >= took or measured * took / (took - front) >= row["limit"] else ""
+        return (
+            late
+            if front >= took or measured * took / (took - front) >= row["limit"]
+            else ""
+        )
     return late if measured - front <= limit * (1 + 1e-9) else ""
 
 
