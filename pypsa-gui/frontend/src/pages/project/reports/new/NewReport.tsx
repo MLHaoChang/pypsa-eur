@@ -134,8 +134,10 @@ function NewReportForProject({ projectId, result, onOpen, onEdited, onReadEviden
   const titles = availableSections && Object.fromEntries(availableSections.map(section => [section.id, section.title]))
   const unusable = written ? (health.isPending ? text.modelCheck : health.data?.chat_ready === false || refusal?.model ? text.noModel : undefined) : undefined
   const statusError = status.error
-  const interrupted = !job.record && isReportError(statusError) && statusError.detail.error_kind === 'report_interrupted'
-  const cannotStart = writeReason ?? (starting ? text.starting : job.isRunning ? text.busy :
+  const interrupted = isReportError(statusError, 'report_interrupted')
+  const currentRecord = interrupted ? null : job.record
+  const running = currentRecord?.status === 'running'
+  const cannotStart = writeReason ?? (starting ? text.starting : running ? text.busy :
     status.isPending ? text.jobCheck : status.isError && !interrupted ? text.jobUnavailable :
     result === 'checking' ? text.checking : result === 'calculating' ? text.solving : result === 'missing' ? text.noResult :
     result === 'unknown' ? text.evidenceUnavailable : undefined)
@@ -232,15 +234,15 @@ function NewReportForProject({ projectId, result, onOpen, onEdited, onReadEviden
         {openHere && status.isError && !interrupted && <Button label={text.retry} onClick={() => { void status.refetch() }} />}
         {result === 'unknown' && onReadEvidence && <Button label={text.retry} onClick={onReadEvidence} />}
       </div>
-      {made && (!job.record || !job.isRunning) && (
+      {made && !running && (
         <div className="grid gap-2">
           <p role="status">{made.plainFallback ? text.fallback : text.made}</p>
           {made.plainFallback && <div>{made.modelProblem && <p>{made.modelProblem}</p>}<ModelSettings /></div>}
           <Button label={text.open} onClick={() => onOpen(made.id)} />
         </div>
       )}
-      {job.record && (!made || job.isRunning) && (
-        <ReportJob record={job.record} progress={job.progressPct} aborting={job.aborting || stopPending} states={states} titles={titles}
+      {currentRecord && (!made || running) && (
+        <ReportJob record={currentRecord} progress={job.progressPct} aborting={job.aborting || stopPending} states={states} titles={titles}
           onAbort={!writeReason ? () => { void stop() } : undefined}
           onOpen={onOpen} onRetry={!cannotStart ? () => openForm(true) : undefined} />
       )}
