@@ -1,1 +1,1 @@
-* Feat(pypsa-gui): Describe the hours behind a result and qualify goal verdicts based on previews.
+* Feat(pypsa-gui): Describe the hours behind a result and qualify goal verdicts based on previews. Include dates for cross-year coverage and recognise twelve consecutive whole months as full coverage.

@@ -18,6 +18,66 @@ suite('time actually calculated', () => {
     expect(verdictWord(false, result)).toBe('Missed')
   })
 
+  it('describes a week spanning New Year as a dated preview', () => {
+    const week = series('2030-12-28', 168)
+    const result = describe(week)
+    expect(result).toMatchObject({ kind: 'window', preview: true, calculatedHours: 168,
+      words: 'Preview: 1 week, 28 Dec 2030 to 3 Jan 2031 (168 of 8,760 hours)',
+      windows: [{ from: '2030-12-28T00:00:00.000Z', to: '2031-01-03T23:00:00.000Z' }] })
+    expect(verdictWord(true, result)).toBe('Reached in the preview')
+  })
+
+  it.each([
+    ['2030-04-01', 8760, '1 April 2030 to 31 March 2031', '8,760'],
+    ['2027-04-01', 8784, '1 April 2027 to 31 March 2028', '8,784'],
+  ])('counts twelve whole months from %s as full coverage', (start, hours, dates, count) => {
+    const result = describe(series(start, hours))
+    expect(result).toMatchObject({ kind: 'fullYear', preview: false, share: 1, yearHours: hours,
+      words: 'Twelve months, ' + dates + ' (' + count + ' hours)' })
+    expect(verdictWord(false, result)).toBe('Missed')
+    expect(describe(series(start, hours - 1)).preview).toBe(true)
+    expect(describe(series(start, hours + 1)).preview).toBe(true)
+  })
+
+  it('keeps a late start through 31 December in the preview', () => {
+    const result = describe(series('2030-01-02', 8736))
+    expect(result).toMatchObject({ kind: 'window', preview: true, calculatedHours: 8736,
+      windows: [{ from: '2030-01-02T00:00:00.000Z', to: '2030-12-31T23:00:00.000Z' }] })
+  })
+
+  it('describes a single interval crossing New Year using both dates', () => {
+    const stamps = ['2030-12-31T23:00:00']
+    expect(describe({ stamps, hours: [2], stepHours: [2] }).words)
+      .toBe('Preview: 2 hours, 31 Dec 2030 to 1 Jan 2031 (2 of 8,760 hours)')
+  })
+
+  it.each([[20, 0.3333, 2], [10, 0.1667, 1]])(
+    'joins rounded %i-minute steps into one window', (minutes, rounded, hours) => {
+      const tb = series('2030-06-01', 6, minutes / 60)
+      const result = describe({ ...tb, stepHours: Array(6).fill(rounded) })
+      expect(result.kind).toBe('window')
+      expect(result.calculatedHours).toBeCloseTo(hours, 3)
+    },
+  )
+
+  it.each([[20, 0.3333], [10, 0.1667]])(
+    'allows a rounded final %i-minute step at year end', (minutes, rounded) => {
+      const stamps = ['2030-01-01T00:00:00', '2030-12-31T23:' + (60 - minutes) + ':00']
+      const stepHours = [8760 - minutes / 60, rounded]
+      expect(describe({ stamps, hours: stepHours, stepHours })).toMatchObject({
+        kind: 'fullYear', preview: false, calculatedHours: 8760, share: 1,
+      })
+    },
+  )
+
+  it('keeps non-week windows separate and rejects overlap beyond one second', () => {
+    const stamps = ['2030-01-01T00:00:00', '2030-01-01T01:00:00', '2030-02-01T00:00:00']
+    const hours = [1, 1, 1]
+    expect(describe({ stamps, hours }).words).toBe('Preview: 2 sample windows (3 of 8,760 hours)')
+    expect(describe({ stamps, hours, stepHours: [1 - 2 / 3600, 1, 1] }).windows).toHaveLength(3)
+    expect(() => describe({ stamps, hours, stepHours: [1 + 2 / 3600, 1, 1] })).toThrow(/overlap/i)
+  })
+
   it('checks coverage of leap years, naming a day missing at the end or inside', () => {
     const leap = series('2028-01-01', 8784)
     expect(describe(leap).words).toBe('Full year 2028 (8,784 hours)')
@@ -91,9 +151,9 @@ suite('time actually calculated', () => {
       stepHours: lengths }).kind).toBe('fullYear')
   })
 
-  it('refuses invalid durations, overlapping intervals and an overrun at year end', () => {
+  it('refuses invalid durations, and overlapping intervals', () => {
     const tb = series('2030-12-31', 2, 12)
-    for (const stepHours of [[12], [0, 12], [13, 11], [12, 13], [12, Infinity]]) {
+    for (const stepHours of [[12], [0, 12], [13, 11], [12, Infinity]]) {
       expect(() => describe({ ...tb, stepHours })).toThrow(RangeError)
     }
   })
