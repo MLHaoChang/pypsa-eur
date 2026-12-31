@@ -6,12 +6,13 @@ The line shows which tool drives. It changes only after the owner has said so in
 
 <!-- generated: begin -->
 
-Read from GitHub on 31 December 2026, 07:56 UTC by `tools/handover.py`.
+Read from GitHub on 31 December 2026, 15:11 UTC by `tools/handover.py`.
 
-- **master:** `20b89ef806e219aab608e0b5f63d857996340b6e`
-- **Open pull requests:** 74, and 17 old drafts
-- **Batches open:** [#3624](https://github.com/MLHaoChang/pypsa-eur/pull/3624) Merge batch 87: reactive power limits, shared unit data, faster and steadier tests, and four more @16d6562bef
+- **master:** `11a351138116580265388b1fa4ebd81fef2e6556`
+- **Open pull requests:** 127, and 17 old drafts
+- **Batches open:** [#3687](https://github.com/MLHaoChang/pypsa-eur/pull/3687) Merge batch 89: a realistic example site per template @d4767d86f3; [#3686](https://github.com/MLHaoChang/pypsa-eur/pull/3686) Merge batch 88: hours weigh what they last, planned stops of units, clearer words @1235a84108
 - **Last landings on master:**
+  - 31 Dec 11:59Z [#3646](https://github.com/MLHaoChang/pypsa-eur/pull/3646) (11a3511381)
   - 31 Dec 07:06Z [#3599](https://github.com/MLHaoChang/pypsa-eur/pull/3599) (20b89ef806)
   - 31 Dec 03:52Z [#3596](https://github.com/MLHaoChang/pypsa-eur/pull/3596) (01dbd662b0)
   - 31 Dec 02:43Z [#3595](https://github.com/MLHaoChang/pypsa-eur/pull/3595) (afd1f0c6f1)
@@ -19,7 +20,6 @@ Read from GitHub on 31 December 2026, 07:56 UTC by `tools/handover.py`.
   - 30 Dec 23:18Z [#3590](https://github.com/MLHaoChang/pypsa-eur/pull/3590) (bea8550df8)
   - 30 Dec 23:13Z [#3589](https://github.com/MLHaoChang/pypsa-eur/pull/3589) (919ebc2c3f)
   - 30 Dec 19:32Z [#3584](https://github.com/MLHaoChang/pypsa-eur/pull/3584) (30abbcc6f0)
-  - 30 Dec 14:41Z [#3570](https://github.com/MLHaoChang/pypsa-eur/pull/3570) (1111b38964)
 
 <!-- generated: end -->
 
