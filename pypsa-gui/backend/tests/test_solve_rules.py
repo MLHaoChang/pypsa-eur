@@ -153,6 +153,7 @@ def test_no_merge_drops_a_rule():
         "constant_load_growth",
         "schedule_on_sized_link",
         "electric_by_bus",
+        "bus_named_like_a_load",
         "converter_period_weights",
         "build_years",
         "earlier_results_stay_whole",
