@@ -137,6 +137,28 @@ describe.each(Object.entries(themes(indexCss)))('index.css %s theme meets WCAG A
     }
   })
 
+  // The shared parts (ui/, frame/, views/) sit on the page or on their own tint.
+  it.each([
+    ['--color-chosen', '--color-bg'], ['--color-chosen', '--color-chosen-tint'],
+    ['--color-attention', '--color-bg'], ['--color-attention', '--color-attention-tint'],
+    ['--color-passed', '--color-bg'], ['--color-passed', '--color-passed-tint'],
+    ['--color-failed', '--color-bg'], ['--color-failed', '--color-failed-tint'],
+    ['--color-text', '--color-chosen-tint'], ['--color-text', '--color-plain-tint'],
+    ['--color-ink-700', '--color-plain-tint'], ['--color-ink-600', '--color-bg'],
+    ['--color-ink-600', '--color-panel'], ['--color-off', '--color-bg'], ['--color-on-accent', '--color-off'],
+  ])('shared part text %s on %s ≥ 4.5:1', (fg, bg) => {
+    expect(contrast(solid(t, fg), solid(t, bg))).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it.each([
+    ['--color-control', '--color-bg'], ['--color-control', '--color-panel'],
+    ['--color-ring', '--color-bg'], ['--color-ring', '--color-panel'], ['--color-ring', '--color-plain-tint'],
+    ['--color-ring', '--color-chosen-tint'], ['--color-ring', '--color-attention-tint'],
+    ['--color-chosen', '--color-plain-tint'],
+  ])('shared part outline %s on %s ≥ 3:1', (fg, bg) => {
+    expect(contrast(solid(t, fg), solid(t, bg))).toBeGreaterThanOrEqual(3)
+  })
+
   it('the focus ring is the solid --color-focus', () => {
     expect(t.get('--ring-accent')).toMatch(/var\(--color-focus\)/)
   })
