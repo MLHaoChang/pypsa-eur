@@ -7,7 +7,7 @@ Package B5 a of `../plan.md`, step 3 of its order. Builder track: **Reliability*
 
 ## What
 
-In this order, each its own PRs: issues 37, 02 (G3, G4), 04, 30 (points 7 to 9), 34, 49, 47, 51; reliability-network 01 to 03; the switch to the new connection and to the original hours. E4-54 (#3344), E4-56 (#3377) and E4-38 (#3368) are on master; E1-42 is there for lines in rings (#3367): check transformers and other lines.
+In this order, each its own PRs: issues 37, 02 (G3, G4), 04, 30 (points 7 to 9), 34, 49, 47, 51; E4-23 (outages of cables, lines and transformers inside a site, also for sites without must-stay-on loads; GK A2's GO of 31 December for step 1; after #3497, before reliability-network 02, which reuses its sampler); reliability-network 01 to 03; the switch to the new connection and to the original hours. E4-54 (#3344), E4-56 (#3377) and E4-38 (#3368) are on master; E1-42 is there for lines in rings (#3367): check transformers and other lines.
 
 ## Done when
 
@@ -15,7 +15,7 @@ The two hours without supply before and after agree with a run by hand; a longer
 
 ## Takes in
 
-issues 37 02 04 30 34 49 47 51
+E4-23; issues 37 02 04 30 34 49 47 51
 
 ## Functions (30, `../../one-template-2026-12-30/functions.tsv`)
 
