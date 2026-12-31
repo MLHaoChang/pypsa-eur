@@ -74,6 +74,8 @@ MAX_LOOP_DRAWS = 256_000
 
 #: Draws of a run that has a rare outage in every draw (``PlanDraws._sharpen``).
 RARE_RUN_DRAWS = 2_000
+#: With no more draws than this at the last look, nearly the same failed starts are too rare as in such a run.
+SHARP_DRAWS = 4 * RARE_RUN_DRAWS
 
 #: Draws times steps simulated at once, a draw's run-up included: 2,500 draws of a year. A step costs about the same for
 #: 250 draws as for 2,500, so small batches are slow; these take a few hundred MB.
@@ -230,6 +232,8 @@ class PlanDraws:
         self._sharp = False
         #: ``starts`` holds what the runs with more failed starts show; the same for every stage
         self.starts_ran = False
+        #: ``_sharpen_last``'s line, None before it ran
+        self.starts_last: list | None = None
         self._at = (0, 0.0, 0.0, None)
         self._hours = None  # every draw's hours short per period, at the last look
         self._started = self._told = time.monotonic()
@@ -343,6 +347,8 @@ class PlanDraws:
         self._starts_drawn(n)
         if self._decide(self.line_h) is None and self._decide(0.0) == "pass":
             self._sharpen()
+            if n >= self.limit > SHARP_DRAWS and self._decide(self.line_h) is None:
+                self._sharpen_last(n)
         self.verdict = self._with_joint(hours, self._decide(self.line_h))
         return self.verdict is not None
 
@@ -466,6 +472,16 @@ class PlanDraws:
         self.rare = ro.sharpened(
             stub, self.rare, self.inputs, self._run, areas=self.areas,
             passes=passes, draws=RARE_RUN_DRAWS, stop_event=self._stop)  # fmt: skip
+
+    def _sharpen_last(self, n: int) -> None:
+        """The last look's draws hold most failed starts often enough: only the kinds that are still too rare are made
+        more frequent once more, which the first time (``_sharpen``) shared the run with all the others."""
+        if not self.starts or self._run is None:
+            return
+        if self.starts_last is None:
+            before = self._run(self.inputs, self.areas, RARE_RUN_DRAWS)
+            self.starts_last = self._starts_line(before, self._run, n)
+        self._lower_starts(self.starts_last)
 
     def needed(self) -> int | None:
         """Draws that would decide the plan, or without a goal make its mean precise enough, if its mean and spread
@@ -630,10 +646,16 @@ class StageDraws:
         for stage in self.stages:
             # A line that one stage lowered is lower for the next too.
             stage.rare, stage.starts = self.plan.rare, self.plan.starts
-            stage.starts_ran = self.plan.starts_ran
+            stage.starts_ran, stage.starts_last = (
+                self.plan.starts_ran,
+                self.plan.starts_last,
+            )
             stage(hours)
             self.plan.rare, self.plan.starts = stage.rare, stage.starts
-            self.plan.starts_ran = stage.starts_ran
+            self.plan.starts_ran, self.plan.starts_last = (
+                stage.starts_ran,
+                stage.starts_last,
+            )
         words = [s.verdict for s in self.stages]
         self.verdict = (
             "miss" if "miss" in words else "pass" if set(words) == {"pass"} else None

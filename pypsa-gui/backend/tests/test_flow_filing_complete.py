@@ -307,8 +307,9 @@ def _run_defaults(flow: dict) -> list[str]:
 # the assumed failure data. No machine has a typed rate, so none lacks a basis.
 def _microgrid_run_defaults(generators, batteries):
     """The run inputs nobody chose, and one row per kind of machine with assumed failure data (ASSUMED-RANGE-1),
-    under its first machine's name."""
+    under its first machine's name; and that a diesel may fail to start, alone or with others (E4-40)."""
     return sorted(["assumed_run_mc_draws", "assumed_run_site_archetype",
+                   "assumed_run_shared_failures:Generator:diesel", "assumed_run_start_failure_rate:Generator:diesel",
                    *(f"assumed_run_outage_range:Generator:{g}" for g in generators),
                    *(f"assumed_run_outage_range:StorageUnit:{b}" for b in batteries)])
 
