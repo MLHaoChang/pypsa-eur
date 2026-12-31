@@ -803,6 +803,12 @@ def test_blanks_a_default_series_and_a_typed_line_are_no_difference(tmp_path):
     from services.shapes import branch
 
     n = eh_templates.BUILDERS["eh_microgrid"]()
+    # The template names an outage range for some rows; without the column, a blank one is what is added here.
+    n.generators.drop(
+        columns=["outage_range", "p_max_pu_includes_outages"],
+        errors="ignore",
+        inplace=True,
+    )
     before = branch.table(_source(n), tmp_path)
     n.generators["outage_range"] = ""
     n.generators["p_max_pu_includes_outages"] = 0.0

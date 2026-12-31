@@ -11,6 +11,8 @@ import dataclasses
 
 import pandas as pd
 
+from services import template_marker
+
 
 def number(value) -> float | None:
     """``value`` as a finite number, else None (a text, a flag, NaN, inf, a whole number too large for a float)."""
@@ -27,7 +29,7 @@ _FILES = {
     "island_config.json": "the settings for running without the grid",
     "island_cuts.json": "the cuts for running without the grid",
     "campus_electrical/campus_input.yaml": "the campus study's inputs",
-    "eh_template.json": "the template's record",
+    template_marker.MARKER_FILE: "the template's record",
     "grid_readiness_limits.json": "the grid limits",
     "adequacy_common_cause.json": "the common-cause outage groups",
     "adequacy_maintenance.json": "the planned maintenance",
