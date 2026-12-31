@@ -196,6 +196,31 @@ describe('new project report', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Make the report' }).hasAttribute('aria-disabled')).toBe(false))
   })
 
+  it('allows retry when a new job is interrupted after a previous report was made', async () => {
+    vi.mocked(api.createEvidenceOnlyReport).mockResolvedValue(
+      { report_id: 'earlier' } as Awaited<ReturnType<typeof api.createEvidenceOnlyReport>>,
+    )
+    const client = new QueryClient()
+    client.setQueryData(REPORT_JOB_KEY(project), null)
+    mount({}, client)
+    click('Make a report')
+    click('Make the report')
+    await screen.findByText('Report made')
+    vi.mocked(api.getGenerateStatus).mockResolvedValue(running)
+    await act(async () => { client.setQueryData(REPORT_JOB_KEY(project), running) })
+    await screen.findByText('Writing the report')
+    vi.mocked(api.getGenerateStatus).mockRejectedValue(new api.ReportsError({
+      error_kind: 'report_interrupted', message: 'The running report was interrupted.',
+    }, 409))
+    await act(async () => { await client.refetchQueries({ queryKey: REPORT_JOB_KEY(project) }) })
+    await screen.findByText('The running report was interrupted.')
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
+    click('Try again')
+    await screen.findByRole('dialog')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the report' }).hasAttribute('aria-disabled')).toBe(false))
+  })
+
   it('shows the failure reason and retry without an Open action', async () => {
     vi.mocked(api.getGenerateStatus).mockResolvedValue({ ...running, status: 'failed', error: 'Example writing failure' })
     mount()

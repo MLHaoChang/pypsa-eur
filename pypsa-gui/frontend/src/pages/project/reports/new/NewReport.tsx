@@ -134,7 +134,7 @@ function NewReportForProject({ projectId, result, onOpen, onEdited, onReadEviden
   const titles = availableSections && Object.fromEntries(availableSections.map(section => [section.id, section.title]))
   const unusable = written ? (health.isPending ? text.modelCheck : health.data?.chat_ready === false || refusal?.model ? text.noModel : undefined) : undefined
   const statusError = status.error
-  const interrupted = isReportError(statusError, 'report_interrupted')
+  const interrupted = isReportError(statusError) && statusError.detail.error_kind === 'report_interrupted'
   const currentRecord = interrupted ? null : job.record
   const running = currentRecord?.status === 'running'
   const cannotStart = writeReason ?? (starting ? text.starting : running ? text.busy :
@@ -223,7 +223,7 @@ function NewReportForProject({ projectId, result, onOpen, onEdited, onReadEviden
   const make = { label: refusal ? text.retry : text.submit, onClick: () => { void start() }, disabled: formBlocked }
   return (
     <div className="grid gap-3">
-      {openHere && interrupted && !made && (
+      {openHere && interrupted && (!made || job.isRunning) && (
         <div role="alert">
           <p>{statusError.detail.message}</p>
           <Button label={text.retry} disabled={cannotStart} onClick={() => openForm(true)} />
