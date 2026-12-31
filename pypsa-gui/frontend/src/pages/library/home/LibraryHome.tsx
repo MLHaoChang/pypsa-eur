@@ -24,10 +24,15 @@ export function LibraryHome({ onOpenShelf, search, targets, ...props }: LibraryH
   const [params, setParams] = useSearchParams()
   const urlText = params.get('q') ?? ''
   const [draft, setDraft] = useState(urlText)
-  const [onlyFits, setOnlyFits] = useState(false)
   const { project, viewOnly, parts: { Empty, Loading } } = props
   const text = urlText.trim()
-  const fits = !!project && !!search && onlyFits
+  const fits = !!project && !!search && params.get('fit') === '1'
+  const setOnlyFits = (value: boolean) => {
+    const next = new URLSearchParams(params)
+    if (value) next.set('fit', '1')
+    else next.delete('fit')
+    setParams(next, { replace: true })
+  }
   const shelves = useShelves(props.read, !text)
   const results = useQuery({
     queryKey: libraryKeys.search(text, project?.id ?? null, fits),
@@ -47,7 +52,7 @@ export function LibraryHome({ onOpenShelf, search, targets, ...props }: LibraryH
     if (draft === urlText) return
     const timer = window.setTimeout(commit, 300)
     return () => window.clearTimeout(timer)
-  })
+  }, [draft, urlText, params, setParams])
 
   const pending = text ? results.isPending : shelves.isPending
   const failed = text ? results.isError : shelves.isError
@@ -58,9 +63,11 @@ export function LibraryHome({ onOpenShelf, search, targets, ...props }: LibraryH
     <section className="mx-auto flex max-w-ui-page flex-col gap-ui-card p-ui-card">
       <Heading level={1} text={w.title} subtitle={w.subtitle} />
       {viewOnly && <Band kind="viewOnly" text={viewOnly} />}
-      <form className="flex flex-wrap items-start gap-ui-card" onSubmit={event => { event.preventDefault(); commit() }}>
-        <Field id="library-query" label={w.search} input={{ type: 'text', placeholder: w.searchHint }} value={draft} onChange={setDraft} />
-        <Button label={w.search} type="submit" onClick={commit} />
+      <form className="flex flex-wrap items-center gap-ui-card" onSubmit={event => { event.preventDefault(); commit() }}>
+        <div className="min-w-0 grow basis-ui-input">
+          <Field id="library-query" label={w.search} input={{ type: 'text', placeholder: w.searchHint }} value={draft} onChange={setDraft} />
+        </div>
+        <Button label={w.search} type="submit" onClick={() => {}} />
         <CheckBox label={w.fits} checked={fits} onChange={setOnlyFits}
           disabled={!project ? w.noProject : !search ? w.noFitSearch : undefined} />
       </form>

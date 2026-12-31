@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { useLayoutEffect, useRef, useState, type ComponentType } from 'react'
+import { useLayoutEffect, useRef, type ComponentType } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { BriefcaseBusiness, CircuitBoard, FileText, Waves } from 'lucide-react'
@@ -42,6 +42,10 @@ const figures = {
   life: (f: Figure) => /\b(?:life|lifetime)\b/i.test(f.label) || f.pack_key?.endsWith('.lifetime'),
 }
 
+function primaryFigure(entry: Entry) {
+  return entry.figures.find(figures.price) ?? (entry.shelf === 'equipment' ? undefined : entry.figures[0])
+}
+
 function valueOf(figure?: Figure) {
   return figure?.value == null ? w.unknown : [figure.value, figure.unit].filter(v => v !== '').join(' ')
 }
@@ -60,7 +64,7 @@ export function LibraryEntries({ rows, project, parts: { DataTable }, onCompare,
   const address = pathname + search
   const area = useRef<HTMLDivElement>(null)
   const compared = useLibraryStore(state => state.compared)
-  const focus = useLibraryStore(state => state.focus)
+  const restore = useRef(useLibraryStore.getState().focus)
   const open = (id: string) => {
     useLibraryStore.getState().remember(address, id)
     onOpenEntry(id)
@@ -68,28 +72,35 @@ export function LibraryEntries({ rows, project, parts: { DataTable }, onCompare,
 
   useLayoutEffect(() => {
     const root = area.current
+    const focus = restore.current
     if (!root || focus?.address !== address) return
     const mode = root.closest('[data-size]')?.getAttribute('data-size') === 'expert' ? 'expert' : 'guided'
     const cards = root.querySelectorAll<HTMLElement>(`[data-library-mode="${mode}"] [data-library-entry]`)
     const target = Array.from(cards).find(card => card.dataset.libraryEntry === focus.id)?.querySelector('button')
     if (target) {
       target.focus()
+      restore.current = null
       useLibraryStore.getState().clearFocus()
     }
-  }, [address, focus, rows])
+  }, [address, rows])
 
   const columns: readonly Column<LibraryRow>[] = [
     { id: 'name', label: w.columns.name, value: ({ entry }) => entry.name,
-      show: ({ entry }) => <span data-library-entry={entry.id}><TextLink label={entry.name} onClick={() => open(entry.id)} /></span> },
+      show: ({ entry, why }) => <div data-library-entry={entry.id}>
+        <TextLink label={entry.name} onClick={() => open(entry.id)} />
+        {entry.unreadable && <p>{w.unavailable}</p>}
+        {why?.map((reason, i) => <p key={i}>{reason}</p>)}
+      </div> },
     { id: 'kind', label: w.columns.kind, value: ({ entry }) => entry.kind },
     { id: 'voltage', label: w.columns.voltage, value: ({ entry }) => voltageOf(entry) },
     { id: 'size', label: w.columns.size, value: ({ entry }) => entry.size?.join(' ') ?? w.unknown },
-    { id: 'price', label: w.columns.price, value: ({ entry }) => valueOf(entry.figures.find(figures.price)) },
-    { id: 'price-year', label: w.columns.priceYear, value: ({ entry }) => entry.figures.find(figures.price)?.money_year ?? w.unknown },
+    { id: 'price', label: rows.every(({ entry }) => entry.shelf === 'equipment') ? w.columns.price : w.columns.value,
+      value: ({ entry }) => valueOf(primaryFigure(entry)) },
+    { id: 'price-year', label: w.columns.priceYear, value: ({ entry }) => primaryFigure(entry)?.money_year ?? w.unknown },
     { id: 'failure', label: w.columns.failure, value: ({ entry }) => valueOf(entry.figures.find(figures.failure)) },
     { id: 'life', label: w.columns.life, value: ({ entry }) => valueOf(entry.figures.find(figures.life)) },
-    { id: 'source', label: w.columns.source, value: ({ entry }) => entry.source ?? w.unknown },
-    { id: 'source-year', label: w.columns.sourceYear, value: ({ entry }) => entry.source_year ?? w.unknown },
+    { id: 'source', label: w.columns.source, value: ({ entry }) => primaryFigure(entry)?.source ?? entry.source ?? w.unknown },
+    { id: 'source-year', label: w.columns.sourceYear, value: ({ entry }) => primaryFigure(entry)?.source_year ?? entry.source_year ?? w.unknown },
     { id: 'mark', label: w.columns.mark, value: ({ entry }) => w.marks[entry.mark],
       show: ({ entry }) => <StatusWord {...markOf(entry)} /> },
     ...(project ? [{ id: 'fit', label: w.columns.fit, value: ({ entry }: LibraryRow) => w.fit[entryFit(entry, project)] }] : []),
@@ -103,7 +114,7 @@ export function LibraryEntries({ rows, project, parts: { DataTable }, onCompare,
       <div data-library-mode="guided" className="[[data-size=expert]_&]:hidden">
         <ChoiceCards label={w.entries} starts>
           {rows.map(({ entry, why }) => {
-            const figure = entry.figures.find(figures.price) ?? (entry.shelf === 'equipment' ? undefined : entry.figures[0])
+            const figure = primaryFigure(entry)
             const source = figure?.source ?? entry.source
             const year = figure?.source_year ?? entry.source_year
             const summary = [entry.kind, entry.voltages_kv.length && voltageOf(entry), entry.size?.join(' ')].filter(Boolean).join(' · ')
@@ -155,7 +166,7 @@ function filterValues(entry: Entry, filter: Filter, project?: LibraryProject): s
     case 'mark': return [entry.mark]
     case 'sourceYear': return entry.source_year == null ? [] : [String(entry.source_year)]
     case 'priceYear': {
-      const price = entry.figures.find(figures.price)
+      const price = primaryFigure(entry)
       return price?.money_year == null ? [] : [String(price.money_year)]
     }
   }
@@ -172,19 +183,29 @@ interface ShelfProps extends LibraryPageProps {
 }
 
 export function Shelf({ shelf, unit, onNavigate, ...props }: ShelfProps) {
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const from = safeReturnPath(params.get('from'))
-  const [selected, setSelected] = useState<Filters>({})
-  const [onlyFits, setOnlyFits] = useState(false)
+  const selected: Filters = Object.fromEntries(filters.map(filter => [filter, params.get(filter) ?? '']))
+  const onlyFits = params.get('fit') === '1'
+  const change = (key: string, value: string) => {
+    const next = new URLSearchParams(params)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace: true })
+  }
   const { project, viewOnly, parts: { Loading, Empty } } = props
   const read = useShelves(props.read)
   const title = w.sections[shelf].title
   const entries = read.data?.entries.filter(entry => entry.shelf === shelf &&
     (!unit || !from || canonicalKind(entry, project) === unit.kind)) ?? []
   const rows = entries.filter(entry => (!onlyFits || !project || entryFit(entry, project) !== 'no') &&
-    filters.every(filter => !selected[filter] || filterValues(entry, filter, project).includes(selected[filter]!)))
+    filters.every(filter => !selected[filter] || filterValues(entry, filter, project).includes(selected[filter] ?? '')))
     .map(entry => ({ entry }))
-  const clear = () => { setOnlyFits(false); setSelected({}) }
+  const clear = () => {
+    const next = new URLSearchParams(params)
+    for (const key of [...filters, 'fit']) next.delete(key)
+    setParams(next, { replace: true })
+  }
 
   return (
     <section className="mx-auto flex max-w-ui-page flex-col gap-ui-card p-ui-card">
@@ -204,10 +225,10 @@ export function Shelf({ shelf, unit, onNavigate, ...props }: ShelfProps) {
                   : filter === 'voltage' ? `${id} ${w.voltageUnit}` : id
                 return <SelectBox key={filter} label={w.columns[filter]} value={selected[filter] ?? ''}
                   options={[{ id: '', label: w.all }, ...values.map(id => ({ id, label: label(id) }))]}
-                  onChange={id => setSelected(current => ({ ...current, [filter]: id }))} />
+                  onChange={id => change(filter, id)} />
               })}
               <CheckBox label={w.fits} disabled={project ? undefined : w.noProject}
-                checked={!!project && onlyFits} onChange={setOnlyFits} />
+                checked={!!project && onlyFits} onChange={enabled => change('fit', enabled ? '1' : '')} />
             </div>
             {rows.length ? (
               <><p role="status">{w.shown(rows.length)}</p><LibraryEntries {...props} rows={rows} /></>
