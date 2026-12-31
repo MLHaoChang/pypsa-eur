@@ -1043,6 +1043,11 @@ COUNT_KINDS: dict[str, tuple[Callable, dict[str, Any]]] = {
 _COUNT_COMMON = {"timezone": None, "seed": None}
 
 
+#: a mean load below this (1 mW) is no load: dividing by it gives figures that
+#: cannot be stored
+_MIN_MEAN_MW = 1e-9
+
+
 def _count_series(kind: str, params: Mapping[str, Any], year: int):
     """A count kind's resolved inputs, hourly MW and peak inside each hour."""
     allowed = resolve_defaults(kind)
@@ -1103,8 +1108,11 @@ def _count_series(kind: str, params: Mapping[str, Any], year: int):
                        leave_late=out.waited, longest_wait_h=out.longest_wait_h)
     if not need.seeded and seed is None:
         p["seed"] = None   # no draw was made: nothing to record
-    # the mean, not the sum: it is what the series is divided by
-    if not float(out.hourly_mwh.mean()) > 0:
+    # the mean, not the sum: it is what the series is divided by, and so is the
+    # peak inside the hour, which must stay a number
+    mean = float(out.hourly_mwh.mean())
+    if not mean >= _MIN_MEAN_MW or not math.isfinite(
+            float(np.max(out.peak_mw)) / mean):
         raise InvalidArchetypeParamsError(f"{kind}: these counts take no energy")
     counted["notes"] = [*COUNT_NOTES, *counted.pop("notes", [])]
     return p, idx, out, counted
