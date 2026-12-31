@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Protocol
 
 if TYPE_CHECKING:
     import pypsa
-    from models.schemas import SolverConfigSchema
-    from services.solver_service import SolverConfig
+
+
+class _PlanningSettings(Protocol):
+    @property
+    def solve_strategy(self) -> str: ...
+
+    @property
+    def lf_aggregate_future(self) -> bool: ...
 
 
 class Way(StrEnum):
@@ -18,7 +24,7 @@ class Way(StrEnum):
     LOOK_AHEAD = "look_ahead"
 
 
-def way_of(config: SolverConfig | SolverConfigSchema) -> Way | None:
+def way_of(config: _PlanningSettings) -> Way | None:
     """Rolling divides the hours of one year and has no multi-year way."""
     if config.solve_strategy == "rolling":
         return None
@@ -118,7 +124,10 @@ MATRIX = {
             "The sizing loop cannot build this staged model. It also ignores stage-by-stage planning.",
         )
     ),
-    "linked_days": _full_only("linked sample days in the sizing loop"),
+    "linked_days": _row(
+        Cell("refuses", "Linked sample days in the sizing loop need a single stage."),
+        Cell("refuses", "Linked sample days need a single stage and a full solve."),
+    ),
     "reduced_year": _row(
         Cell("refuses", "Reducing the year in the sizing loop requires a single stage.")
     ),

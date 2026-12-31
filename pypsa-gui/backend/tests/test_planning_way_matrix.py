@@ -390,12 +390,17 @@ def test_other_gates(way):
     n = site()
     grid(n)
     cfg = config(way)
-    linked = sizing.refusals(config(way, lf_time_base="monthly_linked"))
-    assert not linked or "linked representative days" in linked[0]
-    matches("linked_days", way, "refuses" if linked else "works")
-    with pytest.raises(sizing.SizingLoopRefusal, match="one investment period"):
-        sizing.reduce_year(n, cfg)
-    matches("reduced_year", way, "refuses")
+    for row, settings in [
+        ("reduced_year", cfg),
+        ("linked_days", config(way, lf_time_base="monthly_linked")),
+    ]:
+        reasons = sizing.refusals(settings)
+        if reasons:
+            assert row == "linked_days" and "linked representative days" in reasons[0]
+        else:
+            with pytest.raises(sizing.SizingLoopRefusal, match="one investment period"):
+                sizing.reduce_year(n, settings)
+        matches(row, way, "refuses")
     with pytest.raises(engine.job.Refused, match="site in stages"):
         engine.refuse(n, engine.C.Goal(engine.C.CAPEX))
     matches("integrated_design", way, "refuses")
