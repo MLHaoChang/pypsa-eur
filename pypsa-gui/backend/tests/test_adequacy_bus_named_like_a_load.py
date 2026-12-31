@@ -117,6 +117,15 @@ def test_unserved_energy_by_bus_counts_the_electric_bus(names):
     assert report["target"]["system"]["achieved_ens_mwh"] == 10.0
 
 
+@pytest.mark.parametrize("names", CLASHES)
+def test_what_the_hours_leave_out_names_the_units_of_the_electric_bus_only(names):
+    from services.adequacy.range_text import not_counted
+
+    said = not_counted(_network(**names))
+    assert said == not_counted(_network())
+    assert "“u1” and “u2”" in said[0] and "h2 source" not in " ".join(said)
+
+
 def test_no_caller_asks_the_load_lookup_about_buses():
     asked = re.compile(r"electrical_columns\(\s*\w+,[^)]*\b(buses|ends|bp)\b")
     found = [
