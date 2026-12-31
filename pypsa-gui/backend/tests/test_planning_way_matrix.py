@@ -589,8 +589,11 @@ def test_grid_code_checks_the_same_saved_design_in_every_way(tmp_path):
         assert cards[way] == cards["together"], way
 
 
-def test_campus_and_short_circuit_take_only_design_inputs():
+@pytest.mark.parametrize("dated", [False, True])
+def test_campus_and_short_circuit_take_only_design_inputs(dated):
     from gridspine.drivers import campus_study
+    from gridspine.schema.contracts import ContractError
+    from gridspine.static.branch_years import at_period
     from gridspine.static.campus_sc import campus_fault_levels
     from tests.test_campus_electrical_service import hub_network
 
@@ -611,15 +614,24 @@ def test_campus_and_short_circuit_take_only_design_inputs():
     )
 
     hub = hub_network()
-    hub.set_investment_periods(YEARS)
+    if dated:
+        hub.set_investment_periods(YEARS)
+        hub.links.loc["grid_import", "build_year"] = YEARS[0]
     spec = campus_study.draft_campus(hub).spec
     campus_study.check_campus(spec)
     campus = campus_study.build_campus(spec)
+    assert bool(campus.branch_years) is dated
+    if dated:
+        with pytest.raises(ContractError, match="needs the period"):
+            campus_fault_levels(campus, installed=set())
+        campus = at_period(campus, YEARS[0])
     levels = campus_fault_levels(campus, installed=set())
     assert (levels.ikss_max_ka > 0).all()
     for way in WAYS:
         matches("campus", way, "not needed")
         matches("short_circuit", way, "not needed")
+        for row in ("campus", "short_circuit"):
+            assert "choose the period" in plan.MATRIX[row][way].message.lower()
 
 
 def test_complete_table():

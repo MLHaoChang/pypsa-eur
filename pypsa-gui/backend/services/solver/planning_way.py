@@ -96,6 +96,10 @@ _GRID = Cell(
 _CURRENT = Cell("works", "Outages are checked on each stage’s own grid.")
 _FLOW = Cell("refuses", "Load flow needs a project with one planning period.")
 _CHECK = Cell("not needed", "This check uses the design for each year.")
+_BRANCH_CHECK = Cell(
+    "not needed",
+    "Choose the period when transformers or cables have build years.",
+)
 
 
 # Separate rows where another setting, or the network itself, changes the answer.
@@ -199,9 +203,9 @@ MATRIX = {
         ),
     ),
     "reliability": _row(_CHECK),
-    "short_circuit": _row(_CHECK),
+    "short_circuit": _row(_BRANCH_CHECK),
     "grid_code": _row(_CHECK),
-    "campus": _row(_CHECK),
+    "campus": _row(_BRANCH_CHECK),
     "co2": _annual("the carbon dioxide limit"),
     "investment": _annual("the investment budget"),
 }
