@@ -32,3 +32,5 @@ New building goes to Codex through the coordinator.
 - 31 December 12:25Z: ...jcyBPvaQ closed (idle, all pushed; note `jcyBPvaQ.md`). #3628 @85417b32717dbf5ac2965e54b14199a59cb8822e waits for #3327, then joins it; it goes to the new library and money session.
 
 - 31 December 12:38Z: ...Kis2Nu95 closed (note `Kis2Nu95.md`). #3385 (newest work claude/gensets-fail-to-start-wip2 @9c5c111f541d9830b6005d1303d791d3cf8ebbe4) goes to session_01G7qCuivkC63sLKhvoffYqe; the two campus branches, E4-59 and E4-53 are planned for CODEX-A.
+
+- 31 December 21:15Z: ...UVN6b8zK closed (note `UVN6b8zK.md`; the last session on Fable). #3416 @d6bbdcc4e5f27b1e27a0a6d4cef405a1ee347cde: its long run was lost with the machine; CODEX-A repeats it (measurement only); then the coordinator gives the figures to session_01G7qCuivkC63sLKhvoffYqe for the PR text, Finance and second pass follow. #3317, #3390, #3335, #3437, #3343 wait for master and go to the same session.
