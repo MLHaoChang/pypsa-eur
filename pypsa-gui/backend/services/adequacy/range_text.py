@@ -376,11 +376,11 @@ def not_counted(
     from services.adequacy.bop import fuel_kind
     from services.adequacy.copt import _membership_walk, solved_capacity
     from services.adequacy.demand import demand_frame_for, loads_in_service
-    from services.adequacy.metrics import electrical_columns
+    from services.adequacy.metrics import electrical_buses, electrical_columns
     from services.solver.assumptions import _canonical_load_carrier_key
     from services.solver.process_uc import process_mask
 
-    electric = set(electrical_columns(n, list(n.buses.index)))
+    electric = set(electrical_buses(n, n.buses.index))
     side = electric if buses is None else electric & {str(b) for b in buses}
     gens, links = n.generators, n.links
     gas = [
