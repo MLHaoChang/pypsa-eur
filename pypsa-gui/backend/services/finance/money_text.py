@@ -111,7 +111,7 @@ def kept(row: dict, to_year: int | None = None) -> str:
     case's money year: the sentence on another currency names it."""
     to = f" to {to_year} money" if to_year is not None else ""
     if row["reason"] == "variable_cost":
-        why = f"recorded in {row['money_year']} money, and the case does not convert variable costs"
+        why = f"recorded in {row['money_year']} money, and the case does not convert this cost"
         return f"{asset(row['asset'])}, {item(row)}: {why}"
     why = (
         _KEPT.get(row["reason"])

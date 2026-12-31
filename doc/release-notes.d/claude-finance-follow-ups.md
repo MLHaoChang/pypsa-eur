@@ -6,6 +6,6 @@
 
 * Fix(pypsa-gui): The investment case names the purchase cost of a plant without an owner in the case's own money, as it would buy it. It named the recorded cost, in the money of the year it was recorded. Stored cases with such a plant show as out of date.
 
-* Fix(pypsa-gui): The investment case is refused, with the field to change, when an escalation rate is -100 % a year or less. It gave zero or negative amounts, or stopped with an error.
+* Fix(pypsa-gui): The investment case is refused, with the field to change, when an escalation rate is -100 % a year or less. It gave zero or negative amounts, or stopped with an error. A business case that builds on it is refused too, and stored cases with such a rate show as out of date.
 
 * Fix(pypsa-gui): The investment case writes very high rates out in full ("100,000,000 %" instead of "1e+08 %").

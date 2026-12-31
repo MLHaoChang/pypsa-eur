@@ -309,6 +309,16 @@ def test_a_first_and_a_later_stage_pay_the_same_real_price():
 
 
 @pytest.mark.parametrize(
+    "rate,refused", [(-1.0, True), (-1, True), (-2.5, True), (float("nan"), True), (-0.99, False), (0.0, False),
+                     (None, False), ("x", False)])  # fmt: skip
+@pytest.mark.parametrize("cls", ["capex", "opex"])
+def test_a_case_with_an_escalation_now_refused_reads_out_of_date(cls, rate, refused):
+    assert (
+        "escalation_limit" in case_rules(None, {"escalation": {cls: rate}})
+    ) is refused
+
+
+@pytest.mark.parametrize(
     "finance,moved",
     [
         (None, False),

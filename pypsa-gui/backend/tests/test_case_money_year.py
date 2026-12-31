@@ -355,7 +355,7 @@ def test_a_variable_cost_of_another_year_is_used_as_recorded_and_named(
     else:
         assert (
             text
-            == f"{asset}, variable cost: recorded in 2025 money, and the case does not convert variable costs"
+            == f"{asset}, variable cost: recorded in 2025 money, and the case does not convert this cost"
         )
 
 

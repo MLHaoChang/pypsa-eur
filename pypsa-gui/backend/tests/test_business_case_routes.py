@@ -614,6 +614,33 @@ def test_abort_mid_run_stores_nothing(
     assert session_state(client).get("business_case_report") is None
 
 
+def test_a_case_stored_before_the_escalation_limit_reads_out_of_date_and_gives_no_business_case(
+    client, install_network, monkeypatch
+):
+    """A case the app gave figures for at -100 % a year (the fake build skips the refusal)."""
+    from services.finance import investment_case_runner as icr
+
+    rules = icr.case_rules
+    monkeypatch.setattr(icr, "case_rules", lambda *a, **k: {
+        r: v for r, v in rules(*a, **k).items() if r != "escalation_limit"})  # fmt: skip
+    _fake_build(monkeypatch)
+    _solved(install_network)
+    fin = {**_s2_inputs(), "escalation": {**_s2_inputs()["escalation"], "opex": -1.0}}
+    assert _put_fin(client, fin).status_code == 200
+    assert client.post(IC_URL, json={}).status_code == 200
+    assert _poll(client)["status"] == "done"
+    assert _put(client, _bc()).status_code == 200
+    assert not client.get(IC_URL).json()["report"]["stale"]
+
+    monkeypatch.setattr(icr, "case_rules", rules)
+    report = client.get(IC_URL).json()["report"]
+    assert report["stale"] and "case_rules" in report["changed"]
+    r = client.post(BC_URL)
+    assert (
+        r.status_code == 409 and r.json()["detail"]["code"] == "investment_case_missing"
+    )
+
+
 def test_the_ic_case_is_the_ic_runs_own_case(client, install_network, monkeypatch):
     """BC1: the business case reads the investment case and never changes its report."""
     calls = _with_ic(client, install_network, monkeypatch)
