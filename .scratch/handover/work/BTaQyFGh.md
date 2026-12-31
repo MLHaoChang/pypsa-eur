@@ -1,7 +1,7 @@
 # GK app (9): gatekeeper for shared projects, the server and the chat
 
 - **Session:** session_01G7qCunYJvhGRMABTaQyFGh. Reviews plans and PRs and posts verdicts. Pushes no code, no branch of its own, no file reserved.
-- **State:** 31 December 2026, about 12:55Z. Nothing half read; backend tests for #3678 and #3650 are still running here. The second reviewer, GK app (2), is reported inactive.
+- **State:** 31 December 2026, about 14:15Z. Nothing half read. The second reviewer, GK app (2), is reported inactive.
 - **Unpublished work:** none. Confidential items are with the coordinator.
 
 ## Verdicts
@@ -10,13 +10,14 @@ All are comments on their PRs, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, 
 Open NOT OK, the asks are on the PR; only the fix needs reading:
 - **#3650** @2c487572d47fbb798d23b33056798f20c4275d02: units that the reader renames are skipped without a word
 - **#3659** @ed2f9275, two asks; **#3663** @44c028b3, three asks (head is now 95e60164, asks still open)
-- **#3671** @056cbd188e516855fe18f46a4b37b6dff7e6e7b5: one test of the project list
-- **#3672** @91b145f5, two asks; **#3186** @94447b33, one ask
-- **#3678** @2e4ac7927ac80033100a31690e5ebb8d56ccef33: one pinned test. **#3682** @a197b95c is read and right; its verdict waits until it holds the fix of #3678
+- **#3672** @91b145f5, two asks; **#3690** @9aae59b3a656469c9e4982e0ede99874834e7149, one ask (details with the builder)
 
-OK given on 31 December: #3447, #3598, #3600, #3602, #3612, #3614, #3618, #3619, #3628, #3629, #3633, #3634, #3638, #3640, #3642, #3643, #3644, #3648, #3651, #3652, #3654, #3657, #3658, #3660, #3662, #3664, #3666, #3668, #3669, #3674, #3675, #3679, #3683. The full head is in the verdict on each PR.
+OK given on 31 December: #3186, #3447, #3598, #3600, #3602, #3612, #3614, #3618, #3619, #3628, #3629, #3633, #3634, #3638, #3640, #3642, #3643, #3644, #3648, #3651, #3652, #3654, #3657, #3658, #3660, #3662, #3664, #3666, #3668, #3669, #3671, #3674, #3675, #3678, #3679, #3681, #3682, #3683, #3685, #3691. The full head is in the verdict on each PR.
 
-For the PR that first uses #3683: `canCalculate` and `summary` require `unplaced`; open items without a step that need a confirmation are counted.
+To check in later PRs:
+- the page that first uses #3683: `canCalculate` and `summary` require `unplaced`; open items without a step that need a confirmation are counted
+- the page that follows #3685: it sends `read_roles`; somebody whose role became fixed meanwhile does not hide the 409
+- after #3678: `in_file` also in `_save_unsaved_live_state` (snapshots.py) and the campus source in results.py
 
 ## Plans with a GO, PR still to come: check these points
 **Issue 78, time base** (session …oRFeUQT)
