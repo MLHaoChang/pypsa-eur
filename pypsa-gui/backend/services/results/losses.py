@@ -11,6 +11,7 @@ from __future__ import annotations
 import numpy as np
 
 from services.compare.support import _build_snapshot_weights
+from services.results import flow_periods
 
 VALIDITY_VERSION = "losses-validity/1"
 
@@ -71,7 +72,7 @@ def _component_summary(rows) -> dict:
     return out
 
 
-def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df, hours=None):
+def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df, hours=None, notes=None):
     """
     Transmission-loss summary: per-branch MWh and peak MW, and the share of
     served demand.
@@ -87,6 +88,9 @@ def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df, hours=No
 
     `hours` is the AC flow's `solved_hours.summary`. `result_df` gives no value for an hour without a solution, so
     neither the losses nor the demand count it; without any solved hour the totals are None.
+
+    `notes` is the AC flow's checked notes (`stored_flow.notes`). When the flow ran per investment period, `periods`
+    names the periods that the totals leave out because they were not calculated (STAGED-AC-1).
     """
     import math
     # Per-snapshot ENERGY weight = generators column × investment-period years.
@@ -209,7 +213,11 @@ def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df, hours=No
 
     # No hour with a solution: no total, rather than one of 0 MWh.
     nothing = hours is not None and not hours["solved"]
+    periods = {}
+    if source == "ac_pf" and has_ac_pf_snapshot and flow_periods.by_period(n):
+        periods = {"periods": {"not_calculated": flow_periods.missing(notes), "without": flow_periods.without(notes)}}
     return {
+        **periods,
         "enabled": bool(enabled),
         "total_mwh": None if nothing else float(total_mwh_safe),
         "peak_mw": None if nothing else float(peak_mw_safe),

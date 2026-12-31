@@ -1017,6 +1017,7 @@ def get_losses_summary(source: str = "lopf"):
     payload = compute_losses_summary(
         n, source, run.state.get("ac_pf_results") is not None, result_df=run.result_df,
         hours=solved_hours.summary(run.state, n.snapshots),
+        notes=stored_flow.notes(run.state.get("ac_pf_notes")),
     )
     return _not_solved() if payload is None else payload
 
