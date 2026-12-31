@@ -12,10 +12,14 @@ _YEAR_LAST = re.compile(
     r"^([0-9]{1,2})\s*([./-])\s*([0-9]{1,2})\s*\2\s*([0-9]{4}|[0-9]{2})(?=$|[Tt\s,])"
 )
 _YEAR_FIRST = re.compile(r"^[0-9]{4}(?![0-9])")
-_MONTH_NAME = re.compile(
-    r"\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
+_MONTH = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
     r"Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|"
-    r"Dec(?:ember)?)\b",
+    r"Dec(?:ember)?)"
+)
+_MONTH_NAME = re.compile(rf"\b{_MONTH}\b", re.IGNORECASE)
+_COMPACT_DATE = re.compile(
+    rf"^(?:[0-9]{{8}}|[0-9]{{1,2}}{_MONTH}[0-9]{{4}})(?=$|[Tt\s])",
     re.IGNORECASE,
 )
 _AMBIGUOUS = (
@@ -61,7 +65,7 @@ def read_times(values: Iterable[object], *, utc: bool = False) -> pd.DatetimeInd
             continue
         match = _YEAR_LAST.match(text)
         if not match:
-            if not _MONTH_NAME.search(text):
+            if not (_MONTH_NAME.search(text) or _COMPACT_DATE.match(text)):
                 raise TextTimeError(_AMBIGUOUS)
             continue
         year_last = True
