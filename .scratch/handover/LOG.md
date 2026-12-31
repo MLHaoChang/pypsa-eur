@@ -2,12 +2,13 @@
 
 New entries go on top. Times are UTC. The driver adds one line per landing and one line per day on what else happened.
 
-Work started or decided but not live is in `TASKS.md` and `PRS.md`. The titles are those of the pull requests.
+Work started or decided but not live is in `TASK-REGISTER.md` and `PRS.md`. The titles are those of the pull requests.
 
 ## 2026-12-31
 
-The plan for the whole new tool is written: 92 tasks. The clickable design went through a third round of readers, not ready yet. The library was reviewed value by value. The state of the work moved into Git (HANDOVER-1).
+The plan for the whole new tool is written: 92 tasks, and 20 more on the same day (ways to plan the years, one check before the run, many scenarios). The clickable design went through a third round of readers, not ready yet. The library was reviewed value by value. The state of the work moved into Git (HANDOVER-1).
 
+- **07:46 batch 86 (#3610) closed, not landed:** #3560 made the sensitivity analysis several times slower. Batch 87 (#3624) replaces it.
 - **07:06 batch 85 (#3599):** #3468 Say when a design rests on old frequency cuts, and offer a new search (E8-35); #3352 The size of the site's fuel tank as an input (FUEL-TANK-1); #3597 One plan for the new design and the calculation, 66 owner decisions
 - **03:52 batch 84 (#3596):** #3485 The battery more likely to be no help in a failure covers the planned use first …; #3583 The check before an integrated design names everything that is missing at once
 - **02:43 batch 83 (#3595):** #3593 Make the long-run lease test independent of machine speed; #3470 Reliability: the sizing loops and the tab's run count the feeders and the grid's …; #3484 Sizing loops draw the project's shared outages and maintenance windows; #3579 Weekly and monthly time steps weigh their real hours
