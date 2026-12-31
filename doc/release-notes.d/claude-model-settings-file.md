@@ -1,1 +1,1 @@
-* Fix(pypsa-gui): When the saved model settings are damaged, the model for memory reviews has to be chosen again; saving another setting no longer decides it.
+* Fix(pypsa-gui): When the saved model settings can't be read, Settings asks for the model for memory reviews again.
