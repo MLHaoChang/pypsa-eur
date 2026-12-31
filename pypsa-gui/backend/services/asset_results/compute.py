@@ -1380,7 +1380,8 @@ def _stands(ctx: Ctx):
 
     if ctx.source != "ac_pf" or not flow_periods.by_period(ctx.n):
         return None
-    return flow_periods.standing(ctx.n, ctx.component_class, ctx.sns)[ctx.name]
+    stands = flow_periods.standing(ctx.n, ctx.component_class, ctx.sns)
+    return stands[ctx.name] if ctx.name in stands else None
 
 
 def _hours_standing(ctx: Ctx) -> float:
