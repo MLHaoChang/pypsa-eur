@@ -64,8 +64,13 @@ def test_a_point_of_the_cost_and_reliability_curve_is_not_applied_to_a_network_w
     from services.pypsa_service import PyPSAService
 
     monkeypatch.setattr(front_runner, "front_edited_since", lambda record: False)
-    monkeypatch.setattr(PyPSAService, "get_network", staticmethod(lambda: _network(periods)))
-    record = {"status": "done", "result": {"points": [{"status": "ok", "point": {"capacities": {}}}]}}
+    monkeypatch.setattr(
+        PyPSAService, "get_network", staticmethod(lambda: _network(periods))
+    )
+    record = {
+        "status": "done",
+        "result": {"points": [{"status": "ok", "point": {"capacities": {}}}]},
+    }
     with pytest.raises(HTTPException) as refused:
         front_runner._apply_rows(record, 0, dirty_state.revision())
     assert refused.value.status_code == 422 and "multi-period" in refused.value.detail
