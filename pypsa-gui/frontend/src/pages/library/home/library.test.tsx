@@ -58,7 +58,7 @@ function mount({ initial = '/library', openProject = project, read = vi.fn().moc
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const user = userEvent.setup()
   const contexts = {
-    parts, read, project: openProject ?? undefined, onCompare, viewOnly: viewer ? 'Example viewer' : undefined,
+    scope: 'example', parts, read, project: openProject ?? undefined, onCompare, viewOnly: viewer ? 'Example viewer' : undefined,
   }
   function Pages() {
     const location = useLocation()
@@ -240,8 +240,30 @@ it('uses the shipped client and does not add a fit parameter to the search route
     expect(get).toHaveBeenNthCalledWith(2, '/library/shelves/search', {
       params: { q: 'a & b' }, signal, skipErrorToast: true,
     })
-    expect(libraryKeys.search('a', 'p', true)).not.toEqual(libraryKeys.search('a', 'p', false))
+    expect(libraryKeys.search('org-1', 'a', 'p', true)).not.toEqual(libraryKeys.search('org-1', 'a', 'p', false))
   } finally {
     get.mockRestore()
   }
+})
+
+it('isolates library reads and comparison selections between authenticated scopes', async () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const readFirst = vi.fn().mockResolvedValue(data)
+  const readSecond = vi.fn().mockResolvedValue({ ...data, entries: [makeEntry('private')] })
+  const { rerender } = render(<QueryClientProvider client={queryClient}><MemoryRouter>
+    <Shelf scope="example-1" parts={parts} read={readFirst} shelf="equipment"
+      onCompare={vi.fn()} onNavigate={vi.fn()} onOpenEntry={vi.fn()} />
+  </MemoryRouter></QueryClientProvider>)
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Compare Example first' }))
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Compare Example second' }))
+  expect(screen.getByRole('button', { name: 'Compare 2 entries' })).toBeTruthy()
+  rerender(<QueryClientProvider client={queryClient}><MemoryRouter>
+    <Shelf scope="example-2" parts={parts} read={readSecond} shelf="equipment"
+      onCompare={vi.fn()} onNavigate={vi.fn()} onOpenEntry={vi.fn()} />
+  </MemoryRouter></QueryClientProvider>)
+  expect(screen.queryByRole('button', { name: 'Compare 2 entries' })).toBeNull()
+  expect(screen.queryByRole('checkbox', { name: 'Compare Example first' })).toBeNull()
+  expect(await screen.findByRole('checkbox', { name: 'Compare Example private' })).toBeTruthy()
+  expect(readFirst).toHaveBeenCalledOnce()
+  expect(readSecond).toHaveBeenCalledOnce()
 })

@@ -29,26 +29,35 @@ export function safeReturnPath(path: string | null): string | null {
 }
 
 interface LibraryState {
+  scope: string | null
   compared: string[]
   focus: { address: string; id: string } | null
-  toggle: (id: string) => void
-  select: (visible: readonly string[], selection: readonly string[]) => void
-  remember: (address: string, id: string) => void
-  clearFocus: () => void
+  toggle: (scope: string, id: string) => void
+  select: (scope: string, visible: readonly string[], selection: readonly string[]) => void
+  remember: (scope: string, address: string, id: string) => void
+  clearFocus: (scope: string) => void
   clear: () => void
 }
 
-/** Session selections travel from results to an entry and back. The caller clears on workspace change. */
+const empty = { scope: null, compared: [], focus: null }
+
+/** Session selections travel from results to an entry and back within the same library scope. */
 export const useLibraryStore = create<LibraryState>(set => ({
-  compared: [],
-  focus: null,
-  toggle: id => set(({ compared }) => ({
-    compared: compared.includes(id) ? compared.filter(value => value !== id) : [...compared, id],
+  ...empty,
+  toggle: (scope, id) => set(state => {
+    const same = state.scope === scope
+    const compared = same ? state.compared : []
+    return { scope, focus: same ? state.focus : null,
+      compared: compared.includes(id) ? compared.filter(value => value !== id) : [...compared, id] }
+  }),
+  select: (scope, visible, selection) => set(state => {
+    const same = state.scope === scope
+    const retained = same ? state.compared.filter(id => !visible.includes(id)) : []
+    return { scope, focus: same ? state.focus : null, compared: [...new Set([...retained, ...selection])] }
+  }),
+  remember: (scope, address, id) => set(state => ({
+    scope, compared: state.scope === scope ? state.compared : [], focus: { address, id },
   })),
-  select: (visible, selection) => set(({ compared }) => ({
-    compared: [...new Set([...compared.filter(id => !visible.includes(id)), ...selection])],
-  })),
-  remember: (address, id) => set({ focus: { address, id } }),
-  clearFocus: () => set({ focus: null }),
-  clear: () => set({ compared: [], focus: null }),
+  clearFocus: scope => set(state => state.scope === scope ? { focus: null } : state),
+  clear: () => set(empty),
 }))

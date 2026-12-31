@@ -49,9 +49,9 @@ export interface Shelves {
 }
 
 export const libraryKeys = {
-  shelves: ['library', 'shelves'] as const,
-  search: (text: string, project: string | null, fits: boolean) =>
-    ['library', 'shelves', 'search', text, project, fits] as const,
+  shelves: (scope: string) => ['library', scope, 'shelves'] as const,
+  search: (scope: string, text: string, project: string | null, fits: boolean) =>
+    ['library', scope, 'shelves', 'search', text, project, fits] as const,
 }
 
 export const shelvesApi = {

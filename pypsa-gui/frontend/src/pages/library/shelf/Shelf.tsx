@@ -24,6 +24,8 @@ export interface LibraryParts {
 }
 
 export interface LibraryPageProps {
+  /** Caller-owned authenticated user and organization scope for cache and session selections. */
+  scope: string
   parts: LibraryParts
   project?: LibraryProject
   read?: (signal?: AbortSignal) => Promise<Shelves>
@@ -58,21 +60,24 @@ function voltageOf(entry: Entry) {
   return entry.voltages_kv.length ? `${entry.voltages_kv.join(' / ')} ${w.voltageUnit}` : w.unknown
 }
 
-export function LibraryEntries({ rows, project, parts: { DataTable }, onCompare, onOpenEntry }:
-  Pick<LibraryPageProps, 'project' | 'parts' | 'onCompare' | 'onOpenEntry'> & { rows: readonly LibraryRow[] }) {
+const noSelection: string[] = []
+
+export function LibraryEntries({ rows, scope, project, parts: { DataTable }, onCompare, onOpenEntry }:
+  Pick<LibraryPageProps, 'scope' | 'project' | 'parts' | 'onCompare' | 'onOpenEntry'> & { rows: readonly LibraryRow[] }) {
   const { pathname, search } = useLocation()
   const address = pathname + search
   const area = useRef<HTMLDivElement>(null)
-  const compared = useLibraryStore(state => state.compared)
-  const restore = useRef(useLibraryStore.getState().focus)
+  const compared = useLibraryStore(state => state.scope === scope ? state.compared : noSelection)
+  const store = useLibraryStore.getState()
+  const restore = useRef(store.scope === scope ? { scope, focus: store.focus } : null)
   const open = (id: string) => {
-    useLibraryStore.getState().remember(address, id)
+    useLibraryStore.getState().remember(scope, address, id)
     onOpenEntry(id)
   }
 
   useLayoutEffect(() => {
     const root = area.current
-    const focus = restore.current
+    const focus = restore.current?.scope === scope ? restore.current.focus : null
     if (!root || focus?.address !== address) return
     const mode = root.closest('[data-size]')?.getAttribute('data-size') === 'expert' ? 'expert' : 'guided'
     const cards = root.querySelectorAll<HTMLElement>(`[data-library-mode="${mode}"] [data-library-entry]`)
@@ -80,9 +85,9 @@ export function LibraryEntries({ rows, project, parts: { DataTable }, onCompare,
     if (target) {
       target.focus()
       restore.current = null
-      useLibraryStore.getState().clearFocus()
+      useLibraryStore.getState().clearFocus(scope)
     }
-  }, [address, rows])
+  }, [address, rows, scope])
 
   const columns: readonly Column<LibraryRow>[] = [
     { id: 'name', label: w.columns.name, value: ({ entry }) => entry.name,
@@ -132,7 +137,7 @@ export function LibraryEntries({ rows, project, parts: { DataTable }, onCompare,
                     {why?.map((reason, i) => <p key={i}>{reason}</p>)}
                   </div>
                   {onCompare && <CheckBox label={w.compareEntry(entry.name)} checked={compared.includes(entry.id)}
-                    onChange={() => useLibraryStore.getState().toggle(entry.id)} />}
+                    onChange={() => useLibraryStore.getState().toggle(scope, entry.id)} />}
                 </ChoiceCard>
               </div>
             )
@@ -143,7 +148,7 @@ export function LibraryEntries({ rows, project, parts: { DataTable }, onCompare,
         <DataTable label={w.entries} rows={rows} columns={columns} rowId={({ entry }) => entry.id}
           cap={rows.length} empty={{ text: w.noEntries }}
           select={onCompare ? { ids: compared.filter(id => visible.includes(id)), several: true,
-            onSelect: selection => useLibraryStore.getState().select(visible, selection) } : undefined} />
+            onSelect: selection => useLibraryStore.getState().select(scope, visible, selection) } : undefined} />
       </div>
     </div>
   )
@@ -172,8 +177,8 @@ function filterValues(entry: Entry, filter: Filter, project?: LibraryProject): s
   }
 }
 
-export function useShelves(read: LibraryPageProps['read'] = shelvesApi.read, enabled = true) {
-  return useQuery({ queryKey: libraryKeys.shelves, queryFn: ({ signal }) => read(signal), enabled })
+export function useShelves(scope: string, read: LibraryPageProps['read'] = shelvesApi.read, enabled = true) {
+  return useQuery({ queryKey: libraryKeys.shelves(scope), queryFn: ({ signal }) => read(signal), enabled })
 }
 
 interface ShelfProps extends LibraryPageProps {
@@ -194,7 +199,7 @@ export function Shelf({ shelf, unit, onNavigate, ...props }: ShelfProps) {
     setParams(next, { replace: true })
   }
   const { project, viewOnly, parts: { Loading, Empty } } = props
-  const read = useShelves(props.read)
+  const read = useShelves(props.scope, props.read)
   const title = w.sections[shelf].title
   const entries = read.data?.entries.filter(entry => entry.shelf === shelf &&
     (!unit || !from || canonicalKind(entry, project) === unit.kind)) ?? []

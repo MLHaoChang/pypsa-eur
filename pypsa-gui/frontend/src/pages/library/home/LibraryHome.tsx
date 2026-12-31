@@ -33,9 +33,9 @@ export function LibraryHome({ onOpenShelf, search, targets, ...props }: LibraryH
     else next.delete('fit')
     setParams(next, { replace: true })
   }
-  const shelves = useShelves(props.read, !text)
+  const shelves = useShelves(props.scope, props.read, !text)
   const results = useQuery({
-    queryKey: libraryKeys.search(text, project?.id ?? null, fits),
+    queryKey: libraryKeys.search(props.scope, text, project?.id ?? null, fits),
     queryFn: ({ signal }) => search ? search(text, fits, signal) : shelvesApi.search(text, signal),
     enabled: !!text,
   })
