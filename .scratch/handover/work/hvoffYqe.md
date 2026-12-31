@@ -1,33 +1,33 @@
-# hvoffYqe: builder, off-grid frequency and reserves
+# hvoffYqe: builder, off-grid frequency and reserves, and the engine changes of the closed sessions
 
-Session session_01G7qCuivkC63sLKhvoffYqe. State of 31 December 2026, 09:50 UTC.
+Session session_01G7qCuivkC63sLKhvoffYqe. State of 31 December 2026, 15:00 UTC.
 
 ## Tasks
 
 | Task | Branch | Head | PR |
 |---|---|---|---|
-| Issue 49: the off-grid plan keeps the frequency in range after a loss (current) | `claude/island-settled-frequency` | 9011d06ba29af61bd8f8583eb5f6de62b5e34121 | #3635 |
-| E8-36 + E4-44: ELCC of small assets | `claude/elcc-small-assets` | 9a4504ce3d0fa89e6f15dddf21187325fe7fdda6 | #3304 |
-| the same, one commit with tests only, kept apart so approvals stay | `claude/elcc-small-assets-wip` | 1e9d0fe51e4b1d7a788de686641acea31a4adee8 | goes into #3304 with its master merge |
+| Issue 49: the off-grid plan keeps the frequency in range after a loss | `claude/island-settled-frequency` | 37b8380f7795f959a44fe7b2d930fc486b723b54 | #3635, GK and UX renewed; second pass and Security asked |
+| Years of service of a campus's cables (one guard added for the merge lead) | `claude/campus-build-years` | 8f5de15e12f98b5e13002d7215b08f2042deeba4 | #3383, GK and UX renewed; second pass and Security asked |
+| A load named like a bus | `claude/bus-carrier-by-name` | eea40d941e22dc45e7f0b76854705bc593b94ca3 | #3301, all four asked |
+| E5-21: ageing on both sides | `claude/ageing-both-sides` | e0d3eabe04fe9598c9e782600500c58e46c9f831 | #3560, all asked |
+| Motors in the fault level | `claude/fault-motors` | 47a9c2ccbd2ba957b313322912072558b3d0e5af | #3238; its join with #3272, #3383, #3617 is local, not pushed yet |
+| Wording and missing tests after issue 49 | `claude/island-check-words` | fb0fd71f25c018ca28a6108f0b9659ee047f6aed | none yet; open it when #3635 is on master |
+| Issues 54 and 55, plan approved, no code | `claude/island-after-takeover` | 6366fe97b4 | after #3635 is on master |
+| E8-36 + E4-44: ELCC of small assets | `claude/elcc-small-assets` | 9a4504ce3d0fa89e6f15dddf21187325fe7fdda6 | #3304; tests on `-wip` @1e9d0fe51e |
 | E9-01 PR 3: static island checks at every hour | `claude/island-static-every-hour` | 24a0fbe78988199d04197d19c3ec056437de3dca | none; waits for #3216 on master |
 
 ## Done
 
-Merged: #3095 #3124 #3172 #3219 #3241 #3261 #3267 #3290 #3318 #3329 #3436 #3480 #3493.
-
-## Unpublished
-
-Only throwaway measuring scripts.
+Merged: #3095 #3124 #3172 #3219 #3241 #3261 #3267 #3290 #3318 #3329 #3436 #3480 #3493. Handed to the merge lead: #3600 with #3656, #3272.
 
 ## Next steps
 
-**Issue 49, #3635**: planned first in batch 89. On 021f1872: GK GridSpine OK, UX OK, Security not OK (a damaged campus file). 9011d06b fixes that; renewal asked of all three, second pass (18) still open. When all are in: `scripts/coord/premerge.sh 3635`, then "ready for batch <sha>" to the Merge lead. Push nothing else to it.
-
-**After it, one follow-up PR**: tests for the surviving mutants (listed in the PR text) and the other half of the mutants run, plus UX's five wording points (comment 8249719401). GK GridSpine suggests issue 54 next, plan first; the coordinator decides.
-
-**#3304**: no master merge until the Merge lead names the batch and the engine revision number (12 in the branch, 13 void, master was at 15). It lands after #3277. Seven conflicts: `copt.py`, `copt_endpoint.py`, `engine_revision.py`, `views_adequacy.py`, `FmeaTab.tsx`, `adequacy.tsx`, `fmea.ts`.
-
-**E9-01 PR 3**: after #3216, merge and use its `planning_hours.hour_ranges`; list every reader of the six result tables in the PR text.
+1. **#3238:** the joined tree needs the whole gridspine suite, then one push; GK GridSpine, Security and second pass read the join.
+2. **54 and 55:** plan with both gatekeepers' conditions in `.scratch/integrated-design/plans/54-55.md` on the branch. The coordinator wants the figures before and after for the owner before it lands. Then the first 500 ms after a loss, as an issue of its own.
+3. **#3385** (note `Kis2Nu95.md`): `claude/gensets-fail-to-start-wip2`. GK A2 answered the open questions on 31 December: fewer draws only for a case that was undecided at its last look; the error is split in advance, half for each pair of runs, and covers the joint allowance too, with a test over many seeds; shared failures may begin as in the long run if repair times are exponential; an entered start chance replaces the 1.88 % too. The text names what keeps the good end open, and the table names that change for the owner.
+4. Then #3448, #3273 (after #3269), #3231, #3276, #3497, #3508, #3430, #3547, #3401, #3473, #3404, #3170, E8-10, and last #3157.
+5. **#3304:** no master merge until the merge lead names the batch and the revision number. Seven conflicts: `copt.py`, `copt_endpoint.py`, `engine_revision.py`, `views_adequacy.py`, `FmeaTab.tsx`, `adequacy.tsx`, `fmea.ts`.
+6. **E9-01 PR 3:** use #3216's `planning_hours.hour_ranges`; list every reader of the six result tables in the PR text.
 
 ## GK GridSpine on issue 49 (by message, 31 December, 03:39 UTC)
 
@@ -36,25 +36,3 @@ Only throwaway measuring scripts.
 3. Loss of a charging battery: the batteries' power row as on master, plus a settled row with the running gensets. Only the settled row where there is no genset. If the solve time grows measurably, send the numbers first. Done; it does not grow.
 4. A campus run without the record of the plan's rule refuses its cuts and its recommended grid-forming settings. Done.
 5. Gensets of several units in hours already off the grid: an issue of its own. Done, issue 54 on the branch.
-
-
-
-## Measurements for issue 49
-
-HiGHS 1.16.1, solve and frequency check of the example. "Before" is master cf449f89f5, for the two fixed cases an older master. "After" is the branch before its last two master merges.
-
-| Case | Yearly cost, EUR, before and after | Failing hours |
-|---|---|---|
-| One year, own sizes | 3,642,289.09 both | 0, then 0 |
-| One year, 5 MW new battery, fixed | 3,357,586.69 both | 1, then 0 |
-| One year, 3 MW new battery, fixed | 3,981,800.03 both | 5, then 0 |
-| Staged | 38,462,235.94 both | 0, then 0 |
-
-- Staged example: solve 20.9 s before, 20.2 s after. NPV before tax 41,588,017, then 41,577,294 EUR.
-- Hour 134 of the integrated design's microgrid example (two new 1 MW batteries): failing hours 1, then 0; without the sharing between equal batteries 3, then 0. Running cost 4,410,726.94, then 4,411,058.85 EUR a year. The verdict stays "not decided", since some hours can't be judged.
-- The hour cases in `test_island_settled_rows.py` on master cf449f89f5: the export, charging-battery and several-unit cases fail, as they should.
-- Test groups on 5af22a8361: all near groups pass. Three tests failed there and were corrected in a7e5cfe83f and 102fa4affb; the PR text says why.
-
-## Only this session changes at the moment
-
-`services/solver/island.py`, `campus_island_cuts.py`, `campus_island_verdict.py`, `campus_island_tuning.py`, `services/solver/cut_origin.py` (the plan's rule), `tests/test_island_settled_rows.py`. The files of #3304 until it lands.
