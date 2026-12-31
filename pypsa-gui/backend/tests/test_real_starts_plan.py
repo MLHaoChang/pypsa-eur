@@ -469,7 +469,9 @@ def test_a_unit_of_several_modules_never_falls_back(reset_backend, ramp):
 def test_a_unit_of_several_modules_keeps_the_plan_that_was_found(
     reset_backend, monkeypatch, ramp, far
 ):
-    if far:  # every plan counts as stopped far from the best one, which started the fallback
+    if (
+        far
+    ):  # every plan counts as stopped far from the best one, which started the fallback
         monkeypatch.setattr(RS, "COMPARE_ABOVE", -1.0)
     n, (status, cond), _, lines = _run(_three_modules(ramp))
     rec = _record(n)
@@ -493,7 +495,11 @@ def test_a_unit_of_several_modules_without_a_plan_in_time_says_so(
 @pytest.mark.live_solve
 def test_without_real_starts_a_unit_of_several_modules_is_still_refused(reset_backend):
     _, (status, cond), _, _ = _run(_three_modules(False), process_uc=PU.RELAXED)
-    assert status == "error" and cond.startswith("linearised_modular_refused:") and "Link:hb" in cond
+    assert (
+        status == "error"
+        and cond.startswith("linearised_modular_refused:")
+        and "Link:hb" in cond
+    )
 
 
 # ── lines sized in a ring: the search compares plans with real starts only (GK A on #3416, ask 1) ──
@@ -523,22 +529,33 @@ def test_in_a_ring_a_plan_without_real_starts_does_not_win_over_one_with_them(
         PU, "options_for_next_trial", lambda *a, **k: limits.append(1) or plain(*a, **k)
     )
     n, (status, condition), _, lines = _run(n)
-    assert len(limits) >= 2  # ask 4: every solve of the search takes its limit from the time that is left
+    assert (
+        len(limits) >= 2
+    )  # ask 4: every solve of the search takes its limit from the time that is left
     rec = _record(n)
     assert (status, condition) == ("ok", "optimal"), lines[-5:]
     assert rec["process_uc_mode"] == "binary"
-    assert rec["plan_method"] in (RS.REAL, RS.RELAXED_SIZES) and rec.get("plan_why") is None
-    assert n.objective == pytest.approx(960.05, abs=0.01)  # 960.04 without real starts, the line smaller
+    assert (
+        rec["plan_method"] in (RS.REAL, RS.RELAXED_SIZES)
+        and rec.get("plan_why") is None
+    )
+    assert n.objective == pytest.approx(
+        960.05, abs=0.01
+    )  # 960.04 without real starts, the line smaller
     flow = n.links_t.p0["hb"]
     assert not flow.between(1e-3, 4.0 - 1e-3).any()  # off, or at its minimum load
-    assert n.lines.s_nom_opt["new"] == pytest.approx(3.0, abs=1e-3)  # built for the minimum load
+    assert n.lines.s_nom_opt["new"] == pytest.approx(
+        3.0, abs=1e-3
+    )  # built for the minimum load
 
 
 @pytest.mark.live_solve
 def test_in_a_ring_the_search_as_a_whole_falls_back_when_no_trial_has_real_starts(
     reset_backend,
 ):
-    n = _ring(_process_net(load=1.5, store=False))  # below the minimum product at any size of the line
+    n = _ring(
+        _process_net(load=1.5, store=False)
+    )  # below the minimum product at any size of the line
     n.remove("Generator", "__lost_NH3")
     n, (status, _), _, lines = _run(n)
     rec = _record(n)

@@ -100,7 +100,9 @@ def _checked(n, check: dict | None) -> tuple[str, list[str]]:
     """The check is stored with the project, so anything can stand in it: what can't be read counts as not checked."""
     try:
         state, words = _read_check(check)
-        " ".join(words).encode()  # half a surrogate pair can't be written into an answer
+        " ".join(
+            words
+        ).encode()  # half a surrogate pair can't be written into an answer
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
         return NOT_VERIFIED, [_NOT_CHECKED]
     return state, words

@@ -761,7 +761,9 @@ def test_a_plan_finished_with_the_starts_given_is_at_its_proven_bound(monkeypatc
     assert gap.relative == pytest.approx(0.0, abs=1e-6)
 
 
-def test_a_plan_finished_by_the_search_of_the_modules_is_at_its_proven_bound(monkeypatch):
+def test_a_plan_finished_by_the_search_of_the_modules_is_at_its_proven_bound(
+    monkeypatch,
+):
     from services.solver import real_starts
 
     searched = _searches(monkeypatch)

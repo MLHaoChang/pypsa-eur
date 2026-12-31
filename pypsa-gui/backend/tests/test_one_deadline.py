@@ -114,10 +114,16 @@ def test_each_solve_of_a_search_gets_what_the_run_has_left(monkeypatch):
         while run_deadline.left() > 0:
             limit = PU.options_for_next_trial(n, cfg, options)["time_limit"]
             assert limit <= max(PU._LEAST_S, run_deadline.left() / 2)
-            now[0] += 1.5 * limit  # a plan can take two on/off solves; here the second ends early
+            now[0] += (
+                1.5 * limit
+            )  # a plan can take two on/off solves; here the second ends early
             solves += 1
         assert solves > 16 and now[0] <= day + 2 * PU._LEAST_S
         # The user's own limit stays, and options without a limit stay as they are.
         own = SolverConfig(mip_time_limit_s=3600)
-        assert PU.options_for_next_trial(n, own, {"time_limit": 3600.0}) == {"time_limit": 3600.0}
-        assert PU.options_for_next_trial(n, cfg, {"mip_rel_gap": 1e-4}) == {"mip_rel_gap": 1e-4}
+        assert PU.options_for_next_trial(n, own, {"time_limit": 3600.0}) == {
+            "time_limit": 3600.0
+        }
+        assert PU.options_for_next_trial(n, cfg, {"mip_rel_gap": 1e-4}) == {
+            "mip_rel_gap": 1e-4
+        }
