@@ -1,4 +1,4 @@
-# UX reviewer, UX (68): state on 31 December 2026, 17:00 UTC
+# UX reviewer, UX (68): state on 31 December 2026, 17:10 UTC
 
 Session: session_01G7qCujqkKtcD8jjoJiBoJm. Role: judges words, layout and flow of plans and PRs. Pushes no code, only this note.
 
@@ -34,6 +34,7 @@ Every verdict is a comment on its PR: `UX OK @<sha>` or `UX NOT OK @<sha>`, endi
 - OK: #3696 @c3e94a5f83223b4ccb3871f864fb771fc051a77a (server code only)
 - OK: #3700 @0585175a87c6b444e9672226b85d6ba674b16a48 ("Search" in the header, spacing in Settings)
 - OK: #3702 @069889369eea3d1c9f00b6ca0d83686b909ff0b7; #3703 @bd499480577f668a9e21ecd1ed3ce3e9f88aafa3 (the additions to it)
+- OK: #3704 @dd0a1bac31954c9f08279038d2deb76d80f0f6f0; #3683 @3be15b9da3d2fb785c8abfb218d89b730a8cb1eb (four points for its first page); #3690 @e7182faba44ba40813276850f034a6a52666552a
 - OK: #3692 @2f13be3583dca37629304702ce0f1faba2f87c33 (one word point can wait)
 - OK: #3301 @eea40d941e22dc45e7f0b76854705bc593b94ca3; #3560 @e0d3eabe04fe9598c9e782600500c58e46c9f831 (not the texts of #3622, which it joins)
 - OK: #3296 @0098d7d6fd0457c177c811b03d6c3638434a4132
