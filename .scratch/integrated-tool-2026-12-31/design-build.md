@@ -153,3 +153,6 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 - Before "Use" is connected: points 1 to 4 of the second pass's comment on #3722 @168e13f6 (first: "Use" hands over unit, money year and quantity with the value).
 - UX, later: a visible line under the source, "Assumed value: the source does not give this figure."
 - GK app on #3722, before "Use" is connected: a slip in the start year (202 for 2025) gives 75 billion EUR/MW; own numbers need a sensible range of years and a way back.
+
+### Design review of the values by region (#3725), for the PR that connects it
+- "Assumed range" in words; equipment and grid connection once per region; no equipment line where the source gives only a code ("TR_132_33_20").
