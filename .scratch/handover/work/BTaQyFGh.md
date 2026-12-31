@@ -1,26 +1,27 @@
 # GK app (9): gatekeeper for shared projects, the server and the chat
 
 - **Session:** session_01G7qCunYJvhGRMABTaQyFGh. Reviews plans and PRs and posts verdicts. Pushes no code, no branch of its own, no file reserved.
-- **State:** 31 December 2026, about 08:30Z. Second reviewer for the same area: GK app (2), session …StW8CGd.
+- **State:** 31 December 2026, about 09:15Z. Queue empty, no review half read. The second reviewer, GK app (2), is reported inactive.
 - **Unpublished work:** none. Confidential items are with the coordinator.
 
 ## Verdicts
-All are comments on their PRs, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line "Session BTaQyFGh". No verdict waits to be posted. No NOT OK of mine is open.
+All are comments on their PRs, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line "Session BTaQyFGh". No verdict waits to be posted.
 
-Given on 31 December, all OK:
+Open NOT OK: **#3638** @f9b94b2f00f74bb222f09d9d44f2ed6eb1f76e1f, two small asks on the PR; only the fix commit needs reading (102 backend test files passed on that head).
+
+OK given on 31 December:
 
 | PR | Head |
 |---|---|
 | #3447 | 0782fc2b4e0ce3666db9c00662efffaa9784d663 |
 | #3598 | a657a9cfa96e1917a87242f7931a19d2d68fee69 |
 | #3600 | c1dc30277c3efd3dfe37e50220bbc47b4a0388da |
+| #3602 | 27a8644308c35ae3582f1fc689992d98e1d38cfa |
 | #3612 | 49052933f22505bd2f1962d7640471bf758d4ab8 |
 | #3614 | 6f2d5907184372cda40d63fa2fbb92782eea27cf |
 | #3618 | 68822175f6dc6f7b2097855d8d69fd2fb1c92392 |
 | #3619 | f1e66a1b077f72cc8af5cc108a980988888af076 |
-
-## Queue
-- **#3628** @f29bd74846aee090ca80a1862c475878387d6ec3, app side only: just begun, nothing found yet. Start with the three files merged by hand: `PlantResult.tsx`, `chapters.ts`, `InvestmentCaseView.tsx`.
+| #3628 (app side) | f29bd74846aee090ca80a1862c475878387d6ec3 |
 
 ## Plans with a GO, PR still to come: check these points
 **Issue 78, time base** (session …oRFeUQT)
@@ -52,7 +53,20 @@ Given on 31 December, all OK:
 7. the campus card in the chat says that the joint job follows
 8. readers say "preliminary"
 
-**#3579's follow-up** is #3602, reviewed by GK app (2).
+**ALT-08, fewer tool declarations per chat request** (session …TZxjhsx4), three PRs
+1. core of 63 tools is about 21,600 tokens; limit counted without the core, never filled up; target set from S1's numbers
+2. the set only grows within a conversation (a change makes system text and history uncached); measured over about ten turns
+3. open plan steps of a task always sent; MCP tools always sent or findable
+4. a call outside the offer loads the tool and asks for the call again; it counts towards the turn's limit, rebuilds the offer, never runs by itself
+5. set emptied when project, toolset or conversation changes; one switch turns the selection off
+6. live comparison with at least three runs per step, total tokens per step
+
+**Library region of a project, PR 2-0b** (session …ZdT9vfc)
+1. own small router with the steps of `put_grid_code`; one row in `project_contents.py`, all four operations
+2. Save As over another project leaves no old region; a snapshot from before the setting is tested
+3. unreadable file and unknown region are each named, never read as Europe
+4. template: region checked before anything is created; chat tools or a named exemption
+5. a test fails as soon as a calculation imports the module, so that the solve fingerprint is not forgotten
 
 ## Merges by hand that need a new look from me
 - #3238 with #3167 or #3212; #3167 with #3199, #3212, #3215 or a new head of #3124 (in `judge` both reasons must stay)
