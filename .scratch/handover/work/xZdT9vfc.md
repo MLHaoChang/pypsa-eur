@@ -1,13 +1,13 @@
 # Library builder — session_01G7qCummeaVkKLjxZdT9vfc
 
-State of 31 December 2026, 08:15 UTC. Tasks 76 (in work) and 77 (not started).
+State of 31 December 2026, 10:40 UTC. Tasks 76 (in work) and 77 (not started).
 
 ## Tasks and PRs
 | PR | Branch | Head | State |
 |---|---|---|---|
-| #3604 grid-code citations (G3, G4) | `claude/library-grid-code-citations` | `4f117016f166b7cae5432406e2a20c0b6b1706cb` | GridSpine GK OK on this head; CI was running; then second pass (SP20), `premerge.sh`, "ready for batch" |
+| #3604 grid-code citations (G3, G4) | `claude/library-grid-code-citations` | `5c980eb3be48e03f11727978d1c73ed0dfd70525` | second pass (SP20) asked one wording change, done in this head; SP20 and GridSpine asked to renew; then `premerge.sh`, "ready for batch" |
 | #3605 money labels (T4, M7) | `claude/library-money-labels` | `1010b0a4968e9e8116b48399751dc0bd3fb0d390` | UX OK on this head; Finance OK and GK A2 "nothing open" were on earlier heads, renewal asked; then SP20 |
-| #3627 region of a library value (step 2, part 2-0a) | `claude/library-region-field` | `be4ec76cc5f37dfba0ceb5814e16a55459ab9549` | review asked: GK A2, Finance (currency rule); then SP20 |
+| #3627 region of a library value (step 2, part 2-0a) | `claude/library-region-field` | `78ff4728cac8d7efacab33063d098ca515cee149` | review asked: GK A2, Finance (currency rule); words changed to the UX reviewer's; then SP20 |
 
 ## Done
 - Step 1 of task 76 (labels, citations, money years) is in #3604 and #3605.
@@ -29,7 +29,9 @@ Nothing in the repository's files: the three branches above hold all code. Worki
 ## Findings not on GitHub yet
 - technology-data v0.14.0, `inputs/prc_hicp_aind__custom_20097956_spreadsheet.xlsx`, row "European Economic Area": 2021 to 2025 = 2.9, 9.2, 6.4, 2.6, 2.5 %, so 2020 to 2025 money is a factor 1.2573, not the 1.2562 the plan uses (0.09 %). To settle in the three-values PR: derive the factor the pack rows really carry and name the difference to Finance and GK A2.
 - ECB staff projections December 2026 (cut-off 27 November 2026), opened: gas (TTF) 67.8 / 39.4 / 28.9 and wholesale power 135.3 / 87.3 / 76.6 EUR/MWh, ETS1 86.6 / 89.6 / 92.9 EUR/t for 2027 / 2028 / 2029, nominal; inflation 3.1, 3.1, 2.3, 2.0 % for 2026 to 2029. The page does not state the gas heating value; x 1.11 to the lower heating value is my assumption. ECB site terms: free use, accurate, ECB cited.
-- The TYNDP 2026 fuel and CO2 workbook I opened holds no power price: the TYNDP power path that LIBRARY-OUTLOOK-4 needs is still to be found and opened.
+- TYNDP power price, opened: `NT+_KPI_Dashboard.xlsx`, sheet DE, Electricity "Load-Weighted Average", column "Weighted WS": 62.48 / 58.99 / 121.67 / 78.15 EUR/MWh for 2030 / 2035 / 2040 / 2050 (money year not on the sheet; 2024 taken from the fuel workbook, assumed). Middle with the Danish path in 2025 money: 72.2 (2030), 65.2 (2035), 2040 = 95.9 with the TYNDP point or 67.2 without it, 71.1 (2050). Sent to the coordinator with the recommendation "default without the 2040 point, the point in the high case"; the owner decides.
+- Plans sent, no code before GO: PR 2-0b, the project's "Site region" (GK A2 pending; UX reviewer OK with changes: select under the site's coordinates in "Project & site", words read from each value's stamp, a currency sentence, a warning that names the values and can end); price outlook in four PRs (data files per publisher and the joining rule; CO2 with one source for solve and case; gas; power), with Finance (two questions) and GK A2.
+- Open with the coordinator: the order of LIBRARY-FALLBACK-1 (own, worldwide, European); the pack knows only "own, else European" today.
 - The coordinator's `matrix.tsv` has prose cells (several values per cell): regional values need a structured file made row by row, each value read again at its source; cells marked as held privately are to be listed to the coordinator, not filled.
 - `open-changes.md` PRs (#3295, #3314, #3328, #3331, #3385, #3404, #3473, #3497) touch none of `defaults_pack/`, `adequacy/redundancy.py`, `adequacy/dc_backup.py`, `asset_schema/provenance.py` (checked by file list on 31 December); #3224 touches the pack README and `pack_hashes.json`.
 
