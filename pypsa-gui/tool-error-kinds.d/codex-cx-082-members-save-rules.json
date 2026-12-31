@@ -1,0 +1,3 @@
+{"kinds": {
+  "members_changed": {"surface": "inline", "why": "The people or roles changed after the project member list was read. The members route returns the current list so the user can review it before saving again. No assistant tool changes membership."}
+}}

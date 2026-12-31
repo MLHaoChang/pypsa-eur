@@ -156,6 +156,7 @@ export function esc(text) { return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }
 
 // The allowed shortfall is stored once and changed in the goal of the integrated design (#3495). Guided's section 8 and
 // Expert's Solver settings show it as text, with a link there.
+const GOAL_CHECK_MS = 90000
 export const GOAL_LINE = { Guided: 'hub-goal-lole-shared', Expert: 'solver-goal-lole-shared' }
 
 /** Expert's Solver settings with the reliability goal in view. */
@@ -190,9 +191,13 @@ export async function saveGoal(ctx, mode, hours) {
   await row.getByRole('checkbox').check()
   await row.getByRole('spinbutton').fill(hours)
   const card = page.locator('#integrated-goal-card')
-  const stored = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/simulation/solver_config', { timeout: 30000 })
-  await card.getByRole('button', { name: 'Save goal', exact: true }).click()
-  assert((await stored).ok(), 'Save goal did not store the goal')
+  // The button stays disabled while the card checks the typed value against the project; on a large site (the staged
+  // concentrator) that takes longer than a click waits. Both waits start together, so neither is left unanswered.
+  const [stored] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/simulation/solver_config', { timeout: GOAL_CHECK_MS + 30000 }),
+    card.getByRole('button', { name: 'Save goal', exact: true }).click({ timeout: GOAL_CHECK_MS }),
+  ])
+  assert(stored.ok(), 'Save goal did not store the goal')
   await card.getByText('Saved.', { exact: true }).waitFor()
 }
 
