@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The assistant can read a plain-text file attached to a chat message. Up to 6,000 characters of the file's text come with the message, marked as the user's data and not as instructions; a longer file is cut and the assistant is told so. Before, the upload was accepted but nothing could read it.

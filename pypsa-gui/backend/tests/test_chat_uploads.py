@@ -601,3 +601,58 @@ class TestBundleInclusion:
         # old.bin must be gone, new.bin present
         assert not (dst / "uploads" / "old.bin").exists()
         assert (dst / "uploads" / "new.bin").read_bytes() == b"new"
+
+
+# ── ALT-05: the excerpt of a text upload that a chat turn quotes ─────────────
+
+
+class TestReadTextExcerpt:
+    def _add(self, project, blob: bytes, name="note.txt"):
+        return upload_service.add_upload(project, blob, name, "text/plain").file_id
+
+    def test_a_short_file_comes_back_whole(self, demo_project):
+        fid = self._add(demo_project, b"Night tariff 0.02 EUR/kWh.\r\nDay 0.035.\n")
+        assert upload_service.read_text_excerpt(demo_project, fid) == (
+            "Night tariff 0.02 EUR/kWh.\nDay 0.035.\n", False)
+
+    def test_a_long_file_is_cut_at_the_limit_and_says_more_follows(self, demo_project):
+        fid = self._add(demo_project, ("é" * 50).encode())
+        assert upload_service.read_text_excerpt(demo_project, fid, limit=10) == ("é" * 10, True)
+
+    def test_a_cut_inside_a_character_is_not_a_broken_file(self, demo_project):
+        # 4 * limit + 1 bytes are read: with 3-byte characters the last one is cut.
+        fid = self._add(demo_project, ("€" * 40).encode())
+        text, more = upload_service.read_text_excerpt(demo_project, fid, limit=4)
+        assert (text, more) == ("€" * 4, True)
+
+    def test_only_the_needed_bytes_are_read(self, demo_project, monkeypatch):
+        fid = self._add(demo_project, b"a" * 5000)
+        path = upload_service.get_upload_path(demo_project, fid)
+        asked = []
+        real_open = type(path).open
+
+        def spy(self, *a, **k):
+            fh = real_open(self, *a, **k)
+            if self == path:
+                real_read = fh.read
+                fh_read = lambda n=-1: (asked.append(n), real_read(n))[1]  # noqa: E731
+                return type("F", (), {"read": staticmethod(fh_read), "__enter__": lambda s: s,
+                                      "__exit__": lambda s, *e: fh.close()})()
+            return fh
+
+        monkeypatch.setattr(type(path), "open", spy)
+        assert upload_service.read_text_excerpt(demo_project, fid, limit=100) == ("a" * 100, True)
+        assert asked == [401]
+
+    @pytest.mark.parametrize("blob", [b"ok\x00hidden", b"\xff\xfe\x00b\x00a\x00d", b"caf\xe9 latin-1 text"])
+    def test_bytes_that_are_not_utf8_text_give_none(self, demo_project, blob):
+        assert upload_service.read_text_excerpt(demo_project, self._add(demo_project, blob)) is None
+
+    def test_control_and_format_characters_become_spaces(self, demo_project):
+        fid = self._add(demo_project, "a\x1b[31mb\u202ec\u200bd\te\n".encode())
+        assert upload_service.read_text_excerpt(demo_project, fid) == ("a [31mb c d\te\n", False)
+
+    def test_an_unknown_file_is_refused_as_every_upload_read_is(self, demo_project):
+        with pytest.raises(HTTPException) as exc:
+            upload_service.read_text_excerpt(demo_project, "0" * 64)
+        assert exc.value.detail["error_kind"] == "upload_not_found"

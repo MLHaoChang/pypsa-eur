@@ -51,6 +51,7 @@ import re
 import shutil
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -704,6 +705,39 @@ def get_upload_path(name: str, file_id: str, *, project_dir: pathlib.Path | None
 def get_upload_bytes(name: str, file_id: str, *, project_dir: pathlib.Path | None = None) -> bytes:
     """Convenience wrapper for tools that need the raw bytes (Phase C)."""
     return get_upload_path(name, file_id, project_dir=project_dir).read_bytes()
+
+
+# ALT-05: how much of a plain-text attachment a chat turn quotes to the model.
+MAX_INLINE_TEXT_CHARS = 6000
+
+
+def read_text_excerpt(
+    name: str, file_id: str, *, limit: int = MAX_INLINE_TEXT_CHARS,
+    project_dir: pathlib.Path | None = None,
+) -> tuple[str, bool] | None:
+    """The first `limit` characters of an upload read as UTF-8 text, and
+    whether the file holds more. None when the bytes do not read as text (a
+    NUL byte, or not UTF-8). Reads at most 4 bytes a character plus one, never
+    the whole blob; control characters other than newline and tab become
+    spaces, so the excerpt cannot carry terminal or bidi tricks into a prompt."""
+    path = get_upload_path(name, file_id, project_dir=project_dir)
+    budget = 4 * limit + 1
+    with path.open("rb") as fh:
+        raw = fh.read(budget)
+    more = len(raw) == budget
+    if b"\x00" in raw:
+        return None
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        # A cut inside the last character is not a broken file.
+        if not more or exc.start < len(raw) - 3:
+            return None
+        text = raw[: exc.start].decode("utf-8")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = "".join(ch if ch in "\n\t" or (ch.isprintable() and unicodedata.category(ch) != "Cf") else " "
+                   for ch in text)
+    return text[:limit], more or len(text) > limit
 
 
 def delete_upload(name: str, file_id: str, *, project_dir: pathlib.Path | None = None) -> DeleteUploadResponse:
