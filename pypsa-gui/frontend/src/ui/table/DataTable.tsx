@@ -84,7 +84,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
     },
     // An unmeasured container still draws a small initial window. Hidden
     // containers get a real window on the first nonzero ResizeObserver report.
-    initialRect: { width: 0, height: 1 },
+    initialRect: { width: 0, height: estimateSize() },
     observeElementRect: (instance, notify) => observeElementRect(instance, rect => {
       if (rect.height && instance.scrollElement) {
         const measured = Number.parseFloat(getComputedStyle(instance.scrollElement).getPropertyValue('--ui-row'))
@@ -269,10 +269,15 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
           </tbody>
         </table>
       </div>}
-      {grid && shown.length > 0 && <label className="mt-2 inline-flex items-center gap-2 text-ui-small">
-        <input checked={edit.headers} className="ui-focus" onChange={event => edit.setHeaders(event.target.checked)} type="checkbox" />
-        {words.includeHeaders}
-      </label>}
+      {shown.length > 0 && columns.length > 0 && <div className="mt-1 flex flex-wrap items-center gap-3 text-ui-small">
+        <button className="ui-focus min-h-ui-control cursor-pointer underline"
+          onClick={() => void edit.copyTable()} type="button">{edit.hasSelection ? words.copySelection : words.copyTable}</button>
+        <label className="inline-flex min-h-ui-control items-center gap-2">
+          <input checked={edit.headers} className="ui-focus" onChange={event => edit.setHeaders(event.target.checked)} type="checkbox" />
+          {words.includeHeaders}
+        </label>
+        {edit.copied && <span role="status">{words.copied}</span>}
+      </div>}
       {edit.pending && <Dialog title={words.confirmPaste(edit.pending.count)} open onClose={edit.dismiss}
         actions={[{ label: words.cancel, onClick: edit.dismiss }, { label: words.paste, onClick: edit.confirm }]}>
         <p>{words.confirmPasteBody}</p>
