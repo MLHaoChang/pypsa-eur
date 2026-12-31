@@ -75,9 +75,11 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 87 | #3646 | 56ee9ee1 | #3598 #3306 #3556 #3603 #3609 #3611 #3612 | LIVE 11:59Z 31 Dec, master 11a35113 |
 | 88 (old) | #3647 | 8943df7c | #3315 #3327 #3301 #3614 #3623 #3618 | CLOSED: #3327 @ac702d04 fails test_battery_fade.py (many random sites) |
 | 88 | #3676 | 8b2c2d61 | #3301 #3614 #3623 #3618 #3635 #3383 | **closed, never landed**: #3635 and #3383 have failing tests, #3301 fails with #3600 |
-| 88 | #3686 | 1235a841 | #3614 #3623 #3618 #3630 #3602 #3619 #3637 #3607 #3625 #3638 #3651 | testing |
+| 88 | #3686 | 1235a841 | #3614 #3623 #3618 #3630 #3602 #3619 #3637 #3607 #3625 #3638 #3651 | LIVE 15:12Z 31 Dec, master 05fac5e4 |
 | 89 | #3684 | 47e478bd | #3600 | **closed**: built on #3676 |
-| 89 | #3687 | d4767d86 | #3600 (holds #3656 @82082a04) | testing, on batch 88 |
+| 89 | #3687 | d4767d86 | #3600 (holds #3656 @82082a04) | LIVE 15:35Z 31 Dec, master 68114034 |
+| 90 | #3697 | 82efc205 | #3383 #3685 #3675 #3639 #3631 | testing |
+| 91 | #3698 | 2be04b15 | #3224 #3256 | testing, on batch 90 |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |
