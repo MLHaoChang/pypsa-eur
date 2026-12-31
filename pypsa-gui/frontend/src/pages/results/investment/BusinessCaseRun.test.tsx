@@ -189,6 +189,17 @@ describe('the served row reason (BC 17)', () => {
 })
 
 describe('the KPI row (UX 6)', () => {
+  it('shows the NPV without end value beside the NPV, only where the case counts one', () => {
+    const at = (k?: object) => {
+      cleanup()
+      mount({ ...DONE, report: { ...REPORT, kpis: { ...REPORT.kpis, ...(k ? { project_npv_without_end_value: k } : {}) } } as BusinessCaseReport })
+      return screen.queryByTestId('bc-kpi-project_npv_without_end_value')
+    }
+    expect(at({ value: 900, status: 'ok', reason: null, unit: 'EUR' })!.textContent).toContain('900')
+    expect(at({ value: null, status: 'n/a', reason: 'no_end_value' })).toBeNull()
+    expect(at()).toBeNull()
+  })
+
   it('says beside an IRR that it hangs on its early income (IRR-NOTE-1)', () => {
     mount({ ...DONE, report: { ...REPORT, kpis: { ...REPORT.kpis, project_irr: { value: 0.24, status: 'ok', reason: 'Why.', unit: null, basis: null } } } })
     expect(screen.getByTestId('bc-kpi-project_irr').textContent).toContain('24.00 %')

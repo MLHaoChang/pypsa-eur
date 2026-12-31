@@ -755,7 +755,7 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
 
 
 def _design_source(project: AuthorizedProject) -> dict:
-    """The stored integrated design. Its read never waits, and "unknown" can only mean that a change was in flight:
+    """The stored integrated design. Its read waits only briefly, and "unknown" can only mean that a change was in flight:
     then once more after it (``NetworkBusy`` when it does not end)."""
     from services import study_chain
     from services.network_read import WAIT_S, NetworkBusy, ctx_read

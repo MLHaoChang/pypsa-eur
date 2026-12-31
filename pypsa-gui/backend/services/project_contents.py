@@ -99,6 +99,11 @@ TABLE: tuple[Entry, ...] = (
         _ALL,
         "name, scenario labels, results flags and the project kind",
     ),
+    _f(
+        "reliability_exchange.json",
+        _ALL,
+        "the firm floor and derates that the study chain's reliability record in metadata.json names",
+    ),
     _f("layout.json", _ALL, "diagram layout"),
     _f("results_state.pkl", _ALL, "side results of the last solve"),
     _f(

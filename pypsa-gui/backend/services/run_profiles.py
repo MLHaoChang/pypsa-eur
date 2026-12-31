@@ -873,12 +873,18 @@ def _dc_chain_gates() -> dict[str, list[dict]]:
             rules.append(_rule(f"dc.chain.{stage}.upstream", f"chain.{stage}.upstream_open", "empty",
                                basis=f"Every stage this one depends on, directly ({', '.join(upstream)}) "
                                      "or through them, has a current "
-                                     "record: done, or for dynamics skipped with its reason."))
+                                     "record: done, or for dynamics skipped with its reason. A stage "
+                                     "that does not apply to the site needs none."))
         if stage in DC_CHAIN_SKIPPABLE:
             rules.append(_rule(f"dc.chain.{stage}.record", f"chain.{stage}.status", "in",
                                [R.DONE, R.SKIPPED],
                                basis="The stage's record is current: done, or skipped with its reason and "
                                      "shown as not run yet."))
+        elif stage in R.MAY_NOT_APPLY:
+            rules.append(_rule(f"dc.chain.{stage}.record", f"chain.{stage}.status", "in",
+                               [R.DONE, R.NOT_APPLICABLE],
+                               basis="The stage's record is current: it ran, and no input it read has "
+                                     "changed since. Or the site has nothing for it to study."))
         else:
             rules.append(_rule(f"dc.chain.{stage}.record", f"chain.{stage}.status", "eq", R.DONE,
                                basis="The stage's record is current: it ran, and no input it read has "

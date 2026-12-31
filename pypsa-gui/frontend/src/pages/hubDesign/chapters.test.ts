@@ -138,6 +138,23 @@ describe('chapterTiles', () => {
     expect(t.investment.basis).toBe(NO_TAX_PACK_BASIS)
   })
 
+  // END-VALUE-1 (owner): the NPV without any end value always stands beside the NPV.
+  it('investment: the NPV without end value beside the NPV, before or after tax as it is', () => {
+    const at = (npv: number | null, payload: object) => byId({ ...NONE, investment: { study: { status: 'done' } as never, report: {
+      npv_at_wacc: npv, sections: { project: { status: 'ok', payload } } } as never } }).investment.basis
+    const both = { currency: 'EUR', project_pre_tax_npv: 5e6, project_pre_tax_npv_without_end_value: 2e6, project_post_tax_npv_without_end_value: -1e6 }
+    expect(at(3e6, both)).toBe(`${figureBasis('project_npv')} · Project NPV after tax, without end value: ${signedMoney(-1e6, 'EUR')}`)
+    expect(at(null, both)).toBe(`${NO_TAX_PACK_BASIS} · Project NPV before tax, without end value: ${signedMoney(2e6, 'EUR')}`)
+    expect(at(3e6, { project_pre_tax_npv: 5e6 })).toBe(figureBasis('project_npv'))
+  })
+
+  it('investment: says when only the end value makes the NPV positive', () => {
+    const at = (bare: number) => byId({ ...NONE, investment: { study: { status: 'done' } as never, report: {
+      npv_at_wacc: 3e6, sections: { project: { status: 'ok', payload: { currency: 'EUR', project_post_tax_npv_without_end_value: bare } } } } as never } }).investment.caveat
+    expect(at(-17e6)).toBe('Above 0 only because equipment still has value after the last study year.')
+    expect(at(1e6)).toBeUndefined()
+  })
+
   it('investment: the case\'s own currency; one it does not record is said, never EUR (GK I5)', () => {
     const value = (currency?: string) => byId({ ...NONE, investment: { study: { status: 'done' } as never, report: {
       npv_at_wacc: 13e6, sections: { project: { status: 'ok', payload: { currency, equity_post_tax_npv: -11.19e6,

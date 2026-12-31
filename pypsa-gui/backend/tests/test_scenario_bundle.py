@@ -866,9 +866,10 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid, monkeypatch
 # version of the LCOE (`case_rules`, E5-02), which alone moved them from 48271a4a and 22aeaab8. The
 # rule `first_investment_money` (E5-24) alone moved them on, from 750fc3ee and aede56f4. Then the German tax pack's own hash alone: the pack
 # gained the campus lives and the earlier declining-balance windows (with the old pack: f62e7423 and 118c8c49).
+# The rule `end_value` (END-VALUE-1) alone moved them on, from 4dfb41f3 and 6c66d783.
 MASTER_IC_DIGESTS = {
-    "eh_datacenter": "4dfb41f3d026f7658f04230ede14df41",
-    "eh_datacenter_staged": "6c66d783d4b1c0ee2e4cd97dae72ea5d",
+    "eh_datacenter": "bb1a640ddfd7624ec5c1004f11953fb5",
+    "eh_datacenter_staged": "c13279df008eabd96e91c977beaecbe4",
 }
 
 
