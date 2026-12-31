@@ -1,0 +1,227 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+Planned stops of process units in the plan (task 83, PR 1b).
+
+A maintenance window that names a process unit (``ram_inputs.process_units``) takes the unit out of the optimisation for
+its hours, for one solve:
+
+* ``apply`` writes ``p_max_pu`` = ``p_min_pu`` = 0 on the unit's Link in the snapshots the window touches and returns
+  the undo, which gives every series back as it was. A limit that is already lower stays. The stages of a Link built
+  in steps copy the series of their Link, so they stop with it.
+* ``wrap_lp`` holds a unit with on/off states *off* in the stop, not only at 0 MW: else its running time would count
+  on through the stop and the start after it would be free (GK A2 (14)).
+
+Every solve path calls both, where it applies the energization schedule (``energization.apply_energization``,
+``energization.wrap_lp``). Nobody passes the windows: they come from the network when it carries them (``carry``), else
+from the folder of the solve (``PyPSAService.solve_target_context``).
+
+What is not placed is said, never dropped: ``result_notes`` reads the lines that ``apply`` keeps with the network.
+A plan with such a line cannot show that a goal is reached.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+
+import numpy as np
+import pandas as pd
+
+__all__ = [
+    "NOT_PLACED_KEY",
+    "apply",
+    "carry",
+    "placed",
+    "result_notes",
+    "stops_of",
+    "wrap_lp",
+]
+
+#: ``n.meta``: the lines about stops that this plan does not hold. Written anew by each ``apply``.
+NOT_PLACED_KEY = "planned_stops_not_in_plan"
+#: ``n.meta``: the windows a network carries with it, ``[[component, start_h, end_h], ...]`` (``carry``).
+_CARRIED_KEY = "planned_stop_windows"
+#: ``n.meta``: what ``apply`` placed, ``{link: [[first snapshot, one past the last], ...]}``, until its undo.
+_PLACED_KEY = "planned_stops_placed"
+#: The rows of ``wrap_lp``, one block per unit: ``Planned-stop-<link>``.
+ROW = "Planned-stop"
+
+REPEATED = (
+    "Planned stops of process units are not in this plan: its modelled hours stand for the whole year, so a stop has "
+    "no dates in them. This is about {}. Sizes, energy and cost are those of a year without these stops."
+)
+NO_DATES = "Planned stops of process units are not in this plan: {} This is about {}."
+UNREADABLE = "The saved planned stops cannot be read, so none of them is in this plan."
+WHOLE_STEPS = "A time step that a planned stop touches is out in full in the plan, as the steps are longer than an hour."
+
+
+def carry(n, windows: Sequence) -> None:
+    """Give ``n`` the windows (``ram_inputs.Window``) to solve with, whatever folder its solve runs in; None: those
+    of the folder again."""
+    n.meta.pop(_CARRIED_KEY, None)
+    if windows is not None:
+        n.meta[_CARRIED_KEY] = [
+            [w.component, int(w.start_h), int(w.end_h)] for w in windows
+        ]
+
+
+def _folder():
+    from services.pypsa_service import PyPSAService
+
+    try:
+        return getattr(PyPSAService.solve_target_context(), "storage_dir", None)
+    except Exception:  # no context on this thread: nothing stored to read
+        return None
+
+
+def stops_of(n) -> dict:
+    """``{process unit: [(start_h, end_h), ...]}`` of the windows ``n`` solves with. ``RamInputError`` when the saved
+    file cannot be read."""
+    from services.adequacy import ram_inputs as R
+
+    units = R.process_units(n)
+    if not units:
+        return {}
+    if _CARRIED_KEY in n.meta:
+        windows = [R.Window(str(c), int(a), int(z)) for c, a, z in n.meta[_CARRIED_KEY]]
+    else:
+        folder = _folder()
+        windows = R.load_windows(folder).windows if folder else ()
+    return R.windows_map([w for w in windows if w.component in units])
+
+
+def _names(units) -> str:
+    return ", ".join(f"“{u}”" for u in sorted(units))
+
+
+def _runs(mask: np.ndarray) -> list:
+    """``[[first, one past the last], ...]`` of the True stretches of ``mask``."""
+    edges = np.flatnonzero(
+        np.diff(np.concatenate([[False], mask, [False]]).astype(int))
+    )
+    return [[int(a), int(z)] for a, z in zip(edges[::2], edges[1::2])]
+
+
+def apply(n) -> Callable[[], None]:
+    """Take every process unit of ``n`` out in the snapshots of its planned stops, for one solve. Returns the undo
+    (idempotent). Call it after ``apply_energization`` and undo it before that."""
+    from services.adequacy import ram_inputs as R
+    from services.adequacy.maintenance import MaintenanceError
+
+    n.meta.pop(NOT_PLACED_KEY, None)
+    n.meta.pop(_PLACED_KEY, None)
+    try:
+        stops = stops_of(n)
+    except R.RamInputError:
+        n.meta[NOT_PLACED_KEY] = [UNREADABLE]
+        return lambda: None
+    if not stops:
+        return lambda: None
+    try:
+        hoy, step, weighted = R._step_starts(
+            n.snapshots, n.snapshot_weightings["generators"].to_numpy(dtype=float)
+        )
+    except MaintenanceError as why:
+        n.meta[NOT_PLACED_KEY] = [NO_DATES.format(why, _names(stops))]
+        return lambda: None
+    lines = []
+    if weighted.any():
+        lines.append(REPEATED.format(_names(stops)))
+    saved: dict = {}
+    held: dict = {}
+    for link in sorted(stops):
+        off = R.on_steps(stops[link], hoy, step) & ~weighted
+        if not off.any():
+            continue
+        held[link] = _runs(off)
+        for attr in ("p_max_pu", "p_min_pu"):
+            frame = getattr(n.links_t, attr)
+            saved[link, attr] = frame[link].copy() if link in frame.columns else None
+            now = n.get_switchable_as_dense("Link", attr, inds=[link])[link].to_numpy(
+                dtype=float
+            )
+            # 0 in the stop; outside it the series as it is, so a limit that is lower already stays.
+            frame[link] = np.where(off, 0.0, now)
+    if held:
+        n.meta[_PLACED_KEY] = held
+        if (
+            float(
+                step[np.any([_mask(n, runs) for runs in held.values()], axis=0)].max()
+            )
+            > 1.0
+        ):
+            lines.append(WHOLE_STEPS)
+    if lines:
+        n.meta[NOT_PLACED_KEY] = lines
+
+    done = {"v": False}
+
+    def undo() -> None:
+        if done["v"]:
+            return
+        for (link, attr), before in saved.items():
+            frame = getattr(n.links_t, attr)
+            if before is not None:
+                frame[link] = before
+            elif link in frame.columns:
+                setattr(n.links_t, attr, frame.drop(columns=[link]))
+        n.meta.pop(_PLACED_KEY, None)
+        done["v"] = True
+
+    return undo
+
+
+def _mask(n, runs) -> np.ndarray:
+    out = np.zeros(len(n.snapshots), dtype=bool)
+    for a, z in runs:
+        out[a:z] = True
+    return out
+
+
+def placed(n) -> dict:
+    """``{link: (snapshots,) bool}`` of the stops ``apply`` holds in ``n`` now; empty after its undo."""
+    return {
+        link: _mask(n, runs) for link, runs in (n.meta.get(_PLACED_KEY) or {}).items()
+    }
+
+
+def result_notes(n) -> list[str]:
+    """What a result must say about planned stops that its plan does not hold (``apply``)."""
+    return [str(x) for x in n.meta.get(NOT_PLACED_KEY) or ()]
+
+
+def status_rows(n, snapshots) -> None:
+    """Hold each unit with on/off states off in its stop: status 0 in every snapshot of it, for the Link and for
+    the stages it is built in."""
+    stops = placed(n)
+    var = (
+        n.model.variables["Link-status"] if "Link-status" in n.model.variables else None
+    )
+    if var is None or not stops:
+        return
+    names = pd.Index(var.indexes["name"])
+    at = pd.Index(var.indexes["snapshot"])
+    for link, off in stops.items():
+        members = [x for x in names if x == link or str(x).startswith(f"{link}@")]
+        hours = np.flatnonzero(at.isin(n.snapshots[off]))
+        if members and hours.size:
+            n.model.add_constraints(
+                var.sel(name=members).isel(snapshot=hours) == 0, name=f"{ROW}-{link}"
+            )
+
+
+def wrap_lp(network, user_fn):
+    """Compose ``extra_functionality`` with ``status_rows``; ``user_fn`` itself when no process unit has on/off
+    states. The rows are read when the model is built, so the order of ``apply`` and this call does not matter."""
+    from services.solver.process_uc import committable_mask, process_mask
+
+    links = network.links
+    if not len(links) or not (committable_mask(links) & process_mask(links)).any():
+        return user_fn
+
+    def wrapper(n, snapshots):
+        if user_fn is not None:
+            user_fn(n, snapshots)
+        status_rows(n, snapshots)
+
+    return wrapper
