@@ -1,5 +1,5 @@
 {
- "written": "31 December 2026, 21:50 UTC",
+ "written": "31 December 2026, 21:51 UTC",
  "master": "0a0a2c9c358d8510ae1265c77d714e49eb820f60",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -3826,9 +3826,9 @@
     "pypsa-gui/backend/tests/test_library_regions_routes.py",
     "doc/release-notes.d/codex-cx-118-library-routes.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T21:50Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T21:51:19Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3839,7 +3839,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "the odd inputs, one real entry of each kind, one entry without values by year. Faults: \"the error lists every technology\", \"another organisation's entry answers 200\".",
-   "reviewers": "GK app, second pass, Security."
+   "reviewers": "GK app, second pass, Security.",
+   "offer": "posted"
   }
  ],
  "task_counts": {
@@ -9115,7 +9116,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T21:48:24Z",
+   "last_update": "2026-12-31T21:51:17Z",
    "assigned_to": "",
    "branch": "claude/one-reader-unused",
    "sha": "000954eb0c836d1f1e196c06f0c272d15ff7dcdc",

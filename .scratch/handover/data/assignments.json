@@ -5226,9 +5226,9 @@
     "pypsa-gui/backend/tests/test_library_regions_routes.py",
     "doc/release-notes.d/codex-cx-118-library-routes.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T21:50Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T21:51:19Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5239,7 +5239,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "the odd inputs, one real entry of each kind, one entry without values by year. Faults: \"the error lists every technology\", \"another organisation's entry answers 200\".",
-   "reviewers": "GK app, second pass, Security."
+   "reviewers": "GK app, second pass, Security.",
+   "offer": "posted"
   }
  ]
 }

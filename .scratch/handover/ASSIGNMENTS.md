@@ -127,7 +127,7 @@ In work: 0. Waiting in the queue: 37.
 | CX-114-r1 | A new project never lands on an existing one | 24 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-115-r1 | The last dates that are read with day and month swapped | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-117-r1 | A report's versions come from the files that exist | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-118-r1 | Library: the addresses for values over the years and by region | 78 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-118-r1 | Library: the addresses for values over the years and by region | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
