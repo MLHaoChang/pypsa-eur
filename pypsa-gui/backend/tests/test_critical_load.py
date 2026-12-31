@@ -16,6 +16,7 @@ from models.energy_hub import DtcConfig
 from services.adequacy import bop, critical_feeders, dtc, eh_study, island_survival, rbd
 from services.adequacy import critical_load as cl
 from services.adequacy.rbd import Component, KofN
+from tests._outage_data_before import PUBLISHED, with_former_outage_data
 
 HOURS = 24
 
@@ -343,7 +344,8 @@ def test_the_data_centre_diagram_by_hand():
     """51.5 MW at the switchboard with the cooling: the grid's 39.8 MW and two of the
     four 10 MW units, neither enough without the other; the transformer carries the
     servers alone."""
-    n = T.BUILDERS["eh_datacenter"]()
+    # At the failure data these hours were worked out with.
+    n = with_former_outage_data(T.BUILDERS["eh_datacenter"](), links=PUBLISHED)
     got = rbd.template_rbd(n, balance_of_plant=False)
     assert got.assumptions["source_demand_mw"] == pytest.approx(51.5, abs=0.05)
     q = {c.name: c.q for c in rbd.components(got.root)}
@@ -353,9 +355,23 @@ def test_the_data_centre_diagram_by_hand():
     hand = grid * two * (1 - q["site_transformer"])
     assert rbd.availability(got.root) == pytest.approx(hand, abs=1e-12)
     assert (1 - hand) * 8760 == pytest.approx(36.56, abs=0.01)
-    # The balance of plant adds hours, not a second count of the units.
+    # The balance of plant adds hours, not a second count of the units. Its gas supply line now has a source:
+    # (0.0064 x 176.1 + 4) / 60 = 0.085 h a year, where the assumed value gave 0.0014 x 72 = 0.101 and 39.14 in all.
     full = rbd.template_rbd(n)
-    assert (1 - rbd.availability(full.root)) * 8760 == pytest.approx(39.14, abs=0.01)
+    assert (1 - rbd.availability(full.root)) * 8760 == pytest.approx(39.12, abs=0.01)
+
+
+def test_the_data_centre_diagram_at_the_bad_case_by_hand():
+    """As above with the template's own data. A genset is out 2.26 x 478 = 1,080.3 h a year, the connection 0.0283 x
+    3,311 + 95 / 24 = 97.7 h and the transformer 0.0283 x 3,311 = 93.7 h, each of 8,760 h."""
+    down = 2.26 * 478 / 8760
+    two = 1 - down**4 - 4 * (1 - down) * down**3
+    grid = 1 - (0.0283 * 3311 + 95 / 24) / 8760
+    hand = grid * two * (1 - 0.0283 * 3311 / 8760)
+    assert (1 - hand) * 8760 == pytest.approx(248.7, abs=0.1)
+    n = T.BUILDERS["eh_datacenter"]()
+    got = rbd.template_rbd(n, balance_of_plant=False)
+    assert (1 - rbd.availability(got.root)) * 8760 == pytest.approx(248.7, abs=0.1)
 
 
 @pytest.mark.parametrize(
@@ -364,7 +380,8 @@ def test_the_data_centre_diagram_by_hand():
 def test_a_further_unit_never_makes_the_data_centre_worse(new, hours):
     """GK A2's four rows, balance of plant included. Counting every state gives 39.1,
     23.6, 23.6 and 21.7 h: the figure is safe, and the diagram says it can be too high."""
-    n = T.BUILDERS["eh_datacenter"]()
+    # At the failure data these hours were worked out with.
+    n = with_former_outage_data(T.BUILDERS["eh_datacenter"](), links=PUBLISHED)
     n.generators.loc["genset_new", ["p_nom", "p_nom_extendable"]] = [float(new), False]
     model = rbd.template_rbd(n)
     down = (1 - rbd.availability(model.root)) * 8760
