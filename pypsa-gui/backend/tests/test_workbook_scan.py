@@ -474,7 +474,9 @@ def test_ready_equipment_mapping_names_its_unresolved_rows():
 
 
 def test_invisible_heading_and_sample_characters_are_visible_replacements():
-    result = first(workbook([["Name", "Rated​ power [MW]"], ["Example‮ unit", 12]]))
+    result = first(
+        workbook([["Name", "Rated\u200b power [MW]"], ["Example\u202e unit", 12]])
+    )
     assert result["columns"][1]["header"] == "Rated� power [MW]"
     assert result["columns"][0]["samples"][0]["value"] == "Example� unit"
 
@@ -507,3 +509,17 @@ def test_ambiguous_load_inputs_cannot_be_ready(case, message):
     if case == "decimal":
         assert result["columns"][1]["numbers"] == 8759
         assert result["columns"][1]["lowest"] == 101
+
+
+def test_invisible_sheet_name_does_not_escape_via_ready_arguments():
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Example\u200b sheet"
+    sheet.append(["Name", "Rated power [MW]"])
+    sheet.append(["Example unit", 12])
+    out = BytesIO()
+    book.save(out)
+    result = first(out.getvalue())
+    assert result["name"] == "Example� sheet"
+    assert "\u200b" not in json.dumps(result, ensure_ascii=False)
+    assert result["ready_for"]["kind"] is None

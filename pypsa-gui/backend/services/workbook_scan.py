@@ -590,6 +590,10 @@ def _unready(why):
 
 
 def _ready(sheet, columns, title, component, name_index, delimiter, sheet_index):
+    if _CONTROLS.search(title):
+        return _unready(
+            "Remove invisible characters from the sheet name before importing."
+        )
     header_row = sheet["header_row"]
     if header_row is None:
         return _unready("There is no table heading to use.")
