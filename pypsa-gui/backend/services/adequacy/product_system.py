@@ -25,6 +25,7 @@ import pandas as pd
 from services.adequacy.metrics import HOURS_PER_YEAR
 
 __all__ = [
+    "LATE_SHIPMENT",
     "MAKE_UP_HOURS",
     "WINDOW",
     "BuyIn",
@@ -45,6 +46,11 @@ WINDOW = 48
 #: Make-up period of a missed delivery (LATE-DELIVERY-1). Heat, cooling and what the app can't tell apart from
 #: electricity have none until their delivery terms say so (GK A2).
 MAKE_UP_HOURS = 720
+
+
+#: The end of the note on a contract that pauses between shipments. A result that reaches a goal only through late
+#: deliveries has to name it (part 2).
+LATE_SHIPMENT = "is counted as made up hour by hour, as it is produced. In reality it needs a ship of its own."
 
 
 class SystemRefusal(ValueError):
@@ -624,6 +630,8 @@ def read_system(
                 f"The delivery connection of “{t.bus}” carries {t.delivery_limit:g} an hour, less than the "
                 f"contract's {demand[bus].max():g}."
             )
+        if t.make_up_hours and demand[bus].min() <= 0.0 < demand[bus].max():
+            notes.append(f"What a shipment of “{t.bus}” misses {LATE_SHIPMENT}")
         products[t.bus] = (bus, t)
     if given:
         raise SystemRefusal(

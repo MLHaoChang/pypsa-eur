@@ -38,7 +38,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session as DBSession
 
@@ -476,6 +476,26 @@ def propose_template_plan(report_id: str, body: ProposeMappingBody,
     except store.ReportBusy as exc:
         raise _http(exc) from exc
     return {"status": "running", "report_id": report_id}
+
+
+class ReportActivity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    writing: bool
+
+
+@router.get("/{name}/reports/generate/in-use")
+def get_report_activity(
+    response: Response, project: AuthorizedProject = ProjectAccessDep
+) -> ReportActivity:
+    """Whether this process is writing a report in this project's folder.
+
+    A job in a different folder is private. It can still occupy the shared
+    slot and prevent a new start even when this answer is false.
+    """
+    from services.reports.report_job import running_for
+
+    response.headers["Cache-Control"] = "no-store"
+    return ReportActivity(writing=running_for(project.directory))
 
 
 @router.get("/{name}/reports/generate/status")
