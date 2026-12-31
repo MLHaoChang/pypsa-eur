@@ -73,7 +73,7 @@ BATTERY_CUT_OFF = (
 )
 #: After ``surplus.Hidden.note``. More hours short can also join two interruptions.
 EITHER_WAY = "So the number of interruptions can be higher or lower than the one shown."
-NO_CRITICAL = "No load is named critical."
+NO_CRITICAL = "No load is marked as critical."
 ORDER_DECIDES = "It depends on whether the critical load is cut last."
 OTHER_ORDERS = (
     "The critical load is counted as cut last and as reached by every shortfall. An "
@@ -81,9 +81,9 @@ OTHER_ORDERS = (
     "often than either."
 )
 AS_THE_YEAR_BEFORE = (
-    "The count includes the battery as the year before left it, the hours a full "
-    "battery at the start of the year. So a year can have an interruption and no "
-    "hours short."
+    "The count starts the year with the battery as the year before left it. The hours "
+    "start it with a full battery. So a year can show an interruption but no hours "
+    "short."
 )
 REACHED, MISSED, NOT_DECIDED = "reached", "missed", "not_decided"
 LESS_THAN_A_YEAR = (

@@ -32,7 +32,7 @@ UNSEEN = (
     "An outage too rare for the simulated years could interrupt up to {n} times a year; "
     "this is in the upper end."
 )
-RANGE_HOLDS_GOAL = "The range holds the goal. More simulated years narrow it."
+RANGE_HOLDS_GOAL = "The goal lies within the range. More simulated years narrow it."
 
 
 def weighted_range(yearly, one: float) -> tuple[float, float]:
@@ -83,9 +83,10 @@ def against_goal(period: dict, goal: float) -> dict:
     reasons = []
     if any(reached) and any(missed):
         reasons.append(ORDER_DECIDES)
+    reasons += lacks
     if not all(r or m for r, m in zip(reached, missed)):
         reasons.append(RANGE_HOLDS_GOAL)
-    return {"state": NOT_DECIDED, "reasons": reasons + lacks}
+    return {"state": NOT_DECIDED, "reasons": reasons}
 
 
 def plan_against_goal(by_period: dict, goal: float) -> dict:

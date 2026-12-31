@@ -229,6 +229,9 @@ def test_an_upper_end_that_lacks_something_reaches_no_goal():
     lacks = [of.NOT_IN_IT]
     got = rng.against_goal(_period((0.0, 0.1), (0.0, 0.1), lacks), 1.0)
     assert got == {"state": of.NOT_DECIDED, "reasons": lacks}
+    # What more simulated years would help with comes last.
+    got = rng.against_goal(_period((0.1, 2.0), (0.1, 2.0), lacks), 1.0)
+    assert got == {"state": of.NOT_DECIDED, "reasons": [*lacks, rng.RANGE_HOLDS_GOAL]}
     # More of them only make it worse.
     got = rng.against_goal(_period((2.0, 3.0), (2.0, 3.0), lacks), 1.0)
     assert got == {"state": of.MISSED}
