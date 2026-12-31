@@ -370,13 +370,13 @@ def _escr(project):
 
 def test_one_connection_takes_the_intact_value_and_names_the_outage(hub):
     """Issue 23 C: the outage of the only transformer leaves no worst case; the intact value counts,
-    and the ledger says the settings are not checked for island operation."""
+    and the ledger says the settings are for the connected case."""
     mva = _installed(hub)
     bus = _run_rows(hub, (2.5 * mva, None, ["GRID-MV-1"]))
     prop = cst.proposal(hub)
     assert prop["state"] == "ready" and _escr(hub) == pytest.approx(2.5)
     cut = cst.LINE_CUT_OFF.format(bus=bus, outages="GRID-MV-1")
-    assert "not checked for island operation" in cut
+    assert "these settings are for the connected case" in cut
     assert cut in prop["ledger"]
     assert prop["cut_off"] == [{"bus": bus, "outages": ["GRID-MV-1"]}]
     assert cst.LINE_INTACT.format(bus=bus, sk=2.5 * mva) in prop["ledger"]
@@ -747,6 +747,29 @@ def test_a_bus_without_a_finite_positive_fault_level_is_incomplete_never_banded(
     prop = cst.proposal(hub)
     assert prop["state"] == "incomplete" and prop["rows"] == []
     assert prop["missing"] == [_bus(hub, "pv")] and _bus(hub, "pv") in prop["reason"]
+
+
+def test_two_links_that_may_be_one_connection_are_the_reason_for_no_proposal(hub):
+    run = _run(hub, sk=float("nan"))
+    why = "the project does not say whether the links “a” and “b” are one connection."
+    (run / ce.STRENGTH_META).write_text(
+        json.dumps({"unstated_connections": {"reason": why, "links": ["a", "b"]}})
+    )
+    prop = cst.proposal(hub)
+    assert prop["state"] == "incomplete" and prop["rows"] == []
+    assert prop["reason"] == f"Grid strength not judged: {why}"
+    assert prop["not_judged"] == why  # the sentence the screen shows
+    # a summary without the question or its reason, or none that can be read, keeps the general reason
+    for text in (
+        "{}",
+        "[]",
+        "not json",
+        '{"unstated_connections": {"links": ["a", "b"]}}',
+    ):
+        (run / ce.STRENGTH_META).write_text(text)
+        prop = cst.proposal(hub)
+        assert prop["reason"].startswith("No finite worst-case")
+        assert "not_judged" not in prop
 
 
 def test_a_bus_with_no_row_is_incomplete(hub):

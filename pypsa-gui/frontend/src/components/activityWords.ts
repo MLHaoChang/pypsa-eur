@@ -126,17 +126,19 @@ export const activityFamilyWord = (f: string): string => ACTIVITY_FAMILY_WORDS[f
 export const ACTIVITY_MODE_WORDS: Record<string, string> = { foreground: 'Foreground', background: 'Background' }
 export const activityModeWord = (m: string): string => ACTIVITY_MODE_WORDS[m] ?? (spaced(m).charAt(0).toUpperCase() + spaced(m).slice(1))
 
-/** A finished loop's status in plain words for its status chip (UX (20): no engine ids in user text). */
-export const loopStatusWord = (status: string): string =>
+/** A finished loop's status in plain words for its status chip (UX (20): no engine ids in user text).
+ *  `noData`: supply without failure data helped to meet the target, which the verdict below names. */
+export const loopStatusWord = (status: string, noData = false): string =>
+  status === 'met' && noData ? 'Reliability goal not decided, failure data missing' :
   NATIVE_OUTCOME_WORDS[status] ?? (spaced(status).charAt(0).toUpperCase() + spaced(status).slice(1))
 
 /** The key under a `not_confident` loop's warn chip (adequacy loops 04): what the colour means, in words. */
 export const NOT_CONFIDENT_KEY =
-  'Not confident: the estimate is at or below the LOLE goal, but not by enough to call it a pass.'
+  'Reliability goal not decided: the estimate is at or below the LOLE goal, but not by enough to call it a pass.'
 
 /** Plain words for the source's own end state where it says more than the plain status (met, refused, expired…). */
 export const NATIVE_OUTCOME_WORDS: Record<string, string> = {
-  met: 'Target met', not_confident: 'Not confident', budget_exhausted: 'Budget used up', unreachable: 'Not reached by this search', refused: 'Refused',
+  met: 'Reliability goal reached', not_confident: 'Reliability goal not decided', budget_exhausted: 'Budget used up', unreachable: 'Not reached by this search', refused: 'Refused',
   aborted: 'Stopped', rejected: 'Denied', expired: 'Expired', revoked: 'Withdrawn',
   followed_up: 'Followed up', superseded: 'Replaced',
 }
@@ -144,6 +146,7 @@ export const NATIVE_OUTCOME_WORDS: Record<string, string> = {
 /** The source's own state in plain words, or null when it adds nothing to the plain status word. */
 export function nativeOutcomeWord(native: string | undefined, status: string): string | null {
   if (!native || native === 'unknown' || native === status) return null
-  const word = NATIVE_OUTCOME_WORDS[native] ?? (spaced(native).charAt(0).toUpperCase() + spaced(native).slice(1))
+  // The list gets a loop's end state only, not whether supply without failure data helped: no verdict for `met`.
+  const word = native === 'met' ? 'The loop found a plan' : NATIVE_OUTCOME_WORDS[native] ?? (spaced(native).charAt(0).toUpperCase() + spaced(native).slice(1))
   return word.toLowerCase() === activityStatusWord(status).toLowerCase() ? null : word
 }

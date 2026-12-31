@@ -125,7 +125,7 @@ def _p0(n, link: str | None) -> np.ndarray | None:
 def _energy_committed(n, cfg, ax: _Axis) -> np.ndarray | None:
     """w × p0 × the committed €/MWh on every priced Link, per snapshot, less
     the export price (a market price the tariff bill does not contain)."""
-    rec = n.meta.get(_lp.META_LINKS)
+    rec = _lp.links_record(n)
     if not rec:
         return None
     prices = _lp._frame(n, _lp.ENERGY_PRICE_ATTR)
@@ -185,7 +185,7 @@ def _nonconvex_lp(n, cfg, ax: _Axis, local) -> dict:
     """{item: per-snapshot LP € or None} for the non-convex tiered energy
     items: the predicted tier's €/MWh the LP charged on import — None when the
     committed energy record is gone (WP2.3 review M1)."""
-    rec = n.meta.get(_lp.META_LINKS)
+    rec = _lp.links_record(n)
     imp = _import_flow(n, cfg)
     committed = _energy_committed(n, cfg, ax) is not None
     out = {}

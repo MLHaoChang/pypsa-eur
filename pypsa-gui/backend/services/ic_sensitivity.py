@@ -43,6 +43,8 @@ from services.asset_schema.derive import (
     effective_discount_rate,
     has_parts,
     number,
+    scale_purchase_cost,
+    upfront_zero_beside_yearly,
 )
 from services.asset_schema.schema import CLASS_ATTR, composite_parts
 from services.finance import sensitivity as S
@@ -79,38 +81,25 @@ def _rate(row, global_rate: Rates | float) -> float:
 
 def capex_step(n, owned, f: float, global_rate: Rates | float) -> list[str]:
     """Owner assets' purchase costs × `f` on `n` (mutated); the assets
-    touched. A priced composite asset moves each part's upfront cost, and its
-    FOM share ÷ `f` so its fixed O&M stays put (that is the opex driver); a
-    plain asset moves `overnight_cost` and `capital_cost` together."""
+    touched (`derive.scale_purchase_cost`); the fixed O&M is the opex driver."""
     touched: list[str] = []
     for comp, name in owned:
         df = _frame(n, comp)
         if name not in df.index:
             continue
-        row = df.loc[name]
-        if has_parts(comp, row):
-            parts: dict[str, float] = {}
-            for spec in composite_parts(comp):
-                ov = number(row.get(spec.column("overnight")))
-                if ov is None:
-                    continue
-                parts[spec.column("overnight")] = ov * f
-                share = number(row.get(spec.column("fom_share")))
-                if share:
-                    parts[spec.column("fom_share")] = share / f
-            apply_parts(n, comp, name, parts, discount_rate=_rate(row, global_rate))
-            touched.append(name)
-            continue
-        moved = False
-        for col in ("capital_cost", "overnight_cost"):
-            if col in df.columns:
-                v = number(df.at[name, col])
-                if v is not None and v != 0:
-                    df.at[name, col] = v * f
-                    moved = True
-        if moved:
+        if scale_purchase_cost(
+            n, comp, name, f, discount_rate=_rate(df.loc[name], global_rate)
+        ):
             touched.append(name)
     if not touched:
+        for comp, name in owned:
+            df = _frame(n, comp)
+            if name in df.index and upfront_zero_beside_yearly(df.loc[name]):
+                raise S.StepRefused(
+                    "no_owner_capex",
+                    f"the upfront cost of \u201c{name}\u201d is 0, and the solve then ignores its yearly cost. "
+                    "Enter the upfront cost, or clear it to use the yearly cost",
+                )
         raise S.StepRefused(
             "no_owner_capex", "the owner's assets carry no purchase cost"
         )
@@ -132,7 +121,9 @@ def opex_step(n, owned, f: float, global_rate: Rates | float) -> list[str]:
         moved = False
         row = df.loc[name]
         derived = fuel_curve.owned(row) if comp == "Generator" else ()
-        inputs = (fuel_curve.PRICE, fuel_curve.OM_HOUR) if derived else ()
+        inputs = (
+            (fuel_curve.PRICE, fuel_curve.OM_MWH, fuel_curve.OM_HOUR) if derived else ()
+        )
         for col in ("marginal_cost", "stand_by_cost", *inputs):
             v = number(row.get(col))
             if v:
@@ -415,7 +406,9 @@ def evaluate(
         detail["wacc"] = cfg.finance["wacc_nominal"]
     else:
         cfg.finance, detail["floored"] = S.degradation_step(
-            dict(cfg0.finance or {}), delta
+            dict(cfg0.finance or {}),
+            delta,
+            storages={*n0.storage_units.index, *n0.stores.index},
         )
 
     side = PyPSAService.build_context()

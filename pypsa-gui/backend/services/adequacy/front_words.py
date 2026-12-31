@@ -15,7 +15,9 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from services.adequacy.front import _CURRENCY_SYMBOL
+from services.adequacy.lole_verdict import finite
 from services.adequacy.ram_inputs import mw_note_field
+from services.adequacy.solve_basis import reason_text
 
 # frontModel.ts copies (pinned by tests/test_front_chat_tools.py).
 OUT_OF_DATE_TEXT = (
@@ -25,6 +27,15 @@ CORRECTED_FRONT_TEXT = (
     "Out of date: an app update corrected the reliability calculation after the "
     "study ran. Run the study again to refresh."
 )
+
+
+def corrected_text(cause: str | None) -> str:
+    """``CORRECTED_FRONT_TEXT`` with the study's own cause (``engine_revision.cause_text``)."""
+    if not cause:
+        return CORRECTED_FRONT_TEXT
+    return f"Out of date: a{cause[1:]} Run the study again to refresh."
+
+
 SOURCE_WORDS = {"front": "Front study", "eh_study": "Energy Hub study"}
 NOT_READ = "not read"
 FAIL_INFEASIBLE = "No design meets this level"
@@ -78,7 +89,7 @@ def _sig(v: float) -> str:
 
 
 def _num(v: Any) -> float | None:
-    return float(v) if isinstance(v, (int, float)) and math.isfinite(v) else None
+    return finite(v)
 
 
 def _label(i: int) -> str:
@@ -164,8 +175,10 @@ def front_rows(record: dict) -> list[dict]:
                 # The case currency (ISO), as the panel labels cost (costScale).
                 "currency": res.get("currency") or "EUR",
                 "cost": _num(v.get("total_eur_per_yr")),
+                "cost_reason": reason_text(v.get("cost_reason")),
                 "capex": _num(v.get("capex_eur_per_yr")),
                 "opex": _num(v.get("opex_eur_per_yr")),
+                "battery_wear": _num(v.get("battery_wear_eur_per_yr")),
                 "reliability": _num(m.get("eue_mwh") if mc else v.get("lp_ens_mwh")),
                 "reliability_ci": m.get("eue_ci") if mc else None,
                 "lole": _num(m.get("lole_hours")),
@@ -190,6 +203,8 @@ def _notices(res: dict) -> list[str]:
     for a in (d.get("axes") or {}).values():
         if isinstance(a, dict) and a.get("text"):
             out.append(a["text"])
+    if note := reason_text(res.get("cost_note")):
+        out.append(note)
     for k in ("reliability_basis_note", "range_note", "warning", "efficiency_note"):
         if res.get(k):
             out.append(res[k])
@@ -210,13 +225,16 @@ def describe_front(record: dict, source: str, network_revision: int) -> dict:
     words, with the revision an apply must quote."""
     res = record.get("result") or {}
     applied = record.get("applied")
+    note = record.get("out_of_date_note")
     out = {
         "status": record.get("status"),
         "source": source,
         "source_words": SOURCE_WORDS.get(source, source),
         "applicable": source == "front" and record.get("applicable", True) is not False,
-        "out_of_date": CORRECTED_FRONT_TEXT
+        "out_of_date": corrected_text(record.get("corrected_since_text"))
         if record.get("corrected_since_study") is True
+        else f"Out of date: {note}"
+        if note
         else OUT_OF_DATE_TEXT
         if record.get("edited_since_study") is True
         else None,

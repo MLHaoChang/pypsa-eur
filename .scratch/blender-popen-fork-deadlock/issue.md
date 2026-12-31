@@ -3,7 +3,7 @@
 
 # site_scene blender_worker Popen deadlocks (fork in multithreaded process), stalling CI shards
 
-Status: needs-triage
+Status: done (#1832); merged 2026-11-21, checked against master 2026-12-30
 Type: bug
 Owner area: app backend (site_scene; GK B reviews).
 

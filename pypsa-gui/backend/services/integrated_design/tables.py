@@ -19,7 +19,7 @@ from services.integrated_design import contracts as C
 from services.integrated_design import words as W
 
 BEFORE = {
-    C.FIRST_DIMENSIONED: "As first dimensioned",
+    C.FIRST_DIMENSIONED: "As first sized",
     C.AS_IS: "As it is today",
     C.BARE_SITE: "Bare site",
 }
@@ -179,7 +179,7 @@ def _costs(t: W._Told) -> list[dict]:
     part = _without(t.label(c) for c in row.unpriced)
     if first:
         cost = "not known" if open_ and not known else t.money(known)
-        add("Investment, first dimensioning", cost, cost, _without(open_))
+        add("Investment, first sizing", cost, cost, _without(open_))
     if not t.none:
         add("Investment in upgrades", "none", _upgrades(t), part)
     if first and not t.none:
@@ -199,14 +199,24 @@ def _costs(t: W._Told) -> list[dict]:
 
     def yearly(x: C.Evaluated) -> str:
         """A yearly cost of nothing is not known, not free, where a price is missing."""
-        unknown = (x.unpriced or unsure) and not x.annual_cost_eur
+        unknown = x.annual_cost_eur is None or (
+            (x.unpriced or unsure) and not x.annual_cost_eur
+        )
         return "not known" if unknown else t.money(x.annual_cost_eur)
 
+    yearly_notes, worn = notes, row.annual_parts.get(C.CELL_WEAR, 0.0)
+    if abs(worn) >= 1.0:
+        said = (
+            f"{t.money(worn)} of it is the wear of battery cells: no payment, but the extra for replacing them sooner."
+            if worn > 0
+            else f"{t.money(-worn)} less wear of battery cells is in it: no payment, but what replacing them later saves."
+        )
+        yearly_notes = " ".join(filter(None, (notes, said)))
     if row.annual_of == C.OF_DIFFERENCE:
         name, was = "Yearly cost, difference to the site without upgrades", "none"
     else:
         name, was = "Yearly cost of the site", base and yearly(base)
-    add(name, was, yearly(row), notes)
+    add(name, was, yearly(row), yearly_notes)
     if row.lifetime_cost_eur is not None:
         counted = {
             C.OUTAGES_COUNTED: "The cost of outages is in it.",
@@ -388,8 +398,9 @@ def _check(x: C.Check) -> dict:
         "name": W._clean(x.label),
         "value": "" if x.value is None else f"{_measured(x)} {unit}".strip(),
         "limit": limit,
-        "detail": W._sentence(W._capital(W._clean(x.detail, 300)))
-        if x.detail and x.status != C.PASS
+        # Also of a pass: it can hold only on a value that is assumed.
+        "detail": W._sentence(W._capital(W._clean(x.detail, W.MOST_TEXT)))
+        if x.detail
         else "",
         "remedy": W._sentence(W._capital(W._clean(x.remedy, 300))) if x.remedy else "",
         "assumed": W._rows(map(W._clean, x.assumed or ()), MOST_ASSUMED),

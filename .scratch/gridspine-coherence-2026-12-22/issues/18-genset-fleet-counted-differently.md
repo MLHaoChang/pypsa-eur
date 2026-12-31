@@ -3,7 +3,7 @@
 
 # 18 A genset fleet is several units in one check and one machine in the others
 
-Status: needs-triage
+Status: needs-triage; partly done, checked 2026-12-30; left: Only the frequency check counts a fleet as separate units; the campus build, the oscillation check and the equipment schedule still treat it as one large set.
 Size: M
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555

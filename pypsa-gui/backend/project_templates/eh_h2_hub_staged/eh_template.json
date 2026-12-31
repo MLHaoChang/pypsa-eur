@@ -118,7 +118,7 @@
     },
     {
       "item": "island rows",
-      "note": "the plan is not sized to island; turn them on to plan for islanding. Measured on this plan (sized at the real rate, 2026-12-22): at 1 h sustained they add about 45 MW of battery in 2027, hold the grid import to about 3 MW and take the demo pre-tax NPV from +0.3 M to -42.7 M EUR; at 4 h the NPV is -53.1 M EUR; at 24 h no plan meets them (owner: island data on, rows off, the user opts in)",
+      "note": "the plan is not sized to island; turn them on to plan for islanding. Measured on this plan (sized at the real rate, 2026-12-30): at 1 h sustained they add about 41 MW of battery in 2027, hold the grid import to about 3 MW and take the demo pre-tax NPV from +6.5 M to -34.6 M EUR; at 4 h the NPV is -49.1 M EUR; at 24 h no plan meets them (owner: island data on, rows off, the user opts in)",
       "source": "assumed",
       "value": "off (island_constraints false)"
     },
@@ -234,6 +234,16 @@
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "strong_grid",
   "site": {
+    "goals": [
+      {
+        "index": "share_delivered",
+        "limit": 0.99,
+        "product": "h2_offtake",
+        "share_of": "contract",
+        "subject": "product",
+        "why": "99 % of the contracted yearly amount, the app's default"
+      }
+    ],
     "loads": [
       {
         "component": "Load",
@@ -249,6 +259,14 @@
         "component": "Link",
         "kind": "electrolysis",
         "name": "electrolyser_new_{year}"
+      }
+    ],
+    "products": [
+      {
+        "label": "Hydrogen",
+        "load": "h2_offtake",
+        "store_may_bridge": true,
+        "unit": "MWh"
       }
     ]
   },

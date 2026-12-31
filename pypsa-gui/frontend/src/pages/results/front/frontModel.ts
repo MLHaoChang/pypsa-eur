@@ -105,8 +105,12 @@ export interface FrontRow {
   level: string
   co2Cap: string
   cost: number | null
+  /** Why there is no cost, in words. */
+  costReason: string | null
   capex: number | null
   opex: number | null
+  /** The part of opex that is the wear of battery cells. */
+  wear: number | null
   rel: number | null
   relCi: [number, number] | null
   lole: number | null
@@ -159,8 +163,10 @@ export function frontRows(record: FrontRecord): FrontRow[] {
       level,
       co2Cap: p.co2_cap_t_per_yr == null ? 'none' : sig(p.co2_cap_t_per_yr),
       cost: v?.total_eur_per_yr ?? null,
+      costReason: v?.cost_reason ?? null,
       capex: v?.capex_eur_per_yr ?? null,
       opex: v?.opex_eur_per_yr ?? null,
+      wear: v?.battery_wear_eur_per_yr ?? null,
       rel: mc ? p.mc?.eue_mwh ?? null : v?.lp_ens_mwh ?? null,
       relCi: mc ? p.mc?.eue_ci ?? null : null,
       lole: p.mc?.lole_hours ?? null,
@@ -250,6 +256,7 @@ export function frontNotices(record: FrontRecord, mode: UiMode = 'expert'): stri
   const lead = mode === 'guided' ? (d?.text_guided ?? d?.text) : d?.text
   if (lead) out.push(lead)
   for (const a of Object.values(d?.axes ?? {})) if (a?.text) out.push(a.text)
+  if (res.cost_note) out.push(res.cost_note)
   if (res.reliability_basis_note) out.push(res.reliability_basis_note)
   if (res.range_note) out.push(res.range_note)
   if (res.warning) out.push(res.warning)
@@ -289,6 +296,9 @@ export function applyRefusal(e: unknown): Refusal {
   }
   if (status === 409 && detail.includes('changed since the front study')) {
     return { text: 'The network was edited after this study, so nothing was applied. Run the study again to use one of its designs.', retry: false }
+  }
+  if (status === 409 && detail.endsWith('Run the study again.')) {
+    return { text: `${detail} Nothing was applied.`, retry: false }
   }
   if (status === 409) {
     return { text: 'Another study or solve is running, so nothing was applied.', retry: true }

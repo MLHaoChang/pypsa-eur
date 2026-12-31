@@ -188,21 +188,32 @@ def test_a_grid_study_names_the_file_it_read_not_one_saved_since(tmp_path, monke
     path.write_bytes(old)
     saves, real = [], ys.load_solved_network
 
-    def read(p):
-        n = real(p)
-        saves.append(_save_while(path, new))
-        return n
+    read_bytes = []
 
     def hashed(p, _real=ys._sha256):
+        digest = _real(p)
+        if not saves:
+            saves.append(_save_while(path, new))
+        return digest
+
+    def read(p):
         saves[0].join(timeout=0.3)  # the save goes first, if the lock is free
-        return _real(p)
+        read_bytes.append(path.read_bytes())
+        return real(p)
 
     monkeypatch.setattr(ys, "load_solved_network", read)
     monkeypatch.setattr(ys, "_sha256", hashed)
     table = pd.DataFrame({"hour": [0]})
-    monkeypatch.setattr(ys, "tables_from_network", lambda *a: (table, table, "solved"))
+    record = {
+        "commitment": "solved",
+        "balance": {"checked": True, "largest_gap_mw": 0.0, "hour": 0},
+        "notes": [],
+        "unchecked": [],
+    }
+    monkeypatch.setattr(ys, "tables_from_network", lambda *a: (table, table, record))
     source = ys.dispatch_from_network(path, tmp_path / "out")[-1]
     saves[0].join()
+    assert read_bytes == [old]
     assert source["network_sha256"] == hashlib.sha256(old).hexdigest()
     assert path.read_bytes() == new
 

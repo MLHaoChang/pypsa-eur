@@ -3,7 +3,7 @@
 
 # Prices outside the tiles keep the old "413.2 €/MWh" form
 
-Status: needs-triage
+Status: done
 Type: task
 Review: UX
 Size: S
@@ -25,3 +25,7 @@ Owner decision PRICE-TILE-1 made every price tile read "€ 413.2/MWh" (`utils/f
 
 Whether any of these should read "€ <value>/<unit>" too; axis titles and column headers name
 a unit, not a figure, so they likely stay.
+
+## Outcome (UX-EASIER-1)
+
+Tooltips, inline values and hints read "€ <value>/<unit>" (`utils/format.ts` `fmtPrice`) at their own decimals. Axis titles, column headers, input units, CSV exports and chat tool text keep the unit form.

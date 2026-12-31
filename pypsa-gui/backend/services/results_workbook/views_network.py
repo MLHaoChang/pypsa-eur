@@ -18,7 +18,7 @@ from collections.abc import Callable
 
 import pandas as pd
 
-from services.period_utils import period_years_map, years_for_period
+from services.period_utils import active_assets, period_years_map, years_for_period
 from services.results_workbook.registry import register
 from services.results_workbook.scenarios import run_price_limit
 from services.results_workbook.views import HORIZON, Key, Table, ViewData, write_view
@@ -169,7 +169,7 @@ def _capacity_by_period(n) -> pd.DataFrame | None:
         if static.empty or attr not in static:
             continue
         for p in _periods(n):
-            active = n.components[comp].get_active_assets(p).reindex(static.index).fillna(False)
+            active = active_assets(n, comp, p)
             mw = static.loc[active.astype(bool), attr].groupby(
                 static.loc[active.astype(bool), "carrier"].astype(str)).sum()
             for carrier, v in mw.items():
@@ -188,7 +188,8 @@ def _capex(run) -> ViewData | None:
         return None
     d = ViewData(notes=["Costs as the Capacity expansion tab reads them (cost breakdown and "
                         "economics by carrier); capacity is each asset's optimal size, counted in "
-                        "the periods it is active.", *_mip_note(run, ebc.get("unavailable_reason"))])
+                        "the periods it is active.", *_mip_note(run, ebc.get("unavailable_reason")),
+                        *((cb or {}).get("pcs_statcom_notes") or [])])
     if cb is not None:
         by_period = cb.get("by_period") or []
         for key, label in (("capex", "Capex (annualised)"), ("opex", "Opex"),
@@ -538,7 +539,7 @@ def _prices(run) -> ViewData | None:
 # ── Economics ────────────────────────────────────────────────────────────
 
 _ASSET_VALUES = ("p_nom_opt_mw", "energy_mwh", "capacity_factor", "revenue_eur",
-                 "vom_cost_eur", "fixed_cost_eur", "fom_cost_eur", "net_profit_eur",
+                 "vom_cost_eur", "wear_cost_eur", "fixed_cost_eur", "fom_cost_eur", "net_profit_eur",
                  "lcoe_eur_per_mwh", "avg_price_eur_per_mwh")
 
 

@@ -9,6 +9,7 @@ import toast from 'react-hot-toast'
 import { resultsApi, isPricesWithheld } from '../../api/simulation'
 import { networkApi } from '../../api/network'
 import { displayedResultsApi } from '../../api/displayedResults'
+import { getObjectiveDecomposition } from '../../api/results'
 import ResultState from '../../components/ResultState'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
@@ -25,6 +26,7 @@ import { useResultsFilter, resolveRange } from './filterContext'
 import { useResultsWindow } from '../../hooks/useResultsWindow'
 import NotSolved from './NotSolved'
 import { failedReadState } from '../../components/ResultState'
+import { fmtPrice } from '../../utils/format'
 
 // ── Prices tab ───────────────────────────────────────────────────────────────
 // Extracted from LoadFlow. Three sections:
@@ -86,6 +88,10 @@ export default function Prices() {
     queryKey: nk(currentProject, 'results', 'emissions'),
     queryFn: resultsApi.getEmissions,
   })
+  const { data: decomposition } = useQuery({
+    queryKey: nk(currentProject, 'results', 'objective_decomposition'), queryFn: getObjectiveDecomposition,
+  })
+  const wear = decomposition?.battery_wear
   const { data: buses = [] } = useQuery({ queryKey: nk(currentProject, 'buses'), queryFn: networkApi.getBuses })
 
   const filter = useResultsFilter()
@@ -430,6 +436,11 @@ export default function Prices() {
               without that subsidy.
             </div>
           )}
+          {priceSource === 'lp' && wear?.some(w => w.eur_per_year > 0) && (
+            <div className="mb-2 text-[10px] text-muted italic" data-testid="prices-battery-wear">
+              Where a battery sets the price, the price includes the wear of its cells. That part is not a payment.
+            </div>
+          )}
           <div ref={hourlyChartRef}>
             {effectiveMode !== 'timeframe' ? (
               <SeasonalLineCardGrid
@@ -438,7 +449,7 @@ export default function Prices() {
                 cols={priceView === 'avg' ? ['avg'] : priceChart.cols}
                 colors={priceView === 'avg' ? [PRICE_SERIES.colour] : SERIES_COLOURS}
                 unit="€/MWh"
-                valueFormatter={(v: number) => `${v.toFixed(2)} €/MWh`}
+                valueFormatter={(v: number) => fmtPrice(v, 2)}
                 dashed={priceView !== 'avg'}
                 height={170}
               />
@@ -452,7 +463,7 @@ export default function Prices() {
                   <CartesianGrid {...CHART_GRID} />
                   <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} {...timeAxis(thinRows(priceView === 'avg' ? priceChart.avgRows : priceChart.perBusRows).length)} />
                   <YAxis {...CHART_AXIS} label={yAxisLabel('€/MWh')} />
-                  <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => `${v.toFixed(2)} €/MWh`} />
+                  <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => fmtPrice(v, 2)} />
                   {priceView === 'per_bus' && priceChart.cols.length <= 8 && (
                     <Legend {...CHART_LEGEND} />
                   )}
@@ -487,7 +498,7 @@ export default function Prices() {
           hint="system mean price in each hour"
           grid={priceMap.grid} scale={priceMap.scale}
           colour={PRICE_SERIES.colour}
-          format={v => `${v.toFixed(1)} €/MWh`}
+          format={v => fmtPrice(v, 1)}
           csv="price_EUR_per_MWh" filename="prices_hour_by_day"
           unavailable={spansPeriods(tsP?.periods, range.from, range.to) ? PICK_ONE_PERIOD : null} />
       )}
@@ -503,7 +514,7 @@ export default function Prices() {
           hint="system mean, sorted descending"
           rows={durationCurve}
           series={[PRICE_SERIES]}
-          unit="€/MWh" format={v => `${v.toFixed(2)} €/MWh`}
+          unit="€/MWh" format={v => fmtPrice(v, 2)}
           mean={priceChart?.mean}
           filename="prices_duration_curve" />
       )}
@@ -536,7 +547,7 @@ export default function Prices() {
           </p>
           {!priceDrivers || priceDrivers.rows.length === 0 ? (
             <div className="border border-border rounded p-3 text-center text-[11px] text-muted">
-              No cells above {driverThreshold} €/MWh.
+              No cells above {fmtPrice(driverThreshold, 0)}.
             </div>
           ) : (
             <div className="border border-border rounded overflow-auto max-h-80">

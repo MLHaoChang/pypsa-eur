@@ -48,7 +48,7 @@
     },
     {
       "item": "genset efficiency",
-      "note": "defaults pack 2026-12-07, diesel-genset: a new unit's figure, used for the units that already stand too. It sets their fuel use and CO2, not their running cost, which is given per MWh of electricity",
+      "note": "defaults pack 2026-12-25, diesel-genset: a new unit's figure, used for the units that already stand too. It sets their fuel use and CO2, not their running cost, which is given per MWh of electricity",
       "source": "assumed",
       "value": "35% of the fuel's energy"
     },
@@ -66,9 +66,9 @@
     },
     {
       "item": "island rows",
-      "note": "measured 2026-12-22 on this plan, sized at the real rate: battery 6 (existing) + 6.39 / 6.39 / 2.65 MW built in 2027 / 2030 / 2035, demo pre-tax NPV +37.6 M EUR; checked 2026-11-13 on the sizes of that date (6.08 / 6.08 / 3.27 MW) with the retuned grid-forming settings: no island-hour event (E1, E2, E3, E5) fails the frequency check; its bridge check still fails at 24 hours, where an empty battery is asked for its share of the islanding step",
+      "note": "measured 2026-12-30 on this plan, sized at the real rate and with battery wear: battery 6 (existing) + 6.00 / 5.05 / 2.13 MW built in 2027 / 2030 / 2035, demo pre-tax NPV +41.6 M EUR; no event fails the frequency check in any of the 504 hours",
       "source": "assumed",
-      "value": "on, seamless: the islanding step and the island's own events (the largest load step, any one unit's trip, the PV lost)"
+      "value": "on, seamless: the islanding step and the island's own events (the largest load step, any one unit's trip, the PV lost), its losses and the energy in each battery"
     },
     {
       "item": "existing island",
@@ -121,7 +121,7 @@
       "field": "target_lole_h",
       "item": "lole_goal",
       "label": "Reliability goal (LOLE)",
-      "note": "assumed: the recommended pack's target_lole_h (3 h/yr); the reliability study certifies the site against it",
+      "note": "assumed: the recommended pack's target_lole_h (3 h/yr); the reliability study checks the site against it",
       "panel": "simparams",
       "section": "scenarios",
       "source": "assumed",
@@ -188,6 +188,14 @@
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "off_grid",
   "site": {
+    "goals": [
+      {
+        "index": "lole",
+        "limit": 3.0,
+        "subject": "critical_load",
+        "why": "3 hours a year for the critical load, the app's default"
+      }
+    ],
     "loads": [
       {
         "component": "Load",
@@ -199,15 +207,16 @@
         "kind": "hospital",
         "name": "hospital_load"
       }
-    ]
+    ],
+    "products": []
   },
   "stages": null,
   "study_notes": [
     "Each period is the same representative week, with the period's load.",
     "Candidates are one row per period (build_year = the period).",
     "The island rows hold the steady island: grid-forming battery and diesel droop. They also keep the headroom the frequency check asks for: the largest load step, any one unit's trip and the PV lost.",
-    "The island frequency check passes in the hours it looks at, which are not all hours. The plan keeps enough power for each event, but does not limit the frequency it settles at.",
-    "The transition RoCoF limit is 2 Hz/s over 500 ms, a demo value relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings that meet it (2 % droop, tau_f 0.3 s, retuned from 4 % and 0.1 s).",
+    "They hold 0.025 MW for the island's losses, and each battery can last 60 s at its rating; the check asks for 20 s. The example passes its island frequency check in all 504 hours. The moment the tie to the grid opens is not judged, because the tie is open in every hour.",
+    "The transition RoCoF limit is 2 Hz/s over 500 ms, a demo value relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings that meet it and hold the loss of the PV (1.5 % droop, tau_f 0.316 s, retuned from 4 % and 0.1 s).",
     "After a solve the investment case compares the plan with the island as it stands today (the existing diesels, PV, wind and battery, no grid), re-solved without the candidates."
   ]
 }

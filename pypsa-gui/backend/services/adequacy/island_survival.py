@@ -67,6 +67,9 @@ def fix_design(n) -> list[str]:
     LP build a micro-MW) nor ``process_uc._fix_capacities`` (it fixes a
     missing size at 0): the check needs every size off the LP and no guess."""
     fixed = []
+    from services.solver import built_rings
+
+    built_rings.fix(n, built_rings.solved_sizes(n))
     for table, nom in _CAPACITY_ATTRS:
         df = getattr(n, table)
         ext = f"{nom}_extendable"
@@ -171,6 +174,9 @@ def survival(n, island, *, solve=None) -> dict:
         c = copy_network(n)
         if isinstance(n.snapshots, pd.MultiIndex):
             c.snapshots.name = "snapshot"  # PyPSA's copy() drops the MultiIndex name
+        c._island_facts = (
+            None  # the plan's own solve left its own: only this check's count
+        )
         # E1-38: what the plan built started from standstill, also with its size fixed here.
         not_running(c)
         out["fixed"] = fix_design(c)
@@ -208,7 +214,7 @@ def survival(n, island, *, solve=None) -> dict:
         return {
             **out,
             "state": FAILS,
-            "reason": f"{exc.row}: the plan as built is short by {short:.4g}",
+            "reason": f"{exc.row}: the plan as built is short by {short:.4g}{exc.missing}",
         }
     except Exception as exc:  # noqa: BLE001 — a solver that broke is no verdict, in words
         return {
@@ -226,12 +232,17 @@ def survival(n, island, *, solve=None) -> dict:
         {"row": sh["row"], "sentence": rows.shortfall_sentence(sh)}
         for sh in rows.island_shortfalls(facts, idle=infeasible)
     ]
+    # a tank that is too small has no row in the solve: the arithmetic fails the plan, however the solve ended
+    if fuel := rows.fuel_shortfall(facts):
+        short.append({"row": "Island-fuel", "sentence": f"{rows.capital(fuel)}."})
     if status == "ok" and str(condition) == "optimal" and not short:
         why = rows.not_checked_reason(
             {"status": str(status), "condition": str(condition), "facts": facts}
         )
         if why:
             return {**out, "state": NOT_EVALUATED, "reason": why}
+        if (facts.get("fuel") or {}).get("status") == "pipeline":
+            return {**out, "state": NOT_EVALUATED, "reason": rows.PIPELINE_WORDS}
         return {**out, "state": SURVIVES, "binding": rows.binding_rows(c)}
     if short or infeasible:
         return {
@@ -241,7 +252,15 @@ def survival(n, island, *, solve=None) -> dict:
             "reason": (
                 "; ".join(f"{s['row']}: {s['sentence']}" for s in short)
                 if short
-                else "the plan as built cannot hold the island rows (the solve with them is infeasible)"
+                else ". ".join(
+                    filter(
+                        None,
+                        (
+                            "the plan as built cannot hold the island rows (the solve with them is infeasible)",
+                            rows.fuel_level_words(facts),
+                        ),
+                    )
+                )
             ),
         }
     return {
@@ -613,18 +632,13 @@ def tie_state(n, island) -> dict:
 
 def critical_state(n, island) -> dict:
     """``{state, loads, network_only, sidecar_only}``: ``tagged`` when the
-    loads on the network's critical buses (``eh_critical``) are exactly the
+    loads the network marks critical (``critical_load``) are exactly the
     loads the island sidecar marks critical, and there is one; ``none`` when
     neither names a load; else ``mismatch`` with each side's own."""
+    from services.adequacy import critical_load
     from services.adequacy.dc_backup import critical_loads
-    from services.solver.process_uc import flag_column
 
-    buses = set(n.buses.index[flag_column(n.buses, "eh_critical")].astype(str))
-    net = (
-        {str(i) for i, b in n.loads["bus"].items() if str(b) in buses}
-        if len(n.loads)
-        else set()
-    )
+    net = critical_load.critical_loads(n)
     side = set(critical_loads(island))
     state = "none" if not net and not side else "tagged" if net == side else "mismatch"
     return {

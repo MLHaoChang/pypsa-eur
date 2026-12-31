@@ -1,0 +1,1 @@
+* Chore(coordination): two batch pull requests can be tested at the same time. A batch built on an earlier batch may land after it without another full run, when the content that lands is exactly the content tested.

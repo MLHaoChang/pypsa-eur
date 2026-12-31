@@ -57,9 +57,15 @@
     },
     {
       "item": "battery",
-      "note": "battery power and energy parts from defaults pack 2026-10-26; throughput cost 2 EUR per MWh discharged (illustrative)",
+      "note": "battery power and energy parts from defaults pack 2026-10-26; the sizing charges the wear of the cells by their use",
       "source": "pack",
       "value": "candidate 0\u201350 MW at 2 h, round trip 0.88"
+    },
+    {
+      "item": "equipment costs' money year",
+      "note": "the pack's investment costs are in 2025 money; the case converts them, and the yearly fixed O&M, at its 2 % capex escalation. The O&M states no year of its own, so it takes the investment's. The optimisation sizes the battery on the pack's prices as they are",
+      "source": "assumed",
+      "value": "2025 EUR, converted to 2030 EUR in the investment case"
     },
     {
       "item": "wind and PV profiles",
@@ -200,6 +206,19 @@
   "pack_overrides": {},
   "provenance": "synthetic illustrative data (IPP template); prices are assumed shapes",
   "recommended_archetype": "strong_grid",
+  "site": {
+    "goals": [
+      {
+        "index": "share_delivered",
+        "limit": 0.97,
+        "share_of": "no_failures",
+        "subject": "export",
+        "why": "97 % of what the plant as first sized delivers without failures, the app's default"
+      }
+    ],
+    "loads": [],
+    "products": []
+  },
   "stages": null,
   "study_notes": [
     "One hourly year: the battery is sized against the day-ahead price and the curtailment it can recover at the export limit.",

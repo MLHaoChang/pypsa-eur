@@ -46,7 +46,7 @@ def test_an_abort_inside_the_island_checks_ends_the_run_there(user_and_db, monke
     ce.draft(row)
     job, stages, real_run = {}, [], ce.run
 
-    def run(project, settings, *, progress, should_stop):
+    def run(project, settings, *, progress, should_stop, hour_progress):
         def report(stage, done, total):
             progress(stage, done, total)
             stages.append(stage)

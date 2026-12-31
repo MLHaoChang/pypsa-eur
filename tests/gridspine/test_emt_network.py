@@ -763,7 +763,7 @@ def test_the_bundle_writes_the_network_hashes_it_and_lists_its_gaps(tmp_path):
         "b0_us",
         "q_mvar",
     }
-    assert NET.README_NOTE in (emt / "README.md").read_text()
+    assert NET.readme_note() in (emt / "README.md").read_text()
     assert "chain_fingerprint" not in m
 
 
@@ -824,22 +824,58 @@ def test_the_standalone_pack_keeps_masters_bytes(tmp_path):
     )
 
 
-def test_the_chain_fingerprint_is_cited_only_when_given(tmp_path):
-    p = pack(tmp_path / "a", chain_fingerprint="abc123")
-    assert p.manifest["chain_fingerprint"] == "abc123"
-    assert "chain_fingerprint" not in pack(tmp_path / "b").manifest
+CHAIN = "0123456789abcdef" * 4
 
 
-def test_the_bundle_passes_the_chain_fingerprint(tmp_path):
+def test_the_chain_record_is_cited_with_its_stage_only_when_given(tmp_path):
+    p = pack(tmp_path / "a", chain_fingerprint=CHAIN, chain_stage="time_base")
+    assert (p.manifest["chain_fingerprint"], p.manifest["chain_stage"]) == (
+        CHAIN,
+        "time_base",
+    )
+    text = (p.path / "README.md").read_text()
+    assert "ties the pack to the project's time base record" in text
+    assert "was not tied to a chain record" not in text
+    plain = pack(tmp_path / "b")
+    assert not {"chain_fingerprint", "chain_stage"} & set(plain.manifest)
+    assert "study-chain" not in (plain.path / "README.md").read_text()
+
+
+@pytest.mark.parametrize(
+    "kw, why",
+    [
+        (dict(chain_fingerprint=CHAIN), "together, or neither"),
+        (dict(chain_stage="planning"), "together, or neither"),
+        *(
+            (dict(chain_fingerprint=v, chain_stage="planning"), "is not 64 lower-case")
+            for v in ("abc", "", CHAIN.upper(), CHAIN + "0", CHAIN + "\n", 5)
+        ),
+        *(
+            (dict(chain_fingerprint=CHAIN, chain_stage=v), "is not a stage's name")
+            for v in ("", "Planning", "planning ", "a__b", "plan\n", 3)
+        ),
+    ],
+)
+def test_a_chain_record_that_is_not_whole_is_refused_before_any_file(tmp_path, kw, why):
+    with pytest.raises(ContractError, match=f"^EMT pack: .*{why}"):
+        pack(tmp_path / "a", **kw)
+    assert not list(tmp_path.rglob("*.csv"))
+
+
+def test_the_bundle_passes_the_chain_record_and_its_readme_names_the_stage(tmp_path):
     import json
 
     from gridspine.handoff.emt_pack import bundle_emt_pack
 
     camp = build_campus(cap_spec())
     rows = pd.DataFrame({"unit_id": [], "p_mw": [], "status": []})
-    bundle_emt_pack(tmp_path, camp, rows, chain_fingerprint="f00d")
+    bundle_emt_pack(
+        tmp_path, camp, rows, chain_fingerprint=CHAIN, chain_stage="planning"
+    )
     m = json.loads((tmp_path / "emt" / "manifest.json").read_text())
-    assert m["chain_fingerprint"] == "f00d"
+    assert (m["chain_fingerprint"], m["chain_stage"]) == (CHAIN, "planning")
+    text = (tmp_path / "emt" / "README.md").read_text()
+    assert NET.readme_note("planning") in text and "project's planning record" in text
 
 
 def test_the_builder_stub_compiles_reads_only_pack_files_and_calls_only_cited_api():

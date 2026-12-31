@@ -94,8 +94,9 @@ from __future__ import annotations
 import logging
 import math
 
+from services.adequacy.battery_relief import BatteryOrderUnknown
 from services.adequacy.lole_verdict import lole_verdict
-from services.adequacy.mc import MAX_DRAWS
+from services.adequacy.mc import MAX_DRAWS, BatchStopped
 
 logger = logging.getLogger(__name__)
 
@@ -115,9 +116,8 @@ NOTHING_TO_SAMPLE = "nothing to sample: no electrical generator carries resolvab
 # `run_coupling_loop` returns, and the runners' "failed" when the controller
 # returned nothing. A record still "running" is not finished. Only "met"
 # meets the target (study harness issue 05: the gate's converged fact).
-# "not_confident" (adequacy loops 04, GK A (25)): no iterate passed
-# `lole_verdict`, but one sat at or below the goal without confidence and
-# within one more sampled draw of it. It is never met, done or a pass.
+# "not_confident" (adequacy loops 04, GK A (25); E4-27): no plan was shown to
+# meet the goal, but one could not be decided. It is never met, done or a pass.
 LOOP_STATUSES = frozenset({"met", "not_confident", "budget_exhausted",
                            "unreachable", "aborted", "failed"})
 
@@ -135,7 +135,7 @@ ENERGY_FLOOR_MWH = 1.0
 _OPTIMAL = ("ok", "optimal")
 
 _ROW_KEYS = ("eps_permyriad", "solve_status", "condition", "cost_eur",
-             "ens_mwh", "cap_mwh", "binding", "plateau", "mc")
+             "cost_reason", "ens_mwh", "cap_mwh", "binding", "plateau", "mc")
 
 
 def _f(v) -> float | None:
@@ -190,7 +190,8 @@ def _mc_block(metrics: dict) -> dict:
         "engine": "mc",
         "fidelity": "sequential_mc",
         "lole_hours": float(metrics["lole_hours"]),
-        "lole_ci": [float(lo), float(hi)],
+        # No upper end for a plan that misses (`enough_draws`).
+        "lole_ci": [float(lo), None if hi is None else float(hi)],
         "eue_mwh": float(metrics.get("eue_mwh") or 0.0),
         "eue_ci": [float(elo), float(ehi)],
         "n_samples": int(metrics.get("n_samples") or 0),
@@ -200,6 +201,9 @@ def _mc_block(metrics: dict) -> dict:
                     else float(metrics["event_h"])),
         "by_period": dict(metrics.get("by_period") or {}),
         **({"rare_outages": metrics["rare_outages"]} if metrics.get("rare_outages") else {}),
+        **({"from_full": metrics["from_full"]} if metrics.get("from_full") else {}),
+        # BATTERY-RELIEF-2: a plan can hold other batteries than the one before.
+        **({"batteries": metrics["batteries"]} if metrics.get("batteries") else {}),
     }
 
 
@@ -220,12 +224,15 @@ def _warn_if_crn_broke(plan_hash, reused: dict, fresh: dict) -> None:
             plan_hash)
 
 
-def _row(eps, status, condition, cost, ens, cap, binding, plateau, mc) -> dict:
+def _row(eps, status, condition, cost, ens, cap, binding, plateau, mc,
+         cost_reason=None) -> dict:
     return {
         "eps_permyriad": float(eps),
         "solve_status": str(status) if status is not None else "failed",
         "condition": condition,
         "cost_eur": cost,
+        # Why a solved iterate has no cost, in words; None when it has one.
+        "cost_reason": cost_reason,
         "ens_mwh": ens,
         "cap_mwh": cap,
         "binding": binding,
@@ -250,8 +257,9 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     one of the three unreachability mechanisms), so the bracket is a search
     heuristic and only evaluated iterates are answers (plan [S5]).
 
-    ``stop_event`` is checked before every solve, so an abort costs at most
-    the iterate already in flight. ``on_iteration`` is called with each row as
+    ``stop_event`` is checked before every solve, and an ``evaluate`` stopped
+    on the way raises ``BatchStopped``, so an abort costs at most the solve in
+    flight. ``on_iteration`` is called with each row as
     it completes — evaluated, reused OR failed — and is where the route grows
     its record; this module never touches storage.
     """
@@ -349,6 +357,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         status = res.get("status")
         condition = res.get("condition")
         cost = _f(res.get("cost_eur"))
+        why = res.get("cost_reason")
         ens = _f(res.get("ens_mwh"))
         cap = _f(res.get("cap_mwh"))
         binding = res.get("binding")
@@ -357,7 +366,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             # NEVER evaluated: `p_nom_opt` still holds the previous plan, so
             # an MC here would score the wrong iterate against this ε.
             row = _row(e, status, condition, cost, ens, cap, binding,
-                       False, None)
+                       False, None, why)
             _emit(row)
             return row, ("infeasible" if _is_infeasible(status, condition)
                          else "failed"), None
@@ -383,10 +392,20 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         if metrics is None:
             try:
                 plan_hash, fresh = evaluate()
+            except BatchStopped:
+                # A plan is never judged by the draws a stop left it.
+                row = _row(e, status, "stopped while drawing outages",
+                           cost, ens, cap, binding, False, None)
+                _emit(row)
+                return row, "aborted", None
+            except BatteryOrderUnknown as exc:
+                row = _row(e, status, str(exc), cost, ens, cap, binding, False, None)
+                _emit(row)
+                return row, "undecided", None
             except Exception as exc:                          # noqa: BLE001
                 logger.exception("coupling loop: evaluate raised at eps=%r", e)
                 row = _row(e, status, f"evaluate failed: {exc}",
-                           cost, ens, cap, binding, False, None)
+                           cost, ens, cap, binding, False, None, why)
                 _emit(row)
                 return row, "error", None
             if reusable and plan_hash is not None \
@@ -411,15 +430,17 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             # route's record running for ever with no iterates on it.
             logger.exception("coupling loop: unusable metrics at eps=%r", e)
             row = _row(e, status, f"evaluate returned unusable metrics: {exc}",
-                       cost, ens, cap, binding, False, None)
+                       cost, ens, cap, binding, False, None, why)
             _emit(row)
             return row, "error", None
-        # Adequacy loops 04 (D2): the ONE LOLE-vs-goal rule. It rides on the
+        # Adequacy loops 04 (D2): the LOLE-vs-goal verdict. It rides on the
         # iterate's `mc` block, so every reader of a row reads the same word.
-        mc["goal"] = lole_verdict(mc["lole_hours"], mc["lole_ci"], target,
-                                  mc["event_h"], mc["n_samples"], MAX_DRAWS,
-                                  mc.get("rare_outages"))
-        row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc)
+        # A plan drawn until it was decided (`enough_draws`) brings its own.
+        mc["goal"] = metrics.get("goal") or lole_verdict(
+            mc["lole_hours"], mc["lole_ci"], target, mc["event_h"],
+            mc["n_samples"], MAX_DRAWS, mc.get("rare_outages"),
+            from_full=mc.get("from_full"))
+        row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc, why)
         _emit(row)
         kind = {"pass": "met", "miss": "miss",
                 "not_confident": "not_confident"}[mc["goal"]["verdict"]]
@@ -433,6 +454,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
 
     # ── tightening ────────────────────────────────────────────────────────
     verdict: str | None = None
+    not_decided: str | None = None  # why no plan can be judged (E4-60)
     met_eps: float | None = None
     met_hash = None
     miss_eps: float | None = None
@@ -445,8 +467,11 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             break
         row, kind, plan_hash = _iterate(eps)
 
-        if kind == "error":
-            verdict = "failed"
+        if kind in ("error", "aborted"):
+            verdict = "failed" if kind == "error" else kind
+            break
+        if kind == "undecided":
+            verdict, not_decided = "not_confident", row["condition"]
             break
         if kind == "infeasible":
             # Nested feasibility: every tighter ε is infeasible too. No met
@@ -521,10 +546,10 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             # the study never solved.
             break
         row, kind, plan_hash = _iterate(mid)
-        if kind == "error":
-            verdict = "failed"
+        if kind in ("error", "aborted"):
+            verdict = "failed" if kind == "error" else kind
             break
-        if kind in ("infeasible", "failed"):
+        if kind in ("infeasible", "failed", "undecided"):
             # Neither half of the bracket is now trustworthy and the answer in
             # hand is already valid; stop rather than guess a direction.
             break
@@ -554,21 +579,33 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     if verdict is None:
         # See the module docstring, adjudication 2.
         verdict = "met" if final is not None else "budget_exhausted"
-    if final is None and unsure and verdict in ("budget_exhausted", "unreachable"):
-        # A plan at or below the goal exists but more draws, not more
-        # solves, would settle it: neither "unreachable" nor a spent budget.
+    # A plan at or below the goal exists but more draws, not more solves, would
+    # settle it: neither "unreachable" nor a spent budget. One undecided above
+    # the goal only says that "unreachable" isn't shown either.
+    # One that only a full start carries (``undecided_by_start``) counts too.
+    near = [r for r in unsure if r["mc"]["lole_hours"] <= target
+            or r["mc"]["goal"].get("undecided_by_start")]
+    if final is None and (near or (unsure and verdict == "unreachable")) \
+            and verdict in ("budget_exhausted", "unreachable"):
         verdict = "not_confident"
     nearest = min(
-        unsure,
+        [r for r in near or unsure if not r["mc"]["goal"].get("undecided_by_start")]
+        or [r for r in unsure if not r["mc"]["goal"].get("undecided_by_start")]
+        or unsure,
         key=lambda r: (r["cost_eur"] if r["cost_eur"] is not None
                        else math.inf, -r["eps_permyriad"]),
-    ) if verdict == "not_confident" else None
+    ) if verdict == "not_confident" and not not_decided else None
+    if nearest is not None and nearest["mc"]["goal"].get("undecided_by_start"):
+        # Its estimate is not at or below the goal, so it is no nearest plan.
+        why = nearest["mc"]["goal"]["settle_reason"]
+        nearest, not_decided = None, f"{why[0].upper()}{why[1:]}."
 
     return {
         "status": verdict,
         "iterations": iterations,
         "final": final,
         "nearest": nearest,
+        "not_decided": not_decided,
         # Reported, never iterated for: the interval's width is a DRAWS
         # decision, and tightening the cap to buy confidence spends solves on
         # a question more draws answer (plan §1, the stopping band).
@@ -592,6 +629,9 @@ def snapshot_hash(mc_inputs) -> str:
     finding 5; 12d plan §2.6)."""
     import hashlib
     import numpy as _np
+
+    from services.adequacy.mc import relief_key
+    from services.adequacy.plant_chain import plant_key
     h = hashlib.sha256()
     for name, cap, q, prof in sorted(
             (str(u.name), float(u.capacity_mw),
@@ -610,52 +650,86 @@ def snapshot_hash(mc_inputs) -> str:
              # Phase 12d: …and its capacity series, in MW per hour.
              + b"\x1e"
              + (b"" if getattr(u, "capacity_series", None) is None
-                else _np.asarray(u.capacity_series, dtype=_np.float64).tobytes()))
+                else _np.asarray(u.capacity_series, dtype=_np.float64).tobytes())
+             + (b"" if getattr(u, "aside", None) is None or not getattr(mc_inputs, "aside", ())
+                else b"\x13" + _np.asarray(u.aside, dtype=_np.float64).tobytes())
+             # E4-56: …and the units it stands for.
+             + plant_key(u))
             for u in mc_inputs.units):
         h.update(f"{name}\x1f{cap!r}\x1f{q!r}\x1e".encode() + prof + b"\x1e")
+    for a in sorted(x.key() for x in getattr(mc_inputs, "aside", ())):
+        h.update(b"\x12" + a)
     h.update(b"\x1d")
     for row, cs in sorted(
             ((str(s.name), float(s.p_nom_mw), float(s.e_nom_mwh),
               float(getattr(s, "q", 0.0))),
-             b"" if getattr(s, "capacity_series", None) is None
+             (b"" if getattr(s, "capacity_series", None) is None
              else _np.asarray(s.capacity_series, dtype=_np.float64).tobytes())
+             # …and its energy series, where a split storage has one.
+             + (b"" if getattr(s, "energy_series", None) is None
+                else b"\x1f" + _np.asarray(s.energy_series, dtype=_np.float64).tobytes())
+             + (b"" if getattr(s, "connected", None) is None
+                else b"\x1e" + _np.asarray(s.connected, dtype=bool).tobytes())
+             + (b"" if getattr(s, "chargeable", None) is None
+                else b"\x1c" + _np.asarray(s.chargeable, dtype=bool).tobytes())
+             + b"".join(b"\x1a" + group.encode() + _np.asarray(most, dtype=float).tobytes()
+                        for group, most in getattr(s, "limits", ())))
             for s in mc_inputs.storage):
         h.update(("\x1f".join(repr(v) for v in row) + "\x1e").encode() + cs + b"\x1e")
     h.update(b"\x1d")
     h.update(mc_inputs.residual.tobytes())
+    h.update(relief_key(mc_inputs))
     return h.hexdigest()
 
 
 # ── the RAM stage's firm floor, read by planning (DC chain 17) ────────────
 
-def ram_floor_margin(cover_mw: float, peaks_mw) -> float:
-    """The reserve margin that holds the RAM firm floor in EVERY period:
-    ``max over P of cover / peak_P``, so ``(1 + m) * peak_P >= peak_P +
-    cover`` wherever the peak is lower than the diagram's critical peak too
-    (GK A ruling (b)). Conservative in periods with a higher peak.
+def ram_floor_margins(cover_mw: float, peaks_mw, by_period=()) -> dict[str, float]:
+    """The reserve margin that holds the RAM firm floor in each period:
+    ``cover_P / peak_P``, so ``(1 + m_P) * peak_P = peak_P + cover_P``. Each period
+    keeps its own (E4-61): the ratio of a period with a small peak says nothing
+    about the others.
+
+    ``by_period``: the floor row's own cover per period (E4-57), 0 where there is no
+    critical load; a period it doesn't name takes ``cover_mw``, the highest.
 
     ``peaks_mw`` maps each period to the planning reserve margin's own peak
-    (``solver.adequacy.reserve_margin_facts``). A period without a positive
-    peak is refused: no margin can hold a floor over a zero peak."""
+    (``solver.adequacy.reserve_margin_facts``). A period that asks for cover and has
+    no positive peak is refused: no margin can hold a floor over a zero peak."""
     cover = float(cover_mw)
     if not (math.isfinite(cover) and cover >= 0.0):
         raise ValueError(f"firm cover must be a finite MW >= 0, got {cover_mw}")
     peaks = {P: float(v) for P, v in dict(peaks_mw).items()}
     if not peaks:
         raise ValueError("no period peak to hold the firm floor against")
-    bad = [str(P) for P, v in peaks.items() if not (math.isfinite(v) and v > 0.0)]
+    own = {str(r["period"]): float(r["value"]) for r in by_period or ()}
+    covers = {P: own.get(str(P), cover) for P in peaks}
+    bad = [
+        str(P)
+        for P, v in peaks.items()
+        if not math.isfinite(v) or v <= 0.0 and (covers[P] > 0.0 or not own)
+    ]
     if bad:
         raise ValueError(
             f"no positive peak in period(s) {', '.join(bad)}: a reserve "
             "margin cannot hold a firm floor there")
-    return max(cover / v for v in peaks.values())
+    return {str(P): covers[P] / v if covers[P] else 0.0 for P, v in peaks.items()}
+
+
+def margin_words(applied, digits: int = 3) -> str:
+    """The reserve margin a RAM floor set, each period's own where they differ."""
+    own = applied.get("margin_by_period") or {}
+    if len(set(own.values())) < 2:
+        return f"{float(applied['reserve_margin']):.{digits}g}"
+    return ", ".join(f"{m:.{digits}g} in {P}" if m else f"none in {P}" for P, m in own.items())
 
 
 def with_ram_floor(cfg, rows, peaks_mw) -> tuple:
     """``(cfg', applied)``: ``cfg`` with its ``reserve_margin`` raised to hold
-    the RAM firm floor among ``rows`` (``ram_floor_margin``), never lowered
+    the RAM firm floor among ``rows`` (``ram_floor_margins``), never lowered
     (the sizing loop's never-loosen rule). Without a floor row, ``cfg`` comes
-    back as the same object and ``applied`` is None.
+    back as the same object and ``applied`` is None. On a plan built in stages it is
+    set per period; ``applied`` gives the highest and, in ``margin_by_period``, each.
 
     The planning LP then reads the floor through the existing reserve-margin
     constraint, which credits DERATED capacity against this NAMEPLATE floor:
@@ -667,7 +741,8 @@ def with_ram_floor(cfg, rows, peaks_mw) -> tuple:
     row = floor_row(rows)
     if row is None:
         return cfg, None
-    derived = ram_floor_margin(row["value"], peaks_mw)
+    each = ram_floor_margins(row["value"], peaks_mw, row.get("by_period"))
+    derived = max(each.values())
     raw = getattr(cfg, "reserve_margin", None)
     try:
         existing = float(raw) if raw is not None else None
@@ -685,9 +760,13 @@ def with_ram_floor(cfg, rows, peaks_mw) -> tuple:
         "reserve_margin": margin,
         "kept_existing": existing is not None and existing >= derived,
     }
+    if len(each) > 1:
+        each = {P: m if existing is None else max(existing, m) for P, m in each.items()}
+        applied["margin_by_period"] = each
     if margin == existing:
         return cfg, applied
-    return dataclasses.replace(cfg, reserve_margin=margin), applied
+    per_period = len(set(each.values())) > 1
+    return dataclasses.replace(cfg, reserve_margin=each if per_period else margin), applied
 
 
 def with_ram_k(cfg, rows) -> tuple:
@@ -749,4 +828,11 @@ def with_ram_k(cfg, rows) -> tuple:
     }
     if new == existing:
         return cfg, applied
-    return dataclasses.replace(cfg, firm_power_k=new), applied
+    # A plan built in stages: each period's own count, never below the setting (E4-57).
+    own = {
+        str(r["period"]): max(existing or 0, ram_k if r.get("k") is None else r["k"])
+        for r in row.get("by_period") or ()
+    }
+    if own:
+        applied["k_by_period"] = own
+    return dataclasses.replace(cfg, firm_power_k=own or new), applied

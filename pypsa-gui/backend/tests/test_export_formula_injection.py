@@ -280,14 +280,15 @@ def test_excel_child_failure_paths(monkeypatch, tmp_path, caplog):
 def test_slow_excel_export_does_not_block_csv(monkeypatch):
     """Issue 09: a slow Excel write runs off the event loop; a concurrent CSV returns at once."""
     import threading
-    import time
 
     rio, client = _client(monkeypatch)
     gate, started = threading.Event(), threading.Event()
+    gave_up = threading.Event()
 
     def slow_excel() -> bytes:
         started.set()
-        gate.wait(10)
+        if not gate.wait(60):
+            gave_up.set()
         return b"xlsx"
 
     monkeypatch.setattr(rio, "_export_excel_bytes", slow_excel)
@@ -296,8 +297,8 @@ def test_slow_excel_export_does_not_block_csv(monkeypatch):
     t = threading.Thread(target=lambda: out.update(r=client.get("/export/excel")))
     t.start()
     assert started.wait(5)
-    t0 = time.monotonic()
-    assert client.get("/export/csv").status_code == 200 and time.monotonic() - t0 < 2
+    assert client.get("/export/csv").status_code == 200
+    assert not gave_up.is_set(), "the CSV waited for the Excel export"
     gate.set()
     t.join(10)
     assert out["r"].status_code == 200

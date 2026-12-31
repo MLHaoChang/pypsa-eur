@@ -205,6 +205,7 @@ def test_a_round_hands_its_cuts_firm_floor_derates_and_stop_to_the_sizing_loop()
         "status": "converged",
         "verdict": "converged",
         "cost_eur": 5.0,
+        "library_in_cost": True,
         "sizes": {},
         "cuts": {"p_floor_mw": 2.0},
         "run_id": "t/r2/plan",
@@ -380,7 +381,7 @@ def test_a_refused_firm_floor_is_named_as_not_evaluated(monkeypatch, refused, ex
     monkeypatch.setattr(
         FT.X,
         "constraints_out",
-        lambda model, gens, target, run: {
+        lambda model, gens, target, run, judged=None: {
             "rows": [],
             "floor": {"refused": refused},
             "check": {"meets_target": True, "availability": 0.995},

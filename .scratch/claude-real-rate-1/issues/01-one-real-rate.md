@@ -1,6 +1,6 @@
 # 01: The sizing solve and the finance step use the same rate
 
-Status: claimed; both plan verdicts are GO WITH CONDITIONS, code is WIP on `claude/real-rate-1`; REAL-RATE-2 plan is with GK finance (3), GK app (8) and the owner
+Status: claimed; both plan verdicts are GO WITH CONDITIONS, code is WIP on `claude/real-rate-1`; REAL-RATE-2 plan is with GK finance (3), GK app (8) and the owner; partly done (#3116), checked 2026-12-30; left: The second change the issue asks for is missing: an older template project (7 %, inflation 0) is not corrected when opened, with the one-time message and the way to set it back.
 
 Owner decision REAL-RATE-1 (22 December 2026). Read on master `05ac647b`; nothing solved yet.
 

@@ -200,6 +200,7 @@ interface ToolPendingFrame {
   fetch_card?: unknown
   change_set?: unknown
   open_project?: string | null
+  results_dropped?: string[]
   external?: { server: string }
 }
 
@@ -848,6 +849,7 @@ export const KIND_COPY: Record<
   },
   turn_already_in_flight: { title: 'A turn is already running' },
   chat_server_busy: { title: 'Your message was not sent' },
+  chat_access_ended: { title: 'This turn has stopped' },
   project_switched_mid_turn: { title: 'The active project changed mid-turn' },
   unknown_session: { title: 'That chat session is no longer known' },
   sdk_not_installed: { title: 'Provider SDK is not installed' },
@@ -2540,6 +2542,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           fetch_card: d.fetch_card,
           change_set: d.change_set,
           open_project: d.open_project,
+          results_dropped: d.results_dropped,
           external: d.external,
         })
         // LC-47: the receipt names each row as the card did.
