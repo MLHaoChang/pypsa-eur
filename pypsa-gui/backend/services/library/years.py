@@ -13,6 +13,12 @@ _QUANTITIES = {
     "lifetime": "life",
     "vom": "upkeep",
 }
+_REFERENCE_LABELS = {
+    "overnight": "Investment cost",
+    "efficiency": "Efficiency",
+    "fom_share": "Fixed upkeep",
+    "lifetime": "Lifetime",
+}
 # Unit and money basis of the injected #3649 joined() contract.
 _OUTLOOK = {
     "gas": ("Gas price", "EUR/MWh"),
@@ -26,7 +32,9 @@ _OUTLOOK_KINDS = {
     "joined line": "between",
     "own middle": "between",
 }
-_INTERPOLATION_NOTE = "Between-year values are straight-line estimates made by the Library."
+_INTERPOLATION_NOTE = (
+    "Between-year values are straight-line estimates made by the Library."
+)
 
 
 class UnknownEntry(ValueError):
@@ -41,12 +49,31 @@ def _point(year, value, kind="published", low=None, high=None):
     return {"year": year, "value": value, "low": low, "high": high, "kind": kind}
 
 
-def _series(series_id, quantity, label, unit, money_year, source, source_year,
-            country, group, licence):
+def _series(
+    series_id,
+    quantity,
+    label,
+    unit,
+    money_year,
+    source,
+    source_year,
+    country,
+    group,
+    licence,
+):
     return {
-        "id": series_id, "quantity": quantity, "label": label, "unit": unit,
-        "money_year": money_year, "source": source, "source_year": source_year,
-        "country": country, "group": group, "licence": licence, "points": [], "notes": [],
+        "id": series_id,
+        "quantity": quantity,
+        "label": label,
+        "unit": unit,
+        "money_year": money_year,
+        "source": source,
+        "source_year": source_year,
+        "country": country,
+        "group": group,
+        "licence": licence,
+        "points": [],
+        "notes": [],
     }
 
 
@@ -97,10 +124,22 @@ def _pack_series(result, pack, technology):
         if point is None:
             continue
         region = pack.region_info
-        country = region.region if region and region.row_source.get(row.key) == "regional" else None
+        country = (
+            region.region
+            if region and region.row_source.get(row.key) == "regional"
+            else None
+        )
         series = _series(
-            f"pack:{row.key}", quantity, row.label, row.unit, row.money_year,
-            row.source, row.source_year, country, "estimates" if row.illustrative else "studies", None,
+            f"pack:{row.key}",
+            quantity,
+            row.label,
+            row.unit,
+            row.money_year,
+            row.source,
+            row.source_year,
+            country,
+            "estimates" if row.illustrative else "studies",
+            None,
         )
         series["points"].append(point)
         result["series"].append(series)
@@ -110,7 +149,7 @@ def _pack_series(result, pack, technology):
 def _reference_series(result, references, stage_years):
     cohorts = defaultdict(list)
     for ref in references:
-        for parameter in ("overnight", "efficiency", "fom_share", "lifetime"):
+        for parameter in _REFERENCE_LABELS:
             row = getattr(ref.cost_part, parameter)
             if row is None:
                 continue
@@ -118,9 +157,18 @@ def _reference_series(result, references, stage_years):
             if point is None:
                 continue
             cohort = (
-                parameter, row.unit, row.currency, row.money_year, row.price_basis,
-                row.capacity_basis, row.includes_grid_connection,
-                ref.reference_id, ref.source_sheet, ref.source_url, row.source_year, ref.licence,
+                parameter,
+                row.unit,
+                row.currency,
+                row.money_year,
+                row.price_basis,
+                row.capacity_basis,
+                row.includes_grid_connection,
+                ref.reference_id,
+                ref.source_sheet,
+                ref.source_url,
+                row.source_year,
+                ref.licence,
             )
             cohorts[cohort].append((ref, row, point))
 
@@ -129,12 +177,21 @@ def _reference_series(result, references, stage_years):
         citations = list(dict.fromkeys(value.source for _, value, _ in values))
         series = _series(
             f"reference:{ref.reference_id}:{ref.technology}:{row.parameter}:{index}",
-            _QUANTITIES[row.parameter], row.label, row.unit, row.money_year,
-            " | ".join(citations), row.source_year, "DK", "studies", ref.licence,
+            _QUANTITIES[row.parameter],
+            _REFERENCE_LABELS[row.parameter],
+            row.unit,
+            row.money_year,
+            " | ".join(citations),
+            row.source_year,
+            "DK",
+            "studies",
+            ref.licence,
         )
         series["points"] = [point for _, _, point in values]
         if len(citations) > 1:
-            series["notes"].extend(f"{point['year']}: {value.source}" for _, value, point in values)
+            series["notes"].extend(
+                f"{point['year']}: {value.source}" for _, value, point in values
+            )
         _add_stage_points(series, stage_years)
         result["series"].append(series)
 
@@ -149,8 +206,16 @@ def _outlook_series(result, name, outlook, stage_years):
         return
     label, unit = _OUTLOOK[name]
     series = _series(
-        f"outlook:{name}", "price", label, unit, _OUTLOOK_MONEY_YEAR,
-        None, None, None, "estimates", None,
+        f"outlook:{name}",
+        "price",
+        label,
+        unit,
+        _OUTLOOK_MONEY_YEAR,
+        None,
+        None,
+        None,
+        "estimates",
+        None,
     )
     sources = {}
     seen_years = set()
@@ -193,7 +258,9 @@ def over_years(entry_id, *, pack=None, stage_years=(), outlook=None) -> dict:
 
     if len(parts) == 2 and parts[0] == "pack" and parts[1]:
         technology = parts[1]
-        if not _pack_series(result, load_defaults_pack() if pack is None else pack, technology):
+        if not _pack_series(
+            result, load_defaults_pack() if pack is None else pack, technology
+        ):
             raise UnknownEntry(entry_id)
         references = [
             refs.load_europe_technology_reference(name, year)
@@ -203,11 +270,11 @@ def over_years(entry_id, *, pack=None, stage_years=(), outlook=None) -> dict:
     elif len(parts) == 4 and parts[0] == "reference":
         _, reference_id, technology, selected = parts
         references = [
-            ref for name, year in refs.available_europe_technology_references()
+            refs.load_europe_technology_reference(name, year)
+            for name, year in refs.available_europe_technology_references()
             if name == technology
-            for ref in (refs.load_europe_technology_reference(name, year),)
-            if ref.reference_id == reference_id
         ]
+        references = [ref for ref in references if ref.reference_id == reference_id]
         if not any(str(ref.projection_year) == selected for ref in references):
             raise UnknownEntry(entry_id)
     else:
