@@ -17,11 +17,11 @@ export function Failed({ title, cause, details, fix, others, kept, stages, toInp
         </div>
         <p className="min-w-0 wrap-anywhere">{cause}</p>
       </div>
-      <div className="flex flex-wrap items-start gap-2">
+      {(fix || !!others?.length || toInput) && <div className="flex flex-wrap items-start gap-2">
         {fix && <MainButton {...fix} />}
         {others?.map(action => <Button key={action.label} {...action} />)}
         {toInput && <TextLink {...toInput} />}
-      </div>
+      </div>}
       {kept && <p className="wrap-anywhere text-ink-700">{kept}</p>}
       {details && <details>
         <summary className="ui-focus cursor-pointer font-semibold">{words.details}</summary>

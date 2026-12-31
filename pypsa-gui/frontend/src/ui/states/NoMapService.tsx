@@ -15,10 +15,10 @@ export function NoMapService({ service, onDiagram, onRetry }: NoMapServiceProps)
           <p>{words.mapAlternative}</p>
         </div>
       </div>
-      <div className="flex flex-wrap items-start gap-2">
+      {(onDiagram || onRetry) && <div className="flex flex-wrap items-start gap-2">
         {onDiagram && <TextLink label={words.openDiagram} onClick={onDiagram} />}
         {onRetry && <Button label={words.retry} onClick={onRetry} />}
-      </div>
+      </div>}
     </section>
   )
 }

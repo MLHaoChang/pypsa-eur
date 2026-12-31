@@ -117,7 +117,7 @@ it('announces a failure once, presents one primary fix and gates the saved sente
   const fix = vi.fn()
   const retry = vi.fn()
   const open = vi.fn()
-  const cause = '<b>Example cause</b> ' + 'Example long reason '.repeat(30)
+  const cause = '<b>Example cause</b> ' + 'Example long reason '.repeat(30).trim()
   const base = { title: 'The calculation stopped', cause, fix: { label: 'Allow example', onClick: fix },
     others: [{ label: 'Try again', onClick: retry }], stages, toInput: { label: 'Open relevant input', onClick: open } }
   const { rerender, container } = render(<Failed {...base} />)

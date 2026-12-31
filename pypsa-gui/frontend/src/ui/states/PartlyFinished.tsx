@@ -8,7 +8,7 @@ import type { PartlyFinishedProps } from '../contracts'
 
 export function PartlyFinished({ finished, open, cause, action }: PartlyFinishedProps) {
   return (
-    <section className="grid gap-ui-field-x text-ui text-text">
+    <section className="@container grid gap-ui-field-x text-ui text-text">
       <div aria-label={words.partlyFinished} className="grid gap-ui-tag-y" role="status">
         <div className="flex items-center gap-2">
           <CircleDot aria-hidden="true" className="size-4 shrink-0 text-attention" />

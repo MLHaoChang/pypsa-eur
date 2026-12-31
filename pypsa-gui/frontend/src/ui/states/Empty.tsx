@@ -8,7 +8,7 @@ export function Empty({ text, action, second }: EmptyProps) {
   return (
     <section className="grid gap-ui-field-x text-ui text-text">
       <p className="flex items-center gap-2 font-semibold" role="status">
-        <Circle aria-hidden="true" className="size-ui-small shrink-0 text-ink-600" />{text}
+        <Circle aria-hidden="true" className="size-4 shrink-0 text-ink-600" />{text}
       </p>
       {(action || second) && <div className="flex flex-wrap items-start gap-2">
         {action && <Button {...action} />}

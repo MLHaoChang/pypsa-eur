@@ -20,7 +20,7 @@ export function Calculating({ stages, progress, timeLeft, mayClose, onAbort, sto
         <p>{timeLeft || words.timeUnknown}</p>
       </div>
       <progress aria-label={words.progress}
-        className="h-ui-tag-y w-full overflow-hidden rounded-ui bg-plain-tint [&::-moz-progress-bar]:bg-chosen [&::-webkit-progress-bar]:bg-plain-tint [&::-webkit-progress-value]:bg-chosen"
+        className="h-ui-tag-y w-full appearance-none overflow-hidden rounded-ui bg-plain-tint [&::-moz-progress-bar]:bg-chosen [&::-webkit-progress-bar]:bg-plain-tint [&::-webkit-progress-value]:bg-chosen"
         max={1} value={share} />
       {mayClose && <p className="text-ink-700">{words.mayClose}</p>}
       {stages.length > 0 && <StageList stages={stages} />}
