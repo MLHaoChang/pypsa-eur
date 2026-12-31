@@ -284,6 +284,7 @@ HOW = {
     "gridspine/ranking/campus.py": GATE,
     "gridspine/readback/results.py": GRID,
     "gridspine/schema/refusal.py": TEXT,
+    "gridspine/static/branch_years.py": BUILT,
     "gridspine/static/cable_r.py": BUILT,
     "gridspine/static/campus_bays.py": FEEDERS,
     "gridspine/static/campus_compliance.py": BUILT,
@@ -365,6 +366,7 @@ def _calls(tree, *names):
 RAW = {
     "gridspine/drivers/campus_study.py": {
         "_compliance_not_judged",
+        "_run_campus_spec",  # behind its own gate
         "invest_campus",
         "rate_campus",
         "size_campus",

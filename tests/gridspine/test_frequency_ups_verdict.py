@@ -315,7 +315,8 @@ def test_a_ups_failure_gets_a_row_that_says_no_cut_fixes_it(monkeypatch):
         lambda *a: (units, lambda us, t: opening(us, 11.0, t_end=t), (1e-3, 20.0)),
     )
     r = row(units, 11.0)
-    c = dict.fromkeys(("campus", "hourly", "ih", "iu", "ctx"), None) | {
+    c = dict.fromkeys(("hourly", "ih", "iu", "ctx"), None) | {
+        "campus": types.SimpleNamespace(branch_years={}),
         "f0": F.F0,
         "limits": LIMITS,
         "window": 500.0,

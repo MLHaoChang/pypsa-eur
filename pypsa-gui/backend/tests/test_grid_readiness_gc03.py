@@ -63,6 +63,7 @@ def _planning(
     not_judged=None,
     table_not_judged=None,
     unstated=None,
+    branch_years=None,
     reason=None,
     tie_open=False,
 ):
@@ -84,6 +85,7 @@ def _planning(
         "notes": [],
         **({} if not_judged is None else {"not_judged": not_judged}),
         **({} if unstated is None else {"unstated_connections": unstated}),
+        **({} if branch_years is None else {"branch_years": branch_years}),
         **({} if reason is None else {"not_judged_reason": reason}),
     }
     (run / ce.PLANNING_META).write_text(json.dumps(meta))
@@ -736,6 +738,82 @@ def test_each_ratio_is_judged_on_its_own_minimum_only(tmp_path):
     assert (wscr["verdict"], wscr["limit"]) == ("unknown", None)
     for row in (scr, escr, wscr):
         assert row["note"].count(BASIS) == 1
+
+
+YEARS = {"reason": "the campus file gives no build year for “NEW”."}
+
+
+@pytest.mark.parametrize(
+    ("kw", "value", "verdict", "words"),
+    [
+        (
+            {"verdict": "incomplete", "not_judged": 2},
+            None,
+            "unknown",
+            "0 fail. 2 not judged: the campus file gives no build year for “NEW”.",
+        ),
+        (
+            {"verdict": "incomplete", "not_judged": 4},
+            None,
+            "unknown",
+            "Not judged: the campus file gives no build year for “NEW”.",
+        ),
+        (
+            {"verdict": "fail", "failures": 1, "not_judged": 1},
+            1,
+            "fail",
+            "1 not judged: the campus file gives no build year for “NEW”.",
+        ),
+    ],
+)
+def test_the_planning_row_counts_the_outages_without_known_years(
+    tmp_path, kw, value, verdict, words
+):
+    _planning(tmp_path, branch_years=YEARS, **kw)
+    row = _card(tmp_path)["planning_criteria"]
+    assert (row["project_value"], row["verdict"]) == (value, verdict)
+    assert words in row["note"] and "split of the flow" not in row["note"]
+
+
+def test_a_planning_record_with_wrong_words_on_the_years_is_unreadable(tmp_path):
+    _planning(tmp_path, branch_years=["x"])
+    row = _card(tmp_path)["planning_criteria"]
+    assert row["verdict"] == "unknown" and "unreadable" in row["note"]
+
+
+def test_no_ratio_passes_on_a_branch_that_is_not_built_yet(tmp_path):
+    """A cable without a build year in the campus file counts in every period and only makes the grid look stronger."""
+    _strength(tmp_path)
+    (_run_dir(tmp_path) / "campus_branch_years.json").write_text(
+        json.dumps({"later": {"NEW": [2030]}})
+    )
+    profile, dirs = _profile_with(tmp_path, scr_min=3.0, escr_min=3.6)
+    card = _card(tmp_path, profile, dirs)
+    assert card["campus_scr"]["verdict"] == "unknown"
+    assert (
+        "Not judged as passed: the campus file gives no build year for “NEW”"
+        in card["campus_scr"]["note"]
+    )
+    assert card["campus_escr"]["verdict"] == "warn"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["[1]", '{"later": 5}', '{"later": {"NEW": [20', "[" * 100_000],
+    ids=["list", "number", "cut off", "deep"],
+)
+def test_a_record_of_the_build_years_that_cannot_be_read_judges_no_ratio(
+    tmp_path, text
+):
+    from gridspine.drivers.campus_study import BRANCH_YEARS_UNREADABLE
+
+    _strength(tmp_path)
+    (_run_dir(tmp_path) / "campus_branch_years.json").write_text(text)
+    profile, dirs = _profile_with(tmp_path, scr_min=3.0, escr_min=3.6)
+    card = _card(tmp_path, profile, dirs)
+    for rid in ("campus_scr", "campus_escr", "campus_wscr"):
+        assert card[rid]["verdict"] == "unknown"
+        assert card[rid]["note"].startswith(BRANCH_YEARS_UNREADABLE)
 
 
 def test_a_value_just_below_the_minimum_never_prints_equal_to_it(tmp_path):

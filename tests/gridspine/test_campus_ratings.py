@@ -1039,3 +1039,35 @@ def test_a_unit_that_the_solve_did_not_build_gets_no_bay_in_the_ratings(tmp_path
     bays = rate_campus(run)["switchgear"].set_index("bus")["bays"]
     assert bays["MV2"] == all_built["MV2"] - 1  # GEN1's bay
     assert bays.drop("MV2").equals(all_built.drop("MV2"))
+
+
+@pytest.mark.parametrize(
+    "years",
+    [{"build_year": _v(2000), "lifetime": _v(10)}, {"build_year": _v(2050)}],
+    ids=["retired before the first period", "built after the last"],
+)
+def test_a_cable_that_stands_in_no_period_gets_no_bay_in_the_ratings(tmp_path, years):
+    """A second cable beside CB1 takes a bay at each end. With years outside the run's one period, 2030, it takes none."""
+    import copy
+
+    import yaml
+
+    from gridspine.drivers.campus_study import CAMPUS_YAML, HOURLY_CSV, rate_campus
+
+    run = _run(tmp_path)
+    rows = [(2030, 7, u, 1) for u in ("DC_LOAD", "BESS1", "PV1", "GEN1")]
+    pd.DataFrame(rows, columns=["period", "hour", "unit_id", "status"]).to_csv(
+        run / HOURLY_CSV, index=False
+    )
+    alone = rate_campus(run)["switchgear"].set_index("bus")["bays"]
+    spec = yaml.safe_load((run / CAMPUS_YAML).read_text())
+    cables = spec["campus"]["cables"]
+
+    def bays(extra):
+        cables["CB2"] = {**copy.deepcopy(cables["CB1"]), **extra}
+        (run / CAMPUS_YAML).write_text(yaml.safe_dump(spec))
+        return rate_campus(run)["switchgear"].set_index("bus")["bays"]
+
+    assert bays(years).equals(alone)
+    always = bays({})
+    assert (always["MV1"], always["MV2"]) == (alone["MV1"] + 1, alone["MV2"] + 1)
