@@ -59,3 +59,9 @@ Installed: PyPSA 1.1.2 with linopy 0.8.0 (`pixi.lock`). Since 1.0 PyPSA has two-
 - **Size:** the model has the hours of all scenarios, so memory and time grow at least with their number: five futures on a full year are about five full-year models in one solve, and can't be spread over cores the way separate runs can.
 - **Worth it:** two to five futures that differ in prices, load or weather; sample weeks or a small site; a user who must build once.
 - **To check before it is offered:** whether it combines with several years (stages), with the app's own rules (reserve, island, limits) and with whole units. Task 112 is that check, with a prototype; no page before it.
+
+## Decided on 31 December 2026 (coordinator; the owner may change it)
+- Runs go into worker processes, so a crash stops one scenario only.
+- A run never starts from another scenario's solution, because that can move figures.
+- One model for all futures: prototype first (task 112), then the owner decides.
+- When other users wait, one slot stays free for them.
