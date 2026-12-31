@@ -545,7 +545,7 @@ def test_solve_ppa_price_carries_the_growth_placeholder_flags(install_network, m
     monkeypatch.setattr(R, "_ic_growth_flags", lambda: growth)
     monkeypatch.setattr(FC, "build_finance_case",
                         lambda n, cfg, fin, *, result_df, lost_load=None, owner=None,
-                        extra_assets=(), baseline=None: S.to_finance_case("s1b", solve=True))
+                        extra_assets=(), baseline=None, ageing=True: S.to_finance_case("s1b", solve=True))
     monkeypatch.setattr(E, "solve_ppa", lambda case, pack=None, layers=None: {
         "solved_ppa_price": 55.0, "solve_ppa_status": "ok", "solved_ppa_price_money_year": 2026})
     install_network(build_network(solve=True))

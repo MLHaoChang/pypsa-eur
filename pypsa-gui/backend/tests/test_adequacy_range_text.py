@@ -203,6 +203,7 @@ def test_an_unreadable_stored_sentence_does_not_stop_the_review(bad):
 
 
 def test_a_sizing_loop_says_it_uses_the_bad_case():
+    from services.adequacy.eh_stages import FixedPlanSnapshot
     from services.adequacy.link_supply import sampled_fleet
 
     n = pypsa.Network()
@@ -218,7 +219,7 @@ def test_a_sizing_loop_says_it_uses_the_bad_case():
         mttr_hours=5.0,
     )
     n.generators["outage_range"] = ""
-    assert T.sizing_note(n, sampled_fleet(n)) == ""
+    assert T.sizing_note(n, FixedPlanSnapshot(sampled_fleet(n))) == ""
     n.generators.loc["Mill 1", "outage_rate_value"] = float("nan")
     n.generators.loc["Mill 1", "outage_range"] = "own"
     for col, v in (
@@ -228,12 +229,12 @@ def test_a_sizing_loop_says_it_uses_the_bad_case():
         ("repair_hours_bad", 9.0),
     ):
         n.generators[col] = v
-    assert T.sizing_note(n, sampled_fleet(n)) == (
+    assert T.sizing_note(n, FixedPlanSnapshot(sampled_fleet(n))) == (
         " The bad case of the assumed failure data of “Mill 1” is used throughout, so the plan can be larger than it "
         "has to be."
     )
     n.generators[["failures_per_year_bad", "repair_hours_bad"]] = float("nan")
-    note = T.sizing_note(n, sampled_fleet(n))
+    note = T.sizing_note(n, FixedPlanSnapshot(sampled_fleet(n)))
     assert note.endswith("Where no bad case is published, the good case is used.")
 
 

@@ -439,8 +439,8 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
             add("certification_inconclusive", "medium", title,
                 {**ev, "feeder_bound": fb},
                 why + " second feeder, a lower outage rate on the feeder or "
-                "simulating the bus as its own area (the two-area treatment, "
-                "issue 09) settles it; more simulation draws do not."
+                "simulating the bus as its own area settles it; more simulation "
+                "draws do not."
                 + "".join(f" {x}." for x in fb.get("unbounded") or []))
     elif verdict == "inconclusive" and rare_held:
         # An outage the runs hardly hold: only enough runs, or none within

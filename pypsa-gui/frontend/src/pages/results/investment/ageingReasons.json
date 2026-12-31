@@ -1,0 +1,60 @@
+{
+  "sentence": "Not established: the effect of solar and wind ageing is not known, because {reason}.",
+  "reasons": {
+    "no_solve_left_in_run_budget": [
+      "this run had no optimisation left for it",
+      "Run the investment case again from Results."
+    ],
+    "aged_solve_failed_infeasible": [
+      "with less output from solar and wind, this design can't serve the load or keep its yearly targets{targets}",
+      "Add capacity or relax a target, then run again."
+    ],
+    "aged_solve_failed": [
+      "the optimisation with aged output ended without an answer",
+      "Run the investment case again; if it ends the same way, use the NPV without ageing as a guide."
+    ],
+    "aged_solve_stopped_time_limit": [
+      "the optimisation with aged output reached its time limit",
+      "Raise the time limit in Solver settings (Expert), on the Solver tab or under “Unit Commitment (MIP)” on the Dispatch tab, then run again."
+    ],
+    "aged_solve_stopped": [
+      "the optimisation with aged output stopped before it found the cheapest run",
+      ""
+    ],
+    "plan_solve_stopped_time_limit": [
+      "the optimisation of this design reached its time limit",
+      "Raise the time limit in Solver settings (Expert), on the Solver tab or under “Unit Commitment (MIP)” on the Dispatch tab, then run the optimisation and the investment case again."
+    ],
+    "plan_solve_stopped": [
+      "the optimisation of this design stopped before it found the cheapest run",
+      ""
+    ],
+    "today_solve_stopped_time_limit": [
+      "the optimisation of the site as it stands today reached its time limit",
+      "Raise the time limit in Solver settings (Expert), on the Solver tab or under “Unit Commitment (MIP)” on the Dispatch tab, then run again."
+    ],
+    "today_solve_stopped": [
+      "the optimisation of the site as it stands today stopped before it found the cheapest run",
+      ""
+    ],
+    "island_settings_unreadable": [
+      "the project's settings for running without the grid could not be read",
+      "Check those settings, then run again."
+    ],
+    "island_rule_dropped": [
+      "the optimisation with aged output left out the reserves for running without the grid",
+      ""
+    ],
+    "other": [
+      "the case could not be built with aged output",
+      ""
+    ]
+  },
+  "targets": {
+    "min_renewable_fraction": "Minimum renewable fraction",
+    "min_cfe_share": "Carbon-free energy target",
+    "co2_limit_t_per_yr": "CO₂ limit",
+    "import_energy_cap_mwh_per_year": "Yearly import cap",
+    "ens_cap_permyriad": "ENS target"
+  }
+}
