@@ -159,6 +159,7 @@ from functools import partial
 import numpy as np
 import pandas as pd
 
+from services.period_utils import stage_count
 from services.solver import island_fuel as IF
 from services.solver.process_uc import LinearisedModularRefusal, refuse_linearised_modular
 from services.solver.runtime import _safe_log
@@ -1264,7 +1265,7 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
 
     from services.adequacy.energization import apply_energization, wrap_lp
 
-    if isinstance(n.snapshots, pd.MultiIndex):
+    if stage_count(n):
         # The variants are plain single-period LOPFs of copies (no
         # multi_investment_periods; PyPSA's copy() also drops the MultiIndex
         # name), so a multi-period network would crash mid-study.

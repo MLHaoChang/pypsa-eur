@@ -41,12 +41,15 @@ def is_multi_period(n) -> bool:
 
 def stage_count(n) -> int:
     """How many investment periods the network is solved over: 0 for one without periods (a plain time index), else
-    their number, 1 included. PyPSA declares the periods of a two-level index itself, so this is above 0 exactly
-    where `is_multi_period` holds.
+    their number, 1 included. PyPSA declares the periods of a two-level index itself; where an index has two levels
+    and no period is declared, its first level is counted, so this is above 0 exactly where `is_multi_period` holds.
 
     The one place a guard asks whether a study has periods to deal with; whether the periods change what is in
     service is `has_stages`."""
-    return len(getattr(n, "investment_periods", ()))
+    periods = len(getattr(n, "investment_periods", ()))
+    if periods or not is_multi_period(n):
+        return periods
+    return int(n.snapshots.get_level_values(0).nunique())
 
 
 def has_stages(n) -> bool:

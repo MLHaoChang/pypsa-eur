@@ -38,6 +38,34 @@ def test_a_two_level_index_declares_its_periods_itself():
     assert (stage_count(n), is_multi_period(n)) == (2, True)
 
 
+def test_an_index_of_two_levels_counts_also_where_no_period_is_declared(monkeypatch):
+    """What a guard on the index refused before, the count refuses too."""
+    n = _network()
+    two_levels = pd.MultiIndex.from_product([[2030, 2040], n.snapshots])
+    monkeypatch.setattr(type(n), "snapshots", property(lambda self: two_levels))
+    assert len(n.investment_periods) == 0
+    assert (stage_count(n), is_multi_period(n)) == (2, True)
+
+
 def test_a_network_without_snapshots_has_no_periods():
     assert stage_count(pypsa.Network()) == 0
     assert stage_count(object()) == 0
+
+
+@pytest.mark.parametrize("periods", [(2030,), (2030, 2035)])
+def test_a_point_of_the_cost_and_reliability_curve_is_not_applied_to_a_network_with_periods(
+    monkeypatch, periods
+):
+    """One period included, as before: the guard asks for periods, not for what changes in service."""
+    from fastapi import HTTPException
+
+    from services import dirty_state
+    from services.adequacy import front_runner
+    from services.pypsa_service import PyPSAService
+
+    monkeypatch.setattr(front_runner, "front_edited_since", lambda record: False)
+    monkeypatch.setattr(PyPSAService, "get_network", staticmethod(lambda: _network(periods)))
+    record = {"status": "done", "result": {"points": [{"status": "ok", "point": {"capacities": {}}}]}}
+    with pytest.raises(HTTPException) as refused:
+        front_runner._apply_rows(record, 0, dirty_state.revision())
+    assert refused.value.status_code == 422 and "multi-period" in refused.value.detail
