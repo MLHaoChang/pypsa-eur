@@ -680,8 +680,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-064-r1 (Fill from a file 1: the list of found values with the choice what to use) reserved for CODEX-C",
-   "last_update": "2026-12-31T10:24Z",
+   "why": "CX-112-r1 (Dates with the day first are read right, or refused) reserved for CODEX-C",
+   "last_update": "2026-12-31T18:08Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -4987,6 +4987,42 @@
    "validation": "the points above, each block type. Faults: \"unverified not marked\", \"not established left out\", \"late answer of another version shown\", \"an outside address (also `javascript:`) is a link\", \"outside picture is loaded\", \"id `constructor` breaks the page\", \"missing audit reads as clean\".",
    "reviewers": "Security (text of a model and of Word files), GK app, second pass, UX.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-112-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 49,
+   "part": "dates with the day first",
+   "title": "Dates with the day first are read right, or refused",
+   "branch": "codex/cx-112-day-first-dates",
+   "files": [
+    "pypsa-gui/backend/services/text_times.py",
+    "pypsa-gui/backend/tests/test_text_times.py",
+    "pypsa-gui/backend/services/profile_gen/load_upload.py",
+    "pypsa-gui/backend/tests/test_profile_gen_load_upload.py",
+    "pypsa-gui/backend/services/study/packs.py",
+    "pypsa-gui/backend/services/user_timeseries.py",
+    "doc/release-notes.d/codex-cx-112-day-first-dates.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T18:08Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "c0985aa59a13c614ed1c2207dd3ffd4695943fe7",
+   "specification": "this offer is complete",
+   "acceptance": [
+    "Full year of hourly readings with value = month x 100 + day, German dates, as comma CSV, semicolon CSV and text cells in xlsx: 1 February noon reads 201 (today 102), January's mean is 116 (today 326.8).",
+    "The same file with ISO times and with real Excel dates gives the same series as today, bit for bit.",
+    "A US file with slashes and days above 12 is read month first; 28 days that fit both ways are refused.",
+    "No reading of a file that is right today changes."
+   ],
+   "not_allowed": "everything else; shared files stay closed.",
+   "validation": "the table above through each of the three readers. Use readings that differ from day to day; a constant load hides a mix-up. Faults: \"month first for points\", \"both orders fit and it guesses\", \"1.250 becomes 1.25\".",
+   "reviewers": "GK app, second pass, Security (file from outside)."
   }
  ]
 }

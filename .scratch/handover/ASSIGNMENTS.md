@@ -86,7 +86,7 @@ In work: 0. Waiting in the queue: 37.
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 31.
+In work: 0. Waiting in the queue: 32.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -121,6 +121,7 @@ In work: 0. Waiting in the queue: 31.
 | CX-110-r1 | What one assistant request carries, and what a smaller tool list would save | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-106-r1 | The library's shelves over HTTP, with what fits a project | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-111-r1 | Reports page 2: read a report and compare its versions | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-112-r1 | Dates with the day first are read right, or refused | 49 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1736,3 +1737,19 @@ In work: 0. Waiting in the queue: 31.
 - **Depends on:** nothing
 - **Tests and mutants:** the points above, each block type. Faults: "unverified not marked", "not established left out", "late answer of another version shown", "an outside address (also `javascript:`) is a link", "outside picture is loaded", "id `constructor` breaks the page", "missing audit reads as clean".
 - **Reviewers outside Codex:** Security (text of a model and of Word files), GK app, second pass, UX.
+
+### CX-112-r1: Dates with the day first are read right, or refused
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer is complete
+- **Accepted when:**
+  - Full year of hourly readings with value = month x 100 + day, German dates, as comma CSV, semicolon CSV and text cells in xlsx: 1 February noon reads 201 (today 102), January's mean is 116 (today 326.8).
+  - The same file with ISO times and with real Excel dates gives the same series as today, bit for bit.
+  - A US file with slashes and days above 12 is read month first; 28 days that fit both ways are refused.
+  - No reading of a file that is right today changes.
+- **Allowed files:** `pypsa-gui/backend/services/text_times.py`, `pypsa-gui/backend/tests/test_text_times.py`, `pypsa-gui/backend/services/profile_gen/load_upload.py`, `pypsa-gui/backend/tests/test_profile_gen_load_upload.py`, `pypsa-gui/backend/services/study/packs.py`, `pypsa-gui/backend/services/user_timeseries.py`, `doc/release-notes.d/codex-cx-112-day-first-dates.md`
+- **Not allowed:** everything else; shared files stay closed.
+- **Branch and base:** `codex/cx-112-day-first-dates` from `c0985aa59a13c614ed1c2207dd3ffd4695943fe7`
+- **Depends on:** nothing
+- **Tests and mutants:** the table above through each of the three readers. Use readings that differ from day to day; a constant load hides a mix-up. Faults: "month first for points", "both orders fit and it guesses", "1.250 becomes 1.25".
+- **Reviewers outside Codex:** GK app, second pass, Security (file from outside).
