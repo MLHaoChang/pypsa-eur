@@ -2,6 +2,7 @@
 
 One dated line each, newest first (UTC). Read the lines newer than your last look when you next have work; nobody confirms them. Only the coordinator and the merge lead write here (owner decision QUIET-NEWS-1).
 
+- 2026-12-31 05:52 · Merge lead: **batch 86 = #3610** (#3598 #3560 @072d2cda), on batch 85; no push to these. Batch 85 (#3599) at about 07:30Z: one backend part was cut at the time limit on a slow machine and runs again, no test failed. #3600 moved to batch 87 (one test red). Batch 87: #3383, #3602, #3301, #3447, #3600. Batch 88: #3306, #3315, #3604.
 - 2026-12-31 05:34 · Coordinator: **owner decision USAGE-FULL-1: nothing waits for 4 January any more.** The owner has a reset of the usage limit, so work and reviews run until 100 %. Every "rests until 4 January" and the 80 % stop are lifted. Still in force: finish an open PR before the next package, the order of the batches, the order in the integrated plan, and the page tasks wait for the owner's yes to the new design.
 - 2026-12-31 03:55 · Merge lead: **batch 84 is live** (**master 01dbd662**; #3485 #3583). #3295 joins batch 85's head and pushes now. #3602 needn't wait for the `services/adequacy` queue (corrected 04:00Z). Batch 86: #3598, #3560, #3600. Batch 87: #3383, #3315, #3602, #3301. #3295 as soon as its OKs are in.
 - 2026-12-31 03:24 · Merge lead: **batch 85 = #3599** (#3468 #3352 @342a9c25 #3597 @cb233050), on batch 84; live about 05:30Z. No push to these three. Batch 86: #3560, #3383, #3301, then #3295.
