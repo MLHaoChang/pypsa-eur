@@ -96,6 +96,10 @@ def _whole_year(value: Any, label: str) -> int:
     raise PricePathError(f"{label} {value} must be a whole number")
 
 
+def _provenance(value: Any) -> tuple[str, ...]:
+    return (value,) if isinstance(value, str) else tuple(value)
+
+
 def check_path(path: Iterable[Any]) -> tuple[YearPrice, ...]:
     """Validate and return an immutable, sorted copy of a path."""
     try:
@@ -109,8 +113,8 @@ def check_path(path: Iterable[Any]) -> tuple[YearPrice, ...]:
         try:
             year = _field(raw, "year")
             kind = _field(raw, "kind")
-            sources = tuple(_field(raw, "sources", ()))
-            assumptions = tuple(_field(raw, "assumptions", ()))
+            sources = _provenance(_field(raw, "sources", ()))
+            assumptions = _provenance(_field(raw, "assumptions", ()))
             value = _field(raw, "value")
             low = _field(raw, "low")
             high = _field(raw, "high")
@@ -119,6 +123,8 @@ def check_path(path: Iterable[Any]) -> tuple[YearPrice, ...]:
                 "price path points must provide year, value, kind, sources and assumptions"
             ) from exc
         year = _whole_year(year, "price path year")
+        if not isinstance(kind, str) or not kind.strip():
+            raise PricePathError(f"price path point for {year} must name its kind")
         value = _finite_number(value, "price value", year)
         low = None if low is None else _finite_number(low, "low price", year)
         high = None if high is None else _finite_number(high, "high price", year)
@@ -256,6 +262,27 @@ def fingerprint(
     return hashlib.sha256(encoded).hexdigest()[:16]
 
 
+def _held_note(reading: Reading) -> str:
+    return (
+        f"Held at the value of {reading.year_used} "
+        f"for {reading.year_used + 1} to {reading.requested_year}."
+    )
+
+
+def _reading_details(reading: Reading) -> list[str]:
+    lines = []
+    if reading.missing_case:
+        lines.append(
+            f"The requested case has no value for {reading.year_used}; the middle value is used."
+        )
+    lines.append(
+        f"{reading.kind} for {reading.year_used}; sources: {', '.join(reading.sources) or 'none named'}."
+    )
+    if reading.assumptions:
+        lines.append(f"Assumptions: {', '.join(reading.assumptions)}.")
+    return lines
+
+
 def sentences(
     reading: Reading | PeriodReading | EffectiveReading, currency: str, money_year: int
 ) -> list[str]:
@@ -274,21 +301,13 @@ def sentences(
             f"Mean over {len(reading.per_year)} years, without weighting or discounting."
         )
         for item in reading.per_year:
-            lines.extend(sentences(item, currency, money_year)[1:])
+            lines.extend(_reading_details(item))
+        if reading.held_years:
+            lines.append(_held_note(reading.per_year[-1]))
     elif isinstance(reading, Reading):
         if reading.held:
-            lines.append(
-                f"Held at the value of {reading.year_used} for {reading.year_used + 1} to {reading.requested_year}."
-            )
-        if reading.missing_case:
-            lines.append(
-                f"The requested case has no value for {reading.year_used}; the middle value is used."
-            )
-        lines.append(
-            f"{reading.kind} for {reading.year_used}; sources: {', '.join(reading.sources) or 'none named'}."
-        )
-        if reading.assumptions:
-            lines.append(f"Assumptions: {', '.join(reading.assumptions)}.")
+            lines.append(_held_note(reading))
+        lines.extend(_reading_details(reading))
     else:
         raise PricePathError("sentences requires a price reading")
     return lines
