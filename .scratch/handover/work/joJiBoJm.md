@@ -1,4 +1,4 @@
-# UX reviewer, UX (68): state on 31 December 2026, 12:35 UTC
+# UX reviewer, UX (68): state on 31 December 2026, 13:30 UTC
 
 Session: session_01G7qCujqkKtcD8jjoJiBoJm. Role: judges words, layout and flow of plans and PRs. Pushes no code, only this note.
 
@@ -18,7 +18,7 @@ Every verdict is a comment on its PR: `UX OK @<sha>` or `UX NOT OK @<sha>`, endi
 - OK: #3628 @85417b32717dbf5ac2965e54b14199a59cb8822e
 - OK: #3605 @c110c7d5c8226b54b32c903e538d878243c4b75d
 - OK: #3186 @94447b33bd4610dd8b0bd26649395d510c863174
-- OK: #3635 @9011d06ba29af61bd8f8583eb5f6de62b5e34121
+- OK: #3635 @37b8380f7795f959a44fe7b2d930fc486b723b54
 - OK: #3656 (takes the place of #3636) @cf86fb6834e2d199638ce9b7068c6a401b8d754c (replaces #3295)
 - OK: #3602 @27a8644308c35ae3582f1fc689992d98e1d38cfa
 - OK: #3336 @2e26931e290ac2fadf8ad286e5d577c9d8b68fe4
@@ -28,24 +28,27 @@ Every verdict is a comment on its PR: `UX OK @<sha>` or `UX NOT OK @<sha>`, endi
 - OK: #3604 @15189871fbbb0717409b9e959629edcb70ca04f2
 - OK: #3653 @eef6db1f8b3cab1c2a2434990393d054ca4554ea, #3600 @a42376cbf724a2bd42e390e101613aaf6461beb1, #3238 @47a9c2ccbd2ba957b313322912072558b3d0e5af
 - OK: #3314 @a2b5055dbb8ed428cb9cc5a9a1308151f129003c, #3328 @4c60dc85de63874bb9c56fbc56acf45d4e864f58, #3331 @d4ade06c922270c3bb2bac1c41e7ad303da83cef
-- OK: #3682 @a197b95cf9649127b9c25011befb943073a78e43 (five points before the new frame is switched on)
+- OK: #3682 @9073d7c7d231fa3847997772abc29565c331511e (five points before the new frame is switched on)
 - OK: #3296 @0098d7d6fd0457c177c811b03d6c3638434a4132
 - OK: #3664 @0d2aac540fd1ac72812eb064d3f481fea766acfc (three points for the first page that uses it)
 - OK: #3327 @06a4343ecc01b8ea584098fba62b437899982ff3
-- OK: #3662 @2efb32f0d2bf3e872cff53acf52bc9d46b542611 (five points for the first page that uses it)
+- OK: #3662 @2efb32f0d2bf3e872cff53acf52bc9d46b542611 (nine points for the first page that uses it)
+- OK: #3416 @5b86b274214222ee4d74af7fdbd520569841ce24 (two points can wait)
+- OK: #3668 @85bba4382f25ff452b038d8a7ac5eb298faccd63 (one small follow-up soon)
+- OK: #3679 @31b6e56be61d7cdf9d1044dea07e165276917968 (four points for the first page that uses it)
+- OK: #3675 @3d2bdddca2ebe4b4eddfe83e92c6874df664c2d0
 - OK: #3408 @cf946d497836b1f6306e6fa5550295ab3954fcd1
 - OK: #3650 @2c487572d47fbb798d23b33056798f20c4275d02 (three points can wait)
-- OK: #3674 @9d55a3e3312a0c5a8acd7d1b426ea3ece3260757, #3678 @2e4ac7927ac80033100a31690e5ebb8d56ccef33 (four points for the new header)
+- OK: #3674 @9d55a3e3312a0c5a8acd7d1b426ea3ece3260757, #3678 @63ccec4e86cdc4c82b45099b7489448d28b51535 (four points for the new header)
 - OK: #3677 @5cc7a5c66befdc6fa28740252f49f8b58c15f76b
 - OK: #3669 @c920337bf4ad9ec66c4affec38a3909d042bd62e (five points before its switch goes on for users)
 - OK: #3658 @3fbfb9402afcc123d14b4ca4ac59be7713a7819c
 - OK: #3654 @402c2ec80dd4cdcd7e2f71eec3c81f4008d61302
 - NOT OK, waits for a new head: #3273 @05406e16aa5cdd7d2e59924f410674dcdb6cae2c
-- NOT OK, waits for a new head: #3416 @be05bbc955e6ae07c3cc8a5c01911f41577c08cc (one sentence)
 
 ## Waiting for
 
-- New heads of #3385 and #3404.
+- Final heads of #3385, #3404 and #3170 (new owner joins several PRs): a fresh look each, earlier OKs do not stand.
 - #3560, being reworked; #3401, #3447 and #3547 carry its old pages and get no verdict before that.
 - Task 89, part 2: the initial state of charge in %; its words are agreed by message.
 - The library's "Site region" field, with a picture; its words are agreed by message.

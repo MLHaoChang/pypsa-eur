@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A (`gridspine-pilot-root`)
 
-In work: 4. Waiting in the queue: 20.
+In work: 4. Waiting in the queue: 25.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -32,6 +32,11 @@ In work: 4. Waiting in the queue: 20.
 | CX-072-r1 | The sizing loop solves a site in stages, with the cost of every stage | 97 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-085-r1 | The reliability simulation can follow a fuel tank that runs empty: #3324 finished | 82 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-086-r1 | Each machine draws its outages by its own name: #3279 written anew on today's engine | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-092-r1 | The reliability studies take no figure from a solve that a limit stopped: finish and open the PR | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-093-r1 | The two reliability loops test the user's own plan first, search both sides and prove "unreachable": #3170 finished | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-089-r1 | The joint optimisation of a campus judges its steps rightly, buys nothing in vain and no longer stops at one missing product | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-090-r1 | A test holds the search loops, the Reliability tab and the study to one answer for a site with inner feeders | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-091-r1 | The optimisation of normal and emergency operation lets no supply reach a load against a one-way connection | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
@@ -1333,3 +1338,88 @@ In work: 0. Waiting in the queue: 23.
 - **Depends on:** nothing
 - **Tests and mutants:** the new one, red first. Mutants: "a new pair `Foo.tsx` and `foo.ts`", "a pair with the same ending in two cases", "the comparison without `.tsx`". Then `npx vitest run` with: `src/fileNamesContract.test.ts src/components/runStatus src/hooks/useRunNotifications.test.tsx src/pages/CampusFileForm.test.tsx src/pages/CampusElectricalPanel src/pages/commercial src/App src/uiCopyGuard`, and `tests/test_offsite_ppa_cases.py`.
 - **Reviewers outside Codex:** GK app, second pass. The coordinator calls them. No picture: nothing on the screen changes. A run on a real Mac is started by the coordinator with the owner's yes, never by you. For the merge lead, compared with the real changes of all open pull requests: `campusFileForm.ts` is changed by #3676 and #3684 (the batches now in test), #3224, #3256, #3272, #3276, #3296, #3336, #3383, #3604, #3606, #3617. Git follows the rename, so most merge by themselves; best place is directly after #3684. The import line itself is changed only by #3276: it has to take the new name by hand. Any of these that adds a new import of an old name fails in the type check, not silently. `runNotices.ts` and `offsitePpas.ts` are changed by none.
+
+### CX-092-r1: The reliability studies take no figure from a solve that a limit stopped: finish and open the PR
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/handover/work/zD1vRTvW.md`, section "Stopped solves", and `.scratch/handover/work/zD1vRTvW/pr-text-stopped-solves.md`
+- **Accepted when:**
+  - A study solve counts only with a proven optimum; a refused one has no figure, names the limit, and names the gap where the solver gives one. GK A3's conditions A1 to A6 (`.scratch/time-limited-solves/handoff.md`, "Comments") are each named in the PR with their test.
+  - A finished solve is unchanged to the last digit: status, condition, objective and dispatch, on one template without and one with on/off decisions.
+  - The shipped templates: run the solve of each of the nine once with its own settings and list its condition. All are expected to end "optimal", so that no figure moves. If one doesn't, send STATUS before the PR: the owner then sees a table first.
+  - `ENGINE_REVISION` isn't touched; the PR says why (no figure of a finished solve changes).
+- **Allowed files:** `.scratch/claude-time-limited-solves/affected-tests.txt`, `.scratch/time-limited-solves/handoff.md`, `.scratch/time-limited-solves/issues/01-baseline-of-a-stopped-solve.md`, `.scratch/time-limited-solves/issues/02-sensitivity-step-of-a-stopped-solve.md`, `.scratch/time-limited-solves/issues/03-bundle-step-of-a-stopped-solve.md`, `.scratch/time-limited-solves/mutants.txt`, `.scratch/time-limited-solves/pr-body.md`, `.scratch/time-limited-solves/priority-tests.txt`, `.scratch/time-limited-solves/shots/failure-expert-light.small.png`, `.scratch/time-limited-solves/shots/failure-guided-light.small.png`, `.scratch/time-limited-solves/shots/frontier-expert-light.small.png`, `.scratch/time-limited-solves/shots/frontier-guided-light.small.png`, `.scratch/time-limited-solves/shots/loop-expert-dark.small.png`, `.scratch/time-limited-solves/shots/loop-expert-light.small.png`, `.scratch/time-limited-solves/shots/loop-guided-light.small.png`, `.scratch/time-limited-solves/shots/sizing-expert-light.small.png`, `.scratch/time-limited-solves/shots/windows-expert-light.small.png`, `.scratch/time-limited-solves/shots/windows-gap-expert-light.small.png`, `.scratch/time-limited-solves/shots/windows-gap-guided-light.small.png`, `.scratch/time-limited-solves/test_stopped_solve_not_served.py.txt`, `.scratch/time-limited-solves/ux-texts.md`, `doc/release-notes.d/claude-time-limited-solves.md`, `pypsa-gui/backend/services/adequacy/coupling.py`, `pypsa-gui/backend/services/adequacy/coupling_loop_runner.py`, `pypsa-gui/backend/services/adequacy/dtc.py`, `pypsa-gui/backend/services/adequacy/eh_study.py`, `pypsa-gui/backend/services/adequacy/levers.py`, `pypsa-gui/backend/services/adequacy/margin_loop_runner.py`, `pypsa-gui/backend/services/adequacy/redundancy.py`, `pypsa-gui/backend/services/adequacy/sizing_loop_runner.py`, `pypsa-gui/backend/services/adequacy/sweep.py`, `pypsa-gui/backend/services/failure_taxonomy.py`, `pypsa-gui/backend/services/run_gates.py`, `pypsa-gui/backend/services/solver/myopic.py`, `pypsa-gui/backend/services/solver/operational_gap.py`, `pypsa-gui/backend/services/solver/process_uc.py`, `pypsa-gui/backend/services/solver/stopped.py`, `pypsa-gui/backend/services/solver_service.py`, `pypsa-gui/backend/tests/test_energization_extendable.py`, `pypsa-gui/backend/tests/test_inactive_parts.py`, `pypsa-gui/backend/tests/test_time_limited_solves.py`, `pypsa-gui/frontend/src/api/operationalGap.ts`, `pypsa-gui/frontend/src/api/simulation.ts`, `pypsa-gui/frontend/src/components/activityWords.ts`, `pypsa-gui/frontend/src/pages/results/FrontierPanel.test.tsx`, `pypsa-gui/frontend/src/pages/results/FrontierPanel.tsx`, `pypsa-gui/frontend/src/pages/results/LoopPanel.test.tsx`, `pypsa-gui/frontend/src/pages/results/LoopPanel.tsx`, `pypsa-gui/frontend/src/pages/results/MarginLoopPanel.test.tsx`, `pypsa-gui/frontend/src/pages/results/MarginLoopPanel.tsx`, `pypsa-gui/frontend/src/pages/results/OperationalGap.test.tsx`, `pypsa-gui/frontend/src/pages/results/OperationalGap.tsx`, `pypsa-gui/frontend/src/pages/results/solveWords.test.ts`, `pypsa-gui/frontend/src/pages/results/solveWords.ts`, `pypsa-gui/backend/tests/test_stopped_solve_not_served.py`, `doc/release-notes.d/codex-cx-092-stopped-solves-in-studies.md`
+- **Not allowed:** everything else, in particular `stopped_solves.py` (STATUS if it has to change), `engine_revision.py`, templates and recorded figures. CX-093 changes some of the same files, but only after this has landed. 
+- **Branch and base:** `codex/cx-092-stopped-solves-in-studies` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the above. Mutants: take the refusal out at each of the nine call sites (each killed by that study's own test), and "main run refuses a stopped plan too". The PR says that the 158 mutants of 22 December ran on older code.
+- **Reviewers outside Codex:** GK A3, second pass, UX (texts of refused rows and of a search that ends unsolved), Security. The coordinator calls them on your HANDOFF head.
+
+### CX-093-r1: The two reliability loops test the user's own plan first, search both sides and prove "unreachable": #3170 finished
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** the text of #3170 and its comments; on `claude/merge-batches-list`: `.scratch/handover/work/zD1vRTvW.md`, section "#3170"
+- **Accepted when:**
+  - The seven findings in #3170's table each have a test that fails on master.
+  - "Unreachable" appears only with one of the three proofs; any solved plan whose range reaches the goal gives "not decided" and is named.
+  - The user's own cap or margin is never loosened; when the plan without one meets the goal, nothing is written to the settings.
+  - A second and third run change neither setting, sizes nor cost.
+  - An old stored "unreachable" reads "run it again"; an old "met" stays.
+  - Same rows and same answer at 100 kW, 100 MW and 10 GW.
+  - The plain solve of a template doesn't move. What a loop answers can: if a "met" becomes something else, or a cost moves, send STATUS with the table before the HANDOFF; the owner sees it first.
+- **Allowed files:** `.scratch/reliability-search-loops/handoff.md`, `.scratch/reliability-search-loops/pr-body.md`, `.scratch/reliability-search-loops/shots/cap-again-expert-dark.small.png`, `.scratch/reliability-search-loops/shots/cap-again-expert-light.small.png`, `.scratch/reliability-search-loops/shots/cap-own-guided-light.small.png`, `.scratch/reliability-search-loops/shots/front-applied-expert-dark.small.png`, `.scratch/reliability-search-loops/shots/front-applied-expert-light.small.png`, `.scratch/reliability-search-loops/shots/margin-none-expert-light.small.png`, `.scratch/reliability-search-loops/shots/margin-start-expert-light.small.png`, `.scratch/reliability-search-loops/state.md`, `.scratch/reliability-search-loops/stopped_lp.py`, `doc/release-notes.d/claude-reliability-search-loops.md`, `pypsa-gui/backend/harness/catalogue_tools/adequacy_studies.py`, `pypsa-gui/backend/harness/catalogue_tools/multi_objective_front.py`, `pypsa-gui/backend/routers/results.py`, `pypsa-gui/backend/services/adequacy/front_runner.py`, `pypsa-gui/backend/services/adequacy/loop_words.py`, `pypsa-gui/backend/services/adequacy/margin_lever.py`, `pypsa-gui/backend/services/adequacy/private_study.py`, `pypsa-gui/backend/services/solver/assumptions.py`, `pypsa-gui/backend/tests/test_adequacy_coupling.py`, `pypsa-gui/backend/tests/test_adequacy_coupling_endpoint.py`, `pypsa-gui/backend/tests/test_adequacy_front_http.py`, `pypsa-gui/backend/tests/test_adequacy_loop_words.py`, `pypsa-gui/backend/tests/test_adequacy_margin_loop.py`, `pypsa-gui/backend/tests/test_adequacy_search.py`, `pypsa-gui/backend/tests/test_adequacy_search_loops.py`, `pypsa-gui/backend/tests/test_front_chat_tools.py`, `pypsa-gui/backend/tests/test_lc40b_reader_stale.py`, `pypsa-gui/backend/tests/test_run_profile_datacenter_staged.py`, `pypsa-gui/backend/tests/test_run_profile_h2_hub.py`, `pypsa-gui/backend/tests/test_run_profile_microgrid.py`, `pypsa-gui/backend/tests/test_studies_off_shared_lock.py`, `pypsa-gui/frontend/src/api/front.ts`, `pypsa-gui/frontend/src/pages/results/front/FrontParity.test.tsx`, `pypsa-gui/frontend/src/pages/results/front/FrontView.tsx`, `pypsa-gui/backend/services/adequacy/coupling.py`, `pypsa-gui/backend/services/adequacy/coupling_loop_runner.py`, `pypsa-gui/backend/services/adequacy/margin_loop_runner.py`, `pypsa-gui/backend/services/run_gates.py`, `pypsa-gui/backend/tests/test_time_limited_solves.py`, `pypsa-gui/frontend/src/api/simulation.ts`, `pypsa-gui/frontend/src/pages/results/LoopPanel.test.tsx`, `pypsa-gui/frontend/src/pages/results/LoopPanel.tsx`, `pypsa-gui/frontend/src/pages/results/MarginLoopPanel.test.tsx`, `pypsa-gui/frontend/src/pages/results/MarginLoopPanel.tsx`, `pypsa-gui/frontend/src/pages/results/solveWords.test.ts`, `pypsa-gui/frontend/src/pages/results/solveWords.ts`, `doc/release-notes.d/codex-cx-093-reliability-search-loops.md`
+- **Not allowed:** everything else, in particular `engine_revision.py`, `site_shortfall.py`, `enough_draws.py`, templates and recorded figures. The files shared with CX-092 are free once that has landed. 
+- **Branch and base:** `codex/cx-093-reliability-search-loops` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the above and all of the branch. Mutants on the lines the joins changed: "#3656's refusal left out", "search ends at the first infeasible value", "failed solve counts as infeasible", "largest margin not solved".
+- **Reviewers outside Codex:** GK A3 (the search and the join), second pass, UX (new combinations of sentences), Security (the assistant's tool in `adequacy_studies.py`). The coordinator calls them.
+
+### CX-089-r1: The joint optimisation of a campus judges its steps rightly, buys nothing in vain and no longer stops at one missing product
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** `.scratch/campus-joint-choice/plan.md` on `claude/campus-joint-choice`; PR text: `.scratch/handover/work/Kis2Nu95/campus-joint-decides-pr-body.md` on `claude/merge-batches-list`
+- **Accepted when:**
+  - An hour that passes today keeps its steps and its figures.
+  - "Not complete" is stored with the needs named; costs are compared only between designs with the same unmet needs; a stopped run never removes "preliminary".
+  - Old table for comparison: the joint cost was the same on seven templates; the staged concentrator went from an error to 94,842 EUR a year and the wind and solar plant from an error to 199,282 EUR a year, both "not complete". No purchase of the need-by-need choice changed.
+  - **The owner sees the new table before this lands**, since the investment case takes a current joint result. Send it as STATUS when it is ready, and go on with the reviews meanwhile.
+- **Allowed files:** `.scratch/campus-joint-decides/shots/joint-choice-dark.small.png`, `.scratch/campus-joint-decides/shots/joint-choice-light.small.png`, `doc/release-notes.d/claude-campus-joint-decides.md`, `gridspine/drivers/campus_study.py`, `gridspine/static/campus_invest.py`, `gridspine/static/campus_joint.py`, `gridspine/static/campus_milp.py`, `gridspine/static/campus_reactive.py`, `pypsa-gui/backend/harness/catalogue_tools/campus_electrical.py`, `pypsa-gui/backend/services/campus_electrical_service.py`, `pypsa-gui/backend/tests/test_provenance_graph_pins.py`, `pypsa-gui/frontend/src/api/campusElectrical.ts`, `pypsa-gui/frontend/src/pages/CampusInvestmentSection.test.tsx`, `pypsa-gui/frontend/src/pages/CampusInvestmentSection.tsx`, `tests/gridspine/test_campus_invest.py`, `tests/gridspine/test_campus_invest_every_hour.py`, `tests/gridspine/test_campus_milp.py`, `tests/gridspine/test_campus_reactive.py`, `tests/gridspine/test_campus_run_pin.py`, `tests/gridspine/test_campus_taps.py`, `doc/release-notes.d/codex-cx-089-campus-joint-decides.md`
+- **Not allowed:** everything else, in particular library values, templates, `services/business_case/`. 
+- **Branch and base:** `codex/cx-089-campus-joint-decides` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** those of the branch, unchanged in what they assert, and every test file of `tests/gridspine/` and the backend that imports a touched module. Mutants: the two the branch didn't catch are named in its PR text; add "not complete counts as passing" and "failing check matched by name alone".
+- **Reviewers outside Codex:** GK GridSpine, second pass, GK app (service, page), UX, Finance (which cost reaches the investment case). The coordinator calls them.
+
+### CX-090-r1: A test holds the search loops, the Reliability tab and the study to one answer for a site with inner feeders
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** none; this offer is complete
+- **Accepted when:**
+  - Whenever a loop says "met" and its plan is on the network, the study and the tab of that same plan don't say "missed", and don't say "not decided" for a reason the loop didn't name. In case 2, clearly above: all say "met".
+  - When the feeder alone takes more than the goal, no answer is "met", and both loops name the feeder.
+  - The hours of loop, tab and study for the same plan overlap in their ranges.
+  - Compare answers and ranges, not single recorded figures: the test must survive a new engine revision.
+  - If a case shows a difference, don't weaken the test: send STATUS with goal, plan, both answers and both ranges. The repair is then a package of its own, with GK A2's rule: the feeders' hours at their bad end before "met", at their good end before "missed".
+- **Allowed files:** `pypsa-gui/backend/tests/test_loops_and_study_agree.py`, `doc/release-notes.d/codex-cx-090-loops-and-study-agree.md`
+- **Not allowed:** everything else; `services/` is read only. 
+- **Branch and base:** `codex/cx-090-loops-and-study-agree` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the file itself, twice in a row with the same result. Mutants, on a local copy: "loops drop the feeders" (`site_shortfall.read_loop` returns none), "feeder hours added twice", "assumed data read as certain in the loop only". Each must be caught.
+- **Reviewers outside Codex:** GK A2 (whether the cases are the right ones; he then closes E4-59), second pass. The coordinator calls them.
+
+### CX-091-r1: The optimisation of normal and emergency operation lets no supply reach a load against a one-way connection
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** none; this offer is complete and holds GK A2's decision
+- **Accepted when:**
+  - A site with one zone gives today's result: no new variable, same cost to the cent.
+  - The new variables count in `stage2_variables` and its cap; the count equals what the model really gets.
+  - Critical loads with no way between them at all: today's refusal, word for word.
+  - Stored results of this calculation read as out of date (`inputs_record`), and a project that doesn't use it notices nothing.
+  - No shipped template has an emergency list set, so nothing moves as shipped. For a project that uses it the plan can get larger or dearer. **Before it lands**, send the coordinator by STATUS both data centre templates with a grid loss, before and after: sizes, cost, missing load per emergency. If the staged one is refused before and after, write that.
+- **Allowed files:** `pypsa-gui/backend/services/solver/contingency_dispatch.py`, `pypsa-gui/backend/services/solver/contingency_dispatch_view.py`, `pypsa-gui/backend/services/solver/contingency_zones.py`, `pypsa-gui/backend/tests/test_contingency_one_way.py`, `doc/release-notes.d/codex-cx-091-one-way-connections.md`
+- **Not allowed:** everything else; `services/adequacy/` is read only. 
+- **Branch and base:** `codex/cx-091-one-way-connections` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** red first. The data centre case (14 MW missing, not 11.54; battery full), and the same with the battery in front of the transformer (it then serves both sides). A transformer too small for what must pass; an efficiency of 0.97; a way open only in some hours; two one-way ways in a row; a way that is itself being sized; a way that the emergency takes away. A random comparison with a separate flow calculation written in the test, at least 500 sites with losses and size limits, no difference. One zone: variables, rows and cost as on master. Then all `test_contingency_*` files; an old expectation that changes is named in the PR.
+- **Reviewers outside Codex:** GK A2, second pass, UX (the zone's name and the scope text). The coordinator calls them.
