@@ -127,3 +127,9 @@ One dated line each, newest first (UTC). Read the lines newer than your last loo
 - **After a correction** the reviewer who asked reads the changed lines and answers in one line. Second pass on such a head: the changed lines too, one line.
 - **Unclear, but either way is fine:** the builder's choice stands.
 - Unchanged: wrong figures, security, the full test in the batch, gate files, the owner's decisions.
+
+## 31 December, 17:35Z: Codex builds, we keep its way free (owner)
+
+- "The main task for Codex is to speed up implementation and our job is to facilitate that." So for every Claude session: **what Codex waits for comes first**: its questions, then its corrections, then its new PRs, then our own work.
+- **BATCH-SIZE-3 (owner's card):** unrelated PRs up to 10,000 lines in one batch.
+- **ONE-READER-1 (owner's card):** new parts that nothing uses yet land with one reader, once the merge check knows it (`.scratch/less-strict/issues/01`). Until then two.
