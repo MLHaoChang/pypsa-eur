@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { serialiseTsv } from './clipboardTsv'
 import {
-  combinations, fillRow, formatCell, nextName, parseCell, pasteBlock, resolve,
+  combinations, fillRow, formatCell, nextName, parseCell, pasteBlock, resolve, toServerCells,
   type Cell, type Column,
 } from './scenarioCells'
 
@@ -37,7 +37,7 @@ describe('parseCell', () => {
 
   it('refuses decimal commas and gives a concrete correction', () => {
     expect(parseCell('1,5', number)).toEqual(refused('Use a decimal point. For example, write 1.5.'))
-    expect(parseCell('1,500', number)).toEqual(refused('Use a decimal point. For example, write 1.500.'))
+    expect(parseCell('1,500', number)).toEqual(refused('Write 1500 or 1.5.'))
     expect(parseCell('+ 2,5 %', number)).toEqual(refused('Use a decimal point. For example, write + 2.5 %.'))
   })
 
@@ -119,7 +119,7 @@ describe('resolve', () => {
   it('applies a chained percent to its immediate parent', () => {
     const parent = resolve(percent(-20), 250)
     expect(parent).toBe(200)
-    expect(resolve(percent(10), parent)).toBe(220)
+    expect(resolve(percent(10), parent)).toBe(220.00000000000003) // exact backend floating-point result
   })
 
   it('resolves same, absolute values and signed amounts', () => {
@@ -157,7 +157,7 @@ describe('fillRow', () => {
       ok: false, at: 1, why: 'Use a decimal point. For example, write +1.5.',
     })
     expect(fillRow(value(250), ['1,500, base, +5'])).toEqual({
-      ok: false, at: 0, why: 'Use a decimal point. For example, write 1.500.',
+      ok: false, at: 0, why: 'Write 1500 or 1.5.',
     })
     expect(fillRow(value(250), ['1, 5'])).toEqual({ ok: true, cells: [value(1), value(5)] })
     expect(fillRow(value(250), ['base\t1,5'])).toEqual({
@@ -186,7 +186,7 @@ describe('pasteBlock', () => {
     expect(pasteBlock(block, { row: 2, col: 1 }, [text, megawatts, boolean])).toEqual({
       cells: [
         { row: 2, col: 1, cell: percent(20) }, { row: 2, col: 2, cell: value(true) },
-        { row: 3, col: 1, cell: amount(5) }, { row: 4, col: 2, cell: same },
+        { row: 3, col: 1, cell: amount(5), ambiguous: true }, { row: 4, col: 2, cell: same },
       ],
       refused: [
         { row: 3, col: 2, why: 'Enter true or false.' },
@@ -225,7 +225,7 @@ describe('pasteBlock', () => {
       cells: [{ ...at, cell: value('=A1') }], refused: [],
     })
     expect(pasteBlock('-5\r+5\r', at, [number])).toEqual({
-      cells: [{ ...at, cell: amount(-5) }, { row: 1, col: 0, cell: amount(5) }], refused: [],
+      cells: [{ ...at, cell: amount(-5), ambiguous: true }, { row: 1, col: 0, cell: amount(5), ambiguous: true }], refused: [],
     })
     expect(pasteBlock('+5', at, [text])).toEqual({
       cells: [], refused: [{ ...at, why: 'Percent and amount changes require a number column.' }],
@@ -255,5 +255,63 @@ describe('nextName', () => {
     expect(nextName([' high PRICE '], 'High price')).toBe('High price 2')
     expect(nextName(['HIGH PRICE', 'High price 2 ', 'High price 4'], 'High price')).toBe('High price 3')
     expect(nextName(['scenario'], ' ')).toBe('Scenario 2')
+  })
+})
+
+describe('editing and clipboard boundaries', () => {
+  it('matches the exact backend limit and refuses overflow', () => {
+    expect(resolve(percent(-90), 1)).toBe(0.1)
+    expect(resolve(percent(100), 1e308)).toBeNull()
+  })
+
+  it.each(['1,500.25', '12,000,000', '1,2,3', '1,5 bad', '-110,5 %'])(
+    'does not suggest an invalid replacement for %s', raw => {
+      expect(parseCell(raw, number)).toEqual(refused('Enter a number.'))
+    },
+  )
+
+  it('offers both valid readings of a grouping comma with the unit', () => {
+    expect(parseCell('1,500 MW', megawatts)).toEqual(refused('Write 1500 MW or 1.5 MW.'))
+    expect(parseCell('1500 MW', megawatts)).toEqual(ok(value(1500)))
+    expect(parseCell('1.5 MW', megawatts)).toEqual(ok(value(1.5)))
+  })
+
+  it('fills inherited cells using the supplied column', () => {
+    expect(fillRow(same, ['high, low'], text)).toEqual({ ok: true, cells: [value('high'), value('low')] })
+    expect(fillRow(same, ['yes, no'], boolean)).toEqual({ ok: true, cells: [value(true), value(false)] })
+    expect(fillRow(same, ['5 MW, 6 MW'], megawatts)).toEqual({ ok: true, cells: [value(5), value(6)] })
+  })
+
+  it('marks only ambiguous signed adjustments for block confirmation', () => {
+    expect(pasteBlock('-5\t12', { row: 0, col: 0 }, [number, number])).toEqual({
+      cells: [{ row: 0, col: 0, cell: amount(-5), ambiguous: true }, { row: 0, col: 1, cell: value(12) }],
+      refused: [],
+    })
+  })
+
+  it.each([{ row: -1, col: 0 }, { row: 1, col: 1 }])('rejects a whole block at %j', at => {
+    const result = pasteBlock('5\t6', at, [number, number])
+    expect(result.cells).toEqual([])
+    expect(result.refused).toHaveLength(1)
+    expect(result.refused[0]).toMatchObject(at)
+  })
+})
+
+describe('toServerCells', () => {
+  it('omits inherited rows and sends scalar operators in the server format', () => {
+    const cells = toServerCells({
+      base: same, price: value(0), fuel: value('gas'), enabled: value(false),
+      loss: percent(-90), capacity: amount(5), ['__proto__']: value(-5),
+    })
+    expect(Object.prototype.hasOwnProperty.call(cells, 'base')).toBe(false)
+    expect(JSON.parse(JSON.stringify(cells))).toEqual({
+      price: { op: 'value', value: 0 }, fuel: { op: 'value', value: 'gas' },
+      enabled: { op: 'value', value: false }, loss: { op: 'percent', value: -90 },
+      capacity: { op: 'amount', value: 5 }, ['__proto__']: { op: 'value', value: -5 },
+    })
+  })
+
+  it('leaves a fully inherited column empty', () => {
+    expect(toServerCells({ tax: same, cost: same })).toEqual({})
   })
 })

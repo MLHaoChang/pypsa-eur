@@ -13,6 +13,7 @@ export type Column = { type: 'number' | 'text' | 'boolean'; unit?: string }
 
 export const MESSAGES = {
   percentSign: 'Write +20 % or -20 %.',
+  commaReadings: (whole: string, fraction: string) => `Write ${whole} or ${fraction}.`,
   decimalPoint: (example: string) => `Use a decimal point. For example, write ${example}.`,
   unit: (unit?: string) => unit
     ? `Use ${unit} for this column.`
@@ -76,7 +77,19 @@ function parseNumber(text: string, unit?: string): ParseResult {
   const numericText = isPercent ? operand.slice(0, -1).trimEnd() : operand
 
   if (decimalComma.test(numericText)) {
-    return refuse(MESSAGES.decimalPoint(text.replace(',', '.')))
+    // Only offer corrections that this column can actually parse.
+    if (text.indexOf(',') !== text.lastIndexOf(',')) return refuse(MESSAGES.number)
+    const fraction = text.replace(',', '.')
+    if (!parseNumber(fraction, unit).ok) return refuse(MESSAGES.number)
+    const grouped = /,(\d{3})(?!\d)/.exec(text)
+    if (grouped) {
+      const whole = text.replace(',', '')
+      if (!parseNumber(whole, unit).ok) return refuse(MESSAGES.number)
+      const digits = grouped[1].replace(/0+$/, '')
+      const short = text.replace(grouped[0], digits ? `.${digits}` : '')
+      return refuse(MESSAGES.commaReadings(whole, short))
+    }
+    return refuse(MESSAGES.decimalPoint(fraction))
   }
   if (isPercent && !/^[+-]/.test(numericText) && signedDecimal.test(numericText)) {
     return refuse(MESSAGES.percentSign)
@@ -154,32 +167,35 @@ export function resolve(cell: Cell, parentValue: Value | null | undefined): Valu
   if (cell.kind === 'value') return cell.value
   if (typeof parentValue !== 'number' || !Number.isFinite(parentValue)) return null
 
-  const change = cell.kind === 'percent' ? parentValue * (cell.percent / 100) : cell.amount
-  const result = parentValue + change
+  // Match the server's operation order exactly at inclusive numeric limits.
+  const result = cell.kind === 'percent'
+    ? parentValue * ((100 + cell.percent) / 100)
+    : parentValue + cell.amount
   return Number.isFinite(result) ? result : null
 }
 
 type FillResult = { ok: true; cells: Cell[] } | (Failure & { at: number })
 
 /** If a step includes tabs, use the spreadsheet delimiter for that step. */
-export function fillRow(base: Cell, steps: string[]): FillResult {
+export function fillRow(base: Cell, steps: string[], column?: Column): FillResult {
   let type: Column['type'] = 'number'
   if (base.kind === 'value') {
     if (typeof base.value === 'string') type = 'text'
     if (typeof base.value === 'boolean') type = 'boolean'
   }
+  const target = column ?? { type }
   const cells: Cell[] = []
   for (const step of steps.flatMap(step => {
     if (step.includes('\t')) return step.split('\t')
     // Keep a digit-to-digit comma in a numeric token so it receives the
     // decimal-point message. A space after the comma makes it a separator.
-    return step.split(type === 'number' ? /(?<!\d),|,(?!\d)/ : ',')
+    return step.split(target.type === 'number' ? /(?<!\d),|,(?!\d)/ : ',')
   })) {
     if (step.trim().toLowerCase() === 'base') {
       cells.push(base)
       continue
     }
-    const result = parseCell(step, { type })
+    const result = parseCell(step, target)
     if (!result.ok) return { ...result, at: cells.length }
     cells.push(result.cell)
   }
@@ -194,7 +210,8 @@ export function combinations(rowA: Cell[], rowB: Cell[], limit: number): { a: nu
 
 type Position = { row: number; col: number }
 type PasteResult = {
-  cells: (Position & { cell: Cell })[]
+  /** Ask once before applying a block containing signed numeric amounts. */
+  cells: (Position & { cell: Cell; ambiguous?: true })[]
   refused: (Position & { why: string })[]
 }
 
@@ -236,8 +253,9 @@ export function pasteBlock(text: string, at: Position, columns: readonly Column[
         continue
       }
       const parsed = parsePastedCell(raw, column)
-      if (parsed.ok) result.cells.push({ ...position, cell: parsed.cell })
-      else result.refused.push({ ...position, why: parsed.why })
+      if (!parsed.ok) result.refused.push({ ...position, why: parsed.why })
+      else if (parsed.cell.kind === 'amount') result.cells.push({ ...position, cell: parsed.cell, ambiguous: true })
+      else result.cells.push({ ...position, cell: parsed.cell })
     }
   }
   return result
@@ -251,4 +269,20 @@ export function nextName(existing: string[], wanted: string): string {
     candidate = `${name} ${suffix}`
   }
   return candidate
+}
+
+type ServerCell = { op: 'value'; value: Value } | { op: 'amount' | 'percent'; value: number }
+
+/** One column's scalar edits. The server inherits every omitted row from the parent. */
+export function toServerCells(cells: Readonly<Record<string, Cell>>): Record<string, ServerCell> {
+  const entries: [string, ServerCell][] = []
+  for (const [row, cell] of Object.entries(cells)) {
+    switch (cell.kind) {
+      case 'same': break
+      case 'value': entries.push([row, { op: 'value', value: cell.value }]); break
+      case 'amount': entries.push([row, { op: 'amount', value: cell.amount }]); break
+      case 'percent': entries.push([row, { op: 'percent', value: cell.percent }]); break
+    }
+  }
+  return Object.fromEntries(entries)
 }
