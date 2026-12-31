@@ -25,12 +25,12 @@
 | #3314 | The reliability simulation counts interruptions per year (integrated design, issue 04, part 1) | after #3295; then #3328, #3331, #3343 |
 | #3328 | The count of interruptions covers grid areas and feeders in closed form (integrated design, issue 04, part 2) |  |
 | #3331 | a range for the interruptions a year, and the count against a goal |  |
-| #3385 | generators can fail to start in the outage simulation (E4-40) | after the counts and #3473; engine revision 17 |
-| #3404 | the outage simulation counts the losses inside a site (E4-41) | after #3385; engine revision 18 |
+| #3385 | generators can fail to start in the outage simulation (E4-40) | after the counts and #3473; engine revision 18 |
+| #3404 | the outage simulation counts the losses inside a site (E4-41) | after #3385; engine revision 19 |
 | #3383 | the campus study has each cable and transformer in its years of service only | 85 |
 | #3295 | sourced failure data for all nine templates, with a good and a bad case | first in `services/adequacy` after batch 84: it also repairs a slowdown that is on master since #3368; then #3314 |
 | #3556 | the island against oemof.solph and OpenDSS (OUTSIDE-CHECK-1, package 2) | GK A2 reads the rest |
-| #3276 | judge a relay on a transformer on the side where it measures (E2-24) | after #3497; engine revision 20 |
+| #3276 | judge a relay on a transformer on the side where it measures (E2-24) | after #3497; engine revision 21 |
 | #3231 | the investment case charges only the size a project adds, and the hubs buy their fuel cell (E1-14, HUB-FC-1) | second reading |
 | #3157 | Reliability results say what they leave out: no load flow is run for the outages | merge lead |
 
@@ -53,14 +53,14 @@
 | #3170 | Reliability loops: test the user's plan first, search both sides and prove "unreachable" |  |
 | #3273 | the reactive readiness row reads what the site exchanges, from the campus study (E6-01) |  |
 | #3279 | Give each machine its own random stream in the reliability simulation |  |
-| #3301 | a load named like a bus no longer decides whether that bus is electric |  |
-| #3304 | the analytic loss of load and the firm credit are right for small sites (E8-36, E4-44) |  |
-| #3324 | the reliability simulation can follow a fuel tank that runs empty (E4-43, part 1) | after #3352 |
+| #3301 | a load named like a bus no longer decides whether that bus is electric | 86, on batch 84; engine revision 17 |
+| #3304 | the analytic loss of load and the firm credit are right for small sites (E8-36, E4-44) | after #3404; engine revision 22 |
+| #3324 | the reliability simulation can follow a fuel tank that runs empty (E4-43, part 1) | after #3352 and #3331 |
 | #3391 | rare outages get simulated years of their own | after #3343; no reviews before 4 January |
 | #3401 | what stands behind a switched-off or later feeder is not the site's own |  |
 | #3430 | The outage ranking counts what the solve built, and lost production comes from the plan |  |
 | #3473 | a missing repair time stops the reliability simulation, and a short one counts as entered (E4-12) | after #3331, before #3385 (nine shared files with #3295) |
-| #3497 | Count outages of a site's lines, transformers and links against the reliability goal (E4-13, part 2) | after #3404; engine revision 19 |
+| #3497 | Count outages of a site's lines, transformers and links against the reliability goal (E4-13, part 2) | after #3404; engine revision 20 |
 | #3508 | Work out the capacity credits on the site that the Monte Carlo run simulates (E4-13, part 3) | after #3497; no reviews before 4 January |
 | #3547 | which units go on which section of a switchboard, and a board fault during a grid outage | issue 37, first slice |
 
