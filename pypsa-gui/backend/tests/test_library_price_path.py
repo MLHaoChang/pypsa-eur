@@ -269,3 +269,13 @@ def test_fingerprint_includes_money_basis_source_and_the_held_anchor_year():
     assert digest(one) != digest(one, currency="CAD/MWh")
     assert digest(one) != digest(one, money_year=2026)
     assert digest(one) != digest([dict(PATH[-1], sources=("Another source",))])
+
+
+def test_held_notice_starts_at_first_requested_year_for_an_entirely_held_period():
+    period = over_period(PATH, 2034, 3)
+    held_lines = [
+        text
+        for text in sentences(period, "EUR/MWh", 2025)
+        if text.startswith("Held at")
+    ]
+    assert held_lines == ["Held at the value of 2029 for 2034 to 2036."]
