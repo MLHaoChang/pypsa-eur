@@ -1,9 +1,9 @@
 # A missed product costs its own price
 
 Status: ready-for-agent
-Blocked by: the owner's answer on the default; #3295 or #3231, whichever changes `eh_staged_hubs.py` first
+Blocked by: #3295 or #3231, whichever changes `eh_staged_hubs.py` first
 Size: 1 PR
-Can start before the new pages: yes, after the owner's answer
+Can start before the new pages: yes
 
 Package B4 of `../plan.md`, step 2 of its order. Builder track: **Process sites**. Led by: planning lead. Reviewed by: GK A2, Finance, SP18.
 
@@ -31,3 +31,7 @@ The way to do it right exists: the ammonia template has a shortfall unit with th
 ## Not in it
 
 Buying hydrogen in as an option of the plan (task 36). A cost per event (owner: not for now).
+
+## Decided by the owner (31 December 2026, MISSED-HYDROGEN-1)
+
+When nothing is entered, a missed kilogram of hydrogen costs the price of bought hydrogen with its CO2, plus a fifth, marked assumed. The plan may still miss only what the goal allows.

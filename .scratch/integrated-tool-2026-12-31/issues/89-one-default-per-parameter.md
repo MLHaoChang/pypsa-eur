@@ -3,7 +3,7 @@
 Status: ready-for-agent
 Blocked by: -
 Size: 2 PRs
-Can start before the new pages: yes; the battery's value waits for the owner
+Can start before the new pages: yes
 
 Package B9 of `../plan.md`, step 2 of its order. Builder track: **Library**. Led by: planning lead. Reviewed by: GK app, GK A2, SP20.
 
@@ -26,3 +26,7 @@ PR 2: the values the owner has chosen, with the table old, new and effect. Store
 ## Not in it
 
 Its point 4: the inputs without a screen go to task 16's list and their pages; the trade parameters not offered stay a proposal. Prices and lives (task 76).
+
+## Decided by the owner (31 December 2026, LIBRARY-BATTERY-3)
+
+A new battery holds 4 hours wherever it is made (assistant, quick add, form, file with empty cells); its efficiency comes from the library. Saved projects keep their values.
