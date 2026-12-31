@@ -89,6 +89,17 @@ function Credit({ reference }: { reference: NonNullable<ReferenceDetail['referen
   </div>
 }
 
+function SavedCredit({ meta }: { meta: LibraryItem['meta'] }) {
+  return <div className="grid gap-1 text-ui-small">
+    {typeof meta.provider === 'string' && <p>{meta.provider}</p>}
+    {typeof meta.description === 'string' && <p>{meta.description}</p>}
+    {typeof meta.licence === 'string' && <p>{w.licence} <span>{meta.licence}</span></p>}
+    {typeof meta.attribution === 'string' && <p>{w.attribution} <span>{meta.attribution}</span></p>}
+    {typeof meta.source_url === 'string' && <SourceAddress url={meta.source_url} />}
+    {Array.isArray(meta.notes) && meta.notes.filter(note => typeof note === 'string').map((note, i) => <p key={i}>{note}</p>)}
+  </div>
+}
+
 function CopyEntry({ item, selected, existing, onCopy, scope }: {
   item: LibraryItem
   selected: SavedSelector
@@ -113,7 +124,8 @@ function CopyEntry({ item, selected, existing, onCopy, scope }: {
     setBusy(true)
     setError(null)
     try {
-      const ref = await libraryApi.putItem(selected.kind, copyName, payload, item.meta)
+      const meta = item.meta.scope === 'common' ? { ...item.meta, scope: 'org' } : item.meta
+      const ref = await libraryApi.putItem(selected.kind, copyName, payload, meta)
       setOpen(false)
       setSaved(true)
       void client.invalidateQueries({ queryKey: libraryKeys.shelves(scope) })
@@ -221,6 +233,7 @@ function LibraryEntry({ id, scope, projectId, unitId, from, parts, targets, usag
         </dl>
         {item.assumed_because.map((why, i) => <p key={i}>{why}</p>)}
         {details && <Credit reference={details} />}
+        {saved.data && <SavedCredit meta={saved.data.meta} />}
         {groupLabels.map(title => {
           const rows = item.figures.map((figure, i) => ({ id: String(i), figure })).filter(row => groupOf(row.figure) === title)
           return <Row key={title} title={title} empty={rows.length ? undefined : w.noData}>

@@ -9,11 +9,12 @@ export function figureText(figure?: Figure | null): string {
 }
 
 export function FigureDetails({ figure, mark }: { figure: Figure; mark?: Mark }) {
-  const sourceKind = figure.assumed || mark === 'assumed' ? 'assumed' : mark === 'yours' ? 'yours' : 'source'
+  const sourceKind = figure.assumed || figure.source?.toLowerCase() === 'assumed' ? 'assumed' :
+    mark === 'yours' ? 'yours' : figure.source ? 'source' : undefined
   return (
     <div className="grid gap-1">
       <span>{figureText(figure)}</span>
-      {(figure.value != null || sourceKind === 'assumed') && <SourceMark kind={sourceKind} of={figure.label} />}
+      {sourceKind && (figure.value != null || sourceKind === 'assumed') && <SourceMark kind={sourceKind} of={figure.label} />}
       {(figure.source != null || figure.source_year != null) &&
         <span className="text-ui-small text-ink-600">{figure.source ?? w.unknown}{figure.source_year != null && <> · {figure.source_year}</>}</span>}
       {figure.money_year != null && <span className="text-ui-small text-ink-600">{w.moneyYear(figure.money_year)}</span>}
