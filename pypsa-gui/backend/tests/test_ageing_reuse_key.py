@@ -98,6 +98,15 @@ def test_only_a_ppa_that_changes_dispatch_is_keyed_on_its_price():
     assert A._lp_config(_cfg(50, True)) != A._lp_config(_cfg(60, True))
 
 
+def test_the_goal_and_the_order_of_columns_keep_the_solve():
+    from services.solver_service import SolverConfig
+
+    assert A._lp_config(SolverConfig(target_lole_h=3.0)) == A._lp_config(SolverConfig())
+    n, other = _net(), _net()
+    other.generators = other.generators[other.generators.columns[::-1]]
+    assert A._lp_inputs(n) == A._lp_inputs(other)
+
+
 def test_the_replacement_rule_that_prices_battery_wear_solves_again():
     cells, other = _cfg(50, False), _cfg(50, False)
     cells.finance["replacement_rule"] = "part_lifetimes"
@@ -145,6 +154,28 @@ def test_an_input_the_solve_fills_in_decides_what_is_reused(tmp_path):
     typed.storage_units["discount_rate"] = 0.12  # the same rate, typed
     assert solves(typed, base) == 1
     assert pd.isna(n.storage_units.discount_rate["bat"])  # the fill was taken back
+    A.clear_cache()
+
+
+def test_a_reused_solve_carries_the_costs_of_today_and_stays_the_longest(
+    tmp_path, monkeypatch
+):
+    A.clear_cache()
+    monkeypatch.setattr(A, "_CACHE_MAX", 2)
+    n, cfg = _wearing()
+
+    def solve(loss):
+        return A.solve_aged(n, cfg, [{"cheap": loss}], tmp_path)
+
+    n.generators["capital_cost"] = 1.0
+    assert [solve(0.1).solves, solve(0.2).solves] == [1, 1]
+    n.generators["capital_cost"], n.storage_units["inv_power_fom_share"] = 7.0, 0.3
+    got = solve(0.1)
+    assert got.solves == 0
+    assert set(got.network.generators.capital_cost) == {7.0}
+    assert set(got.network.storage_units.inv_power_fom_share) == {0.3}
+    # A third solve pushes out the one that was not read since.
+    assert [solve(0.3).solves, solve(0.1).solves, solve(0.2).solves] == [1, 0, 1]
     A.clear_cache()
 
 
