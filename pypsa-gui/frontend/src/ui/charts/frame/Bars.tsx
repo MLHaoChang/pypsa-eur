@@ -41,7 +41,7 @@ export function Bars({ label, bars, mark, empty }: BarsProps) {
         return (
           <div key={bar.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,3fr)_minmax(0,1fr)] items-center gap-x-2">
             <span className="wrap-anywhere">{bar.onOpen ? <TextLink label={bar.label} onClick={bar.onOpen} /> : bar.label}</span>
-            <div aria-hidden className="relative h-ui-tag-x rounded-ui bg-plain-tint">
+            <div aria-hidden className={`relative h-ui-tag-x rounded-ui ${isValue(bar.value) ? 'bg-plain-tint' : ''}`}>
               {isValue(bar.value) && (
                 <>
                   <span data-bar-value className="absolute inset-y-0"

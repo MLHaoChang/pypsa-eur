@@ -16,7 +16,7 @@ export function percentage(value: number, min: number, max: number): number {
   const fraction = Number.isFinite(span)
     ? (value - min) / span
     : (value / 2 - min / 2) / (max / 2 - min / 2)
-  return Math.max(0, Math.min(100, fraction * 100))
+  return fraction * 100
 }
 
 /** Bars share a domain containing the zero baseline and all their visible marks. */
@@ -26,7 +26,7 @@ export function barScale(values: number[]) {
 }
 
 export function valueText(value: number | null, shown: ShownValue) {
-  if (!isValue(value)) return shown.missing === 'notEntered' ? chartWords.notEntered : chartWords.notCalculated
+  if (!isValue(value)) return chartWords.notCalculated
   return joinFigure({ value: value === 0 ? '0' : shown.text ?? String(value), unit: shown.unit })
 }
 

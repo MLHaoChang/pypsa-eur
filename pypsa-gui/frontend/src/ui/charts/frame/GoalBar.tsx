@@ -55,7 +55,7 @@ export function GoalBar({ label, goal, before, after, better, outOfDate }: GoalB
               </div>
             </div>
             {conflict && <p className="text-attention">{chartWords.conflict}</p>}
-            <div aria-hidden className="relative h-ui-tag-x rounded-ui bg-plain-tint">
+            <div aria-hidden className={`relative h-ui-tag-x rounded-ui ${isValue(row.value) ? 'bg-plain-tint' : ''}`}>
               {isValue(row.value) && (
                 <>
                   <span data-goal-value data-goal-pass={pass ? '' : undefined}

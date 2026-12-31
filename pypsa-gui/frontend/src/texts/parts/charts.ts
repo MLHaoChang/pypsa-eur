@@ -4,7 +4,6 @@ import type { GoalVerdict } from '../../ui/contracts'
 
 export const chartWords = {
   notCalculated: 'Not calculated',
-  notEntered: 'Not entered',
   loading: 'Loading chart',
   showTable: 'Show data table',
   hideTable: 'Hide data table',
