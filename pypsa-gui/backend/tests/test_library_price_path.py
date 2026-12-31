@@ -1,0 +1,138 @@
+import subprocess
+import sys
+
+import pytest
+
+from services.library.price_path import (
+    PricePathError,
+    check_path,
+    effective,
+    fingerprint,
+    in_year,
+    over_period,
+    sentences,
+)
+
+
+PATH = [
+    {
+        "year": 2027,
+        "value": 10.0,
+        "kind": "projection",
+        "sources": ("alpha",),
+        "assumptions": ("a",),
+    },
+    {
+        "year": 2028,
+        "value": 20.0,
+        "kind": "projection",
+        "sources": ("alpha",),
+        "assumptions": ("a",),
+        "low": 18.0,
+        "high": 22.0,
+    },
+    {
+        "year": 2029,
+        "value": 30.0,
+        "kind": "projection",
+        "sources": ("beta",),
+        "assumptions": ("b",),
+    },
+]
+
+
+def test_check_path_sorts_without_mutating_and_rejects_invalid_paths():
+    original = list(reversed(PATH))
+    assert [p.year for p in check_path(original)] == [2027, 2028, 2029]
+    assert original == list(reversed(PATH))
+    for bad in ([], PATH + [PATH[0]], [dict(PATH[0], value=float("inf"))]):
+        with pytest.raises(PricePathError):
+            check_path(bad)
+
+
+def test_in_year_cases_gaps_and_holding_are_explicit():
+    r = in_year(PATH, 2028, "high")
+    assert (r.value, r.year_used, r.held, r.missing_case) == (22.0, 2028, False, False)
+    r = in_year(PATH, 2027, "low")
+    assert (r.value, r.missing_case) == (10.0, True)
+    assert any(
+        "The requested case has no value" in s for s in sentences(r, "EUR/MWh", 2025)
+    )
+    r = in_year(PATH, 2031)
+    assert (r.value, r.year_used, r.held) == (30.0, 2029, True)
+    assert any(
+        "Held at the value of 2029 for 2030 to 2031." in s
+        for s in sentences(r, "EUR/MWh", 2025)
+    )
+    with pytest.raises(PricePathError, match="2027"):
+        in_year(PATH, 2026)
+    with pytest.raises(PricePathError):
+        in_year([PATH[0], PATH[2]], 2028)
+    with pytest.raises(PricePathError):
+        in_year(PATH, 2028, "median")
+
+
+def test_period_mean_uses_exact_period_years_and_validates_boundaries():
+    one = over_period(PATH, 2028, 1)
+    assert one.value == one.per_year[0].value == 20.0
+    period = over_period(PATH, 2028, 3)
+    assert [x.value for x in period.per_year] == [20.0, 30.0, 30.0]
+    assert period.value == 80.0 / 3
+    assert period.held_years == (2030,)
+    assert over_period(PATH, 2028, 2).value == 25.0
+    for years in (0, -1, 1.5, True):
+        with pytest.raises(PricePathError):
+            over_period(PATH, 2028, years)
+    with pytest.raises(PricePathError):
+        over_period(PATH, 2026, 2)
+
+
+def test_effective_typed_zero_wins_and_invalid_typed_prices_are_refused():
+    assert effective(PATH, 2028, 0).value == 0
+    assert effective(PATH, 2028, None).value == 20
+    assert effective(PATH, 2028, 0).origin == "typed"
+    assert effective(PATH, 2028, None).origin == "path"
+    for typed in (True, "0"):
+        with pytest.raises(PricePathError):
+            effective(PATH, 2028, typed)
+
+
+def test_fingerprint_tracks_inputs_assumptions_sources_and_metadata_deterministically():
+    base = fingerprint("power", 2, "middle", PATH, None, "EUR/MWh", 2025)
+    assert base == fingerprint("power", 2, "middle", PATH, None, "EUR/MWh", 2025)
+    script = "from services.library.price_path import fingerprint; path = [{'year': 2027, 'value': 10.0, 'kind': 'projection', 'sources': ('alpha',), 'assumptions': ('a',)}]; print(fingerprint('power', 2, 'middle', path, None, 'EUR/MWh', 2025))"
+    restarted = subprocess.check_output(
+        [sys.executable, "-c", script], text=True
+    ).strip()
+    single_year = [PATH[0]]
+    assert restarted == fingerprint(
+        "power", 2, "middle", single_year, None, "EUR/MWh", 2025
+    )
+    assert len(base) < 65
+    variants = [
+        ("gas", 2, "middle", PATH, None, "EUR/MWh", 2025),
+        ("power", 3, "middle", PATH, None, "EUR/MWh", 2025),
+        ("power", 2, "high", PATH, None, "EUR/MWh", 2025),
+        ("power", 2, "middle", PATH, 0, "EUR/MWh", 2025),
+        (
+            "power",
+            2,
+            "middle",
+            [dict(PATH[0], assumptions=("changed",)), *PATH[1:]],
+            None,
+            "EUR/MWh",
+            2025,
+        ),
+        (
+            "power",
+            2,
+            "middle",
+            [dict(PATH[0], sources=("changed",)), *PATH[1:]],
+            None,
+            "EUR/MWh",
+            2025,
+        ),
+        ("power", 2, "middle", PATH, None, "USD/MWh", 2025),
+        ("power", 2, "middle", PATH, None, "EUR/MWh", 2026),
+    ]
+    assert all(fingerprint(*args) != base for args in variants)
