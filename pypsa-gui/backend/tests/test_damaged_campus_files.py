@@ -364,6 +364,8 @@ def test_a_bundle_file_with_too_many_levels_is_not_imported(name):
         "[" + _nested(most - 1) + "," + _nested(most - 1) + "]",
         json.dumps({"a": "[" * 500, "b": '\\"' + "{" * 500, "c": "\\"}),
         "not json",
+        "\\ [\\",
+        '"open \\',
         "",
         "x" * (1 << 20) + _nested(3),
     ]

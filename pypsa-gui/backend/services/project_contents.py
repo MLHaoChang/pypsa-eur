@@ -401,7 +401,7 @@ def _folded(member: str) -> str:
 MAX_JSON_DEPTH = 100
 _BRACKETS = {ord("["): 1, ord("{"): 1, ord("]"): -1, ord("}"): -1}
 _NOT_NESTING = bytes(set(range(256)) - set(b'[]{}"\\'))
-_JSON_TEXT = _re.compile(rb'"(?:[^"\\]|\\.)*"?', _re.DOTALL)
+_JSON_TEXT = _re.compile(rb'"(?:[^"\\]|\\.)*"?|\\', _re.DOTALL)
 
 
 def _nested(zf: _zipfile.ZipFile, info: _zipfile.ZipInfo) -> int:
