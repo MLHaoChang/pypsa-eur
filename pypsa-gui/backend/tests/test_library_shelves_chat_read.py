@@ -269,6 +269,25 @@ def test_tool_walk_matches_real_shelves_and_sofc_figures(client):
     ]
 
 
+@pytest.mark.parametrize(
+    "field, expected", [("projection_year", 2030), ("range_source", "assumed")]
+)
+def test_wind_figures_preserve_projection_and_range_provenance(field, expected):
+    figures = _walk_native(
+        dispatch.read_library_shelves, "figures", action="list", entry="pack:onwind"
+    )
+    cost = next(
+        f
+        for f in figures
+        if f["unit"] == "EUR/MW"
+        and f["source_year"] == 2026
+        and f["money_year"] == 2025
+        and f["range"] is not None
+        and f["mark"] == "sourced"
+    )
+    assert cost[field] == expected
+
+
 def test_scripted_library_turn_uses_routes_and_fences_entry_text(
     scenario,
     monkeypatch,
@@ -377,6 +396,8 @@ def test_fit_viewer_matches_route_and_other_org_is_refused(
         assert result["fit"] == page["fits"][key] == "unknown"
         assert result["name"] == page["names"][key]
         assert result["reason"] == page["why"][key]
+        fit_rows = _walk_native(read, "items", action="fit")
+        assert next(row["fit"] for row in fit_rows if row["id"] == key) == "unknown"
         chat_tools.set_acting_user(second_identity["user_id"])
         with pytest.raises(HTTPException) as refused:
             read(action="fit", entry=key)
