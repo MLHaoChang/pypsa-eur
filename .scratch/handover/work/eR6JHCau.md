@@ -11,7 +11,17 @@ Successor of KKejDsvN. Order: slice 2, slice 1, the losses (DC-LOSSES-1), #3447,
 | #3447 | @0782fc2b4e | waits for the merge lead's word on #3560's new head; then join once and renew GK app, second pass app, Security |
 | Issue 53 | `claude/loops-judge-every-stage` @f20f38bccb (tests only) | waits until #3317 has taken in master; GK A2's conditions are in `KKejDsvN.md` |
 
-## State 31 December 14:20Z (newer than everything below)
+## State 31 December 16:45Z (newer than everything below)
+
+- **#3661** @b005ffdd1fa89a9a88999243632ed64e8c44d33f: pushed, joined with master 68114034, all three locks written anew and held; `study.json` table sent to the coordinator. Waits for GK A2's short renewal, then premerge and the merge lead. A later pull request that moves a template's figure writes the locks anew itself.
+- **#3692** @2f13be3583dca37629304702ce0f1faba2f87c33: UX, GK A2, Finance OK; Security and second pass asked. Lands after #3560: join in `finance_case.py`, `metered` stays in bill, commodity, CO2 and capacity also with an aged network, one test with a lossy import link and an ageing plant, own reason for a site with too many connections to follow (UX), then Finance again.
+- **Template values** `claude/dc-losses-template`: being joined with both heads above, then the locks anew and the before/after per figure.
+- **#3392**: guard of the switches named and fixed, joined with master, tests and prepush running, all local.
+- **#3408**: repair local (3c881301), prepush passes; pushed when the merge lead names #3635's new head. Two templates of the size table left. **#3296**: same wait.
+- **#3680**: data centre and hydrogen hub templates being measured; no flip on the microgrids.
+- **#3336**: #3272 joined locally, not tested. **#3447**: waits for #3560.
+
+## State 31 December 14:20Z
 
 - **#3692** (finance slice of DC-LOSSES-1, opened against master, stacked on #3327): GK A2, Finance and UX OK @ecb8339e; Security NOT OK (search time on a large site, infinite efficiency). Both fixed with UX's six wording points in a local commit; finance tests and prepush running, then push and five renewals.
 - **#3392**: one red test named and fixed locally (the new column "unsettled" in the value marks test); all of tests/gridspine running, then prepush, push, label, reviews.
