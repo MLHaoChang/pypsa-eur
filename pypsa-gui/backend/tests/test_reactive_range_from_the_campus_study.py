@@ -106,9 +106,16 @@ def test_a_site_outside_the_band_warns_until_it_has_the_bank_the_study_proposes(
         row["project_value"] == pytest.approx(30.0, abs=0.1)
         and "about 30" in row["note"]
     )
+    # In words first, then the entry; the last step is a sentence of its own.
+    assert re.search(
+        r"The study proposes a capacitor bank of [\d.]+ Mvar in \d+ steps?\. To include it, "
+        r"open the campus file on the Grid study page in the Text view, add this line under",
+        row["note"],
+    )
+    assert row["note"].endswith("] Then run the campus study again.")
     # The entry is copied from the note as it stands, into the campus file.
     entry = re.search(
-        r'under "campus": (compensation: \[.*\]) and then run', row["note"]
+        r'under "campus": (compensation: \[.*\]) Then run', row["note"]
     ).group(1)
     spec["campus"].update(yaml.safe_load(entry))
     ce.save_campus(hub, yaml.safe_dump(spec, sort_keys=False))
@@ -129,7 +136,7 @@ def test_a_bank_too_small_gets_another_entry_with_a_free_name(hub):
     spec = _study(hub, 0.80, comp=[small])
     note = _row(hub)["note"]
     entry = json.loads(
-        re.search(r"list of the campus file: (\{.*\}) and then run", note).group(1)
+        re.search(r"to its compensation list: (\{.*\}) Then run", note).group(1)
     )
     assert entry["name"] == "CAP2"
     spec["campus"]["compensation"].append(entry)
@@ -165,7 +172,33 @@ def test_a_study_held_to_another_limit_does_not_answer(hub):
     f = _run(hub) / "campus_requirement.json"
     f.write_text(json.dumps({**json.loads(f.read_text()), "q_limit_mvar": 30.0}))
     row = _row(hub)
-    assert row["verdict"] == "unknown" and "another reactive limit" in row["note"]
+    assert row["verdict"] == "unknown" and row["note"] == (
+        "The last campus study was held to another reactive limit than this grid code sets. "
+        "Run the campus study again."
+    )
+
+
+def test_the_proposal_is_named_in_words():
+    def e(kind, q, **more):
+        return {"kind": kind, "q_mvar": {"value": q}, **more}
+
+    words = G._proposal_words
+    assert (
+        words([e("capacitor_bank", 10.9, steps=1)])
+        == "a capacitor bank of 10.9 Mvar in 1 step"
+    )
+    assert words([e("statcom", 31.25)]) == "a STATCOM of 31.25 Mvar"
+    assert words([e("shunt_reactor", 4.5)]) == "a shunt reactor of 4.5 Mvar"
+    assert (
+        words(
+            [
+                e("capacitor_bank", 20.0, steps=2),
+                e("shunt_reactor", 4.5),
+                e("shunt_reactor", 4.5),
+            ]
+        )
+        == "a capacitor bank of 20 Mvar in 2 steps and 2 shunt reactors of 4.5 Mvar each"
+    )
 
 
 def test_an_edited_network_puts_the_study_out_of_date(hub):
@@ -207,7 +240,10 @@ def test_an_unsolved_hour_never_passes(hub):
         t["converged"] = False
 
     _table(hub, none)
-    assert _row(hub)["verdict"] == "unknown" and _row(hub)["project_value"] is None
+    got = _row(hub)
+    assert got["verdict"] == "unknown" and got["project_value"] is None
+    # Said once (UX): nothing beside this sentence.
+    assert got["note"] == "No hour of the campus study has a load-flow solution."
 
 
 def test_power_fed_into_the_grid_says_so(hub):

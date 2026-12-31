@@ -2518,14 +2518,15 @@ def _reactive_row(inp: _Inputs) -> dict:
     if run["pf"] is not None:
         source = f"Power factor {run['pf']:g} entered for the campus study"
     elif not math.isclose(limit, float(lim["value"]) * run["p_ref"], rel_tol=1e-6):
-        return unknown(f"The last campus study used another reactive limit than this grid code. {_REACTIVE_RUN}")
+        return unknown("The last campus study was held to another reactive limit than this grid code sets. "
+                       "Run the campus study again.")
     if inp.campus_outdated:
         return unknown(inp.campus_outdated, limit=round(limit, 4))
     own = run["own"]
     hours = f"{len(own.unsolved)} hour{'s' if len(own.unsolved) != 1 else ''}"
     gap = f" The load flow found no solution in {hours}, so the row cannot pass." if own.unsolved else ""
     if own.hour is None:
-        return unknown(f"No hour of the campus study has a load-flow solution.{gap}", limit=round(limit, 4))
+        return unknown("No hour of the campus study has a load-flow solution.", limit=round(limit, 4))
     way = "drawn from" if own.q_mvar >= 0 else "fed into"
     # What is still to be bought is taken off a solved flow, and the losses move a little with it.
     about = "about " if own.status == "fail" else ""
@@ -2553,6 +2554,7 @@ def _reactive_run(inp: _Inputs) -> dict | None:
     try:
         ce, run = _gc03_run(inp)
         from gridspine.drivers import campus_study as cs
+        from gridspine.static import campus_reactive as cr
         from gridspine.static.campus_compliance import own_exchange
     except ImportError as exc:  # pragma: no cover - build-shape branch
         raise _RunUnreadable(f"The campus study needs gridspine ({exc})") from exc
@@ -2562,7 +2564,7 @@ def _reactive_run(inp: _Inputs) -> dict | None:
         req = json.loads((run / cs.REQUIREMENT_JSON).read_text())
         limit, p_ref, pf = float(req["q_limit_mvar"]), float(req["p_ref_mw"]), req.get("pf")
         own = own_exchange(pd.read_csv(run / cs.REACTIVE_CSV), limit)
-        proposal = _reactive_proposal(cs, run, limit) if own.status == "fail" else ""
+        proposal = _reactive_proposal(cs, cr, run, limit) if own.status == "fail" else ""
         return {"limit": limit, "p_ref": p_ref, "pf": None if pf is None else float(pf), "own": own,
                 "generating_plant": bool(req.get("generating_plant")), "proposal": proposal}
     except Exception as exc:  # noqa: BLE001 - whatever is wrong with a stored run, the row says so and never passes
@@ -2571,23 +2573,42 @@ def _reactive_run(inp: _Inputs) -> dict | None:
                              "again") from exc
 
 
-def _reactive_proposal(cs, run: pathlib.Path, limit: float) -> str:
-    """What the study proposes for the site, as the entry the campus file takes."""
+def _reactive_proposal(cs, cr, run: pathlib.Path, limit: float) -> str:
+    """What the study proposes for the site, as the entry the campus file takes. ``cs`` and ``cr`` are gridspine's
+    ``campus_study`` and ``campus_reactive``, which the caller imports inside its guard."""
     import pandas as pd
-    from gridspine.static.campus_reactive import compensation_bus, proposed_entries
 
     comp = pd.read_csv(run / cs.SIZING_COMP_CSV)
     campus = cs.load_run_campus(run)
     net = campus.net
     taken = {str(x) for t in ("trafo", "line", "load", "sgen", "gen", "shunt", "ext_grid", "impedance")
              for x in net[t]["name"]} | set(map(str, campus.units.index))
-    entries = proposed_entries(comp, limit, compensation_bus(campus), taken)
+    entries = cr.proposed_entries(comp, limit, cr.compensation_bus(campus), taken)
     spec = cs._run_campus_spec(run)["campus"]
     text = json.dumps(entries)
-    put = (f"add this to the compensation list of the campus file: {text[1:-1]}" if spec.get("compensation")
-           else f'add this line to the campus file, under "campus": compensation: {text}')
-    return (f"The site needs more compensation. To include what the study proposes, open the campus file as text on "
-            f"the Grid study page, {put} and then run the campus study again.")
+    put = (f"add this to its compensation list: {text[1:-1]}" if spec.get("compensation")
+           else f'add this line under "campus": compensation: {text}')
+    return (f"The site needs more compensation. The study proposes {_proposal_words(entries)}. To include it, open "
+            f"the campus file on the Grid study page in the Text view, {put} Then run the campus study again.")
+
+
+def _proposal_words(entries: list[dict]) -> str:
+    """``proposed_entries`` in words: a capacitor bank with its steps, a STATCOM, or the reactors of one size."""
+    def mvar(e):
+        return f"{e['q_mvar']['value']:.4g} Mvar"
+
+    words = []
+    reactors = [e for e in entries if e["kind"] == "shunt_reactor"]
+    for e in entries:
+        if e["kind"] == "capacitor_bank":
+            words.append(f"a capacitor bank of {mvar(e)} in {e['steps']} step{'s' if e['steps'] != 1 else ''}")
+        elif e["kind"] == "statcom":
+            words.append(f"a STATCOM of {mvar(e)}")
+    if len(reactors) == 1:
+        words.append(f"a shunt reactor of {mvar(reactors[0])}")
+    elif reactors:
+        words.append(f"{len(reactors)} shunt reactors of {mvar(reactors[0])} each")
+    return " and ".join(words)
 
 
 def service_verdict(offered, arch_counted=(), *, wanted=None, conditional=(),
