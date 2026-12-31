@@ -853,3 +853,27 @@ def test_a_battery_ages_the_sites_cash_only_from_the_period_it_is_behind_the_met
     assert got.share == {"2030": {"bess": 0.0}, "2035": {"bess": 1.0}}
     left = got.frames["links_t", "p0"][out]
     assert (left.loc[2030] == 6.0).all() and (left.loc[2035] == 5.0).all()
+
+
+def test_the_assets_without_an_owner_are_read_by_the_branches_in_service(monkeypatch):
+    """The list of built assets without an owner takes its sides from the branches in service (`meter_sides`), as the
+    rest of the case does, not from every branch."""
+    import types
+
+    from services.commercial import participants as P
+    from services.results import finance_case as F
+
+    searched = []
+    search = P.classify_buses
+
+    def spy(net, commercial):
+        searched.append("feeder" in net.links.index)
+        return search(net, commercial)
+
+    monkeypatch.setattr(P, "classify_buses", spy)
+    n = _with_far("Link", active=False)
+    n.generators["capital_cost"] = 10.0
+    vf = types.SimpleNamespace(asset_owners=[], externals=[])
+    found = F._built_without_owner(n, PARSED, vf)
+    assert ("Generator", "gas") in found and ("Generator", "grid_supply") not in found
+    assert searched and not any(searched)  # never through the feeder that is off

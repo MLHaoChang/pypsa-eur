@@ -3043,7 +3043,7 @@ def _built_without_owner(n, parsed, vf) -> list[tuple[str, str]]:
             if (comp, str(name)) in owned or not (_built_capacity(n, comp, name) or 0.0) > _RESIDUE_MW \
                     or not _in_service(n, comp, name):
                 continue
-            sides = sides or P.classify_buses(n, parsed)
+            sides = sides or P.meter_sides(n, parsed)
             if P.asset_side(n, comp, str(name), sides)[0] != "grid":
                 out.append((comp, str(name)))
     return out
