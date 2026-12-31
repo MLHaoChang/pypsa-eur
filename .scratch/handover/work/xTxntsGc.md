@@ -17,19 +17,19 @@ Session `session_01G7qCujivZVhezLxTxntsGc`, builder. Closed 31 Dec 2026, about 1
 ## #3656: state
 
 - **Goes to session_01G7qCuivkC63sLKhvoffYqe.** Its base is #3598 @a657a9cf; no batch in it that isn't on master.
-- OKs of GK A2, UX, Security and second pass, with the gate files, are on 82082a04. Since then one commit, cf86fb68, which changes three browser test scripts only. Renewals for it are asked for.
-- Then `scripts/coord/premerge.sh 3656` and "ready for batch <full sha>" to the merge lead. The label `lands-in-batch` is on, so its own test is skipped and the batch tests it.
+- **What lands is 82082a04, through #3600**, which is built on it. All four OKs and the owner's yes are on that head (says the coordinator). #3656 is closed once #3600 is on master. Push nothing more to it.
+- One commit came after it, cf86fb68 (three browser test scripts). It does not land from here. session_01G7qCumW1EjKMH9VUN6b8zK takes what its own repair of the nightly journeys lacks into its own PR.
 - CI's backend tests have never finished on this content (cancelled twice). The batch's full run is the first complete one. The harness pilots need up to 40 minutes there, your own site's journey up to 25.
 
-### Gate files (the owner's yes)
+### Gate files (at 82082a04; the rows marked * are cf86fb68 only)
 
 | File in `pypsa-gui/` | What changes | Stricter or looser |
 |---|---|---|
-| `frontend/scripts/template-journeys.mjs` | exact verdict sentence for six templates; the limit is read and saved at its new place; gap 06 is two real steps | stricter |
+| `frontend/scripts/template-journeys.mjs` | exact verdict sentence for six templates; * the limit at its new place, gap 06 as two real steps | stricter |
 | the same | time limit for your own site 25 min (857 s measured), staged microgrid 15 min (the general limit) | longer |
-| `frontend/scripts/template-journeys-lib.mjs` | the steps for the limit; the report says why a gap is open | no check looser |
+| `frontend/scripts/template-journeys-lib.mjs` | * the steps for the limit; the report says why a gap is open | no check looser |
 | `frontend/scripts/template-journeys-verdict.mjs`, `.d.mts` | the sentences themselves (new) | stricter |
-| `frontend/scripts/smoke-guided.mjs` | the limit's new place, not in CI, not run | same |
+| `frontend/scripts/smoke-guided.mjs` | * the limit's new place, not in CI, not run | same |
 | `backend/smoke/accept_harness_pilot.py` | a comment | same |
 | `backend/tests/shard_times.json` | one line for the new test file | same |
 
