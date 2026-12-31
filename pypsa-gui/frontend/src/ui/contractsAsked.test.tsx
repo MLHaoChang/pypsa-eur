@@ -12,13 +12,15 @@ const column = { id: 'cost', label: 'Cost', value: (row: number | null) => row }
 const columnWithReason = {
   ...column,
   missingReason: (row) => row === null ? 'Awaiting the first calculation.' : undefined,
+  onOpen: () => {},
 } satisfies Column<number | null>
 
 const table = {
   label: 'Costs', columns: [column], rows: [1], rowId: String, empty: { text: 'No costs' },
 } satisfies DataTableProps<number | null>
 const tableWithMessages = {
-  ...table, error: 'Costs could not be read.', outOfDate: 'The inputs changed.',
+  ...table, rowKind: (row) => row === null ? 'different' : 'total',
+  error: 'Costs could not be read.', onRetry: () => {}, outOfDate: 'The inputs changed.',
 } satisfies DataTableProps<number | null>
 
 const chart = {
@@ -27,7 +29,7 @@ const chart = {
 } satisfies ChartFrameProps
 const chartWithContent = {
   ...chart, children: <svg />, controls: <button>Show costs</button>,
-  error: 'Costs could not be read.', outOfDate: 'The inputs changed.',
+  error: 'Costs could not be read.', onRetry: () => {}, outOfDate: 'The inputs changed.',
 } satisfies ChartFrameProps
 
 const result = { label: 'Cost', value: 2, shown: { text: '2' }, verdict: 'reached' } as const
@@ -45,6 +47,7 @@ const byYearWithOptions = {
   ...byYear, step: 0.5, limits: { min: 0, max: 10 }, form: 'steps',
   editableYears: [2030], onMoving: (_year, _value) => {}, years: { from: 2025, to: 2050 },
   heldWords: 'Held constant', pointsOnly: 'No published points',
+  error: 'Costs could not be read.', onRetry: () => {}, outOfDate: 'The inputs changed.',
 } satisfies ValueOverYearsProps
 
 const series = { id: 'cost', label: 'Cost', start: '2030-01-01T00:00Z', stepMinutes: 60, values: [1] }
@@ -54,7 +57,7 @@ const overTime = {
 } satisfies SeriesOverTimeProps
 const overTimeWithOptions = {
   ...overTime, series: [{ ...series, unit: 'EUR/h', hours: [2] }], sumUnit: 'EUR',
-  form: 'line', outOfDate: 'The inputs changed.',
+  form: 'line', error: 'Costs could not be read.', onRetry: () => {}, outOfDate: 'The inputs changed.',
 } satisfies SeriesOverTimeProps
 
 const loading = { state: 'loading', what: 'Costs' } satisfies LoadingProps
@@ -75,6 +78,8 @@ const goalStateWithDistance = { ...goalState, distance: '1 EUR above the goal.' 
 
 // @ts-expect-error Out-of-date status requires a reason for the reader.
 const badOutOfDate = { ...table, outOfDate: true } satisfies DataTableProps<number | null>
+// @ts-expect-error A row is a total, different or plain.
+const badRowKind = { ...table, rowKind: () => 'bold' } satisfies DataTableProps<number | null>
 // @ts-expect-error The direction must be higher or lower.
 const badDirection = { ...goalBar, better: 'more' } satisfies GoalBarProps
 // @ts-expect-error A range needs both endpoints.
