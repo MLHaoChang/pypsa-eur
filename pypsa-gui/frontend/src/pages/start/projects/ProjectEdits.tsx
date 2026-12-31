@@ -35,8 +35,9 @@ type CascadeScope = {
 function activeInScope(projects: readonly ProjectInfo[], scope?: CascadeScope) {
   const verified = scope?.verifiedActive
   const { lastProjectId, currentProject } = useUIStore.getState()
-  return verified?.id && verified.id === lastProjectId && verified.name === currentProject
-    ? verified : activeProject(projects)
+  const cached = activeProject(projects)
+  return verified?.id && verified.id === (cached?.id ?? lastProjectId) && verified.name === currentProject
+    ? verified : cached
 }
 
 function takesActive(project: ProjectInfo, active: ProjectInfo, projects: readonly ProjectInfo[], scope?: CascadeScope) {
@@ -169,14 +170,15 @@ export function RemoveProject({ project, projects, onClose }: {
           ? detail.descendants.filter((name): name is string => typeof name === 'string') : undefined
         const prompt: CascadeScope = { text: describeDescendants(detail, project.name), descendants }
         const { currentProject, lastProjectId } = useUIStore.getState()
-        if (project.id && lastProjectId && lastProjectId !== project.id
+        const activeId = activeProject(projects)?.id ?? (lastProjectId !== currentProject ? lastProjectId : null)
+        if (project.id && activeId && activeId !== project.id
           && currentProject && descendants?.includes(currentProject)) {
           // The refusal gives names only. Revalidate both stable IDs and their tree owner
           // before attributing the server's named descendant to the active workspace.
           try {
             const fresh = await projectsApi.list()
             const selected = fresh.find(row => row.id === project.id)
-            const candidate = fresh.find(row => row.id === lastProjectId && row.name === currentProject)
+            const candidate = fresh.find(row => row.id === activeId && row.name === currentProject)
             if (selected && candidate && (
               (ownerKey(selected) && ownerKey(selected) === ownerKey(candidate))
               || takesActive(selected, candidate, fresh, prompt)
