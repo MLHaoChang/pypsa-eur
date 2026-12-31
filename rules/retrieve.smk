@@ -70,6 +70,7 @@ if (SWISS_ENERGY_BALANCES_DATASET := dataset_version("swiss_energy_balances"))[
             xlsx=storage(SWISS_ENERGY_BALANCES_DATASET["url"]),
         output:
             xlsx=f"{SWISS_ENERGY_BALANCES_DATASET['folder']}/12361-VWZ_Webtabellen_{SWISS_ENERGY_BALANCES_DATASET['version']}.xlsx",
+        retries: 2
         message:
             "Retrieving Swiss energy balances data"
         run:

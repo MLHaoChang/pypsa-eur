@@ -146,6 +146,12 @@ def _no_data(cert: dict) -> str:
     return _stored_text(said.get("text"), 2000) if isinstance(said, dict) else ""
 
 
+def _not_counted(cert: dict) -> list[str]:
+    """The certification's sentences on what its hours leave out (``range_text.not_counted``)."""
+    said = cert.get("not_counted")
+    return [x for v in (said[:10] if isinstance(said, list) else []) if (x := _stored_text(v, 1000))]
+
+
 def _one_unit(cert: dict) -> str:
     """What the verdict says of plants whose unit size nobody entered; "" without one."""
     said = cert.get("one_unit")
@@ -438,8 +444,8 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
             add("certification_inconclusive", "medium", title,
                 {**ev, "feeder_bound": fb},
                 why + " second feeder, a lower outage rate on the feeder or "
-                "simulating the bus as its own area (the two-area treatment, "
-                "issue 09) settles it; more simulation draws do not."
+                "simulating the bus as its own area settles it; more simulation "
+                "draws do not."
                 + "".join(f" {x}." for x in fb.get("unbounded") or []))
     elif verdict == "inconclusive" and rare_held:
         # An outage the runs hardly hold: only enough runs, or none within
@@ -861,6 +867,7 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
         **({"no_failure_data": no_data} if no_data else {}),
         **({"one_unit": one_unit} if one_unit else {}),
         **({"no_failure_data_holds": True} if data_holds else {}),
+        **({"not_counted": left_out} if (left_out := _not_counted(cert)) else {}),
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,
         "achieved_ens_permyriad": achieved,

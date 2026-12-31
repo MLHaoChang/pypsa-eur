@@ -19,6 +19,7 @@ import threading
 from pathlib import Path
 
 import pandas as pd
+import pypsa
 import pytest
 from fastapi import HTTPException
 

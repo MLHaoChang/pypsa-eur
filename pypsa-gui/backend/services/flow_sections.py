@@ -60,6 +60,9 @@ CODE_SECTION: Final[dict[str, str]] = {
     "snapshots_empty": "project",
     # homer-parity 04a: the rate and its multipliers are Model Horizon's.
     "load_growth_stale": "project",
+    "calendar_step_unweighed": "project",
+    "series_averaged_to_steps": "project",
+    "time_step_weights_miscounted": "project",
     "snapshot_weighting_nan": "project",
     "snapshot_weights_nyears_off": "project",
     "multi_period_no_periods": "project",

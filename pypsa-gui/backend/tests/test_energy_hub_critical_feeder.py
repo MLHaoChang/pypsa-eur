@@ -245,7 +245,7 @@ def test_a_feeder_without_outage_data_bounds_every_loaded_hour():
     assert pk["bound_h_per_year"] == pytest.approx(8760.0, rel=1e-9)
     assert pk["no_data"] == ["crit_feeder"]
     assert pay["critical_pocket_bound_h_per_year"] == pytest.approx(8760.0)
-    assert "Outage data for crit_feeder" in sec.note
+    assert "Enter the outage data of “crit_feeder”" in sec.note
     note = pay["critical_feeder_note"]
     assert "crit_feeder" in note and "not known" in note
     assert "never failing" not in note and "only path" not in note
@@ -562,7 +562,7 @@ def test_a_backed_up_bus_whose_feeder_has_no_outage_data_keeps_its_bound():
     assert (row["model"], row["upper_bound"]) == ("no_outage_data", True)
     assert pay["verdict"] == "inconclusive"
     assert pay["feeder_bound"]["pockets"][0]["no_data"] == ["crit_feeder"]
-    assert "Outage data for crit_feeder" in sec.note
+    assert "Enter the outage data of “crit_feeder”" in sec.note
 
 
 def test_the_staged_data_centre_samples_its_site_transformer():
@@ -586,9 +586,10 @@ def test_the_staged_data_centre_samples_its_site_transformer():
 
 
 def test_the_staged_transformer_drawn_alone_agrees_with_its_closed_form():
-    # OUTAGE-DATA-1 (GK A O1): the staged data centre draws its transformer.
+    # OUTAGE-DATA-1 (GK A O1): the staged data centre draws its transformer, here in
+    # the good case of its assumed failure data (1/65 a year, 1,178.5 h).
     # With nothing behind it and a supply that never fails, the drawn hours
-    # are the closed form 8,760 × u = 18.09 h/yr. A repair (1178.5 h) outlasts
+    # are the closed form 1/65 × 1,178.5 = 18.13 h/yr. A repair (1178.5 h) outlasts
     # a modelled week, so one draw resolves little: 40,000 draws hold about
     # 280 outages, a standard error near 6 %.
     import numpy as np
@@ -596,7 +597,9 @@ def test_the_staged_transformer_drawn_alone_agrees_with_its_closed_form():
     from services.adequacy import mc
 
     n = build_eh_datacenter_staged()
-    q, mttr = n.links.loc["site_transformer", ["outage_rate_value", "mttr_hours"]]
+    good = ["failures_per_year_good", "repair_hours_good"]
+    failures, mttr = n.links.loc["site_transformer", good]
+    q = failures * mttr / 8760.0
     hours = len(n.snapshots)
     weights = n.snapshot_weightings["generators"].to_numpy(dtype=float)
     years = n.snapshots.get_level_values(0)
@@ -625,7 +628,7 @@ def test_the_staged_transformer_drawn_alone_agrees_with_its_closed_form():
     error = per_year.std(ddof=1) / draws**0.5
     assert error < 0.08 * per_year.mean()  # else the next line resolves nothing
     assert abs(per_year.mean() - 8760.0 * q) < 3.0 * error
-    assert 8760.0 * q == pytest.approx(18.09, abs=5e-3)
+    assert 8760.0 * q == pytest.approx(18.13, abs=5e-3)
 
 
 def test_a_critical_bus_with_a_unit_the_mc_cannot_carry_is_bounded_not_composed():
@@ -653,7 +656,7 @@ def test_a_critical_bus_with_a_unit_the_mc_cannot_carry_is_bounded_not_composed(
         87.6, rel=0.01
     )
     # GK R6: the two-area treatment is named as a way to clear it.
-    assert "issue 09" in note and "crit as its own area" in note
+    assert "a lower outage rate on the feeder would settle it" in note
 
 
 def _sun_never_fails(n):
@@ -678,6 +681,9 @@ def test_a_bound_under_the_goal_does_not_block_a_pass():
     assert pay["verdict"] == "pass", report.sections["certification"].note
     assert pay["critical_feeders"][0]["lole_h"] == pytest.approx(0.0876, rel=0.02)
     assert pay["confident"] is True and pay["feeder_bound"] is None
+    # Next to a reached goal: the gas line both engines depend on is not simulated.
+    [gas] = pay["not_counted"]
+    assert "“gen_a” and “gen_b” at once" in gas
 
 
 def test_solar_without_failure_data_leaves_the_goal_undecided_not_the_feeder():
@@ -744,10 +750,17 @@ def _dc_pack(target_lole_h: float = 25.0):
     )
 
 
+def _former_machines(n):
+    """The other machines at their former values: these tests are about the feeders, at any number of draws."""
+    from tests._outage_data_before import PUBLISHED, with_former_outage_data
+
+    return with_former_outage_data(n, links=PUBLISHED)
+
+
 def _dc(rate=None):
     from project_templates.eh_templates import build_eh_datacenter
 
-    n = build_eh_datacenter()
+    n = _former_machines(build_eh_datacenter())
     if rate is not None:
         n.links.at["site_transformer", "outage_rate_value"] = rate
     return n
@@ -823,7 +836,7 @@ def test_island_microgrid_certifies_the_hospital_feeder(outage, hours, verdict):
     # The walkthrough's own case: Island Microgrid, its shipped 3 h/yr goal.
     from project_templates.eh_templates import build_eh_microgrid
 
-    n = _sun_never_fails(build_eh_microgrid())
+    n = _sun_never_fails(_former_machines(build_eh_microgrid()))
     if outage is not None:
         n.links.loc["hospital_feeder", ["outage_rate_value", "mttr_hours"]] = outage
     report = _run(n, _pack())
@@ -865,8 +878,7 @@ def test_staged_island_microgrid_certifies_the_hospital_feeder_in_each_stage(
     from tests._outage_data_before import with_former_outage_data
 
     n = eh_staged_hubs.build_eh_microgrid_staged(eh_templates)
-    if former:
-        n = with_former_outage_data(n)
+    n = with_former_outage_data(n) if former else _former_machines(n)
     pay = _run(n, _pack()).sections["certification"].payload
     stages = {int(k): v["lole_hours"] for k, v in pay["by_period"].items()}
     # The hours a year over the stages' 3, 5 and 10 years.
@@ -1014,6 +1026,9 @@ def test_a_study_with_only_composed_pockets_is_unchanged(case, monkeypatch):
             "step as 52.1429 h for the batteries, so the two can differ."
         ],
     }
+    # So is what the hours leave out.
+    [gas] = got["payload"].pop("not_counted")
+    assert "“gen_a” and “gen_b” at once" in gas
     # So is the line that names what was counted as one unit (E4-56).
     assert [
         (r["name"], r["mw"], r["units"]) for r in got["payload"].pop("one_unit")["rows"]
@@ -1147,7 +1162,12 @@ def _generic_site(target_h, monkeypatch, *, second_feeder=True, most=16_000):
             "mc_draws": 200,
         }
     )
-    n = site.build_eh_site(site.site_params({"site_type": "hospital"}))
+    n = _former_machines(
+        site.build_eh_site(site.site_params({"site_type": "hospital"}))
+    )
+    # This template's engines had 3 % and 24 h, not the 5 % and 48 h of the other diesel engines.
+    engines = n.generators.index[n.generators.carrier == "diesel"]
+    n.generators.loc[engines, ["outage_rate_value", "mttr_hours"]] = (0.03, 24.0)
     if not second_feeder:
         n.remove("Link", "critical_feeder_2")
     return _run(_sun_never_fails(n), pack).sections["certification"].payload

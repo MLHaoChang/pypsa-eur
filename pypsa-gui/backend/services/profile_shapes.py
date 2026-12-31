@@ -15,6 +15,7 @@ import re
 import numpy as np
 import pandas as pd
 from fastapi import HTTPException
+from services.snapshot_index import snapshot_axis
 
 
 # Carrier-keyword sets used to classify loads into energy-vector sections.
@@ -184,7 +185,7 @@ def _template_snapshots(
 ) -> tuple[pd.DatetimeIndex, str]:
     if start and end:
         try:
-            sns = pd.date_range(start, end, freq=freq)
+            sns = snapshot_axis(start, end, freq)[0]  # the network axis' own labels
         except Exception as exc:
             raise HTTPException(400, f"Invalid template range: {exc}")
         if len(sns) == 0:

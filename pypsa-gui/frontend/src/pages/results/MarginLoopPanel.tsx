@@ -25,6 +25,7 @@ import {
   restoredWord,
   targetEcho, type LeverCopy,
 } from './LoopPanel'
+import { LoopNotStarted, notStartedReason, refusedStart, type NotStarted } from './LoopNotStarted'
 import { CostReasons } from './CostReasons'
 
 // ── The margin-driven planning loop (Phase 9, margin-loop spec §3) ──────────
@@ -162,6 +163,7 @@ export function MarginLoopPanel() {
   const { target: goalTarget } = useReliabilityGoal()
   const [restore, setRestore] = useState<'base' | 'final'>('base')
   const [blocked, setBlocked] = useState<string | null>(null)
+  const [notStarted, setNotStarted] = useState<NotStarted | null>(null)
 
   const { data } = useQuery({
     queryKey: nk(currentProject, 'results', 'margin_loop'),
@@ -172,8 +174,11 @@ export function MarginLoopPanel() {
       (q.state.data as MarginLoopPayload | null)?.status === 'running'
         ? 2000 : false,
   })
-  const payload = (data ?? null) as MarginLoopPayload | null
-  useStudyFinishedInvalidation(data === undefined ? undefined : payload?.status ?? null)
+  const stored = (data ?? null) as MarginLoopPayload | null
+  useStudyFinishedInvalidation(data === undefined ? undefined : stored?.status ?? null)
+  const refused = refusedStart(notStarted, currentProject, stored)
+  // An earlier verdict is not this start's.
+  const payload = refused ? null : stored
   const running = payload?.status === 'running'
 
   // The same query keys the rest of the tab uses, so this reads the cache the
@@ -214,6 +219,7 @@ export function MarginLoopPanel() {
     },
     onSuccess: () => {
       setBlocked(null)
+      setNotStarted(null)
       void qc.invalidateQueries({
         queryKey: nk(currentProject, 'results', 'margin_loop') })
     },
@@ -221,7 +227,12 @@ export function MarginLoopPanel() {
     // members holds the surface, and the 422 detail explains a refusal the
     // user can act on — the unreachable margin ceiling and the unpriceable
     // assets both say which they are.
-    onError: (e: unknown) => setBlocked(blockerMessage(e)),
+    onError: (e: unknown) => {
+      const reason = notStartedReason(e)
+      setNotStarted(reason === null ? null
+        : { project: currentProject, reason, earlier: stored?.started_at ?? null })
+      setBlocked(reason === null ? blockerMessage(e) : null)
+    },
   })
 
   const abort = useMutation({
@@ -343,7 +354,8 @@ export function MarginLoopPanel() {
 
           {/* 204 before any run. "Not run" is a different statement from a
               result of zero, so it is said rather than implied. */}
-          {!payload && (
+          {refused && <LoopNotStarted reason={refused} testId="margin-loop-not-started" />}
+          {!payload && !refused && (
             <p className="text-[10px] text-muted" data-testid="margin-loop-not-run">
               No reserve-margin loop has been run in this session. Nothing below
               is a result of zero: there is no result. A run costs one probing

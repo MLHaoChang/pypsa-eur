@@ -680,11 +680,12 @@ def _payload(n, groups=()):
         )
 
 
-def test_fmeca_without_groups_is_unchanged(dc_network):
+def test_fmeca_without_groups_is_unchanged(dc_network, monkeypatch):
     from services.adequacy import rbd
     from tests import _fmeca_master_pin as pin
     from tests._outage_data_before import with_former_outage_data
 
+    pin.former_gas_line(monkeypatch)
     n = with_former_outage_data(dc_network)
     body = _payload(n)
     # Recorded from master 5778188c on this exact call: no groups is master.
@@ -935,6 +936,8 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
     alone = base["result"]["metrics"]
     assert alone["lole_hours"] == pytest.approx(4.56, rel=0.15)
     assert alone["eue_mwh"] == pytest.approx(196.8, rel=0.15)
+    [gas] = base["result"]["not_counted"]
+    assert "gas supply line is not counted" in gas and "“g1”" in gas
     assert "common_cause_modelled" not in (base["result"]["goal"] or {})
     assert base["edited_since_study"] is False
     _save(d, [_g(members=["g1", "g2"], beta=0.3)])
@@ -947,6 +950,8 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
         "not_in_fleet": [],
         "summary": "1 of 1 common-cause groups modelled",
     }
+    # The group lets their gas supply fail, so it is counted.
+    assert "“g1”" not in str(res.get("not_counted"))
     assert res["metrics"]["lole_hours"] != base["result"]["metrics"]["lole_hours"]
     assert body["edited_since_study"] is False
     # Q2-3: an identical save writes nothing, so the run stays current.
@@ -1350,15 +1355,24 @@ def test_a_put_repairs_a_stored_file_with_names_equal_but_for_case(
 VERDICT_MAKERS = {
     # The adequacy MC applies both: "k of g groups modelled", "k of w
     # maintenance windows modelled".
-    ("services/adequacy/mc_loop_runner.py", "draw_plan"): "models them",
-    # Coupling and margin loop iterates: the record's common_cause_note and
-    # maintenance_note (private_study.mark_basis).
-    ("services/adequacy/coupling.py", "lole_verdict"): "loop record note",
-    ("services/adequacy/coupling_loop_runner.py", "draw_plan"): "loop record note",
-    ("services/adequacy/margin_loop_runner.py", "draw_plan"): "loop record note",
+    ("services/adequacy/mc_loop_runner.py", "site_shortfall.draw"): "models them",
+    # Coupling and margin loop iterates apply both too (E4-22): the warning
+    # says how many.
+    ("services/adequacy/coupling.py", "lole_verdict"): "models them",
+    (
+        "services/adequacy/coupling_loop_runner.py",
+        "site_shortfall.draw",
+    ): "models them",
+    (
+        "services/adequacy/margin_loop_runner.py",
+        "site_shortfall.draw",
+    ): "models them",
     # EH certification: the payload's notes and the report notes.
-    ("services/adequacy/eh_study.py", "draw_plan"): "certification note",
+    ("services/adequacy/eh_study.py", "site_shortfall.draw"): "certification note",
     ("services/adequacy/eh_study.py", "bounded_verdict"): "certification note",
+    # E4-13: the one simulation behind the four above.
+    ("services/adequacy/site_shortfall.py", "draw_plan"): "its callers' notes",
+    ("services/adequacy/site_shortfall.py", "bounded_verdict"): "its callers' notes",
 }
 
 
@@ -1376,6 +1390,8 @@ def test_every_lole_verdict_maker_is_classified():
                 if isinstance(node, ast.Call):
                     f = node.func
                     name = getattr(f, "id", None) or getattr(f, "attr", None)
+                    if name == "draw":  # by its module, not a random generator's
+                        name = f"{getattr(getattr(f, 'value', None), 'id', '')}.draw"
                     if name in names:
                         found.add((path.relative_to(root).as_posix(), name))
     assert found == set(VERDICT_MAKERS)

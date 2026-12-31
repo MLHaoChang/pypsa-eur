@@ -908,6 +908,17 @@ def test_the_critical_load_has_its_own_hours_and_the_worst_end_of_the_whole_site
     assert critical(none).low > 100 and none.goal_state == C.NOT_REACHED
 
 
+def test_who_is_switched_off_first_is_asked_only_beside_a_critical_load(tmp_path):
+    asked = [
+        "others_first" in {x.id for x in design(tmp_path, n, goal).result.left_out}
+        for n, goal in (
+            (with_critical(4.0), hours(100.0)),
+            (with_critical(10.0), hours(100.0, C.CRITICAL_LOAD)),
+        )
+    ]
+    assert asked == [False, False]
+
+
 def with_a_hall(**feeder):
     """``with_critical``, and 2 MW of the plant in a hall of its own that nobody marked as critical."""
     n = with_critical(4.0, q=0.0)
@@ -982,6 +993,20 @@ def test_the_inputs_say_what_changed_since(plain, tmp_path):
         "%",
     )
     assert store._changed(r, Now(inputs=input_values.of(site(), tmp_path))) == ()
+
+
+def test_assumed_repair_hours_of_the_sites_own_machine_are_told_as_assumed(tmp_path):
+    """The share is the project's; the hours are those of a gas engine's bad case."""
+    n = site()
+    n.links.loc["tie", "outage_range"] = "gas_engine"
+    n.links.loc["tie", "mttr_hours"] = float("nan")
+    shown = {i.id: i for i in input_values.of(n, tmp_path)}
+    assert shown["links:tie:rate"].source == C.Source(
+        "user", "outage data of the project"
+    )
+    assert shown["links:tie:repair"].source == C.Source(
+        C.ASSUMED, "bad case of the assumed failure data"
+    )
 
 
 # --- without the grid -----------------------------------------------------------------------------------------------
