@@ -8,6 +8,7 @@ linopy runs every HiGHS model of the backend, PyPSA's too, through one function,
 own and ``cancelSolve`` when the run is stopped: here on ``_Child``, which puts the answer on the HiGHS object, where
 linopy and the backend read it. A thread that solves waits for its one child, so there are never more of them than
 solves that would run in the app. The child leaves out the starting basis; the starting plan goes with the model.
+The child loads the main module again, so a script that solves such a model needs ``if __name__ == "__main__":``.
 """
 
 from __future__ import annotations
