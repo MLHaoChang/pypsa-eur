@@ -1,0 +1,50 @@
+{
+ "publisher": "European Central Bank",
+ "publication": "Eurosystem staff macroeconomic projections for the euro area, December 2026, Box 2, Table A \"Technical assumptions\"",
+ "url": "https://www.ecb.europa.eu/press/projections/html/ecb.projections202612_eurosystemstaff~871a29237f.en.html",
+ "read_on": "2026-12-31",
+ "cut_off": "2026-11-27",
+ "licence": "Free use with the source named (ECB website disclaimer, read 2026-12-31)",
+ "money": "nominal, money of each year",
+ "kind": "futures",
+ "series": {
+  "gas": {
+   "label": "Natural gas prices",
+   "unit": "EUR/MWh",
+   "note": "Wholesale futures; the heating value is not stated.",
+   "values": {
+    "2027": 67.8,
+    "2028": 39.4,
+    "2029": 28.9
+   }
+  },
+  "power": {
+   "label": "Wholesale electricity prices",
+   "unit": "EUR/MWh",
+   "values": {
+    "2027": 135.3,
+    "2028": 87.3,
+    "2029": 76.6
+   }
+  },
+  "co2": {
+   "label": "EU Emissions Trading System 1 (ETS1) allowances",
+   "unit": "EUR/t CO2",
+   "values": {
+    "2027": 86.6,
+    "2028": 89.6,
+    "2029": 92.9
+   }
+  }
+ },
+ "hicp_percent": {
+  "label": "HICP, annual percentage change (same publication, table of projections)",
+  "values": {
+   "2025": 2.1,
+   "2026": 3.1,
+   "2027": 3.1,
+   "2028": 2.3,
+   "2029": 2.0
+  }
+ }
+}
