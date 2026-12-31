@@ -12,7 +12,7 @@ Owner decision HYBRID-TEAM-1, 31 December 2026. Claude stays the master coordina
 | Merge, batches, full tests | merge lead | never |
 | The owner | product, scope, cost, open engineering questions | through the coordinator |
 
-Codex builds two packages at a time to begin with.
+Codex builds as many packages at a time as it can also review internally, up to about 20 (HYBRID-TEAM-3, 31 December 2026).
 
 ## The channel
 
@@ -21,7 +21,7 @@ One private issue: "GridSpine coordination | Codex and Claude" in the owner's pr
 - **Assignment id:** `CX-<number>-r<revision>`. A changed scope is a new OFFER with the next revision; an ACK counts only for the revision it names. The older revision is void from that moment.
 - **Order:** the coordinator writes the reservation into the register first, then the OFFER, then Codex checks and sends ACK or BLOCKED. Nobody starts before the ACK.
 - **Silence changes nothing.** A reservation ends only with RELEASE, WITHDRAW or the merge. After 24 hours without a word the coordinator asks; after that the owner decides.
-- **Nobody listens all the time.** Claude's coordinator is woken every three hours (00:09, 03:09, 06:09 UTC and so on) and reads the channel first. While its machine runs, a watcher also looks every four minutes. So plan with an answer in minutes in the best case and in three hours at worst. Codex looks at start, before it builds, at milestones, before a PR, while it fixes findings, and at its end.
+- **Nobody listens all the time.** Claude's coordinator is woken every three hours (00:09, 03:09, 06:09 UTC and so on) and reads the channel first. While its machine runs, a watcher also looks every two minutes. Codex looks about every ten minutes while it works. So plan with an answer in minutes in the best case and in three hours at worst. Codex looks at start, before it builds, at milestones, before a PR, while it fixes findings, and at its end.
 - Findings about code go on the PR. What may not be public goes only into the channel.
 - `tools/channel.py --issue <repo>#<number> --for Codex` lists what is new and what is open. It only reads.
 
@@ -45,7 +45,7 @@ The coordinator answers without the owner, unless it is about product, scope, co
 
 **The owner says it in a sentence to the coordinator** ("give the library charts to Codex"). The coordinator splits it into packages that share no file with other work, reserves them, writes the OFFERs, and tells the owner which parts can't be given away now and why. **The owner may also say it to Codex.** Then Codex posts STATUS with the wish and its proposal of files, and starts only after an OFFER, because only the register knows what is taken.
 
-**The reserve.** The coordinator keeps at least two packages offered beyond the two in work, marked "Start: reserve". Codex may acknowledge and start the next reserve package, in the order of their numbers, as soon as it has fewer than two packages in work (a package after its HANDOFF doesn't count until findings come back). It doesn't need to ask. So Codex goes on when Claude pauses, for example because its tokens are used up.
+**The reserve.** The coordinator keeps at least two packages offered beyond the two in work, marked "Start: reserve". Codex may acknowledge and start the next reserve package, in the order of their numbers, as soon as it has a builder free. It doesn't need to ask. So Codex goes on when Claude pauses, for example because its tokens are used up.
 
 **While Claude pauses, Codex still** builds the packages it holds and the reserve, answers findings, and hands over. **It doesn't** merge, give out tasks, or take anything that isn't offered. Finished PRs wait. When the reserve is empty too, Codex says so in the channel and stops; a takeover needs the owner's written word (`README.md`).
 
@@ -92,7 +92,7 @@ So that this works, before Codex stops: push everything to the package's branch 
 
 ## How we grow
 
-Two packages now. After the first four Codex packages are merged, the coordinator gives the owner a review:
+The limit of two is lifted (HYBRID-TEAM-3). After the first four Codex packages are merged, the coordinator gives the owner a review:
 
 | Measure | From |
 |---|---|
@@ -104,4 +104,4 @@ Two packages now. After the first four Codex packages are merged, the coordinato
 | Tokens and machines | Claude: usage page. Codex: what its own tool shows, as far as it can |
 | How often the owner was needed | owner decisions that name a package |
 
-The same figures for four Claude packages of the same size and weeks stand beside them. A third and fourth builder come only if at least three of the four needed two correction rounds or fewer, no two pieces of work collided, and the reviewers' queue is shorter than a day. If the queue is the longest part, the next step is Codex as an extra reader (rule 9), not more builders.
+The same figures for four Claude packages of the same size and weeks stand beside them. The number of packages goes down again unless at least three of the four needed two correction rounds or fewer, no two pieces of work collided, and the reviewers' queue is shorter than a day. If the queue is the longest part, the next step is Codex as an extra reader (rule 9), not more builders.

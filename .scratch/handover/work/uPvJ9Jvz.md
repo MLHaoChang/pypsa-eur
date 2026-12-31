@@ -1,15 +1,15 @@
 # Wave 3a builder (switchgear bays and campus cost stack)
 
-Role: builder, took over six resting PRs. Session: session_01G7qCuo5UfndinHuPvJ9Jvz. Written 31 December, 07:57Z.
+Role: builder, took over six resting PRs. Session: session_01G7qCuo5UfndinHuPvJ9Jvz. Written 31 December, 07:57Z; table updated 09:25Z.
 
 ## PRs, in landing order (one stack, each merged into the next)
 
 | PR | Branch | Head on GitHub | State |
 |---|---|---|---|
-| #3224 | claude/campus-bays | d82df88950985aa3f9e49b067be529c923ae0859 | Holds master cf449f89 and #3383's head 4e799818 (asked by the merge lead). Renewals asked on this head from GK GridSpine, second pass, Security, UX, FINANCE. |
-| #3256 | claude/campus-bay-price | 4c89794a20d8f2ca4c0b28aad10abdd315f5bf46 | Local merge of #3224 d82df889 is c40c06d6 (no hand work); a job tests it and pushes it. Then four renewals. |
-| #3272 | claude/campus-not-costed | d1a7a11f04f1cce3080675084a869f8005349faa | Pushed unfinished: the merge of #3256 c40c06d6 is in, its tests and pre-push check are still running. PR text not yet updated (draft: see below). No renewal asked yet. |
-| #3336 | claude/standing-boards | 0b48a71aa3a7d8acedab9f8ffcb8d31b21495eb7 | Pushed unfinished: holds #3272 at 30302e0e. Needs #3272's newest head, then tests. Label `lands-in-batch` added. |
+| #3224 | claude/campus-bays | d82df88950985aa3f9e49b067be529c923ae0859 | Reported "ready for batch" to the merge lead (09:20Z). GK, second pass, Security, UX OK on this head; FINANCE OK on bbd9a782, renewal asked. |
+| #3256 | claude/campus-bay-price | c40c06d6c93ce115b544417f19d97cb66ec8d894 | Reported "ready for batch" with #3224. All four OKs on this head; finance asked whether it needs one. |
+| #3272 | claude/campus-not-costed | cbcac7aabdce3dd16784ca9f88d4f60be4ad0949 | Joined, tested, PR text updated. Reviews asked: GK, second pass, UX, Security (its ask of 29 December is in), finance. |
+| #3336 | claude/standing-boards | see GitHub | Holds #3272's head cbcac7aa; one fix from the join (the board notes take each period's campus). All of tests/gridspine is running. Then backend files, the eight templates against #3272, pre-push, PR text, five reviews. |
 | #3238 | claude/fault-motors | 50e37bd3d70a0468b841227c378aaffdf06ffcc8 | Not started. Needs master. |
 | #3392 | claude/rating-names-assumed-fault-level | 94c65c29b85e6df9a7aa0d9841a53abd33c8c432 | Not started. GK NOT OK of 24 December has one ask (a rating that did not settle must win over every other one, with its own sentence; tests for busbars and switches). Label missing. |
 
