@@ -482,7 +482,9 @@ def test_word_grid_padding_budget_is_shared_across_tables(monkeypatch, operation
     )
 
     def read(extra_row):
-        document = _zip(_body(f"<w:tbl>{row * 5}</w:tbl><w:tbl>{row * 3}{extra_row}</w:tbl>"))
+        document = _zip(
+            _body(f"<w:tbl>{row * 5}</w:tbl><w:tbl>{row * 3}{extra_row}</w:tbl>")
+        )
         if operation == "find":
             return u.find(document, "table.docx", "A")["hits"]
         return u.read_text(document, "table.docx", max_chars=4)["lines"]
