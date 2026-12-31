@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3309), checked 2026-12-30; left: Critical hours now have words, but a dash is still used instead of the dot and an empty Short circuit table still shows only headings.
 
 # Electrical design results: raw reason keys, and an empty Short circuit table
 

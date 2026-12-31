@@ -1,7 +1,10 @@
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2, AlertTriangle, X } from 'lucide-react'
 import { useUIStore } from '../../store/uiStore'
 import { outcomeReason, outcomeText, type RunOutcome } from '../../utils/runStatus'
+import { simulationApi } from '../../api/simulation'
+import { nk } from '../../utils/queryKeys'
 import { openResults } from './openResults'
 
 /**
@@ -13,7 +16,7 @@ import { openResults } from './openResults'
  * - failed or interrupted: "See why". Expert opens the Solve queue, where the
  *   run's row holds its error and log; Guided shows the reason here, in plain
  *   words, without switching mode (UX plan GO 1);
- * - stopped by the user: the line alone.
+ * - stopped by the user: whose results the pages show now (E1-62).
  *
  * Text links are always underlined and keep the line's colour
  * (UI-COHESION-1). The live region is the strip's, so this line is not one.
@@ -22,6 +25,14 @@ export function RunOutcomeLine({ outcome, onDismiss }: { outcome: RunOutcome; on
   const expert = useUIStore(s => s.uiMode === 'expert')
   const setSlidePanel = useUIStore(s => s.setSlidePanel)
   const [why, setWhy] = useState(false)
+  const project = useUIStore(s => s.currentProject)
+  const stopped = outcome.end === 'aborted'
+  // Read anew for each stopped run: the answer in the cache is from before it ended.
+  const { data: note } = useQuery({
+    queryKey: nk(project, 'lastRunNote', outcome.key),
+    queryFn: () => simulationApi.getStatus().then(s => (s.status === 'aborted' ? s.last_run_note ?? null : null)),
+    enabled: stopped && outcome.jobId != null,
+  })
   const done = outcome.end === 'completed'
   const failed = outcome.end === 'failed' || outcome.end === 'interrupted'
   const tone = done
@@ -35,6 +46,9 @@ export function RunOutcomeLine({ outcome, onDismiss }: { outcome: RunOutcome; on
       <span className="flex min-w-0 items-center gap-1.5">
         {outcome.end !== 'aborted' && <Icon size={13} className="shrink-0" aria-hidden />}
         <span data-testid="run-outcome-text" className="truncate">{outcomeText(outcome)}</span>
+        {stopped && note && (
+          <span data-testid="run-outcome-note">{note.replace(/^Run stopped\. /, '')}</span>
+        )}
       </span>
       {done && (
         <button type="button" data-testid="run-outcome-open" className={link} onClick={openResults}>

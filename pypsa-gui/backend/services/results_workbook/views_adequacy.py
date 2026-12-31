@@ -107,10 +107,13 @@ def _adequacy(run) -> ViewData | None:
                 "default_eur_per_mwh"))):
         keys.append(Key(label, unit, {HORIZON: _num(v)}))
     # MW and ratios: per period only, never summed over the horizon.
+    # A period with no margin asked for (E4-61) didn't miss one: the page's words.
+    rows = [{**r, "met": "none asked for"}
+            if not r.get("met") and r.get("required_mw") == 0 < (r.get("peak_mw") or 0) else r
+            for r in margin.get("by_period") or []]
     for label, unit, field in (("Firm capacity at peak", "MW", "firm_mw"),
                                ("Required capacity at peak", "MW", "required_mw"),
                                ("Reserve margin achieved", "fraction", "margin_achieved")):
-        rows = margin.get("by_period") or []
         if rows:
             keys.append(Key(label, unit, {str(r.get("period")): _num(r.get(field)) for r in rows}))
     status = {"engine": p.get("engine"), "fidelity": p.get("fidelity"),
@@ -122,7 +125,7 @@ def _adequacy(run) -> ViewData | None:
                  ["period", "binding", "cap_mwh", "achieved_ens_mwh"]),
         _records("ENS target by zone", "MWh (over the horizon)", target.get("zones") or [],
                  ["zone", "binding", "cap_mwh", "achieved_ens_mwh"]),
-        _records("Reserve margin by period", "MW", margin.get("by_period") or [],
+        _records("Reserve margin by period", "MW", rows,
                  ["period", "met", "binding", "peak_mw", "required_mw", "firm_mw",
                   "margin_achieved", "max_achievable_mw", "n_peak_hours"]),
         Table("Report", "", pd.DataFrame([{k: _scalar(v) for k, v in status.items()}]),
@@ -132,10 +135,10 @@ def _adequacy(run) -> ViewData | None:
              "lp_proxy: a deterministic proxy, not comparable to a statutory standard). "
              "ENS per period sums to the horizon; MW and the margin are per period only.",
              _horizon_note(run.network)]
-    if cost.get("total_system_cost_reason"):
+    from services.adequacy.solve_basis import reason_text
+    if why := reason_text(cost.get("total_system_cost_reason")):
         # AA 21: the cell reads not established; the note says why, never 0.
-        notes.append("System cost excluding shed is not established: the solve recorded "
-                     "no finite objective.")
+        notes.append(f"System cost excluding shed is not established: {why}.")
     if cost.get("period_basis") != "npv_multi_period":
         notes.append("System cost excluding shed is the objective less the shed cost: "
                      "annualised capex plus the horizon's opex. It is per year only when "
@@ -254,10 +257,9 @@ def _highest_delta(delta: list[float | None], dbases: set[str]) -> Key:
 
 
 def _fmea(run) -> ViewData | None:
+    from services import study_solve
     from services.adequacy.copt_endpoint import (
-        build_fmea_modes_payload,
-        study_fmea_args,
-    )
+        build_fmea_modes_payload, study_fmea_args, study_rows_missing)
     from services.adequacy.scope_statements import statement_texts
     if run.context is None:
         from services.pypsa_service import PyPSAService
@@ -268,7 +270,10 @@ def _fmea(run) -> ViewData | None:
     # ValueError is the route's 422: it reaches About as an error.
     # template-e2e 24: the study's own rows while it is the newest source, as the app shows them.
     p = build_fmea_modes_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
-                                 get_lock=get_lock, **study_fmea_args(state))
+                                 get_lock=get_lock, study_rows_missing=study_rows_missing(state),
+                                 sweep_other_solve=study_solve.sweep_of_another_solve(state),
+                                 project_dir=_run_project_dir(run),
+                                 **study_fmea_args(state))
     fmeca_table, fmeca_note = _fmeca(run, state, get_lock)
     if p is None:  # the route's 204: no failure mode from any source
         # DC chain 16: the FMECA reads the RBD, not the failure modes, so a
@@ -308,8 +313,14 @@ def _fmea(run) -> ViewData | None:
         notes.append("Rows are the last Energy Hub study's fmea_top ranking, as the report "
                      "lists them (class B, then class A, each ranked within its class)"
                      + (" — the network was edited since that study, so they are out of date"
-                        if p.get("edited_since_study") else "")
+                        if p.get("edited_since_study") and not p.get("out_of_date_note") else "")
                      + "; a contingency sweep run after the study replaces them.")
+        if p.get("out_of_date_note"):
+            notes.append(f"Out of date. {p['out_of_date_note']}")
+    if p.get("study_rows_missing"):
+        notes.append(p["study_rows_missing"])
+    if p.get("sweep_set_aside"):
+        notes.append(p["sweep_set_aside"])
     if said := statement_texts(p.get("scope")):  # E7-02
         notes.append("Class A rows, COPT screening: " + " ".join(said))
     if p.get("sweep_status"):
@@ -339,7 +350,8 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
     order and under its columns; a network with no RBD says why instead."""
     from services.adequacy import fmeca
     from services.adequacy.common_cause import CommonCauseError
-    from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
+    from services import study_solve
+    from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload, stage_lines
     from services.adequacy.ram_inputs import RamInputError, load_groups, maintenance_note
     # DC chain 72: the run's own project's common-cause groups, as GET /fmeca
     # reads them; a groups file or group the network refuses is a named note.
@@ -352,19 +364,25 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
         groups = load_groups(project_dir).groups if project_dir else ()
         with get_lock():
             p = build_fmeca_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
-                                    groups=groups)
+                                    groups=groups,
+                                    sweep_other_solve=study_solve.sweep_of_another_solve(state))
     except FmecaRefusal as exc:
-        return None, f"FMECA: no reliability-block diagram for this network ({exc}).{mw_tail}"
+        return None, f"FMECA: no reliability-block diagram for this network. {exc.plain}{mw_tail}"
     except (CommonCauseError, RamInputError) as exc:
         return None, f"FMECA: not shown, the common-cause groups are refused ({exc}).{mw_tail}"
     frame = pd.DataFrame([fmeca.worksheet_cells(r) for r in p["rows"]],
                          columns=[label for _key, label in fmeca.COLUMNS])
+    stages = " ".join(f"{k}: {v}." for k, v in stage_lines(p))
+    if stages:
+        total = {m["mode_id"]: m["total_eur"] for m in p["damage_by_stage"]}
+        frame["Criticality over the plan (€)"] = [total[r["mode_id"]] for r in p["rows"]]
+        stages = f" {stages} {p['damage_text']}"
     return (Table("FMECA", "", frame, labels=6),
             "FMECA: the site's reliability-block diagram, one row per failure mode, ranked by "
             f"criticality (€ per year, {fmeca.CRITICALITY_BASIS_TEXT}: "
             f"{fmeca.CRITICALITY_FORMULA_TEXT}); a single point of failure is a minimal cut "
             "set of order 1" + (f"; cut sets above order {p['max_cut_order']} were left out"
-                            if p["truncated"] else "") + "." + mw_tail)
+                            if p["truncated"] else "") + "." + stages + mw_tail)
 
 
 _view("adequacy", "Adequacy", _adequacy)

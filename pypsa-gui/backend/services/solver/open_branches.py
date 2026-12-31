@@ -21,6 +21,8 @@ from dataclasses import replace
 import numpy as np
 import pandas as pd
 
+from services.period_utils import active_assets
+
 LINES = ("Line", "Transformer")
 ROWS = "Kirchhoff-Voltage-Law"
 Branch = tuple[str, str]
@@ -70,8 +72,7 @@ def _there(n, period: int | None) -> dict[str, pd.Index]:
     """The branches that are switched on and, with periods, built and not yet retired."""
     return {
         cls: n.c[cls].static.index[
-            n.c[cls]
-            .get_active_assets(investment_period=period)
+            active_assets(n, cls, period)
             .reindex(n.c[cls].static.index)
             .to_numpy(dtype=bool)
         ]

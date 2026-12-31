@@ -10,7 +10,7 @@ import time
 import pytest
 
 from services.finance.degradation import GENERIC_LFP, cycle_fade
-from services.finance.replacements import annuity, annuity_pv_factor
+from services.finance.replacements import annuity
 from services.solver import battery_wear
 
 NOMINAL, PRICES = 0.07, 0.02
@@ -35,8 +35,10 @@ def runs(client, session_ctx, monkeypatch):
     kept, run_case = [], engine.run_case
 
     def keep(case, *a, **k):
-        kept.append((case, run_case(case, *a, **k)))
-        return kept[-1][1]
+        result = run_case(case, *a, **k)
+        if k.get("_solve", True):  # not the inner run for the NPV without an end value
+            kept.append((case, result))
+        return result
 
     monkeypatch.setattr(engine, "run_case", keep)
     r = client.post(
@@ -79,13 +81,13 @@ def test_every_euro_between_the_two_steps_has_a_name(runs):
     revenue = sum(a[k] - b.get(k, 0.0) for k in trade)
     upkeep = -a["asset:fom:StorageUnit:bess"]
     stated = cells * annuity(REAL, wear["stated_years"])
-    benefit = (
-        revenue
-        - upkeep
-        - power * annuity(REAL, battery.parts[0].lifetime_years)
-        - stated
-        - wear["eur_per_year"]
+    # The library's prices are in 2025 money: the sizing reads them as they are, the case in 2030 money (MONEY-YEAR-2).
+    dearer = (1 + PRICES) ** 5
+    worn = wear["eur_per_year"] * dearer
+    yearly = (
+        upkeep + power * annuity(REAL, battery.parts[0].lifetime_years) + stated + worn
     )
+    benefit = revenue - yearly / dearer
     # The sizing side first: its objective contains exactly these terms.
     assert obj_none - obj == pytest.approx(benefit, abs=5.0)
 
@@ -99,28 +101,13 @@ def test_every_euro_between_the_two_steps_has_a_name(runs):
     )
     at_full_depth = cells * annuity(REAL, wear["life_years"])
     price = power + cells
-    ends = {t.part: t for t in free.op.terminal_terms if t.asset == "bess"}
-
-    def left(rate, cost):
-        return sum(
-            c
-            * annuity(rate, t.lifetime_years)
-            * annuity_pv_factor(rate, t.remaining_years)
-            for c, t in cost
-        )
-
-    last = worth[-1]
-    booked = sum(t.value for t in ends.values())
-    real_rate = left(REAL, [(t.base, t) for t in ends.values()])
-    today = (
-        left(REAL, [(power, ends["power"]), (cells, ends["energy"])])
-        * (1 + PRICES) ** 24
-    )
+    # What the whole price is worth when paid in 2028 or 2029, each in that year's money (E5-24).
+    paid_2028 = price / (1 + PRICES) ** 2
+    paid_2029 = price / (1 + PRICES) / (1 + NOMINAL)
     items = {
         "the sizing's own benefit": benefit * all_years,
-        "straight lines instead of the curve": (
-            stated + wear["eur_per_year"] - at_full_depth
-        )
+        "the costs in 2030 money": -yearly * (1 - 1 / dearer) * all_years,
+        "straight lines instead of the curve": (stated + worn - at_full_depth)
         * all_years,
         "full depth instead of counted cycles": (
             at_full_depth - cells * annuity(REAL, counted)
@@ -129,13 +116,10 @@ def test_every_euro_between_the_two_steps_has_a_name(runs):
         "whole years of cell life": cells
         * (annuity(REAL, counted) - annuity(REAL, record.life_years))
         * all_years,
-        # Open: the money year of the first purchase.
-        "first purchase in 2030 money, paid in 2029": -(price - price / (1 + PRICES))
-        / (1 + NOMINAL),
         # Open (issue 08): construction timing and contingency are not in the sizing.
-        "40 % paid a year earlier": -0.4 * price * (1 - 1 / (1 + NOMINAL)),
-        "contingency": -0.05 * price * (0.4 + 0.6 / (1 + NOMINAL)),
-        # Open: the battery's sales fade as wind and PV do.
+        "40 % paid a year earlier": -0.4 * (paid_2028 - paid_2029),
+        "contingency": -0.05 * (0.4 * paid_2028 + 0.6 * paid_2029),
+        # The battery's cash follows its remaining capacity (E5-23); the sizing doesn't count that.
         "sales fade": pv(
             sum(free.op.lines[k] - none.op.lines.get(k, 0.0) for k in trade)
             - [
@@ -143,9 +127,6 @@ def test_every_euro_between_the_two_steps_has_a_name(runs):
                 for y in years
             ]
         ),
-        # Open (issue 02): the value at the end of the study.
-        "end value at the nominal rate": (booked - real_rate) * last,
-        "end value in the money of the purchase": (real_rate - today) * last,
     }
     npv = free.metrics["project_pre_tax_npv"] - none.metrics["project_pre_tax_npv"]
     assert npv == pytest.approx(sum(items.values()), abs=5_000), {
@@ -160,8 +141,10 @@ def test_the_wear_is_never_cash(client, session_ctx, monkeypatch):
     kept, run_case = [], engine.run_case
 
     def keep(case, *a, **k):
-        kept.append((case, run_case(case, *a, **k)))
-        return kept[-1][1]
+        result = run_case(case, *a, **k)
+        if k.get("_solve", True):  # not the inner run for the NPV without an end value
+            kept.append((case, result))
+        return result
 
     monkeypatch.setattr(engine, "run_case", keep)
     r = client.post("/api/projects/from_template/eh_h2_hub", params={"name": "cash"})

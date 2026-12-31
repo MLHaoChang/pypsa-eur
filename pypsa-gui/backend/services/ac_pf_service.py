@@ -19,6 +19,7 @@ import pandas as pd
 
 from services.adequacy.slack import slack_generator_mask
 from services.pypsa_service import PyPSAService
+from services.solver.typed_topology import bus_controls, put_back, typed_topology
 from services.solver_service import (
     _DISPATCH_FIX_ACCESSORS,
     _normalise_dynamic_indexes,
@@ -188,6 +189,52 @@ def keep_lp_tables(n, lopf_results: dict) -> None:
     _restore_result_state(n, snap)
 
 
+def without_staged_flow(n, state: dict, tables_from_flow: bool) -> dict:
+    """What to change in a loaded project's ``state`` whose stored AC power flow ran over investment periods (E3-11):
+    that flow counted every branch in every period, so it is no result, and the run says why. Its tables leave ``n``
+    too: with ``tables_from_flow``, ``n`` holds nothing else and reads as not solved; otherwise the optimisation's
+    own tables stay. Empty when there is nothing to change. The caller holds the network's lock."""
+    from services.dispatch_status import clear_dispatch
+    from services.period_utils import has_stages
+    from services.validation_service import AC_PF_NO_STAGES
+
+    if not has_stages(n) or (state.get("ac_pf_results") is None and n.buses_t.v_mag_pu.columns.empty):
+        return {}
+    flow = {key: None for key in state if str(key).startswith("ac_pf_")}
+    flow |= {"lopf_results": None, "ac_pf_error": AC_PF_NO_STAGES}
+    if tables_from_flow:
+        clear_dispatch(n)
+        return flow | {"status": "idle", "condition": None, "objective": None, "solve_time": None}
+    for key in _PF_ONLY_RESULTS:
+        accessor_name, attr = key.split(".", 1)
+        table = getattr(getattr(n, accessor_name), attr)
+        setattr(getattr(n, accessor_name), attr, table.iloc[:, :0].copy())
+    return flow
+
+
+# metadata.json key of a save whose network.nc holds the LP's tables after an
+# AC power flow (PF-SAVE-1). A save without it predates the restore (GK A 3).
+LP_DISPATCH_SAVED = "lp_dispatch_saved"
+
+
+def saved_from_flow(meta: dict) -> bool:
+    """Whether the tables of a saved ``network.nc`` are those of an AC power flow, by its ``metadata.json``: chained,
+    on its own, or the settings' power flow alone, whose condition is "ok"."""
+    condition = str(meta.get("condition") or "")
+    return meta.get(LP_DISPATCH_SAVED) is not True and ("ac_pf" in condition or condition in ("ok", ""))
+
+
+def drop_saved_staged_flow(n, meta: dict, state: dict) -> dict:
+    """`without_staged_flow` for a saved project that is read without opening it, as opening it would do: ``n`` is
+    read from its ``network.nc``, ``state`` from its ``results_state.pkl``."""
+    lp = state.get("lopf_results")
+    has_lp = isinstance(lp, dict) and bool(lp) and bool(state.get("ac_pf_results"))
+    changes = without_staged_flow(n, state, not has_lp and saved_from_flow(meta))
+    if changes and has_lp:
+        keep_lp_tables(n, lp)
+    return changes
+
+
 def _pick_ac_pf_slack_bus(n, cfg: SolverConfig) -> str:
     """
     Resolve the slack bus for the AC PF.
@@ -214,7 +261,7 @@ def _pick_ac_pf_slack_bus(n, cfg: SolverConfig) -> str:
         chosen = user_bus
     # (2) existing Slack
     if not chosen and "control" in n.buses.columns:
-        already = n.buses[n.buses["control"].astype(str).str.lower() == "slack"]
+        already = n.buses[bus_controls(n).str.lower() == "slack"]
         if not already.empty:
             chosen = str(already.index[0])
     # (3) largest aggregate p_nom
@@ -440,6 +487,7 @@ def _fix_dispatch_for_ac_pf(n) -> None:
 
 #: A bus whose optimised balance is short by less than this (MW) is balanced.
 _BALANCE_TOL_MW = 1e-3
+#: Below this a machine counts as at its reactive limit, not beyond it.
 
 
 def _shortage_by_bus(n, load: pd.DataFrame) -> pd.DataFrame:
@@ -531,6 +579,42 @@ def _above_rating(n, lp_p: pd.DataFrame, converged: list[bool | None]) -> list[d
         out.append({"generator": str(name), "hours": int((over[name] > _BALANCE_TOL_MW).sum()),
                     "worst_mw": float(p.at[worst, name]), "limit_mw": float(limit.at[worst, name])})
     return out
+
+
+def _reactive(n, converged: list[bool | None], kept: dict) -> dict:
+    """The machines that hold a voltage, against the reactive power they can give (engine check E2-21).
+
+    ``at_limit``: the buses whose machines stood at a limit, so that the voltage moved, with the voltage that is
+    farthest from the set point. ``beyond``: those still outside their limits: the bus that balances the grid, and the
+    ``unsettled`` snapshots, which have no answer with the limits. ``not_stated``: the machines that lack a limit on
+    one side or both. Machines on one bus are judged together."""
+    from services.solver import pf_reactive as limits
+
+    ok = n.snapshots[np.array([x is True for x in converged])]
+    # As the flow noted them: it may have run on a copy, or with other lines open in some hours.
+    holds = pd.Series(n.generators.index.isin(kept["holds"]), n.generators.index)
+    beyond, at_limit, slacks = [], [], kept["slacks"]
+    for bus, names, on, q, total in limits.by_bus(n, holds, ok):
+        over = pd.concat([q - total["max"], total["min"] - q], axis=1).max(axis=1)
+        over = over[on.any(axis=1)]
+        machines = {"bus": bus, "generators": [str(g) for g in names]}
+        if (over > limits.TOL_MVAR).any():
+            worst = over.idxmax()
+            side = "max" if q[worst] > total["max"][worst] else "min"
+            beyond.append({**machines, "hours": int((over > limits.TOL_MVAR).sum()), "worst_mvar": float(q[worst]),
+                           "limit_mvar": float(total[side][worst]), "side": side, "balances": bus in slacks})
+        for side in ("max", "min"):
+            rows = [sn for sn, pins in kept["at_limit"].items() if pins.get(bus) == side]
+            if rows:
+                volts = n.buses_t.v_mag_pu.loc[rows, bus]
+                worst = volts.idxmin() if side == "max" else volts.idxmax()
+                at_limit.append({**machines, "hours": len(rows), "side": side,
+                                 "limit_mvar": float(total[side][worst]), "worst_pu": float(volts[worst]),
+                                 "set_pu": float(n.get_switchable_as_dense("Bus", "v_mag_pu_set").at[worst, bus])})
+    sides = limits.limits(n)
+    missing = holds & (sides["max"].isna() | sides["min"].isna())
+    return {"beyond": beyond, "at_limit": at_limit, "unsettled": len(kept["unsettled"]),
+            "not_stated": [str(g) for g in n.generators.index[missing]]}
 
 
 def _convergence_rows(pf_result, snapshots) -> list[bool | None]:
@@ -658,18 +742,20 @@ def run_ac_pf_stage(
         **_empty_pf_only(_output_tables(network, lopf_snapshot.keys())),
         **lopf_snapshot,
     }
+    typed = typed_topology(network)
     try:
         # LOAD-PF-2: a load without a stated reactive demand gets the default of its kind, for this flow only
-        with load_reactive.applied(network, ctx, phase) as loads:
-            return {**_flow_and_capture(network, config, phase, lopf_snapshot, revision, controls_before_solve),
-                    **loads}
+        with load_reactive.applied(network, ctx, phase) as (loads, drawn):
+            return {**_flow_and_capture(network, config, phase, lopf_snapshot, revision, typed, controls_before_solve,
+                                        drawn), **loads}
     finally:
+        put_back(network, typed, {})  # E2-22: a flow that failed leaves what was typed, and no answer
         _restore_result_state(network, live_lp)
 
 
-def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict, revision,
-                      controls_before_solve: pd.Series | None = None) -> dict:
-    """Steps 2-6 of `run_ac_pf_stage`: run the flow and capture its tables.
+def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict, revision, typed: dict,
+                      controls_before_solve: pd.Series | None = None, drawn: pd.DataFrame | None = None) -> dict:
+    """Steps 2-6 of `run_ac_pf_stage`: run the flow and capture its tables. ``drawn``: the Mvar of Links, per bus.
     Leaves the PF values in the live frames; the caller restores the LP's."""
 
     # 2. Strip VOLL slack generators (defensive — usually already removed
@@ -721,20 +807,22 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
           f"(x_tol={config.ac_pf_x_tol:g})...")
     try:
         try:
-            from services.solver import pf_parts
+            from services.solver import pf_parts, pf_reactive
             from services.solver.pf_seed import run_pf
 
             if known:
                 _make_slack(network, asked, controls_before_solve, phase)
+            kept_limits = pf_reactive.nothing_kept()
             (pf_result, seeded_by), no_generator, slack_of = pf_parts.solve(network, lambda m: run_pf(
                 m,
                 phase,
                 after_solve=True,
+                kept=kept_limits,
                 snapshots=m.snapshots,
                 x_tol=config.ac_pf_x_tol,
                 use_seed=False,
                 distribute_slack=False,
-            ))
+            ), drawn)
             alone = [p["bus"] for p in no_generator
                      if p["buses"] == 1 and network.buses.at[p["bus"], "carrier"] in ("", "AC")]
             fed_by_links = [p for p in no_generator if p["buses"] > 1]
@@ -755,6 +843,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
         # Revert *_t.p_set so autosave writes a clean network. PyPSA's PF has
         # already consumed p_set as input by this point; the result data
         # lives in *_t.p / *_t.q / buses_t.v_mag_pu etc.
+        found = typed_topology(network)  # the flow's own controls, before the typed ones are back
         _restore_dispatch_fix_state(network, dispatch_fix_snapshot)
 
     # The slack bus the flow used on the picked bus's island. PyPSA takes it from
@@ -825,6 +914,9 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
     ac_pf_snapshot = _snapshot_result_state(network)
     balancing = _balancing(network, lp_dispatch, oks)
     above_rating = _above_rating(network, lp_dispatch, oks)
+    pf_reactive.say(kept_limits, phase)
+    reactive = _reactive(network, oks, kept_limits)
+    put_back(network, typed, found)  # after every line that reads the flow's sub-networks
 
     return {
         "lopf_results": lopf_snapshot,
@@ -837,7 +929,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
         # lpf() (`pf(use_seed=True)`); empty when it started flat.
         "ac_pf_seeded_by": seeded_by,
         # What the flow did that the optimisation did not (E2-03, E2-05).
-        "ac_pf_notes": {**load_notes, "balancing": balancing, "above_rating": above_rating,
+        "ac_pf_notes": {**load_notes, "balancing": balancing, "above_rating": above_rating, "reactive": reactive,
                         "without_generator": fed_by_links, "single_buses": alone},
         "ac_pf_converged_count": n_ok,
         "ac_pf_unknown_count": n_unknown,

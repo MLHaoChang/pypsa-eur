@@ -102,6 +102,14 @@ export function busesInside<T extends { name: string; x: number | null | undefin
     .map(b => b.name)
 }
 
+/** The buses a site takes in: placed inside its boundary and in no other site. */
+export function campusBuses<T extends { name: string; x: number | null | undefined; y: number | null | undefined }>(
+  buses: T[], boundary: LngLatTuple[], sites: readonly { id: string; buses: string[] }[], siteId?: string,
+): string[] {
+  const taken = new Set(sites.filter(s => s.id !== siteId).flatMap(s => s.buses))
+  return busesInside(buses, boundary).filter(n => !taken.has(n))
+}
+
 /**
  * The rectangle "Create a site around bus X" uses: the packed layout's
  * bounds (metres from `origin`) grown by 20 %, as four clockwise lon/lat

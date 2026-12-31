@@ -60,10 +60,10 @@ describe('ReliabilityGoalSummary: the verdict\'s own goal and draws', () => {
     expect(screen.getByTestId('g-assumed').dataset.state).toBe('assumed')
   })
 
-  it('names the last run\'s draws beside the goal\'s first batch', () => {
+  it('names the last run\'s draws beside the goal\'s first look', () => {
     state.goal = goal()
     render(<ReliabilityGoalSummary items={['draws']} testId="g" ranDraws={2000} />)
-    expect(screen.getByTestId('g-values').textContent).toBe('MC draws 2,000 in the last run · first batch 500 Assumed')
+    expect(screen.getByTestId('g-values').textContent).toBe('2,000 draws in the last run · first look at 500 draws Assumed')
   })
 })
 
@@ -74,7 +74,7 @@ describe('ReliabilityGoalSummary: defaults read as assumed (template-e2e 20)', (
     render(<ReliabilityGoalSummary items={['site', 'draws']} testId="g" />)
     const t = screen.getByTestId('g').textContent ?? ''
     expect(t).not.toContain('(default)')
-    expect(screen.getByTestId('g-values').textContent).toBe('grid connection: strong Assumed · MC draws 500 Assumed')
+    expect(screen.getByTestId('g-values').textContent).toBe('grid connection: strong Assumed · first look at 500 draws Assumed')
     expect(screen.getByTestId('g-default-0').dataset.state).toBe('assumed')
     expect(screen.getByTestId('g-default-1').dataset.state).toBe('assumed')
     expect(screen.getByTestId('g-key').textContent).toBe(`Assumed ${GOAL_DEFAULT_KEY}`)

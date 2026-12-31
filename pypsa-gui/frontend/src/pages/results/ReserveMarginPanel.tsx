@@ -8,7 +8,9 @@ import type {
 import { useSettingsNotKept } from '../../hooks/useSettingsNotKept'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
+import { BatteryLine, BatteryNote } from './BatteryNote'
 import { RESERVE_MARGIN_CAVEAT } from './adequacy'
+import { noMarginAsked } from './summary'
 
 // ── The firm-capacity (planning reserve margin) readout — Phase 8 §6 ────────
 //
@@ -51,7 +53,11 @@ function pct(v: number | null | undefined): string {
  * every period but the peak one — and announcing it as per-period would be a
  * claim the constraint does not support.
  */
-export function scopeSentence(horizonWide: boolean): string {
+export function scopeSentence(horizonWide: boolean, differ = false): string {
+  if (horizonWide && differ) {
+    return 'Each period has its own requirement. A generator’s capacity is one size for '
+      + 'the whole horizon, so the period that needs the most firm capacity sets it.'
+  }
   if (horizonWide) {
     return 'ONE horizon-wide standard at the maximum peak, not a per-period '
       + 'one: a generator’s capacity is a single variable for the whole horizon, so '
@@ -65,8 +71,16 @@ export function scopeSentence(horizonWide: boolean): string {
 }
 
 /** `met` — the plan reaches the standard. */
-export function metText(row: Pick<ReserveMarginPeriod, 'met'>): string {
-  return row.met ? 'met' : 'short'
+export function metText(row: Pick<ReserveMarginPeriod, 'met' | 'peak_mw' | 'required_mw'>): string {
+  return row.met ? 'met' : noMarginAsked(row) ? 'none asked for' : 'short'
+}
+
+type PeriodNeed = Pick<ReserveMarginPeriod, 'peak_mw' | 'required_mw'>
+
+/** Whether the periods hold different margins: a firm floor sets each period's own. */
+export function marginsDiffer(rows: PeriodNeed[]): boolean {
+  const asked = rows.filter(r => r.peak_mw && r.required_mw != null).map(r => r.required_mw! / r.peak_mw!)
+  return asked.length > 1 && Math.max(...asked) - Math.min(...asked) > 1e-6
 }
 
 /**
@@ -303,6 +317,7 @@ export function forOptimisticNote(
 
 /** The per-period achieved-vs-required table. */
 function PeriodTable({ rows }: { rows: ReserveMarginPeriod[] }) {
+  const differ = marginsDiffer(rows)
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-[10px]" data-testid="reserve-margin-periods">
@@ -332,7 +347,7 @@ function PeriodTable({ rows }: { rows: ReserveMarginPeriod[] }) {
                 {mw(r.peak_mw)}
               </td>
               <td className="py-1 pr-3 font-mono" data-testid={`rm-required-${r.period}`}>
-                {mw(r.required_mw)}
+                {mw(r.required_mw)}{differ && !noMarginAsked(r) && r.peak_mw && r.required_mw != null ? ` (${pct(r.required_mw / r.peak_mw - 1)})` : ''}
               </td>
               <td className="py-1 pr-3 font-mono" data-testid={`rm-firm-${r.period}`}>
                 {mw(r.firm_mw)}
@@ -341,7 +356,7 @@ function PeriodTable({ rows }: { rows: ReserveMarginPeriod[] }) {
                 {pct(r.margin_achieved)}
               </td>
               <td
-                className={'py-1 pr-3 ' + (r.met ? 'text-accent' : 'text-danger')}
+                className={'py-1 pr-3 ' + (r.met ? 'text-accent' : noMarginAsked(r) ? 'text-muted' : 'text-danger')}
                 data-testid={`rm-met-${r.period}`}
                 title="Whether the plan REACHES the standard — derated firm capacity ≥ (1 + margin) × peak."
               >
@@ -470,7 +485,7 @@ function DeratingTable({ assets, peakHours }: {
                 </td>
                 <td className="py-1 pr-3 font-mono">{mw(a.firm_mw)}</td>
                 <td className="py-1 pr-3">
-                  {(a.energy_limited || !reach) && (
+                  {(a.energy_limited || !(reach || a.battery_reason)) && (
                     <div
                       className={a.energy_limited ? 'text-warn' : 'text-muted'}
                       data-testid={`rm-asset-energy-limited-${id}`}
@@ -482,6 +497,9 @@ function DeratingTable({ assets, peakHours }: {
                     </div>
                   )}
                   {reach && <div className="text-warn" data-testid={`rm-asset-reach-${id}`}>{reach}</div>}
+                  {a.battery_reason && (
+                    <div className={a.derate > 0 ? 'text-muted' : 'text-warn'} data-testid={`rm-asset-battery-${id}`}>{a.battery_reason}</div>
+                  )}
                 </td>
               </tr>
             )
@@ -502,6 +520,7 @@ export function ReserveMarginPanel() {
   const settingsNotKept = useSettingsNotKept()
   const bases = Object.entries(payload?.derating_bases ?? {})
   const forNote = forOptimisticNote(payload?.derating_bases)
+  const differ = marginsDiffer(payload?.by_period ?? [])
 
   // The Adequacy tab says it once, above this panel.
   if (!payload && settingsNotKept) return null
@@ -530,13 +549,13 @@ export function ReserveMarginPanel() {
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-accent/10 text-accent text-[10px] font-semibold"
                 data-testid="reserve-margin-headline"
               >
-                standard: {pct(payload.margin)} over peak
+                standard: {differ ? 'up to ' : ''}{pct(payload.margin)} over peak
               </span>
               <span
                 className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]"
                 data-testid="reserve-margin-scope-chip"
               >
-                {payload.horizon_wide ? 'horizon-wide' : 'per period'} ·{' '}
+                {payload.horizon_wide && !differ ? 'horizon-wide' : 'per period'} ·{' '}
                 {payload.by_period.length} period
                 {payload.by_period.length === 1 ? '' : 's'}
               </span>
@@ -544,7 +563,7 @@ export function ReserveMarginPanel() {
 
             {/* ★ What the constraint actually is, in words. */}
             <p className="text-[10px] text-muted" data-testid="reserve-margin-scope">
-              {scopeSentence(payload.horizon_wide)}
+              {scopeSentence(payload.horizon_wide, differ)}
             </p>
 
             {payload.judged_by_average && (
@@ -654,6 +673,15 @@ export function ReserveMarginPanel() {
                   </span>
                 ))}
               </div>
+              <BatteryLine text={payload.battery_note} />
+              <BatteryNote batteries={payload.batteries} unit="MW" />
+              {payload.store_batteries && payload.store_batteries.length > 0 && (
+                <p className="text-[10px] text-muted" data-testid="rm-store-batteries">
+                  {quoted(payload.store_batteries)} {payload.store_batteries.length === 1 ? 'is a battery' : 'are batteries'} drawn
+                  as a store with its own charger and discharger, so the reserve margin counts {payload.store_batteries.length === 1 ? 'it' : 'them'} as
+                  0 MW, also with an automatic control. The margin reads only batteries drawn as a storage unit.
+                </p>
+              )}
               {forNote && (
                 <p
                   className="inline-flex items-start gap-1 text-[10px] text-warn"

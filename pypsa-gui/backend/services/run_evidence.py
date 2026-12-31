@@ -1362,6 +1362,9 @@ def _study_result(study_key: str, record: dict) -> dict | None:
         return None
     if isinstance(out, Response) or not isinstance(out, dict):
         return None
+    from services.study_solve import LIVE
+    if out.get('solve_source') == LIVE:  # said only of a study's solve, so other evidence keeps its bytes
+        del out['solve_source']
     return jsonable_encoder(out)
 
 
@@ -1445,6 +1448,13 @@ def publish_study_run(study_key: str, record: dict) -> dict | None:
             if raw == 'unreachable':
                 message = (
                     'The study finished, and none of the plans it tried meets the target.'
+                )
+            elif record.get('not_decided'):
+                message = str(record['not_decided'])
+            elif raw == 'not_confident' and record.get('draws_limit'):
+                message = (
+                    f"The study finished without a decision: after {int(record['draws_limit']):,} draws, the "
+                    "most for one plan, it can't be said whether the nearest plan meets the goal."
                 )
             elif raw == 'not_confident':
                 message = (

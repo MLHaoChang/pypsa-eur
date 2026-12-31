@@ -1,6 +1,6 @@
 # Results Summary says 'No control results yet' / 'No reliability result yet' although both exist
 
-Status: needs-triage
+Status: needs-triage; partly done (#3056), checked 2026-12-30; left: The reliability line is fixed, but the Control row still always says 'No control results yet'.
 Severity: major
 Area: dc (walkthrough e2e-2026-12-09), step: Results → Summary (Expert)
 

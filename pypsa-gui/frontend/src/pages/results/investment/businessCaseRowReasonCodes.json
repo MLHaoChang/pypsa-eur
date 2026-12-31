@@ -41,10 +41,14 @@
   "tax_layers_missing",
   "tax_not_established",
   "tax_pack_missing",
+  "terminal_needs_inflation",
+  "terminal_needs_lp_rate",
   "terminal_needs_operating",
   "terminal_needs_part_lifetimes",
   "terminal_not_established",
   "terminal_part_unknown",
+  "terminal_rate_unusable",
   "terminal_value_missing",
-  "upfront_only_from_capital_cost"
+  "upfront_only_from_capital_cost",
+  "year_not_priced"
 ]

@@ -9,6 +9,7 @@ Ramp rows of committable generators and links (DC study chain 42, E1-32; the rep
    another unit's ``p_nom`` (the right-hand side is built over the whole index, then the extendable units' ``p_nom``
    variable is added on a subset and linopy aligns it by position). A 20 MW committable gas turbine next to 4 MW of
    PV and an extendable backup gets ``p_t − p_{t−1} ≤ 4.0``; a fixed unit beside a growing PV plant has no limit.
+   Since E1-54 the app aligns by name in every row (`label_order`), so this gap is closed for PyPSA's own rows too.
 2. The start-up term ``RSU · P · (s_t − s_{t−1})`` turns negative at a stop, and the shut-down term at a start:
    ``p_t ≥ (RSD − RD) · P`` there. With RD = 0.2 and no shut-down limit a unit starts at 80 % load or not at all.
 
@@ -52,13 +53,12 @@ Chained in every solve path by ``solver_service.build_lp_chain`` (`wrap_lp`).
 from __future__ import annotations
 
 import logging
-import weakref
 
 import numpy as np
 import pandas as pd
 from xarray import DataArray
 
-from services.solver import module_stages, module_units
+from services.solver import module_stages, module_units, window_state
 
 logger = logging.getLogger(__name__)
 
@@ -94,13 +94,6 @@ _UP_LIMITS, _DOWN_LIMITS = (
 RATE, START_H = "eh_ramp_pu_per_min", "eh_start_time_h"
 #: The warning a clamped start-up ramp logs (`limits`).
 START_CLAMPED = "ramp_start_up_clamped"
-#: The warning of a later window for plants of several modules with a minimum time.
-OVER_THE_BORDER = (
-    "%s: a module's minimum up and down time is not carried over from the window before, so a module may start or "
-    "stop again too early just after the border"
-)
-#: The networks whose run has `OVER_THE_BORDER` in its log. Not kept on the network: it would go into its file.
-_said: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
 
 
 class RampRowsMissing(RuntimeError):
@@ -136,14 +129,15 @@ def _modules(g: pd.DataFrame) -> pd.Series:
 
 
 def units(n, comp: str = "Generator") -> pd.Index:
-    """The committable units of ``comp`` with a ramp limit set, but those sized without modules: the ones this
-    module covers."""
+    """The committable units of ``comp`` with a ramp limit set, but those sized without modules and those never
+    in service, which the model leaves out: the ones this module covers."""
     c = n.c[comp]
     g = c.static
     if g.empty or "committable" not in g.columns:
         return pd.Index([], name="name")
     limited = _has(c, _UP_LIMITS) | _has(c, _DOWN_LIMITS)
-    return g.index[_flag(g["committable"]) & ~_sized(g) & limited]
+    idle = g.index.isin(c.inactive_assets)
+    return g.index[_flag(g["committable"]) & ~_sized(g) & limited & ~idle]
 
 
 def _own_values(c, attr, names) -> pd.DataFrame:
@@ -235,7 +229,11 @@ def snapshot_hours(n) -> float:
 
 
 def limits(
-    rate_pu_per_min: float, start_h: float, p_min_pu: float, hours: float
+    rate_pu_per_min: float,
+    start_h: float,
+    p_min_pu: float,
+    hours: float,
+    say: bool = True,
 ) -> tuple[float, float]:
     """``(RU = RD, RSU)`` per snapshot of ``hours``: the ramp over the snapshot's minutes, capped at 1, and
     the share of the start snapshot at output once the start-up is done (1 − start time / snapshot). RSU
@@ -243,20 +241,21 @@ def limits(
     ramp = min(1.0, rate_pu_per_min * 60.0 * hours)
     start = 1.0 - start_h / hours
     if start < p_min_pu:
-        logger.warning(
-            "%s: start-up time %.4g h over a %.4g h snapshot gives %.4g < minimum load %.4g; "
-            "clamped to the minimum load",
-            START_CLAMPED,
-            start_h,
-            hours,
-            start,
-            p_min_pu,
-        )
+        if say:
+            logger.warning(
+                "%s: start-up time %.4g h over a %.4g h snapshot gives %.4g < minimum load %.4g; "
+                "clamped to the minimum load",
+                START_CLAMPED,
+                start_h,
+                hours,
+                start,
+                p_min_pu,
+            )
         start = p_min_pu
     return ramp, start
 
 
-def unit_limits(n, c, names) -> tuple[DataArray, ...]:
+def unit_limits(n, c, names, say: bool = True) -> tuple[DataArray, ...]:
     """The ramp up and down by hour, the start and the stop limit in p.u. of a module, NaN where unset, and which
     units have them from a stated ramp per minute (`limits`)."""
     g = c.static.loc[names]
@@ -265,17 +264,32 @@ def unit_limits(n, c, names) -> tuple[DataArray, ...]:
         c.da[key].sel(**at).copy()
         for key in (*_UP_LIMITS[:1], *_DOWN_LIMITS[:1], _UP_LIMITS[1], _DOWN_LIMITS[1])
     )
-    stated = DataArray(np.zeros(len(names), dtype=bool), coords=[names])
+    stated = DataArray(
+        np.zeros(len(names), dtype=bool), coords={"name": names}, dims="name"
+    )
     if RATE in g.columns and START_H in g.columns:
         hours = snapshot_hours(n)
         for u in names[g[[RATE, START_H]].notna().all(axis=1).to_numpy()]:
             ru, rsu = limits(
-                *g.loc[u, [RATE, START_H, "p_min_pu"]].astype(float), hours
+                *g.loc[u, [RATE, START_H, "p_min_pu"]].astype(float), hours, say
             )
             up.loc[{"name": u}] = down.loc[{"name": u}] = ru
             start.loc[{"name": u}] = rsu
             stated.loc[{"name": u}] = True
     return up, down, start, shut, stated
+
+
+def asked(
+    n, comp: str, names: pd.Index, sns, say: bool = True
+) -> tuple[DataArray, ...]:
+    """What the ramp rows of ``names`` read, per unit of size: the limits up, down, at a start and at a stop, an unset
+    one 1, and where no limit is asked for upwards and downwards (no row there). `ramp_limits` checks a plan by it, and does not ``say`` again what the rows warned about."""
+    up, down, start, shut, stated = unit_limits(n, n.c[comp], names, say)
+    up, down = up.sel(snapshot=sns), down.sel(snapshot=sns)
+    no_up = up.isnull() & start.isnull() & ~stated
+    no_down = down.isnull() & shut.isnull() & ~stated
+    up, down, start, shut = (x.fillna(1.0) for x in (up, down, start, shut))
+    return up, down, start, shut, no_up, no_down
 
 
 def _check_rows(m, names: pd.Index, c) -> None:
@@ -308,6 +322,7 @@ def add_rows(n, sns) -> int:
     """Mask PyPSA's ramp cells of `units` and add this module's rows; returns the number of units covered."""
     for comp in COMPONENTS:
         module_units.correct_plant_rows(n, comp)
+        window_state.hold(n, sns, comp, COMPONENTS[comp])
     return sum(_component_rows(n, sns, comp) for comp in COMPONENTS)
 
 
@@ -333,12 +348,8 @@ def _component_rows(n, sns, comp: str) -> int:
 
     g = c.static.loc[names]
     sel = {"name": names}
-    up, down, start, shut, stated = unit_limits(n, c, names)
-    up, down = up.sel(snapshot=sns), down.sel(snapshot=sns)
     active = c.da.active.sel(snapshot=sns, **sel)
-    no_up = up.isnull() & start.isnull() & ~stated
-    no_down = down.isnull() & shut.isnull() & ~stated
-    up, down, start, shut = (x.fillna(1.0) for x in (up, down, start, shut))
+    up, down, start, shut, no_up, no_down = asked(n, comp, names, sns)
     in_relaxed = DataArray(names.isin(relaxed), coords=[names])
 
     module = _modules(g)
@@ -351,7 +362,7 @@ def _component_rows(n, sns, comp: str) -> int:
     window = sns[0] != n.snapshots[0] and not before.empty
     if window:
         i = n.snapshots.get_loc(sns[0]) - 1
-        p_init, s_init = _hour_before(c, names, g, module, i)
+        p_init, s_init = _hour_before(n, c, names, i)
     else:
         initially_up = c.da.up_time_before.sel(**sel) > 0
         p_init = c.da.p_init.sel(**sel).where(initially_up, 0)
@@ -366,8 +377,6 @@ def _component_rows(n, sns, comp: str) -> int:
     p_prev = p.shift(snapshot=1) + p_init * first
     s = 1 * status_var
     s_prev = status_var.shift(snapshot=1) + s_init * first
-    if window:
-        start_up = _started_first(m, comp, start_up, s, s_init, first)
     kept, stopped = s - start_up, start_up - s + s_prev
 
     least, most = (x.sel(snapshot=sns, **sel) for x in c.get_bounds_pu(attr="p"))
@@ -436,11 +445,36 @@ def _component_rows(n, sns, comp: str) -> int:
         window,
     )
     ours = names[names.isin(relaxed)]
+    if window and len(ours):
+        full = (c.get_bounds_pu(attr="p")[1].isel(snapshot=i).sel(**sel) * size).fillna(
+            0.0
+        )
+        _rows_at_the_border(
+            m,
+            comp,
+            ours,
+            np.minimum(p_init, full * s_init)
+            - full * kept.isel(snapshot=0)
+            - shut * size * stopped.isel(snapshot=0),
+            (p - most * size * s + (most - start) * size * start_up).isel(snapshot=0),
+            active.isel(snapshot=0),
+        )
     if len(ours) and len(sns) > 1:
         _relaxed_rows(
             m, comp, ours, sns, p, s, s_prev, start_up, active, most * size, shut * size
         )
     return len(names)
+
+
+def _rows_at_the_border(m, comp, ours, stop_row, start_row, active) -> None:
+    """The first hour of a relaxed plan's later window, which PyPSA's `RELAXED` and `CURRENT` rows leave out: the part
+    that stops ran at most at its limit the hour before, and the part that starts runs at most at its own (E1-36)."""
+    for row, end in ((stop_row, "stops"), (start_row, "starts")):
+        m.add_constraints(
+            row.sel(name=ours) <= 0,
+            name=f"{comp}-com-{end}-at-the-border",
+            mask=active.sel(name=ours),
+        )
 
 
 def _modules_apart(
@@ -457,10 +491,10 @@ def _modules_apart(
     number = module_units.counts(g, _modules(g))
     if number.empty:
         return
-    held = number.index[(g[["min_up_time", "min_down_time"]] > 1).any(axis=1)]
-    if window and len(held) and _said.get(id(n)) is not n:
-        _said[id(n)] = n  # once a run, not once a window
-        logger.warning(OVER_THE_BORDER, ", ".join(map(str, held)))
+    on = before[1].sel(name=number.index).to_series()
+    carried = (
+        module_stages.carried(n, comp, COMPONENTS[comp], on, status) if window else {}
+    )
     module_stages.later(
         n,
         m,
@@ -474,6 +508,8 @@ def _modules_apart(
         before=before,
         limits=limits,
         times={"up": g["min_up_time"], "down": g["min_down_time"]},
+        initial=window_state.before_study(n.c[comp], names),
+        carried=carried,
     )
 
 
@@ -548,43 +584,10 @@ def _relaxed_rows(
     )
 
 
-def _hour_before(c, names, g, module, i) -> tuple[DataArray, DataArray]:
-    """The output and the units on in snapshot ``i``, the hour before a window. A linearised plan may hold a part
-    of a unit there: as in the start and stop check (`process_uc._start_from_plan`), a whole unit below its
-    minimum load counts as off, and it then starts from no output."""
-    p = c.dynamic[COMPONENTS[c.name]].iloc[i].reindex(names).fillna(0.0)
-    status = c.dynamic["status"]
-    on = pd.Series(np.nan, index=names)
-    if not status.empty:
-        on = status.iloc[i].reindex(names)
-    count = np.maximum(
-        on.fillna(0.0).round(), np.ceil(p / module.where(module > 0) - 1e-6)
-    )
-    least = c.da.p_min_pu.isel(snapshot=i).sel(name=names).values * g["p_nom"]
-    whole = (p >= np.maximum(least * (1 - 1e-6), 1e-6 * g["p_nom"])) | (
-        (least <= 0) & (on.round() >= 1)
-    )
-    on = count.where(module > 0, whole.astype(float))
-    return (
-        DataArray(p.where(on > 0, 0.0).values, coords=[names]),
-        DataArray(on.astype(float).values, coords=[names]),
-    )
-
-
-def _started_first(m, comp, start_up, s, s_init, first):
-    """The starts, those of a later window's first hour by a variable of its own: PyPSA counts a unit that was
-    running before the window as started again there (it reads no status with a minimum up time of 0)."""
-    u0 = m.add_variables(
-        lower=0, coords=[s_init.indexes["name"]], name=f"{comp}-window_start_up"
-    )
-    at = {"snapshot": 0}
-    m.add_constraints(
-        u0 - s.isel(at) >= -s_init, name=f"{comp}-com-window-start-at-least"
-    )
-    m.add_constraints(
-        u0 - start_up.isel(at) <= 0, name=f"{comp}-com-window-start-is-booked"
-    )
-    return start_up * (1 - first) + u0 * first
+def _hour_before(n, c, names, i) -> tuple[DataArray, DataArray]:
+    """The output and the units on in snapshot ``i``, the hour before a window (`window_state`)."""
+    on, p = window_state.on_and_output(n, c, COMPONENTS[c.name], names, slice(i, i + 1))
+    return tuple(DataArray(x.iloc[0].to_numpy(), coords=[names]) for x in (p, on))
 
 
 def _only_the_off_start(n, m, comp, g, module, on_before_and_started, mask) -> None:
@@ -629,7 +632,7 @@ def wrap_lp(network, user_fn, log_queue=None, *, island=False):
     the solve commits an island's generators after this call, so the rows are chained whatever the network says
     now. A unit with a ramp limit on a network with scenarios raises `ScenariosNotCovered`."""
     network.meta.pop(module_stages.META_KEY, None)
-    _said.pop(id(network), None)
+    module_stages.forget(network)
     if not _refuse_scenarios(network) and not island:
         return user_fn
 

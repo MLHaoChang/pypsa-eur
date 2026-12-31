@@ -29,12 +29,16 @@ LEFT_OUT = "left_out"
 # How a battery is treated, in the words of the integrated design's records (#3098).
 HELD, CONTROLLED, OFF_GRID = "held", "controlled", "off_grid"
 UNKNOWN, NOT_COUNTED = "connection_unknown", "not_counted"
+#: The code of ``OFF_GRID`` where a connection with a capacity brings nothing: no supply feeds it, or it leads to no load
+#: (E4-38).
+NOT_FED = "connection_not_fed"
 
 
 @dataclass(frozen=True)
 class BatteryUse:
     """One battery's treatment, with the code and the words for why where it does not count for sure. ``missing``: the
-    fields an incomplete statement lacks. ``failure_on_demand`` and ``source`` are the counted control's."""
+    fields an incomplete statement lacks. ``failure_on_demand`` and ``source`` are the counted control's.
+    ``component``: its class, so the page can open its form."""
 
     battery: str
     use: str
@@ -43,6 +47,7 @@ class BatteryUse:
     missing: tuple[str, ...] = ()
     failure_on_demand: float | None = None
     source: str | None = None
+    component: str | None = None  # "StorageUnit" | "Store": where its form is
 
     def as_payload(self) -> dict:
         return {
@@ -198,7 +203,7 @@ def protected_names(value) -> tuple[str, ...]:
     if not isinstance(value, (list, tuple)):
         try:
             value = json.loads(value or "[]")
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             return ()
     if not isinstance(value, (list, tuple)) or not all(
         isinstance(x, str) for x in value
@@ -214,7 +219,6 @@ def protected_text(names) -> str:
 
 
 #: Beside a result that keeps the batteries' help without a stated control.
-MARGIN_NOTE = "The reserve margin still counts the batteries in full, also without a stated control."
 SWEEP_NOTE = "Here the batteries help in every outage, also without a stated control."
 
 
@@ -317,10 +321,23 @@ def _statement(
     return BatteryUse(name, CONTROLLED, failure_on_demand=fails, source=source), made
 
 
-def battery_uses(n, side, storage, connections, known, unknown) -> tuple[tuple, tuple]:
+def not_fed(scope) -> dict[str, str]:
+    """``{import Link: why}`` for those with a capacity that brings the site nothing."""
+    from services.adequacy.eh_stages import SENDS_AWAY
+
+    return {
+        m.name: m.reason
+        for m in scope.link_models or ()
+        if m.model == "islanded" and m.reason and m.reason != SENDS_AWAY
+    }
+
+
+def battery_uses(
+    n, side, storage, connections, known, unknown, idle=None
+) -> tuple[tuple, tuple]:
     """``(storage, uses)``: the fleet's ``StorageSpec``s with their stated controls, and every battery's
     ``BatteryUse``. ``side`` is the network they were read from, ``connections`` the grid Links in use by name,
-    ``known`` all of them and ``unknown`` ``unknown_causes``' answer."""
+    ``known`` all of them, ``unknown`` ``unknown_causes``' answer and ``idle`` ``not_fed``'s."""
     import dataclasses
 
     from services.adequacy.slack import is_slack_carrier, is_slack_name
@@ -357,13 +374,19 @@ def battery_uses(n, side, storage, connections, known, unknown) -> tuple[tuple, 
             words = "The app can't tell which connection limits this site."
             use = BatteryUse(e.name, UNKNOWN, "connection_unknown", words)
         elif not connections:
-            tie = (
-                f"{_quoted(known)} {'have' if len(known) > 1 else 'has'} no capacity in any hour."
-                if known
-                else None
+            unfed = [x for x in known if x in (idle or {})]
+            bare = [x for x in known if x not in unfed]
+            why = [f"“{x}” brings nothing: {idle[x]}." for x in unfed[:3]]
+            if bare:
+                verb = "have" if len(bare) > 1 else "has"
+                why.append(f"{_quoted(bare)} {verb} no capacity in any hour.")
+            code, tie = NOT_FED if unfed else None, " ".join(why) or None
+            use = BatteryUse(e.name, OFF_GRID, code, tie)
+        uses.append(
+            dataclasses.replace(
+                use, component="Store" if e.layout == SPLIT else "StorageUnit"
             )
-            use = BatteryUse(e.name, OFF_GRID, reason=tie)
-        uses.append(use)
+        )
     specs = tuple(
         dataclasses.replace(s, control=controls[s.name]) if controls.get(s.name) else s
         for s in storage
@@ -405,6 +428,12 @@ def _cause_text(cause: str, names, beside: str) -> str:
 
 #: How many batteries get a sentence of their own, and how many the assistant's list holds; the rest are counted.
 NOTES_MAX, USES_MAX = 10, 25
+#: The first sentences of ``_notes`` that explain the rule itself; the page folds them.
+RULE_NOTES = 2
+
+
+#: What to do about a connection that brings nothing.
+CHECK_FEED = "If the grid does supply this site, add its supply or open the connection on its way."
 
 
 def _notes(uses, causes) -> list[str]:
@@ -421,6 +450,10 @@ def _notes(uses, causes) -> list[str]:
         ]
     if counted[0].use == OFF_GRID:
         what = f"{_quoted(names)} counts" if len(names) == 1 else "the batteries count"
+        if counted[0].code == NOT_FED:
+            return [
+                f"{counted[0].reason} The site is treated as off the grid, so {what} in full. {CHECK_FEED}"
+            ]
         if counted[0].reason:
             return [
                 f"{counted[0].reason} The site is treated as off the grid, so {what} in full. "
@@ -431,7 +464,7 @@ def _notes(uses, causes) -> list[str]:
             "If the site has a grid connection, add it."
         ]
     controlled = [u for u in counted if u.use == CONTROLLED]
-    notes = [
+    notes = [  # RULE_NOTES of them
         "When a unit or a connection has failed and a grid connection is still in use, a battery counts only if an "
         "automatic control starts it within seconds. It always counts for planned use, such as peak shaving or "
         "planned maintenance, and when no grid connection is left.",
@@ -493,7 +526,8 @@ def _separate_note(inputs, uses) -> list[str]:
         first = "one can fail while the others still work. If some of them are"
     return [
         f"The study counts {_quoted(names)} as separate connections, so {first} one cable or transformer, the supply "
-        "is less reliable than this result says."
+        "is less reliable than this result says. If so, enter the same text as “Physical connection” on each of them "
+        "and run the study again."
     ]
 
 
@@ -511,6 +545,9 @@ def battery_field(inputs) -> dict:
                 for c, names, b in causes
             ],
             "notes": _notes(uses, causes) + _separate_note(inputs, uses),
+            "rule_notes": RULE_NOTES
+            if not causes and any(u.use in (HELD, CONTROLLED) for u in uses)
+            else 0,
         }
     }
 
@@ -544,6 +581,26 @@ def shortened(payload):
             "uses_total": len(uses),
         }
     return new if any(new[k] is not v for k, v in payload.items()) else payload
+
+
+def helped_everywhere_field(batteries) -> dict:
+    """``{"battery_note": SWEEP_NOTE}`` for rows of a study whose simulation (its ``batteries``) does not count one of
+    them after a failure, while the rows do; ``{}`` otherwise."""
+    uses = batteries.get("uses") if isinstance(batteries, dict) else None
+    held = isinstance(uses, list) and any(
+        isinstance(u, dict) and u.get("use") in (HELD, UNKNOWN) for u in uses
+    )
+    return {"battery_note": SWEEP_NOTE} if held else {}
+
+
+def plan_batteries_field(record: dict, nearest, final) -> dict:
+    """``batteries`` of a finished loop: those of the plan it shows, which can hold others than the plan it started
+    from; ``{}`` where neither has one."""
+    row = nearest if nearest is not None else final
+    if row is None:
+        return {}
+    shown = (row.get("mc") or {}).get("batteries")
+    return {"batteries": shown} if shown or "batteries" in record else {}
 
 
 def beside_helps(batteries: dict) -> bool:
@@ -600,13 +657,10 @@ def undecided(metrics: dict) -> bool:
     )
 
 
-def either_h(metrics: dict, period=None) -> float | None:
-    """The LOLE beside where it may be the right one as well (B5), for ``lole_verdict``; that of one ``period`` alone,
-    or of the whole horizon."""
+def either_h(metrics: dict) -> float | None:
+    """The LOLE beside where it may be the right one as well (B5)."""
     batteries = metrics.get("batteries") or {}
     other = batteries.get("beside")
     if not other or not batteries.get("connection_unknown"):
         return None
-    return float(
-        (other if period is None else other["by_period"][period])["lole_hours"]
-    )
+    return float(other["lole_hours"])

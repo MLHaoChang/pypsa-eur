@@ -81,7 +81,7 @@ def _refuse(status: int, detail: dict) -> None:
     raise HTTPException(status, detail)
 
 
-_UNAVAILABLE = "Model import is not available in this build: its importers (gridspine) are not installed."
+_UNAVAILABLE = "Model import is not available in this build: the grid study engine's importers are not installed."
 
 
 def _contract():

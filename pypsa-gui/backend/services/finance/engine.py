@@ -43,6 +43,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.optimize import brentq
 
+from models.finance import TerminalValueRule
 from services.finance.added_energy import (
     COST_NOT_ADDED,
     NO_ELECTRICITY,
@@ -51,8 +52,9 @@ from services.finance.added_energy import (
     added_energy,
     product_reason,
 )
+from services.finance.money_year import first_investment_factor
 from services.finance.case import (
-    CONTRACT_CLASS, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
+    CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
 )
 from services.finance.cashflow import Operating, build_operating
 from services.finance.debt import Debt, build_debt
@@ -65,7 +67,7 @@ from services.finance.packs.base import JurisdictionPack
 from services.finance.replacements import on_axis, schedule
 from services.finance.tax import DepreciationClass, TaxLayer, TaxResult, compute_tax
 from services.finance.tax_layers import OwnerAsset, resolve_tax_layers
-from services.finance.timeline import Timeline, build_timeline
+from services.finance.timeline import Timeline, axis_notes, build_timeline
 
 GATE_TOL = 1e-6
 
@@ -170,13 +172,13 @@ def _net(op: Operating) -> np.ndarray | None:
 
 def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
              layers: tuple[TaxLayer, ...] | None = None, _solve: bool = True) -> FinanceResult:
-    fin = case.inputs
+    fin, layers_in = case.inputs, layers
     tl = build_timeline(case)
     reasons: dict[str, list[str]] = {}
     flags: list[str] = list(case.flags)
     op = build_operating(case, tl)
     flags += op.flags
-    flags += _basis_flags(case)
+    flags += _basis_flags(case) + axis_notes(case, tl)
     n = tl.n
     last = n - 1
 
@@ -234,16 +236,21 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
             tax_reasons.append("tax_pack_missing")
         elif capex_total is not None:
             idc = debt.idc_total
+            paid = first_investment_factor(fin, tl)
             owner_assets = []
+            campus = {e.name: e for e in case.extra_assets}
             for a in case.assets:
                 if a.overnight_cost is None:
                     continue
                 # A later stage is not in the stage-1 basis; its class still
                 # resolves, and its capex depreciates as a vintage (P5).
                 share = 0.0 if a.name in stages else \
-                    a.overnight_cost * (1.0 + (fin.contingency_share or 0.0))
+                    a.overnight_cost * (1.0 + (fin.contingency_share or 0.0)) * (paid or 0.0)
                 owner_assets.append(OwnerAsset(
-                    a.name, a.carrier or "", share + idc * share / capex_total if capex_total else 0.0))
+                    a.name, a.carrier or "", share + idc * share / capex_total if capex_total else 0.0,
+                    campus_kind=campus[a.name].kind if a.name in campus else None,
+                    voltage_kv=campus[a.name].voltage_kv if a.name in campus else None,
+                    only_plant=a.name in campus and campus[a.name].only_plant))
             bought: dict[str, tuple[int, ...]] = {}
             for i, _amount, asset in vintages:
                 bought[asset] = (*bought.get(asset, ()), int(tl.years[i]))
@@ -367,6 +374,12 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     rate_irr("project_pre_tax", "project_pre_tax", fin.wacc_nominal, "wacc_nominal")
     rate_irr("equity_post_tax", "equity_post_tax", fin.cost_of_equity, "cost_of_equity")
     rate_irr("equity_pre_tax", "equity_pre_tax", fin.cost_of_equity, "cost_of_equity")
+    if _solve and fin.terminal_value.method != "none":
+        # The value without any end value always stands beside the NPV (END-VALUE-1).
+        bare = dataclasses.replace(case, inputs=fin.model_copy(update={"terminal_value": TerminalValueRule()}))
+        without = run_case(bare, pack, layers=layers_in, _solve=False).metrics
+        for key in ("project_pre_tax_npv", "project_post_tax_npv"):
+            m[f"{key}_without_end_value"] = without[key]
     m["lifecycle_npv"] = (npv(fin.cost_of_equity, cash["lifecycle_post_tax"])
                           if cash["lifecycle_post_tax"] is not None else None)
     m["payback_years"] = payback(cash["equity_post_tax"])
@@ -593,10 +606,13 @@ def _scaled(case: FinanceCase, keys: set[str], s: float) -> FinanceCase:
         if ln.key in keys and ln.amount is not None:
             if ln.price_leg is not None:
                 # A difference line: only its price leg scales (IPP ticket 01).
-                return dataclasses.replace(ln, amount=ln.amount + (s - 1.0) * ln.price_leg,
-                                           price=ln.price * s)
+                return dataclasses.replace(
+                    ln, amount=ln.amount + (s - 1.0) * ln.price_leg, price=ln.price * s,
+                    battery=tuple(dataclasses.replace(b, amount=b.amount + (s - 1.0) * ln.price * b.price_qty_mwh)
+                                  for b in ln.battery))
             return dataclasses.replace(ln, amount=ln.amount * s,
-                                       price=None if ln.price is None else ln.price * s)
+                                       price=None if ln.price is None else ln.price * s,
+                                       battery=tuple(b.scaled(s) for b in ln.battery))
         return ln
     temps = tuple(dataclasses.replace(t, lines=tuple(scale(ln) for ln in t.lines))
                   for t in case.templates)
@@ -612,6 +628,8 @@ def solve_ppa(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     out: dict[str, float | str | None] = {"solved_ppa_price": None, "solve_ppa_status": None}
     lines = [ln for t in case.templates for ln in t.lines if ln.contract_id is not None or
              ln.stream == "ppa_settlement"]
+    # The market revenue a contract replaces does not move with the contract's price (E5-09).
+    lines = [ln for ln in lines if ln.source != CONTRACT_MARKET_SOURCE]
     if sp.contract_id is not None:
         lines = [ln for ln in lines if ln.contract_id == sp.contract_id]
     else:
@@ -622,7 +640,7 @@ def solve_ppa(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     if not lines:
         out["solve_ppa_status"] = "solve_ppa_contract_not_found"
         return out
-    lines = [ln for ln in lines if ln.amount != 0.0]           # a zero line is inert
+    lines = [ln for ln in lines if not ln.inert]
     if not lines:
         out["solve_ppa_status"] = "solve_ppa_contract_not_found"
         return out

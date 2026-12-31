@@ -156,6 +156,36 @@ describe('ReserveMarginPanel — achieved vs required', () => {
     expect(text('reserve-margin-headline')).toMatch(/15(\.0)?\s*%/)
   })
 
+  it('says "up to" where the periods hold different margins, and names one without any', async () => {
+    vi.mocked(resultsApi.getReserveMargin).mockResolvedValue({
+      ...MULTI,
+      horizon_wide: true,
+      margin: 1.2,
+      by_period: [
+        { ...MULTI.by_period[0], required_mw: 0, met: false, binding: false, deciding: null },
+        { ...MULTI.by_period[1], required_mw: 440, met: false },
+      ],
+    })
+    renderPanel()
+    await screen.findByTestId('rm-row-2040')
+    expect(text('reserve-margin-headline')).toMatch(/standard: up to 120(\.0)?\s*% over peak/)
+    expect(text('rm-met-2030')).toBe('none asked for')
+    expect(text('rm-met-2040')).toBe('short')
+    // Each period's own margin, and no single standard at the largest peak.
+    expect(text('rm-required-2040')).toMatch(/440.*\(120\.0%\)$/)
+    expect(text('rm-required-2030')).not.toContain('%')
+    expect(text('reserve-margin-scope-chip')).toMatch(/^per period/)
+    expect(text('reserve-margin-scope')).toMatch(/^Each period has its own requirement\./)
+  })
+
+  it('says one margin where every period holds the same', async () => {
+    vi.mocked(resultsApi.getReserveMargin).mockResolvedValue(MULTI)
+    renderPanel()
+    await screen.findByTestId('rm-row-2040')
+    expect(text('reserve-margin-headline')).not.toContain('up to')
+    expect(text('rm-required-2040')).not.toContain('%')
+  })
+
   it('★ reports `met` and `binding` SEPARATELY — a margin the fixed fleet '
     + 'already satisfies is met and NOT binding', async () => {
     renderPanel()
@@ -303,6 +333,7 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
         { ...row, n_peak_hours: 24, period: '2035' },
       ],
       imports_without_data: ['poc'],
+      store_batteries: ['pack'],
       judged_by_average: true,
     })
     renderPanel()
@@ -320,6 +351,8 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
     expect(text('rm-weather-note')).toContain('The number of peak hours changes this average.')
     expect(text('rm-weather-note')).not.toContain('prm_peak_hours')
     expect(text('rm-imports-without-data')).toBe('Counted as always available, because no outage data was entered: “poc”.')
+    expect(text('rm-store-batteries')).toBe('“pack” is a battery drawn as a store with its own charger and discharger, so the reserve margin '
+      + 'counts it as 0 MW, also with an automatic control. The margin reads only batteries drawn as a storage unit.')
     const flat = { n_peak_hours: 24, peak_mw: 50, firm_mw: 40 }
     const dark = { ...deciding, reaches_mw: 0, next: null, shut: [], hours_short: 24 }
     expect(decidingHourText({ ...flat, deciding: dark })).toBe(
@@ -571,5 +604,30 @@ describe('ReserveMarginPanel — dispatch without its solve settings', () => {
     renderPanel()
     await vi.waitFor(() => expect(simulationApi.getStatus).toHaveBeenCalled())
     expect(await screen.findByTestId('reserve-margin-empty')).toBeTruthy()
+  })
+})
+
+describe('the batteries in the reserve margin (BATTERY-RELIEF)', () => {
+  const why = 'No automatic control is stated for “bess”.'
+  const rule = 'The reserve margin is the reserve for failures.'
+  const bess = { ...PAYLOAD.assets[2], name: 'bess', energy_limited: false, derate: 0, firm_mw: 0, battery_reason: why }
+  const show = (payload: ReserveMarginPayload) => {
+    vi.mocked(resultsApi.getReserveMargin).mockResolvedValue({ ...payload, configured: true } as never)
+    render(<QueryClientProvider client={new QueryClient()}><ReserveMarginPanel /></QueryClientProvider>)
+  }
+
+  it('says at the row and below the table why a battery counts for nothing, with the way to its field', async () => {
+    show({ ...PAYLOAD, assets: [...PAYLOAD.assets, bess], batteries: { rule_notes: 1, notes: [rule, why], connection_unknown: [],
+      uses: [{ battery: 'bess', use: 'held', code: 'no_control_stated', reason: why, missing: [], component: 'StorageUnit' }] } as never })
+    expect((await screen.findByTestId('rm-asset-battery-bess-ALL')).textContent).toBe(why)
+    expect(screen.queryByTestId('rm-asset-energy-limited-bess-ALL')).toBeNull()
+    expect(screen.getByRole('button', { name: 'State a control for bess' })).toBeTruthy()
+    expect(screen.getByTestId('battery-rule').textContent).toContain(rule)
+  })
+
+  it('still shows what an older result says about them', async () => {
+    show({ ...PAYLOAD, battery_note: 'The reserve margin still counts the batteries in full.' })
+    expect((await screen.findByTestId('battery-line')).textContent).toContain('in full')
+    expect(screen.queryByTestId('battery-note')).toBeNull()
   })
 })

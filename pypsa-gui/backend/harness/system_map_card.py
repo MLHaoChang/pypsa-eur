@@ -82,7 +82,8 @@ def preview(args: dict) -> dict:
     resident = PyPSAService.get_context(project_registry.registry_key(base))
     try:
         SAR._refuse_unsaved(resident)
-        network, _cfg, fingerprint = SAR._saved_base(base)
+        saved, fingerprint = SAR._saved_base(base)
+        network = saved.network
         archs = SA.select(network, args.get("architectures"))
     except study_runner.RunRefused as exc:
         _forward(exc.code, exc.message, exc.status)
@@ -97,13 +98,8 @@ def preview(args: dict) -> dict:
         )
     groups = SA.classify(network)
     for var, values in (xa, ya):
-        if not M.apply_variable(network.copy(), var, values[0], groups).scaled:
-            _refuse(
-                "variable_not_in_network",
-                f"{var.label} changes nothing in this project: it has no such "
-                "asset (or none the optimiser sizes) or its value is zero",
-                422,
-            )
+        if why := M.no_effect(network, var, values[0], groups):
+            _refuse("variable_not_in_network", why, 422)
     cells = len(xa[1]) * len(ya[1])
     too_many = M.solves_refusal(cells, len(archs), campaign.MAX_BUDGET_SOLVES)
     if too_many:

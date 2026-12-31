@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { BusinessCasePnl } from '../../../api/businessCase'
 import { REFUSAL_WORDS } from './businessCaseModel'
+import END_VALUE_REASONS from './endValueReasons.json'
 import { firstFix, kpiText, REFUSAL_ACTION, refusedRunText, servedReasonText } from './businessCaseReport'
 
 const item = (section: string | null, code: string) => ({ section, code })
@@ -27,6 +28,29 @@ const TAX = pnl({
     item('tax', 'tax_pack_missing')],
 })
 const NE = { value: null, status: 'not_established', reason: 'operating_not_established' } as const
+
+describe('what the end value lacks (END-VALUE-1)', () => {
+  it.each([
+    ['terminal_needs_inflation', 'Set an inflation rate for the investment case'],
+    ['terminal_rate_unusable', 'Set an inflation below the discount rates'],
+    ['terminal_needs_lp_rate', 'Set the discount rate of the optimisation'],
+    ['escalation_missing:capex', 'Set an escalation rate for capex'],
+  ])('%s: one sentence with its field, and the right thing to set', (code, action) => {
+    const p = pnl({ project_post_tax: [item('terminal', 'terminal_value_missing'), item('terminal', code), item('capex', code)] })
+    expect(kpiText(NE, 'amount', p, 'project_npv')).toBe(`Not established: ${END_VALUE_REASONS[code as keyof typeof END_VALUE_REASONS]}`)
+    expect(firstFix({ project_npv: { ...NE } as never }, p)).toEqual({ action, place: 'finance' })
+  })
+
+  it('a reason of the capital cost alone keeps its own words', () => {
+    expect(kpiText(NE, 'amount', pnl({ project_post_tax: [item('capex', 'escalation_missing:capex')] }), 'project_npv'))
+      .toBe('Not established: needs an escalation rate for capex')
+  })
+
+  it('parts without a lifetime are named before the general terminal value', () => {
+    expect(kpiText(NE, 'amount', pnl({ project_post_tax: [item('terminal', 'terminal_value_missing'),
+      item('terminal', 'terminal_needs_part_lifetimes:bess_a')] }), 'project_npv')).toMatch(/needs part lifetimes/)
+  })
+})
 
 describe('a not-established KPI names the first blocker (walk 03)', () => {
   it('reads one blocker from the served reasons of the row it is computed from', () => {
@@ -64,10 +88,16 @@ describe('a not-established KPI names the first blocker (walk 03)', () => {
 
   it('names the asset and the rule a write-off lacks', () => {
     const why = 'the tax pack does not hold the declining-balance rule for property bought before 2020-01-01'
-    expect(servedReasonText([item('tax', `tax_input_missing:depreciation_class:genset_1:${why}`)]))
+    expect(servedReasonText([item('tax', `tax_input_missing:depreciation_class:genset_1: ${why}`)]))
       .toBe(`Not established: the tax section needs a depreciation class for “Genset 1” (${why}).`)
     expect(servedReasonText([item('tax', 'tax_input_missing:depreciation_class:genset_1')]))
       .toBe('Not established: the tax section needs a depreciation class for “Genset 1”.')
+    const cable = 'tax_input_missing:depreciation_class:campus:CB_33_AL240#1'
+    const voltage = 'its voltage is not known: enter it in the asset library, or set the class'
+    expect(servedReasonText([item('tax', `${cable}: ${voltage}`)]))
+      .toBe(`Not established: the tax section needs a depreciation class for “CB 33 AL240 #1” (${voltage}).`)
+    expect(servedReasonText([item('tax', cable)]))
+      .toBe('Not established: the tax section needs a depreciation class for “CB 33 AL240 #1”.')
   })
 
   it('says what to do first and where', () => {
@@ -78,6 +108,9 @@ describe('a not-established KPI names the first blocker (walk 03)', () => {
     expect(firstFix(kpis, pnl({ project_post_tax: [item('operating', 'line_not_established:GoO')] })))
       .toEqual({ action: 'Fix the line “GoO”', place: 'lines' })
     expect(firstFix({ project_npv: { value: 1, status: 'ok', reason: null } }, DC)).toBeNull()
+    // A contract by its own name, never the key of its line (E5-08).
+    expect(firstFix(kpis, pnl({ project_post_tax: [item('operating', 'year_not_priced:contract:c1:ppa_energy:2032')] }))?.action)
+      .toBe('Set the 2032 amount of contract “c1”')
     // A linked output read from another solve says what to do, never `not own solve`.
     expect(firstFix(kpis, pnl({ project_post_tax: [item('operating',
       'linked_output_not_evaluated:capacity.StorageUnit.bess:not_own_solve')] }))?.action)

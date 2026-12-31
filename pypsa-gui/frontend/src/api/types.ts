@@ -3,6 +3,9 @@ import type { ReserveDirection, ReserveKind } from './reserves'
 export interface Bus {
   name: string; v_nom: number; carrier: string; x: number; y: number
   country: string; unit: string; control: string; sub_network: string
+  /** What the last solve found (absent before one); `control` and `sub_network` stay as typed. */
+  control_solved?: string | null
+  sub_network_solved?: string | null
   // Energy Hub tags (P14, custom columns — absent until first set).
   eh_poc?: boolean | null
   eh_critical?: boolean | null
@@ -85,6 +88,8 @@ export interface Generator {
   p_nom_opt?: number
   // PyPSA AC control mode. Consumed by n.pf() in Stage 2; defaults to 'PQ'.
   control: 'PQ' | 'PV' | 'Slack'
+  /** What the last solve found; `control` stays as typed. */
+  control_solved?: string | null
   marginal_cost: number; capital_cost: number; fom_cost: number
   overnight_cost: number | null
   discount_rate: number | null
@@ -148,10 +153,13 @@ export interface Store {
 }
 export interface Load {
   name: string; bus: string; carrier: string; p_set: number; q_set: number; sign: number
+  load_pf?: number | null
   // Read-only, from `_serialize_component`: the largest-magnitude value of
   // `loads_t.p_set[name]` when the load has a profile, else the static p_set,
   // else null. The Bus card's "Peak load" row reads it (bug 4).
   p_set_peak?: number | null
+  /** Critical wherever it is connected (custom column, absent until first set). */
+  eh_critical?: boolean | null
 }
 export interface Transformer {
   name: string; bus0: string; bus1: string; type: string; s_nom: number
@@ -246,6 +254,8 @@ export interface SolverConfig {
   // snapshot uses the period's price; periods missing from the dict fall
   // back to the scalar `co2_price`. Ignored on flat (single-period) networks.
   co2_price_per_period?: Record<string, number>
+  // Pay the CO₂ price for removed CO₂ too (CO2-REMOVAL-1). Missing or false: it earns nothing.
+  co2_price_pays_removal?: boolean
   // The CO₂ limit goal (DC review 02, `services/solver/co2_cap.py`): t CO₂ per
   // year, one cap row per investment period. null = off; 0 = no emissions.
   co2_limit_t_per_yr?: number | null
@@ -287,7 +297,7 @@ export interface SolverConfig {
   reserve_spinning_duration_min?: number | null
   /** Cover the loss of a unit (DC chain 22, `services/solver/scuc.py`): off by default. */
   scuc?: boolean
-  /** Generator, StorageUnit or Link names whose loss is covered; empty = the largest of each. */
+  /** Generator, StorageUnit or Link names whose loss is covered; empty = every on/off unit, battery and grid import. */
   scuc_contingencies?: string[]
   /** Minutes the rest of the fleet has to make up the loss; null = 10. */
   scuc_response_min?: number | null
@@ -499,6 +509,7 @@ export interface PpaContract extends ContractBase {
   floor?: number | null
   cap?: number | null
   tenor_years: number
+  start_year?: number | null
   seller: string
   buyer: string
   asset_ids: string[]
@@ -521,6 +532,7 @@ export interface CfdContract extends ContractBase {
   strike: number
   reference_price?: LibraryRef | null
   tenor_years: number
+  start_year?: number | null
   asset_ids: string[]
   generator_owner?: string | null
   counterparty?: string | null
@@ -548,6 +560,7 @@ export interface LeaseContract extends ContractBase {
   lessee: string
   annual_payment: number
   tenor_years: number
+  start_year?: number | null
   asset_ids: string[]
 }
 export interface EaasContract extends ContractBase {
@@ -557,6 +570,7 @@ export interface EaasContract extends ContractBase {
   fee_eur_per_mwh?: number | null
   fee_eur_per_year?: number | null
   tenor_years: number
+  start_year?: number | null
   asset_ids: string[]
 }
 export interface RetailContract extends ContractBase {
@@ -734,6 +748,8 @@ export interface SimulationStatus {
   running: boolean; status: string; condition: string | null
   objective: number | null; solve_time: number | null
   failure?: FailureInfo | null
+  /** Whose results are shown after a run that was stopped or failed, in one sentence; null otherwise. */
+  last_run_note?: string | null
   // Dispatch freshness: 'fresh' (results match topology), 'stale' (results
   // exist but columns diverge), 'none' (no/cleared results). A topology edit on
   // a solved network clears it → the UI flags "results invalidated, re-run".
@@ -807,6 +823,8 @@ export interface ProjectInfo {
   // this the card is indistinguishable from a real empty project and Open
   // project 404s. Never true in the web deployment; nobody has the disk.
   missing?: boolean
+  // Its files gave no usable details: the counts and the date are not the project's.
+  details_unreadable?: boolean
   // Phase 8 scenario-tree fields. `parent_project` is non-null when this
   // project is a scenario branched off another; the scenario tree is the
   // graph reconstructed by walking these pointers across the list.
@@ -887,6 +905,8 @@ export interface CompareState {
   objective: number | null
   solve_time: number | null
   dispatch_status: 'none' | 'fresh' | 'stale'
+  /** Why a saved project reads as not solved although it has results on disk. */
+  unsolved_reason?: string | null
   parent_project: string | null
   scenario_description: string | null
   created_at: string | null
@@ -901,6 +921,8 @@ export interface CompareStudy {
   state: 'current' | 'out_of_date'
   // EUR, excluding shed load; per year when period_basis is single_period.
   cost_at_target_eur: number | null
+  // Why the study has no cost, in words; null when it has one.
+  cost_reason?: string | null
   // The cost is withheld: an older rule worked it out.
   cost_out_of_date?: boolean
   period_basis: string | null
@@ -909,6 +931,8 @@ export interface CompareStudy {
   ens_cap_permyriad: number | null
   // Expected loss of load, h per year; the worst period's on a staged plan.
   mc_lole_h: number | null
+  // How the study counts the batteries, in its own words; empty without one.
+  battery_notes?: string[]
   // True on a pass, false on any other verdict, null when no goal was set.
   certified: boolean | null
   // 'pass', 'fail' or 'inconclusive' (not decided); null when no goal was set.
@@ -1054,6 +1078,8 @@ export interface CarrierEconomics {
   lost_load_cost_meur?: CarrierPeriodValue
   capex_meur: CarrierPeriodValue
   dispatch_gwh: CarrierPeriodValue
+  // null without output (a cost per MWh does not exist, so never 0) and when
+  // opex_meur is null; a period without output has no entry in by_period.
   lcoe_eur_per_mwh: CarrierPeriodValue | null
   // Grid-to-process shortfall at its lost-production value: lost revenue, not
   // part of opex_meur. null when the carrier has none, or (flagged
@@ -1165,6 +1191,8 @@ export interface ResultsSummary {
   is_multi_period: boolean
   periods: number[]
   has_solve: boolean
+  /** Why a saved project reads as not solved although it has results on disk. */
+  unsolved_reason?: string | null
   /** The stored solve is from before a corrected solve rule that reaches this project. */
   solve_outdated?: boolean
   capacity: CapacityComparison | null
@@ -1514,6 +1542,8 @@ export interface FinanceState {
   digest: string
   status: string
   message?: string
+  /** The template's assumed inputs; `current` while the stored value is still the shipped one. */
+  assumed?: Record<string, { value: unknown; source: string; source_year?: number | null; note?: string | null; current: boolean }>
 }
 
 /** One broken edge of a report's or the investment case's verdict (`provenance_graph.studies.verdict_wire`, PG-05):
@@ -1634,4 +1664,21 @@ export interface GridRiskProduction {
   overlap_rule?: string; overlap_label?: string; lines?: GridRiskLine[]
   total?: { label: string; overlap_rule: string; incomplete: boolean; lower_bound_lines: string[];
             by_period: Record<string, GridRiskCell> }
+}
+
+/** What counts for a load while its field "Power factor of this load" is empty (LOAD-PF-3). */
+export interface LoadReactiveBasis {
+  load: string
+  source: 'project' | 'campus file' | 'assumed'
+  pf: number | null
+  /** Its reactive demand comes hour by hour. */
+  series: boolean
+  /** Its 0 Mvar come from a grid file. */
+  file_zero: boolean
+}
+
+/** A load whose power factor no study reads. */
+export interface LoadPfUnused {
+  load: string
+  unused: 'switched off' | 'not on an AC bus'
 }

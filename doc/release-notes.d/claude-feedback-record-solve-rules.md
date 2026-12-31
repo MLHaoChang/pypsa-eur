@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): in a project with a CO2 price, the plan that the chain feedback run writes no longer reads as out of date as soon as it is written. It now records the solve rules its solves were made under, as the other stages do.

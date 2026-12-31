@@ -3,7 +3,7 @@
 
 # 01c The front in chat: review follow-ups
 
-Status: needs-triage
+Status: needs-triage; partly done, checked 2026-12-30; left: Some review notes remain: an unsolved point can be refused with the wrong message, a point with no cost cannot be applied, and some tests are missing.
 Review: GK A + GK B
 Blocked by: 01a (PR #2462)
 Size: S

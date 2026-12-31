@@ -1,22 +1,27 @@
 // The goal of an integrated design: one stored goal in five parts. Guided shows one part at a time, Expert all of them
 // on one screen. The rows, the goal's sentence and what is wrong with a value come from the backend (`goal_page.py`), also
 // while the user types: this page holds what was changed, asks for the page with it, and stores the change the backend
-// names. It is not mounted until a design can be run.
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+// names. What was typed stays when the page is left (`designGoalStore`).
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import toast from 'react-hot-toast'
 import {
   designGoalKey, integratedDesignApi,
   type DesignGoalEdits, type GoalGroup, type GoalPage, type GoalPart, type GoalPlaceId, type GoalSource, type GoalTarget,
 } from '../../api/integratedDesign'
+import { formatApiDetail } from '../../api/client'
 import { simulationApi } from '../../api/simulation'
 import type { SolverConfig } from '../../api/types'
 import { AssumedChip, AssumedKey } from '../../components/AssumedChip'
 import { Btn } from '../../components/PageKit'
+import { siteTypeLabel } from '../../components/reliabilityGoal/SiteTypeSelect'
+import { useIntegratedDesign } from '../../hooks/useIntegratedDesign'
 import { useProjectFlow } from '../../hooks/useProjectFlow'
 import { invalidateReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { openCfeTarget, openSectionInExpert, withReturnFrom } from '../../layout/flowNavigation'
+import { NO_EDITS, noEdits as none, typedIn, useDesignGoalStore } from '../../store/designGoalStore'
 import { useUIStore } from '../../store/uiStore'
-import { openSection, useIntegratedDesign } from '../results/IntegratedDesignTab'
+import { openSection } from '../results/IntegratedDesignTab'
 import { AssumptionsCard, assumedItems } from './AssumptionsCard'
 
 export const GOAL_BACK = 'Goal'
@@ -24,7 +29,10 @@ export const GOAL_READ_FAILED = 'The goal could not be read.'
 export const GOAL_CHECK_FAILED = 'The change could not be checked, so it cannot be saved yet.'
 export const GOAL_CHECKING = 'Checking what you typed…'
 export const GOAL_PROPOSED = 'Nothing new to save: the proposed goal counts as it stands.'
+export const GOAL_OWN = 'Nothing new to save: your goal counts as it stands.'
 export const GOAL_SAVE_FAILED = 'The goal was not saved. Try again.'
+/** The page was left with changes that are not saved. */
+export const GOAL_KEPT = 'The goal of the integrated design has changes that are not saved. They stay there until you save or undo them.'
 /** How long the page waits after a key before it asks the backend. */
 export const CHECK_AFTER_MS = 250
 
@@ -58,8 +66,6 @@ const focusOn = (part: string) => document.getElementById(`integrated-goal-${par
 
 type Edit = (change: DesignGoalEdits) => void
 
-const none = (e: DesignGoalEdits) => !e.minimise && !Object.keys(e.rows ?? {}).length && !Object.keys(e.make_up ?? {}).length
-
 /** Nothing can be changed: a read-only project, or a save on its way. Links stay usable. */
 const Locked = createContext(false)
 
@@ -69,11 +75,19 @@ export function IntegratedGoal() {
   return project ? <GoalOf key={project} project={project} /> : null
 }
 
+/** The backend's own reason, where it refuses to answer for now (409); anything else has the page's own sentence. */
+const refusal = (error: unknown): string | null => {
+  const r = (error as { response?: { status?: number; data?: { detail?: unknown } } } | null)?.response
+  return r?.status === 409 ? formatApiDetail(r.data?.detail, GOAL_READ_FAILED) : null
+}
+
 function GoalOf({ project }: { project: string }) {
   const mode = useUIStore(s => s.uiMode)
   const readOnly = useUIStore(s => s.readOnly)
   const qc = useQueryClient()
-  const [edits, setEdits] = useState<DesignGoalEdits>({})
+  const edits = useDesignGoalStore(s => typedIn(s, project) ?? NO_EDITS)
+  const change = useDesignGoalStore(s => s.setEdits)
+  const setEdits = useCallback((to: (old: DesignGoalEdits) => DesignGoalEdits) => change(project, to), [change, project])
   const [asked, setAsked] = useState(edits)
   useEffect(() => {
     const t = setTimeout(() => setAsked(edits), none(edits) ? 0 : CHECK_AFTER_MS)
@@ -81,7 +95,7 @@ function GoalOf({ project }: { project: string }) {
   }, [edits])
   // Counts how often the changes were saved or undone: an answer about earlier ones is not shown for new ones.
   const [round, setRound] = useState(0)
-  const clear = () => { setEdits({}); setAsked({}); setRound(n => n + 1) }
+  const clear = () => { setEdits(() => NO_EDITS); setAsked(NO_EDITS); setRound(n => n + 1) }
 
   const key = designGoalKey(project)
   const stored = useQuery({ queryKey: key, queryFn: () => integratedDesignApi.goal(project), retry: false })
@@ -106,6 +120,14 @@ function GoalOf({ project }: { project: string }) {
       invalidateReliabilityGoal(qc, project)
     },
   })
+  const saving = useRef(false)
+  useEffect(() => { saving.current = save.isPending })
+  useEffect(() => () => {
+    if (!saving.current && typedIn(useDesignGoalStore.getState(), project)) toast(GOAL_KEPT, { icon: 'ℹ️' })
+  }, [project])
+  // A goal that cannot be read shows no target: the link that asked for one is not kept for a later visit.
+  const unread = !page && stored.isError
+  useEffect(() => { if (unread) useDesignGoalStore.getState().ask(null) }, [unread])
   const edit: Edit = change => {
     save.reset()
     setEdits(old => ({
@@ -119,18 +141,19 @@ function GoalOf({ project }: { project: string }) {
     if (!stored.isError) return <p role="status" className="text-[12px] text-muted">Reading the goal…</p>
     return (
       <p role="status" className="flex flex-wrap items-center gap-2 text-[12px] text-warn">
-        {GOAL_READ_FAILED} <Btn onClick={() => void stored.refetch()}>Read it again</Btn>
+        {refusal(stored.error) ?? GOAL_READ_FAILED} <Btn onClick={() => void stored.refetch()}>Read it again</Btn>
       </p>
     )
   }
   const failed = !clean && asked === edits && checked.isError
   const wrong = settled && !readOnly && !save.isError && page.problem
-  const counts = page.groups.some(g => g.rows.some(r => r.on))
+  const ticked = page.groups.flatMap(g => g.rows.filter(r => r.on))
+  const own = ticked.every(r => r.source?.typed || r.source?.confirmed)
   const why = readOnly ? 'This project is read-only.'
     : save.isError ? GOAL_SAVE_FAILED
-      : failed ? GOAL_CHECK_FAILED
+      : failed ? [refusal(checked.error), GOAL_CHECK_FAILED].filter(Boolean).join(' ')
         : !settled ? GOAL_CHECKING : page.problem ? `Cannot be saved: ${page.problem.text}`
-          : !page.changed ? (save.isSuccess ? 'Saved.' : page.stored || !counts ? 'Nothing new to save.' : GOAL_PROPOSED)
+          : !page.changed ? (save.isSuccess ? 'Saved.' : page.stored || !ticked.length ? 'Nothing new to save.' : own ? GOAL_OWN : GOAL_PROPOSED)
             : `Not saved yet.${hasResult ? ' Saving makes the last result out of date.' : ''}`
   return (
     <IntegratedGoalView page={page} mode={mode} edits={edits} edit={edit} disabled={readOnly || save.isPending}
@@ -171,6 +194,18 @@ export function IntegratedGoalView({ page, mode, edits = {}, edit = () => {}, di
     if (mode === 'guided' && to !== at) go(to)
     else focusOn(part)
   }
+  // A link from elsewhere asks for one target: its part first, then the row itself.
+  const asked = useDesignGoalStore(s => s.request)
+  useEffect(() => {
+    if (asked == null) return
+    const to = PARTS.findIndex(p => p.id === partOf(page, asked))
+    if (mode === 'guided' && to >= 0 && to !== at) { setAt(to); return }
+    const row = document.getElementById(`integrated-goal-row-${asked}`)
+    const el = row?.querySelector<HTMLElement>('input[type=number]:not(:disabled)') ?? row?.querySelector<HTMLElement>('input:not(:disabled)') ?? row ?? document.getElementById('integrated-goal-sentence')
+    el?.scrollIntoView?.({ block: 'center' })
+    el?.focus()
+    useDesignGoalStore.getState().ask(null)
+  }, [asked, at, mode, page])
   const body = (part: Part) => (part === 'minimise' ? <Minimise page={page} edits={edits} edit={edit} />
     : part === 'missing' ? <Assumed /> : <Targets part={part} page={page} edits={edits} edit={edit} guided={mode === 'guided'} />)
   const sentence = (
@@ -185,7 +220,7 @@ export function IntegratedGoalView({ page, mode, edits = {}, edit = () => {}, di
     return (
       <Locked.Provider value={disabled}><div className="flex min-w-0 flex-col gap-3" data-testid="integrated-goal">
         {sentence}
-        <div className="grid items-start gap-3 lg:grid-cols-2">
+        <div className="grid items-start gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))]">
           <div className="flex min-w-0 flex-col gap-3">{cost}{reliability}</div>
           <div className="flex min-w-0 flex-col gap-3">{sustainability}{limits}</div>
         </div>
@@ -271,7 +306,7 @@ function Targets({ part, page, edits, edit, guided }: { part: GoalPart; page: Go
         <p><Btn disabled={locked} onClick={() => { edit({ rows: yes(open), make_up: yes(days) }); focusOn(part) }}>Confirm all proposed values</Btn></p>
       )}
       {bySiteType && (
-        <p className={note}>The site type decides the value marked “{bySiteType.text}”. <button type="button" className={link} onClick={OPEN.connection}>Site type ›</button></p>
+        <p className={note}>The site type “{siteTypeLabel(page.site_type)}” decides the value marked “{bySiteType.text}”. <button type="button" className={link} onClick={OPEN.connection}>Site type ›</button></p>
       )}
       {groups.some(g => g.make_up || g.rows.some(r => r.on && r.source)) && <div className="text-[10.5px]"><AssumedKey /></div>}
     </div>
@@ -325,7 +360,7 @@ function Target({ row: r, typed, edit }: { row: GoalTarget; typed?: { on?: boole
   const on = typed?.on ?? r.on
   const set = (x: { on?: boolean; value?: string; confirmed?: boolean }) => edit({ rows: { [r.id]: x } })
   return (
-    <li className={`rounded-control border bg-bg px-3 py-2 text-[12px] ${on ? 'border-text' : 'border-border'}`}>
+    <li id={`integrated-goal-row-${r.id}`} tabIndex={-1} className={`focus:outline-none rounded-control border bg-bg px-3 py-2 text-[12px] ${on ? 'border-text' : 'border-border'}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <label className="flex min-w-[10rem] flex-1 items-center gap-2.5 font-semibold text-text">
           <input type="checkbox" checked={on} disabled={locked} onChange={e => set({ on: e.target.checked })} className="accent-[var(--color-accent)]" />{r.name}

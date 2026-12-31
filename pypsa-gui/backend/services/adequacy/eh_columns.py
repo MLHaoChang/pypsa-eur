@@ -93,6 +93,16 @@ def coerce_eh_value(component_class: str, col: str, value):
         return v
     if kind == "dc_ac_ratio":
         return dc_ac_ratio(value)
+    if kind == "power_factor":
+        if value is None or value == "":
+            return float("nan")
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            v = float("nan")
+        if isinstance(value, bool) or not 0 < v <= 1:
+            raise ValueError(f"{col}: enter a number above 0 and up to 1, got {value}")
+        return v
     if kind == "fraction":
         if value is None or value == "":
             return float("nan")
@@ -216,6 +226,18 @@ def check_grid_strength_pair(component_class: str, row, submitted=None) -> None:
         raise ValueError(f"Minimum short-circuit power: it is above the maximum short-circuit power ({sk_shown(hi)} MVA).")
 
 
+def check_reactive_pair(component_class: str, row, submitted=None) -> None:
+    """A Generator's minimum reactive power never exceeds its maximum: `check_grid_strength_pair`'s rule for signed
+    values. A blank on either side skips it."""
+    if component_class != "Generator":
+        return
+    if submitted is not None and not ({"q_min_mvar", "q_max_mvar"} & set(submitted)):
+        return
+    lo, hi = (pd.to_numeric(row.get(c), errors="coerce") for c in ("q_min_mvar", "q_max_mvar"))
+    if lo is not None and hi is not None and lo > hi:
+        raise ValueError(f"Minimum reactive power: it is above the maximum reactive power ({sk_shown(hi)} Mvar).")
+
+
 def dc_ac_ratio(value, label: str | None = "DC/AC ratio") -> float:
     """A Generator's DC/AC ratio: blank is NaN (not declared, never 1); else finite within (0, DC_AC_RATIO_MAX].
     One check for every write path and for pricing, which re-checks a stored value an import may have
@@ -274,7 +296,7 @@ def _checked_text(kind: str, value) -> str:
 
 
 def _default(kind: str):
-    return {"bool": False, "float_nonneg": float("nan"), "dc_ac_ratio": float("nan"), "float_signed": float("nan"), "fraction": float("nan"), "role": "", "bess_role": "", "tier": "",
+    return {"bool": False, "float_nonneg": float("nan"), "dc_ac_ratio": float("nan"), "float_signed": float("nan"), "fraction": float("nan"), "power_factor": float("nan"), "role": "", "bess_role": "", "tier": "",
             "process_role": "", "text": "", "harmonic_source": "", "harmonic_spectrum": "",
             "start_method": "", "ride_through_curve": "", "relief_control": "", "relief_protects": "", "relief_source": "",
             "relief_response": float("nan"), "relief_failure": float("nan")}[kind]

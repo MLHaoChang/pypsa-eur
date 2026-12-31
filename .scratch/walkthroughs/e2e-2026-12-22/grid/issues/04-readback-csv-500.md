@@ -1,6 +1,6 @@
 # An imperfect PowerFactory CSV gives a 500 instead of a refusal
 
-Status: ready-for-agent
+Status: done (#3061); merged 2026-12-22, checked against master 2026-12-30
 Severity: minor
 Review: GK A
 Area: grid (e2e walkthrough 2026-12-22)

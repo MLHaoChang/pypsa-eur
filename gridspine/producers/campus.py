@@ -96,7 +96,19 @@ import pandas as pd
 
 from gridspine.ingest.campus import LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
 from gridspine.ingest.frequency import kept_note, network_frequency
-from gridspine.ingest.load_pf import LOAD_PF, PF_SAME, default_load_pf, left_out_mvar, stated_demands
+from gridspine.ingest.load_pf import (
+    DRAWS_MW,
+    LOAD_PF,
+    PF_SAME,
+    default_load_pf,
+    endless_demand,
+    left_out_mvar,
+    link_draws,
+    refuse_unusable_demand,
+    stated_demands,
+)
+from gridspine.producers.service_years import in_service
+from gridspine.producers.unsolved_hours import has_unsolved_hours
 from gridspine.schema.campus import (
     P_TOL_MW,
     PCC_TIE_OPEN,
@@ -643,7 +655,7 @@ def _peak_load(n, lname, skipped) -> float:
     except (TypeError, ValueError):
         p_set = n.loads_t.p_set
         peak = float(p_set[lname].max() if lname in p_set.columns else n.loads.at[lname, "p_set"])
-        skipped.append(f"load {lname}: its solved power cannot be read; rated at its set point, {peak:.1f} MW")
+        skipped.append(f"load {lname}: in the draft at its set point, {peak:.1f} MW, because its solved power cannot be read")
         return peak
 
 
@@ -911,13 +923,54 @@ def links_of(element) -> tuple:
     return tuple(x for x in names if x)
 
 
+#: What ``infinite_values`` reads of an element: its word, the table and the column. A size is the solve's where it set one.
+_READ = (*(("size", table, "p_nom") for table in ("generators", "storage_units", "links")), ("size", "stores", "e_nom"),
+         *(("size", table, "s_nom") for table in ("lines", "transformers")), ("hours", "storage_units", "max_hours"),
+         ("length", "lines", "length"), ("resistance", "lines", "r"), ("reactance", "lines", "x"),
+         ("susceptance", "lines", "b"))
+
+
+def infinite_values(n, campus) -> list[dict]:
+    """What the project states as infinite, ``[{what, name}]``: the ``reactive_demand`` of any load a draft reads, and
+    of the elements of the campus file the ``demand`` (MW), what ``_READ`` names, the ``efficiency`` of a Link that
+    feeds the site from another carrier, the ``lowest_limit`` (``p_min_pu``) of Links drawn as one connection, the
+    ``voltage`` of a bus and the ``fault_level`` of the grid's. No study can use one: a draft either holds it as it is
+    or refuses."""
+    c = campus["campus"]
+    elements = [e for s in ("units", "transformers", "cables") for e in (c.get(s) or {}).values()]
+    named = [x for e in elements for x in links_of(e)]
+    found = [("reactive_demand", x) for x in endless_demand(n)]
+    endless = np.isinf(n.get_switchable_as_dense("Load", "p_set").astype(float)).any()
+    found += [("demand", x) for x in named if x in endless.index and endless[x]]
+    for what, table, col in _READ:
+        df = getattr(n, table)
+        found += [(what, x) for x in named
+                  if x in df.index and math.isinf(_rating(df, x, col) if what == "size" else float(df.at[x, col]))]
+    # beside the size the solve chose, a draft reads the one a line is entered with
+    found += [("size", x) for x in named if x in n.lines.index and math.isinf(n.lines.at[x, "s_nom"])]
+    links = n.links
+    found += [("efficiency", x) for x in named if x in links.index and math.isinf(links.at[x, "efficiency"])
+              and _is_ac(n, links.at[x, "bus1"]) and not _is_ac(n, links.at[x, "bus0"])]
+    found += [("lowest_limit", x) for e in elements if len(links_of(e)) > 1 for x in links_of(e)
+              if x in links.index and _pu_limit(n, x, "p_min_pu", 0.0).min() == -math.inf]
+    pcc = c["pcc"].get("pypsa_name")
+    found += [("voltage", x) for x in (pcc, *((b or {}).get("pypsa_name") for b in (c.get("buses") or {}).values()))
+              if x in n.buses.index and math.isinf(n.buses.at[x, "v_nom"])]
+    # a fault level that is not above 0 counts as not stated, so minus infinity is none
+    if pcc in n.buses.index and "eh_sk_mva" in n.buses and n.buses.at[pcc, "eh_sk_mva"] == math.inf:
+        found.append(("fault_level", pcc))
+    return [{"what": what, "name": str(name)} for what, name in dict.fromkeys(found)]
+
+
 def _branches(n, campus) -> dict:
     """``{id: the project Links it is}`` of the campus file's cables and
     transformers. One without a project name (a file written by hand), or
     whose name the project does not have, may be any Link between the same two
-    buses that no other element names. When its buses carry no project name
-    either, two such elements between the same two campus buses may be any two
-    opposite Links that no element of the file stands for."""
+    buses that no other element names. Its project buses are those its campus
+    buses name, or else those of an element with a project name between the
+    same two campus buses. Without either, two such elements between the same
+    two campus buses may be any two opposite Links that no element of the file
+    stands for."""
     c, links = campus["campus"], n.links
     elements = {str(eid): (e, e.get(a), e.get(b)) for section, a, b in
                 (("transformers", "hv_bus", "lv_bus"), ("cables", "from_bus", "to_bus"))
@@ -933,14 +986,23 @@ def _branches(n, campus) -> dict:
         if x not in named:
             between.setdefault(frozenset(ends), []).append(x)
     between = {ends: tuple(names) for ends, names in between.items()}
+    joins = dict(zip(links.index, map(frozenset, zip(links["bus0"], links["bus1"]))))
+    beside = {}                       # {the two campus buses: the project buses of the named elements between them}
+    for eid, (_, a, b) in elements.items():
+        beside.setdefault(frozenset((str(a), str(b))), set()).update(joins[x] for x in out[eid])
+    at = {x: i for i, x in enumerate(links.index)}
+    beside = {pair: tuple(sorted((x for ends in known for x in between.get(ends, ())), key=at.get))
+              for pair, known in beside.items() if known}
     unplaced = {}                     # {the two campus buses: the elements whose project buses are not both known}
     for eid, (e, a, b) in elements.items():
         if project.isdisjoint(links_of(e)):
-            ends = {bus.get(str(a)), bus.get(str(b))}
+            pair, ends = frozenset((str(a), str(b))), {bus.get(str(a)), bus.get(str(b))}
             if ends <= set(n.buses.index):
                 out[eid] = between.get(frozenset(ends), ())
+            elif pair in beside:
+                out[eid] = beside[pair]
             else:
-                unplaced.setdefault(frozenset((str(a), str(b))), []).append(eid)
+                unplaced.setdefault(pair, []).append(eid)
     placed = {x for names in set(out.values()) for x in names}
     free = {x: _direction(n, x) for x in links.index
             if x not in placed and not _switched_off(links, x) and _rating(links, x) > P_TOL_MW
@@ -1223,6 +1285,12 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             skipped.append(f"link {lname}: {where(b0 if b0 in cut else b1)}")
         elif not extra:
             skipped.append(f"link {lname}: between non-electrical buses")
+    # the study has one unit per link: what a source draws when it runs backwards is not in it (extra ports: above)
+    for lname, ports in link_draws(n).items():
+        p0 = n.links_t["p0"].get(lname)
+        for bus, share in ports:
+            if p0 is not None and bus == links.at[lname, "bus1"] and (share * p0).max() > DRAWS_MW:
+                skipped.append(f"link {lname}: the power it draws from bus {bus} is not in the study")
 
     ln = getattr(n, "lines", pd.DataFrame())
     for lname in _in_service(ln, "line", skipped):
@@ -1301,6 +1369,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         spec["units"][eid] = _storage_unit(su, sname, bus_ids[bus], p, island)
 
     loads = n.loads
+    refuse_unusable_demand(n)
     stated_q = stated_demands(n)
     for lname in _in_service(loads, "load", skipped):
         if tree is not None and lname in tree.loads.values():
@@ -1323,6 +1392,16 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
 
     if tree is not None:
         _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, stated_q)
+
+    alike = {}
+    for uid, u in spec["units"].items():
+        if PYPSA_SHARE not in u:
+            alike.setdefault(u["pypsa_name"], []).append(uid)
+    for name, (*uids, last) in alike.items():
+        if uids:
+            all_, do = ("both", "Rename one of them") if len(uids) == 1 else ("all", "Give each its own name")
+            skipped.append(f"units {', '.join(uids)} and {last} are {all_} called “{name}” in the project, so the study "
+                           f"cannot tell them apart. {do} there and draft again")
 
     p_conn = _open_tie_rating(n, pcc)
     if p_conn:
@@ -1476,7 +1555,9 @@ def _find(n, pypsa_name, kind, uid):
 
 
 def is_solved(n) -> bool:
-    """A network carries dispatch results if any dispatch frame has a column."""
+    """A network carries dispatch results if any dispatch frame has a column, for all its hours."""
+    if has_unsolved_hours(n):
+        return False
     frames = (("generators_t", "p"), ("storage_units_t", "p"), ("links_t", "p0"), ("loads_t", "p"))
     return any(len(getattr(getattr(n, ts, None), attr, pd.DataFrame()).columns) for ts, attr in frames)
 
@@ -1527,7 +1608,8 @@ def _active(n, tbl, name, period, multi):
         return False
     if not multi or "build_year" not in getattr(n, tbl).columns:
         return True
-    return bool(n.get_active_assets(_COMPONENT[tbl], period)[name])
+    row = getattr(n, tbl).loc[[name]]
+    return bool(row.iloc[0].get("active", True)) and bool(in_service(n, row, period).iloc[0])
 
 
 def campus_hourly(n, campus):

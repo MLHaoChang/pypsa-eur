@@ -41,9 +41,8 @@ from services.adequacy.scope_statements import statement_texts, warning_texts
 # prompt that a future edit can quietly drop.
 _SECTION_CAVEATS: dict[str, str] = {
     "copt": (
-        "screening only: an outage table, no storage, grid held to its "
-        "marked link, no other limits, no LP solve. NOT "
-        "comparable to a statutory standard"
+        "screening only: an outage table, no storage, and of all grid limits "
+        "only that of the marked link. Not comparable to a statutory standard"
     ),
     "adequacy": (
         "engine 'lp_proxy': a deterministic LP proxy for the enforced target, "
@@ -155,6 +154,15 @@ def _mc_disclosure(payload: dict) -> str | None:
     converged = metrics.get("converged")
     samples = metrics.get("n_samples")
     ci = metrics.get("lole_ci")
+    if metrics.get("goal") is not None and isinstance(ci, (list, tuple)) and len(ci) == 2:
+        # E4-32: drawn until the goal was decided; a miss has no upper end.
+        ends = (f"above {ci[0]} h" if ci[1] is None else f"{ci[0]} to {ci[1]} h")
+        decided = metrics["goal"].get("verdict") != "not_confident"
+        return (
+            f"the Monte-Carlo LOLE was drawn until the reliability goal "
+            f"{'was decided' if decided else 'could not be decided further'}, "
+            f"{samples} draws; quote its range ({ends} over the horizon) beside "
+            "the mean" + ("" if decided else ", and never say whether the goal is met"))
     if converged is False:
         return (
             f"the Monte-Carlo LOLE did NOT converge in {samples} samples — "
@@ -290,6 +298,11 @@ def _disclosures(sections: list[dict]) -> list[str]:
             note = _mc_disclosure(section["payload"])
             if note:
                 out.append(note.capitalize() + ".")
+            # dc-expert 02: the run measured another solve than the COPT section's, or did not say which.
+            if section["payload"].get("solve_note"):
+                out.append(section["payload"]["solve_note"])
+            elif section["payload"].get("left_out"):
+                out.append(section["payload"]["left_out"]["text"])
         if section["id"] == "copt" and section["status"] == "ok":
             # Its fixed sentence above already says no storage and no limits.
             said = statement_texts(section["payload"].get("scope"), but=("no_limits", "storage"))
@@ -362,10 +375,10 @@ def _evidence_gaps(n, health: dict | None) -> list[dict]:
                 "kind": "provenance", "code": "outage_data_not_used",
                 "subject": _assets(unused),
                 "detail": (
-                    f"{'has' if unused == 1 else 'have'} a repair time or a rate basis "
-                    f"of {'its' if unused == 1 else 'their'} own but no outage rate: the "
-                    "library's values, if it has any, are used instead. To use "
-                    f"{'its' if unused == 1 else 'their'} own, enter an outage rate too."),
+                    f"{'has' if unused == 1 else 'have'} a rate basis or a repair time "
+                    f"of {'its own that is' if unused == 1 else 'their own that are'} not used. "
+                    f"To use {'it' if unused == 1 else 'them'}, enter an outage rate too, and a "
+                    "repair time above 0 h. The studies never use the repair time of a storage."),
             })
         if drifted := counts.get("drifted", 0):
             gaps.append({

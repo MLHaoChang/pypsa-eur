@@ -173,12 +173,13 @@ MILP_LABELS = {
     "invest": "Buy assets from the library (least cost, AC-checked)",
     "pcc_switchgear_by_operator": "PCC switchgear owned by the grid operator (not costed)",
     "pcc_tap_control": "PCC transformer taps held by",
+    "cable_derating": "Usable cable current, of rated",
 }
 
 
 def _milp_words(key: str, value) -> str:
     """A setting's value as the run panel shows it."""
-    if key == "margin" and isinstance(value, (int, float)):
+    if key in ("margin", "cable_derating") and isinstance(value, (int, float)):
         return f"{round(value * 100, 6):g}%"
     if key == "pf" and value is None:
         return "the grid code's widest range"
@@ -220,7 +221,7 @@ def _milp_preview(args: dict) -> list[dict]:
              "settings": settings},
             _note(name, 0, f"Settings: {_milp_settings_text(settings)}."),
             _note(name, 1, "Runs for minutes in the background from the last campus run; cancelling keeps the "
-                           "best choice found so far.")]
+                           "least-cost choice.")]
 
 
 def _milp_back(args: dict, rows: list[dict]) -> list:
