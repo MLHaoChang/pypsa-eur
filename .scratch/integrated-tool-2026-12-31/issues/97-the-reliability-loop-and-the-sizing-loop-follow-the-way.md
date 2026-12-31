@@ -28,3 +28,11 @@ The matrix rows of task 93 turn from expected failure to pass. Mutant: the loop 
 ## Not in it
 
 The search of the integrated design (task 99).
+
+## Before a staged site can be started from the app (GK A2, 31 December, on #3699)
+
+#3699 (CX-072) is groundwork: the app's own buttons start the sizing loop on a reduced year, and there a staged site is still refused. Before that refusal goes:
+
+- [ ] The column "Total cost (€ per year)" and the warning "EUR a year" say "whole plan" for a staged project (487 million EUR would read as a yearly cost).
+- [ ] The smoothing battery is bought by stage, or the result says that it isn't. Staged data centre: today one of 27 MW / 27 MWh in 2027 at the 2035 size, 15.6 million EUR over the plan; three steps of 9 MW cost about 11.8 million EUR.
+- [ ] The figures of the staged data centre before and after go to the owner.
