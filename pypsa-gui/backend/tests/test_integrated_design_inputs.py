@@ -205,6 +205,9 @@ CHANGES_NO_FIGURE = {
         "has_unsolved_hours": "refuses the study's hub cost, which a design doesn't read"
     },
     "services.study_chain": {"record": "names the run of a sizing setting"},
+    "services.validation_service": {
+        "validate_for_run": "refuses what the solve itself refuses, and gives no figure"
+    },
 }
 TEMPLATES = (
     "eh_ammonia_staged",

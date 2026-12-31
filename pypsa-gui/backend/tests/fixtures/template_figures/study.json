@@ -1,0 +1,262 @@
+{
+ "eh_ammonia_staged": {
+  "steps": {
+   "apply_pack": "run",
+   "ens_solve": "run",
+   "frontier": "skipped",
+   "mc_certify": "run",
+   "fmea_top": "skipped",
+   "redundancy": "skipped",
+   "levers": "skipped",
+   "dtc_stress": "skipped",
+   "dtc_planning": "skipped",
+   "assemble": "run"
+  },
+  "certification": "ok",
+  "goal_h_per_year": null,
+  "verdict": null,
+  "stage_verdicts": {
+   "2027": null,
+   "2030": null,
+   "2035": null
+  },
+  "draws": 32000,
+  "hours": {
+   "all": 0.4694667658730158,
+   "2027": 0.4676562499999999,
+   "2030": 0.5491294642857143,
+   "2035": 0.43017857142857147
+  },
+  "unserved_permyriad": 0.0,
+  "cost": 124500485.67881128,
+  "cost_basis": "npv_multi_period"
+ },
+ "eh_concentrator_staged": {
+  "steps": {
+   "apply_pack": "run",
+   "ens_solve": "run",
+   "frontier": "skipped",
+   "mc_certify": "run",
+   "fmea_top": "skipped",
+   "redundancy": "skipped",
+   "levers": "skipped",
+   "dtc_stress": "skipped",
+   "dtc_planning": "skipped",
+   "assemble": "run"
+  },
+  "certification": "ok",
+  "goal_h_per_year": 3.0,
+  "verdict": "fail",
+  "stage_verdicts": {
+   "2027": "fail",
+   "2030": "inconclusive",
+   "2035": "inconclusive"
+  },
+  "draws": 256000,
+  "hours": {
+   "all": 4.0818594508495165,
+   "2027": 9.4126479065534,
+   "2030": 3.0343725728155335,
+   "2035": 3.006366353155339
+  },
+  "unserved_permyriad": 0.0,
+  "cost": 185374833.05754805,
+  "cost_basis": "npv_multi_period"
+ },
+ "eh_datacenter": {
+  "steps": {
+   "apply_pack": "run",
+   "ens_solve": "run",
+   "frontier": "skipped",
+   "mc_certify": "run",
+   "fmea_top": "skipped",
+   "redundancy": "skipped",
+   "levers": "skipped",
+   "dtc_stress": "skipped",
+   "dtc_planning": "skipped",
+   "assemble": "run"
+  },
+  "certification": "ok",
+  "goal_h_per_year": 3.0,
+  "verdict": "fail",
+  "stage_verdicts": {},
+  "draws": 500,
+  "hours": {
+   "all": 19.3421682907883
+  },
+  "unserved_permyriad": 0.0,
+  "cost": 45684118.28385665,
+  "cost_basis": "single_period"
+ },
+ "eh_datacenter_staged": {
+  "steps": {
+   "apply_pack": "run",
+   "ens_solve": "run",
+   "frontier": "skipped",
+   "mc_certify": "run",
+   "fmea_top": "skipped",
+   "redundancy": "skipped",
+   "levers": "skipped",
+   "dtc_stress": "skipped",
+   "dtc_planning": "skipped",
+   "assemble": "run"
+  },
+  "certification": "ok",
+  "goal_h_per_year": 3.0,
+  "verdict": "fail",
+  "stage_verdicts": {
+   "2027": "fail",
+   "2030": "fail",
+   "2035": "fail"
+  },
+  "draws": 500,
+  "hours": {
+   "all": 18.20895816618386,
+   "2027": 18.093324479999737,
+   "2030": 18.093324479999733,
+   "2035": 18.301465115131162
+  },
+  "unserved_permyriad": 0.0,
+  "cost": 470630806.0722185,
+  "cost_basis": "npv_multi_period"
+ },
+ "eh_h2_hub": {
+  "steps": {
+   "apply_pack": "run",
+   "ens_solve": "run",
+   "frontier": "skipped",
+   "mc_certify": "run",
+   "fmea_top": "skipped",
+   "redundancy": "skipped",
+   "levers": "skipped",
+   "dtc_stress": "skipped",
+   "dtc_planning": "skipped",
+   "assemble": "run"
+  },
+  "certification": "ok",
+  "goal_h_per_year": null,
+  "verdict": null,
+  "stage_verdicts": {},
+  "draws": 64000,
+  "hours": {
+   "all": 2.2299218749999996
+  },
+  "unserved_permyriad": 0.0,
+  "cost": 6461640.152822559,
+  "cost_basis": "single_period"
+ },
+ "eh_h2_hub_staged": {
+  "steps": {
+   "apply_pack": "run",
+   "ens_solve": "run",
+   "frontier": "skipped",
+   "mc_certify": "run",
+   "fmea_top": "skipped",
+   "redundancy": "skipped",
+   "levers": "skipped",
+   "dtc_stress": "skipped",
+   "dtc_planning": "skipped",
+   "assemble": "run"
+  },
+  "certification": "ok",
+  "goal_h_per_year": null,
+  "verdict": null,
+  "stage_verdicts": {
+   "2027": null,
+   "2030": null,
+   "2035": null
+  },
+  "draws": 32000,
+  "hours": {
+   "all": 2.3431696428571427,
+   "2027": 3.320848214285714,
+   "2030": 3.1709375,
+   "2035": 1.6359821428571428
+  },
+  "unserved_permyriad": 0.0,
+  "cost": 119132694.48873007,
+  "cost_basis": "npv_multi_period"
+ },
+ "eh_ipp_hybrid": {
+  "steps": {
+   "apply_pack": "run",
+   "ens_solve": "run",
+   "frontier": "skipped",
+   "mc_certify": "skipped",
+   "fmea_top": "skipped",
+   "redundancy": "skipped",
+   "levers": "skipped",
+   "dtc_stress": "skipped",
+   "dtc_planning": "skipped",
+   "assemble": "run"
+  },
+  "certification": "not_established",
+  "goal_h_per_year": null,
+  "verdict": null,
+  "stage_verdicts": {},
+  "draws": null,
+  "hours": {
+   "all": null
+  },
+  "unserved_permyriad": null,
+  "cost": null,
+  "cost_basis": null
+ },
+ "eh_microgrid": {
+  "steps": {
+   "apply_pack": "run",
+   "ens_solve": "run",
+   "frontier": "skipped",
+   "mc_certify": "run",
+   "fmea_top": "skipped",
+   "redundancy": "skipped",
+   "levers": "skipped",
+   "dtc_stress": "skipped",
+   "dtc_planning": "skipped",
+   "assemble": "run"
+  },
+  "certification": "ok",
+  "goal_h_per_year": 3.0,
+  "verdict": "inconclusive",
+  "stage_verdicts": {},
+  "draws": 64000,
+  "hours": {
+   "all": 2.250930362678773
+  },
+  "unserved_permyriad": 0.0,
+  "cost": 3642289.086865741,
+  "cost_basis": "single_period"
+ },
+ "eh_microgrid_staged": {
+  "steps": {
+   "apply_pack": "run",
+   "ens_solve": "run",
+   "frontier": "skipped",
+   "mc_certify": "run",
+   "fmea_top": "skipped",
+   "redundancy": "skipped",
+   "levers": "skipped",
+   "dtc_stress": "skipped",
+   "dtc_planning": "skipped",
+   "assemble": "run"
+  },
+  "certification": "ok",
+  "goal_h_per_year": 3.0,
+  "verdict": "inconclusive",
+  "stage_verdicts": {
+   "2027": "inconclusive",
+   "2030": "inconclusive",
+   "2035": "inconclusive"
+  },
+  "draws": 256000,
+  "hours": {
+   "all": 1.9726254462395059,
+   "2027": 2.007583258914195,
+   "2030": 1.9664484346795128,
+   "2035": 1.9652266082170968
+  },
+  "unserved_permyriad": 0.0,
+  "cost": 38462235.9421177,
+  "cost_basis": "npv_multi_period"
+ }
+}
