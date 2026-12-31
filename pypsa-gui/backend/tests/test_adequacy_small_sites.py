@@ -204,6 +204,77 @@ def test_a_fleet_too_large_for_an_exact_table_says_how_far_off_it_can_be(monkeyp
     assert f"{rough['lole_hours'][1]:.4g} h" in out["fidelity_note"]
 
 
+def _odd_fleet(count, sizes=(1.23456, 2.34567), rates=(0.05,)):
+    return [
+        C.CoptUnit(
+            name=f"u{i}",
+            capacity_mw=sizes[i % len(sizes)],
+            q=rates[i % len(rates)],
+            basis="FOR",
+            mttr_hours=6.0,
+        )
+        for i in range(count)
+    ]
+
+
+def _exact_tables_built(monkeypatch):
+    built = []
+    real = C._exact_states
+    monkeypatch.setattr(
+        C, "_exact_states", lambda units: built.append(len(units)) or real(units)
+    )
+    return built
+
+
+def test_a_large_fleet_of_two_odd_sizes_builds_one_table_per_kind(monkeypatch):
+    """The table without a unit is that of its kind (size and outage rate), so 440 units of two sizes cost three
+    exact tables, not 441. The work is counted, not the time."""
+    units = _odd_fleet(440)
+    load = 0.8 * sum(u.capacity_mw for u in units) * np.ones(48)
+    built = _exact_tables_built(monkeypatch)
+    out = _screen(units, load)
+    assert built == [440, 439, 439]
+    assert "rough_table" not in out["metrics"]
+    states = 221 * 221
+    assert len(out["dist"].probs) == states
+    assert C._exact_work(units, states) == 3 * 440 * states <= C.MAX_WORK
+    # Units of one kind get the same row, and the two kinds differ.
+    by_kind = {}
+    for row in out["rows"]:
+        kind = C._kind(units[int(row["name"][1:])])
+        by_kind.setdefault(kind, set()).add(row["delta_eue_mwh"])
+    assert len(by_kind) == 2 and all(len(v) == 1 for v in by_kind.values())
+
+
+def test_one_table_per_kind_gives_each_unit_the_figure_of_its_own_table():
+    units = _odd_fleet(7, sizes=(1.23456, 2.34567, 1.23456), rates=(0.05, 0.1))
+    load = 0.9 * sum(u.capacity_mw for u in units) * np.ones(24)
+    rows = {r["name"]: r for r in _screen(units, load)["rows"]}
+    base = _exact(units, load)[1]
+    for u in units:
+        perfect = [replace(v, q=0.0) if v.name == u.name else v for v in units]
+        assert rows[u.name]["delta_eue_mwh"] == pytest.approx(
+            base - _exact(perfect, load)[1], abs=1e-9
+        )
+
+
+def test_too_much_work_for_exact_tables_takes_the_rough_step(monkeypatch):
+    """Many kinds of unit stay below the limit on states and still cost units x kinds x states: the limit on the
+    work sends the fleet to the step that does not fit, with its bounds."""
+    rates = tuple(0.01 + 0.001 * i for i in range(200))
+    units = _odd_fleet(200, rates=rates)
+    states = 101 * 101
+    assert states <= C.MAX_CELLS and C._exact_work(units, states) > C.MAX_WORK
+    built = _exact_tables_built(monkeypatch)
+    out = _screen(units, 0.8 * sum(u.capacity_mw for u in units) * np.ones(48))
+    assert built == [200]  # the fleet's own, to count its states; none per unit
+    rough = out["metrics"]["rough_table"]
+    assert rough["lole_hours"][0] <= rough["lole_hours"][1]
+    # With the limit at this fleet's own work the exact table is back.
+    monkeypatch.setattr(C, "MAX_WORK", C._exact_work(units, states))
+    assert "rough_table" not in _screen(units, np.ones(4))["metrics"]
+
+
 @pytest.mark.parametrize("size", [1.0, 0.01, 0.0123456])
 def test_a_load_that_a_state_meets_up_to_rounding_is_met(size):
     """On a table with steps and on one that keeps every state, as in the Monte Carlo."""

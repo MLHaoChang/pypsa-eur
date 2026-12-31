@@ -171,6 +171,9 @@ SIZE_SNAP = 1e-9
 TIE_MW = 1e-6
 #: The most states a table may have, unless steps of 1 MW already need more.
 MAX_CELLS = 50_000
+#: The most steps the exact tables of one fleet may cost (``_exact_work``); above it the table takes a step
+#: that does not fit, with its stated bounds. About two seconds of work.
+MAX_WORK = 100_000_000
 #: The steps tried, in MW: the first that every unit's size is a whole multiple of makes the table exact.
 STEPS_MW = (1.0, 0.1, 0.01, 0.001)
 
@@ -317,6 +320,19 @@ def _exact_states(units) -> CapacityDistribution | None:
     return CapacityDistribution(probs, None, levels)
 
 
+def _kind(u) -> tuple[float, float]:
+    """What a two-state unit adds to the table: its size and its outage rate. Units of one kind are
+    interchangeable there, so the table without one of them is the same for each."""
+    return round(float(u.capacity_mw), 9), float(u.q)
+
+
+def _exact_work(units, states: int) -> int:
+    """The steps the exact tables of a fleet cost: the fleet's own and one without a unit of each kind
+    (``attribute_criticality``), each of them every unit against every state. ``MAX_CELLS`` bounds the states
+    alone; a fleet of many units of many kinds stays below it and still costs units x kinds x states."""
+    return (len({_kind(u) for u in units}) + 1) * len(units) * states
+
+
 def build_copt(units: list[CoptUnit], delta_mw: float | None = None) -> CapacityDistribution:
     """Convolve two-state units into the table: on ``delta_mw`` if given, else
     exactly, on the step that fits the sizes (``grid_step_mw``) or over their
@@ -342,7 +358,7 @@ def build_copt(units: list[CoptUnit], delta_mw: float | None = None) -> Capacity
         delta_mw = grid_step_mw(units)
     if delta_mw is None:
         exact = _exact_states(units)
-        if exact is not None:
+        if exact is not None and _exact_work(units, len(exact.probs)) <= MAX_WORK:
             return exact
         delta_mw = min(1.0, sum(u.capacity_mw for u in units) / MAX_CELLS)
     total_k = 1 + sum(int(math.ceil(u.capacity_mw / delta_mw)) + 1 for u in units)
@@ -1233,6 +1249,9 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
     base_eue = _eue_binned(dist, cells) if binned else _eue(dist, r)
     rows: list[dict] = []
     todo: list[tuple[CoptUnit, float, str | None]] = []
+    # The table without a unit, and the unserved energy it gives, are those of the unit's kind: built once
+    # per kind, not once per unit (441 tables for 440 units of two sizes otherwise).
+    without_kind: dict[tuple[float, float], float] = {}
     for u in units:
         # Phase 12e: the rebuild, always. `deconvolve` is a Python loop over
         # the table while `build_copt` is n−1 vectorised convolutions, so on
@@ -1247,15 +1266,17 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
         # tests/test_adequacy_copt_cost.py), where the deconvolved table
         # carries 7.2e-4 of surplus mass. `deconvolve` stays for its
         # round-trip test; the attribution no longer calls it.
-        others = [v for v in units if v.name != u.name]
-        # exact stays exact: the others alone may fit a step that ``u`` does not
-        without = _exact_states(others) if exact is not None else build_copt(others, delta_mw=dist.delta_mw)
-        perfect = _shift_deterministic(without, u.capacity_mw)
         # A table unit at q = 0 has no outages to price either — say why
         # (M5: the flagged static-fold case carried no note).
         note = deterministic_row_note(u) if rate_is_zero(u) else None
-        todo.append((u, _eue_binned(_on_states_of(perfect, dist), cells) if binned
-                     else _eue(perfect, r), note))
+        if _kind(u) not in without_kind:
+            others = [v for v in units if v.name != u.name]
+            # exact stays exact: the others alone may fit a step that ``u`` does not
+            without = _exact_states(others) if exact is not None else build_copt(others, delta_mw=dist.delta_mw)
+            perfect = _shift_deterministic(without, u.capacity_mw)
+            without_kind[_kind(u)] = (_eue_binned(_on_states_of(perfect, dist), cells) if binned
+                                      else _eue(perfect, r))
+        todo.append((u, without_kind[_kind(u)], note))
     for i, u in enumerate(mixed):
         # A mixed unit's counterfactual FIXES its state up, which changes the
         # cells — so it needs its own binning pass (k of them, not n).
