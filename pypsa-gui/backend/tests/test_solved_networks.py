@@ -115,13 +115,14 @@ def test_without_a_project_folder_nothing_is_kept(solve):
     assert not B._STORE._kept
 
 
-def test_the_columns_that_no_solve_reads_are_those_of_today(solve):
-    solve(_site(inv_power_fom_share=0.42, eh_note="then"))
-    got, ran = solve(_site(eh_note="now"))
+def test_an_upkeep_share_that_is_gone_today_is_gone_from_the_stored_site(solve):
+    n = _site()
+    n.generators["inv_power_fom_share"] = [0.42, float("nan")]
+    solve(n)
+    got, ran = solve(_site())
     assert not ran
     table = got.network.generators
     assert "inv_power_fom_share" not in table.columns
-    assert set(table["eh_note"]) == {"now"}
     # What the solve wrote stays.
     assert set(table["solver_note"]) == {"written by the solve"}
     assert (got.network.generators_t.p == 1.0).all().all()
@@ -199,3 +200,57 @@ def test_a_yearly_cost_counts_only_where_the_solve_chooses_the_size(
         return S.key(n, SolverConfig(), tmp_path)
 
     assert (key(0.1) != key(0.2)) == sized
+
+
+def test_a_solves_own_values_stay_and_a_cost_is_always_todays():
+    store, n = S.Store(most=1), _site()
+    n.generators["solver_note"] = "before"
+    was = store.before(n)
+    n.generators["solver_note"] = "after"
+    n.generators["capital_cost"] = 7.0
+    store.put("at", n, was)
+    today = _site()
+    today.generators["solver_note"] = "before"
+    today.generators["capital_cost"] = 3.0
+    got, _ = store.get("at", today)
+    assert set(got.generators["solver_note"]) == {"after"}
+    assert set(got.generators["capital_cost"]) == {3.0}
+
+
+@pytest.mark.parametrize(
+    "table, column",
+    [
+        ("generators", "curtailment_cost"),
+        ("loads", "criticality_tier"),
+        ("buses", "country"),
+    ],
+)
+def test_a_column_of_the_apps_own_solves_again(tmp_path, table, column):
+    n = _site()
+    before = S.key(n, SolverConfig(), tmp_path)
+    getattr(n, table)[column] = 50.0
+    assert S.key(n, SolverConfig(), tmp_path) != before
+
+
+def test_the_cost_of_a_fixed_size_with_limits_per_period_solves_again(tmp_path):
+    def key(cost, limited):
+        n = _site()
+        n.add("StorageUnit", "bess", bus="b", p_nom=1.0, capital_cost=cost)
+        if limited:
+            n.meta["vintage_bounds"] = {
+                "StorageUnit": {"bess": {"2030": {"p_nom_max": 4.0}}}
+            }
+        return S.key(n, SolverConfig(), tmp_path)
+
+    assert key(1.0, True) != key(2.0, True)
+    assert key(1.0, False) == key(2.0, False)
+
+
+def test_the_rule_that_prices_worn_cells_solves_again_and_another_rate_does_not(
+    tmp_path,
+):
+    def key(**finance):
+        return S.key(_site(), SolverConfig(finance=finance), tmp_path)
+
+    assert key(replacement_rule="part_lifetimes") != key(replacement_rule="fixed")
+    assert key(wacc=0.07) == key(wacc=0.1)
