@@ -86,7 +86,7 @@ In work: 0. Waiting in the queue: 37.
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 29.
+In work: 0. Waiting in the queue: 31.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -119,6 +119,8 @@ In work: 0. Waiting in the queue: 29.
 | CX-108-r1 | The same value in Europe, the UK, the US and Canada | 77 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-109-r1 | Read a price path by year and by period | 77 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-110-r1 | What one assistant request carries, and what a smaller tool list would save | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-106-r1 | The library's shelves over HTTP, with what fits a project | 78 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-111-r1 | Reports page 2: read a report and compare its versions | 58 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1700,3 +1702,37 @@ In work: 0. Waiting in the queue: 29.
 - **Depends on:** nothing
 - **Tests and mutants:** the points above. Faults: "new tool put first", "one dropped per call", "extra request not counted".
 - **Reviewers outside Codex:** GK app, second pass.
+
+### CX-106-r1: The library's shelves over HTTP, with what fits a project
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer is complete
+- **Accepted when:**
+  - The JSON has the names in the page's `api.ts`, plus the page fields; tuples become lists, no NaN.
+  - A foreign project and a missing one give the same 404; another organisation's own entries never appear, in no route.
+  - No route writes: project, undo and database are the same before and after.
+  - Shelves and search give the same entry for the same id.
+- **Allowed files:** `pypsa-gui/backend/routers/library_shelves.py`, `pypsa-gui/backend/services/library/project_fit.py`, `pypsa-gui/backend/tests/test_library_shelves_routes.py`, `pypsa-gui/backend/tests/test_library_project_fit.py`, `doc/release-notes.d/codex-cx-106-library-shelves-routes.md`
+- **Not allowed:** everything else; shared files stay closed.
+- **Branch and base:** `codex/cx-106-library-shelves-routes` from `d39278f2ac2d2a904e8fe46764f987713684593e`
+- **Depends on:** nothing
+- **Tests and mutants:** an own small FastAPI app with this router, two organisations; the table above. Faults: "all wanted voltages needed", "foreign organisation read", "unknown shown as yes", "`org_id` in the request is obeyed", "the 404 differs between foreign and missing".
+- **Reviewers outside Codex:** Security, GK app, second pass.
+
+### CX-111-r1: Reports page 2: read a report and compare its versions
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer is complete
+- **Accepted when:**
+  - No HTML in a report is run or shown as HTML; pictures in the text of a section are never loaded; no outside address is ever a link.
+  - Text, tables and numbers are the server's, unchanged; nothing is rounded.
+  - A quick change of version never shows the older answer under the newer number.
+  - One h1; the contents list and the marked numbers work by keyboard.
+  - One click on download starts one download.
+  - View only: everything here works; there is no writing control on this page for anybody.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/project/reports/view/**`, `pypsa-gui/frontend/src/pages/project/reports/versions/**`, `pypsa-gui/frontend/src/texts/pages/reportView.ts`, `doc/release-notes.d/codex-cx-111-report-view.md`
+- **Not allowed:** everything else; shared files stay closed.
+- **Branch and base:** `codex/cx-111-report-view` from `f51ca6f4d0e30d1d234aa35d41c232cdfcabe658`
+- **Depends on:** nothing
+- **Tests and mutants:** the points above, each block type. Faults: "unverified not marked", "not established left out", "late answer of another version shown", "an outside address (also `javascript:`) is a link", "outside picture is loaded", "id `constructor` breaks the page", "missing audit reads as clean".
+- **Reviewers outside Codex:** Security (text of a model and of Word files), GK app, second pass, UX.
