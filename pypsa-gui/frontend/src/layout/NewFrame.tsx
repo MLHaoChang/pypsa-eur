@@ -77,7 +77,7 @@ function useSteps() {
  * autosave and the dialogs for a new project and for import and export. Without
  * an open project there are no steps, as on the start page and the project list.
  */
-export function NewFrame({ header, statusBar, assistant, children }: { header: ReactNode; statusBar: ReactNode; assistant: ReactNode; children: ReactNode }) {
+export function NewFrame({ header, bands, statusBar, assistant, children }: { header: ReactNode; bands: ReactNode; statusBar: ReactNode; assistant: ReactNode; children: ReactNode }) {
   const mode = useUIStore(s => s.uiMode)
   const { list, folded } = useSteps()
   const project = useUIStore(s => s.currentProject)
@@ -88,6 +88,7 @@ export function NewFrame({ header, statusBar, assistant, children }: { header: R
   return (
     <Frame
       assistant={assistant}
+      bands={bands}
       fill
       header={header}
       mode={mode}

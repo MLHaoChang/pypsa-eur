@@ -48,6 +48,8 @@ export interface Option<Id extends string = string> {
   label: string
   /** Second, smaller text: "78 MW" under a year or beside a tab. */
   detail?: string
+  /** What it does, in one sentence: shown on hover and read out, not in view. */
+  about?: string
   disabled?: DisabledReason
 }
 
@@ -98,6 +100,8 @@ export interface SwitchProps<Id extends string = string> {
   options: readonly Option<Id>[]
   value: Id
   onChange: (id: Id) => void
+  /** The one in use was picked again. */
+  onAgain?: () => void
   disabled?: DisabledReason
 }
 
@@ -693,7 +697,8 @@ export interface StepState {
 // ── frame/*.tsx ─────────────────────────────────────────────────────────────
 
 export interface OpenProject {
-  id: string
+  /** Null: a network that was never saved under a name. */
+  id: string | null
   name: string
   /** The scenario in view; null on a project without one. */
   scenario: { id: string; name: string } | null
@@ -734,32 +739,38 @@ export interface StepListProps {
 export interface HeaderProps {
   /** Null on the start page and the project list: the header then shows the logo only. */
   project: OpenProject | null
+  /** The logo: the project list. */
+  onHome: () => void
+  /** The name of the project with its scenario: one button. */
   onOpenProject: () => void
-  onOpenScenarios: () => void
   /** A `SavedState`. */
   saved: ReactNode
   onLibrary: () => void
-  onSettings: () => void
+  /** Absent when this person has no settings to open. */
+  onSettings?: () => void
   /** Null while the assistant is open: its button is then absent. */
   assistant: Action | null
   mode: Mode
   onMode: (mode: Mode) => void
+  /** The mode in use was clicked: it is now the person's own choice. */
+  onModeAgain?: () => void
 }
 
 export type SaveState =
-  | { state: 'saved'; at?: string }
+  | { state: 'saved' }
   | { state: 'unsaved' }
   | { state: 'saving' }
   /** `sentence` is the server's own. The work is still unsaved. */
   | { state: 'refused'; sentence: string }
   /** No answer came. `again`: the autosave will try again. */
   | { state: 'interrupted'; again: boolean }
-  /** The server does not answer whether there is unsaved work. */
+  /** The server does not say whether there is unsaved work, or speaks of another project. */
   | { state: 'unknown' }
   | { state: 'viewOnly' }
 
 export interface SavedStateProps {
-  save: SaveState
+  /** Null = nothing to say yet. The part stays, so that a fault that comes later is read out. */
+  save: SaveState | null
   /** Opens the versions. */
   onOpenVersions: () => void
   /** Present while there is something to save. */
@@ -811,6 +822,8 @@ export interface EditLockProps {
   /** From `utils/lockState.ts`; 'writable' shows nothing. */
   reason: ReadOnlyReason
   holder: string | null
+  /** Who can give a viewer the right to edit. */
+  owner: string | null
   onAskPermission?: () => void
 }
 
@@ -820,6 +833,13 @@ export interface OtherProjectProps {
   server: string
   onReload: () => void
   onSwitch: () => void
+  /** One of the two is under way: neither can be used. */
+  busy: boolean
+  /** Why the last try failed. */
+  reloadFault?: string | null
+  switchFault?: string | null
+  /** Stops the study that holds up the switch, then switches. */
+  abortAndSwitch?: Action
 }
 
 export interface SearchHit {

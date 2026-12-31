@@ -8,6 +8,7 @@ import Sidebar from './layout/Sidebar'
 import PropertiesPanel from './layout/PropertiesPanel'
 import { newFrame } from './frame/frameSwitch'
 import { NewFrame } from './layout/NewFrame'
+import { OpenEditLock, OpenOtherProject } from './layout/NewHeader'
 import RecipeCard from './layout/properties/RecipeCard'
 import { RECIPE_FIELD } from './pages/hubDesign/holdWords'
 import { SCENARIO_BUNDLE_FIELD } from './pages/scenarioBundle/bundleField'
@@ -700,6 +701,18 @@ export default function App() {
         <ProjectTabs />
     </>
   )
+  // In the new frame the header stands on top and what it says about the project under it.
+  const newHeader = (
+    <>
+      <AppHeader inNewFrame />
+      <ProjectTabs />
+      <OpenOtherProject />
+      <CrashRecoveryBanner />
+      <RunStrip />
+      <RunNotices />
+      <ProjectOpeningBanner />
+    </>
+  )
   const page = (
     <>
             {!activeSlidePanel && <h1 className="sr-only text-h2">{canvasView === 'site' ? '3D site' : canvasView === 'blank' ? 'Network canvas' : 'Map'}</h1>}
@@ -849,7 +862,7 @@ export default function App() {
       <AuthMismatchGate>
         <AppErrorBoundary>
           <ProjectMismatchWatcher isStudy={tabIsStudy} />
-          <NewFrame assistant={<AssistantDock />} header={header} statusBar={<StatusBar />}>
+          <NewFrame assistant={<AssistantDock />} bands={<OpenEditLock />} header={newHeader} statusBar={<StatusBar />}>
             {page}
             {properties}
             <GuideDrawer />

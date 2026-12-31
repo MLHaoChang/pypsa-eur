@@ -12,13 +12,13 @@ import { useSaveActivity, type SaveRefusal } from '../utils/saveProject'
 import { saveStateOf, useSave, type SaveFacts } from './useSave'
 
 const facts = (over: Partial<SaveFacts> = {}): SaveFacts => ({
-  project: 'demo', readOnly: 'writable', otherProject: false, unsaved: false, saving: false, refusal: null, autosave: true, savedAt: 'T', ...over,
+  project: 'demo', readOnly: 'writable', otherProject: false, unsaved: false, saving: false, refusal: null, autosave: true, ...over,
 })
 const LOCKED: SaveRefusal = { kind: 'refused', sentence: 'Ada is editing.' }
 
 describe('saveStateOf', () => {
   it.each<[string, Partial<SaveFacts>, unknown]>([
-    ['saved, and when', {}, { state: 'saved', at: 'T' }],
+    ['saved', {}, { state: 'saved' }],
     ['unsaved', { unsaved: true }, { state: 'unsaved' }],
     ['saving', { unsaved: true, saving: true, refusal: LOCKED }, { state: 'saving' }],
     ['a refusal in the words of the server', { unsaved: true, refusal: LOCKED }, { state: 'refused', sentence: 'Ada is editing.' }],
@@ -28,7 +28,7 @@ describe('saveStateOf', () => {
     ['no answer to a save, without autosave', { unsaved: null, autosave: false, refusal: { kind: 'interrupted', sentence: '' } }, { state: 'interrupted', again: false }],
     ['no promise to try again while the autosave waits for a calculation', { unsaved: true, readOnly: 'solving', refusal: { kind: 'interrupted', sentence: '' } }, { state: 'interrupted', again: false }],
     ['unknown while the server has another project open', { otherProject: true }, { state: 'unknown' }],
-    ['saved again once the work of a refused save is gone', { refusal: LOCKED }, { state: 'saved', at: 'T' }],
+    ['saved again once the work of a refused save is gone', { refusal: LOCKED }, { state: 'saved' }],
     ['unknown, never saved, when the question failed', { unsaved: null }, { state: 'unknown' }],
     ['nothing before the first answer', { unsaved: undefined }, null],
     ['nothing for an unnamed network without edits', { project: null }, null],
