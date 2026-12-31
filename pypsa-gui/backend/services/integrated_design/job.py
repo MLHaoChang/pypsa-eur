@@ -63,7 +63,12 @@ DAMAGED = (
 
 
 class Refused(Exception):
-    """The run cannot go on, for a reason in the user's words."""
+    """The run cannot go on, for a reason in the user's words. ``input``: what is missing or wrong, in a few words, and
+    ``place`` where in the app it is put right (``words.PLACES``), both for the check before a start."""
+
+    def __init__(self, why: str, input: str = "The project", place: str | None = None):
+        super().__init__(why)
+        self.input, self.place = input, place
 
 
 @dataclass(frozen=True)
@@ -138,7 +143,9 @@ def refuse(goal: C.Goal) -> None:
     """The goals no engine can fill yet, by name, before a run is queued."""
     if goal.minimise == C.LIFETIME_COST:
         raise Refused(
-            "The design cannot look for the lowest lifetime cost yet. Choose the lowest upfront cost."
+            "The design cannot look for the lowest lifetime cost yet. Choose the lowest upfront cost.",
+            "Goal",
+            "goal",
         )
 
 
@@ -166,8 +173,7 @@ def execute(
         _forget(project_dir)
         run.begin(R.DESIGN.stages[0])
         with tempfile.TemporaryDirectory(prefix="pypsa-design-") as into:
-            taken = inputs.take(open_project(), project_dir, pathlib.Path(into))
-            _campus_file(project_dir, pathlib.Path(into))
+            taken = take(open_project(), project_dir, pathlib.Path(into))
             goal = goal_of(taken, pathlib.Path(into))
             refuse(goal)
             limits = _limits(project_dir)
@@ -191,6 +197,13 @@ def execute(
         return _end(run, project_dir, FAILED, CRASHED)
     finally:
         limit.cancel()
+
+
+def take(ctx, project_dir, into: pathlib.Path) -> inputs.Taken:
+    """What a run reads, with its own copies of the project's files in ``into``."""
+    taken = inputs.take(ctx, project_dir, into)
+    _campus_file(project_dir, into)
+    return taken
 
 
 def _campus_file(project_dir, into: pathlib.Path) -> None:

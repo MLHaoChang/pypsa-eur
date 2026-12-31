@@ -826,7 +826,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                 f"{len(bad_rates)} storage unit(s): {', '.join(bad_rates[:10])}"
                 f"{' …' if len(bad_rates) > 10 else ''}. An outage rate is a "
                 "probability-like unavailability; fix the value (or clear it "
-                "so the per-carrier default applies).")
+                "so the per-carrier default applies).", bad=bad_rates)
 
     for note in notes:
         logger.warning("adequacy storage: %s", note)
