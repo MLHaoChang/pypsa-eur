@@ -673,15 +673,28 @@ def set_root_members(
     project: Project,
     user_ids: list[uuid.UUID],
     roles: dict[uuid.UUID, str] | None = None,
+    read_roles: dict[uuid.UUID, str] | None = None,
 ) -> list[dict[str, str | bool | None]]:
-    """Replace the root's member set; `roles` names a role per user.
+    """Replace editable root assignments if the caller's snapshot still matches.
 
-    A new member with no entry becomes an editor; an existing member with no
-    entry keeps the stored role. Nobody changes their own role
-    (project-viewer-role 01, GK B R5).
+    Fixed roles are display values. Their underlying assignments stay untouched.
+    A missing role preserves an existing assignment and defaults to editor for a new one.
     """
+    from sqlalchemy.orm import load_only
+
+    from db.models import OrgMembership
+
     roles = roles or {}
-    root = project_acl.resolve_tree_root(db, project)
+    root_id = project_acl.resolve_tree_root(db, project).id
+    # Serialize saves across the whole tree on PostgreSQL. SQLite omits FOR UPDATE.
+    root = db.scalar(
+        select(Project)
+        .where(Project.id == root_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if root is None:
+        raise HTTPException(status_code=404, detail="Project not found")
 
     desired: set[uuid.UUID] = set(user_ids)
     stray = set(roles) - desired
@@ -690,28 +703,61 @@ def set_root_members(
             status_code=400,
             detail="roles names a user who is not in user_ids",
         )
-    for member_id in desired:
-        membership = get_user_membership(db, member_id)
-        if membership is None or membership.org_id != root.org_id:
-            raise HTTPException(
-                status_code=400,
-                detail=f"User {member_id} is not a member of this organization",
-            )
+    for mapping in (roles, read_roles or {}):
+        if any(role not in ("editor", "viewer") for role in mapping.values()):
+            raise HTTPException(status_code=400, detail="A member must be an editor or a viewer")
 
     existing = {
         pm.user_id: pm
         for pm in db.scalars(
-            select(ProjectMembership).where(ProjectMembership.project_id == root.id)
-        ).all()
+            select(ProjectMembership)
+            .where(ProjectMembership.project_id == root.id)
+            .execution_options(populate_existing=True)
+        )
     }
+    # Refresh users and their organization roles together, including identities
+    # only in the snapshot. A former admin can now have an editable assignment.
+    involved = desired | set(existing) | set(read_roles or {})
+    people = db.execute(
+        select(User, OrgMembership)
+        .outerjoin(OrgMembership, OrgMembership.user_id == User.id)
+        .where(User.id.in_(involved))
+        .options(load_only(User.id))
+        .execution_options(populate_existing=True)
+    ).all()
+    in_org = {user.id for user, org in people if org is not None and org.org_id == root.org_id}
+    outside = desired - in_org
+    if outside:
+        raise HTTPException(
+            status_code=400,
+            detail=f"User {next(iter(outside))} is not a member of this organization",
+        )
 
+    fixed = {user.id for user, _ in people if project_acl.role_is_fixed(db, user, root)}
     own = roles.get(actor.id)
     if own is not None:
-        current = _stored_role(existing[actor.id]) if actor.id in existing else "editor"
+        current = "editor"
+        if actor.id in existing and actor.id not in fixed:
+            current = _stored_role(existing[actor.id])
         if own != current:
             raise HTTPException(status_code=400, detail="You cannot change your own role")
+    if any(roles[uid] != "editor" for uid in fixed & roles.keys()):
+        raise HTTPException(
+            status_code=400,
+            detail="This person's role is fixed because they manage the workspace or created the project.",
+        )
 
-    for member_id in desired - set(existing):
+    if read_roles is not None:
+        stored = {uid: _stored_role(row) for uid, row in existing.items() if uid not in fixed}
+        snapshot = {uid: role for uid, role in read_roles.items() if uid not in fixed}
+        if snapshot != stored:
+            raise HTTPException(409, {
+                "error_kind": "members_changed",
+                "message": "Someone else changed the people of this project. Here is the new list.",
+                "members": list_root_members(db, root),
+            })
+
+    for member_id in desired - set(existing) - fixed:
         db.add(
             ProjectMembership(
                 project_id=root.id,
@@ -722,10 +768,10 @@ def set_root_members(
                 role=roles.get(member_id, "editor"),
             )
         )
-    for member_id in desired & set(existing):
+    for member_id in (desired & set(existing)) - fixed:
         if member_id in roles:
             existing[member_id].role = roles[member_id]
-    for member_id in set(existing) - desired:
+    for member_id in set(existing) - desired - fixed:
         db.delete(existing[member_id])
 
     db.commit()
