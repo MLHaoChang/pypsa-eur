@@ -286,7 +286,7 @@ gk_gated() { if [[ -n ${PREMERGE_GK_RE:-} ]]; then grep -E "$PREMERGE_GK_RE" || 
 need_rows=
 # ONE-READER-1: the merged tree and base are searched for a user of a new part, and
 # PREMERGE_TREE, the batch a member is checked for. More trees can only ask for more.
-trees=("${merged:-$head}" "$master" ${PREMERGE_TREE:-})
+trees=("${merged:-$head}" "$base_sha" ${PREMERGE_TREE:-})
 if ((batches_only)) && [[ $kind != batch ]] && ! need_rows=$(python3 -I "$script_dir/gate_files.py" "${own[@]}" "${trees[@]}"); then
   echo "required reviews: not read"
   fail=1

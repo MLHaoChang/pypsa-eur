@@ -39,7 +39,31 @@ def commit(repo, files, msg):
 
 @pytest.fixture
 def repos(tmp_path):
-    """A remote with master and a PR branch forked from it, plus a clone."""
+    """
+    A remote with master and a PR branch forked from it, plus a clone.
+
+    Master loads every module of the app's folders, so a new file there counts as used
+    (ONE-READER-1); ``bare_repos`` is the same without that.
+    """
+    return make_repos(tmp_path, LOADS_EVERYTHING)
+
+
+@pytest.fixture
+def bare_repos(tmp_path):
+    return make_repos(tmp_path, {})
+
+
+LOADS_EVERYTHING = {
+    f"{folder}/loads_all.{ext}": text
+    for folder, ext, text in [
+        ("gridspine", "py", "pkgutil.walk_packages(path)\n"),
+        ("pypsa-gui/backend/services", "py", "pkgutil.walk_packages(path)\n"),
+        ("pypsa-gui/frontend/src", "ts", "import.meta.glob('./**/*.ts')\n"),
+    ]
+}
+
+
+def make_repos(tmp_path, seed):
     remote = tmp_path / "remote"
     remote.mkdir()
     git(remote, "init", "-q", "-b", "master")
@@ -47,7 +71,7 @@ def repos(tmp_path):
     git(remote, "config", "user.name", "t")
     commit(
         remote,
-        {"a.py": "a\n", "b.py": "b\n", "docs/superpowers/OPEN-ITEMS.md": "x\n"},
+        {"a.py": "a\n", "b.py": "b\n", "docs/superpowers/OPEN-ITEMS.md": "x\n", **seed},
         "init",
     )
     git(remote, "branch", "pr")
@@ -2393,7 +2417,10 @@ SERVICES = "pypsa-gui/backend/services"
             True,
         ),
         (
-            {f"{SERVICES}/fresh.py": "x = 1\n", f"{SERVICES}/two.py": "from . import fresh\n"},
+            {
+                f"{SERVICES}/fresh.py": "x = 1\n",
+                f"{SERVICES}/two.py": "from . import fresh\n",
+            },
             {},
             True,  # named by a file of the same change
         ),
@@ -2402,9 +2429,21 @@ SERVICES = "pypsa-gui/backend/services"
         ({"pypsa-gui/backend/routers/fresh.py": "x = 1\n"}, {}, False),
         ({f"{SERVICES}/fresh.json": "{}\n"}, {}, False),
         ({f"{SERVICES}/fresh.py": "import subprocess\n"}, {}, False),
-        ({f"{SERVICES}/fresh.py": "x = 1\n", "scripts/coord/x.py": "x = 1\n"}, {}, False),
-        ({f"{SERVICES}/fresh.py": "x = 1\n"}, {"u.py": "from services import fresh\n"}, False),
-        ({f"{SERVICES}/fresh.py": "x = 1\n"}, {"u.py": "from .fresh import x\n"}, False),
+        (
+            {f"{SERVICES}/fresh.py": "x = 1\n", "scripts/coord/x.py": "x = 1\n"},
+            {},
+            False,
+        ),
+        (
+            {f"{SERVICES}/fresh.py": "x = 1\n"},
+            {"u.py": "from services import fresh\n"},
+            False,
+        ),
+        (
+            {f"{SERVICES}/fresh.py": "x = 1\n"},
+            {"u.py": "from .fresh import x\n"},
+            False,
+        ),
         (
             {f"{SERVICES}/fresh.py": "x = 1\n"},
             {"u.py": 'importlib.import_module("services.fresh")\n'},
@@ -2423,8 +2462,10 @@ SERVICES = "pypsa-gui/backend/services"
         ),
     ],
 )
-def test_one_reader_for_a_new_part_that_nothing_uses(repos, files, on_master, unread):
-    remote, clone = repos
+def test_one_reader_for_a_new_part_that_nothing_uses(
+    bare_repos, files, on_master, unread
+):
+    remote, clone = bare_repos
     if on_master:
         commit(remote, on_master, "there before")
     publish_pr(remote, files)
@@ -2433,8 +2474,8 @@ def test_one_reader_for_a_new_part_that_nothing_uses(repos, files, on_master, un
     assert ("new part that nothing uses (ONE-READER-1)" in res.stdout) is unread
 
 
-def test_a_batch_that_uses_the_new_part_asks_the_second_reader(repos):
-    remote, clone = repos
+def test_a_batch_that_uses_the_new_part_asks_the_second_reader(bare_repos):
+    remote, clone = bare_repos
     publish_pr(remote, {f"{SERVICES}/fresh.py": "x = 1\n"})
     git(remote, "checkout", "-q", "-b", "claude/batch-x", "master")
     batch = commit(remote, {"u.py": "from services import fresh\n"}, "connects")
@@ -2444,8 +2485,8 @@ def test_a_batch_that_uses_the_new_part_asks_the_second_reader(repos):
     assert "SECOND PASS OK missing" in res.stdout, res.stdout
 
 
-def test_a_second_pass_not_ok_still_blocks_a_new_part(repos):
-    remote, clone = repos
+def test_a_second_pass_not_ok_still_blocks_a_new_part(bare_repos):
+    remote, clone = bare_repos
     head = publish_pr(remote, {f"{SERVICES}/fresh.py": "x = 1\n"})
     notes = [f"GK OK @{head}: checked", f"SECOND PASS NOT OK @{head}: no"]
     res = run(clone, comments=notes, PREMERGE_WAIVE="")

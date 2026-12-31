@@ -94,12 +94,10 @@ NPM_LOCK = "package-lock.json"
 PLAIN = ("000000", "100644")  # git's modes of an absent and of an ordinary file
 # ONE-READER-1: where a new module can be read by one reader, and as what kind of file.
 UNREAD_FOLDERS = re.compile(
-    rf"(pypsa-gui/backend/services|gridspine)/.+\.py|pypsa-gui/frontend/src/.+\.tsx?"
+    r"(pypsa-gui/backend/services|gridspine)/.+\.py|pypsa-gui/frontend/src/.+\.tsx?"
 )
 # Words of a line that loads whatever files a folder holds.
-DISCOVERS = (
-    r"iter_modules|walk_packages|import\.meta\.glob|glob\([^)]*\.(py|tsx?)\b"
-)
+DISCOVERS = r"iter_modules|walk_packages|import\.meta\.glob|glob\([^)]*\.(py|tsx?)\b"
 ROOTS = ("pypsa-gui/backend/services", "gridspine", "pypsa-gui/frontend/src")
 # A line that lists the files of one of those folders.
 LISTS_ROOT = r"\b(services|gridspine|src)(\.__path__|[\"')]*\.r?glob\()"
@@ -301,7 +299,9 @@ def unread_parts(old, new, trees=()):
         for entry, name in zip(fields[:-1:2], fields[1::2], strict=True)
     }
     odd = changes(old, new)
-    parts = [name for name in status if is_code(name) or odd[name] and not is_test(name)]
+    parts = [
+        name for name in status if is_code(name) or odd[name] and not is_test(name)
+    ]
     if not parts or gate_files(old, new) or boundary.asks(old, new, asks_security):
         return []
     for name in parts:
@@ -321,9 +321,7 @@ def unread_parts(old, new, trees=()):
             else:
                 # The folder as a package or a path of its own, and a module path built under it.
                 own = re.escape(folder.name)
-                package = (
-                    rf"""["']([A-Za-z_]+[./])?{own}(/\*)?["']|{own}\.__path__"""
-                )
+                package = rf"""["']([A-Za-z_]+[./])?{own}(/\*)?["']|{own}\.__path__"""
                 built = rf"""(^|["'./]){own}[./](\{{|%|\$\{{|["'] *\+)"""
                 near = found & set(map(PurePosixPath, naming(tree, package, "-E")))
                 near |= set(map(PurePosixPath, naming(tree, built, "-E")))
@@ -332,8 +330,12 @@ def unread_parts(old, new, trees=()):
                     for f in found
                     if f.parent in path.parents and str(f.parent).startswith(ROOTS)
                 }
-            # Only the app's own code loads a part; a coordination script lists no app folder.
-            near = {f for f in near if f.parts[0] in ("pypsa-gui", "gridspine")}
+            # The coordination scripts and their template name the folders and load no part.
+            near = {
+                f
+                for f in near
+                if not str(f).startswith(("scripts/coord/", "templates/"))
+            }
             for user in users | {str(f) for f in near}:
                 if user.startswith(".scratch/") or user in status:
                     continue
