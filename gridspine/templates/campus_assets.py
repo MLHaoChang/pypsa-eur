@@ -84,6 +84,8 @@ _FIELDS = {
     "statcoms": ("vn_kv", "q_mvar", "losses_percent"),
     "switchgear": ("vn_kv", "ik_rated_ka", "ip_rated_ka"),
 }
+#: Display metadata for the stored peak rating in the equipment catalogue.
+LIBRARY_FIELD_LABELS = {"ip_rated_ka": ("Peak current", "kA")}
 #: Every field an entry of each kind carries. A cable is priced per km.
 REQUIRED = {k: (*f, *(("capex_eur_per_km", *_COST[1:]) if k == "cables" else _COST)) for k, f in _FIELDS.items()}
 KINDS = tuple(_FIELDS)
