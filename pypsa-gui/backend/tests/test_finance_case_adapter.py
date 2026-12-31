@@ -704,6 +704,19 @@ def test_the_load_behind_the_largest_losses_is_shed_first(reset_backend):
     assert _flag_num(case.flags, "counterfactual_includes_losses:2030:") == pytest.approx(0.5 * 8760, rel=1e-6)
 
 
+@pytest.mark.live_solve
+def test_a_site_whose_whole_load_is_shed_names_no_losses(reset_backend):
+    """An island: its lossy connection is closed, so nothing passes it and nothing is lost."""
+    n = _lossy_f6(0.98)
+    n.links.loc["import", "p_max_pu"] = 0.0
+    n.generators.loc["pv", "p_nom"] = 5.0
+    n.generators_t.p_max_pu["pv"] = 1.0
+    n, cfg = _solve(n, _f6_com(), voll=1000.0)
+    case = _case(n, cfg, _fin(cod_by_asset={"pv": COD}), lost_load={"lost_load_t": pd.DataFrame()})
+    assert _flag_num(case.flags, "counterfactual_shed_at_voll:") == pytest.approx(26 * 365, abs=0.01)
+    assert not any(f.startswith("counterfactual_includes_losses") for f in case.flags)
+
+
 def test_the_shed_goes_on_to_the_next_load_and_follows_the_hour():
     from services.results.finance_case import _shed_most_lossy_first
 
@@ -800,6 +813,24 @@ def test_losses_that_depend_on_the_flow_refuse_the_case(reset_backend, change):
         com.update(group_contract="hub", group_members=["import", "import2"], group_cap_mw=60.0)
     n, cfg = _solve(n, com)
     assert _refused(n, cfg, _fin(cod_by_asset={"pv": COD})).code == "counterfactual_not_established:lossy_poc"
+
+
+def test_a_load_behind_two_ways_of_other_losses_is_refused_too():
+    """The two ways meet one bus before the load: what arrives there is as unknown as at the bus itself. Behind a
+    loss-free way of its own it is known again."""
+    from services.commercial import lp_bindings as lp
+    from services.results.finance_case import FinanceRefused, _efficiency_from_meter
+
+    n = _lossy_f6()
+    for b in ("m", "hall"):
+        n.add("Bus", b, carrier="AC")
+    n.add("Link", ["w1", "w2"], bus0="site", bus1="m", p_nom=5.0, efficiency=[0.9, 0.8])
+    n.add("Link", "feeder", bus0="m", bus1="hall", p_nom=5.0, efficiency=1.0)
+    parsed = lp._parse(_f6_com())
+    with pytest.raises(FinanceRefused, match="'hall' depends on the way"):
+        _efficiency_from_meter(n, parsed, set(), {"hall"})
+    n.add("Link", "clean", bus0="site", bus1="hall", p_nom=5.0, efficiency=1.0)
+    assert _efficiency_from_meter(n, parsed, set(), {"hall"}) == {}
 
 
 @pytest.mark.live_solve

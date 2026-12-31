@@ -1836,7 +1836,8 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
             m = _mask(n, p)
             per_year = 8760.0 / hours if getattr(fin, "annualise", False) and hours > 0 else 1.0
             lost = float((w_all[m] * (metered - served)[m]).sum()) * per_year
-            flags.append(f"counterfactual_includes_losses:{year}:{_num(lost)}")
+            if float(_num(lost)):   # nothing is lost where the whole load is shed
+                flags.append(f"counterfactual_includes_losses:{year}:{_num(lost)}")
 
     # The tariff bill on the served-load meter (C13; `rate_meter` = bill_site's rating).
     items = inputs.bill_items
