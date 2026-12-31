@@ -334,6 +334,14 @@ def test_the_shorter_limit_holds():
         assert own_process._Child(h).limit == pytest.approx(20.0, abs=1)
 
 
+@pytest.mark.parametrize("limit", [1e6, 3e6, 1e300])
+def test_any_limit_of_the_user_is_taken(limit):
+    h = _model()
+    h.setOptionValue("time_limit", limit)
+    solvers._run_highs_with_keyboard_interrupt(h)
+    assert h.getModelStatus() == STATUS.kOptimal
+
+
 def test_the_solver_keeps_to_the_limit():
     h = _long("quadratic")
     h.setOptionValue("time_limit", 2.0)
@@ -344,7 +352,7 @@ def test_the_solver_keeps_to_the_limit():
 
 def test_a_solve_far_past_its_limit_is_ended_without_a_plan(monkeypatch):
     child = own_process._Child(_long("quadratic"))
-    child.limit = 1e6
+    child.limit = 1e5
     monkeypatch.setattr(own_process, "GRACE_S", 2.0 - child.limit)
     child.run()
     assert child.h.getModelStatus() == STATUS.kTimeLimit

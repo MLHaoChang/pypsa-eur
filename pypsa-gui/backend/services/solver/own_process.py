@@ -32,6 +32,8 @@ _IN_THE_APP = ("choose", "simplex")
 #: HiGHS keeps to its time limit. One that is over by this much is ended like a stopped one.
 GRACE_S = 60.0
 _JOIN_S = 10.0
+#: The system can't wait on a pipe for longer than some 24 days: past this, without an end.
+_LONGEST_WAIT_S = 1e6
 NO_ANSWER = (
     "The solver ended without an answer. The computer may be short of memory: try a smaller model, or close other "
     "programs."
@@ -153,7 +155,7 @@ class _Child:
 
     def _answer(self, conn) -> bool | None:
         most = self.limit + GRACE_S
-        if not conn.poll(None if math.isinf(most) else most):
+        if not conn.poll(most if most < _LONGEST_WAIT_S else None):
             logger.warning("The solver passed its time limit and was ended.")
             self._ended(highspy.HighsModelStatus.kTimeLimit)
             return True
