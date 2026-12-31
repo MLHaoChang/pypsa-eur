@@ -210,6 +210,8 @@ While a team has work in hand, every 15 minutes, and also before a long test, a 
 
 **The branch of a pull request moves only when it is meant to:** after your checks, one push. A checkpoint never goes there, because reviews hold for one exact head. Local commits are as you like; no fixed interval.
 
+**A wake-up may deliver as well as save.** When a correction or a package is committed and its checks have passed, the same wake-up pushes it to your own pull request's branch, once, and posts the HANDOFF. Finished work does not wait for another turn.
+
 **When the save doesn't work** (no push possible, or NOT SAVED): `git diff --binary origin/master > CX-NNN.patch` (new files with `git add -N` first), stored as `backup/CX-NNN.patch` on your team's `state/` branch in the private repository, through the GitHub connector if there is no other way. Read it back and compare its SHA-256. Then BLOCKED on the channel, at once. The same way from the start for a package marked confidential. Never a key, a password or restricted data in either place.
 
 **Is a team still there?** (owner's request, 31 December) A stopped machine can't report itself, so Claude checks from outside every 10 minutes (`tools/heartbeat.py`). A sign of life is a new STATE.md or any message.
