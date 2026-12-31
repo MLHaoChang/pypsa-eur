@@ -3,7 +3,7 @@
 import { carrierColour } from '../../../components/charts/chartTheme'
 import { TextLink } from '../../Button'
 import type { BarsProps, BarValue } from '../../contracts'
-import { barScale, isValue, markInset, spanStyle, valueText } from './chartScale'
+import { barScale, isValue, spanStyle, valueText } from './chartScale'
 
 function stackedParts(bar: BarValue) {
   let negative = 0
@@ -42,17 +42,20 @@ export function Bars({ label, bars, mark, empty }: BarsProps) {
           <div key={bar.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,3fr)_minmax(0,1fr)] items-center gap-x-2">
             <span className="wrap-anywhere">{bar.onOpen ? <TextLink label={bar.label} onClick={bar.onOpen} /> : bar.label}</span>
             <div aria-hidden className={`relative h-ui-tag-x rounded-ui ${isValue(bar.value) ? 'bg-plain-tint' : ''}`}>
-              {isValue(bar.value) && (
-                <>
-                  <span data-bar-value className="absolute inset-y-0"
-                    style={{ ...spanStyle(zero, position(bar.value)), backgroundColor: parts.length ? undefined
-                      : bar.carrier ? carrierColour(bar.carrier, i) : bar.role === 'key' ? 'var(--color-chosen)' : 'var(--color-ink-600)' }} />
-                  {parts.map(({ part, start, end }, j) => <span key={part.id} data-bar-part className="absolute inset-y-0"
-                    style={{ ...spanStyle(position(start), position(end)), backgroundColor: carrierColour(part.carrier, j) }} />)}
-                  <span data-zero-line className="absolute inset-y-0 border-l border-control" style={{ left: `${zero}%` }} />
-                </>
-              )}
-              {base !== null && <span className="absolute inset-y-0 border-l-2 border-dashed" style={{ left: markInset(base) }} />}
+              <div data-plot-track className="absolute inset-x-1 inset-y-0">
+                {isValue(bar.value) && (
+                  <>
+                    <span data-bar-value className="absolute inset-y-0"
+                      style={{ ...spanStyle(zero, position(bar.value)), backgroundColor: parts.length ? undefined
+                        : bar.carrier ? carrierColour(bar.carrier, i) : bar.role === 'key' ? 'var(--color-chosen)' : 'var(--color-ink-600)' }} />
+                    {parts.map(({ part, start, end }, j) => <span key={part.id} data-bar-part className="absolute inset-y-0"
+                      style={{ ...spanStyle(position(start), position(end)), backgroundColor: carrierColour(part.carrier, j) }} />)}
+                    <span data-zero-line className="absolute inset-y-0 border-l border-control" style={{ left: `${zero}%` }} />
+                  </>
+                )}
+                {base !== null && <span data-bar-mark className="absolute inset-y-0 -translate-x-1/2 border-l-2 border-dashed"
+                  style={{ left: `${base}%` }} />}
+              </div>
             </div>
             <span className="wrap-anywhere text-right tabular-nums">{valueText(bar.value, bar.shown)}</span>
             {parts.length > 0 && <ul className="col-span-3 flex flex-wrap gap-x-4 gap-y-1">
