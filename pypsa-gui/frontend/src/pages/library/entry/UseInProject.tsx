@@ -40,8 +40,8 @@ function displayed(value: unknown): string {
   return value == null ? w.unknown : typeof value === 'boolean' ? (value ? '✓' : '✗') : String(value)
 }
 
-function ChangeRows({ data }: { data: ReferencePreview }) {
-  const rows = data.card?.rows
+function ChangeRows({ data, currency }: { data: ReferencePreview; currency: string }) {
+  const rows = data.card?.rows.filter(row => row.role !== 'note' && (row.old != null || row.new != null))
   if (!rows?.length) return null
   return (
     <div className="overflow-x-auto">
@@ -52,12 +52,14 @@ function ChangeRows({ data }: { data: ReferencePreview }) {
         )}</tr></thead>
         <tbody>{rows.map((row, index) => {
           const supplied = data.rows.find(source => source.field === row.field)?.reference
+          const moneyYear = row.money?.money_year ?? supplied?.currency_year
+          const moneyCurrency = row.money?.currency ?? currency
           return <tr key={`${row.field}-${index}`} className="border-b border-line">
             <th scope="row" className="px-2 py-1">{row.label}</th>
             <td className="px-2 py-1">{displayed(row.old_known === false || row.old_applies === false ? null : row.old)}</td>
             <td className="px-2 py-1">{displayed(row.new)}</td>
             <td className="px-2 py-1">
-              {row.unit || supplied?.unit}{row.money && <> · {w.moneyYear(row.money.money_year)} {row.money.currency}</>}
+              {row.unit || supplied?.unit}{moneyYear != null && <> · {w.moneyYear(moneyYear)} {moneyCurrency}</>}
             </td>
             <td className="px-2 py-1">{supplied?.label}{supplied?.source && <> · {supplied.source}</>}</td>
           </tr>
@@ -117,6 +119,9 @@ export function UseInProject({ projectId, unitId, reference, target, onApplied, 
     previewError ? w.previewNeeded : !preview ? w.loadingPreview :
     preview.data.missing.length ? w.answerQuestions :
     !preview.data.card?.complete || !preview.data.card.digest ? w.previewNeeded : undefined)
+  const cardNotes = preview?.data.card?.rows.filter(row => row.role === 'note' && row.note) ?? []
+  const previewNotes = [...new Set([...(preview?.data.notes ?? []), ...cardNotes.map(row => row.note!)])]
+  const cardHasLicence = cardNotes.some(row => row.field === 'licence')
 
   const refresh = () => {
     setSnapshot(null)
@@ -141,6 +146,9 @@ export function UseInProject({ projectId, unitId, reference, target, onApplied, 
     } catch (error) {
       setApplyError(refusal(error, w.failed))
       if (stalePreview(error)) {
+        // A new preview can ask a different question under the same confirmation key.
+        setConfirm([])
+        setQuestions([])
         refresh()
       } else {
         setSnapshot(null)
@@ -207,9 +215,9 @@ export function UseInProject({ projectId, unitId, reference, target, onApplied, 
             </fieldset>}
             {previewError && <div role="alert"><p>{previewError}</p><Button label={w.retry} onClick={refresh} /></div>}
             {preview && <>
-              <ChangeRows data={preview.data} />
-              {preview.data.notes.map((note, index) => <p key={index}>{note}</p>)}
-              <p>{w.licence} {preview.data.licence} · {w.attribution} {preview.data.attribution}</p>
+              <ChangeRows data={preview.data} currency={reference.currency} />
+              {previewNotes.map(note => <p key={note}>{note}</p>)}
+              {!cardHasLicence && <p>{w.licence} {preview.data.licence} · {w.attribution} {preview.data.attribution}</p>}
             </>}
           </>}
           {applyError && <p className="text-failed" role="alert">{applyError}</p>}
