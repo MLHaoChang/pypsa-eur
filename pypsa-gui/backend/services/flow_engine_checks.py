@@ -66,6 +66,30 @@ def design_items(check: dict) -> list[dict]:
                 f"{kind}_more", f"And {more} more.", kind, kind, blocking=hidden_blocker
             )
         )
+    if check.get("saved") is False:
+        items.append(
+            _finding(
+                f"{kind}_unsaved",
+                "The project has changes that are not saved. Save it first.",
+                kind,
+                kind,
+                blocking=True,
+            )
+        )
+    elif (
+        "saved" in check
+        and check["saved"] is None
+        and not any(item["blocking"] for item in items)
+    ):
+        items.append(
+            _finding(
+                f"{kind}_saved_not_checked",
+                "Could not check whether the project is saved.",
+                kind,
+                kind,
+                blocking=False,
+            )
+        )
     return items
 
 
@@ -90,13 +114,22 @@ def design_check_items(name: str, *, project_dir, project_key: str) -> list[dict
 
 def sizing_loop_items(config, network=None) -> list[dict]:
     """Expose the loop's refusals and its non-blocking differences in basis."""
+    import pandas as pd
+
     from services.adequacy import sizing_loop_runner
 
+    refusals = sizing_loop_runner.refusals(config)
+    if isinstance(getattr(network, "snapshots", None), pd.MultiIndex):
+        # The native reduced-year comparison refuses before it reads or copies data.
+        try:
+            sizing_loop_runner.reduce_year(network, config)
+        except sizing_loop_runner.SizingLoopRefusal as exc:
+            refusals.append(str(exc))
     kind = "sizing_loop"
     return [
         *(
             _finding(f"{kind}_refusal", line, kind, kind, blocking=True)
-            for line in sizing_loop_runner.refusals(config)
+            for line in refusals
         ),
         *(
             _finding(f"{kind}_basis", line, kind, kind, blocking=False)
@@ -105,8 +138,8 @@ def sizing_loop_items(config, network=None) -> list[dict]:
     ]
 
 
-def island_items(*, solve_strategy: str, sclopf: bool, years) -> list[dict]:
-    """Convert the staged-study and solve-path island refusals."""
+def island_items(*, years) -> list[dict]:
+    """Convert the staged-network refusal for the cost-of-islanding study."""
     from services.solver import island
 
     years = list(years)
@@ -121,21 +154,36 @@ def island_items(*, solve_strategy: str, sclopf: bool, years) -> list[dict]:
                 blocking=True,
             )
         )
-    if why := island.strategy_refusal(solve_strategy=solve_strategy, sclopf=sclopf):
-        items.append(
-            _finding(
-                "island_constraints_strategy_unsupported",
-                why,
-                "island",
-                "control_checks",
-                blocking=True,
-            )
-        )
     return items
+
+
+def island_optimisation_items(network, config) -> list[dict]:
+    """Check the normal optimisation path only when it adds island constraints."""
+    from services.solver import island
+
+    if (
+        getattr(config, "mode", "lopf") != "lopf"
+        or getattr(network, island.OPERATIONAL_ATTR, False)
+        or not getattr(config, "island_constraints", False)
+    ):
+        return []
+    why = island.strategy_refusal(**island._effective_path(network, config))
+    if not why:
+        return []
+    return [
+        _finding(
+            "island_constraints_strategy_unsupported",
+            why,
+            "island",
+            "optimisation",
+            blocking=True,
+        )
+    ]
 
 
 ENGINES = (
     ("integrated_design", design_check_items),
     ("sizing_loop", sizing_loop_items),
     ("control_checks", island_items),
+    ("optimisation", island_optimisation_items),
 )
