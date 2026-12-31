@@ -934,11 +934,14 @@ def _reading(record):
     return run_gates._loop_converged(env, {"id": "res.adequacy.margin"})
 
 
-@pytest.mark.parametrize("kind", ["goal_out_of_reach", "feeder_hours_unknown"])
+@pytest.mark.parametrize(
+    "kind", ["goal_out_of_reach", "goal_undecided", "feeder_hours_unknown"]
+)
 def test_a_search_that_its_feeders_stop_says_why_in_full(
     granted, ok, loops, monkeypatch, kind
 ):
-    """E4-13: a goal that no plan can reach is not met; unknown hours leave it open."""
+    """E4-13: a goal that no plan can reach is not met; unknown hours, or a
+    good case of assumed data that allows it, leave it open."""
     with_rules(monkeypatch, engine_rule())
     why = "The search did not start: " + "x" * 700 + " What to do."
     loops.raise_on_start = HTTPException(422, {"error_kind": kind, "message": why})  # fmt: skip

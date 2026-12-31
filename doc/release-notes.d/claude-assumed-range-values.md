@@ -12,3 +12,5 @@
 
 * Change(pypsa-gui): The note on a sun or wind unit that has both an availability over time and failure data is written in plain words. It says when applying both is right, and Guided shows it as a hint with a link to the asset, no longer as a point to check.
 * Fix(pypsa-gui): The reserve margin search no longer says that a goal is out of reach without trying the largest margin the site can have. This happened when its first step went past 500 %.
+
+* Change(pypsa-gui): A search for a plan that reaches the reliability goal does not start where the feeders of loads that must stay on take more hours than the goal in the bad case of their assumed failure data. It now says "not decided" where their good case allows the goal, and "no plan can reach the goal" only where that case misses it too.

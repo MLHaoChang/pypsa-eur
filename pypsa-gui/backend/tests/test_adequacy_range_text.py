@@ -379,6 +379,20 @@ def test_a_result_with_gas_engines_says_the_gas_line_is_not_counted():
     assert "“engine_2”," in left and "engine_1" not in left
 
 
+def test_gas_units_and_batteries_behind_the_grid_connection_are_named_too():
+    """Where the grid's own units are simulated. Their gas comes over other lines than the site's."""
+    unit = SimpleNamespace(name="far", capacity_mw=5.0)
+    held = SimpleNamespace(name="grid_bess", q=0.1, p_nom_mw=2.0)
+    grid = SimpleNamespace(units=(unit,), storage=(held,))
+    said = T.not_counted(_site(), buses={"hub"}, grids=[grid])
+    assert "It would stop “engine_1”," in said[0]
+    assert said[1] == (
+        "A failure of the gas supply behind the grid connection is not counted. It would stop “far”, so the real "
+        "shortfall can be higher."
+    )
+    assert "“grid_bess”" in said[2]
+
+
 def test_a_gas_engine_nobody_built_is_not_named():
     n = _site()
     n.generators.loc["engine_1", ["p_nom_extendable", "p_nom_opt"]] = (True, 0.0)

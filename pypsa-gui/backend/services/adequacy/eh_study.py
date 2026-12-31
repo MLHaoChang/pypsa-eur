@@ -777,12 +777,13 @@ def _stage_mc_certify(st: _Study) -> None:
     dsr_on = bool(getattr(st.cfg, "dsr_buses", None)) and float(
         getattr(st.cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0) > 0
     from services.adequacy.connected import store_order
+    from services.adequacy.joint_ends import sides
     from services.adequacy.one_unit import one_unit
     from services.adequacy.range_text import not_counted, without_data
     no_data = without_data(st.network, buses=set(boundary["hub_buses"]),
                            storage=inputs.storage)
     left_out = not_counted(st.network, storage=inputs.storage, cfg=st.cfg,
-                           buses=boundary["hub_buses"])
+                           buses=boundary["hub_buses"], grids=sides(frozen)[1:])
     order = store_order(inputs) if verdict == "fail" else None
     if order:
         note = f"{note + '; ' if note else ''}missed {order}"

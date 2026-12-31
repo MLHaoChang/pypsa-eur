@@ -349,11 +349,29 @@ def without_data(n, *, buses=None, storage=()) -> dict | None:
     }
 
 
-def not_counted(n, *, storage=(), buses=None, gas_counted=(), cfg=None) -> list[str]:
+def _on_gas(n, fleets) -> list[str]:
+    """The simulated units of ``fleets`` that burn gas."""
+    from services.adequacy.bop import fuel_kind
+
+    out = []
+    for u in (u for fleet in fleets for u in fleet.units if u.capacity_mw > 0):
+        name = str(u.name).removeprefix("link:")
+        if name == str(u.name):
+            carrier = n.generators.at[name, "carrier"]
+        else:
+            carrier = n.buses["carrier"].get(n.links.at[name, "bus0"])
+        if fuel_kind(carrier) == "gas_supply_line":
+            out.append(name)
+    return out
+
+
+def not_counted(
+    n, *, storage=(), buses=None, gas_counted=(), cfg=None, grids=()
+) -> list[str]:
     """What the hours without electricity leave out at any site, whatever the verdict: a failure of the gas supply, and
     the output of process machines and the failures of a battery as a whole. ``storage`` are the simulated stores; ``buses`` limits the machines
     to one side; ``gas_counted`` are the units whose shared gas supply the simulation does let fail; ``cfg`` holds the
-    demand growth."""
+    demand growth; ``grids`` are the simulated fleets behind the grid connection, whose gas comes over other lines."""
     from services.adequacy.activity import active_mask, period_blocks
     from services.adequacy.bop import fuel_kind
     from services.adequacy.copt import _membership_walk, solved_capacity
@@ -403,7 +421,14 @@ def not_counted(n, *, storage=(), buses=None, gas_counted=(), cfg=None) -> list[
             f"A failure of the gas supply line is not counted. It would stop {quoted(gas)}"
             f"{' at once' if len(gas) > 1 else ''}, so the real shortfall can be higher."
         )
-    batteries = [str(s.name) for s in storage if s.q > 0 and s.p_nom_mw > 0]
+    behind = [x for x in _on_gas(n, grids) if x not in gas_counted]
+    if behind:
+        out.append(
+            "A failure of the gas supply behind the grid connection is not counted. It would stop "
+            f"{quoted(behind)}{' at once' if len(behind) > 1 else ''}, so the real shortfall can be higher."
+        )
+    stores = [*storage, *(s for grid in grids for s in grid.storage)]
+    batteries = [str(s.name) for s in stores if s.q > 0 and s.p_nom_mw > 0]
     if batteries:
         one = len(batteries) == 1
         out.append(

@@ -233,7 +233,8 @@ def start_mc(
         ranged, alike = range_certificate.site_ranges(n, site)
         no_data = without_data(side, storage=inputs.storage)
         uncounted = not_counted(
-            side, storage=inputs.storage, cfg=pair.cfg,
+            n, buses=set(side.buses.index), storage=inputs.storage, cfg=pair.cfg,
+            grids=sides(site)[1:],
             gas_counted=_on_a_gas_group(project_dir, common_cause_block))
         several = any(u.joint for x in sides(site) for u in x.units)
         copied = n.copy() if ranged or several else None
@@ -363,17 +364,25 @@ def start_mc(
             # hub study and the sizing loops; a stop keeps the last look.
             from services.adequacy.enough_draws import study_seed
 
-            def decided(case):
+            verdicts: list = []  # of the cases of the assumed failure data so far
+
+            def decided(case, side=True):
+                most = (range_certificate.case_limits(draws, verdicts, side)
+                        if ranged or several else {})
                 res = site_shortfall.draw(
                     case, target_horizon, first=draws, seed=seed, seeded=study_seed, stop_event=stop_event,
                     keep_stopped=True, cov_target=cov_target, progress=on_drawing,
                     # E4-11 and B5: every stage, and both results where the app
                     # cannot tell which connection limits.
-                    every_stage=True, either=True)
-                return site_shortfall.withheld(case, res, target_horizon)
+                    every_stage=True, either=True, **most)
+                res = site_shortfall.withheld(case, res, target_horizon)
+                if side:
+                    verdicts.append((res.get("goal") or {}).get("verdict"))
+                return res
 
             whole = site_shortfall.ready(site, hub, scope)
-            metrics = decided(whole)
+            # With units that fail together this is the average, not a case of its own.
+            metrics = decided(whole, side=not several)
             # Phase 12c: ELCC compares runs of the same draws, so its rows keep
             # a baseline of their own, at most MAX_DRAWS draws; injected with a
             # content key the callee recomputes (the N+1 baseline, closed with
@@ -476,7 +485,8 @@ def start_mc(
                     **({"assumed_ranges": assumed} if assumed else {}),
                     **({"no_failure_data": missing} if missing else {}),
                     **({"not_counted": uncounted} if uncounted else {}),
-                    "draws": {"first_batch": draws, "max": MAX_LOOP_DRAWS,
+                    "draws": {"first_batch": draws, "max": (max(range_certificate.CASE_DRAWS, draws)
+                                      if ranged or several else MAX_LOOP_DRAWS),
                               "cov_target": cov_target},
                     # The runs behind the ELCC figures, a simulation of their own.
                     **({"elcc_draws": baseline["n_samples"]} if baseline else {}),

@@ -459,6 +459,17 @@ def hold_check(goal: dict | None, said: dict | None, missing: dict | None):
     return goal, said and _undecided(said), {**missing, "text": text, "holds": True}
 
 
+def case_limits(first: int, verdicts: list, side: bool = True) -> dict:
+    """``draw_plan``'s ``limit`` and ``miss_limit`` for the next case, after those with ``verdicts``: the bad ends', the
+    good ends', then the cases that say which unit decides. ``first``: the draws of a first look. ``side``: False for a
+    case whose hours are shown."""
+    settled = "pass" in verdicts[:2] and {"fail", "miss"} & set(verdicts[:2])
+    return {
+        "limit": max(SIDE_DRAWS if side and settled else CASE_DRAWS, first),
+        "miss_limit": max(MISS_DRAWS, first),
+    }
+
+
 def _certify(st, once, fixed_plan) -> None:
     """``once(st)`` when no simulated unit is on a range; else every case, and one section from them all.
     ``fixed_plan(st)`` gives the hub's boundary and its frozen inputs."""
@@ -482,11 +493,8 @@ def _certify(st, once, fixed_plan) -> None:
     def run(ends, side=True) -> dict:
         case = copy.copy(st)
         case.sections = {}
-        open_ = {p["verdict"] for p, _note in ready[:2]} == {"pass", "fail"}
-        case.mc_most_draws = max(
-            SIDE_DRAWS if side and open_ else CASE_DRAWS, st.mc_draws
-        )
-        case.mc_miss_limit = max(MISS_DRAWS, st.mc_draws)
+        most = case_limits(st.mc_draws, [p["verdict"] for p, _note in ready], side)
+        case.mc_most_draws, case.mc_miss_limit = most["limit"], most["miss_limit"]
         case.network, case.fixed_plan = network_at(st.network, ends), None
         if any(c == PLANTS for c, _name in ends):
             boundary, plan = fixed_plan(case)
