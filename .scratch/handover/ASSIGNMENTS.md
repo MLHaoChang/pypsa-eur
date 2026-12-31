@@ -88,7 +88,7 @@ In work: 0. Waiting in the queue: 22.
 | CX-064-r1 | Fill from a file 1: the list of found values with the choice what to use | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-066-r1 | Shipped template files (grid codes and others) are parsed once per process | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-074-r1 | A person who may only view a project asks to edit it; who manages the people answers | 14 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-082-r1 | Saving the people of a project keeps the roles you did not change | 14 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-082-r1 | Saving the people of a project keeps the roles you did not change | 14 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
