@@ -64,7 +64,9 @@ def test_german_year_matches_iso_at_every_hour(reader, kind):
     assert actual.loc["2025-01"].mean() == 116
 
 
-@pytest.mark.parametrize("reader,error", [(_measured, UploadFormatError), (_user, HTTPException)])
+@pytest.mark.parametrize(
+    "reader,error", [(_measured, UploadFormatError), (_user, HTTPException)]
+)
 def test_real_excel_dates_keep_load_hours_and_mixed_year_last_is_refused(reader, error):
     expected = reader(_file(_YEAR, kind="xlsx"), "xlsx")
     np.testing.assert_array_equal(expected.to_numpy(), _VALUES)
@@ -154,12 +156,20 @@ def test_explicit_day_first_dates_are_evidence_for_the_whole_file():
         read_times(["15.02.2025", "02/26/2025"])
 
 
-@pytest.mark.parametrize("timestamp", [
-    "Sat, 01.02.2025 12:00", "Sat 01.02.2025 12:00",
-    "12:00 01.02.2025", "12:00 01/02/2025", "01.02.2025-12:00",
-    "01.02.2025. 12:00", "'01.02.2025 12:00", "01 02 2025 12:00",
-    "010225 12:00",
-])
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        "Sat, 01.02.2025 12:00",
+        "Sat 01.02.2025 12:00",
+        "12:00 01.02.2025",
+        "12:00 01/02/2025",
+        "01.02.2025-12:00",
+        "01.02.2025. 12:00",
+        "'01.02.2025 12:00",
+        "01 02 2025 12:00",
+        "010225 12:00",
+    ],
+)
 def test_unsupported_numeric_shapes_are_refused_after_the_first_row(timestamp):
     from services.text_times import TextTimeError, read_times
 

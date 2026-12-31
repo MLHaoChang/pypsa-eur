@@ -361,7 +361,7 @@ def test_semicolon_readings_refuse_the_first_ambiguous_dot_in_file_order():
     data.iloc[1, 0] = "1.125"
     with pytest.raises(
         UploadFormatError,
-        match=r"row 1, column Plant[^:]*: 1\.250 can be a decimal",
+        match=r"row 2, column Plant[^:]*: 1\.250 can be a decimal",
     ):
         read_load_upload(data.to_csv(sep=";").encode(), "readings.csv", unit=None)
 
@@ -408,7 +408,7 @@ def test_text_workbook_refuses_first_ambiguous_requested_cell():
     data.iloc[2, 0] = "2.375"
     stream = io.BytesIO()
     data.to_excel(stream, engine="openpyxl")
-    with pytest.raises(UploadFormatError, match=r"row 2.*Plant.*1\.250"):
+    with pytest.raises(UploadFormatError, match=r"row 3.*Plant.*1\.250"):
         read_load_upload(
             stream.getvalue(), "readings.xlsx", unit=None, only={"Office", "Plant"}
         )
@@ -467,3 +467,29 @@ def test_infinite_reading_is_not_a_number(value):
     data = f"Time,Office [MW]\n2025-01-01 00:00,{value}\n2025-01-01 01:00,1\n".encode()
     with pytest.raises(load_upload.UploadFormatError, match="not a number"):
         load_upload.read_load_upload(data, "load.csv", unit=None)
+
+
+@pytest.mark.parametrize("load_columns", [2000, 2001])
+def test_workbook_load_column_limit_counts_only_loads(load_columns):
+    from services.profile_gen import load_upload
+
+    buffer = io.BytesIO()
+    headings = [f"Meter {i} [MW]" for i in range(load_columns)]
+    frame = pd.DataFrame(columns=headings)
+    frame.index.name = "Time"
+    frame.to_excel(buffer, engine="openpyxl")
+    if load_columns == 2001:
+        with pytest.raises(load_upload.UploadFormatError, match="up to 2,000 columns"):
+            load_upload._read_table(buffer.getvalue(), "load.xlsx")
+    else:
+        table, kind = load_upload._read_table(buffer.getvalue(), "load.xlsx")
+        assert kind == "workbook"
+        assert table.columns.tolist() == headings
+
+
+def test_decimal_evidence_cannot_cross_load_columns():
+    from services.profile_gen import load_upload
+
+    table = pd.DataFrame({"Example A": ["1234.567", "12.5"], "Example B": ["1.250", "2"]})
+    with pytest.raises(UploadFormatError, match=r"row 2, column Example B: 1\.250"):
+        load_upload._read_number_text(table, decimal_comma=True)
