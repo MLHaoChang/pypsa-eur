@@ -108,6 +108,7 @@ from services.profile_gen.load_upload import (
 )
 from services.profile_gen.load_archetypes import (
     ARCHETYPES,
+    COUNT_KINDS,
     InvalidArchetypeParamsError,
     UnknownArchetypeError,
     list_presets as list_load_presets,
@@ -979,10 +980,17 @@ def generate_load_profiles(
         tz = commercial_timezone(ctx)
         if tz:
             params["timezone"] = tz
+    year = body.year
+    if year is None and body.archetype.strip().lower() in COUNT_KINDS:
+        # Counts run by the weekday: the project's own year, so that its
+        # Mondays are Mondays.
+        snaps = ctx.network.snapshots
+        year = int((snaps.get_level_values(-1)[0] if isinstance(snaps, pd.MultiIndex)
+                    else pd.DatetimeIndex(snaps)[0]).year)
     try:
         result = engine.generate_profile(
             body.loads, body.archetype, params=params,
-            year=body.year, resolution=body.resolution, family="load",
+            year=year, resolution=body.resolution, family="load",
         )
     except ProfileGenError as exc:
         raise HTTPException(
