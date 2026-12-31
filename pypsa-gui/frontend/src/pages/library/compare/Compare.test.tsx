@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import client from '../../../api/client'
 import { shelvesApi, type Entry, type Shelves } from '../api'
 import { useLibraryStore } from '../libraryStore'
 import type { YearSeries } from '../years/api'
@@ -79,6 +80,23 @@ it('renders the chart, money years and keyboard-reachable figure source', async 
   await user.click(screen.getByRole('button', { name: 'Example Two' }))
   expect(onOpenEntry).toHaveBeenCalledWith(b)
   expect(readYears).toHaveBeenCalledWith(a, expect.any(AbortSignal))
+})
+
+it('finds a selected entry on a later page of its needed shelf', async () => {
+  vi.restoreAllMocks()
+  const get = vi.spyOn(client, 'get')
+    .mockResolvedValueOnce({ data: { ...shelves, entries: [entries[0]], left_out: 1 } })
+    .mockResolvedValueOnce({ data: { ...shelves, entries: [entries[1]], left_out: 0 } })
+  mount([a, b])
+
+  const table = await screen.findByRole('table', { name: 'Compare figures' })
+  expect(within(table).getByRole('columnheader', { name: /Example Two/ })).toBeTruthy()
+  expect(get).toHaveBeenNthCalledWith(1, '/library/shelves', expect.objectContaining({
+    params: { shelf: 'equipment', page: 1 },
+  }))
+  expect(get).toHaveBeenNthCalledWith(2, '/library/shelves', expect.objectContaining({
+    params: { shelf: 'equipment', page: 2 },
+  }))
 })
 
 it('deduplicates, keeps unknown and unreadable columns, and caps at four distinct selections', async () => {
