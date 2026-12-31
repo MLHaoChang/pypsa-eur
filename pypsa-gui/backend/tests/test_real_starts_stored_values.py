@@ -65,6 +65,38 @@ def test_the_gap_the_solver_reached_is_read_before_the_one_that_was_asked():
     assert V.applied_gap(n, None) == 1e-4
 
 
+def test_the_gap_of_a_plan_is_the_one_reached_then_the_one_asked_and_not_known_for_a_stopped_plan():
+    options = {"mip_rel_gap": 1e-4}
+    n = _process_net()
+
+    def stored(gap, why):
+        plan = RS.Plan("ok", "optimal", RS.REAL, "binary", {}, gap, None, why)
+        n.meta[V.APPLIED_KEY] = V.applied_record("highs", options, {}, "binary", plan)
+        return n.meta[V.APPLIED_KEY]
+
+    stored(RS.Gap(100.0, 97.0), None)
+    assert RS.reached_gap(n) == pytest.approx(0.03)
+    stored(RS.Gap(100.0, 97.0), "time_limit")
+    assert RS.reached_gap(n) == pytest.approx(0.03)
+    stored(None, None)
+    assert RS.reached_gap(n) == 1e-4
+    stored(None, "time_limit")
+    assert RS.reached_gap(n) == RS.UNKNOWN_GAP
+    stored(None, None)["options"] = {}
+    assert RS.reached_gap(n) == RS.UNKNOWN_GAP
+
+
+@pytest.mark.parametrize("damage", [{"reached_gap": "text"}, {"solver": 7}, {"options": "text"}])  # fmt: skip
+def test_a_record_that_cannot_be_read_is_not_a_plan_known_to_be_exact(damage):
+    """GK finance on 0823886e: a damaged gap reads as not known. Only a site with process units has such a gap."""
+    plan = RS.Plan("ok", "optimal", RS.REAL, "binary", {}, None, None, None)
+    n = _process_net()
+    n.meta[V.APPLIED_KEY] = V.applied_record("highs", {"mip_rel_gap": 1e-4}, {}, "binary", plan) | damage  # fmt: skip
+    assert RS.reached_gap(n) == RS.UNKNOWN_GAP
+    n.links = n.links.assign(committable=False)
+    assert RS.reached_gap(n) is None
+
+
 def test_a_plan_stopped_more_than_its_cost_from_its_bound_keeps_its_gap():
     """GK finance on 0823886e: the gap is measured on the cost net of revenue, so it can pass 100 %."""
     gap = RS.Gap(1_000_000.0, -1_500_000.0)

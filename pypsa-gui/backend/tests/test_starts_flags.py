@@ -48,8 +48,30 @@ def test_the_gaps_count_for_every_year_of_the_case():
     assert F.flags(plan, site, 20) == ["plan_precision_eur:810000"]
 
 
+def test_a_plan_in_periods_covers_the_years_of_its_periods():
+    import pandas as pd
+    import pypsa
+
+    n = pypsa.Network()
+    hours = pd.date_range("2030-01-01", periods=2, freq="h")
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], hours]))
+    n.investment_periods = [2030, 2040]
+    n.investment_period_weightings["years"] = [10.0, 5.0]
+    assert F._modelled_years(n) == 15.0
+
+
+@pytest.mark.parametrize("weight", [0.0, float("inf"), float("nan")])
+def test_a_plan_whose_years_cannot_be_counted_has_no_figure(weight):
+    plan, site = _solved(100e6, 1e-4), _Site(_solved(200e6, 2e-4))
+    plan.snapshot_weightings.loc[:, "objective"] = weight
+    assert F.flags(plan, site, 20) == [F.PRECISION_UNKNOWN]
+
+
 def test_an_unknown_gap_is_never_a_figure():
     assert F.flags(_solved(100e6, None), _Site(_solved(200e6))) == [F.PRECISION_UNKNOWN]
+    assert F.flags(_solved(100e6, None), _Site(_solved(200e6)), 20) == [
+        F.PRECISION_UNKNOWN
+    ]
 
 
 def test_a_cost_shared_between_parties_has_no_figure_for_one_of_them():

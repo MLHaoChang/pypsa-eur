@@ -323,9 +323,11 @@ UNKNOWN_GAP = 1.0
 def reached_gap(n) -> float | None:
     """The gap a plan with real starts on ``n`` was stopped at, or None for any other plan, whose cost is exact.
     Where the solver reports none: the gap that was asked of that solve for a finished plan, and `UNKNOWN_GAP` for a
-    stopped one, or where what was asked can't be read."""
-    from harness.solve_validity import _gap_in, _is_gap
+    stopped one, or where what was asked or the record itself can't be read."""
+    from harness.solve_validity import MALFORMED, _gap_in, _is_gap, applied_record_of
 
+    if applied_record_of(n) is MALFORMED and len(process_uc.process_committable(n)):
+        return UNKNOWN_GAP  # a record that can't be read says nothing of how exact the plan is
     rec = plan_record(n)
     if _planned_as(rec) != "binary" or rec.get("plan_method") is None:
         return None
