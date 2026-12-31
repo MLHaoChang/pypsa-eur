@@ -202,7 +202,9 @@ def test_the_state_counts_the_needs_that_are_only_for_the_limit_of_demand_sites(
     """The study decides it (``demand_limit_only``); the sentence in the reason decides nothing."""
     reason = f"no library combination at 110 kV covers 28.6 Mvar. {ce.cs.SIZED_FOR_DEMAND}"
     row = inv_row("reactive", None, "none", 0, status="unresolved", reason=reason)
-    fake_investment(hub, [row if mark is None else {**row, "demand_limit_only": mark}])
+    table = fake_investment(hub, [row]) / ce.cs.INVESTMENT_CSV
+    if mark is not None:                  # the column the study writes; a run from before it has none
+        pd.read_csv(table).assign(demand_limit_only=mark).to_csv(table, index=False)
     state = ce.get_state(hub)
     assert (state["owner_assets_unresolved"], state["owner_assets_unresolved_demand"]) == (1, only)
     (entry,) = ce._owner_unresolved(ce._owner_source(hub)[1])

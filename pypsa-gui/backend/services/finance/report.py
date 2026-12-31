@@ -570,7 +570,8 @@ def _campus_study_block(summary) -> dict[str, Any]:
     """The campus study's summary (campus-IC 02/05): its method and its unmet
     needs, as the route passed them (already cut; data, never interpreted)."""
     return {"study_method": summary.study_method, "preliminary": summary.preliminary,
-            "unresolved": [{"need": n, "reason": r} for n, r in summary.unresolved]}
+            "unresolved": [{"need": n, "reason": r, **({"demand_limit_only": True} if (n, r) in summary.demand_only else {})}
+                           for n, r in summary.unresolved]}
 
 
 def _terminal_block(result, case) -> dict[str, Any]:

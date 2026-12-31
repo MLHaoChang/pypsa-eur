@@ -947,7 +947,7 @@ export interface CampusEquipment {
   /** The report's money line (one for every row). */
   money: string | null
   /** The needs the campus study could not meet, one line per need and reason. */
-  unresolved: Array<{ need: string; reason: string }>
+  unresolved: Array<{ need: string; reason: string; demand_limit_only?: boolean }>
   /** What the replacement schedule says about the campus assets' later lives
    *  (campus-IC 04), one sentence per flag. */
   lifeNotes: string[]
@@ -1454,7 +1454,8 @@ export function campusEquipment(report: InvestmentCaseReportPayload | null | und
   const study = isObj(p.campus_study) ? p.campus_study : {}
   const unresolved = (Array.isArray(study.unresolved) ? study.unresolved : [])
     .filter((u): u is Obj => isObj(u) && typeof u.need === 'string' && typeof u.reason === 'string')
-    .map(u => ({ need: u.need as string, reason: u.reason as string }))
+    .map(u => ({ need: u.need as string, reason: u.reason as string,
+                 ...(u.demand_limit_only === true ? { demand_limit_only: true } : {}) }))
   if (!extras.length && !unresolved.length) return null
   const rows = extras.map(e => ({
     id: String(e.name ?? NOT_ESTABLISHED),

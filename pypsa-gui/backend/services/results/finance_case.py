@@ -220,7 +220,7 @@ from services.commercial.lp_bindings import same_party
 from services.finance import baseline_text as _baseline_text
 from services.finance.case import (
     CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, DEGRADATION_SOURCE, UPFRONT_FROM_CAPITAL_COST, AssetFinance, AssetPart,
-    ExtraOwnerAsset, FinanceCase, FinanceRefused, LpBasis, ProductShortfall, StorageYear, Template,
+    CampusSummary, ExtraOwnerAsset, FinanceCase, FinanceRefused, LpBasis, ProductShortfall, StorageYear, Template,
     TemplateLine,
 )
 from services.finance.cashflow import REFERENCE_CLASS, esc_class_for
@@ -3591,6 +3591,9 @@ def _canon(o):
         # campus-IC 02/05: no campus summary keeps the hash.
         if isinstance(o, FinanceCase) and o.campus is None:
             del out["campus"]
+        # A summary whose study marks no need "for demand sites only" keeps its hash.
+        if isinstance(o, CampusSummary) and o.demand_only == ():
+            del out["demand_only"]
         # A line with no part of a battery keeps its hash (E5-23).
         if isinstance(o, TemplateLine) and o.battery == ():
             del out["battery"]

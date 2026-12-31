@@ -854,6 +854,63 @@ def test_unresolved_needs_flag_the_case_list_the_needs_and_keep_the_assets(
     assert "campus_cost_preliminary" in body["flags"] and "campus_cost_preliminary" in payload["flags"]
 
 
+@pytest.mark.parametrize("mark, kept", [(True, True), (False, False), ("true", False), (1, False), (None, False)])
+def test_the_studys_mark_for_a_need_of_demand_sites_only_reaches_the_report_and_nothing_else_moves(
+        client, install_network, session_ctx, _auth_db, monkeypatch, mark, kept):
+    """A generating plant's need that only the limit of demand sites asks for: the study says so itself
+    (`demand_limit_only`). The case passes the mark on when it is exactly true, and is flagged as before."""
+    from services import campus_electrical_service as ce
+
+    _fake_adapter(monkeypatch)
+    _save(client, install_network, "campus_ic_demand_only")
+    with _row(_auth_db, session_ctx, client) as (_db, row):
+        fake_investment(row, _purchase())
+    real = ce.owner_assets_response
+    _put_fin(client, _s2_inputs(currency="EUR", currency_year=2025))
+    need = dict(NEED) if mark is None else {**NEED, "demand_limit_only": mark}
+    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: _with(real(p, **kw), unresolved=[need]))
+    body = _run(client)
+    assert body["status"] == "done", body
+    assert "campus_needs_unresolved" in body["flags"]             # a marked need still flags the case
+    payload = client.get(REPORT_URL, params={"detail": "full"}).json()["sections"]["project"]["payload"]
+    assert payload["campus_study"]["unresolved"] == [{**NEED, "demand_limit_only": True} if kept else NEED]
+
+
+def test_the_same_need_with_two_reasons_is_marked_by_entry(
+        client, install_network, session_ctx, _auth_db, monkeypatch):
+    from services import campus_electrical_service as ce
+
+    _fake_adapter(monkeypatch)
+    _save(client, install_network, "campus_ic_demand_only_by_entry")
+    with _row(_auth_db, session_ctx, client) as (_db, row):
+        fake_investment(row, _purchase())
+    real = ce.owner_assets_response
+    _put_fin(client, _s2_inputs(currency="EUR", currency_year=2025))
+    other = {**NEED, "reason": "campus_voltage: 0.88 pu at MV"}
+    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: _with(
+        real(p, **kw), unresolved=[{**NEED, "demand_limit_only": True}, other]))
+    assert _run(client)["status"] == "done"
+    payload = client.get(REPORT_URL, params={"detail": "full"}).json()["sections"]["project"]["payload"]
+    assert payload["campus_study"]["unresolved"] == [{**NEED, "demand_limit_only": True}, other]
+
+
+def test_an_entry_listed_with_and_without_the_mark_has_none(
+        client, install_network, session_ctx, _auth_db, monkeypatch):
+    from services import campus_electrical_service as ce
+
+    _fake_adapter(monkeypatch)
+    _save(client, install_network, "campus_ic_demand_only_mixed")
+    with _row(_auth_db, session_ctx, client) as (_db, row):
+        fake_investment(row, _purchase())
+    real = ce.owner_assets_response
+    _put_fin(client, _s2_inputs(currency="EUR", currency_year=2025))
+    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: _with(
+        real(p, **kw), unresolved=[{**NEED, "demand_limit_only": True}, dict(NEED)]))
+    assert _run(client)["status"] == "done"
+    payload = client.get(REPORT_URL, params={"detail": "full"}).json()["sections"]["project"]["payload"]
+    assert payload["campus_study"]["unresolved"] == [NEED]
+
+
 def test_a_study_with_only_an_unresolved_need_builds_without_extras_and_is_flagged(
         client, install_network, session_ctx, _auth_db, monkeypatch):
     from services import campus_electrical_service as ce

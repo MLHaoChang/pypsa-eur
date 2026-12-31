@@ -2676,7 +2676,8 @@ _IC_STUDY_METHODS = ("milp", "least_cost")
 
 def _ic_unresolved(resp: dict) -> list[dict] | None:
     """campus-IC 05: the producer's `unresolved`, `[]` when the key is absent (an
-    older producer); None when it is not a list of `{"need": str, "reason": str}`."""
+    older producer); None when it is not a list of `{"need": str, "reason": str}`.
+    An entry keeps `demand_limit_only` when the study set it to true."""
     raw = resp.get("unresolved", [])
     if not isinstance(raw, list):
         return None
@@ -2685,7 +2686,9 @@ def _ic_unresolved(resp: dict) -> list[dict] | None:
         if not isinstance(u, dict) or not isinstance(u.get("need"), str) \
                 or not isinstance(u.get("reason"), str):
             return None
-        out.append({"need": u["need"], "reason": u["reason"]})
+        # the study's own mark (generating plant: a need only for the limit of demand sites), kept when exactly true
+        mark = {"demand_limit_only": True} if u.get("demand_limit_only") is True else {}
+        out.append({"need": u["need"], "reason": u["reason"], **mark})
     return out
 
 
@@ -2719,11 +2722,19 @@ def _ic_campus_summary(resp: dict, tags: list, unresolved: list):
     method = method if method in _IC_STUDY_METHODS else None
     needs = dict.fromkeys((u["need"][:_IC_NEED_CUT], u["reason"][:_IC_REASON_CUT])
                           for u in unresolved)
+    # The study's own mark, never the words of a reason, by entry. Two entries that are equal after the cut
+    # and of which only one is marked have none (the careful side).
+    def cut(u):
+        return u["need"][:_IC_NEED_CUT], u["reason"][:_IC_REASON_CUT]
+
+    marked = {cut(u) for u in unresolved if u.get("demand_limit_only") is True}
+    marked -= {cut(u) for u in unresolved if u.get("demand_limit_only") is not True}
     preliminary = resp.get("preliminary")
     preliminary = preliminary if isinstance(preliminary, bool) else None
     if method is None and not needs and preliminary is None and all((p, i) == (None, None) for _n, p, i in tags):
         return None
-    return CampusSummary(study_method=method, assets=tuple(tags), unresolved=tuple(needs), preliminary=preliminary)
+    return CampusSummary(study_method=method, assets=tuple(tags), unresolved=tuple(needs), preliminary=preliminary,
+                         demand_only=tuple(pair for pair in needs if pair in marked))
 
 
 def _ic_asset_label(a, i: int) -> str:

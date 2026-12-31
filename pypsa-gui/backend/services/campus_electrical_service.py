@@ -2238,9 +2238,9 @@ def get_state(project) -> dict:
     not_judged = sum(u["need"] == REACTIVE_NOT_JUDGED or str(u["reason"]).startswith(cs.UNJUDGED_NOTE) for u in owed)
     return {
         "owner_assets_count": len(owner_assets),
+        "owner_assets_unresolved": 0 if closed else len(owed),
         # Of these, the ones that hold a generating plant to a limit it does not have.
         "owner_assets_unresolved_demand": 0 if closed else sum(_demand_limit_only(u) for u in owed),
-        "owner_assets_unresolved": 0 if closed else len(owed),
         # The two counts are no zero need: the purchases do not support the campus's switches yet.
         "owner_assets_not_calculated": closed,
         # Those of them that could not be judged: two links may be one connection, or no reactive limit is known.

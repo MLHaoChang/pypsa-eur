@@ -605,6 +605,21 @@ def test_a_case_without_a_campus_summary_keeps_its_master_hash():
     assert finance_case_hash(_hash_fixture(campus=summary)) != "64e7a34307ea1af3"
 
 
+def test_a_summary_without_a_marked_need_keeps_its_master_hash():
+    """`demand_only == ()` is left out of the hash, so every stored case with a campus summary stays current;
+    a need the study marks as "for demand sites only" enters it."""
+    from services.finance.case import CampusSummary
+    from services.results.finance_case import _canon, finance_case_hash
+
+    need = ("reactive", "no library combination")
+    plain = CampusSummary("least_cost", (("campus:x#1", "assumed", True),), (need,))
+    assert "demand_only" not in _canon(plain)
+    assert finance_case_hash(_hash_fixture(campus=plain)) == "1ed678b9a380e244"        # master cf449f89
+    marked = dataclasses.replace(plain, demand_only=(need,))
+    assert _canon(marked)["demand_only"] == [list(need)] or _canon(marked)["demand_only"] == (need,)
+    assert finance_case_hash(_hash_fixture(campus=marked)) != "1ed678b9a380e244"
+
+
 @pytest.mark.live_solve
 def test_the_report_block_reads_the_case_assets_and_the_workbook_lists_them(solved):
     from openpyxl import load_workbook

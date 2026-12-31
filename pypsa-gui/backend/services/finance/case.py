@@ -659,6 +659,10 @@ class CampusSummary:
     #: No joint optimisation confirms the equipment's cost (MILP-FRESH-2); None when the study does not say,
     #: which a reader shows as preliminary, never as final.
     preliminary: bool | None = None
+    #: The entries of `unresolved`, as `(need, reason)`, that by the study's own mark only the reactive limit of
+    #: demand sites asks for, on a site that is a generating plant. Empty when the study marks none, or does not
+    #: decide it (an older one).
+    demand_only: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
