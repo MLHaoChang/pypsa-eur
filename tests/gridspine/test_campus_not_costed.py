@@ -204,7 +204,13 @@ def test_a_case_without_a_loading_is_not_judged(tmp_path, monkeypatch):
 
 
 def test_a_bus_at_a_voltage_without_switchgear_names_it(tmp_path):
-    out = _run(tmp_path, kinds={"switchgear": [SG20]})
+    spec = wide_cable_spec()
+    # Without a word on its motors, whether 31.5 kA is enough at MV1 would be open.
+    spec["campus"]["units"]["DC_LOAD"]["motors_total_kw"] = {
+        "value": 0.0,
+        "source": "datasheet",
+    }
+    out = _run(tmp_path, spec, kinds={"switchgear": [SG20]})
     assert (
         row(out, "switchgear PCC")["reason"]
         == "no price: the library has no switchgear at 110 kV"
