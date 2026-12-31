@@ -57,7 +57,8 @@ DECLINED = "confirmation_denied"
 DECLINED_AGAIN = (
     "The user declined this exact call at its confirmation card earlier in this turn. "
     "It was not shown again and nothing was changed. No limit of the app caused this. "
-    "Tell the user it was not applied because they declined.")
+    "Tell the user it was not applied because they declined."
+)
 # Literals for tests/test_tool_error_kind_manifest.py, which reads every kind.
 _KINDS = (
     {"error_kind": "required_guard_failed"},
