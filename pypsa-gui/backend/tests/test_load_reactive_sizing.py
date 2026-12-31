@@ -304,10 +304,14 @@ def test_the_comparison_has_no_grown_year(folder):
     config.load_scalers = {"2030": 2.0}
     assert not load_scale_factors(_tiny(), config)
     n = _periodic([50.0, 50.0], [2030, 2035])
-    out = run_sizing(n, SolverConfig(multi_investment_periods=True), _inputs(), storage_dir=folder)
+    out = run_sizing(
+        n, SolverConfig(multi_investment_periods=True), _inputs(), storage_dir=folder
+    )
     final = out["final"]
     assert (final["status"], final["condition"]) == ("ok", "optimal")
-    transformer = next(check for check in final["checks"] if check["name"] == "transformer")
+    transformer = next(
+        check for check in final["checks"] if check["name"] == "transformer"
+    )
     assert transformer["value"] == pytest.approx(50.0 / 0.98)
     assert n.loads_t.p_set["dc"].tolist() == [50.0, 50.0]
 

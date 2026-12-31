@@ -1068,7 +1068,9 @@ def test_the_sizing_loop_never_reads_a_per_period_co2_column_as_a_user_series():
     from services.adequacy.sizing_loop_runner import _prepare
 
     n = _co2_network(periods=True)
-    cfg = SolverConfig(multi_investment_periods=True, co2_price_per_period={2030: 100.0, 2035: 200.0})
+    cfg = SolverConfig(
+        multi_investment_periods=True, co2_price_per_period={2030: 100.0, 2035: 200.0}
+    )
     undo: list = []
     kw = _prepare(n, cfg, undo)
     assert "genset" in n.generators_t.marginal_cost.columns  # the transform ran
