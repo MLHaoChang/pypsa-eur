@@ -1,6 +1,6 @@
 # SWeBDojd: Build, small fixes (5)
 
-State 31 Dec 2026, 11:05Z. The session closes (wrap-up of 31 December); nothing here is worked on after it. Session `session_01G7qCunhfVJssgNSWeBDojd`.
+State 31 Dec 2026, 15:05Z. The session closes (wrap-up of 31 December); nothing here is worked on after it. Session `session_01G7qCunhfVJssgNSWeBDojd`.
 
 ## Tasks and PRs
 
@@ -11,15 +11,12 @@ State 31 Dec 2026, 11:05Z. The session closes (wrap-up of 31 December); nothing 
   OK at this head: GK GridSpine, Security, UX. Asked: second pass (18).
   GitHub shows a conflict with master; `git merge-tree` of 20b89ef806 and this head has none.
   #3224 and #3606 build on it.
-- **#3639** (a stopped run ends its solve at once), branch `claude/stop-ends-solve`, head
-  `f7fb0d3d86f43c26470b4b423d3e8b6b0ea4b713`. OK: Security, GK A. Named ready to the merge lead at 10:57Z.
-- **#3643** (a failed study stage always says why), branch `claude/study-stage-reason`, head
-  `d4ab2b1d0779bfd4417600256fae5c4ad0ea3711`. OK: Security. Asked: GK app (9).
-- **#3651** (very large workbooks are refused sooner), branch `claude/workbook-size`, head
-  `58377f51e06ddfacbbc9317bae2bda203d95de26`. OK: Security, second pass (17). Asked: GK app (9).
-- **#3671** (the figures of a saved run are checked before they are shown), branch `claude/saved-run-figures`, head
-  `056cbd188e516855fe18f46a4b37b6dff7e6e7b5`. Asked: Security, GK app (9).
-- Two more small PRs, `claude/imported-files-check` and `claude/network-values-check`, open once their tests pass.
+- Ready and named to the merge lead, every OK on the head: **#3639** (a stopped run ends its solve at once)
+  @f7fb0d3d86, **#3643** (a failed study stage always says why) @d4ab2b1d07, **#3651** (very large workbooks) @58377f51e0,
+  **#3671** (figures of a saved run) @d8afdc04ce, **#3690** (imported project files) @8e54ade44f.
+- **#3694** (a network file that cannot be read says so), branch `claude/network-values-check`,
+  head `5795720bf15be72ea351512b58b8ff858749c16a`. Asked: Security, GK app (9), second pass (17). No label
+  `lands-in-batch`: its own CI runs.
 - #3447, #3401 and #3455 belong to other sessions since 31 Dec 02:50Z.
 
 ## Done
