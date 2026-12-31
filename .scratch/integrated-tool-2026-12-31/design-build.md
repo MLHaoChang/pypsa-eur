@@ -120,3 +120,4 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 - **#3708, hardest year (CX-021, issue 33):** give each unit as its own quantity, never the total MW: two gensets of 20 MW replaced by one of 40 MW would otherwise drop the harder year. Three more conditions are in GK A2's comment on #3708.
 - **#3689, project cards (CX-053):** a run that the user stopped isn't "failed".
 - **#3712, value over years (CX-050):** hand in `step` for small values (without it 0.35 can become 0), and give the chart a `key` when the page switches the series. "Later" points of all reviewers are on the PRs #3709, #3710, #3712.
+- **#3713, library start page (CX-054):** whoever connects it changes `scope` with the user and the organisation.
