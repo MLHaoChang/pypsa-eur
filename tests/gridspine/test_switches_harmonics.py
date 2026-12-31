@@ -146,7 +146,9 @@ def test_above_the_limit_nothing_reads_clear(monkeypatch):
     assert set(cut.scan[hs.POSITION]) == {hs.NORMAL}
     assert "clear" not in set(cut.resonance["verdict"])
     held = cut.resonance[cut.resonance["verdict"] == hs.NOT_SCANNED]
-    assert len(held) and held["note"].str.endswith(why(per_position)).all()
+    assert list(held[hs.POSITION])[-1] == hs.UNSCANNED and len(held) > 1
+    assert held["note"].iloc[:-1].str.endswith(hs.HELD_BACK).all()   # each row that would read clear
+    assert held["note"].iloc[-1] == why(per_position)                 # and one row that says it in full
     assert why(per_position) in cut.notes
     monkeypatch.setattr(hs, "MAX_SCANS", 2 * per_position)      # just enough for both
     assert scanned(spec).resonance.equals(full.resonance)

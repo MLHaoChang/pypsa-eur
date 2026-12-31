@@ -150,6 +150,9 @@ export default function CampusHarmonicScanSection(
   const hMax = scan.envelope.length ? scan.envelope[scan.envelope.length - 1].h : 50
   const orders = characteristicOrders(hMax)
   const found = scan.resonance.filter(hasFigures)
+  // The row for positions that were not scanned says its note in full: not a second time below.
+  const said = new Set(scan.resonance.filter(r => !hasFigures(r)).map(r => r.note))
+  const notes = scan.notes.filter(n => !said.has(n))
   const inside = scan.resonance.filter(r => r.verdict === 'flag').length
   // The chosen set's envelope drawn over the scan's: only a chosen set has one (an indicative best has none).
   const withFilter = filter && chosenRow(filter) && filter.envelope.length > 0 ? filter.envelope : null
@@ -236,8 +239,8 @@ export default function CampusHarmonicScanSection(
             : <><Tag tone="warn">assumed</Tag>
               <span>The grid code sets no resonance clearance, so the screen takes ±{fig(scan.limit_h)}&nbsp;h.</span></>}
         </div>
-        {scan.notes.length > 0 && (
-          <p data-testid="scan-notes" className="text-[11px] text-muted">{scan.notes.join('. ')}.</p>
+        {notes.length > 0 && (
+          <p data-testid="scan-notes" className="text-[11px] text-muted">{notes.join('. ')}.</p>
         )}
         <CampusHarmonicFilterBlock filter={filter} />
         <details className="text-[11px] text-muted">

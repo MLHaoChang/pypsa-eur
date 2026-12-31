@@ -506,6 +506,8 @@ POSITION, NORMAL = "position", "normal"
 NOT_SCANNED = "not evaluated"
 #: ``position`` of the row that stands for the positions not scanned, when no other row says so.
 UNSCANNED = "not scanned"
+#: On a row that would read clear while positions are not scanned; the row ``UNSCANNED`` says which and why.
+HELD_BACK = "Not judged: not every switch position is scanned"
 
 
 def _scans(net, poc_bus: int, cases) -> int:
@@ -558,7 +560,8 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), **kw) -> ScanStu
     The rows of the scan and of the resonances get ``position`` as their first column; the envelope
     is over all positions. Above ``MAX_SCANS`` the normal position and those with one operation are
     scanned, as far as the limit goes. While a position is not scanned no resonance reads clear:
-    it reads ``NOT_SCANNED`` with the reason. A flag stays whatever is left out."""
+    it reads ``NOT_SCANNED``, and one more row (``position`` ``UNSCANNED``, no figures) names the
+    positions, the reason and what to do. A flag stays whatever is left out."""
     if not campus.switches:
         return impedance_scan(campus.net, poc_bus, cases, notes=notes, **kw)
     most = max(1, MAX_SCANS // max(1, len(cases)))
@@ -595,10 +598,10 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), **kw) -> ScanStu
     if open_question and len(res):
         clear = res["verdict"] == "clear"
         res["note"] = res["note"].astype(object)
-        res.loc[clear, "note"] = [f"{n}; {open_question}" if n else open_question for n in res.loc[clear, "note"]]
+        res.loc[clear, "note"] = [f"{n}; {HELD_BACK}" if n else HELD_BACK for n in res.loc[clear, "note"]]
         res.loc[clear, "verdict"] = NOT_SCANNED
-    if open_question and not (res["verdict"] == NOT_SCANNED).any():
-        # no row to hold back: the open question gets its own, so that no reader takes the table as complete
+    if open_question:
+        # the open question has its own row, so that no reader takes the table as complete; it says it once in full
         res = pd.concat([res, pd.DataFrame([{POSITION: UNSCANNED, "verdict": NOT_SCANNED, "note": open_question,
                                              "label": LABEL}])], ignore_index=True)
     f0 = float(campus.net.f_hz)

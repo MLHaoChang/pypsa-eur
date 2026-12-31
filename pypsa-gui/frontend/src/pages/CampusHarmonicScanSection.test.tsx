@@ -54,7 +54,7 @@ describe('CampusHarmonicScanSection', () => {
 
   it('names the switch position of each row, and shows positions that were not scanned as a row without figures', () => {
     const why = '1 of 2 switch positions are not scanned'
-    render(<CampusHarmonicScanSection scan={scan({ resonance: [
+    render(<CampusHarmonicScanSection scan={scan({ notes: [why, 'another note'], resonance: [
       resonance({ position: 'normal', verdict: 'clear' }),
       resonance({ position: 'with “BC” closed' }),
       { position: 'not scanned', verdict: 'not evaluated', note: why } as unknown as HarmonicResonance,
@@ -65,6 +65,7 @@ describe('CampusHarmonicScanSection', () => {
     const open = screen.getByTestId('scan-unscanned')
     expect(open.textContent).toContain(why)
     expect(open.textContent).not.toMatch(/NaN|null|undefined|Ω|Hz/)
+    expect(screen.getByTestId('scan-notes').textContent).toBe('another note.')  // said once, in its row
     expect(within(open).getByTestId('gr-verdict').textContent!.trim()).toBe('Not judged')
     expect(screen.getByText('2 resonances · 1 inside the clearance · 1 not judged')).toBeTruthy()
   })
