@@ -21,14 +21,14 @@ One session per track. It takes the track's tasks in number order and starts the
 | Track | Tasks | Starts |
 |---|---|---|
 | Checks | 2 | **31 December** |
-| Shapes | 4, 5, 7 to 12 | **31 December** |
+| Shapes, two sessions | 4, 7, 9, 11 and 5, 8, 10, 12 | **31 December** |
 | Page frame | 13 to 16 | as soon as the owner has approved the redrawn design pages |
 | Views | 6, 17, then 18 to 22 | **31 December**, the map session, after its example sites |
-| Today's builders | 3 | under way |
+| Open changes: today's builders, and six new sessions for the four waves of `open-changes.md` | 3 | **31 December** |
 | Assistant | 23, 24, 31, 66 to 68 | 2 January if usage allows, else 5 January; needs 14 |
 | Scenarios | 37 | 2 January if usage allows, else 5 January; needs 11 and 12 |
 | Start and projects | 42 to 44 | 5 January; needs 14 |
-| Templates engine | 25 to 28 | 5 January; 26 stays with its builder of today |
+| Templates engine | 25 to 28 | 5 January; 26 starts **31 December** with a new session |
 | Reliability | 29 | 5 January; issues 37, 47, 49, 04 and 51 stay with their builders of today |
 | Search | 30, 32 | after 29 and 25 |
 | Existing equipment | 34, 35 | after 25 |
