@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { libraryApi, type LibraryItem } from '../../../api/commercial'
+import type { LibraryItem } from '../../../api/commercial'
 import type { ReferenceDetail } from '../../../api/libraryReferences'
 import type { LibraryItemRef } from '../../../api/types'
 import { libraryPayload } from '../../results/investment/SaveToLibrary'
@@ -32,12 +32,23 @@ export interface EntryParts {
   Loading?: ComponentType<LoadingProps>
   Failed?: ComponentType<FailedProps>
 }
+export interface LibraryCopyRequest {
+  scope: string
+  source: LibraryItemRef
+  name: string
+  payload: Record<string, unknown>
+  meta: Record<string, unknown>
+}
+type CreateCopy = (request: LibraryCopyRequest) => Promise<LibraryItemRef>
+
 export interface EntryTargets extends ApplyTargets {
   /** Callbacks use the caller's navigation, with no address-bar link targets. */
   onBack?: (from: From) => void
   compare?: () => void
   years?: () => void
   newer?: () => void
+  /** Must atomically create a new item in this scope or refuse if its name is taken. */
+  createCopy?: CreateCopy
   onCopy?: (item: LibraryItemRef) => void
 }
 interface EntryProps {
@@ -100,10 +111,11 @@ function SavedCredit({ meta }: { meta: LibraryItem['meta'] }) {
   </div>
 }
 
-function CopyEntry({ item, selected, existing, onCopy, scope }: {
+function CopyEntry({ item, selected, existing, createCopy, onCopy, scope }: {
   item: LibraryItem
   selected: SavedSelector
   existing: readonly ShelfEntry[]
+  createCopy: CreateCopy
   onCopy?: (ref: LibraryItemRef) => void
   scope: string
 }) {
@@ -125,11 +137,11 @@ function CopyEntry({ item, selected, existing, onCopy, scope }: {
     setError(null)
     try {
       const meta = item.meta.scope === 'common' ? { ...item.meta, scope: 'org' } : item.meta
-      const ref = await libraryApi.putItem(selected.kind, copyName, payload, meta)
+      const ref = await createCopy({ scope, source: item.ref, name: copyName, payload, meta })
       setOpen(false)
       setSaved(true)
       void client.invalidateQueries({ queryKey: libraryKeys.shelves(scope) })
-      onCopy?.(ref)
+      try { onCopy?.(ref) } catch { setError(w.copyFollowup) }
     } catch (cause) {
       setError(refusal(cause, w.copyFailed))
     } finally {
@@ -139,7 +151,7 @@ function CopyEntry({ item, selected, existing, onCopy, scope }: {
   }
   return <>
     <Button label={w.copy} onClick={() => { setName(''); setSaved(false); setError(null); setOpen(true) }} />
-    {saved && <p role="status">{w.copySaved}</p>}
+    {saved && <p role="status">{w.copySaved}{error && <> {error}</>}</p>}
     <Dialog title={w.copy} open={open} onClose={() => { if (!sent.current) setOpen(false) }}>
       <div className="grid gap-2">
         <Field id="library-copy-name" label={w.copyName} value={name} onChange={setName} input={{ type: 'text' }} />
@@ -188,17 +200,20 @@ function LibraryEntry({ id, scope, projectId, unitId, from, parts, targets, usag
     queryFn: ({ signal }) => readItem(stored!, signal), enabled: Boolean(stored), retry: false,
   })
   const error = shelf.error || reference.error || saved.error
-  const missing = unavailable(error) || (shelf.isSuccess && (!item || item.unreadable))
+  const details = reference.data?.reference
+  const refMatches = !details || !!selector && details.reference_id === selector.id &&
+    details.technology === selector.technology && details.projection_year === selector.year
+  const savedRef = saved.data?.ref
+  const savedMatches = !saved.data || !!stored && savedRef?.kind === stored.kind &&
+    savedRef.id === stored.name && savedRef.version === stored.version
+  const missing = unavailable(error) || !refMatches || !savedMatches || (shelf.isSuccess && (!item || item.unreadable))
   const pending = shelf.isPending || !!selector && reference.isPending || !!stored && saved.isPending
   const retry = { label: w.retry, onClick: () => {
     if (shelf.isError) void shelf.refetch()
     else if (reference.isError) void reference.refetch()
     else if (saved.isError) void saved.refetch()
   } }
-  const details = reference.data?.reference
-  const identified = details && selector && details.reference_id === selector.id &&
-    details.technology === selector.technology && details.projection_year === selector.year
-  const supported = identified ? referenceTarget(details) : undefined
+  const supported = details && refMatches ? referenceTarget(details) : undefined
 
   return <section className="mx-auto grid max-w-ui-page gap-4 p-ui-card text-ui text-text">
     {targets?.onBack && <TextLink label={w.back[origin]} onClick={() => targets.onBack?.(origin)} />}
@@ -219,8 +234,9 @@ function LibraryEntry({ id, scope, projectId, unitId, from, parts, targets, usag
         <div className="flex flex-wrap items-start gap-3">
           {supported && details && projectId && !write && <UseInProject key={`${projectId}-${unitId ?? ''}`} projectId={projectId} unitId={unitId}
             reference={details} target={supported} onApplied={targets?.onApplied} undoReceipt={targets?.undoReceipt} />}
-          {!viewer && stored && saved.data && <CopyEntry scope={scope} item={saved.data} selected={stored}
-            existing={shelf.data?.entries ?? []} onCopy={targets?.onCopy} />}
+          {!viewer && stored && saved.data && targets?.createCopy &&
+            <CopyEntry scope={scope} item={saved.data} selected={stored} createCopy={targets.createCopy}
+              existing={shelf.data?.entries ?? []} onCopy={targets.onCopy} />}
           {targets?.compare && <Button label={w.compare} onClick={targets.compare} />}
           {targets?.years && <Button label={w.years} onClick={targets.years} />}
           {targets?.newer && <Button label={w.newer} onClick={targets.newer} />}

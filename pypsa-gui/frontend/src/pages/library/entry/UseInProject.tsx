@@ -137,7 +137,7 @@ export function UseInProject({ projectId, unitId, reference, target, onApplied, 
       const out = await libraryReferencesApi.apply({ ...preview.args, digest: preview.data.card.digest })
       setResult(out)
       invalidate()
-      onApplied?.(projectId, out)
+      try { onApplied?.(projectId, out) } catch { setApplyError(w.appliedFollowup) }
     } catch (error) {
       setApplyError(refusal(error, w.failed))
       if (stalePreview(error)) {

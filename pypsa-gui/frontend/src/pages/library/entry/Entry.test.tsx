@@ -76,7 +76,7 @@ function fail(status: number, kind: string, message: string) {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  useUIStore.setState({ currentProject: project, readOnlyReason: 'writable', readOnly: false, projectMismatch: null })
+  useUIStore.setState({ currentProject: project, readOnlyReason: 'writable', readOnly: false, projectMismatch: null, projectSwitchInProgress: false })
   const empty = { assumed: 0, sourced: 0, yours: 0, missing: 0, total: 0 }
   const shelf: Shelves = {
     entries: [entry, itemEntry], unreadable: 0,
@@ -173,6 +173,27 @@ describe('entry reads', () => {
     expect(value.queryByText('Assumed')).toBeNull()
   })
 
+  it('does not attach a different reference’s attribution to the selected shelf entry', async () => {
+    vi.mocked(readReference).mockResolvedValue({
+      ...reference, reference: { ...reference.reference!, reference_id: 'other-example-release', attribution: 'Other release credit' },
+    })
+    mount()
+    await screen.findByText('This library entry is unavailable.')
+    expect(screen.queryByText('Other release credit')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Use in this project' })).toBeNull()
+  })
+
+  it('hides saved data when the returned version does not match the selected entry', async () => {
+    vi.mocked(readItem).mockResolvedValue({
+      ref: { id: 'Example tariff', kind: 'tariff', version: 2, hash: 'unmatched-version' },
+      payload: {}, meta: { attribution: 'Other version credit' },
+    })
+    mount({ id: itemEntry.id })
+    await screen.findByText('This library entry is unavailable.')
+    expect(screen.queryByText('Other version credit')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Copy and change' })).toBeNull()
+  })
+
   it('preserves saved item licence and attribution as literal text', async () => {
     vi.mocked(readItem).mockResolvedValue({
       ref: { id: 'Example tariff', kind: 'tariff', version: 1, hash: 'example' },
@@ -186,18 +207,32 @@ describe('entry reads', () => {
     expect(document.querySelector('u')).toBeNull()
   })
 
+  it('omits Copy and change when there is no atomic create-only handler', async () => {
+    mount({ id: itemEntry.id })
+    await screen.findByRole('heading', { name: itemEntry.name })
+    expect(screen.queryByRole('button', { name: 'Copy and change' })).toBeNull()
+  })
+
   it('copies a supported saved kind only after explicit confirmation', async () => {
-    vi.mocked(libraryApi.putItem).mockResolvedValue({ id: 'Example copy', kind: 'tariff', version: 1, hash: 'copy' })
+    const createCopy = vi.fn(async () => ({ id: 'Example copy', kind: 'tariff' as const, version: 1, hash: 'copy' }))
     vi.mocked(readItem).mockResolvedValue({
       ref: { id: 'Example tariff', kind: 'tariff', version: 1, hash: 'example' },
       payload: { id: 'Example tariff', currency: 'EUR' }, meta: { scope: 'common', licence: 'Example licence' },
     })
-    mount({ id: itemEntry.id })
+    mount({ id: itemEntry.id, targets: { createCopy } })
     click((await screen.findByRole('button', { name: 'Copy and change' })).textContent!)
     fireEvent.change(await screen.findByLabelText('Name of copy'), { target: { value: 'Example copy' } })
-    expect(libraryApi.putItem).not.toHaveBeenCalled()
+    expect(createCopy).not.toHaveBeenCalled()
     click('Save copy')
-    await waitFor(() => expect(libraryApi.putItem).toHaveBeenCalledWith('tariff', 'Example copy', { id: 'Example tariff', name: 'Example copy', currency: 'EUR' }, { scope: 'org', licence: 'Example licence' }))
+    await screen.findByText('Copy saved.')
+    expect(createCopy).toHaveBeenCalledExactlyOnceWith({
+      scope: 'example scope',
+      source: { id: 'Example tariff', kind: 'tariff', version: 1, hash: 'example' },
+      name: 'Example copy',
+      payload: { id: 'Example tariff', name: 'Example copy', currency: 'EUR' },
+      meta: { scope: 'org', licence: 'Example licence' },
+    })
+    expect(libraryApi.putItem).not.toHaveBeenCalled()
   })
 })
 
@@ -274,6 +309,19 @@ describe('project application', () => {
     await waitFor(() => expect(libraryReferencesApi.apply).toHaveBeenLastCalledWith(expect.objectContaining({ digest: 'fresh' })))
   })
 
+  it('cannot submit the old preview during the handoff to another project', async () => {
+    mount({ unitId: 'Example A' })
+    click((await screen.findByRole('button', { name: 'Use in this project' })).textContent!)
+    const submit = screen.getByRole('button', { name: 'Use these values' })
+    await waitFor(() => expect(submit.hasAttribute('aria-disabled')).toBe(false))
+    act(() => {
+      useUIStore.setState({ projectSwitchInProgress: true })
+      submit.click()
+    })
+    expect(libraryReferencesApi.apply).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('clears the modal and discards the old preview when the project switches', async () => {
     const view = mount({ unitId: 'Example A' })
     await screen.findByRole('button', { name: 'Use in this project' })
@@ -296,6 +344,16 @@ describe('project application', () => {
     click('Undo')
     await screen.findByText('The library change was undone.')
     expect(undoReceipt).toHaveBeenCalledExactlyOnceWith(project, applied('first').receipt)
+  })
+
+  it('preserves the verified result when a caller’s follow-up fails', async () => {
+    const onApplied = vi.fn(() => { throw Error('Example private callback error') })
+    mount({ unitId: 'Example A', targets: { onApplied } })
+    click((await screen.findByRole('button', { name: 'Use in this project' })).textContent!)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Use these values' }).hasAttribute('aria-disabled')).toBe(false))
+    click('Use these values')
+    await screen.findByText('Values applied')
+    expect(screen.queryByText('Example private callback error')).toBeNull()
   })
 
   it('shows the server’s permission refusal and does not retry it', async () => {

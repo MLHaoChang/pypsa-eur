@@ -59,10 +59,11 @@ export function refusal(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback
 }
 
-type ActiveProject = Pick<ReturnType<typeof useUIStore.getState>, 'currentProject' | 'projectMismatch' | 'readOnlyReason'>
+type ActiveProject = Pick<ReturnType<typeof useUIStore.getState>, 'currentProject' | 'projectMismatch' | 'projectSwitchInProgress' | 'readOnlyReason'>
 export function writeReason(projectId: string | null, state: ActiveProject): string | undefined {
   if (state.readOnlyReason === 'viewer') return VIEWER_MUTATION_MESSAGE
   if (!projectId) return w.openProject
+  if (state.projectSwitchInProgress) return w.switching
   if (state.currentProject !== projectId || state.projectMismatch) return w.notOpen
   if (state.readOnlyReason === 'locked-by-user') return w.otherEditor
   if (state.readOnlyReason === 'solving') return w.solving
