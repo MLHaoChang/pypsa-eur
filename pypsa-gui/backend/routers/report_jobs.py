@@ -508,6 +508,8 @@ def get_generate_status(project: AuthorizedProject = ProjectAccessDep):
     re-runs it; generating again replaces the marker."""
     from starlette.responses import Response
 
+    _require_open(project, "A report job is read in the open project", "read its status")
+
     with PyPSAService.get_solver_state_lock():
         record = public_record(_state().get(JOB_KEY))
     if record is None:
@@ -527,6 +529,7 @@ def get_generate_status(project: AuthorizedProject = ProjectAccessDep):
 @router.post("/{name}/reports/generate/abort")
 def abort_generate(project: AuthorizedProject = ProjectAccessDep) -> dict:
     """Ask the running job to stop after the current section. Idempotent."""
+    _require_open(project, "A report job is stopped in the open project", "stop it")
     with PyPSAService.get_solver_state_lock():
         record = _state().get(JOB_KEY)
         if not record:
