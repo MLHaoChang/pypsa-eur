@@ -122,7 +122,7 @@ In work: 0. Waiting in the queue: 33.
 | CX-106-r1 | The library's shelves over HTTP, with what fits a project | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-111-r1 | Reports page 2: read a report and compare its versions | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-112-r1 | Dates with the day first are read right, or refused | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-113-r1 | All Excel readers share one check of the file's size | 49 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-113-r1 | All Excel readers share one check of the file's size | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 

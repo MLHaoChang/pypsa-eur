@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 18:18 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `c0985aa59a13`.
+Written by `tools/register.py` on 31 December 2026, 18:19 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `c0985aa59a13`.
 
-**112 tasks**, and 119 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 120 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -110,7 +110,7 @@ Written by `tools/register.py` on 31 December 2026, 18:18 UTC; don't edit by han
 | CX-106-r1 | 78 the routes for shelves, search and fit | `codex/cx-106-library-shelves-routes` | `pypsa-gui/backend/routers/library_shelves.py`, `pypsa-gui/backend/services/library/project_fit.py`, `pypsa-gui/backend/tests/test_library_shelves_routes.py`, `pypsa-gui/backend/tests/test_library_project_fit.py`, `doc/release-notes.d/codex-cx-106-library-shelves-routes.md` | OFFERED |
 | CX-111-r1 | 58 slices 3 and 4, the reading part | `codex/cx-111-report-view` | `pypsa-gui/frontend/src/pages/project/reports/view/**`, `pypsa-gui/frontend/src/pages/project/reports/versions/**`, `pypsa-gui/frontend/src/texts/pages/reportView.ts`, `doc/release-notes.d/codex-cx-111-report-view.md` | OFFERED |
 | CX-112-r1 | 49 dates with the day first | `codex/cx-112-day-first-dates` | `pypsa-gui/backend/services/text_times.py`, `pypsa-gui/backend/tests/test_text_times.py`, `pypsa-gui/backend/services/profile_gen/load_upload.py`, `pypsa-gui/backend/tests/test_profile_gen_load_upload.py`, `pypsa-gui/backend/services/study/packs.py`, `pypsa-gui/backend/services/user_timeseries.py`, `doc/release-notes.d/codex-cx-112-day-first-dates.md` | OFFERED |
-| CX-113-r1 | 49 one check for all Excel readers | `codex/cx-113-one-excel-check` | `gridspine/ingest/xlsx_safe.py`, `gridspine/ingest/excel_import.py`, `gridspine/tests/test_xlsx_safe_limits.py`, `pypsa-gui/backend/services/equipment_table.py`, `pypsa-gui/backend/services/library/series_io.py`, `pypsa-gui/backend/services/profile_gen/load_upload.py`, `pypsa-gui/backend/services/user_timeseries.py`, `pypsa-gui/backend/tests/test_excel_readers_share_one_check.py`, `doc/release-notes.d/codex-cx-113-one-excel-check.md` | RESERVED_CODEX |
+| CX-113-r1 | 49 one check for all Excel readers | `codex/cx-113-one-excel-check` | `gridspine/ingest/xlsx_safe.py`, `gridspine/ingest/excel_import.py`, `gridspine/tests/test_xlsx_safe_limits.py`, `pypsa-gui/backend/services/equipment_table.py`, `pypsa-gui/backend/services/library/series_io.py`, `pypsa-gui/backend/services/profile_gen/load_upload.py`, `pypsa-gui/backend/services/user_timeseries.py`, `pypsa-gui/backend/tests/test_excel_readers_share_one_check.py`, `doc/release-notes.d/codex-cx-113-one-excel-check.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

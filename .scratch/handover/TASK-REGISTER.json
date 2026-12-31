@@ -1,5 +1,5 @@
 {
- "written": "31 December 2026, 18:18 UTC",
+ "written": "31 December 2026, 18:19 UTC",
  "master": "c0985aa59a13c614ed1c2207dd3ffd4695943fe7",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -3663,9 +3663,9 @@
     "pypsa-gui/backend/tests/test_excel_readers_share_one_check.py",
     "doc/release-notes.d/codex-cx-113-one-excel-check.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T18:18Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T18:19:06Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3678,7 +3678,8 @@
    ],
    "not_allowed": "everything else; shared files stay closed.",
    "validation": "each limit once, at the limit and above it; each reader once with a refused file. Faults: \"a reader without the check\", \"the check after the opening\". Name in the HANDOFF, don't change: the other places that open an Excel file (`services/chat_tools.py`, `services/assistant_tools.py`, `services/assurance_artifacts.py`, `services/study_chain/data_request.py`, `routers/io.py`, `harness/`), with the one line each would need. Public words, everywhere: \"All Excel readers share one check of the file's size.\" No numbers of time or memory in the PR.",
-   "reviewers": "Security, GK app, GridSpine, second pass."
+   "reviewers": "Security, GK app, GridSpine, second pass.",
+   "offer": "posted"
   }
  ],
  "task_counts": {
@@ -8504,6 +8505,32 @@
   }
  ],
  "pull_requests": [
+  {
+   "id": "#3722",
+   "kind": "open-change",
+   "title": "Show Library values and estimates over the years",
+   "tasks": [],
+   "status": "PR_SUBMITTED",
+   "platform": "codex",
+   "assignment_id": "CX-105-r1",
+   "last_update": "2026-12-31T18:18:54Z",
+   "assigned_to": "",
+   "branch": "codex/cx-105-library-years-page",
+   "sha": "677ece1f68d75d0bbe53ef72008d5e21e2137a35",
+   "base": "codex/cx-054-library-home",
+   "draft": true,
+   "batch": "",
+   "verdicts": {},
+   "missing": "reviews of this version not read yet",
+   "waits_for": "",
+   "next_step": "see what is missing",
+   "overlap": "",
+   "landing_place": 1000,
+   "files_changed": 47,
+   "codex": "CONTINUE",
+   "codex_why": "Codex's own assignment",
+   "if_handed_on": "continue from its branch, never write it again"
+  },
   {
    "id": "#3721",
    "kind": "open-change",

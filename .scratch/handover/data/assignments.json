@@ -5045,9 +5045,9 @@
     "pypsa-gui/backend/tests/test_excel_readers_share_one_check.py",
     "doc/release-notes.d/codex-cx-113-one-excel-check.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T18:18Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T18:19:06Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5060,7 +5060,8 @@
    ],
    "not_allowed": "everything else; shared files stay closed.",
    "validation": "each limit once, at the limit and above it; each reader once with a refused file. Faults: \"a reader without the check\", \"the check after the opening\". Name in the HANDOFF, don't change: the other places that open an Excel file (`services/chat_tools.py`, `services/assistant_tools.py`, `services/assurance_artifacts.py`, `services/study_chain/data_request.py`, `routers/io.py`, `harness/`), with the one line each would need. Public words, everywhere: \"All Excel readers share one check of the file's size.\" No numbers of time or memory in the PR.",
-   "reviewers": "Security, GK app, GridSpine, second pass."
+   "reviewers": "Security, GK app, GridSpine, second pass.",
+   "offer": "posted"
   }
  ]
 }

@@ -1,6 +1,6 @@
 # Who may change which file
 
-The tables are written by `tools/register.py` on 31 December 2026, 18:18 UTC. 3333 files are touched by more than one open pull request, 1076 of them code. All of them: `data/file-owners.tsv`.
+The tables are written by `tools/register.py` on 31 December 2026, 18:19 UTC. 3365 files are touched by more than one open pull request, 1093 of them code. All of them: `data/file-owners.tsv`.
 
 ## The rule
 
@@ -210,6 +210,7 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/frontend/src/components/runMonitor/RunMonitor.tsx` | 13 | #3301 | #3301 #3314 #3328 #3331 #3497 #3276 #3508 #3401 #3447 #3269 #3243 #3186 #3677 |
 | `pypsa-gui/frontend/src/index.css` | 13 | #3401 | #3401 #3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
 | `pypsa-gui/frontend/src/pages/results/investment/businessCaseReport.ts` | 13 | #3560 | #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3385 #3404 #3231 #3335 #3620 |
+| `pypsa-gui/frontend/src/ui/contracts.ts` | 13 | #3722 | #3722 #3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
 | `pypsa-gui/frontend/tsconfig.node.json` | 13 | #3629 | #3629 #3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
 | `gridspine/templates/campus_assets.py` | 12 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3617 #3243 #3690 #3668 |
 | `pypsa-gui/backend/project_templates/eh_h2_hub_staged/eh_template.json` | 12 | #3301 | #3301 #3276 #3317 #3390 #3437 #3401 #3243 #3231 #3157 #3186 #3335 #3677 |
@@ -235,7 +236,6 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/frontend/src/ui/SourceMark.tsx` | 12 | #3703 | #3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
 | `pypsa-gui/frontend/src/ui/StatusWord.tsx` | 12 | #3703 | #3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
 | `pypsa-gui/frontend/src/ui/Why.tsx` | 12 | #3703 | #3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
-| `pypsa-gui/frontend/src/ui/contracts.ts` | 12 | #3703 | #3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
 | `pypsa-gui/frontend/src/ui/galleryMain.tsx` | 12 | #3703 | #3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
 | `pypsa-gui/frontend/src/ui/mainButtons.ts` | 12 | #3703 | #3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
 | `pypsa-gui/frontend/ui-gallery.html` | 12 | #3703 | #3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |

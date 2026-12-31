@@ -276,6 +276,7 @@ pypsa-gui/frontend/src/components/runMonitor/RunMonitor.tsx	13	#3301	#3301 #3314
 pypsa-gui/frontend/src/index.css	13	#3401	#3401 #3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654
 pypsa-gui/frontend/src/pages/results/investment/businessCaseReport.ts	13	#3560	#3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3385 #3404 #3231 #3335 #3620
 pypsa-gui/frontend/src/pages/results/investment/financeModel.test.ts	13	#3327	#3327 #3276 #3560 #3401 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3628 #3692
+pypsa-gui/frontend/src/ui/contracts.ts	13	#3722	#3722 #3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654
 pypsa-gui/frontend/tsconfig.node.json	13	#3629	#3629 #3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654
 tests/gridspine/test_campus_assets.py	13	#3606	#3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3617 #3243 #3231 #3690 #3668
 tests/gridspine/test_campus_built_limit.py	13	#3606	#3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3617 #3243 #3231 #3690 #3668
@@ -329,7 +330,6 @@ pypsa-gui/frontend/src/ui/Gallery.tsx	12	#3703	#3703 #3702 #3700 #3696 #3693 #36
 pypsa-gui/frontend/src/ui/SourceMark.tsx	12	#3703	#3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654
 pypsa-gui/frontend/src/ui/StatusWord.tsx	12	#3703	#3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654
 pypsa-gui/frontend/src/ui/Why.tsx	12	#3703	#3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654
-pypsa-gui/frontend/src/ui/contracts.ts	12	#3703	#3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654
 pypsa-gui/frontend/src/ui/galleryMain.tsx	12	#3703	#3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654
 pypsa-gui/frontend/src/ui/mainButtons.ts	12	#3703	#3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654
 pypsa-gui/frontend/src/ui/oldParts.test.ts	12	#3703	#3703 #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654
@@ -1980,6 +1980,7 @@ doc/release-notes.d/claude-turbine-upkeep.md	3	#3455	#3455 #3385 #3404
 doc/release-notes.d/claude-value-sources-2-14-project-load-flow.md	3	#3276	#3276 #3243 #3231
 doc/release-notes.d/claude-voltage-named-buses.md	3	#3276	#3276 #3243 #3231
 doc/release-notes.d/codex-cx-066-shipped-yaml-once.md	3	#3718	#3718 #3689 #3681
+doc/release-notes.d/codex-cx-088-props-for-charts-and-tables.md	3	#3722	#3722 #3703 #3702
 gridspine/drivers/readback.py	3	#3276	#3276 #3243 #3335
 gridspine/handoff/emt_playback.py	3	#3276	#3276 #3243 #3231
 gridspine/handoff/emt_workbook.py	3	#3276	#3276 #3243 #3231
@@ -2340,8 +2341,10 @@ pypsa-gui/frontend/src/site3d/scene.ts	3	#3301	#3301 #3186 #3677
 pypsa-gui/frontend/src/site3d/templates.test.ts	3	#3301	#3301 #3186 #3677
 pypsa-gui/frontend/src/site3d/types.ts	3	#3301	#3301 #3186 #3677
 pypsa-gui/frontend/src/test/fixtures/gridCompliance.json	3	#3276	#3276 #3243 #3231
+pypsa-gui/frontend/src/ui/contractsAsked.test.tsx	3	#3722	#3722 #3703 #3702
 pypsa-gui/frontend/src/utils/correctedStudy.stages.test.ts	3	#3276	#3276 #3243 #3231
 pypsa-gui/frontend/src/utils/importNotes.tsx	3	#3276	#3276 #3243 #3335
+pypsa-gui/frontend/src/utils/parseEnteredNumber.ts	3	#3722	#3722 #3712 #3710
 pypsa-gui/pypsa-gui.spec	3	#3401	#3401 #3627 #3649
 pypsa-gui/tool-error-kinds.d/claude-dc72-2a-maintenance-windows.json	3	#3343	#3343 #3391 #3335
 pypsa-gui/tool-error-kinds.d/claude-e4-10-maintenance-share.json	3	#3343	#3343 #3391 #3335
@@ -2487,6 +2490,14 @@ tests/gridspine/test_zx_xdpp.py	3	#3439	#3439 #3448 #3231
 .scratch/copies-carry-grid-study/issues/03-decision-study-options-do-not-count-grid-equipment.md	2	#3276	#3276 #3243
 .scratch/copies-carry-grid-study/issues/04-a-run-on-the-guided-solve-is-out-of-date-in-a-copy.md	2	#3276	#3276 #3243
 .scratch/copies-carry-grid-study/issues/05-a-left-out-damaged-run-is-only-in-the-log.md	2	#3276	#3276 #3243
+.scratch/cx-049/expert-dark.small.png	2	#3722	#3722 #3709
+.scratch/cx-049/expert-light.small.png	2	#3722	#3722 #3709
+.scratch/cx-049/guided-dark.small.png	2	#3722	#3722 #3709
+.scratch/cx-049/guided-light.small.png	2	#3722	#3722 #3709
+.scratch/cx-050/expert-dark.small.png	2	#3722	#3722 #3712
+.scratch/cx-050/expert-light.small.png	2	#3722	#3722 #3712
+.scratch/cx-050/guided-dark.small.png	2	#3722	#3722 #3712
+.scratch/cx-050/guided-light.small.png	2	#3722	#3722 #3712
 .scratch/dc-template-study-chain/issues/32-chain-feedback-driver.md	2	#3276	#3276 #3243
 .scratch/dc-template-study-chain/issues/83-psse-machine-zx-equals-xdpp.md	2	#3439	#3439 #3231
 .scratch/dc-template-study-chain/issues/84-genset-xdpp-saturated-or-unsaturated.md	2	#3439	#3439 #3231
@@ -2782,6 +2793,7 @@ doc/release-notes.d/claude-copies-carry-grid-study.md	2	#3276	#3276 #3243
 doc/release-notes.d/claude-dc32-chain-feedback-task.md	2	#3276	#3276 #3243
 doc/release-notes.d/claude-dc47-83-zx-xdpp.md	2	#3439	#3439 #3231
 doc/release-notes.d/claude-design-frame-search-2.md	2	#3700	#3700 #3693
+doc/release-notes.d/claude-design-table-props.md	2	#3722	#3722 #3703
 doc/release-notes.d/claude-e2e-1222-ipp-finance.md	2	#3276	#3276 #3243
 doc/release-notes.d/claude-e2e-grid-audit-179791084414664.md	2	#3276	#3276 #3243
 doc/release-notes.d/claude-e6-02-filter-fault-range.md	2	#3439	#3439 #3231
@@ -2836,11 +2848,12 @@ doc/release-notes.d/codex-cx-014-compare-many.md	2	#3718	#3718 #3660
 doc/release-notes.d/codex-cx-040-series-views.md	2	#3718	#3718 #3664
 doc/release-notes.d/codex-cx-041-scenario-cells.md	2	#3718	#3718 #3662
 doc/release-notes.d/codex-cx-043-project-search.md	2	#3718	#3718 #3679
+doc/release-notes.d/codex-cx-049-chart-frame.md	2	#3722	#3722 #3709
+doc/release-notes.d/codex-cx-050-value-over-years.md	2	#3722	#3722 #3712
 doc/release-notes.d/codex-cx-052-library-shelves.md	2	#3718	#3718 #3666
 doc/release-notes.d/codex-cx-072-sizing-loop-stages.md	2	#3699	#3699 #3670
 doc/release-notes.d/codex-cx-084-report-being-written.md	2	#3718	#3718 #3688
 doc/release-notes.d/codex-cx-087-file-names-by-case.md	2	#3718	#3718 #3704
-doc/release-notes.d/codex-cx-088-props-for-charts-and-tables.md	2	#3703	#3703 #3702
 doc/release-notes.d/integrated-design-start-check.md	2	#3301	#3301 #3547
 docs/agents/domain.md	2	#3276	#3276 #3243
 docs/superpowers/specs/2026-08-28-sequential-mc-engine-spec.md	2	#3473	#3473 #3304
@@ -3285,14 +3298,33 @@ pypsa-gui/frontend/src/site3d/capacity.ts	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/store/resultsOutOfDate.ts	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/test/displayedFromRoutes.ts	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/test/fixtures/newUnitDefaults.json	2	#3629	#3629 #3650
-pypsa-gui/frontend/src/ui/contractsAsked.test.tsx	2	#3703	#3703 #3702
+pypsa-gui/frontend/src/texts/parts/charts.ts	2	#3722	#3722 #3709
+pypsa-gui/frontend/src/texts/parts/valueOverYears.ts	2	#3722	#3722 #3712
+pypsa-gui/frontend/src/ui/charts/frame/Bars.tsx	2	#3722	#3722 #3709
+pypsa-gui/frontend/src/ui/charts/frame/ChartFrame.tsx	2	#3722	#3722 #3709
+pypsa-gui/frontend/src/ui/charts/frame/FramePlot.tsx	2	#3722	#3722 #3709
+pypsa-gui/frontend/src/ui/charts/frame/GoalBar.tsx	2	#3722	#3722 #3709
+pypsa-gui/frontend/src/ui/charts/frame/axisTicks.ts	2	#3722	#3722 #3709
+pypsa-gui/frontend/src/ui/charts/frame/chartScale.ts	2	#3722	#3722 #3709
+pypsa-gui/frontend/src/ui/charts/frame/frame.test.tsx	2	#3722	#3722 #3709
+pypsa-gui/frontend/src/ui/charts/frame/frameAxes.ts	2	#3722	#3722 #3709
+pypsa-gui/frontend/src/ui/charts/frame/frameReview.test.tsx	2	#3722	#3722 #3709
+pypsa-gui/frontend/src/ui/charts/years/MiniCurve.tsx	2	#3722	#3722 #3712
+pypsa-gui/frontend/src/ui/charts/years/ValueOverYears.test.tsx	2	#3722	#3722 #3712
+pypsa-gui/frontend/src/ui/charts/years/ValueOverYears.tsx	2	#3722	#3722 #3712
+pypsa-gui/frontend/src/ui/charts/years/YearBoxes.tsx	2	#3722	#3722 #3712
+pypsa-gui/frontend/src/ui/charts/years/YearPlot.tsx	2	#3722	#3722 #3712
+pypsa-gui/frontend/src/ui/charts/years/YearTable.tsx	2	#3722	#3722 #3712
+pypsa-gui/frontend/src/ui/charts/years/geometry.ts	2	#3722	#3722 #3712
+pypsa-gui/frontend/src/ui/charts/years/scale.test.ts	2	#3722	#3722 #3712
+pypsa-gui/frontend/src/ui/charts/years/scale.ts	2	#3722	#3722 #3712
+pypsa-gui/frontend/src/ui/charts/years/useYearEdit.ts	2	#3722	#3722 #3712
 pypsa-gui/frontend/src/utils/assetWrite.ts	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/utils/busCarriers.test.ts	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/utils/busCarriers.ts	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/utils/displayedBindingKeys.json	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/utils/idleElectrolysers.ts	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/utils/importNotes.test.tsx	2	#3276	#3276 #3243
-pypsa-gui/frontend/src/utils/parseEnteredNumber.ts	2	#3712	#3712 #3710
 pypsa-gui/frontend/src/utils/platformKeys.test.ts	2	#3700	#3700 #3693
 pypsa-gui/frontend/src/utils/platformKeys.ts	2	#3700	#3700 #3693
 pypsa-gui/frontend/src/utils/projectSearch.test.ts	2	#3718	#3718 #3679
