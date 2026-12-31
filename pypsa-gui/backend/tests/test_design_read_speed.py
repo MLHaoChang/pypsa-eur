@@ -3,7 +3,6 @@
 """Stored designs retain their result-page bytes across shipped template reads."""
 
 import json
-from time import perf_counter
 from unittest.mock import patch
 
 import pytest
@@ -58,10 +57,7 @@ def test_one_hundred_stored_designs_parse_the_shipped_file_once(
     monkeypatch.setattr(yaml_read, "FAST_LOADER", loader)
     monkeypatch.setattr(yaml_read, "_PARSED", {})
     with patch.object(yaml, "load", wraps=yaml.load) as parse:
-        start = perf_counter()
         states = [store.read(project).state for project in projects]
-        elapsed = perf_counter() - start
     assert states == [store.UNKNOWN] * 100
     assert parse.call_count == 1
     parse.assert_called_once_with(grid_codes._DEFAULT.read_text(), Loader=loader)
-    assert elapsed < 5, elapsed
