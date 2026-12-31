@@ -228,7 +228,7 @@ def test_no_combination_can_overstate_the_goal():
             assert chip["text"] == "Result could not be read", result
         elif readable and failed:
             assert chip["text"].startswith("Grid check failed"), result
-        if attempt == R.RUNNING:
+        if attempt is not None:
             assert "at the last calculation" not in chip["text"], result
 
 
