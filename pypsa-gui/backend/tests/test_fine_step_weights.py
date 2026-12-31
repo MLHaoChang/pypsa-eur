@@ -352,7 +352,11 @@ def test_a_stored_study_from_before_the_rule_reads_out_of_date_and_still_opens(
 
     # A report as stored before the app had the rule.
     with monkeypatch.context() as before:
-        before.delitem(solve_rules.RULES, "calendar_step_weights")
+        # A copy without it: deleting and restoring would move the rule to the end.
+        rules = {
+            k: v for k, v in solve_rules.RULES.items() if k != "calendar_step_weights"
+        }
+        before.setattr(solve_rules, "RULES", rules)
         stored = ReferenceDesignReport(
             archetype="strong_grid",
             pack_hash="a",
