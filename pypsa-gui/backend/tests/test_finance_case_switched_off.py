@@ -256,7 +256,8 @@ def test_only_a_case_with_a_switched_off_plant_reads_out_of_date():
 
 SWITCHED = {"switched_off_beside": 1}
 # Settings the case can read: what it cannot read is version 0 of the rule that asks for it (`demand_months`).
-FINANCE = _fin().model_dump(mode="json")
+# No ageing rate is stated, so the `ageing` rule is not in question here.
+FINANCE = _fin(degradation_by_asset={}).model_dump(mode="json")
 
 
 def test_a_case_with_a_switched_off_part_beside_the_plants_reads_out_of_date():

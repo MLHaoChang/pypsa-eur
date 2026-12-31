@@ -218,7 +218,8 @@ def _charges(n, cfg, **fin):
 def _marked(n, cfg, **fin) -> bool:
     from services.results.finance_case import network_rules
 
-    rules = network_rules(n, cfg.commercial, _fin(**fin).model_dump(mode="json"))
+    # No ageing rate is stated: the `ageing` rule (E5-21) has its own tests.
+    rules = network_rules(n, cfg.commercial, _fin(degradation_by_asset={}, **fin).model_dump(mode="json"))
     assert rules in ({}, {"demand_months": 1})
     return bool(rules)
 
