@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 09:27 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
+Written by `tools/register.py` on 31 December 2026, 09:38 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
 
 **112 tasks**, and 75 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -45,6 +45,10 @@ Written by `tools/register.py` on 31 December 2026, 09:27 UTC; don't edit by han
 | CX-044-r1 | 85 the sentence on the result (no page) | `codex/cx-044-hours-calculated` | `pypsa-gui/frontend/src/utils/hoursCalculated.ts`, `pypsa-gui/frontend/src/utils/hoursCalculated.test.ts`, `doc/release-notes.d/codex-cx-044-hours-calculated.md` | OFFERED |
 | CX-045-r1 | 0 tests only, for four files that decide something and have none | `codex/cx-045-tests-for-deciding-files` | `pypsa-gui/frontend/src/pages/results/carrierAliases.test.ts`, `pypsa-gui/frontend/src/utils/projectMismatch.test.ts`, `pypsa-gui/frontend/src/components/timeBase/timeBaseWords.test.ts`, `pypsa-gui/frontend/src/utils/readableTime.test.ts` | OFFERED |
 | CX-046-r1 | 14 a measurement, no product code | `codex/cx-046-request-audit` | `pypsa-gui/frontend/scripts/query-key-audit.mjs`, `.scratch/integrated-tool-2026-12-31/research/front-end-requests.md` | OFFERED |
+| CX-048-r1 | 13 slice 3: the shared table | `codex/cx-048-data-table` | `pypsa-gui/frontend/src/ui/table/**`, `pypsa-gui/frontend/src/texts/parts/table.ts`, `doc/release-notes.d/codex-cx-048-data-table.md` | RESERVED_CODEX |
+| CX-049-r1 | 13 slice 4a: chart frame and bars | `codex/cx-049-chart-frame` | `pypsa-gui/frontend/src/ui/charts/frame/**`, `pypsa-gui/frontend/src/texts/parts/charts.ts`, `doc/release-notes.d/codex-cx-049-chart-frame.md` | RESERVED_CODEX |
+| CX-050-r1 | 13 slice 4b: a value over the years | `codex/cx-050-value-over-years` | `pypsa-gui/frontend/src/ui/charts/years/**`, `pypsa-gui/frontend/src/texts/parts/valueOverYears.ts`, `doc/release-notes.d/codex-cx-050-value-over-years.md` | RESERVED_CODEX |
+| CX-051-r1 | 13 slice 4c: a series over the hours | `codex/cx-051-series-over-time` | `pypsa-gui/frontend/src/ui/charts/time/**`, `pypsa-gui/frontend/src/texts/parts/seriesOverTime.ts`, `doc/release-notes.d/codex-cx-051-series-over-time.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -232,7 +236,7 @@ Written by `tools/register.py` on 31 December 2026, 09:27 UTC; don't edit by han
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
-| [13](../../.scratch/integrated-tool-2026-12-31/issues/13-shared-parts-colours-type-rows-cards-tables-charts.md) | Shared parts: colours, type, rows, cards, tables, charts | none | - | - | the owner's yes to the new pages | everything; written order in claude/page-lead-orders | WAIT: no page is built before the owner approves the design | first page task after the yes |
+| [13](../../.scratch/integrated-tool-2026-12-31/issues/13-shared-parts-colours-type-rows-cards-tables-charts.md) | Shared parts: colours, type, rows, cards, tables, charts | none CX-048-r1 | - | - | the owner's yes to the new pages | everything; written order in claude/page-lead-orders | WAIT: no page is built before the owner approves the design | first page task after the yes |
 | [103](../../.scratch/integrated-tool-2026-12-31/issues/103-the-page-calculation-settings-directly-before-calculate.md) | The page "Calculation settings", directly before Calculate | none | - | - | 14, 16, 93, 94; the owner's yes to the new pages | everything; also after 14, 16, 93, 94 | WAIT: a page | after the yes and its blockers |
 | [110](../../.scratch/integrated-tool-2026-12-31/issues/110-pages-the-scenario-table-also-as-scenario-calculate-all.md) | Pages: the scenario table, "also as scenario", calculate all | none CX-041-r1 | - | - | 14, 43, 105, 107, 109; the owner's yes to the new pages | everything; also after 14, 43, 105, 107, 109 | WAIT: pages | after the yes and its blockers |
 

@@ -26,7 +26,7 @@ In work: 4. Waiting in the queue: 11.
 
 ## CODEX-B (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 7.
+In work: 0. Waiting in the queue: 11.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -37,6 +37,10 @@ In work: 0. Waiting in the queue: 7.
 | CX-044-r1 | Which hours were calculated: one sentence for every result | 85 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-045-r1 | Tests for front-end rules that have no test | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-046-r1 | The same data asked for twice: an audit script and its list | 14 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-048-r1 | DataTable: the one table of the new pages | 13 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-049-r1 | ChartFrame, Bars and GoalBar: the shared chart parts | 13 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-050-r1 | ValueOverYears: past, projection, band, stage years, points that can be dragged | 13 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-051-r1 | SeriesOverTime: year, week, day and sorted, with the peaks kept | 13 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
@@ -599,3 +603,76 @@ In work: 0. Waiting in the queue: 13.
 - **Depends on:** nothing
 - **Tests and mutants:** the self-check; no Vitest file, no mutants.
 - **Reviewers outside Codex:** GK app, second pass.
+
+### CX-048-r1: DataTable: the one table of the new pages
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/orders/13-*.md` (row `DataTable`)
+- **Accepted when:**
+  - All six pictures can be made from this one part with test data only; one test renders each case (58, 57, 51, 75, 83, 91).
+  - By keyboard alone: reach a cell, change it, move on, select five cells, paste, sort, use a row action; focus is always visible and never lost after an edit or a sort.
+  - `role` and header relations are right (`th` with scope, `aria-sort`); a table with text only stays a plain `table`, not a grid.
+  - Checked by hand in a test: rows 10, 9, missing, 100 sort upward to 9, 10, 100, missing and downward to 100, 10, 9, missing.
+  - 1,000 rows with 12 columns draw in under 500 ms in the test browser environment (the test allows 2 s) with fewer than 100 rows in the page.
+  - Text cells show content as text: `<b>x</b>` stays visible as typed.
+- **Allowed files:** `pypsa-gui/frontend/src/ui/table/**`, `pypsa-gui/frontend/src/texts/parts/table.ts`, `doc/release-notes.d/codex-cx-048-data-table.md`
+- **Not allowed:** everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. 
+- **Branch and base:** `codex/cx-048-data-table` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first: every point above and each state. Mutants: "a pasted block calls onEdit once per cell", "missing counts as 0 when sorting", "a refused value stays shown as if saved", "sorted as text". Commands: `VALIDATION.md`, front end: `npx vitest run src/ui/table/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example". 
+- **Reviewers outside Codex:** GK app, second pass, UX (look against the pictures). The coordinator calls them.
+
+### CX-049-r1: ChartFrame, Bars and GoalBar: the shared chart parts
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/orders/13-*.md` (rows `ChartFrame`, `Bars`, `GoalBar` and its last paragraph)
+- **Accepted when:**
+  - Goal 4.4, before 32.8, after 2.7: the line stands at 4.4/32.8 = 13.4 % of the width in both rows; checked by hand in the test to 0.1 %.
+  - `missed`, `undecided` and `no_goal` never carry the pass colour or a tick; each state has a word, so colour is never the only sign.
+  - A missing value draws no bar and says "not calculated"; it is never a bar of length 0. A real 0 draws the baseline and the text "0".
+  - Negative values (a battery that charges) start from a zero line.
+  - `axisTicks(0, 32.8, 5)` gives round steps that cover the range; equal minimum and maximum, and NaN, don't break it (NaN is refused).
+  - The table behind holds the same numbers as the picture; reachable by keyboard; no movement when the user asked for reduced motion.
+- **Allowed files:** `pypsa-gui/frontend/src/ui/charts/frame/**`, `pypsa-gui/frontend/src/texts/parts/charts.ts`, `doc/release-notes.d/codex-cx-049-chart-frame.md`
+- **Not allowed:** everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. 
+- **Branch and base:** `codex/cx-049-chart-frame` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; all points above; both themes; each state. Mutants: "the state is derived from value and goal", "null drawn as 0", "each row has its own scale", "better: higher treated as lower". Commands: `VALIDATION.md`, `npx vitest run src/ui/charts/frame/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example". 
+- **Reviewers outside Codex:** GK app, second pass, UX.
+
+### CX-050-r1: ValueOverYears: past, projection, band, stage years, points that can be dragged
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/orders/13-*.md` (rows `ChartFrame`, `Bars`, `GoalBar` and its last paragraph); `.scratch/one-template-2026-12-30/design-rules.md` for the rules on pictures as inputs
+- **Accepted when:**
+  - Checked by hand: axis 0 to 250 over 250 px, a point at 60 pulled 27 px upward commits 87; with `step` 5 it commits 85; with `max` 80 it commits 80.
+  - One pull gives exactly one `onCommit`; Escape gives none and shows the old value again.
+  - A gap (null) breaks the line; it is never drawn through and never 0. A line without published points shows points only and the caller's sentence.
+  - The table's rows equal the points handed in, with their kind; measured, published, between, held and own can be told apart without colour.
+  - 40 years and six lines draw without a visible delay (the test allows 200 ms). A year outside the axis is refused with its number.
+  - View only: no handle is reachable and the reason is shown.
+- **Allowed files:** `pypsa-gui/frontend/src/ui/charts/years/**`, `pypsa-gui/frontend/src/texts/parts/valueOverYears.ts`, `doc/release-notes.d/codex-cx-050-value-over-years.md`
+- **Not allowed:** everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. 
+- **Branch and base:** `codex/cx-050-value-over-years` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the scale functions on their own; pointer and keyboard; every kind; steps and lines. Mutants: "onCommit on every move", "null as 0", "held drawn like published", "the pixel direction of y turned round". Commands: `VALIDATION.md`, `npx vitest run src/ui/charts/years/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example". 
+- **Reviewers outside Codex:** GK app, second pass, UX.
+
+### CX-051-r1: SeriesOverTime: year, week, day and sorted, with the peaks kept
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/orders/13-*.md` (rows `ChartFrame`, `Bars`, `GoalBar` and its last paragraph)
+- **Accepted when:**
+  - One hour of 100 in a year of 10 is visible in the year view and its value stands in the figures; mutant "every n-th point" turns the test red.
+  - Series with other steps (15 minutes beside one hour, weekly steps) are each drawn over their real length; the sum weighs the hours. Checked by hand: values 1, 3, 5, 7 with hours 1, 1, 2, 4 give the sum 42 and 7 at 50 % of the sorted view.
+  - Two series of different units are refused with a sentence that names both units.
+  - A gap is a gap in every view and is counted; a series of gaps only shows the empty text.
+  - Lines differ by dash too, not by colour alone; every line has its name on it or in a legend that the keyboard reaches; the table holds the same data.
+  - Switching the view with 8,760 hours and five lines takes under 300 ms on average (the test allows 1.5 s).
+  - A year of 8,784 hours and a week over the turn of the year are right.
+- **Allowed files:** `pypsa-gui/frontend/src/ui/charts/time/**`, `pypsa-gui/frontend/src/texts/parts/seriesOverTime.ts`, `doc/release-notes.d/codex-cx-051-series-over-time.md`
+- **Not allowed:** everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. 
+- **Branch and base:** `codex/cx-051-series-over-time` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; every view; each state; the points above. Mutants: "every n-th point", "sum without weights", "sorted by number of steps", "null as 0". Commands: `VALIDATION.md`, `npx vitest run src/ui/charts/time/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example". 
+- **Reviewers outside Codex:** GK app, second pass, UX.
