@@ -645,6 +645,16 @@ def test_the_site_without_the_plant_buys_its_losses_by_hand(reset_backend):
 
 
 @pytest.mark.live_solve
+def test_the_losses_named_for_a_week_are_a_years_when_the_case_is(reset_backend):
+    n = _lossy_f6(0.98)
+    n.set_snapshots(n.snapshots[:168])
+    n, cfg = _solve(n, _f6_com())
+    case = _case(n, cfg, _fin(cod_by_asset={"pv": COD}, annualise=True))
+    assert _flag_num(case.flags, "counterfactual_includes_losses:2030:") == pytest.approx(
+        26 * 365 * (1 / 0.98 - 1), rel=1e-4)
+
+
+@pytest.mark.live_solve
 def test_losses_that_differ_by_hour_are_bought_in_their_hour(reset_backend):
     hours = np.tile(np.arange(24), 365)
     case = _f6_case(_lossy_f6(by_hour=np.where(hours < 6, 0.8, 1.0)))
@@ -953,6 +963,36 @@ def test_a_line_counts_with_the_share_of_its_size_it_may_carry():
     n.lines.loc["beside", "s_max_pu"] = 0.5             # 1 MW, less than the load
     with pytest.raises(FinanceRefused, match=" site depends on the way"):
         _arrives(n)
+
+
+def test_a_link_counts_with_the_share_of_its_size_it_may_carry():
+    from services.results.finance_case import FinanceRefused
+
+    n = _lossy_f6(1.0, 0.9)
+    n.add("Link", "second", bus0="poc", bus1="site", p_nom=2.0)
+    assert _arrives(n) == 1.0
+    n.links.loc["second", "p_max_pu"] = 0.5             # 1 MW, less than the load
+    with pytest.raises(FinanceRefused, match=" site depends on the way"):
+        _arrives(n)
+
+
+def test_a_battery_behind_a_charging_and_a_discharging_link_is_no_second_way():
+    n = _lossy_f6(1.0, 0.98)
+    n.add("Bus", "cells", carrier="AC")
+    n.add("Link", ["charge", "discharge"], bus0=["site", "cells"], bus1=["cells", "site"], p_nom=5.0, efficiency=0.95)
+    assert _arrives(n) == pytest.approx(0.98)
+
+
+def test_a_load_further_behind_a_lossy_link_that_runs_both_ways_is_refused():
+    from services.commercial import lp_bindings as lp
+    from services.results.finance_case import FinanceRefused, _efficiency_from_meter
+
+    n = _lossy_f6(1.0, 0.98)
+    n.links.loc["poc_site", "p_min_pu"] = -1.0
+    n.add("Bus", "hall", carrier="AC")
+    n.add("Link", "feeder", bus0="site", bus1="hall", p_nom=5.0, efficiency=0.9)
+    with pytest.raises(FinanceRefused, match=" hall depends on the way"):
+        _efficiency_from_meter(n, lp._parse(_f6_com()), set(), {"hall": np.ones(len(n.snapshots))})
 
 
 def test_a_load_that_only_a_conversion_or_a_dead_link_reaches_is_refused():
