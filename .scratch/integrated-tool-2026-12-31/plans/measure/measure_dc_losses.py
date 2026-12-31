@@ -10,6 +10,7 @@ LINKS = ["grid_import", "site_transformer"]
 def _one_stage_losses(monkeypatch, tmp_path):
     from tests.test_eh_staged_hubs import _open
 
+    (tmp_path / "one").mkdir()
     n, _ = _open("eh_datacenter", monkeypatch, tmp_path / "one")
     return n.links.loc[LINKS, "efficiency"].astype(float).to_dict()
 
@@ -25,6 +26,7 @@ def test_measure(variant, monkeypatch, tmp_path):
 
     losses = _one_stage_losses(monkeypatch, tmp_path) if variant == "losses" else None
     tid = "eh_datacenter_staged"
+    (tmp_path / "staged").mkdir()
     n, cfg = _open(tid, monkeypatch, tmp_path / "staged")
     before = n.links.loc[LINKS, "efficiency"].astype(float).to_dict()
     if losses:
