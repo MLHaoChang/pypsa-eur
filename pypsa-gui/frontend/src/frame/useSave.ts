@@ -17,6 +17,7 @@ import { downloadProjectBundle, type BundleSaveResult } from '../utils/projectAc
 import { mismatchSentence } from '../utils/projectMismatch'
 import { nk } from '../utils/queryKeys'
 import { persistProject, raiseOtherProject, readSaveRefusal, useSaveActivity, type SaveRefusal } from '../utils/saveProject'
+import { pressed } from './keys'
 
 /** What is known about the open project, from which `saveStateOf` makes one state. */
 export interface SaveFacts {
@@ -234,9 +235,7 @@ export function useSave(): UseSave {
   // Global Ctrl+S / Cmd+S shortcut for save
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 's' && !e.shiftKey) {
-        const tag = (e.target as HTMLElement)?.tagName
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable) return
+      if (pressed(e, 'save')) {
         e.preventDefault()
         saveNow()
       }

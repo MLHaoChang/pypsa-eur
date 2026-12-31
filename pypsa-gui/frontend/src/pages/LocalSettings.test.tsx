@@ -86,6 +86,15 @@ describe('desktop-vs-web visibility', () => {
     expect(screen.queryByText('Anthropic API key')).toBeNull()
   })
 
+  it('in the new page frame has the settings that everybody has, also then', async () => {
+    vi.stubEnv('VITE_NEW_FRAME', '1')
+    vi.mocked(fetchLocalSettings).mockResolvedValue(null)
+    const { container } = renderPane()
+    expect(await screen.findByRole('radio', { name: 'Dark' })).toBeTruthy()
+    await waitFor(() => expect(container.querySelectorAll('section')).toHaveLength(1))
+    vi.unstubAllEnvs()
+  })
+
   it('on web (local-settings 404s) still renders the assistant section when llm-settings is reachable', async () => {
     // The THIRD sanctioned edit to this pinned test (Task 15): local-settings
     // 404ing no longer means "this pane renders nothing" — the two surfaces

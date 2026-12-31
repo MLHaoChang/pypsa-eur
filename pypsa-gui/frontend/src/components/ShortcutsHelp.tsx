@@ -1,17 +1,6 @@
 import { X } from 'lucide-react'
 import { Dialog } from './Dialog'
-
-// The real, bound shortcuts (App.tsx keydown + AppHeader.tsx). Kept in one place
-// so the "?" help overlay stays in sync with what's actually wired.
-const SHORTCUTS: Array<{ keys: string; desc: string }> = [
-  { keys: 'Ctrl / ⌘ + K', desc: 'Command palette' },
-  { keys: 'Ctrl / ⌘ + P', desc: 'Quick-open a project' },
-  { keys: 'Ctrl / ⌘ + J', desc: 'Toggle the assistant (and focus its composer)' },
-  { keys: 'Ctrl / ⌘ + S', desc: 'Save the current project' },
-  { keys: 'Ctrl / ⌘ + Z', desc: 'Undo the last edit' },
-  { keys: 'Esc', desc: 'Close the open panel / dismiss the comparison' },
-  { keys: '?', desc: 'Show this shortcuts list' },
-]
+import { shortcuts } from '../frame/keys'
 
 export default function ShortcutsHelp({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
@@ -30,11 +19,11 @@ export default function ShortcutsHelp({ open, onClose }: { open: boolean; onClos
         </button>
       </div>
       <div className="p-5 space-y-2.5">
-        {SHORTCUTS.map(s => (
-          <div key={s.keys} className="flex items-center justify-between gap-4">
-            <span className="text-[12px] text-text">{s.desc}</span>
+        {shortcuts().map(s => (
+          <div key={s.label} className="flex items-center justify-between gap-4">
+            <span className="text-[12px] text-text">{s.label}</span>
             <kbd className="px-2 py-0.5 rounded border border-border bg-bg-2 text-[11px] font-mono text-muted whitespace-nowrap">
-              {s.keys}
+              {s.keys.join(' + ')}
             </kbd>
           </div>
         ))}

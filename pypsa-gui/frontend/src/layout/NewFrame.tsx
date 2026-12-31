@@ -9,7 +9,7 @@ import { useOpenProjectIsStudy, useOpenProjectKindPending } from '../hooks/useOp
 import { STEP_SECTION, useHubDesignStore } from '../pages/hubDesign/hubDesignStore'
 import { useUIStore } from '../store/uiStore'
 import type { StepGroup } from '../ui/contracts'
-import { openSectionInGuided } from './flowNavigation'
+import { openStep, useLastStep } from './openStep'
 import Sidebar from './Sidebar'
 
 /** Below this width the list would leave the page too little room. */
@@ -25,7 +25,7 @@ function useSteps() {
   const narrow = useMediaQuery(NARROW)
   const assistant = useUIStore(s => s.assistantDockOpen)
   const readOnly = useUIStore(s => s.readOnly)
-  const [last, setLast] = useState<string | null>(null)
+  const last = useLastStep(s => s.last)
   const [menu, setMenu] = useState(false)
   // Only a step's own page marks a step: not the library, the settings or the bare map.
   const step = panel === 'hubDesign' ? stepOfSection(section ?? STEP_SECTION[card], last) : stepOfPanel(panel)
@@ -39,10 +39,7 @@ function useSteps() {
   if (menu && !folded) setMenu(false)
 
   const open = (id: string) => {
-    const to = STEPS.find(s => s.id === id)?.oldSections?.[0]
-    if (!to) return
-    setLast(id)
-    openSectionInGuided(to)
+    openStep(id, 'guided')
     if (!folded) return
     setMenu(false)
     focusPage()

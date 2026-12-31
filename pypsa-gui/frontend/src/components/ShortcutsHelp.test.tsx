@@ -33,6 +33,7 @@ import { describe, it, expect } from 'vitest'
 import { useEffect, useState } from 'react'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { pressed } from '../frame/keys'
 import ShortcutsHelp from './ShortcutsHelp'
 
 function Harness() {
@@ -42,7 +43,7 @@ function Harness() {
 
   // Mirrors App.tsx's global keydown effect's Escape handling, verbatim,
   // post-Task-7 (no showShortcuts branch — that's the point) and including
-  // the editable-target guard added with the assistant dock. Keep this copy
+  // the typing guard (in `pressed`) added with the assistant dock. Keep this copy
   // in step with App.tsx: the mirror is what lets this file catch an Escape
   // branch that is removed or made over-broad, and a mirror that has drifted
   // silently stops doing that.
@@ -53,14 +54,9 @@ function Harness() {
   // fact the code no longer has.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        const t = e.target as HTMLElement | null
-        const isEditableTarget =
-          t?.tagName === 'INPUT' || t?.tagName === 'TEXTAREA' || !!t?.isContentEditable
-        if (!isEditableTarget) {
-          if (compareRailOpen) { setCompareRailOpen(false); return }
-          if (activeSlidePanel) setActiveSlidePanel(null)
-        }
+      if (pressed(e, 'close')) {
+        if (compareRailOpen) { setCompareRailOpen(false); return }
+        if (activeSlidePanel) setActiveSlidePanel(null)
       }
     }
     window.addEventListener('keydown', onKey)

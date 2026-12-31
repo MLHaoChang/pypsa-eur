@@ -19,6 +19,7 @@ import SettingsButton from './SettingsButton'
 import { NewHeader } from './NewHeader'
 import type { Bus, Generator, Line, Link, Load, StorageUnit } from '../api/types'
 import toast from 'react-hot-toast'
+import { pressed } from '../frame/keys'
 import { useSave } from '../frame/useSave'
 import DecisionRunWatcher from '../pages/decision/DecisionRunWatcher'
 import { componentLabel } from '../utils/componentLabels'
@@ -360,10 +361,7 @@ export default function AppHeader({ inNewFrame = false }: { inNewFrame?: boolean
   // Global Ctrl+Z / Cmd+Z shortcut
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
-        // Don't intercept when user is typing in an input/textarea
-        const tag = (e.target as HTMLElement)?.tagName
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable) return
+      if (pressed(e, 'undo')) {
         e.preventDefault()
         handleUndo()
       }
