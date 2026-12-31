@@ -46,7 +46,7 @@ Snapshot: 31 December 2026, about 08:10Z, master 20b89ef806e2, 90 open pull requ
 |---|---|
 | On master | `S/solver_service.py` (`run_simulation`, `plan_uc`), rules in `S/solver/`: on and off with real run times, N-1 in the plan, reserves, ramps, CO2, investment limit (`capex_budget.py`), firm power, carbon-free share, island operation (`island.py`), fuel store for the island (`island_fuel.py`), fixed sizes. Check before a run: `S/validation_service.py` (`validate_for_run`). Routes: `R/simulation.py` |
 | Only in open PRs | #3416 (process units with real starts and stops), #3602 (steps longer or shorter than an hour), #3301 (a load named like a bus), #3315 and #3327 (monthly demand charge) |
-| Being built, no PR yet | Task 85 (full year by default), task 93 with 101 (waits for a machine), issue 49 (frequency after a loss in the off-grid plan), a stop for long quadratic solves |
+| Being built, no PR yet | Task 85 (full year by default), task 93 with 101 (waits for a machine), issue 49 (frequency after a loss in the off-grid plan) |
 | Planned | 25 (one path for all templates), 40 (site area as a soft limit), 90 |
 | Reuse | `S/solver/solve_rules.py` (which solve allows what), `S/time_aggregation_service.py`, `S/study_solve.py` (which solved network a study reads), `S/period_utils.py` |
 | Conflicts | `S/solver_service.py` (22 open PRs), `S/solver/solve_rules.py` (20), `S/validation_service.py` (22), `S/flow_service.py` (22) |
