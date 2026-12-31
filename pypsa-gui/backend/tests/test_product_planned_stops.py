@@ -259,3 +259,18 @@ def test_links_that_are_one_connection_stop_together():
     assert system.planned == (("link:mill_b", 240),)
     assert [np.flatnonzero(f.high == 0.0).size for f in system.flows if f.machine == "link:mill"] == [240, 240]  # fmt: skip
     assert _missed(system).sum() == pytest.approx(48_000.0)
+
+
+@pytest.mark.parametrize("process", [True, False])
+def test_a_name_that_a_generator_shares_means_the_process_unit(process):
+    """A generator “mill” beside the link “mill” (SP18 on bde31c02)."""
+    n = _mill()
+    n.links.loc["mill", "eh_process"] = process
+    n.add("Generator", "mill", bus="site", p_nom=50.0)
+    system = read_system(n, windows=[Window("mill", *STOP)])
+    if not process:
+        assert system.planned == () and "have this name" in system.not_counted[0]
+        return
+    assert system.planned == (("link:mill", 240),) and system.not_counted == ()
+    assert _zero(system) == list(range(*STOP)) and _zero(system, "mill") == []
+    assert _missed(system).sum() == pytest.approx(24_000.0)

@@ -650,7 +650,10 @@ def read_system(
     if not windows:
         return system
     hours = _hours_of_the_year(n, start, steps, year)
-    return _with_stops(system, windows, named, hours, absent)
+    from services.solver.process_uc import process_mask
+
+    process = frozenset(links.index[process_mask(links)].astype(str))
+    return _with_stops(system, windows, named, hours, absent, process)
 
 
 def _hours_of_the_year(n, start: int, steps, year) -> np.ndarray | str:
@@ -716,11 +719,17 @@ def _each_hour_of_the_year(system: ProductSystem) -> ProductSystem:
 
 
 def _with_stops(
-    system: ProductSystem, windows, named: Sequence[str], hours, absent=frozenset()
+    system: ProductSystem,
+    windows,
+    named: Sequence[str],
+    hours,
+    absent=frozenset(),
+    process=frozenset(),
 ) -> ProductSystem:
     """``system`` with the planned stops ``windows`` (task 83). ``named``: each flow's own machine, before links of one
     connection were joined. ``hours``: ``_hours_of_the_year``. ``absent``: generators and links that have no size in
-    this period, so that a stop of one changes nothing.
+    this period, so that a stop of one changes nothing. ``process``: the links that are process units; a name that a
+    generator shares with one means the process unit.
 
     A generator or link is out in the hours of its windows: its limits are 0 there, which the plan knows ahead like
     the weather. Links that are one connection stop together. What cannot be counted is named in ``not_counted``,
@@ -735,7 +744,15 @@ def _with_stops(
     stores = {s.machine for s in system.stores if s.machine}
     out, planned, not_counted = {}, [], []
     for name in sorted(spans):
-        machine = next((m for m in (name, f"link:{name}") if m in flows), None)
+        both = name in flows and f"link:{name}" in flows
+        if both and name not in process:
+            not_counted.append(
+                f"The planned stop of “{name}” is not counted: a generator and a link have this name, and neither "
+                "is a process unit. Give them different names."
+            )
+            continue
+        order = (f"link:{name}", name) if both else (name, f"link:{name}")
+        machine = next((m for m in order if m in flows), None)
         if machine is None and name in absent:
             continue
         if machine is None:
