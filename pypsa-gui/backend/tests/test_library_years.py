@@ -85,7 +85,7 @@ def test_all_published_points_keep_native_values_units_and_sources(technology, y
             "range_kind": None,
         }
         assert series["unit"] == row.unit
-        assert series["capacity_basis"] == row.capacity_basis
+        assert series["capacity_basis"] == ref.capacity_basis_code
         assert row.source in series["source"]
         assert f"{year}: {row.source}" in series["notes"]
         assert series["source_year"] == row.source_year
@@ -108,6 +108,7 @@ def test_pack_electrolysis_uses_aec_and_separates_money():
     costs = investment(result)
     assert len(costs) == 2
     by_money = {series["money_year"]: series for series in costs}
+    assert by_money[2025]["capacity_basis"] == row.capacity_basis
     assert by_money[2025]["points"] == [
         {
             "year": 2025,

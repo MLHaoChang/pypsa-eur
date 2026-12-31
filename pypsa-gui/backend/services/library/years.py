@@ -174,8 +174,8 @@ def _reference_series(result, references, stage_years):
                 row.currency,
                 row.money_year,
                 row.price_basis,
-                row.capacity_basis,
-                row.includes_grid_connection,
+                ref.capacity_basis_code,
+                ref.includes_grid_connection,
                 ref.reference_id,
                 ref.source_sheet,
                 ref.source_url,
@@ -198,7 +198,7 @@ def _reference_series(result, references, stage_years):
             "DK",
             "studies",
             ref.licence,
-            capacity_basis=row.capacity_basis,
+            capacity_basis=ref.capacity_basis_code,
         )
         series["points"] = [point for _, _, point in values]
         if len(citations) > 1:
