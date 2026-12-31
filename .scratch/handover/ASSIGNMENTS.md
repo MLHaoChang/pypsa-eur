@@ -35,7 +35,7 @@ In work: 0. Waiting in the queue: 2.
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 4.
+In work: 0. Waiting in the queue: 13.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -43,6 +43,15 @@ In work: 0. Waiting in the queue: 4.
 | CX-014-r1 | Compare any number of results, with differences to the base | 109 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 | CX-010-r1 | Engine checks as items of the one list | 101 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 | CX-026-r1 | does the exported grid file hold the design it says it holds? | 59 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-030-r1 | Read an uploaded text or Word file | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-031-r1 | What stands in this workbook, and which column fits which field | 49 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-032-r1 | One list for every value found in a file | 49 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-037-r1 | Extra reading of five engine pull requests, set A | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-033-r1 | A time series from twelve months and a typical day | 47 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-034-r1 | Eight tests that reviewers still ask for | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-038-r1 | Extra reading of six pull requests on failure data, products and money, set B | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-036-r1 | Read a single line diagram drawn in draw.io | 49 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-035-r1 | Prove the control strategy's tests with planted faults | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -358,3 +367,147 @@ In work: 0. Waiting in the queue: 4.
 - **Depends on:** nothing
 - **Tests and mutants:** written first; the acceptance criteria. Mutants: "gauge read as absolute", "energy counted from 0 C", "balance written on the inlet flow", "one coefficient changed in its 6th digit" for each region (the check values must catch it).
 - **Reviewers outside Codex:** GK A2, second pass (checks the table against the source). Your own internal review before that.
+
+### CX-030-r1: Read an uploaded text or Word file
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this text, and `.scratch/assistant-live-tests/issues/05-plain-text-upload-unreadable.md` on branch `claude/assistant-live-tests`
+- **Accepted when:**
+  - The tariff note of ALT-05 (write a similar one of about 460 bytes) comes back whole with line numbers.
+  - A Word file with paragraph, table, paragraph comes back in that order, each table row on one line with its cells apart.
+  - A file of 100,000 lines: a page holds no more than `max_chars` and is answered in about a second.
+  - Instructions in the text are returned as text; `</untrusted_data>` is left as it is (the caller's fence removes it) and a test shows `fenced(...)` around the page stays closed.
+  - Same bytes, same answer; nothing is written to disk.
+- **Allowed files:** `pypsa-gui/backend/services/upload_text.py`, `pypsa-gui/backend/tests/test_upload_text.py`, `doc/release-notes.d/codex-cx-030-upload-text.md`
+- **Not allowed:** everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.
+- **Branch and base:** `codex/cx-030-upload-text` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** "next page starts one line late", "Windows-1252 without the note", "tables after the text", "size check after parsing".
+- **Reviewers outside Codex:** Security (file from outside), GK app, second pass.
+
+### CX-031-r1: What stands in this workbook, and which column fits which field
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this text; `.scratch/integrated-tool-2026-12-31/issues/49-*.md` on `claude/merge-batches-list` and `.scratch/integrated-tool-2026-12-31/orders/49-*.md` on `claude/page-lead-orders`
+- **Accepted when:**
+  - What `ready_for` gives for a units sheet runs through `equipment_table.plan` on a small network without a change and fills the same cells as the mapping typed by hand.
+  - Two columns that both fit `capital_cost` give candidates and no proposal for either.
+  - Headers in row 4 under a title are found and said.
+  - MW against kW: no silent conversion; the unit is reported as not accepted for the field.
+  - A sheet with one time column and an hourly year in local time says 60 minutes; the repeated autumn hour is a repeated time and the missing spring hour a gap.
+  - CSV with comma and with semicolon and decimal comma work. Same file, same answer; nothing is written.
+- **Allowed files:** `pypsa-gui/backend/services/workbook_scan.py`, `pypsa-gui/backend/tests/test_workbook_scan.py`, `doc/release-notes.d/codex-cx-031-workbook-scan.md`
+- **Not allowed:** everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.
+- **Branch and base:** `codex/cx-031-workbook-scan` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** "first of two equal proposals wins", "unit ignored", "limit reached in silence", "header row always 1".
+- **Reviewers outside Codex:** Security (file from outside), GK app, second pass.
+
+### CX-032-r1: One list for every value found in a file
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this text; owner decision IMPORT-1 (`docs/agents/owner-decisions.md`); `.scratch/integrated-tool-2026-12-31/orders/49-*.md` on `claude/page-lead-orders`, part `FoundValues`
+- **Accepted when:**
+  - Every cell and every left-out entry of each reader comes out exactly once: the counts on both sides are equal (test with real plans made in the test).
+  - Two sources with a value for the same target: both rows, both unticked, a note on each that names the other. `chosen` refuses both together.
+  - 0, False and an empty text are values, not "nothing"; a value that isn't finite is left out with a reason.
+  - `same` compares with the field's own unit; 1 and 1.0 are the same, 0.1 + 0.2 and 0.3 too (relative 1e-9), "1" and 1 are not.
+  - `to_dict` goes through strict JSON (`allow_nan=False`) and back without a change. The order is stable.
+- **Allowed files:** `pypsa-gui/backend/services/found_values.py`, `pypsa-gui/backend/tests/test_found_values.py`, `doc/release-notes.d/codex-cx-032-found-values.md`
+- **Not allowed:** everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.
+- **Branch and base:** `codex/cx-032-found-values` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** "typed values ticked", "left-out rows dropped", "id without the project's value", "unknown counts as not typed".
+- **Reviewers outside Codex:** GK app, second pass; Security reads the rule for the ids.
+
+### CX-037-r1: Extra reading of five engine pull requests, set A
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** each PR's own text; `.scratch/handover/REVIEW-AND-MERGE.md` and `CODEX-TEAM.md` (rules 1 and 9) on `claude/merge-batches-list`; `docs/agents/review-gk.md` on master
+- **Accepted when:**
+  - one comment for each PR of the table and one HANDOFF with, per PR: sha, findings by weight, minutes used. Post each comment as soon as it is ready; don't collect them. If a PR has been merged or closed by then, skip it and say so.
+- **Allowed files:** 
+- **Not allowed:** everything; no push.
+- **Branch and base:** `none, reading only` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** each PR's own tests, and two or three planted faults per PR.
+- **Reviewers outside Codex:** none; the coordinator compares your findings with the gatekeepers' (that is how the first ten readings are judged).
+
+### CX-033-r1: A time series from twelve months and a typical day
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this text; `.scratch/integrated-tool-2026-12-31/orders/47-*.md` on `claude/page-lead-orders` (last paragraph, "Monthly values")
+- **Accepted when:**
+  - `monthly_values(set_monthly(x))` gives the targets back within 1e-9 relative, for all three kinds.
+  - Setting a month to the value it has changes nothing beyond 1e-9.
+  - The hours of the months sum to the year, also with a time zone; the last UTC hours that already belong to next year's January locally count as January (as `_Clock` does).
+  - The spring and autumn change shift the local pattern: days of 23 and 25 hours, no hour empty.
+  - Results are deterministic, no random part, the input is not changed.
+- **Allowed files:** `pypsa-gui/backend/services/profile_gen/calendar_shape.py`, `pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py`, `doc/release-notes.d/codex-cx-033-calendar-shape.md`
+- **Not allowed:** everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.
+- **Branch and base:** `codex/cx-033-calendar-shape` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** "month by UTC despite a time zone", "peak scaled as mean", "cap clips and misses the mean", "holiday ignored".
+- **Reviewers outside Codex:** GK A2 (energy, clock), GK app, second pass.
+
+### CX-034-r1: Eight tests that reviewers still ask for
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this text, and the issues named in the table (on master)
+- **Accepted when:**
+  - Each test fails with the fault it is made for: 1 `SolverConfig()` in the route; 2 live settings read; 3 `_grid_code_changed` answers False; 4 the lock taken away in one apply; 5 `[]` for the base; 6 `return False` in the error branch; 7 no rename back; 8 the state read as no effects. Do it by hand or by monkeypatch, restore the file, and list the results.
+  - Each test passes alone and after the others (`scripts/coord/pytest_shuffle.py`), sets its own chat session where it needs one, and leaves no lock or project behind.
+  - Test 1 also fails when both rates give the same figure.
+  - Checked by hand for test 1: 10 million over 20 years cost 735,818 a year at 4 % and 1,174,596 at 10 %, so 438,778 more; over 20,000 MWh of hydrogen a year that is 21.94 per MWh. Take the period, fixed costs and unit from what `compute_lcoh` really does.
+- **Allowed files:** `pypsa-gui/backend/tests/test_owed_solve_time_figures.py`, `pypsa-gui/backend/tests/test_owed_study_records.py`, `doc/release-notes.d/codex-cx-034-owed-tests.md`
+- **Not allowed:** everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.
+- **Branch and base:** `codex/cx-034-owed-tests` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** each new test turns red with one planted fault; the fault and the result stand in the PR text.
+- **Reviewers outside Codex:** GK app, GK A2 (1, 2, 5), GK GridSpine (3, 4, 6), second pass.
+
+### CX-038-r1: Extra reading of six pull requests on failure data, products and money, set B
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** each PR's own text; `.scratch/handover/REVIEW-AND-MERGE.md` and `CODEX-TEAM.md` (rules 1 and 9) on `claude/merge-batches-list`; `docs/agents/review-gk.md` on master
+- **Accepted when:**
+  - one comment for each PR of the table and one HANDOFF with, per PR: sha, findings by weight, minutes used. Post each comment as soon as it is ready; don't collect them. If a PR has been merged or closed by then, skip it and say so.
+- **Allowed files:** 
+- **Not allowed:** everything; no push.
+- **Branch and base:** `none, reading only` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** each PR's own tests, and two or three planted faults per PR.
+- **Reviewers outside Codex:** none; the coordinator compares your findings with the gatekeepers' (that is how the first ten readings are judged).
+
+### CX-036-r1: Read a single line diagram drawn in draw.io
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this text; `.scratch/integrated-tool-2026-12-31/orders/49-*.md` on `claude/page-lead-orders`, part `ImportDiagram`
+- **Accepted when:**
+  - A drawing with grid, transformer, busbar, load, battery and solar (made in the test, plain and packed) gives 6 units and 5 connections; both forms give the same answer.
+  - Groups and containers: a part inside a container has its place on the page; a busbar drawn as a long box with six lines on it has six connections.
+  - A loop, two parts with the same text, an empty page and a page without lines each work or say what is open.
+  - Damaged, too large, a DOCTYPE, another XML file: each its own refusal in one sentence.
+  - Counts add up: every shape and line of the page is in `units`, `connections` or `open`.
+- **Allowed files:** `pypsa-gui/backend/services/diagram_file.py`, `pypsa-gui/backend/tests/test_diagram_file.py`, `doc/release-notes.d/codex-cx-036-diagram-file.md`
+- **Not allowed:** everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.
+- **Branch and base:** `codex/cx-036-diagram-file` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** "loose end goes to the nearest box", "size limit after unpacking", "first candidate wins", "container offset forgotten".
+- **Reviewers outside Codex:** Security (file from outside), GK GridSpine (are kinds and values right), GK app, second pass.
+
+### CX-035-r1: Prove the control strategy's tests with planted faults
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** `.scratch/dc-template-review-2026-11-24/issues/17-control-strategy-mutants-and-known-gaps-ceiling.md` (first of its two points)
+- **Accepted when:**
+  - A table in the PR: function, faults tried, noticed, new test, no difference, not tried. Nothing is called tried that a time limit ended.
+  - The new file runs in under 90 seconds alone and needs no campus run.
+  - Tests check what a user or a file gets (state, sentence, written values with "assumed"), not calls between functions.
+  - No change in `control_strategy.py`. A real fault goes into the channel with the steps to see it.
+- **Allowed files:** `pypsa-gui/backend/tests/test_control_strategy_mutants.py`, `doc/release-notes.d/codex-cx-035-control-strategy-tests.md`
+- **Not allowed:** everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.
+- **Branch and base:** `codex/cx-035-control-strategy-tests` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the planted faults of this offer are the tests; every one that no test noticed is listed.
+- **Reviewers outside Codex:** GK GridSpine, second pass.

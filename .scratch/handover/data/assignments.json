@@ -2143,7 +2143,7 @@
     "doc/release-notes.d/codex-cx-034-owed-tests.md"
    ],
    "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:59Z",
+   "last_update": "2026-12-31T09:00Z",
    "start": "queue",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
@@ -2157,7 +2157,7 @@
     "Checked by hand for test 1: 10 million over 20 years cost 735,818 a year at 4 % and 1,174,596 at 10 %, so 438,778 more; over 20,000 MWh of hydrogen a year that is 21.94 per MWh. Take the period, fixed costs and unit from what `compute_lcoh` really does."
    ],
    "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
-   "validation": "",
+   "validation": "each new test turns red with one planted fault; the fault and the result stand in the PR text.",
    "reviewers": "GK app, GK A2 (1, 2, 5), GK GridSpine (3, 4, 6), second pass."
   },
   {
@@ -2232,7 +2232,7 @@
     "doc/release-notes.d/codex-cx-035-control-strategy-tests.md"
    ],
    "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:59Z",
+   "last_update": "2026-12-31T09:00Z",
    "start": "queue",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
@@ -2246,7 +2246,7 @@
     "No change in `control_strategy.py`. A real fault goes into the channel with the steps to see it."
    ],
    "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
-   "validation": "",
+   "validation": "the planted faults of this offer are the tests; every one that no test noticed is listed.",
    "reviewers": "GK GridSpine, second pass."
   }
  ]
