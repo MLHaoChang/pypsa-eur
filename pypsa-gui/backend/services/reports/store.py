@@ -213,10 +213,11 @@ def _meta_from_doc(doc: ReportDocument, *, latest_version: int,
     )
 
 
-def _read_meta(path: pathlib.Path) -> ReportMeta | None:
+def _read_meta(path: str | pathlib.Path) -> ReportMeta | None:
     """None (with one warning) for a missing, unparsable or invalid meta.json."""
     try:
-        return ReportMeta.model_validate_json(path.read_text(encoding="utf-8"))
+        with open(path, "rb") as source:
+            return ReportMeta.model_validate_json(source.read())
     except (OSError, ValueError, ValidationError) as exc:
         logger.warning("reports: unreadable meta.json at %s — skipping: %s", path, exc)
         return None
@@ -269,7 +270,7 @@ def update_meta(project_dir: pathlib.Path, report_id: str, **fields: object) -> 
 
 # ── versions ────────────────────────────────────────────────────────────────
 
-def _version_numbers(rdir: pathlib.Path) -> list[int]:
+def _version_numbers(rdir: str | pathlib.Path) -> list[int]:
     out: list[int] = []
     try:
         with os.scandir(rdir) as entries:
@@ -807,9 +808,8 @@ def list_reports(project_dir: pathlib.Path) -> list[ReportMeta]:
         for entry in entries:
             if not _REPORT_ID.fullmatch(entry.name) or not entry.is_dir():
                 continue
-            rdir = pathlib.Path(entry.path)
-            meta = _read_meta(rdir / "meta.json")
-            if meta is not None and (versions := _version_numbers(rdir)):
+            meta = _read_meta(os.path.join(entry.path, "meta.json"))
+            if meta is not None and (versions := _version_numbers(entry.path)):
                 out.append(_meta_at_version(meta, versions[-1]))
     out.sort(key=lambda m: (m.created_at, m.report_id), reverse=True)
     return out
