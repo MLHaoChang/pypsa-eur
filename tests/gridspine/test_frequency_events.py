@@ -768,7 +768,10 @@ def test_the_study_runs_each_scenario_s_events():
     assert seamless[seamless["event"] == "E2"]["dp_mw"].iloc[0] == 3.0           # the largest pickup block
     i4 = IF.island_flow(camp, ups_rows()).units.set_index("unit_id")["p_mw"]
     e3 = seamless[seamless["event"] == "E3"].iloc[0]
-    assert e3["unit"] == "GEN1" and e3["dp_mw"] == pytest.approx(i4["GEN1"])
+    # every source trips in turn: the battery's trip is the worst, not the genset's larger loss
+    assert abs(i4["GEN1"]) > abs(i4["BESS1"])
+    assert e3["unit"] == "BESS1" and e3["dp_mw"] == pytest.approx(i4["BESS1"])
+    assert e3["tried"].endswith("of 2 sources")
     assert seamless[seamless["event"] == "E5"]["dp_mw"].iloc[0] == pytest.approx(i4["PV1"])
     # ups_bridged: three blocks, the bridge on I3a's IT load and e(t-1)
     e4 = ev[ev["event"] == "E4"]

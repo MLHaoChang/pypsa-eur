@@ -2246,7 +2246,8 @@ class FrequencyStudy:
     E6's ramp; ``ups``: what each UPS did in each event; ``keep_running``:
     per failing open-tie hour, the genset that would help (``KEEP_COLUMNS``);
     ``whole_genset``: E3 with every unit of a genset lost at once, which
-    decides nothing (``_genset_set_trip``)."""
+    decides nothing (``_genset_set_trip``); ``unit_trips``: E3 of every source
+    (``unit_trips``), of which the worst is the row in ``events``."""
     events: object
     losses: object
     bridge: object
@@ -2254,6 +2255,7 @@ class FrequencyStudy:
     ups: object
     keep_running: object
     whole_genset: object
+    unit_trips: object
     label: str = LABEL
 
 
@@ -2378,7 +2380,8 @@ def _pv_mw(campus, p):
 
 def _start_events(c, key, campus, isl, i4, step_mw, emt, tie_open, amps):
     """E2, E3 and E5 on ``isl`` (``_island_start``): ``(rows, E2's Q8 rerun
-    rows, [(event, trace)])``; ``amps`` are the reruns' current limits."""
+    rows, [(event, trace)], the row of every source's trip)``; ``amps`` are the
+    reruns' current limits."""
     limits, eq, kw, f0 = c["limits"], c["eq"], c["kw"], c["f0"]
     window = c["req"]["values"]["rocof_window_ms"]
     out, traces = [], []
@@ -2410,7 +2413,7 @@ def _start_events(c, key, campus, isl, i4, step_mw, emt, tie_open, amps):
         add("E5", pv, run(e5_pv_loss, isl, pv))
     reruns = [_unjudged(_event_row(key, "E2", step_mw, tr, limits, window, eq, f0, emt, i_max_pu=v), c["step_unclear"])
               for v, tr in i_max_sensitivity(isl, e2, amps)]
-    return out, reruns, traces
+    return out, reruns, traces, [x[1] for x in tried]
 
 
 def _genset_set_trip(c, key, isl, tie_open, emt):
@@ -2499,7 +2502,7 @@ def _keep_running(c, key, rows, urows, cold, step_mw):
         size, count = _unit_size(campus, g)
         if p_g < p_min - RUNNING_MIN_PU * size:
             continue                                 # the island flow pushes it below its minimum load
-        base, _, _ = _start_events(c, key, campus, isl, i4, step_mw, None, True, ())
+        base, _, _, _ = _start_events(c, key, campus, isl, i4, step_mw, None, True, ())
         if all(passed(r["ok"]) for r in base):
             return {**at, "unit": g, "units": n if _size_stated(campus, g) else math.nan, "p_mw": mw,
                     "note": KEEP_HELPS + (KEEP_RUNNING_ALREADY.format(n - more) if n > more else "")
@@ -2668,7 +2671,7 @@ def _study_hour(c, hour_key):
     rv = req["values"]
     window, floor = rv["rocof_window_ms"], kw["floor"]
     amps = rv["i_max_sensitivity_pu"] if c["rerun_hours"] is None or hour_key in c["rerun_hours"] else ()
-    ev, losses, bridge, planned, ups, keep, whole = [], [], [], [], [], [], []
+    ev, losses, bridge, planned, ups, keep, whole, trips = [], [], [], [], [], [], [], []
 
     def log_ups(key, event, trace):
         for name, rec in trace.ups.items():
@@ -2717,7 +2720,8 @@ def _study_hour(c, hour_key):
             started, reruns = [], []
             if i4.viable:
                 whole += _genset_set_trip(c, sk, isl, tie_open, emt)
-                started, reruns, traces = _start_events(c, sk, campus, isl, i4, step_mw, emt, tie_open, amps)
+                started, reruns, traces, every = _start_events(c, sk, campus, isl, i4, step_mw, emt, tie_open, amps)
+                trips += every
                 for event, tr in traces:
                     log_ups(sk, event, tr)
             elif tie_open or any(u.e_out <= 0.0 or u.e_in <= 0.0 for u in units):
@@ -2785,7 +2789,7 @@ def _study_hour(c, hour_key):
             if res.trace is not None:
                 ev.append(_event_row(sk, "E6", 0.0, res.trace, limits, window, eq, f0,
                                      emt_opening if any(u.join_s > res.ramp_s for u in opening) else emt))
-    return ev, losses, bridge, planned, ups, keep, whole
+    return ev, losses, bridge, planned, ups, keep, whole, trips
 
 
 def worst_events(events):
@@ -2861,11 +2865,11 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     ran = judge_hours(hours, _study_hour, _study_context,
                       (campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open, rerun_hours, unclear, ih), alike=alike,
                       n_workers=workers, should_stop=should_stop, progress=progress)
-    ev, losses, bridge, planned, ups, keep, whole = (
-        [{**row, "period": p, "hour": h} for p, h in hours for row in ran[(p, h)][i]] for i in range(7))
+    ev, losses, bridge, planned, ups, keep, whole, trips = (
+        [{**row, "period": p, "hour": h} for p, h in hours for row in ran[(p, h)][i]] for i in range(8))
     return FrequencyStudy(*(pd.DataFrame(t, columns=list(c)) for t, c in (
         (ev, EVENT_COLUMNS), (losses, LOSSES_COLUMNS), (bridge, BRIDGE_COLUMNS), (planned, PLANNED_COLUMNS),
-        (ups, UPS_COLUMNS), (keep, KEEP_COLUMNS), (whole, EVENT_COLUMNS))))
+        (ups, UPS_COLUMNS), (keep, KEEP_COLUMNS), (whole, EVENT_COLUMNS), (trips, EVENT_COLUMNS))))
 
 
 # ── I7: frequency cuts back into sizing ─────────────────────────────────────
