@@ -1,13 +1,13 @@
 # GK GridSpine (12): grid gatekeeper
 
-Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 12:30Z.
+Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 13:35Z.
 
 **Where the verdicts are:** as a comment on each PR, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line `b6KvCYQb`. An OK holds for that head, and over clean merges of master and commits in `.scratch/` only.
 
 ## Queue
 | PR | Head | State |
 |---|---|---|
-| #3635 issue 49, frequency off the grid | 9011d06ba29af61bd8f8583eb5f6de62b5e34121 | OK posted |
+| #3635 issue 49, frequency off the grid | 37b8380f7795f959a44fe7b2d930fc486b723b54 | OK posted |
 | #3617 harmonic scan, switches | 670f69e4ad9bb278c55d572b1621aeda5b92e9dc | OK posted; holds #3606, #3224, #3256 |
 | #3224 bays, joined with #3383 | d82df88950985aa3f9e49b067be529c923ae0859 | OK posted |
 | #3256 bay prices | c40c06d6c93ce115b544417f19d97cb66ec8d894 | OK posted; only with #3224 or after it |
@@ -19,6 +19,7 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 | #3238 fault currents with motors, on master | 47a9c2ccbd2ba957b313322912072558b3d0e5af | OK posted; joins with #3224/#3256, #3383, #3239 to me |
 | #3655 gaps in a measured record | 70618d9fc502e1124b63b2547259ad3ab8e83581 | NOT OK posted, one ask; short renewal |
 | #3296 hours without a load flow | 0098d7d6fd0457c177c811b03d6c3638434a4132 | OK posted; with #3635 and #3383 or after them |
+| #3681 shipped files read once | b50f7adeb42840f1ccae088760560616b2a25ece | NOT OK posted, one ask in a test; short renewal |
 | #3269 generating plants | fae7f4f722087e0aecdddff4ac6174064fee041b | OK posted; conflict with its base, joined head to me |
 | #3392 | 94c65c29b85e6df9a7aa0d9841a53abd33c8c432 | NOT OK, posted earlier |
 
