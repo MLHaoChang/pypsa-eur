@@ -1,6 +1,6 @@
 # Who does what, and when
 
-31 December 2026. The coordinator keeps this file. The tasks are in `issues/` (92, each with what, done when, functions, builder track and reviewers), the open changes in `open-changes.md`, the order in `plan.md`.
+31 December 2026. The coordinator keeps this file. The tasks are in `issues/` (112, each with what, done when, functions, builder track and reviewers), the open changes in `open-changes.md`, the order in `plan.md`.
 
 ## Roles
 
@@ -49,6 +49,14 @@ One session per track. It takes the track's tasks in number order and starts the
 | Library, second session | 89, 92 | now; 92's PR 2 after 77 |
 | Groups of loads | 88 | after 25 and 29, with track Reliability |
 | Plant for a lender | 91 | after 25, with track Money |
+| Several years | 93, 95, 96, 98 | 93 now (new files only); 95 after waves 1 and 2 and task 25's slice 3; 98 with 26 |
+| Several years: measurement | 94 | now, with track Full year (85's PR 1) |
+| Several years: loops, search, result | 97, 99, 100 | 97 with track Reliability; 99 with track Search; 100 with track Money |
+| Check before a run | 101, 102 | 101's PR 1 now (new file only), with track Checks; 102 after 101 and the owner's answer |
+| Calculation settings | 103 | with track Guided steps 9 to 14, after the owner's yes to the design; before 52's slice 4 and 63 |
+| Scenarios together | 104, 106, 107, 108, 112 | 104 and 106's PR 1 now (new files only); 112 after 104; the rest as `plan.md` says |
+| Scenarios (table, compare) | 105, 109 | with track Scenarios (37): 105's PR 1 now (new files only); 109 after 12 |
+| Scenario pages and assistant | 110, 111 | 110 with track Start and projects (43); 111 with track Assistant |
 | Proof | 72 to 75 | last; the runs after each step from step 3 |
 
 ## Rules of the hand-over
