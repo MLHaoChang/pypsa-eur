@@ -70,6 +70,7 @@ __all__ = [
     "in_period",
     "undecided_text",
     "worst_stage",
+    "worse_stages",
 ]
 
 
@@ -446,6 +447,26 @@ def stages_at_both_ends(
         name = bad["worst_stage"]["period"]
         worst = next(s for s in stages if s["period"] == name)
     return {"stages": stages, "worst_stage": worst}
+
+
+def worse_stages(first: dict, second: dict) -> dict:
+    """``{stages, worst_stage}`` of a staged plan that has to hold in each of two cases (the two candidates for the
+    bad end of ``joint_ends.worse_end``); ``{}`` unless both were judged by stage.
+
+    Per stage the worse word of the two counts, and with the same word the case with more hours a year: a stage that
+    one case misses is missed. Not ``stages_at_both_ends``, which reads a bad end against a good one."""
+    if not first.get("stages") or not second.get("stages"):
+        return {}
+    other = {s["period"]: s for s in second["stages"]}
+    stages = [
+        max(
+            s,
+            other.get(s["period"], s),
+            key=lambda x: (_RANK[x["verdict"]], x["lole_h_per_year"]),
+        )
+        for s in first["stages"]
+    ]
+    return {"stages": stages, "worst_stage": worst_stage(stages)}
 
 
 def undecided_stages(judged: dict, undecided: str) -> dict:
