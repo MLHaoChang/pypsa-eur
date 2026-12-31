@@ -903,9 +903,10 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
         # O&M per MWh beside a fuel curve: without its column, and its words in two help texts, all three are the ones before.
         # The first two taken again for NAME-1: the About sheet's title line is left out, so the tool's name
         # cannot move them again (they are the same with the old name and with the new one).
+        # The third taken again for the help texts of the outage rate and of the chance to fail at a start (E4-40).
         "a472794bb25f1392",
         "507410e325a696dd",
-        "893c84b50cc9ed80",
+        "b63eefc3ea42db53",
     ]
 
 
