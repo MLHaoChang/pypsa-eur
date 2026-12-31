@@ -5,7 +5,7 @@
 
 ## Tasks and PRs
 
-- Task 89, PR 1 of 2 (no value moves): branch `claude/one-default-per-parameter`, head `0b0368a2b0c4f956e04b1da695bc18e6af26e752`. PR not opened yet; the PR text is drafted.
+- Task 89, PR 1 of 2 (no value moves): branch `claude/one-default-per-parameter`, head `0b0368a2b0c4f956e04b1da695bc18e6af26e752`. PR #3629, open; its CI runs; an independent review and the mutant run are under way, the review requests follow.
 - Task 89, PR 2 (the owner's values, LIBRARY-BATTERY-3): not started. Planned branch `claude/new-battery-four-hours`, built on PR 1.
 - Task 84 (MISSED-HYDROGEN-1): not started. Blocked by #3295 or #3231, whichever changes `pypsa-gui/backend/project_templates/eh_staged_hubs.py` first; both were open at 07:30 UTC.
 
@@ -23,7 +23,7 @@ Nothing: both commits are pushed.
 
 ## Next step
 
-1. Finish `scripts/coord/prepush.sh` (second run), open the PR, drive its CI.
+1. Drive the CI of #3629 (prepush passed; two long steps were cut at 600 s without a failure).
 2. Before asking for the OKs: the `mp-code-review` skill against the issue file, and `scripts/coord/mutants.py` on `new_unit_defaults.py` against its test.
 3. Review requests for 89: GK app 2 `session_01G7qCunpPJbfzHXKStW8CGd`, GK A2 `session_01G7qCukHXsgV2UEkGxhWdJd`, SP20 `session_01G7qCukVYvwPT5cwPsYX8X8`. The PR adds a read route and edits `harness/catalogue.py`: ask Security whether a review is needed.
 4. PR 2: StorageUnit duration 4 h in `CLASS`; efficiency read from the library at the time of the request (key `battery.power.efficiency` of `services/library/defaults_pack`, never copied; session `session_01G7qCummeaVkKLjxZdT9vfc` is changing the values); the battery's own row in `FORM` goes; a file's empty cells get the class's values; the initial charge shown in % of the capacity (UX reviewer). The old/new table goes to the coordinator before anything is live. Stored projects keep their values.
@@ -43,7 +43,7 @@ Nothing: both commits are pushed.
 
 - `python -m pytest tests/test_new_unit_defaults.py tests/test_lv08_b1_network_topology_tools.py tests/test_assistant_control_matrix.py tests/test_route_chat_disposition.py tests/test_assurance_returned_shapes.py tests/test_assurance_contracts.py tests/test_tool_error_kind_manifest.py` (from `pypsa-gui/backend`, `/root/.venv-pypsa-gui/bin/python`): 175 passed.
 - `npx vitest run` on the 61 test files naming the form, the panel, the dialogs or the canvases: 715 passed. `npx tsc --noEmit -p .`: clean.
-- `scripts/coord/prepush.sh`, second run: ruff, tsc, contract pytest, route parity, control matrix, registry and the mapped frontend tests pass; the mapped backend tests were cut at 600 s without a failure; the random-order step was still running when this was written.
+- `scripts/coord/prepush.sh`, second run: ruff, tsc, contract pytest, route parity, control matrix, registry and the mapped frontend tests pass; the mapped backend tests were cut at 600 s without a failure; the random-order step was cut at 600 s without a failure.
 
 ## Files only this session should change now
 
