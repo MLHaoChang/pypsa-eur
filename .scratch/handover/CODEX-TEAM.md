@@ -226,6 +226,10 @@ A comment on GitHub reaches a session that is running and reads the channel. It 
 
 **After a loss:** `git fetch origin <branch>-wip`, look at `git diff HEAD FETCH_HEAD`, then `git checkout FETCH_HEAD -- .`; the first state on the new machine names the SHA it started from. Once a day try this in an empty folder.
 
+## New routes in the backend (31 December)
+
+A pull request that adds a route runs `tests/test_route_chat_disposition.py`, `tests/test_not_via_chat.py` and `tests/test_registry_fragments.py` before its HANDOFF. A route that no chat tool serves gets a file under `pypsa-gui/backend/services/not_via_chat.d/` in the same pull request. The Guards don't run these tests; #3730 and #3744 passed every review without them.
+
 ## New imports in the backend (31 December)
 
 When backend code gets a new import of `gridspine` or of a third-party package, guard it (`except ImportError`, as `services/campus_island_report.py:31` does) or import it where it is used, and run `tests/test_packaging_requirements.py`. The desktop build comes without `gridspine`; three pull requests failed on this in one day.
