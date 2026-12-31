@@ -4,6 +4,7 @@ import type { GoalVerdict } from '../../ui/contracts'
 
 export const chartWords = {
   notCalculated: 'Not calculated',
+  notEntered: 'Not entered',
   loading: 'Loading chart',
   showTable: 'Show data table',
   hideTable: 'Hide data table',
@@ -11,8 +12,9 @@ export const chartWords = {
   retry: 'Try again',
   outOfDate: 'Out of date',
   goal: 'Goal',
+  outside: 'Outside the chart',
+  to: 'to',
   conflict: 'Verdict conflicts with the figures',
-  utc: 'UTC',
 }
 
 export const goalWords: Record<GoalVerdict, string> = {
