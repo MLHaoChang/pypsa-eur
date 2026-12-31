@@ -718,7 +718,9 @@ def test_the_bays_follow_a_feeder_s_largest_current_at_an_hour_the_ranking_left_
 
     def motors(reason):
         """The design current of MOTORS in A, from the reason of its two bays."""
-        text = reason.split("“MOTORS” has 2 bays: ")[1].split(" A with the 20 % margin")[0]
+        text = reason.split("“MOTORS” has 2 bays: ")[1].split(
+            " A with the 20 % margin"
+        )[0]
         return float(text.replace(",", ""))
 
     out = cs.invest_campus(run, library=library, method=method)
