@@ -197,4 +197,6 @@ def test_compact_unambiguous_date_keeps_first_february(spelling, suffix):
 def test_compact_utc_date_retains_offset():
     from services.text_times import read_times
 
-    assert read_times(["20250201T0000Z"], utc=True)[0] == pd.Timestamp("2025-02-01T00:00Z")
+    assert read_times(["20250201T0000Z"], utc=True)[0] == pd.Timestamp(
+        "2025-02-01T00:00Z"
+    )
