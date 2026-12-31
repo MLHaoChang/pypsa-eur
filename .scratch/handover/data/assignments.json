@@ -3214,9 +3214,9 @@
     "pypsa-gui/backend/tests/test_shape_need.py",
     "doc/release-notes.d/codex-cx-067-shape-need-goal.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T10:58Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T10:58:55Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -3230,7 +3230,8 @@
    ],
    "not_allowed": "everything else. In particular every engine, `models/schemas.py`, `services/shapes/unit.py`, `years.py`, `branch.py`, `taken.py`, `routers/shapes.py`, the chat dispatcher and the existing tests: read only. No route, no stored field, no migration, no figure of any engine. `integrated_design/goal.py` and `site_facts.py` too. ",
    "validation": "written first; the points above; the chat tool and the route once each; open and saved project give the same. Mutants (`scripts/coord/mutants.py`): \"no target counts as reached\", \"deleted load's target dropped\", \"site target put under electricity\", \"critical share taken of IT\", \"difference between the critical marks hidden\". Commands: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_shape_need.py tests/test_shapes.py tests/test_shape_years.py tests/test_integrated_design_goal.py -q` (`VALIDATION.md`).",
-   "reviewers": "GK A2, GK app, SP18, and Security (it reads saved projects). The coordinator calls them."
+   "reviewers": "GK A2, GK app, SP18, and Security (it reads saved projects). The coordinator calls them.",
+   "offer": "posted"
   },
   {
    "id": "CX-068-r1",
@@ -3247,9 +3248,9 @@
     "pypsa-gui/backend/tests/test_shape_result.py",
     "doc/release-notes.d/codex-cx-068-shape-result-record.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T10:58Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T10:58:57Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -3264,7 +3265,8 @@
    ],
    "not_allowed": "everything else. In particular every engine, `models/schemas.py`, `services/shapes/unit.py`, `years.py`, `branch.py`, `taken.py`, `routers/shapes.py`, the chat dispatcher and the existing tests: read only. No route, no stored field, no migration, no figure of any engine. All of `integrated_design/` too. ",
    "validation": "written first; the points above; route and chat tool once each. Mutants: \"out of date shown as current\", \"open check counted as passed\", \"unconfirmed figure shown as the design's\", \"checks of another design shown\", \"assumed not known shown as none\". Commands: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_shape_result.py tests/test_shapes.py tests/test_integrated_design_store.py tests/test_integrated_design_words.py -q` (`VALIDATION.md`).",
-   "reviewers": "GK A2, GK app, SP18, and Security (it reads saved projects). The coordinator calls them. And GK GridSpine for the grid checks."
+   "reviewers": "GK A2, GK app, SP18, and Security (it reads saved projects). The coordinator calls them. And GK GridSpine for the grid checks.",
+   "offer": "posted"
   },
   {
    "id": "CX-069-r1",
@@ -3281,9 +3283,9 @@
     "pypsa-gui/backend/tests/test_shape_time_step.py",
     "doc/release-notes.d/codex-cx-069-shape-time-step.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T10:58Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T10:59:00Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -3297,7 +3299,8 @@
    ],
    "not_allowed": "everything else. In particular every engine, `models/schemas.py`, `services/shapes/unit.py`, `years.py`, `branch.py`, `taken.py`, `routers/shapes.py`, the chat dispatcher and the existing tests: read only. No route, no stored field, no migration, no figure of any engine. `user_timeseries.py` and `snapshot_index.py` too. ",
    "validation": "written first; the points above; route and chat tool once each; no full solve. Mutants: \"mean weighted by the yearly count\", \"step across a period\", \"peak taken from the averages\", \"a moment averaged\", \"study without proof listed as reading the original\". Commands: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_shape_time_step.py tests/test_shapes.py tests/test_fine_step_weights.py tests/test_calendar_step_weights.py -q` (`VALIDATION.md`).",
-   "reviewers": "GK A2, GK app, SP18, and Security (it reads saved projects). The coordinator calls them."
+   "reviewers": "GK A2, GK app, SP18, and Security (it reads saved projects). The coordinator calls them.",
+   "offer": "posted"
   }
  ]
 }

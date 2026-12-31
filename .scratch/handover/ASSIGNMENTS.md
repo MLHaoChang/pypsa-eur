@@ -24,9 +24,9 @@ In work: 4. Waiting in the queue: 15.
 | CX-025-r1 | the site's area as a soft limit in the least-cost calculation | 40 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-028-r1 | steam in tonnes per hour, energy and let-down between two pressures | 70 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-065-r1 | Calculation settings: how the years are planned, which hours, what the run contains | 103 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-067-r1 | Shape: what a site needs and produces, each with its own goal | 10 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-068-r1 | Shape: one record for all results of a design | 12 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-069-r1 | Shape: the time step, and which study reads the original hours | 8 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-067-r1 | Shape: what a site needs and produces, each with its own goal | 10 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-068-r1 | Shape: one record for all results of a design | 12 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-069-r1 | Shape: the time step, and which study reads the original hours | 8 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
