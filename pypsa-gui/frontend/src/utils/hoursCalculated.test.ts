@@ -40,9 +40,9 @@ suite('time actually calculated', () => {
   })
 
   it('keeps a late start through 31 December in the preview', () => {
-    const result = describe(series('2030-12-31', 24))
-    expect(result).toMatchObject({ kind: 'window', preview: true, calculatedHours: 24,
-      windows: [{ from: '2030-12-31T00:00:00.000Z', to: '2030-12-31T23:00:00.000Z' }] })
+    const result = describe(series('2030-01-02', 8736))
+    expect(result).toMatchObject({ kind: 'window', preview: true, calculatedHours: 8736,
+      windows: [{ from: '2030-01-02T00:00:00.000Z', to: '2030-12-31T23:00:00.000Z' }] })
   })
 
   it('describes a single interval crossing New Year using both dates', () => {
