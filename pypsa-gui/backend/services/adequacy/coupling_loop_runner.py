@@ -285,7 +285,7 @@ def start_coupling_loop(
             422,
             f"restore must be 'base' or 'final' (got {restore!r}): 'base' "
             "re-solves with your original config, 'final' leaves you holding "
-            "the certified plan at ε*",
+            "the plan the loop found at ε*",
         )
 
     cfg = solver_state.get("solver_config")
@@ -747,8 +747,7 @@ def start_coupling_loop(
                     f"{cap_text}‱, and that cap has been APPLIED to your "
                     f"reliability goal's energy strictness (solver settings "
                     f"ens_cap_permyriad = {cap_text}) and "
-                    "re-solved — the network you are holding is the certified "
-                    "plan."
+                    "re-solved — the network you are holding is that plan."
                 )
             return (
                 f"A plan meeting {target:g} h was verified at ε* = "

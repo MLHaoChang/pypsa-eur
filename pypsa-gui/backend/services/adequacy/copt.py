@@ -118,6 +118,11 @@ class CoptUnit:
     # branch review, M4/M5): the row note and `deterministic_units` claim
     # the flag only when it is set.
     outages_in_availability: bool = field(default=False, compare=False)
+    # E4-38: ``(H,)`` MW while it is up in the hours in which it reaches no
+    # load and so counts 0: what it can charge a store with (``aside``). None
+    # when it reaches one in every hour.
+    aside: np.ndarray | None = field(default=None, compare=False,
+                                     hash=False, repr=False)
     # E4-56: the asset is a plant of several units. Each unit's part of the
     # capacity (they sum to 1; empty: one unit). ``q`` and ``mttr_hours`` are
     # one unit's. ``joint``: "mean", "low" or "high" for the failures that take
@@ -949,7 +954,8 @@ def split_plants(units, n, component: str, mw: dict, cfg, island) -> list[CoptUn
 
 
 def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
-                       demand_scaled_in_place: bool = False, island=None,
+                       demand_scaled_in_place: bool = False, seen=None,
+                       netted_mw: dict | None = None, island=None,
                        ) -> tuple[list[CoptUnit], pd.Series, pd.Series]:
     """
     Apply the membership rule to a network: returns (COPT units, residual
@@ -974,9 +980,20 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
 
     ``cfg`` and ``island`` (the project's island settings, or None) also name
     the size of a plant's units (``split_plants``).
+
+    E4-38: a supply counts only in the hours in which an open path leads from
+    it to a load (``connected``; ``seen`` is its answer when the caller has
+    it). A unit keeps its place and its size, and its availability is 0 in the
+    other hours, so every unit draws the outages it always drew.
+
+    ``netted_mw``, when given, receives the MW per hour of each must-take
+    generator, also in the hours in which it reaches no load.
     """
+    from services.adequacy.connected import connected
     from services.carrier_kind import electric_buses, electric_loads
 
+    if seen is None:
+        seen = connected(n, cfg, demand_scaled_in_place=demand_scaled_in_place)
     gens = n.generators
     loads = n.loads
     snapshots = n.snapshots
@@ -992,6 +1009,7 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
     refused: list[str] = []
     for g, cap, series, row in _membership_walk(
             n, elec_buses, keep_zero_capacity=keep_zero_capacity):
+        when = None if seen is None else seen.at(gens.at[g, "bus"])
         if row["source"] != "missing":
             # Whole-branch review S1: a rate outside [0, 1) reaches here from
             # a bundle or netCDF the schemas never saw. Convolving it turns
@@ -1021,6 +1039,13 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
             cite = ""
             if str(row["source"]) == "carrier_default":
                 cite = _lib_cite(carrier) or ""
+            profile = _occurrence_profile(p_max_pu_t, g, snapshots)
+            size = cap if series is None else series
+            aside = None if when is None else (
+                np.where(when, 0.0, 1.0 if profile is None else profile)
+                * size * (1.0 if cf is None else cf))
+            if when is not None:
+                profile = when.astype(np.float64) if profile is None else profile * when
             units.append(CoptUnit(
                 name=str(g),
                 capacity_mw=cap if cf is None else cap * cf,
@@ -1029,12 +1054,13 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
                 source=str(row["source"]),
                 mttr_source=str(row["mttr_source"]),
                 library_citation=cite,
-                profile=_occurrence_profile(p_max_pu_t, g, snapshots),
+                profile=profile,
                 capacity_series=(series if cf is None or series is None
                                  else series * cf),
                 builds_up=series is not None,
                 folded_constant=cf,
                 outages_in_availability=bool(row.get("outages_in_availability", False)),
+                aside=aside,
             ))
         else:
             # Must-take: available output at its given hourly availability,
@@ -1060,6 +1086,10 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
                 if not math.isfinite(static):
                     static = 1.0
                 avail = pd.Series(max(static, 0.0) * cap_h, index=snapshots)
+            if netted_mw is not None:
+                netted_mw[str(g)] = avail.to_numpy(dtype=np.float64)
+            if when is not None:
+                avail = avail * when
             must_take = must_take.add(avail, fill_value=0.0)
 
     refuse_bases(refused, "generator(s)")
@@ -1080,6 +1110,15 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
         for l in loads_in_service(n):
             if str(l) not in electric:
                 continue
+            if seen is not None and seen.joined is not None:
+                # a grid behind its import Links: what is apart from them neither feeds nor drains them
+                apart = ~seen.joined[str(loads.at[l, "bus"])]
+                if apart.any():
+                    here = (p_set_t[l].reindex(snapshots).fillna(0.0)
+                            if p_set_t is not None and l in getattr(p_set_t, "columns", [])
+                            else pd.Series(float(loads.at[l, "p_set"] or 0.0), index=snapshots))
+                    demand = demand.add(here * ~apart, fill_value=0.0)
+                    continue
             if p_set_t is not None and l in getattr(p_set_t, "columns", []):
                 demand = demand.add(p_set_t[l].reindex(snapshots).fillna(0.0),
                                     fill_value=0.0)

@@ -571,6 +571,7 @@ NOT_READ_BY_A_SOLVE = {
             "flow_acks.json",
             "flow_scope.json",
             "import_report.json",
+            "reliability_exchange.json",
             "solve_snapshot.nc",
             *project_contents.IMPORTER_SIDECARS,
         ),

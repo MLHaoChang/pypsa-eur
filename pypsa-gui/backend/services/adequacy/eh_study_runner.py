@@ -204,7 +204,7 @@ def apply_pack_overrides(pack: ArchetypePack, overrides: dict | None, *,
             a.target_lole_h is not None or out.mc_certify_required):
         problems.append(
             "pack_overrides.certification_metric: 'none' conflicts with the "
-            "pack's LOLE target / mc_certify_required, which still certify — "
+            "pack's LOLE target / mc_certify_required, which still check the goal — "
             "overrides cannot clear a target")
     if problems:
         if raise_http:
@@ -356,6 +356,16 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
 VOLL_FIELD_LABEL = "Value of Lost Load (VOLL)"
 
 
+def _with_supply_reach(rows: list, payload) -> list:
+    """The recorded assumptions plus what the certification's fleet leaves out
+    (E4-38): only the finished study knows the sizes it ran on."""
+    from services.adequacy.run_assumptions import supply_reach_rows
+
+    sections = (payload.get("sections") if isinstance(payload, dict) else None) or {}
+    cert = (sections.get("certification") or {}).get("payload") or {}
+    return [*rows, *supply_reach_rows(cert.get("supply_reach") or ())]
+
+
 def _solves_publisher(record: dict, study_ctx, key: str = "solves_consumed"):
     """``on_solves`` for one study (template-e2e 69), and ``on_drawing`` with
     ``key="drawing"``: write the live step count onto THIS study's record, and only while it is still the study's
@@ -497,6 +507,12 @@ def check_eh_study_start(body: EhStudyRequest | None, *, solver_state: dict,
             _arch.import_energy_patch(n, pack)
         except _arch.ArchetypePackError as exc:
             raise HTTPException(422, str(exc)) from exc
+        # E4-52: the certification would drop such a load without a word.
+        from services.adequacy.eh_study import default_stages_for
+        asked = default_stages_for(pack) if stages is None else stages
+        if {"mc_certify", "fmea_top", "front"} & set(asked) and (
+                refusal := _arch.unconnected_refusal(n)):
+            raise HTTPException(422, refusal)
         # template-e2e 21: the MC's weights, for the runs check below.
         from services.adequacy.eh_study import draws_short_for, resolution_weight
         weight = resolution_weight(n)
@@ -567,6 +583,7 @@ def start_eh_study(
     another study or a foreground solve is running (mesh refuse is the
     caller's job; this publishes under the claim).
     """
+    from services import study_solve
     from services.adequacy.eh_study import run_eh_study
 
     # P13: every refusal happens here, before the worker exists.
@@ -637,6 +654,8 @@ def start_eh_study(
     # project this request started on.
     record_assumptions = _assumptions_recorder(record, cfg, body, plan["goal_sources"])
     publish_solves = _solves_publisher(record, study_ctx)
+    from services.study_chain.study_record import StudyRecord
+    chain_record = StudyRecord(study_ctx, record)
     publish_drawing = _solves_publisher(record, study_ctx, "drawing")
 
     cap_mw = pack.import_overlay.import_p_nom_mw
@@ -647,12 +666,17 @@ def start_eh_study(
         in neither. The mutation lock is held here: no ``lock=``."""
         dirty_state.capture(record, study_ctx)
         record[RECORD_KEY] = ends_used(live)
+        chain_record.read_inputs()
         if cap_mw is not None:
             # template-e2e 02c (GK A 32 D1): the cap is read again in the
             # hold the revision is captured in; any later edit is counted.
             stale = _stale_import_cap(cap_mw, archetype, live)
             if stale is not None:
                 raise _StaleImportCap(stale)
+
+    def read_private_copy(network) -> None:
+        record_assumptions(network)
+        chain_record.keep_network(network)
 
     def keep_sidecars(digests) -> None:
         """``on_sidecars``: the digests of the sidecars the study snapshotted,
@@ -682,6 +706,7 @@ def start_eh_study(
                     dirty_state.capture(record, study_ctx)
                     stale = _stale_import_cap(cap_mw, archetype, n)
                 if stale is not None:
+                    chain_record.write("failed")
                     fail(stale)
                     return
             report = run_eh_study(
@@ -698,7 +723,7 @@ def start_eh_study(
                 dtc_config=dtc_config,
                 dtc_attribution=dtc_attribution,
                 dsr_buses=dsr_buses,
-                on_private_copy=record_assumptions,
+                on_private_copy=read_private_copy,
                 on_solves=publish_solves,
                 on_drawing=publish_drawing,
                 on_copy_locked=take_revision,
@@ -732,11 +757,14 @@ def start_eh_study(
             if status == "done":
                 # Before the record reads done, so no reader sees a done study without its file.
                 _save_study_solve(record, study_ctx, solver_state, lock)
+            chain_record.write(status, payload, study_solve.network_of(solver_state, record))
             with PyPSAService.get_solver_state_lock():
                 if isinstance(consumed, int):
                     # The report is the authority: the finished record agrees
                     # with it even if a live update was missed.
                     record["solves_consumed"] = consumed
+                if "assumptions" in record:
+                    record["assumptions"] = _with_supply_reach(record["assumptions"], payload)
                 record.update(
                     status=status,
                     report=payload,
@@ -745,9 +773,11 @@ def start_eh_study(
                     drawing=None,
                 )
         except _StaleImportCap as exc:
+            chain_record.write("failed")
             fail(exc.sentence)
         except Exception as exc:  # noqa: BLE001
             logger.exception("eh_study worker failed")
+            chain_record.write("failed")
             with PyPSAService.get_solver_state_lock():
                 record.update(
                     status="failed",

@@ -522,6 +522,15 @@ describe('McPanel ELCC table', () => {
       .toBe('Rare outages are not in the baseline ranges of this table, so their upper ends can be too low.')
   })
 
+  it('says that loads apart make the baseline too low, and nothing of rare outages', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!,
+      metrics: { ...METRICS, rare_outages: [{ name: 'camp / hall', kind: 'separated parts' }] } } })
+    await openPanel()
+    expect((await screen.findByTestId('elcc-loads-apart')).textContent)
+      .toBe('Some supply can\'t reach every load, so the baseline shortfalls of this table can be too low.')
+    expect(screen.queryByTestId('elcc-rare-outages')).toBeNull()
+  })
+
   it('states that credits do not add up', async () => {
     vi.mocked(resultsApi.getMc).mockResolvedValue(DONE)
     await openPanel()
@@ -538,22 +547,27 @@ describe('mcGoalText', () => {
   it('says that only one of the two battery results meets the goal, never "at or under"', () => {
     const settle_reason = "the goal is met by only one of the two results, with and without the batteries' help"
     expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_reason, undecided_by_battery: true }))
-      .toBe(`Not decided: ${settle_reason}.`)
+      .toBe(`Reliability goal not decided: ${settle_reason}.`)
   })
   it('says that the goal depends on how full the storage starts, never "at or under"', () => {
     const settle_reason = 'with empty storage at the start the goal is missed, with full storage it is met, and the repair time of “big” is too long to tell which is right'
     expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_reason, undecided_by_start: true }))
-      .toBe(`Not decided: ${settle_reason}.`)
+      .toBe(`Reliability goal not decided: ${settle_reason}.`)
   })
   it('names the verdict against the goal in the loops\' words', () => {
-    expect(mcGoalText({ ...g, verdict: 'pass' })).toBe('Target met: at or under the 3 h/yr goal')
-    expect(mcGoalText({ ...g, verdict: 'miss' })).toBe('Goal missed: above the 3 h/yr goal')
+    expect(mcGoalText({ ...g, verdict: 'pass' })).toBe('Reliability goal reached: at or under the 3 h/yr goal')
+    expect(mcGoalText({ ...g, verdict: 'miss' })).toBe('Reliability goal not reached: above the 3 h/yr goal')
+    expect(mcGoalText({ ...g, verdict: 'miss', store_order: 'with the fullest battery used first; another order can give fewer hours short' }))
+      .toBe('Reliability goal not reached: above the 3 h/yr goal, with the fullest battery used first; another order can give fewer hours short')
+    const late = { period: '2035', years: 5, lole_h_per_year: 4, lole_ci_h_per_year: [3.5, null] as [number, null], verdict: 'miss' as const }
+    expect(mcGoalText({ ...g, verdict: 'miss', stages: [late], worst_stage: late, store_order: 'with the fullest battery used first' }))
+      .toBe('Reliability goal not reached in 2035: 4 h/yr, with the fullest battery used first. The goal is 3 h/yr in every period.')
     expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_draws: 4200 }))
-      .toBe('Not decided: at or under the 3 h/yr goal, but not by enough to call it a pass; '
+      .toBe('Reliability goal not decided: at or under the 3 h/yr goal, but not by enough to call it a pass; '
         + 'about 4,200 draws would settle it')
     // A goal nobody set: the same words; the panel marks it with the chip.
     expect(mcGoalText({ ...g, verdict: 'miss', target_source: 'default' }))
-      .toBe('Goal missed: above the 3 h/yr goal')
+      .toBe('Reliability goal not reached: above the 3 h/yr goal')
   })
 })
 
@@ -567,7 +581,7 @@ describe('drawsNote', () => {
     expect(drawsNote({ ...m, precise: false, stopped: true })).toBe('Stopped after 4,000 draws')
     expect(drawsNote(m, { ...g, stopped: true })).toBe('Stopped after 4,000 draws')
     // The goal's own words say it already.
-    expect(drawsNote(m, { ...g, verdict: 'not_confident', undecided: 'Not decided: stopped', stopped: true })).toBeNull()
+    expect(drawsNote(m, { ...g, verdict: 'not_confident', undecided: 'Reliability goal not decided: stopped', stopped: true })).toBeNull()
     expect(drawsNote(m, g)).toBeNull()
   })
   it('keeps the old words for a run from before', () => {
@@ -608,7 +622,7 @@ describe('McPanel goal verdict', () => {
     })
     await openPanel()
     expect((await screen.findByTestId('mc-goal-verdict')).textContent)
-      .toMatch(/^Goal missed: above the 3 h\/yr goal Assumed/)
+      .toMatch(/^Reliability goal not reached: above the 3 h\/yr goal Assumed/)
     // The shared AssumedChip, its source as visible words (UX 2).
     expect(screen.getByTestId('mc-goal-assumed').dataset.state).toBe('assumed')
     expect(screen.getByTestId('mc-goal-assumed-source').textContent).toBe('site type default')
@@ -625,21 +639,21 @@ describe('McPanel goal verdict', () => {
         ...DONE.result!,
         goal: { target_lole_h: 3, target_source: 'stored', verdict: 'not_confident', confident: false,
           settle_draws: null, settle_reason: 'it depends on assumed failure data' },
-        assumed_ranges: { text: 'Not decided. It depends on “Mill 1”.', figure: '1 h a year in the good case, 9 in the bad case',
+        assumed_ranges: { text: 'Reliability goal not decided. It depends on “Mill 1”.', figure: '1 h a year in the good case, 9 in the bad case',
           notes: ['A note.'] },
         no_failure_data: { names: ['Solar'], text: '“Solar” has no failure data.' },
       },
     })
     await openPanel()
     expect((await screen.findByTestId('mc-goal-verdict')).textContent)
-      .toBe('Not decided. It depends on “Mill 1”. Goal: 3 h a year.')
+      .toBe('Reliability goal not decided. It depends on “Mill 1”. Goal: 3 h a year.')
     expect(screen.getByTestId('mc-assumed-figure').textContent)
       .toBe('Shortfall: 1 h a year in the good case, 9 in the bad case.')
     expect(screen.getByTestId('mc-assumed-data').textContent).toBe('“Solar” has no failure data.A note.')
   })
 
   it('supply without failure data holds the goal back: said once, as the verdict', async () => {
-    const text = 'Not decided. The goal is reached if “Solar” never fails, but it has no failure data.'
+    const text = 'Reliability goal not decided. The goal is reached if “Solar” never fails, but it has no failure data.'
     vi.mocked(resultsApi.getMc).mockResolvedValue({
       ...DONE,
       result: {
@@ -666,7 +680,7 @@ describe('McPanel goal verdict', () => {
 
   it('an undecided run says why in the study\'s words, a missed one has no upper end (E4-32)', async () => {
     const goal = { target_lole_h: 3, target_source: 'stored' as const, confident: false, settle_draws: null, settle_reason: null }
-    expect(mcGoalText({ ...goal, verdict: 'not_confident', undecided: 'Not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.' })).toBe('Not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.')
+    expect(mcGoalText({ ...goal, verdict: 'not_confident', undecided: 'Reliability goal not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.' })).toBe('Reliability goal not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.')
     expect(ciRange([12, null], 'h/yr')).toBe('above 12 h/yr')
     vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!, elcc_draws: 2000 } })
     await openPanel()
@@ -999,10 +1013,10 @@ describe('McPanel — aborting a run', () => {
   })
 
   it('says why a finished study states no hours, and not as an error', async () => {
-    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: null, not_decided: 'Not decided: a reason.' })
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: null, not_decided: 'Reliability goal not decided: a reason.' })
     await openPanel()
     const note = await screen.findByTestId('mc-not-decided')
-    expect(note.textContent).toBe('Not decided: a reason.')
+    expect(note.textContent).toBe('Reliability goal not decided: a reason.')
     expect(screen.queryByTestId('mc-error')).toBeNull()
   })
 
@@ -1162,7 +1176,7 @@ describe('McPanel: a site side that was assumed (E4-14)', () => {
         goal: { target_lole_h: 3, verdict: 'miss', settle_draws: null, target_source: 'stored' } } } as never)
     await openPanel()
     expect((await screen.findByTestId('mc-goal-verdict')).textContent)
-      .toBe('Goal missed: above the 3 h/yr goal, with “hub” taken as the site')
+      .toBe('Reliability goal not reached: above the 3 h/yr goal, with “hub” taken as the site')
     expect(screen.getByTestId('site-assumed').textContent).toContain(row.text)
   })
 })

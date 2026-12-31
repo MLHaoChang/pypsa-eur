@@ -95,7 +95,7 @@ def test_the_studys_verdict_is_the_drawing_rules(verdict, expected):
     assert S.study_verdict(_drawn(verdict), 6.0, years=2.0, ens_met=False) == (expected[0], None)
 
 
-HEAD = ("Not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met. The estimate is 2.5 h/yr "
+HEAD = ("Reliability goal not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met. The estimate is 2.5 h/yr "
         "without supply, almost surely between 2 and 4.5 h/yr, and the goal is 3 h/yr. ")
 
 
@@ -136,7 +136,7 @@ def test_a_goal_held_by_an_outage_without_a_line_gives_its_reason():
 ])
 def test_without_a_goal_there_is_no_verdict(said, tail):
     assert S.study_verdict({"n_samples": 1000, **said}, None, years=1.0) == (
-        None, "No reliability goal is set: the expected hours without supply are reported, not certified" + tail)
+        None, "No reliability goal is set: the expected hours without supply are reported, and there is nothing to check them against" + tail)
 
 
 @pytest.mark.live_solve
@@ -193,6 +193,30 @@ def test_the_certification_names_steps_that_are_not_one_hour():
         report = _run(n, pack, stages=("apply_pack", "ens_solve", "mc_certify", "assemble"))
         clock = report.sections["certification"].payload.get("clock")
         assert (clock or {}).get("step_hours") == (None if hours == 1 else [3.0])
+
+
+def test_the_certification_records_a_supply_that_reaches_no_load():
+    """E4-38: the study's assumptions on the screen take these lines from here."""
+    pack = default_off_grid_pack().model_copy(update={
+        "availability": AvailabilityTarget(
+            ens_cap_permyriad=2000.0, target_lole_h=3.0,
+            certification_metric="mc_lole"),
+        "levers": default_off_grid_pack().levers.model_copy(
+            update={"storage_duration": False}),
+        "mc_draws": 20,
+    })
+    for alone in (False, True):
+        n = islanded_certify_network()
+        if alone:
+            n.add("Bus", "far", carrier="AC")
+            n.add("Link", "shut", bus0="far", bus1=n.loads.bus.iloc[0], p_nom=5.0, p_max_pu=0.0, carrier="AC")
+            n.add("Generator", "far wind", bus="far", carrier="wind", p_nom=5.0, outage_rate_value=0.01,
+                  outage_rate_basis="FOR", mttr_hours=24.0)
+        report = _run(n, pack, stages=("apply_pack", "ens_solve", "mc_certify", "assemble"))
+        lines = report.sections["certification"].payload.get("supply_reach")
+        assert (lines is not None) == alone
+    ((kind, said),) = lines
+    assert kind == "left_out" and "“far wind”" in said
 
 
 @pytest.mark.live_solve
@@ -260,7 +284,7 @@ def test_certification_not_established_when_required_but_not_requested():
     report = _run(n, pack, stages=("apply_pack", "ens_solve", "assemble"),
                   cfg=SolverConfig(voll=150.0, ens_cap_permyriad=1000.0))
     assert report.completeness["certification"] == "not_established"
-    assert "required" in (report.sections["certification"].note or "")
+    assert "requires" in (report.sections["certification"].note or "")
 
 
 def test_no_stage_is_recorded_as_unimplemented_anymore():

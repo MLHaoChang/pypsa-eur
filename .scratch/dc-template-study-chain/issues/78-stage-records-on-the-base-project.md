@@ -45,8 +45,19 @@ The app now says which stages it cannot mark as done and why (`services/study_ch
 - A stage is done only through a finished, stored result that matches its inputs now. The same holds for every template and for an own network.
 - Reliability pins the unit sizes it studied, with the rounding of an existing fingerprint, and is out of date when they differ from the plan. Planning pins the firm floor it was built with, not the reliability record: only a higher floor makes it out of date, beside its own inputs (project data, prices, time base).
 - A missing, stopped or out-of-date reliability result asks planning for nothing. Planning then says that no floor from reliability was used, and the chain does not read as finished.
+- A firm floor that counts any machine at its good case, for want of a bad one, is not established: planning may not use it (gatekeeper of reliability, 28 Dec 2026). The reliability record names such a machine.
 - "Does not apply" is worked out on every read, with its reason, and never stored. "Can't tell" keeps the stage open.
 
 ### 1. Inputs
 
 The user's own optimisation (`services/study_chain/run_record.py`) marks it, in the solve queue and in the direct run: full, rolling, year by year and with fixed sizes. A run that the assistant or Guided starts solves a captured copy; it marks the stage once its result has become the project's. A load flow alone, the solves inside a study and a "Three futures" copy do not. The assumption rows are read at the start of the run, under the lock on its network.
+
+### 3. Load
+
+- A site without a data-centre load: "Does not apply" (`record.evaluate`, `applies`).
+- Otherwise generating the load profile marks it (`services/study_chain/load_record.py`). The record names the run and pins nothing of the network; every read compares the run's own fingerprint, from its manifests. Whether the battery is large enough, and what the torsional limits say, is worked out on every read.
+- A project without the data-centre set-up (`dc_load.spec`) cannot generate a profile, so the app cannot mark the step there. Opening the run for own networks is a PR of its own.
+
+### 3a. Which battery the profile is made for (open, a PR of its own)
+
+Today it is the first load-side battery of the network (`load_smoothing_view.run_unit`): on the data-centre template the UPS battery, not the smoothing battery. Rule (gatekeeper of reliability, 28 Dec 2026): the battery marked for smoothing (`smoothing_tier`) first; a UPS battery only when none is marked, or when the marked one has no size after the optimisation. Until then the step names the battery it judged and says, for one that also bridges an outage, that this is not checked.
