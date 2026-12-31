@@ -388,6 +388,7 @@ function AssetRowEditor({
           <span className="text-[10px] text-muted italic">(see modal)</span>
         ) : (
           <input
+            aria-label={`Min, ${row.name}, ${section.label}`}
             key={inputKey('min')}
             type="number"
             defaultValue={row.min}
@@ -401,6 +402,7 @@ function AssetRowEditor({
           <span className="text-[10px] text-muted italic">(see modal)</span>
         ) : (
           <input
+            aria-label={`Max, ${row.name}, ${section.label}`}
             key={inputKey('max')}
             type="number"
             defaultValue={row.max ?? ''}

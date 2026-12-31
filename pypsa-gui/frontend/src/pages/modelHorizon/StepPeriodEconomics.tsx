@@ -159,6 +159,7 @@ export function StepPeriodEconomics({
         <div className="p-2.5 flex flex-col gap-2">
           <div className="flex items-center gap-2">
             <input
+              aria-label="Years for all periods"
               type="number"
               step="0.1"
               min={0}
@@ -183,6 +184,7 @@ export function StepPeriodEconomics({
           </div>
           <div className="flex items-center gap-2">
             <input
+              aria-label="Objective weight for all periods"
               type="number"
               step="0.01"
               min={0}
@@ -297,6 +299,7 @@ export function StepPeriodEconomics({
                       <td className="px-2 py-1 font-mono text-[11px]">{period}</td>
                       <td className="px-2 py-1 text-right">
                         <input
+                          aria-label={`Years, ${period}`}
                           key={`y-${period}-${years}`}
                           type="number"
                           step="0.1"
@@ -324,6 +327,7 @@ export function StepPeriodEconomics({
                       </td>
                       <td className="px-2 py-1 text-right">
                         <input
+                          aria-label={`Objective weight, ${period}`}
                           key={`o-${period}-${objective}`}
                           type="number"
                           step="0.01"
@@ -403,6 +407,7 @@ export function StepPeriodEconomics({
                       {advancedOpen && (
                         <td className="px-2 py-1 text-right">
                           <input
+                            aria-label={`Budget M€, ${period}`}
                             key={`b-${period}-${budgetMeur}`}
                             type="number"
                             step="10"

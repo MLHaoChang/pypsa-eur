@@ -12,7 +12,7 @@
 // importing it here would mean depending on a transitive package that a lockfile
 // refresh could move or hoist elsewhere. The `name` option calls the same
 // implementation, so this costs nothing and stays on declared dependencies.
-import { getRoles, within } from '@testing-library/react'
+import { getRoles, isInaccessible, within } from '@testing-library/react'
 
 /**
  * Buttons in `container` whose computed accessible name is empty.
@@ -58,8 +58,8 @@ export function unnamedFields(container: HTMLElement): HTMLElement[] {
     'input:not([type="hidden"]), select, textarea',
   )]
   const roles = new Set<string>()
-  const roleless = new Set<HTMLElement>(fields)
-  for (const [role, elements] of Object.entries(getRoles(container, { hidden: true }))) {
+  const roleless = new Set<HTMLElement>(fields.filter(field => !isInaccessible(field)))
+  for (const [role, elements] of Object.entries(getRoles(container))) {
     for (const element of elements) {
       if (roleless.delete(element)) roles.add(role)
     }

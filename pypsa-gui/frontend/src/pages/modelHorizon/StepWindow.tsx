@@ -275,6 +275,7 @@ function PerPeriodRangeTable({ periods, mpPerPeriod, onMpPerPeriodChange }: PerP
                 <td className="px-2 py-1 font-mono text-[11px]">{p}</td>
                 <td className="px-2 py-1">
                   <input
+                    aria-label={`Start, ${p}`}
                     type="datetime-local" lang="en-US"
                     value={row.start}
                     onChange={e => updateRow({ start: e.target.value })}
@@ -283,6 +284,7 @@ function PerPeriodRangeTable({ periods, mpPerPeriod, onMpPerPeriodChange }: PerP
                 </td>
                 <td className="px-2 py-1">
                   <input
+                    aria-label={`End, ${p}`}
                     type="datetime-local" lang="en-US"
                     value={row.end}
                     onChange={e => updateRow({ end: e.target.value })}
@@ -291,6 +293,7 @@ function PerPeriodRangeTable({ periods, mpPerPeriod, onMpPerPeriodChange }: PerP
                 </td>
                 <td className="px-2 py-1">
                   <select
+                    aria-label={`Freq, ${p}`}
                     value={row.freq}
                     onChange={e => updateRow({ freq: e.target.value })}
                     className="w-full px-1 py-0.5 border border-border rounded text-[11px] bg-bg"
