@@ -404,8 +404,8 @@ def _rows(*rows: bytes) -> dict[str, bytes]:
 @pytest.mark.parametrize(("parts", "limit"), [
     (_rows(_CELL * 201), "row_cells"),
     (_rows(_CELL.replace(b"<", b"<x:").replace(b"<x:/", b"</x:") * 201), None),
-    (_rows(*[b"<c/>" * 200] * 10_001), "cells"),
-    ({_SHEET: b"<worksheet>" + b"<a/>" * 5_000_001 + b"</worksheet>"}, "elements"),
+    (_rows(*[b"<c/>" * 200] * 2_501), "cells"),
+    ({_SHEET: b"<worksheet>" + b"<a/>" * 1_500_001 + b"</worksheet>"}, "elements"),
     ({"xl/sharedStrings.xml": b"<sst>" + b"<si/>" * 1_000_001 + b"</sst>"}, "texts"),
     ({"xl/sharedStrings.xml": b"<sst><si><t>" + b"a" * 20 * 1024 * 1024 + b"</t></si></sst>"}, "text_bytes"),
 ], ids=list("abcdef"))
@@ -418,12 +418,21 @@ def test_et14c_a_very_large_workbook_refuses_before_openpyxl_opens_it(parts, lim
         T._read_xlsx(_xlsx_bytes(parts), None)
     assert exc.value.detail["error_kind"] == "table_too_large"
     assert list(exc.value.detail["limits"]) == [limit or "row_cells"]
+    assert "Save the one sheet as its own file." in exc.value.detail["message"]
+
+
+def test_et14g_a_reader_of_larger_tables_gives_its_own_limits(monkeypatch):
+    monkeypatch.setattr(T, "MAX_XLSX_RATIO", 10**6)
+    blob = _xlsx_bytes(_rows(*[b"<c/>" * 200] * 2_501))
+    T._check_xlsx(blob, cells=2_000_000, elements=5_000_000)
+    with pytest.raises(HTTPException):
+        T._check_xlsx(blob)
 
 
 def test_et14d_the_counts_hold_wherever_the_file_is_cut():
     data = _rows(_CELL * 150, _CELL * 150)[_SHEET]
     for step in (1, 7, 64, len(data)):
-        counts, tail = T._Counts(), b""
+        counts, tail = T._Counts(10**6, 10**6), b""
         counts.part(len(data))
         for at in range(0, len(data), step):
             joined = tail + data[at : at + step]

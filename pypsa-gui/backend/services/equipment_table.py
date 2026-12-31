@@ -57,10 +57,11 @@ MAX_LISTED_GAPS = 50
 
 MAX_XLSX_INFLATED = 100 * 1024 * 1024
 MAX_XLSX_RATIO = 100
-# What openpyxl may be given to parse, over the whole workbook (a row: in any sheet).
+# What openpyxl may be given to parse, over the whole workbook (a row: in any sheet). A reader that takes a larger
+# table than this one gives `_check_xlsx` its own cells and elements, up to 2,000,000 and 5,000,000.
 MAX_XLSX_ROW_CELLS = 200
-MAX_XLSX_CELLS = 2_000_000
-MAX_XLSX_ELEMENTS = 5_000_000
+MAX_XLSX_CELLS = 500_000
+MAX_XLSX_ELEMENTS = 1_500_000
 MAX_XLSX_TEXTS = 1_000_000
 MAX_XLSX_TEXT_BYTES = 20 * 1024 * 1024
 MAX_XLSX_SHEET_ROWS = 1_048_576  # Excel's own
@@ -143,7 +144,8 @@ _COUNTED = re.compile(rb"<(?:[^\s<>/:]+:)?(row|c|sst|si)(?=[\s/>])")
 class _Counts:
     """How many cells, texts and elements a workbook holds; refuses past the limits, while it is read."""
 
-    def __init__(self) -> None:
+    def __init__(self, cells: int, elements: int) -> None:
+        self.most_cells, self.most_elements = cells, elements
         self.cells = self.texts = self.elements = 0
 
     def part(self, size: int) -> None:
@@ -167,18 +169,18 @@ class _Counts:
                 self.texts += 1
             else:
                 self._limit(self.size, MAX_XLSX_TEXT_BYTES, "bytes of text", "text_bytes")
-        self._limit(self.cells, MAX_XLSX_CELLS, "cells", "cells")
+        self._limit(self.cells, self.most_cells, "cells", "cells")
         self._limit(self.texts, MAX_XLSX_TEXTS, "texts", "texts")
-        self._limit(self.elements, MAX_XLSX_ELEMENTS, "XML elements", "elements")
+        self._limit(self.elements, self.most_elements, "XML elements", "elements")
 
     @staticmethod
     def _limit(found: int, most: int, what: str, key: str) -> None:
         if found > most:
             _refuse("table_too_large", f"The workbook has more than {most:,} {what}; it is not read. "
-                    "Save the table alone in a new workbook.", limits={key: most})
+                    "Save the one sheet as its own file.", limits={key: most})
 
 
-def _check_xlsx(blob: bytes) -> None:
+def _check_xlsx(blob: bytes, cells: int = MAX_XLSX_CELLS, elements: int = MAX_XLSX_ELEMENTS) -> None:
     """Refuse a zip bomb, or a DOCTYPE/entity in ANY member, before openpyxl parses anything.
     Every member is scanned whatever its name (openpyxl follows the package's own part
     names), and a member in a wide or declared non-UTF-8 encoding refuses, because the
@@ -194,7 +196,7 @@ def _check_xlsx(blob: bytes) -> None:
         _refuse("table_unsafe", f"The workbook inflates to {inflated} bytes from {packed}; a table is read up to "
                 f"{MAX_XLSX_INFLATED} bytes and {MAX_XLSX_RATIO}x compression.",
                 limits={"inflated_bytes": MAX_XLSX_INFLATED, "ratio": MAX_XLSX_RATIO})
-    counts = _Counts()
+    counts = _Counts(cells, elements)
     try:
         for m in members:
             tail, head = b"", True
