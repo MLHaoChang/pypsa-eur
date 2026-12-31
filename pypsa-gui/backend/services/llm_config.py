@@ -462,7 +462,7 @@ def _validate_preset_base_url_lock(profile: LLMProfile) -> None:
         return
     locked = anthropic_address_problem(profile)
     if locked is not None:
-        raise ProfileValidationError(f"profile {profile.id!r}: {locked}")
+        raise ProfileValidationError(f"profile {profile.id}: {locked}")
     entry = _preset_catalogue().get(profile.preset)
     if entry is None:
         return
