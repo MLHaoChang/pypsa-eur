@@ -7,7 +7,7 @@ Package B6 of `../plan.md`, step 3 of its order. Builder track: **Scenarios**. L
 
 ## What
 
-Branches instead of full copies, the bundle of futures for every template, more than two side by side.
+Branches instead of full copies, the bundle of futures for every template, more than two side by side. "Low prices" against "high prices" as a scenario from one setting (LIBRARY-YEARS-1).
 
 ## Done when
 
