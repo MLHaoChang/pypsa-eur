@@ -302,3 +302,80 @@ def test_comparison_refreshes_preloaded_identities(world, client, monkeypatch, s
     monkeypatch.setattr(project_registry, "set_root_members", save_after_changes)
     response = save(client, world, read_roles=read)
     changed(response, members(client, world))
+
+
+# Desired membership cannot cross organization boundaries or partially apply valid edits.
+def test_desired_user_from_another_org_is_refused_atomically(
+    world, client, second_identity
+):
+    viewer = world["viewer"]
+    outsiders = [*people(world), second_identity["user_id"]]
+    before = members(client, world)
+    response = save(client, world, outsiders, {viewer: "editor"})
+    assert response.status_code == 400, response.text
+    assert "not a member of this organization" in response.json()["detail"]
+    assert members(client, world) == before
+
+
+# The comparison includes identities that occur only in read_roles. A current fixed
+# person may appear there even when there is no assigned row and no intended change.
+def test_fixed_user_only_in_read_roles_without_assignment_is_ignored(world, client):
+    uid = fixed(world, "admin")
+    before = members(client, world)
+    read = {**snapshot(client, world), str(uid): "editor"}
+    ok(save(client, world, read_roles=read))
+    assert members(client, world) == before
+
+
+# A project can be resolved by the route and then disappear before the locked read.
+# Returning 404 prevents continuing the save with an obsolete in-memory Project.
+def test_disappearing_root_at_the_locked_read_returns_404(world, client):
+    from sqlalchemy import delete
+
+    root_id = UUID(world["project"])
+    removed = []
+
+    def remove_before_lock(execution):
+        stmt = execution.statement
+        if getattr(stmt, "_for_update_arg", None) is not None:
+            target = stmt.column_descriptions[0]["entity"]
+            if target is Project:
+                with world["session_local"].begin() as db:
+                    db.execute(delete(Project).where(Project.id == root_id))
+                removed.append(root_id)
+
+    event.listen(Session, "do_orm_execute", remove_before_lock)
+    try:
+        response = save(client, world, roles={world["viewer"]: "editor"})
+    finally:
+        event.remove(Session, "do_orm_execute", remove_before_lock)
+    assert removed == [root_id]
+    assert response.status_code == 404, response.text
+
+
+# The service is called directly as well as through Pydantic. It must reject malformed
+# role maps before staging even a valid role from the other map.
+@pytest.mark.parametrize("field", ["roles", "read_roles"])
+def test_service_rejects_invalid_roles_before_writes(
+    world, client, seeded_identity, field
+):
+    from fastapi import HTTPException
+
+    from db.models import User
+
+    viewer, editor = people(world)
+    before = members(client, world)
+    arguments = {
+        "roles": {editor: "viewer"},
+        field: {editor: "viewer", viewer: "invalid"},
+    }
+    with world["session_local"]() as db:
+        actor = db.get(User, seeded_identity["user_id"])
+        root = db.get(Project, UUID(world["project"]))
+        with pytest.raises(HTTPException) as refusal:
+            project_registry.set_root_members(
+                db, actor, root, people(world), **arguments
+            )
+        assert refusal.value.status_code == 400
+        assert not db.new and not db.dirty and not db.deleted
+    assert members(client, world) == before
