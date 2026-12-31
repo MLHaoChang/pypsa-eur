@@ -251,7 +251,7 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
             snap, digests = _snapshot_sidecars(project_dir)
             from services.adequacy import planned_stops
 
-            record["planned_stops_read"] = planned_stops.read_now(n, project_dir)
+            record["planned_stops_read"] = planned_stops.read_now(n, snap)
             cc_note = not_modelled_note(project_dir)
             from services.adequacy.redundancy import _detach_solver_model
 

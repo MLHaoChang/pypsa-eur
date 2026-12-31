@@ -52,12 +52,12 @@ __all__ = [
 NOT_PLACED_KEY = "planned_stops_not_in_plan"
 #: ``n.meta``: the windows a network carries with it (``carry``).
 _CARRIED_KEY = "planned_stop_windows"
-#: ``n.meta``: what ``apply`` placed, ``{link: [the snapshots of its stops, as text]}``, until its undo.
 #: ``n.meta`` is saved with a network and comes in with an imported project, so both are taken only from this
 #: process (``_own``): a file cannot bring a stop that no page shows.
 _TOKEN = secrets.token_hex(16)
 #: A saved line longer than this, or more lines than these, is not one of ``apply``.
 _LINE_MAX, _LINES_MAX = 600, 3
+#: ``n.meta``: what ``apply`` placed, ``{link: [the snapshots of its stops, as text]}``, until its undo.
 _PLACED_KEY = "planned_stops_placed"
 #: ``n.meta``: the fingerprint part of what the last ``apply`` read, until ``as_read`` takes it.
 _READ_KEY = "planned_stops_read"

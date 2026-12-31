@@ -909,7 +909,7 @@ def post_intent_comparison(
     snap, digests = _snapshot_sidecars(project.directory)
     from services.adequacy import planned_stops
 
-    stops_read = planned_stops.read_now(network, project.directory)
+    stops_read = planned_stops.read_now(network, snap)
 
     def work(stop, on_progress):
         try:
@@ -1081,8 +1081,8 @@ def _inputs_sha256_now(project: AuthorizedProject, row, network, request: dict) 
 
 
 def _sidecars_changed(directory, record: dict) -> bool | None:
-    """C#18: whether a solve sidecar the comparison read has changed in the project since it started (an island
-    save does not change the saved network). None when that cannot be read."""
+    """C#18: whether a solve sidecar or a planned stop the comparison read has changed in the project since it
+    started (neither save changes the saved network). None when that cannot be read."""
     from services.adequacy import planned_stops
     from services.adequacy.front_runner import sidecars_changed
 
