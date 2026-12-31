@@ -253,6 +253,8 @@ def _margin_rings(n, cfg) -> bool:
 def _island_serves_over_its_own_network(n, cfg) -> bool:
     """E1-60: the island rows compared sums, without the losses and ratings on the way to the critical loads."""
     return bool(getattr(cfg, "island_constraints", False)) and island_site.reaches(n)
+
+
 def _margin_battery_control(n, cfg) -> bool:
     """BATTERY-RELIEF: the reserve margin counted a battery in full, also without an automatic control."""
     from services.solver.adequacy import batteries_change_the_margin

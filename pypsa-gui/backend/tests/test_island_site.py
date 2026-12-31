@@ -158,7 +158,9 @@ def test_a_link_that_runs_both_ways_loses_both_ways():
 
 
 @pytest.mark.parametrize("empty, sources", [("bus1", "bus2"), ("bus2", "bus1")])
-def test_a_link_with_an_output_that_leads_nowhere_does_not_run_backwards(empty, sources):
+def test_a_link_with_an_output_that_leads_nowhere_does_not_run_backwards(
+    empty, sources
+):
     """The load stands at ``bus0``, the sources at one output, and nothing at the other. Backwards the link would
     have to draw power at the empty output as well, so nothing reaches the load: never "survives"."""
     n = _behind(0.98, max_hours=8.0)
@@ -166,7 +168,7 @@ def test_a_link_with_an_output_that_leads_nowhere_does_not_run_backwards(empty, 
     n.links.loc["feeder", ["bus0", "p_min_pu", "efficiency2"]] = ["hall", -1.0, 0.98]
     n.links.loc["feeder", [empty, sources]] = ["yard", "site"]
     ends = island_site.branches(n, None, set(), {"site"}, {"hall"})
-    assert len(ends["Link", "feeder"]) == 2                       # the dead end is left out of the ways
+    assert len(ends["Link", "feeder"]) == 2  # the dead end is left out of the ways
     ways = island_site._Ways(n, n.snapshots, ends)
     assert (ways.back["feeder"] == 0.0).all()
     with pytest.raises(IslandRefusal):
