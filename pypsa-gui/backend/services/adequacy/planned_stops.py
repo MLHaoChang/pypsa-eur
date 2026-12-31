@@ -25,6 +25,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import json
+import os
 import secrets
 from collections.abc import Callable, Sequence
 
@@ -198,14 +199,24 @@ def moved(folder, read) -> bool:
     deleted since a study read them. Windows on other elements do not count."""
     from services.adequacy import ram_inputs as R
 
-    if not read or not folder:
+    if read is None or folder is None:
         return False
+    # The record is saved with the project, so it can come in with an imported one: what does not read as written
+    # by ``read_now`` counts as moved.
+    units = read.get("units") if isinstance(read, dict) else None
+    if not (
+        isinstance(folder, (str, os.PathLike))
+        and isinstance(units, list)
+        and all(isinstance(u, str) for u in units)
+        and isinstance(read.get("part", 0), str | None)
+    ):
+        return True
     try:
-        now = _part(
-            w for w in R.load_windows(folder).windows if w.component in read["units"]
-        )
+        now = _part(w for w in R.load_windows(folder).windows if w.component in units)
     except R.RamInputError as why:
         now = _invalid(why)
+    except (OSError, ValueError):  # a path that is no folder name
+        return True
     return now != read["part"]
 
 

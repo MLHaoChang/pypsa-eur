@@ -200,3 +200,29 @@ def test_a_loop_may_not_apply_after_a_stop_of_its_units_changed(
     _save(tmp_path, ("mill", 100, 341))
     assert not private_study.final_apply_allowed(ctx, "study", record, revision)
     ctx.solver_state.pop("study")
+
+
+@pytest.mark.parametrize(
+    "read, folder",
+    [
+        ("text", None),
+        (3, None),
+        (["mill"], None),
+        ({"units": ["mill"]}, None),
+        ({"units": "mill", "part": None}, None),
+        ({"units": [["mill"]], "part": None}, None),
+        ({"units": ["mill"], "part": 4}, None),
+        ({"units": ["mill"], "part": None}, 7),
+        ({"units": ["mill"], "part": None}, "a\0b"),
+    ],
+)
+def test_an_odd_saved_record_reads_out_of_date(ctx, read, folder):
+    from routers import results
+
+    record = _done(ctx, planned_stops_read=read)
+    if folder is not None:
+        record["project_dir"] = folder
+    _save(ctx.storage_dir, ("mill", 100, 340))
+    assert S.moved(record["project_dir"], read) is True
+    ctx.solver_state["eh_study"] = record
+    assert results.get_eh_study()["edited_since_study"] is True
