@@ -100,6 +100,6 @@ export function projectCards(projects: readonly ProjectInfo[], term: string, rec
 }
 
 export function takenName(project: ProjectInfo, projects: readonly ProjectInfo[], wanted: string) {
-  return projects.some(other => ownerKey(other) === ownerKey(project)
-    && cardKey(other) !== cardKey(project) && other.name === wanted)
+  // The project list is scoped to one organization, where names are unique across owners.
+  return projects.some(other => cardKey(other) !== cardKey(project) && other.name === wanted)
 }
