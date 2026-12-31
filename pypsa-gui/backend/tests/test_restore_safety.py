@@ -141,6 +141,34 @@ def test_an_edit_during_the_restore_refuses_it(
     assert next(b for b in live if b["name"] == bus)["x"] == changed_x
 
 
+def test_an_undo_after_a_failed_restore_is_unsaved_again(
+        client, api_project, project_storage_dir, monkeypatch):
+    """The failed restore has saved the edit and kept its undo step. Undone, the
+    file is behind memory with no step left; the next restore must save it."""
+    from fastapi import HTTPException
+    from routers import snapshots
+
+    name = api_project("restore-refused-undo")
+    original = {b["name"]: b["x"] for b in client.get("/api/network/buses").json()}
+    sid = _snapshot(client, name)
+    bus, _ = _edit_first_bus_x(client)
+
+    def _fail(*_a, **_k):
+        raise HTTPException(500, "disk full")
+    with monkeypatch.context() as m:
+        m.setattr(snapshots, "_create_snapshot_internal", _fail)
+        assert client.post(f"/api/projects/{name}/snapshots/{sid}/restore").status_code == 500
+    info = client.get("/api/network/undo/info").json()
+    assert info["depth"] == 1 and info["in_file"] is True, info
+
+    assert client.post("/api/network/undo").status_code == 200
+    info = client.get("/api/network/undo/info").json()
+    assert info["depth"] == 0 and info["unsaved"] is True, info
+    _restore(client, name, sid)
+    captured = _safety_network(client, name, project_storage_dir)
+    assert float(captured.buses.loc[bus, "x"]) == original[bus]
+
+
 def test_restoring_a_project_that_is_not_open_saves_nothing(
         client, api_project, project_storage_dir):
     """Only the project being restored is saved: another open project's

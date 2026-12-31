@@ -696,11 +696,14 @@ def _save_unsaved_live_state(project: AuthorizedProject, db, user) -> int | None
     if ctx is None:
         return None
     if dirty_state.unsaved(ctx):
-        _save_context(
-            ctx, project.name, expect=project.name,
-            storage_dir=project.directory, db=db, user=user,
-        )
-        dirty_state.clear(ctx)  # memory and disk now agree
+        # The steps stay until the restore succeeds: after one that fails, an undo
+        # must count as unsaved again.
+        with dirty_state.keeping_undo(ctx):
+            _save_context(
+                ctx, project.name, expect=project.name,
+                storage_dir=project.directory, db=db, user=user,
+            )
+        ctx.results_unsaved = False
     return dirty_state.revision(ctx)
 
 
