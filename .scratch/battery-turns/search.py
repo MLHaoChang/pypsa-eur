@@ -12,7 +12,7 @@ Run from pypsa-gui/backend with PYTHONPATH=$PWD:
 The others draw small sites and force every outage of each: no battery, none with a control, one battery with
 one, several of which some have one. `plants`: units can be plants of several units, which are partly
 out too. `run-up`: with the hours before the week, as the count has them. "above" must be 0 for a rule that keeps the batteries from taking
-turns. The refusal (`refuse_unknown_order`) is switched off here, so that the rule itself is seen.
+turns. The refusal (`refuse_worse_order`) is switched off here, so that the rule itself is seen.
 """
 
 import sys
@@ -70,7 +70,7 @@ def bound(x):
     return most_by_one_outage(x)["ALL"][of.ALL_LOAD]
 
 
-mc.refuse_unknown_order = lambda inputs: None
+mc.refuse_worse_order = lambda *a, **k: None
 if sys.argv[1] == "example":
     ctl = ReliefControl(("grid",), 1.0, 0.0)
     for step in (1.0, 2.0):
