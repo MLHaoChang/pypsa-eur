@@ -1473,7 +1473,7 @@ def _run_results(run: Path):
     selection["reasons"] = selection["reasons"].str.split(";")
     purchases = _read_error(run / PURCHASES_ERROR)
     try:
-        investment = _records(_purchases(run / cs.INVESTMENT_CSV)) if (run / cs.INVESTMENT_CSV).is_file() else None
+        investment = _records(_purchases(run / cs.INVESTMENT_CSV, counted=False)) if (run / cs.INVESTMENT_CSV).is_file() else None
     except PurchasesUnreadable as said:
         investment, purchases = None, {"error": said.detail}
     return _links_reason(run, {
@@ -2194,8 +2194,10 @@ def get_state(project) -> dict:
     try:
         owed = _owner_unresolved(source)
         owner_assets = [] if closed else _owner_assets(method, source)
-    except PurchasesUnreadable:         # ``results.purchases`` says so, and ``owner_assets_response`` refuses
+    except PurchasesUnreadable as said:         # ``owner_assets_response`` refuses
         owner_assets = owed = []
+        if results and not results["purchases"]:
+            results["purchases"] = {"error": said.detail}
     stale = bool(results) and _stale(project, d)
     dips = (results or {}).get("dips_restart")
     if stale and dips and "inputs" in dips:
@@ -2375,15 +2377,20 @@ class PurchasesUnreadable(HTTPException):
 _PURCHASE_NUMBERS = ("units", "length_km", "invest_period", "build_year", "purchase", "service_to")
 
 
-def _purchases(table: Path) -> pd.DataFrame:
-    """The purchase table of a run; ``PurchasesUnreadable`` when one of its rows cannot be counted with."""
+def _purchases(table: Path, counted: bool = True) -> pd.DataFrame:
+    """The purchase table of a run; ``PurchasesUnreadable`` when one of its rows cannot be counted with.
+    ``counted=False``: to show it, for which the need, the status and the reason of each row are enough."""
     try:
         out = pd.read_csv(table)
-        numbers = out[[c for c in _PURCHASE_NUMBERS if c in out or c in _PURCHASE_NUMBERS[:3]]].apply(pd.to_numeric)
-        bought = (out["status"] != "unresolved") & out["library_id"].map(lambda v: isinstance(v, str))
-        if (numbers.abs() > 1e9).any(axis=None) or numbers.loc[bought, ["units", "invest_period"]].isna().any(axis=None) \
-                or not {"need", "reason", "kind", "existing"} <= set(out):
+        numbers = out[[c for c in _PURCHASE_NUMBERS if c in out]].apply(pd.to_numeric)
+        whole = {"kind", "existing", "library_id", *_PURCHASE_NUMBERS[:3]} <= set(out)
+        if (numbers.abs() > 1e9).any(axis=None) or not {"need", "status", "reason"} <= set(out) \
+                or (counted and not whole):
             raise PurchasesUnreadable
+        if whole:
+            bought = (out["status"] != "unresolved") & out["library_id"].map(lambda v: isinstance(v, str))
+            if numbers.loc[bought, ["units", "invest_period"]].isna().any(axis=None):
+                raise PurchasesUnreadable
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise PurchasesUnreadable from exc
     return out

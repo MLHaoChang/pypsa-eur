@@ -339,6 +339,15 @@ def test_the_campus_page_says_that_the_purchase_table_cannot_be_read(hub):  # no
         assert refused.value.detail == UNREADABLE
 
 
+def test_a_purchase_table_with_fewer_columns_is_shown_and_not_counted(tmp_path):
+    table = tmp_path / ce.cs.INVESTMENT_CSV
+    _put(table, "need,status,reason,asset\ntransformer,kept,,one\n")
+    assert list(ce._purchases(table, counted=False)["asset"]) == ["one"]
+    with pytest.raises(HTTPException) as refused:
+        ce._purchases(table)
+    assert refused.value.detail == UNREADABLE
+
+
 def _nested(levels, inside=""):
     return "[" * levels + inside + "]" * levels
 
