@@ -1,6 +1,6 @@
 # GK GridSpine (12): grid gatekeeper
 
-Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 18:40Z.
+Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 19:25Z.
 
 **Where the verdicts are:** as a comment on each PR, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line `b6KvCYQb`. An OK holds for that head, and over clean merges of master and commits in `.scratch/` only.
 
@@ -22,7 +22,7 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 | #3296 hours without a load flow | 0098d7d6fd0457c177c811b03d6c3638434a4132 | OK posted; with #3635 and #3383 or after them |
 | #3681 shipped files read once | dd798aa1e722f549a6cb245b257ca71e8c2c4347 | OK posted |
 | #3269 generating plants | fae7f4f722087e0aecdddff4ac6174064fee041b | OK posted; conflict with its base, joined head to me |
-| #3392 | 94c65c29b85e6df9a7aa0d9841a53abd33c8c432 | NOT OK, posted earlier |
+| #3392 assumed fault level | 43721bc508cb5a23bd800f8c323b20a3ed27b91b | OK posted; on master c0985aa5 |
 
 ## Plan answers not on GitHub (sent by message)
 **Switches 5a, purchases** (plan d815930e923769a835d99f7e0f63904c0a952d6f): GO. No supply in the intact case ends the purchases as need "supply"; other needs stay, result not sound. Bays: tie one per bus, coupler one in all, transfer switch one per source bus, marked as assumption. Start after #3224, #3383, #3606, #3239, #3336. Main conditions:
