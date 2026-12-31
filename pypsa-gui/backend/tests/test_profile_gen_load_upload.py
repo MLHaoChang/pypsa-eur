@@ -352,3 +352,22 @@ def test_a_stated_timezone_beside_offsets_is_ignored_and_says_so():
                           "m.csv", unit="MW", timezone="America/New_York")
     assert up.meta["upload"]["timezone"] is None
     assert "timezone_ignored_file_has_offsets" in up.notes
+
+
+def test_semicolon_readings_refuse_the_first_ambiguous_dot_in_file_order():
+    idx = _year(2025)
+    data = pd.DataFrame({"Office [MW]": "980", "Plant [MW]": "1,25"}, index=idx)
+    data.iloc[0, 1] = "1.250"
+    data.iloc[1, 0] = "1.125"
+    with pytest.raises(UploadFormatError, match=r"row 1.*Plant.*1\.250"):
+        read_load_upload(data.to_csv(sep=";").encode(), "readings.csv", unit=None)
+
+
+def test_semicolon_readings_honor_clear_decimal_comma_and_thousands():
+    idx = _year(2025)
+    cells = np.resize(["980", "1,25", "1.250,5", "2.350.500"], len(idx))
+    data = pd.DataFrame({"office [MW]": cells, "ignored [MW]": "1.250"}, index=idx)
+    result = read_load_upload(
+        data.to_csv(sep=";").encode(), "load.csv", unit=None, only={"office"}
+    )
+    np.testing.assert_array_equal(result.frame.iloc[:4, 0], [980, 1.25, 1250.5, 2350500])

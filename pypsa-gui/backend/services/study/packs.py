@@ -93,6 +93,7 @@ from models.study import AssumptionsLedger, DecisionQuestion, OptionSpec, Tariff
 from services.solver.periodized_costs import _annuity
 from services.study import library as study_library
 from services.study import questions as Q
+from services.text_times import read_times
 
 __all__ = [
     "HOURS", "LOAD_UNITS", "LoadUpload", "PackError", "PACK_META_KEY", "TARIFF_ON_ENGINE", "TARIFF_ON_KEY",
@@ -450,7 +451,7 @@ def _check_timestamps(cells: list[str], year: int) -> None:
     rule = (f"timestamps must be the {HOURS} hours of {year} in order, one per "
             f"hour from 1 January {year} 00:00, without gaps or repeats")
     try:
-        idx = pd.DatetimeIndex(pd.to_datetime(cells, format="mixed"))
+        idx = read_times(cells)
     except (ValueError, TypeError) as exc:
         raise PackError("load_upload_timestamps_invalid",
                         f"a timestamp could not be read ({exc}); {rule}") from None
