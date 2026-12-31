@@ -262,10 +262,10 @@ def fingerprint(
     return hashlib.sha256(encoded).hexdigest()[:16]
 
 
-def _held_note(reading: Reading) -> str:
+def _held_note(reading: Reading, first_year: int) -> str:
     return (
         f"Held at the value of {reading.year_used} "
-        f"for {reading.year_used + 1} to {reading.requested_year}."
+        f"for {first_year} to {reading.requested_year}."
     )
 
 
@@ -303,10 +303,10 @@ def sentences(
         for item in reading.per_year:
             lines.extend(_reading_details(item))
         if reading.held_years:
-            lines.append(_held_note(reading.per_year[-1]))
+            lines.append(_held_note(reading.per_year[-1], reading.held_years[0]))
     elif isinstance(reading, Reading):
         if reading.held:
-            lines.append(_held_note(reading))
+            lines.append(_held_note(reading, reading.year_used + 1))
         lines.extend(_reading_details(reading))
     else:
         raise PricePathError("sentences requires a price reading")
