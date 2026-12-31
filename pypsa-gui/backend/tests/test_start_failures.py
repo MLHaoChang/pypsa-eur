@@ -384,7 +384,7 @@ def test_a_stop_before_the_worst_values_were_simulated_gives_no_verdict():
     out = _both(fleet, 40.0, simulate=judge)
     assert out["goal"]["verdict"] == "not_confident" and out["goal"]["stopped"]
     assert undecided_text(out, 40.0, 1.0) == (
-        f"Not decided: {STARTS_MISSING}. Run the study again to the end."
+        f"Reliability goal not decided: {STARTS_MISSING}. Run the study again to the end."
     )
     out = _both(fleet, simulate=judge)
     assert out["stopped"] is True and out["precise"] is False
@@ -625,7 +625,10 @@ def test_how_full_the_stores_start_is_the_reason_only_where_it_alone_is():
         return goal, undecided_text({**a, "goal": goal}, 2.0, 1.0)
 
     goal, said = judged(by_start, {**by_start, "lole_hours": 2.5})
-    assert goal["undecided_by_start"] is True and said == f"Not decided: {why}."
+    assert (
+        goal["undecided_by_start"] is True
+        and said == f"Reliability goal not decided: {why}."
+    )
     goal, said = judged(_goal("pass", 1.0, [0.8, 1.2]), by_start)
     assert goal["verdict"] == "not_confident" and "undecided_by_start" not in goal
     assert said.endswith(start_range.UNSURE)
@@ -726,7 +729,9 @@ def test_each_stage_needs_the_goal_at_the_worst_values_too():
     assert goal["stages"][0]["lole_h_per_year"] == 0.5
     assert goal["stages"][1]["lole_ci_h_per_year"] == [0.8, 1.6]
     said = undecided_text({**usual, "goal": goal}, 4.0, 2.0)
-    assert said.startswith("Not decided: in the 2030 period, with generators that fail")
+    assert said.startswith(
+        "Reliability goal not decided: in the 2030 period, with generators that fail"
+    )
     assert "2.6 h/yr without electricity" in said and "goal is 2 h/yr" in said
 
 

@@ -479,7 +479,18 @@ def test_the_same_seed_gives_the_same_front_and_another_seed_does_not():
 # ── F4: without "front", the study is master's ─────────────────────────────
 
 
+# GOAL-REACHED-1 renamed these sentences after the literals below were computed: the digest sees master's.
+_MASTER_WORDS = (
+    ("it does not judge the goal", "it does not certify"),
+    ("the MC judges the goal", "the MC certifies"),
+    ("the LOLE the goal is judged on", "the certified LOLE"),
+    ("LOLE reported, no reliability goal set", "LOLE reported, not certified"),
+)
+
+
 def _digest(obj) -> str:
+    for new, old in _MASTER_WORDS:
+        obj = obj.replace(new, old)
     return hashlib.sha256(obj.encode()).hexdigest()[:16]
 
 
@@ -606,7 +617,10 @@ def test_a_study_without_front_is_masters():
     master |= {"precise": False, "limit_draws": None}
     # Without a goal the note is in words now; the digest sees master's.
     noted = [report.sections["certification"], *report.pipeline.stages]
-    goalless = "No reliability goal is set: the expected hours without supply are reported, not certified"
+    goalless = (
+        "No reliability goal is set: the expected hours without supply are reported, and there is "
+        "nothing to check them against"
+    )
     said = [x for x in noted if (x.note or "").startswith(goalless)]
     assert said[0] is noted[0] and len(said) == 2
     for x in said:

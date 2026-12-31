@@ -489,7 +489,7 @@ def test_a_ci_straddling_the_target_is_inconclusive(monkeypatch):
     lo, hi = sec.payload["lole_ci"]
     assert lo < sec.payload["lole_h_per_horizon"] == first["lole_h_per_horizon"] < hi
     assert sec.payload["verdict"] == "inconclusive"
-    assert "Not decided: after 500 simulated draws, the most there are," in (sec.note or "")
+    assert "Reliability goal not decided: after 500 simulated draws, the most there are," in (sec.note or "")
     assert report.certified is False
 
 

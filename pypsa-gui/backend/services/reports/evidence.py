@@ -83,7 +83,7 @@ SectionStatus = Literal["ok", "not_established", "skipped"]
 SECTION_TITLES: dict[str, str] = {
     # Energy Hub (REPORT_SECTIONS order).
     "target": "Availability target and achieved adequacy",
-    "certification": "Certification (sequential Monte Carlo)",
+    "certification": "Reliability check (sequential Monte Carlo)",
     "cost": "Cost at target",
     "frontier": "Cost-vs-availability frontier",
     "sizing": "Sizing of the least-cost plan",
@@ -575,7 +575,7 @@ def _battery_rows(payload: dict) -> list[tuple[str, str]]:
 
 
 #: A period's stored word in the words of the results page (UX (68)).
-_GOAL_WORDS = {"pass": "goal reached", "fail": "goal missed", "inconclusive": "not decided"}
+_GOAL_WORDS = {"pass": "goal reached", "fail": "goal not reached", "inconclusive": "not decided"}
 
 
 def _stage_rows(payload: dict) -> list[tuple[str, str]]:
@@ -642,7 +642,7 @@ def _t_certification(payload: dict) -> EvidenceTable:
     if payload.get("repair_note"):
         rows.append(("Longest repair", F.fmt_text(payload["repair_note"])))
     return _kv("certification", rows,
-               "MC LOLE certification of the fixed plan (sampled: the "
+               "MC LOLE reliability check of the fixed plan (sampled: the "
                "interval travels with the mean)",
                "/sections/certification/payload")
 
@@ -1531,6 +1531,14 @@ def _canonical(value: Any) -> Any:
     return str(value)
 
 
+#: Words renamed by GOAL-REACHED-1, and what the hash still reads for them: a rename is no new evidence, and
+#: `_refuse_stale` would otherwise refuse every stored export.
+_HASHED_AS: tuple[tuple[str, str], ...] = (
+    ("Reliability check (sequential Monte Carlo)", "Certification (sequential Monte Carlo)"),
+    ("MC LOLE reliability check of the fixed plan", "MC LOLE certification of the fixed plan"),
+)
+
+
 def evidence_hash(evidence: Evidence) -> str:
     """sha256 of the canonical JSON — what a report compares to know it is stale."""
     shown = {sid: s for sid, s in evidence.sections.items() if s.kind not in DISPLAY_ONLY_KINDS}
@@ -1556,8 +1564,12 @@ def evidence_hash(evidence: Evidence) -> str:
         (section.get("payload") or {}).pop("irr_notes", None)
     if said:
         payload["required_disclosures"] = [d for d in payload["required_disclosures"] if not d.endswith(said)]
+    for row in (payload["tables"].get("certification") or {}).get("rows", ()):
+        row[1] = row[1].replace(": goal not reached", ": goal missed")
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=True, allow_nan=False)
+    for new, old in _HASHED_AS:
+        text = text.replace(new, old)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 

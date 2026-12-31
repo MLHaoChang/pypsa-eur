@@ -298,6 +298,24 @@ def test_what_covers_the_planned_use_counts_in_a_limit_together(out, step, besid
     assert _short(site) == pytest.approx((24.0, 48.0))
 
 
+@pytest.mark.parametrize("in_part", [False, True])
+@pytest.mark.parametrize("step", STEPS)
+def test_with_losses_a_limit_together_counts_what_arrives(out, step, in_part):
+    """GK A2's case: 2 MW are planned and 3 failed, just the 5 MW both give together. ``held`` gives 2 and ``ctl`` 3,
+    also where ``held`` stands in a must-stay-on part whose way back takes all of it."""
+    site = _site(_bat("held", 100.0, mw=10.0), _bat("ctl", 100.0, _control(), mw=10.0), step=step, load=10.0, hours=8)  # fmt: skip
+    n = site.residual.size
+    stores = tuple(dataclasses.replace(s, eff_store=0.9, eff_dispatch=0.9, limits=(("reach 0", np.full(n, 5.0)),))
+                   for s in site.storage)  # fmt: skip
+    wide = np.full(n, 1e4)
+    pocket = M.PocketSpec(name="p", feeders=(("f", 0.0, 24.0),), load=np.zeros(n), units=(), stores=("held",),
+                          feeder_mw=(wide,), back_mw=(wide,))  # fmt: skip
+    site = dataclasses.replace(
+        site, storage=stores, pockets=(pocket,) if in_part else ()
+    )
+    assert _short(site) == pytest.approx((0.0, 0.0))
+
+
 @pytest.mark.parametrize("by_time", [False, True])
 @pytest.mark.parametrize("low, given, shares", [
     (24.0, 0.0, (1.0, 3.0)),  # 4 MW at 2 : 6

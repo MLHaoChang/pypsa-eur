@@ -499,7 +499,7 @@ def study_verdict(res: dict, target_h: float | None, *, years: float,
 
     ran = f"{int(res['n_samples']):,} simulated draws"
     if target_h is None:
-        note = "No reliability goal is set: the expected hours without supply are reported, not certified"
+        note = "No reliability goal is set: the expected hours without supply are reported, and there is nothing to check them against"
         if res.get("stopped"):
             note += f"; stopped after {ran}"
         elif not res.get("precise"):
@@ -655,7 +655,7 @@ def _stage_mc_certify(st: _Study) -> None:
         return _not_established(str(exc))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC hub boundary failed")
-        return _not_established(f"MC certification failed: {exc}")
+        return _not_established(f"MC reliability check failed: {exc}")
     if boundary.get("loads_left_out"):
         st.pack_notes.extend(boundary["loads_left_out"])
     from services.adequacy.ram_inputs import mw_note_field, note_field
@@ -780,8 +780,8 @@ def _stage_mc_certify(st: _Study) -> None:
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
-        logger.exception("MC certification failed")
-        return _not_established(f"MC certification failed: {exc}",
+        logger.exception("MC reliability check failed")
+        return _not_established(f"MC reliability check failed: {exc}",
                                 dict(disclosure))
 
     lole = float(res["lole_hours"])
@@ -809,14 +809,14 @@ def _stage_mc_certify(st: _Study) -> None:
     pocket_bound_h = cf.bound_hours(pockets, inputs.weights)
     dsr_on = bool(getattr(st.cfg, "dsr_buses", None)) and float(
         getattr(st.cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0) > 0
-    from services.adequacy.connected import STORE_ORDER
+    from services.adequacy.connected import store_order
     from services.adequacy.one_unit import one_unit
     from services.adequacy.range_text import without_data
     no_data = without_data(st.network, buses=set(boundary["hub_buses"]),
                            storage=inputs.storage)
-    store_order = verdict == "fail" and getattr(inputs, "stores_differ", False)
-    if store_order:
-        note = f"{note + '; ' if note else ''}missed {STORE_ORDER}"
+    order = store_order(inputs) if verdict == "fail" else None
+    if order:
+        note = f"{note + '; ' if note else ''}missed {order}"
     payload = {
         "metric": "mc_lole",
         "certification_metric": pack.availability.certification_metric,
@@ -883,7 +883,7 @@ def _stage_mc_certify(st: _Study) -> None:
         # E4-41, E4-40: the hours with the most that can be lost inside the
         # site, and at the worst chance of a failed start measured.
         **{k: res[k] for k in ("worst_ways", "worst_starts") if k in res},
-        **({"store_order": STORE_ORDER} if store_order else {}),
+        **({"store_order": order} if order else {}),
         **({"no_failure_data": no_data} if no_data else {}),
         **one_unit((*inputs.units, *(
             u for area in (getattr(zonal, "areas", None) or ())
@@ -1859,10 +1859,10 @@ def _run_eh_study(
             if certification_wanted(pack):
                 sections.setdefault("certification", (
                     "not_established", None,
-                    "MC certification required by the pack but not requested"))
+                    "the pack requires the MC reliability check, but it was not requested"))
             else:
                 sections.setdefault("certification", (
-                    "skipped", None, "no LOLE target — certification not requested"))
+                    "skipped", None, "no LOLE target — reliability check not requested"))
 
         if pack.archetype == "weak_flexible":
             # P9 thin SCR warn-only gate (feasibility flag, not co-opt).

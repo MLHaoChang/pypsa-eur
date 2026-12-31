@@ -1315,7 +1315,7 @@ def test_a_plan_is_drawn_from_both_starts_until_each_is_decided(monkeypatch, goa
         assert res["goal"]["undecided_by_start"] is True
         assert res["goal"]["settle_draws"] is None
         assert undecided_text(res, goal * empty_h, 1.0) == (
-            "Not decided: with empty storage at the start the goal is missed, with full storage it is "
+            "Reliability goal not decided: with empty storage at the start the goal is missed, with full storage it is "
             "met, and the simulation is too short to tell which is right."
         )
     else:
