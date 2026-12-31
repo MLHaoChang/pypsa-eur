@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 10:48 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
+Written by `tools/register.py` on 31 December 2026, 10:58 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
 
-**112 tasks**, and 94 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 99 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -64,6 +64,9 @@ Written by `tools/register.py` on 31 December 2026, 10:48 UTC; don't edit by han
 | CX-063-r1 | 78 slice 2: one entry, and use it in this project | `codex/cx-063-library-entry` | `pypsa-gui/frontend/src/pages/library/entry/**`, `pypsa-gui/frontend/src/texts/pages/libraryEntry.ts`, `doc/release-notes.d/codex-cx-063-library-entry.md` | OFFERED |
 | CX-064-r1 | 49 slice 1: the list of found values | `codex/cx-064-found-values` | `pypsa-gui/frontend/src/imports/FoundValues/**`, `pypsa-gui/frontend/src/texts/parts/foundValues.ts`, `doc/release-notes.d/codex-cx-064-found-values.md` | OFFERED |
 | CX-066-r1 | 42 speed: shipped template files are parsed once (before the HANDOFF of `CX-053`) | `codex/cx-066-shipped-yaml-once` | `gridspine/templates/yaml_read.py`, `tests/gridspine/test_shipped_yaml_once.py`, `pypsa-gui/backend/tests/test_design_read_speed.py`, `doc/release-notes.d/codex-cx-066-shipped-yaml-once.md` | OFFERED |
+| CX-067-r1 | 10 the whole shape | `codex/cx-067-shape-need-goal` | `pypsa-gui/backend/services/shapes/need.py`, `pypsa-gui/backend/services/shapes/source.py`, `pypsa-gui/backend/harness/catalogue_tools/shapes.py`, `pypsa-gui/backend/tests/test_shape_need.py`, `doc/release-notes.d/codex-cx-067-shape-need-goal.md` | RESERVED_CODEX |
+| CX-068-r1 | 12 the whole shape | `codex/cx-068-shape-result-record` | `pypsa-gui/backend/services/shapes/result.py`, `pypsa-gui/backend/harness/catalogue_tools/shapes.py`, `pypsa-gui/backend/tests/test_shape_result.py`, `doc/release-notes.d/codex-cx-068-shape-result-record.md` | RESERVED_CODEX |
+| CX-069-r1 | 8 the whole shape | `codex/cx-069-shape-time-step` | `pypsa-gui/backend/services/shapes/time_step.py`, `pypsa-gui/backend/harness/catalogue_tools/shapes.py`, `pypsa-gui/backend/tests/test_shape_time_step.py`, `doc/release-notes.d/codex-cx-069-shape-time-step.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -74,7 +77,7 @@ Written by `tools/register.py` on 31 December 2026, 10:48 UTC; don't edit by han
 | Status | Tasks | Meaning |
 |---|---|---|
 | UNASSIGNED_READY | 0 | nobody has it, can start |
-| RESERVED_CODEX | 26 | given to Codex, not acknowledged yet |
+| RESERVED_CODEX | 27 | given to Codex, not acknowledged yet |
 | ASSIGNED_WAITING | 6 | given to someone, not started |
 | IN_DEVELOPMENT | 10 | being built |
 | UNPUBLISHED_WORK | 0 | being built, code not on GitHub yet |
@@ -85,13 +88,14 @@ Written by `tools/register.py` on 31 December 2026, 10:48 UTC; don't edit by han
 | AWAITING_CI | 1 | tests are running |
 | AWAITING_MERGE | 1 | approved and planned for the next batch |
 | MERGED | 1 | live on master |
-| BLOCKED | 57 | waits for other work, nobody has started |
+| BLOCKED | 56 | waits for other work, nobody has started |
 | OWNER_DECISION | 0 | waits for the owner |
 
-## RESERVED_CODEX (26)
+## RESERVED_CODEX (27)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
+| [12](../../.scratch/integrated-tool-2026-12-31/issues/12-shape-one-result-record.md) | Shape: one result record | codex CX-068-r1 | `FysThY9J` | - | 05, 10 | everything; also after issue 37 slice 3 and issue 39 PR 1 | RESERVED: CX-068-r1 (Shape: one record for all results of a design) reserved for CODEX-A | free to take after 05 and 10 |
 | [14](../../.scratch/integrated-tool-2026-12-31/issues/14-page-frame-step-list-header-mode-switch-undo-lock.md) | Page frame: step list, header, mode switch, undo, lock | codex CX-042-r1 | - | - | 13, 09 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-046-r1 (The same data asked for twice: an audit script and its list) reserved for CODEX-B | - |
 | [15](../../.scratch/integrated-tool-2026-12-31/issues/15-states-as-shared-parts-small-window-and-phone.md) | States as shared parts, small window and phone | codex CX-057-r1 | - | - | 13 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-057-r1 (States: empty, loading, calculating, partly finished, failed, out of date, goal missed, not decided, view only, no map, small window) reserved for CODEX-B | - |
 | [27](../../.scratch/integrated-tool-2026-12-31/issues/27-remove-the-limits-that-stop-large-sites.md) | Remove the limits that stop large sites | codex CX-027-r1 | - | - | 25 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-027-r1 (seven expansion years and 100 MW: what stops, what works (the one package with real solves)) reserved for CODEX-A | - |
@@ -124,9 +128,9 @@ Written by `tools/register.py` on 31 December 2026, 10:48 UTC; don't edit by han
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
 | [07](../../.scratch/integrated-tool-2026-12-31/issues/07-shape-connection.md) | Shape: connection | claude | `dZnKQeaV` | - | 04 | everything; starts when 04 is live | WAIT: second shape of the same builder | free to take when 04 is live |
-| [08](../../.scratch/integrated-tool-2026-12-31/issues/08-shape-time-step.md) | Shape: time step | claude | `FysThY9J` | - | 05 | everything; plan answered by GK A2; waits for #3602 | WAIT: same builder as 05 | free to take when #3602 is live |
+| [08](../../.scratch/integrated-tool-2026-12-31/issues/08-shape-time-step.md) | Shape: time step | claude CX-069-r1 | `FysThY9J` | - | 05 | everything; plan answered by GK A2; waits for #3602 | WAIT: same builder as 05 | free to take when #3602 is live |
 | [09](../../.scratch/integrated-tool-2026-12-31/issues/09-shape-taken-design-and-stored-undo.md) | Shape: taken design and stored undo | claude | `dZnKQeaV` | - | 04 | everything; plan answered by GK A2, second pass and Security (their points are in the notes in work/) | WAIT: same builder as 04; starts on 04 | free to take when 04 is live; read the reviewers' points first |
-| [10](../../.scratch/integrated-tool-2026-12-31/issues/10-shape-need-product-and-goal.md) | Shape: need, product and goal | claude | `FysThY9J` | - | 04 | everything; waits for #3607 | WAIT: same builder as 05 | free to take when 04 is live |
+| [10](../../.scratch/integrated-tool-2026-12-31/issues/10-shape-need-product-and-goal.md) | Shape: need, product and goal | claude CX-067-r1 | `FysThY9J` | - | 04 | everything; waits for #3607 | WAIT: same builder as 05 | free to take when 04 is live |
 | [84](../../.scratch/integrated-tool-2026-12-31/issues/84-a-missed-product-costs-its-own-price.md) | A missed product costs its own price | claude | `QD9oz9dA` | - | #3295 or #3231, whichever changes `eh_staged_hubs.py` first | everything; after #3295 or #3231, whichever changes eh_staged_hubs.py first | WAIT: same builder as 89 | free to take after its blocker |
 | [94](../../.scratch/integrated-tool-2026-12-31/issues/94-measure-the-three-ways-on-every-site-in-stages.md) | Measure the three ways on every site in stages | claude | `g7cgycg6` | - | 85 | everything; same runs and same table as 85 part 1 | WAIT: with 85's builder | with 85 |
 
@@ -188,11 +192,10 @@ Written by `tools/register.py` on 31 December 2026, 10:48 UTC; don't edit by han
 |---|---|---|---|---|---|---|---|---|
 | [01](../../.scratch/integrated-tool-2026-12-31/issues/01-plan-specs-function-list-and-owner-decisions-on-master.md) | Plan, specs, function list and owner decisions on master | claude | `EycvVWxS` | [#3597](https://github.com/MLHaoChang/pypsa-eur/pull/3597) | - | - | WAIT: finished | nothing to do |
 
-## BLOCKED (57)
+## BLOCKED (56)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
-| [12](../../.scratch/integrated-tool-2026-12-31/issues/12-shape-one-result-record.md) | Shape: one result record | claude | `FysThY9J` | - | 05, 10 | everything; also after issue 37 slice 3 and issue 39 PR 1 | WAIT: waits for 05 and 10 | free to take after 05 and 10 |
 | [16](../../.scratch/integrated-tool-2026-12-31/issues/16-every-engine-input-has-a-screen-texts-in-one-place.md) | Every engine input has a screen; texts in one place | none | - | - | 13 | everything | WAIT: waits for 13 | free to take when they are live |
 | [18](../../.scratch/integrated-tool-2026-12-31/issues/18-diagram-and-map-as-two-views-of-one-site.md) | Diagram and Map as two views of one site | none | - | - | 04, 07, 14, 17 | everything | WAIT: waits for 04, 07, 14, 17 | free to take when they are live |
 | [19](../../.scratch/integrated-tool-2026-12-31/issues/19-site-plan-and-3d-move-units-change-the-site-area.md) | Site plan and 3D, move units, change the site area | none | - | - | 18 | everything | WAIT: waits for 18 | free to take when they are live |
@@ -254,7 +257,7 @@ Written by `tools/register.py` on 31 December 2026, 10:48 UTC; don't edit by han
 
 | Branch | Version | Belongs to | What | Who |
 |---|---|---|---|---|
-| `claude/unit-trip-every-source` | ef0cc7ed76 | 02 | one source after another trips: written, one grid test still fails | `KrcsCAq3` |
+| `claude/unit-trip-every-source` | 8a3782aaf8 | 02 | one source after another trips: written, one grid test still fails | `KrcsCAq3` |
 | `claude/loops-judge-every-stage` | f20f38bccb | 25 | two tests that fail on purpose; code follows after #3317 and #3295 | `KKejDsvN` |
 | `claude/task-25-one-path-plan` | f965ffb4b0 | 25 | the plan and a measuring script | `KKejDsvN` |
 | `claude/elcc-small-assets-wip` | 1e9d0fe51e | #3304 | one commit with tests for #3304 | `hvoffYqe` |

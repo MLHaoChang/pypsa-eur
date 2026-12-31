@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A (`gridspine-pilot-root`)
 
-In work: 4. Waiting in the queue: 12.
+In work: 4. Waiting in the queue: 15.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -24,6 +24,9 @@ In work: 4. Waiting in the queue: 12.
 | CX-025-r1 | the site's area as a soft limit in the least-cost calculation | 40 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-028-r1 | steam in tonnes per hour, energy and let-down between two pressures | 70 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-065-r1 | Calculation settings: how the years are planned, which hours, what the run contains | 103 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-067-r1 | Shape: what a site needs and produces, each with its own goal | 10 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-068-r1 | Shape: one record for all results of a design | 12 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-069-r1 | Shape: the time step, and which study reads the original hours | 8 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
@@ -965,3 +968,52 @@ In work: 0. Waiting in the queue: 20.
 - **Depends on:** nothing
 - **Tests and mutants:** written first; the points above; eight threads at once. Mutants, each must turn a test red: "the kept object is given out without a copy", "own files are kept too", "the text isn't compared, so a changed shipped file goes unnoticed", "the loader isn't part of the comparison". Commands: `VALIDATION.md`; from the root `$PY -m pytest tests/gridspine/test_shipped_yaml.py tests/gridspine/test_shipped_yaml_once.py -q`; from `pypsa-gui/backend` `$PY -m pytest tests/test_design_read_speed.py tests/test_integrated_design_store.py tests/test_grid_code_byte_identity.py -q`. In the PR: ms per read before and after, both loaders.
 - **Reviewers outside Codex:** GK app, GK GridSpine, second pass. The coordinator calls them.
+
+### CX-067-r1: Shape: what a site needs and produces, each with its own goal
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** `.scratch/shapes-second-half/plan.md` on branch `claude/shape-years`; on `claude/merge-batches-list`: `.scratch/handover/work/FysThY9J.md` (the reviewers' conditions; the ones for this package are repeated below), `.scratch/integrated-tool-2026-12-31/issues/10-*.md`
+- **Accepted when:**
+  - For all nine templates: the needs equal the loads the solver scales, the products equal `site_facts.read_products`, and the targets, taken together, equal `goal.read(...).goal.targets`, none twice.
+  - Energy types are never added together; missing is "not set", 0 stays 0, NaN and infinity never reach the answer.
+  - At most 50 rows a page with `total` and `left_out`; the answer stays under 1 MB for 2,000 loads; reading changes nothing in the project (compare bytes and the undo stack).
+  - Names from the project are cleaned as in `shapes/common.py`. No engine file changes (show the diff list) and `smoke/template_parity_fixture.py` stays green unchanged.
+- **Allowed files:** `pypsa-gui/backend/services/shapes/need.py`, `pypsa-gui/backend/services/shapes/source.py`, `pypsa-gui/backend/harness/catalogue_tools/shapes.py`, `pypsa-gui/backend/tests/test_shape_need.py`, `doc/release-notes.d/codex-cx-067-shape-need-goal.md`
+- **Not allowed:** everything else. In particular every engine, `models/schemas.py`, `services/shapes/unit.py`, `years.py`, `branch.py`, `taken.py`, `routers/shapes.py`, the chat dispatcher and the existing tests: read only. No route, no stored field, no migration, no figure of any engine. `integrated_design/goal.py` and `site_facts.py` too. 
+- **Branch and base:** `codex/cx-067-shape-need-goal` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above; the chat tool and the route once each; open and saved project give the same. Mutants (`scripts/coord/mutants.py`): "no target counts as reached", "deleted load's target dropped", "site target put under electricity", "critical share taken of IT", "difference between the critical marks hidden". Commands: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_shape_need.py tests/test_shapes.py tests/test_shape_years.py tests/test_integrated_design_goal.py -q` (`VALIDATION.md`).
+- **Reviewers outside Codex:** GK A2, GK app, SP18, and Security (it reads saved projects). The coordinator calls them.
+
+### CX-068-r1: Shape: one record for all results of a design
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** `.scratch/shapes-second-half/plan.md` on branch `claude/shape-years`; on `claude/merge-batches-list`: `.scratch/handover/work/FysThY9J.md` (the reviewers' conditions; the ones for this package are repeated below), `.scratch/integrated-tool-2026-12-31/issues/12-*.md`
+- **Accepted when:**
+  - For each stored example (`tests/test_integrated_design_page_examples.py`, `test_integrated_design_store.py`) each figure and word equals `words.view(...)` for the same design.
+  - Take each part of a stored result away, one at a time: none then reads as passed, reached or 0. Also: an open check, a check not run, a damaged file, another format version (reads `unreadable` with its fixed sentence), no design at all (says so).
+  - A test fails when `Result`, `Check` or `Compliance` gets a field that the record neither shows nor lists as left out on purpose.
+  - The answer is under 1 MB for the largest stored result; long lists are paged with `total` and `left_out`; no NaN; names are cleaned.
+  - `contracts.py`, `store.py` and the stored bytes are unchanged; there is no second, more lenient reader. No engine file changes (show the diff list) and `smoke/template_parity_fixture.py` stays green unchanged.
+- **Allowed files:** `pypsa-gui/backend/services/shapes/result.py`, `pypsa-gui/backend/harness/catalogue_tools/shapes.py`, `pypsa-gui/backend/tests/test_shape_result.py`, `doc/release-notes.d/codex-cx-068-shape-result-record.md`
+- **Not allowed:** everything else. In particular every engine, `models/schemas.py`, `services/shapes/unit.py`, `years.py`, `branch.py`, `taken.py`, `routers/shapes.py`, the chat dispatcher and the existing tests: read only. No route, no stored field, no migration, no figure of any engine. All of `integrated_design/` too. 
+- **Branch and base:** `codex/cx-068-shape-result-record` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above; route and chat tool once each. Mutants: "out of date shown as current", "open check counted as passed", "unconfirmed figure shown as the design's", "checks of another design shown", "assumed not known shown as none". Commands: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_shape_result.py tests/test_shapes.py tests/test_integrated_design_store.py tests/test_integrated_design_words.py -q` (`VALIDATION.md`).
+- **Reviewers outside Codex:** GK A2, GK app, SP18, and Security (it reads saved projects). The coordinator calls them. And GK GridSpine for the grid checks.
+
+### CX-069-r1: Shape: the time step, and which study reads the original hours
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** `.scratch/shapes-second-half/plan.md` on branch `claude/shape-years`; on `claude/merge-batches-list`: `.scratch/handover/work/FysThY9J.md` (the reviewers' conditions; the ones for this package are repeated below), `.scratch/integrated-tool-2026-12-31/issues/08-*.md`
+- **Accepted when:**
+  - Hourly, 3-hour, daily, weekly and monthly steps: energy equal within 1e-9 relative, the hours add up to the period.
+  - For every series of the nine templates the function gives exactly what #3602's gives.
+  - An hourly project says so in one line and does no extra work; 400 series are read in under 2 s on average (the test allows 6 s).
+  - "Not known" is said when no original is stored (generated series, imported networks): never "original". The tests of #3602 stay green unchanged. No engine file changes (show the diff list) and `smoke/template_parity_fixture.py` stays green unchanged.
+- **Allowed files:** `pypsa-gui/backend/services/shapes/time_step.py`, `pypsa-gui/backend/harness/catalogue_tools/shapes.py`, `pypsa-gui/backend/tests/test_shape_time_step.py`, `doc/release-notes.d/codex-cx-069-shape-time-step.md`
+- **Not allowed:** everything else. In particular every engine, `models/schemas.py`, `services/shapes/unit.py`, `years.py`, `branch.py`, `taken.py`, `routers/shapes.py`, the chat dispatcher and the existing tests: read only. No route, no stored field, no migration, no figure of any engine. `user_timeseries.py` and `snapshot_index.py` too. 
+- **Branch and base:** `codex/cx-069-shape-time-step` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above; route and chat tool once each; no full solve. Mutants: "mean weighted by the yearly count", "step across a period", "peak taken from the averages", "a moment averaged", "study without proof listed as reading the original". Commands: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_shape_time_step.py tests/test_shapes.py tests/test_fine_step_weights.py tests/test_calendar_step_weights.py -q` (`VALIDATION.md`).
+- **Reviewers outside Codex:** GK A2, GK app, SP18, and Security (it reads saved projects). The coordinator calls them.
