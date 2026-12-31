@@ -162,7 +162,12 @@ def _periods(value) -> list | None:
         if None in slacks:
             return None
         for row, stored in zip(slacks, one["slacks"]):
-            row["over_size"] = stored.get("over_size") is True
+            # None: the flow wrote no figure, so it is not known
+            row["over_size"] = (
+                stored.get("over_size")
+                if stored.get("over_size") in (True, False)
+                else None
+            )
         out.append(
             {"period": period, "refused": refused and reason(refused), "slacks": slacks}
         )

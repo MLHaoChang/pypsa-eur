@@ -1,0 +1,1 @@
+{"kinds": {"flow_period_missing": {"surface": "inline", "why": "A results read after an AC power flow alone on a project with investment periods, where a period was refused, did not converge in every snapshot or left no record. The assistant names the period and the reason from the message and offers to correct it and run the power flow again; it gives no total."}}}

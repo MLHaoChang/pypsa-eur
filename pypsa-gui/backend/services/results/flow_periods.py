@@ -159,7 +159,8 @@ def unconverged(n) -> list[dict] | None:
 
 
 def over_size(n) -> list[dict] | None:
-    """``{"period", "generator", "bus"}`` where the unit that balanced a period gave more than its size."""
+    """``{"period", "generator", "bus"}`` where the unit that balanced a period gave more than its size, or the
+    flow wrote no figure for it: not known is not within its size."""
     stored = record(n)
     if stored is None:
         return None
@@ -171,7 +172,7 @@ def over_size(n) -> list[dict] | None:
         }
         for one in stored["periods"]
         for slack in one["slacks"]
-        if slack.get("over_size") is True
+        if slack.get("over_size") is not False
     ]
 
 
@@ -227,3 +228,32 @@ def summary(n) -> dict:
         "over_size": over_size(n),
         "without": without(n),
     }
+
+
+def partial(n, config) -> dict | None:
+    """For a run of the flow alone on a project built in stages whose periods do not all have a whole result: the
+    summary that every answer of that run carries. None for every other run. After a flow alone the network's own
+    tables are the flow's, and a period without a result is empty there: a reader that summed them would show 0."""
+    mode = (
+        config.get("mode")
+        if isinstance(config, dict)
+        else getattr(config, "mode", None)
+    )
+    if mode != "pf" or pf_stages.periods(n) is None:
+        return None
+    gaps = summary(n)
+    if gaps["not_calculated"] is None or gaps["not_calculated"] or gaps["unconverged"]:
+        return gaps
+    return None
+
+
+def refusal(n, config) -> str | None:
+    """Why a reader that cannot leave a period out gives nothing for such a run; None when it can answer."""
+    gaps = partial(n, config)
+    if gaps is None:
+        return None
+    return (
+        "The AC power flow has no whole result for every investment period, so this figure is not shown. "
+        + " ".join(not_calculated(n))
+        + " Correct that and run the power flow again."
+    )

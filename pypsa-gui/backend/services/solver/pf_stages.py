@@ -150,7 +150,7 @@ def _say_slacks(n, one: Period, sized_by_solve: bool, say) -> None:
     hours = one.hours[[ok is True for ok in one.ok]]
     for slack in one.slacks:
         name = slack["generator"]
-        slack["over_size"] = False
+        slack["over_size"] = None
         if not len(hours):
             continue
         row = n.generators.loc[name]
@@ -161,7 +161,8 @@ def _say_slacks(n, one: Period, sized_by_solve: bool, say) -> None:
         )
         # A figure only where the flow wrote one: a unit may have no column in a table.
         p, q = (_most(getattr(n.generators_t, attr), name, hours) for attr in "pq")
-        slack["over_size"] = p is not None and p > size * (1 + 1e-6)
+        # None where the flow wrote no figure: "not known" must not read as "within its size".
+        slack["over_size"] = None if p is None else bool(p > size * (1 + 1e-6))
         slack["mw"], slack["mvar"] = p, q
         given = " and ".join(
             f"{value:.4g} {unit}"
@@ -246,7 +247,9 @@ def _record(done: list[Period], out: dict) -> dict:
                     {
                         "bus": str(slack["bus"]),
                         "generator": str(slack["generator"]),
-                        "over_size": bool(slack.get("over_size")),
+                        "over_size": None
+                        if slack.get("over_size") is None
+                        else bool(slack["over_size"]),
                         "mw": None if slack.get("mw") is None else float(slack["mw"]),
                         "mvar": None
                         if slack.get("mvar") is None

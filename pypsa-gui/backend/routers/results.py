@@ -129,7 +129,32 @@ from routers.simulation import _solver_in_flight, _state, _state_snapshot, setti
 
 logger = logging.getLogger("pypsa_gui.results")
 
-results_router = APIRouter()
+#: The readers that leave a period without a result out themselves and say so (`flow_periods`). Every other route
+#: under /results refuses for a run of the flow alone that has no whole result for every investment period.
+_PERIOD_READERS = frozenset({"/ac_pf/status", "/losses", "/loadflow-view"})
+
+
+def _whole_periods(request: Request) -> None:
+    """STAGED-AC-1: after a flow alone the network's own tables are the flow's, and a period that was refused is
+    empty there. No reader may sum that to 0, so the one place every results route passes refuses for it, with the
+    reason and the periods; the readers above answer and carry the same summary."""
+    if request.method != "GET":
+        return
+    try:
+        n = PyPSAService.get_network()
+    except Exception:  # noqa: BLE001 - no open project: the route answers as it always did
+        return
+    config = _state.get("solver_config")
+    gaps = flow_periods.partial(n, config)
+    if gaps is None or request.url.path.rsplit("/results", 1)[-1] in _PERIOD_READERS:
+        return
+    raise HTTPException(
+        409,
+        detail={"error_kind": "flow_period_missing", "message": flow_periods.refusal(n, config), "periods": gaps},
+    )
+
+
+results_router = APIRouter(dependencies=[Depends(_whole_periods)])
 
 
 @contextmanager
@@ -969,6 +994,8 @@ def get_ac_pf_status():
         # STAGED-AC-1: per investment period the parts and buses that do not stand in it; they have no loading and
         # no voltage there. Only for a flow that ran per period.
         **({"not_in_service": gone} if (gone := flow_periods.out_of_service(ctx.network)) is not None else {}),
+        # Which periods have no whole result, with the reason; "not known" when the flow left no record.
+        **({"periods": flow_periods.summary(ctx.network)} if flow_periods.by_period(ctx.network) else {}),
         # `converged_per_snapshot` is the legacy `{iso: bool}` dict; on
         # multi-period the same ISO can map to multiple periods so the map
         # is ambiguous. New consumers should use `converged_list` —
