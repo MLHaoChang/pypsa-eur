@@ -9,7 +9,7 @@ No new package. Verdicts for the PRs below currently come to this session.
 |---|---|---|
 | #3665 | 42cc3c7b8615eaf77f9db035d9653ceafde53edd | UX and second pass OK; GK A2 and Security asked. Later button PR: UX points 3-5, the new sentence in the window, remove the two "no button yet" notes |
 | #3655 | 2a5184d58e09d832b5e8fd1bc3fa7ecf1a963fdf | GK GridSpine OK; GK A2 and SP18 asked |
-| #3653 | pushed 6e715ebd7c4598f6d88264670dc4d8efbf51dbb3; newer dcc9481cf15b1b5ba15cdda1e689a0cc53f070b5 on claude/checks-backup-windows-wip | local check, push; then second pass, GK A2, Security, UX |
+| #3653 | dcc9481cf15b1b5ba15cdda1e689a0cc53f070b5 (pushed) | renewals asked: second pass, GK A2, Security, UX |
 | #3677 | pushed 5cc7a5c66befdc6fa28740252f49f8b58c15f76b; newer 1f63443c218356a22664f1310b739aef2139d039 on claude/checks-weak-split-wip | local check, push; then GK A2, second pass, Security, UX; say "replaces the even split (template-e2e 02c)" in the PR text. Contains #3301's head eea40d941e; engine revision 18 |
 | #3667 | pushed 48c775095103c02207997d6bf3c209586d12f495; newer d9bcd2f25a0e61b6f1d7c5b25c0e8c01193e8e00 on claude/process-stops-in-plan-wip | local check, push; then GK A2, GK app, Security, SP18; PR text; write GK's ruling (d) (comment 8252830411) into the issue; mp-code-review and mutants on the new head (GK's (f)) |
 | #3650 | pushed 645558b449e88164d16c996a2062e640f4c33d96; newer 09f2389443e3cc74bc953ad0c16b668d978d89bf on claude/new-battery-four-hours-wip | merge lead: do NOT push until the design batch (95) is in and the merge lead names the master commit; merge it once, one round of renewals. #3629 (ec76f2aef22897bf29541ea5d73b28b55be2fbf4) then lands unchanged |
