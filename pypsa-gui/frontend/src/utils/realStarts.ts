@@ -10,7 +10,7 @@ export function studyTimeNote(r: Pick<EhReadiness, 'real_starts' | 'estimated_so
   const plans = r.estimated_solves === 1 ? 'about 1 plan' : `about ${r.estimated_solves} plans`
   return `This site has process units, planned with real starts and stops. One plan can take many minutes, and this study makes ${plans}: `
     + 'it can take several hours, and stops searching after 24 hours. For a quicker, less exact study, set a time limit or switch real starts '
-    + 'off in Solver settings › Dispatch (Expert).'
+    + 'off in Solver settings > Dispatch (Expert).'
 }
 
 /** `subject` is what was chosen, `names` what it is not decided against. */

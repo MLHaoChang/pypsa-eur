@@ -225,7 +225,7 @@ def _with_sizes(n, sizes: dict, *, solver_name: str, options: dict) -> bool:
 
 
 #: What the user can do when no plan with real starts was found in time, or none close to the best one.
-_WHERE = "(Solver settings › Dispatch, in Expert)"
+_WHERE = "(Solver settings > Dispatch, in Expert)"
 MORE_TIME = f"A longer time limit can help {_WHERE}"
 BETTER_PLAN = f"A longer time limit can bring a better plan {_WHERE}."
 

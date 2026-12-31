@@ -124,7 +124,7 @@ describe('Guided calculation steps', () => {
     cleanup()
     vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({ real_starts: true, estimated_solves: 9 }))
     mount()
-    expect((await screen.findByTestId('hub-run-time')).textContent).toMatch(/about 9 plans: it can take several hours.*in Solver settings › Dispatch \(Expert\)\.$/)
+    expect((await screen.findByTestId('hub-run-time')).textContent).toMatch(/about 9 plans: it can take several hours.*in Solver settings > Dispatch \(Expert\)\.$/)
   })
 
   it('hints, muted and polite, when the size cuts stages short, and not when it runs them all', async () => {
