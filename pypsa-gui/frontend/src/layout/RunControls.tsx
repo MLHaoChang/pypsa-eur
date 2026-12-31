@@ -74,7 +74,8 @@ function openResultsAfterSolve() {
 }
 
 /** The Run button, its gate, the solve status and Abort of the header, moved here unchanged (order 14 of the
- *  new design); tasks 52 and 63 replace it. `busy` = a run of this project is queued or going. */
+ *  new design); tasks 52 and 63 replace it. `busy` = a solve of this project is queued or going (not a study).
+ *  Call it once in the app: it holds the log stream, starts asked-for runs and clears the solve lock on unmount. */
 export function useRunControls() {
   const { status, setStatus, clearLog, appendLog } = useSimulationStore()
   const uiMode = useUIStore(s => s.uiMode)
