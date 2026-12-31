@@ -102,8 +102,14 @@ def run_slots(
         reason += ", one place kept for another project"
     return Decision(
         starts,
-        f"Start {starts}: {round(available / GB, 1):g} GB available, about {round(peak / GB, 1):g} GB each. Limited by {reason}.",
+        f"Start {starts}: {_gb(available)} available, {_gb(peak)} each. Limited by {reason}.",
     )
+
+
+def _gb(size):
+    if 0 < size < GB / 10:
+        return "under 0.1 GB"
+    return f"{round(size / GB, 1):g} GB"
 
 
 def _number(text, minimum=0):
@@ -184,6 +190,7 @@ def _groups():
                     and here == mount
                     and root == Path("/")
                     and not _present(here / "cpu.cfs_quota_us")
+                    and not _present(here / "cpu.cfs_period_us")
                 ):
                     # v1 has no CFS quota at the hierarchy root.
                     break

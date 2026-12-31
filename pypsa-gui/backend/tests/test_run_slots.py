@@ -294,3 +294,13 @@ def test_memory_reason_rounds_only_the_display():
     )
     assert "6.3 GB available" in result.reason
     assert result.starts == 2
+
+
+def test_partial_v1_quota_pair_is_not_a_hierarchy_root(monkeypatch):
+    mount = "31 12 0:28 / /cpu rw - cgroup cgroup rw,cpu"
+    files = {"/cpu/cpu.cfs_period_us": "100000"}
+    assert linux(monkeypatch, "3:cpu:/", mount, files) == slots.Readings(None, None)
+
+
+def test_small_peak_is_not_reported_as_zero():
+    assert "under 0.1 GB each" in capacity(template_peak_bytes=40_000_000).reason
