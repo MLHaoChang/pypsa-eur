@@ -11,15 +11,6 @@ import { Shelf, type LibraryParts } from '../shelf/Shelf'
 import { useLibraryStore, safeReturnPath } from '../libraryStore'
 
 const parts: LibraryParts = {
-  CheckBox: ({ label, detail, checked, onChange, disabled }) => (
-    <label><input type="checkbox" checked={checked} disabled={!!disabled} onChange={e => onChange(e.target.checked)} />
-      {label}{detail && <span>{detail}</span>}{disabled && <span>{disabled}</span>}</label>
-  ),
-  SelectBox: ({ label, value, options, onChange }) => (
-    <select aria-label={label} value={value ?? ''} onChange={e => onChange(e.target.value)}>
-      {options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-    </select>
-  ),
   Empty: ({ text, action }) => <p>{text}{action && <button onClick={action.onClick}>{action.label}</button>}</p>,
   Loading: p => <p>{p.what}{p.state === 'unreadable' && <button onClick={p.onRetry}>Try again</button>}</p>,
   DataTable: <Row,>({ label, rows, rowId, columns, select, onOpenRow }: DataTableProps<Row>) => (
@@ -107,7 +98,7 @@ describe('Library home and search', () => {
     for (const name of ['Equipment', 'Prices and contracts', 'Time series', 'Rules and templates']) {
       expect(screen.getByRole('button', { name })).toBeTruthy()
     }
-    expect(screen.getByRole('checkbox', { name: /Fits this project/ })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('checkbox', { name: /Fits this project/ })).toHaveProperty('ariaDisabled', 'true')
     expect(screen.queryByText('Add your own')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'A newer value is out' }))
     expect(targets.newer).toHaveBeenCalledOnce()
@@ -162,7 +153,7 @@ describe('Library shelf', () => {
     expect(guided().queryByRole('button', { name: 'Example first' })).toBeNull()
     expect(expert().getAllByRole('row').map(row => row.getAttribute('data-row-id'))).toEqual(['second', 'third'])
     expect(guided().getByRole('button', { name: 'Example second' })).toBeTruthy()
-    expect(guided().getByText('Not known', { exact: false })).toBeTruthy()
+    expect(guided().getAllByText('Not known', { exact: false }).length).toBeGreaterThan(0)
     expect(expert().getByText('25 EUR')).toBeTruthy()
     expect(expert().getByText('2021')).toBeTruthy()
     expect(expert().getAllByText('2024')).toHaveLength(2)

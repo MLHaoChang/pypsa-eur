@@ -10,11 +10,11 @@ export interface LibraryProject {
 }
 
 export function entryFit(entry: Entry, project?: LibraryProject): Fit {
-  return project && Object.hasOwn(project.fits, entry.id) ? project.fits[entry.id] : 'unknown'
+  return project && Object.prototype.hasOwnProperty.call(project.fits, entry.id) ? project.fits[entry.id] : 'unknown'
 }
 
 export function canonicalKind(entry: Entry, project?: LibraryProject): string {
-  return project?.kinds && Object.hasOwn(project.kinds, entry.id) ? project.kinds[entry.id] : entry.kind
+  return project?.kinds && Object.prototype.hasOwnProperty.call(project.kinds, entry.id) ? project.kinds[entry.id] : entry.kind
 }
 
 export function safeReturnPath(path: string | null): string | null {
