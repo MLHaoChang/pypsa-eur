@@ -47,7 +47,7 @@ def run_slots(
     reserve_bytes: int = 4 * GB,
     running: tuple[Running, ...] = (),
     project: str | None = None,
-    other_project_waiting: bool = False,
+    waiting_projects: tuple[str | None, ...] = (),
 ) -> Decision:
     """Additional starts for the project at the front of the queue.
 
@@ -55,8 +55,10 @@ def run_slots(
     resident bytes). Count only resident bytes already charged to the reading,
     never shared memory twice. Keep each job's peak until it exits. The caller
     owns FIFO order, caps by pending work and must serialize admission.
-    Supply project IDs on the candidate and running jobs so a different
-    project can claim the last place. Unknown ownership reserves it.
+    Supply the project IDs of waiting and running jobs. The waiting list may
+    include the candidate. Keep a place for another waiting project with no
+    running job. An idle queue or a candidate known to have no running job
+    can take the last place. Use None for an unknown project ID.
     """
     if not _valid(limit, 1):
         return Decision(0, "Administrator limit is zero or invalid.")
@@ -96,8 +98,15 @@ def run_slots(
         return Decision(
             1, f"One at a time: limited by {reason}. Memory may not be enough."
         )
-    shared = project and any(job.project and job.project != project for job in running)
-    if other_project_waiting and (starts > 1 or (running and not shared)):
+    running_projects = {job.project for job in running}
+    unserved_waiter = any(
+        not waiter or (waiter != project and waiter not in running_projects)
+        for waiter in waiting_projects
+    )
+    can_take_last_place = not running or (
+        project and project not in running_projects and all(running_projects)
+    )
+    if unserved_waiter and (starts > 1 or not can_take_last_place):
         starts -= 1
         reason += ", one place kept for another project"
     return Decision(

@@ -58,15 +58,11 @@ def test_new_start_cannot_get_the_same_place_twice():
 
 
 def test_fairness_reserves_the_last_place_without_starving_an_idle_queue():
-    assert capacity(limit=1, other_project_waiting=True).starts == 1
-    decision = capacity(limit=3, other_project_waiting=True)
+    inputs = dict(project="A", waiting_projects=("B",))
+    assert capacity(limit=1, **inputs).starts == 1
+    decision = capacity(limit=3, **inputs)
     assert decision.starts == 2 and "project" in decision.reason
-    assert (
-        capacity(
-            limit=2, other_project_waiting=True, running=(slots.Running(GB),)
-        ).starts
-        == 0
-    )
+    assert capacity(limit=2, running=(slots.Running(GB),), **inputs).starts == 0
 
 
 def test_small_machine_warns_and_starts_only_when_idle():
@@ -237,16 +233,53 @@ def test_namespace_with_controller_listing_and_limits_must_use_limits(monkeypatc
 
 def test_unrepresented_project_can_claim_the_reserved_place():
     running = (slots.Running(GB, project="A"),)
-    inputs = dict(limit=2, running=running, other_project_waiting=True)
+    inputs = dict(running=running, waiting_projects=("A", "B", "C"))
+    assert capacity(project="A", limit=2, **inputs).starts == 0
+    assert capacity(project="B", limit=2, **inputs).starts == 1
+    assert capacity(project="B", limit=2, memory=5, **inputs).starts == 0
+    assert capacity(project="B", limit=3, **inputs).starts == 1
+
+
+def test_unrepresented_waiter_keeps_place_when_another_project_already_runs():
+    running = (slots.Running(GB, project="A"), slots.Running(GB, project="C"))
+    inputs = dict(limit=3, running=running, waiting_projects=("B",))
     assert capacity(project="A", **inputs).starts == 0
     assert capacity(project="B", **inputs).starts == 1
-    assert capacity(project="B", memory=5, **inputs).starts == 0
+    assert capacity(project="C", **inputs).starts == 0
+
+
+@pytest.mark.parametrize("limit,remaining", [(3, 1), (4, 2)])
+def test_waiter_already_running_does_not_keep_a_place(limit, remaining):
+    running = (slots.Running(GB, project="A"), slots.Running(GB, project="B"))
+    decision = capacity(
+        project="A", limit=limit, running=running, waiting_projects=("B",)
+    )
+    assert decision.starts == remaining
+    assert "place kept" not in decision.reason
+
+
+def test_only_candidate_waiting_does_not_keep_a_place_for_itself():
+    running = (slots.Running(GB, project="A"),)
+    assert (
+        capacity(project="B", limit=3, running=running, waiting_projects=("B",)).starts
+        == 2
+    )
+
+
+def test_unknown_waiter_or_owner_does_not_release_the_reserved_place():
+    joined = (slots.Running(GB, project="A"), slots.Running(GB, project="C"))
+    ambiguous = (slots.Running(GB), slots.Running(GB, project="C"))
+    assert (
+        capacity(project="A", limit=3, running=joined, waiting_projects=(None,)).starts
+        == 0
+    )
     assert (
         capacity(
-            project="B", limit=3, running=running, other_project_waiting=True
+            project="A", limit=3, running=ambiguous, waiting_projects=("B",)
         ).starts
-        == 1
+        == 0
     )
+    assert capacity(limit=3, running=joined, waiting_projects=("B",)).starts == 0
 
 
 def test_negative_container_usage_is_not_free_memory(monkeypatch):
