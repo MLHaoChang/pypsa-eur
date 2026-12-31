@@ -76,7 +76,7 @@ function fail(status: number, kind: string, message: string) {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  useUIStore.setState({ currentProject: project, readOnlyReason: 'writable', readOnly: false, projectMismatch: null })
+  useUIStore.setState({ currentProject: project, readOnlyReason: 'writable', readOnly: false, projectMismatch: null, projectSwitchInProgress: false })
   const empty = { assumed: 0, sourced: 0, yours: 0, missing: 0, total: 0 }
   const shelf: Shelves = {
     entries: [entry, itemEntry], unreadable: 0,
@@ -307,6 +307,19 @@ describe('project application', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Use these values' }).hasAttribute('aria-disabled')).toBe(false))
     click('Use these values')
     await waitFor(() => expect(libraryReferencesApi.apply).toHaveBeenLastCalledWith(expect.objectContaining({ digest: 'fresh' })))
+  })
+
+  it('cannot submit the old preview during the handoff to another project', async () => {
+    mount({ unitId: 'Example A' })
+    click((await screen.findByRole('button', { name: 'Use in this project' })).textContent!)
+    const submit = screen.getByRole('button', { name: 'Use these values' })
+    await waitFor(() => expect(submit.hasAttribute('aria-disabled')).toBe(false))
+    act(() => {
+      useUIStore.setState({ projectSwitchInProgress: true })
+      submit.click()
+    })
+    expect(libraryReferencesApi.apply).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('clears the modal and discards the old preview when the project switches', async () => {

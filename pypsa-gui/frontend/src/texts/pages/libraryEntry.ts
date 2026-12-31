@@ -33,6 +33,7 @@ export const libraryEntryText = {
   ownValue: 'Your value',
   openProject: 'Open a project first.',
   notOpen: 'Open this project before using a library value.',
+  switching: 'Wait for the project to finish opening.',
   otherEditor: 'Another user is editing this project.',
   solving: 'The project is calculating.',
   unsupported: 'This entry cannot be applied to a project.',
