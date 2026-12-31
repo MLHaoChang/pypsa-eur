@@ -86,7 +86,7 @@ In work: 0. Waiting in the queue: 37.
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 23.
+In work: 0. Waiting in the queue: 28.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -113,6 +113,11 @@ In work: 0. Waiting in the queue: 23.
 | CX-074-r1 | A person who may only view a project asks to edit it; who manages the people answers | 14 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-082-r1 | Saving the people of a project keeps the roles you did not change | 14 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-084-r1 | The server says that a report is being written for this project, without saying by whom | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-104-r1 | The values of one library entry over the years | 78 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-105-r1 | Library pages 3: a value over the years | 78 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-107-r1 | Library pages 4: compare entries side by side | 78 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-108-r1 | The same value in Europe, the UK, the US and Canada | 77 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-109-r1 | Read a price path by year and by period | 77 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1592,3 +1597,88 @@ In work: 0. Waiting in the queue: 23.
 - **Depends on:** nothing
 - **Tests and mutants:** the rules; each odd input. Plant: "window saved with the old version after a 409", "beta stored as percent", "overlap accepted".
 - **Reviewers outside Codex:** GK A2 (what is sent), GK app, second pass, UX.
+
+### CX-104-r1: The values of one library entry over the years
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer is complete
+- **Accepted when:**
+  - Every published value equals the loader's value, unit and source for all five technologies.
+  - An entry with one year gives one point and no line.
+  - The answer passes `json.dumps(allow_nan=False)`; same input, same answer.
+  - `pack:electrolysis` finds the reference electrolysis-aec-100mw; the PEM one isn't mixed in.
+- **Allowed files:** `pypsa-gui/backend/services/library/years.py`, `pypsa-gui/backend/tests/test_library_years.py`, `doc/release-notes.d/codex-cx-104-library-years.md`
+- **Not allowed:** everything else; shared files stay closed.
+- **Branch and base:** `codex/cx-104-library-years` from `6811403487fa5f2070b373b5ed1d0807d6333775`
+- **Depends on:** nothing
+- **Tests and mutants:** the points above, outlook with a hand-made list (no real price). Faults: "money years mixed in one series", "missing becomes 0", "a point after the last year".
+- **Reviewers outside Codex:** GK A2 (values), GK app, second pass.
+
+### CX-105-r1: Library pages 3: a value over the years
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer is complete
+- **Accepted when:**
+  - Every shown figure is the answer's, with unit, money year and source; nothing is converted.
+  - "between" points look and read different from published ones, also in the table.
+  - Changing the quantity or the entry resets the chart (`key`) and loses no typed number without a question.
+  - View only: no Own, no Use; the reason is said.
+  - A failed read says so with "Try again", not "no values".
+  - Switch, tick and moving a point work by keyboard.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/library/years/**`, `pypsa-gui/frontend/src/texts/pages/libraryYears.ts`, `doc/release-notes.d/codex-cx-105-library-years-page.md`
+- **Not allowed:** everything else; shared files stay closed.
+- **Branch and base:** `codex/cx-105-library-years-page` from `a736f41c386525c481759ac9eca58563a0b97aa3`
+- **Depends on:** nothing
+- **Tests and mutants:** the points above. Faults: "two money years on one axis", "between shown as published", "read error shown as empty".
+- **Reviewers outside Codex:** GK app, second pass, UX.
+
+### CX-107-r1: Library pages 4: compare entries side by side
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer is complete
+- **Accepted when:**
+  - "different" is a word in the row, not only a colour.
+  - A row with different money years never says different or same.
+  - Source and year of each value can be reached by keyboard.
+  - Removing an entry updates the store, so the shelf shows the same ticks.
+  - No sentence calls an entry better or worse, and none is red or green.
+  - The table scrolls inside its frame at 1,024 px; the page doesn't.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/library/compare/**`, `pypsa-gui/frontend/src/texts/pages/libraryCompare.ts`, `doc/release-notes.d/codex-cx-107-library-compare.md`
+- **Not allowed:** everything else; shared files stay closed.
+- **Branch and base:** `codex/cx-107-library-compare` from `a736f41c386525c481759ac9eca58563a0b97aa3`
+- **Depends on:** nothing
+- **Tests and mutants:** the points above, `crossover` with parallel, touching and twice-crossing lines (twice: the year after which it stays cheaper). Faults: "money years compared", "missing counts as 0", "line drawn beyond the last year".
+- **Reviewers outside Codex:** GK app, second pass, UX.
+
+### CX-108-r1: The same value in Europe, the UK, the US and Canada
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer is complete
+- **Accepted when:**
+  - Each value equals `load_defaults_pack(region=...).value(key)`; each `unpriced` row is none in that region.
+  - A European stand-in is never marked own, neither in the answer nor on the page.
+  - Every row of the technology in any pack appears once.
+  - The page says "not known", never 0, and shows the currency in each cell of money.
+- **Allowed files:** `pypsa-gui/backend/services/library/regional_values.py`, `pypsa-gui/backend/tests/test_library_regional_values.py`, `pypsa-gui/frontend/src/pages/library/region/**`, `pypsa-gui/frontend/src/texts/pages/libraryRegion.ts`, `doc/release-notes.d/codex-cx-108-library-regions.md`
+- **Not allowed:** everything else; shared files stay closed.
+- **Branch and base:** `codex/cx-108-library-regions` from `a736f41c386525c481759ac9eca58563a0b97aa3`
+- **Depends on:** nothing
+- **Tests and mutants:** the points above for all technologies of the packs. Faults: "European marked own", "none becomes the European value", "currency lost".
+- **Reviewers outside Codex:** GK A2 (which value is shown as whose), GK app, second pass, UX.
+
+### CX-109-r1: Read a price path by year and by period
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer is complete
+- **Accepted when:**
+  - `over_period(...).per_year` equals `in_year` for each of these years, bit for bit.
+  - The mean of one year is its value.
+  - The input list isn't changed; order of the input doesn't matter.
+  - Same digest after a restart (no `hash()`); a change of an assumption or a source changes it too.
+  - Nothing in the app imports the module yet: no result moves.
+- **Allowed files:** `pypsa-gui/backend/services/library/price_path.py`, `pypsa-gui/backend/tests/test_library_price_path.py`, `doc/release-notes.d/codex-cx-109-price-path-reader.md`
+- **Not allowed:** everything else; shared files stay closed.
+- **Branch and base:** `codex/cx-109-price-path-reader` from `6811403487fa5f2070b373b5ed1d0807d6333775`
+- **Depends on:** nothing
+- **Tests and mutants:** the points above, only made-up paths. No price of a publisher in code, test or PR text. Faults: "held value not named", "typed 0 ignored", "mean over the path's years instead of the period's", "case missing without a word".
+- **Reviewers outside Codex:** GK A2, finance, second pass.

@@ -1,6 +1,6 @@
 # Who may change which file
 
-The tables are written by `tools/register.py` on 31 December 2026, 17:39 UTC. 3302 files are touched by more than one open pull request, 1060 of them code. All of them: `data/file-owners.tsv`.
+The tables are written by `tools/register.py` on 31 December 2026, 17:41 UTC. 3302 files are touched by more than one open pull request, 1060 of them code. All of them: `data/file-owners.tsv`.
 
 ## The rule
 
