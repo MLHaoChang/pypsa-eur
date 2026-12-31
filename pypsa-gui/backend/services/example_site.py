@@ -8,6 +8,7 @@ of what was written, so that ``move`` can take the untouched parts along when
 the user sets their own location. Nothing here derives a time zone or an
 ambient temperature, and no component value changes.
 """
+
 from __future__ import annotations
 
 import json
@@ -32,28 +33,54 @@ _CALAMA = ("Calama", -22.33224, -68.87517)
 _BRANDENBURG = ("Brandenburg", 52.6305, 13.7656)
 
 # (place, plot (width, depth) in metres, {bus: (metres east, metres north)})
-_DATACENTRE = (_FRANKFURT, (200, 200), {"grid": (-40, 35), "dc_mv": (0, 0), "it_bus": (55, -45)})
-_HYDROGEN = (_BRUNSBUETTEL, (380, 440), {"grid": (-60, 50), "hub": (-10, 0), "h2": (30, -40)})
-_MICROGRID = (_TILOS, (300, 300), {"mainland": (-75, 65), "island": (0, 0), "hospital": (90, -80)})
+_DATACENTRE = (
+    _FRANKFURT,
+    (200, 200),
+    {"grid": (-40, 35), "dc_mv": (0, 0), "it_bus": (55, -45)},
+)
+_HYDROGEN = (
+    _BRUNSBUETTEL,
+    (380, 440),
+    {"grid": (-60, 50), "hub": (-10, 0), "h2": (30, -40)},
+)
+_MICROGRID = (
+    _TILOS,
+    (300, 300),
+    {"mainland": (-75, 65), "island": (0, 0), "hospital": (90, -80)},
+)
 
 SITES: dict[str, tuple] = {
     "eh_datacenter": _DATACENTRE,
     "eh_datacenter_staged": _DATACENTRE,
     "eh_h2_hub": _HYDROGEN,
     "eh_h2_hub_staged": _HYDROGEN,
-    "eh_ammonia_staged": (("Brunsbüttel", 53.8944, 9.1742), (380, 300), {
-        "grid": (-55, 55), "hub": (-30, 20), "h2": (25, 5), "nh3": (25, -30)}),
+    "eh_ammonia_staged": (
+        ("Brunsbüttel", 53.8944, 9.1742),
+        (380, 300),
+        {"grid": (-55, 55), "hub": (-30, 20), "h2": (25, 5), "nh3": (25, -30)},
+    ),
     "eh_microgrid": _MICROGRID,
     "eh_microgrid_staged": _MICROGRID,
-    "eh_concentrator_staged": (_CALAMA, (580, 340), {
-        "grid": (-70, 65), "site": (-30, 30), "ore_rom": (-55, -35), "ore_fine": (-10, -20),
-        "slurry": (10, 5), "concentrate": (0, -10)}),
+    "eh_concentrator_staged": (
+        _CALAMA,
+        (580, 340),
+        {
+            "grid": (-70, 65),
+            "site": (-30, 30),
+            "ore_rom": (-55, -35),
+            "ore_fine": (-10, -20),
+            "slurry": (10, 5),
+            "concentrate": (0, -10),
+        },
+    ),
     "eh_ipp_hybrid": (_BRANDENBURG, (440, 140), {"grid": (-90, 15), "poi": (0, 0)}),
 }
 
 # Templates that start without a site, and why. Every catalogue entry is in one
 # of the two (tests/test_example_site.py).
-_STAGED = tuple(f"{kind}_new_{year}" for year in (2027, 2030, 2035) for kind in ("wind", "solar"))
+_STAGED = tuple(
+    f"{kind}_new_{year}" for year in (2027, 2030, 2035) for kind in ("wind", "solar")
+)
 _FARMS = ("wind_farm", "solar_park")
 _ISLAND = ("pv_plant", "wind_turbines")
 
@@ -66,8 +93,10 @@ AWAY: dict[str, tuple[str, ...]] = {
     "eh_h2_hub_staged": _FARMS + _STAGED,
     "eh_ammonia_staged": _FARMS + _STAGED,
     "eh_microgrid": _ISLAND,
-    "eh_microgrid_staged": _ISLAND + tuple(
-        f"{kind}_new_{year}" for year in (2027, 2030, 2035) for kind in ("pv", "wind")),
+    "eh_microgrid_staged": _ISLAND
+    + tuple(
+        f"{kind}_new_{year}" for year in (2027, 2030, 2035) for kind in ("pv", "wind")
+    ),
     "eh_concentrator_staged": ("pv_new_2027", "pv_new_2030", "pv_new_2035"),
     "eh_ipp_hybrid": ("wind_farm", "pv_plant"),
 }
@@ -82,13 +111,17 @@ NO_SITE: dict[str, str] = {
 
 
 def _offset(lng: float, lat: float, east: float, north: float) -> list[float]:
-    return [round(lng + east / (M_PER_DEG * math.cos(math.radians(lat))), 7),
-            round(lat + north / M_PER_DEG, 7)]
+    return [
+        round(lng + east / (M_PER_DEG * math.cos(math.radians(lat))), 7),
+        round(lat + north / M_PER_DEG, 7),
+    ]
 
 
 def _metres(lng: float, lat: float, origin: list[float]) -> tuple[float, float]:
-    return ((lng - origin[0]) * M_PER_DEG * math.cos(math.radians(origin[1])),
-            (lat - origin[1]) * M_PER_DEG)
+    return (
+        (lng - origin[0]) * M_PER_DEG * math.cos(math.radians(origin[1])),
+        (lat - origin[1]) * M_PER_DEG,
+    )
 
 
 def record(template_id: str) -> dict | None:
@@ -97,12 +130,16 @@ def record(template_id: str) -> dict | None:
         return None
     (place, lat, lng), (width, depth), buses = SITES[template_id]
     w, h = width / 2, depth / 2
-    boundary = [_offset(lng, lat, e, n) for e, n in ((-w, -h), (w, -h), (w, h), (-w, h))]
+    boundary = [
+        _offset(lng, lat, e, n) for e, n in ((-w, -h), (w, -h), (w, h), (-w, h))
+    ]
     site_away = {}
     if template_id in AWAY:
         # `boundary`: the mark holds only while the plot is still this one.
-        site_away["away"] = {"units": [f"Generator:{n}" for n in AWAY[template_id]],
-                             "boundary": [list(v) for v in boundary]}
+        site_away["away"] = {
+            "units": [f"Generator:{n}" for n in AWAY[template_id]],
+            "boundary": [list(v) for v in boundary],
+        }
     return {
         "template": template_id,
         "place": place,
@@ -140,17 +177,34 @@ def apply(project_dir: pathlib.Path, template_id: str) -> bool:
             n = pypsa.Network(str(nc))
             names = [b for b in rec["buses"] if b in n.buses.index]
             if len(names) != len(n.buses):
-                raise ValueError(f"the example site does not name every bus of {template_id}")
+                raise ValueError(
+                    f"the example site does not name every bus of {template_id}"
+                )
             for b in names:
                 n.buses.loc[b, ["x", "y"]] = rec["buses"][b]
             n.export_to_netcdf(str(tmp))
-        site_service.write_sites(project_dir, {"version": site_service.SCHEMA_VERSION, "sites": [rec["site"]]})
+        site_service.write_sites(
+            project_dir,
+            {"version": site_service.SCHEMA_VERSION, "sites": [rec["site"]]},
+        )
         lng, lat = rec["centre"]
-        atomic_write_text(written[0], json.dumps({
-            "version": anchor.SCHEMA_VERSION, "revision": 1,
-            "anchor": {"lat": lat, "lng": lng, "source": anchor.EXAMPLE, "confirmed": True},
-            "example": rec,
-        }, sort_keys=True))
+        atomic_write_text(
+            written[0],
+            json.dumps(
+                {
+                    "version": anchor.SCHEMA_VERSION,
+                    "revision": 1,
+                    "anchor": {
+                        "lat": lat,
+                        "lng": lng,
+                        "source": anchor.EXAMPLE,
+                        "confirmed": True,
+                    },
+                    "example": rec,
+                },
+                sort_keys=True,
+            ),
+        )
         os.replace(tmp, nc)
     except Exception:  # noqa: BLE001 - a project without an example site is still a project
         logger.exception("writing the example site of %s failed", template_id)
@@ -160,7 +214,9 @@ def apply(project_dir: pathlib.Path, template_id: str) -> bool:
     return True
 
 
-def move(project_name: str, project_dir: pathlib.Path, lat: float, lng: float, step) -> dict | None:
+def move(
+    project_name: str, project_dir: pathlib.Path, lat: float, lng: float, step
+) -> dict | None:
     """After the user confirmed (lat, lng): move what is still exactly where the
     example put it, by the same metres. None when the project has no record;
     ``{"state": "not_loaded"}`` (record kept) when it is not the open one.
@@ -181,7 +237,9 @@ def move(project_name: str, project_dir: pathlib.Path, lat: float, lng: float, s
         return _offset(lng, lat, *_metres(p[0], p[1], old))
 
     def same(a, b) -> bool:
-        return math.isclose(a[0], b[0], abs_tol=1e-9) and math.isclose(a[1], b[1], abs_tol=1e-9)
+        return math.isclose(a[0], b[0], abs_tol=1e-9) and math.isclose(
+            a[1], b[1], abs_tol=1e-9
+        )
 
     out: dict = {"state": "done", "moved": [], "stayed": [], "site": "none"}
     with PyPSAService.get_lock():
@@ -215,20 +273,32 @@ def move(project_name: str, project_dir: pathlib.Path, lat: float, lng: float, s
             if site is not None:
                 out["site_name"] = site.get("name", made["name"])
                 boundary = [target(v) for v in made["boundary"]]
-                if made["id"] in enabled_site_ids(project_dir) or site.get("boundary") != made["boundary"]:
-                    out["site"] = "moved" if site.get("boundary") == boundary else "stays"
+                if (
+                    made["id"] in enabled_site_ids(project_dir)
+                    or site.get("boundary") != made["boundary"]
+                ):
+                    out["site"] = (
+                        "moved" if site.get("boundary") == boundary else "stays"
+                    )
                 else:
                     site["boundary"] = boundary
-                    if isinstance(site.get("away"), dict) and site["away"].get("boundary") == made["boundary"]:
+                    if (
+                        isinstance(site.get("away"), dict)
+                        and site["away"].get("boundary") == made["boundary"]
+                    ):
                         site["away"]["boundary"] = [list(v) for v in boundary]
                     o = target([made["origin"]["lng"], made["origin"]["lat"]])
                     site["origin"] = {"lng": o[0], "lat": o[1]}
                     site.pop("context_fetched_at", None)
                     site_service.write_sites(project_dir, doc)
                     # Fetched map context belongs to the old place.
-                    shutil.rmtree(project_dir / "sites" / made["id"], ignore_errors=True)
+                    shutil.rmtree(
+                        project_dir / "sites" / made["id"], ignore_errors=True
+                    )
                     out["site"] = "moved"
             current = anchor.read_anchor(project_dir)
             current.pop("example", None)
-            atomic_write_text(project_dir / anchor.ANCHOR_FILE, json.dumps(current, sort_keys=True))
+            atomic_write_text(
+                project_dir / anchor.ANCHOR_FILE, json.dumps(current, sort_keys=True)
+            )
     return out
