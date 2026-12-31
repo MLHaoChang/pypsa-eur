@@ -174,7 +174,9 @@ def test_failed_starts_come_on_top_of_the_stated_outage_rate(p, shared):
 def test_more_failed_starts_never_make_fewer_hours(shared):
     """GK A2, tests 1, 4 and 7: on the same random numbers."""
     chances = (0.0013, 0.0094, 0.0188, 0.05)
-    hours = [simulate(_four(p, shared=shared), draws=4000, seed=3)[0].mean() for p in chances]
+    hours = [
+        simulate(_four(p, shared=shared), draws=4000, seed=3)[0].mean() for p in chances
+    ]
     assert hours == sorted(hours) and hours[-1] > 1.1 * hours[0]
 
 
@@ -222,7 +224,10 @@ def test_the_energy_lost_in_a_grid_outage(sets, hours, lost):
     known = _site(units, load, 0.0094)
     known = replace(known, starts=replace(known.starts, blocked=(1e-12,) * sets))
     # Two sets out at once are rare: with fewer draws chance alone is more than 5 %.
-    runs = [simulate(known, draws=150_000, seed=x)[1].mean() for x in range(1 if sets == 1 else 20)]
+    runs = [
+        simulate(known, draws=150_000, seed=x)[1].mean()
+        for x in range(1 if sets == 1 else 20)
+    ]
     assert np.mean(runs) / (10.0 * hours) == pytest.approx(lost, rel=0.05)
 
 
@@ -589,3 +594,27 @@ def test_without_sets_nothing_is_said_of_starts():
     site = _site([_set("a")], _evening(365), None)
     got = outage_frequency.interruptions(site, draws=5, seed=1)
     assert outage_frequency.STARTS_NOT_IN_IT not in got["notes"]
+
+
+@pytest.mark.parametrize(
+    "ends, side",
+    [
+        (["fail", "pass"], True),
+        (["miss", "not_confident"], True),
+        (["fail", "inconclusive"], True),
+        (["inconclusive", "pass"], True),
+        (["pass", "pass"], False),
+        (["fail", "fail"], False),
+        ([None, None], False),
+        (["fail"], False),
+        ([], False),
+    ],
+)
+def test_a_case_that_cannot_change_the_verdict_takes_few_draws(ends, side):
+    """A staged site with failed starts took 63 minutes instead of 4: its good end was open, so every other case drew up
+    to the limit."""
+    from services.adequacy import range_certificate as rc
+
+    want = rc.SIDE_DRAWS if side else rc.CASE_DRAWS
+    assert rc.case_limits(500, ends)["limit"] == want
+    assert rc.case_limits(500, ends, side=False)["limit"] == rc.CASE_DRAWS

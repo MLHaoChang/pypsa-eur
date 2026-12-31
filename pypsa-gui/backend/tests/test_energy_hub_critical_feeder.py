@@ -868,15 +868,17 @@ def test_island_microgrid_certifies_the_hospital_feeder(outage, hours, verdict):
 
 @pytest.mark.live_solve
 def test_island_microgrid_is_not_decided_where_its_generators_may_not_start():
-    """E4-40: 2.73 h a year at the assumed chance of a failed start, over 256,000 draws, and 3.33 at the worst one."""
+    """E4-40: failed starts make the bad case worse, and the good case still reaches the goal, 2.1 h a year at the
+    worst chance of a failed start. So the text still says what decides: the feeder's failure data. The allowance for
+    failed starts too rare to draw, taken from 2,000 draws, had kept the good case open."""
     from project_templates.eh_templates import build_eh_microgrid
 
     sec = _run(build_eh_microgrid(), _pack()).sections["certification"]
     pay = sec.payload
     assert pay["verdict"] == "inconclusive", sec.note
     assert pay["lole_ci"][0] < 3.0 * pay["horizon_years"] and pay["lole_ci"][1] is None
-    assert "h/yr without electricity are expected, and the goal is 3 h/yr" in sec.note
-    assert pay["undecided"].endswith("or plan more supply.")
+    assert "It depends on “hospital_feeder”" in pay["assumed_ranges"]["text"]
+    assert pay["worst_starts"]["lole_h_per_year"] > pay["lole_h_per_year"]
 
 
 @pytest.mark.live_solve
@@ -1261,11 +1263,11 @@ def test_the_worst_starts_hold_the_hours_of_the_feeders_too():
 
 @pytest.mark.parametrize(
     "goal, verdict",
-    [(14.7, "fail"), (19.0, "inconclusive"), (21.0, "inconclusive"), (22.0, "pass")],
+    [(14.7, "fail"), (19.5, "inconclusive"), (20.5, "inconclusive"), (24.0, "pass")],
 )
 def test_a_goal_between_the_usual_and_the_worst_starts_is_not_decided(goal, verdict):
-    """Four hours of load each evening on one set: 14.9 h a year, 14.6 of them the feeder's, and 21.4 at the worst
-    chance of a failed start, 6.8 without the feeder. So 19 h was a pass when the feeder was left out there."""
+    """Four hours of load each evening on one set, with repairs of 1 h: each failed start costs an hour. A goal of
+    19.5 h was a pass when the feeder was left out at the worst chance of a failed start."""
     n = _hub_with_one_critical_feeder()
     n.generators["start_failure_rate"] = float("nan")
     n.generators["p_nom"] = [70.0, 1.0]
@@ -1275,9 +1277,11 @@ def test_a_goal_between_the_usual_and_the_worst_starts_is_not_decided(goal, verd
     sec = _run(n, _pack(goal)).sections["certification"]
     pay = sec.payload
     assert pay["critical_pocket_lole_h_per_year"] == pytest.approx(14.6)
-    assert (
-        pay["lole_h_per_year"] < 15.5 and pay["worst_starts"]["lole_h_per_year"] > 19.5
-    )
+    for hours, chance in (
+        (pay["lole_h_per_year"], 0.0094),
+        (pay["worst_starts"]["lole_h_per_year"], 0.0188),
+    ):
+        assert hours == pytest.approx(14.6 + 365 * chance, rel=0.05)
     assert pay["verdict"] == verdict
     if verdict == "inconclusive":
         assert "not with the worst one measured" in sec.note

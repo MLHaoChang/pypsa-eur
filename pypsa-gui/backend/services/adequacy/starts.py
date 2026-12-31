@@ -316,7 +316,9 @@ def made(inputs, seen: dict) -> dict | None:
     model = inputs.starts
     if model is None or "called" not in seen:
         return None
-    often = _by_row(model, seen["called"]) / np.maximum(_by_row(model, seen["there"]), 1e-300)
+    often = _by_row(model, seen["called"]) / np.maximum(
+        _by_row(model, seen["there"]), 1e-300
+    )
     per_year = {
         str(inputs.units[i].name): 8760.0 * float(x)
         for (i, _p), x in zip(model.sets, often)
@@ -409,7 +411,10 @@ class Run:
         self.repair = [repair[float(d)] for d in length]
         again = {
             d: np.array(
-                [transition_probs(0.0, x, step_h=d).p_repair for x in repair_hours(inputs)]
+                [
+                    transition_probs(0.0, x, step_h=d).p_repair
+                    for x in repair_hours(inputs)
+                ]
             )[:, None]
             for d in repair
         }
@@ -504,6 +509,8 @@ class Run:
         out = lost.sum(axis=0)
         self.hit = self.struck & ~now & self.up[h]
         self.own = self.blocked & self.up[h]
+        # What charges a battery is short of these too (``aside``).
+        self.held = away & ~now & self.up[h]
         self.down = ~self.up[h] | (away & ~now)
         self.blocked = self.blocked & (repaired >= self.repair_start[h])
         if self.groups:

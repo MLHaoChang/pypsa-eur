@@ -220,7 +220,9 @@ def test_a_failed_start_of_assumed_data_has_the_shorter_repair_time():
     assert starts.repair_hours(sampled_fleet(n)) == [478.0]
     n.generators.loc["one", ["outage_rate_value", "mttr_hours"]] = float("nan")
     n.generators["outage_rate_basis"] = None
-    n.generators[ar.CLASS_COL] = pd.Series({"one": "diesel_engine"}).reindex(n.generators.index)
+    n.generators[ar.CLASS_COL] = pd.Series({"one": "diesel_engine"}).reindex(
+        n.generators.index
+    )
     ends = ar.CLASSES["diesel_engine"].range
     for end, hours in ((ends.good, ends.good.hours_to_repair), (ends.bad, 37.3)):
         case = sampled_fleet(network_at(n, {("generators", "one"): end}))
@@ -787,8 +789,10 @@ def test_the_line_of_several_units_says_that_failed_starts_are_why():
     assert J.STARTS not in without
 
 
-def test_the_stages_share_the_runs_with_more_failed_starts():
-    """Each stage has the same lines, so the same runs again would only take time."""
+@pytest.mark.parametrize("draws, pairs", [(2_000, 1), (64_000, 2)])
+def test_the_stages_share_the_runs_with_more_failed_starts(draws, pairs):
+    """Each stage has the same lines, so the same runs again would only take time. Many draws hold most kinds of
+    failed starts often enough: the last look asks once more, about the other kinds alone."""
     from services.adequacy import enough_draws as E
 
     fleet = sampled_fleet(_net(load=6.0))
@@ -805,14 +809,16 @@ def test_the_stages_share_the_runs_with_more_failed_starts():
         ends = {k: {**v, "lole_ci": [0.0, end]} for k, v in res["by_period"].items()}
         return {**res, "by_period": ends}
 
-    plan = E.PlanDraws(fleet, 1.0, run=run, limit=E.RARE_RUN_DRAWS)
-    goal = 0.5 * min(plan.starts[0].hours)
+    plan = E.PlanDraws(fleet, 1.0, run=run, limit=draws)
+    # Below the line that so many draws leave.
+    goal = 0.5 * min(plan._starts_line(None, None, draws)[0].hours)
     assert goal > 0.0
     stages = E.StageDraws(plan, goal, [1.0, 1.0])
-    zeros = np.zeros(E.RARE_RUN_DRAWS)
+    zeros = np.zeros(draws)
     stages([zeros, zeros])
     assert [s.verdict for s in stages.stages] == [None, None]
-    assert len(asked) == len(set(asked)) == 2
+    assert len(asked) == 2 * pairs
+    assert len(set(asked)) == 1 + pairs  # each pair once without more failed starts
 
 
 def test_a_loop_judges_its_plans_at_the_worst_values():

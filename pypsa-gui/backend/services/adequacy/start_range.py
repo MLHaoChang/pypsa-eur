@@ -290,9 +290,10 @@ def crude(inputs, few: list[Event], *, store: bool, draws: int, least: float):
 
 
 def line(inputs, before, run, *, areas=(), least, stop_event=None, draws=None):
-    """What the failures that ``before``, a result of ``inputs``, holds too few
-    of may add: a ``RareOutage``, or None when it holds enough of every kind.
-    ``run`` None: without a run, for ``draws`` draws (``crude``)."""
+    """What the failures that ``draws`` draws of ``inputs`` hold too few of may
+    add: a ``RareOutage``, or None when they hold enough of every kind. The run
+    with more of them stands beside ``before``, a result of ``inputs`` whose
+    draws are those meant without ``draws``. ``run`` None: without a run (``crude``)."""
     from services.adequacy.mc import BatchStopped
     from services.adequacy.rare_outages import _stores
 
@@ -307,7 +308,7 @@ def line(inputs, before, run, *, areas=(), least, stop_event=None, draws=None):
     bound = crude(known, few, store=bool(_stores(inputs, areas)), draws=n, least=least)
     if bound is None or run is None or (stop_event is not None and stop_event.is_set()):
         return bound
-    seen, more, by, draws = _enough(known, few, n)
+    seen, more, by, draws = _enough(known, few, int(before["n_samples"]))
     if not seen:
         return bound
     try:

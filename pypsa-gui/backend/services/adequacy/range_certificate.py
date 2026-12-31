@@ -35,8 +35,8 @@ MAX_TURNED = 12
 #: factor of 3 to 10 apart, so what four times the draws would add to the precision decides hardly anything here.
 CASE_DRAWS = 64_000
 
-#: The same for a case that only says which unit decides: the bad case misses the goal and the good one reaches it, so
-#: the verdict is open whatever it finds. A machine that decides shows in few draws, as a goal missed or reached by far;
+#: The same for a case that only says which unit decides: the bad case and the good one don't both reach the goal or both
+#: miss it, so the verdict is open whatever it finds. A machine that decides shows in few draws, as a goal missed or reached by far;
 #: with too few of them the text says less, never something else.
 SIDE_DRAWS = 4_000
 
@@ -120,7 +120,12 @@ def network_at(n, ends: dict[tuple[str, str], ranges.End | None]):
             # What a typed rate would lose: that the asset is a park.
             (ranges.MACHINE_COL, float("nan") if machine_mw is None else machine_mw),
             *(
-                [(REPAIR_COL, repair_of(df.loc[name], end.hours_to_repair, RANGE_SOURCE))]
+                [
+                    (
+                        REPAIR_COL,
+                        repair_of(df.loc[name], end.hours_to_repair, RANGE_SOURCE),
+                    )
+                ]
                 if component == "generators" and not never
                 else []
             ),
@@ -472,7 +477,9 @@ def case_limits(first: int, verdicts: list, side: bool = True) -> dict:
     """``draw_plan``'s ``limit`` and ``miss_limit`` for the next case, after those with ``verdicts``: the bad ends', the
     good ends', then the cases that say which unit decides. ``first``: the draws of a first look. ``side``: False for a
     case whose hours are shown."""
-    settled = "pass" in verdicts[:2] and {"fail", "miss"} & set(verdicts[:2])
+    ends = verdicts[:2]
+    decided = len(set(ends)) == 1 and ends[0] in ("pass", "fail", "miss")
+    settled = len(ends) == 2 and None not in ends and not decided
     return {
         "limit": max(SIDE_DRAWS if side and settled else CASE_DRAWS, first),
         "miss_limit": max(MISS_DRAWS, first),
