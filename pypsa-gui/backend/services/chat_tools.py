@@ -273,9 +273,15 @@ def get_component_schema(component_class: str, *, query: str = '', offset: int =
     if component_class not in _COMPONENT_CREATE_SCHEMAS:
         raise HTTPException(400, 'Unknown component_class.')
     network = PyPSAService.get_network()
+    extra = None
+    if component_class == 'StorageUnit':
+        # The fields' defaults are the class's, which a new battery does not get.
+        from services.asset_schema.new_unit_defaults import payload
+        extra = {'battery': payload(component_class)['battery'] | {
+            'note': 'A unit with no carrier or one of these is a battery: left out, it gets these values.'}}
     return schema_page(component_class, _get_schema(_COMPONENT_CREATE_SCHEMAS[component_class]),
                        network.components[component_class].defaults, fields_for(component_class),
-                       query=query, offset=offset, limit=limit)
+                       query=query, offset=offset, limit=limit, extra=extra)
 
 
 def list_components(

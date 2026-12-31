@@ -4140,7 +4140,8 @@ TOOLS: list[dict[str, Any]] = [
         "with its good and bad case and their sources; 'new_unit_defaults': per component class, what a new "
         "unit gets when nothing is entered (defaults: what you and any request get; form and ways: the "
         "starting values of the creation form's items, the quick add and the connect dialogs where they "
-        "differ). asset_schema and attribute_catalog need component. "
+        "differ; for StorageUnit, battery: the carriers that make a unit a battery and what it gets instead of "
+        "defaults). asset_schema and attribute_catalog need component. "
         "Safety: read.",
         {"view": {"type": "string", "enum": ["asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges",
                                              "new_unit_defaults"]},
