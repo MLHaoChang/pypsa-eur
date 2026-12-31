@@ -412,6 +412,8 @@ def select_joint(
             state.lib_by_id,
             state.periods,
             ever_built(state.installed),
+            criteria,
+            cables,
             *state.horizon,
         )
         mine = ranked_annual(inv)
