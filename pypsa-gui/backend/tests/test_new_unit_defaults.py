@@ -648,42 +648,6 @@ def test_export_and_read_back_changes_no_storage_unit(client, kind, with_app_val
     assert _storage_rows(client) == before
 
 
-# -- the initial charge reads in % of the capacity (fields.charge_units) -------------------------------------------
-
-
-def _charge_unit(client, name: str) -> dict | None:
-    r = client.get(f"/api/network/asset_schema/StorageUnit/units/{name}")
-    assert r.status_code == 200, r.text
-    return r.json()["costs"].get("state_of_charge_initial")
-
-
-def test_the_initial_charge_reads_in_percent_of_a_fixed_capacity_and_in_energy_otherwise(
-    client,
-):
-    _read_xlsx(
-        client,
-        _workbook(
-            ["fixed", "B1", "battery", 10.0, 4.0, 0.9, 0.9, False, 10.0, False],
-            ["sized", "B1", "battery", 10.0, 4.0, 0.9, 0.9, False, 10.0, True],
-            ["empty", "B1", "battery", 10.0, 0.0, 0.9, 0.9, False, 0.0, False],
-            head=[*STORAGE_HEAD, "p_nom_extendable"],
-        ),
-    )
-    got = _charge_unit(client, "fixed")
-    assert got["unit"] == "% of capacity"
-    # 10 MWh of 10 MW × 4 h reads 25 %.
-    assert got["scale"] * 10.0 == pytest.approx(25.0)
-    assert "100 % is 40 MWh" in got["note"]
-    # A unit the optimiser sizes, and a unit of no capacity, keep the energy unit: there is no capacity to refer to.
-    assert _charge_unit(client, "sized") is None
-    assert _charge_unit(client, "empty") is None
-    # A unit that does not exist yet (the creation form asks by bus) keeps the energy unit too.
-    r = client.get(
-        "/api/network/asset_schema/StorageUnit/units/new", params={"bus": "B1"}
-    )
-    assert r.status_code == 200 and "state_of_charge_initial" not in r.json()["costs"]
-
-
 # -- what an independent review of the file fill found ---------------------------------------------------------------
 
 

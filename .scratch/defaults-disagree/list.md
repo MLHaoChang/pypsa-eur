@@ -100,9 +100,9 @@ A new battery, with nothing entered:
   leaves a column out when every unit holds the engine's default; the import report says for how many units and how
   to get the app's values. The report lists every filled cell.
 - A saved project, a template and an edit of an existing unit are not touched.
-- The initial charge of an existing unit of fixed size reads in % of its capacity (power times duration); the column
-  still holds MWh. A unit the optimiser sizes, a unit of no capacity and the creation form keep MWh. The field shows
-  only while cyclic is off, as before.
+- The initial charge still reads in MWh. Reading it in % of the capacity is task 89 part 3 (order
+  `89-part-3-initial-charge-in-percent.md` on `claude/merge-batches-list`; a first version is on the branch
+  `claude/initial-charge-in-percent`), to be built with the unit's card in the new design.
 
 Still open, not changed:
 

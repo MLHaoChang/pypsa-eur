@@ -164,14 +164,14 @@ export const assetSchemaApi = {
   /** The same overrides for an asset not yet created, from the bus it will attach to. */
   unitsForBus: (component: string, bus: string) =>
     client.get<{ component: string; bus: string; units: Record<string, string>;
-      costs?: Record<string, { unit: string; scale: number; note?: string }> }>(
+      costs?: Record<string, { unit: string; scale: number }> }>(
       `/network/asset_schema/${component}/units/new`, { params: { bus } }).then(r => r.data),
 
   /** Size-field units that follow the asset's bus (t/h, t on a tonne bus); empty on an energy bus. */
   units: (component: string, name: string) =>
     client.get<{ component: string; name: string; units: Record<string, string>;
       /** Cost-field unit and scale on a tonne bus (EUR/t, scale 1); empty on an energy bus. */
-      costs?: Record<string, { unit: string; scale: number; note?: string }>
+      costs?: Record<string, { unit: string; scale: number }>
       /** A Load only: what counts for it while its power factor is empty; or why it never counts. */
       reactive?: LoadReactiveBasis | LoadPfUnused | null }>(
       `/network/asset_schema/${component}/units/${encodeURIComponent(name)}`).then(r => r.data),

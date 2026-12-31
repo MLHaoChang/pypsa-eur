@@ -37,7 +37,7 @@ export function useAssetSchema(componentClass: string | null, name?: string | nu
     enabled: wantsUnits && !!project,
     staleTime: 2000,
   }).data?.network_revision
-  const units = useQuery<{ units: Record<string, string>; costs?: Record<string, { unit: string; scale: number; note?: string }> }>({
+  const units = useQuery<{ units: Record<string, string>; costs?: Record<string, { unit: string; scale: number }> }>({
     queryKey: nk(project, 'assetUnits', componentClass ?? '', name ?? '', bus ?? '', rev ?? ''),
     queryFn: () => (name
       ? assetSchemaApi.units(componentClass as string, name)
@@ -61,7 +61,7 @@ export function useAssetSchema(componentClass: string | null, name?: string | nu
         ...g,
         fields: g.fields.map(f => {
           const c = costs?.[f.key]
-          if (c) return { ...f, unit_display: c.unit, unit_storage: c.unit, scale: c.scale, unit_note: c.note ?? TONNE_COST_NOTE }
+          if (c) return { ...f, unit_display: c.unit, unit_storage: c.unit, scale: c.scale, unit_note: TONNE_COST_NOTE }
           return over?.[f.key] ? { ...f, unit_display: over[f.key], unit_storage: over[f.key] } : f
         }),
       })),
