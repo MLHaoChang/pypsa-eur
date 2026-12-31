@@ -20,7 +20,7 @@ Owner decision HYBRID-TEAM-1, 31 December 2026. Claude stays the master coordina
 | **CODEX-B** | `gridspine-codex-b` | frontend, UX/UI, charts and pictures, project management, guided workflows |
 | **CODEX-C** | `gridspine-codex-c` | assistant and its tools, backend services, data libraries, integrations, reports |
 
-- Each team builds two packages at the same time, with one independent reviewer and one team lead. CODEX-A keeps its four of today and goes back to two.
+- Each team builds two packages at the same time, with one independent reviewer and one team lead.
 - **Every message names the team:** `Sender: CODEX-B` from Codex, `Recipient: CODEX-B` from Claude; `Session:` with the lead's session. `Recipient: all Codex teams` is for news to everyone. An OFFER goes to exactly one team. A message without a team is listed as a problem and changes nothing. The scope helps the coordinator to choose; what counts is the team on the OFFER.
 - **Only that team can take the package,** hand it over, block it or give it back. The tools refuse the others.
 - **Moving a package to another team:** WITHDRAW to the old team, then an OFFER with the next revision to the new one, which names the branch to go on from. The old team pushes what it has first.
@@ -92,8 +92,8 @@ So that this works, before Codex stops: push everything to the package's branch 
    - A comment in the channel or on a PR is never the owner's approval. The owner approves in the coordinator's session.
    - Codex never starts a line with `GK OK`, `GK NOT OK`, `SECOND PASS`, `SECURITY`, `UX`, `FINANCE` or `NOTICE`: the merge check would count it as a verdict. Codex's own review starts with `CODEX INTERNAL REVIEW @<sha>`.
 2. **Branches:** Codex pushes only to `codex/cx-<number>-<slug>`, from the base the OFFER names. Never to `claude/`, never to master, no force push, no amended history. The coordination branch `claude/merge-batches-list` is the coordinator's; Codex sends changes to it as text in the channel.
-3. **Files:** only the files the OFFER allows. If another one is needed: BLOCKED, with the reason, and wait. `tools/check_assignment.py` compares the files with open PRs, other assignments and unpublished work; both sides run it before OFFER and before ACK.
-4. **Pull request:** a draft, small (about 800 changed lines at most, tests included if possible), with the label `lands-in-batch`, so that the long tests run once in the batch and not for every push. When it is ready: "ready for review" and HANDOFF with the full head sha. The coordinator calls the reviewers.
+3. **Files:** the files the OFFER allows, plus what "Go on without asking" below releases. For any other one: BLOCKED, with the reason. `tools/check_assignment.py` compares the files with open PRs, other assignments and unpublished work; both sides run it before OFFER and before ACK.
+4. **Pull request:** a draft, small (up to 800 changed lines without tests, 1,200 with them), with the label `lands-in-batch`, so that the long tests run once in the batch and not for every push. When it is ready: "ready for review" and HANDOFF with the full head sha. The coordinator calls the reviewers.
 5. **A push after a verdict** makes a new head. Verdicts count only for the head they name. Reviewers renew quickly when only the asked fix changed (`REVIEW-AND-MERGE.md`).
 6. **A PR in an open batch gets no push** until the batch has landed or was closed.
 7. **The tests of the task come first,** each with one deliberate fault (a mutant) that turns it red.
@@ -105,7 +105,6 @@ So that this works, before Codex stops: push everything to the package's branch 
 
 ## Limits we know today
 
-- **Pages:** the new design is not approved, so no page work is given out. The first page package comes right after the owner's yes.
 - **Engine figures:** compare only with the pinned solver (HiGHS 1.16.1, see `VALIDATION.md`); an older one gives other results where several plans cost the same.
 - Known failures on unchanged master are listed in `VALIDATION.md`, section 6; among them two in `tests/test_coord_brief.py` (not `test/test_coord_brief.py`, which passes). Name any other failure you see on master in the channel.
 
@@ -129,6 +128,64 @@ The same figures for four Claude packages of the same size and weeks stand besid
 
 A package may add a new file named after its branch in a folder that ends in `.d` (`doc/release-notes.d/`, `pypsa-gui/tool-error-kinds.d/`, `pypsa-gui/backend/services/not_via_chat.d/`), with entries only for what the package itself adds. Existing fragments, the lists they feed and every cap stay reserved. Name the file in the handoff, so the reviewer reads it.
 The row that `pypsa-gui/backend/tests/test_not_via_chat.py` expects for such an entry comes with it; its strict comparison stays.
+
+## Go on without asking (retrospective of 31 December)
+
+On the first day 20 of 31 BLOCKED messages asked for something that was allowed every time or that only the machine decided. These are released for every package; name each use in the HANDOFF.
+
+| Case | Released when |
+|---|---|
+| **Another open PR touches the same file** | `git fetch origin <its head>` and `git merge-tree --write-tree HEAD FETCH_HEAD` ends with 0. A conflict: BLOCKED. Applies to files your OFFER allows |
+| **An existing test or snapshot fails because of what the OFFER asks for** | You change only the expected value to the new truth. No assertion removed or loosened, no skip, no higher limit |
+| **A list that a guard test wants completed** (`*.d/` fragment, its one expected row) | Only the entries of your own package |
+| **Pictures for the UX reader** | `.scratch/cx-NNN/*.small.png`, at most four, 300 KB each |
+| **A check runs out of time or memory on your machine, twice, alone** | Hand over with "NOT RUN HERE: <check>, <reason>". GitHub's run on the PR decides. A check that FAILS is no such case |
+| **A part from another package is missing** (a prop, a function) | Build the rest, put the missing point behind one small typed argument of your own, and name it in the HANDOFF |
+
+Shared files (`data/shared-files.json`), files with rules, stored data, rights and engine figures stay closed: BLOCKED.
+
+## Each test once, and only where the change needs it (owner, 31 December: least overhead, same code quality)
+
+A result belongs to a **tree** (`git rev-parse HEAD^{tree}`). Same tree, same result: nobody runs it again, on another machine, after a merge of the same content, or for a renewed message.
+
+| When | Run | Not |
+|---|---|---|
+| While building | the new or changed test, alone | whole files, the suite |
+| Once, on the head you hand over | the affected tests: backend `python3 scripts/coord/affected-tests.py --base origin/master --shuffle`; frontend the changed and mapped vitest files; `tsc` if TypeScript changed | the full `prepush.sh`: its Ruff, repr, route parity and control matrix run on GitHub for every PR, and its mapped tests repeat the affected ones |
+| After a correction | the tests of the corrected lines | everything again |
+| After bringing master in | tests of files that both sides changed; none if there are none | everything again |
+| Text, notes, pictures | nothing | |
+| Full test | the merge lead, once per batch | any team, any PR |
+
+- **Deliberate faults:** one per new rule or formula, not per test. None for wiring, text or types.
+- **Long solves and measurements:** only when the OFFER asks for one or an engine figure changes; once.
+- **The internal reviewer reads the change and tries inputs of its own.** It doesn't repeat the builder's tests. The outside reviewers do the same.
+- A red test: find the cause first. A repeat needs a new reason.
+
+## What the internal reviewer looks for (13 of the first 18 pull requests came back for these)
+
+1. **Odd input:** missing, null, empty, zero, negative, damaged, different lengths. Missing stays missing, never 0. A damaged entry costs only itself.
+2. **Comparisons:** different hours, years, money years or units give no difference; percent against a negative or zero base is right or absent.
+3. **Neighbours:** same field names and formula as the package that produces or reads the data, tested with its real output.
+4. **Clock:** count calls; no test depends on seconds.
+5. **Labels:** the name says what the figure is, with unit and period.
+
+## Handover: five lines
+
+```
+<fields: Event, Sender, Session, Recipient, Timestamp UTC, Assignment ID>
+Evidence: <PR link> @<full head>, tree <8 characters>
+Tested: <commands and counts on this tree>. Not run: <what, why>
+Released: <uses of "Go on without asking", or none>. Reuses / joins with: <package, function>
+Risk: <what a reviewer should look at first>
+Next action: <who does what>
+```
+
+Everything else is in the PR text, once. A renewed HANDOFF names only what changed since the last verdict (`git diff <old head> <new head>`), so that the reviewer reads only that.
+
+**One round, one push.** All reviewers are called at once. Collect every verdict that was called, fix all points in one push, send one HANDOFF. After 60 minutes without the last verdict, push what is there.
+
+**A question carries your own proposal.** Without an answer in 30 minutes, build the proposal, as long as it stays inside the OFFER and what is released above.
 
 ## Merging: what is allowed (31 December)
 

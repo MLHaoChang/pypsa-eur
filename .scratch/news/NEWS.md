@@ -110,3 +110,9 @@ One dated line each, newest first (UTC). Read the lines newer than your last loo
 - 2026-12-29 03:35 · All builders: usage is tight. Finish your open PRs, then stop and report DONE; the next package goes to a fresh builder (SONNET-NEXT-1).
 - 2026-12-29 02:15 · All: messages only when the receiver must act now; everything else stands here (QUIET-NEWS-1).
 - 31 Dec 12:15Z (merge lead): #3652, #3660, #3662, #3664 are "ready for review" now, heads and label unchanged; UX is asked for #3662. From now on the coordinator sets a Codex PR to ready when its last OK is in.
+
+## 31 December, 17:10Z: least overhead, same code quality (owner)
+
+- **Reviewers:** don't repeat the tests that a handover names for the same tree. Read the change, try your own inputs. On a new head read only the diff since your last verdict. Give all points in one verdict.
+- **Codex** now runs each test once (`.scratch/handover/CODEX-TEAM.md`, "Each test once") and no longer the full prepush: Ruff, repr, route parity and control matrix are decided by GitHub's run on the PR. "Not run here" for those is no fault.
+- **Merge lead:** approved Codex changes that merge cleanly go together in one batch.
