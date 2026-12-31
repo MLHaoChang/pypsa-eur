@@ -58,3 +58,14 @@ Charger price holds a share of the grid connection: a template must not add that
 - LIBRARY-FALLBACK-1: a region's own value where one exists; otherwise a worldwide one, and the page says which region a value comes from.
 - Gas and power prices for the US: us-table.md (default = the agency's baseline, low = high oil and gas supply, high = low oil and gas supply). "Power as paid" already contains grid charges; "wholesale plus grid charge" is the other way to enter the same cost. Never both.
 - Euro values hold 1.13 USD per EUR for all years: fine for money of 2025, not for nominal euros.
+
+## Values by region: the full table (31 December 2026, master 01dbd662)
+
+`matrix.tsv` has one row per item and field (730): today, Europe, US, world, source of each, what a US site uses (`use_for_us`) and whether the row was checked. A cell that says it is held privately has a figure the coordinator keeps; ask, never guess it.
+
+- Own US value 186 rows, European value as stand-in 425 (100 converted to USD), worldwide stand-in 22, nothing 97. LIBRARY-FALLBACK-1: the page names the region of every value.
+- US defaults after the check (USD, without import duty): battery 4 h bought in 2027 300 per kWh (245 to 450, unsure); solar 5 to 20 MW 2,190 per kW AC, large plants 1,610; wind 2,096 per kW, from 50 MW.
+- Import duties are a line of their own: solar cells and modules 15 % (Proclamation 11052, from 4 December 2026), Chinese batteries 25 % (notice of 2024; whether it still holds on 31 December 2026 was not read).
+- The state cost factor applies to installation and civil work only.
+- No source found: UPS price, electric chiller, connection cost of a large load. In Europe also missing: station housing, neutral point equipment, land, connection fee.
+- Known limits: template values were compared by code difference, not template by template; the 100 converted rows start from today's library value, so convert again after the European value changes.
