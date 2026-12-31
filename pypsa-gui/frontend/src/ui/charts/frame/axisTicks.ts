@@ -6,14 +6,15 @@ export function axisTicks(min: number, max: number, count: number): number[] {
   if (!Number.isFinite(min) || !Number.isFinite(max) || min > max) return []
   if (min === max) return [min || 0]
 
+  const endpoints = min < 0 && max > 0 ? [min, 0, max] : [min, max]
   const intervals = Number.isFinite(count) ? Math.min(999, Math.max(1, Math.trunc(count) - 1)) : 4
   const span = max - min
   const target = Number.isFinite(span) ? span / intervals : max / intervals - min / intervals
-  if (!(target > 0) || !Number.isFinite(target)) return [min, max]
+  if (!(target > 0) || !Number.isFinite(target)) return endpoints
 
   const exponent = Math.floor(Math.log10(target))
   const step = [1, 2, 2.5, 5, 10].map(n => Number(`${n}e${exponent}`)).find(n => n >= target)
-  if (!step || !Number.isFinite(step)) return [min, max]
+  if (!step || !Number.isFinite(step)) return endpoints
 
   const start = Math.floor(min / step)
   const end = Math.ceil(max / step)

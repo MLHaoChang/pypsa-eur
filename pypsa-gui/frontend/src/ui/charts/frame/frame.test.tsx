@@ -24,6 +24,13 @@ describe('axis ticks', () => {
     expect(axisTicks(-0.45, 0.45, 5)).toEqual([-0.5, -0.25, 0, 0.25, 0.5])
   })
 
+  it('keeps zero when no finite round step fits the range', () => {
+    expect(axisTicks(-Number.MIN_VALUE, 2 * Number.MIN_VALUE, 10))
+      .toEqual([-Number.MIN_VALUE, 0, 2 * Number.MIN_VALUE])
+    expect(axisTicks(-Number.MAX_VALUE, Number.MAX_VALUE, 2))
+      .toEqual([-Number.MAX_VALUE, 0, Number.MAX_VALUE])
+  })
+
   it('handles equal endpoints, rejects nonfinite endpoints and covers extreme finite domains', () => {
     expect(axisTicks(7, 7, 5)).toContain(7)
     expect(axisTicks(0, 0, 5)).toContain(0)
