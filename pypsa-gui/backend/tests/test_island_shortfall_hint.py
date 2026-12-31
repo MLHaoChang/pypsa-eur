@@ -78,7 +78,7 @@ def test_one_mw_over_the_reach_fails_and_says_how_far_the_battery_reaches():
     (sh,) = out["shortfalls"]
     assert sh["sentence"] == (
         "the largest load step is 15.00 MW, but the units that can form the island can pick up at most 14.00 MW at "
-        "once: grid-forming batteries 14.00 MW (from full charging to full output), running gensets 0.00 MW. 1.00 MW is "
+        "once: grid-forming batteries 14.00 MW (from full charging to full output), running generators 0.00 MW. 1.00 MW is "
         "missing.")
 
 
@@ -110,7 +110,7 @@ def test_the_log_line_comes_from_the_helper():
     text = " ".join(log.get() for _ in range(log.qsize()))
     assert ("[INFEASIBLE]   • Island-e2-up: the largest load step is 10.00 MW, but the units that can "
             "form the island pick up only 7.00 MW at once while the batteries are idle: grid-forming batteries 7.00 MW, "
-            "running gensets 0.00 MW. The plan works only in hours when the batteries charge at 3.00 MW or more in "
+            "running generators 0.00 MW. The plan works only in hours when the batteries charge at 3.00 MW or more in "
             "total. Raise the “Largest size” of a grid-forming battery, "
             "or commit or add a generator.") in text
 
@@ -141,3 +141,15 @@ def test_without_island_facts_the_reason_is_unchanged_byte_for_byte():
     S._stage_ens_solve(st)
     assert st.failed_reason == ("ens_solve warning:infeasible — the pack's ENS target cannot be met "
                                 "by this network under the pack overlay")
+
+
+def test_an_idle_battery_short_of_droop_is_told_that_its_power_would_do():
+    """Charging, the battery holds the step; idle, its 10 MW are enough, but not what it gives within the band."""
+    event = {"row": "Island-e2-up", "step_mw": 8.0, "gfm_mw": 9.0, "gfm_idle_mw": 5.0, "genset_mw": 0.0,
+             "band_hz": 1.0, "power_mw": {"most": 20.0, "idle": 10.0}}
+    assert isl.island_shortfalls({"events": [event]}) == []
+    (short,) = isl.island_shortfalls({"events": [event]}, idle=True)
+    assert short["idle"] and short["band_hz"] == 1.0
+    text = isl.shortfall_line(short)
+    assert "and the batteries are idle: grid-forming batteries 5.00 MW, running generators 0.00 MW" in text
+    assert "Their rating would do; their droop is too large." in text and "Lower the “Frequency droop”" in text

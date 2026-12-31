@@ -1061,7 +1061,7 @@ def test_the_dispatch_of_a_set_keeps_the_projects_rule_for_running_without_the_g
 
 @pytest.mark.parametrize(
     "template,k,why",
-    [("eh_datacenter", 3, "inertia"), ("eh_microgrid", 0, "No way to run these units serves every load")],
+    [("eh_datacenter", 3, "inertia"), ("eh_microgrid", 0, "No way to run these units serves every load and keeps the reserve for running without the grid. Add a generator or a battery")],
 )  # fmt: skip
 def test_a_set_that_cannot_keep_the_rule_still_serves_its_load_and_says_why(tmp_path, template, k, why):  # fmt: skip
     n, own, folder = _rule_site(tmp_path, k, template)
@@ -1155,6 +1155,7 @@ def _short(row: str, much: str) -> str:
     (_short("Island-ups-bridge-ups_battery-2030", "2"), "(2 MWh short)"),
     (_short("Island-energy", "1.2345e+04"), "(12,300 MWh short)"),
     (_short("Island-energy", "1.2345e+06"), "(1,230,000 MWh short)"),
+    (_short("Island-n1-settled-bess-2030", "2"), "the others cannot bring the frequency back within its limits (2 MW short). Add a battery"),
     (_short("Island-something-new-2030", "2"), "do not meet a limit for running without the grid"),
     ("island_config.json is not a valid island config: units: gfm", "Fix them in the Island block of Grid study (Expert)"),
     ("island constraints need evenly spaced snapshots; found steps of [1, 2] h", "Change the Snapshot window in Model Horizon"),

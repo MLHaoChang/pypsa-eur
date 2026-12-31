@@ -40,7 +40,7 @@ PART_WORDS = {
     "project": "project inputs",
     "island": "island settings",
     "campus": "grid study inputs",
-    "rules": "frequency check rules",
+    "rules": "frequency rules",
 }
 #: The unit fields `campus_island_cuts.refresh_ratings` writes.
 REFRESHED = ("p_mw", "s_mva", "e_mwh")

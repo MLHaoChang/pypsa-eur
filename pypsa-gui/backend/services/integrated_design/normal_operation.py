@@ -210,6 +210,7 @@ _LIMITS = (
     ("battery ", 1, "MWh", "The energy stored in a battery at the start leaves too little reserve", "Change its energy at the start, or add a battery"),
     ("Island-n1-up", 1, "MW", "When one unit fails, the others have too little power in reserve", _ANOTHER),
     ("Island-n1-down", 1, "MW", "When one unit fails, the others cannot reduce their power enough", "Add a battery"),
+    ("Island-n1-settled", 1, "MW", "When one unit fails, the others cannot bring the frequency back within its limits", "Add a battery"),
     ("Island-e2-up", 1, "MW", "When the largest load is switched on, too little power is in reserve", _ANOTHER),
     ("Island-e5-up", 1, "MW", "When the solar output is lost, too little power is in reserve", _ANOTHER),
     ("Island-headroom-up", 1, "MW", "When the grid is lost, too little power is in reserve", _ANOTHER),
@@ -249,7 +250,7 @@ def plain_reason(told: str) -> str:
 def _not_kept(found: Normal) -> tuple[str, bool]:
     """Why the dispatch with the rule gave no answer, and whether that shows that these units cannot keep it."""
     if found.state == C.NOT_SERVED:
-        return "No way to run these units serves every load and keeps the reserve for running without the grid", True  # fmt: skip
+        return f"No way to run these units serves every load and keeps the reserve for running without the grid. {_ANOTHER}", True  # fmt: skip
     if not found.ended.startswith(_REFUSED):
         return "The optimisation that keeps a reserve for running without the grid ended without an answer", False  # fmt: skip
     told = found.ended.removeprefix(_REFUSED)

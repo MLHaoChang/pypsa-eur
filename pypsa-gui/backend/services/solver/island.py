@@ -512,7 +512,7 @@ def shortfall_sentence(sh: dict) -> str:
     """One short row in words, exactly as the infeasibility diagnostics print it after the row name."""
     step = f"the largest load step is {_mw_words(sh['step_mw'])}, but the units that can form the island "
     batteries = f"grid-forming batteries {_mw_words(sh['gfm_mw'])}"
-    gensets = f"running gensets {_mw_words(sh['genset_mw'])}"
+    gensets = f"running generators {_mw_words(sh['genset_mw'])}"
     if "band_hz" in sh:
         within = f"while the frequency stays within {sh['band_hz']:g} Hz of its nominal value"
         if sh.get("idle"):
@@ -1528,7 +1528,7 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
         facts["two_values"] = list(two)
         emit("the island settings and the campus file state different values, or only one of them states a value, for "
              + ", ".join(STEADY_LIMITS[name] for name in two)
-             + " in the steady island: the frequency check judges neither, so the plan does not keep to it")
+             + " in the steady island: the frequency check judges neither, so the plan does not keep to it. Enter the same value in both.")
 
     # The unit the N+k test takes out of each genset: its sidecar unit_mw
     # (a fleet modelled as one asset), else a fixed unit's own rating. An

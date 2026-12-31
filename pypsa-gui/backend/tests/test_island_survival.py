@@ -301,7 +301,7 @@ def test_an_event_row_short_of_its_step_fails_with_the_shortfall_in_words(
     out = S.survival(solved["eh_microgrid"], _island("eh_microgrid"), solve=solve)
     sentence = (
         "the largest load step is 7.50 MW, but the units that can form the island can pick up at most 3.50 MW at "
-        "once: grid-forming batteries 2.00 MW (from full charging to full output), running gensets 1.50 MW. 4.00 MW "
+        "once: grid-forming batteries 2.00 MW (from full charging to full output), running generators 1.50 MW. 4.00 MW "
         "is missing."
     )
     assert out["state"] == S.FAILS and out["shortfalls"] == [

@@ -415,6 +415,48 @@ def test_only_the_units_of_a_genset_that_run_take_a_surplus(unit_mw, outcome):
     assert _outcome(n, island, event_rows=False) == outcome
 
 
+def test_a_genset_whose_size_is_open_counts_with_what_it_gives():
+    """Its rating is only known after the solve, so the surplus counts on the 2 MW that run, not on 10."""
+    n = _site(pv=0.0, load=1.0, charge=0.0, gensets=[("g", 10.0)])
+    n.generators.loc["g", ["p_nom_extendable", "p_nom_min", "p_nom_max"]] = [
+        True,
+        10.0,
+        10.0,
+    ]
+    n.add("Generator", "wind", bus="site", p_nom=5.5, p_min_pu=1.0)
+    n.add("Link", "exp", bus0="site", bus1="grid", p_nom=1000.0, efficiency=1.0)
+    n.links.at["exp", "eh_role"] = "grid_export"
+    n.held["g"] = 2.0
+    genset = _genset(
+        droop_pct=_a(8.0), p_min_pu=_a(0.1), spinning=True, unit_mw=_a(10.0)
+    )
+    island = _settings(_former(4.0), gensets={"g": genset})
+    assert _outcome(n, island, event_rows=False) == "infeasible"
+
+
+def test_a_genset_that_burns_fuel_from_a_bus_is_rated_by_what_it_delivers():
+    n = _hub()
+    n.add("Bus", "fuel")
+    n.add("Link", "g", bus0="fuel", bus1="site", p_nom=25.0, efficiency=0.4)
+    assert isl._online_max(n, "g") == pytest.approx(10.0)
+    n.links.loc["g", ["p_nom_extendable", "p_nom_max"]] = [True, 50.0]
+    assert isl._online_max(n, "g") == pytest.approx(20.0)
+
+
+@pytest.mark.parametrize("gensets", [(), (("g", 4.0),)], ids=["none", "genset"])
+def test_the_loss_of_a_charging_battery_has_the_rows_of_its_units(gensets):
+    """What gensets give up holds once the frequency has settled; at the instant only the batteries' room counts."""
+    island = _settings(
+        more={"other": FORMER},
+        gensets={name: _genset(p_min_pu=_a(0.3), spinning=True) for name, _ in gensets},
+    )
+    n = _solve(_site(load=6.0, gensets=gensets, more=[("other", 10.0, 0.0)]), island)
+    rows = [x for x in n.model.constraints if x.startswith("Island-n1-")]
+    for lost in ("bess", "other"):
+        assert f"Island-n1-down-{lost}" in rows
+        assert (f"Island-n1-settled-{lost}" in rows) is bool(gensets)
+
+
 # ── against the frequency check ─────────────────────────────────────────────
 
 
@@ -459,6 +501,15 @@ def test_a_site_that_bridges_with_its_ups_only_has_none():
         if x.startswith(("Island-settled", "Island-droop"))
     ]
     assert "settled_rule" not in n._island_facts
+
+
+def test_a_limit_with_two_values_is_named_only_where_the_rows_read_it():
+    island = _seamless(
+        _units(gensets={"g": _genset()}), scenarios=("ups_bridged",), blocks=[1.0]
+    )
+    two = {**island, "two_values": {"qss_band_hz": [1.0, 2.0]}}
+    n = _solve(_hub(load=5.0, gensets=[("g", 10.0)]), two)
+    assert "two_values" not in n._island_facts
 
 
 # ── what it says ────────────────────────────────────────────────────────────
@@ -508,6 +559,7 @@ def test_the_limits_that_bind_name_the_droop_and_never_the_helper_row(
     rows = {r["row"] for r in binding_rows(n)}
     assert "Island-e5-up" in rows and ("Island-droop-up-bess" in rows) is by_droop
     assert not [r for r in rows if r.startswith("Island-settled")]
+    assert all(r.startswith("Island-") for r in rows)
 
 
 def test_a_plan_short_of_droop_is_not_told_to_buy_power():

@@ -510,7 +510,7 @@ def test_cuts_without_a_full_record_are_of_unknown_origin(found):
                 "not_applied": 0,
             },
             "This design was solved with 3 frequency cuts found for an earlier version of this project. Changed since then: "
-            "project inputs, island settings and frequency check rules. The design may be larger than needed. "
+            "project inputs, island settings and frequency rules. The design may be larger than needed. "
             + co.SEARCH,
         ),
     ],
