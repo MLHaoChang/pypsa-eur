@@ -49,3 +49,7 @@ E4-23; issues 37 02 04 30 34 49 47 51
 - N19: Result names what the study left out or refused: a load that nothing connects, a supply behind a shut connection, loads apart ("not decided")
 - N22: Rare outages: "several units at once" in the list, and the range where few years were short
 - N23: Result says when the storage level does not settle or a repair time is too long for the simulation, and names the unit
+
+## Small fault to take along (from Shapes 04, 31 December 2026)
+
+- [ ] `services/adequacy/activity.period_capacities` lists no Store built in vintages: it renames `e_nom_opt` to `p_nom_opt`, and `vintage_breakdown` then looks for `e_nom_opt`. No figure is wrong today: its four callers on master 01dbd662 (`harness/outcomes.py`, `routers/io.py`, `study_chain/load_record.py`, `rbd.py`) ask for no Stores. Leave a Store's column names as they are. Test: a Store of 10 MWh with a vintage of 20 MWh from 2030 reads 10 and 30.
