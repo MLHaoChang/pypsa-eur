@@ -359,7 +359,10 @@ def test_semicolon_readings_refuse_the_first_ambiguous_dot_in_file_order():
     data = pd.DataFrame({"Office [MW]": "980", "Plant [MW]": "1,25"}, index=idx)
     data.iloc[0, 1] = "1.250"
     data.iloc[1, 0] = "1.125"
-    with pytest.raises(UploadFormatError, match=r"row 1.*Plant.*1\.250"):
+    with pytest.raises(
+        UploadFormatError,
+        match=r"row 1, column Plant[^:]*: 1\.250 can be a decimal",
+    ):
         read_load_upload(data.to_csv(sep=";").encode(), "readings.csv", unit=None)
 
 
