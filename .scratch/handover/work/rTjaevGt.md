@@ -1,9 +1,9 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 31 December 2026, 12:10Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 31 December 2026, 12:15Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
-Master 20b89ef8 = batch 85 (#3599). Its own test run: 52920844648.
+Master 11a35113 = batch 87 (#3646). Its own test run: 52960560654; the Integration job there is the first proof of #3609.
 
 ## Open: batch 88, #3676 @8b2c2d61 (branch -171)
 
@@ -17,17 +17,20 @@ On batch 88's exact head: #3600 @a42376cb, which holds #3656 @82082a04 (owner's 
 - Batch 90: #3224 @d82df889, #3256 @c40c06d6, #3606 @b89ff885, #3604 @15189871; all approved. Needs reviewer lines for removed lines of #3256.
 - Batch 91: #3602 @27a86443, #3619 @d5bc0c74, #3607 @abb8749a, #3608 @624492bf, #3613 @9af8bb10, #3637 @e13131d0, #3630 @8be44e44 (gate files; owner's yes for this head); all approved.
 - Batch 92: #3622 @4851ff3a, #3625 @5f6ee48e, #3631 @17174956 (Security line), #3638 @20caac43, #3629 @ec76f2ae (second pass, Security), #3639 @f7fb0d3d, #3652 @cd1e195c.
-- Batch 93: #3272 @667624dd, #3620 @2b3aaa68, #3314 @a2b5055d, #3328 @4c60dc85, #3331 @d4ade06c (GK).
-- #3617 @670f69e4 (second pass, Security). #3315 @b73c9abe and #3327 @06a4343e (renewals) land together; #3560, #3628 wait for them, #3269 @fae7f4f7 for #3560. #3661 only after #3600 is live.
-- Then: #3336 on #3272; #3186 after #3600; #3601 + #3615 + #3632 (Security has asks); #3605, #3627 (second pass has asks); #3626, #3642 (Security has asks); #3628, #3639, #3649.
-- All of batches 88 to 92 merge onto each other without a clash.
+- Batch 93: #3654 @402c2ec8, #3658 @3fbfb940, #3669 @c920337b, #3674 @9d55a3e3 (new design, shared parts; all approved, nothing changes on screen).
+- Batch 94: #3617 @670f69e4 (second pass, Security), #3272 @19abce53 (GK, second pass, Security), #3315 @b73c9abe with #3327 @06a4343e (GK A2, second pass, Security), #3620 @2b3aaa68.
+- Batch 95: #3601 @4bc584b4, #3615 @34b60eca, #3632 @1d506119 (together), #3314 @a2b5055d, #3328 @4c60dc85, #3331 @d4ade06c (GK A2).
+- Batch 96: small app PRs #3634 #3648 #3643 #3640 #3644 #3642 #3633 (second pass 17), #3408 @cf946d49, #3296 @0098d7d6 (renewals), #3653 (Security).
+- #3560 (joins #3327, #3635, #3622, #3272; session ..offYqe), then #3269 @fae7f4f7, #3628. #3661 only after #3600 is live.
+- Then: #3336 on #3272; #3186 after #3600; #3605, #3627 (second pass has asks); #3626, #3642 (Security has asks); #3628, #3639, #3649.
+- All of batches 88 to 96 merge onto each other without a clash.
 - `services/adequacy`, in this order: #3656, #3314 #3328 #3331 (batch 93); #3473; #3497; #3276. #3304 goes directly after #3636. Then #3324, #3317 → #3390 → #3437, #3343 → #3391, #3508, #3170, #3279.
 - #3560 comes back with its extra solves reused (coordinator, 07:39Z). #3401, #3447, #3547, #3430, #3269 hold its old head 072d2cda and wait for the new one, or take it off.
 - Then #3416, #3408, #3296, #3617, #3601 with #3615, #3594, #3439, #3448, #3238, #3216, #3243.
 - Out of the queue: #3385, #3404 (a fault, their builder is on it).
 
 ## Engine revisions
-16 is live. 17 #3301, 18 #3304, 19 #3497, 20 #3276. Next free: 21.
+16 is live, 17 is #3301. #3304 is not ready, so the next engine PR that lands takes 18 (#3497, #3276, #3304 each renumber when they join).
 
 ## Told, no answer yet
 - #3607's builder: one fragment in smoke/family_manifest.d/. Done at abb8749a; reviews renew. #3608 @624492bf stays as it is and lands with it; #3613 @9af8bb10 holds both.
