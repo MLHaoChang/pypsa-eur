@@ -52,7 +52,7 @@ beforeEach(() => {
   vi.mocked(siteSceneApi.getAnchor).mockResolvedValue(original)
   vi.mocked(siteSceneApi.putAnchor).mockResolvedValue(saved)
   vi.mocked(campusApi.gridCodeSetting).mockResolvedValue(exampleCode)
-  vi.mocked(campusApi.gridCodes).mockResolvedValue({ shipped: { example: 'Example code', other: 'Example alternative' }, published: [], drafts: [] })
+  vi.mocked(campusApi.gridCodes).mockResolvedValue({ shipped: { example: 'Example code', other: 'Example alternative' }, published: [], drafts: [], documents: [], extraction_available: false })
   vi.mocked(geocodeApi.status).mockResolvedValue({ configured: false, setting: '' })
 })
 

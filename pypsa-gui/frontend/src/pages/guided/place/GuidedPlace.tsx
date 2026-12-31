@@ -20,8 +20,8 @@ import { useLookedAt } from '../shell/lookedAt'
 import { AddressSearch } from './AddressSearch'
 import { usePlaceGridCode } from './PlaceGridCode'
 
-type Coordinate = keyof typeof placeFields
 const coordinates = ['lat', 'lng'] as const
+type Coordinate = typeof coordinates[number]
 type Position = Pick<SiteAnchor, Coordinate>
 
 interface Draft {
