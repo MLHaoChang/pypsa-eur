@@ -1,0 +1,1019 @@
+kind	template	section	group	name	unit	value (example)	source shown	id	same subject as
+input	dc	Site and grid rules	Main values	Project name		Data centre	Yours	place.Project name	
+input	dc	Site and grid rules	Main values	Place or coordinates		Frankfurt-Griesheim	Template	place.Place or coordinates	
+input	dc	Site and grid rules	Main values	Country and grid rules		Germany, VDE-AR-N 4120	Template	place.Country and grid rules	
+input	dc	Site and grid rules	Main values	Weather data		measured weather of this place	Source	place.Weather data	weather
+input	dc	Site and grid rules	Main values	Time zone		Europe/Berlin	Template	place.Time zone	
+input	dc	Site and grid rules	Main values	Currency		€, prices of 2025	Template	place.Currency	
+input	dc	Site and grid rules	Climate	Weather years used		10, hardest one decides	Template	place.Climate.Weather years used	weather
+input	dc	Site and grid rules	Climate	Highest outside temperature	°C	38	Source	place.Climate.Highest outside temperature	
+input	dc	Site and grid rules	Climate	Lowest outside temperature	°C	-12	Source	place.Climate.Lowest outside temperature	
+input	dc	Site and grid rules	Climate	Height above sea	m	6	Source	place.Climate.Height above sea	
+input	dc	Site and grid rules	Climate	Ground temperature	°C	10	Source	place.Climate.Ground temperature	
+input	dc	Site and grid rules	Weather, more	Weather year of the record		2023	Template	place.Weather, more.Weather year of the record	weather
+input	dc	Site and grid rules	Weather, more	Kind of site		strong grid	Calculated	place.Weather, more.Kind of site	
+input	dc	Site and grid rules	Weather, more	Region for market rules		Germany	Template	place.Weather, more.Region for market rules	
+input	dc	Years	Main values	Look ahead until		2060	Template	years.Look ahead until	
+input	dc	Years	Hours that are calculated	Hours		every hour of each year	Template	years.Hours that are calculated.Hours	
+input	dc	Years	Hours that are calculated	Time step		1 hour	Template	years.Hours that are calculated.Time step	
+input	dc	Years	Hours that are calculated	Sample weeks per month		1	Template	years.Hours that are calculated.Sample weeks per month	
+input	dc	Years	Hours that are calculated	Hardest week always included		yes	Template	years.Hours that are calculated.Hardest week always included	
+input	dc	Years	Hours that are calculated	Weight of each week		calculated	Calculated	years.Hours that are calculated.Weight of each week	
+input	dc	Years	Hours that are calculated	Period from		1 January	Template	years.Hours that are calculated.Period from	
+input	dc	Years	Hours that are calculated	Period until		31 December	Template	years.Hours that are calculated.Period until	
+input	dc	Years	Stages	Weight of each stage		by its number of years	Calculated	years.Stages.Weight of each stage	stage weight
+input	dc	Years	Stages	Costs of later years		discounted	Template	years.Stages.Costs of later years	stage weight
+input	dc	Years	Time steps, more	Longer or shorter steps		as chosen above	Template	years.Time steps, more.Longer or shorter steps	
+input	dc	Years	Time steps, more	Own period for each stage		no	Template	years.Time steps, more.Own period for each stage	
+input	dc	Years	Time steps, more	Weather year of each stage		the same	Template	years.Time steps, more.Weather year of each stage	weather
+input	dc	Years	Time steps, more	Random number for the sample weeks		1	Template	years.Time steps, more.Random number for the sample weeks	
+input	dc	Years	Time steps, more	Test if sample weeks are fair		yes	Template	years.Time steps, more.Test if sample weeks are fair	
+input	dc	Years	Time steps, more	Weight of each hour		calculated	Calculated	years.Time steps, more.Weight of each hour	
+input	dc	Years	Weight of the stages, more	Weight in the cost		discounted years	Calculated	years.Weight of the stages, more.Weight in the cost	stage weight
+input	dc	Years	Weight of the stages, more	Weight in the years		years until the next stage	Calculated	years.Weight of the stages, more.Weight in the years	stage weight
+input	dc	Connection and area	Connection to the grid	May be made larger		yes	Template	equip.Connection to the grid.May be made larger	
+input	dc	Connection and area	Connection to the grid	Larger from	year	2030	Assumed	equip.Connection to the grid.Larger from	
+input	dc	Connection and area	Connection to the grid	Second, separate line		if it pays off	Template	equip.Connection to the grid.Second, separate line	
+input	dc	Connection and area	Space	Area for new equipment	ha	0.32	Yours	equip.Space.Area for new equipment	
+input	dc	Connection and area	Space	Margin	%	10	Assumed	equip.Space.Margin	
+input	dc	Connection and area	Space	Space of retired units		may be used again	Template	equip.Space.Space of retired units	
+input	dc	Connection and area	Backup and UPS	Backup arrangement		calculated	Calculated	equip.Backup and UPS.Backup arrangement	
+input	dc	Connection and area	Backup and UPS	UPS power	MW	as large as the critical load	Calculated	equip.Backup and UPS.UPS power	
+input	dc	Connection and area	Backup and UPS	UPS bridges	min	10	Yours	equip.Backup and UPS.UPS bridges	
+input	dc	Connection and area	Backup and UPS	Battery strings in parallel		4	Library	equip.Backup and UPS.Battery strings in parallel	
+input	dc	Connection and area	Backup and UPS	Fuel stored for	h	48	Yours	equip.Backup and UPS.Fuel stored for	autonomy
+input	dc	Connection and area	Backup and UPS	Engines start within	s	15	Source	equip.Backup and UPS.Engines start within	engine start
+input	dc	Connection and area	Running rules	Large units		may switch off	Template	equip.Running rules.Large units	
+input	dc	Connection and area	Running rules	Runs at least	h	4	Library	equip.Running rules.Runs at least	
+input	dc	Connection and area	Running rules	Rests at least	h	4	Library	equip.Running rules.Rests at least	
+input	dc	Connection and area	Running rules	Cost of a start	€	1200	Library	equip.Running rules.Cost of a start	
+input	dc	Connection and area	Cables, lines and transformers	Spare size	%	10	Library	equip.Cables, lines and transformers.Spare size	
+input	dc	Connection and area	Cables, lines and transformers	Usable cable current	%	80	Source	equip.Cables, lines and transformers.Usable cable current	
+input	dc	Connection and area	Cables, lines and transformers	One transformer may fail		yes	Template	equip.Cables, lines and transformers.One transformer may fail	N-1
+input	dc	Connection and area	Cables, lines and transformers	Most per switchgear bay	A	1250	Yours	equip.Cables, lines and transformers.Most per switchgear bay	
+input	dc	Connection and area	Cables, lines and transformers	Switchgear at the connection belongs to		grid operator	Library	equip.Cables, lines and transformers.Switchgear at the connection belongs to	
+input	dc	Connection and area	Cables, lines and transformers	Losses		calculated	Template	equip.Cables, lines and transformers.Losses	
+input	dc	Connection and area	Limits in each stage	Least built per stage	million €	0	Template	equip.Limits in each stage.Least built per stage	
+input	dc	Connection and area	Limits in each stage	Most built per stage	million €	no limit	Template	equip.Limits in each stage.Most built per stage	
+input	dc	Connection and area	Limits in each stage	Kept until		end of its life	Template	equip.Limits in each stage.Kept until	
+input	dc	Connection and area	Backup, more	Kind of backup		calculated	Calculated	equip.Backup, more.Kind of backup	
+input	dc	Connection and area	Backup, more	Fuel cell		solid oxide	Source	equip.Backup, more.Fuel cell	
+input	dc	Connection and area	Backup, more	Spare engines		1	Template	equip.Backup, more.Spare engines	
+input	dc	Connection and area	Backup, more	Fuel delivery takes	h	24	Library	equip.Backup, more.Fuel delivery takes	
+input	dc	Connection and area	Backup, more	Gas pipeline keeps working in a grid outage		yes, assumed	Library	equip.Backup, more.Gas pipeline keeps working in a grid outage	
+input	dc	Connection and area	Backup, more	Battery after an outage		is charged again	Template	equip.Backup, more.Battery after an outage	
+input	dc	Connection and area	Backup, more	Losses while on its own	%	2	Library	equip.Backup, more.Losses while on its own	
+input	dc	Connection and area	Backup, more	Power system		AC with UPS	Calculated	equip.Backup, more.Power system	
+input	dc	Connection and area	Must run and heat	Must always run at	% of size	0	Template	equip.Must run and heat.Must always run at	
+input	dc	Connection and area	Must run and heat	In winter at least	%	0	Template	equip.Must run and heat.In winter at least	
+input	dc	Connection and area	Must run and heat	Less output when hot	% per °C	0.5	Source	equip.Must run and heat.Less output when hot	
+input	dc	Connection and area	Must run and heat	From	°C	25	Source	equip.Must run and heat.From	
+input	dc	Connection and area	Must run and heat	But never below	%	80	Library	equip.Must run and heat.But never below	
+input	dc	Connection and area	Storage, more	Price for power	M€ per MW	0.12	Source	equip.Storage, more.Price for power	battery price
+input	dc	Connection and area	Storage, more	Price for energy	M€ per MWh	0.16	Source	equip.Storage, more.Price for energy	battery price
+input	dc	Connection and area	Storage, more	Hours at full power	h	2	Template	equip.Storage, more.Hours at full power	
+input	dc	Connection and area	Storage, more	Full again at the end of the year		yes	Template	equip.Storage, more.Full again at the end of the year	
+input	dc	Connection and area	Storage, more	Full at the start	%	50	Template	equip.Storage, more.Full at the start	
+input	dc	Connection and area	Storage, more	Kind of large store		battery	Template	equip.Storage, more.Kind of large store	
+input	dc	Connection and area	Storage, more	Counts as a reserve		yes	Template	equip.Storage, more.Counts as a reserve	
+input	dc	Connection and area	Smooth fast load changes	Measured power trace		none	Template	equip.Smooth fast load changes.Measured power trace	
+input	dc	Connection and area	Smooth fast load changes	Changes faster than	Hz	0.1	Library	equip.Smooth fast load changes.Changes faster than	
+input	dc	Connection and area	Smooth fast load changes	Battery answers within	ms	50	Source	equip.Smooth fast load changes.Battery answers within	
+input	dc	Connection and area	Smooth fast load changes	Cooling follows after	s	120	Library	equip.Smooth fast load changes.Cooling follows after	
+input	dc	Connection and area	Smooth fast load changes	Control of the smoothing		calculated	Calculated	equip.Smooth fast load changes.Control of the smoothing	
+input	dc	Connection and area	Electrical equipment, more	Choose cables and transformers		together with everything else	Calculated	equip.Electrical equipment, more.Choose cables and transformers	
+input	dc	Connection and area	Electrical equipment, more	Price list		library 2025	Source	equip.Electrical equipment, more.Price list	
+input	dc	Connection and area	Electrical equipment, more	Line lengths		from the site plan	Calculated	equip.Electrical equipment, more.Line lengths	
+input	dc	Connection and area	Electrical equipment, more	Least and most of each kind, by stage		not set	Template	equip.Electrical equipment, more.Least and most of each kind, by stage	
+input	dc	Connection and area	Electrical equipment, more	Prices of the library for		year of building	Source	equip.Electrical equipment, more.Prices of the library for	
+input	dc	Prices and contracts	Tariffs and contracts	Tariff		grid price plus fees	Template	price.Tariffs and contracts.Tariff	
+input	dc	Prices and contracts	Tariffs and contracts	Grid fee for energy	€/MWh	18	Assumed	price.Tariffs and contracts.Grid fee for energy	
+input	dc	Prices and contracts	Tariffs and contracts	Grid fee for the highest power	€ per kW a year	95	Assumed	price.Tariffs and contracts.Grid fee for the highest power	
+input	dc	Prices and contracts	Tariffs and contracts	Electricity tax	€/MWh	0.5	Source	price.Tariffs and contracts.Electricity tax	
+input	dc	Prices and contracts	Tariffs and contracts	Power contract (PPA)		none	Template	price.Tariffs and contracts.Power contract (PPA)	
+input	dc	Prices and contracts	Tariffs and contracts	Contract price	€/MWh	58	Template	price.Tariffs and contracts.Contract price	
+input	dc	Prices and contracts	Tariffs and contracts	Contract size	MW	0	Template	price.Tariffs and contracts.Contract size	
+input	dc	Prices and contracts	Connection agreement	Agreed power	MW	as calculated	Calculated	price.Connection agreement.Agreed power	connection size
+input	dc	Prices and contracts	Connection agreement	May be cut by the operator	h a year	0	Library	price.Connection agreement.May be cut by the operator	
+input	dc	Prices and contracts	Connection agreement	Paid when cut	€/MWh	0	Library	price.Connection agreement.Paid when cut	
+input	dc	Prices and contracts	Connection agreement	Price above the agreed power	€ per kW	190	Library	price.Connection agreement.Price above the agreed power	
+input	dc	Prices and contracts	Price periods	Expensive hours, weekdays		7 to 20	Template	price.Price periods.Expensive hours, weekdays	expensive hours
+input	dc	Prices and contracts	Price periods	Cheap hours		22 to 6	Template	price.Price periods.Cheap hours	
+input	dc	Prices and contracts	Price periods	Weekend		cheap	Template	price.Price periods.Weekend	
+input	dc	Prices and contracts	Price periods	Winter months		November to March	Template	price.Price periods.Winter months	
+input	dc	Prices and contracts	Price periods	Highest power already reached this year	MW	0	Template	price.Price periods.Highest power already reached this year	
+input	dc	Prices and contracts	Price periods	Power factor without extra charge		0.9	Library	price.Price periods.Power factor without extra charge	
+input	dc	Prices and contracts	Price periods	Connection shared with others		no	Template	price.Price periods.Connection shared with others	connection shared
+input	dc	Prices and contracts	Price periods	Expensive hours cost more by	%	30	Library	price.Price periods.Expensive hours cost more by	expensive hours
+input	dc	Prices and contracts	Sales and markets	Sold under contract	%	80	Library	price.Sales and markets.Sold under contract	
+input	dc	Prices and contracts	Sales and markets	Paid for late delivery	€ per unit	50	Library	price.Sales and markets.Paid for late delivery	
+input	dc	Prices and contracts	Sales and markets	Market for the next day		yes	Template	price.Sales and markets.Market for the next day	
+input	dc	Prices and contracts	Sales and markets	Balancing market		no	Template	price.Sales and markets.Balancing market	
+input	dc	Prices and contracts	Sales and markets	Paid for being available	€/kW a year	0	Template	price.Sales and markets.Paid for being available	
+input	dc	Prices and contracts	Sales and markets	Green certificates	€/MWh	4	Library	price.Sales and markets.Green certificates	
+input	dc	Prices and contracts	Fuel contract	Price		follows the market	Template	price.Fuel contract.Price	
+input	dc	Prices and contracts	Fuel contract	Paid even if not used	%	0	Library	price.Fuel contract.Paid even if not used	
+input	dc	Prices and contracts	Fuel contract	Highest amount	MWh an hour	no limit	Template	price.Fuel contract.Highest amount	
+input	dc	Prices and contracts	Connection agreement, more	Highest power over the year		one value	Template	price.Connection agreement, more.Highest power over the year	
+input	dc	Prices and contracts	Connection agreement, more	Available from		2027	Yours	price.Connection agreement, more.Available from	
+input	dc	Prices and contracts	Connection agreement, more	Shared with others		no	Template	price.Connection agreement, more.Shared with others	connection shared
+input	dc	Prices and contracts	Connection agreement, more	Limit of the group	MW	none	Template	price.Connection agreement, more.Limit of the group	
+input	dc	Prices and contracts	Connection agreement, more	Members of the group		only this site	Template	price.Connection agreement, more.Members of the group	
+input	dc	Prices and contracts	Connection agreement, more	One-time price of the connection	million €	as in the library	Source	price.Connection agreement, more.One-time price of the connection	
+input	dc	Prices and contracts	Prices by period, more	Price for each unit		one for the site	Template	price.Prices by period, more.Price for each unit	
+input	dc	Prices and contracts	Prices by period, more	Months, days and hours of each period		as above	Template	price.Prices by period, more.Months, days and hours of each period	
+input	dc	Prices and contracts	Prices by period, more	Price depends on the amount		no	Template	price.Prices by period, more.Price depends on the amount	
+input	dc	Prices and contracts	Prices by period, more	Valid from		1 January 2025	Source	price.Prices by period, more.Valid from	
+input	dc	Prices and contracts	Reserve products	Product		fast reserve	Template	price.Reserve products.Product	
+input	dc	Prices and contracts	Reserve products	Direction		up and down	Template	price.Reserve products.Direction	solar direction
+input	dc	Prices and contracts	Reserve products	Kept for	h	1	Source	price.Reserve products.Kept for	
+input	dc	Prices and contracts	Reserve products	Offered at most	MW	calculated	Calculated	price.Reserve products.Offered at most	
+input	dc	Prices and contracts	Reserve products	Which batteries		all	Template	price.Reserve products.Which batteries	
+input	dc	Prices and contracts	Reserve products	Market rules		Germany 2025	Source	price.Reserve products.Market rules	
+input	dc	Prices and contracts	Reserve products	Buyer of the reserve		grid operator	Library	price.Reserve products.Buyer of the reserve	
+input	dc	Prices and contracts	Reserve products	Price for being available, by hour		one value	Template	price.Reserve products.Price for being available, by hour	
+input	dc	Prices and contracts	Reserve products	Market and price zone		Germany and Luxembourg	Source	price.Reserve products.Market and price zone	
+input	dc	Prices and contracts	Reserve products	Version of the prices		newest	Source	price.Reserve products.Version of the prices	
+input	dc	Prices and contracts	How the site earns	Revenue model		lower energy bill	Template	price.How the site earns.Revenue model	
+input	dc	Prices and contracts	How the site earns	CO2-free share of the grid, by hour		yearly value	Source	price.How the site earns.CO2-free share of the grid, by hour	
+input	dc	Prices and contracts	How the site earns	Compare with buying from		the grid	Template	price.How the site earns.Compare with buying from	
+input	dc	Prices and contracts	How the site earns	Outages a year used for the value of backup	h	from step Outages	Calculated	price.How the site earns.Outages a year used for the value of backup	
+input	dc	Money	Main values	Interest rate	%	7	Assumed	bud.Interest rate	
+input	dc	Money	Main values	Inflation	%	2	Assumed	bud.Inflation	
+input	dc	Money	Main values	Tax	%	25	Assumed	bud.Tax	
+input	dc	Money	Main values	Grants	million €	0	Template	bud.Grants	
+input	dc	Money	Main values	Highest cost a year	million €	no limit	Template	bud.Highest cost a year	
+input	dc	Money	Loans	Share of loans	%	60	Library	bud.Loans.Share of loans	
+input	dc	Money	Loans	Interest of loans	%	5	Library	bud.Loans.Interest of loans	
+input	dc	Money	Loans	Paid back in	years	15	Library	bud.Loans.Paid back in	
+input	dc	Money	Loans	Return wanted by the owner	%	10	Library	bud.Loans.Return wanted by the owner	
+input	dc	Money	Costs over the years	Upkeep rises by	% a year	2	Library	bud.Costs over the years.Upkeep rises by	
+input	dc	Money	Costs over the years	Energy prices rise by	% a year	1	Library	bud.Costs over the years.Energy prices rise by	
+input	dc	Money	Costs over the years	Equipment gets cheaper by	% a year	from the library	Source	bud.Costs over the years.Equipment gets cheaper by	
+input	dc	Money	Costs over the years	Ageing of equipment		calculated	Calculated	bud.Costs over the years.Ageing of equipment	
+input	dc	Money	Costs over the years	Reserve for surprises	%	10	Library	bud.Costs over the years.Reserve for surprises	
+input	dc	Money	Costs over the years	Replaced		at the end of its life	Template	bud.Costs over the years.Replaced	
+input	dc	Money	Costs over the years	Value at the end		counted	Yours	bud.Costs over the years.Value at the end	
+input	dc	Money	Tax and dates	Written off over	years	20	Library	bud.Tax and dates.Written off over	
+input	dc	Money	Tax and dates	First year of operation		2027	Yours	bud.Tax and dates.First year of operation	
+input	dc	Money	Tax and dates	Building takes	months	18	Library	bud.Tax and dates.Building takes	
+input	dc	Money	Tax and dates	Prices of the year		2025	Yours	bud.Tax and dates.Prices of the year	
+input	dc	Money	Who pays and who earns	Owner of the equipment		you	Template	bud.Who pays and who earns.Owner of the equipment	
+input	dc	Money	Who pays and who earns	Your share	%	100	Template	bud.Who pays and who earns.Your share	
+input	dc	Money	Who pays and who earns	Runs the site		you	Template	bud.Who pays and who earns.Runs the site	
+input	dc	Money	Who pays and who earns	Fee for running	million € a year	0	Template	bud.Who pays and who earns.Fee for running	
+input	dc	Money	Loans, more	Paid back		same amount each year	Template	bud.Loans, more.Paid back	
+input	dc	Money	Loans, more	Income must cover the payment by	times	1.3	Library	bud.Loans, more.Income must cover the payment by	
+input	dc	Money	Loans, more	Loan at most	%	75	Library	bud.Loans, more.Loan at most	
+input	dc	Money	Loans, more	Share is counted on		investment	Template	bud.Loans, more.Share is counted on	
+input	dc	Money	Loans, more	Fee	%	1.5	Library	bud.Loans, more.Fee	
+input	dc	Money	Loans, more	Money kept aside	months	6	Library	bud.Loans, more.Money kept aside	
+input	dc	Money	Loans, more	Years before paying back		1	Library	bud.Loans, more.Years before paying back	
+input	dc	Money	Tax, more	Tax rules		Germany 2025	Source	bud.Tax, more.Tax rules	
+input	dc	Money	Tax, more	Local tax rate	%	410	Source	bud.Tax, more.Local tax rate	
+input	dc	Money	Tax, more	Losses are carried forward		yes	Source	bud.Tax, more.Losses are carried forward	
+input	dc	Money	Tax, more	Wage and training rules met, United States		not needed	Template	bud.Tax, more.Wage and training rules met, United States	
+input	dc	Money	Tax, more	Limit on interest that lowers tax		from the tax rules	Source	bud.Tax, more.Limit on interest that lowers tax	
+input	dc	Money	Tax, more	Written off by kind of equipment		from the tax rules	Source	bud.Tax, more.Written off by kind of equipment	
+input	dc	Money	Dates, more	Money is agreed on		1 March 2026	Yours	bud.Dates, more.Money is agreed on	
+input	dc	Money	Dates, more	Site is bought on		not set	Template	bud.Dates, more.Site is bought on	
+input	dc	Money	Dates, more	Years in the calculation		33	Calculated	bud.Dates, more.Years in the calculation	
+input	dc	Money	Dates, more	First year is part of a year		counted by months	Template	bud.Dates, more.First year is part of a year	
+input	dc	Money	Dates, more	Investment is paid		evenly while building	Library	bud.Dates, more.Investment is paid	
+input	dc	Money	Rates, more	Interest on money kept aside	%	2	Library	bud.Rates, more.Interest on money kept aside	
+input	dc	Money	Rates, more	Prices		with inflation	Template	bud.Rates, more.Prices	
+input	dc	Money	Rates, more	Take inflation out of yearly costs		no	Template	bud.Rates, more.Take inflation out of yearly costs	
+input	dc	Money	Rates, more	Life if none is given	years	20	Library	bud.Rates, more.Life if none is given	
+input	dc	Money	Rates, more	Upkeep, energy and service rise differently		no	Template	bud.Rates, more.Upkeep, energy and service rise differently	
+input	dc	Money	Rates, more	Output falls each year by	%	from the library	Source	bud.Rates, more.Output falls each year by	
+input	dc	Money	Rates, more	Parts replaced earlier		from the library	Source	bud.Rates, more.Parts replaced earlier	
+input	dc	Money	Rates, more	Less sold than calculated	%	0	Library	bud.Rates, more.Less sold than calculated	
+input	dc	Money	Rates, more	Contract price that just pays off		calculated	Calculated	bud.Rates, more.Contract price that just pays off	
+input	dc	Reliability	Main values	Cost of energy not supplied (VoLL)	€/MWh	9000	Assumed	rel.Cost of energy not supplied	
+input	dc	Reliability	Main values	Must last without the grid	h	72	Assumed	rel.Must last without the grid	autonomy
+input	dc	Reliability	Main values	Loss of one unit (N-1)		must be survived	Template	rel.Loss of one unit	N-1
+input	dc	Reliability	Reserves	Running reserve		largest unit in service	Template	rel.Reserves.Running reserve	
+input	dc	Reliability	Reserves	Share of the load	%	10	Library	rel.Reserves.Share of the load	
+input	dc	Reliability	Reserves	Extra capacity above the highest need	%	15	Library	rel.Reserves.Extra capacity above the highest need	
+input	dc	Reliability	Reserves	Largest units that may be lost together		1	Template	rel.Reserves.Largest units that may be lost together	N-1
+input	dc	Reliability	How outages are simulated	Simulated years		10,000	Template	rel.How outages are simulated.Simulated years	
+input	dc	Reliability	How outages are simulated	Certainty of the result	%	95	Template	rel.How outages are simulated.Certainty of the result	
+input	dc	Reliability	How outages are simulated	Failures at the same time		up to 2	Template	rel.How outages are simulated.Failures at the same time	N-1
+input	dc	Reliability	How outages are simulated	Load flow for every outage		yes	Template	rel.How outages are simulated.Load flow for every outage	what is run
+input	dc	Reliability	How outages are simulated	Switching		remote	Yours	rel.How outages are simulated.Switching	
+input	dc	Reliability	How outages are simulated	By hand takes	min	30	Library	rel.How outages are simulated.By hand takes	
+input	dc	Reliability	How outages are simulated	Switch may fail	times in 1,000	2	Source	rel.How outages are simulated.Switch may fail	
+input	dc	Reliability	Goal, other ways to say it	Hours without supply, at most	h a year	from the goal	Calculated	rel.Goal, other ways to say it.Hours without supply, at most	
+input	dc	Reliability	Goal, other ways to say it	Energy not supplied, at most	MWh a year	not set	Template	rel.Goal, other ways to say it.Energy not supplied, at most	
+input	dc	Reliability	Goal, other ways to say it	Longest single outage	h	not set	Template	rel.Goal, other ways to say it.Longest single outage	
+input	dc	Reliability	Goal, other ways to say it	Hours below the contract	h a year	not set	Template	rel.Goal, other ways to say it.Hours below the contract	
+input	dc	Reliability	Goal, other ways to say it	Highest cost of energy not supplied, by busbar	times normal	1	Library	rel.Goal, other ways to say it.Highest cost of energy not supplied, by busbar	
+input	dc	Reliability	Reserves, more	For errors in the load	%	3	Library	rel.Reserves, more.For errors in the load	
+input	dc	Reliability	Reserves, more	For errors in solar	%	10	Library	rel.Reserves, more.For errors in solar	
+input	dc	Reliability	Reserves, more	For errors in wind	%	15	Library	rel.Reserves, more.For errors in wind	
+input	dc	Reliability	Reserves, more	Fast reserve ready within	s	10	Library	rel.Reserves, more.Fast reserve ready within	
+input	dc	Reliability	Reserves, more	Survives the loss of	units	1	Template	rel.Reserves, more.Survives the loss of	N-1
+input	dc	Reliability	Reserves, more	Battery counts if it lasts	h	1	Library	rel.Reserves, more.Battery counts if it lasts	
+input	dc	Reliability	Reserves, more	Loss is covered by		all units	Template	rel.Reserves, more.Loss is covered by	
+input	dc	Outages and maintenance	Running without a grid	Most wind and solar at one moment	%	80	Library	out.Running without a grid.Most wind and solar at one moment	
+input	dc	Outages and maintenance	Running without a grid	Least wind and solar over the year	%	0	Template	out.Running without a grid.Least wind and solar over the year	
+input	dc	Outages and maintenance	Running without a grid	One unit must hold voltage and frequency		yes	Template	out.Running without a grid.One unit must hold voltage and frequency	
+input	dc	Outages and maintenance	Running without a grid	Order after a loss		switch over, spare, then switch off loads	Template	out.Running without a grid.Order after a loss	
+input	dc	Outages and maintenance	What can fail together	Cables in the same trench	%	5	Assumed	out.What can fail together.Cables in the same trench	
+input	dc	Outages and maintenance	What can fail together	Units in the same room	%	2	Library	out.What can fail together.Units in the same room	
+input	dc	Outages and maintenance	What can fail together	Same fuel supply	%	1	Library	out.What can fail together.Same fuel supply	
+input	dc	Outages and maintenance	What can fail together	Flood or fire	a year	0.001	Library	out.What can fail together.Flood or fire	
+input	dc	Outages and maintenance	Service rules	Units in service at the same time		1	Template	out.Service rules.Units in service at the same time	
+input	dc	Outages and maintenance	Service rules	Only when a spare is ready		yes	Template	out.Service rules.Only when a spare is ready	
+input	dc	Outages and maintenance	Service rules	Not in these months		December to February	Template	out.Service rules.Not in these months	
+input	dc	Outages and maintenance	Own test case	Name			Template	out.Own test case.Name	
+input	dc	Outages and maintenance	Own test case	Happens	times a year	1	Yours	out.Own test case.Happens	
+input	dc	Outages and maintenance	Own test case	Lasts	days	3	Yours	out.Own test case.Lasts	
+input	dc	Outages and maintenance	Own test case	Load	% of normal	110	Yours	out.Own test case.Load	
+input	dc	Outages and maintenance	Own test case	Wind and solar	% of normal	20	Yours	out.Own test case.Wind and solar	
+input	dc	Outages and maintenance	Own risk	What can happen			Template	out.Own risk.What can happen	
+input	dc	Outages and maintenance	Own risk	Repair	h	24	Yours	out.Own risk.Repair	
+input	dc	Outages and maintenance	Own risk	Stops	%	50	Yours	out.Own risk.Stops	
+input	dc	Outages and maintenance	Failure data, more	Failure rate is per		year in service	Source	out.Failure data, more.Failure rate is per	
+input	dc	Outages and maintenance	Failure data, more	Weather data already has outages		no	Library	out.Failure data, more.Weather data already has outages	
+input	dc	Outages and maintenance	Failure data, more	Range		expected	Source	out.Failure data, more.Range	
+input	dc	Outages and maintenance	Failure data, more	Output during service	%	0	Library	out.Failure data, more.Output during service	
+input	dc	Outages and maintenance	Failure data, more	Ready-made test cases		from the library	Source	out.Failure data, more.Ready-made test cases	
+input	dc	Outages and maintenance	Failure data, more	Chance that one event stops all in a group	%	5	Library	out.Failure data, more.Chance that one event stops all in a group	
+input	dc	Outages and maintenance	Running without the grid, more	Cases		four critical hours	Template	out.Running without the grid, more.Cases	
+input	dc	Outages and maintenance	Running without the grid, more	Kinds of case		all	Template	out.Running without the grid, more.Kinds of case	
+input	dc	Outages and maintenance	Running without the grid, more	Limits shape the least-cost design		yes	Template	out.Running without the grid, more.Limits shape the least-cost design	
+input	dc	Outages and maintenance	Running without the grid, more	Results change the operation		yes	Template	out.Running without the grid, more.Results change the operation	
+input	dc	Outages and maintenance	Running without the grid, more	Least stored motion energy	MWs	calculated	Calculated	out.Running without the grid, more.Least stored motion energy	
+input	dc	Technical limits	Main values	Highest load of cables and transformers	%	100	Template	tech.Highest load of cables and transformers	
+input	dc	Technical limits	Main values	Lowest voltage	% of normal	95	Grid code	tech.Lowest voltage	
+input	dc	Technical limits	Main values	Highest voltage	% of normal	105	Grid code	tech.Highest voltage	
+input	dc	Technical limits	Main values	Highest power from the grid	MW	no limit	Template	tech.Highest power from the grid	connection size
+input	dc	Technical limits	Main values	Highest power into the grid	MW	no limit	Template	tech.Highest power into the grid	
+input	dc	Technical limits	Main values	Power factor at the grid		0.95 to 1	Grid code	tech.Power factor at the grid	
+input	dc	Technical limits	Main values	Fastest change of power at the grid	MW a minute	4	Grid code	tech.Fastest change of power at the grid	
+input	dc	Technical limits	Main values	Noise at the fence	dB	no limit	Template	tech.Noise at the fence	
+input	dc	Technical limits	Short circuit	Highest current of the switchgear	kA	25	Source	tech.Short circuit.Highest current of the switchgear	
+input	dc	Technical limits	Short circuit	Fault cleared within	ms	100	Assumed	tech.Short circuit.Fault cleared within	
+input	dc	Technical limits	Short circuit	Grid, highest	MVA	3000	Source	tech.Short circuit.Grid, highest	grid short-circuit
+input	dc	Technical limits	Short circuit	Grid, lowest	MVA	1800	Source	tech.Short circuit.Grid, lowest	grid short-circuit
+input	dc	Technical limits	Power quality	Voltage distortion, at most	%	3	Grid code	tech.Power quality.Voltage distortion, at most	
+input	dc	Technical limits	Power quality	Already in the grid		not measured	Library	tech.Power quality.Already in the grid	
+input	dc	Technical limits	Power quality	Filter		calculated if needed	Template	tech.Power quality.Filter	
+input	dc	Technical limits	Power quality	Flicker, at most		0.35	Grid code	tech.Power quality.Flicker, at most	
+input	dc	Technical limits	Power quality	Ready-made control for running alone		from the study	Calculated	tech.Power quality.Ready-made control for running alone	
+input	dc	Technical limits	Power quality	Findings of the grid study change the design		yes	Template	tech.Power quality.Findings of the grid study change the design	
+input	dc	Technical limits	Voltage dips and restart	Site stays on for	ms	150	Grid code	tech.Voltage dips and restart.Site stays on for	
+input	dc	Technical limits	Voltage dips and restart	Voltage left in the dip	%	15	Grid code	tech.Voltage dips and restart.Voltage left in the dip	
+input	dc	Technical limits	Voltage dips and restart	Processes start again after	min	20	Library	tech.Voltage dips and restart.Processes start again after	
+input	dc	Technical limits	Voltage dips and restart	Largest motor started at once	MW	2	Library	tech.Voltage dips and restart.Largest motor started at once	
+input	dc	Technical limits	Control	Batteries		hold voltage and frequency	Template	tech.Control.Batteries	control
+input	dc	Technical limits	Control	Units share the load by		droop, 4 %	Template	tech.Control.Units share the load by	control
+input	dc	Technical limits	Control	Lowest frequency	Hz	49	Grid code	tech.Control.Lowest frequency	
+input	dc	Technical limits	Control	Loads switched off below	Hz	49.2	Library	tech.Control.Loads switched off below	
+input	dc	Technical limits	Control	Reactive power in an outage		within the limits of each unit	Yours	tech.Control.Reactive power in an outage	
+input	dc	Technical limits	Lines and units that may fail	Each line may fail		yes	Template	tech.Lines and units that may fail.Each line may fail	N-1
+input	dc	Technical limits	Lines and units that may fail	From voltage	kV	10	Template	tech.Lines and units that may fail.From voltage	
+input	dc	Technical limits	Lines and units that may fail	Units that may fail		largest	Template	tech.Lines and units that may fail.Units that may fail	N-1
+input	dc	Technical limits	Lines and units that may fail	Others must take over within	s	10	Library	tech.Lines and units that may fail.Others must take over within	
+input	dc	Technical limits	Lines and units that may fail	Upload the cases of the grid operator		none	Template	tech.Lines and units that may fail.Upload the cases of the grid operator	
+input	dc	Technical limits	Connection, more	Tap changer is set by		grid operator	Library	tech.Connection, more.Tap changer is set by	
+input	dc	Technical limits	Connection, more	Oscillation, at most	MW	not set	Grid code	tech.Connection, more.Oscillation, at most	
+input	dc	Technical limits	Connection, more	Background distortion measured on		not measured	Library	tech.Connection, more.Background distortion measured on	
+input	dc	Technical limits	Connection, more	Part of the grid in the study		site only	Template	tech.Connection, more.Part of the grid in the study	
+input	dc	Technical limits	Connection, more	Reason for this choice		none	Template	tech.Connection, more.Reason for this choice	
+input	dc	Technical limits	Control, more	Ready-made settings		holds the grid, 4 %	Template	tech.Control, more.Ready-made settings	control
+input	dc	Technical limits	Control, more	Suggested settings		use them	Calculated	tech.Control, more.Suggested settings	
+input	dc	Technical limits	Control, more	Way of control with the grid		calculated	Calculated	tech.Control, more.Way of control with the grid	
+input	dc	Technical limits	Control, more	Largest current in a fault	% of normal	120	Source	tech.Control, more.Largest current in a fault	
+input	dc	Technical limits	Control, more	Units in detailed simulation		model from the library	Source	tech.Control, more.Units in detailed simulation	
+input	dc	Technical limits	Own limits	Limits fuel in each stage		none	Template	tech.Own limits.Limits fuel in each stage	
+input	dc	Technical limits	Own limits	Other limit		none	Template	tech.Own limits.Other limit	
+input	dc	CO2	Main values	CO2 counted		on site and bought electricity	Template	co2.CO2 counted	
+input	dc	CO2	Main values	CO2 of grid electricity	kg per MWh	320	Source	co2.CO2 of grid electricity	
+input	dc	CO2	Main values	Proof of green electricity		every year	Template	co2.Proof of green electricity	
+input	dc	CO2	CO2 taken out of the air	Paid for		no	Yours	co2.CO2 taken out of the air.Paid for	
+input	dc	CO2	Green certificates	Carbon-free share of the grid	%	55	Source	co2.Green certificates.Carbon-free share of the grid	
+input	dc	CO2	Green certificates	Bought	%	0	Template	co2.Green certificates.Bought	
+input	dc	CO2	CO2, more	CO2-free share is counted		by year	Template	co2.CO2, more.CO2-free share is counted	
+input	dc	CO2	CO2, more	Limit for each energy carrier		none	Template	co2.CO2, more.Limit for each energy carrier	
+input	dc	How it calculates	How it calculates	Accuracy	%	0.1	Template	check.How it calculates.Accuracy	
+input	dc	How it calculates	How it calculates	Time at most	h	24	Yours	check.How it calculates.Time at most	
+input	dc	How it calculates	How it calculates	Stages planned		all together	Template	check.How it calculates.Stages planned	
+input	dc	How it calculates	How it calculates	Future known		for the whole period	Template	check.How it calculates.Future known	
+input	dc	How it calculates	How it calculates	Solver		HiGHS	Template	check.How it calculates.Solver	
+input	dc	How it calculates	How it calculates	Processor cores		all	Template	check.How it calculates.Processor cores	
+input	dc	How it calculates	What is calculated	Least-cost design		yes	Template	check.What is calculated.Least-cost design	what is run
+input	dc	How it calculates	What is calculated	Outages		yes	Template	check.What is calculated.Outages	
+input	dc	How it calculates	What is calculated	Load flow and short circuit		yes	Template	check.What is calculated.Load flow and short circuit	what is run
+input	dc	How it calculates	What is calculated	Grid code		yes	Template	check.What is calculated.Grid code	what is run
+input	dc	How it calculates	What is calculated	Money		yes	Template	check.What is calculated.Money	what is run
+input	dc	How it calculates	What is calculated	Report		yes	Template	check.What is calculated.Report	
+input	dc	How it calculates	What is calculated	Compare designs for		one goal	Template	check.What is calculated.Compare designs for	
+input	dc	How it calculates	What is calculated	Compare ways of supply		no	Template	check.What is calculated.Compare ways of supply	
+input	dc	How it calculates	What is calculated	Compare ways to connect		no	Template	check.What is calculated.Compare ways to connect	
+input	dc	How it calculates	What is calculated	Start of the comparison		site as it is	Template	check.What is calculated.Start of the comparison	
+input	dc	How it calculates	What is calculated	Units of one kind at most		8	Template	check.What is calculated.Units of one kind at most	
+input	dc	How it calculates	What is calculated	Size of one unit		from the library	Source	check.What is calculated.Size of one unit	
+input	dc	How it calculates	What is calculated	Random number		1	Template	check.What is calculated.Random number	
+input	dc	How it calculates	What is calculated	Rank scenarios by		lifetime cost	Template	check.What is calculated.Rank scenarios by	
+input	dc	How it calculates	If the goal is missed	Make it larger by		more reserve	Template	check.If the goal is missed.Make it larger by	
+input	dc	How it calculates	If the goal is missed	Rounds at most		10	Template	check.If the goal is missed.Rounds at most	
+input	dc	How it calculates	If the goal is missed	Time for all rounds	h	24	Yours	check.If the goal is missed.Time for all rounds	
+input	dc	How it calculates	If the goal is missed	Keep		the last design	Template	check.If the goal is missed.Keep	
+input	dc	How it calculates	If the goal is missed	Grid results change the sizes		yes	Template	check.If the goal is missed.Grid results change the sizes	
+input	dc	How it calculates	How it calculates, more	Hours in each window	h	168	Template	check.How it calculates, more.Hours in each window	
+input	dc	How it calculates	How it calculates, more	Windows overlap by	h	24	Template	check.How it calculates, more.Windows overlap by	
+input	dc	How it calculates	How it calculates, more	Stages looked ahead		all	Template	check.How it calculates, more.Stages looked ahead	
+input	dc	How it calculates	How it calculates, more	Join small busbars		no	Template	check.How it calculates, more.Join small busbars	
+input	dc	How it calculates	How it calculates, more	Critical hours tested		4 for each limit	Template	check.How it calculates, more.Critical hours tested	
+input	dc	How it calculates	How it calculates, more	Two failures: leave out if rarer than	a year	0.000001	Library	check.How it calculates, more.Two failures: leave out if rarer than	
+input	dc	How it calculates	How it calculates, more	Load flow accuracy	MW	0.001	Template	check.How it calculates, more.Load flow accuracy	
+input	dc	How it calculates	How it calculates, more	Simplify first		yes	Template	check.How it calculates, more.Simplify first	
+input	dc	How it calculates	How it calculates, more	Other solver options		none	Template	check.How it calculates, more.Other solver options	
+input	dc	How it calculates	How it calculates, more	Own rules as program text		none	Template	check.How it calculates, more.Own rules as program text	
+input	dc	How it calculates	How it calculates, more	Operation comes from		this calculation	Template	check.How it calculates, more.Operation comes from	
+input	dc	How it calculates	How it calculates, more	Results of a detailed simulation		none	Template	check.How it calculates, more.Results of a detailed simulation	
+input	dc	Properties: Grid connection	General	Name		Grid connection		u.q0.Name	
+input	dc	Properties: Grid connection	General	Size today	MW	120	Yours	u.q0.Size today	
+input	dc	Properties: Grid connection	General	Later size		calculated	Template	u.q0.Later size	connection size
+input	dc	Properties: Grid connection	General	At most	MW	no limit	Template	u.q0.At most	connection size
+read only	dc	Properties: Grid connection	General	Size in 2035	MW	530	read only	gz	
+read only	dc	Properties: Grid connection	General	Connected to		Grid operator	read only	gb	
+read only	dc	Properties: Grid connection	General	Why		Carries the load in normal operation	read only	gw	
+input	dc	Properties: Grid connection	Technical	Voltage	kV	110	Yours	u.q0.Voltage	voltage
+input	dc	Properties: Grid connection	Technical	Short-circuit power, highest	MVA	3500	Source	u.q0.Short-circuit power, highest	grid short-circuit
+input	dc	Properties: Grid connection	Technical	Short-circuit power, lowest	MVA	1800	Source	u.q0.Short-circuit power, lowest	grid short-circuit
+input	dc	Properties: Grid connection	Technical	Resistance to reactance (X/R)		10	Template	u.q0.Resistance to reactance (X/R)	
+input	dc	Properties: Grid connection	Technical	Owner		grid operator	Yours	u.q0.Owner	
+input	dc	Properties: Grid connection	Failures	Failures a year (failure rate)		0.12	Source	u.q0.Failures a year	failure data (same unit, 2 stores)
+input	dc	Properties: Grid connection	Failures	Repair time (MTTR)	h	6	Source	u.q0.Repair time	failure data (same unit, 2 stores)
+input	dc	Properties: Grid connection	Failures	Planned maintenance	h a year	40	Source	u.q0.Planned maintenance	failure data (same unit, 2 stores)
+input	dc	Properties: Grid connection	Failures	Fails together with		none	Template	u.q0.Fails together with	failure data (same unit, 2 stores)
+input	dc	Properties: Grid connection	Cost	Investment (CAPEX)	million € per MW	0.12	Source	u.q0.Investment	
+input	dc	Properties: Grid connection	Cost	Upkeep (OPEX)	% of it a year	2	Source	u.q0.Upkeep	
+input	dc	Properties: Grid connection	Cost	Life	years	25	Source	u.q0.Life	
+input	dc	Properties: Grid connection	Years	Built in		2012	Yours	u.q0.Built in	
+input	dc	Properties: Grid connection	Years	End of life in		2052	Source	u.q0.End of life in	
+input	dc	Properties: Grid connection	Years	Later		retires at its end of life	Template	u.q0.Later	
+read only	dc	Properties: Grid connection	Space	Stands outside your site			read only	sx	
+input	dc	Properties: Transformers	General	Name		Transformers		u.q1.Name	
+input	dc	Properties: Transformers	General	Size today	MVA	190	Yours	u.q1.Size today	
+input	dc	Properties: Transformers	General	Later size		calculated	Template	u.q1.Later size	connection size
+input	dc	Properties: Transformers	General	At most	MVA	no limit	Template	u.q1.At most	connection size
+read only	dc	Properties: Transformers	General	Size in 2035	MVA	740	read only	gz	
+read only	dc	Properties: Transformers	General	Connected to		Main busbar	read only	gb	
+read only	dc	Properties: Transformers	General	Why		One can fail without an outage	read only	gw	
+input	dc	Properties: Transformers	Technical	Capacity of one unit	MVA	125	Source	u.q1.Capacity of one unit	
+input	dc	Properties: Transformers	Technical	Upper voltage	kV	110	Yours	u.q1.Upper voltage	voltage
+input	dc	Properties: Transformers	Technical	Lower voltage	kV	33	Yours	u.q1.Lower voltage	voltage
+input	dc	Properties: Transformers	Technical	Short-circuit voltage	%	12.5	Source	u.q1.Short-circuit voltage	
+input	dc	Properties: Transformers	Technical	Load losses	kW	180	Source	u.q1.Load losses	
+input	dc	Properties: Transformers	Technical	Tap changer		±8 × 1.25 %	Source	u.q1.Tap changer	
+input	dc	Properties: Transformers	Failures	Failures a year (failure rate)		0.006	Source	u.q1.Failures a year	failure data (same unit, 2 stores)
+input	dc	Properties: Transformers	Failures	Repair time (MTTR)	h	340	Source	u.q1.Repair time	failure data (same unit, 2 stores)
+input	dc	Properties: Transformers	Failures	Planned maintenance	h a year	12	Source	u.q1.Planned maintenance	failure data (same unit, 2 stores)
+input	dc	Properties: Transformers	Failures	Fails together with		none	Template	u.q1.Fails together with	failure data (same unit, 2 stores)
+input	dc	Properties: Transformers	Cost	Investment (CAPEX)	million € per MVA	0.03	Source	u.q1.Investment	
+input	dc	Properties: Transformers	Cost	Upkeep (OPEX)	% of it a year	2	Source	u.q1.Upkeep	
+input	dc	Properties: Transformers	Cost	Life	years	25	Source	u.q1.Life	
+input	dc	Properties: Transformers	Years	Built in		2012	Yours	u.q1.Built in	
+input	dc	Properties: Transformers	Years	End of life in		2052	Source	u.q1.End of life in	
+input	dc	Properties: Transformers	Years	Later		retires at its end of life	Template	u.q1.Later	
+input	dc	Properties: Transformers	Space	Width of one unit	m	4	Source	u.q1.Width of one unit	
+input	dc	Properties: Transformers	Space	Length of one unit	m	6	Source	u.q1.Length of one unit	
+input	dc	Properties: Transformers	Space	Height	m	4.2	Source	u.q1.Height	
+input	dc	Properties: Transformers	Space	Free space around	m	3	Source	u.q1.Free space around	
+input	dc	Properties: Transformers	Space	Space set aside		as needed	Template	u.q1.Space set aside	
+read only	dc	Properties: Transformers	Space	Space needed in 2035		510 m²	read only	sa	
+read only	dc	Properties: Transformers	Space	Number of units		6	read only	sb	
+input	dc	Properties: New gas engines	General	Name		New gas engines		u.q2.Name	
+read only	dc	Properties: New gas engines	General	Size in 2035	MW	240	read only	u.q2.Size today	
+input	dc	Properties: New gas engines	General	Later size		calculated	Template	u.q2.Later size	connection size
+input	dc	Properties: New gas engines	General	At most	MW	no limit	Template	u.q2.At most	connection size
+read only	dc	Properties: New gas engines	General	Connected to		Main busbar	read only	gb	
+read only	dc	Properties: New gas engines	General	Why		Run when the grid fails	read only	gw	
+input	dc	Properties: New gas engines	Technical	Capacity of one unit	MW	4	Source	u.q2.Capacity of one unit	
+input	dc	Properties: New gas engines	Technical	Fuel		diesel	Template	u.q2.Fuel	
+input	dc	Properties: New gas engines	Technical	Efficiency	%	42	Source	u.q2.Efficiency	
+input	dc	Properties: New gas engines	Technical	Lowest load	%	30	Source	u.q2.Lowest load	
+input	dc	Properties: New gas engines	Technical	Start-up time	s	15	Source	u.q2.Start-up time	engine start
+input	dc	Properties: New gas engines	Technical	Control		droop, 4 %	Template	u.q2.Control	control
+input	dc	Properties: New gas engines	Failures	Failures a year (failure rate)		0.9	Source	u.q2.Failures a year	failure data (same unit, 2 stores)
+input	dc	Properties: New gas engines	Failures	Repair time (MTTR)	h	48	Source	u.q2.Repair time	failure data (same unit, 2 stores)
+input	dc	Properties: New gas engines	Failures	Planned maintenance	h a year	40	Source	u.q2.Planned maintenance	failure data (same unit, 2 stores)
+input	dc	Properties: New gas engines	Failures	Fails together with		none	Template	u.q2.Fails together with	failure data (same unit, 2 stores)
+input	dc	Properties: New gas engines	Cost	Investment (CAPEX)	million € per MW	0.75	Source	u.q2.Investment	
+input	dc	Properties: New gas engines	Cost	Upkeep (OPEX)	% of it a year	2	Source	u.q2.Upkeep	
+input	dc	Properties: New gas engines	Cost	Life	years	25	Source	u.q2.Life	
+read only	dc	Properties: New gas engines	Cost	Investment in all	million €	386.5	read only	gc	
+input	dc	Properties: New gas engines	Years	In service from		2027	Template	u.q2.In service from	
+read only	dc	Properties: New gas engines	Years	Size 2027	MW	60	read only	yz0	
+read only	dc	Properties: New gas engines	Years	Size 2030	MW	150	read only	yz1	
+read only	dc	Properties: New gas engines	Years	Size 2035	MW	240	read only	yz2	
+read only	dc	Properties: New gas engines	Years	Size 2040	MW	340	read only	yz3	
+read only	dc	Properties: New gas engines	Years	Size 2045	MW	430	read only	yz4	
+read only	dc	Properties: New gas engines	Years	Size 2050	MW	520	read only	yz5	
+input	dc	Properties: New gas engines	Space	Width of one unit	m	3	Source	u.q2.Width of one unit	
+input	dc	Properties: New gas engines	Space	Length of one unit	m	12	Source	u.q2.Length of one unit	
+input	dc	Properties: New gas engines	Space	Height	m	3.4	Source	u.q2.Height	
+input	dc	Properties: New gas engines	Space	Free space around	m	2	Source	u.q2.Free space around	
+input	dc	Properties: New gas engines	Space	Space set aside		as needed	Template	u.q2.Space set aside	
+read only	dc	Properties: New gas engines	Space	Space needed in 2035		5,670 m²	read only	sa	
+read only	dc	Properties: New gas engines	Space	Number of units		60	read only	sb	
+input	dc	Properties: New batteries	General	Name		New batteries		u.q3.Name	
+read only	dc	Properties: New batteries	General	Size in 2035	MWh	290	read only	u.q3.Size today	
+input	dc	Properties: New batteries	General	Later size		calculated	Template	u.q3.Later size	connection size
+input	dc	Properties: New batteries	General	At most	MWh	no limit	Template	u.q3.At most	connection size
+read only	dc	Properties: New batteries	General	Connected to		Main busbar	read only	gb	
+read only	dc	Properties: New batteries	General	Why		Bridge until the engines run	read only	gw	
+input	dc	Properties: New batteries	Technical	Capacity of one unit	MWh	5	Source	u.q3.Capacity of one unit	
+input	dc	Properties: New batteries	Technical	Power	MW per MWh	0.5	Template	u.q3.Power	
+input	dc	Properties: New batteries	Technical	Efficiency	%	88	Source	u.q3.Efficiency	
+input	dc	Properties: New batteries	Technical	Lowest charge	%	10	Source	u.q3.Lowest charge	
+input	dc	Properties: New batteries	Technical	Control		grid-forming	Template	u.q3.Control	control
+input	dc	Properties: New batteries	Failures	Failures a year (failure rate)		0.3	Source	u.q3.Failures a year	failure data (same unit, 2 stores)
+input	dc	Properties: New batteries	Failures	Repair time (MTTR)	h	36	Source	u.q3.Repair time	failure data (same unit, 2 stores)
+input	dc	Properties: New batteries	Failures	Planned maintenance	h a year	40	Source	u.q3.Planned maintenance	failure data (same unit, 2 stores)
+input	dc	Properties: New batteries	Failures	Fails together with		none	Template	u.q3.Fails together with	failure data (same unit, 2 stores)
+input	dc	Properties: New batteries	Cost	Investment (CAPEX)	million € per MWh	0.28	Source	u.q3.Investment	
+input	dc	Properties: New batteries	Cost	Upkeep (OPEX)	% of it a year	2	Source	u.q3.Upkeep	
+input	dc	Properties: New batteries	Cost	Life	years	15	Source	u.q3.Life	
+read only	dc	Properties: New batteries	Cost	Investment in all	million €	107.5	read only	gc	
+input	dc	Properties: New batteries	Years	In service from		2027	Template	u.q3.In service from	
+read only	dc	Properties: New batteries	Years	Size 2027	MWh	80	read only	yz0	
+read only	dc	Properties: New batteries	Years	Size 2030	MWh	180	read only	yz1	
+read only	dc	Properties: New batteries	Years	Size 2035	MWh	290	read only	yz2	
+read only	dc	Properties: New batteries	Years	Size 2040	MWh	390	read only	yz3	
+read only	dc	Properties: New batteries	Years	Size 2045	MWh	500	read only	yz4	
+read only	dc	Properties: New batteries	Years	Size 2050	MWh	600	read only	yz5	
+input	dc	Properties: New batteries	Space	Width of one unit	m	2.4	Source	u.q3.Width of one unit	
+input	dc	Properties: New batteries	Space	Length of one unit	m	6.1	Source	u.q3.Length of one unit	
+input	dc	Properties: New batteries	Space	Height	m	2.9	Source	u.q3.Height	
+input	dc	Properties: New batteries	Space	Free space around	m	1.2	Source	u.q3.Free space around	
+input	dc	Properties: New batteries	Space	Space set aside		as needed	Template	u.q3.Space set aside	
+read only	dc	Properties: New batteries	Space	Space needed in 2035		2,058 m²	read only	sa	
+read only	dc	Properties: New batteries	Space	Number of units		58	read only	sb	
+input	dc	Properties: New solar	General	Name		New solar		u.q4.Name	
+read only	dc	Properties: New solar	General	Size in 2035	MW	120	read only	u.q4.Size today	
+input	dc	Properties: New solar	General	Later size		calculated	Template	u.q4.Later size	connection size
+input	dc	Properties: New solar	General	At most	MW	no limit	Template	u.q4.At most	connection size
+read only	dc	Properties: New solar	General	Connected to		Main busbar	read only	gb	
+read only	dc	Properties: New solar	General	Why		Lowers energy cost and CO2	read only	gw	
+input	dc	Properties: New solar	Technical	Capacity of one unit	MW	1	Source	u.q4.Capacity of one unit	
+input	dc	Properties: New solar	Technical	Tilt	°	25	Source	u.q4.Tilt	solar direction
+input	dc	Properties: New solar	Technical	Direction		south	Template	u.q4.Direction	solar direction
+input	dc	Properties: New solar	Technical	Loss a year	%	0.5	Source	u.q4.Loss a year	
+input	dc	Properties: New solar	Failures	Failures a year (failure rate)		0.2	Source	u.q4.Failures a year	failure data (same unit, 2 stores)
+input	dc	Properties: New solar	Failures	Repair time (MTTR)	h	24	Source	u.q4.Repair time	failure data (same unit, 2 stores)
+input	dc	Properties: New solar	Failures	Planned maintenance	h a year	40	Source	u.q4.Planned maintenance	failure data (same unit, 2 stores)
+input	dc	Properties: New solar	Failures	Fails together with		none	Template	u.q4.Fails together with	failure data (same unit, 2 stores)
+input	dc	Properties: New solar	Cost	Investment (CAPEX)	million € per MW	0.55	Source	u.q4.Investment	
+input	dc	Properties: New solar	Cost	Upkeep (OPEX)	% of it a year	2	Source	u.q4.Upkeep	
+input	dc	Properties: New solar	Cost	Life	years	25	Source	u.q4.Life	
+read only	dc	Properties: New solar	Cost	Investment in all	million €	100.8	read only	gc	
+input	dc	Properties: New solar	Years	In service from		2027	Template	u.q4.In service from	
+read only	dc	Properties: New solar	Years	Size 2027	MW	40	read only	yz0	
+read only	dc	Properties: New solar	Years	Size 2030	MW	82	read only	yz1	
+read only	dc	Properties: New solar	Years	Size 2035	MW	120	read only	yz2	
+read only	dc	Properties: New solar	Years	Size 2040	MW	170	read only	yz3	
+read only	dc	Properties: New solar	Years	Size 2045	MW	210	read only	yz4	
+read only	dc	Properties: New solar	Years	Size 2050	MW	250	read only	yz5	
+input	dc	Properties: New solar	Space	Width of one unit	m	86	Source	u.q4.Width of one unit	
+input	dc	Properties: New solar	Space	Length of one unit	m	86	Source	u.q4.Length of one unit	
+input	dc	Properties: New solar	Space	Height	m	2.4	Source	u.q4.Height	
+input	dc	Properties: New solar	Space	Free space around	m	0	Source	u.q4.Free space around	
+input	dc	Properties: New solar	Space	Space set aside		as needed	Template	u.q4.Space set aside	
+read only	dc	Properties: New solar	Space	Space needed in 2035		88.75 ha	read only	sa	
+read only	dc	Properties: New solar	Space	Number of units		120	read only	sb	
+input	dc	Properties: IT load	General	Name		IT load		u.n0.Name	
+input	dc	Properties: IT load	General	Load today	MW	100	Yours	u.n0.Load today	load size
+read only	dc	Properties: IT load	General	Connected to		Main busbar	read only	gb	
+input	dc	Properties: IT load	Technical	Power factor		0.95	Template	u.n0.Power factor	
+input	dc	Properties: IT load	Technical	May be reduced	% of the load	0	Template	u.n0.May be reduced	
+input	dc	Properties: IT load	Technical	Voltage dependence		constant power	Template	u.n0.Voltage dependence	
+read only	dc	Properties: IT load	Failures	Reliability goal	%	99.999	read only	fx	
+read only	dc	Properties: IT load	Cost	Cost when not supplied	€/MWh	9000	read only	cx	
+read only	dc	Properties: IT load	Years	Today	MW	100	read only	yl0	
+read only	dc	Properties: IT load	Years	2027	MW	100	read only	yl1	
+read only	dc	Properties: IT load	Years	2030	MW	280	read only	yl2	
+read only	dc	Properties: IT load	Years	2035	MW	460	read only	yl3	
+read only	dc	Properties: IT load	Years	2040	MW	640	read only	yl4	
+read only	dc	Properties: IT load	Years	2045	MW	820	read only	yl5	
+read only	dc	Properties: IT load	Years	2050	MW	1,000	read only	yl6	
+read only	dc	Properties: IT load	Space	Uses the site as today			read only	sx	
+input	dc	Properties: Cooling	General	Name		Cooling		u.n1.Name	
+input	dc	Properties: Cooling	General	Load today	MW of cold	70	Yours	u.n1.Load today	load size
+read only	dc	Properties: Cooling	General	Connected to		Main busbar	read only	gb	
+input	dc	Properties: Cooling	Technical	Power factor		0.95	Template	u.n1.Power factor	
+input	dc	Properties: Cooling	Technical	May be reduced	% of the load	0	Template	u.n1.May be reduced	
+input	dc	Properties: Cooling	Technical	Voltage dependence		constant power	Template	u.n1.Voltage dependence	
+read only	dc	Properties: Cooling	Failures	Reliability goal	%	99.999	read only	fx	
+read only	dc	Properties: Cooling	Cost	Cost when not supplied	€/MWh	9000	read only	cx	
+read only	dc	Properties: Cooling	Years	Today	MW of cold	70	read only	yl0	
+read only	dc	Properties: Cooling	Years	2027	MW of cold	70	read only	yl1	
+read only	dc	Properties: Cooling	Years	2030	MW of cold	200	read only	yl2	
+read only	dc	Properties: Cooling	Years	2035	MW of cold	320	read only	yl3	
+read only	dc	Properties: Cooling	Years	2040	MW of cold	450	read only	yl4	
+read only	dc	Properties: Cooling	Years	2045	MW of cold	570	read only	yl5	
+read only	dc	Properties: Cooling	Years	2050	MW of cold	700	read only	yl6	
+read only	dc	Properties: Cooling	Space	Uses the site as today			read only	sx	
+input	dc	Time series: Needs and products	IT load	Shape		AI data centre	Template	s.l0.Shape	
+input	dc	Time series: Needs and products	IT load	Highest value	MW	1000	Template	s.l0.Highest value	load size
+input	dc	Time series: Needs and products	IT load	Always needed	% of highest	70	Template	s.l0.Always needed	
+input	dc	Time series: Needs and products	IT load	Weekend	% of weekdays	100	Template	s.l0.Weekend	
+input	dc	Time series: Needs and products	IT load	Difference summer and winter	%	8	Template	s.l0.Difference summer and winter	
+input	dc	Time series: Needs and products	IT load	Random changes	%	4	Library	s.l0.Random changes	
+input	dc	Time series: Needs and products	IT load	Holidays		of the country	Template	s.l0.Holidays	
+input	dc	Time series: Needs and products	Cooling	Shape		follows the temperature	Template	s.l1.Shape	
+input	dc	Time series: Needs and products	Cooling	Highest value	MW of cold	700	Template	s.l1.Highest value	load size
+input	dc	Time series: Needs and products	Cooling	Always needed	% of highest	40	Template	s.l1.Always needed	
+input	dc	Time series: Needs and products	Cooling	Weekend	% of weekdays	75	Template	s.l1.Weekend	
+input	dc	Time series: Needs and products	Cooling	Difference summer and winter	%	35	Template	s.l1.Difference summer and winter	
+input	dc	Time series: Needs and products	Cooling	Random changes	%	4	Library	s.l1.Random changes	
+input	dc	Time series: Needs and products	Cooling	Holidays		of the country	Template	s.l1.Holidays	
+input	dc	Time series: Weather	Outside temperature	Weather data		measured weather (ERA5)	Source	s.temp.Weather data	weather
+input	dc	Time series: Weather	Outside temperature	Average	°C	10.5	Source	s.temp.Average	
+input	dc	Time series: Weather	Outside temperature	Difference summer and winter	°C	8	Source	s.temp.Difference summer and winter	
+input	dc	Time series: Weather	Outside temperature	Difference day and night	°C	4	Source	s.temp.Difference day and night	
+input	dc	Time series: Weather	Outside temperature	Warming each year	°C	0.03	Library	s.temp.Warming each year	
+input	dc	Time series: Weather	Solar	Weather data		measured weather (ERA5)	Source	s.sol.Weather data	weather
+input	dc	Time series: Weather	Solar	Weather years		2015 to 2024, all	Template	s.sol.Weather years	weather
+input	dc	Time series: Weather	Solar	Tilt	°	25	Library	s.sol.Tilt	solar direction
+input	dc	Time series: Weather	Solar	Direction	° from north	180	Library	s.sol.Direction	solar direction
+input	dc	Time series: Weather	Solar	Tracking		fixed	Template	s.sol.Tracking	
+input	dc	Time series: Weather	Solar	Inverter efficiency	%	96	Source	s.sol.Inverter efficiency	
+input	dc	Time series: Weather	Solar	Losses	%	12	Library	s.sol.Losses	
+input	dc	Time series: Prices	Electricity from the grid	Shape		market prices	Source	s.pg.Shape	
+input	dc	Time series: Prices	Electricity from the grid	Average	€/MWh	68	Library	s.pg.Average	
+input	dc	Time series: Prices	Electricity from the grid	Peak price from	h	7	Library	s.pg.Peak price from	expensive hours
+input	dc	Time series: Prices	Electricity from the grid	Peak price until	h	20	Library	s.pg.Peak price until	expensive hours
+input	dc	Time series: Prices	Electricity from the grid	Peak above average	%	30	Library	s.pg.Peak above average	expensive hours
+input	dc	Time series: Prices	Electricity from the grid	Difference summer and winter	%	15	Library	s.pg.Difference summer and winter	
+input	dc	Time series: Prices	Electricity from the grid	Ups and downs	%	25	Library	s.pg.Ups and downs	
+input	dc	Time series: Prices	Electricity sold	Shape		market prices	Source	s.ps.Shape	
+input	dc	Time series: Prices	Electricity sold	Average	€/MWh	61	Library	s.ps.Average	
+input	dc	Time series: Prices	Electricity sold	Peak price from	h	7	Library	s.ps.Peak price from	expensive hours
+input	dc	Time series: Prices	Electricity sold	Peak price until	h	20	Library	s.ps.Peak price until	expensive hours
+input	dc	Time series: Prices	Electricity sold	Peak above average	%	30	Library	s.ps.Peak above average	expensive hours
+input	dc	Time series: Prices	Electricity sold	Difference summer and winter	%	15	Library	s.ps.Difference summer and winter	
+input	dc	Time series: Prices	Electricity sold	Ups and downs	%	25	Library	s.ps.Ups and downs	
+input	dc	Time series: Prices	Gas	Average	€/MWh	34	Library	s.gas.Average	
+input	dc	Time series: Prices	Gas	Difference summer and winter	%	20	Library	s.gas.Difference summer and winter	
+input	dc	Time series: Prices	Gas	Ups and downs	%	8	Library	s.gas.Ups and downs	
+input	dc	Time series: Prices	CO2	Average	€/t	85	Library	s.co2.Average	
+input	dc	Time series: Prices	CO2	Difference summer and winter	%	0	Library	s.co2.Difference summer and winter	
+input	dc	Time series: Prices	CO2	Ups and downs	%	8	Library	s.co2.Ups and downs	
+input	dc	Time series: Outages and maintenance	Grid connection	Outages		drawn at random	Template	s.a0.Outages	
+input	dc	Time series: Outages and maintenance	Grid connection	Failures	a year	0.12	Source	s.a0.Failures	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Grid connection	Repair time, average	h	6	Source	s.a0.Repair time, average	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Grid connection	Repair time varies		a lot (lognormal)	Library	s.a0.Repair time varies	
+input	dc	Time series: Outages and maintenance	Grid connection	More failures in		any time	Library	s.a0.More failures in	
+input	dc	Time series: Outages and maintenance	Grid connection	Fails together with others	%	5	Library	s.a0.Fails together with others	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Grid connection	Maintenance every	months	36	Library	s.a0.Maintenance every	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Grid connection	Maintenance takes	h	12	Library	s.a0.Maintenance takes	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Grid connection	Maintenance allowed in		May to September	Library	s.a0.Maintenance allowed in	
+input	dc	Time series: Outages and maintenance	Grid connection	Maintenance dates		hours of lowest need	Template	s.a0.Maintenance dates	
+input	dc	Time series: Outages and maintenance	Grid connection	First date		12 May	Library	s.a0.First date	
+input	dc	Time series: Outages and maintenance	Grid connection	Units off at the same time		one	Template	s.a0.Units off at the same time	
+input	dc	Time series: Outages and maintenance	Transformers	Outages		drawn at random	Template	s.a1.Outages	
+input	dc	Time series: Outages and maintenance	Transformers	Failures	a year	0.006	Source	s.a1.Failures	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Transformers	Repair time, average	h	340	Source	s.a1.Repair time, average	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Transformers	Repair time varies		a lot (lognormal)	Library	s.a1.Repair time varies	
+input	dc	Time series: Outages and maintenance	Transformers	More failures in		any time	Library	s.a1.More failures in	
+input	dc	Time series: Outages and maintenance	Transformers	Fails together with others	%	5	Library	s.a1.Fails together with others	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Transformers	Maintenance every	months	48	Library	s.a1.Maintenance every	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Transformers	Maintenance takes	h	36	Library	s.a1.Maintenance takes	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Transformers	Maintenance allowed in		May to September	Library	s.a1.Maintenance allowed in	
+input	dc	Time series: Outages and maintenance	Transformers	Maintenance dates		hours of lowest need	Template	s.a1.Maintenance dates	
+input	dc	Time series: Outages and maintenance	Transformers	First date		12 May	Library	s.a1.First date	
+input	dc	Time series: Outages and maintenance	Transformers	Units off at the same time		one	Template	s.a1.Units off at the same time	
+input	dc	Time series: Outages and maintenance	Gas engines	Outages		drawn at random	Template	s.a2.Outages	
+input	dc	Time series: Outages and maintenance	Gas engines	Failures	a year	0.9	Source	s.a2.Failures	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Gas engines	Repair time, average	h	48	Source	s.a2.Repair time, average	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Gas engines	Repair time varies		a lot (lognormal)	Library	s.a2.Repair time varies	
+input	dc	Time series: Outages and maintenance	Gas engines	More failures in		any time	Library	s.a2.More failures in	
+input	dc	Time series: Outages and maintenance	Gas engines	Fails together with others	%	5	Library	s.a2.Fails together with others	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Gas engines	Maintenance every	months	6	Library	s.a2.Maintenance every	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Gas engines	Maintenance takes	h	72	Library	s.a2.Maintenance takes	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Gas engines	Maintenance allowed in		May to September	Library	s.a2.Maintenance allowed in	
+input	dc	Time series: Outages and maintenance	Gas engines	Maintenance dates		hours of lowest need	Template	s.a2.Maintenance dates	
+input	dc	Time series: Outages and maintenance	Gas engines	First date		12 May	Library	s.a2.First date	
+input	dc	Time series: Outages and maintenance	Gas engines	Units off at the same time		one	Template	s.a2.Units off at the same time	
+input	dc	Time series: Outages and maintenance	Batteries	Outages		drawn at random	Template	s.a3.Outages	
+input	dc	Time series: Outages and maintenance	Batteries	Failures	a year	0.3	Source	s.a3.Failures	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Batteries	Repair time, average	h	36	Source	s.a3.Repair time, average	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Batteries	Repair time varies		a lot (lognormal)	Library	s.a3.Repair time varies	
+input	dc	Time series: Outages and maintenance	Batteries	More failures in		any time	Library	s.a3.More failures in	
+input	dc	Time series: Outages and maintenance	Batteries	Fails together with others	%	5	Library	s.a3.Fails together with others	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Batteries	Maintenance every	months	12	Library	s.a3.Maintenance every	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Batteries	Maintenance takes	h	24	Library	s.a3.Maintenance takes	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Batteries	Maintenance allowed in		May to September	Library	s.a3.Maintenance allowed in	
+input	dc	Time series: Outages and maintenance	Batteries	Maintenance dates		hours of lowest need	Template	s.a3.Maintenance dates	
+input	dc	Time series: Outages and maintenance	Batteries	First date		12 May	Library	s.a3.First date	
+input	dc	Time series: Outages and maintenance	Batteries	Units off at the same time		one	Template	s.a3.Units off at the same time	
+input	dc	Time series: Outages and maintenance	Solar	Outages		drawn at random	Template	s.a4.Outages	
+input	dc	Time series: Outages and maintenance	Solar	Failures	a year	0.2	Source	s.a4.Failures	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Solar	Repair time, average	h	24	Source	s.a4.Repair time, average	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Solar	Repair time varies		a lot (lognormal)	Library	s.a4.Repair time varies	
+input	dc	Time series: Outages and maintenance	Solar	More failures in		any time	Library	s.a4.More failures in	
+input	dc	Time series: Outages and maintenance	Solar	Fails together with others	%	5	Library	s.a4.Fails together with others	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Solar	Maintenance every	months	12	Library	s.a4.Maintenance every	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Solar	Maintenance takes	h	16	Library	s.a4.Maintenance takes	failure data (same unit, 2 stores)
+input	dc	Time series: Outages and maintenance	Solar	Maintenance allowed in		May to September	Library	s.a4.Maintenance allowed in	
+input	dc	Time series: Outages and maintenance	Solar	Maintenance dates		hours of lowest need	Template	s.a4.Maintenance dates	
+input	dc	Time series: Outages and maintenance	Solar	First date		12 May	Library	s.a4.First date	
+input	dc	Time series: Outages and maintenance	Solar	Units off at the same time		one	Template	s.a4.Units off at the same time	
+input	dc	Needs and growth	IT load	Load by year	MW	100/100/280/460/640/820/1000			load size
+input	dc	Needs and growth	Cooling	Load by year	MW of cold	70/70/200/320/450/570/700			load size
+read only	port	Properties: Grid connection	Technical	Highest loading	%	98	read only	gl	
+read only	port	Properties: Transformers	Technical	Highest loading	%	48	read only	gl	
+input	port	Properties: Cranes and terminal	General	Name		Cranes and terminal		u.terminal.Name	
+input	port	Properties: Cranes and terminal	General	Load today	MW	12	Yours	u.terminal.Load today	load size
+read only	port	Properties: Cranes and terminal	General	Connected to		Container terminal	read only	gb	
+input	port	Properties: Cranes and terminal	Technical	Power factor		0.95	Template	u.terminal.Power factor	
+input	port	Properties: Cranes and terminal	Technical	May be reduced	% of the load	0	Template	u.terminal.May be reduced	
+input	port	Properties: Cranes and terminal	Technical	Voltage dependence		constant power	Template	u.terminal.Voltage dependence	
+read only	port	Properties: Cranes and terminal	Failures	Reliability goal	%	99.95	read only	fx	
+read only	port	Properties: Cranes and terminal	Cost	Cost when not supplied	€/MWh	9000	read only	cx	
+read only	port	Properties: Cranes and terminal	Years	Today	MW	12	read only	yl0	
+read only	port	Properties: Cranes and terminal	Years	2027	MW	12	read only	yl1	
+read only	port	Properties: Cranes and terminal	Years	2030	MW	16	read only	yl2	
+read only	port	Properties: Cranes and terminal	Years	2035	MW	19	read only	yl3	
+read only	port	Properties: Cranes and terminal	Years	2040	MW	23	read only	yl4	
+read only	port	Properties: Cranes and terminal	Years	2045	MW	26	read only	yl5	
+read only	port	Properties: Cranes and terminal	Years	2050	MW	30	read only	yl6	
+read only	port	Properties: Cranes and terminal	Space	Uses the site as today			read only	sx	
+input	port	Properties: Power for ships	General	Name		Power for ships		u.ships.Name	
+input	port	Properties: Power for ships	General	Load today	MW	8	Yours	u.ships.Load today	load size
+read only	port	Properties: Power for ships	General	Connected to		Quay	read only	gb	
+input	port	Properties: Power for ships	Technical	Power factor		0.95	Template	u.ships.Power factor	
+input	port	Properties: Power for ships	Technical	May be reduced	% of the load	0	Template	u.ships.May be reduced	
+input	port	Properties: Power for ships	Technical	Voltage dependence		constant power	Template	u.ships.Voltage dependence	
+read only	port	Properties: Power for ships	Failures	Reliability goal	%	99.95	read only	fx	
+read only	port	Properties: Power for ships	Cost	Cost when not supplied	€/MWh	9000	read only	cx	
+read only	port	Properties: Power for ships	Years	Today	MW	8	read only	yl0	
+read only	port	Properties: Power for ships	Years	2027	MW	8	read only	yl1	
+read only	port	Properties: Power for ships	Years	2030	MW	14	read only	yl2	
+read only	port	Properties: Power for ships	Years	2035	MW	21	read only	yl3	
+read only	port	Properties: Power for ships	Years	2040	MW	27	read only	yl4	
+read only	port	Properties: Power for ships	Years	2045	MW	34	read only	yl5	
+read only	port	Properties: Power for ships	Years	2050	MW	40	read only	yl6	
+read only	port	Properties: Power for ships	Space	Uses the site as today			read only	sx	
+input	port	Properties: Truck charging	General	Name		Truck charging		u.trucks.Name	
+input	port	Properties: Truck charging	General	Load today	MW	2	Yours	u.trucks.Load today	load size
+read only	port	Properties: Truck charging	General	Connected to		Quay	read only	gb	
+input	port	Properties: Truck charging	Technical	Power factor		0.95	Template	u.trucks.Power factor	
+input	port	Properties: Truck charging	Technical	May be reduced	% of the load	0	Template	u.trucks.May be reduced	
+input	port	Properties: Truck charging	Technical	Voltage dependence		constant power	Template	u.trucks.Voltage dependence	
+read only	port	Properties: Truck charging	Failures	Reliability goal	%	99.95	read only	fx	
+read only	port	Properties: Truck charging	Cost	Cost when not supplied	€/MWh	9000	read only	cx	
+read only	port	Properties: Truck charging	Years	Today	MW	2	read only	yl0	
+read only	port	Properties: Truck charging	Years	2027	MW	2	read only	yl1	
+read only	port	Properties: Truck charging	Years	2030	MW	4.5	read only	yl2	
+read only	port	Properties: Truck charging	Years	2035	MW	7	read only	yl3	
+read only	port	Properties: Truck charging	Years	2040	MW	10	read only	yl4	
+read only	port	Properties: Truck charging	Years	2045	MW	12	read only	yl5	
+read only	port	Properties: Truck charging	Years	2050	MW	15	read only	yl6	
+read only	port	Properties: Truck charging	Space	Uses the site as today			read only	sx	
+input	port	Properties: Diesel engines	General	Name		Diesel engines		u.gen.Name	
+input	port	Properties: Diesel engines	General	Size today	MW	6.5	Yours	u.gen.Size today	
+input	port	Properties: Diesel engines	General	Later size		calculated	Template	u.gen.Later size	connection size
+input	port	Properties: Diesel engines	General	At most	MW	no limit	Template	u.gen.At most	connection size
+read only	port	Properties: Diesel engines	General	Size in 2035	MW	0	read only	gz	
+read only	port	Properties: Diesel engines	General	Connected to		Container terminal	read only	gb	
+input	port	Properties: Diesel engines	Technical	Capacity of one unit	MW	3.25	Source	u.gen.Capacity of one unit	
+input	port	Properties: Diesel engines	Technical	Fuel		diesel	Template	u.gen.Fuel	
+input	port	Properties: Diesel engines	Technical	Efficiency	%	42	Source	u.gen.Efficiency	
+input	port	Properties: Diesel engines	Technical	Lowest load	%	30	Source	u.gen.Lowest load	
+input	port	Properties: Diesel engines	Technical	Start-up time	s	15	Source	u.gen.Start-up time	engine start
+input	port	Properties: Diesel engines	Technical	Control		droop, 4 %	Template	u.gen.Control	control
+read only	port	Properties: Diesel engines	Technical	Highest loading	%	62	read only	gl	
+input	port	Properties: Diesel engines	Failures	Failures a year (failure rate)		0.9	Source	u.gen.Failures a year	failure data (same unit, 2 stores)
+input	port	Properties: Diesel engines	Failures	Repair time (MTTR)	h	48	Source	u.gen.Repair time	failure data (same unit, 2 stores)
+input	port	Properties: Diesel engines	Failures	Planned maintenance	h a year	40	Source	u.gen.Planned maintenance	failure data (same unit, 2 stores)
+input	port	Properties: Diesel engines	Failures	Fails together with		none	Template	u.gen.Fails together with	failure data (same unit, 2 stores)
+input	port	Properties: Diesel engines	Cost	Investment (CAPEX)	million € per MW	0.7	Source	u.gen.Investment	
+input	port	Properties: Diesel engines	Cost	Upkeep (OPEX)	% of it a year	2	Source	u.gen.Upkeep	
+input	port	Properties: Diesel engines	Cost	Life	years	40	Source	u.gen.Life	
+input	port	Properties: Diesel engines	Years	Built in		2009	Yours	u.gen.Built in	
+input	port	Properties: Diesel engines	Years	End of life in		2034	Source	u.gen.End of life in	
+input	port	Properties: Diesel engines	Years	Later		retires at its end of life	Template	u.gen.Later	
+input	port	Properties: Diesel engines	Space	Width of one unit	m	3	Source	u.gen.Width of one unit	
+input	port	Properties: Diesel engines	Space	Length of one unit	m	8	Source	u.gen.Length of one unit	
+input	port	Properties: Diesel engines	Space	Height	m	3.2	Source	u.gen.Height	
+input	port	Properties: Diesel engines	Space	Free space around	m	1.5	Source	u.gen.Free space around	
+input	port	Properties: Diesel engines	Space	Space set aside		as needed	Template	u.gen.Space set aside	
+read only	port	Properties: Diesel engines	Space	Space needed in 2035		58 m²	read only	sa	
+read only	port	Properties: Diesel engines	Space	Number of units		1	read only	sb	
+input	port	Properties: Battery	General	Name		Battery		u.bat.Name	
+input	port	Properties: Battery	General	Size today	MWh	5.5	Yours	u.bat.Size today	
+input	port	Properties: Battery	General	Later size		calculated	Template	u.bat.Later size	connection size
+input	port	Properties: Battery	General	At most	MWh	no limit	Template	u.bat.At most	connection size
+read only	port	Properties: Battery	General	Size in 2035	MWh	5.5	read only	gz	
+read only	port	Properties: Battery	General	Connected to		Quay	read only	gb	
+input	port	Properties: Battery	Technical	Capacity of one unit	MWh	2.75	Source	u.bat.Capacity of one unit	
+input	port	Properties: Battery	Technical	Power	MW per MWh	0.5	Template	u.bat.Power	
+input	port	Properties: Battery	Technical	Efficiency	%	88	Source	u.bat.Efficiency	
+input	port	Properties: Battery	Technical	Lowest charge	%	10	Source	u.bat.Lowest charge	
+input	port	Properties: Battery	Technical	Control		grid-forming	Template	u.bat.Control	control
+read only	port	Properties: Battery	Technical	Highest loading	%	78	read only	gl	
+input	port	Properties: Battery	Failures	Failures a year (failure rate)		0.3	Source	u.bat.Failures a year	failure data (same unit, 2 stores)
+input	port	Properties: Battery	Failures	Repair time (MTTR)	h	36	Source	u.bat.Repair time	failure data (same unit, 2 stores)
+input	port	Properties: Battery	Failures	Planned maintenance	h a year	40	Source	u.bat.Planned maintenance	failure data (same unit, 2 stores)
+input	port	Properties: Battery	Failures	Fails together with		none	Template	u.bat.Fails together with	failure data (same unit, 2 stores)
+input	port	Properties: Battery	Cost	Investment (CAPEX)	million € per MWh	0.28	Source	u.bat.Investment	
+input	port	Properties: Battery	Cost	Upkeep (OPEX)	% of it a year	2	Source	u.bat.Upkeep	
+input	port	Properties: Battery	Cost	Life	years	40	Source	u.bat.Life	
+input	port	Properties: Battery	Years	Built in		2021	Yours	u.bat.Built in	
+input	port	Properties: Battery	Years	End of life in		2036	Source	u.bat.End of life in	
+input	port	Properties: Battery	Years	Later		retires at its end of life	Template	u.bat.Later	
+input	port	Properties: Battery	Space	Width of one unit	m	2.4	Source	u.bat.Width of one unit	
+input	port	Properties: Battery	Space	Length of one unit	m	6.1	Source	u.bat.Length of one unit	
+input	port	Properties: Battery	Space	Height	m	2.9	Source	u.bat.Height	
+input	port	Properties: Battery	Space	Free space around	m	1.2	Source	u.bat.Free space around	
+input	port	Properties: Battery	Space	Space set aside		as needed	Template	u.bat.Space set aside	
+read only	port	Properties: Battery	Space	Space needed in 2035		71 m²	read only	sa	
+read only	port	Properties: Battery	Space	Number of units		2	read only	sb	
+read only	port	Properties: New batteries	Technical	Highest loading	%	81	read only	gl	
+input	port	Properties: New backup engines	General	Name		New backup engines		u.gen2.Name	
+read only	port	Properties: New backup engines	General	Size in 2035	MW	17	read only	u.gen2.Size today	
+input	port	Properties: New backup engines	General	Later size		calculated	Template	u.gen2.Later size	connection size
+input	port	Properties: New backup engines	General	At most	MW	no limit	Template	u.gen2.At most	connection size
+read only	port	Properties: New backup engines	General	Connected to		Main busbar	read only	gb	
+read only	port	Properties: New backup engines	General	Why		Keep refrigerated containers cold	read only	gw	
+input	port	Properties: New backup engines	Technical	Capacity of one unit	MW	4	Source	u.gen2.Capacity of one unit	
+input	port	Properties: New backup engines	Technical	Fuel		e-methanol	Template	u.gen2.Fuel	
+input	port	Properties: New backup engines	Technical	Efficiency	%	42	Source	u.gen2.Efficiency	
+input	port	Properties: New backup engines	Technical	Lowest load	%	30	Source	u.gen2.Lowest load	
+input	port	Properties: New backup engines	Technical	Start-up time	s	15	Source	u.gen2.Start-up time	engine start
+input	port	Properties: New backup engines	Technical	Control		droop, 4 %	Template	u.gen2.Control	control
+read only	port	Properties: New backup engines	Technical	Highest loading	%	67	read only	gl	
+input	port	Properties: New backup engines	Failures	Failures a year (failure rate)		0.9	Source	u.gen2.Failures a year	failure data (same unit, 2 stores)
+input	port	Properties: New backup engines	Failures	Repair time (MTTR)	h	48	Source	u.gen2.Repair time	failure data (same unit, 2 stores)
+input	port	Properties: New backup engines	Failures	Planned maintenance	h a year	40	Assumed	u.gen2.Planned maintenance	failure data (same unit, 2 stores)
+input	port	Properties: New backup engines	Failures	Fails together with		none	Template	u.gen2.Fails together with	failure data (same unit, 2 stores)
+input	port	Properties: New backup engines	Cost	Investment (CAPEX)	million € per MW	0.7	Source	u.gen2.Investment	
+input	port	Properties: New backup engines	Cost	Upkeep (OPEX)	% of it a year	2	Source	u.gen2.Upkeep	
+input	port	Properties: New backup engines	Cost	Life	years	25	Source	u.gen2.Life	
+read only	port	Properties: New backup engines	Cost	Investment in all	million €	19.4	read only	gc	
+input	port	Properties: New backup engines	Years	In service from		2027	Template	u.gen2.In service from	
+read only	port	Properties: New backup engines	Years	Size 2027	MW	3.5	read only	yz0	
+read only	port	Properties: New backup engines	Years	Size 2030	MW	7.5	read only	yz1	
+read only	port	Properties: New backup engines	Years	Size 2035	MW	17	read only	yz2	
+read only	port	Properties: New backup engines	Years	Size 2040	MW	21	read only	yz3	
+read only	port	Properties: New backup engines	Years	Size 2045	MW	24	read only	yz4	
+read only	port	Properties: New backup engines	Years	Size 2050	MW	28	read only	yz5	
+input	port	Properties: New backup engines	Space	Width of one unit	m	3	Source	u.gen2.Width of one unit	
+input	port	Properties: New backup engines	Space	Length of one unit	m	12	Source	u.gen2.Length of one unit	
+input	port	Properties: New backup engines	Space	Height	m	3.4	Source	u.gen2.Height	
+input	port	Properties: New backup engines	Space	Free space around	m	2	Source	u.gen2.Free space around	
+input	port	Properties: New backup engines	Space	Space set aside		as needed	Template	u.gen2.Space set aside	
+read only	port	Properties: New backup engines	Space	Space needed in 2035		473 m²	read only	sa	
+read only	port	Properties: New backup engines	Space	Number of units		5	read only	sb	
+input	port	Properties: New solar field	General	Name		New solar field		u.pv.Name	
+read only	port	Properties: New solar field	General	Size in 2035	MW	25	read only	u.pv.Size today	
+input	port	Properties: New solar field	General	Later size		calculated	Template	u.pv.Later size	connection size
+input	port	Properties: New solar field	General	At most	MW	no limit	Template	u.pv.At most	connection size
+read only	port	Properties: New solar field	General	Connected to		Main busbar	read only	gb	
+read only	port	Properties: New solar field	General	Why		Lowers energy cost and CO2	read only	gw	
+input	port	Properties: New solar field	Technical	Capacity of one unit	MW	1	Source	u.pv.Capacity of one unit	
+input	port	Properties: New solar field	Technical	Tilt	°	25	Source	u.pv.Tilt	solar direction
+input	port	Properties: New solar field	Technical	Direction		south	Template	u.pv.Direction	solar direction
+input	port	Properties: New solar field	Technical	Loss a year	%	0.5	Source	u.pv.Loss a year	
+read only	port	Properties: New solar field	Technical	Highest loading	%	96	read only	gl	
+input	port	Properties: New solar field	Failures	Failures a year (failure rate)		0.2	Source	u.pv.Failures a year	failure data (same unit, 2 stores)
+input	port	Properties: New solar field	Failures	Repair time (MTTR)	h	24	Source	u.pv.Repair time	failure data (same unit, 2 stores)
+input	port	Properties: New solar field	Failures	Planned maintenance	h a year	40	Source	u.pv.Planned maintenance	failure data (same unit, 2 stores)
+input	port	Properties: New solar field	Failures	Fails together with		none	Template	u.pv.Fails together with	failure data (same unit, 2 stores)
+input	port	Properties: New solar field	Cost	Investment (CAPEX)	million € per MW	0.55	Source	u.pv.Investment	
+input	port	Properties: New solar field	Cost	Upkeep (OPEX)	% of it a year	2	Source	u.pv.Upkeep	
+input	port	Properties: New solar field	Cost	Life	years	30	Source	u.pv.Life	
+read only	port	Properties: New solar field	Cost	Investment in all	million €	18.7	read only	gc	
+input	port	Properties: New solar field	Years	In service from		2027	Template	u.pv.In service from	
+read only	port	Properties: New solar field	Years	Size 2027	MW	12	read only	yz0	
+read only	port	Properties: New solar field	Years	Size 2030	MW	19	read only	yz1	
+read only	port	Properties: New solar field	Years	Size 2035	MW	25	read only	yz2	
+read only	port	Properties: New solar field	Years	Size 2040	MW	32	read only	yz3	
+read only	port	Properties: New solar field	Years	Size 2045	MW	38	read only	yz4	
+read only	port	Properties: New solar field	Years	Size 2050	MW	45	read only	yz5	
+input	port	Properties: New solar field	Space	Width of one unit	m	86	Source	u.pv.Width of one unit	
+input	port	Properties: New solar field	Space	Length of one unit	m	86	Source	u.pv.Length of one unit	
+input	port	Properties: New solar field	Space	Height	m	2.4	Source	u.pv.Height	
+input	port	Properties: New solar field	Space	Free space around	m	0	Source	u.pv.Free space around	
+input	port	Properties: New solar field	Space	Space set aside		as needed	Template	u.pv.Space set aside	
+read only	port	Properties: New solar field	Space	Space needed in 2035		18.49 ha	read only	sa	
+read only	port	Properties: New solar field	Space	Number of units		25	read only	sb	
+input	port	Properties: New electrolyser	General	Name		New electrolyser		u.ely.Name	
+read only	port	Properties: New electrolyser	General	Size in 2035	MW	25	read only	u.ely.Size today	
+input	port	Properties: New electrolyser	General	Later size		calculated	Template	u.ely.Later size	connection size
+input	port	Properties: New electrolyser	General	At most	MW	no limit	Template	u.ely.At most	connection size
+read only	port	Properties: New electrolyser	General	Connected to		Main busbar	read only	gb	
+read only	port	Properties: New electrolyser	General	Why		Makes the hydrogen for e-methanol	read only	gw	
+input	port	Properties: New electrolyser	Technical	Capacity of one unit	MW	9.6	Source	u.ely.Capacity of one unit	
+input	port	Properties: New electrolyser	Technical	Use per unit made	kWh	52	Source	u.ely.Use per unit made	
+input	port	Properties: New electrolyser	Technical	Lowest load	%	20	Source	u.ely.Lowest load	
+input	port	Properties: New electrolyser	Technical	Power factor		0.95	Source	u.ely.Power factor	
+read only	port	Properties: New electrolyser	Technical	Highest loading	%	86	read only	gl	
+input	port	Properties: New electrolyser	Failures	Failures a year (failure rate)		1.2	Source	u.ely.Failures a year	failure data (same unit, 2 stores)
+input	port	Properties: New electrolyser	Failures	Repair time (MTTR)	h	24	Source	u.ely.Repair time	failure data (same unit, 2 stores)
+input	port	Properties: New electrolyser	Failures	Planned maintenance	h a year	40	Source	u.ely.Planned maintenance	failure data (same unit, 2 stores)
+input	port	Properties: New electrolyser	Failures	Fails together with		none	Template	u.ely.Fails together with	failure data (same unit, 2 stores)
+input	port	Properties: New electrolyser	Cost	Investment (CAPEX)	million € per MW	1.3	Assumed	u.ely.Investment	
+input	port	Properties: New electrolyser	Cost	Upkeep (OPEX)	% of it a year	2	Source	u.ely.Upkeep	
+input	port	Properties: New electrolyser	Cost	Life	years	20	Source	u.ely.Life	
+read only	port	Properties: New electrolyser	Cost	Investment in all	million €	39.6	read only	gc	
+input	port	Properties: New electrolyser	Years	In service from		2027	Template	u.ely.In service from	
+read only	port	Properties: New electrolyser	Years	Size 2027	MW	10	read only	yz0	
+read only	port	Properties: New electrolyser	Years	Size 2030	MW	18	read only	yz1	
+read only	port	Properties: New electrolyser	Years	Size 2035	MW	25	read only	yz2	
+read only	port	Properties: New electrolyser	Years	Size 2040	MW	33	read only	yz3	
+read only	port	Properties: New electrolyser	Years	Size 2045	MW	40	read only	yz4	
+read only	port	Properties: New electrolyser	Years	Size 2050	MW	48	read only	yz5	
+input	port	Properties: New electrolyser	Space	Width of one unit	m	4.5	Source	u.ely.Width of one unit	
+input	port	Properties: New electrolyser	Space	Length of one unit	m	13	Source	u.ely.Length of one unit	
+input	port	Properties: New electrolyser	Space	Height	m	7	Source	u.ely.Height	
+input	port	Properties: New electrolyser	Space	Free space around	m	2.3	Source	u.ely.Free space around	
+input	port	Properties: New electrolyser	Space	Space set aside		as needed	Template	u.ely.Space set aside	
+read only	port	Properties: New electrolyser	Space	Space needed in 2035		421 m²	read only	sa	
+read only	port	Properties: New electrolyser	Space	Number of units		3	read only	sb	
+input	port	Properties: New methanol plant	General	Name		New methanol plant		u.meoh.Name	
+read only	port	Properties: New methanol plant	General	Size in 2035	t a day	52	read only	u.meoh.Size today	
+input	port	Properties: New methanol plant	General	Later size		calculated	Template	u.meoh.Later size	connection size
+input	port	Properties: New methanol plant	General	At most	t a day	no limit	Template	u.meoh.At most	connection size
+read only	port	Properties: New methanol plant	General	Connected to		Main busbar	read only	gb	
+read only	port	Properties: New methanol plant	General	Why		Turns hydrogen and CO2 into ship fuel	read only	gw	
+input	port	Properties: New methanol plant	Technical	Capacity of one unit	t a day	100	Source	u.meoh.Capacity of one unit	
+input	port	Properties: New methanol plant	Technical	Use per unit made	kWh	52	Source	u.meoh.Use per unit made	
+input	port	Properties: New methanol plant	Technical	Lowest load	%	20	Source	u.meoh.Lowest load	
+input	port	Properties: New methanol plant	Technical	Power factor		0.95	Source	u.meoh.Power factor	
+read only	port	Properties: New methanol plant	Technical	Highest loading	%	88	read only	gl	
+input	port	Properties: New methanol plant	Failures	Failures a year (failure rate)		1.5	Source	u.meoh.Failures a year	failure data (same unit, 2 stores)
+input	port	Properties: New methanol plant	Failures	Repair time (MTTR)	h	48	Source	u.meoh.Repair time	failure data (same unit, 2 stores)
+input	port	Properties: New methanol plant	Failures	Planned maintenance	h a year	40	Source	u.meoh.Planned maintenance	failure data (same unit, 2 stores)
+input	port	Properties: New methanol plant	Failures	Fails together with		none	Template	u.meoh.Fails together with	failure data (same unit, 2 stores)
+input	port	Properties: New methanol plant	Cost	Investment (CAPEX)	million € per t a day	0.6	Assumed	u.meoh.Investment	
+input	port	Properties: New methanol plant	Cost	Upkeep (OPEX)	% of it a year	2	Source	u.meoh.Upkeep	
+input	port	Properties: New methanol plant	Cost	Life	years	25	Source	u.meoh.Life	
+read only	port	Properties: New methanol plant	Cost	Investment in all	million €	53.4	read only	gc	
+input	port	Properties: New methanol plant	Years	In service from		2027	Template	u.meoh.In service from	
+read only	port	Properties: New methanol plant	Years	Size 2027	t a day	20	read only	yz0	
+read only	port	Properties: New methanol plant	Years	Size 2030	t a day	36	read only	yz1	
+read only	port	Properties: New methanol plant	Years	Size 2035	t a day	52	read only	yz2	
+read only	port	Properties: New methanol plant	Years	Size 2040	t a day	68	read only	yz3	
+read only	port	Properties: New methanol plant	Years	Size 2045	t a day	84	read only	yz4	
+read only	port	Properties: New methanol plant	Years	Size 2050	t a day	100	read only	yz5	
+input	port	Properties: New methanol plant	Space	Width of one unit	m	16	Source	u.meoh.Width of one unit	
+input	port	Properties: New methanol plant	Space	Length of one unit	m	9	Source	u.meoh.Length of one unit	
+input	port	Properties: New methanol plant	Space	Height	m	22	Source	u.meoh.Height	
+input	port	Properties: New methanol plant	Space	Free space around	m	2.6	Source	u.meoh.Free space around	
+input	port	Properties: New methanol plant	Space	Space set aside		as needed	Template	u.meoh.Space set aside	
+read only	port	Properties: New methanol plant	Space	Space needed in 2035		291 m²	read only	sa	
+read only	port	Properties: New methanol plant	Space	Number of units		1	read only	sb	
+input	port	Properties: New e-methanol tanks	General	Name		New e-methanol tanks		u.tank.Name	
+read only	port	Properties: New e-methanol tanks	General	Size in 2035	t	780	read only	u.tank.Size today	
+input	port	Properties: New e-methanol tanks	General	Later size		calculated	Template	u.tank.Later size	connection size
+input	port	Properties: New e-methanol tanks	General	At most	t	no limit	Template	u.tank.At most	connection size
+read only	port	Properties: New e-methanol tanks	General	Why		Holds two weeks of ship fuel	read only	gw	
+input	port	Properties: New e-methanol tanks	Technical	Capacity of one unit	t	500	Source	u.tank.Capacity of one unit	
+input	port	Properties: New e-methanol tanks	Technical	Always keep	%	10	Template	u.tank.Always keep	
+input	port	Properties: New e-methanol tanks	Technical	Losses	% a day	0	Source	u.tank.Losses	
+read only	port	Properties: New e-methanol tanks	Technical	Highest loading	%	70	read only	gl	
+input	port	Properties: New e-methanol tanks	Failures	Failures a year (failure rate)		0.01	Source	u.tank.Failures a year	failure data (same unit, 2 stores)
+input	port	Properties: New e-methanol tanks	Failures	Repair time (MTTR)	h	72	Source	u.tank.Repair time	failure data (same unit, 2 stores)
+input	port	Properties: New e-methanol tanks	Failures	Planned maintenance	h a year	40	Source	u.tank.Planned maintenance	failure data (same unit, 2 stores)
+input	port	Properties: New e-methanol tanks	Failures	Fails together with		none	Template	u.tank.Fails together with	failure data (same unit, 2 stores)
+input	port	Properties: New e-methanol tanks	Cost	Investment (CAPEX)	million € per t	0.002	Source	u.tank.Investment	
+input	port	Properties: New e-methanol tanks	Cost	Upkeep (OPEX)	% of it a year	2	Source	u.tank.Upkeep	
+input	port	Properties: New e-methanol tanks	Cost	Life	years	30	Source	u.tank.Life	
+read only	port	Properties: New e-methanol tanks	Cost	Investment in all	million €	3	read only	gc	
+input	port	Properties: New e-methanol tanks	Years	In service from		2027	Template	u.tank.In service from	
+read only	port	Properties: New e-methanol tanks	Years	Size 2027	t	300	read only	yz0	
+read only	port	Properties: New e-methanol tanks	Years	Size 2030	t	540	read only	yz1	
+read only	port	Properties: New e-methanol tanks	Years	Size 2035	t	780	read only	yz2	
+read only	port	Properties: New e-methanol tanks	Years	Size 2040	t	1,000	read only	yz3	
+read only	port	Properties: New e-methanol tanks	Years	Size 2045	t	1,250	read only	yz4	
+read only	port	Properties: New e-methanol tanks	Years	Size 2050	t	1,500	read only	yz5	
+input	port	Properties: New e-methanol tanks	Space	Width of one unit	m	9.2	Source	u.tank.Width of one unit	
+input	port	Properties: New e-methanol tanks	Space	Length of one unit	m	9.2	Source	u.tank.Length of one unit	
+input	port	Properties: New e-methanol tanks	Space	Height	m	8	Source	u.tank.Height	
+input	port	Properties: New e-methanol tanks	Space	Free space around	m	1.6	Assumed	u.tank.Free space around	
+input	port	Properties: New e-methanol tanks	Space	Space set aside		as needed	Template	u.tank.Space set aside	
+read only	port	Properties: New e-methanol tanks	Space	Space needed in 2035		315 m²	read only	sa	
+read only	port	Properties: New e-methanol tanks	Space	Number of units		2	read only	sb	
+input	port	Time series: Needs and products	Cranes and terminal	Shape		three shifts	Template	s.l0.Shape	
+input	port	Time series: Needs and products	Cranes and terminal	Highest value	MW	30	Template	s.l0.Highest value	load size
+input	port	Time series: Needs and products	Cranes and terminal	Always needed	% of highest	40	Template	s.l0.Always needed	
+input	port	Time series: Needs and products	Cranes and terminal	Weekend	% of weekdays	100	Template	s.l0.Weekend	
+input	port	Time series: Needs and products	Cranes and terminal	Difference summer and winter	%	8	Template	s.l0.Difference summer and winter	
+input	port	Time series: Needs and products	Cranes and terminal	Random changes	%	4	Library	s.l0.Random changes	
+input	port	Time series: Needs and products	Cranes and terminal	Holidays		of the country	Template	s.l0.Holidays	
+input	port	Time series: Needs and products	Power for ships	Shape		ship calls	Template	s.l1.Shape	
+input	port	Time series: Needs and products	Power for ships	Highest value	MW	40	Template	s.l1.Highest value	load size
+input	port	Time series: Needs and products	Power for ships	Always needed	% of highest	70	Template	s.l1.Always needed	
+input	port	Time series: Needs and products	Power for ships	Weekend	% of weekdays	100	Template	s.l1.Weekend	
+input	port	Time series: Needs and products	Power for ships	Difference summer and winter	%	8	Template	s.l1.Difference summer and winter	
+input	port	Time series: Needs and products	Power for ships	Random changes	%	4	Library	s.l1.Random changes	
+input	port	Time series: Needs and products	Power for ships	Holidays		of the country	Template	s.l1.Holidays	
+input	port	Time series: Needs and products	Truck charging	Where they charge		depot	Template	s.l2.Where they charge	
+input	port	Time series: Needs and products	Truck charging	Vehicles a day		450	Library	s.l2.Vehicles a day	
+input	port	Time series: Needs and products	Truck charging	Energy per vehicle	kWh a day	260	Library	s.l2.Energy per vehicle	
+input	port	Time series: Needs and products	Truck charging	Charger	kW	350	Template	s.l2.Charger	
+input	port	Time series: Needs and products	Truck charging	Arrive from	h	17	Library	s.l2.Arrive from	
+input	port	Time series: Needs and products	Truck charging	Leave at	h	6	Library	s.l2.Leave at	
+input	port	Time series: Needs and products	Truck charging	Weekend	% of weekdays	50	Library	s.l2.Weekend	
+input	port	Time series: Needs and products	Truck charging	Charging		evenly until leaving	Template	s.l2.Charging	
+input	port	Time series: Needs and products	Truck charging	Random changes	%	8	Library	s.l2.Random changes	
+input	port	Time series: Needs and products	e-methanol	Shape		steady production	Template	s.l3.Shape	
+input	port	Time series: Needs and products	e-methanol	Highest value	t a day	100	Template	s.l3.Highest value	load size
+input	port	Time series: Needs and products	e-methanol	Always needed	% of highest	70	Template	s.l3.Always needed	
+input	port	Time series: Needs and products	e-methanol	Weekend	% of weekdays	100	Template	s.l3.Weekend	
+input	port	Time series: Needs and products	e-methanol	Difference summer and winter	%	8	Template	s.l3.Difference summer and winter	
+input	port	Time series: Needs and products	e-methanol	Random changes	%	4	Library	s.l3.Random changes	
+input	port	Time series: Needs and products	e-methanol	Holidays		of the country	Template	s.l3.Holidays	
+input	port	Time series: Prices	e-methanol sold	Average	€ per t	900	Library	s.q3.Average	
+input	port	Time series: Prices	e-methanol sold	Difference summer and winter	%	0	Library	s.q3.Difference summer and winter	
+input	port	Time series: Prices	e-methanol sold	Ups and downs	%	8	Library	s.q3.Ups and downs	
+input	port	Time series: Outages and maintenance	Electrolyser	Outages		drawn at random	Template	s.a1.Outages	
+input	port	Time series: Outages and maintenance	Electrolyser	Failures	a year	0.8	Source	s.a1.Failures	failure data (same unit, 2 stores)
+input	port	Time series: Outages and maintenance	Electrolyser	Repair time, average	h	40	Source	s.a1.Repair time, average	failure data (same unit, 2 stores)
+input	port	Time series: Outages and maintenance	Electrolyser	Repair time varies		a lot (lognormal)	Library	s.a1.Repair time varies	
+input	port	Time series: Outages and maintenance	Electrolyser	More failures in		any time	Library	s.a1.More failures in	
+input	port	Time series: Outages and maintenance	Electrolyser	Fails together with others	%	5	Library	s.a1.Fails together with others	failure data (same unit, 2 stores)
+input	port	Time series: Outages and maintenance	Electrolyser	Maintenance every	months	12	Library	s.a1.Maintenance every	failure data (same unit, 2 stores)
+input	port	Time series: Outages and maintenance	Electrolyser	Maintenance takes	h	120	Library	s.a1.Maintenance takes	failure data (same unit, 2 stores)
+input	port	Time series: Outages and maintenance	Electrolyser	Maintenance allowed in		May to September	Library	s.a1.Maintenance allowed in	
+input	port	Time series: Outages and maintenance	Electrolyser	Maintenance dates		hours of lowest need	Template	s.a1.Maintenance dates	
+input	port	Time series: Outages and maintenance	Electrolyser	First date		12 May	Library	s.a1.First date	
+input	port	Time series: Outages and maintenance	Electrolyser	Units off at the same time		one	Template	s.a1.Units off at the same time	
+input	port	Time series: Outages and maintenance	Methanol plant	Outages		drawn at random	Template	s.a2.Outages	
+input	port	Time series: Outages and maintenance	Methanol plant	Failures	a year	0.8	Source	s.a2.Failures	failure data (same unit, 2 stores)
+input	port	Time series: Outages and maintenance	Methanol plant	Repair time, average	h	40	Source	s.a2.Repair time, average	failure data (same unit, 2 stores)
+input	port	Time series: Outages and maintenance	Methanol plant	Repair time varies		a lot (lognormal)	Library	s.a2.Repair time varies	
+input	port	Time series: Outages and maintenance	Methanol plant	More failures in		any time	Library	s.a2.More failures in	
+input	port	Time series: Outages and maintenance	Methanol plant	Fails together with others	%	5	Library	s.a2.Fails together with others	failure data (same unit, 2 stores)
+input	port	Time series: Outages and maintenance	Methanol plant	Maintenance every	months	12	Library	s.a2.Maintenance every	failure data (same unit, 2 stores)
+input	port	Time series: Outages and maintenance	Methanol plant	Maintenance takes	h	120	Library	s.a2.Maintenance takes	failure data (same unit, 2 stores)
+input	port	Time series: Outages and maintenance	Methanol plant	Maintenance allowed in		May to September	Library	s.a2.Maintenance allowed in	
+input	port	Time series: Outages and maintenance	Methanol plant	Maintenance dates		hours of lowest need	Template	s.a2.Maintenance dates	
+input	port	Time series: Outages and maintenance	Methanol plant	First date		12 May	Library	s.a2.First date	
+input	port	Time series: Outages and maintenance	Methanol plant	Units off at the same time		one	Template	s.a2.Units off at the same time	
+input	port	Time series: Outages and maintenance	Backup engines	Outages		drawn at random	Template	s.a5.Outages	
+input	port	Time series: Outages and maintenance	Backup engines	Failures	a year	0.9	Source	s.a5.Failures	failure data (same unit, 2 stores)
+input	port	Time series: Outages and maintenance	Backup engines	Repair time, average	h	48	Source	s.a5.Repair time, average	failure data (same unit, 2 stores)
+input	port	Time series: Outages and maintenance	Backup engines	Repair time varies		a lot (lognormal)	Library	s.a5.Repair time varies	
+input	port	Time series: Outages and maintenance	Backup engines	More failures in		any time	Library	s.a5.More failures in	
+input	port	Time series: Outages and maintenance	Backup engines	Fails together with others	%	5	Library	s.a5.Fails together with others	failure data (same unit, 2 stores)
+input	port	Time series: Outages and maintenance	Backup engines	Maintenance every	months	6	Library	s.a5.Maintenance every	failure data (same unit, 2 stores)
+input	port	Time series: Outages and maintenance	Backup engines	Maintenance takes	h	72	Library	s.a5.Maintenance takes	failure data (same unit, 2 stores)
+input	port	Time series: Outages and maintenance	Backup engines	Maintenance allowed in		May to September	Library	s.a5.Maintenance allowed in	
+input	port	Time series: Outages and maintenance	Backup engines	Maintenance dates		hours of lowest need	Template	s.a5.Maintenance dates	
+input	port	Time series: Outages and maintenance	Backup engines	First date		12 May	Library	s.a5.First date	
+input	port	Time series: Outages and maintenance	Backup engines	Units off at the same time		one	Template	s.a5.Units off at the same time	
+input	port	Needs and growth	Cranes and terminal	Load by year	MW	12/12/16/19/23/26/30			load size
+input	port	Needs and growth	Power for ships	Load by year	MW	8/8/14/21/27/34/40			load size
+input	port	Needs and growth	Truck charging	Load by year	MW	2/2/4.5/7/10/12/15			load size
+input	port	Needs and growth	e-methanol	Load by year	t a day	0/20/36/52/68/84/100			load size
+action	both	Header		Open project and scenarios					
+action	both	Header		Library					
+action	both	Header		Settings (weather source, market prices, money, solvers also stand here)					
+action	both	Header		Assistant					
+action	both	Header		Guided / Expert					
+action	both	Network bar		View: Diagram, Map, Site plan, 3D					
+action	both	Network bar		Year					
+action	both	Network bar		Add (unit, busbar, line)					
+action	both	Network bar		Undo (units, values, needs, busbars, boundary only)					
+action	both	Network bar		Delete (units only; disabled for a busbar)					
+action	both	Network bar		Show: names, values, new equipment, boundary					
+action	both	Network bar		Table on/off					
+action	both	Network bar		Properties on/off					
+action	both	All sections		Calculate					
+action	both	Network table		Read only: name, type, connected to, size, unit, failures, repair, investment, loading					
+action	both	Properties		Choose from library					
+action	both	Properties		Remove					
+action	both	Properties		Keep in my plan					
+action	both	Properties		Do not build this (no way back in Expert)					
+action	both	Properties		Open source of a value					
+action	both	Properties		Time series: Change					
+action	both	Properties of a busbar		Name; Voltage, kV; connected units (read only)					
+action	both	Years		Year boxes; Add					
+action	both	Reliability		Goal, three buttons					
+action	both	Reliability		What would a stricter goal cost?					
+action	both	CO2		Year boxes without name or unit in view					
+action	both	Money		Year boxes (highest investment) without name or unit in view					
+action	both	Outages and maintenance		Table: failures, repair, maintenance per kind (own units missing)					
+action	both	Prices and contracts		Projection for all prices; Compare low and high prices					
+action	both	Time series		Own file; Monthly values; From library					
+action	both	Calculations		Seven Run ticks					
+action	both	Assumed values		Where from?; Confirm (one by one)					
+action	both	Library		Use for this unit / Use in this project; Copy and change; Compare; Add your own					
+action	both	Project page		Scenario: Open, Copy, Compare; Add ready-made					
+action	both	Results		Overview table: unit name (opens nothing), year					
+missing in Expert	both	Guided 13		Objective: investment or lifetime cost					
+missing in Expert	both	Guided 9		Reliability goal per load					
+missing in Expert	both	Guided 7		What may be built (on/off per kind)					
+missing in Expert	both	Guided 10		Stress cases, 5 ticks					
+missing in Expert	both	Guided 7, 8, 10, 11, 13		Tables: contracts, tariff parts, groups that fail together, own limits, loans, grants, partners, other income, least and most by stage					
+missing in Expert	both	Guided 4		Add, rename, remove a need; its unit					
+missing in Expert	both	Guided 4, 6		69 values of steps Needs (incl. racks, PUE, cooling, demand response, fuel CO2) and Hour by hour					
+missing in Expert	both	Guided steps (Expert only by way of Time series, Own file)		Fill from a file: workbook, grid code, network					

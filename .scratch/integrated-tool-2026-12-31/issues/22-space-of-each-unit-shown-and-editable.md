@@ -9,7 +9,7 @@ Build order (files, slices, tests): `../orders/22-space-of-each-unit-shown-and-e
 
 ## What
 
-Needed, set aside and used per year. The inputs of the area limit appear only with B8.
+Needed, set aside and used per year. The inputs of the area limit appear only with B8. From GK A2 on task 06: the fit check in `site3d/fit.ts` ignores the free space round units; it must count it.
 
 ## Done when
 

@@ -9,7 +9,7 @@ Build order (files, slices, tests): `../orders/46-guided-steps-4-and-5-needs-pro
 
 ## What
 
-Load size in step 4, growth in step 5; every energy type the template offers.
+Load size in step 4, growth in step 5; every energy type the template offers. Years, loads and growth are one step (LOAD-SPLIT-1): a total per energy carrier split into loads, parts always equal the total; growth per interval incl. "stays, then jumps" (GROWTH-STEP-1); what must stay on is set per load in MW with its base named (STAY-ON-PER-LOAD-1).
 
 ## Done when
 
