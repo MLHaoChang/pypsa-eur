@@ -184,3 +184,11 @@ def test_month_name_and_year_first_keep_their_calendar_dates():
         pd.Timestamp("2025-02-01"),
         pd.Timestamp("2025-02-01"),
     ]
+
+
+@pytest.mark.parametrize("spelling", ["20250201", "01Feb2025"])
+@pytest.mark.parametrize("suffix", ["", " 12:15"])
+def test_compact_unambiguous_date_keeps_first_february(spelling, suffix):
+    from services.text_times import read_times
+
+    assert read_times([f"{spelling}{suffix}"])[0] == pd.Timestamp(f"2025-02-01{suffix}")

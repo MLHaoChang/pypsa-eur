@@ -493,3 +493,25 @@ def test_decimal_evidence_cannot_cross_load_columns():
     table = pd.DataFrame({"Example A": ["1234.567", "12.5"], "Example B": ["1.250", "2"]})
     with pytest.raises(UploadFormatError, match=r"row 2, column Example B: 1\.250"):
         load_upload._read_number_text(table, decimal_comma=True)
+
+
+@pytest.mark.parametrize(
+    ("values", "row"),
+    [
+        (["1.250,5", "12.5", "1.250"], 4),
+        (["1.250.000", "1.250", "12.5"], 3),
+        (["850,5", "12.5", "1.250"], 4),
+    ],
+)
+def test_semicolon_decimal_evidence_does_not_override_grouping(values, row):
+    rows = "\n".join(f"2025-01-01 0{hour}:00Z;{value}" for hour, value in enumerate(values))
+    data = f"Time;Office [MW]\n{rows}\n".encode()
+    with pytest.raises(UploadFormatError, match=rf"row {row}, column Office.*1\.250 can be"):
+        read_load_upload(data, "readings.csv", unit=None)
+
+
+def test_measured_load_accepts_compact_utc_dates():
+    idx = _year(2025)
+    data = pd.DataFrame({"Office [MW]": np.arange(len(idx)) + 1}, index=idx.strftime("%Y%m%dT%H%MZ"))
+    result = read_load_upload(data.to_csv().encode(), "readings.csv", unit=None)
+    assert result.frame.loc["2025-02-01 00:00", "Office"] == 745

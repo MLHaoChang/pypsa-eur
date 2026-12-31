@@ -367,3 +367,11 @@ def test_short_dotted_series_starts_on_first_february():
     assert actual.index.strftime("%Y-%m-%d").tolist() == [
         f"2025-02-{day:02}" for day in range(1, 6)
     ]
+
+
+@pytest.mark.parametrize("spelling", ["20250201", "01Feb2025"])
+@pytest.mark.parametrize("suffix", ["", " 12:15"])
+def test_series_accepts_compact_unambiguous_date(spelling, suffix):
+    series = SIO.series_from([f"{spelling}{suffix}"], [201])
+    assert series.index.tolist() == [pd.Timestamp(f"2025-02-01{suffix}")]
+    assert series.tolist() == [201]
