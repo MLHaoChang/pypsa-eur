@@ -542,7 +542,7 @@ def test_the_editor_says_how_often_the_simulation_runs_and_the_run_does(
     note = client.get("/api/results/fmeca/maintenance").json()["simulation_note"]
     assert "up to 3 times" in note
     assert "Storage can add runs" in note  # it has a battery
-    got = client.post("/api/results/mc", json={"draws": 20})
+    got = client.post("/api/results/mc", json={"draws": 20, "cov_target": 1.0})
     assert got.status_code in (200, 202), got.text
     deadline = time.time() + 120.0
     while client.get("/api/results/mc").json().get("status") == "running":

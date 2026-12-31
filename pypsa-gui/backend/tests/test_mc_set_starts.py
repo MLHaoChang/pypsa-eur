@@ -618,3 +618,32 @@ def test_a_case_that_cannot_change_the_verdict_takes_few_draws(ends, side):
     want = rc.SIDE_DRAWS if side else rc.CASE_DRAWS
     assert rc.case_limits(500, ends)["limit"] == want
     assert rc.case_limits(500, ends, side=False)["limit"] == rc.CASE_DRAWS
+
+
+@pytest.mark.parametrize(
+    "shares, sets", [(((2, 1.0),), 2), (((1, 0.5), (2, 0.2), (4, 0.3)), 4)]
+)
+def test_shared_failures_of_the_past_begin_as_they_are_in_the_long_run(shares, sets):
+    """How many sets are out together at the first step is what a long simulation settles at. It began with every set
+    of a cause out, so a year with repairs of 478 h needed 16 weeks before each week to forget it."""
+    n, draws, rate, repair = sets, 40_000, 0.004, 0.02
+    run = starts.Run.__new__(starts.Run)
+    run.draws, run.past = draws, np.random.default_rng(3)
+    run.struck = np.zeros((n, draws), dtype=bool)
+    chances = tuple((k, x * rate) for k, x in shares)
+    mine, each = np.arange(n), np.full(n, repair)
+    run._struck_before(mine, chances, each)
+    first = np.bincount(run.struck.sum(axis=0), minlength=n + 1) / draws
+
+    # The same causes step by step, from nothing under repair.
+    rng, out = np.random.default_rng(4), np.zeros((n, draws), dtype=bool)
+    run.struck = out
+    for _ in range(400):
+        out &= rng.random(out.shape) >= repair
+        run._strike(mine, chances, rng.random(draws))
+    long = np.bincount(out.sum(axis=0), minlength=n + 1) / draws
+    assert long[2] > 0.02
+    np.testing.assert_allclose(first, long, atol=5 * np.sqrt(0.25 / draws))
+    assert first[2:] == pytest.approx(
+        long[2:], abs=5 * np.sqrt(long[2:].max() / draws) + 1e-4
+    )
