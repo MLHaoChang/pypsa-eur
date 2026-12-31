@@ -337,6 +337,15 @@ describe('ReportViewer', () => {
     await waitFor(() => expect(api.getReport).toHaveBeenLastCalledWith('Demo', REPORT_ID, 2))
   })
 
+  it('lists only the latest 200 report versions', () => {
+    renderViewer({ ...META, latest_version: 205 })
+    const options = within(screen.getByRole('combobox', { name: 'Version' })).getAllByRole('option')
+    expect(options).toHaveLength(200)
+    expect(options[0]?.textContent).toBe('v205 (latest)')
+    expect(options[199]?.textContent).toBe('v6')
+    expect(screen.getByText('Showing the latest 200 versions.')).toBeTruthy()
+  })
+
   it('shows a report_not_found refusal as text rather than a blank page', async () => {
     const { ReportsError } = await vi.importActual<typeof import('../../api/reports')>('../../api/reports')
     api.getReport.mockRejectedValue(new ReportsError(
