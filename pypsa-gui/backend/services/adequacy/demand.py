@@ -117,13 +117,13 @@ def refuse_no_load(n, names=None, what: str = "load") -> None:
     """Raise ``NoLoadInService`` when there are loads (``names``, or those the
     engines count: every one on an electrical bus, whatever its own carrier,
     as ``copt.fleet_and_residual`` adds them up) and every one is switched off."""
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import demand_buses
 
     if names is None:
         loads = getattr(n, "loads", None)
         if loads is None or "bus" not in loads.columns:
             return
-        buses = set(electrical_columns(n, list(n.buses.index)))
+        buses = demand_buses(n)
         names = [i for i, b in loads["bus"].items() if str(b) in buses]
     off = set(loads_off(n))
     names = [str(x) for x in names]
