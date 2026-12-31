@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""The backup proof tries a window in every investment period, not only the largest one."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from services.adequacy import dc_backup
+from tests.test_dc_backup import _dc, _run
+from tests.test_dc_backup_spare_genset import _site
+
+
+def _two_periods():
+    """2030: 10 MW of load and one 10 MW genset. 2040: 20 MW and three."""
+    n, island = _site([10.0, 10.0, 10.0])
+    n.set_snapshots(
+        pd.MultiIndex.from_product([[2030, 2040], n.snapshots], names=["period", "t"])
+    )
+    n.investment_periods = [2030, 2040]
+    n.generators.loc[["g2", "g3"], "build_year"] = 2040
+    n.loads_t.p_set["crit"] = np.repeat([10.0, 20.0], 24)
+    return n, island
+
+
+@pytest.mark.live_solve
+def test_a_period_with_less_load_and_fewer_gensets_is_proved_too():
+    from project_templates import eh_templates as t
+
+    n, island = _two_periods()
+    spec = _dc("genset")
+    assert spec.redundancy == "N+1"
+    out = dc_backup.assess(
+        n,
+        island,
+        spec,
+        years=10,
+        prices=dc_backup.pack_prices(t.TEMPLATE_PACK_VERSION),
+        **_run(),
+    )
+    assert out["verdict"] == "fail"
+    assert out["proofs"]["genset"]["period"] == 2030
+    assert out["window"]["period"] == 2030
+    assert out["window"]["first"].startswith("2030-01-01")
+    assert [(w["period"], w["verdict"]) for w in out["proofs"]["genset"]["other_windows"]] == [
+        (2040, "pass")
+    ]
+
+
+def test_the_window_with_most_energy_above_what_runs_is_tried_as_well():
+    """4 h, 10 MW in service: flat 9 MW holds more energy, 12, 5, 5, 5 MW needs more than the gensets give."""
+    load = np.array([9.0] * 4 + [0.0] * 4 + [12.0, 5.0, 5.0, 5.0])
+    windows = dc_backup.period_windows(load, np.ones(load.size), 4.0, np.zeros(load.size), {0: 10.0})
+    assert [w["start"] for w in windows] == [0, 8]

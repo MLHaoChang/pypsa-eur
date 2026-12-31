@@ -358,12 +358,13 @@ def outage_window(
     hours: np.ndarray,
     autonomy_h: float,
     periods: np.ndarray | None = None,
+    tie: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """The islanding window: for each start, the fewest snapshots whose
     hours (``hours``, the ``stores`` weighting: hours per snapshot) sum to at
     least ``autonomy_h``, within one investment period; the start with the
     largest critical energy over its window wins (the worst case for an
-    energy-limited battery; ties: the earliest). A window that would run
+    energy-limited battery; ties: the most ``tie`` energy, then the earliest). A window that would run
     past the end of its period is not a candidate (the window shifts back,
     never shortens). ``{start, snapshots, hours, energy_mwh}``. A horizon
     (or every period) shorter than ``autonomy_h`` is refused."""
@@ -373,16 +374,23 @@ def outage_window(
     _finite("snapshot hours", w)
     per = np.zeros(crit.size, dtype=int) if periods is None else np.asarray(periods)
     best: dict[str, Any] | None = None
+    best_tie = 0.0
     for s in range(crit.size):
-        acc, e, k = 0.0, 0.0, 0
+        acc, e, k, e2 = 0.0, 0.0, 0, 0.0
         while s + k < crit.size and per[s + k] == per[s] and acc < autonomy_h - 1e-9:
             acc += w[s + k]
             e += crit[s + k] * w[s + k]
+            e2 += 0.0 if tie is None else tie[s + k] * w[s + k]
             k += 1
         if acc < autonomy_h - 1e-9:
             continue
-        if best is None or e > best["energy_mwh"] + 1e-9:
+        if (
+            best is None
+            or e > best["energy_mwh"] + 1e-9
+            or (e > best["energy_mwh"] - 1e-9 and e2 > best_tie + 1e-9)
+        ):
             best = {"start": s, "snapshots": k, "hours": acc, "energy_mwh": e}
+            best_tie = e2
     if best is None:
         raise DcBackupError(
             f"backup.autonomy_h: a {autonomy_h:g} h outage is longer than the modelled "
@@ -405,8 +413,44 @@ def network_window(n, critical: np.ndarray, autonomy_h: float) -> dict[str, Any]
         autonomy_h,
         _periods(n),
     )
-    window["first"] = str(n.snapshots[window["start"]])
-    return window
+    return _stamp(n, window)
+
+
+def period_windows(
+    critical: np.ndarray,
+    hours: np.ndarray,
+    autonomy_h: float,
+    periods: np.ndarray,
+    in_service_mw: dict,
+) -> list[dict[str, Any]]:
+    """The windows the proof tries. In every investment period: the one with
+    the most critical energy and, where the load passes the MW in service
+    (``in_service_mw[period]``), the one with the most energy above it. A
+    period shorter than ``autonomy_h`` has none; a horizon of only such
+    periods is refused."""
+    crit = np.asarray(critical, dtype=float)
+    w = np.asarray(hours, dtype=float)
+    per = np.asarray(periods)
+    out: list[dict[str, Any]] = []
+    for p in dict.fromkeys(per.tolist()):
+        at = np.flatnonzero(per == p)
+        if w[at].sum() < autonomy_h - 1e-9:
+            continue
+        above = np.clip(crit[at] - in_service_mw[p], 0.0, None)
+        loads = [crit[at], above] if above.any() else [crit[at]]
+        starts = {}
+        for load in loads:
+            s = outage_window(load, w[at], autonomy_h, tie=crit[at])
+            k = s["snapshots"]
+            starts[int(at[s["start"]])] = {
+                **s,
+                "start": int(at[s["start"]]),
+                "energy_mwh": float((crit[at] * w[at])[s["start"] : s["start"] + k].sum()),
+            }
+        out += [starts[i] for i in sorted(starts)]
+    if not out:
+        outage_window(crit, w, autonomy_h, per)  # raises: longer than every period
+    return out
 
 
 def critical_loads(island: dict | None) -> list[str]:
@@ -1293,6 +1337,95 @@ def genset_fleets(
 SERVED_TOL_MWH = 1e-6
 
 
+def _stamp(n, window: dict) -> dict:
+    """``window`` with its first snapshot's time and investment period."""
+    at = n.snapshots[window["start"]]
+    window["first"] = str(at[1] if isinstance(at, tuple) else at)
+    window["period"] = _period_of(n, window["start"])
+    return window
+
+
+def _period_of(n, i: int):
+    at = n.snapshots[i]
+    return int(at[0]) if isinstance(at, tuple) else "ALL"
+
+
+def _with_fleet(n, candidate_mw: dict | None):
+    """A copy of ``n`` with the extendable gensets at ``candidate_mw``."""
+    nn = n.copy()
+    for c, mw in (candidate_mw or {}).items():
+        nn.generators.loc[c, "p_nom"] = mw
+        if "p_nom_opt" in nn.generators.columns:
+            nn.generators.loc[c, "p_nom_opt"] = mw
+    return nn
+
+
+def _in_service(n, island, redundancy, period, unit_mw):
+    """``(MW of gensets running in period, the units out)``."""
+    from services.adequacy.site_peak import genset_units_in_service, gensets_out
+
+    # What can run in the window's period: a retired genset is no spare.
+    running = sum(
+        mw for mw, _g in genset_units_in_service(n, island, genset_units(n, island), period)
+    )
+    return running, gensets_out(
+        n, island, redundancy, period=period, new_unit_mw=unit_mw
+    )
+
+
+def _proof_in_every_period(
+    n, island, sizing, backup, critical, headline, *, candidate_mw=None, candidate_unit_mw=None, **kw
+) -> dict[str, Any]:
+    """``_proof`` on ``headline`` (the leg's window over all periods) and each
+    of ``period_windows``; the worst is the result (a fail, then one that is
+    not shown; the most unserved; then ``headline``, then the earliest), with
+    its ``window`` and ``period``, and the rest under ``other_windows``."""
+    periods = _periods(n)
+    fleet = _with_fleet(n, candidate_mw)
+    in_service = {}
+    for i, p in enumerate(periods.tolist()):
+        if p not in in_service:
+            running, out = _in_service(
+                fleet, island, sizing["redundancy"], _period_of(n, i), candidate_unit_mw
+            )
+            in_service[p] = running - sum(out.mw.values())
+    windows = period_windows(
+        critical,
+        n.snapshot_weightings["stores"].to_numpy(dtype=float),
+        backup.autonomy_h,
+        periods,
+        in_service,
+    )
+    windows = [headline, *(w for w in windows if w["start"] != headline["start"])]
+    proofs = []
+    for window in windows:
+        _stamp(n, window)
+        proof = _proof(
+            n,
+            island,
+            sizing,
+            backup,
+            window,
+            candidate_mw=candidate_mw,
+            candidate_unit_mw=candidate_unit_mw,
+            **kw,
+        )
+        proofs.append({**proof, "window": window, "period": _period_of(n, window["start"])})
+    rank = {"fail": 2, "not_shown": 1, "pass": 0}
+    worst = max(
+        proofs,
+        key=lambda r: (rank[r["verdict"]], r.get("window_unserved_mwh") or 0.0),
+    )
+    return {
+        **worst,
+        "other_windows": [
+            {k: r.get(k) for k in ("period", "window_first", "verdict", "window_unserved_mwh")}
+            for r in proofs
+            if r is not worst
+        ],
+    }
+
+
 def _proof(
     n,
     island: dict,
@@ -1319,19 +1452,9 @@ def _proof(
     cannot be read is ``not_shown``, never served."""
     from models.energy_hub import DtcConfig
     from services.adequacy.dtc import run_dtc_stress
-    from services.adequacy.site_peak import (
-        genset_mw,
-        genset_unit_mw,
-        genset_units_in_service,
-        gensets_out,
-        import_links,
-    )
+    from services.adequacy.site_peak import genset_mw, genset_unit_mw, import_links
 
-    nn = n.copy()
-    for c, mw in (candidate_mw or {}).items():
-        nn.generators.loc[c, "p_nom"] = mw
-        if "p_nom_opt" in nn.generators.columns:
-            nn.generators.loc[c, "p_nom_opt"] = mw
+    nn = _with_fleet(n, candidate_mw)
     isl = apply_backup(
         nn,
         island,
@@ -1348,14 +1471,9 @@ def _proof(
     crit = [c for c in critical_loads(isl) if c in nn.loads.index]
     links = import_links(nn)
     fleet = fleet_mw(nn, isl)
-    per = nn.snapshots[s]
-    period = int(per[0]) if isinstance(per, tuple) else "ALL"
-    # What can run in the window's period: a retired genset is no spare.
-    running = sum(
-        mw for mw, _g in genset_units_in_service(nn, isl, genset_units(nn, isl), period)
-    )
-    out = gensets_out(
-        nn, isl, sizing["redundancy"], period=period, new_unit_mw=candidate_unit_mw
+    period = _period_of(nn, s)
+    running, out = _in_service(
+        nn, isl, sizing["redundancy"], period, candidate_unit_mw
     )
     for g, mw in out.mw.items():
         left = genset_mw(nn, g) - mw
@@ -1552,11 +1670,12 @@ def assess(
         years=years,
     )
     proofs = {
-        "genset": _proof(
+        "genset": _proof_in_every_period(
             n,
             island,
             genset_sizing,
             backup,
+            critical,
             windows["critical"],
             candidate_mw=fleets["all_genset"]["candidate_mw"],
             candidate_unit_mw=None if n.is_solved else unit,
@@ -1566,8 +1685,8 @@ def assess(
     }
     if backup.mode != "genset":
         hold = fleets["hybrid"]["candidate_mw"] if backup.mode == "hybrid" else None
-        proofs[backup.mode] = _proof(
-            n, island, sizing, backup, window, candidate_mw=hold, **run
+        proofs[backup.mode] = _proof_in_every_period(
+            n, island, sizing, backup, critical, window, candidate_mw=hold, **run
         )
     gspec = spec.gensets[0] if spec.gensets else GensetSpec()
     capped = gspec.run_hours_cap_per_year is not None
@@ -1626,7 +1745,7 @@ def assess(
     return {
         "mode": backup.mode,
         "sizing": sizing,
-        "window": window,
+        "window": proofs[backup.mode]["window"],
         "windows": windows,
         "proofs": proofs,
         "verdict": proofs[backup.mode]["verdict"],

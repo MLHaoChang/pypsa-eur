@@ -67,6 +67,11 @@ const inputValue = (v: unknown, unit?: string) =>
 /** "2030-07-07 13:00" from an ISO or "YYYY-MM-DD HH:MM:SS" timestamp (UX 10). */
 const minute = (t: string) => t.slice(0, 16).replace('T', ' ')
 
+/** A window's start; every investment period repeats the same hours, so its period is named. */
+const windowStart = (first: string, period?: number | 'ALL') =>
+  period == null || period === 'ALL' ? minute(first) : `${minute(first)} in ${period}`
+const WINDOW_WORD: Record<DcBackupProof['verdict'], string> = { pass: 'passes', fail: 'fails', not_shown: 'not shown' }
+
 const num = (v: number | null | undefined, digits = 3) =>
   v == null || !Number.isFinite(v) ? '–' : v.toLocaleString('en', { maximumSignificantDigits: digits })
 const qty = (v: number | null | undefined, unit: string, digits = 3) => `${num(v, digits)}${NBSP}${unit}`
@@ -190,11 +195,11 @@ function Assessment({ result, stale, stored }: { result: DcBackupAssessment; sta
       )}
       <div className={stale ? 'opacity-50 space-y-2' : 'space-y-2'}>
         <p>
-          {qty(crit.hours, 'h')} outage window from {minute(crit.first)}, {qty(crit.energy_mwh, 'MWh')} critical energy.
+          {qty(crit.hours, 'h')} outage window from {windowStart(crit.first, crit.period)}, {qty(crit.energy_mwh, 'MWh')} critical energy.
         </p>
         {short && (
           <p data-testid="dc-backup-shortfall-window">
-            Batteries&apos; window from {minute(short.first)}, {qty(short.energy_mwh, 'MWh')} above the firm gensets.
+            Batteries&apos; window from {windowStart(short.first, short.period)}, {qty(short.energy_mwh, 'MWh')} above the firm gensets.
           </p>
         )}
         <table className="w-full text-[11px]">
@@ -221,6 +226,16 @@ function Assessment({ result, stale, stored }: { result: DcBackupAssessment; sta
             })}
           </tbody>
         </table>
+        {legs.map(m => {
+          const p = result.proofs[m]
+          if (!p?.window || !p.other_windows?.length) return null
+          return (
+            <p key={m} className="text-[11px] text-muted" data-testid={`dc-backup-windows-${m}`}>
+              {MODE_LABEL[m]}: the verdict is for the window from {windowStart(p.window.first, p.window.period)}. Also tried:{' '}
+              {p.other_windows.map(o => `${windowStart(o.window_first, o.period)} ${WINDOW_WORD[o.verdict]}`).join('; ')}.
+            </p>
+          )
+        })}
         <div data-testid="dc-backup-gensets-out">
           {spares.length === 2 && spares[0].words === spares[1].words
             ? <p className="text-[11px] text-muted">Both {spares[0].words}</p>
