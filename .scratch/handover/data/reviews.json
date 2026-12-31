@@ -1,0 +1,893 @@
+{
+"3157": {
+"needs": "SECOND PASS: re-check this head; SECURITY: first review (pypsa-gui/backend/routers/eh_front.py, web route or model); CI failed: GUI backend, GUI backend pilot gate and QA drivers, GUI backend shard 1/8, GUI backend shard 2/8, GUI backend shard 3/8, GUI backend shard 4/8, GUI backend shard 5/8, GUI backend shard 6/8, GUI backend shard 7/8, GUI backend shard 8/8, GUI frontend, GUI owner journeys (browser), GUI template journeys (browser), Unit",
+"sha": "e33da1f04ba8689090c56d171e0461fabbe24e2b",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "old ok",
+"SECURITY": "-",
+"UX": "ok"
+}
+},
+"3170": {
+"needs": "GK: re-check this head; SECURITY: first review (pypsa-gui/backend/harness/catalogue_tools/adequacy_studies.py, assistant tool or prompt); UX: re-check this head",
+"sha": "75164a76c8e37baf1a8333673e760d6512c166fe",
+"states": {
+"FINANCE": "-",
+"GK": "old ok",
+"SECOND PASS": "ok",
+"SECURITY": "-",
+"UX": "old ok"
+}
+},
+"3186": {
+"needs": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: re-check this head; UX: re-check this head; own tests skipped, needs the batch's full test",
+"sha": "36ed2e8aae7fb607b09a7653270a81d4966f1c81",
+"states": {
+"FINANCE": "-",
+"GK": "old ok",
+"SECOND PASS": "old ok",
+"SECURITY": "old ok",
+"UX": "old ok"
+}
+},
+"3224": {
+"needs": "GK: re-check this head; SECOND PASS: re-check this head; own tests skipped, needs the batch's full test",
+"sha": "d82df88950985aa3f9e49b067be529c923ae0859",
+"states": {
+"FINANCE": "old ok",
+"GK": "old ok",
+"SECOND PASS": "old ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3231": {
+"needs": "SECOND PASS: re-check this head; CI running; waits for batch claude/batch-1222-90 to land; waits for batch claude/batch-1222-89 to land; waits for batch claude/batch-1222-88 to land; waits for batch claude/batch-1222-87 to land; waits for batch claude/batch-1222-86 to land; waits for batch claude/batch-1222-85 to land; waits for batch claude/batch-1222-84 to land; waits for batch claude/batch-1222-83 to land; waits for batch claude/batch-1222-82 to land; waits for batch claude/batch-1222-81 to land; waits for batch claude/batch-1222-80 to land; waits for batch claude/batch-1222-78 to land; waits for batch claude/batch-1222-77 to land; waits for batch claude/batch-1222-75 to land; waits for batch claude/batch-1222-74 to land; waits for batch claude/batch-1222-73 to land; waits for batch claude/batch-1222-79 to land; waits for batch claude/batch-1222-71 to land; waits for batch claude/batch-1222-70 to land; waits for batch claude/batch-1222-67 to land; waits for batch claude/batch-1222-69 to land; waits for batch claude/batch-1222-66 to land; waits for batch claude/batch-1222-65 to land; waits for batch claude/batch-1222-68 to land; waits for batch claude/batch-1222-64 to land",
+"sha": "2cea86f89587fae8d99fb45b7fa62bf902f6a931",
+"states": {
+"FINANCE": "old ok",
+"GK": "ok",
+"SECOND PASS": "old ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3238": {
+"needs": "SECURITY: first review; CI failed: Guards",
+"sha": "50e37bd3d70a0468b841227c378aaffdf06ffcc8",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "-",
+"UX": "ok"
+}
+},
+"3243": {
+"needs": "SECURITY: first review; CI failed: GUI backend, GUI backend pilot gate and QA drivers, GUI backend shard 1/8, GUI backend shard 2/8, GUI backend shard 3/8, GUI backend shard 4/8, GUI backend shard 5/8, GUI backend shard 6/8, GUI backend shard 7/8, GUI backend shard 8/8, GUI frontend, GUI owner journeys (browser), GUI template journeys (browser), Gridspine, Integration (macos), Integration (ubuntu), Unit",
+"sha": "f76a5f5a8e2b7a525223e37b5fb567b991c57171",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "-",
+"UX": "ok"
+}
+},
+"3256": {
+"needs": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: re-check this head; own tests skipped, needs the batch's full test",
+"sha": "c40c06d6c93ce115b544417f19d97cb66ec8d894",
+"states": {
+"FINANCE": "-",
+"GK": "old ok",
+"SECOND PASS": "old ok",
+"SECURITY": "old ok",
+"UX": "ok"
+}
+},
+"3269": {
+"needs": "GK: re-check this head; own tests skipped, needs the batch's full test",
+"sha": "fae7f4f722087e0aecdddff4ac6174064fee041b",
+"states": {
+"FINANCE": "ok",
+"GK": "old NOT OK",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3272": {
+"needs": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: re-check this head; UX: re-check this head; own tests skipped, needs the batch's full test",
+"sha": "2b93e7e72d2de10513142fe15026ec3bb6a9205d",
+"states": {
+"FINANCE": "-",
+"GK": "old ok",
+"SECOND PASS": "old ok",
+"SECURITY": "old NOT OK",
+"UX": "old ok"
+}
+},
+"3273": {
+"needs": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/harness/pilot_evaluation.py, assistant tool or prompt); UX: builder fixes; CI failed: GUI backend, GUI backend shard 3/8",
+"sha": "05406e16aa5cdd7d2e59924f410674dcdb6cae2c",
+"states": {
+"FINANCE": "-",
+"GK": "-",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "NOT OK"
+}
+},
+"3276": {
+"needs": "SECURITY: first review; CI failed: Changes, GUI backend, GUI backend pilot gate and QA drivers, GUI backend shard ${{ matrix.shard }}/8, GUI frontend, GUI owner journeys (browser), GUI template journeys (browser), Gridspine, Integration, Unit",
+"sha": "428cd7cf15bfcdc5d739bcb04bf1f6a7c460d181",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "-",
+"UX": "ok"
+}
+},
+"3279": {
+"needs": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/services/adequacy/copt.py, access rights); CI failed: GUI backend, GUI backend shard 2/8, GUI backend shard 3/8, GUI backend shard 5/8, GUI backend shard 6/8, Guards",
+"sha": "2b023feed41c91d114d3f68c537bc67de0fa956d",
+"states": {
+"FINANCE": "-",
+"GK": "-",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3295": {
+"needs": "GK: re-check this head; CI running; holds commits of batch claude/batch-1228-165, which was closed; waits for batch claude/batch-1228-166 to land",
+"sha": "290baf4841f07f7e607045dd4359ed8b4dbbf807",
+"states": {
+"FINANCE": "-",
+"GK": "old ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3296": {
+"needs": "CI running",
+"sha": "bb3c3b940b7f48aa03e0ebf72a8925bebe5c810b",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3301": {
+"needs": "own tests skipped, needs the batch's full test",
+"sha": "3f16c76b80680ce9351b27040a8cab8683657511",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3304": {
+"needs": "SECURITY: builder fixes; CI failed: Changes, GUI backend, GUI backend pilot gate and QA drivers, GUI backend shard ${{ matrix.shard }}/8, GUI frontend, GUI owner journeys (browser), GUI template journeys (browser), Gridspine, Integration, Unit",
+"sha": "9a4504ce3d0fa89e6f15dddf21187325fe7fdda6",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "NOT OK",
+"UX": "ok"
+}
+},
+"3306": {
+"needs": "own tests skipped, needs the batch's full test",
+"sha": "08db73d8da76139537e4eec12c7698e2b53dc796",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3314": {
+"needs": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: re-check this head; own tests skipped, needs the batch's full test",
+"sha": "8598e353b7b2e6473039ff64c92bb5aa2b9ca412",
+"states": {
+"FINANCE": "-",
+"GK": "old ok",
+"SECOND PASS": "old ok",
+"SECURITY": "old ok",
+"UX": "ok"
+}
+},
+"3315": {
+"needs": "own tests skipped, needs the batch's full test",
+"sha": "b73c9abebdd71ffffee4aae946158784cd751352",
+"states": {
+"FINANCE": "ok",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3317": {
+"needs": "CI running",
+"sha": "a99e7df498499b64da910f445c76c8dd669bc00e",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3324": {
+"needs": "nothing here; run premerge.sh",
+"sha": "e07d81adde6dfdd08be885bb300f4a1b0b5972bf",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3327": {
+"needs": "own tests skipped, needs the batch's full test",
+"sha": "ac702d0429f71201ea656f00ccd03eab12425380",
+"states": {
+"FINANCE": "ok",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3328": {
+"needs": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: re-check this head; own tests skipped, needs the batch's full test",
+"sha": "879fdc18fd077873b5b0cce7858e9e418e7ef930",
+"states": {
+"FINANCE": "-",
+"GK": "old ok",
+"SECOND PASS": "old ok",
+"SECURITY": "old ok",
+"UX": "ok"
+}
+},
+"3331": {
+"needs": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: re-check this head; own tests skipped, needs the batch's full test",
+"sha": "49f0acfb467dd0b763f36708000f37d9e3ba0df5",
+"states": {
+"FINANCE": "-",
+"GK": "old ok",
+"SECOND PASS": "old ok",
+"SECURITY": "old ok",
+"UX": "ok"
+}
+},
+"3335": {
+"needs": "SECOND PASS: first review; SECURITY: first review; UX: first review; CI failed: Changes, GUI backend, GUI backend pilot gate and QA drivers, GUI backend shard ${{ matrix.shard }}/8, GUI frontend, GUI owner journeys (browser), GUI template journeys (browser), Gridspine, Integration, Unit",
+"sha": "e4ba17dec790b42f7a09721aceae2d7673b111ce",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3336": {
+"needs": "GK: re-check this head; SECOND PASS: first review; SECURITY: first review (gridspine/drivers/campus_study.py, reads or writes a file); UX: re-check this head; CI failed: Guards",
+"sha": "0b48a71aa3a7d8acedab9f8ffcb8d31b21495eb7",
+"states": {
+"FINANCE": "old ok",
+"GK": "old ok",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "old ok"
+}
+},
+"3343": {
+"needs": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: first review (pypsa-gui/backend/services/adequacy/unseen_outage.py, access rights); UX: first review; CI running",
+"sha": "68b0d1ef6eb2452dd8a9abce34237fe872b428cb",
+"states": {
+"FINANCE": "-",
+"GK": "old ok",
+"SECOND PASS": "old ok",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3383": {
+"needs": "CI running",
+"sha": "74738c125a201988a49896d5270737a2e77ce0f5",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3385": {
+"needs": "CI running",
+"sha": "b7ff320f1b8513847b3278d53ec6e3056fb129cf",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3390": {
+"needs": "CI running",
+"sha": "2538dda2f3f1b1a2316e38e3b5f0a620d7379c48",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3391": {
+"needs": "SECURITY: first review; UX: first review; CI running",
+"sha": "abe75c743c43d7e3927a2c634ad84f1d15524f6b",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3392": {
+"needs": "GK: builder fixes; SECOND PASS: first review; SECURITY: first review; CI failed: Changes, GUI backend, GUI backend pilot gate and QA drivers, GUI backend shard ${{ matrix.shard }}/8, GUI frontend, GUI owner journeys (browser), GUI template journeys (browser), Gridspine, Guards, Integration, Unit",
+"sha": "94c65c29b85e6df9a7aa0d9841a53abd33c8c432",
+"states": {
+"FINANCE": "-",
+"GK": "NOT OK",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "ok"
+}
+},
+"3401": {
+"needs": "UX: first review; CI running; holds commits of batch claude/batch-1228-165, which was closed; waits for batch claude/batch-1228-164 to land; waits for batch claude/batch-1228-166 to land; waits for batch claude/batch-1228-162 to land; waits for batch claude/batch-1228-161 to land; waits for batch claude/batch-1228-160 to land; waits for batch claude/batch-1228-159 to land; waits for batch claude/batch-1228-155 to land",
+"sha": "8259b633d6f14c763a2ca086fb86ebcbba88f03c",
+"states": {
+"FINANCE": "ok",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3404": {
+"needs": "CI running",
+"sha": "6d5e293894e260bc92eb355b4cfe890be3a3a1d2",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3408": {
+"needs": "GK: re-check this head; SECOND PASS: re-check this head; own tests skipped, needs the batch's full test",
+"sha": "d7537fab39fca056b1ee4276a489026d94d4632c",
+"states": {
+"FINANCE": "-",
+"GK": "old NOT OK",
+"SECOND PASS": "old NOT OK",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3416": {
+"needs": "GK: builder fixes; SECOND PASS: builder fixes; FINANCE: builder fixes; own tests skipped, needs the batch's full test",
+"sha": "0823886ee6b81ee8620448131ec113bdd1ca4d07",
+"states": {
+"FINANCE": "NOT OK",
+"GK": "NOT OK",
+"SECOND PASS": "NOT OK",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3430": {
+"needs": "GK: re-check this head; SECURITY: builder fixes; CI running",
+"sha": "a038711ff86b14b0d7384fa6ae2701de2acdd1ec",
+"states": {
+"FINANCE": "-",
+"GK": "old NOT OK",
+"SECOND PASS": "ok",
+"SECURITY": "NOT OK",
+"UX": "ok"
+}
+},
+"3437": {
+"needs": "CI running",
+"sha": "d50ab2b812bb2d57711bd8a0fb0c4bf85c78337e",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3439": {
+"needs": "SECURITY: first review; own tests skipped, needs the batch's full test",
+"sha": "c547e8839d295d9e3cf040f32fcd5d16ccf1f9ad",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "-",
+"UX": "ok"
+}
+},
+"3447": {
+"needs": "GK: re-check this head; UX: first review; CI running",
+"sha": "0782fc2b4e0ce3666db9c00662efffaa9784d663",
+"states": {
+"FINANCE": "-",
+"GK": "old ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3448": {
+"needs": "own tests skipped, needs the batch's full test",
+"sha": "bb2b00ffe4f95298570cfc9401c3e2a4aa34d2a6",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3455": {
+"needs": "UX: first review; CI failed: Guards",
+"sha": "6e3ab2f3d01062960422bb004bccaf466f480116",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3473": {
+"needs": "CI running",
+"sha": "d211b0c6b38089088d68e509210e5b1033e1861c",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3497": {
+"needs": "CI running",
+"sha": "c7f4ec824083c6786244bd0e6335f978137145fe",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3508": {
+"needs": "GK: first review; CI running",
+"sha": "e936884f7bb8b6b57a3a362c050b8f219b7f8dcd",
+"states": {
+"FINANCE": "-",
+"GK": "-",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3547": {
+"needs": "UX: first review; own tests skipped, needs the batch's full test",
+"sha": "b8f3c8fcc2d7f6a21f8ca63f9d2c3429478b53d6",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3556": {
+"needs": "nothing here; run premerge.sh",
+"sha": "45a68b639ce81e7dd3426b855bd800bf9ed65a6e",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3560": {
+"needs": "own tests skipped, needs the batch's full test",
+"sha": "072d2cdab39b614d93eaee41f6ebcf324ee8edf5",
+"states": {
+"FINANCE": "ok",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3594": {
+"needs": "GK: first review; SECOND PASS: first review; SECURITY: first review (gridspine/drivers/campus_study.py, reads or writes a file); UX: first review; own tests skipped, needs the batch's full test",
+"sha": "0bcbc9bcfe979e6907c021e3beb34af2facb36b3",
+"states": {
+"FINANCE": "-",
+"GK": "-",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3598": {
+"needs": "own tests skipped, needs the batch's full test",
+"sha": "a657a9cfa96e1917a87242f7931a19d2d68fee69",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3600": {
+"needs": "CI running",
+"sha": "c1dc30277c3efd3dfe37e50220bbc47b4a0388da",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3601": {
+"needs": "own tests skipped, needs the batch's full test",
+"sha": "4bc584b40634bf455374c1c64585e117851365a9",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3602": {
+"needs": "CI failed: GUI backend (affected tests only), GUI backend affected tests 3/4, GUI backend affected tests 4/4",
+"sha": "6034c8c8ca15df5e4a568679ea8e10f08040af84",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3603": {
+"needs": "CI failed: GUI template journeys (browser)",
+"sha": "a4c3cfba03be5c16f672cf817b51ea227afbe9e4",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3604": {
+"needs": "SECOND PASS: builder fixes; SECURITY: not named by the rule; ask by hand if it is at a trust boundary; CI running",
+"sha": "4f117016f166b7cae5432406e2a20c0b6b1706cb",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "NOT OK",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3605": {
+"needs": "GK: re-check this head; SECOND PASS: first review; SECURITY: not named by the rule; ask by hand if it is at a trust boundary; CI running",
+"sha": "1010b0a4968e9e8116b48399751dc0bd3fb0d390",
+"states": {
+"FINANCE": "old ok",
+"GK": "old ok",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "ok"
+}
+},
+"3606": {
+"needs": "SECOND PASS: first review; SECURITY: first review (gridspine/drivers/campus_study.py, reads or writes a file); CI running",
+"sha": "d72399c1c25c82711a45a33d1c9e90467730b812",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "ok"
+}
+},
+"3607": {
+"needs": "nothing here; run premerge.sh",
+"sha": "62ee4318393f7d37febece18f102ee823fcdb044",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3608": {
+"needs": "own tests skipped, needs the batch's full test; waits for batch claude/batch-1228-166 to land",
+"sha": "624492bf5a84e903675bad0e703e513244725b93",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3609": {
+"needs": "own tests skipped, needs the batch's full test",
+"sha": "1bd096dbc937d663d88ded6435c4e1e07e1a3e20",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3611": {
+"needs": "own tests skipped, needs the batch's full test",
+"sha": "dc005063d45e639cb703383850d34a89121800f9",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3612": {
+"needs": "nothing here; run premerge.sh",
+"sha": "49052933f22505bd2f1962d7640471bf758d4ab8",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3613": {
+"needs": "nothing here; run premerge.sh",
+"sha": "876623d52136ca49fa8aaffbdedf6733c60168b3",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3614": {
+"needs": "own tests skipped, needs the batch's full test",
+"sha": "6f2d5907184372cda40d63fa2fbb92782eea27cf",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3615": {
+"needs": "GK: re-check this head; SECURITY: re-check this head; own tests skipped, needs the batch's full test",
+"sha": "c5b48524606803a72ddba60a50588c27ea29282c",
+"states": {
+"FINANCE": "-",
+"GK": "old NOT OK",
+"SECOND PASS": "ok",
+"SECURITY": "old NOT OK",
+"UX": "-"
+}
+},
+"3617": {
+"needs": "GK: re-check this head; SECOND PASS: first review; own tests skipped, needs the batch's full test",
+"sha": "ea6c7530747a982b1d0903c38f3aabc08bd14a85",
+"states": {
+"FINANCE": "-",
+"GK": "old ok",
+"SECOND PASS": "-",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3618": {
+"needs": "GK: first review; own tests skipped, needs the batch's full test",
+"sha": "68822175f6dc6f7b2097855d8d69fd2fb1c92392",
+"states": {
+"FINANCE": "-",
+"GK": "-",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3619": {
+"needs": "GK: re-check this head; own tests skipped, needs the batch's full test",
+"sha": "f1e66a1b077f72cc8af5cc108a980988888af076",
+"states": {
+"FINANCE": "-",
+"GK": "old NOT OK",
+"SECOND PASS": "ok",
+"SECURITY": "ok",
+"UX": "ok"
+}
+},
+"3620": {
+"needs": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/models/commercial.py, web route or model); UX: first review; CI running",
+"sha": "88292fed1860351a8f469f3630dbb3e3739cef6b",
+"states": {
+"FINANCE": "-",
+"GK": "-",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3622": {
+"needs": "GK: first review; SECOND PASS: first review",
+"sha": "4851ff3a9cb7b49fdf3dfc58b5126f2a9ee1b3cb",
+"states": {
+"FINANCE": "-",
+"GK": "-",
+"SECOND PASS": "-",
+"SECURITY": "ok",
+"UX": "-"
+}
+},
+"3623": {
+"needs": "SECURITY: not named by the rule; ask by hand if it is at a trust boundary",
+"sha": "60c4a92dbd1395b3687aa9ad39a9b26ed25f65b1",
+"states": {
+"FINANCE": "-",
+"GK": "ok",
+"SECOND PASS": "ok",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3624": {
+"needs": "GK: first review; SECOND PASS: first review; SECURITY: first review; UX: first review; CI running",
+"sha": "16d6562bef3006e0cdcdd2ee1300462cff679932",
+"states": {
+"FINANCE": "-",
+"GK": "-",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3625": {
+"needs": "GK: first review; SECOND PASS: builder fixes; SECURITY: first review (pypsa-gui/backend/routers/results.py, web route or model); CI running",
+"sha": "84b64fccabe8447b0d4aff8f956b4bdb504d5c6f",
+"states": {
+"FINANCE": "-",
+"GK": "-",
+"SECOND PASS": "NOT OK",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3626": {
+"needs": "GK: first review; SECOND PASS: re-check this head; SECURITY: first review (pypsa-gui/backend/routers/profiles.py, web route or model); CI running",
+"sha": "8c9782fe481cd7ba2338ff64b33da223f0c1ca97",
+"states": {
+"FINANCE": "-",
+"GK": "-",
+"SECOND PASS": "old NOT OK",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3627": {
+"needs": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/services/library/defaults_pack/README.md, writes a file for others); CI running",
+"sha": "be4ec76cc5f37dfba0ceb5814e16a55459ab9549",
+"states": {
+"FINANCE": "-",
+"GK": "-",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3628": {
+"needs": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/services/results/battery_fade.py, access rights); CI running",
+"sha": "f29bd74846aee090ca80a1862c475878387d6ec3",
+"states": {
+"FINANCE": "-",
+"GK": "-",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "ok"
+}
+},
+"3629": {
+"needs": "GK: first review; SECOND PASS: first review; SECURITY: first review; UX: first review; CI running",
+"sha": "0b0368a2b0c4f956e04b1da695bc18e6af26e752",
+"states": {
+"FINANCE": "-",
+"GK": "-",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3630": {
+"needs": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: first review; CI running",
+"sha": "e87fb515bb7568a81803ae3b4985b134e6979292",
+"states": {
+"FINANCE": "-",
+"GK": "old NOT OK",
+"SECOND PASS": "old ok",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3631": {
+"needs": "GK: first review; SECOND PASS: first review; SECURITY: not named by the rule; ask by hand if it is at a trust boundary; own tests skipped, needs the batch's full test",
+"sha": "445de971b475c175122967797444438ee40a081d",
+"states": {
+"FINANCE": "-",
+"GK": "-",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "-"
+}
+},
+"3632": {
+"needs": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/main.py, web route or model); own tests skipped, needs the batch's full test",
+"sha": "b42bbf2b333823041491be1788b44600c52b58fc",
+"states": {
+"FINANCE": "-",
+"GK": "-",
+"SECOND PASS": "-",
+"SECURITY": "-",
+"UX": "-"
+}
+}
+}
