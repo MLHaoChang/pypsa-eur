@@ -705,6 +705,8 @@ def matches(words: set[str], limit: int = 2, goal: str = '') -> list[dict]:
             continue
         if entry['id'] == 'parameter_catalogue' and not _asks_for_a_guide_page(goal):
             continue
+        if entry['id'] == 'library_years_and_regions' and 'library' not in words:
+            continue
         hits = len(words & entry['keywords'])
         if hits:
             ranked.append((-hits, index, entry))
