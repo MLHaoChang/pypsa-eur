@@ -592,9 +592,9 @@ def test_grid_code_checks_the_same_saved_design_in_every_way(tmp_path):
 @pytest.mark.parametrize("dated", [False, True])
 def test_campus_and_short_circuit_take_only_design_inputs(dated):
     from gridspine.drivers import campus_study
+    from gridspine.schema.contracts import ContractError
     from gridspine.static.branch_years import at_period
     from gridspine.static.campus_sc import campus_fault_levels
-    from gridspine.schema.contracts import ContractError
     from tests.test_campus_electrical_service import hub_network
 
     assert tuple(signature(campus_study.draft_campus).parameters) == (
