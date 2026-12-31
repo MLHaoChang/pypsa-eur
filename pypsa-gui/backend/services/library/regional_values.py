@@ -172,7 +172,7 @@ def by_region(technology) -> dict:
             }
         )
         raise loader.UnknownTechnology(
-            f"no technology {technology!r} in the defaults packs",
+            f"no technology {technology} in the defaults packs",
             available_technologies,
         )
 
