@@ -121,3 +121,4 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 - **#3689, project cards (CX-053):** a run that the user stopped isn't "failed".
 - **#3712, value over years (CX-050):** hand in `step` for small values (without it 0.35 can become 0), and give the chart a `key` when the page switches the series. "Later" points of all reviewers are on the PRs #3709, #3710, #3712.
 - **#3713, library start page (CX-054):** whoever connects it changes `scope` with the user and the organisation.
+- **#3710, data table (CX-048):** the table hands over the text as typed ("12,5"); every page that stores it reads it with `parseEnteredNumber`.
