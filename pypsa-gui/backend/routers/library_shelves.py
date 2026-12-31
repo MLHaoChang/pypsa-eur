@@ -144,14 +144,19 @@ def _page(entries, page):
     return entries[begin : begin + _PAGE_SIZE]
 
 
-def _success_page(entries, page):
+def _success_page(entries, page, shelf: shelves.Shelf | None = None):
+    matches = (
+        entries
+        if shelf is None
+        else tuple(entry for entry in entries if entry.shelf == shelf)
+    )
     return {
         "counts": shelves.counts(entries),
-        "entries": [asdict(entry) for entry in _page(entries, page)],
+        "entries": [asdict(entry) for entry in _page(matches, page)],
         "unreadable": sum(entry.unreadable is True for entry in entries),
         "page": page,
-        "total": len(entries),
-        "left_out": max(0, len(entries) - page * _PAGE_SIZE),
+        "total": len(matches),
+        "left_out": max(0, len(matches) - page * _PAGE_SIZE),
     }
 
 
@@ -160,9 +165,11 @@ def read_shelves(
     page: int = Query(1, ge=1),
     db: DBSession = Depends(get_db),
     user: User = Depends(require_user),
+    *,
+    shelf: shelves.Shelf | None = None,
 ):
     org = _target_org(db, user, None, write=False)
-    return _success_page(_entries(db, org), page)
+    return _success_page(_entries(db, org), page, shelf)
 
 
 @router.get("/search")
