@@ -1,6 +1,6 @@
 # GK GridSpine (12): grid gatekeeper
 
-Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 12:00Z.
+Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 12:30Z.
 
 **Where the verdicts are:** as a comment on each PR, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line `b6KvCYQb`. An OK holds for that head, and over clean merges of master and commits in `.scratch/` only.
 
@@ -15,9 +15,10 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 | #3604 EU grid code sources | 15189871fbbb0717409b9e959629edcb70ca04f2 | OK posted; holds #3256 |
 | #3615 results per investment period | 34b60ecac0c2b054541ac11fcb529ecf1070d2be | OK posted; one batch with #3601 and #3632 |
 | #3632 its readers outside the results routes | 1d506119091fcd8c021681e09b9bf8c957cd07f1 | OK posted; one batch with #3601 and #3615 |
-| #3272 what the study does not cost | 667624dd45ccc6670f0ae8343e0099b0c14a997f | OK posted; holds #3617, #3606, #3224, #3256 |
+| #3272 what the study does not cost | 19abce53a90f4e9c36ab09e8f76ea61bb63a40de | OK posted; holds #3617, #3606, #3224, #3256 |
 | #3238 fault currents with motors, on master | 47a9c2ccbd2ba957b313322912072558b3d0e5af | OK posted; joins with #3224/#3256, #3383, #3239 to me |
 | #3655 gaps in a measured record | 70618d9fc502e1124b63b2547259ad3ab8e83581 | NOT OK posted, one ask; short renewal |
+| #3296 hours without a load flow | 0098d7d6fd0457c177c811b03d6c3638434a4132 | OK posted; with #3635 and #3383 or after them |
 | #3269 generating plants | fae7f4f722087e0aecdddff4ac6174064fee041b | OK posted; conflict with its base, joined head to me |
 | #3392 | 94c65c29b85e6df9a7aa0d9841a53abd33c8c432 | NOT OK, posted earlier |
 
@@ -59,6 +60,6 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 - Verdict and marks come from the stored table, never from the words of a sentence.
 
 ## Next step and waits
-No review is open. Waiting for: new head of #3296, the joins and slices named above.
+No review is open. Waiting for: #3655's fix, #3680 (trip of every source, draft), the joins and slices named above.
 
 Unpublished: nothing else. Files only I should change: none. Tests: `python -m pytest -q <files>` with HiGHS 1.16.1, gridspine from the root, backend from `pypsa-gui/backend`.
