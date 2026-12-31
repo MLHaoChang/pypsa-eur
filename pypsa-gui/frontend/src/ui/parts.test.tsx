@@ -185,6 +185,30 @@ describe('Field', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 
+  it.each([
+    ['choice', { type: 'select' as const, options: [{ id: 'a', label: 'One' }, { id: 'b', label: 'Two' }] }, 'b', 'Two'],
+    ['yes or no', { type: 'yesNo' as const }, 'no', 'no'],
+  ])('read only: a %s is reached by keyboard, shows its word and cannot be changed', async (_, input, value, word) => {
+    const onChange = vi.fn(), onCommit = vi.fn()
+    field({ input, value, readOnly: 'Someone else is editing', onChange, onCommit })
+    await userEvent.tab()
+    const box = screen.getByLabelText<HTMLInputElement>('Peak load')
+    expect(document.activeElement).toBe(box)
+    expect(box.value).toBe(word)
+    expect(description(box)).toBe('Someone else is editing')
+    await userEvent.keyboard('{ArrowUp}x{Enter}')
+    await userEvent.tab()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(onCommit).not.toHaveBeenCalled()
+  })
+
+  it('a read-only value has one text colour, the grey one', () => {
+    field({ readOnly: 'View only' })
+    const classes = screen.getByLabelText('Peak load').className.split(' ')
+    expect(classes).toContain('text-ink-600')
+    expect(classes).not.toContain('text-text')
+  })
+
   it('an own value can be undone', async () => {
     const onReset = vi.fn()
     field({ source: { kind: 'yours', onOpen: noop }, onReset })

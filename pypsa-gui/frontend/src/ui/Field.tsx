@@ -5,7 +5,7 @@ import type { FieldProps } from './contracts'
 import { SourceMark } from './SourceMark'
 import { useWhy } from './Why'
 
-const INPUT = 'ui-focus h-ui-control w-full min-w-0 rounded-ui border bg-bg px-ui-field-x text-ui text-text'
+const INPUT = 'ui-focus h-ui-control w-full min-w-0 rounded-ui border px-ui-field-x text-ui'
 const YES_NO = [{ id: 'yes', label: 'yes' }, { id: 'no', label: 'no' }]
 
 /** One value to enter: label, input, unit and where it comes from. In a narrow place the unit and the source go below. */
@@ -35,11 +35,14 @@ export function Field(props: FieldProps) {
     'aria-required': needed || undefined,
     onBlur: commit,
   }
-  const look = `${INPUT} ${fault ? 'border-failed' : readOnly ? 'border-line bg-panel text-ink-600' : 'border-control'}`
+  const edge = fault ? 'border-failed' : readOnly ? 'border-line' : 'border-control'
+  const look = `${INPUT} ${edge} ${readOnly ? 'bg-panel text-ink-600' : 'bg-bg text-text'}`
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Enter') commit()
   }
   const options = input.type === 'select' ? input.options : input.type === 'yesNo' ? YES_NO : null
+  // A choice nobody can change now is shown as text: a disabled list box cannot be reached by keyboard.
+  const shown = options?.find(o => o.id === value)?.label ?? value ?? ''
 
   return (
     <div className="@container border-b border-grid text-ui text-text">
@@ -50,8 +53,8 @@ export function Field(props: FieldProps) {
           {why && <> {whyParts.opener}</>}
           {help && <p className="text-ui-small text-ink-600" id={helpId}>{help}</p>}
         </div>
-        {options ? (
-          <select {...shared} className={look} disabled={!!readOnly} onChange={e => change(e.target.value)} value={value ?? ''}>
+        {options && !readOnly ? (
+          <select {...shared} className={look} onChange={e => change(e.target.value)} value={value ?? ''}>
             {/* An empty or unknown value is shown as what it is, never as the first choice. */}
             {!options.some(o => o.id === value) && <option disabled value={value ?? ''}>{value ?? 'Choose'}</option>}
             {options.map(o => {
@@ -70,7 +73,7 @@ export function Field(props: FieldProps) {
             placeholder={input.type === 'text' ? input.placeholder : undefined}
             readOnly={!!readOnly}
             type={input.type === 'date' ? 'date' : 'text'}
-            value={value ?? ''}
+            value={shown}
           />
         )}
         <span className="text-ink-600" id={unitId}>{unit}</span>
