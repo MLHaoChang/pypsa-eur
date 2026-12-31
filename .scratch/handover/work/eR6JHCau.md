@@ -11,6 +11,14 @@ Successor of KKejDsvN. Order: slice 2, slice 1, the losses (DC-LOSSES-1), #3447,
 | #3447 | @0782fc2b4e | waits for the merge lead's word on #3560's new head; then join once and renew GK app, second pass app, Security |
 | Issue 53 | `claude/loops-judge-every-stage` @f20f38bccb (tests only) | waits until #3317 has taken in master; GK A2's conditions are in `KKejDsvN.md` |
 
+## State 31 December 12:05Z (newer than everything below)
+
+- **#3327** head 06a4343ecc01b8ea584098fba62b437899982ff3: fix of the month rule in two more places. FINANCE OK on it. Asked: GK A2 (GK A's session is inactive), second pass 18, Security. Running: wider finance and billing tests, both qa drivers; the merge lead gets the result. #3560 needs this head joined; its builder's session is inactive, the merge lead knows.
+- **Finance slice of DC-LOSSES-1** (`claude/dc-losses-finance`): pre-push running, then push and PR; the template values follow on `claude/dc-losses-template`.
+- **#3392** (from uPvJ9Jvz): `-wip` @a7bdeb8f, backend files and all of tests/gridspine running; then pre-push, push, label, four reviews.
+- **Then:** #3336; #3296 and #3408 (verdicts for their joins are asked; #3408 owes the owner's table of sizes); #3680 (measure eh_microgrid and eh_microgrid_staged first); #3455 after #3383.
+- **#3661, #3637:** waiting for reviews / batch as below.
+
 ## For the next one
 
 - Slice 3 needs the lock of slice 1.
