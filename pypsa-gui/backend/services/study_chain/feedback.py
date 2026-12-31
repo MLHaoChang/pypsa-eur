@@ -49,6 +49,7 @@ import math
 import time
 from collections.abc import Callable, Mapping
 
+from services.adequacy.lole_verdict import finite
 from services.adequacy.sizing_loop import CUT_DIRECTIONS, merge_cuts
 
 DEFAULT_ROUNDS = 4
@@ -103,10 +104,7 @@ def _budget_s(budget_s):
 
 
 def _finite(value) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    v = float(value)
-    return v if math.isfinite(v) else None
+    return finite(value)
 
 
 def accept_external(rows) -> tuple[dict, dict, list[dict]]:
@@ -210,7 +208,7 @@ def _raised(old, new) -> list:
     return [
         r["period"]
         for r in new.get("by_period") or ()
-        if was.get(str(r["period"])) != r
+        if was.get(str(r["period"])) != r and (r["value"] or r["k"])
     ]
 
 

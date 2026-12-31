@@ -3,7 +3,7 @@
 
 # 06 No market data: historical prices, PPA defaults per contract form and market bundles are unbuilt (S1, S2, K8)
 
-Status: ready-for-human; audit 2026-11-28: S1, S2a, S2b and K8 merged; left: the live E2E-DONE-1 for S1, which needs the owner to add `ENTSOE_API_TOKEN` (ENTSOE-TOKEN-1)
+Status: ready-for-human; audit 2026-11-28: S1, S2a, S2b and K8 merged; left: the live E2E-DONE-1 for S1, which needs the owner to add `ENTSOE_API_TOKEN` (ENTSOE-TOKEN-1); partly done (#1850, #1851, #1852, #1865, #1880, #1923, #1932, #1938), checked 2026-12-30; left: Price fetch, PPA defaults and market packs are built; the one live check against ENTSO-E is left and needs the owner's token.
 Owner: SCU06-PLAN-1.
 Blocked by: the owner adding `ENTSOE_API_TOKEN` as an environment secret (S1 live check only); K8 is done, no gated plan is left
 Design: `.scratch/project-workflow/integration-sensitivities.md` §1, §2 and §6; commercial-finance.md §7 row K8 (Q8 = A).

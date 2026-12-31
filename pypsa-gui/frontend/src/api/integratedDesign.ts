@@ -9,7 +9,7 @@ export type DesignState = 'none' | 'current' | 'out_of_date' | 'unknown' | 'unre
 export type GoalState = 'reached' | 'not_reached' | 'not_decided'
 export type MarkId = GoalState | 'no_goal' | 'check_fails' | 'validated' | 'not_validated'
 /** Where in the app a line can be put right. */
-export type PlaceId = 'assets' | 'goal' | 'solver'
+export type PlaceId = 'assets' | 'goal' | 'solver' | 'connection' | 'loads' | 'project' | 'finance'
 
 export interface Rows<T> { rows: T[]; more: number }
 export interface DesignLine { text: string; places: { id: PlaceId; name: string }[] }
@@ -154,6 +154,8 @@ export interface IntegratedDesign {
   text: string
   stored_at: string | null
   because: string[]
+  /** Since when the project holds the units of this design, null when it does not. */
+  taken_at: string | null
   changed: Rows<{ name: string; before: string; now: string }>
   answer: DesignAnswer | null
 }
@@ -228,7 +230,65 @@ export interface DesignGoalEdits {
   make_up?: Record<string, { value?: string; confirmed?: boolean }>
 }
 
+export type RunState = 'queued' | 'running' | 'stopped' | 'failed' | 'idle'
+export type RunStepId = 'baseline' | 'upgrade' | 'compliance'
+/** Where the run is (`backend/services/integrated_design/run.py`). `idle`: nothing runs, and the last run, if there
+ *  was one, stored its result. */
+export interface DesignRun {
+  state: RunState
+  steps: { id: RunStepId; state: 'waiting' | 'running' | 'done' | 'failed' }[]
+  /** How many sets of units were simulated once; both null outside the second step. */
+  sets_done: number | null
+  sets: number | null
+  /** The job of the run under way; null when nothing runs. */
+  job_id: string | null
+  /** After `stopped` or `failed`: why, as a sentence, in which step, and when. */
+  reason: string | null
+  ended_in: RunStepId | null
+  ended_at: string | null
+  /** When the run that goes on left the queue; null while it waits. */
+  started_at: string | null
+}
+
+/** Whether a run would start, and everything that is missing (`backend/services/integrated_design/run.py`, `can_run`). */
+export interface DesignCheck {
+  ready: boolean
+  /** Whether the open project is as it was saved, which is what the check read. Null: not known now. */
+  saved: boolean | null
+  /** `blocks` false: the run starts, but the goal may stay undecided. */
+  reasons: { input: string; why: string; where: { id: PlaceId; name: string } | null; blocks: boolean }[]
+  /** How many more there are than the list holds. */
+  more: number
+}
+
+/** What “Use this design” changes in the project (`backend/services/integrated_design/take.py`), or why it cannot. */
+export type TakeList = { ready: false; reason: string } | {
+  ready: true
+  headline: string
+  adds: Rows<{ name: string; units: number; size: string; together: string; year: string; price: string }>
+  /** What becomes of each unit whose size was open. */
+  holds: Rows<string>
+  /** Empty when the design keeps within the project's budget. */
+  budget: string
+  notes: string[]
+  /** Goes back with the click: only this list is put in. */
+  seen: string
+}
+
+const runUrl = (project: string) => `/projects/${encodeURIComponent(project)}/integrated-design/run`
+
 export const integratedDesignApi = {
+  run: (project: string): Promise<DesignRun> => client.get(runUrl(project), { skipErrorToast: true } as never).then(r => r.data),
+  check: (project: string): Promise<DesignCheck> => client.get(`${runUrl(project)}/check`, { skipErrorToast: true } as never).then(r => r.data),
+  /** Starts a run of the project as it is saved. */
+  startRun: (project: string): Promise<DesignRun> =>
+    client.post(runUrl(project), undefined, { skipErrorToast: true } as never).then(r => r.data),
+  stopRun: (project: string): Promise<DesignRun> =>
+    client.post(`${runUrl(project)}/abort`, undefined, { skipErrorToast: true } as never).then(r => r.data),
+  takeList: (project: string): Promise<TakeList> =>
+    client.get(`/projects/${encodeURIComponent(project)}/integrated-design/take`, { skipErrorToast: true } as never).then(r => r.data),
+  take: (project: string, seen: string): Promise<{ taken: boolean; units: string[] }> =>
+    client.post('/network/integrated-design/take', { project, seen }, { skipErrorToast: true } as never).then(r => r.data),
   goal: (project: string): Promise<GoalPage> =>
     client.get(`/projects/${encodeURIComponent(project)}/integrated-design/goal`, { skipErrorToast: true } as never)
       .then(r => r.data),
@@ -245,3 +305,6 @@ export const integratedDesignApi = {
 export const integratedDesignKey = (project: string | null) => nk(project, 'results', 'integrated_design')
 /** Under the design's own key: a change of the goal or the project reads both again. */
 export const designGoalKey = (project: string | null) => [...integratedDesignKey(project), 'goal'] as const
+export const designTakeKey = (project: string | null) => [...integratedDesignKey(project), 'take'] as const
+export const designCheckKey = (project: string | null) => [...integratedDesignKey(project), 'check'] as const
+export const designRunKey = (project: string | null) => [...integratedDesignKey(project), 'run'] as const

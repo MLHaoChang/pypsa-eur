@@ -522,7 +522,7 @@ def _write_about(
     from openpyxl.styles import Font
 
     rows: list[tuple[Any, ...]] = [
-        ("PyPSA Studio input workbook",),
+        ("GridSpine input workbook",),
         ("Blank template" if template else f"Project: {n.name or 'Untitled'}",),
         (),
         ("How to use it",),

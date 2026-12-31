@@ -4,7 +4,7 @@
 Part one *recommends* a transformer size and a compensation rating. This
 module *buys* them: it picks, for every need the study finds, the cheapest
 library candidate, puts the choice on a copy of the campus file, re-solves
-every selected hour and case with it, and escalates a need to its next
+every hour it is given, and every case, with it, and escalates a need to its next
 candidate while a check fails. The "with measures" column of the compliance
 report is then a real AC result.
 
@@ -18,7 +18,7 @@ report is then a real AC result.
 * **The reactive gap**, capacitive and inductive: part one's compensation in
   Mvar at the worst hour. It is always a need; at a gap of zero its only
   candidate is "none" until a check fails on it.
-* **Every cable** whose loading exceeds 100 % in any selected hour or case.
+* **Every cable** whose loading exceeds 100 % in any of those hours or cases.
 * **Every bus** whose fault level exceeds its switchgear rating, **and every
   bus without a rating** for which the library has switchgear at its
   voltage. The second is a choice: the switchgear has to be bought and its
@@ -63,7 +63,7 @@ A cable or bus that first fails in a re-check becomes a need then.
   at the compensation bus's voltage, in the combinations STATCOM alone;
   capacitor bank + reactor; capacitor bank alone (inductive gap 0); reactor
   alone (capacitive gap 0); STATCOM + capacitor bank. A combination must
-  cover the gap with the margin in both directions (a STATCOM counts both
+  cover the gap in both directions, without a margin (a STATCOM counts both
   ways). With three entries of each kind this is under 200 combinations.
 * **Cable:** n = 1..3 parallel runs of one library section at its voltage
   that pass the equipment schedule's checks (``campus_ratings.cable_checks``):
@@ -87,7 +87,7 @@ A cable or bus that first fails in a re-check becomes a need then.
    are replaced by n units of the library type, every value copied with its
    tag; compensation entries are added at ``compensation_bus``; cables are
    re-conductored or paralleled; buses get the ``ik_rated_ka`` chosen.
-3. The copy is built and every selected hour is re-solved, intact and N-1,
+3. The copy is built and every one of those hours is re-solved, intact and N-1,
    with its reactive dispatch in place (``reactive_need(residual=False)``:
    inverters, then STATCOMs, then steps; nothing virtual). Where a campus
    voltage is then out of its band, the on-load taps are set (plan C15,
@@ -209,9 +209,12 @@ from gridspine.static.campus_compliance import (
     _loaded_hours,
     CHECKS,
     Q_TOL,
+    band_distance,
     campus_compliance,
     count_hours,
+    hours_outside_curve,
     no_pass_without_limit,
+    open_reactive_limits,
     unsolved_cases,
     withdraw_unsolved,
 )
@@ -232,9 +235,13 @@ from gridspine.static.campus_reactive import compensation_bus, reactive_need, si
 from gridspine.static.campus_sc import campus_fault_levels, judge
 from gridspine.static.motor_fault import SETTLE
 from gridspine.static.campus_taps import PCC_TAP_CONTROL, Taps, compliance_note, tap_table
+from gridspine.static.every_hour import judge_hours
+from gridspine.static.planning_hours import period_hours
 from gridspine.templates.campus_assets import annualised_cost, library_entries, value
 from gridspine.templates.grid_codes import load_grid_code
 
+#: Cost change (currency per year) below which the cost has converged.
+COST_TOL = 1.0
 #: The compliance checks of an invested campus: part one's, plus the cables.
 INVEST_CHECKS = (*CHECKS, "cable_loading")
 MAX_UNITS = 3
@@ -369,15 +376,29 @@ class SelectionState:
     profile: dict
     as_is: pd.DataFrame
     skip_buses: frozenset
+    #: No check fails and no need is open, the operator's P-dependent limits included.
     feasible: bool
     #: ``(spans, source)`` of ``period_spans`` (plan C14).
     horizon: tuple = (None, None)
+    #: The operator's P-dependent limits the purchase does not keep
+    #: (``open_reactive_limits``), and whether everything else holds.
+    open_limits: frozenset = frozenset()
+    else_feasible: bool = False
     #: The transformers (whole groups) and cables nothing is bought for (``select_assets``).
     not_judged: frozenset = frozenset()
     #: The assumptions the cables were chosen by.
     cables: CableAssumptions = CableAssumptions()
-    #: How many hours the run has (``chosen_hours_only``).
-    hours_of_run: int | None = None
+
+    def stands_against(self, open_limits, cost, own_cost) -> bool:
+        """Whether this choice (``own_cost`` per year) stands against another
+        that keeps every check, at ``cost``, with ``open_limits`` open. Costs
+        are compared only when both leave the same limits open; else the one
+        that leaves fewer open wins, this one when neither does."""
+        if not self.else_feasible:
+            return False
+        if self.open_limits == open_limits:
+            return cost >= own_cost - COST_TOL
+        return not open_limits < self.open_limits
 
 
 def _label(items):
@@ -418,25 +439,54 @@ def taps_dispatch(campus, rows, req, tapper):
     return r, flows, log, hunted
 
 
+@dataclasses.dataclass(frozen=True)
+class HourRun:
+    """How the hours of a study are run: over ``workers`` processes, hours
+    with the same inputs once (``alike``, ``every_hour.alike_hours``; None runs
+    each), ``should_stop()`` asked between two hours (``parallel.Stopped``),
+    ``progress(done, total)`` told as they finish."""
+    workers: int = 1
+    alike: dict | None = None
+    should_stop: object = None
+    progress: object = None
+
+
+def _hour_context(campus, rows_of, req, recheck, profile, pcc_tap_control):
+    tapper = Taps(campus, profile, pcc_tap_control) if recheck and profile is not None else None
+    return campus, rows_of, req, recheck, tapper
+
+
+def _study_hour(context, key):
+    """One hour of ``_study``: ``(ReactiveResult, flows, tap log, hunted)``. An error names the hour."""
+    campus, rows_of, req, recheck, tapper = context
+    refuse_built(campus)
+    try:
+        if recheck:
+            return taps_dispatch(campus, rows_of[key], req, tapper)
+        return reactive_need(campus, rows_of[key], req, residual=True), solve_cases(campus, rows_of[key]), {}, False
+    except ContractError as exc:
+        raise ContractError(f"investment, period {key[0]} hour {key[1]}: {exc}") from exc
+    except Exception as exc:
+        raise RuntimeError(f"investment, period {key[0]} hour {key[1]}: {type(exc).__name__}: {exc}") from exc
+
+
 def _study(campus, hours, rows_of, installed, req, criteria, recheck, profile=None,
-           pcc_tap_control="campus") -> _Study:
+           pcc_tap_control="campus", run: HourRun = HourRun()) -> _Study:
     """Part one's calculation on ``campus``. ``recheck`` dispatches the real
     equipment only and solves every case with that dispatch in place; with
-    ``profile`` it also sets the on-load taps (plan C15, ``campus_taps``)."""
+    ``profile`` it also sets the on-load taps (plan C15, ``campus_taps``).
+    ``run`` says how the hours are run."""
+    context = (campus, rows_of, req, recheck, profile, pcc_tap_control)
+    ran = judge_hours(hours, _study_hour, _hour_context, context, alike=run.alike, n_workers=run.workers,
+                      should_stop=run.should_stop, progress=run.progress)
+    tapper = _hour_context(*context)[-1]
     reactive, flows, taps, hunted = {}, {}, [], []
-    tapper = Taps(campus, profile, pcc_tap_control) if recheck and profile is not None else None
     for key in hours:
-        rows = rows_of[key]
-        if recheck:
-            r, flows[key], log, hunt = taps_dispatch(campus, rows, req, tapper)
-            if tapper is not None:
-                taps += tapper.rows(key, log)
-            if hunt:
-                hunted.append(key)
-        else:
-            r = reactive_need(campus, rows, req, residual=True)
-            flows[key] = solve_cases(campus, rows)
-        reactive[key] = r
+        reactive[key], flows[key], log, hunt = ran[key]
+        if tapper is not None:
+            taps += tapper.rows(key, log)
+        if hunt:
+            hunted.append(key)
     return study_from(campus, reactive, flows, installed, req, criteria, recheck, tap_table(taps), tapper,
                       tuple(hunted))
 
@@ -482,7 +532,7 @@ def chosen_hours_only(n: int, hours_of_run) -> str:
         f"Judged at the chosen hours only, {n} of {hours_of_run}."
 
 
-def _compliance(study, req, profile, hours_of_run=None, trial=False) -> pd.DataFrame:
+def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
     net = study.campus.net
     out = campus_compliance(
         bus=study.bus, trafo=study.trafo, reactive=study.q, sizing=study.sizing, compensation=study.compensation,
@@ -491,8 +541,8 @@ def _compliance(study, req, profile, hours_of_run=None, trial=False) -> pd.DataF
                                                          "tie_open": study.campus.tie_normally_open},
         profile=profile, pcc_bus=str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"]),
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
-        held=held_transformers(study.campus), pcc=_pcc_table(study), trial=trial,
-        rating=supplier_rating(study.campus))
+        held=held_transformers(study.campus), pcc=_pcc_table(study),
+        rating=supplier_rating(study.campus), trial=trial)
     note = compliance_note(study.tapper, study.bus, study.taps, study.hunted)
     if note:
         at = out.index[out["check"] == "campus_voltage"]
@@ -518,12 +568,7 @@ def _compliance(study, req, profile, hours_of_run=None, trial=False) -> pd.DataF
         cable["hours_judged"], cable["hours_failing"] = len(judged), len(over)
         cable = count_hours(withdraw_unsolved(cable, unsolved), unsolved)
         del cable["_hours"]
-    out = pd.concat([out, pd.DataFrame([cable])], ignore_index=True)
-    words = chosen_hours_only(len(study.flows), hours_of_run)
-    if words:
-        at = out["hours_judged"].notna()
-        out.loc[at, "detail"] = out.loc[at, "detail"].map(lambda d: f"{d.rstrip('.')}. {words}" if d else words)
-    return out
+    return pd.concat([out, pd.DataFrame([cable])], ignore_index=True)
 
 
 # --------------------------------------------------------------------------
@@ -908,8 +953,9 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, skip_buses=frozen
                            "replaced": [_in_service(m, u) for m, u in existing.items()], "failed": failed},
                           cands, _fail_period(r.group, members, study, criteria, periods) if whole else first))
     comp = study.compensation.set_index("direction")
-    cap_need = float(comp.at["capacitive", "required_mvar"]) * (1 + criteria.margin)
-    ind_need = float(comp.at["inductive", "required_mvar"]) * (1 + criteria.margin)
+    # no margin: the operator's limits at every hour decide, in the re-check (owner, CAP-RESERVE-1)
+    cap_need = float(comp.at["capacitive", "required_mvar"])
+    ind_need = float(comp.at["inductive", "required_mvar"])
     cbus = compensation_bus(camp)
     sized = math.isfinite(cap_need) and math.isfinite(ind_need)   # not without one hour that has a result
     needs.append(Need("reactive", "reactive", {"bus": cbus, "kv": kv[cbus], "cap": cap_need, "ind": ind_need},
@@ -1097,7 +1143,8 @@ def _failures(study, compliance, needs, req, criteria, not_judged, lib_by_id, ca
     """``[(need key, check, detail, direction)]`` for the re-checked state.
     With a case that does not converge: the overloads of the other cases, and
     the load flow last.
-    The cables in ``not_judged`` are left out, as are its groups (no need of theirs is a transformer's)."""
+    The cables in ``not_judged`` are left out, as are its groups (no need of theirs is a transformer's).
+    For ``cable_rule`` the last entry is 1 where the cable's current breaks the rule, 0 where only its fault level does."""
     out = []
     camp = study.campus
     buses = _group_buses(camp)
@@ -1119,9 +1166,9 @@ def _failures(study, compliance, needs, req, criteria, not_judged, lib_by_id, ca
         if peak > 100.0 + 1e-9 and str(name) not in not_judged:
             out.append((f"cable {name}", "cable_loading", f"{name}: loading up to {peak:.1f} %", 0))
     if not study.converged:
-        bad = [k for k, r in study.reactive.items() if not r.converged] + \
-              [k for k, cs in study.flows.items() if not all(f.converged for f in cs.values())]
-        return [*out, (None, "load_flow", f"the re-solve did not converge at (period, hour) {sorted(set(bad))}", 0)]
+        bad = unsolved_hours(study)
+        where = "; ".join(period_hours(p, [h for q, h in bad if q == p]) for p in sorted({p for p, _ in bad}))
+        return [*out, (None, "load_flow", f"the re-solve did not converge at {where}", 0)]
     for need in needs:                          # the other purchases move the current and the fault level it was chosen at
         if need.kind == "cable" and need.pos >= 0 and need.choice is not None:
             t, (_, lid, n) = need.target, need.choice.items[0]
@@ -1131,7 +1178,8 @@ def _failures(study, compliance, needs, req, criteria, not_judged, lib_by_id, ca
             worst = max((k for k in checks if not k.startswith("_")), key=checks.get)
             if checks[worst] > 1 + 1e-9:
                 out.append((need.key, "cable_rule", f"the chosen cable no longer passes: {t['cable']}, {n} x {lid}, uses "
-                                                    f"{100 * checks[worst]:.1f} % of its {_CABLE_LIMIT[worst]}", 0))
+                                                    f"{100 * checks[worst]:.1f} % of its {_CABLE_LIMIT[worst]}",
+                            int(max(checks["ampacity"], checks["voltage drop"]) > 1 + 1e-9)))
     q = study.q[study.q["converged"].astype(bool)]
     excess = q["q_final_mvar"].abs() - req.q_limit_mvar
     if (excess > Q_TOL).any():
@@ -1173,8 +1221,8 @@ def _voltage_reason(check, study):
     if check == "pcc_voltage":
         return ("the grid set-point is outside the band: the operator's voltage, not a campus measure "
                 "(the PCC voltage is never sent to the taps)")
-    why = ("a reactive escalation did not reduce the excursion. Compensation is dispatched to the PCC band, "
-           "not to a voltage")
+    why = ("the study switches compensation on for the reactive power at the connection point only, not for this "
+           "voltage, so buying more did not change it")
     if study.tapper is None:
         return why
     return f"{why}; taps: {study.tapper.diagnose(study.bus, study.taps)}"
@@ -1522,6 +1570,12 @@ def _cost(inv, hz):
     return pd.DataFrame(cost, columns=["period", "capex_eur", "capex_replacement_eur", "annualised_eur_per_a"])
 
 
+def unsolved_hours(study: _Study) -> list:
+    """The ``(period, hour)`` of ``study`` where the dispatch or a case has no load flow solution."""
+    return [k for k, r in study.reactive.items()
+            if not r.converged or not all(f.converged for f in study.flows[k].values())]
+
+
 def with_measures(as_is, compliance) -> pd.DataFrame:
     """The as-is compliance with the re-checked one as its "with measures"
     columns: status, value and detail, and where that value was read
@@ -1552,6 +1606,40 @@ def _pcc_table(study):
                       study.campus.net)  # LG-05 (GK A R3)
 
 
+def reactive_scope(study, req, profile) -> dict:
+    """The distance to the operator's reactive limits in a re-check, for ``scope``."""
+    pcc, limits = _pcc_table(study), {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}
+    return {"band_distance": band_distance(pcc, limits, profile),
+            "band_hours_outside": hours_outside_curve(pcc, limits, profile)}
+
+
+def study_open_limits(study, req, profile) -> dict[str, tuple[str, str]]:
+    """``campus_compliance.open_reactive_limits`` of a re-check."""
+    return open_reactive_limits(study.q, _pcc_table(study),
+                                {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}, profile)
+
+
+def leave_open(out, open_limits) -> dict:
+    """``out`` (a finished result's ``investment`` and ``unresolved``) with each
+    limit of ``open_limits`` (``study_open_limits``) as an unresolved need: in
+    ``unresolved`` and as a row of the table, which the app reads. What was
+    bought stays bought and priced; a reactive row that says ``not_needed``
+    becomes the first limit not met."""
+    inv, left = out["investment"], sorted(open_limits.values(), key=lambda x: x[0] != "reactive")
+    unresolved = [*out["unresolved"], *({"need": n, "reason": r} for n, r in left)]
+    idle = inv.index[(inv["need"] == "reactive") & (inv["status"] == "not_needed")]
+    if left and left[0][0] == "reactive" and len(idle):
+        inv = inv.copy()
+        inv.loc[idle[0], ["status", "reason"]] = ["unresolved", left.pop(0)[1]]
+    if left:
+        rows = [{"need": n, "existing": False, "kind": "none", "units": 0, "status": "unresolved", "reason": r,
+                 "capex_eur": 0.0, "opex_eur_per_a": 0.0, "annualised_eur_per_a": 0.0,
+                 "invest_period": min(out["cost"]["period"])} for n, r in left]
+        more = pd.DataFrame(rows, columns=inv.columns).astype(inv.dtypes.to_dict())
+        inv = pd.concat([inv, more], ignore_index=True)
+    return {**out, "investment": inv, "unresolved": unresolved}
+
+
 def _dispatch_table(study):
     rows = []
     for (period, hour), r in sorted(study.reactive.items()):
@@ -1569,7 +1657,7 @@ def _dispatch_table(study):
 def select_assets(campus_spec, hourly, selection, library, req, profile, criteria: SizingCriteria = SizingCriteria(),
                   max_iter: int = MAX_ITER, pcc_switchgear: bool = True,
                   parallel: ParallelRules = ParallelRules(), pcc_tap_control: str = "campus",
-                  period_years=None, hours_of_run=None, not_judged=None,
+                  period_years=None, run: HourRun = HourRun(), not_judged=None,
                   cables: CableAssumptions = CableAssumptions()) -> dict:
     """Least-cost assets for ``campus_spec`` at the hours of ``selection``, AC-checked
     (module docstring). ``profile`` is a grid-code profile or its name.
@@ -1596,8 +1684,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     weightings (plan C14, ``period_spans``); None takes every span as
     assumed. The horizon they give, and its notes, are ``scope["horizon"]``.
 
-    ``hours_of_run`` is how many hours the run has; a verdict that rests on
-    fewer says so (``chosen_hours_only``).
+    ``run`` says how the hours are run (``HourRun``).
 
     ``not_judged`` is ``{transformer or cable: why}``: elements that may be
     parts of one connection. Nothing is bought for them (for a transformer,
@@ -1619,8 +1706,8 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     installed = _installed(hourly)
     periods = sorted(installed)
     spans, span_source = period_spans(periods, period_years)
-    base = _study(build_campus(campus_spec), hours, rows_of, installed, req, criteria, recheck=False)
-    as_is = _compliance(base, req, profile, hours_of_run)
+    base = _study(build_campus(campus_spec), hours, rows_of, installed, req, criteria, recheck=False, run=run)
+    as_is = _compliance(base, req, profile)
     skip = frozenset() if pcc_switchgear else frozenset({str(campus_spec["campus"]["pcc"]["bus"])})
     needs = _needs(campus_spec, base, library, criteria, periods, lib_by_id, skip, parallel, not_judged, cables)
     history, last_voltage, stop = [], None, any(n.unresolved and n.kind != NOT_JUDGED for n in needs)
@@ -1628,8 +1715,8 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     for it in range(1, max_iter + 1):
         spec, added = _apply(campus_spec, needs, lib_by_id, cables)
         study = _study(build_campus(spec), hours, rows_of, installed, req, criteria, recheck=True, profile=profile,
-                       pcc_tap_control=pcc_tap_control)
-        compliance = _compliance(study, req, profile, hours_of_run, trial=True)
+                       pcc_tap_control=pcc_tap_control, run=run)
+        compliance = _compliance(study, req, profile, trial=True)
         fails = [f for f in _failures(study, compliance, needs, req, criteria, not_judged, lib_by_id, cables)
                  if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in skip]
         # owner, 2026-10-13: a PCC voltage is the grid's set-point. It is reported
@@ -1699,15 +1786,19 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                                             ever_built(installed), criteria, cables, spans, span_source)
     final = with_measures(as_is, compliance)
     unresolved = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
-    return {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
+    sound = not fails and not any(n.unresolved and n.kind != NOT_JUDGED for n in needs)
+    open_limits = study_open_limits(study, req, profile)
+    out = {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
             "dispatch": _dispatch_table(study), "spec": spec,
             "history": pd.DataFrame(history, columns=["iteration", "need", "from", "to", "check", "detail"]),
             "unresolved": unresolved, "pcc": _pcc_table(study), "short_circuit": study.short_circuit,
             "taps": study.taps,
             "scope": {"pcc_switchgear": "campus" if pcc_switchgear else "grid_operator", "parallel": parallel.scope(),
-                      "pcc_tap_control": pcc_tap_control, "horizon": horizon},
+                      "pcc_tap_control": pcc_tap_control, "horizon": horizon,
+                      **reactive_scope(study, req, profile)},
             "state": SelectionState(needs, added, study, hours, rows_of, installed, periods, lib_by_id, profile, as_is,
-                                    skip, not fails and not any(n.unresolved and n.kind != NOT_JUDGED for n in needs),
-                                    (spans, span_source),
+                                    skip, sound and not open_limits, (spans, span_source),
+                                    frozenset(open_limits), sound,
                                     frozenset(not_judged).union(*(n.target["members"] for n in needs
-                                                                  if n.kind == NOT_JUDGED)), cables, hours_of_run)}
+                                                                  if n.kind == NOT_JUDGED)), cables)}
+    return leave_open(out, open_limits)

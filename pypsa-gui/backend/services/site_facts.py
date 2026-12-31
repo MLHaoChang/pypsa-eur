@@ -158,6 +158,22 @@ def has_data_centre(marker: dict | None, n) -> bool | None:
     return False
 
 
+def swing_periods(n) -> list | None:
+    """The investment periods in which the load with the fast swing, the data centre's IT load, takes power in some
+    hour; None where the network has no periods or no such load, or it takes none in any period.
+
+    The network alone answers, by the name the data-centre set-up gives that load: a solve and the check of its result
+    have no template metadata at hand, and must agree. An IT load of another name is not known here."""
+    from services.solver.dc_curtailment import IT_LOAD
+
+    if IT_LOAD not in n.loads.index or not n.investment_periods.size:
+        return None
+    if not n.loads.at[IT_LOAD, "active"]:
+        return None
+    taken = n.get_switchable_as_dense("Load", "p_set")[IT_LOAD].abs()
+    return [p for p, mw in taken.groupby(level=0).max().items() if mw > 0] or None
+
+
 def ships_data_centre(marker: dict | None) -> bool:
     """Whether the project's template itself comes with a data-centre load."""
     own = {"id": marker.get("id")} if isinstance(marker, dict) else None
@@ -485,7 +501,7 @@ def goals_left_out(marker: dict | None, n, cfg=None, known=None) -> tuple[tuple[
         out.append(
             (
                 C.CRITICAL_LOAD,
-                "no load in the network is known to be critical. Mark its bus as a critical bus",
+                "no load in the network is known to be critical. Select the bus of a critical load on the map and tick “Critical bus” in its properties",
             )
         )
     if C.EXPORT in stated and C.EXPORT not in has:

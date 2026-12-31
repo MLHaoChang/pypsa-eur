@@ -14,6 +14,7 @@ import { assetLabel, sentenceStart } from './investment/financeModel'
 import { CRITICALITY_PER_YEAR_LABEL } from './fmea'
 import { FmecaDownload, useFmeca } from '../../components/downloads/FmecaDownload'
 import { RamSummary } from './RamSummary'
+import LeftOutLine, { type LeftOut } from './LeftOutLine'
 import RbdSection from './RbdSection'
 import { atStage, DamageByStage, euros, RamStages } from './RamStages'
 import MaintenanceSection from './MaintenanceSection'
@@ -44,6 +45,10 @@ export interface RamStage extends Partial<Pick<FmecaPayload, 'rows' | 'spofs' | 
   critical_peak_mw?: number
   downtime_h_per_year?: number
   refused?: string
+  /** Saved common-cause groups with fewer than two members in this stage's diagram. */
+  common_cause_not_applied?: string[]
+  /** Saved groups counted without the members that this stage's diagram does not hold. */
+  common_cause_partial?: { group: string; not_in_diagram: string[] }[]
 }
 
 export interface FmecaPayload {
@@ -52,6 +57,8 @@ export interface FmecaPayload {
   stages?: RamStage[]
   damage_by_stage?: { mode_id: string; name: string; failure_mode: string; eur_per_year: (number | null)[]; total_eur: number | null }[]
   damage_text?: string
+  /** Which stages do not count every saved common-cause group in full; absent when all do. */
+  common_cause_text?: string
   rows: FmecaRow[]
   spofs: string[]
   voll_eur_per_mwh: number | null
@@ -61,7 +68,9 @@ export interface FmecaPayload {
   max_cut_order: number
   /** The electrical model marks other loads as critical than the network does; absent otherwise. */
   critical_load_note?: string
-  sweep_reference: 'current' | 'stale' | 'unknown' | 'none'
+  sweep_reference: 'current' | 'other_solve' | 'stale' | 'unknown' | 'none'
+  /** What an out-of-date study sized and these rows leave out (dc-expert 02). */
+  left_out?: LeftOut
   /** DC chain 18: the reliability-block diagram's table rows and the units it does not credit. */
   rbd_rows?: import('./RbdSection').RbdRow[]
   not_credited?: { name: string; capacity_mw: number | null; note: string }[]
@@ -101,6 +110,7 @@ export const roleWords = (role: string) => ROLE_WORDS[role] ?? 'Other equipment'
 
 const SWEEP_MISSING: Record<FmecaPayload['sweep_reference'], string> = {
   current: 'Not switched off in the sweep',
+  other_solve: 'Sweep of an earlier state',
   stale: 'Sweep out of date',
   unknown: 'Sweep date unknown',
   none: 'No contingency sweep run',
@@ -211,7 +221,8 @@ function GuidedSentences({ rows }: { rows: FmecaRow[] }) {
   )
 }
 
-export default function FmecaSection() {
+/** `leftOutAbove`: the page already shows the "Left out" line higher up (UX 58: once per screen). */
+export default function FmecaSection({ leftOutAbove = false }: { leftOutAbove?: boolean }) {
   const guided = useUIStore(s => s.uiMode) === 'guided'
   const { data: plan, error, isLoading } = useFmeca() as UseQueryResult<FmecaPayload>
   const [picked, setPicked] = useState<number | string | null>(null)
@@ -247,6 +258,9 @@ export default function FmecaSection() {
           <FmecaDownload rowCount={rows.length} loading={isLoading} />
         )}
       </div>
+      {!error && !leftOutAbove && data?.left_out && (
+        <div className="mb-1.5"><LeftOutLine leftOut={data.left_out} testId="fmeca-left-out" /></div>
+      )}
       {!isLoading && !error && <RamSummary spofCount={rows.filter(r => r.spof).length} spofStage={data?.stage} />}
       {data?.critical_load_note && (
         <p className="mb-1.5 text-[11px] text-warn" data-testid="fmeca-critical-load-note">{data.critical_load_note}</p>

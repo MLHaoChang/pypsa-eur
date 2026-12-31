@@ -48,18 +48,10 @@ def get_study_chain(proj: AuthorizedProject = ProjectAccessDep) -> dict:
         feedback_run.settle(proj.directory, wait=False)
     except study_chain.StudyChainStoreError:
         pass  # the state below names what cannot be read
-    probe = study_chain.network_probe(proj.name, proj.registry_key)
+    probe = study_chain.stored_probe(proj.directory, proj.name, proj.registry_key)
     out = study_chain.chain_state(proj.directory, probe)
     diagram = draws_diagram(proj)
-    stages = [
-        {
-            **s,
-            "marking": None
-            if s["status"] == study_chain.R.DONE
-            else marking.of(proj.directory, s["stage"], diagram),
-        }
-        for s in out["stages"]
-    ]
+    stages = marking.shown(proj.directory, out["stages"], diagram)
     # These two first: a long answer reaches the assistant as its beginning only.
     return {
         "data_centre_load": _data_centre_load(proj),
@@ -85,8 +77,8 @@ def _data_centre_load(proj: AuthorizedProject) -> bool | None:
 
 
 def draws_diagram(proj: AuthorizedProject) -> bool | None:
-    """``marking.draws_diagram`` of the open project; None while it is not open or busy."""
-    return _of_open_network(proj, marking.draws_diagram, lambda: None)
+    """``marking.open_diagram`` of the project."""
+    return marking.open_diagram(proj.name, proj.registry_key)
 
 
 def _of_open_network(proj: AuthorizedProject, read, closed):

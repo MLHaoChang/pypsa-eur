@@ -464,7 +464,9 @@ only: no runner, no envelope, no loops.
   `solver_state_lock`), once (CAS), as the lease holder, under
   `runner._file_lock`; the charge is `solves_used + probe_solves` + 1 when the
   closing re-solve ran. At settle, under the mutation lock, an edit since the
-  harness started the loop (beyond the loop's own hold) settles it not
+  harness started the loop (beyond the loop's own hold), a save of a settings
+  file the loop read, or a study rule newer than the loop
+  (`study_state.edited_since` on the loop's whole record) settles it not
   applied (`inputs_changed`); a met `final` hold joins the chain with a ledger
   row naming the engine rule. A step past its wall-clock `deadline_at` (set at
   start, `MAX_ENGINE_FOLLOW_SECONDS`) settles `timed_out` and its loop is
@@ -697,8 +699,8 @@ kind refuses (GK B (46) M2). The data-centre record is unchanged (M1).
     the island sidecar is newer than the judgement (B6).
   - `mg.tie.open`: `open`, `closed` or `no_tie` on the live network (M12). A `no_tie` row names, as detail, each untagged internal link read as the island's own feeder (SH 54). An `open`, `closed` or `no_tie` row also carries, as detail after any carrying ties and that warning, the `idle_warning` naming each supply the island sidecar does not list that sits on an island bus and is never available (`p_max_pu` 0 in every hour), left out of the mainland check (SH 56); it is present only when there is such a supply.
   - `mg.critical.tagged`: `tagged`, `none` or `mismatch` (M12).
-  - `mg.fuel.autonomy`: always no evidence: the gensets draw no modelled
-    fuel (GK A Q5).
+  - `mg.fuel.autonomy`: no evidence while the fuel tank's size is assumed, as in
+    the templates (`not_checked`), or not entered; an entered size passes or fails (FUEL-TANK-1).
 
 ### The microgrid profiles (study harness 12c)
 

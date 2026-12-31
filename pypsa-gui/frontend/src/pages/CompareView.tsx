@@ -6,6 +6,7 @@ import {
 } from 'recharts'
 import { ArrowRight, Loader, AlertTriangle, Layers } from 'lucide-react'
 import { projectsApi } from '../api/projects'
+import { CUTS_MEANING } from '../components/FrequencyCutsNote'
 import { useUIStore } from '../store/uiStore'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import type {
@@ -16,7 +17,7 @@ import type {
 import { canonicaliseCarrier, carrierDisplayName, type ComponentClass } from './results/carrierAliases'
 import { useCarrierFilter, CarrierFilter, bindCarrierFilter } from './results/CarrierFilter'
 import { COST_UNAVAILABLE, UnavailableBlock, UnavailableCell } from './results/shared'
-import { signFirstEuro } from '../utils/format'
+import { signFirstEuro, fmtPrice } from '../utils/format'
 import { STAGES_UNREADABLE } from '../utils/stageGoal'
 import { withheldCell } from './results/sectionWords'
 import { figureBasis, figureName } from '../utils/figureWords'
@@ -178,6 +179,7 @@ export default function CompareView({ embedded = false, onClose, initialTab }: C
         {bothPicked && (
           <ErrorBoundary key={`${a}|${b}|${tab}`} label="This comparison failed to render">
             <OutdatedSolves a={a} b={b} />
+            <FrequencyCutsBehind a={a} b={b} />
             {tab === 'overview'        && <OverviewTab       a={a} b={b} />}
             {tab === 'capacity'        && <CapacityTab       a={a} b={b} />}
             {tab === 'dispatch'        && <DispatchTab       a={a} b={b} />}
@@ -209,6 +211,22 @@ function OutdatedSolves({ a, b }: { a: string; b: string }) {
       The app now solves {names} more accurately. Open {old.length > 1 ? 'each project' : 'the project'}, run it
       again and save it before you compare: until then a difference can come from the correction.
     </p>
+  )
+}
+
+/** Above every tab: which side's design rests on frequency cuts that may not be its own site's. */
+function FrequencyCutsBehind({ a, b }: { a: string; b: string }) {
+  const qA = useQuery({ queryKey: ['results-summary', a], queryFn: () => projectsApi.resultsSummary(a), staleTime: 30_000 })
+  const qB = useQuery({ queryKey: ['results-summary', b], queryFn: () => projectsApi.resultsSummary(b), staleTime: 30_000 })
+  const notes = ([[a, qA.data], [b, qB.data]] as const).flatMap(([name, d]) => d?.frequency_cuts_note ? [[name, d.frequency_cuts_note]] : [])
+  if (notes.length === 0) return null
+  return (
+    <div role="status" data-testid="compare-frequency-cuts"
+      className="mb-3 rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
+      {notes.map(([name, note]) => <p key={name}>“{name}”: {note}</p>)}
+      <p>A difference in cost or size can come from those cuts.</p>
+      <p className="text-[11.5px] text-muted">{CUTS_MEANING}</p>
+    </div>
   )
 }
 
@@ -1136,7 +1154,7 @@ function PerCarrierPricesTable({
   if (carriers.length === 0) {
     return <p className="text-[11px] text-muted">No per-carrier price data — backend payload empty.</p>
   }
-  const fmt = (v: number) => `${v.toFixed(2)} €/MWh`
+  const fmt = (v: number) => fmtPrice(v, 2)
   const dash = <span className="text-muted" title="Carrier not present in this scenario">—</span>
   const unavailable = <UnavailableCell />
   return (
@@ -1280,7 +1298,7 @@ function DurationCurveChart({
   // Annotation strip — show A's and B's absolute extremes as small badges.
   const fmt = (v: number | undefined) =>
     typeof v === 'number' && Number.isFinite(v)
-      ? `${v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v.toFixed(1)} €/MWh`
+      ? fmtPrice(v, v >= 1000 ? 0 : 1)
       : '—'
   // Side-aware formatter: an unavailable side's max/min is a `0.0` DEFAULT,
   // not a measurement (see the `availableA`/`availableB` prop comment
@@ -1304,7 +1322,7 @@ function DurationCurveChart({
             <Tooltip
               contentStyle={{ fontSize: 11 }}
               labelFormatter={(v: number) => `${v.toFixed(1)} %`}
-              formatter={(v: number) => `${(v ?? 0).toFixed(2)} €/MWh`}
+              formatter={(v: number) => fmtPrice(v ?? 0, 2)}
             />
             {/* Legend at the top — the default bottom position collides with
                 the X-axis label, hiding both behind each other. */}
@@ -1361,7 +1379,7 @@ function PricesTable({
   availableA?: boolean
   availableB?: boolean
 }) {
-  const fmt = (v: number) => `${v.toFixed(2)} €/MWh`
+  const fmt = (v: number) => fmtPrice(v, 2)
   return (
     <table className="w-full text-xs">
       <thead>
@@ -1728,7 +1746,7 @@ export function EconomicsTab({ a, b }: { a: string; b: string }) {
   const lcoeB = lcoeMap(ecB)
 
   const fmtMEur = (v: number) => `${v.toFixed(2)} M€`
-  const fmtEurMwh = (v: number) => `${v.toFixed(2)} €/MWh`
+  const fmtEurMwh = (v: number) => fmtPrice(v, 2)
 
   // Per-asset LCOH rows for the new table (gap 4) — electrolysers / heat
   // pumps / P2X Links with non-trivial dispatch. Concatenated A+B with side
@@ -2331,7 +2349,7 @@ export function LostLoadTab({ a, b }: { a: string; b: string }) {
             <div className="text-[10px] text-muted">{sa.project}</div>
             <div className="text-sm font-mono text-text">
               {availableA
-                ? `${(llA?.voll_eur_per_mwh ?? 0).toFixed(0)} €/MWh`
+                ? fmtPrice(llA?.voll_eur_per_mwh ?? 0, 0)
                 : <UnavailableCell />}
             </div>
           </div>
@@ -2339,7 +2357,7 @@ export function LostLoadTab({ a, b }: { a: string; b: string }) {
             <div className="text-[10px] text-muted">{sb.project}</div>
             <div className="text-sm font-mono text-text">
               {availableB
-                ? `${(llB?.voll_eur_per_mwh ?? 0).toFixed(0)} €/MWh`
+                ? fmtPrice(llB?.voll_eur_per_mwh ?? 0, 0)
                 : <UnavailableCell />}
             </div>
           </div>
@@ -3057,10 +3075,10 @@ function fmtHours(v: number): string { return `${v.toFixed(1)} h per year` }
 
 function reliabilityWord(s: CompareStudy): string {
   if (s.periods_unreadable) return STAGES_UNREADABLE
-  if (s.verdict === 'inconclusive') return 'Not decided'
-  if (s.certified === true) return 'Pass'
-  if (s.certified === false) return 'Fail'
-  return 'No goal set'
+  if (s.verdict === 'inconclusive') return 'Reliability goal not decided'
+  if (s.certified === true) return 'Reliability goal reached'
+  if (s.certified === false) return 'Reliability goal not reached'
+  return 'No reliability goal set'
 }
 
 // The saved Guided study of each side. Both sides: their headline side by
@@ -3143,9 +3161,13 @@ function StudyTable({ a, b }: { a: CompareState; b: CompareState }) {
           {p.eh_study.battery_notes.map(note => <p key={note} className="mt-1">{note}</p>)}
         </details>
       ))}
-      {[a, b].map((p, i) => p.eh_study?.cost_out_of_date && (
+      {[[a, sa] as const, [b, sb] as const].map(([p, s], i) => s.cost_out_of_date ? (
         <p key={i} className="text-[11px] text-muted" data-testid="compare-study-cost-old">
           “{p.name}”: the cost comes from an older rule. Run the study again.
+        </p>
+      ) : s.cost_reason && (
+        <p key={i} className="text-[11px] text-warn">
+          “{p.name}” has no study cost: {s.cost_reason}.
         </p>
       ))}
     </Section>

@@ -3,7 +3,7 @@
 
 # E8-02 (A): a plan over the capex budget reads converged once the transformer is frozen
 
-Status: ready-for-agent
+Status: done (#3096); merged 2026-12-22, checked against master 2026-12-30
 
 **What is wrong.** The capex budget counts only extendable assets, so freezing the transformer frees its share of the budget and the loop accepts a plan the project cannot pay for.
 

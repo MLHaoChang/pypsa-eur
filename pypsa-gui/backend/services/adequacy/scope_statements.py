@@ -88,6 +88,8 @@ def _import_link(m, alone: bool) -> dict | None:
         why = (
             "can only send power away from the site"
             if m.reason == SENDS_AWAY
+            else f"brings nothing: {m.reason}"
+            if m.reason
             else "has no capacity in any hour"
         )
         return _statement(
@@ -160,31 +162,13 @@ def scope_statements(n, scope, zonal, left_out=()) -> list[dict]:
         )
     )
     if zonal is not None:
-        firm = any(a.grid is not None and not a.grid.units for a in zonal.areas)
-        if firm:
+        if any(a.grid is not None and not a.grid.units for a in zonal.areas):
             out.append(
                 _statement(
                     "grid_limited",
                     "The grid gives no more than its generators have left after its own "
                     "loads. They are taken as never failing, because they have no outage "
                     "data.",
-                )
-            )
-        if any(a.grid is not None and a.grid.units for a in zonal.areas):
-            out.append(
-                _statement(
-                    "mc_differs",
-                    "The outages of the grid's own units are counted "
-                    "here, but not in the Monte Carlo run on this tab, so the two "
-                    "can differ.",
-                )
-            )
-        elif firm:
-            out.append(
-                _statement(
-                    "mc_differs",
-                    "The Monte Carlo run on this tab counts the link at its full size, "
-                    "so its shortfall can be too low.",
                 )
             )
         out.append(
@@ -202,9 +186,21 @@ def _listed(parts: list[str]) -> str:
     return " and ".join(p for p in (", ".join(parts[:-1]), parts[-1]) if p)
 
 
+#: Longest name a sentence shows. An uploaded file can hold one of any length.
+_NAME_LENGTH = 80
+
+
+def shown_name(name) -> str:
+    """``name`` as a sentence can hold it: shortened, and without the characters
+    that no answer can carry (half a surrogate pair) or that would break a line."""
+    text = str(name)[: _NAME_LENGTH + 1]
+    text = "".join(c if c.isprintable() else "?" for c in text)
+    return text if len(text) <= _NAME_LENGTH else text[: _NAME_LENGTH - 1] + "…"
+
+
 def quoted(names) -> str:
     """“a”, “b” and “c”; past ``_LINKS_NAMED`` names, how many more there are."""
-    parts = [f"“{x}”" for x in names[:_LINKS_NAMED]]
+    parts = [f"“{shown_name(x)}”" for x in names[:_LINKS_NAMED]]
     if (k := len(names) - _LINKS_NAMED) > 0:
         parts.append(f"{k} more")
     return _listed(parts)
@@ -221,7 +217,7 @@ def _study(known: set[str]) -> str:
     """What the hub study does with feeders whose hours are ``known`` this way."""
     if "no" in known:
         hours = "they" if known == {"no"} else "some of these hours"
-        return f" does not certify the goal while {hours} are not known"
+        return f" cannot show the goal reached while {hours} are not known"
     return (
         " counts them" if known == {"exact"} else "'s verdict takes them into account"
     )
@@ -309,10 +305,7 @@ def warning_texts(scope: dict | None) -> list[str]:
 
 def statement_texts(scope: dict | None, but=()) -> list[str]:
     """The sentences of a payload's ``scope`` block, for the surfaces that
-    print them; the one about the tab's own Monte Carlo row stays on the tab.
-    ``but``: ids the surface already says in its own words."""
+    print them. ``but``: ids the surface already says in its own words."""
     return [
-        s["text"]
-        for s in (scope or {}).get("statements", ())
-        if s["id"] not in ("mc_differs", *but)
+        s["text"] for s in (scope or {}).get("statements", ()) if s["id"] not in but
     ]

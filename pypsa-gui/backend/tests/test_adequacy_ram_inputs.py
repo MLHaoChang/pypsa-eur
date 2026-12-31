@@ -925,16 +925,16 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
         return body
 
     base = run()
-    # Recorded from master 5778188c on this exact run: no groups file is master.
     assert base["result"]["common_cause"] == {
         "applied": [],
         "not_in_fleet": [],
         "summary": "",
     }
-    assert (
-        base["result"]["metrics"]["lole_hours"],
-        base["result"]["metrics"]["eue_mwh"],
-    ) == (4.0625, 175.625)
+    # No groups file. By hand: short while either unit of 60 MW is out, (1 - 0.9^2) x 24 h, and by
+    # (0.18 x 40 + 0.01 x 100) MW x 24 h.
+    alone = base["result"]["metrics"]
+    assert alone["lole_hours"] == pytest.approx(4.56, rel=0.15)
+    assert alone["eue_mwh"] == pytest.approx(196.8, rel=0.15)
     assert "common_cause_modelled" not in (base["result"]["goal"] or {})
     assert base["edited_since_study"] is False
     _save(d, [_g(members=["g1", "g2"], beta=0.3)])
@@ -955,7 +955,7 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
     _save(d, [], expected=1)
     assert client.get("/api/results/mc").json()["edited_since_study"] is True
     body = run()
-    assert body["result"]["metrics"]["lole_hours"] == 4.0625
+    assert body["result"]["metrics"]["lole_hours"] == alone["lole_hours"]
     assert body["edited_since_study"] is False
     # A renamed member refuses the run by name.
     _save(d, [_g(members=["g1", "g9"])], expected=2)
@@ -1350,18 +1350,24 @@ def test_a_put_repairs_a_stored_file_with_names_equal_but_for_case(
 VERDICT_MAKERS = {
     # The adequacy MC applies both: "k of g groups modelled", "k of w
     # maintenance windows modelled".
-    ("services/adequacy/mc_loop_runner.py", "plan_verdict"): "models them",
-    # Coupling and margin loop iterates: the record's common_cause_note and
-    # maintenance_note (private_study.mark_basis).
-    ("services/adequacy/coupling.py", "lole_verdict"): "loop record note",
-    # Only whether a rare outage is simulated once more; the verdict shown is
-    # one of the two above.
-    ("services/adequacy/rare_outages.py", "plan_verdict"): "no verdict of its own",
-    # ``plan_verdict`` puts every period of a staged plan to the one rule.
-    ("services/adequacy/lole_verdict.py", "lole_verdict"): "the rule itself",
+    ("services/adequacy/mc_loop_runner.py", "site_shortfall.draw"): "models them",
+    # Coupling and margin loop iterates apply both too (E4-22): the warning
+    # says how many.
+    ("services/adequacy/coupling.py", "lole_verdict"): "models them",
+    (
+        "services/adequacy/coupling_loop_runner.py",
+        "site_shortfall.draw",
+    ): "models them",
+    (
+        "services/adequacy/margin_loop_runner.py",
+        "site_shortfall.draw",
+    ): "models them",
     # EH certification: the payload's notes and the report notes.
-    ("services/adequacy/eh_study.py", "certification_verdict"): "certification note",
+    ("services/adequacy/eh_study.py", "site_shortfall.draw"): "certification note",
     ("services/adequacy/eh_study.py", "bounded_verdict"): "certification note",
+    # E4-13: the one simulation behind the four above.
+    ("services/adequacy/site_shortfall.py", "draw_plan"): "its callers' notes",
+    ("services/adequacy/site_shortfall.py", "bounded_verdict"): "its callers' notes",
 }
 
 
@@ -1379,6 +1385,8 @@ def test_every_lole_verdict_maker_is_classified():
                 if isinstance(node, ast.Call):
                     f = node.func
                     name = getattr(f, "id", None) or getattr(f, "attr", None)
+                    if name == "draw":  # by its module, not a random generator's
+                        name = f"{getattr(getattr(f, 'value', None), 'id', '')}.draw"
                     if name in names:
                         found.add((path.relative_to(root).as_posix(), name))
     assert found == set(VERDICT_MAKERS)

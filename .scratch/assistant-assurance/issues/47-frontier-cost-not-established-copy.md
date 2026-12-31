@@ -3,7 +3,7 @@
 
 # Frontier panel: a step whose cost was not established reads "no plan meets this target"
 
-Status: needs-triage
+Status: needs-triage; partly done (#3060, #3288), checked 2026-12-30; left: The extra 'also check' point is not done: the sizing loop still passes on a solver cost without checking that it is a real number.
 Review: UX
 Blocked by: none (follows #2241, AA 21)
 Size: S

@@ -12,6 +12,7 @@ PyPSA 1.1.2 counts some parts with ``active=False`` (e2e-2026-12-22 grid audit):
   switched on or not, and raises ``IndexError`` when none is on (issue 30).
 - ``optimize`` writes the limits of on/off units, of units sized in whole
   modules and the ramp limits for switched-off units too, and stops (E3-12).
+  It reads the quadratic cost of every part, and stops the same way (E1-48).
 
 ``install`` corrects these for every network in the process, copies included, once.
 
@@ -73,6 +74,7 @@ def install() -> None:
     pypsa_optimize.define_ramp_limit_constraints = _in_service_only(
         pypsa_optimize.define_ramp_limit_constraints
     )
+    pypsa_optimize.define_objective = _objective(pypsa_optimize.define_objective)
     Components.committables = _units_in_service(Components.committables)
     Components.modulars = _units_in_service(Components.modulars)
 
@@ -92,19 +94,26 @@ def _units_in_service(original: property) -> property:
 
 
 class _WithoutIdle:
-    """``n`` with one component replaced by a copy that lacks the units that are never in service."""
+    """
+    ``n`` with some components replaced by copies that lack the units that are never in service. What a step sets
+    on it is set on ``n``.
+    """
 
-    def __init__(self, n, component):
-        self._n = n
-        c = copy.copy(n.c[component])
-        idle = c.static.index.get_level_values("name").isin(c.inactive_assets)
-        c.static = c.static[~idle]
-        c.da = type(c.da)(c)  # it reads the component it was made for
-        self.components = self.c = type(n.c)(n.c)
-        self.components[c.list_name] = c
+    def __init__(self, n, *names):
+        components = type(n.c)(n.c)
+        for name in names:
+            c = copy.copy(n.c[name])
+            idle = c.static.index.get_level_values("name").isin(c.inactive_assets)
+            c.static = c.static[~idle]
+            c.da = type(c.da)(c)  # it reads the component it was made for
+            components[c.list_name] = c
+        self.__dict__.update(_n=n, components=components, c=components)
 
     def __getattr__(self, name):
         return getattr(self._n, name)
+
+    def __setattr__(self, name, value):
+        setattr(self._n, name, value)
 
 
 def _in_service_only(original):
@@ -115,6 +124,19 @@ def _in_service_only(original):
         return original(n, sns, component, attr)
 
     return step
+
+
+def _objective(original):
+    @functools.wraps(original)
+    def define_objective(n, *args, **kwargs):
+        priced = [
+            c.name
+            for c in n.components
+            if "marginal_cost_quadratic" in c.static and len(c.inactive_assets)
+        ]
+        return original(_WithoutIdle(n, *priced) if priced else n, *args, **kwargs)
+
+    return define_objective
 
 
 def _store_constraints(original):

@@ -232,12 +232,17 @@ def survival(n, island, *, solve=None) -> dict:
         {"row": sh["row"], "sentence": rows.shortfall_sentence(sh)}
         for sh in rows.island_shortfalls(facts, idle=infeasible)
     ]
+    # a tank that is too small has no row in the solve: the arithmetic fails the plan, however the solve ended
+    if fuel := rows.fuel_shortfall(facts):
+        short.append({"row": "Island-fuel", "sentence": f"{rows.capital(fuel)}."})
     if status == "ok" and str(condition) == "optimal" and not short:
         why = rows.not_checked_reason(
             {"status": str(status), "condition": str(condition), "facts": facts}
         )
         if why:
             return {**out, "state": NOT_EVALUATED, "reason": why}
+        if (facts.get("fuel") or {}).get("status") == "pipeline":
+            return {**out, "state": NOT_EVALUATED, "reason": rows.PIPELINE_WORDS}
         return {**out, "state": SURVIVES, "binding": rows.binding_rows(c)}
     if short or infeasible:
         return {
@@ -247,7 +252,15 @@ def survival(n, island, *, solve=None) -> dict:
             "reason": (
                 "; ".join(f"{s['row']}: {s['sentence']}" for s in short)
                 if short
-                else "the plan as built cannot hold the island rows (the solve with them is infeasible)"
+                else ". ".join(
+                    filter(
+                        None,
+                        (
+                            "the plan as built cannot hold the island rows (the solve with them is infeasible)",
+                            rows.fuel_level_words(facts),
+                        ),
+                    )
+                )
             ),
         }
     return {

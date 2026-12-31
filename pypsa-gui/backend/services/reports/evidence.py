@@ -48,6 +48,7 @@ from services.adequacy.study_report import (
 from services.adequacy.eh_report import CONNECTION_TOL_MW
 from services.adequacy.grid_connection import stored_notes as battery_notes
 from services.adequacy.eh_review import _stored_text
+from services.adequacy.solve_basis import reason_text
 from services.adequacy.lole_verdict import STAGES_UNREADABLE, finite, read_stages
 from services.finance.irr_note import stored_notes
 from services.flow_service import OFF_GRID_WORDS
@@ -82,7 +83,7 @@ SectionStatus = Literal["ok", "not_established", "skipped"]
 SECTION_TITLES: dict[str, str] = {
     # Energy Hub (REPORT_SECTIONS order).
     "target": "Availability target and achieved adequacy",
-    "certification": "Certification (sequential Monte Carlo)",
+    "certification": "Reliability check (sequential Monte Carlo)",
     "cost": "Cost at target",
     "frontier": "Cost-vs-availability frontier",
     "sizing": "Sizing of the least-cost plan",
@@ -485,7 +486,9 @@ def _headline_shortfall(headline: dict[str, Any], certification: dict) -> str:
     return f"{hours} in the {worst['period']} period, the worst ({average} on average over the plan)"
 
 
-def _t_headline(headline: dict[str, Any], certification: dict | None = None) -> EvidenceTable:
+def _t_headline(headline: dict[str, Any], certification: dict | None = None,
+                cost_note: str | None = None) -> EvidenceTable:
+    """``cost_note``: the cost section's note, why it has no figure."""
     tea = headline.get("tea") or {}
     cost = F.fmt_number(headline.get("cost_at_target_eur"), unit="€")
     if cost != F.NOT_ESTABLISHED:
@@ -496,6 +499,8 @@ def _t_headline(headline: dict[str, Any], certification: dict | None = None) -> 
                      "cells, not a payment")
     elif headline.get("cost_note"):
         cost = headline["cost_note"].removeprefix("The cost at target is ")
+    elif cost_note:
+        cost = cost_note
     lcoh = F.fmt_number(tea.get("lcoh_eur_per_kg"), unit="€/kg", digits=2)
     if lcoh == F.NOT_ESTABLISHED and tea.get("lcoh_note"):
         lcoh = f"{F.NOT_ESTABLISHED} — {tea['lcoh_note']}"
@@ -545,6 +550,13 @@ def _t_adequacy_sections(sections: dict[str, EvidenceSection]) -> EvidenceTable:
         source_path="/sections")
 
 
+def _open_interval(ci, unit: str) -> str:
+    """A LOLE interval; a missed goal's range is open at the top (E4-32)."""
+    if isinstance(ci, (list, tuple)) and len(ci) == 2 and ci[1] is None and finite(ci[0]) is not None:
+        return f"above {F.fmt_number(ci[0], digits=2)} {unit}"
+    return F.fmt_ci(ci, unit=unit)
+
+
 def _battery_rows(payload: dict) -> list[tuple[str, str]]:
     """BATTERY-RELIEF-2: how the study counts the batteries, and the figure the
     other way where it differs; no row without a battery."""
@@ -563,7 +575,7 @@ def _battery_rows(payload: dict) -> list[tuple[str, str]]:
 
 
 #: A period's stored word in the words of the results page (UX (68)).
-_GOAL_WORDS = {"pass": "goal reached", "fail": "goal missed", "inconclusive": "not decided"}
+_GOAL_WORDS = {"pass": "goal reached", "fail": "goal not reached", "inconclusive": "not decided"}
 
 
 def _stage_rows(payload: dict) -> list[tuple[str, str]]:
@@ -580,7 +592,7 @@ def _stage_rows(payload: dict) -> list[tuple[str, str]]:
     return [
         (f"Period {s.get('period')}" + (" (worst, gives the verdict)" if s.get("period") == worst else ""),
          f"{F.fmt_number(s.get('lole_h_per_year'), unit='h/yr', digits=2)}, "
-         f"{F.fmt_ci(s.get('lole_ci_h_per_year'), unit='h/yr')}, "
+         f"{_open_interval(s.get('lole_ci_h_per_year'), 'h/yr')}, "
          f"over {s['years']:.3g} {'year' if s['years'] == 1 else 'years'}"
          + (f": {_GOAL_WORDS.get(s['verdict'], 'not checked')}" if s.get("verdict") else ""))
         for s in stages
@@ -590,8 +602,10 @@ def _stage_rows(payload: dict) -> list[tuple[str, str]]:
 def _t_certification(payload: dict) -> EvidenceTable:
     # The sampler's interval and EUE count the whole horizon; the LOLE and its target are per year.
     years, ci = finite(payload.get("horizon_years")) or 0.0, payload.get("lole_ci")
-    ends = [finite(x) for x in ci] if isinstance(ci, (list, tuple)) else []
-    ci = None if None in ends or not ends else [x / years for x in ends] if years > 0 else ends
+    ends = [finite(x) for x in ci] if isinstance(ci, (list, tuple)) and len(ci) == 2 else []
+    # Only the top may be open, and only when it is stored so.
+    ci = None if None in ends and not (ends[0] is not None and ci[1] is None) or not ends else [
+        None if x is None else x / years if years > 0 else x for x in ends]
     whole = f" over {years:g} years" if years > 0 and years != 1 else ""
     # E4-11: no verdict stands on periods that cannot be read.
     verdict = None if read_stages(payload) is None else payload.get("verdict")
@@ -602,13 +616,14 @@ def _t_certification(payload: dict) -> EvidenceTable:
         (FW.name("expected_shortfall"),
          F.fmt_number(payload.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)
          + average),
-        ("LOLE interval", F.fmt_ci(ci, unit="h/yr" if years > 0 else "h over the whole horizon")
+        ("LOLE interval", _open_interval(ci, "h/yr" if years > 0 else "h over the whole horizon")
          + (average if ci and years > 0 else "")),
         # E4-11: a staged plan is judged period by period; the figure above is the average.
         *_stage_rows(payload),
         (f"EUE{whole}", F.fmt_number(payload.get("eue_mwh"), unit="MWh", digits=1)),
         (f"EUE interval{whole}", F.fmt_ci(payload.get("eue_ci"), unit="MWh", digits=1)),
-        ("Draws (sampled / requested)",
+        ("Draws (sampled / at the first look)" if "limit_draws" in payload
+         else "Draws (sampled / requested)",
          f"{F.fmt_number(payload.get('n_samples'))} / "
          f"{F.fmt_number(payload.get('draws_requested'))}"),
         ("Converged", F.fmt_number(payload.get("converged"))),
@@ -627,7 +642,7 @@ def _t_certification(payload: dict) -> EvidenceTable:
     if payload.get("repair_note"):
         rows.append(("Longest repair", F.fmt_text(payload["repair_note"])))
     return _kv("certification", rows,
-               "MC LOLE certification of the fixed plan (sampled: the "
+               "MC LOLE reliability check of the fixed plan (sampled: the "
                "interval travels with the mean)",
                "/sections/certification/payload")
 
@@ -644,7 +659,8 @@ def _t_frontier(payload: dict) -> EvidenceTable:
         rows.append([
             F.fmt_number(pt.get("target_permyriad"), digits=2),
             status,
-            F.fmt_number(point.get("total_system_cost_eur"), unit="€"),
+            (f"Not established: {why}" if (why := reason_text(pt.get("cost_reason")))
+             else F.fmt_number(point.get("total_system_cost_eur"), unit="€")),
             F.fmt_number(point.get("achieved_ens_mwh")),
             F.fmt_number(point.get("achieved_shed_hours"), digits=1),
         ])
@@ -656,7 +672,8 @@ def _t_frontier(payload: dict) -> EvidenceTable:
         caption=(f"Cost of reliability, one full expansion solve per target; "
                  f"{_period_basis(payload.get('period_basis'))}; excludes "
                  f"load-shedding cost; VoLL "
-                 f"{F.fmt_number(payload.get('voll_eur_per_mwh'), unit='€/MWh')}"),
+                 f"{F.fmt_number(payload.get('voll_eur_per_mwh'), unit='€/MWh')}"
+                 + (f". {F.fmt_text(note)}" if (note := payload.get("reserves_note")) else "")),
         source_path="/sections/frontier/payload/points")
 
 
@@ -763,19 +780,21 @@ def _breach_words(b: dict) -> str:
 def _slack_rows(payload: dict) -> list[list[str]]:
     """A product's shortfall or buy-in that delivered energy: its own row,
     never in the total and never hidden (GK A 33 S3). Its size and energy in
-    their bus's units, and the horizon the energy is over."""
+    their bus's units, and the horizon the energy is over (never discounted,
+    unlike the cost)."""
     words = {"shortfall": "Shortfall", "buy_in": "Bought in"}
     horizon = payload.get("horizon")
-    over = f"over the horizon ({horizon})" if horizon else "over the horizon"
+    over = (f"over the horizon ({horizon})" if horizon else "over the horizon") + ", undiscounted"
     rows = []
     for s in payload.get("product_slacks") or []:
-        energy = s.get("energy")
-        if energy is None or abs(energy) < 1e-9:
+        energy, note = s.get("energy"), reason_text(s.get("energy_note"))
+        if not note and (energy is None or abs(energy) < 1e-9):
             continue
         rows.append([f"{words.get(s.get('process_role'), s.get('process_role'))}, "
                      f"{s.get('carrier') or s.get('name')} (not counted)",
                      f"{F.fmt_number(s.get('p_nom'), unit=s.get('unit'), digits=1)} · "
-                     f"{F.fmt_number(energy, unit=s.get('energy_unit'), digits=1)} {over}"])
+                     + (note if note else
+                        f"{F.fmt_number(energy, unit=s.get('energy_unit'), digits=1)} {over}")])
     for line in payload.get("grid_supply_counted") or []:
         rows.append(["Grid supply counted", str(line)])
     return rows
@@ -1045,6 +1064,10 @@ def _t_pipeline(pipeline: dict) -> EvidenceTable:
 
 def _t_generic(section_id: str, payload: dict) -> EvidenceTable:
     rows = [(str(k), _cell(v)) for k, v in payload.items()]
+    # The options cell is cut short, so why an option has no cost gets a row.
+    reasons = [why for v in payload.values() if isinstance(v, list)
+               for o in v if isinstance(o, dict) and (why := reason_text(o.get("cost_reason")))]
+    rows += [("Cost not established", why) for why in list(dict.fromkeys(reasons))[:20]]
     return _kv(section_id, rows, SECTION_TITLES.get(section_id, section_id),
                f"/sections/{section_id}/payload")
 
@@ -1060,7 +1083,10 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
             is not None else None
 
     if has_eh:
-        out["headline"] = _t_headline(headline, ok("certification"))
+        cost = sections.get("cost")
+        out["headline"] = _t_headline(
+            headline, ok("certification"),
+            _stored_text(cost.note, 500) if cost is not None and cost.status == "not_established" else None)
         out["completeness"] = _t_completeness(sections)
     if has_study:
         out["adequacy_sections"] = _t_adequacy_sections(sections)
@@ -1309,6 +1335,9 @@ def summary_figures_table(sections: dict[str, EvidenceSection]) -> EvidenceTable
         stale = " · Out of date" if inv.get("stale") else ""
         if _finite_number(inv.get("npv_at_wacc_eur")):
             rows.append([FW.name("project_npv"), F.fmt_number(inv["npv_at_wacc_eur"], unit=cur) + stale])
+            if _finite_number(inv.get("npv_without_end_value_eur")):
+                rows.append([FW.name("project_npv_no_end_value"),
+                             F.fmt_number(inv["npv_without_end_value_eur"], unit=cur) + stale])
         # GK B (73): the after-tax name only over an after-tax number, else the pre-tax one under its own.
         # An IRR that hangs on its early income is no headline (IRR-NOTE-1): the chapter shows it with its note.
         marked = stored_notes(inv)
@@ -1447,6 +1476,10 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
     pipeline = copy.deepcopy(eh_report.get("pipeline")) if has_eh else None
 
     disclosures: list[str] = []
+    if cuts_note := (network or {}).get("frequency_cuts_note"):     # every cost of the report rests on that solve
+        from services.solver import cut_origin
+
+        disclosures.append(cut_origin.with_meaning(cuts_note))
     if has_study:
         disclosures += [str(d) for d in study_report.get("required_disclosures") or []]
     disclosures += _eh_disclosures(sections, headline)
@@ -1505,6 +1538,14 @@ def _canonical(value: Any) -> Any:
     return str(value)
 
 
+#: Words renamed by GOAL-REACHED-1, and what the hash still reads for them: a rename is no new evidence, and
+#: `_refuse_stale` would otherwise refuse every stored export.
+_HASHED_AS: tuple[tuple[str, str], ...] = (
+    ("Reliability check (sequential Monte Carlo)", "Certification (sequential Monte Carlo)"),
+    ("MC LOLE reliability check of the fixed plan", "MC LOLE certification of the fixed plan"),
+)
+
+
 def evidence_hash(evidence: Evidence) -> str:
     """sha256 of the canonical JSON — what a report compares to know it is stale."""
     shown = {sid: s for sid, s in evidence.sections.items() if s.kind not in DISPLAY_ONLY_KINDS}
@@ -1513,6 +1554,13 @@ def evidence_hash(evidence: Evidence) -> str:
             "sections": shown,
             "tables": {t: v for t, v in evidence.tables.items() if t not in DISPLAY_ONLY_KINDS}})
     payload = _canonical(evidence.model_dump(mode="python"))
+    # A Monte Carlo run from before it named its solve says so (dc-expert 02), but that is no change of
+    # the evidence: a report stored before that sentence existed stays current.
+    mc = (payload["sections"].get("mc") or {}).get("payload") or {}
+    if mc.get("solve_match") == "unknown":
+        del mc["solve_match"]
+        note = mc.pop("solve_note")
+        payload["required_disclosures"] = [d for d in payload["required_disclosures"] if d != note]
     # Only when set (GK B3 P2): every other report's hash stays byte-equal.
     if evidence.no_reliability:
         payload["no_reliability"] = True
@@ -1523,8 +1571,12 @@ def evidence_hash(evidence: Evidence) -> str:
         (section.get("payload") or {}).pop("irr_notes", None)
     if said:
         payload["required_disclosures"] = [d for d in payload["required_disclosures"] if not d.endswith(said)]
+    for row in (payload["tables"].get("certification") or {}).get("rows", ()):
+        row[1] = row[1].replace(": goal not reached", ": goal missed")
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=True, allow_nan=False)
+    for new, old in _HASHED_AS:
+        text = text.replace(new, old)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -1626,6 +1678,9 @@ def slice_for(evidence: Evidence, section_id: str) -> dict:
     headline = {k: copy.deepcopy(v) for k, v in evidence.headline.items()
                 if k not in _BLOCK_SECTIONS or k == section_id}
     own_path = f"/sections/{section_id}"
+    own = section.payload or {}  # its own sentences name the section in words, not by id
+    left_out = own.get("left_out")  # the findings chapter keeps a count under this name
+    own_notes = (own.get("solve_note"), left_out.get("text") if isinstance(left_out, dict) else None)
     table_ids = [t.table_id for t in evidence.tables.values()
                  if t.source_path == own_path
                  or t.source_path.startswith(own_path + "/")
@@ -1641,7 +1696,7 @@ def slice_for(evidence: Evidence, section_id: str) -> dict:
         "payload": copy.deepcopy(section.payload),
         "headline": headline,
         "required_disclosures": [d for d in evidence.required_disclosures
-                                 if _mentions(d, section)],
+                                 if d in own_notes or _mentions(d, section)],
         "not_established": [d for d in evidence.not_established
                             if _mentions(d, section)],
         "table_ids": table_ids,

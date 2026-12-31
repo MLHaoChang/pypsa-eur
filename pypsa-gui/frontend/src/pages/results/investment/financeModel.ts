@@ -14,7 +14,7 @@ import type {
 import type { CompletenessRow } from '../../../components/CompletenessChips'
 import type { FlowSectionId } from '../../../api/flow'
 import { fmtAmount } from './valueFlows'
-import { signedMoney, SYMBOL } from '../../../utils/money'
+import { money, signedMoney, SYMBOL } from '../../../utils/money'
 import { figureName } from '../../../utils/figureWords'
 import { fmtEnergy, joinFigure, kpiFigure } from '../../../utils/format'
 
@@ -229,8 +229,12 @@ export const HEADLINES: HeadlineSpec[] = [
     top: 'project_irr_post_tax', section: 'project', keys: ['project_post_tax_irr'] },
   { id: 'project_npv_pre_tax', label: figureName('project_npv_pre_tax'), kind: 'money', optional: true,
     section: 'project', keys: ['project_pre_tax_npv'], asks: SIZED_BEFORE_TAX },
+  { id: 'project_npv_pre_tax_no_end_value', label: figureName('project_npv_pre_tax_no_end_value'), kind: 'money', optional: true,
+    section: 'project', keys: ['project_pre_tax_npv_without_end_value'] },
   { id: 'npv_at_wacc', label: figureName('project_npv'), kind: 'money',
     top: 'npv_at_wacc', section: 'project', keys: ['project_post_tax_npv'] },
+  { id: 'project_npv_no_end_value', label: figureName('project_npv_no_end_value'), kind: 'money', optional: true,
+    section: 'project', keys: ['project_post_tax_npv_without_end_value'] },
   { id: 'equity_irr_pre_tax', label: figureName('equity_irr_pre_tax'), kind: 'pct',
     section: 'project', keys: ['equity_pre_tax_irr', 'equity_irr_pre_tax'] },
   { id: 'equity_irr_post_tax', label: figureName('equity_irr'), kind: 'pct',
@@ -266,6 +270,11 @@ function dividesAdded(payload: Obj): boolean {
   return 'lcoe_not_established' in payload && payload.has_counterfactual === true
 }
 
+/** The line under an NPV that only the end value lifts above 0 (END-VALUE-1): both signs are then told apart. */
+export const ABOVE_ZERO_BY_END_VALUE = 'Above 0 only because equipment still has value after the last study year.'
+export const endValueCarries = (npv: number | null | undefined, bare: number | null | undefined): string | undefined =>
+  npv != null && bare != null && npv > 0 && bare < 0 ? ABOVE_ZERO_BY_END_VALUE : undefined
+
 export function headlines(report: InvestmentCaseReportPayload): Headline[] {
   const top = report as Obj
   const out: Headline[] = []
@@ -280,6 +289,8 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
     // fills only a headline the export view does not carry.
     const raw = hasTop ? top[h.top!] : key ? payload[key] : null
     const value = established(raw)
+    // An NPV without end value that is missing too says nothing more than the NPV above it (END-VALUE-1).
+    if (value === null && h.id.endsWith('_no_end_value')) continue
     let note: string | null = null
     if (value === null) {
       const sec = h.section ? sectionOf(report, h.section) : null
@@ -306,7 +317,8 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
   if (isObj(cf) && cf.co2_priced === true) {
     const v = Array.isArray(cf.avoided_co2_cost) && cf.avoided_co2_cost.every(x => typeof x === 'number')
       ? (cf.avoided_co2_cost as number[]).reduce((a, x) => a + x, 0) : null
-    const at = out.findIndex(h => h.id === 'npv_at_wacc')
+    const bareAt = out.findIndex(h => h.id === 'project_npv_no_end_value')
+    const at = bareAt < 0 ? out.findIndex(h => h.id === 'npv_at_wacc') : bareAt
     out.splice(at < 0 ? out.length : at + 1, 0, {
       id: 'avoided_co2', label: 'Of which avoided CO2 cost (undiscounted, whole horizon)',
       kind: 'money', value: v, note: v === null ? 'a CO2 line is not established' : null })
@@ -319,6 +331,11 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
   if (lc && eq && lc.value !== null && eq.value !== null && hasNoCounterfactual(report)
       && Math.abs(lc.value - eq.value) < 0.5) {
     lc.aside = SAME_AS_EQUITY_NPV
+  }
+  for (const [id, bareId] of [['project_npv_pre_tax', 'project_npv_pre_tax_no_end_value'], ['npv_at_wacc', 'project_npv_no_end_value']]) {
+    const npv = out.find(h => h.id === id)
+    const line = endValueCarries(npv?.value, out.find(h => h.id === bareId)?.value)
+    if (npv && line) npv.aside = line
   }
   // An IRR that hangs on its early income (IRR-NOTE-1) stands with its note below the other figures, never as the headline.
   const marked = out.filter(h => h.value !== null && irrNote(report, h.id) !== null)
@@ -369,6 +386,8 @@ const LCOS_REASON_WORDS: Record<string, (tail: string) => string> = {
     return `the lifetime of ${assetLabel(v.slice(0, split))}, ${v.slice(split + 1).replace(/_/g, ' ')}, is not known`
   },
   terminal_needs_lp_rate: () => "the value at the end of the case needs the optimisation's discount rate",
+  terminal_needs_inflation: () => 'the value at the end of the case needs an inflation rate',
+  terminal_rate_unusable: () => 'the inflation is above the discount rate, so the value at the end of the case has no usable rate',
   no_discharge: v => `${assetLabel(v)} does not discharge in the solved dispatch`,
   real_not_established: v => v === 'inflation_missing' ? 'the real figure needs an inflation rate' : UNDESCRIBED_REASON,
 }
@@ -554,6 +573,46 @@ export function baselineCaveats(report: InvestmentCaseReportPayload): string[] {
   // A flag matches its key alone or with a `:<value>` suffix (counterfactual_shed_at_voll:<MWh>).
   const has = (key: string) => [...flags].some(f => f === key || f.startsWith(`${key}:`))
   return BASELINE_CAVEATS.filter(([f]) => has(f)).map(([, text]) => text)
+}
+
+/** `built_without_owner:<asset>:<currency>:<purchase cost>`; an asset name may contain ':'. With `_total` the case
+ *  compares with no site, so the savings are not on two sides. */
+const WITHOUT_OWNER_KEYS = ['built_without_owner', 'built_without_owner_total']
+const WITHOUT_OWNER = /^built_without_owner(_total)?:(.*):([^:]*):([^:]*)$/s
+/** Half of a surrogate pair, which no file can carry, and the characters a Word file cannot hold. */
+const UNWRITABLE = /\p{Surrogate}/u
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\x00-\x1f\x7f\ufffe\uffff]/g
+/** The first `max` characters, counted as the backend counts them. */
+const cutText = (text: string, max: number, more = '') => {
+  const all = [...text]
+  return all.length > max ? all.slice(0, max).join('') + more : text
+}
+
+/** The built assets no owner entry names, whose purchase cost the case leaves out, in one sentence; null when there is
+ *  none. The workbooks, the Word report and the assistant say the same (backend services/finance/without_owner.py;
+ *  `builtWithoutOwner.json` pins both). A stored report can come from a file, so its flags are read as there: only
+ *  texts, a cost that is no whole amount as not entered, names cut. */
+export function withoutOwnerWords(flags: unknown): string | null {
+  const texts = (Array.isArray(flags) ? flags : []).filter((f): f is string => typeof f === 'string' && !UNWRITABLE.test(f))
+  const items = [...new Set(texts)].map(f => WITHOUT_OWNER.exec(f)).filter(m => m !== null)
+    .map(m => [m[1], ...m.slice(2).map(part => part.replace(CONTROL, ' '))])
+    .map(([total, asset, currency, cost]) => ({
+      total, name: `“${cutText(assetLabel(asset), 80, '…')}”`,
+      cost: /^-?[0-9]{1,18}$/.test(cost) ? money(Number(cost), cutText(currency, 10)) : null,
+    }))
+  if (items.length === 0) return null
+  const [{ name, cost }] = items
+  const many = items.length > 1, its = many ? 'their' : 'its'
+  const built = many
+    ? `${listUpToFive(items.map(i => `${i.name} (${i.cost ?? 'no purchase cost entered'})`))} are built but have no owner set. `
+      + 'This investment case leaves out their purchase costs.'
+    : cost ? `${name} is built but has no owner set. This investment case leaves out its purchase cost of ${cost}.`
+      : `${name} is built but has no owner set and no purchase cost entered. This investment case leaves out what it cost to buy.`
+  const both = items.some(i => i.total) ? '' : ` The project and equity NPV and IRR also leave out what ${many ? 'they save or earn'
+    : 'it saves or earns'}, so they can be too low or too high.`
+  return `${built}${both} Choose ${its} owner in Commercial & parties, under Parties, Asset owners, `
+    + `then check ${its} start date (COD) and degradation in the finance inputs.`
 }
 
 /** What the incremental figures are compared with, in a sentence, and the
@@ -793,6 +852,7 @@ const STALE_PART_LABELS: Record<string, string> = {
   // Which run the case read (DC coherence 04): the study's solve or the project's own.
   run_source: 'the run it reads',
   owner_assets: "the owner assets' investment columns",
+  money_years: "costs recorded in another year's money",
   // The app's own rules, not an input (`services/solver/solve_rules.py`).
   solve_rules: 'how the app solves this project',
   // The app's own rules, not an input (`case_rules` in investment_case_runner.py).
@@ -880,6 +940,8 @@ export interface CampusEquipment {
   rows: CampusEquipmentRow[]
   /** Which campus result fed the case, in words; null when the report does not say. */
   method: string | null
+  /** No finished joint optimisation confirms the cost; also when the report does not say. */
+  preliminary: boolean
   /** How many rows the campus library tagged `assumed` (Generic defaults). */
   illustrative: number
   /** The report's money line (one for every row). */
@@ -955,6 +1017,17 @@ function exportTargetWords(v: string): string {
   return kind === 'bill' ? `the ${assetLabel(id)} bill item` : kind === 'export_price' ? 'the export price' : assetLabel(id)
 }
 
+/** The two marks on the campus equipment's cost (MILP-FRESH-2): one wording for the study page, the investment case, its
+ *  report and workbook and the assistant (`services/finance/campus_cost.py`, pinned by its test). */
+export const CAMPUS_COST_PRELIMINARY = 'The cost of the campus equipment is preliminary: no finished joint optimisation confirms it.'
+export const CAMPUS_COST_INCOMPLETE = 'The cost of the campus equipment is incomplete: it leaves out what the unmet needs would take.'
+export const CAMPUS_COST_BOTH = `${CAMPUS_COST_INCOMPLETE} It is also preliminary: no finished joint optimisation confirms it.`
+/** A need whose limit could not be judged, not one that is not met (`gridspine.static.campus_compliance`). */
+export const CAMPUS_NOT_JUDGED = 'reactive limit, not judged'
+/** The same, or a need that is open because two links may be one connection (`campus_electrical_service.get_state`). */
+export const notJudged = (u: { need: string; reason: string }) => u.need === CAMPUS_NOT_JUDGED || u.reason.startsWith('Not judged: ')
+export const allNotJudged = (needs: { need: string; reason: string }[]) => needs.length > 0 && needs.every(notJudged)
+
 /** "2039", "2039 and 2051"; at most five years, then "and N more". */
 function yearsWords(when: string): string {
   const years = when.split(',')
@@ -962,7 +1035,11 @@ function yearsWords(when: string): string {
   return years.length > 1 ? `${years.slice(0, -1).join(', ')} and ${years[years.length - 1]}` : when
 }
 
+const COST_PRELIMINARY = 'campus_cost_preliminary', COST_INCOMPLETE = 'campus_needs_unresolved'
+
 const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
+  campus_cost_preliminary: () => CAMPUS_COST_PRELIMINARY,
+  campus_needs_unresolved: () => CAMPUS_COST_INCOMPLETE,
   project_pre_tax: STREAM_FLAG('project cash flow before tax'),
   project_post_tax: STREAM_FLAG('project cash flow after tax'),
   equity_pre_tax: STREAM_FLAG('equity cash flow before tax'),
@@ -984,6 +1061,9 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
     return `The CO2 price is in ${price} money; the real case is in ${money} money.`
   },
   co2_price_not_established: v => `The CO2 price is not established: ${v.replace(/_/g, ' ')}.`,
+  battery_wear_not_a_cash_flow: () => 'The wear of battery cells that the solve charged is not a payment, so it is not in this case.',
+  battery_wear_not_established: () => 'The saved record of battery wear can\'t be read, so its amount is not known. Solve again to count it.',
+  co2_removal_credit_not_a_cash_flow: () => 'What the CO₂ price pays for removed CO₂ is not in this case, so its return can be too low.',
   co2_price_not_applied: v => `The CO2 price is not applied: ${v.replace(/_/g, ' ')}.`,
   load_shed_excluded: v => `The comparison excludes ${v || 'not established'} MWh of shed load.`,
   counterfactual_includes_conversion_load: v => `The comparison includes ${v} MWh of the site's conversion load, using its actual draw.`,
@@ -1142,10 +1222,14 @@ function assumedWriteOffWords(tails: string[]): string {
 
 const DECLINING_BALANCE = 'degressive_afa_elected:'
 
+/** "a, b and c"; after five, "and N more". */
+function listUpToFive(said: string[]): string {
+  return listWords(said.length > 5 ? [...said.slice(0, 5), `${said.length - 5} more`] : said)
+}
+
 /** “a”, “b” and “c”; after five names, "and N more". */
 function namedAssets(names: string[]): string {
-  const said = names.slice(0, 5).map(n => `“${assetLabel(n)}”`)
-  return listWords(names.length > 5 ? [...said, `${names.length - 5} more`] : said)
+  return listUpToFive(names.map(n => `“${assetLabel(n)}”`))
 }
 
 /** The German declining balance taken as a default, in one sentence for all its assets (none named in an older report). */
@@ -1161,6 +1245,7 @@ function decliningBalanceWords(names: string[]): string {
 export const PROJECT_FLAG_KEYS: ReadonlySet<string> = new Set([
   ...Object.keys(PROJECT_FLAG_WORDS), ...BASELINE_CAVEATS.map(([code]) => code),
   LIFE_ENDS.slice(0, -1), NOT_REPLACED.slice(0, -1), AFTER_HORIZON.slice(0, -1), LIFETIME_UNKNOWN.slice(0, -1),
+  ...WITHOUT_OWNER_KEYS,
 ])
 
 /** A no-load plant's `no_load_basis` -> the flag it states (backend baseline_text.NO_LOAD_BASIS). */
@@ -1210,8 +1295,7 @@ function sameEquipment(v: string): [string, string] {
 }
 
 function sameEquipmentWords(assets: string[], element: string): string {
-  const named = assets.slice(0, 5).map(a => `“${a}”`)
-  const names = assets.length > 5 ? `${named.join(', ')} and ${assets.length - 5} more` : listWords(named)
+  const names = listUpToFive(assets.map(a => `“${a}”`))
   return `${names} from the grid study ${assets.length > 1 ? 'were' : 'was'} drawn from “${element}”, which has a cost in the network too. `
     + 'If they are the same equipment, its cost is counted twice and the investment is too high. The case can\'t leave one out yet.'
 }
@@ -1245,6 +1329,11 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
     ({ text, code: text === UNDESCRIBED_FLAG || text.includes(UNDESCRIBED_REASON) ? code : null })
   return flags.flatMap(f => {
     if (f.startsWith(LIFE_ENDS) || f.startsWith(AFTER_HORIZON) || stated.has(f)) return []
+    // both marks on the equipment's cost are one sentence, where the unmet needs stand
+    if (flags.includes(COST_INCOMPLETE) && flags.includes(COST_PRELIMINARY)) {
+      if (f === COST_PRELIMINARY) return []
+      if (f === COST_INCOMPLETE) return [line(CAMPUS_COST_BOTH, f)]
+    }
     if (f.startsWith(LIFETIME_UNKNOWN)) {
       // One line for every asset of unknown lifetime, where the first one stood (timeline.py: not checked).
       if (lifetimeSaid) return []
@@ -1280,7 +1369,7 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
     const colon = f.indexOf(':')
     const key = colon < 0 ? f : f.slice(0, colon)
     // Headline caveats and Counterfactual are both rendered in this report.
-    if (BASELINE_CAVEATS.some(([code]) => code === key)) return []
+    if (WITHOUT_OWNER_KEYS.includes(key) || BASELINE_CAVEATS.some(([code]) => code === key)) return []
     if (key === 'contract_ends' || key === 'contract_cut_by_horizon') {
       if (paid.has(f.slice(colon + 1, f.lastIndexOf(':')))) return []
     }
@@ -1315,6 +1404,48 @@ function quantityText(q: unknown, basis: unknown): string {
   return many ? `${n} ${n === 1 ? one : many}` : String(n)
 }
 
+/** One cost the case converted to its own money year. */
+export interface MoneyCost {
+  id: string; name: string; item: string; amount: string; year: string; yearAssumed: boolean; converted: string
+}
+
+export interface MoneyConversionView {
+  title: string
+  /** What the case did with them; null when it converted none. */
+  lead: string | null
+  leadDefaultRate: string | null
+  /** The costs priced in another currency than the case, counted without conversion. */
+  warning: string | null
+  to: string; converted: MoneyCost[]; kept: string[]
+}
+
+/** A converted cost on the page: no cents, which an assumed rate cannot promise; below 100 they stay (UX). */
+const wholeAmount = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: Math.abs(v) < 100 ? 2 : 0 })
+
+/** The costs recorded in another money year or currency than the case's (MONEY-YEAR-2, -3), in the
+ *  report's own sentences (`services/finance/money_text.py`, which the files use too); null when the
+ *  report has none, or is older than the conversion. */
+export function costConversion(report: InvestmentCaseReportPayload | null | undefined): MoneyConversionView | null {
+  const b = payloadOf(report, 'project').money_conversion
+  if (!isObj(b)) return null
+  const rows = (v: unknown) => (Array.isArray(v) ? (v as unknown[]).filter(isObj) : [])
+  const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
+  const converted = rows(b.converted).map((c, i) => {
+    const unit = `${String(c.currency)}${c.item === 'fixed_om' ? ' per year' : ''}`
+    const said = (v: unknown) => { const x = established(v); return x === null ? NOT_ESTABLISHED : `${wholeAmount(x)} ${unit}` }
+    return {
+      id: `${String(c.asset)}:${String(c.item)}:${i}`,
+      name: assetLabel(String(c.asset ?? NOT_ESTABLISHED)), item: text(c.item_text) ?? '',
+      amount: said(c.amount), converted: said(c.converted), year: String(c.money_year),
+      yearAssumed: c.year_from_investment === true,
+    }
+  })
+  const kept = rows(b.kept).map(c => text(c.text)).filter(t => t !== null)
+  if (!converted.length && !kept.length) return null
+  return { title: text(b.title) ?? '', lead: text(b.lead), leadDefaultRate: text(b.lead_default_rate), warning: text(b.warning),
+           to: [b.to_year, b.currency].filter(x => x != null).join(' '), converted, kept }
+}
+
 /** The report's campus equipment and its study's summary; null when the case
  *  took no campus asset and the study left no need unmet. */
 export function campusEquipment(report: InvestmentCaseReportPayload | null | undefined): CampusEquipment | null {
@@ -1336,6 +1467,7 @@ export function campusEquipment(report: InvestmentCaseReportPayload | null | und
   const money = extras.map(e => e.money_year).find((m): m is string => typeof m === 'string') ?? null
   return {
     rows, money, unresolved, lifeNotes: campusLifeNotes(reportFlags(report as InvestmentCaseReportPayload, 'project')),
+    preliminary: rows.length > 0 && study.preliminary !== false,
     method: typeof study.study_method === 'string' ? CAMPUS_METHODS[study.study_method] ?? null : null,
     illustrative: rows.filter(r => r.illustrative === true).length,
   }
@@ -1361,23 +1493,30 @@ export const CAMPUS_REFUSALS: Record<string, CampusRefusal> = {
       + 'grid code, so the case leaves out its equipment.',
     links: [{ ...GRID_STUDY, label: 'Run the grid study again in Grid study ›' }],
   },
+  // A flag too: the purchases of a campus with switches are not calculated yet.
+  campus_study_purchases_not_calculated: {
+    text: 'The grid study does not calculate purchases for a campus with switches yet, so the case does not '
+      + 'include their cost.',
+    links: [],
+  },
   campus_assets_money_year_mismatch: {
     text: 'Fix the money:',
     links: [{ lead: "the asset library's costs in", label: 'Grid connection ›', section: 'connection',
               panel: 'campusElectrical' },
-            { lead: "or the case's money year in", label: 'Commercial & finance ›', section: 'commercial',
+            { lead: "or the case's currency in", label: 'Commercial & finance ›', section: 'commercial',
               panel: 'economics' }],
   },
 }
 
 /** The campus line a run ended in: the refusal, else the report's (or the
- *  run's) `campus_study_stale` flag; null otherwise. */
+ *  run's) flag that the case leaves the campus equipment out; null otherwise. */
 export function campusRefusal(s: InvestmentCaseStudy | null | undefined,
                               report?: InvestmentCaseReportPayload | null): CampusRefusal | null {
   const code = s?.status === 'refused' ? (s.error_code ?? s.code ?? null) : null
   if (code) return code in CAMPUS_REFUSALS ? CAMPUS_REFUSALS[code] : null
   const flags = [...(s?.flags ?? []), ...(report ? reportFlags(report, 'project') : [])]
-  return flags.includes('campus_study_stale') ? CAMPUS_REFUSALS.campus_study_stale : null
+  const out = ['campus_study_stale', 'campus_study_purchases_not_calculated'].find(f => flags.includes(f))
+  return out ? CAMPUS_REFUSALS[out] : null
 }
 
 /** Where the unmet-needs line points: the Results "Electrical design" tab

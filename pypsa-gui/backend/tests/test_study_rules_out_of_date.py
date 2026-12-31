@@ -329,3 +329,77 @@ def test_one_reason_for_a_front_that_a_correction_and_a_rule_reach():
     )
     edited = {"status": "done", "edited_since_study": True}
     assert W.describe_front(edited, "eh_front", 1)["out_of_date"] == W.OUT_OF_DATE_TEXT
+
+
+def _typed(n, component="generators", **values):
+    """Every asset of ``component`` is a gas unit of the library, with ``values`` typed on it."""
+    df = getattr(n, component)
+    for column, value in {
+        "carrier": "gas",
+        "outage_rate_value": None,
+        **values,
+    }.items():
+        df[column] = value
+
+
+def test_an_older_study_with_a_repair_time_typed_alone_reads_out_of_date(project):  # noqa: F811
+    n, live, d = project
+    _typed(n, mttr_hours=500.0)
+    old = _done(d, live, before_the_rule=True)
+    note = study_state.out_of_date_note(old, ctx=live)
+    assert note.startswith("An app update now uses the repair time of an asset")
+    assert note.endswith("Run the study again.")
+    assert study_state.edited_since(old, revision=live.network_revision, ctx=live)
+    # One from after the first rule and before this one, too; a new one not.
+    assert (
+        study_state.out_of_date_note(
+            {**old, study_rules.KEY: [study_rules.STAGED]}, ctx=live
+        )
+        == note
+    )
+    new = _done(d, live, before_the_rule=False)
+    assert study_state.out_of_date_note(new, ctx=live) is None
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {},
+        {"mttr_hours": 500.0, "outage_rate_value": 0.05},
+        {"mttr_hours": 0.0},
+        {"mttr_hours": float("inf")},
+        {"mttr_hours": 500.0, "carrier": "no such carrier"},
+        {"mttr_hours": 500.0, "outage_range": "ball_mill"},
+        {"mttr_hours": 500.0, "p_max_pu": 0.9, "p_max_pu_includes_outages": True},
+    ],
+    ids=[
+        "nothing",
+        "own rate",
+        "0 h",
+        "infinity",
+        "unknown carrier",
+        "range",
+        "in availability",
+    ],
+)
+def test_a_study_whose_figures_stay_the_same_stays_current(project, values):  # noqa: F811
+    n, live, d = project
+    if "p_max_pu" in values:
+        n.generators_t.p_max_pu = n.generators_t.p_max_pu.iloc[:, :0]
+    _typed(n, **values)
+    old = _done(d, live, before_the_rule=True)
+    assert study_state.out_of_date_note(old, ctx=live) is None
+
+
+@pytest.mark.parametrize("component", ["storage_units", "stores", "links"])
+def test_a_storage_s_repair_time_marks_nothing_and_a_link_s_does(component):
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", ["a", "b"])
+    n.add("StorageUnit", "s", bus="a")
+    n.add("Store", "e", bus="a")
+    n.add("Link", "k", bus0="a", bus1="b")
+    _typed(n, component, mttr_hours=500.0)
+    assert study_rules.own_repair_time_alone({}, n) is (component == "links")
+    assert study_rules.own_repair_time_alone({}, None) is False

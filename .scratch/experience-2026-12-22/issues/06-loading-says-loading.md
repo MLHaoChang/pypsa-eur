@@ -1,6 +1,6 @@
 # Loading says loading
 
-Status: needs-triage
+Status: done
 Size: S
 Changes an owner decision: No. Applies the existing skeleton rule (#1335).
 

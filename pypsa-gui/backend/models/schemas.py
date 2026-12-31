@@ -30,6 +30,8 @@ from services.project_settings import POC_XR_MAX
 Finite = Annotated[float, Field(allow_inf_nan=False)]
 # A finite number that refuses a tick (float(True) is 1.0) and a numeric string; JSON ints still pass (GK B X2).
 StrictFinite = Annotated[float, Field(strict=True, allow_inf_nan=False)]
+# Hours, at most a year (`services.solver.minimum_times.MOST`).
+MinimumTime = Annotated[int, Field(le=8760)]
 # An outage rate is a probability-like unavailability: finite and in [0, 1).
 # Whole-branch review, finding S1: the five create/update models accepted any
 # float here, the occurrence validator only WARNED, and `/copt` runs on demand
@@ -270,7 +272,8 @@ GENERATOR_LAZY_COLUMNS = frozenset({"process_role", "dc_ac_ratio", "fuel_curve_s
                                     "fuel_price", "om_cost_per_mwh", "om_cost_per_run_hour", "lifetime_run_hours",
                                     # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's grid strength.
                                     "rated_mva", "harmonic_source", "harmonic_spectrum",
-                                    "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"})
+                                    "sk_max_mva", "sk_min_mva", "rx_max", "rx_min",
+                                    "q_max_mvar", "q_min_mvar"})
 LOAD_LAZY_COLUMNS = frozenset({"load_pf", "rated_mva", "harmonic_source", "harmonic_spectrum"})
 STORAGE_LAZY_COLUMNS = frozenset(RELIEF_COLUMNS)
 STORAGE_UNIT_LAZY_COLUMNS = (LOAD_LAZY_COLUMNS - {"load_pf"}) | STORAGE_LAZY_COLUMNS
@@ -323,8 +326,8 @@ class LinkCreate(_AssumedRange):
     ramp_limit_down: float | None = None
     stand_by_cost: Finite = 0.0
     start_up_cost: Finite = 0.0
-    min_up_time: int = 0
-    min_down_time: int = 0
+    min_up_time: MinimumTime = 0
+    min_down_time: MinimumTime = 0
     overnight_cost: float | None = None  # €/MW; NaN = unset
     # Per-asset discount rate used by PyPSA's native annuity when
     # overnight_cost is set. NaN ⇒ fall back to solver config's global
@@ -425,6 +428,8 @@ class GeneratorCreate(_AssumedRange):
     sk_min_mva: StrictFinite | None = None
     rx_max: StrictFinite | None = None
     rx_min: StrictFinite | None = None
+    q_max_mvar: StrictFinite | None = None
+    q_min_mvar: StrictFinite | None = None
     # A PV generator's DC module rating / p_nom (p_nom is the AC rating); written only when sent, checked by
     # `eh_columns.dc_ac_ratio` (TC-02). None or blank = not declared.
     dc_ac_ratio: float | None = None
@@ -464,8 +469,8 @@ class GeneratorCreate(_AssumedRange):
     shut_down_cost: Finite = 0.0
     # PyPSA-native: EUR per hour while committed, at any output. A fuel curve's no-load term writes it.
     stand_by_cost: Finite = 0.0
-    min_up_time: int = 0
-    min_down_time: int = 0
+    min_up_time: MinimumTime = 0
+    min_down_time: MinimumTime = 0
     # Fuel curve (homer-parity 02a): fuel = no_load × p_nom × on + slope × p. `services.fuel_curve` derives
     # marginal_cost (slope × price, plus the O&M per MWh) and stand_by_cost (no_load × p_nom × price) from them and
     # refuses a curve it cannot price. None = not set; all three None = no curve.
@@ -811,6 +816,9 @@ class SolverConfigSchema(BaseModel):
     # time-varying `generators_t.marginal_cost`. Ignored on single-period
     # networks (warning emitted to the solver log).
     co2_price_per_period: dict[str, float] = {}
+    # Pay the CO2 price for removed CO2 too: a generator on a carrier with
+    # negative co2_emissions, or with an hourly figure below 0, earns it. Off: its removal earns nothing.
+    co2_price_pays_removal: bool = False
     voll: float = 0.0
     # Reliability target (adequacy spec §5.1): unserved electrical energy cap
     # in parts per ten thousand (‱) of period electrical demand; None = off.
@@ -1181,6 +1189,9 @@ class ProjectInfo(BaseModel):
     # a handle to delete the row) or purged (a project on an unmounted share
     # would be destroyed).
     missing: bool = False
+    # The project's own files gave no usable details (counts, date, settings): the row
+    # stands with what the registry holds, and the list says so.
+    details_unreadable: bool = False
     # The caller's access: "edit" or "view" (project-viewer-role 01), from
     # `project_acl.project_role`. None where the route does not report it.
     my_access: str | None = None
@@ -1296,6 +1307,8 @@ class CompareStudy(BaseModel):
     #: EUR, excluding the cost of shed load; ``period_basis`` says per year
     #: (``single_period``) or a multi-period NPV.
     cost_at_target_eur: float | None = None
+    #: Why the study has no cost, in words; None when it has one.
+    cost_reason: str | None = None
     #: The cost is withheld: an older rule worked it out.
     cost_out_of_date: bool = False
     period_basis: str | None = None
@@ -1918,6 +1931,9 @@ class ResultsSummary(BaseModel):
     # says so above both sides: a plan from before a rule beside one from
     # after it would show the correction as a difference between the projects.
     solve_outdated: bool = False
+    # What the stored solve says about the frequency cuts it rests on
+    # (`services/solver/cut_origin.py`); None when they are this site's.
+    frequency_cuts_note: str | None = None
     # Phase 1.
     capacity: CapacityComparison | None = None
     dispatch: DispatchComparison | None = None

@@ -90,8 +90,10 @@ _LOAD_OPTIONAL = ("f_trip_hz",)
 
 _REQ_REQUIRED = ("bridge_s", "sustained_h", "rocof_window_ms", "gfm_margin")
 _REQ_OPTIONAL = ("fuel_autonomy_h", "genset_redundancy_n", "pickup_blocks", "i_max_sensitivity_pu",
-                 "relay_sensitivity", "gfm_tuning_margin", "island_loss_mw", "battery_reserve_s")
-_REQ_STRUCTURAL = ("scenarios", "frequency_limits", "ride_through_storage", "linearised_uc", "gfl_min_case")
+                 "relay_sensitivity", "gfm_tuning_margin", "island_loss_mw", "battery_reserve_s",
+                 "fuel_delivery_h", "fuel_tank_mwh")
+_REQ_STRUCTURAL = ("scenarios", "frequency_limits", "ride_through_storage", "linearised_uc", "gfl_min_case",
+                   "fuel_pipeline_holds")
 _LIMIT_FIELDS = ("rocof_hz_per_s", "f_min_hz", "f_max_hz", "qss_band_hz")
 REQ_DEFAULTS = {"genset_redundancy_n": 1, "i_max_sensitivity_pu": [1.2, 1.5, 2.0], "relay_sensitivity": 1.5}
 
@@ -151,6 +153,8 @@ _SCALAR = {
     "bridge_s": (_pos, "positive"),
     "sustained_h": (_pos, "positive"),
     "fuel_autonomy_h": (_pos, "positive"),
+    "fuel_delivery_h": (_pos, "positive"),
+    "fuel_tank_mwh": (_pos, "positive"),
     "rocof_window_ms": (_pos, "positive"),
     "gfm_margin": (_nonneg, "non-negative"),
     "island_loss_mw": (_nonneg, "non-negative"),
@@ -221,6 +225,9 @@ FIELD_USERS = {
     "bridge_s": ("I2a", "I6"),
     "sustained_h": ("I2a",),
     "fuel_autonomy_h": ("I2a",),
+    "fuel_delivery_h": ("I2a",),                # shown beside the hours the fuel lasts, never counted
+    "fuel_tank_mwh": ("I2a",),                  # usable fuel on site, for gensets drawn as Generators on oil
+    "fuel_pipeline_holds": ("I2a",),            # the user's statement: a pipeline runs on during a grid outage
     "genset_redundancy_n": ("I2a", "I2b"),
     "ride_through_storage": ("I2a",),
     "scenarios": ("I2b", "I2c", "I6"),
@@ -249,7 +256,7 @@ FIELD_USERS = {
 ALL_FIELDS = frozenset(
     {"control", "neutral_earthing", "governor", "excitation", "spinning", "unit_transformer", "unit_transformer_oltc",
      "it_load", "transfers_on_islanding", "critical", "scenarios", "frequency_limits",
-     "ride_through_storage", "linearised_uc", "gfl_min_case", "preset", "prime_mover", "exciter", "pss"}
+     "ride_through_storage", "linearised_uc", "gfl_min_case", "fuel_pipeline_holds", "preset", "prime_mover", "exciter", "pss"}
     | set(_SCALAR) | set(_LISTS)
 )
 
@@ -599,6 +606,7 @@ def validate_requirements(spec, where="requirements") -> dict:
     out["ride_through_storage"] = (_names(where, "ride_through_storage", spec["ride_through_storage"])
                                    if "ride_through_storage" in spec else None)
     out["linearised_uc"] = _flag(where, "linearised_uc", spec)
+    out["fuel_pipeline_holds"] = _flag(where, "fuel_pipeline_holds", spec)
     out["gfl_min_case"] = _enum(where, "gfl_min_case", spec.get("gfl_min_case", "drop"), GFL_MIN_CASES)
     return out
 

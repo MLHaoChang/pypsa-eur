@@ -29,10 +29,13 @@ export function RamSummary({ spofCount, spofStage }: { spofCount: number | null;
     <div data-testid="ram-summary" className="mb-2 flex flex-col gap-1">
       {lole != null ? (
         <ReliabilityBullet lole={lole} target={target} ci={loleCi(report)} stale={stale}
+          feederBound={review?.summary?.verdict === 'inconclusive'}
           noFailureData={review?.summary?.no_failure_data_holds === true}
           assumed={assumedCases(review?.summary?.assumed_ranges, review?.summary?.verdict)} period={review?.summary?.worst_stage?.period} />
       ) : running ? (
         <ResultState state="running" reason="The reliability study is running." />
+      ) : studyHasResults(study) ? (
+        <p data-testid="ram-summary-no-shortfall" className="text-[11px] text-muted">The last study has no expected shortfall figure.</p>
       ) : (
         <ResultState state="not_run" reason="The reliability study has not run. Run it to compare the expected shortfall (h/yr) with the goal." />
       )}

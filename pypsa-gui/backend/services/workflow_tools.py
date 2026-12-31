@@ -188,9 +188,9 @@ def _file_stamp(path):
 
 def _active_job(project):
     from services import project_registry
-    from services.solve_queue import solve_queue
+    from services.solve_queue import has_own_lane, solve_queue
     key = project_registry.registry_key(project)
-    return next((job for job in solve_queue.list_jobs() if job.get("project_key") == key and job["status"] in ("queued", "running")), None)
+    return next((job for job in solve_queue.list_jobs() if job.get("project_key") == key and not has_own_lane(job.get("kind")) and job["status"] in ("queued", "running")), None)
 
 
 def _study_fingerprint(root, config):
@@ -277,7 +277,7 @@ def project_readiness(project_id: str | None = None) -> dict:
             except HTTPException as exc:
                 return {**identity, "ready": False, "blockers": [exc.detail], "next_tools": ["gridspine_get_config"]}
             blockers = ["A study job is still active."] if state["active_job_id"] else []
-            engines = [{"kind": "gridspine_pipeline", "label": "GridSpine study pipeline",
+            engines = [{"kind": "gridspine_pipeline", "label": "Planning → dynamics pipeline",
                         "tool": "gridspine_run_pipeline", "ready": not blockers, "results_current": state["fresh"]}]
             return {**identity, "ready": not blockers, "blockers": blockers, "evidence": state,
                     **_engine_choice(engines),
@@ -587,10 +587,13 @@ def solve_freshness(ctx=None, after_pf=False):
     stale verdict is never current. `after_pf` (study harness 15) also accepts
     the solve's own AC power flow as current. `only_rules_changed` is there, and
     true, when the solve is stale and yet no input changed: the app's own solve
-    rules did (`runs.only_rules_changed`), so a text must not blame the inputs."""
+    rules did (`runs.only_rules_changed`), so a text must not blame the inputs.
+    `frequency_cuts_note` is there when the solve rests on frequency cuts not
+    known to be found for this site (`solver.cut_origin`)."""
     from harness.calculations import solve_matches_inputs
     from services.provenance_graph import runs
     from services.pypsa_service import PyPSAService
+    from services.solver import cut_origin
     ctx = ctx or PyPSAService.get_active_context()
     read = runs.read(ctx)
     if read.solved is None:
@@ -599,9 +602,11 @@ def solve_freshness(ctx=None, after_pf=False):
     if read.island_unrecorded and verdict.state != "stale":
         return {"inputs_changed_since_solve": None, "results_current": False}
     changed = verdict.state != "fresh"
+    cuts_note = cut_origin.note(ctx)
     return {"inputs_changed_since_solve": changed,
             "results_current": not changed and solve_matches_inputs(ctx, after_pf=after_pf),
-            **({"only_rules_changed": True} if changed and runs.only_rules_changed(ctx) else {})}
+            **({"only_rules_changed": True} if changed and runs.only_rules_changed(ctx) else {}),
+            **({"frequency_cuts_note": cuts_note} if cuts_note else {})}
 
 
 _EXTRA_PORT = re.compile(r"(bus|efficiency)(\d+)")
@@ -886,14 +891,21 @@ def island_inputs_unrecorded(ctx, recorded) -> bool:
     (`solver.island.fingerprint_part`): everything else it was solved with is unchanged."""
     from services.solver.island import fingerprint_part
 
-    if fingerprint_part(ctx.solver_state["solver_config"], getattr(ctx, "storage_dir", None)) is None:
+    if fingerprint_part(ctx.solver_state["solver_config"], getattr(ctx, "storage_dir", None), ()) is None:
         return False
-    if recorded in _walk_digests(ctx, (False,), vouching_recipes(), island=False).values():
-        return True
-    if not _has_inactive_generator(ctx):
-        return False
+    return recorded in digest_set_less_island(ctx)[1]
+
+
+def digest_set_less_island(ctx):
+    """`input_digest_set`'s plain form without what the island rows read outside the network and the config."""
     from services.solver.inactive_parts import pypsa_topology
-    return recorded in _walk_digests(ctx, (False,), vouching_recipes(), island=False, topology=pypsa_topology).values()
+
+    vouching = vouching_recipes()
+    found = _input_digests(ctx, (False,), vouching, island=False)
+    known = set(found.values())
+    if _has_inactive_generator(ctx):
+        known.update(_input_digests(ctx, (False,), vouching, island=False, topology=pypsa_topology).values())
+    return found[(False, vouching[0].version)], frozenset(known)
 
 
 def _walk_digests(ctx, forms, recipes=None, island=True, topology=None):
@@ -1081,7 +1093,8 @@ def _walk_digests(ctx, forms, recipes=None, island=True, topology=None):
     # Microgrid walkthrough issue 04: the island rows read the project's island settings, the applied cuts and the
     # campus frequency, all outside the network and the config. Appended only when the rows are on.
     from services.solver.island import fingerprint_part as _island_part
-    part = _island_part(ctx.solver_state["solver_config"], getattr(ctx, "storage_dir", None)) if island else None
+    part = (_island_part(ctx.solver_state["solver_config"], getattr(ctx, "storage_dir", None), n.snapshots)
+            if island else None)
     if part is not None:
         both("island-rows/1")
         both(part)
@@ -1176,7 +1189,7 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
         with chat_tools._acting() as (db, user):
             base = chat_tools._project_for_edit(db, user, baseline_project_id)
             if gs.kind_of(base) != gs.CAPACITY_EXPANSION:
-                _refuse("unsupported_sensitivity_project", "This sweep supports network component parameters; use GridSpine config tools for study refinement.", 409)
+                _refuse("unsupported_sensitivity_project", "This sweep supports network component parameters; use the Planning → dynamics config tools for study refinement.", 409)
             resident = PyPSAService.get_context(project_registry.registry_key(base))
             if resident is None and str(PyPSAService.get_active_context().project_uuid) == str(base.id):
                 resident = PyPSAService.get_active_context()
@@ -1413,6 +1426,7 @@ def _record_solve_inputs(network, config):
     network.meta.pop("assistant_edit_kept_run", None)  # this solve's dispatch matches its inputs again
     network.meta["assistant_solve_input_fingerprint"] = plain_digest
     network.meta["assistant_solve_exact_input_fingerprint"] = exact_digest
-    from services.solver import solve_rules
+    from services.solver import cut_origin, solve_rules
 
     solve_rules.record(network, config)
+    cut_origin.record(network, config, ctx)

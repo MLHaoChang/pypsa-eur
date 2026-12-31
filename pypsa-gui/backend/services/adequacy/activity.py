@@ -67,6 +67,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from services.period_utils import active_assets
+
 _CLASS_OF_COMP = {"generators": "Generator", "storage_units": "StorageUnit", "links": "Link", "stores": "Store"}
 #: The restore writes a vintage's size as ``p_nom_opt`` for every class; a Store's own total is its ``e_nom_opt``.
 _SIZE_OPT = {"stores": "e_nom_opt"}
@@ -131,13 +133,13 @@ def active_mask(n, comp: str, period) -> pd.Series:
                 "string block label is 'ALL' (the flat axis); an investment "
                 "period is an int")
         return c.get_active_assets()
-    return c.get_active_assets(int(period))
+    return active_assets(n, comp, int(period))
 
 
 def _finite(v) -> float | None:
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return f if math.isfinite(f) else None
 
@@ -176,12 +178,15 @@ def vintage_breakdown(n, comp: str, name: str, row, *, cls: str | None = None) -
     parent_lt = _row_value(row, "lifetime")
     fallback_lt = parent_lt if (parent_lt is not None and parent_lt > 0) else math.inf
     vintages: list[tuple] = []
-    for per in entry.get("periods") or []:
+    periods = entry.get("periods") or []
+    if not isinstance(periods, list):
+        return None
+    for per in periods:
         if not isinstance(per, dict):
             return None
         try:
             by = int(per.get("build_year"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
         opt = _finite(per.get("p_nom_opt"))
         if opt is None:

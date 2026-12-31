@@ -166,6 +166,13 @@ def _source_notes(outdir: Path, manifest: dict, project_file) -> tuple:
     }, now
 
 
+def dispatch_project(outdir):
+    """The `project` (`said_of_dispatch`) behind the run's tables, from its manifest or the record beside them."""
+    outdir = Path(outdir)
+    said = said_of_dispatch(_manifest(outdir).get("dispatch_source")) or read_balance(outdir)
+    return project_of(outdir) if said is None else said["project"]
+
+
 def stage_status(outdir, inputs: dict | None = None, project_file=None) -> dict:
     """Per-stage state, the selection, and the error artifact if there is one.
 

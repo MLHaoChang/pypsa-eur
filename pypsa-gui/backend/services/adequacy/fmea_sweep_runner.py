@@ -15,6 +15,7 @@ import time
 from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
+from services.adequacy import critical_load
 from services.adequacy.eh_study_runner import voll_refusal
 from services.pypsa_service import PyPSAService
 
@@ -44,7 +45,8 @@ def start_fmea_sweep(
     scenarios in the body — in a worker thread: a sweep is several LP
     solves and must never block a request. 409 while a sweep or a
     foreground solve is running. The sweep solves a private copy of the
-    network (template-e2e 59), so the network and the foreground results
+    network (template-e2e 59), or of the finished study's own solve when the
+    network has none (dc-expert 02), so the network and the foreground results
     stay as the user left them; ``state_update`` is not written.
     """
     # A missing site location blocks every solve-the-network run (STUDY-GATE-1,
@@ -70,10 +72,19 @@ def start_fmea_sweep(
     _preflight = {}
     preflight_revision = _dirty_state.capture(_preflight,
                                               PyPSAService.get_active_context())
-    cfg = solver_state.get("solver_config")
+    study_ctx = PyPSAService.get_active_context()
+    # The solve the FMECA and the COPT stand on, so the link outages measured here are ranked beside
+    # generator outages of the same solve (dc-expert 02): the finished study's own network and config
+    # when the live network has none, else the live pair. The record names it.
+    from services import study_solve
+
+    def solve(pair):
+        return pair.network, pair.cfg, study_solve.solve_name(pair.state)
+
+    n, cfg, solve_source = study_solve.read_pair(
+        study_ctx, solve, network=PyPSAService.get_network())
     if cfg is None or float(getattr(cfg, "voll", 0.0) or 0.0) <= 0:
         raise HTTPException(422, voll_refusal("the contingency sweep"))
-    n = PyPSAService.get_network()
     lock = PyPSAService.get_lock()
     from services.adequacy.engine_revision import battery_note_field
     from services.adequacy.grid_connection import SWEEP_NOTE
@@ -84,10 +95,9 @@ def start_fmea_sweep(
     record: dict = {"status": "running", "rows": [], "error": None,
                     "base_restored": None, "base_restore_status": None,
                     "network_revision": preflight_revision,
+                    "solve_source": solve_source,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event, **battery_note_field(n, SWEEP_NOTE)}
-
-    study_ctx = PyPSAService.get_active_context()
 
     def worker():
         import contextlib
@@ -132,8 +142,9 @@ def start_fmea_sweep(
                     rows = rows + rows_c
             # LG-13c: the Links class B did not evaluate (a refused outage
             # basis), named on the record; the key only when there is one.
-            named = ({"basis_refused": _restore_b["basis_refused"]}
-                     if _restore_b.get("basis_refused") else {})
+            # The same for the Links with no capacity (``left_out``).
+            named = {k: _restore_b[k] for k in ("basis_refused", "left_out")
+                     if _restore_b.get(k)}
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
@@ -214,6 +225,7 @@ class FmecaRefusal(ValueError):
 # What the About sheet says about the sweep cross-reference.
 SWEEP_REFERENCE_WORDS = {
     "current": "the last sweep describes the current network",
+    "other_solve": "the last sweep was run on an earlier state of the network, so its figures are not shown",
     "stale": "the network was edited since the last sweep, so its figures are not shown",
     "unknown": "it cannot be told whether the last sweep describes the current network, "
                "so its figures are not shown",
@@ -225,16 +237,19 @@ _BASIS_WORDS = {None: "per study horizon", "per_horizon": "per study horizon",
                 "per_event": "per event"}
 
 
-def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
+def _sweep_reference(sweep_record: dict | None, other_solve: bool = False) -> tuple[str, dict]:
     """``(state, {branch name: its class-B failure mode})``: the contingency
     sweep's measured rows, and whether they describe the current network
     ("current"), an edited one ("stale"), cannot tell ("unknown": a record
     with no captured revision, which is never taken as current), or there is
-    no finished sweep ("none")."""
+    no finished sweep ("none"). ``other_solve``: the sweep measured another
+    solve than the one read here (`study_solve.sweep_of_another_solve`)."""
     from services import study_state
 
     if not sweep_record or sweep_record.get("status") not in ("done", "aborted"):
         return "none", {}
+    if other_solve:
+        return "other_solve", {}
     edited = study_state.edited_since(sweep_record)
     if edited is None:
         return "unknown", {}
@@ -249,7 +264,8 @@ def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
 
 
 def build_fmeca_payload(
-    n, cfg, *, sweep_record: dict | None, groups=(), windows=()
+    n, cfg, *, sweep_record: dict | None, groups=(), windows=(),
+    sweep_other_solve: bool = False,
 ) -> dict:
     """The FMECA worksheet (``GET /results/fmeca`` and its xlsx): one row per
     failure mode of the site's template RBD (``fmeca.fmeca_table``), each row
@@ -278,25 +294,24 @@ def build_fmeca_payload(
     Raises ``ValueError`` when the network has no RBD (no critical bus): the
     route's 422."""
     from services.adequacy import common_cause, fmeca, rbd
+    from services.adequacy.eh_study import critical_buses
     from services.adequacy.run_assumptions import loads_off_rows, voll_is_set, voll_missing_row
 
-    try:
-        model = rbd.template_rbd(n)
-    except ValueError as exc:
-        raise FmecaRefusal(str(exc), rbd.plain_refusal(exc)) from exc
+    model = _members_model(n, checked=bool(groups or windows))
     priced = voll_is_set(cfg)
     voll = float(getattr(cfg, "voll", 0.0) or 0.0) if priced else None
     # Validated once, on the model (not its root), so a not-credited member is
     # refused by name before any row is built (GK A (54) 2).
-    common_cause.availability(model, groups)
+    if model is not None:
+        common_cause.availability(model, groups)
     if windows:
         _refuse_unknown_windows(model, windows)
-    sweep_state, swept = _sweep_reference(sweep_record)
+    sweep_state, swept = _sweep_reference(sweep_record, sweep_other_solve)
 
     def figures(model) -> dict:
         peak = float(model.assumptions["critical_peak_mw"])
         there = {c.name for c in rbd.components(model.root)}
-        mine = _groups_there(groups, there)
+        mine, cut = _groups_there(groups, there)
         table = fmeca.fmeca_table(
             model, critical_peak_mw=peak, voll_eur_per_mwh=voll,
             roles=fmeca_roles(n, model), groups=mine,
@@ -326,14 +341,22 @@ def build_fmeca_payload(
             "not_credited": [dict(nc) for nc in model.not_credited],
             # DC chain 18: the Expert RBD table, from the same model and the same refusal.
             "rbd_rows": rbd.rbd_table(model),
+            **cut,
             **({"maintenance": calendar} if calendar is not None else {}),
         }
 
     staged = _by_stage(n, figures)
-    lead = staged.pop("lead", None) or figures(model)
+    lead = staged.pop("lead", None)
+    if lead is None:
+        # What is switched off or open has no failure modes (E4-07).
+        try:
+            in_service = rbd.template_rbd(n, period="ALL")
+        except ValueError as exc:
+            raise FmecaRefusal(str(exc), rbd.plain_refusal(exc)) from exc
+        lead = figures(in_service)
     return {
         **lead,
-        "critical_bus": model.assumptions.get("critical_bus"),
+        "critical_bus": critical_buses(n)[0],
         "voll_eur_per_mwh": voll,
         "criticality_basis": fmeca.CRITICALITY_BASIS,
         "criticality_basis_text": fmeca.CRITICALITY_BASIS_TEXT,
@@ -346,7 +369,8 @@ def build_fmeca_payload(
 
 #: One stage's figures without its tables: what a list of the stages shows.
 STAGE_KEYS = ("stage", "years", "critical_peak_mw", "downtime_h_per_year",
-              "system_availability", "spofs", "refused")
+              "system_availability", "spofs", "refused",
+              "common_cause_not_applied", "common_cause_partial")
 
 
 def stage_lines(payload: dict) -> list[tuple[str, str]]:
@@ -364,8 +388,37 @@ def stage_lines(payload: dict) -> list[tuple[str, str]]:
             )
             if s["stage"] == payload["stage"]:
                 words += ". The period with the most downtime: the figures here are for it"
+            words = ". ".join([words, *_cut_groups(s)])
         out.append((f"Period {s['stage']}, {s['years']:g} years", words))
     return out
+
+
+def _names(names) -> str:
+    """Every name, for a sentence: “A”, “B” and “C”."""
+    return critical_load.quoted(names, most=len(names))
+
+
+def _cut_groups(stage: dict) -> list[str]:
+    """What a stage's figures leave out of the saved common-cause groups, every name
+    given; the page words it in ``RamStages.tsx`` (``groupLines``)."""
+    out = []
+    if left := stage.get("common_cause_not_applied"):
+        out.append(f"Common-cause group{'s' if len(left) > 1 else ''} not counted, because fewer than "
+                   f"two members are in the period's reliability diagram: {_names(left)}")
+    for g in stage.get("common_cause_partial") or ():
+        gone = g["not_in_diagram"]
+        out.append(f"Common-cause group {_names([g['group']])} is counted without {_names(gone)}, which "
+                   f"{'are' if len(gone) > 1 else 'is'} not in the period's reliability diagram")
+    return out
+
+
+def common_cause_text(stages) -> str | None:
+    """Which stages do not count every saved common-cause group in full; None when all do."""
+    cut = [str(s["stage"]) for s in stages if s.get("common_cause_not_applied") or s.get("common_cause_partial")]
+    if not cut:
+        return None
+    *head, last = cut
+    return f"Common-cause groups are not counted in full in {f'{', '.join(head)} and ' if head else ''}{last}."
 
 
 def damage_text(stages) -> str:
@@ -395,16 +448,49 @@ def damage_cells(payload: dict, mode: dict) -> list:
     return out
 
 
-def _groups_there(groups, there: set[str]) -> tuple:
-    """The common-cause groups among the elements of one stage; a group with fewer than
-    two of its members there shares nothing."""
+def _groups_there(groups, there: set[str]) -> tuple[tuple, dict]:
+    """The common-cause groups among the elements of one stage's diagram, and what that
+    leaves out, for the payload: a group with fewer than two of its members there shares
+    nothing and is named, one that lost a member is listed with it."""
     import dataclasses
 
-    kept = (
-        dataclasses.replace(g, members=tuple(m for m in g.members if m in there))
-        for g in groups
-    )
-    return tuple(g for g in kept if len(g.members) > 1)
+    kept, left, partial = [], [], []
+    for g in groups:
+        mine = tuple(m for m in g.members if m in there)
+        if len(mine) < 2:
+            left.append(g.name)
+            continue
+        kept.append(dataclasses.replace(g, members=mine))
+        if len(mine) < len(g.members):
+            partial.append({"group": g.name,
+                            "not_in_diagram": [m for m in g.members if m not in there]})
+    return tuple(kept), {
+        **({"common_cause_not_applied": left} if left else {}),
+        **({"common_cause_partial": partial} if partial else {}),
+    }
+
+
+def _members_model(n, *, checked: bool):
+    """The diagram the saved groups and windows (``checked``: there are some) are checked
+    against: the whole table's, so one that names an asset out of service still holds. On
+    a flat network the one of what is in service where the whole table has none, as with a
+    second feeder that is switched off (E4-07); on a plan built in stages each stage then
+    speaks for itself, and None is returned."""
+    from services.adequacy import rbd
+    from services.adequacy.activity import period_blocks
+
+    staged = [b[0] for b in period_blocks(n.snapshots)] != ["ALL"]
+    try:
+        return rbd.template_rbd(n)
+    except ValueError as whole:
+        try:
+            if not staged:
+                return rbd.template_rbd(n, period="ALL")
+            if not checked and any(rbd.period_rbds(n).values()):
+                return None
+        except ValueError:
+            pass
+        raise FmecaRefusal(str(whole), rbd.plain_refusal(whole)) from whole
 
 
 def _by_stage(n, figures) -> dict:
@@ -431,8 +517,7 @@ def _by_stage(n, figures) -> dict:
         stages.append({"stage": stage, "years": years, "downtime_h_per_year": down, **got})
     shown = [s for s in stages if "refused" not in s]
     if not shown:
-        why = " ".join(f"In {s['stage']}: {s['refused']}" for s in stages)
-        raise FmecaRefusal(why)
+        raise FmecaRefusal(rbd.reasons_by_period({s["stage"]: s["refused"] for s in stages}))
     worst = max(shown, key=lambda s: s["downtime_h_per_year"])
     own = ("stage", "years", "downtime_h_per_year")
     return {
@@ -441,6 +526,7 @@ def _by_stage(n, figures) -> dict:
         "stages": stages,
         "damage_by_stage": _damage_by_stage(stages),
         "damage_text": damage_text(stages),
+        **({"common_cause_text": text} if (text := common_cause_text(stages)) else {}),
     }
 
 
@@ -470,10 +556,11 @@ MAINTENANCE_TEXT = (
 
 
 def _refuse_unknown_windows(model, windows) -> None:
-    from services.adequacy import rbd
+    from services.adequacy import common_cause, rbd
     from services.adequacy.ram_inputs import missing_components
 
-    missing_components(windows, {c.name for c in rbd.components(model.root)})
+    root, refused = common_cause.diagram_root(model)
+    missing_components(windows, {c.name for c in rbd.components(root)}, refused)
 
 
 def _maintenance_block(model, groups, windows) -> dict:
@@ -532,8 +619,12 @@ def fmeca_workbook(payload: dict) -> bytes:
     ws = wb.active
     ws.title = "FMECA"
     # GK A F4: the basis on the worksheet itself, above its header.
+    # What an out-of-date study sized and these rows leave out sits there too.
+    left_out = payload.get("left_out")
     put(ws, 1, 1, f"Criticality €/yr is an {fmeca.CRITICALITY_BASIS_TEXT}: "
-                  f"{fmeca.CRITICALITY_FORMULA_TEXT}.")
+                  f"{fmeca.CRITICALITY_FORMULA_TEXT}."
+                  + (f" {left_out['text']}" if left_out else "")
+                  + (f" {payload['common_cause_text']}" if payload.get("common_cause_text") else ""))
     heading(ws, HEADER_ROW, [label for _key, label in fmeca.COLUMNS])
     for i, r in enumerate(payload.get("rows") or [], start=HEADER_ROW + 1):
         for j, v in enumerate(fmeca.worksheet_cells(r), start=1):
@@ -561,15 +652,12 @@ def fmeca_workbook(payload: dict) -> bytes:
                                           f"(now: {SWEEP_REFERENCE_WORDS.get(payload.get('sweep_reference'), 'not known')})"),
         ("Severity", "criticality ÷ occurrence: the cost of one occurrence"),
         ("Detection", "1 = always detected before it matters … 10 = found only by the demand"),
-        ("Single point of failure", f"the element is a minimal cut set of order 1 (cut sets enumerated to "
+        ("Single point of failure", f"the element is a minimal cut set of order 1 (cut sets looked at up to "
                  f"order {payload.get('max_cut_order')}"
                  + ("; some larger ones may have been left out, and a row with none "
                     f"within the order reads '>{payload.get('max_cut_order')}'"
                     if payload.get("truncated") else "") + ")"),
     ]
-    if payload.get("capped"):
-        lines.append(("Not established", "a block too wide to search in full: its rows read "
-                      f"'{fmeca.NOT_ESTABLISHED}' unless they are a single point of failure"))
     if voll is None:
         lines.append(("Note", "VoLL is not set: no € figure is priced"))
     calendar = payload.get("maintenance")

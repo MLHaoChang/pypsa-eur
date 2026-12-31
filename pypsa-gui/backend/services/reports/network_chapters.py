@@ -23,6 +23,8 @@ import copy
 import logging
 from typing import Any
 
+from services.adequacy.lole_verdict import finite
+
 logger = logging.getLogger(__name__)
 
 MAX_FACTS = 12
@@ -112,7 +114,8 @@ def _read_sources(ctx, n, project_root: Any) -> dict | None:
     meta = getattr(n, "meta", None) or {}
     if not meta.get("assistant_solve_input_fingerprint"):
         return None
-    current = solve_freshness().get("results_current") is True
+    freshness = solve_freshness()
+    current = freshness.get("results_current") is True
     summary = None
     failed: dict[str, str] = {}
     try:
@@ -164,6 +167,7 @@ def _read_sources(ctx, n, project_root: Any) -> dict | None:
         "reads": reads,
         "failed": failed,
         "not_kept": not_kept,
+        "frequency_cuts_note": freshness.get("frequency_cuts_note"),
     }
 
 
@@ -197,9 +201,7 @@ def _why(exc: Exception) -> str:
 
 
 def _num(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value) if value == value and abs(value) != float("inf") else None
+    return finite(value)
 
 
 def _count(value: Any) -> int:
@@ -288,14 +290,21 @@ def _headline(results: dict | None, emissions: dict | None) -> dict | None:
         for k in ("total", "capex", "opex", "fom")
         if _num(cost.get(k)) is not None
     }
+    # What the CO2 price pays for removed CO2, inside `opex` and the total: named only where there is some.
+    if _num(cost.get("co2_removal_credit")):
+        out["co2_removal_credit"] = cost["co2_removal_credit"]
     co2 = (emissions or {}).get("emissions") or {}
     total = co2.get("total_tCO2")
     if _num(total) is not None:
         out["emissions_tCO2"] = total
     if not out:
         return None
+    unpaid = cost.get("co2_removal_unpaid") or []
+    names = ", ".join(f"“{g}”" for g in unpaid[:5])
+    more = f" and {len(unpaid) - 5} more" if len(unpaid) > 5 else ""
     return {
         "cost_eur": {k: v for k, v in out.items() if k != "emissions_tCO2"},
+        **({"co2_removal_unpaid": names + more} if unpaid else {}),
         **(
             {"emissions_tCO2": out["emissions_tCO2"], **_co2_note(co2)}
             if "emissions_tCO2" in out

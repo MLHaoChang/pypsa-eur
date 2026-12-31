@@ -102,7 +102,9 @@ replace it at the end of its life. It changes nothing in the net.
       motors of the load, 0 for none (``Campus.motor_totals``).
     * ``bess``, ``pv``, ``wind``, ``fuel_cell``: ``p_mw``, the inverter
       ``s_mva``, and ``k_sc`` and ``rx_sc`` for IEC 60909. A ``bess`` also
-      needs ``e_mwh``.
+      needs ``e_mwh``, the stored energy before discharge losses. A
+      datasheet often gives the energy delivered: divide it by the
+      discharge efficiency.
     * ``genset``: ``p_mw``, ``s_mva``, ``xd_pp`` and ``rx_sc``; optionally
       ``torsional_modes_hz`` (GC-01c), a non-empty list of ``{value,
       source}`` shaft torsional modes in (0, f0) Hz, stored on

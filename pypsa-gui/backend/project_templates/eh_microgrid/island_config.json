@@ -1,5 +1,9 @@
 {
   "requirements": {
+    "battery_reserve_s": {
+      "source": "assumed",
+      "value": 60.0
+    },
     "bridge_s": {
       "source": "assumed",
       "value": 600.0
@@ -46,6 +50,10 @@
       "source": "assumed",
       "value": 24.0
     },
+    "fuel_tank_mwh": {
+      "source": "assumed",
+      "value": 570.0
+    },
     "genset_redundancy_n": {
       "source": "assumed",
       "value": 1
@@ -53,6 +61,10 @@
     "gfm_margin": {
       "source": "assumed",
       "value": 0.1
+    },
+    "island_loss_mw": {
+      "source": "assumed",
+      "value": 0.025
     },
     "ride_through_storage": [
       "island_battery",

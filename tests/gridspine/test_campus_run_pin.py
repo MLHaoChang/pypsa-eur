@@ -23,6 +23,10 @@ per-hour PCC, bus and reactive tables hold more hours, and both compliance
 tables count them. The sizes, the purchases and
 their cost are still the ones of a812e21e.
 
+``campus_invest_scope.json`` is pinned again since it holds the distance to the
+reactive limit (CAP-RESERVE-1). ``campus_compliance_invested.csv`` too: a purchase is
+judged at every hour, so its rows count 12 hours and no longer say "chosen hours only".
+
 Issue 24 gave the switchgear row a sentence in place of a Python list. The
 hash is taken with that one sentence put back, so everything else in the
 compliance files is still held to master's pins. The same holds for the
@@ -55,7 +59,14 @@ NEW_FILES = {
     "campus_study_hours.csv",
     "campus_workers.json",
 }
-_VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256", "load_demands")}
+_VOLATILE = {
+    "campus_manifest.json": (
+        "network_path",
+        "network_sha256",
+        "load_demands",
+        "years_rule",
+    )
+}
 
 
 def _canon(x):
@@ -151,16 +162,18 @@ def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
     return {f.name: content_hash(f) for f in sorted(run.iterdir())}
 
 
+# E9-01: the investment is judged at every hour, so its dispatch table has every hour, its scope says how
+# many, and the run notes the processes used. The purchases, the cost and the verdicts here are as before.
 MASTER = {
     False: {
         "campus.yaml": "84e15adf89828cd6",
         "campus_compliance.csv": "4785df5c51fbf9f5",
-        "campus_compliance_invested.csv": "dcc574f7527b8bd8",
+        "campus_compliance_invested.csv": "87b95304201ecdb1",
         "campus_cost.csv": "dce8022c8a7caa9a",
         "campus_hourly.csv": "2e8f3414f964249e",
-        "campus_invest_dispatch.csv": "5ea1fb1f86adf380",
+        "campus_invest_dispatch.csv": "c834807693a8058b",
         "campus_invest_history.csv": "c6078fd66c944338",
-        "campus_invest_scope.json": "0d25e60122b9e513",
+        "campus_invest_scope.json": "9d3981e772c75860",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "548614a66748c587",
         "campus_investment.csv": "706913947baad302",
@@ -181,12 +194,12 @@ MASTER = {
     True: {
         "campus.yaml": "d688948fdd1b5f6c",
         "campus_compliance.csv": "472e128e086d6d6c",
-        "campus_compliance_invested.csv": "5157a6ecf47dee42",
+        "campus_compliance_invested.csv": "6786e312e2b597e6",
         "campus_cost.csv": "a8b1353f5c1ff1a4",
         "campus_hourly.csv": "2e8f3414f964249e",
-        "campus_invest_dispatch.csv": "5ea1fb1f86adf380",
+        "campus_invest_dispatch.csv": "c834807693a8058b",
         "campus_invest_history.csv": "c6078fd66c944338",
-        "campus_invest_scope.json": "0d25e60122b9e513",
+        "campus_invest_scope.json": "97f2666efd35c5ae",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "a48e3f7a9c4a9e23",
         "campus_investment.csv": "f2a8c44ba1a360db",

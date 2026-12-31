@@ -27,7 +27,13 @@ ROOT = Path(__file__).resolve().parents[2] / "gridspine"
 
 #: They read the switches, or hand the campus only to functions that do.
 KNOWS = {
-    "schema/switches.py": {"refuse_built", "interlocks_hold", "allowed_positions"},
+    "schema/switches.py": {
+        "refuse_beside_island",
+        "refuse_built",
+        "interlocks_hold",
+        "allowed_positions",
+        "positions_with_one_out",
+    },
     "static/switches.py": {
         "at_connection_point",
         "rated_currents",
@@ -62,8 +68,11 @@ UNITS_ONLY = {
     "ingest/load_pf.py": {
         "load_mvar",
         "demand_sources",
-    },  # the loads' power factors, a table
-    "producers/campus.py": {"campus_hourly"},
+        "link_pf",
+        "link_mvar",
+        "campus_pf_of",
+    },  # the loads' and Links' power factors, a table
+    "producers/campus.py": {"campus_hourly", "infinite_values"},
     "static/campus_reactive.py": {"ibr_q_capability", "ibr_q_curve", "supplier_rating"},
     "static/frequency.py": {
         "after_the_battery",
@@ -152,11 +161,15 @@ NETS = {
     ),
     "drivers/campus_study.py:_gc03_hour_net": (
         {"apply_snapshot", "registry_from_net"},
-        ("_gc03_fault_net", "planning_campus"),
+        ("_gc03_fault_net", "_planning_hour"),
     ),
     "drivers/campus_study.py:planning_campus": (
-        {"branch_contingencies", "read_contingency_list", "screen_planning"},
+        {"read_contingency_list"},
         "the run's file",
+    ),
+    "drivers/campus_study.py:_planning_hour": (
+        {"branch_contingencies", "screen_planning"},
+        "itself",
     ),
     "drivers/campus_study.py:_gc03_fault_net": (
         {"genset_machine", "registry_from_net"},
@@ -243,6 +256,10 @@ NETS = {
         ("island_fault_levels",),
     ),
     "static/island_sc_seq.py:sequence_net": ({"fault_branches"}, "itself"),
+    "static/separation.py:separation": (
+        {"branch_contingencies", "take_out"},
+        "itself",
+    ),
     "static/ssti_uif.py:campus_uif": ({"fault_levels"}, "itself"),
     "static/voltage_control.py:control_case": ({"ppc_units", "share"}, "itself"),
     "static/voltage_control.py:poc_pq_chart": ({"ppc_units", "share"}, "itself"),
@@ -310,6 +327,10 @@ def test_a_listed_reader_of_units_never_touches_the_net():
 BORROWED = {
     ("static/campus_invest.py", "_study"),
     ("handoff/campus_bundle.py", "_source"),
+    (
+        "static/campus_invest.py",
+        "_hour_context",
+    ),  # the joint choice builds its campus first, which refuses
     ("static/frequency.py", "_running_campus"),
     ("static/frequency.py", "_running_shares"),
     ("static/island_flow.py", "_build"),
@@ -424,10 +445,10 @@ def test_who_is_named_as_refusing_does():
 
 
 @pytest.mark.parametrize("named", S.BLOCKS)
-def test_a_built_campus_is_refused_by_name_in_the_words_of_the_file(named):
+def test_a_built_campus_is_refused_in_the_words_of_the_file(named):
     campus = _campus(one_bar(two_bars()))
     setattr(campus, named, {"X": {}})  # interlocks without switches too
-    with pytest.raises(ContractError, match=f"{named} are not supported") as built:
+    with pytest.raises(ContractError, match=S.NOT_CALCULATED) as built:
         ppc_units(campus.net, campus)
     with pytest.raises(ContractError) as file:
         S.refuse_switches({"campus": {named: {"X": {}}}}, "some.reader")
@@ -437,3 +458,16 @@ def test_a_built_campus_is_refused_by_name_in_the_words_of_the_file(named):
 def test_a_campus_without_them_is_not_refused():
     S.refuse_built(_campus(one_bar(two_bars())))
     S.refuse_built(SimpleNamespace())
+
+
+def test_island_data_without_switches_is_not_refused():
+    from types import SimpleNamespace
+
+    from gridspine.schema import switches as sw
+
+    island = {"units": {"GEN": {}}, "requirements": None}
+    campus = SimpleNamespace(island=island, **{key: {} for key in sw.BLOCKS})
+    sw.refuse_beside_island(campus)
+    setattr(campus, next(iter(sw.BLOCKS)), {"S1": {}})
+    with pytest.raises(ContractError, match="island data"):
+        sw.refuse_beside_island(campus)
