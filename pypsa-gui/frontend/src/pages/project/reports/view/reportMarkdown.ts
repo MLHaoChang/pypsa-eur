@@ -40,7 +40,7 @@ function decorate(node: ReportNode) {
     node.children = node.children.flatMap(child => {
       decorate(child)
       const remaining = child.type === 'element' && child.tagName === 'table' ? trimTable(child) : 0
-      return remaining > 0 ? [child, { type: 'element', tagName: 'p', children: [{ type: 'text', value: w.rowsLeft(remaining) }] }] : [child]
+      return remaining > 0 ? [child, { type: 'element', tagName: 'p', properties: {}, children: [{ type: 'text', value: w.rowsLeft(remaining) }] }] : [child]
     })
   }
 }
