@@ -77,3 +77,9 @@ Every "refuses" above that is not in this second table is a gap to close (tasks 
 | Running without the grid | `solver/island.py:209` | through the 49 checks |
 
 A warning never stops a run today (`flow_service.py:47`, "W3"). PRE-RUN-CHECK-1 changes that for unusual values: task 102.
+
+## Decided on 31 December 2026
+- Default way: all years together for now; the owner decides after task 94's table (SOLVE-YEARS-3).
+- Unusual values: one button for all, "Confirm 5 and calculate"; the result names what was confirmed (PRE-RUN-CHECK-2).
+- "Calculation settings" is its own page, before the page with the check (FINAL-SETTINGS-1).
+- Later years' limits on sample weeks with a look ahead: allowed, with a note that they are exact only once that year is planned itself (coordinator).
