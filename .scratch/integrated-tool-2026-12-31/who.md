@@ -55,3 +55,8 @@ One session per track. It takes the track's tasks in number order and starts the
 ## Usage until the reset (5 January, 01:00 local time)
 
 56 % on 31 December, 02:30Z. One package costs about 0.7 % with its reviews. Changes under way go first. Checks, Shapes and Views start now; Page frame starts with the owner's approval of the design pages (31 December: "for review and approval"); on 2 January 00:00Z the second group starts if usage is at most 70 %. From 80 % on, only finished work lands.
+
+## Small packages added since (planning lead, 31 December)
+
+- **Loops judge every stage** (issue 53, `.scratch/integrated-design/issues/53-loops-judge-every-stage.md` on claude/reliability-network-spec; STAGE-GOAL-1): builder of track Checks, after the five faults and once #3317 is on master. Same reviewers.
+- **No "reached" on averaged time steps** (issue 52): first PR of the Reliability track, after claude/fine-step-weights and #3583.
