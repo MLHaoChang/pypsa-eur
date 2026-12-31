@@ -87,7 +87,7 @@ In work: 0. Waiting in the queue: 38.
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 35.
+In work: 0. Waiting in the queue: 36.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -126,6 +126,7 @@ In work: 0. Waiting in the queue: 35.
 | CX-113-r1 | All Excel readers share one check of the file's size | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-114-r1 | A new project never lands on an existing one | 24 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-115-r1 | The last dates that are read with day and month swapped | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-117-r1 | A report's versions come from the files that exist | 58 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1812,4 +1813,17 @@ In work: 0. Waiting in the queue: 35.
 - **Branch and base:** `codex/cx-116-copied-cells` from `c0985aa59a13c614ed1c2207dd3ffd4695943fe7`
 - **Depends on:** nothing
 - **Tests and mutants:** the table above; negative numbers. Fault: "only the first skipped character is removed".
+- **Reviewers outside Codex:** GK app, second pass, Security.
+
+### CX-117-r1: A report's versions come from the files that exist
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer; private repository, `findings/OPEN.md`, entry RV1; second pass on #3738 ("Later")
+- **Accepted when:**
+  - ordinary reports answer exactly as today; reading a list of reports is not measurably slower with 50 reports.
+- **Allowed files:** `pypsa-gui/backend/services/reports/store.py`, `pypsa-gui/backend/services/reports/roundtrip_service.py`, `pypsa-gui/backend/tests/test_report_store.py`, `pypsa-gui/backend/tests/test_report_roundtrip.py`, `doc/release-notes.d/codex-cx-117-report-versions.md`
+- **Not allowed:** everything else.
+- **Branch and base:** `codex/cx-117-report-versions` from `0a0a2c9c358d8510ae1265c77d714e49eb820f60`
+- **Depends on:** nothing
+- **Tests and mutants:** the odd inputs, the gap, the revised table. Fault: "the file's number is trusted again".
 - **Reviewers outside Codex:** GK app, second pass, Security.

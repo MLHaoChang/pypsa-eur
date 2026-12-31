@@ -716,8 +716,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-111-r1 (Reports page 2: read a report and compare its versions) reserved for CODEX-C",
-   "last_update": "2026-12-31T17:47Z",
+   "why": "CX-117-r1 (A report's versions come from the files that exist) reserved for CODEX-C",
+   "last_update": "2026-12-31T21:01Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -5176,6 +5176,37 @@
    "validation": "the table above; negative numbers. Fault: \"only the first skipped character is removed\".",
    "reviewers": "GK app, second pass, Security.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-117-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 58,
+   "part": "report versions on the server",
+   "title": "A report's versions come from the files that exist",
+   "branch": "codex/cx-117-report-versions",
+   "files": [
+    "pypsa-gui/backend/services/reports/store.py",
+    "pypsa-gui/backend/services/reports/roundtrip_service.py",
+    "pypsa-gui/backend/tests/test_report_store.py",
+    "pypsa-gui/backend/tests/test_report_roundtrip.py",
+    "doc/release-notes.d/codex-cx-117-report-versions.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T21:01Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "0a0a2c9c358d8510ae1265c77d714e49eb820f60",
+   "specification": "this offer; private repository, `findings/OPEN.md`, entry RV1; second pass on #3738 (\"Later\")",
+   "acceptance": [
+    "ordinary reports answer exactly as today; reading a list of reports is not measurably slower with 50 reports."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "the odd inputs, the gap, the revised table. Fault: \"the file's number is trusted again\".",
+   "reviewers": "GK app, second pass, Security."
   }
  ]
 }
