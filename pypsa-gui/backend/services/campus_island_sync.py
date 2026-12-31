@@ -63,14 +63,14 @@ class Unreadable(ContractError):
     """The campus file or the network file is damaged; the message says which."""
 
 
-def _campus_spec(path: pathlib.Path) -> dict:
+def _campus_spec(path) -> dict:
     """The parsed campus file, its units each a block, and each ``island`` in it."""
 
     def block(x) -> bool:
         return x is None or isinstance(x, dict) and "value" not in x
 
     try:
-        spec = load_yaml(path.read_bytes())
+        spec = load_yaml(pathlib.Path(path).read_bytes())
         campus = spec["campus"]
         units = list(campus["units"].values())
         if all(isinstance(unit, dict) for unit in units) and all(
@@ -383,7 +383,7 @@ CHANGED = "The island settings have changed since this run. Run the study again 
 def fingerprint(path) -> str:
     """The values of the island settings at ``path``; "none" without the file."""
     try:
-        text = path.read_text()
+        text = path.read_text(errors="replace")
     except FileNotFoundError:
         return "none"
     try:
@@ -392,7 +392,7 @@ def fingerprint(path) -> str:
             ".".join(path): plain(leaf) for path, leaf in _leaves(json.loads(text))
         }
         text = json.dumps(values, sort_keys=True)
-    except (ValueError, AttributeError, TypeError):
+    except (ValueError, AttributeError, TypeError, RecursionError):
         pass
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -554,7 +554,11 @@ def follow_apply(path: pathlib.Path, old_text: str | None, new_text: str) -> Non
         return
     new = json.loads(new_text)
     if isinstance(record.get("base"), dict):
-        for p, after, _ in differing(new, json.loads(old_text) if old_text else None):
+        try:
+            old = json.loads(old_text) if old_text else None
+        except (ValueError, RecursionError):
+            old = None
+        for p, after, _ in differing(new, old if isinstance(old, dict) else None):
             _put(record["base"], p, after)
     record["notes"] = [
         y
@@ -685,7 +689,9 @@ def notes(project) -> list[dict]:
     if not kept:
         return []
     try:
-        campus = _campus_spec(ce.campus_dir(project) / ce.CAMPUS_FILE)["campus"]
+        campus = ce._read_once(_campus_spec, ce.campus_dir(project) / ce.CAMPUS_FILE)[
+            "campus"
+        ]
         held: dict[str, list[dict]] = {
             REQUIREMENTS: [dict(_leaves(campus.get("island") or {}))]
         }
@@ -693,7 +699,7 @@ def notes(project) -> list[dict]:
             held.setdefault(str(unit.get("pypsa_name")), []).append(
                 dict(_leaves(_unit_block(unit) or {}))
             )
-    except (Unreadable, TypeError, AttributeError):
+    except (Unreadable, OSError, TypeError, AttributeError):
         return kept
     out = []
     for x in kept:

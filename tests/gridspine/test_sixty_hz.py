@@ -153,6 +153,8 @@ ALLOWED = (
     # campus_sc.py: default LV class-board ratings in kA by kV (DC 14), not a frequency
     re.compile(r"^DEFAULT_LV_IK_RATED_KA = \(\(0\.4, 65\.0\), \(0\.415, 65\.0\), \(0\.48, 65\.0\), "
                r"\(0\.69, 50\.0\), \(4\.16, 40\.0\)\)$"),
+    re.compile(r"^_NOTES_MAX, _NOTE_MAX_CHARS = 50, 2_000$"),  # how many notes of a record are read
+    re.compile(r"^if depth > 50:$"),  # how deep a status may be nested
 )
 #: A default argument in a signature: ``name=50.0`` or ``name: float = 50.0``.
 DEFAULT = re.compile(r"\w+\s*(:\s*\w+\s*)?=\s*50(\.0*)?\s*[,)]")

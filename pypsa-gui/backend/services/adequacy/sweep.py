@@ -348,11 +348,12 @@ def link_in_electricity_metric_scope(n, name: str) -> bool:
     return True
 
 
-def _solve_once(cfg, n, lock, log_queue, sink: dict) -> None:
+def _solve_once(cfg, n, lock, log_queue, sink: dict, stop=None) -> None:
+    """``stop``: the event that ends the solve; without one nothing does."""
     from services.solver_service import run_simulation
 
     status, condition = run_simulation(
-        cfg, n, lock, threading.Event(),
+        cfg, n, lock, threading.Event() if stop is None else stop,
         log_queue if log_queue is not None else queue.SimpleQueue(),
         state_update=lambda **kw: sink.update(kw),
         uc_check=False,  # every caller reads its figures from `sink` and drops it
@@ -562,6 +563,14 @@ def run_contingency_sweep(network, lock, cfg, contingencies: list[dict], *,
 
 MAX_CLASS_B_LINKS = 20
 
+#: A link of at most this size (MW) is not built: solver rounding, or the
+#: 1e-6 MW ``freeze_capacities`` leaves above a size of 0.
+UNBUILT_LINK_MW = 1e-5
+
+LEFT_OUT_INACTIVE = "not active in any period"
+LEFT_OUT_NOT_BUILT = "no capacity in this plan (none built, or not solved yet)"
+LEFT_OUT_NO_CAPACITY = "no capacity entered"
+
 
 def class_b_contingencies(n) -> list[dict]:
     """The class-B contingencies of ``n`` (see ``class_b_scan``); a Link
@@ -579,11 +588,79 @@ def basis_refused_entry(name, row) -> dict:
             "reason": refused_basis_reason(name, row["basis"])}
 
 
+def _links_with_outage_data(n):
+    """``(name, outage row, reason)`` per Link with resolvable occurrence data
+    (asset value or carrier default): ``reason`` is why class B leaves it out,
+    None for a link with capacity in some period. The capacity is the one the
+    adequacy engines read (``ActivityContext.capacity_by_period``): the solved
+    size under the activity mask, each step of a staged link from its own
+    build year."""
+    from services.adequacy.activity import ActivityContext, period_blocks
+    from services.adequacy.copt import _is_extendable
+    from services.adequacy.occurrence import resolve_outage_params
+
+    links = getattr(n, "links", None)
+    if links is None or links.empty:
+        return
+    params = resolve_outage_params(n, "links")
+    activity = ActivityContext(n, "links", period_blocks(n.snapshots))
+    for name in links.index:
+        if params.at[name, "source"] == "missing":
+            continue
+        row = links.loc[name]
+        reason = None
+        if max(activity.capacity_by_period(name, row)) <= UNBUILT_LINK_MW:
+            if not any(activity.is_active(name, P) for P in activity.labels):
+                reason = LEFT_OUT_INACTIVE
+            elif _is_extendable(row):
+                reason = LEFT_OUT_NOT_BUILT
+            else:
+                reason = LEFT_OUT_NO_CAPACITY
+        yield name, params.loc[name], reason
+
+
+def class_b_left_out(n) -> list[dict]:
+    """The Links with outage data that ``class_b_scan`` leaves out because they
+    have no capacity in any period, ``{name, reason}`` each."""
+    return [{"name": str(name), "reason": reason}
+            for name, _row, reason in _links_with_outage_data(n)
+            if reason is not None]
+
+
+def class_b_unsized(n) -> int:
+    """How many links ``class_b_scan`` would add if a solve built them: not
+    built in this plan, on an outage basis the sweep takes."""
+    from services.adequacy.occurrence import basis_refusal
+
+    return sum(reason == LEFT_OUT_NOT_BUILT and basis_refusal(row) is None
+               for _name, row, reason in _links_with_outage_data(n))
+
+
+def left_out_text(entries) -> str:
+    """The sentence naming the first five ``class_b_left_out`` entries."""
+    items = [f"“{e['name']}”, {e['reason']}" for e in entries[:5]]
+    if len(entries) > 5:
+        items.append(f"and {len(entries) - 5} more")
+    return f"Left out: {' · '.join(items)}."
+
+
+NO_LINK_RANKED = "No link outage was ranked."
+
+
+def not_swept_text(refused, left_out) -> str:
+    """One sentence per kind of Link the sweep did not evaluate; empty when
+    there is none."""
+    from services.adequacy.occurrence import refused_list_text
+
+    return " ".join(([f"{refused_list_text(refused)}."] if refused else [])
+                    + ([left_out_text(left_out)] if left_out else []))
+
+
 def class_b_scan(n) -> tuple[list[dict], list[dict]]:
     """
     One contingency per Link with resolvable occurrence data (asset value or
-    carrier default) and positive capacity, the solved size where the solve
-    sizes the Link (``class_b_unsized`` names the others). Lines/Transformers stay with the
+    carrier default) that has capacity in some period (``class_b_left_out``
+    names the others). Lines/Transformers stay with the
     already-shipped SCLOPF machinery (spec §6.2) — this driver covers the
     gap SCLOPF leaves: HVDC / power-to-X links.
 
@@ -597,19 +674,12 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
     toward ``MAX_CLASS_B_LINKS`` and is never solved; it is returned on the
     second list, ``basis_refused_entry`` each.
     """
-    from services.adequacy.occurrence import basis_refusal, resolve_outage_params
+    from services.adequacy.occurrence import basis_refusal
 
-    links = getattr(n, "links", None)
-    if links is None or links.empty:
-        return [], []
-    params = resolve_outage_params(n, "links")
     out: list[dict] = []
     refused: list[dict] = []
-    for name in links.index:
-        row = params.loc[name]
-        if row["source"] == "missing":
-            continue
-        if _unsized(n, name) is not None:
+    for name, row, left_out in _links_with_outage_data(n):
+        if left_out is not None:
             continue
         if basis_refusal(row) is not None:
             refused.append(basis_refused_entry(name, row))
@@ -656,72 +726,11 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
         })
     if len(out) > MAX_CLASS_B_LINKS:
         raise SweepBudgetError(
-            f"{len(out)} links have outage data, and this ranking takes at most "
-            f"{MAX_CLASS_B_LINKS}. Clear the outage data of minor links"
+            f"{len(out)} occurrence-bearing links exceed the class-B budget "
+            f"of {MAX_CLASS_B_LINKS} — clear outage data on minor links or "
+            "run per region"
         )
     return out, refused
-
-
-#: Why a Link with outage data has no contingency of its own (``class_b_unsized``).
-SIZE_NOT_KNOWN = "size_not_known"
-NOT_BUILT = "not_built"
-NO_CAPACITY = "no_capacity"
-_UNSIZED_WORDS = {
-    SIZE_NOT_KNOWN: "the size is not known yet",
-    NOT_BUILT: "the last solve did not build it",
-    NO_CAPACITY: "the capacity is 0 MW",
-}
-
-
-def _unsized(n, name) -> str | None:
-    """Why Link ``name`` has no size to take out, or None. A Link the solve sizes is "not built" only once the network
-    holds a solve (E4-17). It reads any dispatch, as a saved network drops the columns that are 0 throughout."""
-    from services.adequacy.copt import _is_extendable, solved_capacity
-    from services.adequacy.process_loss import BUILT
-    from services.dispatch_status import network_has_dispatch
-
-    row = n.links.loc[name]
-    if not _is_extendable(row):
-        return None if solved_capacity(row) > 0 else NO_CAPACITY
-    if solved_capacity(row) > BUILT:
-        return None
-    return NOT_BUILT if network_has_dispatch(n) else SIZE_NOT_KNOWN
-
-
-def class_b_unsized(n) -> list[dict]:
-    """The Links with outage data that no class-B row covers because they have no size: ``{name, code, reason}``. A
-    Link that also has a refused basis is here, as the scan looks at the size first."""
-    from services.adequacy.occurrence import resolve_outage_params
-
-    if getattr(n, "links", None) is None or n.links.empty:
-        return []
-    params = resolve_outage_params(n, "links")
-    out = []
-    for name in n.links.index:
-        row = params.loc[name]
-        if row["source"] == "missing":
-            continue
-        code = _unsized(n, name)
-        if code is not None:
-            out.append({"name": str(name), "code": code, "reason": _UNSIZED_WORDS[code]})
-    return out
-
-
-def unsized_text(entries) -> str:
-    """The Links of ``class_b_unsized``, a sentence for each reason (the tab's ``unsizedLines``)."""
-    from services.adequacy.demand import off_words
-
-    out = []
-    for code, reason in _UNSIZED_WORDS.items():
-        names = [e["name"] for e in entries if e["code"] == code]
-        if not names:
-            continue
-        if len(names) > 1:
-            reason = reason.replace("build it", "build them")
-        lead = "Not tested" if code == SIZE_NOT_KNOWN else "Nothing to test"
-        then = ". Solve the plan, then run this again" if code == SIZE_NOT_KNOWN else ""
-        out.append(f"{lead}, because {reason}: {off_words(names)}{then}")
-    return ". ".join(out)
 
 
 def _process_losses(network, contingencies, stop_event=None) -> dict[str, dict]:
@@ -729,6 +738,7 @@ def _process_losses(network, contingencies, stop_event=None) -> dict[str, dict]:
     a feed-forward on the dispatch ``network`` holds, so the base one: the units the outage cuts off, priced at the
     lost-production value), only on a network with process units."""
     from services.adequacy.process_loss import expected_outage_loss
+    from services.solver.minimum_times import MinimumTime
     from services.solver.process_uc import process_mask
 
     links = getattr(network, "links", None)
@@ -739,8 +749,11 @@ def _process_losses(network, contingencies, stop_event=None) -> dict[str, dict]:
         if stop_event is not None and stop_event.is_set():
             break
         meta = c["meta"]
-        out[c["id"]] = {"status": "ok", **expected_outage_loss(
-            network, meta["name"], meta["mttr_hours"], meta["q"])}
+        try:
+            out[c["id"]] = {"status": "ok", **expected_outage_loss(
+                network, meta["name"], meta["mttr_hours"], meta["q"])}
+        except MinimumTime as exc:
+            out[c["id"]] = {"status": "not_established", "reason": str(exc)}
     return out
 
 
@@ -765,8 +778,9 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
     # LG-13c: the Links refused by basis ride out on the second return, the
     # key only when there is one (GK A (38): master's bytes otherwise).
     named = {"basis_refused": refused} if refused else {}
-    if unsized := class_b_unsized(network):
-        named["unsized"] = unsized
+    # Read before the sweep's own solves, like the scan.
+    if left_out := class_b_left_out(network):
+        named["left_out"] = left_out
     if not contingencies:
         # The 2-tuple on EVERY path. This early return kept the bare list when
         # the rest of the function moved to `(rows, restore)`, and the caller

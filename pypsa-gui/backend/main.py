@@ -157,8 +157,9 @@ logger = logging.getLogger(__name__)
 # Prefixes whose non-GET mutations should be captured in the undo stack.
 _UNDO_PREFIXES = ("/api/network/", "/api/io/")
 # Exact paths that must never trigger a snapshot (the undo endpoint itself,
-# and the info probe which is a GET anyway but listed for safety).
-_UNDO_EXCLUDE = {"/api/network/undo", "/api/network/undo/info"}
+# and the info probe which is a GET anyway but listed for safety). Taking an
+# integrated design over makes its own step, which it cannot do without.
+_UNDO_EXCLUDE = {"/api/network/undo", "/api/network/undo/info", "/api/network/integrated-design/take"}
 
 
 def _authentication_required() -> JSONResponse:
@@ -433,6 +434,9 @@ _SOLVER_BLOCKING_EXEMPT_SUFFIXES = ("/activate",)
 #     in words for the user (`routers/integrated_design.py::_no_solve`).
 _SOLVER_BLOCKING_EXEMPT_PATTERNS = (
     re.compile(r"^/api/projects/[^/]+/studies(/|$)"),
+    # The start and the stop of an integrated design, which works on a private copy (DESIGN-QUEUE-1). The start says
+    # itself when the open project is being changed.
+    re.compile(r"^/api/projects/[^/]+/integrated-design/run(/abort)?$"),
     re.compile(r"^/api/projects/[^/]+/integrated-design/goal/check$"),
 )
 
@@ -788,7 +792,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="PyPSA Studio API",
+    title="GridSpine API",
     version=APP_VERSION,
     lifespan=lifespan,
     # Runs before every endpoint on every router: binds the caller's session to
@@ -798,7 +802,7 @@ app = FastAPI(
     # Last, a JSON body with an invalid character (services/request_text.py).
     dependencies=[
         Depends(bind_active_project),
-        Depends(project_write_gate.require_project_write),
+        Depends(project_write_gate.check_project_write),
         Depends(request_text.refuse_invalid_characters),
     ],
 )
@@ -1013,7 +1017,7 @@ async def undo_snapshot_middleware(request: Request, call_next):
                 # the realistic cause is a second copy holding the SQLite file.
                 detail = (
                     "Local database unavailable. Close any other running copy "
-                    "of PyPSA Studio and try again."
+                    "of GridSpine and try again."
                 )
             else:
                 detail = (
@@ -1087,7 +1091,7 @@ async def undo_snapshot_middleware(request: Request, call_next):
             content={
                 "code": shutdown_service.SHUTTING_DOWN_CODE,
                 "detail": (
-                    "PyPSA Studio is shutting down and is no longer accepting "
+                    "GridSpine is shutting down and is no longer accepting "
                     "changes. If you cancelled the quit, this clears itself."
                 ),
             },
@@ -1518,6 +1522,8 @@ app.include_router(vintage.router, prefix="/api/network", tags=["vintage"])
 # AS-09 spectrum input: the tier-split write sits under /api/network (lock gate, auto-undo); the trace
 # analysis changes nothing and sits outside it.
 app.include_router(spectrum.router, prefix="/api/network", tags=["spectrum"])
+# "Use this design" (issue 45) edits the network, so it is behind every gate of this prefix; it makes its own undo step.
+app.include_router(integrated_design.network_router, prefix="/api/network", tags=["integrated-design"])
 app.include_router(spectrum.analysis_router, prefix="/api/spectrum", tags=["spectrum"])
 app.include_router(changelog.router, prefix="/api/changelog", tags=["changelog"])
 app.include_router(simulation.router, prefix="/api/simulation", tags=["simulation"])

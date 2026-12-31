@@ -63,6 +63,7 @@ from models.process_unit import CRITICALITY_TIERS
 from services.adequacy.demand import loads_in_service
 from services.adequacy.metrics import HOURS_PER_YEAR
 from services import process_products as PP
+from services.solver import minimum_times
 from services.solver.process_uc import process_mask
 
 #: The flags this module raises (module docstring).
@@ -248,7 +249,7 @@ def _restarts(n, units) -> tuple[dict[str, int], list[str]]:
         if tier is None:
             flags.append(f"{TIER_UNSET}:{u}")
         if tier in ("process_critical", None):
-            out[u] = int(n.links.at[u, "min_down_time"] or 0)
+            out[u] = minimum_times.snapshots(n.links, u, "min_down_time")
         elif tier == "process_flexible":
             out[u] = 0
     return out, flags

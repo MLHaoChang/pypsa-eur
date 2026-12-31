@@ -148,7 +148,7 @@ def test_the_upper_end_never_exceeds_the_hours_there_are():
     assert out["lole_ci"] == pytest.approx([0.0, 8760.0])
 
 
-def test_each_period_adds_on_its_own_weights_and_the_total_is_their_sum():
+def test_each_period_adds_on_its_own_weights_and_the_total_on_the_mcs_own():
     p = _sampled(u=0.01, load=np.ones(8760))
     w = np.concatenate([np.full(4380, 1.0), np.full(4380, 3.0)])
     by = {
@@ -166,7 +166,8 @@ def test_each_period_adds_on_its_own_weights_and_the_total_is_their_sum():
     assert out["by_period"]["a"]["lole_ci"] == pytest.approx([0.0, 43.8])
     assert out["by_period"]["a"]["x"] == 1
     assert out["by_period"]["b"]["lole_ci"] == pytest.approx([0.0, 132.4])
-    assert out["lole_ci"] == pytest.approx([0.0, 43.8 + 132.4])
+    # 1.5 h is the MC's own upper end of the horizon, not the stages' 0 + 1.
+    assert out["lole_ci"] == pytest.approx([0.0, 1.5 + 43.8 + 131.4])
 
 
 def test_whole_number_period_labels_carry_the_bound_too():
@@ -187,7 +188,7 @@ def test_whole_number_period_labels_carry_the_bound_too():
     assert set(out["by_period"]) == {2030, 2040}
     assert out["by_period"][2030]["lole_ci"] == pytest.approx([0.0, 43.8])
     assert out["by_period"][2040]["lole_ci"] == pytest.approx([0.0, 44.8])
-    assert out["lole_ci"] == pytest.approx([0.0, 43.8 + 44.8])
+    assert out["lole_ci"] == pytest.approx([0.0, 1.5 + 87.6])
 
 
 def test_the_note_says_no_outage_was_drawn_only_then():

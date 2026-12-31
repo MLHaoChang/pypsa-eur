@@ -179,6 +179,12 @@ def unknown_bus_carriers(n) -> dict[str, list[str]]:
 _BEFORE = frozenset({"", "ac", "electricity", "electric", "electrical", "el"})
 
 
+def power_buses(n) -> set[str]:
+    """The buses that may carry electricity: all but those known to carry something else, so that a carrier the app
+    doesn't know hides no loss and no fuel."""
+    return electric_buses(n).union(*unknown_bus_carriers(n).values())
+
+
 def reads_differently(n) -> bool:
     """Whether a result from before E1-46 may have left out a bus or a load that counts today, or the
     other way round."""

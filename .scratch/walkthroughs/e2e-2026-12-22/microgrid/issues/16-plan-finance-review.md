@@ -1,6 +1,6 @@
 # Plan for the finance review: E5-07 and issue 16
 
-Status: ready-for-human
+Status: done (#3138, #3180); merged 2026-12-29, checked against master 2026-12-30
 Waits for: the finance reviewer's ruling on questions A to E, before any code
 
 Two changes in `pypsa-gui/backend/services/finance/tax_layers.py`, in this order.

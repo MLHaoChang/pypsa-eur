@@ -12,7 +12,7 @@ import pytest
 from harness import runner as harness_runner, send_reservation
 from harness.protocol import LLMEvent, LLMRequest, ProviderError
 from harness.providers.fake import FakeProvider
-from services import run_envelope
+from services import llm_config, run_envelope
 from tests.test_assistant_tasks_study_brief import (  # noqa: F401
     baseline, dispatch, edit, helpers_state, session, wait_until,
 )
@@ -700,3 +700,34 @@ def test_a_zero_cap_refuses_even_a_zero_hold_with_no_spend(run):
     with pytest.raises(send_reservation.SendRefused) as refused:
         send_reservation._check_run(task, task["run"], "eur", 0, 0, None)
     assert refused.value.reason == "budget"
+
+
+@pytest.mark.parametrize("scope, current", [("run", "money_eur"), ("research", "money_eur"),
+                                            ("research", "output_tokens")])
+def test_a_typed_price_sets_the_hold_and_the_charge(run, mode, monkeypatch, scope, current):
+    """The server's table has no price for this model; the run's profile does."""
+    mode(current)
+    grant(monkeypatch)
+    set_limit(run, cost_eur=20.0)
+    own = llm_config.LLMProfile(id="own", label="Own", preset="custom", wire="openai", model="own-model",
+                                base_url="http://own.invalid/v1", tools=True, vision=False, auth="none",
+                                fallback_model=None, max_output_tokens=None,
+                                input_price_eur=4, output_price_eur=8)
+    monkeypatch.setattr(llm_config, "resolve_profile", lambda profile_id=None: own)
+    req = request(model="own-model")
+    hold = (send_reservation.input_bound(req) * 1.25 * 4 + 1000 * 8) / 1e6  # a cache write costs most
+    charge = (1000 * 4 + 500 * 8) / 1e6
+    held = []
+
+    class Provider(FakeProvider):
+        def stream(self, sent):
+            held.append(ledger(run)["reservations"][0])
+            yield from super().stream(sent)
+
+    provider = send_reservation.ReservingProvider(
+        Provider([{"usage": {"input_tokens": 1000, "output_tokens": 500}}]), run, boot="boot-a", scope=scope)
+    drain(provider, req)
+    euros = "amount" if current == "money_eur" else "eur"
+    assert held[0][euros] == pytest.approx(hold, abs=1e-6)
+    final = ledger(run)["final_charges"][0]
+    assert final[euros] == pytest.approx(charge) and "flags" not in final

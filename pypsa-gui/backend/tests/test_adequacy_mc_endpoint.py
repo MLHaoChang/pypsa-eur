@@ -27,6 +27,8 @@ import pytest
 
 from services.adequacy import study_rules
 from services.adequacy.elcc import MAX_ELCC_ASSETS
+from services.adequacy.enough_draws import MAX_LOOP_DRAWS
+from services.adequacy.lole_verdict import MIN_LOOK
 from services.adequacy.mc import MAX_DRAWS, MC_WARNING_V1
 
 # Small enough that a full ELCC bisection is a couple of seconds, large enough
@@ -299,11 +301,12 @@ def test_post_runs_in_a_worker_and_serves_the_sibling_payload(
     assert isinstance(m["eue_ci"], list) and len(m["eue_ci"]) == 2
     assert m["lole_ci"][0] <= m["lole_hours"] <= m["lole_ci"][1]
     assert m["eue_ci"][0] <= m["eue_mwh"] <= m["eue_ci"][1]
-    assert m["n_samples"] == DRAWS
+    # No goal: by the first look, of at least 500 draws, the error is within COV.
+    assert m["n_samples"] == MIN_LOOK
     assert m["converged"] is True
     assert m["time_basis"] == "hours_per_horizon"
     assert m["horizon_years"] == pytest.approx(24.0 / 8760.0)
-    assert m["resolution_floor_h"] == pytest.approx(1.0 / DRAWS)
+    assert m["resolution_floor_h"] == pytest.approx(1.0 / MIN_LOOK)
     assert set(m["by_period"]) == {"ALL"}
     # 2 × 60 MW at q=0.1 against 100 MW: P(short) = 1 − 0.81 per hour, so the
     # 24 h horizon LOLE is ~4.6 h. A wide band — the point is that it is
@@ -513,9 +516,9 @@ def test_elcc_row_carries_exactly_the_nine_contract_keys(client, install_network
     # A last-in credit lives inside the bracket [0, nameplate] by construction.
     assert 0.0 <= row["elcc_mw"] <= 60.0
     assert row["elcc_share"] == pytest.approx(row["elcc_mw"] / 60.0)
-    assert row["baseline_lole_h"] == pytest.approx(
-        body["result"]["metrics"]["lole_hours"]
-    )
+    # Its own simulation, of the draws the request named (E4-32).
+    assert body["result"]["elcc_draws"] == DRAWS
+    assert row["baseline_lole_h"] == pytest.approx(4.56, rel=0.5)  # 0.19 x 24 h
     assert len(row["baseline_lole_ci"]) == 2
 
 
@@ -726,7 +729,7 @@ def test_mc_result_carries_the_goal_verdict_and_its_draw_budget(
     assert goal["verdict"] == "pass"
     assert body["result"]["draws"] == {
         "first_batch": DRAWS,
-        "max": MAX_DRAWS,
+        "max": MAX_LOOP_DRAWS,
         "cov_target": COV,
     }
     assert body["goal_sources"]["target_lole_h"] == "stored"
@@ -911,7 +914,7 @@ def test_a_pass_of_the_check_that_rests_on_a_battery_without_data_is_held(
     missing = result["no_failure_data"]
     assert missing["names"] == ["batt"] and missing["holds"] is True
     assert missing["text"].startswith(
-        "Not decided. The goal is reached if “batt” never fails"
+        "Reliability goal not decided. The goal is reached if “batt” never fails"
     )
 
 
@@ -968,9 +971,9 @@ def test_a_fleet_at_other_ends():
     from services.adequacy.assumed_ranges import End
     from services.adequacy.link_supply import sampled_fleet
 
-    fleet = sampled_fleet(_ranged("g1", "g2"))
+    n = _ranged("g1", "g2")
     ends = {("generators", "g1"): End(1.0, 10.0), ("generators", "g2"): None}
-    at = {u.name: u for u in RC.fleet_at(fleet, ends).units}
+    at = {u.name: u for u in sampled_fleet(RC.network_at(n, ends)).units}
     assert (at["g1"].q, at["g1"].mttr_hours) == (10 / 8760, 10.0)
     assert at["g2"].q == 0.0 and at["g2"].mttr_hours > 0.0
 
@@ -993,7 +996,7 @@ def test_the_other_ends_keep_the_projects_common_cause_groups(tmp_path):
 
     end = End(1.0, 10.0)
     keys = [("generators", "g1"), ("generators", "g2")]
-    case = steps(RC.fleet_at(fleet, dict.fromkeys(keys, end)))
+    case = steps(sampled_fleet(RC.network_at(n, dict.fromkeys(keys, end))))
     assert case.units[0].q < end.out
     assert case.common_cause[0].q < as_run.common_cause[0].q
 
@@ -1019,9 +1022,10 @@ def _undrawn_connection() -> pypsa.Network:
 
 
 def test_an_outage_no_draw_holds_keeps_the_check_from_saying_reached(
-    client, install_network
+    client, install_network, monkeypatch
 ):
     """Through the endpoint, so that a merge that drops the rule there is seen (second pass (18))."""
+    monkeypatch.setattr("services.adequacy.enough_draws.MAX_LOOP_DRAWS", MIN_LOOK)
     install_network(_undrawn_connection())
     _set_goal(target_lole_h=0.005 * 8760 / 168)  # 0.005 h in the week
     r = client.post(
@@ -1039,33 +1043,47 @@ def test_an_outage_no_draw_holds_keeps_the_check_from_saying_reached(
 def test_every_case_of_the_check_is_simulated_as_the_first_one(
     client, install_network, monkeypatch
 ):
-    """The same draws, the project's groups and windows, and the rare-outage rule, at both ends."""
-    from services.adequacy import mc, rare_outages
+    """The same draws, the project's groups and windows, and the one rule for a goal, at both ends."""
+    from services.adequacy import enough_draws, mc
     from services.adequacy import mc_loop_runner as M
 
     ran, judged, stepped = [], [], []
-    simulate, rule, steps_of = mc.mc_adequacy, rare_outages.against_goal, M._ram_steps
+    simulate, rule, steps_of = mc.mc_adequacy, enough_draws.draw_plan, M._ram_steps
 
     def spy_run(fleet, **kw):
-        ran.append((fleet, kw["seed"], kw["draws"]))
+        ran.append((fleet, kw["seed"].entropy, kw["draws"]))
         return simulate(fleet, **kw)
 
-    def spy_rule(metrics, fleet, target, **kw):
-        judged.append((fleet, kw["seed"]))
-        return rule(metrics, fleet, target, **kw)
+    def spy_rule(run, fleet=None, target=None, **kw):
+        if "either" not in kw:  # the rule's own call for one of the two battery results
+            return rule(run, **kw)
+        judged.append(
+            (
+                fleet,
+                target,
+                {k: kw[k] for k in ("seed", "first", "every_stage", "either")},
+            )
+        )
+        return rule(run, fleet, target, **kw)
 
     def spy_steps(n, project_dir):
         steps = steps_of(n, project_dir)
         return lambda fleet: stepped.append(steps(fleet)) or stepped[-1]
 
     monkeypatch.setattr(mc, "mc_adequacy", spy_run)
-    monkeypatch.setattr(rare_outages, "against_goal", spy_rule)
+    monkeypatch.setattr(enough_draws, "draw_plan", spy_rule)
     monkeypatch.setattr(M, "_ram_steps", spy_steps)
     result = _check(client, install_network, _ranged("g1"))
     assert result["assumed_ranges"]["cause"] is None
-    assert len(ran) == 2 and {(seed, draws) for _f, seed, draws in ran} == {(5, 200)}
-    assert [f for f, _s in judged] == [f for f, _s, _d in ran]
-    assert {s for _f, s in judged} == {5}
+    assert len(ran) == 2 and {(seed, draws) for _f, seed, draws in ran} == {(5, 500)}
+    assert [f for f, _t, _kw in judged] == [f for f, _s, _d in ran]
+    assert judged[0][1:] == judged[1][1:]
+    assert judged[0][2] == {
+        "seed": 5,
+        "first": 200,
+        "every_stage": True,
+        "either": True,
+    }
     assert stepped == [ran[1][0]]
 
 
@@ -1079,9 +1097,8 @@ def test_the_other_ends_keep_the_projects_maintenance_windows(tmp_path, monkeypa
     window = {"component": "g1", "start_h": 0, "end_h": 2}
     ram_inputs.save_windows(tmp_path, 0, [window], lambda w: None)
     n = _ranged("g1")
-    fleet = sampled_fleet(n)
     ends = {("generators", "g1"): End(1.0, 10.0)}
-    case = M._ram_steps(n, str(tmp_path))(RC.fleet_at(fleet, ends))
+    case = M._ram_steps(n, str(tmp_path))(sampled_fleet(RC.network_at(n, ends)))
     ((unit, out),) = case.planned_out
     assert case.units[unit].name == "g1" and out[:2].all() and not out[2:].any()
 
@@ -1115,7 +1132,9 @@ def test_every_case_with_an_unknown_connection_is_simulated_with_both_battery_re
 
     def spy(fleet, **kw):
         out = simulate(fleet, **kw)
-        beside.append((kw.get("beside"), out["batteries"].get("matters")))
+        # The second result is drawn by itself, with the batteries counted the other way.
+        if "battery_help" not in kw:
+            beside.append((kw.get("beside"), out["batteries"].get("matters")))
         return out
 
     monkeypatch.setattr(mc, "mc_adequacy", spy)
@@ -1129,6 +1148,42 @@ def test_every_case_with_an_unknown_connection_is_simulated_with_both_battery_re
     assert len(beside) > 1 and all(told for told, _matters in beside)
     assert any(matters for _told, matters in beside)
     assert "stopped" not in str(result["goal"]["settle_reason"])
+
+
+@pytest.mark.parametrize(
+    "target, said",
+    [
+        (8.76, "Reliability goal not decided: the run was stopped before every case"),
+        (None, None),
+    ],
+)
+def test_a_stop_between_the_two_cases_keeps_the_one_that_was_ready(
+    client, install_network, monkeypatch, target, said
+):
+    """Before, the whole result was lost, the finished case with it."""
+    from services.adequacy import enough_draws
+    from services.adequacy.mc import BatchStopped
+
+    rule, cases = enough_draws.draw_plan, []
+
+    def one_case(run, fleet=None, target=None, **kw):
+        if "either" in kw:
+            cases.append(fleet)
+            if len(cases) == 2:
+                raise BatchStopped
+        return rule(run, fleet, target, **kw) if fleet is not None else rule(run, **kw)
+
+    monkeypatch.setattr(enough_draws, "draw_plan", one_case)
+    result = _check(client, install_network, _ranged("g1"), target)
+    assert result["metrics"]["lole_hours"] is not None and len(cases) == 2
+    if said is None:
+        assert result["goal"] is None and result["metrics"]["stopped"] is True
+    else:
+        assert (
+            result["goal"]["verdict"] == "not_confident"
+            and result["goal"]["stopped"] is True
+        )
+        assert result["goal"]["undecided"].startswith(said)
 
 
 def test_a_site_whose_hours_cannot_be_told_reads_not_decided(client, install_network):
@@ -1145,5 +1200,5 @@ def test_a_site_whose_hours_cannot_be_told_reads_not_decided(client, install_net
     body = _poll(client)
     assert (body["status"], body["result"], body["error"]) == ("done", None, None)
     assert body["not_decided"].startswith(
-        "Not decided: this site has more than one battery, and at least one (“bess”)"
+        "Reliability goal not decided: this site has more than one battery, and at least one (“bess”)"
     )

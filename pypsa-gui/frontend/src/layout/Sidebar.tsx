@@ -11,6 +11,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
 import { networkApi } from '../api/network'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { SaveNameModal } from '../components/SaveNameModal'
+import { NOT_SAVED_FOR_RESULTS, StoredResultsDialog, storedResultsQuestion, type StoredResultsQuestion } from '../components/StoredResultsDialog'
 import { ioApi } from '../api/io'
 import { workbookApi } from '../api/workbook'
 import {
@@ -25,7 +27,7 @@ import { formatApiDetail } from '../api/client'
 import toast from 'react-hot-toast'
 import { toastBusyStudy } from '../utils/studySwitchToast'
 import {
-  invalidateNetworkQueries, saveProjectQuietly,
+  invalidateNetworkQueries, saveBeforeLeaving,
   resetBackendNetwork, slugify as slugifyName, downloadProjectBundle,
   formatRelativeTime, abortRunningSim, switchToProject,
 } from '../utils/projectActions'
@@ -46,6 +48,7 @@ import { useOpenProjectKind, useOpenProjectKindPending } from '../hooks/useOpenP
 import { STUDY_KIND } from '../utils/projectActions'
 import { flushPendingMapLayoutToServer } from '../pages/mapLayoutStore'
 import { BrowserNotifyPref } from '../components/runStatus/NotifyOptIn'
+import { BrandMark } from '../components/BrandMark'
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const SIDEBAR_EXPANDED_W = 240
@@ -180,61 +183,13 @@ function OpenProjectModal({
   )
 }
 
-// ── Save name prompt modal ─────────────────────────────────────────────────────
-function SaveNameModal({
-  initial, onSave, onClose,
-}: {
-  initial: string; onSave: (name: string) => void; onClose: () => void
-}) {
-  const [name, setName] = useState(initial)
-  const inputRef = useRef<HTMLInputElement>(null)
-  useEffect(() => { inputRef.current?.focus(); inputRef.current?.select() }, [])
-  const commit = () => { const n = name.trim(); if (n) onSave(n) }
-  return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center"
-      style={{ background: 'var(--scrim)' }}
-      onClick={e => { if (e.target === e.currentTarget) onClose() }}
-    >
-      <div className="bg-bg rounded-xl shadow-2xl w-80 overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <span className="text-sm font-semibold text-text">Save project</span>
-          <button onClick={onClose} aria-label="Close" className="p-1 text-muted hover:text-text"><X size={15} /></button>
-        </div>
-        <div className="p-4 space-y-3">
-          <label className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-text">Project name</span>
-            <input
-              ref={inputRef}
-              type="text"
-              value={name}
-              onChange={e => setName(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') onClose() }}
-              className="px-2.5 py-1.5 text-xs border border-border rounded focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/20"
-              placeholder="my_project"
-            />
-            <span className="text-[10px] text-muted">Saved to the backend projects folder</span>
-          </label>
-          <div className="flex gap-2 justify-end">
-            <button onClick={onClose} className="px-3 py-1.5 border border-border rounded text-xs text-muted hover:text-text transition-colors">Cancel</button>
-            <button
-              onClick={commit}
-              disabled={!name.trim()}
-              className="px-4 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 disabled:opacity-40 transition-colors"
-            >Save</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 // ── Project card and its actions (expanded footer, guided section, flyout) ─────
 // Header card for the open project. Shows the active project's name + dirty
 // dot + last-saved timestamp + autosave indicator. Falls back to an
 // empty-state hint when no project is loaded. With `menu`, the name row also
 // carries the button that opens the project's actions (the Expert footer).
 function ProjectHeaderCard({
-  currentProject, lastSavedIso, dirty, autosaveEnabled, onToggleAutosave,
+  currentProject, lastSavedIso, dirty: edited, autosaveEnabled, onToggleAutosave,
   menu, unsavedNetwork, onSaveUnsaved,
 }: {
   currentProject: string | null
@@ -249,6 +204,8 @@ function ProjectHeaderCard({
 }) {
   // Tick once per minute so "Saved Xm ago" updates without polling the
   // backend. 60 s granularity is fine — the label only changes minute-to-minute.
+  const heldForResults = useUIStore(s => s.saveHeldForResults)
+  const dirty = edited || heldForResults
   const [tick, setTick] = useState(0)
   useEffect(() => {
     const id = setInterval(() => setTick(t => t + 1), 60_000)
@@ -289,7 +246,9 @@ function ProjectHeaderCard({
 
   void tick  // referenced to keep the per-minute rerender from being optimised out
   const relative = formatRelativeTime(lastSavedIso)
-  const savedLine = relative
+  const savedLine = heldForResults
+    ? NOT_SAVED_FOR_RESULTS
+    : relative
     ? (dirty ? `Unsaved · last save ${relative}` : `Saved ${relative}`)
     : (dirty ? 'Unsaved changes' : 'Saved')
   // Plain text: the project is renamed in the header field only (UX-flow #11).
@@ -350,7 +309,7 @@ function ProjectHeaderCard({
         </div>
       ) : renameButton}
       <div className="text-[10px] text-muted mt-1 leading-relaxed flex items-center gap-1.5">
-        <span className="truncate min-w-0 flex-1">{savedLine}</span>
+        <span role={heldForResults ? 'status' : undefined} className={`${heldForResults ? '' : 'truncate '}min-w-0 flex-1`}>{savedLine}</span>
         {compact && autosaveToggle}
       </div>
       {!compact && autosaveToggle}
@@ -414,6 +373,7 @@ function ProjectSectionContent({
   // rides along so the prompt can say which case the user is in — "you have
   // unsaved edits" and "we could not find out" are different sentences and
   // only one of them is a claim.
+  const [resultsQuestion, setResultsQuestion] = useState<StoredResultsQuestion | null>(null)
   const [pendingReload, setPendingReload] = useState<{ name: string; depthKnown: boolean } | null>(null)
   // Route back to the projects home (the workspace surface that now owns
   // create / import / duplicate).
@@ -605,6 +565,7 @@ function ProjectSectionContent({
         )
       }
     } catch (e: unknown) {
+      if (storedResultsQuestion(e, name)) useUIStore.getState().noteSaveHeldForResults(name)
       const status = (e as { response?: { status?: number } })?.response?.status
       if (status === 409) {
         const raw = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
@@ -767,6 +728,7 @@ function ProjectSectionContent({
           toast.success(`Opened “${name}”`, { id: tId })
           break
         case 'noop':
+        case 'stayed':
           toast.dismiss(tId)
           break
         case 'abort-failed':
@@ -809,7 +771,7 @@ function ProjectSectionContent({
         toast.error('Could not abort the running simulation. Try again in a moment.')
         return
       }
-      if (currentProject) await saveProjectQuietly(currentProject)
+      if (currentProject && !(await saveBeforeLeaving(currentProject))) return
       // No `targetName` → backend uses the bundle's metadata.json name (or
       // the filename) and registers it as a fresh project. Importing replaces
       // the in-memory network, so the prior auto-save above is essential.
@@ -914,12 +876,19 @@ function ProjectSectionContent({
     </>
   )
 
-  const handleSaveUnsaved = async (name: string) => {
+  const handleSaveUnsaved = async (name: string, replaceResults = false) => {
     setShowSaveUnsaved(false)
     try {
       // rebind: the loaded network becomes this project's, as the wizard's .nc import does.
-      await projectsApi.save(name, false, true, undefined, true)
+      await (replaceResults
+        ? projectsApi.save(name, false, true, undefined, true, false, true)
+        : projectsApi.save(name, false, true, undefined, true))
     } catch (e) {
+      const question = storedResultsQuestion(e, name)
+      if (question) {
+        setResultsQuestion(question)
+        return
+      }
       // Plain words, never the status line: a taken name is the common refusal.
       const status = (e as { response?: { status?: number } })?.response?.status
       toast.error(status === 409
@@ -940,10 +909,16 @@ function ProjectSectionContent({
       {showSaveUnsaved && unsavedNetwork && (
         <SaveNameModal
           initial={slugify(unsavedNetwork)}
-          onSave={handleSaveUnsaved}
+          onSave={name => { void handleSaveUnsaved(name) }}
           onClose={() => setShowSaveUnsaved(false)}
         />
       )}
+      <StoredResultsDialog
+        question={resultsQuestion}
+        onConfirm={name => { setResultsQuestion(null); void handleSaveUnsaved(name, true) }}
+        onCancel={() => setResultsQuestion(null)}
+        onSaveAs={name => { setResultsQuestion(null); void handleSaveUnsaved(name) }}
+      />
       {showCopyModal && (
         <SaveNameModal
           initial={slugify(`${currentProject || pn}_copy`)}
@@ -1311,13 +1286,14 @@ export default function Sidebar() {
       // Auto-save the active project so it isn't lost when the new tab
       // takes over the single backend network slot.
       if (currentProject && currentProject !== name) {
-        await saveProjectQuietly(currentProject)
+        if (!(await saveBeforeLeaving(currentProject))) return null
       }
       await resetBackendNetwork()
       await projectsApi.save(name, overwrite) // force only after the wizard's overwrite warning
       return name
     },
-    onSuccess: (name: string) => {
+    onSuccess: (name: string | null) => {
+      if (name === null) return // the user stayed with the open network
       // G4 (guided-mode spec §3.4): a new project starts Guided unless the
       // user chose a mode explicitly. First, before anything moves.
       useUIStore.getState().noteNewProjectCreated('blank')
@@ -1411,7 +1387,7 @@ export default function Sidebar() {
               className="flex items-center justify-center text-muted hover:text-text transition-colors"
               style={{ width: 32, height: 32 }}
             >
-              <span className="text-[16px] leading-none">⚡</span>
+              <BrandMark size={20} />
             </button>
           </div>
 
@@ -1476,8 +1452,8 @@ export default function Sidebar() {
         <div className="flex items-center justify-between shrink-0 border-b border-border"
           style={{ height: 44, paddingLeft: 14, paddingRight: 6 }}>
           <div className="flex items-center gap-2">
-            <span className="text-[18px] leading-none">⚡</span>
-            <span className="text-text font-bold text-[13px] tracking-tight">PyPSA Studio</span>
+            <BrandMark size={20} />
+            <span className="text-text font-bold text-[13px] tracking-tight">GridSpine</span>
           </div>
           <button aria-label="Collapse to icon strip"
             onClick={() => setSidebarMode('icon')}

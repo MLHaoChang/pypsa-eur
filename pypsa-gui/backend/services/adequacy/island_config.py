@@ -27,6 +27,7 @@ try:
         CONVERTER_KINDS,
         GFM_CONTROLS,
         ISLAND_HOURLY_CSV,
+        ISLAND_RESERVE_JSON,
         ISLAND_UNIT_HOURLY_COLUMNS,
         ISLAND_UNIT_HOURLY_CSV,
         PRESETS,
@@ -63,16 +64,17 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CONTROLS, CONVERTER_KINDS, CONTROL_FIELDS, CONVERTER_OPTIONAL, PF_CHOICE = (), (), {}, (), ()
 
     def _needs_gridspine(*args, **kwargs):
-        raise ContractError(f"the control presets need gridspine ({GRIDSPINE_IMPORT_ERROR})")
+        raise ContractError(f"the control presets need the grid study engine ({GRIDSPINE_IMPORT_ERROR})")
 
     has_grid_former = offered_services = preset_applies = preset_block = select_preset = _needs_gridspine
     # The I3a hourly tables (plan I3a): without gridspine there are none to write.
     ISLAND_UNIT_HOURLY_CSV = "island_unit_hourly.csv"
     ISLAND_HOURLY_CSV = "island_hourly.csv"
+    ISLAND_RESERVE_JSON = "island_reserve.json"
     ISLAND_UNIT_HOURLY_COLUMNS = ()
 
     def validate_island_unit_hourly(df):
-        raise ContractError(f"the island tables need gridspine ({GRIDSPINE_IMPORT_ERROR})")
+        raise ContractError(f"the island tables need the grid study engine ({GRIDSPINE_IMPORT_ERROR})")
 
     validate_island_hourly = validate_island_unit_hourly
 
@@ -90,7 +92,7 @@ def validate(raw: dict) -> dict:
     """The sidecar's content, validated by gridspine."""
     if not GRIDSPINE_AVAILABLE:
         raise ContractError(
-            f"the island data needs gridspine, which this build does not carry ({GRIDSPINE_IMPORT_ERROR})")
+            f"the island data needs the grid study engine, which this build does not carry ({GRIDSPINE_IMPORT_ERROR})")
     return validate_island_config(raw)
 
 
@@ -105,6 +107,8 @@ def load_island_config(path: str | pathlib.Path) -> dict | None:
         raw = json.loads(path.read_text())
     except json.JSONDecodeError as exc:
         raise ContractError(f"{path.name} is not valid JSON: {exc}") from exc
+    except (ValueError, RecursionError) as exc:      # other bytes than text, too many digits, nested too deep
+        raise ContractError(f"{path.name} cannot be read ({type(exc).__name__})") from exc
     return validate(raw)
 
 

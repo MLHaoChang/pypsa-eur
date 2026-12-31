@@ -1,6 +1,6 @@
 # H2 and ammonia walk 18: island ride through false pass
 
-Status: needs-triage
+Status: needs-triage; partly done (#3078), checked 2026-12-30; left: An island study made before a network edit still reads as a pass (with a note to re-run), and a reactive-power shortfall with a zero-sized unit reads 'unknown'.
 Severity: major
 Evidence: reproduced in-process by a code-review subagent; not seen live
 

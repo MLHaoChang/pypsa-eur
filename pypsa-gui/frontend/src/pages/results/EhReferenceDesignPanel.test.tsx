@@ -208,6 +208,8 @@ describe('frontier / fmea CSV rows', () => {
     // Merge 2026-09-28: the CSVs carry master's decision-3 columns (shed h,
     // binding, period basis, excl. shed) and the FMEA class / component, now
     // that class-A rows sit beside the Class-B ranking.
+    expect(frontierCsvRows([{ target_permyriad: 5, status: 'cost_not_established', cost_reason: 'why' }])[0][2])
+      .toBe('Not established: why')
     expect(frontierCsvRows(rep as never)).toEqual([
       [10, 'ok', 1500, 2, '', '', '', 'yes'],
       [5, 'infeasible', '', '', '', '', '', 'yes'],
@@ -352,7 +354,7 @@ describe('EhReferenceDesignPanel', () => {
     // The goal, read-only, with "›" links to its editors (W3b-R).
     await waitFor(() => expect(screen.getByTestId('eh-goal-values').textContent)
       .toBe('grid connection: strong Assumed · allowed shortfall not set · '
-        + 'ENS target off · MC draws 500 Assumed'))
+        + 'ENS target off · first look at 500 draws Assumed'))
     expect(screen.getByTestId('eh-archetype').textContent).toMatch(/^Strong grid: /)
     expect(screen.queryByRole('combobox', { name: /archetype/i })).toBeNull()
     expect(screen.getByTestId('eh-goal-change').textContent).toBe('Change in Scenarios & optimisation ›')
@@ -486,12 +488,21 @@ describe('EhReferenceDesignPanel', () => {
     expect(screen.queryByTestId('eh-pack-stages-assumed')).toBeNull()
   })
 
+  it('says how many links the study may sweep once the plan is sized', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(
+      { ...READINESS, class_b: { ...READINESS.class_b, k: 1, unsized: 20 } } as never)
+    getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['weak_flexible', 'stored'] }))
+    await openPanel()
+    expect((await screen.findByTestId('eh-readiness-solves')).textContent)
+      .toMatch(/Class-B Links 1, up to 21 once the plan is sized$/)
+  })
+
   it('shows readiness for the stored site type before Run', async () => {
     getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['weak_flexible', 'stored'] }))
     await openPanel()
     const box = await screen.findByTestId('eh-readiness')
     expect(box.textContent).toMatch(/import/)
-    expect(screen.getByTestId('eh-readiness-solves').textContent).toMatch(/14 \/ 30/)
+    expect(screen.getByTestId('eh-readiness-solves').textContent).toMatch(/14 \/ 30.*Class-B Links 5$/)
     expect(screen.getByTestId('eh-readiness-boundary').textContent).toMatch(/eh_role/)
     expect(screen.getByTestId('eh-readiness-skipped').textContent)
       .toMatch(/fmea_top — skipped \(budget\): needs 21 solves/)
@@ -572,6 +583,22 @@ describe('EhReferenceDesignPanel', () => {
     await waitFor(() => expect(resultsApi.abortEhStudy).toHaveBeenCalledTimes(1))
   })
 
+  it('says in words that a target solved without a cost, and why', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid',
+      report: { ...REPORT, sections: { frontier: { status: 'ok', payload: { points: [
+        { target_permyriad: 5, status: 'cost_not_established', cost_reason: 'the solve did not return a usable cost',
+          point: { achieved_ens_mwh: 7.25, achieved_shed_hours: 3.5, total_system_cost_eur: null } }] } } } },
+    } as never)
+    await openPanel()
+    const row = await screen.findByTestId('eh-frontier-row-0')
+    expect(row.textContent).toContain('cost not established')
+    expect(row.textContent).toContain('3.5')
+    expect(screen.queryByText(/cost_not_established/)).toBeNull()
+    expect(screen.getByTestId('eh-frontier-cost-reason').textContent)
+      .toBe('Cost not established: the solve did not return a usable cost.')
+  })
+
   it('names the battery wear inside the study cost, and nothing when there is none', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
       status: 'done', study: 'eh_study', archetype: 'strong_grid', report: { ...REPORT, battery_wear_eur: 107_455 },
@@ -635,7 +662,7 @@ describe('EhReferenceDesignPanel', () => {
     expect(screen.getByTestId('eh-report-solves').textContent).toMatch(/1 \/ 30/)
   })
 
-  it('shows MC LOLE per year with its CI and the certification verdict', async () => {
+  it('shows MC LOLE per year with its CI and the reliability verdict', async () => {
     const certReport = {
       ...REPORT,
       mc_lole_h: 12.5,
@@ -662,7 +689,7 @@ describe('EhReferenceDesignPanel', () => {
     expect(lole.textContent).toMatch(/10\.00.15\.00/)
     const verdict = screen.getByTestId('eh-certification-verdict')
     expect(verdict.getAttribute('data-verdict')).toBe('fail')
-    expect(verdict.textContent).toMatch(/not certified/i)
+    expect(verdict.textContent).toMatch(/reliability goal not reached/i)
     expect(verdict.textContent).toMatch(/3 h\/yr/)
     expect(screen.getByTestId('eh-section-certification').getAttribute('data-status'))
       .toBe('ok')
@@ -1071,6 +1098,17 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
     }],
   }
 
+  it('shows beside the selected option and the levers that only some plans keep the reserves', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    vi.mocked(resultsApi.getEhRedundancy).mockResolvedValue({ ...RED, reserves_note: 'Note one.' } as never)
+    vi.mocked(resultsApi.getEhLevers).mockResolvedValue({ ...LEV, reserves_note: 'Note two.' } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-redundancy-reserves')).textContent).toBe('Note one.')
+    expect(screen.getByTestId('eh-levers-reserves').textContent).toBe('Note two.')
+  })
+
   it('renders redundancy / levers / DtC tables when GETs return data', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
       status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
@@ -1167,7 +1205,7 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
     } as never)
     await openPanel()
     const chip = await screen.findByTestId('eh-dtc-attribution')
-    expect(chip.textContent).toBe('per_load · critical VOLL +5% priority')
+    expect(chip.textContent).toBe('counted load by load · critical VOLL +5% priority')
     expect(screen.queryByTestId('eh-dtc-priority-caveat')).toBeNull()
     expect(screen.getByTestId('eh-dtc-by-load-grid_import').textContent)
       .toBe('hospital=40; pump=0')
@@ -1176,6 +1214,19 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
       contingencies: [{ contingency: 'x', status: 'ok',
         critical_unserved_by_load: { hospital: 1.23456 } }],
     })[0][5]).toBe('hospital=1.235')
+  })
+
+  it('names loads the electrical model marks critical and the study does not', async () => {
+    const NOTE = "The electrical model counts “cooling” as critical, but the reliability figures don't."
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT, critical_load_note: NOTE,
+    } as never)
+    vi.mocked(resultsApi.getEhDtc).mockResolvedValue({
+      attribution: 'bus_aggregate_not_per_load',
+      contingencies: [{ contingency: 'grid_import', status: 'optimal', critical_unserved_mwh: 40, noncritical_unserved_mwh: 1 }],
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-dtc-critical-load-note')).textContent).toBe(NOTE)
   })
 
   it('warns when a lossy path can invert the per-Load priority', async () => {
@@ -1191,7 +1242,7 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
     } as never)
     await openPanel()
     expect((await screen.findByTestId('eh-dtc-priority-caveat')).textContent)
-      .toMatch(/lossy Links feeder can invert the priority/)
+      .toMatch(/lossy Links feeder can invert the priority.*too high, never too low\.$/)
   })
 
   it('shows a per_load refusal', async () => {

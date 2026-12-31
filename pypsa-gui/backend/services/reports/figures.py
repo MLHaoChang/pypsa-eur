@@ -91,7 +91,7 @@ def _png(fig) -> bytes:
 def _finite(value: Any) -> float | None:
     try:
         f = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return f if math.isfinite(f) else None
 

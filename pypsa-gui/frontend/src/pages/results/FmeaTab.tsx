@@ -31,7 +31,6 @@ import {
   unpricedModeCount,
   unpricedNote,
   setVollText,
-  unsizedLines,
   type WorksheetRow,
   type WorksheetSidecar,
   CRITICALITY_PER_YEAR_LABEL,
@@ -40,6 +39,7 @@ import { BatteryLine } from './BatteryNote'
 import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate, sweepRowsOutOfDate } from './fmeaSourceWords'
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
+import LeftOutLine from './LeftOutLine'
 import { useOutOfDateReasons } from '../../components/ResultsOutOfDate'
 import { coptLimits, ScopeStatements } from './adequacy'
 import { openVollField } from '../../layout/flowNavigation'
@@ -178,8 +178,6 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
   const sweepRunning =
     (modes as ModesPayload | null | undefined)?.sweep_status === 'running' ||
     sweep.isPending
-  const unsized = (modes as ModesPayload | null | undefined)?.[studyRows ? 'study_unsized' : 'sweep_unsized'] ?? []
-  const [allUnsized, setAllUnsized] = useState(false)
   type SortK = 'name' | 'occurrence_per_year' | 'severity_eur' | 'criticality_eur_per_year'
   const { rows: filtered, search, setSearch, sortKey, sortDir, onSortClick } =
     useFilterableTable<WorksheetRow, SortK>({
@@ -269,6 +267,15 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         {sourceLine && (
           <p data-testid="fmea-source-line" className="text-[11px] text-muted mt-1">{sourceLine}</p>
         )}
+        {modesPayload?.study_rows_missing && (
+          <p data-testid="fmea-study-rows-missing" className="text-[10.5px] text-muted mt-1">{modesPayload.study_rows_missing}</p>
+        )}
+        {modesPayload?.sweep_set_aside && (
+          <p data-testid="fmea-sweep-set-aside" className="text-[10.5px] text-muted mt-1">{modesPayload.sweep_set_aside}</p>
+        )}
+        {modesPayload?.left_out && (
+          <div className="mt-1"><LeftOutLine leftOut={modesPayload.left_out} testId="fmea-left-out" /></div>
+        )}
         <ScopeStatements lines={modesPayload?.scope?.statements} testId="fmea-scope" ranking />
       </header>
 
@@ -339,16 +346,6 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
             {(modes as ModesPayload).sweep_error}
           </span>
         )}
-        {unsizedLines(unsized).map(l => (
-          <span key={l.code} className={`text-[10px] ${l.open ? 'text-warn' : 'text-muted'}`} data-testid={`sweep-unsized-${l.code}`}>
-            {l.lead} {(allUnsized ? l.names : l.names.slice(0, 5)).join(', ')}
-            {!allUnsized && l.names.length > 5 && ` and ${l.names.length - 5} more`}.{l.then}
-            {l.names.length > 5 && (
-              <button type="button" onClick={() => setAllUnsized(v => !v)} aria-expanded={allUnsized}
-                className="ml-1 underline">{allUnsized ? 'Show fewer' : 'Show all'}</button>
-            )}
-          </span>
-        ))}
         <button onClick={exportCsv}
           className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-accent hover:text-accent transition-colors">
           <Download size={11} /> CSV
@@ -374,7 +371,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           outage data (Properties → Adequacy); expert rows can be added below.
         </p>
       )) : guided ? (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto shrink-0">
           <table className="w-full text-[10.5px]" data-testid="fmea-table" data-guided="1">
             <thead>
               <tr className="text-left text-muted border-b border-border">
@@ -440,7 +437,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           </table>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto shrink-0">
           <table className="w-full text-[10.5px]" data-testid="fmea-table">
             <thead>
               <tr className="text-left text-muted border-b border-border">
@@ -539,7 +536,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         )}
       </div>
 
-      <FmecaSection />
+      <FmecaSection leftOutAbove={!!modesPayload?.left_out} />
 
       <StressScenariosPointer project={currentProject} />
     </div>

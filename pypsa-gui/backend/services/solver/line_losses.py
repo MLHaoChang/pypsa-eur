@@ -170,6 +170,17 @@ def keep_other_flows(accessor) -> None:
         lines[end] = lines[end].fillna(flows)
 
 
+def solve_kwargs(cfg) -> dict:
+    """For a study's own solve: line losses where the project's solve has them. N-1 security solves without."""
+    on = getattr(cfg, "transmission_losses", False) and not getattr(
+        cfg, "sclopf", False
+    )
+    if not on:
+        return {}
+    install()
+    return {"transmission_losses": True}
+
+
 def touches(n, cfg) -> bool:
     """Whether a plan from before E1-50 can differ from today's (``solve_rules``)."""
     return bool(getattr(cfg, "transmission_losses", False)) and any(

@@ -60,7 +60,10 @@ def prepared(run, spec, load_mw):
     # it has no links, so none that may be one connection
     project = run.parent / "project.nc"
     if not project.is_file():
-        pypsa.Network().export_to_netcdf(project)
+        n = pypsa.Network()
+        hours = max(map(len, load_mw.values()))
+        n.set_snapshots(pd.date_range("2030-01-01", periods=hours, freq="h"))
+        n.export_to_netcdf(project)
     manifest = {
         "period_weightings": {"2030": 10},
         "network_path": str(project),
@@ -414,21 +417,19 @@ def test_an_unsolved_hour_nobody_chose_is_counted_and_never_passed_by_the_invest
         )
 
 
-def test_the_investment_says_that_it_judged_the_chosen_hours_only(tmp_path):
+def test_the_investment_judges_every_hour_of_the_run(tmp_path):
     run = tmp_path / "run"
     motors(run)
     table = cs.invest_campus(run)["compliance"].set_index("check")
-    n = len(cs.study_hours(run))
-    words = f"Judged at the chosen hours only, {n} of 12."
+    assert len(cs.study_hours(run)) < 12
     for check in (
         "pcc_voltage",
         "campus_voltage",
         "pcc_reactive",
         "transformer_loading",
     ):
-        assert table.at[check, "detail_with_measures"].endswith(words)
-        assert table.at[check, "hours_judged_with_measures"] == n < 12
-    assert words not in table.at["switchgear", "detail_with_measures"]
+        assert "chosen hours only" not in table.at[check, "detail_with_measures"]
+        assert table.at[check, "hours_judged_with_measures"] == 12
 
 
 def test_an_hour_without_a_reading_withdraws_the_pass(tmp_path):
@@ -583,16 +584,21 @@ def test_a_step_that_judged_every_hour_says_nothing_about_chosen_ones(
     assert chosen_hours_only(n, hours_of_run) == words
 
 
-@pytest.mark.parametrize("step", [cs.island_static_campus, cs.island_frequency_campus])
-def test_an_island_step_says_that_it_judged_the_chosen_hours_only(tmp_path, step):
+def test_the_island_load_flow_says_that_it_judged_the_chosen_hours_only(tmp_path):
     from tests.gridspine.test_campus_freq_tie_open import empty_battery_run
 
     run = empty_battery_run(tmp_path / "run", None)
     hours = pd.read_csv(run / cs.PCC_CSV)
-    assert step(run)["hours_note"] == "Judged at the chosen hours only, 2 of 3."
+    assert (
+        cs.island_static_campus(run)["hours_note"]
+        == "Judged at the chosen hours only, 2 of 3."
+    )
     more = [hours.iloc[[0]].assign(hour=h) for h in (3, 4)]
     pd.concat([hours, *more]).to_csv(run / cs.PCC_CSV, index=False)
-    assert step(run)["hours_note"] == "Judged at the chosen hours only, 2 of 5."
+    assert (
+        cs.island_static_campus(run)["hours_note"]
+        == "Judged at the chosen hours only, 2 of 5."
+    )
 
 
 def _dies(context, at):

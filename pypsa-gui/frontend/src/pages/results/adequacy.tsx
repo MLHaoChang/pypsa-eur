@@ -3,6 +3,7 @@
 // unit-testable without mounting SolverSettings or LostLoadTab.
 import { AlertTriangle, Target } from 'lucide-react'
 import type { ActivitySummary } from '../../api/simulation'
+import LeftOutLine, { type LeftOut } from './LeftOutLine'
 import { useUIStore } from '../../store/uiStore'
 import { displayName } from '../../utils/displayName'
 
@@ -191,6 +192,8 @@ export interface CoptPayload {
   /** P7 honesty: rate library + provenance only — not full RAM/CMMS. */
   ram_note?: string | null
   voll_eur_per_mwh: number
+  /** What an out-of-date study sized and this screening leaves out (dc-expert 02). */
+  left_out?: LeftOut
 }
 
 /** P7 rate-source ledger entry (COPT fleet / MC result). */
@@ -200,6 +203,8 @@ export interface RateProvenanceEntry {
   name: string
   rate_source: RateSource | string
   library_citation?: string | null
+  /** "asset": your own repair time beside a rate from the library. */
+  mttr_source?: string | null
 }
 
 /** "2 inactive in 2030, 1 partial in 2040" — the chip text for an activity
@@ -305,6 +310,14 @@ export function ramChipTitle(
   const lines: string[] = []
   const fmt = (e: RateProvenanceEntry) => {
     const cite = e.library_citation ? ` (${e.library_citation})` : ''
+    if (e.rate_source === 'carrier_default') {
+      return e.mttr_source === 'asset'
+        ? `${e.name}: rate from the library${cite}, repair time from the asset`
+        : `${e.name}: from the library${cite}`
+    }
+    if (e.rate_source === 'asset') return `${e.name}: from the asset${cite}`
+    if (e.rate_source === 'assumed_range') return `${e.name}: from the assumed range`
+    if (e.rate_source === 'missing') return `${e.name}: no outage rate`
     return `${e.name}: ${e.rate_source}${cite}`
   }
   const units = p?.units_provenance ?? []
@@ -380,7 +393,7 @@ export function worstPeriod(m: CoptPayload['metrics']): string | null {
 
 export interface ScopeStatement {
   id: 'storage' | 'link_counted' | 'link_never_fails' | 'link_open' | 'link_more' | 'link_bypassed'
-    | 'link_unmarked' | 'feeder_not_counted' | 'no_limits' | 'import_rounded' | 'mc_differs' | 'grid_limited' | 'site_assumed' | 'ranking' | 'ranking_events'
+    | 'link_unmarked' | 'feeder_not_counted' | 'no_limits' | 'import_rounded' | 'grid_limited' | 'site_assumed' | 'ranking' | 'ranking_events'
   text: string
   /** The links the sentence quotes, each as “name”. */
   names: string[]
@@ -402,7 +415,7 @@ export function ScopeStatements({ lines, testId, ranking = false }: {
   ranking?: boolean
 }) {
   const guided = useUIStore(s => s.uiMode !== 'expert')
-  const shown = lines?.filter(s => ranking ? s.id !== 'mc_differs' : !s.id.startsWith('ranking'))
+  const shown = lines?.filter(s => ranking || !s.id.startsWith('ranking'))
   if (!shown?.length) return null
   const words = (s: ScopeStatement) => guided
     ? s.names.reduce((text, name) => text.replace(`“${name}”`, () => `“${displayName(name)}”`), s.text)
@@ -421,9 +434,11 @@ export function ScopeStatements({ lines, testId, ranking = false }: {
   )
 }
 
-export function CoptChips({ copt, proxyEnsMwh }: {
+export function CoptChips({ copt, proxyEnsMwh, besideVerdict = false }: {
   copt: CoptPayload | null
   proxyEnsMwh: number | null
+  /** A study's verdict is shown on the same page: say this is not it. */
+  besideVerdict?: boolean
 }) {
   if (!copt) return null
   const tip =
@@ -442,6 +457,11 @@ export function CoptChips({ copt, proxyEnsMwh }: {
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] text-muted" title={tip}>
         screening, no storage
       </span>
+      {besideVerdict && (
+        <span className="text-[10px] text-muted" data-testid="copt-not-verdict">
+          This is not the study's verdict.
+        </span>
+      )}
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]" title={tip}>
         LOLE {yearlyAverage(copt.metrics.lole_hours, 'h', copt.metrics)
           ?? `${figure(copt.metrics.lole_hours)} ${basisSuffix(copt.metrics)}`}
@@ -504,6 +524,9 @@ export function CoptChips({ copt, proxyEnsMwh }: {
         >
           screening ≫ proxy — storage/network carry the adequacy
         </span>
+      )}
+      {copt.left_out && (
+        <div className="basis-full"><LeftOutLine leftOut={copt.left_out} testId="copt-left-out" /></div>
       )}
       <ScopeStatements lines={copt.scope?.statements} testId="copt-scope" />
     </div>

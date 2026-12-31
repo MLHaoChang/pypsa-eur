@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
 import { useChatStore } from '../store/chatStore'
@@ -293,6 +293,18 @@ describe('the key offer follows per-profile readiness (P28 A3)', () => {
   }
   const notReadyHealth = { ok: true, chat_ready: false,
     active_profile: { id: 'anthropic-default', label: 'Default', wire: 'anthropic' } }
+
+  it('no model chosen: asks for one, and for no key, until the chat has its own', async () => {
+    vi.mocked(getApiKeySettings).mockResolvedValue(KEY_MISSING)
+    vi.mocked(getChatHealth).mockResolvedValue({ ok: true, chat_ready: false, active_profile: null } as never)
+    vi.mocked(getChatProfiles).mockResolvedValue({ ...LIST, active_profile_id: null } as never)
+    renderGreeting()
+    expect((await screen.findByTestId('chat-launch-choose-model')).textContent)
+      .toBe('No model is chosen. Choose one in the menu above to talk to me.')
+    expect(screen.queryByTestId('chat-launch-key-offer')).toBeNull()
+    act(() => useChatStore.setState({ profileId: 'local' }))
+    expect(screen.queryByTestId('chat-launch-choose-model')).toBeNull()
+  })
 
   it('picked ready non-active profile → no key offer', async () => {
     useChatStore.setState({ profileId: 'local' })

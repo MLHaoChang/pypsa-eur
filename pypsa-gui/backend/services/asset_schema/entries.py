@@ -77,6 +77,7 @@ _ELECTRICAL = frozenset(
         "v_nom_1",
         "control",
         "q_set",
+        "load_pf",
         "flicker_changes_per_min",
         "flicker_step_mva",
         "harmonic_source",
@@ -92,6 +93,8 @@ _ELECTRICAL = frozenset(
         "sk_min_mva",
         "rx_max",
         "rx_min",
+        "q_max_mvar",
+        "q_min_mvar",
     }
 )
 _RELIABILITY = frozenset(
@@ -269,6 +272,7 @@ UNITLESS = frozenset(
         ("Link", "efficiency3"),
         ("Link", "efficiency4"),
         ("Line", "num_parallel"),
+        ("Load", "load_pf"),
         ("Load", "sign"),
         ("Transformer", "num_parallel"),
         ("Transformer", "tap_position"),

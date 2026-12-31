@@ -53,6 +53,11 @@ describe('runWhen', () => {
 })
 
 describe('GroupHeader with a past run', () => {
+  it('names the earlier run after a run that was stopped (E1-62)', () => {
+    wrap(<GroupHeader group={group} status={{ ...(solved as object), status: 'aborted', last_run_note: 'Run stopped.' } as never} outsideScope={false} />)
+    expect(screen.getByTestId('results-ghead-freshness').textContent).toBe('From the earlier run')
+  })
+
   it('says the latest run without one', () => {
     wrap(<GroupHeader group={group} status={solved} outsideScope={false} />)
     expect(screen.getByTestId('results-ghead-freshness').textContent).toContain('From the latest run')

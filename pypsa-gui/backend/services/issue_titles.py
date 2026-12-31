@@ -17,6 +17,7 @@ ISSUE_TITLES: dict[str, str] = {
     # Model set-up
     "snapshots_empty": "No time steps defined",
     "buses_empty": "Network has no buses",
+    "calendar_step_unweighed": "Weekly or monthly steps weigh one hour",
     "snapshot_weighting_nan": "Time-step weights are missing",
     "snapshot_weights_nyears_off": "Time-step weights do not add up to a year",
     "solver_unavailable": "Solver not available",
@@ -75,6 +76,7 @@ ISSUE_TITLES: dict[str, str] = {
     "generator_fuel_no_efficiency": "Fuel unit without an efficiency",
     "carrier_co2_nan": "Carrier CO₂ emissions missing under a CO₂ limit",
     "co2_price_no_fossil": "CO₂ price set, but no carrier emits CO₂",
+    "co2_removal_not_paid": "Removed CO₂ earns nothing at this CO₂ price",
 
     # Investment and horizon
     "real_rate_unusable": "Discount rate and inflation leave no usable rate",
@@ -83,6 +85,9 @@ ISSUE_TITLES: dict[str, str] = {
     "multi_period_no_periods": "Multi-period planning on, but no periods defined",
     "asset_unbuildable_period": "Asset is built after the last investment period",
     "asset_retired_before_periods": "Asset retires before the first investment period",
+    "asset_between_periods": "Asset is in service in no investment period",
+    "asset_lifetime_assumed": "No lifetime entered: the default lifetime is used",
+    "asset_build_year_assumed": "No build year entered: the first period is used",
 
     # Myopic foresight
     "myopic_requires_multi_period": "Myopic foresight needs multi-period planning",
@@ -180,8 +185,10 @@ ISSUE_TITLES: dict[str, str] = {
     "commercial.link_price_and_tariff": "Connection is priced twice: its own cost and the tariff",
     "commercial.meter_bypass": "Power can bypass the commercial meter",
     "commercial.ppa_basis_risk": "PPA settles against a different price than export",
+    "commercial.ppa_generators_switched_off": "PPA not used in the run",
     "commercial.ppa_dispatch_not_contract_optimal": "PPA keeps paying when the plant curtails",
-    "commercial.ppa_export_double_count": "PPA output may be sold twice",
+    "commercial.ppa_export_double_count": "PPA output also earns the export price",
+    "commercial.ppa_uncontracted_output_free": "Part of the plant's output has no price",
     "commercial.preflight_incomplete": "Some commercial checks could not run",
     "commercial.sleeved_commodity_double_count": "Sleeved PPA energy may be charged twice",
     "commercial.tariff_out_of_validity": "Run falls outside the tariff's valid dates",
@@ -238,6 +245,8 @@ ISSUE_TITLES: dict[str, str] = {
     # Cover the loss of a unit (DC study chain 22)
     "scuc_contingency_switched_off": "Losses to cover names something that is switched off",
     "scuc_contingency_unknown": "Losses to cover names something that is not in the network",
+    "scuc_nothing_covers_a_loss": "Nothing on the site can cover the loss of a unit",
+    "reserve_nothing_holds_it": "Nothing on the site can hold the operating reserve",
     "scuc_response_time": "Response time is not a positive number of minutes",
     "operational_still_sizeable": "A rolling run on fixed sizes found a size left open",
     "fixed_sizes_no_capacity_run": "Sizing off needs a capacity run of this network first",

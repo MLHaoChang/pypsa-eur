@@ -156,6 +156,8 @@ function StudyView({ name }: { name: string }) {
         : status.data.status === 'running' ? 'The study is running'
           : null
   const canRun = runBlocked == null
+  const sourceUnchecked = status.data?.source_unchecked ?? []
+  const sourceNotes = status.data?.source_notes ?? []
 
   return (
     <PageBody>
@@ -193,8 +195,17 @@ function StudyView({ name }: { name: string }) {
         {status.data && <Stages status={status.data} live={activeJob != null} />}
         {status.data?.error && (
           <p className="mt-2 text-[11px] text-danger" data-testid="study-error">
-            {status.data.error.stage}: {status.data.error.cause}
+            {STAGE_LABEL[status.data.error.stage] ?? status.data.error.stage}: {status.data.error.cause}
           </p>
+        )}
+        {sourceUnchecked.length + sourceNotes.length > 0 && (
+          <div className="mt-2 text-[11px] text-muted" data-testid="source-notes">
+            <p className="text-text">About the dispatch source</p>
+            <ul className="list-disc pl-4">
+              {sourceUnchecked.map(n => <li key={n} className="text-warn">{n}</li>)}
+              {sourceNotes.map(n => <li key={n}>{n}</li>)}
+            </ul>
+          </div>
         )}
       </PageSection>
 
@@ -378,7 +389,7 @@ function DispatchSourcePicker({ name, config, locked }: { name: string; config: 
     setRefusal(null)
     if (file && !READABLE.test(file.name)) {
       keep(null)
-      setRefusal(`gridspine reads ${READABLE_LIST}; ${file.name} is none of those. `
+      setRefusal(`Planning → dynamics reads ${READABLE_LIST}; ${file.name} is none of those. `
                  + 'Export the table as CSV or as an Excel workbook and try again.')
       return
     }

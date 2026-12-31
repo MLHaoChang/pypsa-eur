@@ -38,24 +38,14 @@ export interface ModesPayload {
    *  sweep started (it runs on a copy, so edits are allowed during it);
    *  null: no finished sweep, or cannot tell. */
   edited_since_sweep?: boolean | null
+  /** What an out-of-date study sized and the live rows leave out (dc-expert 02). */
+  left_out?: import('./LeftOutLine').LeftOut
+  /** dc-expert 08: the study's own failure modes are gone, so the live rows stand in; the backend's sentence. */
+  study_rows_missing?: string
+  /** The last sweep measured another solve than these rows, so its own are left out: the sentence. */
+  sweep_set_aside?: string
   /** The same reason, for the sweep's rows. */
   sweep_out_of_date_note?: string | null
-  /** The links with outage data that the last sweep, or the study, did not test because they have no size (E4-17). */
-  sweep_unsized?: Array<{ name: string; code: string; reason: string }> | null
-  study_unsized?: Array<{ name: string; code: string; reason: string }> | null
-}
-
-/** The links without a size, a line for each reason in the words of the study's note (`sweep.unsized_text`). Only a size
- *  that is not known yet needs the user. */
-export function unsizedLines(links: Array<{ name: string; code: string; reason: string }>) {
-  return ['size_not_known', 'not_built', 'no_capacity'].flatMap(code => {
-    const of = links.filter(l => l.code === code)
-    if (!of.length) return []
-    const open = code === 'size_not_known'
-    const reason = of.length > 1 ? of[0].reason.replace('build it', 'build them') : of[0].reason
-    return [{ code, open, lead: `${open ? 'Not tested' : 'Nothing to test'}, because ${reason}:`,
-      names: of.map(l => `“${l.name}”`), then: open ? ' Solve the plan, then run this again.' : '' }]
-  })
 }
 
 /**
