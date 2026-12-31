@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from gridspine.static import campus_invest as ci
+from tests.gridspine.test_campus_compliance import campus_compliance, inputs
 from tests.gridspine.test_campus_invest import (  # noqa: F401
     H7,
     PROFILE,
@@ -291,3 +292,30 @@ def test_a_gap_that_only_the_recheck_of_every_hour_sees_keeps_the_search_unfinis
     out = _joint_of(tmp_path, PROFILE)  # the joint choice wins here
     assert out["fallback"] is None and out["summary"]["finished"] is False
     assert [u["need"] for u in out["unresolved"]] == ["cable CB1"]
+
+
+@pytest.mark.parametrize("s_mva,status", [(3.0, "unknown"), (0.0, "pass")])
+def test_a_transformer_without_a_loading_figure_does_not_pass(s_mva, status):
+    """0 MVA is what the load flow writes where there is no supply; with power through it the figure is missing."""
+    given = inputs()
+    trafo = given["trafo"].assign(
+        loading_pct=lambda t: t["loading_pct"].clip(upper=90.0)
+    )
+    name = str(trafo["trafo"].iloc[0])
+    extra = trafo.iloc[[0]].assign(loading_pct=NAN, s_mva=s_mva)
+    given["trafo"] = pd.concat([trafo, extra], ignore_index=True)
+    row = campus_compliance(**given).set_index("check").loc["transformer_loading"]
+    assert row["status_as_is"] == status
+    assert (f"no loading figure for {name}" in row["detail"]) == (status == "unknown")
+
+
+def test_a_cable_out_of_service_is_named_apart_and_does_not_turn_the_row_unknown(
+    tmp_path, monkeypatch
+):
+    real = ci._out_of_service
+    monkeypatch.setattr(ci, "_out_of_service", lambda study: real(study) | {"CB1"})
+    out = run(tmp_path, monkeypatch, lambda call: False)
+    row = out["compliance"].set_index("check").loc["cable_loading"]
+    assert row["status_with_measures"] == "pass" and row[
+        "detail_with_measures"
+    ].endswith("Out of service, carries nothing: CB1.")

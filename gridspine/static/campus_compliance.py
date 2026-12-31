@@ -901,6 +901,11 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     loaded = trafo[trafo["loading_pct"].notna()] if len(trafo) else trafo
     if len(loaded):
         rows.append(_transformer_row(loaded, sizing, held, unsolved))
+        # without supply the load flow writes 0 MVA beside the missing loading (campus_flow); else it is a hole
+        blank = trafo[trafo["loading_pct"].isna() & (trafo["s_mva"] != 0.0)]
+        if len(blank):
+            _hold_back(rows[-1], f"Not judged: no loading figure for {', '.join(sorted(set(blank['trafo'])))} in "
+                                 "some hours or cases, although supplied.")
     elif len(sizing) or held:
         rows.append(_unknown("transformer_loading", "%", "equipment rating (not a grid-code clause)", "assumed",
                              "Not judged: no transformer has a calculated loading." if len(trafo) else NO_RESULT))

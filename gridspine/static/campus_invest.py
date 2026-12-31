@@ -545,6 +545,14 @@ def _open_cables(net) -> set:
     return set(net.line.loc[sorted(off), "name"].astype(str))
 
 
+def _out_of_service(study) -> set:
+    """The cables that are meant to carry nothing: open, or in no studied period."""
+    net = study.campus.net
+    periods = sorted({p for p, _ in study.flows})
+    return _open_cables(net) | {c for c in net.line["name"].astype(str)
+                                if periods and all(c in outside(study.campus, p) for p in periods)}
+
+
 def _cable_gaps(study) -> dict[str, str]:
     """``{cable: why}`` for the cables that were not judged: without a loading figure in a case that has a
     solution and supply at the cable, or in no case at all. A cable on a bus that nothing draws on in that hour
@@ -554,9 +562,7 @@ def _cable_gaps(study) -> dict[str, str]:
         return {}
     name_of = net.bus["name"].astype(str)
     from_bus = {str(n): name_of.at[b] for n, b in zip(net.line["name"], net.line["from_bus"])}
-    periods = sorted({p for p, _ in study.flows})
-    skip = _open_cables(net)
-    skip |= {c for c in from_bus if periods and all(c in outside(study.campus, p) for p in periods)}
+    skip = _out_of_service(study)
     blank = line[line["loading_pct"].isna() & ~line["cable"].isin(skip)]
     cases: dict[str, list] = {}
     for r in blank.itertuples(index=False):
@@ -626,6 +632,10 @@ def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
         cable["hours_judged"], cable["hours_failing"] = len(judged), len(over)
         cable = count_hours(withdraw_unsolved(cable, unsolved), unsolved)
         del cable["_hours"]
+    away = sorted(_out_of_service(study)) if len(net.line) else []
+    if away:                                                    # on purpose, so no doubt about the verdict
+        said = f"{cable['detail'].rstrip('.')}. " if cable["detail"] else ""
+        cable["detail"] = f"{said}Out of service, carries nothing: {', '.join(away)}."
     gaps = _cable_gaps(study)
     if gaps:
         for col in ("status_as_is", "status_with_measures"):
