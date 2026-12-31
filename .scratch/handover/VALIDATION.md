@@ -92,7 +92,7 @@ $PY -m pytest tests/gridspine -n 4 --dist loadfile -q      # whole suite, 16 to 
 $PY -m pytest test/test_coord_gates.py -q      # scripts/coord. Tried: 89 passed, 8 s
 ```
 
-`pixi run unit-tests` runs `test/`. The four files `tests/test_coord_*.py` are in **no** CI job: `tests/test_coord_brief.py` has 2 failures on master today (old expectations on the text). Not a regression.
+`pixi run unit-tests` runs `test/`. The three files `tests/test_coord_*.py` are in **no** CI job: `tests/test_coord_brief.py` has 2 failures on master today (old expectations on the text). Not a regression.
 
 ### Frontend
 
