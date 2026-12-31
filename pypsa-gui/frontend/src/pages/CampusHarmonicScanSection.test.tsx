@@ -70,6 +70,24 @@ describe('CampusHarmonicScanSection', () => {
     expect(screen.getByText('2 resonances · 1 inside the clearance · 1 not judged')).toBeTruthy()
   })
 
+  it('takes its counts from the run when rows are left out, and says how many', () => {
+    render(<CampusHarmonicScanSection scan={scan({
+      notes: ['With “BC” closed: not scanned, because the scan cannot be made in this switch position.', 'another note'],
+      resonance: [resonance(), resonance({ verdict: 'clear' })],
+      resonance_counts: { found: 1365, inside: 40, open: 3, more: 1165 },
+    })} />)
+    expect(screen.getByText('1365 resonances · 40 inside the clearance · 3 not judged')).toBeTruthy()
+    expect(screen.getByTestId('scan-more').textContent).toBe(
+      '1,165 more rows are not shown. Rows inside the clearance are kept first, then rows not judged.')
+    expect(screen.getByTestId('scan-notes').textContent).toBe(  // one full stop between notes, never two
+      'With “BC” closed: not scanned, because the scan cannot be made in this switch position. another note.')
+  })
+
+  it('says nothing about rows left out when all are shown', () => {
+    render(<CampusHarmonicScanSection scan={scan({ resonance_counts: { found: 1, inside: 1, open: 0, more: 0 } })} />)
+    expect(screen.queryByTestId('scan-more')).toBeNull()
+  })
+
   it('shows no position on a campus without switches', () => {
     render(<CampusHarmonicScanSection scan={scan()} />)
     expect(screen.queryByTestId('scan-position')).toBeNull()

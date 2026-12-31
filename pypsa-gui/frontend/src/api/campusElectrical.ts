@@ -716,7 +716,10 @@ export interface HarmonicEnvelopePoint {
 export type HarmonicScan =
   | { error: string }
   | { error?: undefined; limit_h: number; limit_source: LimitSource | null; clause: string | null; notes: string[]
-      basis: string[]; label: string; resonance: HarmonicResonance[]; envelope: HarmonicEnvelopePoint[] }
+      basis: string[]; label: string; resonance: HarmonicResonance[]; envelope: HarmonicEnvelopePoint[]
+      /** Over all rows of the run, of which `resonance` holds at most 200: with figures, flagged, not judged,
+       *  and how many rows are not sent. Absent on a state from before the rows were limited. */
+      resonance_counts?: { found: number; inside: number; open: number; more: number } }
 
 export type HarmonicFilterState =
   'chosen' | 'indicative' | 'no filter needed' | 'not evaluated' | 'no passing set' | 'error'

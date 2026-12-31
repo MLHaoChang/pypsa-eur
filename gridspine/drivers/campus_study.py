@@ -2220,7 +2220,7 @@ HARMONIC_ENVELOPE_CSV = "campus_harmonic_envelope.csv"
 HARMONIC_RESONANCE_CSV = "campus_harmonic_resonance.csv"
 
 
-def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()):
+def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), should_stop=None):
     """The harmonic impedance scan of a prepared run from its PCC
     (``static/harmonic_scan.py``), written to ``campus_harmonic_scan.csv``
     (R(h), X(h) per short-circuit case and capacitor state),
@@ -2231,6 +2231,7 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
     them), read from the project network, which must be unchanged since the
     run was prepared. While two links may be one connection (``run_unstated``)
     no resonance reads "clear" (``_screen_not_judged``) and the notes say why.
+    ``should_stop()`` is asked before each switch position (``parallel.Stopped``, nothing written).
     Returns the ``ScanStudy``."""
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
@@ -2254,7 +2255,7 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
         notes.append(f"no harmonic spectrum for {hm.name_list(unseen)}: a resonance is judged on the characteristic "
                      "orders and the known spectra only")
     study = hs.campus_scan(campus, bus, cases, spectrum_orders=sorted(spectrum_orders), spectrum_demo=demo,
-                           limit_h=limit, limit_assumed=not_code, notes=notes)
+                           limit_h=limit, limit_assumed=not_code, notes=notes, should_stop=should_stop)
     unstated = run_unstated(run_dir)
     if unstated:
         study = dataclasses.replace(study, resonance=_screen_not_judged(study.resonance),

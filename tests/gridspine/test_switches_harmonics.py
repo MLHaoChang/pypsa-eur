@@ -10,6 +10,7 @@ not reach is named and never read as a pass.
 import copy
 
 import numpy as np
+import pytest
 
 from gridspine.ingest.campus import build_campus
 from gridspine.static import harmonic_scan as hs
@@ -636,3 +637,64 @@ def test_a_refusal_is_said_in_words(monkeypatch):
         hs._refusal(net)
         == "a closed switch bypasses the series capacitors “SC1”, “SC2”"
     )
+
+
+# --------------------------------------------------------------------------
+# size and time: the limit, a stop, the notes
+
+
+def test_the_limit_is_512_scans():
+    assert hs.MAX_SCANS == 512
+
+
+def test_a_stop_is_asked_before_each_position_and_ends_the_scan(tmp_path, monkeypatch):
+    import pypsa
+
+    from gridspine.drivers import campus_study as cs
+    from gridspine.static.parallel import Stopped
+    from tests.gridspine.test_switches_study import run_dir
+
+    asked = []
+
+    def after(n):
+        def should_stop():
+            asked.append(1)
+            return len(asked) > n
+
+        return should_stop
+
+    scanned(with_bank(two_bars()), should_stop=after(99))
+    assert len(asked) == 4  # two positions, once when read and once before its scan
+    for n in range(4):  # a stop at any of the four ends it
+        asked.clear()
+        with pytest.raises(Stopped):
+            scanned(with_bank(two_bars()), should_stop=after(n))
+    # the driver hands it on and writes nothing
+    run = run_dir(tmp_path, with_bank(two_bars()), {0: {}})
+    monkeypatch.setattr(cs, "_unchanged_project", lambda run_dir: pypsa.Network())
+    with pytest.raises(Stopped):
+        cs.harmonic_scan_campus(run, should_stop=lambda: True)
+    assert not (run / cs.HARMONIC_SCAN_CSV).exists()
+    assert not (run / cs.HARMONIC_RESONANCE_CSV).exists()
+
+
+def test_at_most_fifty_notes_are_kept_and_the_rest_is_counted():
+    notes = [f"note {i}" for i in range(60)]
+    assert hs._capped(notes[:50], "") == notes[:50]
+    kept = hs._capped([*notes, "the open question"], "the open question")
+    assert len(kept) == hs.MAX_NOTES == 50
+    assert kept[:48] == notes[:48] and kept[48] == "the open question"
+    assert kept[49] == "12 more notes of this kind are left out"
+    kept = hs._capped(notes, "")
+    assert (
+        kept[:49] == notes[:49]
+        and kept[49] == "11 more notes of this kind are left out"
+    )
+
+
+def test_the_scan_caps_its_notes_and_the_envelope_says_them_once(monkeypatch):
+    monkeypatch.setattr(hs, "MAX_NOTES", 2)
+    study = scanned(with_bank(two_bars()), notes=["one", "two", "three"])
+    assert study.notes == ["one", "2 more notes of this kind are left out"]
+    assert study.envelope["note"].iloc[0] == "; ".join(study.notes)
+    assert set(study.envelope["note"].iloc[1:]) == {""}
