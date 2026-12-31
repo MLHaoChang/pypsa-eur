@@ -227,7 +227,7 @@ def _loads(
     from services.solver.assumptions import _canonical_load_carrier_key
 
     frame = demand.with_constant_loads(network, demand.lp_demand_frame(network, config))
-    if frame is None or frame.empty:
+    if frame is None:
         return [], [], 0
     names = [x for x in demand.loads_in_service(network) if x in frame.columns]
     energy_of = {

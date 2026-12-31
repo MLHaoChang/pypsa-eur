@@ -527,3 +527,21 @@ def test_the_tool_filters_and_pages_the_loads_too():
         and nothing["totals"] == []
         and nothing["cannot_be_read"] == [Y.GROWTH, Y.LOADS]
     )
+
+
+def test_a_stage_the_network_has_no_hours_for_has_no_loads_and_the_others_keep_theirs():
+    n, _ = _staged()
+    shape = Y.of(n, _Settings(investment_periods=[2030, 2050]))
+    assert [s.year for s in shape.stages] == [2030, 2050] and shape.cannot_be_read == ()
+    assert {t.year for t in shape.totals} == {2030} and {
+        x.year for x in shape.loads
+    } == {2030}
+
+
+def test_a_network_without_load_series_has_no_loads_and_is_not_unreadable():
+    from types import SimpleNamespace
+
+    bare = SimpleNamespace(investment_periods=[2030], loads_t=None, loads=None)
+    shape = Y.of(bare, SolverConfigSchema())
+    assert [s.year for s in shape.stages] == [2030]
+    assert shape.totals == () and shape.loads == () and shape.cannot_be_read == ()
