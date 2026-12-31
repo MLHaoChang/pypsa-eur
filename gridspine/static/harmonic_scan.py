@@ -504,6 +504,8 @@ MAX_SCANS = 2048
 #: position the campus file states.
 POSITION, NORMAL = "position", "normal"
 NOT_SCANNED = "not evaluated"
+#: ``position`` of the row that stands for the positions not scanned, when no other row says so.
+UNSCANNED = "not scanned"
 
 
 def _scans(net, poc_bus: int, cases) -> int:
@@ -573,6 +575,10 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), **kw) -> ScanStu
         res["note"] = res["note"].astype(object)
         res.loc[clear, "note"] = [f"{n}; {open_question}" if n else open_question for n in res.loc[clear, "note"]]
         res.loc[clear, "verdict"] = NOT_SCANNED
+    if open_question and not (res["verdict"] == NOT_SCANNED).any():
+        # no row to hold back: the open question gets its own, so that no reader takes the table as complete
+        res = pd.concat([res, pd.DataFrame([{POSITION: UNSCANNED, "verdict": NOT_SCANNED, "note": open_question,
+                                             "label": LABEL}])], ignore_index=True)
     f0 = float(campus.net.f_hz)
     env = envelope(scan.drop(columns=[POSITION], errors="ignore"), f0, kw.get("h_max", H_MAX))
     env["note"], env["label"] = "; ".join(all_notes), LABEL

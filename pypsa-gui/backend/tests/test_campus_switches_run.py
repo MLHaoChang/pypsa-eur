@@ -58,7 +58,7 @@ def test_a_campus_with_switches_runs_and_says_what_is_not_calculated(hub, positi
     out = ce.run(hub, {"k": 1})["results"]
     assert out["transformers"] and out["short_circuit"] and out["selection"]
     assert out["not_calculated"] == (
-        "This campus has switches. Not calculated yet: harmonics, voltage stability, voltage control, voltage dips "
+        "This campus has switches. Not calculated yet: harmonic filter, harmonic emissions, voltage stability, voltage control, voltage dips "
         "and restart, sub-synchronous screens, planning criteria, grid strength, other load power factors, "
         "purchases, equipment schedule, PSS/E and PowerFactory files."
     )
@@ -155,7 +155,8 @@ def test_nothing_of_the_run_before_the_switches_is_left(hub):
     assert owner_assets_flags(hub) == ("campus_study_purchases_not_calculated",)
     after = ce.run(hub, {"k": 1})["results"]
     assert (
-        after["harmonic_scan"] == {"error": NOT_CALCULATED}
+        after["harmonic_scan"].get("error") is None  # the scan reads switches
+        and after["harmonic_filter"]["error"] == NOT_CALCULATED
         and after["investment"] is None
     )
     # the parts a run with switches refuses are the ones of the earlier run that were not shown

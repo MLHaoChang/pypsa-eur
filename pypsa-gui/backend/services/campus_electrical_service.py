@@ -1371,7 +1371,7 @@ PURCHASES_ERROR = "purchases_error.json"
 
 #: The parts of a run that can be closed to a campus with switches, by their key in ``_results``, with the name
 #: the user reads.
-CLOSED_PARTS = {"harmonic_scan": "harmonics", "harmonic_filter": "harmonics", "harmonic_emission": "harmonics",
+CLOSED_PARTS = {"harmonic_filter": "harmonic filter", "harmonic_emission": "harmonic emissions",
                 "voltage_stability": "voltage stability", "voltage_control": "voltage control",
                 "dips_restart": "voltage dips and restart", "ssti_screens": "sub-synchronous screens",
                 "planning": "planning criteria", "strength": "grid strength", "load_pf": "other load power factors",

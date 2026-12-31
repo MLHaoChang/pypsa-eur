@@ -154,7 +154,11 @@ def test_a_flag_stays_whatever_is_left_out(monkeypatch):
     monkeypatch.setattr(hs, "MAX_SCANS", len(full.scan[full.scan[hs.POSITION] == hs.NORMAL]
                                              .groupby(["case", "cap_state"])))
     cut = scanned(spec, limit_h=5.0)
-    assert set(cut.resonance["verdict"]) == {"flag"}
+    found = cut.resonance[cut.resonance[hs.POSITION] == hs.NORMAL]
+    for column in ("case", "cap_state", "h_r", "verdict"):
+        assert list(found[column]) == list(flagged[column])
+    rest = cut.resonance[cut.resonance[hs.POSITION] != hs.NORMAL]    # the open question has its own row
+    assert list(rest[hs.POSITION]) == [hs.UNSCANNED] and list(rest["verdict"]) == [hs.NOT_SCANNED]
 
 
 def test_a_position_that_only_an_outage_allows_is_scanned_with_the_element_out():
@@ -164,3 +168,14 @@ def test_a_position_that_only_an_outage_allows_is_scanned_with_the_element_out()
     study = scanned(spec)
     assert set(study.scan[hs.POSITION]) == {hs.NORMAL, "with “BC-20” closed and “TR1” out",
                                             "with “BC-20” closed and “TR2” out"}
+
+
+def test_an_open_question_is_a_row_even_when_no_resonance_was_found(monkeypatch):
+    spec = two_bars()                                            # no bank: nothing resonates below the top order
+    monkeypatch.setattr(hs, "MAX_SCANS", len(CASES))
+    cut = scanned(spec)
+    assert list(cut.resonance[hs.POSITION]) == [hs.UNSCANNED]
+    assert list(cut.resonance["verdict"]) == [hs.NOT_SCANNED]
+    assert list(cut.resonance["note"]) == ["1 of 2 switch positions are not scanned"]
+    monkeypatch.setattr(hs, "MAX_SCANS", 2 * len(CASES))
+    assert scanned(spec).resonance.empty
