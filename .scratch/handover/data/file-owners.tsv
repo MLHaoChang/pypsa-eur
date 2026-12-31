@@ -1741,7 +1741,6 @@ pypsa-gui/backend/tests/test_study_decision_report.py	4	#3276	#3276 #3243 #3231 
 pypsa-gui/backend/tests/test_study_ledger_from_pack.py	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/backend/tests/test_study_report_sections.py	4	#3497	#3497 #3508 #3231 #3157
 pypsa-gui/backend/tests/test_supply_reach.py	4	#3276	#3276 #3243 #3231 #3392
-pypsa-gui/backend/tests/test_template_figures.py	4	#3455	#3455 #3385 #3404 #3661
 pypsa-gui/backend/tests/test_transformer_round_trip.py	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/backend/tests/test_u2_wp1_spike.py	4	#3439	#3439 #3455 #3385 #3404
 pypsa-gui/backend/tests/test_u2_wp6_lp_switch.py	4	#3276	#3276 #3243 #3231 #3392
@@ -2319,6 +2318,7 @@ pypsa-gui/backend/tests/test_study_chain_read_wait_routes.py	3	#3455	#3455 #3385
 pypsa-gui/backend/tests/test_study_rules_out_of_date.py	3	#3473	#3473 #3439 #3231
 pypsa-gui/backend/tests/test_study_solve_fallback.py	3	#3276	#3276 #3401 #3243
 pypsa-gui/backend/tests/test_study_solve_file.py	3	#3615	#3615 #3632 #3455
+pypsa-gui/backend/tests/test_template_figures.py	3	#3455	#3455 #3385 #3404
 pypsa-gui/backend/tests/test_template_names_in_engines.py	3	#3276	#3276 #3243 #3231
 pypsa-gui/frontend/scripts/smoke-template-journey-investment.mjs	3	#3301	#3301 #3186 #3675
 pypsa-gui/frontend/src/App.dock.test.tsx	3	#3700	#3700 #3693 #3691

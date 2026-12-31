@@ -38,7 +38,7 @@ In work: 4. Waiting in the queue: 27.
 | CX-090-r1 | A test holds the search loops, the Reliability tab and the study to one answer for a site with inner feeders | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-091-r1 | The optimisation of normal and emergency operation lets no supply reach a load against a one-way connection | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-094-r1 | Runs that go side by side share their helper processes instead of opening one set each | 106 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-095-r1 | The time limit on the search for invalid characters measures the search, not the garbage collector | 113 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-095-r1 | The time limit on the search for invalid characters measures the search, not the garbage collector | 113 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 

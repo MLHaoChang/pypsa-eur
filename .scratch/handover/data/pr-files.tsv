@@ -1912,13 +1912,11 @@ pr	file
 #3662	pypsa-gui/frontend/src/utils/scenarioCells.test.ts
 #3662	pypsa-gui/frontend/src/utils/scenarioCells.ts
 #3661	.scratch/handover/work/claude-template-figures-lock.md
-#3661	doc/release-notes.d/claude-template-figures-binding.md
 #3661	doc/release-notes.d/claude-template-figures-lock.md
 #3661	pypsa-gui/backend/tests/fixtures/template_figures/inputs.json
 #3661	pypsa-gui/backend/tests/fixtures/template_figures/solved.json
 #3661	pypsa-gui/backend/tests/fixtures/template_figures/study.json
 #3661	pypsa-gui/backend/tests/template_figures.py
-#3661	pypsa-gui/backend/tests/test_template_figures.py
 #3661	pypsa-gui/backend/tests/test_template_figures_lock.py
 #3661	pypsa-gui/backend/tests/test_template_study_lock.py
 #3660	doc/release-notes.d/codex-cx-014-compare-many.md
