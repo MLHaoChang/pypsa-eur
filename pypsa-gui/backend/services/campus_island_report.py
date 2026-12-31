@@ -587,6 +587,8 @@ def _worst_first(df, fname, F) -> tuple:
     in the order run. At most ``FREQ_ROWS_SHOWN`` are shown; the words, for
     the title, count what fails and what was not run (the tie open), and name
     the file that holds every row."""
+    from gridspine.static.branch_years import is_no_year
+
     key = fname.removeprefix("campus_freq_").removesuffix(".csv")
     verdict = df[_VERDICT_COLUMNS.get(key, "ok")]
     fails = verdict.map(F.failed)
@@ -599,10 +601,14 @@ def _worst_first(df, fname, F) -> tuple:
         order["worst"] = -pd.to_numeric(df["worst"], errors="coerce").fillna(0.0).where(fails, 0.0)
     left = len(df) - FREQ_ROWS_SHOWN
     said = [f"{int(fails.sum())} of {len(df)} rows fail"] if fails.any() or left > 0 else []
-    two = unjudged & _two_value_rows(df, F)
+    said_why = unjudged & _two_value_rows(df, F)
+    years = said_why & (df["binding"].map(is_no_year) if said_why.any() else False)
+    two = said_why & ~years
     if two.any():
         said.append(f"{int(two.sum())} not judged, a limit has two values")
-    if (rest := unjudged & ~two).any():
+    if years.any():
+        said.append(f"{int(years.sum())} not judged, a transformer or cable is counted before or after its years")
+    if (rest := unjudged & ~said_why).any():
         said.append(f"{int(rest.sum())} not judged")
     if not_run.any():
         said += [f"{n} {why}, not judged" for why, n in df.loc[not_run, "binding"].value_counts().items()]
@@ -622,7 +628,7 @@ def _not_run_rows(df, F):
 
 
 def _two_value_rows(df, F):
-    """The rows not judged because the limit has two values (``binding`` says which)."""
+    """The rows not judged because the limit has two values, or a branch no build year (``binding`` says which)."""
     if "binding" not in df.columns:
         return pd.Series(False, index=df.index)
     return df["binding"].astype(str).str.startswith(F.NOT_JUDGED)

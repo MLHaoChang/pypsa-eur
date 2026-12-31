@@ -9,7 +9,8 @@ load flows, which takes seconds of CPU, so they run off the event loop.
 
 The asset library the investment step buys from (plan C9) is under
 ``/{name}/library``: ``GET``, ``PUT`` (validated by the engine's loader; 422
-names the entry and field, 413 over 1 MB) and ``POST /library/reset``.
+names the entry and field, 413 over 1 MB) and ``POST /library/reset``. The
+rated current and price of its switchgear bays alone are under ``/{name}/switchgear-bays``.
 
 The joint optimisation (plan C12, the MILP of C11) is a background job:
 ``POST /{name}/milp`` starts it with the run settings (202 with its record;
@@ -69,6 +70,7 @@ from db.session import get_db
 from models.flex_archetypes import BackupMode
 from deps import optional_user
 from routers.deps import AuthorizedProject, ProjectAccessDep
+from services import campus_bay_ratings
 from services import campus_electrical_service as ce
 from services import campus_grid_code_service as gc
 from services import campus_judgment
@@ -85,6 +87,24 @@ class DraftRequest(BaseModel):
 
 class CampusText(BaseModel):
     yaml: str = Field(max_length=ce.MAX_CAMPUS_BYTES)
+
+
+class BayRating(BaseModel):
+    vn_kv: float
+    #: None and values outside the range are refused by the service, in words.
+    i_rated_a: float | None
+
+
+class BayPrice(BaseModel):
+    #: A switchgear entry of the library. The service refuses any other, and shortens a long one in its answer; a
+    #: refusal of this model would repeat it in full.
+    id: str
+    price_eur: float | None
+
+
+class BayRatings(BaseModel):
+    levels: list[BayRating] = Field(default=[], max_length=50)
+    prices: list[BayPrice] = Field(default=[], max_length=200)
 
 
 class LibraryText(BaseModel):
@@ -131,7 +151,7 @@ class RunSettings(BaseModel):
     n_minus_1: bool = True
     #: Buy the electrical assets from the library after sizing (plan C9).
     invest: bool = True
-    #: The grid operator owns the PCC switchgear, so it is not bought or costed.
+    #: The grid operator pays the bay of the grid connection, so it is not bought or costed.
     pcc_switchgear_by_operator: bool = False
     #: Who moves the PCC transformer's on-load taps (plan C15): the campus, or
     #: the grid operator (they then stay at the campus file's position).
@@ -1129,6 +1149,27 @@ def reset_library(
     return ce.reset_library(_row(proj, db))
 
 
+@router.get("/{name}/switchgear-bays")
+def get_switchgear_bays(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The rated current and price of a switchgear bay per voltage level, from the library a study buys from."""
+    return campus_bay_ratings.get_bay_ratings(_row(proj, db))
+
+
+@router.put("/{name}/switchgear-bays")
+def save_switchgear_bays(
+    body: BayRatings,
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Keep the user's rated current and price per bay in the project's copy of the library; 422 says which value is
+    wrong."""
+    _check_lock(proj, db, user)
+    asked = body.model_dump()
+    return campus_bay_ratings.save_bay_ratings(_row(proj, db), campus_bay_ratings.by_voltage(asked["levels"]),
+                                               campus_bay_ratings.by_entry(asked["prices"]))
+
+
 # ── the equipment schedule (DC review 09) ─────────────────────────────────
 
 @router.get("/{name}/equipment-schedule")
@@ -1155,8 +1196,8 @@ def get_equipment_schedule_xlsx(proj: AuthorizedProject = ProjectAccessDep, db: 
 def owner_assets(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
     """What the investment run bought, as the extra owner assets of the
     investment case: ``{"assets": [...], "source_hash": str | None, "stale": bool,
-    "study_method": "milp" | "least_cost" | None, "unresolved": [{"need", "reason"}]}``
-    (``owner_assets_response``); no assets, no hash, no method and no unresolved
+    "study_method": "milp" | "least_cost" | None, "unresolved": [{"need", "reason"}],
+    "not_costed": int | None}`` (``owner_assets_response``); no assets, no hash, no method and no unresolved
     need before an investment run. Read only."""
     return ce.owner_assets_response(_row(proj, db))
 

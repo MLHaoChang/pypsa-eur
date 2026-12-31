@@ -14,6 +14,7 @@ import types
 
 import pandas as pd
 import pytest
+import yaml
 
 from gridspine.drivers import campus_study as D
 from gridspine.ingest.campus import build_campus
@@ -530,6 +531,18 @@ def test_what_an_empty_battery_fails_gets_no_cut(tmp_path, soc, says):
         e2["note"].str.startswith(says).all()
         and e2["note"].str.contains("more stored energy").all()
     )
+
+
+def test_the_reason_without_a_cut_takes_the_campus_of_the_hours_period(tmp_path):
+    """Build years that change nothing leave the reason of an empty battery as it is."""
+    _study(tmp_path, 0.0)
+    path = tmp_path / "run0.0" / D.CAMPUS_YAML
+    plain = D.cuts_campus(path.parent)
+    spec = yaml.safe_load(path.read_text())
+    for unit in spec["campus"]["transformers"].values():
+        unit["build_year"] = {"value": 0, "source": "project"}
+    path.write_text(yaml.safe_dump(spec))
+    assert len(plain) and D.cuts_campus(path.parent).equals(plain)
 
 
 @pytest.mark.parametrize("mwh, ok", [(0.02, False), (0.03, True)])

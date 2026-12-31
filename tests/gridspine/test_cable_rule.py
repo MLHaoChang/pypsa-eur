@@ -235,7 +235,10 @@ def test_a_cable_of_the_project_keeps_the_current_it_states(tmp_path):
     out = select_assets(
         spec, table, sel, _library(tmp_path, *THREE), WIDE, PROFILE, MARGIN
     )
-    assert "cable CB1" not in set(out["investment"]["need"])
+    inv = out[
+        "investment"
+    ]  # nothing is bought for it: its only row says that it is not costed
+    assert inv.loc[inv["need"] == "cable CB1", "status"].tolist() == ["not_costed"]
     assert out["spec"]["campus"]["cables"]["CB1"]["max_i_ka"] == t(1.7)
 
 
