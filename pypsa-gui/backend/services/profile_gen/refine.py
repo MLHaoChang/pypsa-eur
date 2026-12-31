@@ -485,7 +485,13 @@ def _apply_op(t: _Target, s: pd.Series, op: Mapping[str, Any], i: int,
     if t.power:
         stats["energy_before_mwh"] = float(s.sum())
         stats["energy_after_mwh"] = float(out.sum())
-        from services.profile_gen.card import LOAD_FACTOR_BASIS, weighted_load_factor
+        from services.profile_gen.card import (
+            ENERGY_BASIS_UNWEIGHTED,
+            LOAD_FACTOR_BASIS,
+            weighted_load_factor,
+        )
+
+        stats["energy_basis"] = ENERGY_BASIS_UNWEIGHTED
         aligned, _ = _align_to_snapshots(out, t.ctx.network.snapshots,
                                          resolution=t.resolution, time_basis=t.basis)
         stats["load_factor"] = weighted_load_factor(

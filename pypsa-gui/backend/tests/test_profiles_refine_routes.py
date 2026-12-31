@@ -98,6 +98,14 @@ def test_the_card_shows_old_and_new_and_the_receipt_verifies(client, project, bo
             "Load factor (weighted, model snapshots)"
         notes = [r["note"] for r in card["rows"] if r["role"] == "note"]
         assert any("refined by hour window, peak target" in t for t in notes)
+        # ALT-03: the energy row is weighted to the model's hours and says so,
+        # on the card and in the sentence the assistant reads; the refine
+        # result, which is the pending series' own sum, says that too.
+        assert rows["p_set.energy_mwh"]["label"] == "Load energy (weighted, 8,760 h)"
+        assert "plant energy over the 8,760 weighted hours" in card["says"]
+        assert "energy_mwh" not in card["says"]
+        assert refined["stats"]["plant"][-1]["energy_basis"] == \
+            "the pending series as generated, not weighted to the model's hours"
 
         edit_card.require_current("apply_generated_profile", args, card)
         chat_tools.DISPATCHERS["apply_generated_profile"](**args)
@@ -165,3 +173,18 @@ def test_refine_refusals_say_their_sentence_and_nothing_foreign(client, project,
             project_id=project, job_id=gen["job_id"], ops=_OPS)
     assert err.value.detail == "unexpected error (ValueError); see the server log"
 
+
+
+def test_the_demand_upload_card_names_the_weighted_hours_too(client, project, bound_ctx, monkeypatch):
+    """ALT-03: `apply_demand_from_excel` builds the same energy row."""
+    import pandas as pd
+
+    with bound_ctx(client) as ctx:
+        n = ctx.network
+        series = pd.Series(20.0, index=n.snapshots)
+        monkeypatch.setattr(edit_card, "_demand_parsed",
+                            lambda args: (ctx, {"series": series, "auto_tiled": False}))
+        rows = {r["field"]: r for r in edit_card._demand_preview({"load_name": "plant"})}
+    assert rows["p_set.energy_mwh"]["label"] == "Load energy (weighted, 8,760 h)"
+    assert rows["p_set.energy_mwh"]["says_name"] == "plant energy over the 8,760 weighted hours"
+    assert rows["p_set.peak"]["label"] == "Load peak" and "says_name" not in rows["p_set.peak"]
