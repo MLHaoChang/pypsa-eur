@@ -415,7 +415,10 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
     # The settled frequency (issue 49): 41,588,017 before it. Both plans cost the same with the same sizes; the dispatch
     # differs, and with it the batteries' wear and replacements.
     # E5-21: 41,577,294 before the aged solves (the island's own solar ages too).
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(42_931_323.0, rel=0.01)
+    # Both together: 42,931,323 before issue 49 came in. Costs, sizes and the energy bill of every year are the same, also
+    # in the aged solves; an equally cheap dispatch cycles the batteries otherwise, so one is replaced a year later and
+    # two wear out two years earlier. So far the figure moves (0.3 %) without anything real changing.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(42_821_295.0, rel=0.01)
 
 
 
