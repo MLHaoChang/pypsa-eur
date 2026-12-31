@@ -460,15 +460,12 @@ def compare_lever_scenarios(
     # / the physical connection) are plans the pack does not permit.
     # A Link the solve sizes stays within its largest size whatever the rung, so
     # there a rung above it is permitted and only has no effect (E8-11).
-    rated, fixed, largest = None, [], {}
+    fixed, largest = [], {}
     if kind == "import_cap":
         links_now = [l for l in _import_link_ids(network)
                      if l in network.links.index]
         fixed = [l for l in links_now if not _sized(network, l)]
         largest = {l: float(network.links.at[l, "p_nom_max"]) for l in links_now if l not in fixed}
-        if fixed:
-            # A rung writes its value on each of them, so the sums are compared.
-            rated = sum(float(network.links.at[l, "p_nom"]) for l in fixed)
     options: list[dict[str, Any]] = []
     solves_attempted = 0
     aborted = False
@@ -533,13 +530,17 @@ def compare_lever_scenarios(
             exceeds_pack_cap = None
             autonomy_note = mutation.get("autonomy_note")
             if kind == "import_cap" and (fixed or largest):
-                exceeds_pack_cap = rated is not None and float(val) * len(fixed) > rated + 1e-9
-                if exceeds_pack_cap:
+                # A rung writes its value on each connection, so each is compared with its own size.
+                over = [l for l in fixed
+                        if float(val) > float(network.links.at[l, "p_nom"]) + 1e-9]
+                exceeds_pack_cap = bool(over)
+                if over:
+                    size = float(network.links.at[over[0], "p_nom"])
                     above = (
-                        f"above the connection's current {rated:g} MW rating"
+                        f"above the connection's current {size:g} MW rating"
                         if len(fixed) == 1 else
-                        f"{float(val):g} MW on each of {len(fixed)} connections is above their "
-                        f"current {rated:g} MW rating together")
+                        f"above the current {size:g} MW rating of “{over[0]}” "
+                        f"({float(val):g} MW on each of {len(fixed)} connections)")
                     autonomy_note = f"{above}: the pack does not permit this plan"
             if kind == "import_energy":
                 pack_cap = getattr(cfg, "import_energy_cap_mwh_per_year", None)
