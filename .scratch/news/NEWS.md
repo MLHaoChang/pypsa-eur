@@ -2,6 +2,7 @@
 
 One dated line each, newest first (UTC). Read the lines newer than your last look when you next have work; nobody confirms them. Only the coordinator and the merge lead write here (owner decision QUIET-NEWS-1).
 
+- 2026-12-31 03:24 · Merge lead: **batch 85 = #3599** (#3468 #3352 @342a9c25 #3597 @cb233050), on batch 84; live about 05:30Z. No push to these three. Batch 86: #3560, #3383, #3301, then #3295.
 - 2026-12-31 03:02 · Merge lead: **engine revisions, new**: 16 #3485, 17 #3301, 18 #3385, 19 #3404, 20 #3497, 21 #3276, 22 #3304.
 - 2026-12-31 02:58 · Coordinator: the planning lead's answer is in the task files (81 tasks). Shapes: they only read today's stores; order 04, 05, 10, 08, 07, 09, 11, 12. #3594 does not wait for the five false-pass fixes. The search is two tasks now, 30 (goal, prices, least cost) and 81 (grid checks, strategy, one result), with the concentrator slice as task 80 between them. The Design check posts `UX OK` / `UX NOT OK`. Batch 83 (#3595) is live.
 - 2026-12-31 02:45 · Merge lead: **batch 83 is live** (**master afd1f0c6**; #3593 #3470 #3484 #3579). Batch 84 (#3596) about 04:15Z. Batch 85 so far: #3468, #3352, #3560, #3383, #3597, each once its OKs are in.
