@@ -20,5 +20,191 @@
  "uc_setting": "auto",
  "solver": "highs",
  "solver_options": "{}",
- "peak_gb_sampled": 0.47
+ "peak_gb_sampled": 2.83,
+ "plan": {
+  "status": "ok",
+  "condition": "optimal",
+  "total_s": 1406.2,
+  "check_s": null,
+  "phases": [
+   [
+    1286.5,
+    "[BUS-BAL] h2: load=2176.4 | gen=0.0 | net_export=-2176.4"
+   ],
+   [
+    1287.3,
+    "[COST-DECOMP] Period 2030 \u2014 investment-vs-OPEX breakdown:"
+   ],
+   [
+    1287.3,
+    "[COST-DECOMP] 2030: new_CAPEX=0.21M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (31.7 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: wind=1788.7 GWh, solar=1039.9 GWh, grid=90.5 GWh"
+   ],
+   [
+    1287.3,
+    "[COST-DECOMP] 2035: new_CAPEX=0.00M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (373.2 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: wind=3573.8 GWh, solar=2083.4 GWh, grid=1066.2 "
+   ],
+   [
+    1287.3,
+    "[COST-DECOMP] Period 2030 \u2014 no extendable assets had a non-zero p_nom_max dual (every cap had headroom; LP didn't want more)."
+   ],
+   [
+    1287.3,
+    "Period 2030: recovered 1 Generator p_nom_opt value(s) from linopy solution (multi-port Link safeguard)."
+   ],
+   [
+    1287.3,
+    "Period 2030: recovered 1 StorageUnit p_nom_opt value(s) from linopy solution (multi-port Link safeguard)."
+   ],
+   [
+    1287.4,
+    "Period 2030: froze 4 extendable asset(s) at p_nom_opt."
+   ],
+   [
+    1287.4,
+    "Normalised 1 stale dynamic index(es) before solve."
+   ],
+   [
+    1287.4,
+    "Myopic [3/3] period 2035: normalised 1 stale dynamic index/indexes pre-LP."
+   ],
+   [
+    1287.4,
+    "Myopic [3/3] period 2035: solving 8760 snapshot(s) (8760 hourly + 0 aggregated future)."
+   ],
+   [
+    1296.0,
+    "\u23f3 Optimising\u2026 21:35 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    1311.0,
+    "\u23f3 Optimising\u2026 21:50 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    1326.0,
+    "\u23f3 Optimising\u2026 22:05 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    1341.0,
+    "\u23f3 Optimising\u2026 22:20 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    1356.0,
+    "\u23f3 Optimising\u2026 22:35 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    1371.1,
+    "\u23f3 Optimising\u2026 22:50 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    1386.1,
+    "\u23f3 Optimising\u2026 23:05 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    1401.1,
+    "\u23f3 Optimising\u2026 23:20 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    1403.5,
+    "[STORAGE-POST] Period 2035 \u2014 storage build + utilization:"
+   ],
+   [
+    1403.5,
+    "[STORAGE-POST] site_battery: p_nom_opt=20.0 MW | max_hours=2.0 h | energy_cap=0.04 GWh | throughput=242.5 GWh | equiv_cycles=3031.0 | mean_SoC=39.9%"
+   ],
+   [
+    1403.5,
+    "[CORRIDOR] Period 2035 \u2014 corridor-level capacity vs. flow:"
+   ],
+   [
+    1403.5,
+    "[CAP-SUM] Period 2035 \u2014 total active capacity by carrier:"
+   ],
+   [
+    1403.5,
+    "[CAP-SUM] Generator (MW) \u2014 grid: 1000.0, load_shedding: 686.5, wind: 166.1, solar: 119.6"
+   ],
+   [
+    1403.5,
+    "[CAP-SUM] StorageUnit (MW (\u00d7max_hours = MWh energy)) \u2014 battery: 20.0"
+   ],
+   [
+    1403.5,
+    "[CAP-SUM] Store (MWh) \u2014 H2: 2000.0"
+   ],
+   [
+    1403.5,
+    "[BUS-BAL] Period 2035 \u2014 per-bus energy balance (GWh):"
+   ],
+   [
+    1403.5,
+    "[BUS-BAL] grid: load=0.0 | gen=67.0 | net_export=+67.0"
+   ],
+   [
+    1403.5,
+    "[BUS-BAL] hub: load=2379.4 | gen=4508.5 | net_export=+2129.2"
+   ],
+   [
+    1403.5,
+    "[BUS-BAL] h2: load=1493.4 | gen=0.0 | net_export=-1493.4"
+   ],
+   [
+    1403.8,
+    "[COST-DECOMP] Period 2035 \u2014 investment-vs-OPEX breakdown:"
+   ],
+   [
+    1403.8,
+    "[COST-DECOMP] 2035: new_CAPEX=4.65M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (34.4 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: wind=4339.9 GWh, solar=2289.9 GWh, grid=98.3 GWh"
+   ],
+   [
+    1403.8,
+    "[COST-DECOMP] Period 2035 \u2014 no extendable assets had a non-zero p_nom_max dual (every cap had headroom; LP didn't want more)."
+   ],
+   [
+    1403.9,
+    "Period 2035: froze 4 extendable asset(s) at p_nom_opt."
+   ],
+   [
+    1403.9,
+    "Myopic foresight complete: 3 period(s) solved."
+   ],
+   [
+    1404.1,
+    "Lost load captured: 0.0 MWh (cost 0 EUR)"
+   ],
+   [
+    1404.1,
+    "Solve complete (status=ok, condition=optimal, 1403.88 s)"
+   ],
+   [
+    1404.1,
+    "Storing results..."
+   ],
+   [
+    1404.1,
+    "Stored: generators_t.p: (26280, 9), storage SoC: (26280, 4), prices: (26280, 3)"
+   ],
+   [
+    1404.9,
+    "Summary \u2014 objective=\u20ac184,189,584.87 (myopic horizon total; final-period LP=47,978,140.93), wall_time=1404.11 s"
+   ]
+  ],
+  "rss_gb": 3.02,
+  "objective": 47978140.93490258,
+  "cost": 184189584.8742827,
+  "sizes": {
+   "Generator:wind_new_2027": 16.442,
+   "Generator:solar_new_2027": 23.236,
+   "Generator:wind_new_2030": 1.575,
+   "Generator:wind_new_2035": 28.096,
+   "Generator:solar_new_2035": 16.401,
+   "Link:electrolyser_new_2027": 12.298,
+   "Link:electrolyser_new_2030": 0.494,
+   "Link:electrolyser_new_2035": 12.76
+  },
+  "lost_load_mwh": 0.0,
+  "lost_load_eur": 0.0,
+  "check": {},
+  "check_periods": null
+ },
+ "rss_gb": 3.02
 }
