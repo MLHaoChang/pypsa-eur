@@ -1,0 +1,27 @@
+# Guided steps 4 and 5: needs, products, growth
+
+Status: ready-for-agent
+Blocked by: 45, 33, 36
+
+Package C2 of `../plan.md`, step 4 of its order. Builder track: **Guided steps 1 to 8**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check.
+
+## What
+
+Load size in step 4, growth in step 5; every energy type the template offers.
+
+## Done when
+
+30 MW today and 100 MW in 2050 with years between can be entered and is what the engine reads.
+
+## Functions (10, `../../one-template-2026-12-30/functions.tsv`)
+
+- A12: Add a load (demand)
+- A16: Manage energy carriers
+- A20: Edit load properties
+- B08: Enter load growth stages for a generic site (no horizon screen)
+- B12: Scale load per carrier per year, or grow it %/yr
+- C08: Data-centre load definition at creation
+- D38: Allow demand response (shift or shed load)
+- D62: Mark a site load as critical from outage results
+- E16: Add a demand response contract
+- N07: Growth of each need between two years (same, even, percent, own values)

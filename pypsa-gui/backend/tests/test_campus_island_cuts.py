@@ -19,6 +19,7 @@ import threading
 from pathlib import Path
 
 import pandas as pd
+import pypsa
 import pytest
 from fastapi import HTTPException
 
@@ -1338,6 +1339,19 @@ def test_a_cut_already_met_by_an_applied_one_is_not_added_again(saved):
     assert sorted((c["kind"], c["required"]) for c in cic.get_cuts(saved)["applied"]) == [
         ("droop_gain", 9.0), ("inertia", 30.0)]
     assert len(cic.get_cuts(saved)["trials"]) == 2           # the earlier loop's trial is kept
+
+
+def test_cuts_in_force_from_an_older_plan_ask_for_a_new_search(saved):
+    """They were found for hours that the plan now covers itself (issue 49), so a search starts without them."""
+    _propose(saved, [_row(required=25.0)])
+    _loop(saved, Script(saved, proposals=[[]]))
+    assert cic.get_cuts(saved)["new_search"] is False
+    path = cic._cuts_path(saved)
+    data = json.loads(path.read_text())
+    data["found_for"]["rules"].pop(ce.PLAN_RULE_KEY)
+    path.write_text(json.dumps(data))
+    out = cic.get_cuts(saved)
+    assert (out["origin"]["state"], out["origin"]["changed"], out["new_search"]) == ("earlier_site", ["rules"], True)
 
 
 def test_a_stop_ends_the_loop_after_the_trial_in_hand(saved):

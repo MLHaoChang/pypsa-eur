@@ -575,7 +575,7 @@ def test_a_limit_the_campus_file_holds_differently_is_an_input_of_the_solve(tmp_
 
     def inputs():
         return (
-            isl.fingerprint_part(SolverConfig(island_constraints=True), tmp_path),
+            isl.fingerprint_part(SolverConfig(island_constraints=True), tmp_path, []),
             study_basis(tmp_path),
             _island_sidecar(tmp_path),
         )
