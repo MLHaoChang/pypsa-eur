@@ -9,6 +9,7 @@ import hashlib
 from collections.abc import Iterable
 import json
 import math
+import statistics
 from dataclasses import dataclass
 from numbers import Real
 from typing import Any
@@ -136,7 +137,8 @@ def _in_validated_year(points: tuple[YearPrice, ...], year: int, case: str) -> R
         raise PricePathError(
             f"requested year {year} is before the first path year {points[0].year}"
         )
-    point = next((p for p in points if p.year >= year), points[-1])
+    index = min(year - points[0].year, len(points) - 1)
+    point = points[index]
     value, missing = _case_value(point, case)
     return Reading(
         value,
@@ -170,16 +172,7 @@ def over_period(
     readings = tuple(
         _in_validated_year(points, y, case) for y in range(start, start + years)
     )
-    try:
-        mean = math.fsum(reading.value for reading in readings) / years
-    except OverflowError:
-        scale = max(abs(reading.value) for reading in readings)
-        try:
-            mean = scale * math.fsum(
-                (reading.value / scale) / years for reading in readings
-            )
-        except OverflowError:
-            raise PricePathError("period mean must be finite") from None
+    mean = statistics.mean(reading.value for reading in readings)
     if not math.isfinite(mean):
         raise PricePathError("period mean must be finite")
     return PeriodReading(

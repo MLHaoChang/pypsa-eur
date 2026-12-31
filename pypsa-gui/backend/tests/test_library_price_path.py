@@ -165,6 +165,27 @@ def test_numeric_validation_and_period_mean_are_stable_and_finite():
     assert over_period(cancellation_path, 2027, 3).value == pytest.approx(1 / 3)
     large_path = [dict(point, value=1e308) for point in cancellation_path]
     assert over_period(large_path, 2027, 3).value == 1e308
+    residual_path = [
+        {
+            "year": 2030 + index,
+            "value": value,
+            "kind": "synthetic",
+            "sources": (),
+            "assumptions": (),
+        }
+        for index, value in enumerate(
+            [
+                1.7976931348623157e308,
+                1.7976931348623157e308,
+                -1.7976931348623157e308,
+                -1.7976931348623157e308,
+                1e-16,
+            ]
+        )
+    ]
+    assert over_period(residual_path, 2030, 5).value == pytest.approx(
+        2e-17, rel=1e-15, abs=0
+    )
     with pytest.raises(PricePathError):
         check_path([dict(PATH[0], value=True)])
     with pytest.raises(PricePathError):
