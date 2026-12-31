@@ -5,8 +5,13 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
+from pypsa import Network
 
 from services.library import project_fit
+
+
+def _network_with_buses(buses):
+    return SimpleNamespace(buses=buses, loads=pd.DataFrame(columns=["bus"]))
 
 
 @pytest.mark.parametrize(
@@ -51,15 +56,31 @@ def test_network_summary_ignores_other_carriers_and_nonphysical_values():
         }
     )
     assert project_fit.of_network(
-        SimpleNamespace(buses=buses)
+        _network_with_buses(buses)
     ) == project_fit.SiteVoltages((33, 110), "DE", True)
     buses.loc[1, "country"] = "FR"
-    assert project_fit.of_network(SimpleNamespace(buses=buses)).country is None
+    assert project_fit.of_network(_network_with_buses(buses)).country is None
+
+
+@pytest.mark.parametrize("carrier", ["electricity", "low voltage"])
+def test_fit_uses_shared_electric_carrier_classification(carrier):
+    network = Network()
+    network.add("Bus", "High voltage", v_nom=110, carrier="AC")
+    network.add("Bus", "Distribution", v_nom=33, carrier=carrier)
+    network.add("Bus", "Heat", v_nom=20, carrier="heat")
+    site = project_fit.of_network(network)
+    assert site.voltages_kv == (33, 110)
+
+    entry = SimpleNamespace(voltages_kv=(110, 33), country=None, unreadable=False)
+    assert (
+        project_fit.fit(entry, voltages_kv=site.voltages_kv, country=site.country)[0]
+        == "yes"
+    )
 
 
 def test_network_voltage_count_is_bounded_and_deduplicated():
     buses = pd.DataFrame({"v_nom": list(range(1, 102)) + [10]})
-    site = project_fit.of_network(SimpleNamespace(buses=buses))
+    site = project_fit.of_network(_network_with_buses(buses))
     assert len(site.voltages_kv) == len(set(site.voltages_kv)) == 50
     assert site.country is None
     assert 1.0 not in site.voltages_kv
@@ -70,4 +91,4 @@ def test_uppercase_expansion_is_not_a_valid_country_code():
     entry = SimpleNamespace(voltages_kv=(33,), country="SE", unreadable=False)
     assert project_fit.fit(entry, voltages_kv=(33,), country="ß")[0] == "yes"
     buses = pd.DataFrame({"v_nom": [33, 110], "country": ["ß", "se"]})
-    assert project_fit.of_network(SimpleNamespace(buses=buses)).country == "SE"
+    assert project_fit.of_network(_network_with_buses(buses)).country == "SE"

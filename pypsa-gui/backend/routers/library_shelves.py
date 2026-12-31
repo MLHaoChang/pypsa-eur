@@ -4,6 +4,8 @@
 from collections import OrderedDict
 from dataclasses import asdict, fields
 from math import isfinite
+from pathlib import Path
+from stat import S_ISREG
 from threading import Lock
 from time import monotonic
 from uuid import UUID
@@ -25,6 +27,12 @@ _CACHE_SECONDS = 12
 _MAX_CACHED_ORGS = 32
 _CACHE: OrderedDict[UUID, tuple[float, tuple[shelves.Entry, ...]]] = OrderedDict()
 _CACHE_LOCK = Lock()
+_MAX_CACHED_PROJECTS = 64
+_VoltageFileKey = tuple[Path, int, int, int, int]
+_VOLTAGE_CACHE: OrderedDict[_VoltageFileKey, tuple[float, project_fit.SiteVoltages]] = (
+    OrderedDict()
+)
+_VOLTAGE_CACHE_LOCK = Lock()
 _ABSENT = "Project not found."
 
 
@@ -183,20 +191,52 @@ def _authorised(project_id, db, user):
         raise HTTPException(404, _ABSENT) from None
 
 
-def _project_voltages(project) -> project_fit.SiteVoltages:
-    ctx = PyPSAService.get_context(project.registry_key)
-    if ctx is not None:
-        return project_fit.of_network(ctx.network)
-    path = project.directory / "network.nc"
-    if not path.is_file():
-        return project_fit.SiteVoltages()
-    # Load a detached view. Registering a new context can save an evicted project.
-    import pypsa
+def _voltage_file_key(path: Path) -> _VoltageFileKey:
+    info = path.stat()
+    if not S_ISREG(info.st_mode):
+        raise OSError("Expected a regular project network file")
+    return path, info.st_mtime_ns, info.st_dev, info.st_ino, info.st_size
 
+
+def _cached_voltages(key: _VoltageFileKey) -> project_fit.SiteVoltages | None:
+    with _VOLTAGE_CACHE_LOCK:
+        cached = _VOLTAGE_CACHE.get(key)
+        if cached is not None and cached[0] > monotonic():
+            _VOLTAGE_CACHE.move_to_end(key)
+            return cached[1]
+    return None
+
+
+def _project_voltages(project) -> project_fit.SiteVoltages:
     try:
+        ctx = PyPSAService.get_context(project.registry_key)
+        if ctx is not None:
+            return project_fit.of_network(ctx.network)
+        path = project.directory / "network.nc"
+        try:
+            key = _voltage_file_key(path)
+        except FileNotFoundError:
+            return project_fit.SiteVoltages()
+        if (cached := _cached_voltages(key)) is not None:
+            return cached
+
+        # Load a detached view. Registering a context could evict and save
+        # another project. Recheck after waiting so cold requests share a read.
+        import pypsa
+
         with PyPSAService.get_netcdf_io_lock():
-            return project_fit.of_network(pypsa.Network(path))
-    except (OSError, TypeError, ValueError, RuntimeError):
+            key = _voltage_file_key(path)
+            if (cached := _cached_voltages(key)) is not None:
+                return cached
+            summary = project_fit.of_network(pypsa.Network(path))
+            if _voltage_file_key(path) == key:
+                with _VOLTAGE_CACHE_LOCK:
+                    _VOLTAGE_CACHE[key] = monotonic() + _CACHE_SECONDS, summary
+                    _VOLTAGE_CACHE.move_to_end(key)
+                    if len(_VOLTAGE_CACHE) > _MAX_CACHED_PROJECTS:
+                        _VOLTAGE_CACHE.popitem(last=False)
+            return summary
+    except Exception:
         raise HTTPException(503, "The project voltages could not be read.") from None
 
 
