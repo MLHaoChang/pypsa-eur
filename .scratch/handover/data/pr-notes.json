@@ -1,0 +1,367 @@
+{
+"3622": {
+"by": "task 87",
+"waits": "",
+"next": ""
+},
+"3621": {
+"by": "coordinator",
+"waits": "",
+"next": "GK (merge rules) and second pass read it; then a batch. Replaces #3616"
+},
+"3620": {
+"by": "task 92",
+"waits": "",
+"next": ""
+},
+"3619": {
+"by": "assistant settings",
+"waits": "",
+"next": "text of the hint is decided (HINT-CUSTOM-1); reviews"
+},
+"3618": {
+"by": "task 85 (measuring script)",
+"waits": "",
+"next": ""
+},
+"3617": {
+"by": "studies for a site with switches",
+"waits": "",
+"next": ""
+},
+"3615": {
+"by": "task 26",
+"waits": "#3601",
+"next": ""
+},
+"3614": {
+"by": "test helpers",
+"waits": "",
+"next": "gate file: three OKs on the exact head, then the owner's yes"
+},
+"3613": {
+"by": "task 11",
+"waits": "",
+"next": ""
+},
+"3612": {
+"by": "assistant settings",
+"waits": "batch 87",
+"next": ""
+},
+"3611": {
+"by": "build on macOS",
+"waits": "batch 87; owner said yes",
+"next": "after landing: one macOS run by hand"
+},
+"3610": {
+"by": "merge lead",
+"waits": "its own full test",
+"next": "land when the full test is green; then tell the builders"
+},
+"3609": {
+"by": "build helpers",
+"waits": "batch 87 or 88, together with #3603; owner said yes to this head",
+"next": ""
+},
+"3608": {
+"by": "task 5",
+"waits": "",
+"next": ""
+},
+"3607": {
+"by": "task 4",
+"waits": "batch 87",
+"next": ""
+},
+"3606": {
+"by": "task 2",
+"waits": "",
+"next": "first of five checks that can pass wrongly"
+},
+"3605": {
+"by": "task 76",
+"waits": "",
+"next": "owner sees the old/new table before it goes live"
+},
+"3604": {
+"by": "task 76",
+"waits": "",
+"next": ""
+},
+"3603": {
+"by": "faster tests",
+"waits": "batch 87; owner said yes to this head",
+"next": ""
+},
+"3602": {
+"by": "steps longer than an hour",
+"waits": "batch 87",
+"next": ""
+},
+"3601": {
+"by": "task 26",
+"waits": "",
+"next": ""
+},
+"3600": {
+"by": "task 17 (example sites)",
+"waits": "batch 88",
+"next": ""
+},
+"3598": {
+"by": "faster tests",
+"waits": "in batch 86",
+"next": "push nothing"
+},
+"3594": {
+"by": "issue 50",
+"waits": "",
+"next": "#3352 is live now: take master in once, then reviews"
+},
+"3560": {
+"by": "ageing of solar and wind",
+"waits": "in batch 86",
+"next": "push nothing"
+},
+"3556": {
+"by": "comparison with outside tools",
+"waits": "batch 87",
+"next": ""
+},
+"3547": {
+"by": "issue 37, first slice",
+"waits": "",
+"next": ""
+},
+"3508": {
+"by": "wave 2 (reliability)",
+"waits": "#3497",
+"next": ""
+},
+"3497": {
+"by": "wave 2 (reliability)",
+"waits": "#3473; engine revision 18",
+"next": ""
+},
+"3473": {
+"by": "wave 2 (reliability)",
+"waits": "#3331",
+"next": ""
+},
+"3455": {
+"by": "wave 3 (grid)",
+"waits": "#3383",
+"next": ""
+},
+"3448": {
+"by": "wave 3 (grid)",
+"waits": "task 2",
+"next": ""
+},
+"3447": {
+"by": "wave 4",
+"waits": "batch 88",
+"next": ""
+},
+"3439": {
+"by": "wave 3 (grid)",
+"waits": "task 2",
+"next": ""
+},
+"3437": {
+"by": "wave 1",
+"waits": "#3390",
+"next": ""
+},
+"3430": {
+"by": "wave 2 (reliability)",
+"waits": "",
+"next": ""
+},
+"3416": {
+"by": "wave 1",
+"waits": "",
+"next": "four faults to fix first; full year and real starts may exclude each other (task 85 measures it)"
+},
+"3408": {
+"by": "wave 3 (grid)",
+"waits": "",
+"next": "its table of changed sizes goes to the owner before it lands"
+},
+"3404": {
+"by": "generators that fail to start",
+"waits": "#3385; out of the queue",
+"next": "do not land this head"
+},
+"3401": {
+"by": "wave 2 (reliability)",
+"waits": "",
+"next": "based on another branch: set its base to master"
+},
+"3392": {
+"by": "wave 3 (grid)",
+"waits": "",
+"next": "draft"
+},
+"3391": {
+"by": "wave 2 (reliability)",
+"waits": "#3343",
+"next": ""
+},
+"3390": {
+"by": "wave 1",
+"waits": "#3317",
+"next": ""
+},
+"3385": {
+"by": "generators that fail to start",
+"waits": "#3295; out of the queue",
+"next": "do not land this head: a failed start must count on top of the outage rate. Final before/after table to the owner"
+},
+"3383": {
+"by": "wave 3 (grid)",
+"waits": "batch 87",
+"next": ""
+},
+"3343": {
+"by": "interruptions a year",
+"waits": "#3331",
+"next": "draft"
+},
+"3336": {
+"by": "wave 3 (switchgear)",
+"waits": "#3272",
+"next": ""
+},
+"3335": {
+"by": "wave 1",
+"waits": "#3295",
+"next": "draft"
+},
+"3331": {
+"by": "interruptions a year",
+"waits": "#3328",
+"next": ""
+},
+"3328": {
+"by": "interruptions a year",
+"waits": "#3314",
+"next": ""
+},
+"3327": {
+"by": "wave 4",
+"waits": "together with #3315",
+"next": ""
+},
+"3324": {
+"by": "task 82's base",
+"waits": "#3331",
+"next": ""
+},
+"3317": {
+"by": "wave 1",
+"waits": "#3295",
+"next": ""
+},
+"3315": {
+"by": "wave 4",
+"waits": "together with #3327",
+"next": ""
+},
+"3314": {
+"by": "interruptions a year",
+"waits": "#3295",
+"next": ""
+},
+"3306": {
+"by": "wave 3 (grid)",
+"waits": "batch 88",
+"next": ""
+},
+"3304": {
+"by": "wave 2 (reliability)",
+"waits": "#3276; engine revision 20",
+"next": ""
+},
+"3301": {
+"by": "wave 2 (reliability)",
+"waits": "a batch; engine revision 17",
+"next": ""
+},
+"3296": {
+"by": "wave 3 (grid)",
+"waits": "task 2 shares its file",
+"next": ""
+},
+"3295": {
+"by": "failure data",
+"waits": "",
+"next": "first in `services/adequacy`: everything there waits for it"
+},
+"3279": {
+"by": "wave 2 (reliability)",
+"waits": "",
+"next": ""
+},
+"3276": {
+"by": "load flow",
+"waits": "#3497; engine revision 19",
+"next": ""
+},
+"3273": {
+"by": "wave 2 (reliability)",
+"waits": "",
+"next": ""
+},
+"3272": {
+"by": "wave 3 (switchgear)",
+"waits": "#3224",
+"next": ""
+},
+"3269": {
+"by": "wave 3 (grid)",
+"waits": "",
+"next": ""
+},
+"3256": {
+"by": "wave 3 (switchgear)",
+"waits": "only together with or after #3224",
+"next": ""
+},
+"3243": {
+"by": "wave 3 (grid)",
+"waits": "task 2",
+"next": ""
+},
+"3238": {
+"by": "wave 3 (switchgear)",
+"waits": "#3224",
+"next": ""
+},
+"3231": {
+"by": "what finance reads",
+"waits": "",
+"next": "based on another branch: set its base to master; before task 84 or folded into it"
+},
+"3224": {
+"by": "wave 3 (switchgear)",
+"waits": "#3383",
+"next": ""
+},
+"3186": {
+"by": "wave 1",
+"waits": "",
+"next": ""
+},
+"3170": {
+"by": "wave 2 (reliability)",
+"waits": "",
+"next": ""
+},
+"3157": {
+"by": "wording of reliability results",
+"waits": "",
+"next": ""
+}
+}

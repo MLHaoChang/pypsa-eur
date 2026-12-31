@@ -1,0 +1,194 @@
+{
+ "1": [
+  "Done",
+  "live 31 December"
+ ],
+ "2": [
+  "In progress",
+  "five parts, one is #3606"
+ ],
+ "3": [
+  "In progress",
+  "the open changes, see PRS.md"
+ ],
+ "4": [
+  "In review",
+  "#3607"
+ ],
+ "5": [
+  "In review",
+  "#3608"
+ ],
+ "26": [
+  "In review",
+  "#3601, then #3615"
+ ],
+ "76": [
+  "In review",
+  "#3604 and #3605; price outlooks and values by region follow"
+ ],
+ "6": [
+  "Ready",
+  "next for the map builder"
+ ],
+ "13": [
+  "Needs owner",
+  "starts with your yes to the new pages"
+ ],
+ "17": [
+  "Needs owner",
+  "starts with your yes to the new pages"
+ ],
+ "#3593": [
+  "Done",
+  "live 31 Dec"
+ ],
+ "#3470": [
+  "Done",
+  "live 31 Dec"
+ ],
+ "#3484": [
+  "Done",
+  "live 31 Dec"
+ ],
+ "#3579": [
+  "Done",
+  "live 31 Dec"
+ ],
+ "#301": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#331": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#355": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#360": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#368": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#375": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#379": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#424": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#437": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#491": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#522": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#524": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#558": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#567": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#608": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#664": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#710": [
+  "Later",
+  "old pull request, checked one by one later"
+ ],
+ "#3485": [
+  "Done",
+  "live 31 Dec"
+ ],
+ "#3583": [
+  "Done",
+  "live 31 Dec"
+ ],
+ "77": [
+  "In progress",
+  "US prices to 2050 checked; region of each value first"
+ ],
+ "80": [
+  "In progress",
+  "code finished on the builder's machine, not pushed yet"
+ ],
+ "83": [
+  "In progress",
+  "just started"
+ ],
+ "84": [
+  "In progress",
+  "same builder as 89, just started"
+ ],
+ "85": [
+  "In progress",
+  "first part: measure the full year and the three ways to plan the years"
+ ],
+ "87": [
+  "In review",
+  "first of two parts: #3622"
+ ],
+ "89": [
+  "In progress",
+  "just started"
+ ],
+ "92": [
+  "In review",
+  "first of several parts: #3620"
+ ],
+ "82": [
+  "Ready",
+  "starts when #3324 and #3594 are live (#3352 is)"
+ ],
+ "#3468": [
+  "Done",
+  "live 31 December, batch 85"
+ ],
+ "#3352": [
+  "Done",
+  "live 31 December, batch 85"
+ ],
+ "#3597": [
+  "Done",
+  "live 31 December, batch 85"
+ ],
+ "9": [
+  "Blocked",
+  "after 4"
+ ],
+ "11": [
+  "In review",
+  "#3613"
+ ],
+ "25": [
+  "In progress",
+  "plan written; first: loops judge the worst stage, not the average"
+ ]
+}

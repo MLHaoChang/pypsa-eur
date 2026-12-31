@@ -1,0 +1,30 @@
+[
+ {
+  "id": "SOLVE-YEARS-2",
+  "t": "Every engine works with all three ways to plan the years",
+  "stage": "Planned",
+  "waits": "25; the figures of 85",
+  "note": "The three ways: all years together, stage by stage, stage by stage with a look ahead. Today the sizing loops and the coupling loop refuse stage by stage (`pypsa-gui/backend/services/adequacy/sizing_loop_runner.py`, `coupling_loop_runner.py`: search `myopic`), and no AC load flow runs after such a solve. Owner decisions SOLVE-YEARS-1 and -2."
+ },
+ {
+  "id": "PRE-RUN-CHECK-1",
+  "t": "One check of all engines before a calculation",
+  "stage": "Planned",
+  "waits": "10; page part: 52",
+  "note": "Missing input stops the run and is named; an unusual value is a warning; otherwise 'ready'. Start from the check of the integrated design (#3583, live), which already names everything missing at once."
+ },
+ {
+  "id": "FINAL-SETTINGS-1",
+  "t": "Page 'Calculation settings' directly before Calculate, in both modes",
+  "stage": "Needs owner",
+  "waits": "the owner's yes to the new pages; 14",
+  "note": "One place for the final parameters, among them the way to plan the years. Part of tasks 52 (Guided) and 63 (Expert)."
+ },
+ {
+  "id": "ASSISTANT-TEST-1",
+  "t": "Test the tool's assistant with a real model",
+  "stage": "In progress",
+  "waits": "-",
+  "note": "Approved by the owner. Budget and access are with the owner; ask before you spend anything."
+ }
+]

@@ -1,0 +1,25 @@
+claude/reliability-network-spec	Specs and issues 01-53 of the integrated design (`.scratch/integrated-design/`). Read it; many tasks point here.
+claude/coordinator-v104-1797911074	Issue files of the engine check and the parameter review (`.scratch/engine-check-2026-12-22/`, `.scratch/parameter-review/`).
+claude/page-lead-orders	Written orders for the new pages, one per task (page lead).
+claude/task-25-one-path-plan	Plan for task 25: where one stage and several stages run different code.
+claude/ux-answer-first-plan	Plan for a result page that gives the answer first (tasks 53-57).
+claude/request-overhead-1-wip	Fewer and faster requests: plan and measuring scripts for the next part.
+claude/inactive-parts-test-restore	Small fix so that tests pass in any order, with its release note; no PR yet.
+claude/value-sources	Hand-off: a source beside every value (SOURCE-FLAG-1).
+claude/value-sources-1a	First code of the same: a grid code range that is not confirmed says so.
+claude/fuel-tank-in-simulation	Assumed fuel tank in the reliability simulation; which template's plan it changes. Base for task 82.
+claude/fuel-tank-runs-empty-join	Hand-over note for joining #3324 with master.
+claude/gas-tank-on-site	Price and size of a gas tank on the site (GAS-TANK-PRICE-1).
+claude/island-settled-frequency	The off-grid plan keeps the settled frequency after a loss (issue 49).
+claude/must-stay-on-loads-wip	Notes on loads that must stay on.
+wip/one-list-of-carriers	One list of energy carriers in place of several.
+wip/stage-capital-build-year	Capital cost of a stage by build year.
+wip/cost-per-mwh-notes	Working notes on cost per MWh; not for merging.
+claude/wip-first-purchase	Contingency and payment years of a first purchase, as the sizing counts them.
+claude/link-charge-wip	Charge for a link's use in the reliability engine.
+claude/wear-in-cost-bridge	Battery wear stays out of the investment case.
+claude/product-reliability	Reliability of a product such as hydrogen: conditions and state of part 1.
+claude/typed-transformer-leftovers	Three open points on typed transformers (issue texts).
+claude/switches-leftover	Five open points on campus switches and campus cost (issue texts).
+claude/switches-purchases-plan	Plan 5a: buying switches, with the gatekeeper's conditions.
+claude/missing-repair-time-join	#3473 joined with the battery order (E4-12); use when #3473 takes master in.
