@@ -283,3 +283,47 @@ def test_mounted_fit_routes_use_real_access_before_read(
         assert response.status_code == 404
         assert response.json() == {"detail": "Project not found."}
     assert len(project_reads) == 3
+
+
+def test_mounted_shelf_filter_pages_matches_and_preserves_global_counts(
+    client, monkeypatch
+):
+    from collections import OrderedDict
+
+    entries = [
+        shelves.Entry(f"{shelf}:{index}", shelf, "Example", f"{shelf} {index}")
+        for index in range(55)
+        for shelf in ("equipment", "prices")
+    ]
+    entries.append(
+        shelves.Entry(
+            "rules:unreadable", "rules", "Example", "Unreadable", unreadable=True
+        )
+    )
+    monkeypatch.setattr(shelves, "load", lambda _db, _org: entries)
+    monkeypatch.setattr(library_shelves, "_CACHE", OrderedDict())
+    url = "/api/library/shelves"
+
+    all_entries = client.get(url)
+    assert all_entries.status_code == 200, all_entries.text
+    full = all_entries.json()
+    assert (full["total"], full["left_out"], len(full["entries"])) == (111, 61, 50)
+    assert [entry["shelf"] for entry in full["entries"][:2]] == ["equipment", "prices"]
+
+    for shelf in ("equipment", "prices"):
+        first = client.get(url, params={"shelf": shelf})
+        second = client.get(url, params={"shelf": shelf, "page": 2})
+        assert first.status_code == second.status_code == 200
+        page_one, page_two = first.json(), second.json()
+        assert (page_one["page"], page_one["total"], page_one["left_out"]) == (1, 55, 5)
+        assert (page_two["page"], page_two["total"], page_two["left_out"]) == (2, 55, 0)
+        assert (len(page_one["entries"]), len(page_two["entries"])) == (50, 5)
+        assert [entry["id"] for entry in page_one["entries"] + page_two["entries"]] == [
+            f"{shelf}:{index}" for index in range(55)
+        ]
+        assert page_one["counts"] == page_two["counts"] == full["counts"]
+        assert (
+            page_one["unreadable"] == page_two["unreadable"] == full["unreadable"] == 1
+        )
+
+    assert client.get(url, params={"shelf": "unknown"}).status_code == 422
