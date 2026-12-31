@@ -212,8 +212,9 @@ def _check_network_level(n) -> list[Issue]:
     if len(n.snapshots) and averages_a_series(n):
         out.append(_warn("series_averaged_to_steps", "", "",
             "Uploaded series are finer than the time steps, so each step uses "
-            "their average. Short peaks are not in this run: it does not show "
-            "that the system meets the peak."))
+            "their average. Short peaks and dips are not in this run, so it does "
+            "not show that the system copes with them. To include them, choose "
+            "shorter steps in Model Horizon \u203a Snapshot window."))
     return out
 
 

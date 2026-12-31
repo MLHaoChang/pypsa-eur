@@ -999,16 +999,25 @@ def averaged_load_peaks(n) -> tuple[float, float] | None:
     return float(averaged), float(uploaded)
 
 
+def _two_loads(low: float, high: float) -> tuple[str, str]:
+    """Both figures with one unit and enough digits to tell them apart."""
+    unit, scale = ("kW", 1000.0) if high < 1 else ("MW", 1.0)
+    for digits in range(1, 7):
+        a, b = f"{low * scale:.{digits}f}", f"{high * scale:.{digits}f}"
+        if a != b:
+            break
+    return f"{a} {unit}", f"{b} {unit}"
+
+
 def averaged_load_note(n) -> str | None:
-    """What a reliability result says then: a mean is never above its highest
-    hour, so the figures can only look better."""
+    """What a reliability result says then: a mean is never above its highest hour."""
     peaks = averaged_load_peaks(n)
     if peaks is None:
         return None
-    averaged, uploaded = peaks
-    return (f"Loads are averaged onto these steps: the highest averaged load is "
-            f"{averaged:.1f} MW, the highest uploaded one {uploaded:.1f} MW. Hours without "
-            "supply, highest load and backup can look better than they are.")
+    averaged, uploaded = _two_loads(*peaks)
+    return ("Uploaded loads are averaged onto the time steps: the highest total of these "
+            f"loads is {averaged}, and {uploaded} as uploaded. The real hours without "
+            "supply and the backup needed can be higher.")
 
 
 def averaged_peak_line(n) -> str | None:
@@ -1016,10 +1025,11 @@ def averaged_peak_line(n) -> str | None:
     peaks = averaged_load_peaks(n) if hasattr(n, "snapshots") else None
     if peaks is None:
         return None
-    averaged, uploaded = peaks
-    return (f"Loads are averaged onto the time steps, and averaged peaks are lower: highest "
-            f"load {averaged:.1f} MW here, {uploaded:.1f} MW uploaded. These results do not "
-            "show that the system meets the uploaded peak.")
+    averaged, uploaded = _two_loads(*peaks)
+    return ("Uploaded loads are averaged onto the time steps, so their peaks are lower here: "
+            f"the highest total of these loads is {averaged}, and {uploaded} as uploaded. "
+            "These results do not show that the system meets the uploaded peak. To include "
+            "it, choose shorter steps in Model Horizon \u203a Snapshot window and run again.")
 
 
 def _keeps_axis(n, cur: pd.DatetimeIndex, new: pd.DatetimeIndex) -> bool:

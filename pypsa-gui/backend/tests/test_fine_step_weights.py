@@ -194,10 +194,9 @@ def test_the_reliability_note_names_both_highest_loads(reset_network):
     assert "133.3 MW" in note and "150.0 MW" in note
     assert uts.averaged_load_note(n.copy()) == note
     line = uts.averaged_peak_line(n)
-    assert (
-        "averaged peaks are lower" in line
-        and "133.3 MW here, 150.0 MW uploaded" in line
-    )
+    assert "is 133.3 MW, and 150.0 MW as uploaded" in line
+    assert uts._two_loads(10.01, 10.04) == ("10.01 MW", "10.04 MW")
+    assert uts._two_loads(0.03, 0.04) == ("30.0 kW", "40.0 kW")
     hourly = _axis("h", 48)
     _upload(hourly, 48)
     assert uts.averaged_load_note(hourly) is None

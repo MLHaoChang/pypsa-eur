@@ -1123,7 +1123,8 @@ export default function Results() {
             && <p role="status" data-testid="results-last-run-note" className="shrink-0 px-4 pt-2 text-[12px] text-muted">
               {status.last_run_note}
             </p>}
-          {status?.loads_note && !onDesign && !discussedRun
+          {/* Read from the loads of now, so not said over out-of-date results. */}
+          {status?.loads_note && status.dispatch !== 'stale' && !figuresOutOfDate && !runOutOfDate && !onDesign && !discussedRun
             && <p role="status" data-testid="results-loads-note" className="shrink-0 px-4 pt-2 text-[12px] text-warn">
               {status.loads_note}
             </p>}
