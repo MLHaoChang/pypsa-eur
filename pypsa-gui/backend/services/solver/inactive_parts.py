@@ -328,6 +328,20 @@ def _converged(n, buses: pd.Index, pf_result) -> pd.Series | None:
     return flags.astype(bool)
 
 
+class Unserved(ValueError):
+    """An island needed a generator that is out. ``generator``, ``bus``, ``parts`` and ``figures`` name it for a
+    caller with other words for "out" (`pf_stages`: not in service in that investment period)."""
+
+    def __init__(self, text: str, generator: str, bus: str, parts: str, figures: str):
+        super().__init__(text)
+        self.generator, self.bus, self.parts, self.figures = (
+            generator,
+            bus,
+            parts,
+            figures,
+        )
+
+
 def refuse_unserved(n, sourceless: list[pd.Index], pf_result, x_tol=0.0) -> None:
     """Raise a ``ValueError`` when an island needed its switched-off slack unit.
 
@@ -357,11 +371,15 @@ def refuse_unserved(n, sourceless: list[pd.Index], pf_result, x_tol=0.0) -> None
             f"{need:.3g} {unit}" if np.isfinite(need) else f"an unknown {unit}"
             for unit, need in needs.items()
         )
-        raise ValueError(
+        parts = f"{', '.join(to_serve[:3])}{'...' if len(to_serve) > 3 else ''}"
+        raise Unserved(
             f"Generator '{units[0]}' and every other generator on the island of bus "
-            f"'{buses[0]}' are switched off, but {', '.join(to_serve[:3])}"
-            f"{'...' if len(to_serve) > 3 else ''} would need up to {figures} from "
-            "them. Switch a generator on there, or switch those parts off."
+            f"'{buses[0]}' are switched off, but {parts} would need up to {figures} from "
+            "them. Switch a generator on there, or switch those parts off.",
+            str(units[0]),
+            str(buses[0]),
+            parts,
+            figures,
         )
 
 

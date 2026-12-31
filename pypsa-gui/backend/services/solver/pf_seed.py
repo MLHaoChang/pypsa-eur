@@ -125,10 +125,14 @@ def run_pf(
         from services.ac_pf_service import _output_tables, _restore_result_state
 
         if phase is not None:
+            from services.solver import pf_stages
+
             first = ", ".join(str(buses[0]) for buses in sourceless[:5])
+            # In a flow per investment period a unit may be out because it does not stand in that period.
+            out = "not in service" if pf_stages.periods(network) else "switched off"
             phase(
                 f"AC PF: {len(sourceless)} island(s) have no active generator; those "
-                f"switched off there give 0 MW and 0 Mvar "
+                f"{out} there give 0 MW and 0 Mvar "
                 f"(bus {first}{'...' if len(sourceless) > 5 else ''})."
             )
         before = _output_tables(network, ())

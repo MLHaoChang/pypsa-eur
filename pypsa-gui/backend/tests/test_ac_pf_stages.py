@@ -683,3 +683,117 @@ def test_the_slack_that_a_period_chose_is_not_left_on_the_project():
     flow_of(n)
     assert n.generators["control"].tolist() == ["PQ"]
     assert n.buses["control"].tolist() == ["PQ", "PQ"]
+
+
+def island_with_charging() -> pypsa.Network:
+    """Beside the two lines, an island c - d whose generator retires before 2040. Its load is 0 in 2040, but the
+    line's charging still needs Mvar."""
+    n = two_lines()
+    n.add("Bus", ["c", "d"], v_nom=33.0, carrier="AC")
+    n.add(
+        "Generator",
+        "h",
+        bus="c",
+        p_nom=50.0,
+        control="Slack",
+        build_year=2025,
+        lifetime=10,
+    )
+    n.add(
+        "Line",
+        "cd",
+        bus0="c",
+        bus1="d",
+        r=0.1,
+        x=1.0,
+        b=2e-3,
+        s_nom=60.0,
+        build_year=2030,
+        lifetime=40,
+    )
+    n.add("Load", "ld", bus="d", p_set=0.0, q_set=0.0)
+    n.loads_t.p_set["ld"] = [5.0, 0.0]
+    return n
+
+
+def test_charging_on_a_part_whose_generator_has_retired_takes_only_that_period():
+    n = island_with_charging()
+    status, log = run(n)
+    assert status == ("ok", "ok"), log
+    assert "investment period 2040 not calculated" in log
+    assert "Generator “h” and every other generator" in log and "not in service" in log
+    assert "switched off" not in log
+    assert np.isfinite(n.buses_t.v_mag_pu.loc[2030]).all(axis=None)
+    assert n.lines_t.p0.loc[2030, "cd"].iloc[0] == pytest.approx(5.0, abs=0.05)
+    assert n.buses_t.v_mag_pu.loc[2040].isna().all(axis=None)
+
+
+def test_a_part_that_only_storage_feeds_is_not_refused():
+    for kind, size in (("StorageUnit", {"p_nom": 50.0}), ("Store", {"e_nom": 50.0})):
+        n = two_lines()
+        n.add("Bus", ["c", "d"], v_nom=33.0, carrier="AC")
+        n.add(kind, "s", bus="c", build_year=2030, lifetime=40, **size)
+        n.add(
+            "Line",
+            "cd",
+            bus0="c",
+            bus1="d",
+            r=0.1,
+            x=1.0,
+            s_nom=60.0,
+            build_year=2030,
+            lifetime=40,
+        )
+        n.add("Load", "ld", bus="d", p_set=5.0, q_set=0.0)
+        status, log = run(n)
+        assert status == ("ok", "ok"), log
+        assert "not calculated" not in log, kind
+
+
+def test_a_need_in_a_later_hour_of_the_period_counts():
+    n = _staged(hours=2)
+    n.add("Bus", ["a", "b", "c", "d"], v_nom=33.0, carrier="AC")
+    n.buses.loc["a", "control"] = "Slack"
+    n.add(
+        "Generator",
+        "g",
+        bus="a",
+        p_nom=100.0,
+        control="Slack",
+        build_year=2025,
+        lifetime=40,
+    )
+    n.add(
+        "Line",
+        "ab",
+        bus0="a",
+        bus1="b",
+        r=0.1,
+        x=1.0,
+        s_nom=60.0,
+        build_year=2030,
+        lifetime=40,
+    )
+    n.add(
+        "Line",
+        "cd",
+        bus0="c",
+        bus1="d",
+        r=0.1,
+        x=1.0,
+        s_nom=60.0,
+        build_year=2030,
+        lifetime=40,
+    )
+    n.add("Load", "lb", bus="b", p_set=10.0, q_set=0.0)
+    n.add("Load", "ld", bus="d", p_set=0.0, q_set=0.0)
+    n.loads_t.p_set["ld"] = [
+        0.0,
+        7.0,
+        0.0,
+        0.0,
+    ]  # only the second hour of 2030 needs power
+    status, log = run(n)
+    assert status == ("ok", "ok"), log
+    assert "investment period 2030 not calculated" in log and "needs up to 7 MW" in log
+    assert "investment period 2040 not calculated" not in log
