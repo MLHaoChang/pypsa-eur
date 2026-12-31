@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: MIT
 """A hole in a record is not a pass: only what a sample shows is judged."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
-from gridspine.readback.judge import judge
+from gridspine.readback.judge import _gap_reason, judge
 from tests.gridspine.test_judge import PROFILE, T, _frame, _lvrt_case, _rows
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -67,3 +69,72 @@ def test_a_time_first_seen_after_a_hole_is_neither_met_nor_missed():
 def test_a_mean_from_one_sample_is_not_judged():
     rows = _step(_keep((0.0, 0.19)))
     assert rows["rise_time"]["status"] == "unknown"
+
+
+# --- one piece of the rule at a time ----------------------------------------------------------------------------
+
+DENSE = np.round(np.arange(0.0, 2.0005, 0.001), 6)
+
+
+def _why(check, hole=(), *, status="pass", measured=0.01, at_s=0.21, limit=None, kind="setpoint_step",
+         target=1.0, t_clear=0.35):
+    """The rule's reason for one row of a record with DENSE sampling but for ``hole``."""
+    t = DENSE
+    if hole:
+        t = t[~((t > hole[0] + 1e-9) & (t < hole[1] - 1e-9))]
+    case = SimpleNamespace(kind=kind, t_event=0.2, t_clear=t_clear, pre_window=0.1, end_window=0.1,
+                           target=target, frame=SimpleNamespace(time=t))
+    row = {"check": check, "status": status, "measured": measured, "at_s": at_s, "limit": limit, "detail": ""}
+    return _gap_reason(case, PROFILE, row, [row])
+
+
+@pytest.mark.parametrize(
+    "check, hole, extra, mean",
+    [
+        ("rise_time", (1.9, 2.0), {"target": None}, "end-of-record mean"),
+        ("droop", (0.1, 0.2), {"kind": "frequency_step"}, "pre-event mean"),
+        ("droop", (1.9, 2.0), {"kind": "frequency_step"}, "end-of-record mean"),
+        ("reactive_current_rise", (0.22, 0.34), {"kind": "lvrt"}, "mean over the fault"),
+        ("active_power_recovery", (0.1, 0.2), {"kind": "lvrt"}, "pre-event mean"),
+    ],
+)
+def test_each_mean_needs_its_samples(check, hole, extra, mean):
+    assert _why(check, hole, status="fail", **extra).startswith(mean)
+
+
+@pytest.mark.parametrize("hole", [(0.22, 0.26), (1.0, 1.5)])
+def test_overshoot_is_not_read_past_a_hole(hole):
+    assert "no sample" in _why("overshoot", hole)
+    assert _why("overshoot") == ""
+
+
+@pytest.mark.parametrize(
+    "check, kind", [("settling_time", "setpoint_step"), ("active_power_recovery", "lvrt"),
+                    ("voltage_within_curve", "lvrt")]
+)
+def test_a_hole_behind_the_limit_is_not_a_pass(check, kind):
+    assert "no sample from 1.2 to 1.9 s" in _why(check, (1.2, 1.9), kind=kind, at_s=0.4)
+    assert _why(check, kind=kind, at_s=0.4) == ""
+
+
+def test_a_time_passes_only_with_the_spacing_in_front_of_it():
+    row = {"measured": 0.055, "at_s": 0.255}
+    assert "known only to within the 0.01 s" in _why("rise_time", (0.245, 0.255), **row)
+    assert _why("rise_time", **row) == ""
+
+
+@pytest.mark.parametrize("status, measured, limit, open_", [("pass", 10.0, 9.0, True), ("pass", 10.0, 7.0, False),
+                                                            ("fail", 8.0, 9.0, True), ("fail", 8.0, 12.0, False)])
+def test_a_ramp_read_off_a_time_carries_its_spacing(status, measured, limit, open_):
+    why = _why("active_power_ramp", (0.42, 0.45), kind="lvrt", status=status, measured=measured,
+               at_s=0.45, limit=limit)
+    assert bool(why) is open_
+
+
+def test_a_level_never_reached_is_open_only_for_a_hole_before_its_limit():
+    never = {"status": "fail", "measured": None, "at_s": None}
+    assert "no sample" in _why("rise_time", (0.21, 0.25), **never)
+    assert _why("rise_time", (0.5, 0.9), **never) == ""
+    # the reactive current is due by the clearing: a hole after it says nothing
+    assert "no sample" in _why("reactive_current_rise", (0.21, 0.228), kind="lvrt", **never)
+    assert _why("reactive_current_rise", (0.212, 0.232), kind="lvrt", t_clear=0.21, **never) == ""

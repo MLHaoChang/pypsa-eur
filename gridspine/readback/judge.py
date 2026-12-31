@@ -988,13 +988,18 @@ def _means(case, check):
 
 
 def _curve_hole(case, env, end):
-    """A hole in a curve segment, up to ``end``: each segment holds its own."""
+    """
+    A hole in a curve segment, up to ``end``: each segment holds its own. The
+    curve's last value applies to the end of the record, held like its last segment.
+    """
     times = [case.t_event + p[0] for p in env["points"]]
-    for a, b in zip(times, times[1:]):
-        if b > a:
-            why = _hole(case.frame.time, a, min(b, end), (b - a) / 2)
-            if why:
-                return why
+    spans = [(a, b, b - a) for a, b in zip(times, times[1:]) if b > a]
+    if spans:
+        spans.append((times[-1], end, spans[-1][2]))
+    for a, b, length in spans:
+        why = _hole(case.frame.time, a, min(b, end), length / 2)
+        if why:
+            return why
     return ""
 
 
@@ -1043,7 +1048,7 @@ def _gap_reason(case, profile, row, rows):
         if status == FAIL:
             return ""
         env = profile["setpoint_step_response"]
-        return _hole(t, case.t_event, case.t_event + env["settling_time_s"], env["rise_time_s"] / 2)
+        return _hole(t, case.t_event, float(t[-1]), env["rise_time_s"] / 2)  # a peak counts to the end
     # a time (or the ramp read off the recovery time)
     if check in ("active_power_recovery", "active_power_ramp"):
         start, limit = case.t_clear, profile["active_power_recovery"]["time_s"]
@@ -1065,7 +1070,9 @@ def _gap_reason(case, profile, row, rows):
         front = 0.0
     late = f"the time is known only to within the {front:g} s before the sample at {at:g} s"
     if status == PASS:
-        why = _hole(t, start, until, limit / 2)
+        # settled and recovered mean held to the end of the record, so a hole behind the limit counts
+        held = check == "settling_time" or check.startswith("active_power")
+        why = _hole(t, start, float(t[-1]) if held else until, limit / 2)
         if why:
             return why
         if not front:
