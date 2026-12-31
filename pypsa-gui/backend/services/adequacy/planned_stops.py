@@ -31,6 +31,7 @@ __all__ = [
     "NOT_PLACED_KEY",
     "apply",
     "carry",
+    "fingerprint_part",
     "placed",
     "result_notes",
     "stops_of",
@@ -88,6 +89,32 @@ def stops_of(n) -> dict:
         folder = _folder()
         windows = R.load_windows(folder).windows if folder else ()
     return R.windows_map([w for w in windows if w.component in units])
+
+
+def fingerprint_part(n, storage_dir) -> str | None:
+    """What the plan's input fingerprint appends for the planned stops: None while no saved window names a process
+    unit (every digest stays byte-identical), else these windows as JSON. Windows on other elements are not in it:
+    the plan does not read them. A unit that stops being a process unit, or becomes one, changes it. A file that
+    cannot be read hashes as that."""
+    import json
+
+    from services.adequacy import ram_inputs as R
+
+    if not storage_dir:
+        return None
+    units = R.process_units(n)
+    if not units:
+        return None
+    try:
+        windows = R.load_windows(storage_dir).windows
+    except R.RamInputError as why:
+        return json.dumps({"invalid": str(why)})
+    mine = sorted(
+        (w.component, int(w.start_h), int(w.end_h))
+        for w in windows
+        if w.component in units
+    )
+    return json.dumps(mine) if mine else None
 
 
 def _names(units) -> str:
