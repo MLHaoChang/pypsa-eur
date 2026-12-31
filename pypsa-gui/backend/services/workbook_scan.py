@@ -2,6 +2,8 @@
 """Inspect a workbook without applying changes, evaluating formulas or opening a project."""
 
 from collections import Counter
+from contextlib import closing
+from decimal import DecimalException
 from datetime import UTC, date, datetime
 from io import BytesIO, StringIO
 from itertools import chain, islice
@@ -9,6 +11,7 @@ from pathlib import PurePosixPath
 from xml.sax.handler import ContentHandler
 from xml.sax.xmlreader import InputSource
 from zipfile import ZipFile
+import codecs
 import csv
 import json
 import math
@@ -22,7 +25,7 @@ _MAX_BYTES = 25 * 1024 * 1024
 _MAX_SHEETS, _MAX_ROWS, _MAX_COLUMNS = 20, 10_000, 200
 _MAX_CELLS = 2_000_000
 _MAX_OUTPUT = 1_000_000
-_MAX_FIELD_CHARS = 32_767
+_MAX_FIELD_CHARS, _HEADER_SEARCH = 32_767, 40
 _MESSAGES = {
     "invalid_input": "Check the workbook filename, fields, names and file bytes.",
     "empty": "The upload contains no workbook or table.",
@@ -106,6 +109,8 @@ def _header(value):
 def _require_text(text, limit=200):
     if type(text) is not str or len(text) > limit:
         raise WorkbookScanError("invalid_input")
+    if _CONTROLS.search(text):
+        raise WorkbookScanError("invalid_input")
     text.encode("utf-8")
 
 
@@ -182,9 +187,16 @@ class _TagReader:
 
     def __init__(self, stream):
         self.stream, self.position, self.start, self.quote = stream, 0, None, None
+        self.decoder = codecs.getincrementaldecoder("utf-8")()
 
     def read(self, size):
         block = self.stream.read(size)
+        try:
+            self.decoder.decode(block, final=not block)
+        except UnicodeDecodeError:
+            raise WorkbookScanError("table_unsafe") from None
+        if b"\x00" in block:
+            raise WorkbookScanError("table_unsafe")
         for token in _XML_TOKENS.finditer(block):
             value, point = token[0], self.position + token.start()
             if self.start is not None:
@@ -207,6 +219,7 @@ class _TagReader:
 
 
 def _preflight(blob):
+    from defusedxml.common import DefusedXmlException
     from defusedxml.expatreader import DefusedExpatParser
     from openpyxl.utils.cell import coordinate_to_tuple
 
@@ -281,7 +294,10 @@ def _preflight(blob):
                     namespaceHandling=True, forbid_dtd=True, forbid_entities=True
                 )
                 parser.setContentHandler(counts)
-                parser.parse(source)
+                try:
+                    parser.parse(source)
+                except DefusedXmlException:
+                    raise WorkbookScanError("table_unsafe") from None
     return counts.extents
 
 
@@ -296,54 +312,36 @@ def _xlsx(blob):
             {"About", "Horizon and finance", "Time series", "network"}
         )
 
-    with BytesIO(blob) as values_bytes, BytesIO(blob) as formulas_bytes:
-        values = load_workbook(
-            values_bytes, read_only=True, data_only=True, keep_links=False
+    options = dict(read_only=True, keep_links=False)
+    with (
+        closing(load_workbook(BytesIO(blob), data_only=True, **options)) as values,
+        closing(load_workbook(BytesIO(blob), data_only=False, **options)) as formulas,
+    ):
+        _limit(len(values.sheetnames) > _MAX_SHEETS)
+        names = set(values.sheetnames)
+        native = "network" in names or (
+            "About" in names and len(EXCEL_SHEETS & names) >= 2
         )
-        try:
-            formulas = load_workbook(
-                formulas_bytes, read_only=True, data_only=False, keep_links=False
+        walked = 0
+        for sheet in values.worksheets:
+            extent = extents.get(sheet._worksheet_path, _Extent())
+            limits = dict(
+                max_row=min(extent.bottom, _MAX_ROWS + _HEADER_SEARCH),
+                max_col=min(extent.right, _MAX_COLUMNS),
             )
-            try:
-                _limit(len(values.sheetnames) > _MAX_SHEETS)
-                names = set(values.sheetnames)
-                native = "network" in names or (
-                    "About" in names and len(EXCEL_SHEETS & names) >= 2
+            walked += limits["max_row"] * limits["max_col"]
+            _limit(walked > _MAX_CELLS)
+            paired = (
+                zip(
+                    sheet.iter_rows(values_only=True, **limits),
+                    formulas[sheet.title].iter_rows(**limits),
+                    strict=True,
                 )
-                walked = 0
-                for sheet in values.worksheets:
-                    extent = extents.get(sheet._worksheet_path, _Extent())
-                    rows = min(extent.bottom, _MAX_ROWS + 1)
-                    cols = min(extent.right, _MAX_COLUMNS)
-                    walked += rows * cols
-                    _limit(walked > _MAX_CELLS)
-                    flags = formulas[sheet.title]
-                    paired = (
-                        zip(
-                            sheet.iter_rows(
-                                max_row=rows, max_col=cols, values_only=True
-                            ),
-                            flags.iter_rows(max_row=rows, max_col=cols),
-                            strict=True,
-                        )
-                        if rows and cols
-                        else ()
-                    )
-                    yield (
-                        sheet.title,
-                        sheet.sheet_state != "visible",
-                        extent,
-                        native,
-                        ",",
-                        (
-                            (v, tuple(cell.data_type == "f" for cell in f))
-                            for v, f in paired
-                        ),
-                    )
-            finally:
-                formulas.close()
-        finally:
-            values.close()
+                if extent.bottom
+                else ()
+            )
+            rows = ((v, tuple(cell.data_type == "f" for cell in f)) for v, f in paired)
+            yield sheet.title, sheet.sheet_state != "visible", extent, native, ",", rows
 
 
 def _csv(blob):
@@ -371,7 +369,7 @@ def _csv(blob):
             _limit(len(value) > _MAX_FIELD_CHARS)
             if value:
                 extent.cell(r, c)
-        if r <= _MAX_ROWS + 1:
+        if r <= _MAX_ROWS + _HEADER_SEARCH:
             rows.append([value if value else None for value in row])
     yield (
         table.CSV_SHEET,
@@ -389,12 +387,13 @@ def _number(value, delimiter):
             return None
         if delimiter == ";" and "," in value and "." not in value:
             value = value.replace(",", ".")
-    number = table._number(value)
-    if number is None:
-        return None
-    # Avoid converting an unbounded Decimal to int, and prohibit non-finite JSON.
-    rendered = float(number)
-    return rendered if math.isfinite(rendered) else None
+    try:
+        number = table._number(value)
+        if number is not None and math.isfinite(float(number)):
+            return table._as_value(number)
+    except (DecimalException, OverflowError):
+        pass
+    return None
 
 
 def _time(value):
@@ -430,21 +429,24 @@ def _find_header(head, vocabulary):
 
 
 def _columns(headers, limit):
-    return [
-        dict(
-            header=_header(headers[c] if c < len(headers) else None)[0],
-            letter=_letter(c + 1),
-            unit=_header(headers[c] if c < len(headers) else None)[2],
-            numbers=0,
-            texts=0,
-            empty=0,
-            lowest=None,
-            highest=None,
-            samples=[],
-            formula_without_value=0,
+    out = []
+    for c in range(limit):
+        header, _, unit = _header(headers[c] if c < len(headers) else None)
+        out.append(
+            dict(
+                header=header,
+                letter=_letter(c + 1),
+                unit=unit,
+                samples=[],
+                numbers=0,
+                texts=0,
+                empty=0,
+                lowest=None,
+                highest=None,
+                formula_without_value=0,
+            )
         )
-        for c in range(limit)
-    ]
+    return out
 
 
 def _record(column, raw, formula, row, delimiter):
@@ -539,89 +541,119 @@ def _series(times, index, columns, keys, known):
     deltas = [(b - a).total_seconds() for a, b in zip(ordered, ordered[1:])]
     step = Counter(deltas).most_common(1)[0][0] if deltas else 0
     regular = bool(step) and all(delta % step == 0 for delta in deltas)
+    matches = {
+        column["letter"]: known[key]
+        for c, (column, key) in enumerate(zip(columns, keys, strict=True))
+        if c != index and key in known
+    }
     return {
         "time_column": columns[index]["letter"],
+        "timestamps": len(times),
         "first_time": min(ordered).isoformat() if ordered else None,
         "last_time": max(ordered).isoformat() if ordered else None,
         "step_minutes": step / 60 if regular else "changes",
         "gaps": int(sum(max(0, int(d / step) - 1) for d in deltas)) if regular else 0,
         "repeated_times": len(times) - len(set(times)),
-        "known_names": {
-            column["letter"]: known[key]
-            for column, key in zip(columns, keys, strict=True)
-            if key in known
-        },
+        "known_names": dict(islice(matches.items(), 12)),
+        "known_names_omitted": max(0, len(matches) - 12),
     }
 
 
+def _unready(why):
+    return {"kind": None, "why": why}
+
+
 def _ready(sheet, columns, title, component, name_index, delimiter, sheet_index):
-    if sheet["header_row"] != 1:
-        return {
-            "kind": None,
-            "why": f"The headers stand in row {sheet['header_row']}; the reader needs them in row 1.",
-        }
-    headers = [
-        column["header"].strip() for column in columns if column["header"].strip()
-    ]
+    header_row = sheet["header_row"]
+    if header_row != 1:
+        return _unready(
+            f"The headers stand in row {header_row}; the reader needs them in row 1."
+        )
+    headers = [col["header"].strip() for col in columns if col["header"].strip()]
     if len(set(headers)) != len(headers):
-        return {"kind": None, "why": "The reader needs distinct column headings."}
+        return _unready("The reader needs distinct column headings.")
     if sheet["kind"] == "units" and name_index is not None and component:
         proposals = {
-            col["header"].strip(): col["proposal"]
-            for col in columns
-            if "proposal" in col
+            c["header"].strip(): c["proposal"] for c in columns if "proposal" in c
         }
-        if any(proposal["money_confirmation"] for proposal in proposals.values()):
-            return {
-                "kind": None,
-                "why": "The currency and money year still need to be stated.",
-            }
+        if any(p["money_confirmation"] for p in proposals.values()):
+            return _unready("The currency and money year still need to be stated.")
         name = columns[name_index]["header"].strip()
-        if (
-            name
-            and proposals
-            and delimiter == ","
+        fits_reader = (
+            delimiter == ","
             and sheet["rows"] <= table.MAX_ROWS
-            and len(columns) <= table.MAX_COLUMNS
-            and not sheet["rows_omitted"]
-            and not sheet["columns_omitted"]
-        ):
-            return {
-                "kind": "equipment_table",
-                "sheet": title,
-                "args": {
-                    "component_class": component,
-                    "name_column": name,
-                    "columns": {
-                        header: {"field": p["field"], "unit": p["unit"]}
-                        for header, p in proposals.items()
-                    },
+            and sheet["column_count"] <= table.MAX_COLUMNS
+        )
+        if fits_reader and name and proposals:
+            args = dict(
+                component_class=component,
+                name_column=name,
+                columns={
+                    h: {"field": p["field"], "unit": p["unit"]}
+                    for h, p in proposals.items()
                 },
-            }
-        return {
-            "kind": None,
-            "why": "The equipment reader needs an accepted mapping within its row, column and format limits.",
-        }
+            )
+            return {"kind": "equipment_table", "sheet": title, "args": args}
+        return _unready(
+            "The equipment reader needs an accepted mapping within its row, column and format limits."
+        )
     if sheet["kind"] == "series":
         facts = sheet["series"]
-        if (
-            facts["time_column"] == "A"
-            and not sheet_index
-            and facts["known_names"]
-            and not sheet["rows_omitted"]
+        if facts["time_column"] != "A" or sheet_index or not facts["known_names"]:
+            return _unready(
+                "The load reader needs times in the first column of the first sheet and a known load."
+            )
+        if facts["repeated_times"]:
+            return _unready(
+                "State the time zone before loading the repeated wall-clock hours."
+            )
+        if sheet["rows_omitted"] or facts["timestamps"] != sheet["rows"]:
+            return _unready("The full series needs readable timestamps before import.")
+        if facts["step_minutes"] == "changes" or facts["step_minutes"] > 60:
+            return _unready("The load reader needs hourly or finer timestamps.")
+        start, stop = _time(facts["first_time"]), _time(facts["last_time"])
+        if not (
+            start
+            and stop
+            and (start.month, start.day) == (1, 1)
+            and (stop.month, stop.day) == (12, 31)
         ):
-            return {"kind": "load_upload", "sheet": title}
+            return _unready("The load reader needs a full calendar year.")
+        from services.profile_gen import load_upload
+
+        names = set(facts["known_names"].values())
+        try:
+            matches, _ = load_upload._columns(headers, unit=None, only=names)
+        except load_upload.LoadUploadError:
+            matches = []
+        eligible = [
+            name
+            for col in columns
+            for raw, name, _ in matches
+            if raw == col["header"].strip()
+            and col["numbers"]
+            and not col["texts"]
+            and col["lowest"] >= 0
+        ]
+        if not eligible:
+            return _unready(
+                "The load reader needs distinct known load columns with a unit and nonnegative values."
+            )
         return {
-            "kind": None,
-            "why": "The load reader needs times in the first column of the first sheet and a known load.",
+            "kind": "load_upload",
+            "sheet": title,
+            "args": {"unit": None, "only": eligible},
         }
-    return {"kind": None, "why": "No confirmed reader fits this sheet."}
+    return _unready("No confirmed reader fits this sheet.")
 
 
 def _sheet(raw, indices, known, sheet_index):
     title, hidden, extent, native, delimiter, iterator = raw
-    rows, cols = min(extent.bottom, _MAX_ROWS + 1), min(extent.right, _MAX_COLUMNS)
-    head = list(islice(iterator, 40))
+    rows, cols = (
+        min(extent.bottom, _MAX_ROWS + _HEADER_SEARCH),
+        min(extent.right, _MAX_COLUMNS),
+    )
+    head = list(islice(iterator, _HEADER_SEARCH))
     labels = set(chain.from_iterable(index for index in indices.values()))
     header = _find_header(head, labels | _NAMES | _TIMES | _VALUES)
     sheet = {
@@ -646,14 +678,14 @@ def _sheet(raw, indices, known, sheet_index):
     if sheet["columns_omitted"]:
         sheet["notes"].append(f"Looked at the first {cols} of {extent.right} columns.")
     if header is None:
-        kind = "other" if extent.bottom else "empty"
+        kind = "gridspine_workbook" if native else "other" if extent.bottom else "empty"
         return dict(
             sheet,
             kind=kind,
             why="No table heading was found."
-            if kind == "other"
+            if extent.bottom
             else "There are no cells.",
-            ready_for={"kind": None, "why": "There is no table heading to use."},
+            ready_for=_unready("There is no table heading to use."),
         )
 
     headers = head[header][0]
@@ -664,7 +696,11 @@ def _sheet(raw, indices, known, sheet_index):
     time_columns = [i for i, key in enumerate(keys) if key in _TIMES]
     time_index = time_columns[0] if len(time_columns) == 1 else None
     times = []
-    oversized = False
+    oversized = any(
+        isinstance(v, str)
+        and (len(v) > table.MAX_CELL_CHARS or _CONTROLS.search(v) is not None)
+        for v in headers
+    )
     scan_rows = islice(
         chain(head[header + 1 :], iterator),
         min(sheet["rows_looked_at"], rows - (header + 1)),
@@ -685,12 +721,13 @@ def _sheet(raw, indices, known, sheet_index):
                 times.append(stamp)
             _record(column, raw_value, c < len(flags) and flags[c], row, delimiter)
     sheet["columns"] = columns
+    missing_formulas = sum(col["formula_without_value"] for col in columns)
+    if missing_formulas:
+        sheet["notes"].append(
+            f"{missing_formulas:,} formula cells have no saved value."
+        )
     sheet["rows_looked_at"] = max(0, min(sheet["rows_looked_at"], rows - (header + 1)))
     sheet["rows_omitted"] = sheet["rows"] - sheet["rows_looked_at"]
-    if sheet["rows_omitted"] and not sheet["notes"]:
-        sheet["notes"].append(
-            f"Looked at the first {sheet['rows_looked_at']:,} of {sheet['rows']:,} rows."
-        )
 
     explicit = [i for i, key in enumerate(keys) if key in _NAMES]
     name_index = (
@@ -719,6 +756,12 @@ def _sheet(raw, indices, known, sheet_index):
         sheet["series"] = _series(
             times, time_index, columns, keys, known.get("Load", {})
         )
+    elif (
+        name_index is not None
+        and any(key in _VALUES for key in keys)
+        and not any(key in labels for key in keys)
+    ):
+        kind, why = "name_and_value", "The headings name a value for each row."
     elif name_index is not None and (component or any(key in labels for key in keys)):
         kind, why = (
             "units",
@@ -729,8 +772,6 @@ def _sheet(raw, indices, known, sheet_index):
         )
         if component:
             _proposals(columns, keys, indices.get(component, {}))
-    elif name_index is not None and any(key in _VALUES for key in keys):
-        kind, why = "name_and_value", "The headings name a value for each row."
     sheet.update(kind=kind, why=why)
     sheet["ready_for"] = _ready(
         sheet, columns, title, component, name_index, delimiter, sheet_index
@@ -749,8 +790,15 @@ def _bounded(report):
     def size(value):
         return len(json.dumps(value, allow_nan=False))
 
+    sheets = report["sheets"]
+    metadata_budget = _MAX_OUTPUT // max(1, len(sheets)) - 400
+    for sheet in sheets:
+        if size({**sheet, "columns": []}) > metadata_budget:
+            sheet["ready_for"] = _unready(
+                "The preview cannot confirm all columns within its size limit."
+            )
     used = size({**report, "sheets": []}) + sum(
-        size({**sheet, "columns": []}) + 300 for sheet in report["sheets"]
+        size({**sheet, "columns": []}) + 300 for sheet in sheets
     )
     for sheet in report["sheets"]:
         kept = []
@@ -799,7 +847,7 @@ def scan(
         rows = _csv(blob) if ending == ".csv" else _xlsx(blob)
         return _bounded(
             {
-                "filename": _safe(filename, 200),
+                "filename": _safe(filename.replace("\\", "/").rsplit("/", 1)[-1], 200),
                 "sheets": [
                     _sheet(raw, indices, known, i) for i, raw in enumerate(rows)
                 ],

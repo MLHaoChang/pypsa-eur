@@ -4,6 +4,9 @@
 from datetime import datetime, timedelta
 from io import BytesIO
 import json
+import random
+import tracemalloc
+from time import monotonic
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from openpyxl import Workbook
@@ -16,12 +19,14 @@ FIELDS = {
     "p_nom": {
         "label": "Rated power",
         "editable": True,
+        "derived": False,
         "native_type": "float",
         "unit_storage": "MW",
     },
     "capital_cost": {
         "label": "Investment cost",
         "editable": True,
+        "derived": False,
         "native_type": "float",
         "unit_storage": "EUR/kW",
     },
@@ -280,3 +285,93 @@ def test_strict_json_control_removal_and_sample_caps():
     output = json.dumps(report, allow_nan=False).encode("utf-8")
     assert len(output) < 1_000_000 and b"\\u0001" not in output
     assert len(report["sheets"][0]["columns"][1]["samples"]) <= 3
+
+
+@pytest.mark.parametrize(
+    "member,body",
+    [
+        (
+            "xl/worksheets/sheet1.xml",
+            "<worksheet>"
+            + ("<row>" + "<c/>" * 200 + "</row>") * 10_001
+            + "</worksheet>",
+        ),
+        ("xl/sharedStrings.xml", "<sst>" + "<si/>" * 1_000_001 + "</sst>"),
+        (
+            "xl/sharedStrings.xml",
+            "<sst><si><t>" + "x" * (20 * 1024 * 1024) + "</t></si></sst>",
+        ),
+    ],
+)
+def test_xml_budgets_refuse_before_openpyxl(monkeypatch, member, body):
+    import openpyxl
+
+    base = workbook([["Example"]])
+    out = BytesIO()
+    with ZipFile(BytesIO(base)) as old, ZipFile(out, "w") as new:
+        for name in old.namelist():
+            if name != member:
+                new.writestr(name, old.read(name))
+        body = body.replace(
+            ">",
+            ' xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
+            1,
+        )
+        new.writestr(member, body)
+    monkeypatch.setattr(
+        openpyxl,
+        "load_workbook",
+        lambda *a, **k: pytest.fail("opened before preflight"),
+    )
+    with pytest.raises(scanner.WorkbookScanError) as error:
+        first(out.getvalue())
+    assert error.value.kind == "table_too_large"
+
+
+def test_near_inflate_limit_stays_bounded():
+    blob = workbook([["Name", "Rated power [MW]"], ["Example unit", 1]])
+    rows = BytesIO()
+    random_bytes = random.Random(31).randbytes(1024)
+    block = b"x" * (65536 - len(random_bytes)) + random_bytes
+    with ZipFile(BytesIO(blob)) as old, ZipFile(rows, "w", ZIP_DEFLATED) as packed:
+        for name in old.namelist():
+            packed.writestr(name, old.read(name))
+        remainder = sum(entry.file_size for entry in old.infolist())
+        with packed.open("example-filler.bin", "w") as file:
+            for _ in range(1599):
+                file.write(block)
+            file.write(block[: 65536 - remainder])
+    assert len(rows.getvalue()) < 3_000_000
+    tracemalloc.start()
+    try:
+        start = monotonic()
+        assert first(rows.getvalue())["kind"] == "units"
+        assert monotonic() - start < 5
+        assert tracemalloc.get_traced_memory()[1] < 500_000_000
+    finally:
+        tracemalloc.stop()
+
+
+def test_classifies_generic_value_rows_and_a_native_workbook():
+    generic = first(b"Name,Value\nExample unit,1", "example.csv")
+    assert generic["kind"] == "name_and_value"
+    book = Workbook()
+    book.active.title = "About"
+    book.active.append(["Example GridSpine input workbook"])
+    book.create_sheet("Horizon and finance").append(["Setting", "Value"])
+    out = BytesIO()
+    book.save(out)
+    assert [
+        sheet["kind"]
+        for sheet in scanner.scan(out.getvalue(), "example.xlsx", SCHEMA)["sheets"]
+    ] == ["gridspine_workbook", "gridspine_workbook"]
+
+
+def test_a_unique_cost_proposal_needs_money_confirmation():
+    result = first(
+        workbook([["Name", "Anschaffungskosten [EUR/kW]"], ["Example unit", 2]])
+    )
+    proposal = result["columns"][1]["proposal"]
+    assert proposal["field"] == "capital_cost" and proposal["money_confirmation"]
+    assert "currency and money year" in proposal["why"]
+    assert result["ready_for"]["kind"] is None
