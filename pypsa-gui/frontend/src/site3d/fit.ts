@@ -45,7 +45,9 @@ export function footprintCorners(o: Pick<FitObject, 'origin' | 'footprint' | 'he
 
 /** The units an example site counts as away from its plot; none once the user changes the boundary. */
 export function awayUnits(site: Pick<Site, 'away' | 'boundary'>): string[] {
-  return site.away && JSON.stringify(site.away.boundary) === JSON.stringify(site.boundary) ? site.away.units : []
+  const units: unknown = site.away?.units // from the project's files: anything but a list of texts is no mark
+  return Array.isArray(units) && units.every(u => typeof u === 'string')
+    && JSON.stringify(site.away?.boundary) === JSON.stringify(site.boundary) ? units : []
 }
 
 export function fitReport(objects: FitObject[], site: Site): FitReport {

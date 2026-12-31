@@ -56,6 +56,13 @@ describe('footprintCorners', () => {
 })
 
 describe('awayUnits', () => {
+  it('takes anything but a list of texts as no mark', () => {
+    const boundary: LngLatTuple[] = [[0, 0], [1, 0], [1, 1]]
+    for (const units of ['Generator:wind', 3, { a: 1 }, [1], null, undefined]) {
+      expect(awayUnits({ boundary, away: { boundary, units } as unknown as Site['away'] })).toEqual([])
+    }
+  })
+
   it('holds only while the boundary is the one the example came with', () => {
     const boundary: [number, number][] = [[0, 0], [1, 0], [1, 1]]
     const away = { units: ['Generator:wind'], boundary }
