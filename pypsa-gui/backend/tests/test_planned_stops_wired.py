@@ -8,6 +8,7 @@ import contextlib
 import queue
 import threading
 
+import pandas as pd
 import pytest
 
 from services import solver_service
@@ -143,3 +144,32 @@ def test_the_checks_worker_processes_hold_the_stops_as_one_process_does(monkeypa
     finally:
         undo()
     assert results[3] == pytest.approx(results[1], rel=1e-3)
+
+
+def test_two_periods_are_checked_the_same_in_one_and_in_two_processes(monkeypatch):
+    from services.solver import process_uc as PU
+
+    n = _site(24, **COMMIT, start_up_cost=1000.0)
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], n.snapshots]))
+    n.investment_periods = [2030, 2040]
+    S.carry(n, [Window("mill", 8, 14)])
+    undo = S.apply(n)
+    results = {}
+    try:
+        n.optimize(
+            solver_name="highs",
+            linearized_unit_commitment=True,
+            extra_functionality=S.wrap_lp(n, None),
+            multi_investment_periods=True,
+        )
+        for workers in (1, 2):
+            monkeypatch.setattr(PU, "check_workers", lambda w=workers: w)
+            check = PU.binary_check(n, solver_service.SolverConfig())
+            assert check["workers"] == workers
+            results[workers] = [(r["status"], r["cost_bin"]) for r in check["periods"]]
+    finally:
+        undo()
+    assert len(results[1]) == 2
+    for (s1, c1), (s2, c2) in zip(results[1], results[2]):
+        assert s2 == s1
+        assert c2 == pytest.approx(c1, rel=1e-3)
