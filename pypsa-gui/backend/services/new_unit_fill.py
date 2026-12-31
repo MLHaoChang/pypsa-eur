@@ -171,7 +171,10 @@ def fill(n, cells: EmptyCells) -> list[str]:
             )
         if written:
             same.setdefault((battery, tuple(written.items())), []).append(name)
-    said = [_filled_line(battery, written, names) for (battery, written), names in same.items()]
+    said = [
+        _filled_line(battery, written, names)
+        for (battery, written), names in same.items()
+    ]
     units = len(frame.index)
     if cells.missing and units:
         one = len(cells.missing) == 1
@@ -180,8 +183,16 @@ def fill(n, cells: EmptyCells) -> list[str]:
             + [f"{_CARD[cells.missing[-1]]} ({cells.missing[-1]})"]
         )
         kept = [(c, engine[("StorageUnit", c)]) for c in cells.missing]
-        held = _on_card(*kept[0], name=False) if one else ", ".join(_on_card(c, v) for c, v in kept)
-        holds = "Its 1 storage unit therefore holds" if units == 1 else f"Its {units} storage units therefore hold"
+        held = (
+            _on_card(*kept[0], name=False)
+            if one
+            else ", ".join(_on_card(c, v) for c, v in kept)
+        )
+        holds = (
+            "Its 1 storage unit therefore holds"
+            if units == 1
+            else f"Its {units} storage units therefore hold"
+        )
         said.append(
             f"The file has no column for {columns}. {holds} {held}. For the values of a new unit, add the "
             f"{'column and leave its' if one else 'columns and leave their'} cells empty."
@@ -212,7 +223,11 @@ def _on_card(column: str, value: Any, *, name: bool = True) -> str:
         shown = f"{float(value):g} MWh"
     if name:
         return f"{_CARD[column]} {shown}"
-    return f"cyclic state of charge {shown}" if column == "cyclic_state_of_charge" else shown
+    return (
+        f"cyclic state of charge {shown}"
+        if column == "cyclic_state_of_charge"
+        else shown
+    )
 
 
 def _filled_line(battery: bool, written: tuple, names: list[str]) -> str:
