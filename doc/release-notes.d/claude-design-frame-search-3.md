@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The header of the new page frame, still behind a switch that is off, has a "Search" link before "Library", and the Settings page of that frame has a "Spacing" row with "Comfortable" and "Compact".

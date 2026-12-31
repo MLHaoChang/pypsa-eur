@@ -13,7 +13,7 @@ const MODES: readonly Option<Mode>[] = [
 ]
 
 /** The top line of every page. It has one size in Guided and Expert, so nothing moves when the mode changes. */
-export function Header({ project, onHome, onOpenProject, saved, onLibrary, onSettings, assistant, mode, onMode, onModeAgain }: HeaderProps) {
+export function Header({ project, onHome, onOpenProject, saved, onSearch, onLibrary, onSettings, assistant, mode, onMode, onModeAgain }: HeaderProps) {
   return (
     <header className="flex flex-none flex-wrap items-center gap-x-4.5 gap-y-1 border-b border-line bg-bg px-7 py-2.5 text-text" data-size="guided">
       <button className="ui-focus relative flex min-h-ui-control cursor-pointer items-center gap-2 rounded-ui" onClick={onHome} type="button">
@@ -29,6 +29,7 @@ export function Header({ project, onHome, onOpenProject, saved, onLibrary, onSet
         </button>
         {saved}
         <div className="ml-auto flex flex-wrap items-center gap-x-4.5 gap-y-1">
+          <TextLink label="Search" onClick={onSearch} />
           <TextLink label="Library" onClick={onLibrary} />
           {onSettings && <TextLink label="Settings" onClick={onSettings} />}
           {assistant && (
