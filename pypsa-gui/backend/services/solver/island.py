@@ -147,11 +147,13 @@ Every refusal, a sidecar that fails validation included, is an
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import math
 import numbers
 import pathlib
 import re
+import uuid
 
 import numpy as np
 import pandas as pd
@@ -233,7 +235,9 @@ def load_project_island() -> dict | None:
     except ContractError as exc:
         raise IslandRefusal(f"{SIDECAR_NAME} is not a valid island config: {exc}") from exc
     if island is not None:
-        island["cuts"] = load_applied_cuts(pathlib.Path(storage))
+        data = read_cuts_file(storage)
+        island["cuts"] = [] if set_aside(storage, data) else list(data.get("cuts") or [])
+        island["cuts_found_for"] = data.get("found_for")
         island["f_hz"] = campus_f_hz(storage)
     return island
 
@@ -283,19 +287,26 @@ def campus_f_hz(project_dir) -> float:
 CUTS_FILE = "island_cuts.json"
 
 
-def load_applied_cuts(storage_dir) -> list[dict]:
-    """The applied cuts of the project at ``storage_dir`` (``[]`` without
-    ``island_cuts.json``), each with the five values of a cut; a file that holds anything else is refused by name."""
+#: Where a solve leaves what it did with the applied cuts, for `cut_origin.record`. ``held``: on sizes it did not choose.
+CUTS_USED_ATTR = "_island_cuts_used"
+#: This process: a search that set the cuts aside and died with its process has them in force again.
+_PROCESS = uuid.uuid4().hex
+
+
+def read_cuts_file(storage_dir) -> dict:
+    """The project's ``island_cuts.json`` (``{}`` without one), each cut with the five values of a cut; a file that
+    cannot be read or holds anything else than an object with a list of cuts is refused by name."""
     path = pathlib.Path(storage_dir) / CUTS_FILE
     if not path.is_file():
-        return []
+        return {}
     try:
-        cuts = json.loads(path.read_text(encoding="utf-8")).get("cuts") or []
-    except (ValueError, AttributeError, RecursionError):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        cuts = data.get("cuts") or []
+    except (ValueError, AttributeError, RecursionError, OSError):    # not UTF-8, too deep, a whole number too long
         cuts = None
     if not isinstance(cuts, list) or not all(map(_is_cut, cuts)):
         raise IslandRefusal(CUTS_UNREADABLE)
-    return [{key: cut[key] for key in _CUT_KEYS} for cut in cuts]
+    return {**data, "cuts": [{key: cut[key] for key in _CUT_KEYS} for cut in cuts]}
 
 
 CUTS_UNREADABLE = (
@@ -319,13 +330,31 @@ def _is_cut(cut) -> bool:
         return False
 
 
-def fingerprint_part(cfg, storage_dir) -> str | None:
+def aside_mark(storage_dir) -> str:
+    """What a new search writes under ``set_aside`` while it solves without the old cuts: this process and this
+    folder, so a copy of the folder, or a restart, reads the cuts as in force. A hash: the file travels in bundles."""
+    return hashlib.sha256(f"{_PROCESS}:{pathlib.Path(storage_dir).resolve()}".encode()).hexdigest()
+
+
+def set_aside(storage_dir, data: dict) -> bool:
+    return data.get("set_aside") == aside_mark(storage_dir)
+
+
+def load_applied_cuts(storage_dir, snapshots) -> list[dict]:
+    """The cuts of the project at ``storage_dir`` that a solve over ``snapshots`` reads: none without
+    ``island_cuts.json``, while a new search sets them aside, or when they were found for other time steps."""
+    data = read_cuts_file(storage_dir)
+    if set_aside(storage_dir, data) or _other_axis(data.get("found_for"), snapshots):
+        return []
+    return list(data.get("cuts") or [])
+
+
+def fingerprint_part(cfg, storage_dir, snapshots) -> str | None:
     """What the input fingerprint appends for the island rows: None while they
     are off (every digest stays byte-identical); else what they read outside
-    the network and the config, as JSON: the sidecar and the applied cuts as
-    written, and the campus frequency. A file a solve would refuse, or that
-    cannot be read, hashes as its refusal. A solve that leaves some cuts out
-    must hash the cuts it used here, not the file."""
+    the network and the config, as JSON: the sidecar as written, the applied
+    cuts a solve over ``snapshots`` uses, and the campus frequency. A file a
+    solve would refuse, or that cannot be read, hashes as its refusal."""
     if not getattr(cfg, "island_constraints", False) or getattr(cfg, "mode", "lopf") != "lopf":
         return None
     if not storage_dir:
@@ -335,7 +364,7 @@ def fingerprint_part(cfg, storage_dir) -> str | None:
     sidecar = pathlib.Path(storage_dir) / SIDECAR_NAME
     try:
         inputs = {"island": json.loads(sidecar.read_text()) if sidecar.is_file() else None,
-                  "cuts": load_applied_cuts(storage_dir), "f_hz": campus_f_hz(storage_dir)}
+                  "cuts": load_applied_cuts(storage_dir, snapshots), "f_hz": campus_f_hz(storage_dir)}
     except (ValueError, OSError, RecursionError, IslandRefusal) as exc:
         return json.dumps({"invalid": str(exc)})
     return json.dumps(inputs, sort_keys=True)
@@ -1247,6 +1276,7 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     from services.adequacy.island_config import GFM_CONTROLS
 
     emit = emit or (lambda msg: None)
+    setattr(n, CUTS_USED_ATTR, None)
     skipped = None if check else dispatch_only(n, island)
     if skipped:
         n._island_facts = {"skipped": skipped,
@@ -1341,8 +1371,14 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
             unit_rating[g] = float(frame.at[g, "p_nom"]) * eff
 
     labels = {_period_label(p, s_p): (p, s_p) for p, s_p in _periods(sns)}
-    cuts_by, not_applied = _sort_cuts(island.get("cuts") or (), labels, "seamless" in scenarios)
+    given, found_for = island.get("cuts") or (), island.get("cuts_found_for")
+    if given and _other_axis(found_for, sns):
+        cuts_by, not_applied = {}, [{**cut, "reason": OTHER_AXIS} for cut in given]
+    else:
+        cuts_by, not_applied = _sort_cuts(given, labels, "seamless" in scenarios)
     facts["cuts"] = {"applied": [], "not_applied": not_applied}
+    setattr(n, CUTS_USED_ATTR, {"given": len(given), "not_applied": len(not_applied), "found_for": found_for,
+                                "held": getattr(n, HELD_ATTR, None) is not None})
 
     def active(names, comp_of, period):
         label = "ALL" if period is None else period
@@ -1606,6 +1642,17 @@ def _cut_row(m, lhs: _Lin, cut, coord, facts):
     expr = _total(terms)
     m.add_constraints(expr >= cut["required"] - const, name=name)
     facts["cuts"]["applied"].append(name)
+
+
+#: Why cuts found on another time axis have no row: a cut names its hour by position.
+OTHER_AXIS = "it was found for other time steps, so its hour is another one here"
+
+
+def _other_axis(found_for, snapshots) -> bool:
+    from services.solver.cut_origin import time_digest
+
+    was = found_for.get("time") if isinstance(found_for, dict) else None
+    return was is not None and was != time_digest(snapshots)
 
 
 def _sort_cuts(cuts, labels, seamless) -> tuple[dict, list]:
