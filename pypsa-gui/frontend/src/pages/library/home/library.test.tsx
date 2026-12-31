@@ -451,3 +451,30 @@ it('matches all global fit pages to shelf IDs and leaves unreported answers unkn
     get.mockRestore()
   }
 })
+
+it.each([
+  { entries: manyEntries.slice(50), left_out: 1 },
+  { entries: manyEntries.slice(50), left_out: 2 },
+  { entries: firstPage.entries, left_out: 0 },
+])('rejects stalled shelf pagination (remaining $left_out)', async (page) => {
+  const get = vi.spyOn(client, 'get')
+    .mockResolvedValueOnce({ data: firstPage })
+    .mockResolvedValueOnce({ data: { ...firstPage, ...page } })
+    .mockResolvedValueOnce({ data: { ...firstPage, entries: manyEntries.slice(50), left_out: 0 } })
+  try {
+    await expect(shelvesApi.read(undefined, 'equipment')).rejects.toThrow('A Library shelf page did not advance.')
+    expect(get).toHaveBeenCalledTimes(2)
+  } finally {
+    get.mockRestore()
+  }
+})
+
+it('refuses an oversized fit lookup before requesting a page', async () => {
+  const get = vi.spyOn(client, 'get').mockRejectedValue(new Error('Unexpected request'))
+  try {
+    await expect(shelvesApi.fit('project', 1001)).rejects.toThrow('Too many Library entries to read project fits.')
+    expect(get).not.toHaveBeenCalled()
+  } finally {
+    get.mockRestore()
+  }
+})
