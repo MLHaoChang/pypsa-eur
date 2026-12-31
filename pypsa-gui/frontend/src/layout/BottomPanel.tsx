@@ -1484,9 +1484,11 @@ const ACTION_STYLES: Record<string, { bg: string; text: string; label: string }>
   warn: { bg: 'bg-warn/15', text: 'text-warn', label: 'WARN' },
 }
 
-function ChangeHistory() {
+export function ChangeHistory() {
+  // Keyed by the open project, so a switch never shows (or offers to clear) the last one's entries.
+  const currentProject = useUIStore(s => s.currentProject)
   const { data: entries = [], refetch } = useQuery({
-    queryKey: ['changelog'],
+    queryKey: ['changelog', currentProject],
     queryFn: changelogApi.getAll,
     refetchInterval: 5000,
   })

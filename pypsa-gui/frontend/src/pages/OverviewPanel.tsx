@@ -37,7 +37,7 @@ export default function OverviewPanel() {
   const { data: loads = [] }        = useQuery({ queryKey: nk(currentProject, 'loads'),         queryFn: networkApi.getLoads,        staleTime: 30_000 })
 
   const { data: changelog = [] } = useQuery({
-    queryKey: ['changelog'],
+    queryKey: ['changelog', currentProject],
     queryFn: changelogApi.getAll,
     refetchInterval: 10_000,
     staleTime: 3_000,
