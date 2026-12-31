@@ -1,6 +1,6 @@
 # claude/real-starts (PR #3416, E1-30 part 2)
 
-Builder until 31 December: `session_01G7qCumW1EjKMH9VUN6b8zK` (UVN6b8zK), closed in the owner's wrap-up. The taker is named in `.scratch/handover/work/UVN6b8zK.md` on `claude/merge-batches-list`.
+Builder: `session_01G7qCumW1EjKMH9VUN6b8zK` (UVN6b8zK). On 31 December 21:15Z it handed the concentrator's long run to another runner (see the last section); nothing else is open with it.
 
 ## State
 
@@ -43,3 +43,83 @@ Against the table in the PR text (measured on an older master): ammonia's plan i
 
 - A solve with held reserves that stops at its time limit is not tried again without the reserves.
 - On a plan that runs into its time limit, the cost depends on the machine's speed, inside the stated precision.
+
+## The concentrator's long run: lost, to be run again by another runner (31 December 21:15Z)
+
+Finance asked for `eh_concentrator_staged` alone on a machine: the plan's cost, bound and gap after one hour (the app's limit) and after up to six hours, and the NPV at both.
+
+What happened: the run started at 15:53Z on the builder's machine and its log stops 361 s later; the machine was restarted since (uptime 0 minutes at 21:12Z), so the cause is not known. It was not started again, on the coordinator's word.
+
+What is known, code head 5b86b274 (this branch), HiGHS 1.16.1, 4 cores:
+
+| When | Plan cost (best plan found) | Bound | Gap | Machine |
+| --- | --- | --- | --- | --- |
+| 324.5 s | 186,309,390.00 | 185,855,041.20 | 0.24 % | alone (the lost run) |
+| 3,638 s, stopped at the app's limit | 186,309,390 | not kept | precision stated by the case: 418,804 EUR | loaded (the earlier run, table above) |
+
+So the best plan of the first six minutes is the plan the loaded run still held after one hour; what a longer run changes is not measured. NPV of that plan: 67,500,045 before tax, 45,233,601 after tax (master cf449f89: 68,005,692 and 45,625,178).
+
+How to run it again, from `pypsa-gui/backend` with the GUI's Python, nothing else on the machine. Save the script below as `tests/test_zz_six.py` (do not commit it there), then:
+
+```
+TID=eh_concentrator_staged LIMIT_S=0 SOLVER_LOG=<dir>/conc_1h.solver.log python -m pytest -p no:cacheprovider -q -s -rf tests/test_zz_six.py > <dir>/conc_1h.log 2>&1
+TID=eh_concentrator_staged LIMIT_S=21600 SOLVER_LOG=<dir>/conc_6h.solver.log python -m pytest -p no:cacheprovider -q -s -rf tests/test_zz_six.py > <dir>/conc_6h.log 2>&1
+```
+
+`LIMIT_S=0` keeps the app's one hour; any other value is stored as the project's own `mip_time_limit_s`. The solver log has the seconds in its first column; the lines that start with S, M, G and F in the other log carry the solve's state, the costs, the reached gaps and the finance case.
+
+```python
+"""One example alone, with the plan's time limit from LIMIT_S (0: the app's own hour); the solver's log with seconds."""
+
+import os
+import queue
+import threading
+import time
+
+
+def test_six(reset_backend, monkeypatch, tmp_path):
+    from services.finance.engine import run_case
+    from services.finance.packs.base import load_pack
+    from services.pypsa_service import PyPSAService
+    from services.solver import real_starts as RS
+    from services.solver_service import run_simulation
+    from tests import test_eh_staged_hubs as H
+
+    tid, limit, out = os.environ["TID"], float(os.environ["LIMIT_S"]), os.environ["SOLVER_LOG"]
+    n, cfg = H._open(tid, monkeypatch, tmp_path)
+    if limit:
+        cfg.mip_time_limit_s = limit  # the project's own limit, as a user sets it in Solver settings
+    q, stop, t0 = queue.SimpleQueue(), threading.Event(), time.time()
+
+    def drain():
+        with open(out, "w") as f:
+            while not stop.is_set() or not q.empty():
+                try:
+                    item = q.get(timeout=1)
+                except queue.Empty:
+                    continue
+                f.write(f"{time.time() - t0:8.0f}\t{item}\n")
+                f.flush()
+
+    thread = threading.Thread(target=drain, daemon=True)
+    thread.start()
+    state: dict = {}
+    status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(), q,
+                                  state_update=lambda **k: state.update(k))
+    t1 = time.time()
+    stop.set()
+    thread.join(timeout=10)
+    print("S", tid, "limit", limit, status, cond, "plan_s", round(t1 - t0))
+    b, case = H._h2_case(n, cfg, state)
+    f = case.inputs
+    m = run_case(case, load_pack(f.tax_pack_id, as_of=f.financial_close) if f.tax_pack_id else None).metrics
+    print("M", tid, {k: (round(v, 4) if abs(v) < 1000 else round(v)) for k, v in m.items()
+                     if isinstance(v, (int, float)) and ("npv" in k or "lcoe" in k or "irr" in k)})
+    for side, net in (("plan", n), ("site", b.network)):
+        rec = RS.plan_record(net)
+        print("G", tid, side, "objective", net.objective, "reached_gap", RS.reached_gap(net), "gap_eur", RS.gap_eur(net),
+              "why", rec.get("plan_why"), "method", rec.get("plan_method"), "options", rec.get("options"))
+    print("F", tid, [x for x in (getattr(case, "flags", None) or []) if "plan_" in str(x)], "case_s", round(time.time() - t1))
+```
+
+After the figures: put them into the PR text beside ammonia's table, tell Finance, then the second pass and Finance give their verdicts; engine gatekeeper, Security and UX are in on the code head.
