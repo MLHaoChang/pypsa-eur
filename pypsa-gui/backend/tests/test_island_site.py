@@ -746,3 +746,24 @@ def test_the_time_is_read_before_every_case(monkeypatch):
         out = island_survival.survival(n, _with("a", "b", "c", k=1))
     assert out["state"] == island_survival.NOT_EVALUATED and len(seen) == 2
     assert "time limit of 50 s" in out["reason"]
+
+
+def test_the_report_says_both_the_unchecked_pipeline_fuel_and_the_loss_counted_in_the_sum():
+    """UX on #3408: one sentence must not push the other out; the fuel comes first."""
+    from services.campus_island_report import _outcome
+    from services.solver.island import PIPELINE_WORDS, capital, only_in_the_sum_text
+
+    sum_only, pipeline = {"only_in_the_sum": ["hall"]}, {"fuel": {"status": "pipeline"}}
+    both = _outcome({"status": "ok", "facts": {**sum_only, **pipeline}})
+    assert both == (
+        "ok",
+        f"{capital(PIPELINE_WORDS)}. {only_in_the_sum_text(sum_only)}",
+    )
+    assert _outcome({"status": "ok", "facts": pipeline}) == (
+        "ok",
+        f"{capital(PIPELINE_WORDS)}.",
+    )
+    assert _outcome({"status": "ok", "facts": sum_only}) == (
+        "ok",
+        only_in_the_sum_text(sum_only),
+    )

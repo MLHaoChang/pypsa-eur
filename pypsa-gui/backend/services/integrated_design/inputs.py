@@ -142,6 +142,10 @@ DESIGN_MODULES = (
     "services.solver.import_room",
     "services.integrated_design.sharing",
     "services.solver.island_fuel",
+    "services.solver.island_site",
+    # What the island site reads of the network: the losses of its lines and the branches that are open.
+    "services.solver.line_losses",
+    "services.solver.open_branches",
     "services.campus_island_verdict",
     "services.site_facts",
     # The yearly cost of a unit.

@@ -152,7 +152,8 @@ def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
     elif status == "ok":
         reason = only_in_the_sum_text(v.get("facts"))
         if ((v.get("facts") or {}).get("fuel") or {}).get("status") == "pipeline":
-            reason = reason or PIPELINE_WORDS
+            # both can hold on one variant: the fuel first, each as its own sentence
+            reason = f"{capital(PIPELINE_WORDS)}. {reason}" if reason else PIPELINE_WORDS
     if reason:
         reason = capital(reason)
         reason += "" if reason.endswith(".") else "."
