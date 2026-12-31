@@ -1,0 +1,4 @@
+const fs=require('fs');global.DCLogic=class{constructor(p){this.props=p||{}} setState(o){Object.assign(this.state,o)}};
+const src=fs.readFileSync(__dirname+'/app.full.js','utf8')+';global.X={Component,START_,TB,LEQ,REG,units0,YR0};';(0,eval)(src);
+let bad=0;const seen={};for(const b of ['Main',...Object.keys(X.START_)]){try{const c=new X.Component({board:b});const v=c.renderVals();const s=JSON.stringify(v);const m=s.match(/.{50}(NaN|undefined|Infinity).{20}/);if(m)console.log(b,'BAD',m[0])}catch(e){bad++;if(!seen[e.message]){seen[e.message]=1;console.log(b,'ERR',e.message,((e.stack||'').match(/<anonymous>:\d+:\d+/)||[''])[0])}}}console.log('errors',bad);
+const c=new X.Component({board:'ResultGuided'}),v=c.renderVals();console.log(v.RS.h,'|',v.RS.sub,v.RS.fig.map(f=>f.v),v.AR.t,v.RS.asT,v.CK.n);

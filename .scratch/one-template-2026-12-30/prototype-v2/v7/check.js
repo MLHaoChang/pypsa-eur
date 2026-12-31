@@ -1,0 +1,25 @@
+// logic test: every page, every template, every handler; every {{hole}} resolves; no NaN/undefined; figures equal across pages
+const fs=require('fs');global.DCLogic=class{constructor(p){this.props=p||{}} setState(o){Object.assign(this.state,o)}};
+(0,eval)(fs.readFileSync(__dirname+'/app.full.js','utf8')+';global.X={Component,START_,TB,S0,TYSEED,units0,buses0};');
+const html=fs.readFileSync(__dirname+'/../canvas/project/Main.dc.html','utf8').split('<script type="text/x-dc"')[0].split('<x-dc>')[1];
+const tree={k:'root',c:[]};{const st=[tree],re=/<sc-for list="\{\{([\w.]+)\}\}" as="(\w+)">|<\/sc-for>|<sc-if value="\{\{([\w.]+)\}\}">|<\/sc-if>|\{\{([\w.]+)\}\}/g;let m;while(m=re.exec(html)){const t=st[st.length-1];if(m[1]){const n={k:'for',l:m[1],a:m[2],c:[]};t.c.push(n);st.push(n)}else if(m[0]==='</sc-for>'||m[0]==='</sc-if>')st.pop();else if(m[3]){const n={k:'if',v:m[3],c:[]};t.c.push(n);st.push(n)}else t.c.push({k:'ref',r:m[4]})}if(st.length!==1)throw Error('unbalanced '+st.length)}
+const get=(sc,p)=>{const q=p.split('.');let x=sc[q[0]];if(!(q[0] in sc))return undefined;for(const k of q.slice(1)){if(x===undefined||x===null)return undefined;x=x[k]}return x};
+const errs=new Map(),err=(w,t)=>{if(!errs.has(t)){errs.set(t,w);}};
+const walk=(n,sc,w,F)=>{for(const x of n.c){if(x.k==='ref'){const v=get(sc,x.r);if(v===undefined)err(w,'missing '+x.r);else if(typeof v==='string'&&/NaN|undefined|Infinity|\[object/.test(v))err(w,'bad '+x.r+' = '+v.slice(0,80));else if(typeof v==='number'&&!Number.isFinite(v))err(w,'bad number '+x.r);else if(typeof v==='function'&&F)F.push([x.r,v])}else if(x.k==='if'){if(get(sc,x.v))walk(x,sc,w,F)}else{const L=get(sc,x.l);if(!Array.isArray(L)){err(w,'no list '+x.l);continue}L.forEach(i=>walk(x,{...sc,[x.a]:i},w,F))}}};
+const ev=v=>({target:{value:v},key:'Enter',currentTarget:{getBoundingClientRect:()=>({left:0,top:0,width:900,height:500})},clientX:400,clientY:220,stopPropagation(){},preventDefault(){}});global.window={scrollTo(){}};const SI=global.setInterval;global.setInterval=()=>0;
+let n=0,calls=0;const part=(process.argv[2]||'0/1').split('/').map(Number);const jobs=[];
+for(const b of ['Main',...Object.keys(X.START_)])jobs.push([b,null]);
+for(const k of Object.keys(X.TB))if(k!=='port')for(const b of ['StartChoice','G02bSite','SiteDiagram','SitePlan','G03Needs','G04Growth','G05Profiles','G06Equipment','G07Prices','G08Reliability','G09Outages','G13Check','ResultGuided','ExpertModel','ExpertResults','ExpertSeries','LibraryShelf','PriceScenarios'])jobs.push([b,k]);
+const mk=(b,k)=>{const c=new X.Component({board:b});if(k)Object.assign(c.state,{k,ty:X.TYSEED(k),units:X.units0(k),buses:X.buses0(k),goal:X.TB[k].goal,sel:'',card:false,vw:c.state.vw==='3D'?'3D':c.state.vw});return c};
+jobs.forEach(([b,k],i)=>{if(i%part[1]!==part[0])return;const w=b+(k?'/'+k:'');let F=[];try{walk(tree,mk(b,k).renderVals(),w,F)}catch(e){err(w,'throws '+e.message);return}n++;
+ const step=k?7:1;for(let f=0;f<F.length;f+=step){for(const val of /s(et|n|v|q|k|f|rt|ort)|y|Fa/.test(F[f][0])?['7','']:['7']){const c=mk(b,k);let G=[];try{walk(tree,c.renderVals(),w,G);G[f][1](ev(val));calls++;walk(tree,c.renderVals(),w+' after '+F[f][0],null)}catch(e){err(w+' click '+F[f][0]+' '+val,'throws '+e.message+' '+((e.stack||'').match(/<anonymous>:\d+:\d+/)||[''])[0])}}}});
+// one source: the same figures on every page
+if(part[0]===0){const g=(b,o)=>{const c=mk(b);Object.assign(c.state,o||{});return c.renderVals()},R=g('ResultGuided'),want=R.RS.fig[0].v;const num=t=>+t.replace(/[^\d.]/g,'');
+ const same=(a,b,t)=>{if(a!==b)err('figures',t+': '+a+' / '+b)};
+ same(want,g('ExpertResults').RS.fig[0].v,'investment Expert');same(want,g('PhoneResult').RS.fig[0].v,'investment phone');same(want,g('Scenarios').PJ.s[0].i,'investment scenarios');same(want,g('OutOfDate').RS.fig[0].v,'investment out of date');
+ const s=R.RS.co.slice(1).reduce((a,x)=>a+num(x.t),0);if(Math.abs(s-num(want))>1)err('figures','stages sum '+s+' '+want);const s2=R.RS.bu.reduce((a,x)=>a+num(x.m),0);if(Math.abs(s2-num(want))>1.5)err('figures','units sum '+s2+' '+want);
+ const nA=R.CK.n;for(const b of ['G13Check','ExpertModel','ExpertResults','Library'])same(nA,g(b).CK.n,'assumed '+b);const ch=g('G13Check');same(ch.CK.r.reduce((a,x)=>a+(num(x.a||'0')||0),0),nA,'assumed by step');same(ch.CK.l.length,nA,'assumed list');
+ const card=(id,y)=>{const c=mk('ResultGuided');Object.assign(c.state,{sel:id,card:true,y});const K=c.renderVals().K;return K.G[0].f.find(f=>/^Size/.test(f.n)&&f.fx).v};for(const e of ['bat2','ely','pv','meoh','gen2','tank'])for(const y of [1,3,6])same(card(e,y),R.RS.eq.find(q=>q.go&&q.n===c_n(e)).v[y].t,'size '+e+y);function c_n(id){return X.units0('port').find(u=>u.id===id).n}
+ const dia=g('ResultGuided',{vw:'Diagram'}).V.n.find(q=>q.id==='bat2').v;same(dia,'70 MWh','diagram size');
+ console.log('figures: investment',want,'assumed',nA,'worst',R.RS.sub)}
+console.log(part.join('/'),'views',n,'clicks',calls,'problems',errs.size);[...errs].slice(0,25).forEach(([t,w])=>console.log(' ',w,'|',t));process.exit(errs.size?1:0);
