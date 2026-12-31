@@ -98,3 +98,32 @@ def test_a_list_of_files_is_checked_like_a_package(ask):
 
 def test_a_check_that_fails_is_not_free(tmp_path):
     assert c.main(["CX-001-r1", "--data", str(tmp_path), "--prs", "missing.json"]) == 2
+
+
+def test_a_package_of_another_team_is_refused(ask):
+    code, out = ask("CX-001-r1", "--team", "codex-b", assignments=[package(team="CODEX-C")])
+    assert code == 1 and "belongs to CODEX-C" in out
+    assert ask("CX-001-r1", "--team", "CODEX-C", assignments=[package(team="CODEX-C")])[0] == 0
+    assert ask("CX-001-r1", "--team", "CODEX-A")[0] == 0  # the first four name no team
+
+
+def test_two_teams_cannot_have_one_branch_and_an_old_revision_is_void(ask):
+    two = [package(), package(id="CX-002-r1", files=["other.py"])]
+    assert "same branch" in ask("CX-001-r1", assignments=two)[1]
+    again = [package(), package(id="CX-001-r2", team="CODEX-B")]
+    assert "CX-001-r2 has replaced it" in ask("CX-001-r1", assignments=again)[1]
+    assert ask("CX-001-r2", assignments=again)[0] == 0
+
+
+def test_a_shared_file_needs_the_coordinators_word(ask, tmp_path):
+    ask()
+    (tmp_path / "data" / "shared-files.json").write_text(json.dumps({"a/types.ts": "one at a time"}))
+    mine = package(files=["a/types.ts"])
+    assert "shared file: one at a time" in ask("CX-001-r1", assignments=[mine])[1]
+    assert ask("CX-001-r1", assignments=[{**mine, "shared": ["a/types.ts"]}])[0] == 0
+
+
+def test_a_file_with_rules_is_refused_even_when_the_row_names_it(ask, tmp_path):
+    ask()
+    (tmp_path / "data" / "shared-files.json").write_text(json.dumps({"AGENTS.md": "rules: the owner's yes"}))
+    assert ask("CX-001-r1", assignments=[package(files=["AGENTS.md"], shared=["AGENTS.md"])])[0] == 1

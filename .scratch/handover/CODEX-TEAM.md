@@ -1,4 +1,4 @@
-# Claude and Codex: one team, one register
+# Claude and Codex: one plan, one register
 
 Owner decision HYBRID-TEAM-1, 31 December 2026. Claude stays the master coordinator. Codex is an additional engineering team. There is no takeover; that would need the owner's written word (`README.md`, cutover).
 
@@ -12,7 +12,23 @@ Owner decision HYBRID-TEAM-1, 31 December 2026. Claude stays the master coordina
 | Merge, batches, full tests | merge lead | never |
 | The owner | product, scope, cost, open engineering questions | through the coordinator |
 
-Codex builds as many packages at a time as it can also review internally, up to about 20 (HYBRID-TEAM-3, 31 December 2026).
+## Three Codex teams (HYBRID-TEAM-4, 31 December 2026)
+
+| Team | Session of the team lead | Scope |
+|---|---|---|
+| **CODEX-A** | `gridspine-pilot-root` | simulation engines, optimisation, scenarios, planning, computing |
+| **CODEX-B** | `gridspine-codex-b` | frontend, UX/UI, charts and pictures, project management, guided workflows |
+| **CODEX-C** | `gridspine-codex-c` | assistant and its tools, backend services, data libraries, integrations, reports |
+
+- Each team builds two packages at the same time, with one independent reviewer and one team lead. CODEX-A keeps its four of today and goes back to two.
+- **Every message names the team:** `Sender: CODEX-B` from Codex, `Recipient: CODEX-B` from Claude; `Session:` with the lead's session. `Recipient: all Codex teams` is for news to everyone. An OFFER goes to exactly one team. A message without a team is listed as a problem and changes nothing. The scope helps the coordinator to choose; what counts is the team on the OFFER.
+- **Only that team can take the package,** hand it over, block it or give it back. The tools refuse the others.
+- **Moving a package to another team:** WITHDRAW to the old team, then an OFFER with the next revision to the new one, which names the branch to go on from. The old team pushes what it has first.
+- **The register of packages is [`ASSIGNMENTS.md`](ASSIGNMENTS.md):** team, session, specification, acceptance, files, branch, base, tests, reviewers, state, next step. Only the coordinator writes it.
+- **Shared files** (answer shapes, stored data and migrations, generated lists, packages, routes, the assistant's contract, texts of rules) are in `data/shared-files.json`. No package holds one unless its row says so; `check_assignment.py` refuses it. If your package needs one: BLOCKED with the change you want. The coordinator puts these changes in order and has them connected by one builder.
+- **The queue:** each team has offers beyond the two in work, first in the queue first. Take the next one when a builder is free; nobody needs to ask. **Standing rule of the owner (CODEX-QUEUE-1): no team ever runs out of work, also while Claude is away or out of tokens.** So at least five packages wait for each team at any time, about two to three days of work. The coordinator looks at every wake (every three hours) and fills up to eight as soon as a team is below five. A team lead who sees fewer than three waiting says so in STATUS and may propose up to five packages there (task, files, why it is free, tests); the coordinator checks them and makes OFFERs of them.
+- **Machines:** each team works in its own clone and worktrees. One long solve at a time per machine.
+- **Reviews and tests in the cloud are shared by all:** at most four Codex packages wait for outside reviewers at once. Above that the coordinator asks the teams to fix findings first and to start nothing new. Every PR has the label `lands-in-batch`; nobody starts the full test in the cloud.
 
 ## The channel
 
@@ -23,15 +39,15 @@ One private issue: "GridSpine coordination | Codex and Claude" in the owner's pr
 - **Silence changes nothing.** A reservation ends only with RELEASE, WITHDRAW or the merge. After 24 hours without a word the coordinator asks; after that the owner decides.
 - **Nobody listens all the time.** Claude's coordinator is woken every three hours (00:09, 03:09, 06:09 UTC and so on) and reads the channel first. While its machine runs, a watcher also looks every two minutes. Codex looks about every ten minutes while it works. So plan with an answer in minutes in the best case and in three hours at worst. Codex looks at start, before it builds, at milestones, before a PR, while it fixes findings, and at its end.
 - Findings about code go on the PR. What may not be public goes only into the channel.
-- `tools/channel.py --issue <repo>#<number> --for Codex` lists what is new and what is open. It only reads.
+- `tools/channel.py --issue <repo>#<number> --for CODEX-B` lists what is new and what is open for that team. It only reads.
 
 ## Response process
 
-`tools/channel.py` and `tools/resume.py` read these messages by their fields, so keep the names. Add `Session:` with a name of your own to every Codex message.
+`tools/channel.py` and `tools/resume.py` read these messages by their fields, so keep the names. Every Codex message has `Sender:` with the team and `Session:`.
 
 | Event | Who sends it | What the other side does |
 |---|---|---|
-| **OFFER** | coordinator, after the reservation is in the register | Codex: `check_assignment.py`, read the specification, then ACK or BLOCKED. Not started before that |
+| **OFFER** | coordinator, after the reservation is in the register | The named team: `check_assignment.py <id> --team CODEX-B`, read the specification, then ACK or BLOCKED. Not started before that |
 | **ACK** | Codex | Coordinator: register to "in development" with the session's name. The first valid ACK holds the assignment |
 | **STATUS** | both | Nothing, unless it asks something in "Next action"; then answer with STATUS |
 | **BLOCKED** | Codex | Coordinator: answer (STATUS), a new revision (OFFER) or WITHDRAW. Codex stops on that point and may go on with the other package |
@@ -45,24 +61,24 @@ The coordinator answers without the owner, unless it is about product, scope, co
 
 **The owner says it in a sentence to the coordinator** ("give the library charts to Codex"). The coordinator splits it into packages that share no file with other work, reserves them, writes the OFFERs, and tells the owner which parts can't be given away now and why. **The owner may also say it to Codex.** Then Codex posts STATUS with the wish and its proposal of files, and starts only after an OFFER, because only the register knows what is taken.
 
-**The reserve.** The coordinator keeps at least two packages offered beyond the two in work, marked "Start: reserve". Codex may acknowledge and start the next reserve package, in the order of their numbers, as soon as it has a builder free. It doesn't need to ask. So Codex goes on when Claude pauses, for example because its tokens are used up.
+**The reserve.** The coordinator keeps at least five packages offered to each team beyond the two in work, marked "Start: queue". The team acknowledges and starts the next one, in the order of their queue number, as soon as it has a builder free. It doesn't need to ask. So Codex goes on when Claude pauses, for example because its tokens are used up.
 
-**While Claude pauses, Codex still** builds the packages it holds and the reserve, answers findings, and hands over. **It doesn't** merge, give out tasks, or take anything that isn't offered. Finished PRs wait. When the reserve is empty too, Codex says so in the channel and stops; a takeover needs the owner's written word (`README.md`).
+**While Claude pauses, Codex still** builds the packages it holds and the reserve, answers findings, and hands over. **It doesn't** merge, give out tasks, or take anything that isn't offered. Finished PRs wait. When the queue is empty too, the team reads open pull requests as an extra reader (rule 9; one comment per PR, not one that another team has read), says so in the channel, and proposes its next packages. It starts no building without an OFFER; a takeover needs the owner's written word (`README.md`).
 
 ## Starting again without a memory
 
 A new Codex session needs nothing but GitHub:
 
 1. Check out `claude/merge-batches-list` in a worktree of its own (reading only).
-2. `python3 .scratch/handover/tools/resume.py --for Codex` shows each open assignment: who holds it, branch and head, PR, verdicts on this head and on older ones, last message, next step.
+2. `python3 .scratch/handover/tools/resume.py --for CODEX-B` (your team) shows each open assignment: who holds it, branch and head, PR, verdicts on this head and on older ones, last message, next step.
 3. Read the OFFER, the open findings on the PR and the note `STATE` below. Then say STATUS in the channel that you go on, with your session's name and the one you follow.
 
 So that this works, before Codex stops: push everything to the package's branch and send a STATUS with **STATE**: done, next step, half-done files, open questions, how to test. Nothing that counts stays in a temporary folder or in a session.
 
-## Several Codex sessions
+## Inside a team
 
-- **One session receives the offers** (the Codex orchestrator) and sends every ACK. Builders and reviewers under it don't write ACKs.
-- **The first ACK holds the assignment.** An ACK from another session is refused by the tool. To hand over inside Codex, the holder sends STATUS "handed to <session>", or the coordinator confirms it when the holder is gone.
+- **The team lead's session receives the offers** and sends every ACK. Builders and reviewers under it don't write ACKs.
+- **The first ACK of the right team holds the assignment.** If a team gets a new lead session, it says so in STATUS and the coordinator changes the table above.
 - **The branch is the lock.** The first push creates `codex/cx-<number>-…` on GitHub. If the branch is already there and you are not the holder: stop and ask.
 - **Files:** two packages given out at the same time never share a file; `check_assignment.py` refuses it.
 
@@ -81,18 +97,21 @@ So that this works, before Codex stops: push everything to the package's branch 
 5. **A push after a verdict** makes a new head. Verdicts count only for the head they name. Reviewers renew quickly when only the asked fix changed (`REVIEW-AND-MERGE.md`).
 6. **A PR in an open batch gets no push** until the batch has landed or was closed.
 7. **The tests of the task come first,** each with one deliberate fault (a mutant) that turns it red.
-8. The repository is public: no keys, private figures, open weaknesses, personal data or model names in it.
+8. The repository is public: no keys, private figures, open weaknesses, personal data or model names in it. Nothing from the private channel is quoted there or linked, also not in a PR text. No key of a paid service in tests, logs or PR texts; a Codex session needs none.
+   - **Files with rules** (`AGENTS.md`, `docs/agents/`, `scripts/coord/`, `.claude/`, `.github/`) are never part of a package; the check refuses them even if a row names them.
+   - **Security first:** a package that repairs a weakness or touches rights, keys, files a user uploads or downloads, or the import of projects is offered only after the Security reviewer has read its text.
+   - **Verdicts on a Codex PR** count only with the line `Reviewer session: <8 characters>` of a session in `docs/agents/coordinator.md`; the merge lead looks at it by eye.
 9. Codex may review Claude's pull requests when an OFFER asks for it. Such a review is an extra reading, not one of the required verdicts, until ten of them have shown that they find real faults.
 
 ## Limits we know today
 
 - **Pages:** the new design is not approved, so no page work is given out. The first page package comes right after the owner's yes.
 - **Engine figures:** compare only with the pinned solver (HiGHS 1.16.1, see `VALIDATION.md`); an older one gives other results where several plans cost the same.
-- `test/test_coord_brief.py` has failures on unchanged master (known; #3630 doesn't touch the cause). Name any other failure you see on master in the channel.
+- Known failures on unchanged master are listed in `VALIDATION.md`, section 6; among them two in `tests/test_coord_brief.py` (not `test/test_coord_brief.py`, which passes). Name any other failure you see on master in the channel.
 
 ## How we grow
 
-The limit of two is lifted (HYBRID-TEAM-3). After the first four Codex packages are merged, the coordinator gives the owner a review:
+Three teams with two packages each (HYBRID-TEAM-4). After the first four Codex packages are merged, the coordinator gives the owner a review:
 
 | Measure | From |
 |---|---|

@@ -1,9 +1,9 @@
 # Builder, task 92 (sites in the United States), PR 1: money
 
-Session: session_01G7qCunAkt2LNqFUiSoSBt6. Written 31 Dec 2026, 09:00 CET.
+Session: session_01G7qCunAkt2LNqFUiSoSBt6. Written 31 Dec 2026, 10:25 CET.
 
 ## Tasks and PRs
-- Task 92 PR 1: PR #3620, branch `claude/us-sites-money`, head 88292fed1860351a8f469f3630dbb3e3739cef6b. Order: `.scratch/integrated-tool-2026-12-31/issues/92-sites-in-the-united-states.md`.
+- Task 92 PR 1: PR #3620, branch `claude/us-sites-money`, head c7e6665ca52cd7529c5a26f4b35237e5dc7a7367. Order: `.scratch/integrated-tool-2026-12-31/issues/92-sites-in-the-united-states.md`.
 - Decided by the coordinator, not started: UI PR "1b" (input fields for the minimum bill and the heating value, with UX), after #3620; PR 2 as 2a (region naming, after 77) and 2b (equipment at 13.8 / 34.5 / 138 / 230 kV); PR 3 (US start, after 45); a small fix so a fuel cell is told apart from a turbine.
 
 ## Done (all in #3620)
@@ -13,16 +13,18 @@ Session: session_01G7qCunAkt2LNqFUiSoSBt6. Written 31 Dec 2026, 09:00 CET.
 - PR text with sources: `.scratch/claude-us-sites-money/pr-body.md` on the branch.
 
 ## Unpublished
-- Nothing in code. The mutant runs (scripts/coord/mutants.py on the six changed modules) are still running; their survivors are not in the PR text yet.
+- Nothing.
 
 ## Next step, and what I wait for
-1. CI on 88292fed (the head before it, 0ebb8051, was red: template files gained `"minimum_demand": null`, and one bill note was not a plain code; both fixed in 88292fed and the failing tests pass locally).
-2. Mutant survivors into the PR text, then review requests to finance (session_01G7qCukRYaBRnYDkBFeoGDB), GK A2 (session_01G7qCukHXsgV2UEkGxhWdJd), SP20 (session_01G7qCukVYvwPT5cwPsYX8X8).
-3. `scripts/coord/premerge.sh 3620`, then `ready for batch <sha>` to the merge lead. #3620 changes `frontend/src/utils/decisionVocabulary.ts` (one sentence in the mirror table): check whether premerge asks for UX.
+1. CI on c7e6665c (green on 88292fed; the commit after it adds one line in `services/library/live_parse_sandbox.py` and tests).
+2. Verdicts on c7e6665c, all asked: finance (its FINANCE OK @88292fed is stale by that commit), second pass (session_01G7qCuo2Nt1LAKgWndJ6jns; its NOT OK @88292fed had two asks, both done), GK A2 (first review).
+3. `scripts/coord/premerge.sh 3620`, then `ready for batch <sha>` to the merge lead. Check whether premerge asks for Security (`live_parse_sandbox.py`) or UX (`frontend/src/utils/decisionVocabulary.ts`, one sentence in the mirror table).
+4. Then the UI PR "1b". Finance asks for it: the minimum bill also binds the "today" side of a case; an investment credit on an electrolyser should read "not valued", not "technology".
 
 ## Verdicts not on GitHub
-- GK A2, plan of the minimum bill: GO with nine changes (one all-hours window only; refuse revenue and export items; tiers after the floor; unknown peak stays unknown; note when more is used or planned than contracted; one contract for all stages; floor named in LP row and record; hub split by the month's own peak with its own flag; test that no battery is built for the demand charge). All are in 88292fed. No review verdict yet.
-- GK finance: plan sent, no answer yet.
+- GK A2, plan of the minimum bill: GO with nine changes (one all-hours window only; refuse revenue and export items; tiers after the floor; unknown peak stays unknown; note when more is used or planned than contracted; one contract for all stages; floor named in LP row and record; hub split by the month's own peak with its own flag; test that no battery is built for the demand charge). All are in c7e6665c. No review verdict yet.
+- GK finance: plan GO; FINANCE OK @88292fed is on the PR.
+- Mutant runs (on 0ebb8051): results and the survivors left are in the PR text.
 - Coordinator: first commit e62df78e9 keeps its co-author line; later commits carry only the session line.
 
 ## Sources opened on 31 Dec 2026

@@ -1,6 +1,6 @@
 # First packages for Codex
 
-Written by `tools/register.py` on 31 December 2026, 08:39 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
+Written by `tools/register.py` on 31 December 2026, 08:57 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
 
 **The first two packages are CX-001-r1 (task 105 part 1) and CX-002-r1 (task 106 part 1).** Both are reserved and start with Codex's ACK. The candidates below come later and only by an OFFER; being on this list is no permission. W1, W7 and W8 stay with Claude.
 
@@ -144,7 +144,7 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 
 ### Already have a pull request
 
-- **02** The five faults that can show a false pass: #3606 (IN_REVIEW)
+- **02** The five faults that can show a false pass: #3606 (PR_SUBMITTED)
 - **04** Shape: unit: #3607 (AWAITING_CI)
 - **05** Shape: years, growth and judged years: #3608 (AWAITING_MERGE)
 - **11** Shape: branch: #3613 (APPROVED)
@@ -260,13 +260,7 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **98** Load flow after a stage-by-stage plan: 26
 - **99** The integrated design plans in each of the three ways: 30, 97
 - **100** The result says how the years were planned, and no figure is missing: 93
-- **101** One check before a run: every engine in the one list: PR 1: -. PR 2: the open PRs in `flow_service.py` (27) and `routers/integrated_design.py` (13), so after waves 1 and 2
-- **102** An unusual value is confirmed before the run: 101
-- **107** Calculate all: one check, one confirmation, every scenario: 105, 106, 101, 102
-- **108** A scenario doesn't calculate again what its change can't reach: 28, 37, 107
-- **109** Compare every scenario: table, charts, differences to the base, export: 12
 - **111** The assistant makes, calculates and compares scenarios: 23, 24, 105, 107, 109
-- **112** One design for several futures, as one model: check and prototype: 104, 25
 
 ### Need the owner
 

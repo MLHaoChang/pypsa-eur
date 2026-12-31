@@ -4,9 +4,9 @@ pypsa-gui/backend/services/run_gates.py	35	#3301	#3301 #3600 #3383 #3602 #3314 #
 pypsa-gui/backend/routers/results.py	34	#3600	#3600 #3602 #3272 #3336 #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3560 #3401 #3447 #3547 #3430 #3269 #3416 #3615 #3632 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3186 #3335 #3625
 pypsa-gui/backend/services/adequacy/eh_study.py	34	#3301	#3301 #3600 #3602 #3314 #3328 #3331 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3560 #3401 #3447 #3547 #3269 #3416 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3186 #3335 #3392 #3636
 pypsa-gui/backend/services/adequacy/mc_loop_runner.py	34	#3301	#3301 #3600 #3602 #3314 #3328 #3331 #3473 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3560 #3401 #3447 #3547 #3269 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3186 #3335 #3392 #3625 #3636
+pypsa-gui/backend/services/campus_electrical_service.py	34	#3600	#3600 #3383 #3606 #3602 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3296 #3617 #3615 #3632 #3594 #3439 #3448 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3635
 pypsa-gui/backend/tests/test_integrated_design_inputs.py	34	#3301	#3301 #3600 #3383 #3602 #3314 #3328 #3331 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3335 #3392
 pypsa-gui/backend/services/adequacy/mc.py	33	#3301	#3301 #3600 #3602 #3314 #3328 #3331 #3473 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3279 #3560 #3401 #3447 #3547 #3269 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3335 #3392 #3636
-pypsa-gui/backend/services/campus_electrical_service.py	32	#3600	#3600 #3383 #3606 #3602 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3296 #3617 #3594 #3439 #3448 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3635
 pypsa-gui/backend/tests/test_adequacy_mc_endpoint.py	31	#3301	#3301 #3600 #3602 #3314 #3328 #3331 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3560 #3401 #3447 #3547 #3269 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3335 #3392 #3636
 pypsa-gui/backend/services/integrated_design/inputs.py	30	#3600	#3600 #3602 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3186 #3335 #3392 #3636
 pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsCard.tsx	30	#3600	#3600 #3602 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3186 #3335 #3392 #3636
@@ -53,17 +53,18 @@ pypsa-gui/frontend/src/pages/results/investment/financeModel.ts	23	#3315	#3315 #
 pypsa-gui/backend/project_templates/eh_staged_hubs.py	22	#3600	#3600 #3602 #3276 #3317 #3390 #3437 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3636
 pypsa-gui/backend/services/adequacy/lole_verdict.py	22	#3301	#3301 #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3560 #3401 #3447 #3269 #3439 #3238 #3243 #3385 #3404 #3231 #3186 #3335 #3392
 pypsa-gui/backend/services/adequacy/range_text.py	22	#3301	#3301 #3497 #3276 #3324 #3317 #3390 #3437 #3508 #3560 #3401 #3447 #3269 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392 #3636
+pypsa-gui/backend/services/chat_tools.py	22	#3272	#3272 #3336 #3276 #3317 #3390 #3437 #3560 #3401 #3447 #3547 #3430 #3269 #3416 #3632 #3439 #3238 #3243 #3231 #3335 #3392 #3629 #3640
+pypsa-gui/backend/tests/fixtures/route_inventory_phase0.txt	22	#3301	#3607 #3301 #3600 #3608 #3606 #3613 #3602 #3224 #3256 #3272 #3336 #3276 #3317 #3390 #3437 #3547 #3238 #3243 #3231 #3335 #3392 #3636
 pypsa-gui/backend/tests/test_eh_front_stage.py	22	#3497	#3497 #3276 #3304 #3324 #3317 #3390 #3437 #3508 #3279 #3401 #3416 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3335 #3392 #3636
 pypsa-gui/frontend/src/pages/results/MarginLoopPanel.test.tsx	22	#3301	#3301 #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3560 #3401 #3447 #3269 #3238 #3243 #3385 #3404 #3231 #3157 #3335 #3392
 pypsa-gui/frontend/src/pages/results/McPanel.test.tsx	22	#3473	#3473 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3186 #3335 #3392
 pypsa-gui/frontend/src/pages/results/McPanel.tsx	22	#3497	#3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3186 #3335 #3392 #3636
-pypsa-gui/backend/services/chat_tools.py	21	#3272	#3272 #3336 #3276 #3317 #3390 #3437 #3560 #3401 #3447 #3547 #3430 #3269 #3416 #3632 #3439 #3238 #3243 #3231 #3335 #3392 #3629
+pypsa-gui/backend/harness/edit_card_campus.py	21	#3600	#3600 #3606 #3602 #3224 #3256 #3272 #3336 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3243 #3385 #3404
 pypsa-gui/backend/services/solver/island.py	21	#3600	#3600 #3602 #3276 #3170 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3637 #3635
-pypsa-gui/backend/tests/fixtures/route_inventory_phase0.txt	21	#3301	#3607 #3301 #3600 #3608 #3613 #3602 #3224 #3256 #3272 #3336 #3276 #3317 #3390 #3437 #3547 #3238 #3243 #3231 #3335 #3392 #3636
+pypsa-gui/backend/tests/test_campus_electrical_service.py	21	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3269 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/tests/test_eh_ipp.py	21	#3276	#3276 #3317 #3390 #3437 #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3335 #3392 #3636
 pypsa-gui/backend/tests/test_solve_rules.py	21	#3315	#3315 #3327 #3301 #3383 #3314 #3328 #3331 #3276 #3560 #3401 #3447 #3269 #3416 #3408 #3594 #3439 #3455 #3238 #3243 #3231 #3635
 tests/gridspine/test_campus_run_pin.py	21	#3383	#3383 #3606 #3604 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3269 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
-pypsa-gui/backend/harness/edit_card_campus.py	20	#3600	#3600 #3602 #3224 #3256 #3272 #3336 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3243 #3385 #3404
 pypsa-gui/backend/services/adequacy/front.py	20	#3497	#3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3416 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3335 #3392
 pypsa-gui/backend/services/adequacy/rare_outages.py	20	#3473	#3473 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392 #3636
 pypsa-gui/backend/services/adequacy/rbd.py	20	#3383	#3383 #3314 #3328 #3331 #3473 #3276 #3317 #3390 #3437 #3343 #3391 #3279 #3560 #3439 #3455 #3238 #3243 #3231 #3335 #3392
@@ -72,7 +73,6 @@ pypsa-gui/backend/services/campus_island_cuts.py	20	#3600	#3600 #3602 #3276 #356
 pypsa-gui/backend/services/solver/diagnostics.py	20	#3600	#3600 #3383 #3602 #3314 #3328 #3331 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3243 #3231 #3635
 pypsa-gui/backend/tests/test_adequacy_link_supply.py	20	#3301	#3301 #3473 #3497 #3276 #3317 #3390 #3437 #3508 #3560 #3401 #3447 #3269 #3238 #3243 #3385 #3404 #3231 #3335 #3392 #3636
 pypsa-gui/backend/tests/test_adequacy_range_certificate.py	20	#3301	#3301 #3497 #3276 #3324 #3317 #3390 #3437 #3508 #3560 #3401 #3447 #3269 #3238 #3243 #3385 #3404 #3231 #3335 #3392 #3636
-pypsa-gui/backend/tests/test_campus_electrical_service.py	20	#3383	#3383 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3269 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/frontend/src/pages/CompareView.tsx	20	#3600	#3600 #3602 #3276 #3317 #3390 #3437 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3238 #3243 #3231 #3186 #3335 #3392
 pypsa-gui/frontend/src/pages/hubDesign/headline.ts	20	#3497	#3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3186 #3335 #3392
 gridspine/producers/campus.py	19	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
@@ -82,6 +82,7 @@ pypsa-gui/backend/services/adequacy/demand.py	19	#3301	#3301 #3314 #3328 #3331 #
 pypsa-gui/backend/services/adequacy/sizing_loop_runner.py	19	#3276	#3276 #3317 #3390 #3437 #3343 #3391 #3170 #3560 #3401 #3416 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392
 pypsa-gui/backend/services/adequacy/study_report.py	19	#3301	#3301 #3600 #3602 #3314 #3328 #3331 #3473 #3497 #3343 #3391 #3508 #3547 #3439 #3455 #3238 #3385 #3404 #3231 #3157
 pypsa-gui/backend/tests/test_ac_pf_no_stages.py	19	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3560 #3601 #3615 #3632 #3439 #3455 #3238 #3385 #3404 #3231
+pypsa-gui/backend/tests/test_out_of_date_readers.py	19	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/frontend/src/pages/CampusIslandCutsSection.test.tsx	19	#3600	#3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3296 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/frontend/src/pages/CampusIslandCutsSection.tsx	19	#3600	#3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3296 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/frontend/src/pages/CampusIslandSection.tsx	19	#3600	#3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3635
@@ -92,7 +93,6 @@ pypsa-gui/backend/services/adequacy/eh_study_runner.py	18	#3497	#3497 #3276 #331
 pypsa-gui/backend/tests/fixtures/island_report_golden.json	18	#3600	#3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/tests/test_adequacy_maintenance_store.py	18	#3473	#3473 #3497 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3279 #3401 #3455 #3238 #3385 #3404 #3157 #3335 #3636
 pypsa-gui/backend/tests/test_adequacy_range_text.py	18	#3301	#3301 #3497 #3276 #3324 #3317 #3390 #3437 #3508 #3560 #3401 #3447 #3269 #3238 #3243 #3231 #3335 #3392 #3636
-pypsa-gui/backend/tests/test_out_of_date_readers.py	18	#3383	#3383 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/frontend/scripts/template-journeys.mjs	18	#3497	#3497 #3276 #3317 #3390 #3437 #3508 #3401 #3416 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392 #3636
 pypsa-gui/frontend/src/pages/CampusElectricalPanel.tsx	18	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3390 #3437 #3269 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/frontend/src/pages/hubDesign/chapters.ts	18	#3276	#3276 #3324 #3317 #3390 #3437 #3401 #3296 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3186 #3335 #3392 #3628
@@ -100,12 +100,14 @@ pypsa-gui/frontend/src/pages/results/investment/InvestmentCaseView.test.tsx	18	#
 tests/gridspine/test_switches_refusals.py	18	#3383	#3306 #3383 #3606 #3224 #3256 #3272 #3336 #3276 #3617 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3636
 pypsa-gui/backend/harness/catalogue.py	17	#3276	#3276 #3317 #3390 #3437 #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3238 #3243 #3231 #3335 #3392 #3629
 pypsa-gui/backend/harness/catalogue_tools/adequacy_studies.py	17	#3497	#3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3401 #3238 #3243 #3385 #3404 #3231 #3335 #3392
+pypsa-gui/backend/routers/campus_electrical.py	17	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3186 #3335 #3392
 pypsa-gui/backend/services/adequacy/coupling.py	17	#3497	#3497 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3439 #3455 #3238 #3385 #3404 #3231 #3186 #3335 #3636
 pypsa-gui/backend/services/adequacy/elcc.py	17	#3497	#3497 #3304 #3317 #3390 #3437 #3343 #3391 #3508 #3279 #3439 #3455 #3238 #3385 #3404 #3231 #3335 #3636
 pypsa-gui/backend/services/adequacy/site_peak.py	17	#3383	#3383 #3314 #3328 #3331 #3276 #3317 #3390 #3437 #3343 #3391 #3560 #3455 #3238 #3243 #3231 #3335 #3392
 pypsa-gui/backend/services/finance/export_xlsx.py	17	#3600	#3600 #3602 #3272 #3336 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3455 #3238 #3243 #3385 #3404
 pypsa-gui/backend/services/reports/network_chapters.py	17	#3315	#3315 #3327 #3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3615 #3632 #3594 #3243 #3231 #3335
 pypsa-gui/backend/services/results_workbook/views_network.py	17	#3315	#3315 #3327 #3383 #3314 #3328 #3331 #3276 #3560 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392
+pypsa-gui/backend/services/run_actions.py	17	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3408 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3635
 pypsa-gui/backend/services/workflow_tools.py	17	#3600	#3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231
 pypsa-gui/backend/tests/test_adequacy_lole_verdict.py	17	#3301	#3301 #3497 #3317 #3390 #3437 #3343 #3391 #3508 #3560 #3401 #3447 #3269 #3238 #3385 #3404 #3231 #3335
 pypsa-gui/backend/tests/test_engine_facade_frozen.py	17	#3600	#3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231
@@ -121,15 +123,16 @@ pypsa-gui/frontend/src/test/fixtures/templateParity.generated.json	17	#3276	#327
 gridspine/ingest/campus.py	16	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3269 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 gridspine/schema/island.py	16	#3600	#3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3243 #3385 #3404
 gridspine/static/campus_sc.py	16	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3617 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
+pypsa-gui/backend/harness/outcomes.py	16	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3455 #3243 #3231 #3335 #3392
 pypsa-gui/backend/project_templates/eh_concentrator_staged/eh_template.json	16	#3276	#3276 #3317 #3390 #3437 #3401 #3416 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3335 #3636
 pypsa-gui/backend/project_templates/eh_templates.py	16	#3276	#3276 #3317 #3390 #3437 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3186 #3335 #3636
-pypsa-gui/backend/routers/campus_electrical.py	16	#3224	#3224 #3256 #3272 #3336 #3276 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3186 #3335 #3392
 pypsa-gui/backend/routers/projects.py	16	#3600	#3600 #3497 #3276 #3508 #3560 #3401 #3601 #3615 #3632 #3439 #3455 #3238 #3243 #3231 #3335 #3392
+pypsa-gui/backend/services/_project_write_rules.py	16	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3390 #3437 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/services/adequacy/dc_backup.py	16	#3276	#3276 #3317 #3390 #3437 #3343 #3391 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3186 #3335 #3392
 pypsa-gui/backend/services/campus_island_verdict.py	16	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3296 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3635
 pypsa-gui/backend/services/finance/case.py	16	#3272	#3272 #3336 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3238 #3243 #3385 #3404 #3231
 pypsa-gui/backend/services/finance/report.py	16	#3605	#3605 #3272 #3336 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3416 #3455 #3238 #3243 #3231 #3335
-pypsa-gui/backend/services/run_actions.py	16	#3224	#3224 #3256 #3272 #3336 #3276 #3408 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3635
+pypsa-gui/backend/services/grid_compliance/sources.py	16	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3439 #3238 #3243 #3231 #3392
 pypsa-gui/backend/services/run_evidence.py	16	#3497	#3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3335
 pypsa-gui/backend/smoke/qa_e2e.py	16	#3497	#3497 #3304 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3439 #3455 #3238 #3385 #3404 #3231 #3335
 pypsa-gui/backend/tests/data/verdict_line_cases.json	16	#3497	#3497 #3276 #3324 #3317 #3390 #3437 #3508 #3401 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3636
@@ -159,20 +162,19 @@ gridspine/producers/pypsa_nodal.py	15	#3383	#3383 #3314 #3328 #3331 #3276 #3560 
 gridspine/static/frequency.py	15	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3296 #3594 #3439 #3455 #3238 #3243 #3385 #3404
 gridspine/static/island_hours.py	15	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 gridspine/static/island_sc.py	15	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
-pypsa-gui/backend/harness/outcomes.py	15	#3383	#3383 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3455 #3243 #3231 #3335 #3392
+pypsa-gui/backend/harness/edit_card.py	15	#3606	#3606 #3224 #3256 #3272 #3336 #3497 #3276 #3343 #3391 #3508 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/main.py	15	#3608	#3607 #3608 #3613 #3276 #3560 #3401 #3615 #3632 #3439 #3238 #3243 #3231 #3335 #3392 #3636
 pypsa-gui/backend/project_templates/eh_datacenter/eh_template.json	15	#3276	#3276 #3317 #3390 #3437 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3335 #3636
 pypsa-gui/backend/project_templates/eh_datacenter_staged/eh_template.json	15	#3276	#3276 #3317 #3390 #3437 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3335 #3636
 pypsa-gui/backend/project_templates/eh_microgrid/eh_template.json	15	#3276	#3276 #3317 #3390 #3437 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3335 #3636
 pypsa-gui/backend/project_templates/eh_microgrid_staged/eh_template.json	15	#3276	#3276 #3317 #3390 #3437 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3335 #3636
 pypsa-gui/backend/routers/network.py	15	#3276	#3276 #3317 #3390 #3437 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392 #3629 #3636
-pypsa-gui/backend/services/_project_write_rules.py	15	#3224	#3224 #3256 #3272 #3336 #3276 #3390 #3437 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/services/adequacy/battery_relief.py	15	#3301	#3301 #3600 #3602 #3314 #3328 #3331 #3497 #3324 #3508 #3401 #3547 #3238 #3385 #3404 #3231
 pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py	15	#3301	#3301 #3276 #3317 #3390 #3437 #3343 #3391 #3455 #3238 #3243 #3231 #3157 #3335 #3392 #3625
 pypsa-gui/backend/services/adequacy/occurrence.py	15	#3301	#3301 #3600 #3602 #3473 #3276 #3317 #3390 #3437 #3547 #3238 #3243 #3231 #3335 #3392 #3636
 pypsa-gui/backend/services/adequacy/verdict_line.py	15	#3497	#3497 #3276 #3324 #3317 #3390 #3437 #3508 #3401 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/services/finance/engine.py	15	#3276	#3276 #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
-pypsa-gui/backend/services/grid_compliance/sources.py	15	#3383	#3383 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3439 #3238 #3243 #3231 #3392
+pypsa-gui/backend/services/library/defaults_pack/README.md	15	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3627
 pypsa-gui/backend/services/reports/chapters.py	15	#3272	#3272 #3336 #3276 #3401 #3430 #3296 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3392
 pypsa-gui/backend/services/results/baseline.py	15	#3560	#3560 #3401 #3447 #3547 #3430 #3269 #3416 #3439 #3455 #3238 #3385 #3404 #3231 #3335 #3635
 pypsa-gui/backend/services/results_workbook/views_grid.py	15	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3269 #3296 #3439 #3455 #3238 #3243 #3231 #3392
@@ -185,16 +187,18 @@ pypsa-gui/backend/tests/test_energy_hub_battery_rule.py	15	#3301	#3301 #3600 #36
 pypsa-gui/backend/tests/test_excel_workbook_routes.py	15	#3276	#3276 #3317 #3390 #3437 #3560 #3401 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392 #3636
 pypsa-gui/backend/tests/test_integrated_design_candidates.py	15	#3301	#3301 #3600 #3602 #3276 #3401 #3547 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3636
 pypsa-gui/backend/tests/test_investment_case_campus_route.py	15	#3272	#3272 #3336 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3238 #3243 #3385 #3404
+pypsa-gui/backend/tests/test_library_defaults_pack_typed_units.py	15	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392
 pypsa-gui/backend/tests/test_run_assumptions.py	15	#3473	#3473 #3497 #3276 #3317 #3390 #3437 #3508 #3238 #3243 #3385 #3404 #3231 #3335 #3392 #3636
 pypsa-gui/frontend/src/pages/Results.tsx	15	#3600	#3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3416 #3594 #3238 #3243 #3231 #3392
 pypsa-gui/frontend/src/pages/islandWords.test.ts	15	#3600	#3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3385 #3404 #3635
 pypsa-gui/frontend/src/pages/results/investment/projectFlagKeys.json	15	#3276	#3276 #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335
 tests/gridspine/test_switches_campus.py	15	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3401 #3617 #3439 #3455 #3238 #3243 #3231 #3392
+tests/gridspine/test_switches_study.py	15	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3617 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
+.scratch/library-gap-implementation/baseline/native-inventory.json	14	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 gridspine/drivers/freshness.py	14	#3383	#3306 #3383 #3314 #3328 #3331 #3560 #3439 #3455 #3238 #3385 #3404 #3231 #3335 #3636
 gridspine/handoff/test_battery.py	14	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3439 #3448 #3455 #3238 #3243 #3385 #3404
 gridspine/static/campus_compliance.py	14	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3269 #3455 #3238 #3243 #3231 #3273 #3392
 gridspine/static/campus_reactive.py	14	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3269 #3455 #3238 #3243 #3231 #3273 #3392
-pypsa-gui/backend/harness/edit_card.py	14	#3224	#3224 #3256 #3272 #3336 #3497 #3276 #3343 #3391 #3508 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/harness/prompts/adequacy_guide.md	14	#3497	#3497 #3317 #3390 #3437 #3343 #3391 #3508 #3439 #3455 #3238 #3385 #3404 #3231 #3335
 pypsa-gui/backend/routers/io.py	14	#3383	#3383 #3314 #3328 #3331 #3276 #3560 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392
 pypsa-gui/backend/routers/simulation.py	14	#3602	#3602 #3276 #3547 #3601 #3615 #3632 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
@@ -210,11 +214,13 @@ pypsa-gui/backend/services/asset_schema/fields.py	14	#3276	#3276 #3317 #3390 #34
 pypsa-gui/backend/services/dc_architecture.py	14	#3276	#3276 #3317 #3390 #3437 #3343 #3391 #3560 #3401 #3238 #3243 #3231 #3186 #3335 #3392
 pypsa-gui/backend/services/finance/cashflow.py	14	#3276	#3276 #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3238 #3243 #3385 #3404 #3231
 pypsa-gui/backend/services/gridspine_service.py	14	#3383	#3383 #3314 #3328 #3331 #3276 #3560 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231
-pypsa-gui/backend/services/library/defaults_pack/README.md	14	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3627
 pypsa-gui/backend/services/solver/assumptions.py	14	#3383	#3383 #3314 #3328 #3331 #3276 #3170 #3560 #3439 #3455 #3238 #3243 #3385 #3404 #3231
 pypsa-gui/backend/services/solver/pcs_statcom.py	14	#3383	#3383 #3314 #3328 #3331 #3276 #3560 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/services/study_state.py	14	#3276	#3276 #3317 #3390 #3437 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392
+pypsa-gui/backend/smoke/check_bundle.py	14	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/tests/fixtures/asset_schema_payload_pre_catalogue.json	14	#3276	#3276 #3317 #3390 #3437 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392 #3636
+pypsa-gui/backend/tests/fixtures/defaults_pack/pack_hashes.json	14	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
+pypsa-gui/backend/tests/fixtures/tariff_currency_pins.json	14	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/tests/test_adequacy_joint_ends.py	14	#3301	#3301 #3497 #3508 #3560 #3401 #3447 #3430 #3269 #3439 #3455 #3238 #3385 #3404 #3231
 pypsa-gui/backend/tests/test_adequacy_rare_feeder_states.py	14	#3497	#3497 #3317 #3390 #3437 #3343 #3391 #3508 #3439 #3455 #3238 #3385 #3404 #3231 #3335
 pypsa-gui/backend/tests/test_asset_schema_fields.py	14	#3276	#3276 #3317 #3390 #3437 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392 #3636
@@ -222,8 +228,9 @@ pypsa-gui/backend/tests/test_bess_roles.py	14	#3276	#3276 #3317 #3390 #3437 #343
 pypsa-gui/backend/tests/test_campus_island_cuts_e2e.py	14	#3600	#3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/test_campus_island_patch.py	14	#3600	#3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/test_catalogue_ranges.py	14	#3276	#3276 #3317 #3390 #3437 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392 #3636
+pypsa-gui/backend/tests/test_energy_hub_class_c_authoring.py	14	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/tests/test_flow_filing_complete.py	14	#3276	#3276 #3317 #3390 #3437 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3335 #3636
-pypsa-gui/backend/tests/test_library_defaults_pack_typed_units.py	14	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392
+pypsa-gui/backend/tests/test_library_defaults_pack_regional_ccgt.py	14	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/tests/test_loads_in_service.py	14	#3276	#3276 #3324 #3317 #3390 #3437 #3343 #3391 #3430 #3439 #3238 #3243 #3231 #3335 #3392
 pypsa-gui/backend/tests/test_run_evidence_publish_domains.py	14	#3497	#3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3238 #3243 #3385 #3404 #3231 #3335
 pypsa-gui/backend/tests/test_scenario_bundle.py	14	#3276	#3276 #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3238 #3243 #3385 #3404 #3231
@@ -232,8 +239,6 @@ pypsa-gui/frontend/src/pages/hubDesign/cards/BackupInputs.test.tsx	14	#3600	#360
 pypsa-gui/frontend/src/pages/hubDesign/cards/BackupInputs.tsx	14	#3600	#3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3385 #3404
 pypsa-gui/frontend/src/pages/results/SummaryTab.tsx	14	#3315	#3315 #3327 #3276 #3317 #3390 #3437 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392
 pypsa-gui/frontend/src/test/fixtures/assetSchema.json	14	#3276	#3276 #3317 #3390 #3437 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392 #3636
-tests/gridspine/test_switches_study.py	14	#3224	#3224 #3256 #3272 #3336 #3276 #3617 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
-.scratch/library-gap-implementation/baseline/native-inventory.json	13	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 gridspine/drivers/status.py	13	#3383	#3306 #3383 #3314 #3328 #3331 #3560 #3439 #3455 #3238 #3385 #3404 #3231 #3636
 gridspine/schema/switches.py	13	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3617 #3455 #3238 #3243 #3231 #3392
 gridspine/static/campus_invest.py	13	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3269 #3439 #3238 #3243 #3231 #3392
@@ -247,21 +252,17 @@ pypsa-gui/backend/services/adequacy/dtc.py	13	#3276	#3276 #3317 #3390 #3437 #334
 pypsa-gui/backend/services/adequacy/joint_ends.py	13	#3301	#3301 #3497 #3508 #3560 #3401 #3447 #3269 #3439 #3455 #3238 #3385 #3404 #3231
 pypsa-gui/backend/services/adequacy/sweep.py	13	#3301	#3301 #3276 #3317 #3390 #3437 #3170 #3430 #3238 #3243 #3231 #3335 #3392 #3636
 pypsa-gui/backend/services/commercial/lp_bindings.py	13	#3315	#3315 #3327 #3276 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3620
+pypsa-gui/backend/services/equipment_schedule.py	13	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3269 #3439 #3455 #3238 #3243 #3231 #3392
 pypsa-gui/backend/services/finance/business_case.py	13	#3276	#3276 #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3238 #3243 #3385 #3404
 pypsa-gui/backend/services/integrated_design/words.py	13	#3301	#3301 #3600 #3602 #3276 #3560 #3401 #3547 #3439 #3238 #3243 #3231 #3335 #3392
 pypsa-gui/backend/services/network_crud.py	13	#3276	#3276 #3317 #3390 #3437 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3392
 pypsa-gui/backend/services/results/asset_economics.py	13	#3383	#3383 #3314 #3328 #3331 #3276 #3560 #3439 #3455 #3238 #3243 #3231 #3335 #3392
 pypsa-gui/backend/services/solver/adequacy.py	13	#3276	#3276 #3317 #3390 #3437 #3343 #3391 #3439 #3455 #3238 #3243 #3231 #3335 #3392
 pypsa-gui/backend/services/solver/firm_power.py	13	#3276	#3276 #3317 #3390 #3437 #3343 #3391 #3439 #3455 #3238 #3243 #3231 #3335 #3392
-pypsa-gui/backend/smoke/check_bundle.py	13	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
-pypsa-gui/backend/tests/fixtures/defaults_pack/pack_hashes.json	13	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
-pypsa-gui/backend/tests/fixtures/tariff_currency_pins.json	13	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/tests/test_adequacy_activity.py	13	#3276	#3276 #3304 #3317 #3390 #3437 #3343 #3391 #3279 #3238 #3243 #3231 #3335 #3392
 pypsa-gui/backend/tests/test_adequacy_rare_outages.py	13	#3473	#3473 #3497 #3317 #3390 #3437 #3343 #3391 #3508 #3238 #3385 #3404 #3231 #3335
 pypsa-gui/backend/tests/test_campus_du_draft.py	13	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404
-pypsa-gui/backend/tests/test_energy_hub_class_c_authoring.py	13	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/tests/test_island_inputs_in_solve_fingerprint.py	13	#3600	#3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3455 #3238 #3385 #3404
-pypsa-gui/backend/tests/test_library_defaults_pack_regional_ccgt.py	13	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/tests/test_run_profile_h2_hub.py	13	#3497	#3497 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3385 #3404 #3231 #3335 #3636
 pypsa-gui/frontend/src/pages/hubDesign/cards/PlantResult.tsx	13	#3276	#3276 #3560 #3401 #3447 #3547 #3430 #3269 #3455 #3238 #3243 #3385 #3404 #3628
 pypsa-gui/frontend/src/pages/results/investment/businessCaseReport.ts	13	#3560	#3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3238 #3385 #3404 #3231 #3335
@@ -272,7 +273,6 @@ pypsa-gui/backend/services/adequacy/frontier_loop_runner.py	12	#3276	#3276 #3317
 pypsa-gui/backend/services/adequacy/private_study.py	12	#3301	#3301 #3497 #3508 #3170 #3560 #3401 #3447 #3269 #3439 #3238 #3231 #3186
 pypsa-gui/backend/services/adequacy/process_loss.py	12	#3276	#3276 #3317 #3390 #3437 #3343 #3391 #3430 #3238 #3243 #3231 #3335 #3392
 pypsa-gui/backend/services/commercial/billing.py	12	#3315	#3315 #3327 #3383 #3314 #3328 #3331 #3560 #3439 #3455 #3238 #3385 #3404
-pypsa-gui/backend/services/equipment_schedule.py	12	#3224	#3224 #3256 #3272 #3336 #3276 #3269 #3439 #3455 #3238 #3243 #3231 #3392
 pypsa-gui/backend/services/results_workbook/business_case.py	12	#3276	#3276 #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3238 #3243 #3231
 pypsa-gui/backend/services/run_profiles.py	12	#3276	#3276 #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3238 #3243 #3231 #3273
 pypsa-gui/backend/services/solver/periodized_costs.py	12	#3383	#3383 #3314 #3328 #3331 #3276 #3560 #3439 #3455 #3238 #3243 #3231 #3392
@@ -281,14 +281,21 @@ pypsa-gui/backend/tests/qa_investment_case.py	12	#3560	#3560 #3401 #3447 #3547 #
 pypsa-gui/backend/tests/test_adequacy_copt_site.py	12	#3301	#3301 #3497 #3508 #3560 #3401 #3447 #3269 #3238 #3385 #3404 #3231 #3636
 pypsa-gui/backend/tests/test_adequacy_mc_pockets_zonal.py	12	#3497	#3497 #3276 #3343 #3391 #3508 #3279 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/tests/test_battery_fade.py	12	#3560	#3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3238 #3385 #3404 #3628
+pypsa-gui/backend/tests/test_equipment_schedule.py	12	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3269 #3455 #3238 #3243 #3231 #3392
 pypsa-gui/backend/tests/test_grid_readiness_gc03.py	12	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3439 #3238 #3243 #3231 #3392
 pypsa-gui/backend/tests/test_report_study_inputs_load.py	12	#3497	#3497 #3390 #3437 #3508 #3439 #3455 #3238 #3385 #3404 #3231 #3157 #3335
 pypsa-gui/backend/tests/test_staged_goal.py	12	#3497	#3497 #3276 #3508 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/frontend/src/api/front.ts	12	#3276	#3276 #3317 #3390 #3437 #3170 #3439 #3238 #3243 #3231 #3157 #3335 #3392
+pypsa-gui/frontend/src/pages/CampusInvestmentSection.tsx	12	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3269 #3439 #3455 #3238 #3243 #3231
+pypsa-gui/frontend/src/pages/hubDesign/ChaptersSection.test.tsx	12	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3455 #3238 #3243 #3385 #3404 #3335
+pypsa-gui/frontend/src/pages/hubDesign/ChaptersSection.tsx	12	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3455 #3238 #3243 #3385 #3404 #3335
 pypsa-gui/frontend/src/pages/results/AssumedDataLines.test.tsx	12	#3497	#3497 #3276 #3317 #3390 #3437 #3508 #3238 #3243 #3231 #3335 #3392 #3636
 pypsa-gui/frontend/src/pages/results/AssumedDataLines.tsx	12	#3497	#3497 #3276 #3317 #3390 #3437 #3508 #3238 #3243 #3231 #3335 #3392 #3636
+pypsa-gui/frontend/src/pages/results/EquipmentScheduleTab.test.tsx	12	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3231 #3392
+pypsa-gui/frontend/src/pages/results/equipmentSchedule.tsx	12	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3231 #3392
 pypsa-gui/frontend/src/pages/results/front/FrontView.tsx	12	#3276	#3276 #3317 #3390 #3437 #3170 #3439 #3238 #3243 #3231 #3157 #3335 #3392
 pypsa-gui/frontend/src/pages/results/investment/financeModel.test.ts	12	#3327	#3327 #3276 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3335 #3628
+tests/gridspine/test_unsolved_cases.py	12	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3231 #3392
 .scratch/claude-switched-off-loads/affected-tests.txt	11	#3276	#3276 #3317 #3390 #3437 #3343 #3391 #3238 #3243 #3231 #3335 #3392
 .scratch/integrated-design/issues/36-transformer-efficiency-flag.md	11	#3276	#3276 #3317 #3390 #3437 #3343 #3391 #3238 #3243 #3231 #3335 #3392
 .scratch/switched-off-loads/issues/01-other-readers.md	11	#3276	#3276 #3317 #3390 #3437 #3343 #3391 #3238 #3243 #3231 #3335 #3392
@@ -328,7 +335,7 @@ pypsa-gui/backend/tests/test_chain_feedback_template.py	11	#3276	#3276 #3317 #33
 pypsa-gui/backend/tests/test_dgs_extras_fields.py	11	#3276	#3276 #3317 #3390 #3437 #3439 #3238 #3243 #3231 #3335 #3392 #3636
 pypsa-gui/backend/tests/test_energy_hub_review.py	11	#3301	#3301 #3497 #3508 #3560 #3401 #3447 #3269 #3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/test_engine_chain.py	11	#3600	#3600 #3317 #3390 #3437 #3439 #3455 #3238 #3385 #3404 #3335 #3636
-pypsa-gui/backend/tests/test_equipment_schedule.py	11	#3224	#3224 #3256 #3272 #3336 #3276 #3269 #3455 #3238 #3243 #3231 #3392
+pypsa-gui/backend/tests/test_equipment_schedule_harmonic_filter.py	11	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3238 #3243 #3231 #3392
 pypsa-gui/backend/tests/test_finance_case_adapter.py	11	#3560	#3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/test_grid_readiness_off_grid.py	11	#3276	#3276 #3317 #3390 #3437 #3343 #3391 #3238 #3243 #3231 #3335 #3392
 pypsa-gui/backend/tests/test_gridspine_network_source.py	11	#3383	#3383 #3314 #3328 #3331 #3560 #3439 #3455 #3238 #3385 #3404 #3231
@@ -337,25 +344,23 @@ pypsa-gui/backend/tests/test_harness_run_eh_site_v4.py	11	#3276	#3276 #3560 #340
 pypsa-gui/backend/tests/test_includes_outages.py	11	#3317	#3317 #3390 #3437 #3439 #3455 #3238 #3385 #3404 #3231 #3335 #3636
 pypsa-gui/backend/tests/test_margin_import_cap.py	11	#3276	#3276 #3317 #3390 #3437 #3439 #3238 #3243 #3231 #3335 #3392 #3636
 pypsa-gui/backend/tests/test_offsite_ppa_npv.py	11	#3560	#3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3238 #3385 #3404
+pypsa-gui/backend/tests/test_run_profile_datacenter.py	11	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3238 #3243 #3231 #3273
 pypsa-gui/backend/tests/test_smoothing_storage_unit.py	11	#3383	#3383 #3314 #3328 #3331 #3560 #3439 #3455 #3238 #3385 #3404 #3231
 pypsa-gui/frontend/src/api/integratedDesign.ts	11	#3301	#3301 #3600 #3602 #3276 #3547 #3439 #3238 #3243 #3231 #3335 #3392
 pypsa-gui/frontend/src/components/StageGoalList.test.tsx	11	#3497	#3497 #3276 #3324 #3508 #3401 #3238 #3243 #3385 #3404 #3231 #3392
-pypsa-gui/frontend/src/pages/CampusInvestmentSection.tsx	11	#3224	#3224 #3256 #3272 #3336 #3276 #3269 #3439 #3455 #3238 #3243 #3231
+pypsa-gui/frontend/src/pages/CampusInvestmentSection.test.tsx	11	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3269 #3439 #3238 #3243 #3231
 pypsa-gui/frontend/src/pages/CompareView.study.test.tsx	11	#3276	#3276 #3317 #3390 #3437 #3401 #3238 #3243 #3231 #3186 #3335 #3392
 pypsa-gui/frontend/src/pages/CompareView.test.tsx	11	#3600	#3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3243
 pypsa-gui/frontend/src/pages/campusFileForm.ts	11	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3238 #3243 #3231 #3392
-pypsa-gui/frontend/src/pages/hubDesign/ChaptersSection.test.tsx	11	#3224	#3224 #3256 #3272 #3336 #3276 #3455 #3238 #3243 #3385 #3404 #3335
-pypsa-gui/frontend/src/pages/hubDesign/ChaptersSection.tsx	11	#3224	#3224 #3256 #3272 #3336 #3276 #3455 #3238 #3243 #3385 #3404 #3335
-pypsa-gui/frontend/src/pages/results/EquipmentScheduleTab.test.tsx	11	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3231 #3392
+pypsa-gui/frontend/src/pages/results/EquipmentScheduleTab.tsx	11	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3231
 pypsa-gui/frontend/src/pages/results/ReserveMarginPanel.tsx	11	#3276	#3276 #3317 #3390 #3437 #3439 #3455 #3238 #3243 #3231 #3335 #3392
-pypsa-gui/frontend/src/pages/results/equipmentSchedule.tsx	11	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3231 #3392
 pypsa-gui/frontend/src/pages/results/investment/investmentCaseNeeds.json	11	#3276	#3276 #3416 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3628
 tests/gridspine/test_cable_r_lg05.py	11	#3276	#3276 #3560 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
+tests/gridspine/test_campus_invest.py	11	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3238 #3243 #3231 #3392
 tests/gridspine/test_frequency_battery_energy.py	11	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3439 #3455 #3238 #3385 #3404
 tests/gridspine/test_frequency_ups_verdict.py	11	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3439 #3455 #3238 #3385 #3404
 tests/gridspine/test_network_source_balance.py	11	#3383	#3383 #3314 #3328 #3331 #3560 #3439 #3455 #3238 #3385 #3404 #3231
 tests/gridspine/test_open_tie_running.py	11	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3439 #3455 #3238 #3385 #3404
-tests/gridspine/test_unsolved_cases.py	11	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3231 #3392
 .scratch/engine-check-2026-12-22/issues/e4-27-loops-call-a-goal-met-on-too-few-draws.md	10	#3497	#3497 #3317 #3390 #3437 #3343 #3391 #3508 #3385 #3404 #3335
 .scratch/engine-check-2026-12-22/issues/e4-32-study-and-tab-stop-by-the-old-rule.md	10	#3497	#3497 #3317 #3390 #3437 #3343 #3391 #3508 #3385 #3404 #3335
 .scratch/engine-check-2026-12-22/shots/loop-drawing.small.png	10	#3497	#3497 #3317 #3390 #3437 #3343 #3391 #3508 #3385 #3404 #3335
@@ -365,6 +370,7 @@ tests/gridspine/test_unsolved_cases.py	11	#3224	#3224 #3256 #3272 #3336 #3276 #3
 doc/release-notes.d/claude-loops-draw-until-decided.md	10	#3497	#3497 #3317 #3390 #3437 #3343 #3391 #3508 #3385 #3404 #3335
 gridspine/handoff/campus_bundle.py	10	#3276	#3276 #3439 #3448 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 gridspine/handoff/psse_pack.py	10	#3276	#3276 #3439 #3448 #3455 #3238 #3243 #3385 #3404 #3231 #3392
+pypsa-gui/backend/harness/campus_cards.py	10	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3439 #3238 #3243 #3231
 pypsa-gui/backend/harness/run_loops.py	10	#3301	#3301 #3497 #3508 #3560 #3401 #3447 #3269 #3439 #3238 #3231
 pypsa-gui/backend/project_templates/eh_h2_hub_staged/eh_template.json	10	#3276	#3276 #3317 #3390 #3437 #3401 #3243 #3231 #3157 #3335 #3636
 pypsa-gui/backend/project_templates/eh_ipp.py	10	#3276	#3276 #3317 #3390 #3437 #3238 #3243 #3231 #3335 #3392 #3636
@@ -389,11 +395,11 @@ pypsa-gui/backend/tests/test_adequacy_fuel_store.py	10	#3301	#3301 #3497 #3276 #
 pypsa-gui/backend/tests/test_adequacy_hub_parts.py	10	#3497	#3497 #3343 #3391 #3508 #3439 #3455 #3238 #3385 #3404 #3231
 pypsa-gui/backend/tests/test_adequacy_rbd.py	10	#3473	#3473 #3317 #3390 #3437 #3279 #3455 #3238 #3157 #3335 #3636
 pypsa-gui/backend/tests/test_battery_benefit_bridge.py	10	#3276	#3276 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
+pypsa-gui/backend/tests/test_campus_ic_replacements.py	10	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3401 #3243 #3231 #3392
 pypsa-gui/backend/tests/test_eh_study_private_context.py	10	#3600	#3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3635
 pypsa-gui/backend/tests/test_eh_study_revision_one_hold.py	10	#3276	#3276 #3317 #3390 #3437 #3238 #3243 #3231 #3335 #3392 #3636
 pypsa-gui/backend/tests/test_energy_hub_common_mode.py	10	#3473	#3473 #3497 #3343 #3391 #3508 #3279 #3238 #3385 #3404 #3231
 pypsa-gui/backend/tests/test_energy_hub_mc_certify.py	10	#3497	#3497 #3390 #3437 #3343 #3391 #3508 #3401 #3385 #3404 #3335
-pypsa-gui/backend/tests/test_equipment_schedule_harmonic_filter.py	10	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3238 #3243 #3231 #3392
 pypsa-gui/backend/tests/test_held_reserves.py	10	#3600	#3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3594
 pypsa-gui/backend/tests/test_ic_baseline_in_run.py	10	#3560	#3560 #3401 #3447 #3547 #3430 #3269 #3416 #3455 #3238 #3231
 pypsa-gui/backend/tests/test_inactive_parts.py	10	#3276	#3276 #3416 #3408 #3439 #3455 #3238 #3243 #3385 #3404 #3231
@@ -404,7 +410,6 @@ pypsa-gui/backend/tests/test_not_via_chat.py	10	#3276	#3276 #3439 #3455 #3238 #3
 pypsa-gui/backend/tests/test_pf_seed.py	10	#3383	#3383 #3314 #3328 #3331 #3276 #3560 #3601 #3615 #3632 #3243
 pypsa-gui/backend/tests/test_provenance_graph_eh_study.py	10	#3473	#3473 #3497 #3276 #3343 #3391 #3508 #3243 #3385 #3404 #3231
 pypsa-gui/backend/tests/test_run_action_island_survival.py	10	#3276	#3276 #3408 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3635
-pypsa-gui/backend/tests/test_run_profile_datacenter.py	10	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3238 #3243 #3231 #3273
 pypsa-gui/backend/tests/test_study_chain_data_gaps.py	10	#3390	#3390 #3437 #3439 #3455 #3238 #3385 #3404 #3231 #3157 #3335
 pypsa-gui/frontend/src/api/assumedRanges.ts	10	#3276	#3276 #3317 #3390 #3437 #3238 #3243 #3231 #3335 #3392 #3636
 pypsa-gui/frontend/src/catalogue/CatalogueField.tsx	10	#3276	#3276 #3317 #3390 #3437 #3439 #3238 #3243 #3231 #3335 #3392
@@ -416,14 +421,14 @@ pypsa-gui/frontend/src/layout/AppHeader.tsx	10	#3276	#3276 #3560 #3401 #3455 #32
 pypsa-gui/frontend/src/layout/PropertiesPanel.tsx	10	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3629
 pypsa-gui/frontend/src/layout/properties/AssetFields.assumedRange.test.tsx	10	#3276	#3276 #3317 #3390 #3437 #3238 #3243 #3231 #3335 #3392 #3636
 pypsa-gui/frontend/src/layout/properties/AssumedRangeNote.tsx	10	#3276	#3276 #3317 #3390 #3437 #3238 #3243 #3231 #3335 #3392 #3636
-pypsa-gui/frontend/src/pages/CampusInvestmentSection.test.tsx	10	#3224	#3224 #3256 #3272 #3336 #3276 #3269 #3439 #3238 #3243 #3231
 pypsa-gui/frontend/src/pages/GridspinePanel.tsx	10	#3560	#3306 #3560 #3401 #3439 #3455 #3238 #3385 #3404 #3231 #3636
-pypsa-gui/frontend/src/pages/results/EquipmentScheduleTab.tsx	10	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3455 #3238 #3243 #3231
 pypsa-gui/frontend/src/pages/results/LoopDrawing.test.tsx	10	#3497	#3497 #3317 #3390 #3437 #3343 #3391 #3508 #3385 #3404 #3335
 pypsa-gui/frontend/src/pages/results/LoopDrawing.tsx	10	#3497	#3497 #3317 #3390 #3437 #3343 #3391 #3508 #3385 #3404 #3335
 pypsa-gui/frontend/src/utils/correctedStudy.ts	10	#3276	#3276 #3304 #3317 #3390 #3437 #3238 #3243 #3231 #3335 #3392
 pypsa-gui/frontend/src/utils/stageGoal.ts	10	#3497	#3497 #3276 #3508 #3439 #3238 #3243 #3385 #3404 #3231 #3392
-tests/gridspine/test_campus_invest.py	10	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3238 #3243 #3231 #3392
+tests/gridspine/test_campus_built_limit.py	10	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3238 #3243 #3231 #3392
+tests/gridspine/test_campus_milp.py	10	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3238 #3243 #3231 #3392
+tests/gridspine/test_campus_ratings.py	10	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3238 #3243 #3231 #3392
 tests/gridspine/test_campus_study.py	10	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3238 #3243 #3231 #3392
 .scratch/assumed-ranges/candidates.md	9	#3276	#3276 #3317 #3390 #3437 #3238 #3243 #3231 #3335 #3392
 .scratch/assumed-ranges/shots/01-mill-panel-light.small.png	9	#3276	#3276 #3317 #3390 #3437 #3238 #3243 #3231 #3335 #3392
@@ -441,6 +446,7 @@ tests/gridspine/test_campus_study.py	10	#3606	#3606 #3224 #3256 #3272 #3336 #327
 .scratch/island-fuel-tank/previews/tank-gas-light.small.png	9	#3600	#3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3594
 .scratch/island-fuel-tank/previews/tank-m3-dark.small.png	9	#3600	#3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3594
 .scratch/island-fuel-tank/previews/tank-mwh-light.small.png	9	#3600	#3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3594
+.scratch/library-gap-implementation/register/source-consumer-register.json	9	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3243 #3231 #3392
 .scratch/old-frequency-cuts/issues/01-studies-of-a-changed-site.md	9	#3600	#3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3594
 .scratch/old-frequency-cuts/issues/02-the-cuts-file-has-no-lock.md	9	#3600	#3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3594
 .scratch/old-frequency-cuts/plan.md	9	#3600	#3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3594
@@ -458,7 +464,7 @@ doc/release-notes.d/fuel-tank-input.md	9	#3600	#3600 #3602 #3560 #3401 #3447 #35
 gridspine/handoff/emt_network.py	9	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 gridspine/handoff/emt_pack.py	9	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 gridspine/static/ssti_uif.py	9	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3238 #3243
-pypsa-gui/backend/harness/campus_cards.py	9	#3224	#3224 #3256 #3272 #3336 #3276 #3439 #3238 #3243 #3231
+gridspine/templates/data/campus_assets.yaml	9	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3243 #3231 #3392
 pypsa-gui/backend/harness/catalogue_tools/lv08_bcampus.py	9	#3276	#3276 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231
 pypsa-gui/backend/harness/copt_calculations.py	9	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/harness/loop.py	9	#3276	#3276 #3560 #3401 #3439 #3238 #3243 #3231 #3619 #3638
@@ -504,7 +510,6 @@ pypsa-gui/backend/tests/test_adequacy_critical_feeders_rows.py	9	#3343	#3343 #33
 pypsa-gui/backend/tests/test_adequacy_grid_supply_size.py	9	#3497	#3497 #3276 #3508 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/tests/test_adequacy_mc_step_and_rounding.py	9	#3473	#3473 #3497 #3343 #3391 #3508 #3238 #3385 #3404 #3231
 pypsa-gui/backend/tests/test_bess_degradation.py	9	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
-pypsa-gui/backend/tests/test_campus_ic_replacements.py	9	#3224	#3224 #3256 #3272 #3336 #3276 #3401 #3243 #3231 #3392
 pypsa-gui/backend/tests/test_campus_run_queue.py	9	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/tests/test_charging_behind_shut_branch.py	9	#3301	#3301 #3600 #3602 #3314 #3328 #3331 #3547 #3385 #3404
 pypsa-gui/backend/tests/test_compare_eh_study.py	9	#3276	#3276 #3317 #3390 #3437 #3238 #3243 #3231 #3335 #3392
@@ -520,6 +525,7 @@ pypsa-gui/backend/tests/test_grid_compliance.py	9	#3276	#3276 #3439 #3455 #3238 
 pypsa-gui/backend/tests/test_island_fuel.py	9	#3600	#3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3594
 pypsa-gui/backend/tests/test_island_fuel_tank.py	9	#3600	#3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3594
 pypsa-gui/backend/tests/test_island_presets.py	9	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
+pypsa-gui/backend/tests/test_library_defaults_pack_campus_33_11_prices.py	9	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3243 #3231 #3392
 pypsa-gui/backend/tests/test_lifecycle_cost.py	9	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/tests/test_loads_off_studies.py	9	#3276	#3276 #3317 #3390 #3437 #3238 #3243 #3231 #3335 #3392
 pypsa-gui/backend/tests/test_n1_with_stages.py	9	#3383	#3383 #3314 #3328 #3331 #3560 #3439 #3455 #3238 #3231
@@ -541,23 +547,20 @@ pypsa-gui/frontend/src/pages/results/investment/cellLife.test.tsx	9	#3276	#3276 
 pypsa-gui/frontend/src/pages/results/investment/cellLife.tsx	9	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/frontend/src/statusFill.guard.test.ts	9	#3276	#3276 #3317 #3390 #3437 #3238 #3243 #3231 #3335 #3392
 pypsa-gui/frontend/src/utils/correctedStudy.test.ts	9	#3276	#3276 #3317 #3390 #3437 #3238 #3243 #3231 #3335 #3392
-tests/gridspine/test_campus_built_limit.py	9	#3224	#3224 #3256 #3272 #3336 #3276 #3238 #3243 #3231 #3392
-tests/gridspine/test_campus_milp.py	9	#3224	#3224 #3256 #3272 #3336 #3276 #3238 #3243 #3231 #3392
+tests/gridspine/test_campus_assets.py	9	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3243 #3231 #3392
 tests/gridspine/test_campus_planning_strength.py	9	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
-tests/gridspine/test_campus_ratings.py	9	#3224	#3224 #3256 #3272 #3336 #3276 #3238 #3243 #3231 #3392
+tests/gridspine/test_dyr_wecc.py	9	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3243 #3231 #3392
 tests/gridspine/test_every_hour_sizing.py	9	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 tests/gridspine/test_island_hours.py	9	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 tests/gridspine/test_switches_faults.py	9	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 tests/gridspine/test_voltage_control.py	9	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 .scratch/engine-check-2026-12-22/issues/e4-56b-set-the-unit-size-in-chat.md	8	#3497	#3497 #3508 #3439 #3455 #3238 #3385 #3404 #3231
-.scratch/library-gap-implementation/register/source-consumer-register.json	8	#3224	#3224 #3256 #3272 #3336 #3276 #3243 #3231 #3392
 doc/release-notes.d/claude-plant-of-several-units.md	8	#3497	#3497 #3508 #3439 #3455 #3238 #3385 #3404 #3231
 doc/release-notes.d/must-stay-on-bus-send-back.md	8	#3343	#3343 #3391 #3439 #3455 #3238 #3385 #3404 #3231
 gridspine/handoff/raw_writer.py	8	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231
 gridspine/ingest/load_pf.py	8	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231
 gridspine/static/campus_taps.py	8	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3243
 gridspine/static/governor.py	8	#3383	#3383 #3606 #3224 #3256 #3272 #3336 #3276 #3243
-gridspine/templates/data/campus_assets.yaml	8	#3224	#3224 #3256 #3272 #3336 #3276 #3243 #3231 #3392
 pypsa-gui/backend/routers/reports.py	8	#3276	#3276 #3401 #3439 #3455 #3238 #3243 #3385 #3404
 pypsa-gui/backend/services/adequacy/common_cause.py	8	#3473	#3473 #3276 #3390 #3437 #3391 #3279 #3243 #3231
 pypsa-gui/backend/services/adequacy/eh_readiness.py	8	#3473	#3473 #3276 #3317 #3390 #3437 #3416 #3243 #3636
@@ -617,7 +620,6 @@ pypsa-gui/backend/tests/test_investment_case_runner.py	8	#3276	#3276 #3439 #3455
 pypsa-gui/backend/tests/test_island_hourly.py	8	#3276	#3276 #3594 #3439 #3455 #3238 #3243 #3385 #3404
 pypsa-gui/backend/tests/test_island_study.py	8	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3635
 pypsa-gui/backend/tests/test_lc19_run_lifecycle_journeys.py	8	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231
-pypsa-gui/backend/tests/test_library_defaults_pack_campus_33_11_prices.py	8	#3224	#3224 #3256 #3272 #3336 #3276 #3243 #3231 #3392
 pypsa-gui/backend/tests/test_load_reactive.py	8	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231
 pypsa-gui/backend/tests/test_loadflow_summary.py	8	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231
 pypsa-gui/backend/tests/test_netcdf_lock_paths.py	8	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231
@@ -641,11 +643,9 @@ pypsa-gui/frontend/src/pages/results/LoadPfNote.test.tsx	8	#3276	#3276 #3439 #34
 pypsa-gui/frontend/src/pages/results/LoadPfNote.tsx	8	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231
 pypsa-gui/frontend/src/pages/results/LoopNotStarted.tsx	8	#3301	#3301 #3497 #3508 #3560 #3401 #3447 #3269 #3636
 pypsa-gui/frontend/src/pages/results/investment/BusinessCaseRun.tsx	8	#3276	#3276 #3560 #3401 #3447 #3547 #3430 #3269 #3243
-tests/gridspine/test_campus_assets.py	8	#3224	#3224 #3256 #3272 #3336 #3276 #3243 #3231 #3392
 tests/gridspine/test_campus_bundle.py	8	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231
 tests/gridspine/test_campus_psse_driver.py	8	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231
 tests/gridspine/test_dyr_dc48.py	8	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231
-tests/gridspine/test_dyr_wecc.py	8	#3224	#3224 #3256 #3272 #3336 #3276 #3243 #3231 #3392
 tests/gridspine/test_load_mvar.py	8	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231
 tests/gridspine/test_load_pf_stated.py	8	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404 #3231
 .github/workflows/test.yaml	7	#3276	#3603 #3609 #3276 #3238 #3243 #3231 #3636
@@ -664,6 +664,7 @@ gridspine/ingest/excel_import.py	7	#3602	#3602 #3276 #3547 #3238 #3243 #3231 #33
 gridspine/readback/pack.py	7	#3276	#3276 #3448 #3238 #3243 #3231 #3335 #3392
 gridspine/static/island_sc_seq.py	7	#3276	#3276 #3439 #3455 #3238 #3243 #3385 #3404
 gridspine/static/loadflow.py	7	#3276	#3306 #3276 #3238 #3243 #3231 #3392 #3636
+gridspine/templates/campus_assets.py	7	#3606	#3606 #3224 #3256 #3272 #3336 #3276 #3243
 pypsa-gui/backend/harness/system_cost_calculations.py	7	#3315	#3315 #3327 #3276 #3238 #3243 #3231 #3392
 pypsa-gui/backend/models/adequacy.py	7	#3276	#3276 #3439 #3455 #3238 #3243 #3231 #3392
 pypsa-gui/backend/project_templates/eh_ammonia.py	7	#3605	#3605 #3317 #3390 #3437 #3416 #3335 #3636
@@ -835,6 +836,7 @@ doc/release-notes.d/claude-value-sources-2-14b-converter-sizing.md	6	#3439	#3439
 doc/release-notes.d/claude-value-sources-2-14c-load-power-factor.md	6	#3439	#3439 #3455 #3238 #3385 #3404 #3231
 doc/release-notes.d/joint-outages-in-the-range.md	6	#3497	#3497 #3343 #3391 #3508 #3385 #3404
 doc/release-notes.d/storage-between-repeated-weeks.md	6	#3497	#3497 #3343 #3391 #3508 #3385 #3404
+docs/agents/owner-decisions.md	6	#3600	#3600 #3623 #3602 #3547 #3231 #3630
 gridspine/GLOSSARY.md	6	#3276	#3276 #3439 #3238 #3243 #3231 #3392
 gridspine/drivers/study.py	6	#3439	#3439 #3455 #3238 #3385 #3404 #3231
 gridspine/handoff/psse_system_cases.py	6	#3276	#3276 #3439 #3448 #3238 #3243 #3231
@@ -846,7 +848,6 @@ gridspine/static/current_tdd.py	6	#3276	#3276 #3439 #3238 #3243 #3231 #3392
 gridspine/static/every_hour.py	6	#3439	#3439 #3455 #3238 #3385 #3404 #3335
 gridspine/static/harmonic_filter.py	6	#3276	#3276 #3439 #3238 #3243 #3231 #3392
 gridspine/static/separation.py	6	#3383	#3383 #3606 #3224 #3256 #3272 #3336
-gridspine/templates/campus_assets.py	6	#3224	#3224 #3256 #3272 #3336 #3276 #3243
 pypsa-gui/backend/harness/catalogue_tools/multi_objective_front.py	6	#3276	#3276 #3170 #3238 #3243 #3231 #3392
 pypsa-gui/backend/harness/runner.py	6	#3276	#3276 #3560 #3401 #3238 #3243 #3231
 pypsa-gui/backend/harness/solver_bridge.py	6	#3276	#3276 #3439 #3238 #3243 #3231 #3392
@@ -1171,6 +1172,11 @@ tests/gridspine/test_switches_flow.py	6	#3276	#3276 #3455 #3238 #3243 #3231 #339
 .scratch/gridspine-coherence-2026-12-22/shots-09-16/scuc-out-of-date-guided.small.png	5	#3276	#3276 #3238 #3243 #3231 #3392
 .scratch/gridspine-coherence-2026-12-22/shots-09-16/timeline-not-compared-expert.small.png	5	#3276	#3276 #3238 #3243 #3231 #3392
 .scratch/gridspine-coherence-2026-12-22/shots-09-16/timeline-not-compared-guided.small.png	5	#3276	#3276 #3238 #3243 #3231 #3392
+.scratch/integrated-design/campus-bays/bay-rating-expert.small.png	5	#3606	#3606 #3224 #3256 #3272 #3336
+.scratch/integrated-design/campus-bays/bay-rating-guided-dark.small.png	5	#3606	#3606 #3224 #3256 #3272 #3336
+.scratch/integrated-design/campus-bays/bay-rating-guided.small.png	5	#3606	#3606 #3224 #3256 #3272 #3336
+.scratch/integrated-design/campus-bays/bay-schedule.small.png	5	#3606	#3606 #3224 #3256 #3272 #3336
+.scratch/integrated-design/campus-bays/make_pack_2026-12-26.py	5	#3606	#3606 #3224 #3256 #3272 #3336
 .scratch/integrated-design/grid-checks-4/issue-25.md	5	#3276	#3276 #3439 #3238 #3243 #3231
 .scratch/integrated-design/grid-checks-4/issue-open-connection-sizing.md	5	#3276	#3276 #3439 #3238 #3243 #3231
 .scratch/integrated-design/grid-checks-4/issue-report-reason.md	5	#3276	#3276 #3439 #3238 #3243 #3231
@@ -1256,6 +1262,7 @@ doc/release-notes.d/claude-assumed-rating-chip.md	5	#3276	#3276 #3238 #3243 #323
 doc/release-notes.d/claude-battery-cell-life.md	5	#3276	#3276 #3238 #3243 #3231 #3392
 doc/release-notes.d/claude-battery-fade.md	5	#3439	#3439 #3455 #3238 #3385 #3404
 doc/release-notes.d/claude-calendar-step-weights.md	5	#3301	#3301 #3560 #3401 #3447 #3269
+doc/release-notes.d/claude-campus-bays.md	5	#3606	#3606 #3224 #3256 #3272 #3336
 doc/release-notes.d/claude-campus-built-limit.md	5	#3276	#3276 #3238 #3243 #3231 #3392
 doc/release-notes.d/claude-campus-draft-lists-all-12.md	5	#3276	#3276 #3238 #3243 #3231 #3392
 doc/release-notes.d/claude-campus-import-frequency-13.md	5	#3276	#3276 #3238 #3243 #3231 #3392
@@ -1296,7 +1303,7 @@ doc/release-notes.d/claude-test-server-leaves-a-trace.md	5	#3439	#3439 #3455 #32
 doc/release-notes.d/claude-voltage-named-buses.md	5	#3276	#3276 #3238 #3243 #3231 #3392
 doc/release-notes.d/island-check-every-hour.md	5	#3439	#3439 #3455 #3238 #3385 #3404
 doc/release-notes.d/island-energy-reserve.md	5	#3439	#3439 #3455 #3238 #3385 #3404
-docs/agents/owner-decisions.md	5	#3600	#3600 #3623 #3602 #3547 #3231
+docs/superpowers/plans/2026-10-05-gridspine-campus-electrical.md	5	#3606	#3606 #3224 #3256 #3272 #3336
 docs/superpowers/plans/2026-10-07-campus-island-operation.md	5	#3439	#3439 #3455 #3238 #3385 #3404
 gridspine/handoff/emt_playback.py	5	#3276	#3276 #3238 #3243 #3231 #3392
 gridspine/handoff/emt_workbook.py	5	#3276	#3276 #3238 #3243 #3231 #3392
@@ -1307,6 +1314,7 @@ gridspine/ingest/frequency.py	5	#3276	#3276 #3238 #3243 #3231 #3392
 gridspine/ingest/harmonic_sources.py	5	#3276	#3276 #3238 #3243 #3231 #3392
 gridspine/ingest/psse_import.py	5	#3276	#3276 #3238 #3243 #3231 #3392
 gridspine/schema/campus.py	5	#3276	#3276 #3238 #3243 #3231 #3392
+gridspine/static/campus_bays.py	5	#3606	#3606 #3224 #3256 #3272 #3336
 gridspine/static/campus_hours.py	5	#3276	#3276 #3238 #3243 #3231 #3392
 gridspine/static/campus_joint.py	5	#3606	#3606 #3224 #3256 #3272 #3336
 gridspine/static/campus_ratings.py	5	#3276	#3276 #3439 #3238 #3243 #3231
@@ -1317,6 +1325,8 @@ gridspine/static/motor_start.py	5	#3439	#3439 #3455 #3238 #3385 #3404
 gridspine/static/shortcircuit.py	5	#3439	#3439 #3455 #3238 #3385 #3404
 gridspine/static/strength_outages.py	5	#3439	#3439 #3455 #3238 #3385 #3404
 gridspine/static/voltage_factor.py	5	#3439	#3439 #3455 #3238 #3385 #3404
+pypsa-gui/backend/harness/campus_file_readback.py	5	#3606	#3606 #3224 #3256 #3272 #3336
+pypsa-gui/backend/harness/catalogue_tools/campus_switchgear_bays.py	5	#3606	#3606 #3224 #3256 #3272 #3336
 pypsa-gui/backend/harness/catalogue_tools/study_chain_reads.py	5	#3401	#3401 #3439 #3455 #3238 #3231
 pypsa-gui/backend/harness/docs/edit-cards.md	5	#3276	#3276 #3243 #3231 #3392 #3638
 pypsa-gui/backend/harness/job_readback.py	5	#3276	#3276 #3439 #3238 #3243 #3231
@@ -1341,7 +1351,9 @@ pypsa-gui/backend/services/asset_schema/guide/storage_unit.hours_until_the_trans
 pypsa-gui/backend/services/asset_schema/guide/storage_unit.rated_apparent_power.md	5	#3276	#3276 #3238 #3243 #3231 #3392
 pypsa-gui/backend/services/asset_schema/guide/store.hours_until_the_transformer_is_replaced.md	5	#3317	#3317 #3390 #3437 #3335 #3636
 pypsa-gui/backend/services/business_case/linked_outputs.py	5	#3276	#3276 #3439 #3238 #3243 #3231
+pypsa-gui/backend/services/campus_bay_ratings.py	5	#3606	#3606 #3224 #3256 #3272 #3336
 pypsa-gui/backend/services/carrier_kind.py	5	#3276	#3276 #3238 #3243 #3231 #3392
+pypsa-gui/backend/services/chat_dispatchers/campus_switchgear_bays.py	5	#3606	#3606 #3224 #3256 #3272 #3336
 pypsa-gui/backend/services/commercial/contracts.py	5	#3439	#3439 #3455 #3238 #3385 #3404
 pypsa-gui/backend/services/finance/debt.py	5	#3439	#3439 #3455 #3238 #3385 #3404
 pypsa-gui/backend/services/finance/degradation.py	5	#3439	#3439 #3455 #3238 #3385 #3404
@@ -1353,6 +1365,12 @@ pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-25/load_profil
 pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-25/manifest.json	5	#3439	#3439 #3455 #3238 #3385 #3404
 pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-25/tariffs.json	5	#3439	#3439 #3455 #3238 #3385 #3404
 pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-25/values.csv	5	#3439	#3439 #3455 #3238 #3385 #3404
+pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-26/finance.yaml	5	#3606	#3606 #3224 #3256 #3272 #3336
+pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-26/load_profiles/commercial_office.csv	5	#3606	#3606 #3224 #3256 #3272 #3336
+pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-26/load_profiles/industrial_two_shift.csv	5	#3606	#3606 #3224 #3256 #3272 #3336
+pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-26/manifest.json	5	#3606	#3606 #3224 #3256 #3272 #3336
+pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-26/tariffs.json	5	#3606	#3606 #3224 #3256 #3272 #3336
+pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-26/values.csv	5	#3606	#3606 #3224 #3256 #3272 #3336
 pypsa-gui/backend/services/llm_config.py	5	#3276	#3612 #3276 #3243 #3619 #3636
 pypsa-gui/backend/services/loadflow_summary.py	5	#3276	#3276 #3615 #3632 #3243 #3231
 pypsa-gui/backend/services/profile_shapes.py	5	#3301	#3301 #3560 #3401 #3447 #3269
@@ -1377,7 +1395,9 @@ pypsa-gui/backend/services/study/run_hashes.py	5	#3276	#3276 #3238 #3243 #3231 #
 pypsa-gui/backend/services/study/runner.py	5	#3276	#3276 #3238 #3243 #3231 #3392
 pypsa-gui/backend/services/study/system_type_map_runner.py	5	#3276	#3276 #3439 #3238 #3243 #3231
 pypsa-gui/backend/services/study_chain/pq_view.py	5	#3560	#3560 #3401 #3439 #3238 #3231
+pypsa-gui/backend/smoke/family_manifest.d/claude-campus-bays.json	5	#3606	#3606 #3224 #3256 #3272 #3336
 pypsa-gui/backend/templates/matpower.jinja2	5	#3276	#3276 #3560 #3401 #3243 #3335
+pypsa-gui/backend/tests/assurance_acceptance/test_p3_campus_file_readback.py	5	#3606	#3606 #3224 #3256 #3272 #3336
 pypsa-gui/backend/tests/assurance_acceptance/test_p3_file_outcomes.py	5	#3276	#3276 #3243 #3231 #3335 #3392
 pypsa-gui/backend/tests/assurance_acceptance/test_p3_network_edit_readback.py	5	#3301	#3301 #3560 #3401 #3447 #3269
 pypsa-gui/backend/tests/compare_support.py	5	#3276	#3276 #3238 #3243 #3231 #3392
@@ -1402,6 +1422,8 @@ pypsa-gui/backend/tests/test_all_stores_off.py	5	#3276	#3276 #3238 #3243 #3231 #
 pypsa-gui/backend/tests/test_business_case_dc_additions.py	5	#3439	#3439 #3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/test_business_case_row_reasons.py	5	#3439	#3439 #3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/test_campus_background_harmonics.py	5	#3276	#3276 #3238 #3243 #3231 #3392
+pypsa-gui/backend/tests/test_campus_bay_ratings.py	5	#3606	#3606 #3224 #3256 #3272 #3336
+pypsa-gui/backend/tests/test_campus_bays_templates.py	5	#3606	#3606 #3224 #3256 #3272 #3336
 pypsa-gui/backend/tests/test_campus_draft_lists_all_route.py	5	#3276	#3276 #3238 #3243 #3231 #3392
 pypsa-gui/backend/tests/test_campus_island_report.py	5	#3439	#3439 #3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/test_campus_judgment_units.py	5	#3276	#3276 #3238 #3243 #3231 #3392
@@ -1425,6 +1447,7 @@ pypsa-gui/backend/tests/test_control_strategy_service.py	5	#3276	#3276 #3238 #32
 pypsa-gui/backend/tests/test_create_model_attributes_survive.py	5	#3276	#3276 #3238 #3243 #3231 #3392
 pypsa-gui/backend/tests/test_dc_architecture.py	5	#3439	#3439 #3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/test_dc_cooling_plant_readers.py	5	#3276	#3276 #3238 #3243 #3231 #3392
+pypsa-gui/backend/tests/test_edit_card_campus.py	5	#3606	#3606 #3224 #3256 #3272 #3336
 pypsa-gui/backend/tests/test_eh_setup_suggest.py	5	#3317	#3317 #3390 #3437 #3335 #3636
 pypsa-gui/backend/tests/test_energy_hub_templates_pack.py	5	#3439	#3439 #3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/test_finance_basis_and_lcos.py	5	#3439	#3439 #3455 #3238 #3385 #3404
@@ -1451,9 +1474,11 @@ pypsa-gui/backend/tests/test_lc27_island_report_table_arg.py	5	#3439	#3439 #3455
 pypsa-gui/backend/tests/test_lc41_d13_panel_stale_banner.py	5	#3276	#3276 #3439 #3238 #3243 #3231
 pypsa-gui/backend/tests/test_lg13c_refused_basis_readers.py	5	#3430	#3430 #3439 #3238 #3231 #3157
 pypsa-gui/backend/tests/test_library_defaults_pack_ammonia.py	5	#3439	#3439 #3455 #3238 #3385 #3404
+pypsa-gui/backend/tests/test_library_defaults_pack_campus_bay_current.py	5	#3606	#3606 #3224 #3256 #3272 #3336
 pypsa-gui/backend/tests/test_library_defaults_pack_gas_engine.py	5	#3439	#3439 #3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/test_library_defaults_pack_money_year_2025.py	5	#3439	#3439 #3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/test_lp_ppa_dispatch.py	5	#3439	#3439 #3455 #3238 #3385 #3404
+pypsa-gui/backend/tests/test_lv08_bcampus_tools.py	5	#3606	#3606 #3224 #3256 #3272 #3336
 pypsa-gui/backend/tests/test_margin_reach.py	5	#3276	#3276 #3238 #3243 #3231 #3392
 pypsa-gui/backend/tests/test_matpower_ratings.py	5	#3276	#3276 #3238 #3243 #3231 #3392
 pypsa-gui/backend/tests/test_matpower_solved_sizes.py	5	#3383	#3383 #3314 #3328 #3331 #3560
@@ -1505,7 +1530,10 @@ pypsa-gui/frontend/src/layout/NewProjectWizard.tsx	5	#3276	#3276 #3560 #3401 #32
 pypsa-gui/frontend/src/layout/PropertiesPanel.linkEditRequest.test.tsx	5	#3276	#3276 #3238 #3243 #3231 #3392
 pypsa-gui/frontend/src/layout/Sidebar.tsx	5	#3276	#3276 #3560 #3401 #3243 #3335
 pypsa-gui/frontend/src/layout/properties/AssetFields.assumedRating.test.tsx	5	#3276	#3276 #3238 #3243 #3231 #3392
+pypsa-gui/frontend/src/pages/CampusBayRatings.test.tsx	5	#3606	#3606 #3224 #3256 #3272 #3336
+pypsa-gui/frontend/src/pages/CampusBayRatings.tsx	5	#3606	#3606 #3224 #3256 #3272 #3336
 pypsa-gui/frontend/src/pages/CampusHarmonicEmissionSection.test.tsx	5	#3276	#3276 #3238 #3243 #3231 #3392
+pypsa-gui/frontend/src/pages/CampusLibrarySection.tsx	5	#3606	#3606 #3224 #3256 #3272 #3336
 pypsa-gui/frontend/src/pages/CampusPowerFactorySection.test.tsx	5	#3439	#3439 #3455 #3238 #3385 #3404
 pypsa-gui/frontend/src/pages/IssuesPanel.test.tsx	5	#3276	#3276 #3238 #3243 #3231 #3392
 pypsa-gui/frontend/src/pages/IssuesPanel.tsx	5	#3276	#3276 #3238 #3243 #3231 #3392
@@ -1546,10 +1574,12 @@ pypsa-gui/frontend/src/test/fixtures/contingencyDispatch.json	5	#3439	#3439 #345
 pypsa-gui/frontend/src/test/fixtures/gridCompliance.json	5	#3276	#3276 #3238 #3243 #3231 #3392
 pypsa-gui/frontend/src/utils/correctedStudy.stages.test.ts	5	#3276	#3276 #3238 #3243 #3231 #3392
 tests/gridspine/fixed_cable_temperature.py	5	#3439	#3439 #3455 #3238 #3385 #3404
+tests/gridspine/test_campus_bays.py	5	#3606	#3606 #3224 #3256 #3272 #3336
 tests/gridspine/test_campus_compliance.py	5	#3276	#3276 #3238 #3243 #3231 #3392
 tests/gridspine/test_campus_draft_rated_pf.py	5	#3276	#3276 #3238 #3243 #3231 #3392
 tests/gridspine/test_campus_freq_tie_open.py	5	#3439	#3439 #3455 #3238 #3385 #3404
 tests/gridspine/test_campus_from_pypsa.py	5	#3276	#3276 #3238 #3243 #3231 #3392
+tests/gridspine/test_campus_invest_every_hour.py	5	#3606	#3606 #3224 #3256 #3272 #3336
 tests/gridspine/test_campus_island_ranking.py	5	#3439	#3439 #3455 #3238 #3385 #3404
 tests/gridspine/test_campus_series_capacitors.py	5	#3276	#3276 #3439 #3238 #3243 #3231
 tests/gridspine/test_campus_torsional_modes.py	5	#3276	#3276 #3439 #3238 #3243 #3231
@@ -1614,11 +1644,6 @@ tests/gridspine/test_year_study.py	5	#3439	#3306 #3439 #3238 #3231 #3636
 .scratch/engine-check-2026-12-22/shots/filter-indicative-guided.small.png	4	#3439	#3439 #3238 #3231 #3392
 .scratch/engine-check-2026-12-22/shots/filter-none-guided.small.png	4	#3439	#3439 #3238 #3231 #3392
 .scratch/engine-check-2026-12-22/shots/filter-noteval-guided.small.png	4	#3439	#3439 #3238 #3231 #3392
-.scratch/integrated-design/campus-bays/bay-rating-expert.small.png	4	#3224	#3224 #3256 #3272 #3336
-.scratch/integrated-design/campus-bays/bay-rating-guided-dark.small.png	4	#3224	#3224 #3256 #3272 #3336
-.scratch/integrated-design/campus-bays/bay-rating-guided.small.png	4	#3224	#3224 #3256 #3272 #3336
-.scratch/integrated-design/campus-bays/bay-schedule.small.png	4	#3224	#3224 #3256 #3272 #3336
-.scratch/integrated-design/campus-bays/make_pack_2026-12-26.py	4	#3224	#3224 #3256 #3272 #3336
 .scratch/integrated-design/issues/40-set-the-goal-in-chat.md	4	#3276	#3276 #3243 #3231 #3392
 .scratch/integrated-design/shots-goal/goal-light-guided-card.small.png	4	#3276	#3276 #3243 #3231 #3392
 .scratch/integrated-design/shots-goal/goal-light-guided-left_out-sustainability.small.png	4	#3276	#3276 #3243 #3231 #3392
@@ -1723,7 +1748,7 @@ tests/gridspine/test_year_study.py	5	#3439	#3306 #3439 #3238 #3231 #3636
 .scratch/walkthroughs/e2e-2026-12-22/microgrid/shots/mgs1-g-results.small.png	4	#3455	#3455 #3238 #3385 #3404
 AGENTS.md	4	#3600	#3600 #3602 #3547 #3630
 doc/release-notes.d/battery-relief-margin.md	4	#3439	#3439 #3455 #3238 #3231
-doc/release-notes.d/claude-campus-bays.md	4	#3224	#3224 #3256 #3272 #3336
+doc/release-notes.d/claude-campus-bay-price.md	4	#3606	#3606 #3256 #3272 #3336
 doc/release-notes.d/claude-e2e-microgrid-1797911202.md	4	#3455	#3455 #3238 #3385 #3404
 doc/release-notes.d/claude-e6-02-filter-fault-range.md	4	#3439	#3439 #3238 #3231 #3392
 doc/release-notes.d/claude-log-stream-access.md	4	#3276	#3276 #3243 #3231 #3392
@@ -1740,14 +1765,10 @@ doc/release-notes.d/claude-transformer-round-trip.md	4	#3276	#3276 #3243 #3231 #
 doc/release-notes.d/claude-turbine-upkeep.md	4	#3455	#3455 #3238 #3385 #3404
 doc/release-notes.d/integrated-design-start-check.md	4	#3301	#3301 #3600 #3602 #3547
 docs/agents/review-ux.md	4	#3600	#3600 #3602 #3547 #3231
-docs/superpowers/plans/2026-10-05-gridspine-campus-electrical.md	4	#3224	#3224 #3256 #3272 #3336
 gridspine/static/cable_r.py	4	#3276	#3276 #3560 #3401 #3243
-gridspine/static/campus_bays.py	4	#3224	#3224 #3256 #3272 #3336
 gridspine/static/campus_load_pf.py	4	#3606	#3606 #3276 #3269 #3243
 gridspine/static/fault_range.py	4	#3439	#3439 #3238 #3231 #3392
 gridspine/static/filter_range.py	4	#3439	#3439 #3238 #3231 #3392
-pypsa-gui/backend/harness/campus_file_readback.py	4	#3224	#3224 #3256 #3272 #3336
-pypsa-gui/backend/harness/catalogue_tools/campus_switchgear_bays.py	4	#3224	#3224 #3256 #3272 #3336
 pypsa-gui/backend/harness/catalogue_tools/integrated_design.py	4	#3301	#3301 #3600 #3602 #3547
 pypsa-gui/backend/harness/catalogue_tools/shapes.py	4	#3608	#3607 #3608 #3613 #3636
 pypsa-gui/backend/harness/docs/harness-tools.md	4	#3276	#3276 #3238 #3243 #3231
@@ -1764,8 +1785,6 @@ pypsa-gui/backend/services/asset_schema/guide/generator.running_cost.md	4	#3455	
 pypsa-gui/backend/services/assumed_rating.py	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/backend/services/attribute_catalog.py	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/backend/services/auth_service.py	4	#3276	#3276 #3243 #3231 #3392
-pypsa-gui/backend/services/campus_bay_ratings.py	4	#3224	#3224 #3256 #3272 #3336
-pypsa-gui/backend/services/chat_dispatchers/campus_switchgear_bays.py	4	#3224	#3224 #3256 #3272 #3336
 pypsa-gui/backend/services/chat_dispatchers/integrated_design.py	4	#3301	#3301 #3600 #3602 #3547
 pypsa-gui/backend/services/chat_dispatchers/shapes.py	4	#3608	#3607 #3608 #3613 #3636
 pypsa-gui/backend/services/chat_dispatchers/study_chain_gate.py	4	#3401	#3401 #3439 #3238 #3231
@@ -1782,12 +1801,6 @@ pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-24/load_profil
 pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-24/manifest.json	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-24/tariffs.json	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-24/values.csv	4	#3276	#3276 #3243 #3231 #3392
-pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-26/finance.yaml	4	#3224	#3224 #3256 #3272 #3336
-pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-26/load_profiles/commercial_office.csv	4	#3224	#3224 #3256 #3272 #3336
-pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-26/load_profiles/industrial_two_shift.csv	4	#3224	#3224 #3256 #3272 #3336
-pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-26/manifest.json	4	#3224	#3224 #3256 #3272 #3336
-pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-26/tariffs.json	4	#3224	#3224 #3256 #3272 #3336
-pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-26/values.csv	4	#3224	#3224 #3256 #3272 #3336
 pypsa-gui/backend/services/log_stream.py	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/backend/services/not_via_chat.d/claude-integrated-design-goal-page.json	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/backend/services/process_products.py	4	#3455	#3455 #3238 #3385 #3404
@@ -1809,8 +1822,6 @@ pypsa-gui/backend/services/study_chain/marking.py	4	#3401	#3401 #3439 #3238 #323
 pypsa-gui/backend/services/template_display_names.py	4	#3497	#3497 #3508 #3231 #3335
 pypsa-gui/backend/services/transformer_rules.py	4	#3455	#3455 #3238 #3385 #3404
 pypsa-gui/backend/smoke/assistant_route_parity_declarations.d/claude-integrated-design-goal-page.json	4	#3276	#3276 #3243 #3231 #3392
-pypsa-gui/backend/smoke/family_manifest.d/claude-campus-bays.json	4	#3224	#3224 #3256 #3272 #3336
-pypsa-gui/backend/tests/assurance_acceptance/test_p3_campus_file_readback.py	4	#3224	#3224 #3256 #3272 #3336
 pypsa-gui/backend/tests/assurance_acceptance/test_p3_exports_read_epoch.py	4	#3276	#3276 #3238 #3243 #3231
 pypsa-gui/backend/tests/assurance_acceptance/test_p3_raise_and_extra.py	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/backend/tests/qa_eh_reference_design.py	4	#3497	#3497 #3508 #3385 #3404
@@ -1823,8 +1834,6 @@ pypsa-gui/backend/tests/test_adequacy_outage_frequency_areas.py	4	#3328	#3328 #3
 pypsa-gui/backend/tests/test_adequacy_plant_with_other_rules.py	4	#3497	#3497 #3508 #3385 #3404
 pypsa-gui/backend/tests/test_adequacy_rbd_periods.py	4	#3439	#3439 #3455 #3238 #3636
 pypsa-gui/backend/tests/test_build_script_invariants.py	4	#3560	#3611 #3560 #3401 #3636
-pypsa-gui/backend/tests/test_campus_bay_ratings.py	4	#3224	#3224 #3256 #3272 #3336
-pypsa-gui/backend/tests/test_campus_bays_templates.py	4	#3224	#3224 #3256 #3272 #3336
 pypsa-gui/backend/tests/test_campus_electrical_ic_source.py	4	#3272	#3272 #3336 #3276 #3243
 pypsa-gui/backend/tests/test_cfe_constraint.py	4	#3276	#3276 #3439 #3238 #3243
 pypsa-gui/backend/tests/test_chain_feedback.py	4	#3276	#3276 #3243 #3231 #3392
@@ -1833,7 +1842,6 @@ pypsa-gui/backend/tests/test_component_discovery.py	4	#3276	#3276 #3243 #3231 #3
 pypsa-gui/backend/tests/test_dc_co2_cap.py	4	#3455	#3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/test_dc_hires_settings_routes.py	4	#3455	#3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/test_dc_load_smoothing_routes.py	4	#3455	#3455 #3238 #3385 #3404
-pypsa-gui/backend/tests/test_edit_card_campus.py	4	#3224	#3224 #3256 #3272 #3336
 pypsa-gui/backend/tests/test_eh_study_live_step_count.py	4	#3497	#3497 #3508 #3385 #3404
 pypsa-gui/backend/tests/test_energy_hub_fmea_top.py	4	#3317	#3317 #3390 #3437 #3636
 pypsa-gui/backend/tests/test_extras_passthrough.py	4	#3276	#3276 #3243 #3231 #3392
@@ -1847,9 +1855,7 @@ pypsa-gui/backend/tests/test_integrated_design_goal_card.py	4	#3276	#3276 #3243 
 pypsa-gui/backend/tests/test_integrated_design_run_routes.py	4	#3301	#3301 #3600 #3602 #3547
 pypsa-gui/backend/tests/test_integrated_design_words.py	4	#3439	#3439 #3238 #3231 #3335
 pypsa-gui/backend/tests/test_library_defaults_pack_campus_110_33.py	4	#3276	#3276 #3243 #3231 #3392
-pypsa-gui/backend/tests/test_library_defaults_pack_campus_bay_current.py	4	#3224	#3224 #3256 #3272 #3336
 pypsa-gui/backend/tests/test_link_port_frames.py	4	#3416	#3416 #3439 #3238 #3231
-pypsa-gui/backend/tests/test_lv08_bcampus_tools.py	4	#3224	#3224 #3256 #3272 #3336
 pypsa-gui/backend/tests/test_lv11b_cancel_stop.py	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/backend/tests/test_network_exports_say_out_of_date.py	4	#3455	#3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/test_pcs_statcom_periods.py	4	#3276	#3276 #3243 #3231 #3392
@@ -1884,9 +1890,7 @@ pypsa-gui/frontend/src/hooks/useStaleRunKinds.ts	4	#3455	#3455 #3238 #3385 #3404
 pypsa-gui/frontend/src/layout/AppHeader.solveFeedback.test.tsx	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/frontend/src/layout/PropertiesPanel.m5Bus.test.tsx	4	#3455	#3455 #3238 #3385 #3404
 pypsa-gui/frontend/src/layout/flowNavigation.ts	4	#3390	#3390 #3437 #3385 #3404
-pypsa-gui/frontend/src/pages/CampusBayRatings.test.tsx	4	#3224	#3224 #3256 #3272 #3336
-pypsa-gui/frontend/src/pages/CampusBayRatings.tsx	4	#3224	#3224 #3256 #3272 #3336
-pypsa-gui/frontend/src/pages/CampusLibrarySection.tsx	4	#3224	#3224 #3256 #3272 #3336
+pypsa-gui/frontend/src/pages/CampusLibrarySection.test.tsx	4	#3606	#3606 #3256 #3272 #3336
 pypsa-gui/frontend/src/pages/SolveQueuePanel.log.test.tsx	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/frontend/src/pages/hubDesign/IntegratedCards.test.tsx	4	#3301	#3301 #3600 #3602 #3547
 pypsa-gui/frontend/src/pages/hubDesign/IntegratedCards.tsx	4	#3301	#3301 #3600 #3602 #3547
@@ -1910,8 +1914,6 @@ pypsa-gui/frontend/src/pages/results/__snapshots__/FmeaTab.expertUnchanged.test.
 pypsa-gui/frontend/src/utils/projectActions.ts	4	#3276	#3276 #3390 #3437 #3243
 templates/agent-coordination/LEARNINGS.md	4	#3276	#3276 #3243 #3231 #3630
 tests/gridspine/test_campus_assets_lg05.py	4	#3276	#3276 #3243 #3231 #3392
-tests/gridspine/test_campus_bays.py	4	#3224	#3224 #3256 #3272 #3336
-tests/gridspine/test_campus_invest_every_hour.py	4	#3224	#3224 #3256 #3272 #3336
 tests/gridspine/test_campus_load_pf_cases.py	4	#3606	#3606 #3276 #3269 #3243
 tests/gridspine/test_fault_range.py	4	#3439	#3439 #3238 #3231 #3392
 tests/gridspine/test_harmonic_filter.py	4	#3439	#3439 #3238 #3231 #3392
@@ -2068,7 +2070,6 @@ tests/gridspine/test_zx_xdpp.py	4	#3439	#3439 #3448 #3238 #3231
 doc/release-notes.d/battery-relief-form.md	3	#3439	#3439 #3238 #3231
 doc/release-notes.d/claude-ac-pf-per-stage.md	3	#3601	#3601 #3615 #3632
 doc/release-notes.d/claude-battery-relief-rule.md	3	#3439	#3439 #3238 #3231
-doc/release-notes.d/claude-campus-bay-price.md	3	#3256	#3256 #3272 #3336
 doc/release-notes.d/claude-campus-reactive-hours.md	3	#3439	#3439 #3238 #3231
 doc/release-notes.d/claude-chat-turn-access.md	3	#3439	#3439 #3238 #3231
 doc/release-notes.d/claude-dc47-83-zx-xdpp.md	3	#3439	#3439 #3238 #3231
@@ -2300,6 +2301,7 @@ pypsa-gui/backend/tests/test_study_chain_stage_limits.py	3	#3439	#3439 #3238 #33
 pypsa-gui/backend/tests/test_study_factors_move_their_costs.py	3	#3439	#3439 #3238 #3231
 pypsa-gui/backend/tests/test_study_runner.py	3	#3439	#3439 #3238 #3231
 pypsa-gui/backend/tests/test_study_solve_fallback.py	3	#3276	#3276 #3401 #3243
+pypsa-gui/backend/tests/test_study_solve_file.py	3	#3615	#3615 #3632 #3455
 pypsa-gui/backend/tests/test_switched_off_on_off_units.py	3	#3439	#3439 #3238 #3231
 pypsa-gui/backend/tests/test_template_names_in_engines.py	3	#3276	#3276 #3243 #3231
 pypsa-gui/backend/tests/test_unit_cost_per_mwh.py	3	#3439	#3439 #3238 #3231
@@ -2323,7 +2325,6 @@ pypsa-gui/frontend/src/layout/CreationForm.tsx	3	#3276	#3276 #3243 #3629
 pypsa-gui/frontend/src/layout/properties/AssetFields.batteryControl.test.tsx	3	#3439	#3439 #3238 #3231
 pypsa-gui/frontend/src/pages/CampusEmtResults.test.tsx	3	#3276	#3276 #3243 #3335
 pypsa-gui/frontend/src/pages/CampusEmtResults.tsx	3	#3276	#3276 #3243 #3335
-pypsa-gui/frontend/src/pages/CampusLibrarySection.test.tsx	3	#3256	#3256 #3272 #3336
 pypsa-gui/frontend/src/pages/CompareView.noOutput.test.tsx	3	#3439	#3439 #3238 #3231
 pypsa-gui/frontend/src/pages/criticalHourWords.ts	3	#3439	#3439 #3238 #3231
 pypsa-gui/frontend/src/pages/hubDesign/cards/PowerQualityCard.test.tsx	3	#3439	#3439 #3238 #3231
@@ -2927,6 +2928,7 @@ pypsa-gui/backend/routers/chain_feedback.py	2	#3276	#3276 #3243
 pypsa-gui/backend/routers/profiles.py	2	#3622	#3622 #3626
 pypsa-gui/backend/routers/report_jobs.py	2	#3276	#3276 #3243
 pypsa-gui/backend/routers/results_displayed.py	2	#3276	#3276 #3243
+pypsa-gui/backend/routers/vintage.py	2	#3615	#3615 #3632
 pypsa-gui/backend/routers/workbook.py	2	#3560	#3560 #3401
 pypsa-gui/backend/services/active_project.py	2	#3276	#3276 #3243
 pypsa-gui/backend/services/adequacy/aside.py	2	#3385	#3385 #3404
@@ -3361,6 +3363,7 @@ pypsa-gui/tool-error-kinds.d/claude-critical-load-marks.json	2	#3455	#3455 #3238
 pypsa-gui/tool-error-kinds.d/claude-dc32-chain-feedback-task.json	2	#3276	#3276 #3243
 pypsa-gui/tool-error-kinds.d/claude-island-study-not-checked.json	2	#3276	#3276 #3243
 rules/retrieve.smk	2	#3636	#3609 #3636
+templates/agent-coordination/README.md	2	#3231	#3231 #3630
 templates/agent-coordination/files/docs/agents/session-brief.md	2	#3231	#3231 #3630
 tests/gridspine/data/campus_bundle.dyr	2	#3276	#3276 #3243
 tests/gridspine/data/campus_bundle_psse_v35.dyr	2	#3276	#3276 #3243

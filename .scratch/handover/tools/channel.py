@@ -1,9 +1,9 @@
 """Read the private coordination issue: what is new for one side, and where each assignment stands. Only reads.
 
-channel.py --issue OWNER/REPO#N [--for Codex|Claude] [--since ISO-TIME] [--watch SECONDS]
+channel.py --issue OWNER/REPO#N [--for Claude|CODEX-A|CODEX-B|CODEX-C|Codex] [--since ISO-TIME] [--watch SECONDS]
 channel.py --file comments.json ...        (the same from a saved answer, without a network)
 
-A comment's sender line says who wrote it; the account is the same for both sides, so it proves nothing.
+"Codex" means all Codex teams. A comment's sender line says who wrote it; the account is the same for both sides, so it proves nothing.
 --watch ends with exit code 10 as soon as a new comment for that side is there, else 0 after 110 minutes.
 """
 
@@ -18,6 +18,41 @@ EVENTS = ("OFFER", "ACK", "STATUS", "BLOCKED", "HANDOFF", "RELEASE", "WITHDRAW")
 FIELD = re.compile(r"^\*{0,2}([A-Z][A-Za-z /]+?)\*{0,2}:\*{0,2}\s*(.*)$")
 NEXT = {"OFFER": "offered, not acknowledged", "ACK": "acknowledged, in work", "BLOCKED": "blocked",
         "HANDOFF": "handed over for review", "RELEASE": "ended", "WITHDRAW": "ended"}
+
+# team -> the session that leads it and sends its ACKs (HYBRID-TEAM-4)
+TEAMS = {"CODEX-A": "gridspine-pilot-root", "CODEX-B": "gridspine-codex-b", "CODEX-C": "gridspine-codex-c"}
+NAMED_FROM = "2026-12-31T09:15:00Z"  # before this there was one team, and nobody named it
+
+
+def teams_in(text):
+    """The teams a text names, by team or by the session that leads it. Unknown ones come back too."""
+    found = set(re.findall(r"CODEX-[A-Z]\b", text.upper()))
+    return found | {t for t, session in TEAMS.items() if session in text.lower()}
+
+
+def add_teams(out):
+    """out["from"] and out["to"]: sets of teams or {"CLAUDE"}. Returns what is wrong."""
+    problems, sender = [], out.get("sender", "")
+    old = out["at"] < NAMED_FROM
+    if "claude" in sender.lower():
+        out["from"] = {"CLAUDE"}
+        out["to"] = teams_in(out.get("recipient", "") + " " + out.get("team", ""))
+        if not out["to"]:
+            out["to"] = {"CODEX-A"} if old else set(TEAMS)
+            if not old and out.get("event") in ("OFFER", "WITHDRAW"):
+                problems.append("names no Codex team as Recipient")
+        elif out.get("event") == "OFFER" and len(out["to"]) > 1:
+            problems.append("an OFFER goes to one team")
+    else:
+        out["from"] = teams_in(" ".join(out.get(k, "") for k in ("sender", "team", "session")))
+        if not out["from"] and old:
+            out["from"] = {"CODEX-A"}
+        if len(out["from"]) != 1:
+            problems.append("names no Codex team as Sender" if not out["from"] else "names two Codex teams as Sender")
+        out["to"] = teams_in(out.get("recipient", "")) | ({"CLAUDE"} if "claude" in out.get("recipient", "claude").lower() else set())
+    if unknown := (out["from"] | out["to"]) - set(TEAMS) - {"CLAUDE"}:
+        problems.append("unknown team " + ", ".join(sorted(unknown)))
+    return problems
 
 
 def parse(comment):
@@ -42,16 +77,17 @@ def parse(comment):
         problems.append("no valid Assignment ID")
     if out.get("event") in ("OFFER", "WITHDRAW") and "claude" not in out.get("sender", "").lower():
         problems.append("only the coordinator offers or withdraws")
-    out["problems"] = problems
+    out["problems"] = problems + add_teams(out)
     return out
 
 
-def standings(events, holders=None):
+def standings(events, holders=None, teams=None):
     """Assignment id -> state. An older revision is void once a newer one is offered.
 
     The first valid ACK holds the assignment; ``holders`` receives its Session line. A second ACK from another
-    session is a problem and changes nothing."""
-    state, holders = {}, {} if holders is None else holders
+    session is a problem and changes nothing. ``teams`` receives the team it was offered to; only that team can
+    acknowledge, hand over, block or give back."""
+    state, holders, teams = {}, {} if holders is None else holders, {} if teams is None else teams
     for e in events:
         aid = e.get("assignment id")
         if e["problems"] or not aid:
@@ -63,10 +99,13 @@ def standings(events, holders=None):
                 if other.startswith(base + "-r") and int(other.rsplit("-r", 1)[1]) < int(rev):
                     state[other] = "void (newer revision)"
             state[aid] = NEXT[kind]
+            teams[aid] = next(iter(e["to"]))
         elif aid not in state:
             e["problems"].append("names an assignment that was never offered")
         elif state[aid].startswith(("void", "ended")):
             e["problems"].append("names an assignment that is " + state[aid])
+        elif e["from"] != {"CLAUDE"} and e["from"] != {teams[aid]}:
+            e["problems"].append(f"it belongs to {teams[aid]}, not to {', '.join(sorted(e['from']))}")
         elif kind == "ACK" and holders.setdefault(aid, e.get("session", "")) != e.get("session", ""):
             e["problems"].append("already held by session " + (holders[aid] or "(not named)"))
         elif kind != "ACK" and state[aid].startswith("offered") and kind in ("HANDOFF", "RELEASE"):
@@ -90,8 +129,9 @@ def fetch(issue):
 
 
 def new_for(events, side, since):
-    return [e for e in events if e["at"] > since and side.lower() in e.get("recipient", side).lower()
-            and side.lower() not in e.get("sender", "").lower()]
+    side = side.upper()
+    mine = set(TEAMS) if side == "CODEX" else {side}
+    return [e for e in events if e["at"] > since and e["to"] & mine and not e["from"] & mine]
 
 
 def main():
@@ -102,6 +142,8 @@ def main():
     p.add_argument("--since", default="")
     p.add_argument("--watch", type=int, default=0)
     a = p.parse_args()
+    if a.side.upper() not in {"CLAUDE", "CODEX", *TEAMS}:
+        sys.exit(f"--for takes Claude, Codex or one of {', '.join(TEAMS)}")
     end = time.time() + 110 * 60
     while True:
         try:
@@ -111,7 +153,8 @@ def main():
                 sys.exit("cannot read the issue: " + e.stderr.strip()[:200])
             time.sleep(a.watch)
             continue
-        state, new = standings(events), new_for(events, a.side, a.since)
+        teams = {}
+        state, new = standings(events, teams=teams), new_for(events, a.side, a.since)
         if new or not a.watch or time.time() > end:
             break
         time.sleep(a.watch)
@@ -119,7 +162,8 @@ def main():
         print(f"{e['at']} {e.get('event')} {e.get('assignment id', '')} from {e.get('sender')} {e['url']}"
               + (f"  PROBLEM: {'; '.join(e['problems'])}" if e["problems"] else ""))
     for aid, s in sorted(state.items()):
-        print(f"{aid}: {s}")
+        if a.side.upper() in ("CLAUDE", "CODEX", teams[aid]):
+            print(f"{aid} {teams[aid]}: {s}")
     sys.exit(10 if new and a.watch else 0)
 
 
