@@ -161,6 +161,7 @@ SUBDIR = "campus_electrical"
 CAMPUS_FILE = "campus_input.yaml"
 NOTES_FILE = "draft_notes.json"
 SETTINGS_FILE = "settings.json"
+PLAN_RULE_KEY = "plan_rule"                    # in the summary of a run's frequency check: ``_record_plan_rule``
 NETWORK_FILE = "network.nc"
 GRID_CODES_SUBDIR = "grid_codes"
 LIBRARY_FILE = "campus_assets.yaml"
@@ -2827,18 +2828,20 @@ def check_campus_text(text: str) -> dict:
 
 def _write_campus(project, text: str) -> None:
     """Keep a validated campus file; one that changes the campus's nominal
-    frequency drops the island study, which read the old f0."""
-    from services.solver.island import IslandRefusal, campus_f_hz
+    frequency, or which steady limits it holds differently from the island
+    settings, drops the island study, which read the old ones."""
+    from services.solver.island import IslandRefusal, campus_f_hz, two_values_in
 
-    def f_hz():
+    def read():
+        folder = project_registry.project_dir(project)
         try:
-            return campus_f_hz(project_registry.project_dir(project))
+            return campus_f_hz(folder), two_values_in(folder)
         except IslandRefusal:
             return None                       # unreadable: counts as changed
 
-    before = f_hz()
+    before = read()
     (campus_dir(project) / CAMPUS_FILE).write_text(text)
-    after = f_hz()
+    after = read()
     if after is None or after != before:
         _, study_path = _island_paths(project)
         study_path.unlink(missing_ok=True)
@@ -3480,7 +3483,7 @@ def run_island_study(project, scenarios=None) -> dict:
     from services.atomic_io import atomic_write_text
     from services.solver import battery_wear, line_losses
     from services.solver.island import (
-        IslandMultiPeriodRefusal, IslandRefusal, _default_solve, campus_f_hz, island_study,
+        IslandMultiPeriodRefusal, IslandRefusal, _default_solve, island_study, with_campus,
     )
     from services.solver.periodized_costs import make_rates_real, rates_in_force
 
@@ -3495,7 +3498,7 @@ def run_island_study(project, scenarios=None) -> dict:
         raise HTTPException(status_code=422, detail="the project has no island_config.json; "
                                                     "save the island requirements first")
     try:
-        island["f_hz"] = campus_f_hz(project_registry.project_dir(project))
+        island = with_campus(island, project_registry.project_dir(project))
     except IslandRefusal as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     with _netcdf_lock():
@@ -3966,6 +3969,16 @@ def _publish_run(work: Path, published: Path, settings: dict) -> None:
     _remove_tree(backup)
 
 
+def _record_plan_rule(run_dir: Path) -> None:
+    """The rule by which the plan the run read keeps the frequency, in the frequency check's summary. The run is refused
+    on a plan that is out of date, so it is the rule of today. Read by ``campus_island_verdict.older_plan``."""
+    from services import atomic_io
+    from services.solver.island import SETTLED_RULE
+
+    path = run_dir / cs.FREQ_SUMMARY_JSON
+    atomic_io.atomic_write_text(path, json.dumps({**json.loads(path.read_text()), PLAN_RULE_KEY: SETTLED_RULE}))
+
+
 def _record_solve_check(run_dir: Path, nc: Path, solve) -> None:
     from services import saved_solve
     from services.provenance_graph.runs import SavedRun
@@ -4044,6 +4057,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                 frequency = not switches and _run_island_hours(work, should_stop, hour_progress, differences)
                 stage("cuts")
                 if frequency:
+                    _record_plan_rule(work)
                     _run_cuts(work, should_stop, hour_progress)
                 stage("size")
                 with _aborted_on_stop("size"):
