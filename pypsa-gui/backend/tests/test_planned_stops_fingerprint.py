@@ -199,3 +199,4 @@ def test_a_loop_may_not_apply_after_a_stop_of_its_units_changed(
     assert private_study.final_apply_allowed(ctx, "study", record, revision)
     _save(tmp_path, ("mill", 100, 341))
     assert not private_study.final_apply_allowed(ctx, "study", record, revision)
+    ctx.solver_state.pop("study")
