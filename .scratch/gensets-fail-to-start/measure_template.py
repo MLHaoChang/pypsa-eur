@@ -126,7 +126,10 @@ def test_measure(client, tmp_path, monkeypatch, tmp_projects_dir, capsys):
     from tests.test_dc_load_profile import T as _t
     if tid == "eh_site":
         from project_templates.eh_site import _T as _t
-    from services.adequacy import start_failures as sf
+    try:
+        from services.adequacy import start_failures as sf
+    except ImportError:  # a branch without the failed starts
+        sf = None
     if "p" in own:
         monkeypatch.setattr(sf, "START_FAILURE", own["p"])
         monkeypatch.setattr(sf, "START_FAILURE_HIGH", own["high"])
