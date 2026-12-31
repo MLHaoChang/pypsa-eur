@@ -52,41 +52,50 @@ export function expectAllButtonsNamed(container: HTMLElement): void {
   )
 }
 
-/** Like unnamedButtons, but a value or a dash alone cannot identify a field. */
-export function unnamedFields(container: HTMLElement): HTMLElement[] {
+function inspectFields(container: HTMLElement) {
   const fields = [...container.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
     'input:not([type="hidden"]), select, textarea',
-  )]
+  )].filter(field => !isInaccessible(field))
   const roles = new Set<string>()
-  const roleless = new Set<HTMLElement>(fields.filter(field => !isInaccessible(field)))
-  for (const [role, elements] of Object.entries(getRoles(container))) {
-    for (const element of elements) {
-      if (roleless.delete(element)) roles.add(role)
-    }
+  const roleless: HTMLElement[] = []
+  for (const field of fields) {
+    // Query just the control, not every node on a potentially large page.
+    const role = Object.entries(getRoles(field)).find(([, nodes]) => nodes.includes(field))?.[0]
+    if (role) roles.add(role)
+    else if (!field.hasAttribute('role')) roleless.push(field)
   }
   // Password, file and datetime-local inputs have no implicit ARIA role.
   // Give just these a temporary role for the name query, preserving the
   // actual label relationships and visibility of the rendered controls.
-  const unnamed = new Set<Element>()
+  const names = new Map<Element, string>()
   try {
     for (const field of roleless) field.setAttribute('role', 'textbox')
-    if (roleless.size) roles.add('textbox')
+    if (roleless.length) roles.add('textbox')
     for (const role of roles) {
-      const matches = within(container).queryAllByRole(role, {
-        name: (name, el) => /^[-–—−]*$/.test(name.trim()) ||
-          ('value' in el && name.trim() === String(el.value).trim()),
+      within(container).queryAllByRole(role, {
+        name: (name, el) => {
+          names.set(el, name.trim())
+          return true
+        },
       })
-      for (const el of matches) unnamed.add(el)
     }
   } finally {
     for (const field of roleless) field.removeAttribute('role')
   }
-  return fields.filter(field => unnamed.has(field))
+  const labels = fields.map(field => names.get(field) ?? '')
+  const unnamed = fields.filter((field, i) => /^[-–—−]*$/.test(labels[i]) || labels[i] === field.value.trim())
+  return { labels, unnamed }
 }
 
-export function expectAllFieldsNamed(container: HTMLElement): void {
-  const unnamed = unnamedFields(container)
-  if (!unnamed.length) return
+/** A value or a dash alone cannot identify a field. */
+export function unnamedFields(container: HTMLElement): HTMLElement[] {
+  return inspectFields(container).unnamed
+}
+
+/** Assert every exposed field has a name and return the names for uniqueness checks. */
+export function expectAllFieldsNamed(container: HTMLElement): string[] {
+  const { labels, unnamed } = inspectFields(container)
+  if (!unnamed.length) return labels
   const listed = unnamed.map(el => {
     const attrs = ['type', 'data-testid', 'class'].filter(key => el.hasAttribute(key))
       .map(key => ' ' + key + '="' + el.getAttribute(key)?.slice(0, 60) + '"').join('')

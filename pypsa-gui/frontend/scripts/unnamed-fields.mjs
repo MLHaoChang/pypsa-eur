@@ -16,7 +16,7 @@ function attr(node, key) {
   const value = node.attributes.properties.find(p => ts.isJsxAttribute(p) && p.name.text === key)?.initializer
   if (!value) return ''
   if (ts.isStringLiteral(value)) return value.text.trim()
-  if (!value.expression) return ''
+  if (!value.expression || ['null', 'undefined', 'false'].includes(value.expression.getText())) return ''
   return ts.isStringLiteral(value.expression) ? value.expression.text.trim() : value.expression.getText()
 }
 

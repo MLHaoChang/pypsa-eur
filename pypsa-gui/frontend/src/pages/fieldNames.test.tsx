@@ -45,10 +45,7 @@ function show(page: ReactElement) {
 }
 
 function checkFields() {
-  expectAllFieldsNamed(document.body)
-  const names = [...document.querySelectorAll('input, select, textarea')].map(el =>
-    el.getAttribute('aria-label') ?? document.getElementById(el.getAttribute('aria-labelledby') ?? '')?.textContent,
-  )
+  const names = expectAllFieldsNamed(document.body)
   expect(new Set(names).size).toBe(names.length)
 }
 

@@ -45,8 +45,7 @@ it.each([{ periods: [2030] }, { periods: [2030, 2040] }])(
     </>)
     await userEvent.click(screen.getByText('Advanced'))
     expect(await screen.findAllByTitle(/CAPEX budget for this period/)).toHaveLength(periods.length)
-    expectAllFieldsNamed(container)
-    const names = [...container.querySelectorAll('td [aria-label]')].map(field => field.getAttribute('aria-label'))
+    const names = expectAllFieldsNamed(container)
     expect(new Set(names).size).toBe(names.length)
     for (const year of periods) {
       for (const head of ['Years', 'Objective weight', 'Budget M€', ...(multi ? ['Start', 'End', 'Freq'] : [])]) {
