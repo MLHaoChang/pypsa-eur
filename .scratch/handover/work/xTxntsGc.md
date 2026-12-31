@@ -36,7 +36,7 @@ Owner decisions OUTAGE-DATA-5 and -6, with GK A2's terms:
 In the same PR, small texts:
 
 - UX: in `site_shortfall._undecided_text` "whatever the search builds", and offer "or allow more hours in the goal".
-- `study_record` / `ram_stage`: "there is no firm floor to hand to planning" should say that the bad case counts and that own data helps. It shows on the shipped microgrid.
+- **First item (GK A2):** the study chain's sentence "there is no firm floor to hand to planning" (`study_record`, `ram_stage`). Say that the bad case is meant, name both hours of the feeder (5.83 and 1.95 against 3), advise the feeder's own data first and a less strict goal second. Where the good case misses the goal too, today's sentence stays.
 - `eh_review.py` and `eh_study.py` still have two old wordings ("MC certification failed").
 
 ## Later
