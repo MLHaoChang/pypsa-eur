@@ -1,6 +1,6 @@
 # First packages for Codex
 
-Written by `tools/register.py` on 31 December 2026, 16:44 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
+Written by `tools/register.py` on 31 December 2026, 17:37 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
 
 **The first two packages are CX-001-r1 (task 105 part 1) and CX-002-r1 (task 106 part 1).** Both are reserved and start with Codex's ACK. The candidates below come later and only by an OFFER; being on this list is no permission. W1, W7 and W8 stay with Claude.
 
@@ -207,7 +207,6 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **41** Site area in the search and in the verdict: 40, 81
 - **44** Settings, help, sign-in and desktop app: 14
 - **48** Guided steps 7 and 8: what may be built, prices: 46, 40, 22
-- **50** Guided steps 9 and 10: goal, outages, maintenance: 14, 29
 - **51** Guided steps 11 to 13: technical limits, CO2, money: 50, 39
 - **52** Guided step 14: check and calculate: 50, 81
 - **53** Result page: answer, site and need: 20, 81, 12
@@ -237,7 +236,6 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **98** Load flow after a stage-by-stage plan: 26
 - **99** The integrated design plans in each of the three ways: 30, 97
 - **100** The result says how the years were planned, and no figure is missing: 93
-- **110** Pages: the scenario table, "also as scenario", calculate all: 14, 43, 105, 107, 109
 - **111** The assistant makes, calculates and compares scenarios: 23, 24, 105, 107, 109
 
 ### Need the owner

@@ -42,7 +42,7 @@ In work: 4. Waiting in the queue: 27.
 
 ## CODEX-B (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 29.
+In work: 0. Waiting in the queue: 37.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -75,6 +75,14 @@ In work: 0. Waiting in the queue: 29.
 | CX-083-r1 | A date that cannot exist is shown as recorded, and the layout of the open project can be saved with a slash at the end | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-088-r1 | The props the chart, table and state parts were waiting for | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-087-r1 | The app builds on a Mac again: no two source files whose names differ only in upper and lower case | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-096-r1 | Project pages 2: calculations that run, wait, ended or failed | 43 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-097-r1 | Project pages 3: scenarios as a tree: add, rename, describe, delete with children | 43 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-098-r1 | Project pages 4: the scenario table: rows are what differs, columns the scenarios | 110 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-099-r1 | Project pages 5: all scenarios calculated together: one check, progress and stop per scenario | 107 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-100-r1 | Project pages 6: compare scenarios: one table and one chart, with the difference to the base | 43 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-101-r1 | Guided 7: how reliable must it be? The goal, set once | 50 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-102-r1 | Guided 8a: what can fail: failures a year and repair time per kind, with source and range | 50 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-103-r1 | Guided 8b: when is it serviced, and what fails together | 50 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
@@ -1458,3 +1466,129 @@ In work: 0. Waiting in the queue: 23.
 - **Depends on:** nothing
 - **Tests and mutants:** the file itself 20 times in a row, once alone and once at the end of a long group; the context manager with GC on and with GC off before it, each also with an error inside. Mutants, by hand, not committed: "each place written in full" (`_keys((place, key))` called for every list entry; 8.8 s here with GC paused, so it must be red), "GC not switched on again after a failure".
 - **Reviewers outside Codex:** GK app only. The coordinator calls it. It is a plain test file, not a gate file (checked against `scripts/coord/gate_files.py`).
+
+### CX-096-r1: Project pages 2: calculations that run, wait, ended or failed
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: picture `pictures/91.webp` for the tab row; content in `pages/Main.dc.html`, search `PJ.isCalculations`; order `orders/43-*.md` row `Calculations`
+- **Accepted when:**
+  - One request per action, none on Escape or "Keep running"; a refusal (403, 409, 423) is shown as its sentence and the row is unchanged.
+  - A viewer sees the list and no action; pause and resume of the whole queue are NOT here.
+  - The page asks the queue through the existing hook only (no second timer).
+  - A duration is the same on every row kind: from `started_at` to `finished_at`, or to now for a running job.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/project/calculations/**`, `pypsa-gui/frontend/src/texts/pages/projectCalculations.ts`, `doc/release-notes.d/codex-cx-096-project-calculations.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-096-project-calculations` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** each state once; each action sends its one request; the odd inputs above. Plant: "interrupted shown as stopped by you", "viewer sees Stop", "duration from `enqueued_at`".
+- **Reviewers outside Codex:** GK app, second pass, UX.
+
+### CX-097-r1: Project pages 3: scenarios as a tree: add, rename, describe, delete with children
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: pictures `pictures/91.webp` and `65.webp`; page `pages/Scenarios.dc.html`; order `orders/43-*.md` row `Scenarios`
+- **Accepted when:**
+  - A viewer (`my_access` view) sees the tree and no action.
+  - Delete without children: one request; with children: the question lists every child, then one request with `cascade`; Escape sends none.
+  - `failed` names in the delete answer are shown; nothing is reported as deleted that wasn't.
+  - Keyboard: arrows move, right and left open and close, Enter selects; the tree has the tree roles.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/project/scenarios/tree/**`, `pypsa-gui/frontend/src/texts/pages/projectScenarios.ts`, `doc/release-notes.d/codex-cx-097-project-scenarios-tree.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-097-project-scenarios-tree` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** each rule and odd input once. Plant: "children deleted without naming them", "branch without saving the parent", "viewer sees delete".
+- **Reviewers outside Codex:** Security (deleting), GK app, second pass, UX.
+
+### CX-098-r1: Project pages 4: the scenario table: rows are what differs, columns the scenarios
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: pictures `pictures/91.webp`, `65.webp`, `93.webp`; pages `Scenarios.dc.html`, `ExpertScenarios.dc.html`; task file `issues/110-*.md` (PR 1)
+- **Accepted when:**
+  - Base 250, "-20 %" gives 200; a child of that column with "+10 %" gives 220 (not 225). Checked by hand.
+  - `readOnly`: no cell can be edited and no handler is called.
+  - A refused cell never changes the shown value of any other cell.
+  - Every cell has a name for screen readers: row, column, what was typed, what it stands for.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/project/scenarios/table/**`, `pypsa-gui/frontend/src/texts/pages/projectScenarioTable.ts`, `doc/release-notes.d/codex-cx-098-project-scenarios-table.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-098-project-scenarios-table` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the figures above; each odd input; paste with one bad cell. Plant: "percent taken from the base", "refused text passed to `onCell`", "missing cell shown as 0".
+- **Reviewers outside Codex:** GK app, second pass, UX.
+
+### CX-099-r1: Project pages 5: all scenarios calculated together: one check, progress and stop per scenario
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: pictures `pictures/92.webp` and `66.webp`; pages `ScenariosRunning.dc.html`, `ExpertScenariosRunning.dc.html`; task file `issues/107-*.md`
+- **Accepted when:**
+  - A blocked scenario never disables the start of the others.
+  - The confirmation sends exactly the hashes shown; a group that appears after a re-read isn't sent unseen.
+  - "Stop all" stops running and waiting jobs of THESE scenarios only.
+  - A viewer sees both parts and no button.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/project/scenarios/running/**`, `pypsa-gui/frontend/src/texts/pages/projectScenariosRunning.ts`, `doc/release-notes.d/codex-cx-099-project-scenarios-running.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-099-project-scenarios-running` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** each state; the criteria. Plant: "blocked scenario disables Calculate", "Stop all stops another project's job", "vanished job shown as finished".
+- **Reviewers outside Codex:** GK app, second pass, UX.
+
+### CX-100-r1: Project pages 6: compare scenarios: one table and one chart, with the difference to the base
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: picture `pictures/93.webp`; page `PriceScenarios.dc.html`; order `orders/43-*.md` row `Compare`; task file `issues/109-*.md`
+- **Accepted when:**
+  - Base 1,250.0 and scenario 1,100.0 with `diffAbs` -150, `diffPct` -12: shown as "-150.0" and "-12.0 %". Checked by hand.
+  - An out-of-date column never shows a difference, also when the figures came in.
+  - "Only what differs" never hides a row in which some scenario has no value.
+  - The bars and the table show the same numbers for the chosen row.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/project/compare/**`, `pypsa-gui/frontend/src/texts/pages/projectCompare.ts`, `doc/release-notes.d/codex-cx-100-project-compare.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-100-project-compare` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the criteria; each odd input. Plant: "difference computed in the page", "missing value drawn as 0", "out-of-date column shows the difference".
+- **Reviewers outside Codex:** GK app, second pass, UX, Finance (money rows).
+
+### CX-101-r1: Guided 7: how reliable must it be? The goal, set once
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: pictures `pictures/21.webp` and `41.webp`; pages `DcReliability.dc.html`, `G08Reliability.dc.html`; order `orders/50-*.md` (step "Reliability", slice 1)
+- **Accepted when:**
+  - An assumed value stays marked until typed over or confirmed; confirming sends `confirmed: true` for that row only.
+  - Save is possible only with `patch` set and no `problem`; one request; a refusal leaves the fields as typed.
+  - `readOnly`: values shown, no field can be changed, no request but the read.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/guided/reliability/**`, `pypsa-gui/frontend/src/texts/pages/guidedReliability.ts`, `pypsa-gui/frontend/src/texts/fields/reliability.ts`, `doc/release-notes.d/codex-cx-101-guided-reliability.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-101-guided-reliability` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the criteria; each odd input. Plant: "older check answer overwrites a newer one", "empty value sent as 0", "assumed mark gone after a re-read".
+- **Reviewers outside Codex:** GK A2 (the words and what is sent), GK app, second pass, UX.
+
+### CX-102-r1: Guided 8a: what can fail: failures a year and repair time per kind, with source and range
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: pictures `pictures/22.webp` and `42.webp`; pages `DcOutages.dc.html`, `G09Outages.dc.html`; order `orders/50-*.md` (step "Outages and maintenance", slice 3)
+- **Accepted when:**
+  - The count of assumed kinds equals the rows whose source is `assumed`.
+  - Only an edited field is passed to `onChange`.
+  - `readOnly`: no field, no request but the read.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/guided/outages/kinds/**`, `pypsa-gui/frontend/src/texts/pages/guidedOutages.ts`, `pypsa-gui/frontend/src/texts/fields/outages.ts`, `doc/release-notes.d/codex-cx-102-guided-outages.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-102-guided-outages` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the formula with the example; each odd input. Plant: "share from 8,784 hours", "null shown as 0", "outside the range refused".
+- **Reviewers outside Codex:** GK A2 (formula and words), GK app, second pass, UX.
+
+### CX-103-r1: Guided 8b: when is it serviced, and what fails together
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: pictures `pictures/22.webp` and `42.webp` (the closed rows); pages `DcOutages.dc.html`, `G09Outages.dc.html`; order `orders/50-*.md` (slice 4)
+- **Accepted when:**
+  - Hour 0 is the first calculated hour: 24 to 48 reads "day 2, 00:00 to day 3, 00:00 (24 hours)". Checked by hand.
+  - One request per save; none on Escape; a refusal leaves the rows as typed.
+  - `readOnly`: lists shown, no control.
+  - A change here calls the caller's `onChanged()` once (we mark the result out of date).
+- **Allowed files:** `pypsa-gui/frontend/src/pages/guided/outages/planned/**`, `pypsa-gui/frontend/src/texts/pages/guidedOutagesPlanned.ts`, `doc/release-notes.d/codex-cx-103-guided-maintenance.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-103-guided-maintenance` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the rules; each odd input. Plant: "window saved with the old version after a 409", "beta stored as percent", "overlap accepted".
+- **Reviewers outside Codex:** GK A2 (what is sent), GK app, second pass, UX.

@@ -532,14 +532,14 @@
    "last_update": "2026-12-31T08:20Z"
   },
   "110": {
-   "status": "BLOCKED",
+   "status": "RESERVED_CODEX",
    "remaining": "everything; also after 14, 43, 105, 107, 109",
    "owner": "the owner's yes to the new pages",
-   "codex": "WAIT",
-   "why": "design approved; waits for the shared parts (task 13) and its engine part",
+   "codex": "RESERVED",
+   "why": "CX-098-r1 (Project pages 4: the scenario table: rows are what differs, columns the scenarios) reserved for CODEX-B",
    "if_handed_on": "after the yes and its blockers",
-   "platform": "none",
-   "last_update": "2026-12-31T08:20Z"
+   "platform": "codex",
+   "last_update": "2026-12-31T17:37Z"
   },
   "93": {
    "status": "IN_DEVELOPMENT",
@@ -562,9 +562,9 @@
   "107": {
    "status": "RESERVED_CODEX",
    "platform": "codex",
-   "why": "CX-012-r1 (What \"calculate all\" starts, skips and shows once) reserved for CODEX-A",
+   "why": "CX-099-r1 (Project pages 5: all scenarios calculated together: one check, progress and stop per scenario) reserved for CODEX-B",
    "remaining": "the rest of the task stays with Claude and waits for what the issue names",
-   "last_update": "2026-12-31T08:57Z",
+   "last_update": "2026-12-31T17:37Z",
    "codex": "RESERVED",
    "if_handed_on": "-"
   },
@@ -752,8 +752,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-062-r1 (Project pages 1: the tab row, versions, people) reserved for CODEX-B",
-   "last_update": "2026-12-31T10:24Z",
+   "why": "CX-100-r1 (Project pages 6: compare scenarios: one table and one chart, with the difference to the base) reserved for CODEX-B",
+   "last_update": "2026-12-31T17:37Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -772,6 +772,15 @@
    "codex": "RESERVED",
    "why": "CX-095-r1 (The time limit on the search for invalid characters measures the search, not the garbage collector) reserved for CODEX-A",
    "last_update": "2026-12-31T16:43Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
+  },
+  "50": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-103-r1 (Guided 8b: when is it serviced, and what fails together) reserved for CODEX-B",
+   "last_update": "2026-12-31T17:37Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   }
@@ -4435,6 +4444,262 @@
    "validation": "the file itself 20 times in a row, once alone and once at the end of a long group; the context manager with GC on and with GC off before it, each also with an error inside. Mutants, by hand, not committed: \"each place written in full\" (`_keys((place, key))` called for every list entry; 8.8 s here with GC paused, so it must be red), \"GC not switched on again after a failure\".",
    "reviewers": "GK app only. The coordinator calls it. It is a plain test file, not a gate file (checked against `scripts/coord/gate_files.py`).",
    "offer": "posted"
+  },
+  {
+   "id": "CX-096-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 43,
+   "part": "slice 3: the tab Calculations",
+   "title": "Project pages 2: calculations that run, wait, ended or failed",
+   "branch": "codex/cx-096-project-calculations",
+   "files": [
+    "pypsa-gui/frontend/src/pages/project/calculations/**",
+    "pypsa-gui/frontend/src/texts/pages/projectCalculations.ts",
+    "doc/release-notes.d/codex-cx-096-project-calculations.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T17:37Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: picture `pictures/91.webp` for the tab row; content in `pages/Main.dc.html`, search `PJ.isCalculations`; order `orders/43-*.md` row `Calculations`",
+   "acceptance": [
+    "One request per action, none on Escape or \"Keep running\"; a refusal (403, 409, 423) is shown as its sentence and the row is unchanged.",
+    "A viewer sees the list and no action; pause and resume of the whole queue are NOT here.",
+    "The page asks the queue through the existing hook only (no second timer).",
+    "A duration is the same on every row kind: from `started_at` to `finished_at`, or to now for a running job."
+   ],
+   "not_allowed": "everything else",
+   "validation": "each state once; each action sends its one request; the odd inputs above. Plant: \"interrupted shown as stopped by you\", \"viewer sees Stop\", \"duration from `enqueued_at`\".",
+   "reviewers": "GK app, second pass, UX."
+  },
+  {
+   "id": "CX-097-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 43,
+   "part": "slice 4, first part: the tree of scenarios",
+   "title": "Project pages 3: scenarios as a tree: add, rename, describe, delete with children",
+   "branch": "codex/cx-097-project-scenarios-tree",
+   "files": [
+    "pypsa-gui/frontend/src/pages/project/scenarios/tree/**",
+    "pypsa-gui/frontend/src/texts/pages/projectScenarios.ts",
+    "doc/release-notes.d/codex-cx-097-project-scenarios-tree.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T17:37Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: pictures `pictures/91.webp` and `65.webp`; page `pages/Scenarios.dc.html`; order `orders/43-*.md` row `Scenarios`",
+   "acceptance": [
+    "A viewer (`my_access` view) sees the tree and no action.",
+    "Delete without children: one request; with children: the question lists every child, then one request with `cascade`; Escape sends none.",
+    "`failed` names in the delete answer are shown; nothing is reported as deleted that wasn't.",
+    "Keyboard: arrows move, right and left open and close, Enter selects; the tree has the tree roles."
+   ],
+   "not_allowed": "everything else",
+   "validation": "each rule and odd input once. Plant: \"children deleted without naming them\", \"branch without saving the parent\", \"viewer sees delete\".",
+   "reviewers": "Security (deleting), GK app, second pass, UX."
+  },
+  {
+   "id": "CX-098-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 110,
+   "part": "PR 1: the table of what differs",
+   "title": "Project pages 4: the scenario table: rows are what differs, columns the scenarios",
+   "branch": "codex/cx-098-project-scenarios-table",
+   "files": [
+    "pypsa-gui/frontend/src/pages/project/scenarios/table/**",
+    "pypsa-gui/frontend/src/texts/pages/projectScenarioTable.ts",
+    "doc/release-notes.d/codex-cx-098-project-scenarios-table.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T17:37Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: pictures `pictures/91.webp`, `65.webp`, `93.webp`; pages `Scenarios.dc.html`, `ExpertScenarios.dc.html`; task file `issues/110-*.md` (PR 1)",
+   "acceptance": [
+    "Base 250, \"-20 %\" gives 200; a child of that column with \"+10 %\" gives 220 (not 225). Checked by hand.",
+    "`readOnly`: no cell can be edited and no handler is called.",
+    "A refused cell never changes the shown value of any other cell.",
+    "Every cell has a name for screen readers: row, column, what was typed, what it stands for."
+   ],
+   "not_allowed": "everything else",
+   "validation": "the figures above; each odd input; paste with one bad cell. Plant: \"percent taken from the base\", \"refused text passed to `onCell`\", \"missing cell shown as 0\".",
+   "reviewers": "GK app, second pass, UX."
+  },
+  {
+   "id": "CX-099-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 107,
+   "part": "the page part of \"calculate all\"",
+   "title": "Project pages 5: all scenarios calculated together: one check, progress and stop per scenario",
+   "branch": "codex/cx-099-project-scenarios-running",
+   "files": [
+    "pypsa-gui/frontend/src/pages/project/scenarios/running/**",
+    "pypsa-gui/frontend/src/texts/pages/projectScenariosRunning.ts",
+    "doc/release-notes.d/codex-cx-099-project-scenarios-running.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T17:37Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: pictures `pictures/92.webp` and `66.webp`; pages `ScenariosRunning.dc.html`, `ExpertScenariosRunning.dc.html`; task file `issues/107-*.md`",
+   "acceptance": [
+    "A blocked scenario never disables the start of the others.",
+    "The confirmation sends exactly the hashes shown; a group that appears after a re-read isn't sent unseen.",
+    "\"Stop all\" stops running and waiting jobs of THESE scenarios only.",
+    "A viewer sees both parts and no button."
+   ],
+   "not_allowed": "everything else",
+   "validation": "each state; the criteria. Plant: \"blocked scenario disables Calculate\", \"Stop all stops another project's job\", \"vanished job shown as finished\".",
+   "reviewers": "GK app, second pass, UX."
+  },
+  {
+   "id": "CX-100-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 43,
+   "part": "slice 5: Compare, on the table of task 109",
+   "title": "Project pages 6: compare scenarios: one table and one chart, with the difference to the base",
+   "branch": "codex/cx-100-project-compare",
+   "files": [
+    "pypsa-gui/frontend/src/pages/project/compare/**",
+    "pypsa-gui/frontend/src/texts/pages/projectCompare.ts",
+    "doc/release-notes.d/codex-cx-100-project-compare.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T17:37Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: picture `pictures/93.webp`; page `PriceScenarios.dc.html`; order `orders/43-*.md` row `Compare`; task file `issues/109-*.md`",
+   "acceptance": [
+    "Base 1,250.0 and scenario 1,100.0 with `diffAbs` -150, `diffPct` -12: shown as \"-150.0\" and \"-12.0 %\". Checked by hand.",
+    "An out-of-date column never shows a difference, also when the figures came in.",
+    "\"Only what differs\" never hides a row in which some scenario has no value.",
+    "The bars and the table show the same numbers for the chosen row."
+   ],
+   "not_allowed": "everything else",
+   "validation": "the criteria; each odd input. Plant: \"difference computed in the page\", \"missing value drawn as 0\", \"out-of-date column shows the difference\".",
+   "reviewers": "GK app, second pass, UX, Finance (money rows)."
+  },
+  {
+   "id": "CX-101-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 50,
+   "part": "slice 1: step 7, the goal",
+   "title": "Guided 7: how reliable must it be? The goal, set once",
+   "branch": "codex/cx-101-guided-reliability",
+   "files": [
+    "pypsa-gui/frontend/src/pages/guided/reliability/**",
+    "pypsa-gui/frontend/src/texts/pages/guidedReliability.ts",
+    "pypsa-gui/frontend/src/texts/fields/reliability.ts",
+    "doc/release-notes.d/codex-cx-101-guided-reliability.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T17:37Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: pictures `pictures/21.webp` and `41.webp`; pages `DcReliability.dc.html`, `G08Reliability.dc.html`; order `orders/50-*.md` (step \"Reliability\", slice 1)",
+   "acceptance": [
+    "An assumed value stays marked until typed over or confirmed; confirming sends `confirmed: true` for that row only.",
+    "Save is possible only with `patch` set and no `problem`; one request; a refusal leaves the fields as typed.",
+    "`readOnly`: values shown, no field can be changed, no request but the read."
+   ],
+   "not_allowed": "everything else",
+   "validation": "the criteria; each odd input. Plant: \"older check answer overwrites a newer one\", \"empty value sent as 0\", \"assumed mark gone after a re-read\".",
+   "reviewers": "GK A2 (the words and what is sent), GK app, second pass, UX."
+  },
+  {
+   "id": "CX-102-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 50,
+   "part": "slice 3: step 8, failures and repair per kind of equipment",
+   "title": "Guided 8a: what can fail: failures a year and repair time per kind, with source and range",
+   "branch": "codex/cx-102-guided-outages",
+   "files": [
+    "pypsa-gui/frontend/src/pages/guided/outages/kinds/**",
+    "pypsa-gui/frontend/src/texts/pages/guidedOutages.ts",
+    "pypsa-gui/frontend/src/texts/fields/outages.ts",
+    "doc/release-notes.d/codex-cx-102-guided-outages.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T17:37Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: pictures `pictures/22.webp` and `42.webp`; pages `DcOutages.dc.html`, `G09Outages.dc.html`; order `orders/50-*.md` (step \"Outages and maintenance\", slice 3)",
+   "acceptance": [
+    "The count of assumed kinds equals the rows whose source is `assumed`.",
+    "Only an edited field is passed to `onChange`.",
+    "`readOnly`: no field, no request but the read."
+   ],
+   "not_allowed": "everything else",
+   "validation": "the formula with the example; each odd input. Plant: \"share from 8,784 hours\", \"null shown as 0\", \"outside the range refused\".",
+   "reviewers": "GK A2 (formula and words), GK app, second pass, UX."
+  },
+  {
+   "id": "CX-103-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 50,
+   "part": "slice 4, first part: maintenance windows and common causes",
+   "title": "Guided 8b: when is it serviced, and what fails together",
+   "branch": "codex/cx-103-guided-maintenance",
+   "files": [
+    "pypsa-gui/frontend/src/pages/guided/outages/planned/**",
+    "pypsa-gui/frontend/src/texts/pages/guidedOutagesPlanned.ts",
+    "doc/release-notes.d/codex-cx-103-guided-maintenance.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T17:37Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`) and `.scratch/integrated-tool-2026-12-31/`: pictures `pictures/22.webp` and `42.webp` (the closed rows); pages `DcOutages.dc.html`, `G09Outages.dc.html`; order `orders/50-*.md` (slice 4)",
+   "acceptance": [
+    "Hour 0 is the first calculated hour: 24 to 48 reads \"day 2, 00:00 to day 3, 00:00 (24 hours)\". Checked by hand.",
+    "One request per save; none on Escape; a refusal leaves the rows as typed.",
+    "`readOnly`: lists shown, no control.",
+    "A change here calls the caller's `onChanged()` once (we mark the result out of date)."
+   ],
+   "not_allowed": "everything else",
+   "validation": "the rules; each odd input. Plant: \"window saved with the old version after a 409\", \"beta stored as percent\", \"overlap accepted\".",
+   "reviewers": "GK A2 (what is sent), GK app, second pass, UX."
   }
  ]
 }
