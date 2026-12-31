@@ -789,41 +789,71 @@ def test_the_dtc_stress_row_carries_its_own_re_solves_lost_production(reset_back
     assert lost["lost_eur"] == pytest.approx(lost["lost_t"] * 800.0, rel=1e-6)
 
 
-@pytest.mark.parametrize("mttr", [1e6, 1e8, 1e-6])
-def test_a_repair_time_without_measure_is_counted_in_full_and_says_so(mttr):
-    """A unit that makes more than its Loads take never empties the tank for good, so every length had to be looked at:
-    40 mean repair times of them, and 192 pieces of a step for a short one. Nothing is built beyond `_Lag.MOST`."""
-    import time
-
-    from services.adequacy.process_loss import LENGTH_LIMIT, _Lag
-
-    w = np.ones(24)
-    lag = _Lag([np.full(24, 5.0)], [2], np.full(24, 60.0), w, demand=np.full(24, 3.0))
-    began = time.monotonic()
-    undelivered, gross = lag.mean(0, mttr)
-    fixed = lag.of(0, mttr) if mttr > 1 else None
-    assert time.monotonic() - began < 5.0
-    assert lag.limited and math.isfinite(undelivered) and math.isfinite(gross)
-    # Never below what is lost: the output of the outage and its restart, and the demand in that time.
-    assert gross >= 5.0 * mttr and undelivered == pytest.approx(min(gross, gross * 3.0 / 5.0))
-    if fixed:
-        assert fixed[1] >= 5.0 * mttr and fixed[0] <= fixed[1]
-    assert LENGTH_LIMIT == "outage_length_counted_in_full"
-
-
-def test_the_limit_on_lengths_is_far_from_a_usual_repair_time():
-    """An hourly year with a repair of an hour, and a day with a repair of a month, are followed length by length."""
+def _surplus(steps, **kw):
+    """A unit of 5 an hour with a restart of 2 steps, a tank at 60 and Loads that take 3: more is made than taken."""
     from services.adequacy.process_loss import _Lag
 
-    for steps, mttr in ((24, 720.0), (24, 6.0), (168, 48.0)):
-        w = np.ones(steps)
-        lag = _Lag([np.full(steps, 5.0)], [2], np.full(steps, 60.0), w, demand=np.full(steps, 3.0))
-        lag.mean(0, mttr), lag.of(0, mttr)
-        assert not lag.limited
-    assert math.ceil(_Lag.PIECES * 1.0 / 1.0) * 8760 * 2 <= _Lag.MOST * 2
+    w = np.ones(steps)
+    lag = _Lag([np.full(steps, 5.0)], [2], np.full(steps, 60.0), w, demand=np.full(steps, 3.0))
+    for name, value in kw.items():
+        setattr(lag, name, value)
+    return lag
 
 
-def test_the_figure_at_the_limit_is_never_below_the_one_followed_length_by_length(monkeypatch):
+@pytest.mark.parametrize("mttr", [1e6, 1e8, 1e-6])
+def test_a_repair_time_without_measure_builds_nothing_and_says_so(mttr):
+    """A unit that makes more than its Loads take never empties the tank for good, so every length had to be looked
+    at: 40 mean repair times of them, and 192 pieces of a step for a short one. Beyond `_Lag.MOST` nothing is built."""
+    import time
+
+    from services.adequacy.process_loss import REPAIR_TOO_LONG, REPAIR_TOO_SHORT
+
+    lag = _surplus(24)
+    began = time.monotonic()
+    undelivered, gross = lag.mean(0, mttr)
+    assert time.monotonic() - began < 5.0
+    assert lag.limited == (REPAIR_TOO_LONG if mttr > 1 else REPAIR_TOO_SHORT)
+    # The outage's own hours, the restart of 2 steps and one step more, at the largest output; the demand caps it.
+    assert gross == pytest.approx(5.0 * (mttr + 3.0)) and undelivered == pytest.approx(3.0 * (mttr + 3.0))
+    fixed = _surplus(24)
+    got = fixed.of(0, mttr)
+    if mttr == 1e8:  # 4 million days rolled out: not built either
+        assert got == pytest.approx((3.0 * (mttr + 3.0), 5.0 * (mttr + 3.0))) and fixed.limited == REPAIR_TOO_LONG
+    else:  # one outage of a fixed length is followed as far as a million steps
+        assert fixed.limited is None and got[1] == pytest.approx(5.0 * (mttr + 2.0), rel=1e-6)
+
+
+@pytest.mark.parametrize("mttr", [1e-310, 1e-30, 1e30, 1e307])
+def test_a_repair_time_at_the_end_of_the_numbers_raises_nothing(mttr):
+    lag = _surplus(24)
+    assert lag.mean(0, mttr)[1] >= 0.0 and lag.of(0, mttr)[1] >= 0.0
+    assert lag.limited
+
+
+@pytest.mark.parametrize("mttr, lost", [(1.0, 10.0), (2.0, 20.0), (2.5, 25.0), (4.0, 40.0)])
+def test_an_hourly_year_with_a_short_repair_is_followed_length_by_length(mttr, lost):
+    """10 an hour through 8,760 hourly steps, no tank: an outage of `mttr` hours on average loses 10 x mttr. The
+    lengths looked at are 40 mean repair times in 192 pieces of a step each, 7,680 points, whatever the year's length."""
+    from services.adequacy.process_loss import _Lag
+
+    lag = _Lag([np.full(8760, 10.0)], [0], np.zeros(8760), np.ones(8760))
+    assert lag.mean(0, mttr) == pytest.approx((lost, lost), rel=1e-4)
+    assert lag.of(0, mttr) == pytest.approx((lost, lost))
+    assert lag.limited is None
+
+
+@pytest.mark.parametrize("steps", [24, 168, 8760])
+@pytest.mark.parametrize("mttr", [0.1, 1.0, 2.5, 24.0, 720.0, 8760.0])
+def test_every_usual_repair_time_is_followed_on_a_day_a_week_and_a_year(steps, mttr):
+    lag = _surplus(steps)
+    undelivered, gross = lag.mean(0, mttr)
+    assert lag.limited is None and 0.0 <= undelivered <= gross
+    assert gross == pytest.approx(5.0 * (mttr + 2.0), rel=1e-3)  # the outage and the restart of 2 h
+    lag.of(0, mttr)
+    assert lag.limited is None
+
+
+def test_the_figure_at_the_limit_is_never_below_the_one_followed_length_by_length():
     from services.adequacy.process_loss import _Lag
 
     rng = np.random.default_rng(7)
@@ -835,10 +865,25 @@ def test_the_figure_at_the_limit_is_never_below_the_one_followed_length_by_lengt
         mttr, start = float(rng.uniform(0.5, 60.0)), int(rng.integers(0, steps))
         exact = _Lag(*args, demand=demand)
         followed = exact.mean(start, mttr), exact.of(start, mttr)
-        assert not exact.limited
+        assert exact.limited is None
         capped = _Lag(*args, demand=demand)
-        monkeypatch.setattr(capped, "MOST", 0, raising=False)
+        capped.MOST = 0
         at_limit = capped.mean(start, mttr), capped.of(start, mttr)
         assert capped.limited
         for got, least in zip(at_limit, followed):
             assert got[0] >= least[0] - 1e-9 and got[1] >= least[1] - 1e-9
+        # And it follows the outage's own length: never more than its hours, the restart and a step at the most.
+        most = (mttr + (args[1][0] + 1) * w.max()) * args[0][0].max()
+        assert at_limit[0][1] == pytest.approx(most) and at_limit[1][1] == pytest.approx(most)
+
+
+def test_the_sweep_names_a_repair_time_it_could_not_follow():
+    from services.adequacy.process_loss import REPAIR_TOO_LONG, expected_outage_loss
+
+    n = _supplied(_net())
+    got = expected_outage_loss(n, "imp", 1e9, 0.001)
+    (period,) = got["by_period"].values()
+    assert REPAIR_TOO_LONG in period["flags"]
+    assert all(math.isfinite(p["lost_t_per_year"]) for p in period["products"])
+    usual = expected_outage_loss(n, "imp", 12.0, 0.001)
+    assert not any("repair_time" in f for p in usual["by_period"].values() for f in p["flags"])

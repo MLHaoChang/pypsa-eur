@@ -54,7 +54,8 @@ const FLAG_WORDS: Record<string, string> = {
   several_shortfall_products: 'several products, so the EUR cannot be given one value',
   feedstock_inventory_not_credited: 'feedstock tanks are not credited',
   tank_standing_loss_counted: 'the standing loss of the tank is counted in full, so the real loss can be a little lower',
-  outage_length_counted_in_full: 'the repair time is too long or too short against the modelled period to follow the tank, so every period an outage begins is counted in full and the real loss is lower',
+  repair_time_too_long_counted_in_full: 'the repair time is too long against the modelled period to follow the tank, so the whole outage is counted at the largest output and the real loss is lower. Check the repair time',
+  repair_time_too_short_counted_in_full: 'the repair time is too short against the time step to follow the tank, so a whole step is counted at the largest output and the real loss is lower. Check the repair time',
   tank_level_not_repeating: 'a tank ends the period at another level than it starts from, though the period is taken to repeat, so the figure can be too high or too low',
   mttr_missing: 'no mean time to repair',
   lost_production_capture_stale: 'the network changed since the solve',
@@ -133,6 +134,18 @@ function EurLine({ cell, eurTarget, testId, mode }: {
   )
 }
 
+const REPAIR_FLAGS = ['repair_time_too_long_counted_in_full', 'repair_time_too_short_counted_in_full']
+
+function cellFlags(cell: unknown): string[] {
+  const flags = (cell as { flags?: unknown } | undefined)?.flags
+  return Array.isArray(flags) ? (flags as string[]) : []
+}
+
+/** The line's flags and those of its rows in this period, where the lost-production notes of each outage are. */
+function tileFlags(line: GridRiskLine, period: string): string[] {
+  return [...line.flags, ...line.rows.flatMap(r => cellFlags((r.by_period as Record<string, unknown> | undefined)?.[period]))]
+}
+
 function LineTile({ line, period, eurTarget, mode }: {
   line: GridRiskLine; period: string; eurTarget: GridRiskTarget | null; mode: 'guided' | 'expert'
 }) {
@@ -174,6 +187,12 @@ function LineTile({ line, period, eurTarget, mode }: {
           If every repair took exactly the average time: {fmtTonnesYear(cell.t_per_year_at_mean_length)}.
         </span>
       )}
+      {/* Guided shows no flags, so a repair time that was not followed says so on the tile itself. */}
+      {line.status !== 'missing' && REPAIR_FLAGS.filter(f => tileFlags(line, period).includes(f)).map(f => (
+        <span key={f} data-testid={`${id}-repair-time`} className="text-[11px] text-warn max-w-[24rem]">
+          {FLAG_WORDS[f].charAt(0).toUpperCase() + FLAG_WORDS[f].slice(1)}.
+        </span>
+      ))}
       {after && <span data-testid={`${id}-after-repair`} className="text-[11px] text-muted max-w-[24rem]">{after}. The total holds the lower figure.</span>}
       {isDemo(line) && <span data-testid={`${id}-demo`}><Tag tone="warn">demo</Tag></span>}
       {/* One link per destination: a missing line's "Missing: campus study run ›" already goes there. */}

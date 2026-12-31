@@ -240,6 +240,22 @@ describe('Grid risk to production (G2P-13)', () => {
     expect(shown(75.9)).toBeUndefined()
     expect(shown(null)).toBeUndefined()
   })
+  it.each(['guided', 'expert'] as const)('the N-1 tile says when a repair time was not followed, too long and too short apart (%s)', mode => {
+    const shown = (flag: string | null) => {
+      const rows = [{ key: 'trafo_a', label: 'trafo_a out of service', flags: [],
+        by_period: { _: { ...cell(70, 7000), flags: flag ? [flag] : [] } } }]
+      const { unmount } = render(<GridRiskBody data={data([line('n_1', { rows })])} mode={mode} />)
+      const said = screen.queryAllByTestId('grid-risk-n_1-repair-time').map(e => e.textContent)
+      unmount()
+      return said
+    }
+    expect(shown('repair_time_too_long_counted_in_full')).toEqual(['The repair time is too long against the modelled period '
+      + 'to follow the tank, so the whole outage is counted at the largest output and the real loss is lower. Check the repair time.'])
+    expect(shown('repair_time_too_short_counted_in_full')).toEqual(['The repair time is too short against the time step '
+      + 'to follow the tank, so a whole step is counted at the largest output and the real loss is lower. Check the repair time.'])
+    expect(shown('tank_level_not_repeating')).toEqual([])
+    expect(shown(null)).toEqual([])
+  })
   it('a sub-row says all output lost and the average outage before its flags (E4-16)', () => {
     const n1 = line('n_1', {
       rows: [{ key: 'trafo_a', label: 'trafo_a out of service', flags: [],
