@@ -554,6 +554,8 @@ export interface CampusResults {
   requirement: Requirement
   /** Needs an RMS study; empty for a run from before it was kept. */
   reported_requirements?: ReportedRequirement[]
+  /** Where the campus file and the project have a transformer or cable in different periods, one sentence each. */
+  branch_years?: string[]
   /** The checks again at other load power factors (LOAD-PF-1); null for a run from before they were a stage. */
   load_pf?: LoadPfResults | null
   /** The harmonic impedance scan from the PCC (DC-SURFACE-1); null for a run from before it was a stage. */
@@ -695,7 +697,8 @@ export interface HarmonicResonance {
   margin_h: number
   limit_h: number
   /** gridspine `harmonic_scan.judge`: `flag` when closer than the clearance to an order that counts;
-   *  `not evaluated` in place of `clear` while two links may be one connection (`note` says so). */
+   *  `not evaluated` in place of `clear` while two links may be one connection, or while the study has a branch in a
+   *  period the project has not (`note` says so). */
   verdict: 'clear' | 'flag' | 'not evaluated'
   assumed: boolean
   note: string | null
@@ -1313,6 +1316,8 @@ export interface GfmRecommendation {
   /** Where a pass holds when not every hour could be checked, in words that follow "pass with margin"; '' or absent: every hour. */
   hours_limit?: string
   /** Events that fail and that the search does not cover, as a sentence; absent: none. */
+  /** Why the hours that `hours_limit` leaves out were not checked, as sentences. */
+  hours_why?: string
   left_out?: string
   achievable: boolean | null
   changed: boolean
@@ -1427,6 +1432,8 @@ export interface IslandCuts {
   limit: string
   max_trials: number
   proposed: ProposedCut[]
+  /** Which hours the cuts do not come from, and why; empty when they come from every hour. */
+  hours_note?: string
   applied: AppliedCut[]
   trials: CutTrial[]
   /** Which site the applied cuts were found for; null without cuts. `note` is the server's sentence. */

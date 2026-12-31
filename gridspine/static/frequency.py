@@ -60,6 +60,8 @@ from gridspine.schema.switches import refuse_built
 from gridspine.static import parallel
 from gridspine.static import every_hour
 from gridspine.static.every_hour import alike_hours, judge_hours
+from gridspine.static.branch_years import at_period
+from gridspine.static.switches import standing
 
 #: Which gensets count in E2, E3 and E5 (owner, 2026-12-22: OFFGRID-DIESEL-1,
 #: GRID-DIESEL-RUNNING-1). A stored summary that does not name this rule was
@@ -68,9 +70,9 @@ RUNNING_RULE = "running-gensets-1"
 #: How an event is judged, in the frequency summary only: the steepest rate of
 #: change over any window of the event (E3-01), the event run until it has
 #: settled (E3-04), what each UPS did in it (E3-03, E3-08), and the energy
-#: each battery holds (E3-02), and the start from a dead bus with the hour's
-#: own critical load.
-EVENT_RULE = "settled-event-with-ups-battery-energy-and-dead-bus-5"
+#: each battery holds (E3-02), the start from a dead bus with the hour's
+#: own critical load, and no pass where the island load flow does not hold.
+EVENT_RULE = "settled-event-with-ups-battery-energy-and-dead-bus-6"
 
 
 def rule_changed(summary):
@@ -1814,9 +1816,10 @@ def _limits(campus, unclear=None):
     return ({**limits, TWO_VALUES: marked} if marked else limits), req
 
 
-def _hour_rows(hourly, period, hour):
+def _hour_rows(campus, hourly, period, hour):
+    """The hour's rows for ``campus`` in its period (``switches.standing``)."""
     sel = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
-    return sel[["unit_id", "p_mw", "status"]].reset_index(drop=True)
+    return standing(campus, sel[["unit_id", "p_mw", "status"]].reset_index(drop=True))
 
 
 def built(rows):
@@ -1934,7 +1937,7 @@ LOSSES_COLUMNS = ("period", "hour", "i4_viable", "i4_reason", "dp_ac_mw", "impor
 #: (``energy_mwh``, ``join_s``, ``until_s``). ``ok`` is empty where there is
 #: no e(t−1) to judge.
 BRIDGE_COLUMNS = ("period", "hour", "scenario", "unit", "kind", "e_mwh", "ok", "it_mw", "autonomy_s", "needed_s",
-                  "pickup_complete", "ready_s", "dropped", "energy_mwh", "join_s", "until_s", "rating_mw",
+                  "pickup_complete", "ready_s", "dropped", "energy_mwh", "join_s", "until_s", "rating_mw", "note",
                   "needed_for")
 #: What sets the time a UPS has to last in E4 (``needed_for``).
 NEEDED_STATED, NEEDED_START = "the stated bridge time", "the start of the gensets and the pickup"
@@ -1951,9 +1954,9 @@ KEEP_NOT_JUDGED = ("not judged whether a genset kept running would help: the isl
                    "different values for a requirement")
 KEEP_NO_IDLE = "every unit of every genset already runs in this hour"
 KEEP_NO_GENSET = "there is no genset to keep running"
-PLANNED_COLUMNS = ("period", "hour", "scenario", "import_mw", "feasible", "ramp_s", "shortfall_mw")
+PLANNED_COLUMNS = ("period", "hour", "scenario", "import_mw", "feasible", "ramp_s", "shortfall_mw", "note")
 UPS_COLUMNS = ("period", "hour", "scenario", "event", "ups", "drops", "first_drop_s", "energy_mwh", "e_mwh",
-               "t_online_s", "autonomy_ok", "it_mw", "rating_mw")
+               "t_online_s", "autonomy_ok", "it_mw", "rating_mw", "note")
 
 
 #: The ``binding`` of an E1 row at an hour whose solved PCC tie is open
@@ -1989,6 +1992,20 @@ def failed(ok) -> bool:
 def passed(ok) -> bool:
     """A judged row's ``ok`` read as a pass: True only for a real True."""
     return str(ok).strip().lower() in ("true", "1", "1.0")
+
+
+def hold_back(table, periods, why, column="ok"):
+    """``table`` with every pass of ``column`` in ``periods`` left open (None), and ``why`` in its ``binding`` when it
+    has one: the network of these periods is not known (``branch_years.no_year``). A failure stays."""
+    hit = table["period"].isin(periods) & table[column].map(passed)
+    if not hit.any():
+        return table
+    out = table.astype({column: object})
+    out.loc[hit, column] = None
+    if "binding" in out:
+        out = out.astype({"binding": object})
+        out.loc[hit, "binding"] = f"{NOT_JUDGED}: {why}"
+    return out
 
 
 def hour_verdicts(study, plan, scenarios, tie_open):
@@ -2048,8 +2065,10 @@ def hour_verdicts(study, plan, scenarios, tie_open):
     for r in study.planned.to_dict("records"):
         hour = int(r["period"]), int(r["hour"])
         ran.setdefault("planned", set()).add(hour)
-        if not passed(r["feasible"]):
+        if failed(r["feasible"]):
             fails["planned"].add(hour)
+        elif not passed(r["feasible"]):
+            open_.setdefault(hour, "planned islanding has no result")
     for r in study.losses.to_dict("records"):
         hour = int(r["period"]), int(r["hour"])
         if not passed(r["i4_viable"]):
@@ -2077,6 +2096,21 @@ def _unjudged(row, why):
     """``row`` not judged because of ``why`` (a requirement with two values that shapes the event itself);
     as it is when ``why`` is empty."""
     return {**row, "ok": None, "binding": why, "worst": None} if why else row
+
+
+def _without_flow(row, reason, verdict="ok"):
+    """``row`` of an event run on the lossless import, because the island load
+    flow does not hold with the tie closed (``reason``): the losses and the
+    dispatch it starts from are not known, so a pass (``row[verdict]``) is not
+    judged: None, and ``binding``, else ``note``, says why. A failure keeps
+    its limit and its figures, and ``note`` says what they rest on."""
+    why = f"{NOT_VIABLE_CLOSED}: {reason}"
+    if passed(row[verdict]):
+        row[verdict] = None
+        row["binding" if "binding" in row else "note"] = f"{NOT_CHECKED}: {why}"
+    elif failed(row[verdict]):
+        row["note"] = "; ".join(filter(None, [row.get("note"), f"on the import without losses, as {why}"]))
+    return row
 
 
 #: What the name of a running genset's units that stand still ends in (``_at_opening``).
@@ -2156,7 +2190,7 @@ def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenar
     ``tie_open`` (``(period, hour)`` pairs whose solved tie is open) there
     is no islanding: each step is written ``TIE_OPEN_NA`` with ``ok`` None,
     not run. ``unclear``: the requirements with two values (``two_values``)."""
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly
@@ -2179,9 +2213,10 @@ def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenar
             out += [_not_applicable(key, "E1", E1_HOURLY_COLUMNS, direction=direction, dp_mw=dp,
                                     dp_source="I3a lossless") for direction, dp in steps]
             continue
-        rows = _hour_rows(hourly, period, hour)
+        here = at_period(campus, period)
+        rows = _hour_rows(here, hourly, period, hour)
         urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
-        at_hour = _sweep_units(campus, rows, urows)
+        at_hour = _sweep_units(here, rows, urows)
         for direction, dp in steps:
             units = _on_schedule(at_hour, dp)
             ck = (repr(units), round(dp, 9), floor)
@@ -2243,7 +2278,7 @@ def _gfm_bridge(key, units, trace):
 def _hour_units(campus, hourly, iu, period, hour):
     """``(rows, unit_rows, units, soc)`` of one hour as the study runs it:
     the built units, the cold gensets, I3a's e(t−1) and UPS IT load."""
-    rows = _hour_rows(hourly, period, hour)
+    rows = _hour_rows(campus, hourly, period, hour)
     urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
     units, soc = _units_at(campus, rows, urows, cold_gensets(campus, rows, urows))
     return rows, urows, units, soc
@@ -2614,6 +2649,8 @@ def _study_hour(c, hour_key):
     tables."""
     period, hour = hour_key
     campus, hourly, iu, load_step_mw, f0 = c["campus"], c["hourly"], c["iu"], c["load_step_mw"], c["f0"]
+    campus = at_period(campus, int(period))
+    c = {**c, "campus": campus}
     limits, req, eq, kw, e4_cache = c["limits"], c["req"], c["eq"], c["kw"], c["e4_cache"]
     rv = req["values"]
     window, floor = rv["rocof_window_ms"], kw["floor"]
@@ -2622,11 +2659,11 @@ def _study_hour(c, hour_key):
 
     def log_ups(key, event, trace):
         for name, rec in trace.ups.items():
-            ups.append({**key, "event": event, "ups": name, "drops": len(rec.drops),
+            ups.append(on_flow({**key, "event": event, "ups": name, "drops": len(rec.drops),
                         "first_drop_s": rec.drops[0] if rec.drops else math.nan, "energy_mwh": rec.energy_mwh,
                         "e_mwh": rec.e_mwh, "t_online_s": rec.t_online_s,
                         "autonomy_ok": None if event == "E2" and c["step_unclear"] else rec.autonomy_ok,
-                        "it_mw": rec.it_mw, "rating_mw": rec.rating_mw})
+                        "it_mw": rec.it_mw, "rating_mw": rec.rating_mw}, "autonomy_ok"))
 
     key = {"period": int(period), "hour": int(hour)}
     rows, urows, units, _ = _hour_units(campus, hourly, iu, period, hour)
@@ -2645,6 +2682,9 @@ def _study_hour(c, hour_key):
     emt = emt_opening if tie_open else emt_inputs(campus, rows)
     dp_e1 = dp_ac if i4.viable else lossless
 
+    def on_flow(row, *verdict):
+        return row if i4.viable or tie_open else _without_flow(row, i4.reason, *verdict)
+
     for scenario in req["scenarios"]:
         sk = {**key, "scenario": scenario}
         if scenario == "seamless":
@@ -2657,9 +2697,9 @@ def _study_hour(c, hour_key):
                 ev.append(_not_applicable(sk, "E1", EVENT_COLUMNS, dp_mw=dp_e1, dp_source=source))
             else:
                 tr = e1(opening)
-                ev.append(_event_row(sk, "E1", dp_e1, tr, limits, window, eq, f0, emt_opening, dp_source=source))
+                ev.append(on_flow(_event_row(sk, "E1", dp_e1, tr, limits, window, eq, f0, emt_opening, dp_source=source)))
                 log_ups(sk, "E1", tr)
-                bridge += _gfm_bridge(sk, opening, tr)
+                bridge += [on_flow(b) for b in _gfm_bridge(sk, opening, tr)]
             step_mw = load_step_mw
             if step_mw is None:
                 blocks = rv.get("pickup_blocks")
@@ -2730,11 +2770,11 @@ def _study_hour(c, hour_key):
                                "ready_s": res.ready_s, "dropped": ", ".join(res.dropped)})
         elif scenario == "planned":
             res = e6_planned([u for u in opening if u.model != "ups"], dp_e1, **kw)
-            planned.append({**sk, "import_mw": dp_e1, "feasible": res.feasible, "ramp_s": res.ramp_s,
-                            "shortfall_mw": res.shortfall_mw})
+            planned.append(on_flow({**sk, "import_mw": dp_e1, "feasible": res.feasible, "ramp_s": res.ramp_s,
+                                    "shortfall_mw": res.shortfall_mw}, "feasible"))
             if res.trace is not None:
-                ev.append(_event_row(sk, "E6", 0.0, res.trace, limits, window, eq, f0,
-                                     emt_opening if any(u.join_s > res.ramp_s for u in opening) else emt))
+                ev.append(on_flow(_event_row(sk, "E6", 0.0, res.trace, limits, window, eq, f0,
+                                             emt_opening if any(u.join_s > res.ramp_s for u in opening) else emt)))
     return ev, losses, bridge, planned, ups, keep, whole
 
 
@@ -2761,7 +2801,9 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     every hour of the plan), in each of the campus's island ``scenarios``:
 
     * ``seamless``: E1 on I4's ΔP_AC with the UPS transfers and walk-in, its
-      losses against the lossless import reported; then, from I4's island
+      losses against the lossless import reported (on that import where I4's
+      flow does not hold: a failure counts, a pass is not judged, and so for
+      the stored energy after it and for E6); then, from I4's island
       dispatch, E2 (``load_step_mw``, else the largest pickup block, else the
       hour's largest load), E3 (the largest
       running unit, ``largest_trip``, with the whole genset beside it) and E5 (the
@@ -2796,7 +2838,7 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     that breaks no other limit then has ``ok`` None and says so in
     ``binding``; E2, E4 and the UPS bridge, whose steps such a requirement
     sets, are not judged at all."""
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly
@@ -3127,10 +3169,11 @@ def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0, tie_open=frozens
     ``_at_opening`` of them, each at its own ``(dt, t_end)``; None where the island has no dispatch.
     ``tie_open``: the study's own open-tie hours."""
     period, hour, event = int(r["period"]), int(r["hour"]), str(r["event"])
+    campus = at_period(campus, period)
     dp = float(r["dp_mw"])
     if event == "E1" and r.get("dp_source") == "I3a lossless":
         dt, t_end = sweep
-        rows = _hour_rows(hourly, period, hour)
+        rows = _hour_rows(campus, hourly, period, hour)
         urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
         units = _sweep_units(campus, rows, urows)
 
@@ -3198,7 +3241,8 @@ def no_cut_for(trace, failed):
 
 def _event_cuts(c, r):
     """``propose_cuts``' rows for one failing event row ``r``."""
-    campus, hourly, ih, iu, f0, ctx = c["campus"], c["hourly"], c["ih"], c["iu"], c["f0"], c["ctx"]
+    campus = at_period(c["campus"], int(r["period"]))
+    hourly, ih, iu, f0, ctx = c["hourly"], c["ih"], c["iu"], c["f0"], c["ctx"]
     limits, window, eq, study, sweep_run = c["limits"], c["window"], c["eq"], c["study"], c["sweep_run"]
     period, hour, scenario, event = int(r["period"]), int(r["hour"]), str(r["scenario"]), str(r["event"])
     built_ = _event_run(campus, hourly, iu, r, ctx, study, sweep_run, f0, c["tie_open"])
@@ -3293,7 +3337,7 @@ def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_
     another hour's is inverted once. The events run over ``workers`` processes and
     ``should_stop`` is asked between them, as in ``campus_frequency_study``,
     whose ``tie_open`` hours are given again here."""
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly

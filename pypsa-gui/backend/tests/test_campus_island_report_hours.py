@@ -335,6 +335,20 @@ def test_a_tie_open_row_reads_not_applicable_in_the_event_table(saved):
     assert rows["tie_open_hours"] == "p0 h1"
 
 
+def test_a_row_without_a_known_network_reads_not_judged_with_its_reason(saved):
+    cols, why = F.EVENT_COLUMNS, "not judged: the campus file gives no build year for “NEW”, which the project has in some periods only"
+    row = dict(period=0, scenario="seamless", event="E1")
+    _freq(_run_dir(saved), event_rows=[
+        _row(cols, hour=1, ok=None, binding=why, **row), _row(cols, hour=2, ok=None, binding=why, **row),
+        _row(cols, hour=3, ok=None, binding="not judged: the island settings and the campus file hold different values", **row),
+        _row(cols, hour=5, ok=True, nadir_hz=49.9, **row)])
+    t = _tables(island_report(saved))["freq_events"]
+    at = {c: i for i, c in enumerate(t["columns"])}
+    assert t["title"].endswith("(1 not judged, a limit has two values; "
+                               "2 not judged, a transformer or cable is counted before or after its years)")
+    assert [r[at["ok"]] for r in t["rows"]] == ["not judged"] * 3 + [True] and t["rows"][0][at["binding"]] == why
+
+
 def test_every_hour_tie_open_is_said_in_the_frequency_summary(saved):
     note = "not evaluated (tie open in every hour)"
     _freq(_run_dir(saved), summary={"tie_open_hours": [[0, 3]], "e1_bridge_note": note})
@@ -607,6 +621,12 @@ def test_the_load_flow_says_how_many_failing_hours_it_leaves_out(saved):
     assert note.startswith("1 more hour fails the frequency check. The load flow")
     _freq(run, summary={"failing_hours": [[0, 3]], "island_hours": [[0, 3]]})
     assert "note" not in _tables(island_report(saved))["static_summary"]
+
+
+def test_what_was_not_judged_at_a_failing_hour_is_said(saved):
+    _freq(_run_dir(saved), summary={"partly_judged_hours": [[0, 3, "the island load flow does not hold: did not settle"]]})
+    rows = {r[0]: r[1] for r in _tables(island_report(saved))["freq_summary"]["rows"]}
+    assert rows["partly_judged_hours"] == "hour 3 of 0: the island load flow does not hold (did not settle)"
 
 
 def test_an_hour_without_a_result_names_the_event_and_the_scenario_in_words(saved):

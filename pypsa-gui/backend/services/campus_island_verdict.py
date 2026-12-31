@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 
 import pandas as pd
 import yaml
@@ -30,9 +31,10 @@ try:
     from gridspine.schema.island import SCENARIOS
     from gridspine.schema.refusal import load_yaml
     from gridspine.static import frequency as F
+    from gridspine.static.branch_years import is_no_year
     from gridspine.static.every_hour import judged_every_hour
 except ImportError:  # a build without gridspine: ``judge`` answers 503
-    cs = F = judged_every_hour = load_yaml = None
+    cs = F = judged_every_hour = load_yaml = is_no_year = None
     SCENARIOS = ()
 
 #: The events in the words of the panel (``CampusIslandCutsSection``).
@@ -59,6 +61,9 @@ CALCULATION_FAILED = (
 )
 NO_FREQUENCY_CHECK = "this campus run has no frequency check"
 OLD_RULE = "an app update changed how the island is checked after this run"
+OLDER_PLAN = (
+    "an app update changed how the plan keeps the frequency in range after this run"
+)
 #: gridspine's notes on an island load flow that does not hold
 #: (``island_flow``), by the full note, in the user's words. The two that
 #: name what breaks a limit (voltage, overload) are shown as they are.
@@ -226,6 +231,12 @@ def _two_values(row) -> str:
     )
 
 
+def _no_year(row) -> str:
+    """Why gridspine left the row open: the study has a transformer or cable in a period the project has not."""
+    why = _two_values(row)
+    return why if is_no_year(why) else ""
+
+
 def _pickup_blocks(run, gaps) -> int | None:
     """How many blocks E4 picks up, from the campus file the run used; None,
     a gap, when it does not say."""
@@ -248,7 +259,8 @@ def _stopped_early(events, blocks) -> dict:
     reached, asked, lacking = {}, {}, set()
     unsettled = set()
     for row in events:
-        if row["event"] == "E4" and not _two_values(row):
+        # a step without a known network ran all the same, so it counts as reached
+        if row["event"] == "E4" and (not _two_values(row) or _no_year(row)):
             if row["binding"] == F.NO_CRITICAL_LOAD:
                 continue
             reached.setdefault(_hour(row), set()).add(row["block"])
@@ -314,6 +326,68 @@ def flow_words(note) -> tuple[str, str]:
     return "does not hold", FLOW_REASONS.get(note, note) if named else "no reason given"
 
 
+def reason_words(why) -> str:
+    """Gridspine's reason why an hour was not judged, a load flow's note in the words of ``flow_words``."""
+    note = why.removeprefix(f"{F.NOT_VIABLE_CLOSED}: ")
+    if note == why:
+        return why
+    how, reason = flow_words(note)
+    return f"the island load flow {how} ({reason})"
+
+
+#: How many reasons ``not_checked_words`` spells out.
+MAX_REASONS = 3
+
+
+#: What to do about a reason: its test on gridspine's words, and the sentence.
+NEXT_STEPS = (
+    (
+        re.compile("the island load flow does not hold"),
+        "Fix the island load flow first, then run the campus study again.",
+    ),
+    # the hour's stored energy is the solve's: there is no field for it
+    (
+        re.compile(r"(stored energy|energy stored)\b.* not known"),
+        "The stored energy comes from the solved hub: check that the battery is part of the hub, "
+        "then solve the hub and run the campus study again.",
+    ),
+)
+
+
+def not_checked_words(reasons, what="not checked") -> str:
+    """Why hours were not checked (``what``), and what to do, as sentences,
+    from gridspine's ``[{why, hours, first}]``."""
+    try:
+        said = []
+        for r in reasons[:MAX_REASONS]:
+            why = r["why"]
+            event, dash, rest = why.partition(f" {F.NOT_CHECKED}: ")
+            why = (
+                f"{EVENT_WORDS.get(event, event)} could not be judged ({rest})"
+                if dash
+                else reason_words(why)
+            )
+            said.append(
+                f"{_count(r['hours'])} {'was' if r['hours'] == 1 else 'were'} {what} because {why}, "
+                f"{'at' if r['hours'] == 1 else 'first at'} hour {r['first'][1]} of {r['first'][0]}."
+            )
+        more = sum(r["hours"] for r in reasons[MAX_REASONS:])
+        steps = [
+            step
+            for sign, step in NEXT_STEPS
+            if any(sign.search(r["why"]) for r in reasons)
+        ]
+    except (TypeError, KeyError, IndexError, AttributeError):
+        said, more, steps = [], 0, []
+    if not said:
+        return f"Why the other hours were {what} is not recorded."
+    if more:
+        said.append(
+            f"{_count(more)} {'was' if more == 1 else 'were'} {what} for other reasons."
+        )
+    return " ".join(said + steps)
+
+
 def idle_growth_notes(idle) -> list[str]:
     """What a trial bought in vain, per genset, from ``campus_island_cuts._idle_growth``."""
     hours: dict = {}
@@ -351,6 +425,24 @@ def old_rule(run) -> bool:
     except (OSError, ValueError):
         return False
     return isinstance(summary, dict) and F.out_of_date(summary)
+
+
+def older_plan(run) -> bool:
+    """Whether the run read a plan that kept the frequency under another rule than today's: what is proposed from it is for
+    hours that a new plan may not fail in, also once the project is solved again. A run that does not say counts as one."""
+    from services.campus_electrical_service import PLAN_RULE_KEY
+    from services.solver.island import SETTLED_RULE
+
+    path = run / cs.FREQ_SUMMARY_JSON
+    if not path.is_file():
+        return (
+            run / cs.FREQ_EVENTS_CSV
+        ).is_file()  # without either there was no check, which is said elsewhere
+    try:
+        summary = json.loads(path.read_text())
+    except (OSError, ValueError, RecursionError):
+        return True
+    return not isinstance(summary, dict) or summary.get(PLAN_RULE_KEY) != SETTLED_RULE
 
 
 def judge(run, proposed=(), new=(), only=None) -> Judgement:
@@ -435,7 +527,16 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
     no_result: dict = {}
     as_island: dict = {}
 
-    def read(hour, ok, words, cut=False, under=no_cut, why=""):
+    # the periods whose network is not known: one line says it for every check
+    held = {r["period"]: _no_year(r) for r in events if _no_year(r)}
+
+    def leave_open(hour, words, why):
+        no_year = held.get(hour[0])
+        if no_year and why in ("", no_year):
+            words, why = "the results that do not fail are", no_year
+        _add(unjudged, (words, why), hour)
+
+    def read(hour, ok, words, cut=False, under=no_cut, why="", note=None):
         """One result: a failure (kept in ``under`` unless a cut can fix it), a pass or not judged."""
         nonlocal results
         if F.failed(ok):
@@ -443,7 +544,9 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
             if not cut:
                 _add(under, words, hour)
         elif not F.passed(ok):
-            _add(unjudged, (words, why), hour)
+            if not why and isinstance(note, str):
+                why = reason_words(note.removeprefix(f"{F.NOT_CHECKED}: "))
+            leave_open(hour, words, why)
             return
         results += 1
 
@@ -476,13 +579,10 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
             if F.failed(row["ok"]):
                 _add(limited, (limit, words), hour)
             elif not F.passed(row["ok"]):
-                _add(
-                    unjudged,
-                    (
-                        f"{words} with a converter current limit of {limit:g} p.u.",
-                        _two_values(row),
-                    ),
+                leave_open(
                     hour,
+                    f"{words} with a converter current limit of {limit:g} p.u.",
+                    _two_values(row),
                 )
         elif row["binding"] == F.TIE_OPEN_NA and not F.failed(row["ok"]):
             tie_open.add(hour)
@@ -491,7 +591,7 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
         elif str(row["binding"]).startswith(F.NOT_CHECKED):
             why = str(row["binding"]).removeprefix(f"{F.NOT_CHECKED}: ")
             why = why.replace(f"{F.NOT_JUDGED}: ", "")
-            _add(unjudged, (words, why), hour)
+            _add(unjudged, (words, reason_words(why)), hour)
         else:
             key = (*hour, row["scenario"])
             if event == "E4" and F.failed(row["ok"]):
@@ -539,6 +639,7 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
                 row["ok"],
                 words,
                 why=two_valued.get((*hour, row["scenario"], "E4"), ""),
+                note=row["note"],
             )
     for row in ups:
         hour, event = _hour(row), row["event"]
@@ -554,7 +655,7 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
         why = two_valued.get(key)
         left_open = not (F.passed(row["autonomy_ok"]) or F.failed(row["autonomy_ok"]))
         if left_open and why:
-            _add(unjudged, (f"{name} {during}", why), hour)
+            leave_open(hour, f"{name} {during}", why)
         elif F.passed(row["autonomy_ok"]):
             results += 1
         elif energy != energy or stored != stored:
@@ -571,7 +672,7 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
                 hour,
             )
     for row in planned:
-        read(_hour(row), row["feasible"], EVENT_WORDS["E6"])
+        read(_hour(row), row["feasible"], EVENT_WORDS["E6"], note=row["note"])
 
     # An island load flow that does not hold leaves E2, E3 and E5 out with the
     # tie closed. With it open the site is that island, so the hour fails in

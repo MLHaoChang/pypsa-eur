@@ -299,15 +299,12 @@ def _not_judged_text(entries) -> str:
     Hours with one reason share a line: a hub can have hundreds of them, and
     the hours that fail stand below."""
     from services.adequacy.grid_readiness import SCENARIO_WORDS
-    from services.campus_island_verdict import EVENT_WORDS, F, flow_words
+    from services.campus_island_verdict import EVENT_WORDS, reason_words
 
     hours = {}
     for period, hour, why in entries:
-        note = why.removeprefix(f"{F.NOT_VIABLE_CLOSED}: ")
-        if note != why:
-            how, reason = flow_words(note)
-            why = f"the island load flow {how} ({reason})"
-        elif why.endswith(NO_RESULT):
+        why = reason_words(why)
+        if why.endswith(NO_RESULT):
             what = why.removesuffix(NO_RESULT)
             scenario = what.removeprefix("the scenario ")
             what = EVENT_WORDS.get(what, what) if scenario == what else (
@@ -371,7 +368,8 @@ KEEP_NOTE = "Only this check was run again with these units."
 #: The values of a summary that need a sentence, by its group; every other list of hours reads as text.
 _SUMMARY_TEXT = {
     "frequency": {"running_rule": _rule_text, "event_rule": _event_rule_text, "hours_rule": _hours_rule_text,
-                  "not_judged_hours": _not_judged_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text,
+                  "not_judged_hours": _not_judged_text, "partly_judged_hours": _not_judged_text,
+                  "not_viable_hours": _not_viable_text, "keep_running": _keep_text,
                   "plan_reserve": _plan_reserve_text, "reserve_short": _reserve_short_text, "after_the_battery": _entries},
     "static": {"running_rule": _static_rule_text},
 }
@@ -587,6 +585,8 @@ def _worst_first(df, fname, F) -> tuple:
     in the order run. At most ``FREQ_ROWS_SHOWN`` are shown; the words, for
     the title, count what fails and what was not run (the tie open), and name
     the file that holds every row."""
+    from gridspine.static.branch_years import is_no_year
+
     key = fname.removeprefix("campus_freq_").removesuffix(".csv")
     verdict = df[_VERDICT_COLUMNS.get(key, "ok")]
     fails = verdict.map(F.failed)
@@ -599,10 +599,14 @@ def _worst_first(df, fname, F) -> tuple:
         order["worst"] = -pd.to_numeric(df["worst"], errors="coerce").fillna(0.0).where(fails, 0.0)
     left = len(df) - FREQ_ROWS_SHOWN
     said = [f"{int(fails.sum())} of {len(df)} rows fail"] if fails.any() or left > 0 else []
-    two = unjudged & _two_value_rows(df, F)
+    said_why = unjudged & _two_value_rows(df, F)
+    years = said_why & (df["binding"].map(is_no_year) if said_why.any() else False)
+    two = said_why & ~years
     if two.any():
         said.append(f"{int(two.sum())} not judged, a limit has two values")
-    if (rest := unjudged & ~two).any():
+    if years.any():
+        said.append(f"{int(years.sum())} not judged, a transformer or cable is counted before or after its years")
+    if (rest := unjudged & ~said_why).any():
         said.append(f"{int(rest.sum())} not judged")
     if not_run.any():
         said += [f"{n} {why}, not judged" for why, n in df.loc[not_run, "binding"].value_counts().items()]
@@ -622,7 +626,7 @@ def _not_run_rows(df, F):
 
 
 def _two_value_rows(df, F):
-    """The rows not judged because the limit has two values (``binding`` says which)."""
+    """The rows not judged because the limit has two values, or a branch no build year (``binding`` says which)."""
     if "binding" not in df.columns:
         return pd.Series(False, index=df.index)
     return df["binding"].astype(str).str.startswith(F.NOT_JUDGED)

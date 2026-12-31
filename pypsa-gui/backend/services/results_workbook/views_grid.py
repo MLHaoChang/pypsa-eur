@@ -284,6 +284,7 @@ def _grid_code(run, project) -> ViewData | None:
         d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
     if res.get("not_calculated"):
         d.notes.append(res["not_calculated"])
+    d.notes += [f"{run.name}: {note}" for note in res.get("branch_years") or ()]
     comp = res.get("compliance") or []
     for status in sorted({str(r.get(f)) for r in comp
                           for f in ("status_as_is", "status_with_measures")}):
@@ -337,6 +338,7 @@ def _electrical_design(run, project) -> ViewData | None:
         d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
     if res.get("not_calculated"):
         d.notes.append(res["not_calculated"])
+    d.notes += [f"{run.name}: {note}" for note in res.get("branch_years") or ()]
     cost = res.get("cost") or []
     if cost:
         d.notes += [f"{run.name}: {m}" for m in campus_cost.marks(
@@ -437,6 +439,10 @@ def _grid_forming(run, project) -> ViewData | None:
                         "when no setting passes, capacity is needed.", NO_PERIODS])
     if got.get("state") == "stale":
         d.notes.append(f"{run.name}: {got.get('reason')}")
+    if rec.get("hours_limit"):
+        d.notes.append(f"{run.name}: these settings pass {rec['hours_limit']}.")
+    if rec.get("hours_why"):
+        d.notes.append(f"{run.name}: {rec['hours_why']}")
     cases = rec.get("cases") or []
     d.keys.append(Key("Cases passing before", "count", {HORIZON: _count(cases, "ok_before", True)}))
     d.keys.append(Key("Cases passing after", "count", {HORIZON: _count(cases, "ok_after", True)}))

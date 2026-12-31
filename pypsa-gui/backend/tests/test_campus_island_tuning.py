@@ -44,6 +44,8 @@ def _run_dir(project):
 
 def _frequency_checked(project):
     (_run_dir(project) / ce.cs.FREQ_EVENTS_CSV).write_text("period,hour,event\n")
+    (_run_dir(project) / ce.cs.FREQ_SUMMARY_JSON).write_text("{}")
+    ce._record_plan_rule(_run_dir(project))
 
 
 def fake_recommend(seen, *, fail=None):
@@ -350,6 +352,12 @@ def test_a_stale_state_carries_the_flag_too(hub):  # noqa: F811
     assert out["state"] == "stale" and out["island_rows_now"] is True
 
 
+NO_FLOW = [{"why": "the island load flow does not hold: overload: T1", "hours": 71, "first": [2030, 3]},
+           {"why": "GEN1 has no result", "hours": 1, "first": [2030, 9]}]
+WHY = ("71 hours were not checked because the island load flow does not hold (overload: T1), first at hour 3 of 2030. "
+       "1 hour was not checked because GEN1 has no result, at hour 9 of 2030. Fix the island load flow first, then run the campus study again.")
+
+
 @pytest.mark.parametrize("status, checked, total, words", [
     ("unchanged", 96, 168, "at the 96 of 168 hours that could be checked"),
     ("recommended", 96, 168, "at the 96 of 168 hours that could be checked"),
@@ -361,8 +369,10 @@ def test_a_pass_says_at_which_hours_it_holds(hub, status, checked, total, words)
     _db, _user, project = hub
     _frequency_checked(project)
     (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(
-        {**REC, "status": status, "hours_checked": checked, "hours_total": total}))
-    assert cit.get_settings(project)["recommendation"].get("hours_limit", "") == words
+        {**REC, "status": status, "hours_checked": checked, "hours_total": total, "not_checked": NO_FLOW}))
+    got = cit.get_settings(project)["recommendation"]
+    assert got.get("hours_limit", "") == words
+    assert got.get("hours_why", "") == (WHY if words else "")
 
 
 @pytest.mark.parametrize("hours", [
@@ -370,6 +380,76 @@ def test_a_pass_says_at_which_hours_it_holds(hub, status, checked, total, words)
     {"hours_checked": 169, "hours_total": 168}, {"hours_checked": "168", "hours_total": "168"}])
 def test_a_pass_without_a_readable_count_never_reads_as_every_hour(hours):
     assert "was not recorded" in cit.hours_limit({"status": "unchanged", **hours})
+
+
+@pytest.mark.parametrize("reasons", [None, [], "x", [{}], [{"why": "w", "hours": 2, "first": []}]])
+def test_a_missing_or_odd_reason_is_said_to_be_missing(reasons):
+    words = cit.hours_why({"status": "recommended", "hours_checked": 1, "hours_total": 3, "not_checked": reasons})
+    assert words == "Why the other hours were not checked is not recorded."
+
+
+def test_many_reasons_are_counted_not_listed():
+    reasons = [{"why": f"w{i}", "hours": 2, "first": [2030, i]} for i in range(5)]
+    words = cit.hours_why({"status": "unchanged", "hours_checked": 1, "hours_total": 11, "not_checked": reasons})
+    assert "w2" in words and "w3" not in words and words.endswith(" 4 hours were not checked for other reasons.")
+
+
+def test_a_reason_that_is_an_event_not_judged_reads_as_a_sentence():
+    from services.campus_island_verdict import not_checked_words
+
+    why = "E2 not checked: the frequency is not steady after 600 s"
+    assert not_checked_words([{"why": why, "hours": 1, "first": [2030, 4]}]) == (
+        "1 hour was not checked because load step (E2) could not be judged (the frequency is not steady after 600 s), "
+        "at hour 4 of 2030.")
+
+
+@pytest.mark.parametrize("why", ["the energy stored in BESS1 is not known",
+                                 "E2 not checked: battery BESS1: its stored energy is not known"])
+def test_an_unknown_stored_energy_says_where_it_comes_from(why):
+    from services.campus_island_verdict import not_checked_words
+
+    words = not_checked_words([{"why": why, "hours": 1, "first": [2030, 4]}])
+    assert words.endswith("The stored energy comes from the solved hub: check that the battery is part of the hub, "
+                          "then solve the hub and run the campus study again.")
+    assert "Fix the island load flow" not in words
+
+
+def test_a_next_step_is_named_for_a_reason_that_is_only_counted_too():
+    reasons = [{"why": f"w{i}", "hours": 9 - i, "first": [2030, i]} for i in range(3)] + [{**NO_FLOW[0], "hours": 1}]
+    words = cit.hours_why({"status": "unchanged", "hours_checked": 1, "hours_total": 26, "not_checked": reasons})
+    assert "overload" not in words and words.count("Fix the island load flow first") == 1
+
+
+def test_the_next_step_knows_gridspines_words():
+    from gridspine.static import frequency as F
+    from services.campus_island_verdict import NEXT_STEPS
+
+    assert NEXT_STEPS[0][0].fullmatch(F.NOT_VIABLE_CLOSED)
+
+
+def test_a_search_with_nothing_to_check_says_why():
+    assert cit.hours_why({"status": cit.NOTHING_CHECKED, "not_checked": NO_FLOW}) == WHY
+    assert cit.hours_why({"status": cit.NOTHING_CHECKED}) == ""
+
+
+def test_the_apply_card_and_the_workbook_say_which_hours_were_not_checked(hub, monkeypatch):  # noqa: F811
+    from services.results_workbook import views_grid
+
+    _db, _user, project = hub
+    _frequency_checked(project)
+    (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(
+        {**REC, "status": "recommended", "hours_checked": 96, "hours_total": 168, "not_checked": NO_FLOW}))
+    said = "at the 96 of 168 hours that could be checked."
+    monkeypatch.setattr(cit, "_plan_apply", lambda p: {      # the changes themselves are tested with the apply
+        "rec": cit.get_settings(p)["recommendation"], "rec_path": _run_dir(p) / ce.cs.GFM_SETTINGS_JSON, "changes": []})
+    notes = [r["note"] for r in cit.card_rows(project) if r["role"] == "note"]
+    assert f"These settings pass {said} {WHY}" in notes
+
+    class Run:
+        name = "R"
+
+    view = views_grid._grid_forming(Run, project)
+    assert f"R: these settings pass {said}" in view.notes and f"R: {WHY}" in view.notes
 
 
 def test_the_report_and_the_refusal_say_where_a_pass_holds(hub):  # noqa: F811

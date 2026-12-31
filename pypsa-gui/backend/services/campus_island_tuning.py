@@ -44,7 +44,7 @@ import logging
 
 from fastapi import HTTPException
 
-from services import campus_electrical_service as ce, campus_island_sync
+from services import campus_electrical_service as ce, campus_island_sync, campus_island_verdict
 from services.adequacy.lole_verdict import finite
 
 logger = logging.getLogger(__name__)
@@ -114,7 +114,7 @@ def _state(project) -> dict:
     if isinstance(rec, dict):
         if rec.get("status") == "unchanged" and not rec.get("cases"):
             rec = {**rec, "status": NOTHING_CHECKED, "achievable": None}      # written before E8-20
-        said = {"hours_limit": hours_limit(rec), "left_out": left_out(rec)}
+        said = {"hours_limit": hours_limit(rec), "hours_why": hours_why(rec), "left_out": left_out(rec)}
         rec = {**rec, **{key: words for key, words in said.items() if words}}
     if isinstance(rec, dict) and isinstance(rec.get("ledger"), list):
         rec = {**rec, "ledger": [*rec["ledger"], *_limit_lines(run)]}
@@ -122,6 +122,10 @@ def _state(project) -> dict:
     if not events.is_file() or events.stat().st_mtime > path.stat().st_mtime:
         return {"state": "stale", "recommendation": rec,
                 "reason": f"The campus run changed since these settings were recommended; {again}"}
+    if campus_island_verdict.older_plan(run):
+        return {"state": "stale", "recommendation": rec,
+                "reason": f"These settings are out of date: {campus_island_verdict.OLDER_PLAN}. Run the campus study, then "
+                          f"{again}"}
     if ce._stale(project, ce.campus_dir(project)):
         return {"state": "stale", "recommendation": rec,
                 "reason": "The campus file, the island settings, the network or the library changed since the campus run "
@@ -167,13 +171,23 @@ def left_out(rec: dict) -> str:
 def hours_limit(rec: dict) -> str:
     """Where a passing ``rec`` holds when the campus run could not check every
     hour, as words that follow "pass with margin"; "" when it covers them all,
-    or when it is no pass."""
+    or when it is no pass. ``hours_why`` says why not."""
     if rec.get("status") not in ("recommended", "unchanged"):
         return ""
     checked, total = rec.get("hours_checked"), rec.get("hours_total")
     if type(checked) is not int or type(total) is not int or not 0 <= checked <= total or not total:
         return "at the hours that could be checked; how many that is was not recorded, so recommend them again"
     return "" if checked == total else f"at the {checked} of {total} hours that could be checked"
+
+
+def hours_why(rec: dict) -> str:
+    """Why the hours that ``hours_limit`` leaves out were not checked, as
+    sentences; also for a search with nothing to check at any hour."""
+    from services.campus_island_verdict import not_checked_words
+
+    if rec.get("status") == NOTHING_CHECKED:
+        return not_checked_words(rec["not_checked"]) if rec.get("not_checked") else ""
+    return not_checked_words(rec.get("not_checked")) if hours_limit(rec) else ""
 
 
 def _finite(value):
@@ -250,6 +264,9 @@ def enqueue_settings(project, user=None, *, allow_i_max: bool = False) -> dict:
     if not (_run_dir(project) / ce.cs.FREQ_EVENTS_CSV).is_file():
         raise HTTPException(status_code=422, detail="the last campus run has no frequency check; run "
                                                     "the campus study with island requirements first")
+    if campus_island_verdict.older_plan(_run_dir(project)):
+        raise HTTPException(status_code=422, detail=f"The last campus run is out of date: {campus_island_verdict.OLDER_PLAN}. "
+                                                    "Run the campus study again first")
     job, created = sq.solve_queue.enqueue_unique(
         project.name, project_key=project_registry.registry_key(project),
         storage_dir=str(project_registry.ensure_project_dir(project)),
@@ -420,7 +437,7 @@ def _plan_apply(project) -> dict:
     status = rec.get("status")
     if status == "unchanged" and rec.get("hours_limit"):
         raise HTTPException(status_code=422, detail=f"the current settings pass with margin {rec['hours_limit']}: "
-                                                    "nothing to apply")
+                                                    f"nothing to apply. {rec['hours_why']}")
     if status != "recommended":
         raise HTTPException(status_code=422, detail=_REFUSE.get(status, f"status {status!r}: nothing to apply"))
     campus_path = ce.campus_dir(project) / ce.CAMPUS_FILE
@@ -658,6 +675,8 @@ def card_rows(project) -> list[dict]:
              "The island study made with the current settings is discarded."]
     notes.append("The hub must be re-solved: these settings change its island rows." if _island_rows_on(project)
                  else "Island constraints are off, so the hub solve does not read these settings.")
+    if plan["rec"].get("hours_limit"):
+        notes.append(f"These settings pass {plan['rec']['hours_limit']}. {plan['rec']['hours_why']}")
     rows += [{"component_class": "Settings", "name": "Island study", "field": f"note_{i}", "label": "Note",
               "old": None, "new": None, "unit": "", "role": "note", "note": text}
              for i, text in enumerate(notes)]

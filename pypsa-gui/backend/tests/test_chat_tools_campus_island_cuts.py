@@ -97,6 +97,16 @@ def test_the_read_tool_answers_a_long_plan_with_its_first_cuts_and_how_many_ther
     assert _truncate_result(out) == json.loads(json.dumps(out))
 
 
+@pytest.mark.parametrize("note", ["", "Every event was judged at 1 of 3 hours, so more cuts may be needed."])
+def test_the_read_tool_passes_on_at_which_hours_a_cut_may_be_missing(hub, monkeypatch, note):
+    monkeypatch.setattr(cic, "get_cuts", lambda p: {"proposed": [], "hours_note": note, "applied": [], "trials": []})
+    monkeypatch.setattr(cic, "apply_status", lambda p: None)
+    out = chat_tools.DISPATCHERS["campus_island_cuts"](project_id="Cut Chat Hub")
+    assert out["hours_note"] == note and out["proposed_total"] == 0
+    (read,) = (t["description"] for t in TOOLS if t["name"] == "campus_island_cuts")
+    assert "hours_note (when not empty)" in read
+
+
 def test_the_apply_tool_starts_the_job_for_the_named_project_as_its_user(hub, seeded_identity, monkeypatch):
     calls = []
     monkeypatch.setattr(cic, "start_apply_job", lambda p, user_id: calls.append((p, user_id)) or {"state": "running"})

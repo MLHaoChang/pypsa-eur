@@ -48,6 +48,7 @@ from services.solver.island import (
 CUT_COLUMNS = ("period", "hour", "scenario", "event", "kind", "required", "current", "delta", "unit",
                "binding", "derivation", "heuristic", "feasible", "note", "outcome")
 FREQ_CUTS_CSV = "campus_freq_cuts.csv"
+FREQ_CUTS_SUMMARY_JSON = "campus_freq_cuts_summary.json"
 MAX_TRIALS = 3
 LIMIT = ("There are no cuts for a lack of stored energy, a UPS that runs empty, a start from a dead bus or planned "
          "islanding: a cut is made only for the moment the grid opens, a load step, a unit trip or a loss of PV.")
@@ -175,9 +176,33 @@ def _merge(applied, new) -> list[dict]:
     return [by[k] for k in sorted(by)]
 
 
+def hours_note(project) -> str:
+    """The hours at which a cut may be missing, and why, as sentences; "" when
+    every event was judged at every hour, or when no campus run gave cuts."""
+    from services.campus_electrical_service import campus_dir
+    from services.campus_island_verdict import not_checked_words
+
+    run = campus_dir(project) / "run"
+    if not (run / FREQ_CUTS_CSV).is_file():
+        return ""
+    try:
+        said = json.loads((run / FREQ_CUTS_SUMMARY_JSON).read_text())
+        complete, total = said["hours_complete"], said["hours_total"]
+        if type(complete) is not int or type(total) is not int or not 0 <= complete <= total or not total:
+            raise ValueError(complete, total)
+    except (OSError, ValueError, KeyError, TypeError):
+        return ("At how many hours every event was judged is not recorded, so more cuts may be needed. "
+                "Run the campus study again.")
+    if complete == total:
+        return ""
+    what = ("At no hour was every event judged, so whether the cuts are enough is not known." if not complete else
+            f"Every event was judged at {complete} of {total} hours, so more cuts may be needed.")
+    return f"{what} {not_checked_words(said.get('not_checked'), 'not fully checked')}"
+
+
 def get_cuts(project) -> dict:
-    """``{limit, max_trials, proposed, applied, trials}`` (see the module), and ``not_calculated``: why there are
-    no proposed cuts for a campus with switches, else None."""
+    """``{limit, max_trials, proposed, hours_note, applied, trials}`` (see the module), and ``not_calculated``: why
+    there are no proposed cuts for a campus with switches, else None."""
     from services import campus_electrical_service as ce
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
@@ -210,7 +235,7 @@ def get_cuts(project) -> dict:
     origin, closed = _origin(project), _closed(project)
     if origin is not None:
         origin["note"] = cut_origin.in_force_sentence(origin, can_search=closed is None)
-    out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
+    out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed, "hours_note": hours_note(project),
            "applied": state["cuts"], "trials": state["trials"], "origin": origin,
            "new_search": closed is None and _of_another_site(origin), "not_calculated": closed}
     from services.campus_island_report import _finite
@@ -243,6 +268,11 @@ def _cuts_to_apply(project, applied) -> list[dict]:
             "error_kind": "campus_cuts_out_of_date",
             "message": f"The proposed cuts are out of date: {campus_island_verdict.OLD_RULE}. Run the campus study "
                        "again."})
+    if campus_island_verdict.older_plan(campus_dir(project) / "run"):
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "campus_cuts_out_of_date",
+            "message": f"The proposed cuts are out of date: {campus_island_verdict.OLDER_PLAN}. Run the campus study "
+                       "again."})
     proposed = _proposed_rows(project)
     new = _new_cuts(proposed, applied)
     if not new:
@@ -250,6 +280,20 @@ def _cuts_to_apply(project, applied) -> list[dict]:
             "Nothing to apply: the last campus run proposes no new cut that the hub solve can take"
             + _judge(project, proposed, new).refusal))
     return new
+
+
+def _refuse_an_older_plan(project) -> None:
+    """The cuts of a campus run whose plan the app now solves otherwise: they fix hours the new plan may not fail in."""
+    from services import campus_electrical_service as ce, saved_solve
+    from services.provenance_graph.runs import RULES_CHANGED
+
+    try:
+        ce.checked_solve(project, ce._network(project))
+    except HTTPException as exc:
+        if exc.status_code == 409 and RULES_CHANGED in saved_solve.sentence(exc):
+            raise saved_solve.out_of_date(
+                project.name, RULES_CHANGED, "Solve the project again and save it, run the campus study again, then "
+                                             "apply its cuts.") from exc
 
 
 def _idle_growth(project, cuts, proposed, refreshed) -> dict:
@@ -766,6 +810,7 @@ def start_apply_job(project, user_id) -> dict:
                 "message": "The proposed cuts are out of date: the project changed after the last campus run. Run the "
                            "campus study again."})
         _cuts_to_apply(project, _state(project)["cuts"])
+        _refuse_an_older_plan(project)
     record = {"state": "running", "project": project.name, "started_at": time.time(), "finished_at": None,
               "trials": 0, "max_trials": MAX_TRIALS, "stopped": None, "error": None,
               "without_cuts": new_search,           # True until the round without the earlier cuts is over

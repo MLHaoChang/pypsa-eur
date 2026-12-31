@@ -130,12 +130,13 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
       {data && <p className="text-[11.5px] text-muted mb-2" data-testid="cuts-limit">{data.limit}</p>}
       {refusal && <p className="text-[12px] text-danger mb-2" data-testid="cuts-refusal">{refusal}</p>}
 
+      {data?.hours_note && <p className="text-[12px] text-warn mb-2" data-testid="cuts-hours-note">{data.hours_note}</p>}
       {/* Results, which shows these cuts read-only, says it above every tab for the solve itself. */}
       {act && data?.origin?.note && <p className="text-[12px] text-warn mb-2" data-testid="cuts-origin">{data.origin.note}</p>}
       {data?.not_calculated && <p className="text-[12px] text-muted" data-testid="cuts-closed">{data.not_calculated}</p>}
       {data && read && !data.not_calculated && (
         <>
-          <ProposedTable rows={data.proposed} />
+          <ProposedTable rows={data.proposed} partial={!!data.hours_note} />
           <p className="text-[11px] text-muted italic mt-1" data-testid="cuts-estimate-note">
             Each estimate takes the cheapest unit that can still grow, at its yearly cost (investment and
             fixed O&M). It is not a solve. Inertia and headroom cuts are heuristic: the units' response is held at
@@ -234,9 +235,9 @@ function More({ of, what }: { of: number; what: string }) {
   return <p className="text-[12px] text-muted" data-testid="cuts-more">The first {SHOWN} of {of} cuts in time are shown. {what}</p>
 }
 
-function ProposedTable({ rows }: { rows: ProposedCut[] }) {
+function ProposedTable({ rows, partial }: { rows: ProposedCut[]; partial: boolean }) {
   if (rows.length === 0) {
-    return <p className="text-[12px] text-muted">The last campus run proposes no cut: nothing it can fix fails.</p>
+    return <p className="text-[12px] text-muted">The last campus run proposes no cut{partial ? '.' : ': nothing it can fix fails.'}</p>
   }
   return (
     <>
