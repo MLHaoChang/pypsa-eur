@@ -21,3 +21,5 @@ Owner's words: "Let's wrap up the implementation so that we have in total 15 ses
 New building goes to Codex through the coordinator.
 
 **Changed 31 Dec 11:20Z:** session_01G7qCummeaVkKLjxZdT9vfc closes too (its model is no longer used). Everything this file and the notes hand to it (library, money, prices, template values, claude/wip-first-purchase) waits for a fresh session; the coordinator names it. SP19 has closed: its open second passes are with SP17.
+
+- 31 December 12:01Z: #3336 and #3392 (from ...uPvJ9Jvz, closed) go to session_01G7qCumsBwwr3v9eR6JHCau.
