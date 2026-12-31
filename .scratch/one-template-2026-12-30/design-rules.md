@@ -10,13 +10,13 @@ Every input the engines read has a place on screen, in Guided too: in view, or i
 
 The design covers sign-in, projects, scenarios, versions, inputs, calculation, results, reports, assistant, library and settings, not only the path through a template. `functions.tsv` is binding: no function disappears without the owner's yes.
 
-- **Header on every page:** project and open scenario (opens the project pages), saved state (opens the versions), steps, assistant, Guided or Expert.
+- **Header on every page:** project and open scenario (opens the project pages), saved state (opens the versions), assistant, Guided or Expert.
 - **Project pages:** overview, scenario tree (branch, rename, delete, compare, calculate all), versions, calculations, reports, files, people, settings.
 - **Assistant on every page:** knows the open page, explains, and changes values only through a card with Apply and No; text, speech and files. It never computes a figure or a verdict.
 
 ## Guided: one path, no step missed
 
-Place, years, needs and products, growth, hour by hour, equipment, prices; reliability, outages and maintenance, technical limits, CO2, budget; check, calculate, result. The step list shows what has been looked at. Calculate stays closed until every step was looked at or its template values were accepted; the check page lists each step with its value. CO2 limits and the budget can differ per year. A new energy type or product runs through all later steps by itself.
+Place, years, needs and products, growth, hour by hour, equipment, prices; reliability, outages and maintenance, technical limits, CO2, budget; check, calculate, result. The step list shows what has been looked at. In both modes only missing or wrong inputs block Calculate. The check page lists each step with its value and unseen steps with "Accept template values"; the result carries the count of assumed values. CO2 limits and the budget can differ per year. A new energy type or product runs through all later steps by itself.
 
 ## Time series
 
@@ -37,7 +37,7 @@ It should feel familiar to people who use network calculation programs.
 
 - **Fixed areas:** toolbar on top; project tree on the left; the network diagram in the middle; properties of the selected element on the right; element table and messages below; a status bar. Table and properties can be closed.
 - **Free modelling:** add, connect, duplicate and delete any element or busbar; undo. The template is only the starting point. Selecting in the tree, the diagram or the table selects everywhere.
-- **Every parameter editable:** properties in groups (General, Electrical, Failures, Cost, Stages), with unit and source. The table edits many elements quickly.
+- **Every parameter editable:** properties in groups (General, Technical, Failures, Cost, Years, Space, Time series; electrical values stand under Technical), with unit and source. The table edits many elements quickly.
 - **Studies** are chosen and set up one by one (reliability as first sized, sizing, outages with load flow, short circuit, grid code, faults and islanding, economics), with method and settings. Switching a study off never leaves a verdict that needs it.
 - **Results** as tables per stage and as loadings on the diagram; messages name the element and open it.
 - **Not crowded:** one main view at a time, compact but readable (13 px, rows 28 to 36 px), no explaining paragraphs, no coloured bands, no nested cards. Standard symbols for equipment.
@@ -49,8 +49,8 @@ One project, one set of data, the same steps, words, colours and pictures. Switc
 ## Look
 
 - Text: Inter. Heading 36, section 22, row title 17, text 15 to 16, smallest 13. Large tables 14.
-- Surfaces white; grey `#f0f0f0` for the selected item; lines `#e0e0e0`; text `#222`, second text `#4d4d4d`.
-- Red `#d0021b` for the main button and the mark. Data in blue `#27466b`; energy types keep their carrier colours in charts with several types. Green, orange and red-brown only for passed, attention and failed, always with a word.
+- Surfaces white; grey `#f0f0f0` for the selected item in lists, tabs and switches; in diagram, map, plan, 3D and on choice cards a dark blue outline with a white edge; lines `#e0e0e0`; text `#222`, second text `#4d4d4d`.
+- Red `#d0021b` for the main button and the mark. Data in blue `#27466b`; energy types keep their carrier colours in charts with several types. Green, orange and red-brown only for passed, attention and failed, always with a word. One exception: units added by the calculation have a thin green outline and the word "New" in their name. If such a unit is selected, the blue outline stands around the green one.
 - Corners 8 (buttons, fields), 14 to 16 (pictures, choices). No shadows, no coloured header bands, no gradients, no emoji.
 - Guided: buttons and fields at least 44 px high, 52 px for the main step. Expert: 30 px, corners 4. Visible keyboard focus, contrast as in `theme.contrast.test.ts`. The dark theme gets the same parts.
 - Pictures are ours (`pictures/`): on the start page, projects, site and result.
@@ -72,16 +72,29 @@ One project, one set of data, the same steps, words, colours and pictures. Switc
 
 ## After the five reviews of 31 December 2026
 
+Where this section differs from an older part of this file or from the template spec, this section holds.
+
 - **New elements only if they make the whole design better**: more beautiful, easier to understand or more appealing (DESIGN-ADD-1). The proposal names what it replaces if a screen gets full.
-- **Site step:** one row above a large picture (view, year, add, undo). A unit's values only on its card. Busbars and "old and new" closed. Tools for lines and corners only while editing.
-- **Years on the picture:** one slider from today to the last year, in all four views and on the result; new units appear, retired ones go. It replaces the row of year buttons and the stage cards. Still version for people who switched motion off.
+- **Site step:** "What is on your site?". Template, own diagram or "build it myself" is asked once before the picture opens, later in a menu. One row above a large picture (view, year, add, undo, and one menu "Show" for names, load, ground and models). A unit's values only on its card. Busbars and "old and new" closed. Tools for lines and corners only while editing.
+- **Years on the picture:** one slider from today to the last year (it stops only at today and the expansion years, never at values in between; each stop shows its year and can be clicked or reached by keyboard; if the headline names a year inside a stage, the site shows the units in service in that year, with the year written on the picture), in all four views and on the result; new units appear, retired ones go. It replaces the row of year buttons and the stage cards. Still version for people who switched motion off.
 - **Result:** the answer and the realistic site stand side by side, new units marked; below it the bar against the goal. The headline names the worst year and need ("2.7 h, worst in 2034, cranes"). Three figures: investment, carbon-free share, grid checks. Below: one picture of the energy flow over the year. Equipment by year is one table, closed. "As first sized" is reworded in plain words.
 - **Expert:** one row of controls above the picture; no card while the properties are open; the assistant has its own reserved place and never covers values; Calculate is always there; the tree in five groups (Network, Inputs, Limits, Studies, Results); lines drawn as lines, their loading on the diagram.
 - **Diagram:** one style and one set of symbols everywhere, names never crossed by lines; only electrical things hang on an electrical busbar; tested with five busbars.
 - **Card and properties have the same groups:** General, Technical, Failures, Cost, Years, Space, Time series.
 - **Small pictures of units** from our own 3D models in "What may be built", in "Add a unit" and on the card.
 - **The assistant shows what it means:** it marks the unit, value or bar it speaks of; a proposed change appears as old and new value with Apply or No.
-- **One way to more values** per page. **Long forms** show the four or five values that matter.
+- **One way to more values** per page. **Long forms** show the four or five values that matter; "Random number" is never among them in Guided.
 - **Charts:** figures name their period; no line for a thing without a value; axes at least 13 px. Controls in Guided at least 44 px high, also in the views.
 - **Figures come from one source:** the count of assumed values is the same everywhere; a step with assumed values shows "3 assumed", not only a tick.
 - **Changing an input from the result** asks once: here or in a new scenario; the old figures stay beside the new ones.
+- **"Keep in my plan"** fixes the unit's size and marks the result out of date.
+- **"Share" bars** are scaled to the whole investment.
+- Library, settings and data upload do not mark a step as current.
+
+### Owner's answers, 31 December
+
+- EXPERT-TERMS-1: Expert shows the plain word with the technical term in brackets, "Hours without supply (LOLE)", "Loss of one unit (N-1)"; Guided only the plain word.
+- PHONE-1: on a phone, projects, site, results and the assistant can be read and used; setting up and editing needs a tablet or computer.
+- PROGRESS-1: Guided shows progress once: the list of steps at the side, finished groups folded. No steps at the top, no "Step 3 of 14".
+- GOAL-CURVE-1: after a first run, a button beside the goal calculates what a stricter or looser goal costs. Only calculated points, never a guess.
+- LANGUAGE-1: English; all texts in one place so that a language can be added.

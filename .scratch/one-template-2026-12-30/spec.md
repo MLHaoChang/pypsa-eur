@@ -77,7 +77,7 @@ Acceptance: a test over all templates runs the same chain with 1 stage and with 
    - own value for each year (typed or uploaded).
 5. **Growth inside a stage must count.** Today a stage's load is flat at its first year's value (`services/solver/load_growth.py`: the factor belongs to the period's start; templates never interpolate, `eh_templates.py:965-974`). With growth, the last year before the next expansion is the hardest one. So:
    - equipment and grid connection of a stage are sized for the highest load before the next stage;
-   - the reliability goal, load flow and grid compliance are checked in that hardest year of each stage, and the result names the year;
+   - the reliability goal, load flow and grid compliance are checked in every judged year of the stage (every year in which load, units, connection or ageing could be hardest); each check names its own worst year;
    - energy, fuel, CO2 and cost follow the load of every year, not the first year times the number of years.
    Falling loads work too: the hardest year is then the first. Ageing of batteries and solar and the growth of the load meet in the same year, so the check uses both values of that year.
 6. Any single year between the expansion years can be run on its own on the design as built by then.
@@ -127,10 +127,10 @@ Built after the merge, as data on the shared calculation, in this order. That ma
 
 ## Decided by the owner on 30 December, 14:3xZ (STEP-ORDER-1, LEGACY-1)
 
-`functions.tsv` is the binding list: 481 functions of today's app (doubles merged), each with its Guided step, Expert section, what each of the nine templates shows (A always, M under "More", H hidden but can be added) and whether it may differ per scenario. Evidence paths are from master 87926ac985.
+`functions.tsv` is the binding list: 496 functions, the first 481 of today's app (doubles merged), each with its Guided step, Expert section, what each of the nine templates shows (A always, M under "More", H hidden but can be added) and whether it may differ per scenario. Evidence paths are from master 87926ac985.
 
 1. One path for every template: place, years, site today, needs and products, growth, hour by hour, what may be built, prices and contracts, reliability, outages and maintenance, technical limits, CO2, money, check, result. Expert has the same functions in its project tree.
-2. Each goal, and each other input, is set once, in its own step; elsewhere it is shown with a link. Load size today: step 4; its growth: step 5; its shape: step 6; the data centre's load (C08): step 4, its cooling plant: step 7; years: step 2 only; size of the grid connection today: step 3, larger: step 7; grid outages and time without the grid: step 10, the wish how long the site must last: step 9; area for new equipment and margin: step 7. Every engine reads it from there.
+2. Each goal, and each other input, is set once, in its own step; elsewhere it is shown with a link. Load size today: step 4; its growth: step 5; its shape: step 6; the data centre's load (C08): step 4, its cooling plant: step 7; years: step 2 only; size of the grid connection today: step 3, larger: step 7; grid outages and time without the grid: step 10, the wish how long the site must last: step 9; area for new equipment and margin: step 7. Loss of a unit: step 9; step 11 only shows it. Capacity of one unit: step 7, group Technical (A26). Every engine reads it from there.
 3. Everything that changes the result is in both modes. Rare inputs are under "More".
 4. A scenario branch stores only what is different and follows its parent for the rest, also when the parent changes later. "Three futures" becomes ready-made branches for every template. More than two branches can be compared.
 5. "Do I need a battery?" is a quick start into the same path and the same calculation.
@@ -173,7 +173,7 @@ Built after the merge, as data on the shared calculation, in this order. That ma
 
 ### Result page (RESULT-REDESIGN-1)
 
-- Order: goal reached or missed; hours without supply before and after against the goal; three key figures; the worst year and need named in the headline; the site with stages and views; what is added per stage; what to build; details folded; "All results" holds every table.
+- Order: verdict with the worst year and need in the headline, beside it the site; hours without supply before and after against the goal; three figures (investment, carbon-free share, grid checks); energy flow over the year shown on the slider; then closed rows, first "Equipment by year". "All results" holds every table.
 - A goal that is reached only with assumed values says so beside the verdict.
 - Expert shows the same figures as panels.
 

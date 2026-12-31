@@ -83,7 +83,7 @@ Owner: the views show the realistic size of each asset, how much of the campus i
 1. **Data per kind of unit:** its width, length and height; free space around it (access, fire distance); for fields and halls area per MW or MWh. Each with a source; without one it reads "Assumed". Kept once, in the library, read by every view and by the calculation.
 2. **Space needed** = number of units × (unit + free space), arranged in rows. Number of units = capacity ÷ capacity of one unit, rounded up. It follows the size of each year, so the views show how the site fills up.
 3. **Space set aside:** as needed (default), or the user's own figure or drawn area, for example for a later stage. If less than needed: a clear note with both figures.
-4. **Changing it:** a group "Space" in the unit's values: unit width, length, height, capacity of one unit, free space, space set aside. Each can go back to its default. The model is drawn from these figures and scales with the number of units. A total typed in an existing project stays as the space set aside.
+4. **Changing it:** a group "Space" in the unit's values: unit width, length, height, free space, space set aside. Each can go back to its default. The model is drawn from these figures and scales with the number of units. A total typed in an existing project stays as the space set aside.
 5. **Site:** used, set aside and free area in hectares and percent, per year. Units away from the site count on their own plots. Roof solar takes no land.
 6. **Part of the least-cost calculation:** see "Site area as a limit" below.
 
@@ -97,7 +97,7 @@ Owner: when the campus is short of space, the area is a constraint of the optimi
    - inside the area: "Fits, 82 % used";
    - over it, within the margin: "Area exceeded by 7 %, within your margin of 10 %";
    - over the margin: "Does not fit: 24 % more area needed", with the units that take most, and what would help (more area, a place outside, a denser unit).
-   The calculation always finishes. A design over the margin is never called fitting and never "Validated". The search ranks: fits, within the margin, above it, then cost.
+   The calculation always finishes. A design over the margin is never called fitting and never "Validated". The search ranks, among designs that reach the goal: those that fit, then within the margin, then above it, each by cost.
 4. **How:** one row per year: sum of (space per capacity × new capacity) ≤ area + part within the margin + part above it. The two extra parts are ≥ 0; the first ends at the margin. Each has a price in the target function, high enough that space is exceeded only when nothing else reaches the goal and the limits; the part above the margin costs far more than the part within. These prices only steer the choice: they are not in any reported cost, and the result shows them as set. A user who prefers to buy land enters a land price instead; that one is a real cost and is reported.
 5. **Whole units:** where units are whole, the row uses whole units. Otherwise the space is counted again after rounding up, and the verdict uses that figure.
 6. **The search that adds units for reliability and the grid checks keep the same limit** and count with the same function. It may not add a unit "for free" after the sizing.
