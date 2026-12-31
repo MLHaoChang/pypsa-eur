@@ -12,7 +12,7 @@ check on its own fleet. Without a unit on a range both run once, exactly as befo
 from __future__ import annotations
 
 import copy
-from dataclasses import fields, replace
+from dataclasses import fields
 
 import numpy as np
 
@@ -198,9 +198,17 @@ def _machines(sides) -> dict[str, int]:
     }
 
 
+def site_ranges(n, frozen) -> tuple[dict, dict]:
+    """``(units, alike)`` of everything the simulation of the site ``frozen`` draws on a range; read under the network's
+    lock. ``with_plants`` adds the plants of several units."""
+    drawn = _drawn(frozen)
+    units = {k: v for k, v in ranged_units(n).items() if k[1] in drawn}
+    key = _alike(n, units, joint_ends.sides(frozen))
+    return units, {u: key(u) for u in units}
+
+
 def fleet_ranges(n, inputs) -> tuple[dict, dict]:
-    """``(units, alike)`` of the units and stores of ``inputs`` that are on a range; read under the network's lock.
-    ``with_plants`` adds the plants of several units."""
+    """The same for one fleet alone, without the grid behind it and without feeders."""
     names = {str(u.name).removeprefix("link:") for u in inputs.units}
     names |= {str(s.name) for s in inputs.storage}
     units = {k: v for k, v in ranged_units(n).items() if k[1] in names}
@@ -208,53 +216,11 @@ def fleet_ranges(n, inputs) -> tuple[dict, dict]:
     return units, {u: key(u) for u in units}
 
 
-def with_plants(units: dict, alike: dict, inputs) -> tuple[dict, dict]:
-    """``fleet_ranges`` with the plants of several units of ``inputs``, each alike to nothing. It needs no network and
-    can take a while for large plants, so call it without the lock."""
-    plants = joint_ends.ranged_plants([inputs])
+def with_plants(units: dict, alike: dict, frozen) -> tuple[dict, dict]:
+    """``site_ranges`` with the plants of several units, each alike to nothing. It needs no network and can take a while
+    for large plants, so call it without the lock."""
+    plants = joint_ends.ranged_plants(joint_ends.sides(frozen))
     return units | plants, alike | {p: p for p in plants}
-
-
-def fleet_at(inputs, ends: dict[tuple[str, str], ranges.End | None]):
-    """``inputs`` with the units and stores of ``ends`` at those ends. For a fleet before its common causes and
-    maintenance windows, which are read from the rate and the repair time."""
-    stores = {
-        name: e for (c, name), e in ends.items() if c in ("storage_units", "stores")
-    }
-    units = {
-        f"link:{name}" if c == "links" else name: e
-        for (c, name), e in ends.items()
-        if c in ("generators", "links")
-    }
-
-    def share(end) -> float:
-        return 0.0 if end is None else end.out
-
-    inputs = joint_ends.fleet_with(inputs, ends)
-    return replace(
-        inputs,
-        units=tuple(
-            replace(
-                u,
-                q=share(e),
-                mttr_hours=e.hours_to_repair
-                if e and e.hours_to_repair
-                else u.mttr_hours,
-            )
-            if (e := units.get(str(u.name), _KEEP)) is not _KEEP
-            else u
-            for u in inputs.units
-        ),
-        storage=tuple(
-            replace(s, q=share(e))
-            if (e := stores.get(str(s.name), _KEEP)) is not _KEEP
-            else s
-            for s in inputs.storage
-        ),
-    )
-
-
-_KEEP = object()
 
 
 def _widened(shown: dict, found: dict) -> dict:
@@ -296,7 +262,7 @@ def check(
     *,
     alike: dict,
     goal_of,
-    inputs,
+    frozen,
     stop_event,
     shown: dict | None = None,
 ):
@@ -304,8 +270,10 @@ def check(
     ``run(ends)`` the same at other ends; ``goal_of(metrics)`` the project's goal block, None without a goal.
     ``shown``: the metrics whose hours are shown when they are not the bad end's, those at the average of the joint
     failures of a plant's units (E4-56)."""
-    from services.adequacy.rare_outages import _stores_alike
+    from services.adequacy.rare_outages import _stores, _stores_alike
 
+    inputs = frozen.mc_inputs
+    areas = tuple(getattr(frozen.zonal_inputs, "areas", None) or ())
     turns = iter(range(2 * MAX_TURNED))
     first = [bad]
 
@@ -323,7 +291,7 @@ def check(
         failing_helps=dict.fromkeys(units, False),
         alike=alike.__getitem__,
         turn_all=getattr(inputs, "stores_differ", False)
-        or not _stores_alike(inputs.storage),
+        or not _stores_alike(_stores(inputs, areas)),
         time_left=lambda: not stop_event.is_set() and next(turns, None) is not None,
     )
     good = found.good
@@ -369,7 +337,7 @@ def check(
         if goal
         else None,
         shared=bool(inputs.common_cause),
-        parks=_machines([inputs]),
+        parks=_machines(joint_ends.sides(frozen)),
         store_order=(at_good or {}).get("store_order"),
     )
     if shown is None:
@@ -386,6 +354,7 @@ def _open(goal: dict, why: str) -> dict:
         "store_order",
         "undecided",
         "undecided_by_start",
+        "feeder_text",
     )
     return {
         **{k: v for k, v in goal.items() if k not in gone},
@@ -501,10 +470,7 @@ def _certify(st, once, fixed_plan) -> None:
         frozen.zonal_inputs.hub if frozen.zonal_inputs is not None else frozen.mc_inputs
     )
     areas = tuple(getattr(frozen.zonal_inputs, "areas", None) or ())
-    sides = [x for x in (hub, *(a.grid for a in areas)) if x is not None]
-    drawn = _drawn(frozen)
-    units = {k: v for k, v in ranged_units(st.network).items() if k[1] in drawn}
-    units |= joint_ends.ranged_plants(sides)
+    units, alike = with_plants(*site_ranges(st.network, frozen), frozen)
     if not units:
         return once(st)
 
@@ -542,7 +508,7 @@ def _certify(st, once, fixed_plan) -> None:
             judge=lambda payload: payload["verdict"] or "none",
             # Everything this simulation lets fail is supply, a feeder or a store.
             failing_helps=dict.fromkeys(units, False),
-            alike=_alike(st.network, units, sides),
+            alike=alike.__getitem__,
             turn_all=getattr(hub, "stores_differ", False)
             or not _stores_alike(_stores(hub, areas)),
             time_left=lambda: next(turns, None) is not None,
@@ -625,7 +591,7 @@ def _certify(st, once, fixed_plan) -> None:
             verdict=verdict,
             # The certificate counts no stored common-cause group; an import's own event is not one of machines.
             shared=False,
-            parks=_machines(sides),
+            parks=_machines(joint_ends.sides(frozen)),
             store_order=good.get("store_order"),
         ),
     )

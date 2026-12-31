@@ -725,13 +725,28 @@ def seeded(request):
 
 @pytest.fixture
 def failure_data(request):
-    """Which failure data: "shipped", or "former", the values before OUTAGE-DATA-1 and ASSUMED-RANGE-1, with which the goal is met."""
+    """Which failure data: "shipped", or "former", the machines' values before ASSUMED-RANGE-1 with the hospital's
+    feeder at its good case, 1.95 h/yr."""
     return getattr(request, "param", "shipped")
 
 
 @pytest.fixture
+def goal_h(request):
+    """The goal in h/yr these tests set. The templates propose 3, and a run asks for it."""
+    return getattr(request, "param", 2.0)
+
+
+@pytest.fixture
 def baseline(
-    client, session_ctx, install_network, tmp_path, ties, template, seeded, failure_data
+    client,
+    session_ctx,
+    install_network,
+    tmp_path,
+    ties,
+    template,
+    seeded,
+    failure_data,
+    goal_h,
 ):
     """The shipped template's network as the run's project (eh_microgrid
     unless parametrized), its battery candidate capped at `seeded` MW (5 MW
@@ -743,9 +758,9 @@ def baseline(
 
     n = T.BUILDERS[template]()
     if failure_data == "former":
-        from tests._outage_data_before import with_former_outage_data
+        from tests._outage_data_before import PUBLISHED, with_former_outage_data
 
-        n = with_former_outage_data(n)
+        n = with_former_outage_data(n, links=PUBLISHED)
     if seeded is not None:
         n.storage_units.at["bess_new", "p_nom_max"] = seeded
     for i in range(ties):
@@ -757,7 +772,7 @@ def baseline(
     assert response.status_code == 200, response.text
     ctx = session_ctx(client)
     ctx.solver_state["solver_config"] = SolverConfig(
-        **{**T.solver_config(template), "target_lole_h": 2.0}
+        **{**T.solver_config(template), "target_lole_h": goal_h}
     )
     binding = PyPSAService.bind_request_context(ctx)
     cell = PyPSAService.bind_turn_cell()
@@ -1774,13 +1789,13 @@ def goal_granted(session, site, detached):
 @pytest.mark.live_solve
 @pytest.mark.parametrize("seeded", [None], indirect=True)
 @pytest.mark.parametrize("failure_data", ["shipped"], indirect=True)
-@pytest.mark.parametrize("template", ["eh_microgrid"], indirect=True)
+@pytest.mark.parametrize("goal_h", [3.0], indirect=True)
+@pytest.mark.parametrize("template", list(REFS), indirect=True)
 def test_a_run_on_the_shipped_failure_data_stops_at_the_goal(
-    goal_granted, rated, fake_report, template, seeded, failure_data
+    goal_granted, rated, fake_report, template, seeded, failure_data, goal_h
 ):
-    """ASSUMED-RANGE-1: with the bad case of each machine the one-year microgrid misses 2 h/yr, so no run
-    may hand it off as met. 500 draws held one shortfall and read 0.1 h/yr; the loop draws until it is
-    decided (E4-27). The staged one is left out: its loop meets 2 h/yr, without the hospital feeder."""
+    """ASSUMED-RANGE-1: with the bad case of each machine and of the hospital's feeder, both microgrids miss even
+    the 3 h/yr they propose, so no run may hand one off as met."""
     from tests.test_harness_run_loops import go
     from tests.test_harness_run_report_handoff import runner as run_runner
     from tests.test_harness_runner import Clicks
@@ -1799,22 +1814,30 @@ def test_a_run_on_the_shipped_failure_data_stops_at_the_goal(
 @pytest.mark.live_solve
 @pytest.mark.parametrize("seeded", [None], indirect=True)
 @pytest.mark.parametrize("failure_data", ["former"], indirect=True)
-@pytest.mark.parametrize("template", list(REFS), indirect=True)
+@pytest.mark.parametrize(
+    "template, goal_h",
+    [("eh_microgrid", 3.0), ("eh_microgrid", 2.0), ("eh_microgrid_staged", 2.0)],
+    indirect=True,
+)
 def test_the_hand_off_run_on_each_template(
-    goal_granted, rated, fake_report, template, seeded, failure_data
+    goal_granted, rated, fake_report, template, goal_h, seeded, failure_data
 ):
     """The shipped profile on its shipped template (no seeded battery), the
     EH study with its off-grid stress, the island check and the LOLE coupling
-    loop all real, to the run's terminal state. Both templates end the same:
-    - handoff/completed, every stage passed but explore (skipped); the EH
+    loop all real, to the run's terminal state: handoff/completed, every
+    stage passed but explore (skipped), with the 3 h/yr the templates propose and,
+    staged, with this test's own 2 h/yr. The one-year template misses 2 h/yr,
+    of which its hospital's feeder alone takes 1.95, so that run stops at the
+    result gate (E4-13). All three:
+    - the EH
       study is carded (the envelope lists no run_eh_study: one `unlisted_tool`
       refusal, then the click), so the only click is solve.2;
     - the EH study charges 2 of its 2 + K = 3 reserved solves: ens_solve 1,
       dtc_stress 1 (K = 1, the subsea tie), frontier skipped;
     - the island check survives on its one solve, no L2 round, an empty ledger;
-    - the coupling loop meets the goal on its first solve: 2 h/yr on the
-      network's horizon (1 year, h/yr; the staged 18 years, 36 h per horizon),
-      and its closing re-solve restores the base: 2 solves of 4 reserved;
+    - the coupling loop judges the goal on the network's horizon (1 year, h/yr;
+      the staged 18 years, 36 h per horizon): met on the first solve, or
+      missed after two, of 4 reserved;
     - mg.island.frequency (not_run, 12c runs no campus study),
       mg.fuel.autonomy (not_modelled) and both mg.ic.* rules (not_run, no
       investment case) are warns that read not_evaluated with their own value
@@ -1836,10 +1859,18 @@ def test_the_hand_off_run_on_each_template(
     clicks = Clicks(refs={"solve.2"})
     record = go(run_runner(clicks), path, task)
     run = record["run"]
-    assert (run["stage"], run["status"]) == ("handoff", "completed"), run.get("reason")
+    met = goal_h == 3.0 or template != "eh_microgrid"
+    assert (run["stage"], run["status"]) == (
+        ("handoff", "completed") if met else ("result_gate", "needs_user")
+    ), run.get("reason")
     assert {name: st["status"] for name, st in run["stages"].items()} == {
         **{name: "passed" for name in run_profiles.STAGES},
         "explore": "skipped",
+        **(
+            {}
+            if met
+            else {"result_gate": "failed", "report": "pending", "handoff": "pending"}
+        ),
     }
     assert clicks.used == ["solve.2"]
     assert [(s["tool"], s["status"]) for s in record["steps"] if s.get("error")] == []
@@ -1861,7 +1892,7 @@ def test_the_hand_off_run_on_each_template(
 
     # The result gate, rule by rule.
     verdicts = {r["rule"]: r for r in run["stages"]["result_gate"]["gate"]["rules"]}
-    assert run["stages"]["result_gate"]["gate"]["passed"] is True
+    assert run["stages"]["result_gate"]["gate"]["passed"] is met
     assert {
         rule: (r["verdict"], r["severity"], r["facts"][0]["value"])
         for rule, r in verdicts.items()
@@ -1890,45 +1921,58 @@ def test_the_hand_off_run_on_each_template(
     }
     lole = verdicts["eh.adequacy.lole"]
     assert (lole["verdict"], lole["severity"], lole["facts"][0]["value"]) == (
-        "pass",
+        "pass" if met else "fail",
         "block",
-        True,
+        met,
+    )
+    assert lole.get("reason") == (
+        None
+        if met
+        else "No plan that the search tried meets the goal. The goal allows 2 h/yr, and outages of “hospital_feeder” "
+        "alone take 1.95 h/yr. They cut off loads that must stay on. More capacity on the grid side can only lower "
+        "the other hours. Against these outages, add a second supply path or supply on the load's own side, or use "
+        "equipment with fewer outages."
     )
     loop = lole["facts"][0]["loop"]
     years = float(horizon_years(_live().network))
     assert years == pytest.approx(1.0 if template == "eh_microgrid" else 18.0)
-    assert (loop["status"], loop["error"], loop["solves_used"]) == ("met", None, 1)
-    assert loop["target_lole_h"] == pytest.approx(2.0 * years)
+    assert (loop["status"], loop["error"], loop["solves_used"]) == (
+        ("met", None, 1) if met else ("unreachable", None, 2)
+    )
+    assert loop["target_lole_h"] == pytest.approx(goal_h * years)
     assert loop["basis"] == (
         "hours_per_year" if template == "eh_microgrid" else "hours_per_horizon"
     )
     assert (loop["restore"], loop["base_restored"]) == ("base", True)
 
-    # The hand-off: its own gate; its targets row reads only the result gate's
-    # pass, so its status is left to G8 (A2), which adds the not-evaluated count.
-    assert [
-        (r["rule"], r["verdict"]) for r in run["stages"]["handoff"]["gate"]["rules"]
-    ] == [("ho.kpis_read", "pass")]
-    [targets] = [p for p in run["handoff"]["coverage"] if p["part"] == "Stated targets"]
-    assert (targets["status"], targets["basis"]) == (
-        "partly",
-        "the result gate passed; 4 checks not evaluated (see the gates table)",
-    )
-    unevaluated = {
-        "mg.island.frequency",
-        "mg.fuel.autonomy",
-        "mg.ic.counterfactual",
-        "mg.ic.baseline_keeps",
-    }
-    checks = run["handoff"]["checks"]
-    assert {c["rule"] for c in checks["not_evaluated"]} == unevaluated
-    assert {c["severity"] for c in checks["not_evaluated"]} == {"warn"}
-    rules = run["stages"]["result_gate"]["gate"]["rules"]
-    assert checks["counts"] == {
-        "pass": len(rules) - len(unevaluated),
-        "fail": 0,
-        "not_evaluated": len(unevaluated),
-    }
+    if met:
+        # The hand-off: its own gate; its targets row reads only the result gate's
+        # pass, so its status is left to G8 (A2), which adds the not-evaluated count.
+        assert [
+            (r["rule"], r["verdict"]) for r in run["stages"]["handoff"]["gate"]["rules"]
+        ] == [("ho.kpis_read", "pass")]
+        [targets] = [
+            p for p in run["handoff"]["coverage"] if p["part"] == "Stated targets"
+        ]
+        assert (targets["status"], targets["basis"]) == (
+            "partly",
+            "the result gate passed; 4 checks not evaluated (see the gates table)",
+        )
+        unevaluated = {
+            "mg.island.frequency",
+            "mg.fuel.autonomy",
+            "mg.ic.counterfactual",
+            "mg.ic.baseline_keeps",
+        }
+        checks = run["handoff"]["checks"]
+        assert {c["rule"] for c in checks["not_evaluated"]} == unevaluated
+        assert {c["severity"] for c in checks["not_evaluated"]} == {"warn"}
+        rules = run["stages"]["result_gate"]["gate"]["rules"]
+        assert checks["counts"] == {
+            "pass": len(rules) - len(unevaluated),
+            "fail": 0,
+            "not_evaluated": len(unevaluated),
+        }
 
     # G2: the envelope audit against mg_pass_solves / mg_budget.
     envelope = envelope_of(path)
@@ -1961,7 +2005,8 @@ def test_the_hand_off_run_on_each_template(
     assert len(queued) == 1
     passed = 1 + rows["eh_study"][1] + rows["mg_island"][1]
     assert passed <= run_profiles.mg_pass_solves(k) == 5
-    assert run_envelope.solves_used(envelope) == passed + looped == 5 + closing
+    assert run_envelope.solves_used(envelope) == passed + looped
+    assert looped == (1 if met else 2) + closing
     assert envelope["budget"]["solves"] == run_profiles.mg_budget(k) == 19
 
 

@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 
 from services import period_utils
+from services.snapshot_index import has_unweighed_coarse_step
 from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
 from services.solver import inactive_parts, minimum_times
@@ -201,6 +202,12 @@ def _check_network_level(n) -> list[Issue]:
                         f"snapshot_weightings['{col}'] has {len(bad)} NaN/inf value(s)."))
     except Exception:
         pass  # weights are optional — not having them is fine
+    if len(n.snapshots) and has_unweighed_coarse_step(n):
+        out.append(_err("calendar_step_unweighed", "", "",
+            "A weekly or monthly time step weighs 1 hour, so energy, cost and "
+            "emissions would come out far too small. Apply the time steps again "
+            "in Model Horizon › Snapshot window. You can keep the same dates and "
+            "resolution."))
     return out
 
 

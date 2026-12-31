@@ -21,9 +21,9 @@ from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.demand import with_loads_off
 from services.adequacy.island_config import project_island
 from services.adequacy.joint_ends import at_bad_ends, worse_end
-from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
-from services.adequacy.coupling import snapshot_hash as _snapshot_hash
-from services.adequacy.enough_draws import MAX_LOOP_DRAWS, draw_plan
+from services.adequacy import site_shortfall
+from services.adequacy.mc_loop_runner import project_outages
+from services.adequacy.enough_draws import MAX_LOOP_DRAWS
 from services.adequacy.lole_verdict import (
     LOOP_JUDGES_THE_AVERAGE,
     goal_fields,
@@ -145,7 +145,6 @@ def start_margin_loop(
         MC_WARNING_V1,
         clock_field,
         fleet_disclosures,
-        mc_adequacy,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
     from services.adequacy.private_study import (
@@ -258,16 +257,26 @@ def start_margin_loop(
         try:
             # Phase 12c-0: the LP's demand basis — the plan the loop
             # certifies was built on it (the fifteenth finding).
-            island = project_island(active_project_dir())
-            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg, island=island)
+            project_dir = active_project_dir()
+            island = project_island(project_dir)
+            read = site_shortfall.read_loop(n, cfg, island)
+            # E4-22: with the project's common-cause groups and maintenance windows, as the tab's run has them.
+            outages, ram_basis, outages_text = project_outages(n, read[0].mc_inputs, project_dir)
+            read = (site_shortfall.with_fleet(read[0], outages(read[0].mc_inputs)), *read[1:])
+            inputs = read[0].mc_inputs
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
-        sized_on = sizing_note(n, inputs)
+        sized_on = sizing_note(n, read[0]) + site_shortfall.counted_text(read[0]) + outages_text
         no_data = without_data(n, storage=inputs.storage)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
-    _refusal = nothing_to_sample(inputs)
+    _refusal = site_shortfall.nothing_fails(read[0])
+    if _refusal is not None:
+        raise HTTPException(422, _refusal)
+    # E4-13: and no search for a goal that the feeders alone keep out of reach.
+    with PyPSAService.get_lock():
+        _refusal = site_shortfall.out_of_reach(n, read[0], target)
     if _refusal is not None:
         raise HTTPException(422, _refusal)
 
@@ -378,22 +387,24 @@ def start_margin_loop(
 
     # ── the bindings (§2.1) ───────────────────────────────────────────────
 
-    def _fleet():
+    def _read() -> tuple:
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
-            return sampled_fleet(n, keep_zero_capacity=True, cfg=base_cfg, island=island)
+            return site_shortfall.read_loop(n, base_cfg, island, outages)
 
-    def _hash(mc_inputs) -> str:
-        """sha256 over exactly what the MC reads — the sorted
-        ``(name, capacity_mw)`` unit vector, the sorted
-        ``(name, p_nom_mw, e_nom_mwh)`` storage vector, and the residual
-        bytes. NOT the objective: degenerate optima give equal cost for
+    def _ready():
+        return site_shortfall.ready(*_read())
+
+    def _hash(site) -> str:
+        """sha256 over exactly what the MC reads: units, storage and residual
+        of the site and of the grid behind it, and the feeders.
+        NOT the objective: degenerate optima give equal cost for
         different plans. Equal hash ⇒ bit-identical MC under the same seed and
         draw count, so the controller's plateau reuse is exact."""
         # Phase 12d: one implementation for both loops, testable
         # (`tests/test_adequacy_activity.py` E8).
-        return _snapshot_hash(mc_inputs)
+        return site_shortfall.fingerprint(site)
 
     def _margin_out_of_reach(m: float) -> str | None:
         """Is THIS margin impossible from the candidate set — the same
@@ -459,7 +470,7 @@ def start_margin_loop(
     plan_no_data: dict[float, dict | None] = {}
 
     def _note_missing(x: float) -> None:
-        storage = _fleet().storage
+        storage = _read()[0].mc_inputs.storage
         with lock:
             plan_no_data[float(x)] = without_data(n, storage=storage)
 
@@ -627,27 +638,33 @@ def start_margin_loop(
 
     eval_state: dict = {"floor": floor_h}
 
+    # The plan judged last, for what its feeders take.
+    last_site: list = [read[0]]
+
     def evaluate():
         """As the coupling loop's (§2.1): the snapshot with
         `keep_zero_capacity=True`, drawn until the plan is decided on the same
         random numbers for every plan (E4-27), and the same plan hash."""
-        fleet = _fleet()
-        # The ends follow from the fleet, so its hash stands for both.
-        mc_inputs = at_bad_ends(fleet)
-        _, metrics = worse_end(
-            mc_inputs,
-            lambda fleet: draw_plan(
-                lambda hub, _areas, **sampling: mc_adequacy(hub, **sampling),
-                fleet, target, first=draws, seed=seed, stop_event=stop_event,
-                progress=on_drawing))  # fmt: skip
+        site = _ready()
+        # The ends follow from the site, so its hash stands for both.
+        bad = at_bad_ends(site)
+
+        def judged(case):
+            metrics = site_shortfall.draw(
+                case, target, first=draws, seed=seed, stop_event=stop_event,
+                progress=on_drawing)  # fmt: skip
+            return site_shortfall.withheld(case, metrics, target)
+
+        _, metrics = worse_end(bad, judged)
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:                                # noqa: BLE001
             pass
-        return _hash(fleet), metrics
+        last_site[0] = site
+        return _hash(site), metrics
 
     def _plan_hash():
-        return _hash(_fleet())
+        return _hash(_ready())
 
     evaluate.plan_hash = _plan_hash
 
@@ -917,7 +934,7 @@ def start_margin_loop(
             if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
                 return (
                     f"A plan meeting {target:g} h was verified at a reserve "
-                    f"margin of {m_star:.1%}, but not applied: your network "
+                    f"margin of {m_star:.1%}, but not applied: your project "
                     "was edited during the run. Nothing was written to your "
                     "solver settings and nothing was re-solved. To keep it, set "
                     f"reserve_margin = {format_lever_value(m_star)} and "
@@ -1068,6 +1085,7 @@ def start_margin_loop(
             staged = any(len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in rows_out)
             if staged:
                 warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MARGIN_MULTI_PERIOD_WARNING_V1
+            share = site_shortfall.feeders_share_text(last_site[0], status, target)
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's
@@ -1095,7 +1113,9 @@ def start_margin_loop(
                 or _verdict_copy(status, m_star, rows_out, nearest_out,
                                  base_restored=bool(base_restored))
                 + met_range_text(final_out, nyears)
+                + share
                 + met_condition(status, missing),
+                feeders_share=share.strip() or None,
                 no_failure_data=missing,
                 warning=warning,
                 judges_the_average=staged,
@@ -1130,7 +1150,7 @@ def start_margin_loop(
                     live_n, lock=shared_lock, source_ctx=study_ctx,
                     cleanup=topology)
                 private_revision[0] = preflight_revision
-                mark_basis(record, study_ctx, private, KEY)
+                mark_basis(record, study_ctx, private, KEY, ram_basis=ram_basis)
                 n, lock = private.network, private.lock
                 topology.enter_context(preserve_bus_topology(n, lock))
             except BaseException as exc:                      # noqa: BLE001

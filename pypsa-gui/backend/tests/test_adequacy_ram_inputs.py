@@ -1355,15 +1355,24 @@ def test_a_put_repairs_a_stored_file_with_names_equal_but_for_case(
 VERDICT_MAKERS = {
     # The adequacy MC applies both: "k of g groups modelled", "k of w
     # maintenance windows modelled".
-    ("services/adequacy/mc_loop_runner.py", "draw_plan"): "models them",
-    # Coupling and margin loop iterates: the record's common_cause_note and
-    # maintenance_note (private_study.mark_basis).
-    ("services/adequacy/coupling.py", "lole_verdict"): "loop record note",
-    ("services/adequacy/coupling_loop_runner.py", "draw_plan"): "loop record note",
-    ("services/adequacy/margin_loop_runner.py", "draw_plan"): "loop record note",
+    ("services/adequacy/mc_loop_runner.py", "site_shortfall.draw"): "models them",
+    # Coupling and margin loop iterates apply both too (E4-22): the warning
+    # says how many.
+    ("services/adequacy/coupling.py", "lole_verdict"): "models them",
+    (
+        "services/adequacy/coupling_loop_runner.py",
+        "site_shortfall.draw",
+    ): "models them",
+    (
+        "services/adequacy/margin_loop_runner.py",
+        "site_shortfall.draw",
+    ): "models them",
     # EH certification: the payload's notes and the report notes.
-    ("services/adequacy/eh_study.py", "draw_plan"): "certification note",
+    ("services/adequacy/eh_study.py", "site_shortfall.draw"): "certification note",
     ("services/adequacy/eh_study.py", "bounded_verdict"): "certification note",
+    # E4-13: the one simulation behind the four above.
+    ("services/adequacy/site_shortfall.py", "draw_plan"): "its callers' notes",
+    ("services/adequacy/site_shortfall.py", "bounded_verdict"): "its callers' notes",
 }
 
 
@@ -1381,6 +1390,8 @@ def test_every_lole_verdict_maker_is_classified():
                 if isinstance(node, ast.Call):
                     f = node.func
                     name = getattr(f, "id", None) or getattr(f, "attr", None)
+                    if name == "draw":  # by its module, not a random generator's
+                        name = f"{getattr(getattr(f, 'value', None), 'id', '')}.draw"
                     if name in names:
                         found.add((path.relative_to(root).as_posix(), name))
     assert found == set(VERDICT_MAKERS)

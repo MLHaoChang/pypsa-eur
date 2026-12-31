@@ -321,10 +321,7 @@ def test_each_case_of_a_study_keeps_the_park():
         assert (on_copy.machines, on_copy.q) == (4, end.out)
     large = _net(52.0)
     typed = _park(C.network_at(large, {key: good}))
-    inputs = C.fleet_at(sampled_fleet(large), {key: good})
-    swapped = next(u for u in inputs.units if u.name == "park")
-    assert (typed.q, typed.machines) == (swapped.q, swapped.machines) == (good.out, 10)
-    assert typed.capacity_mw == swapped.capacity_mw == 52.0
+    assert (typed.q, typed.machines, typed.capacity_mw) == (good.out, 10, 52.0)
 
 
 def test_the_reserve_margin_and_the_capacity_table_take_the_bad_case_off_once():

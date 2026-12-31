@@ -84,7 +84,7 @@ def offer(
     """The offer for network ``n`` (left untouched). ``island``: the project's island settings, for a genset's unit
     size; ``library``: the campus asset library; ``transformer``: the outage data of a site transformer, a
     ``BopDefault`` (the shipped one when None)."""
-    from services.adequacy.unit_sizes import named_sizes, unit_sizes
+    from services.adequacy.unit_sizes import UnitSizeError, named_sizes, unit_sizes
     from services.solver.periodized_costs import (
         fom_horizon_factor,
         periodized_capital_costs,
@@ -95,7 +95,7 @@ def offer(
     peak = float(demand.sum(axis=1).max()) if len(demand.columns) else 0.0
     costs = periodized_capital_costs(n, cfg)
     years = fom_horizon_factor(n)
-    found, members, left = [], {}, []
+    found, members, left, refused = [], {}, [], []
     for df, component, kind in (
         ("generators", "Generator", "generator"),
         ("storage_units", "StorageUnit", "storage"),
@@ -119,8 +119,12 @@ def offer(
                 )
                 continue
             # Two entered sizes that differ are refused, whatever the capacity.
-            unit_sizes(n, component, [name], {name: 0.0}, cfg, island)
-            named = named_sizes(n, component, name, cfg, island)
+            try:
+                unit_sizes(n, component, [name], {name: 0.0}, cfg, island)
+                named = named_sizes(n, component, name, cfg, island)
+            except UnitSizeError as exc:
+                refused.append(("Unit size", str(exc)))
+                continue
             size, source = _unit_size(n, df, row, named, peak, limit)
             if size is None:
                 left.append(_left(name, source))
@@ -143,6 +147,11 @@ def offer(
             # A price of 0 is one nobody has set. The unit is offered without one, and its sets say so.
             priced = bool(capex)
             q, mttr, outage_source, repair_source = _outage(n, df, name)
+            yearly = float(fact["fixed_cost"]) / years if priced else 0.0
+            bad = _unusable(name, mttr, capex if priced else 0.0, yearly)
+            if bad:
+                refused += bad
+                continue
             found.append(
                 C.Candidate(
                     id=str(name),
@@ -153,9 +162,7 @@ def offer(
                     unit="MW",
                     max_units=count,
                     capex_eur=capex * size if priced else None,
-                    annual_cost_eur=float(fact["fixed_cost"]) / years * size
-                    if priced
-                    else None,
+                    annual_cost_eur=yearly * size if priced else None,
                     unavailability=q,
                     repair_h=mttr,
                     stage=stage,
@@ -184,11 +191,31 @@ def offer(
             names = tuple(f"{name} (unit {k + 1})" for k in range(count))
             _add(big, component, df, name, names, size)
             members[str(name)] = names
+    if refused:
+        # All of them at once, so that nobody corrects one to hear of the next.
+        raise Unusable(tuple(dict.fromkeys(refused)))
     _second_transformers(
         n, cfg, big, demand, library, transformer, found, members, left
     )
     _settle(n, big, {c.id for c in found}, {x.id for x in left}, left)
     return Offered(tuple(found), big, members, tuple(left))
+
+
+class Unusable(ValueError):
+    """Values of units on offer that cannot be used. ``reasons``: what each is about, and why."""
+
+    def __init__(self, reasons: tuple[tuple[str, str], ...]):
+        self.reasons = reasons
+        super().__init__(" ".join(why for _, why in reasons))
+
+
+def _unusable(name, repair_h, capex, yearly) -> list[tuple[str, str]]:
+    out = []
+    if repair_h is not None and not 0 <= repair_h < math.inf:
+        out.append(("Failure data", f"The repair time of “{name}” is {repair_h:g} h. It must be at least 0. Correct it or clear it."))  # fmt: skip
+    if not (0 <= capex < math.inf and 0 <= yearly < math.inf):
+        out.append(("Investment cost", f"The investment cost or the yearly cost of “{name}” is negative or not a number. Enter at least 0."))  # fmt: skip
+    return out
 
 
 def _demand(n, cfg):
