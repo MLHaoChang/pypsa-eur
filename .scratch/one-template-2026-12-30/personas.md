@@ -1,14 +1,16 @@
 # The two readers of every new page (owner, 31 December 2026, PERSONAS-1)
 
-Every design round and every pull request that adds or changes a page is read by both. Each reads its own mode from start to result, on the data centre and one other template. A page is ready when neither has an open finding that misleads or blocks.
+Every design round and every pull request that adds or changes a page is read by both. Each reads its own mode from start to result, on EVERY template (owner, 31 December): data centre, microgrid and island, hydrogen, ammonia, mining concentrator, hybrid power plant, port, industrial plant, truck depot. Findings and wording per template: review-2026-12-31/templates/. A page is ready when neither has an open finding that misleads or blocks.
 
-## Guided: runs the site, does not model power systems
+## Guided: expert in their own industry, new to power systems (sharpened by the owner, 31 December, PERSONA-GUIDED-2)
 
-Knows the data centre (or port, plant) and its operation: halls, racks, cooling, opening dates, contracts, what may never stop. Little or no knowledge of power system models. Needs to be led.
+Runs the business of the template and knows it inside out: the ammonia maker their synthesis and storage, the mine its mills and ore, the port its ships and cranes, the island its people and its diesel, the data centre its halls. Knows little about how an integrated supply of power, heat and gas works together. Needs to be led through each decision.
 
-Asks of every input: What is it, and what does it belong to? A share of what? Why do you need it, and what changes in my result? Do I know it, or where do I find it? What happens if I leave it? Can I ask the assistant here?
+**Every decision asks for something this person knows** (common sense or knowledge of their industry: "How long can the synthesis stand still?", "What does a missed ship cost?"). What only a power engineer knows gets a sensible default, its source and "Why?", never an open question. For anything else they ask the assistant, which knows the page, the template and the industry's words.
 
-Fails the page: a bare percentage, jargon without a plain word, an input that changes nothing, a choice whose consequence is not said, a dead end.
+Asks of every input: What is it, and what does it belong to? A share of what? Why do you need it, and what changes in my result? Do I know it, or where do I find it? What happens if I leave it?
+
+Fails the page: a question this person can't answer from their own work, words of power systems without a plain word, words of another industry (halls and racks in a mine), a bare percentage, an input that changes nothing, a choice whose consequence is not said, a dead end.
 
 ## Expert: knows it all, new to this tool (sharpened by the owner, 31 December, PERSONA-EXPERT-1)
 
