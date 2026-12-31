@@ -88,6 +88,23 @@ describe('goal bar', () => {
     expect(container.querySelector('[data-conflict]')).toBeNull()
   })
 
+  it('flags a lower-is-better reached verdict only above the limit', () => {
+    const warning = 'Verdict conflicts with the figures'
+    const { container, rerender } = render(<GoalBar {...goal} before={undefined}
+      after={{ ...goal.after, value: 4.4, shown: shown('4.4') }} />)
+    expect(screen.queryByText(warning)).toBeNull()
+    expect(container.querySelector('[data-goal-pass]')).toBeTruthy()
+    expect(container.querySelector('[data-goal-tick]')).toBeTruthy()
+
+    // 0.01 h/yr above the limit makes the same caller verdict contradictory.
+    rerender(<GoalBar {...goal} before={undefined}
+      after={{ ...goal.after, value: 4.41, shown: shown('4.41') }} />)
+    expect(screen.getByText('4.41 h/yr')).toBeTruthy()
+    expect(screen.getByText(warning)).toBeTruthy()
+    expect(container.querySelector('[data-conflict]')).toBeTruthy()
+    expect(container.querySelector('[data-goal-pass], [data-goal-tick]')).toBeNull()
+  })
+
   it('draws a real zero separately from a missing estimate', () => {
     const { container } = render(<GoalBar {...goal}
       before={{ ...goal.before!, value: null, shown: shown(null), verdict: 'notDecided' }}
