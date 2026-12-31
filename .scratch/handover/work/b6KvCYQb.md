@@ -1,0 +1,52 @@
+# GK GridSpine (12): grid gatekeeper
+
+Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 08:00Z.
+
+**Where the verdicts are:** as a comment on each PR, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line `b6KvCYQb`. An OK holds for that head, and over clean merges of master and commits in `.scratch/` only.
+
+## Queue
+| PR | Head | State |
+|---|---|---|
+| #3617 harmonic scan, switches | ea6c7530747a982b1d0903c38f3aabc08bd14a85 | read, no ask; OK follows when the last backend tests end (259 gridspine tests and the page test pass). OK on f79e783c22b48c40c905a15917dabb172d23276b is posted |
+| #3224 bays, joined with #3383 | d82df88950985aa3f9e49b067be529c923ae0859 | read, no ask; OK follows when the tests end. OK on bbd9a782ef4196981fc553714ce2f3562b8a08a3 is posted |
+| #3269 generating plants | fae7f4f722087e0aecdddff4ac6174064fee041b | asks 1, 2, 4 met, 369 gridspine tests and two backend files pass. For the OK only the changed rows of the nine templates are missing |
+| #3615 results per investment period | 285bdfcc2d9f90ecdda739382243f2e6e18daf2a | NOT OK, three asks, posted |
+| #3392 | 94c65c29b85e6df9a7aa0d9841a53abd33c8c432 | NOT OK, posted earlier |
+
+## Plan answers not on GitHub (sent by message)
+**Switches 5a, purchases** (plan d815930e923769a835d99f7e0f63904c0a952d6f): GO. No supply in the intact case ends the purchases as need "supply"; other needs stay, result not sound. Bays: tie one per bus, coupler one in all, transfer switch one per source bus, marked as assumption. Start after #3224, #3383, #3606, #3239, #3336. Main conditions:
+- A transformer that stands alone and can be switched over (`switched_over`) has no N-1 case: "not judged", unresolved.
+- A case without supply stays a fail of the campus voltage. A known fail stays a fail above the budget; the budget counts positions.
+- Key of the stored fault levels: impedances, cables, STATCOMs, installed units per period, grid levels, f_hz; `adequate` anew from the present rating.
+- Switch loading solved again after each purchase; an overload or an unknown is unresolved.
+- Joint search: switchgear and cables priced at the worst position; refused by the full check = `finished` False.
+- "No supply" per period; a dead section without load gets no purchase and no fail.
+- Nine templates unchanged, and one run with two periods.
+
+**Switches 5b, harmonics** (plan 236622aec8a447b10264609ee58f7a9ae2184c6b): GO; the builder keeps the conditions in `plan-5b.md`. Open for the next slices: `S_plant` summed over joined buses; a filter must pass in every position; emission of units that some position supplies; every reader groups by `position`; NaN is "not evaluated" in both judges and in the overall verdict; island rows never read clear; stored verdicts changed by the NaN rule read out of date.
+
+**Issue 43, PR 2** (#3615): GO for one shared summary or refusal in the results routes. Readers outside them (workbook, report, chat, LCOE, adequacy, comparison, study chain) are the next slice. #3601, #3615 and that slice land in one batch. A stored flow dropped on load leaves no figure in report, workbook, maps or readiness card.
+
+**Reuse of identical load flows** (TEST-TIME-1): GO per hour only, not across search steps. Build it only if at least about 4 s of the 81 s run are saved after hashing. Whole net and all arguments in the key; a hit leaves every net entry as a fresh solve does; copies; errors in the key mean a fresh solve; check switch over all templates; after #3224, #3383, #3606.
+
+**Track Checks, task 02:** PR A is #3606. B (recording gap) and C (every source trip) GO; C brings its before/after table first.
+**Not in a PR yet, plan to me first:** CAP-RESERVE-2, E6-27.
+
+## Joins that come back to me
+- #3224 or #3256 with #3606 (`campus_invest.py`, `campus_milp.py`, `campus_joint.py`), and with #3238, #3239, #3188.
+- #3606 with #3269: a row for an unjudged cable must not carry `demand_limit_only`.
+- #3383 with #3448 (`_dispatch_point` needs the period), #3439 (`section_loss.on_site` per period), #3238.
+- #3276 with #3204; #3336 after #3272; #3306 with #3243, #3239, #3224, #3174.
+- Issue 49 with #3468 and #3561 (`solver/island.py`; `_chosen` in `normal_operation.py` uses `with_campus`).
+
+## Rules I judge by
+- Unknown, not judged or not converged never reads as a pass; a known fail stays a fail; no needless "out of date".
+- "Does not apply" only from a fact of the site, with its reason. A missing table never means "not run".
+- A rule correction makes only the stored studies it changes read out of date.
+- A joint search calls its cost confirmed only where nothing cheaper was set aside or undercounted.
+- Verdict and marks come from the stored table, never from the words of a sentence.
+
+## Next step and waits
+Post #3617 and #3224 when the tests end, then #3256 with #3224's new head. Waiting for: templates of #3269, new head of #3615, later slices named above.
+
+Unpublished: nothing else. Files only I should change: none. Tests: `python -m pytest -q <files>` with HiGHS 1.16.1, gridspine from the root, backend from `pypsa-gui/backend`.

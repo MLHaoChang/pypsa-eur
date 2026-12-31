@@ -1,13 +1,13 @@
 # The next steps, in order
 
-31 December 2026. The driver keeps this page by hand. Details: `../integrated-tool-2026-12-31/plan.md` (order and reasons), `TASKS.md` (stages), `STATE.md` (landing order).
+31 December 2026. The driver keeps this page by hand. Details: `../integrated-tool-2026-12-31/plan.md` (order and reasons), the task register (stages), `MASTER-STATUS.md` (landing order).
 
 ## Now, until about 5 January
 
 **1. Land what is approved.** It waits for nothing but the full test.
-   1. Look at batch 86 (#3610): green means `premerge.sh`, merge, tell the builders of #3598 and #3560.
-   2. Open batch 87: #3383 #3602 #3556 #3603 #3609 #3611 #3612.
-   3. Open batch 88: #3306 #3607 #3600 #3447, #3315 with #3327, #3614 once the owner said yes to its exact version.
+   1. Look at batch 87 (#3624): green means `premerge.sh`, merge, tell the builders of its eight members, start one macOS build by hand.
+   2. Fix #3383 and #3602 (one failing guard each, see `MASTER-STATUS.md`), with new approvals for the new lines.
+   3. Open batch 88 from what is approved then: #3301, #3600, #3604, #3315 with #3327, #3614 once the owner said yes to its exact version. #3447 waits for #3560's new version.
 
 **2. Bring the reliability changes in, one after the other.** They share files in `pypsa-gui/backend/services/adequacy/`, so the order is fixed: #3295, then #3314 #3328 #3331, #3473, #3497, #3276, #3304.
    1. Get #3295 its missing reviews; it also repairs a slowdown that is live today.
@@ -20,7 +20,7 @@
    3. One PR each, starting with a test that passes wrongly today.
 
 **4. Shared shapes, tasks 04 to 12.** One description of a unit, the years, a connection, a need and a result, used by all engines.
-   1. Land #3607 (unit), then #3608 (years) and #3613 (branch).
+   1. #3607 (unit) lands with batch 87; then #3608 (years) and #3613 (branch).
    2. Then 07, 08, 09 and 10; then 12.
    3. They only read today's stored data; nothing moves in any result.
 
@@ -56,10 +56,15 @@
    2. 14: frame with step list, mode switch, undo, lock.
    3. 17, then 18: realistic models, then diagram and map as two views of one site.
 
-**11. Every way to plan the years with every engine (SOLVE-YEARS-2), and one check before the run (PRE-RUN-CHECK-1).**
-   1. Write the two issue files from the notes in `TASKS.md`; numbers 93 and 94 are free.
-   2. Start from the figures of task 85 and the check that is live since #3583.
-   3. Lift the refusals of stage by stage planning in the sizing loop and the coupling loop, one PR each, with before and after for all templates.
+**11. Three ways to plan the years (tasks 93 to 100, 103) and one check before the run (101, 102).** Overview: `../integrated-tool-2026-12-31/solve-years.md`.
+   1. 93 and 101 can start now: the three ways in one place with a test of every engine; every engine in the one list of checks.
+   2. 94 measures time, memory and cost of the three ways, with 85. The owner then chooses the default.
+   3. 95 after 25, then 96 and 97; 98 after 26; 99 after 30.
+
+**12. Many scenarios, calculated together (tasks 104 to 112).** Overview: `../integrated-tool-2026-12-31/scenarios-together.md`.
+   1. 104 and the first PRs of 105 and 106 have nothing in the way.
+   2. They are kept free for the moment, as a possible first piece of work for Codex. Don't start them without asking the coordinator.
+   3. The rest follows 37 and 43.
 
 ## The large phases after that
 
@@ -76,4 +81,4 @@
 | **Proof** | 72 to 75 | Each template from start page to report in both modes; comparison with outside tools |
 | **Less code** | after the new pages | Remove old pages, doubled code and tests that repeat each other; each removed test names the one that covers it |
 
-Then the owner reviews every input by hand (PARAM-REVIEW-1; `.scratch/parameter-review/` on branch `claude/coordinator-v104-1797911074`).
+After all that the owner reviews every input by hand (PARAM-REVIEW-1; `.scratch/parameter-review/` on branch `claude/coordinator-v104-1797911074`).

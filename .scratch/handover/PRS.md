@@ -2,7 +2,7 @@
 
 Written by `tools/handover.py` on 31 December 2026, 07:52 UTC; don't edit by hand. 73 open, and 17 old drafts.
 
-**Reviews**: ok = approved on this version; old ok = approved on an earlier version, look again; - = nobody has read it. GK is the first reviewer (gatekeeper). Not every change needs every review: **Still missing** says what this one needs. **Belongs to** is the piece of work; every branch was built by a Claude session. Order of landing: `STATE.md`. Hand-kept columns: `data/pr-notes.json`.
+**Reviews**: ok = approved on this version; old ok = approved on an earlier version, look again; - = nobody has read it. GK is the first reviewer (gatekeeper). Not every change needs every review: **Still missing** says what this one needs. **Belongs to** is the piece of work; every branch was built by a Claude session. Order of landing: `MASTER-STATUS.md`. Hand-kept columns: `data/pr-notes.json`.
 
 | PR | Title | Branch and version | Reviews | Still missing | Waits for | Belongs to | Next step |
 |---|---|---|---|---|---|---|---|
