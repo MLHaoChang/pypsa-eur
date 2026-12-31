@@ -176,7 +176,7 @@ export function ChaptersSection({ reliability, headlined = [], noCost = false }:
                 ? <RunGridChecks project={project} again={t.state !== 'not_run'} disabled={t.state === 'running'} />
                 : <AddToScope card="grid" option="grid_code" testId="hub-run-grid-checks-out-of-scope" />
             )}
-            {t.id === 'grid_plan' && project && gridInScope && ['not_run', 'stale', 'unavailable', 'ready'].includes(t.state) && (
+            {t.id === 'grid_plan' && project && gridInScope && ['not_run', 'stale', 'unavailable', 'read_failed', 'ready'].includes(t.state) && (
               <details data-testid="hub-switchgear-bays">
                 <summary className="text-[11.5px] text-link cursor-pointer">Switchgear bays</summary>
                 <CampusBayRatings name={project}
