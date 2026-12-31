@@ -119,6 +119,7 @@ export function LibraryEntries({ rows, scope, project, parts: { DataTable }, onC
     { id: 'size', label: w.columns.size, value: ({ entry }) => entry.size?.join(' ') ?? w.unknown },
     { id: 'price', label: rows.every(({ entry }) => entry.shelf === 'equipment') ? w.columns.price : w.columns.value,
       value: ({ entry }) => valueOf(primaryFigure(entry)) },
+    { id: 'projection-year', label: w.columns.projectionYear, value: ({ entry }) => primaryFigure(entry)?.projection_year ?? w.unknown },
     { id: 'price-year', label: w.columns.priceYear, value: ({ entry }) => primaryFigure(entry)?.money_year ?? w.unknown },
     { id: 'failure', label: w.columns.failure, value: ({ entry }) => valueOf(entry.figures.find(figures.failure)),
       show: ({ entry }) => <FigureCell figure={entry.figures.find(figures.failure)} /> },
@@ -142,7 +143,11 @@ export function LibraryEntries({ rows, scope, project, parts: { DataTable }, onC
             const figure = primaryFigure(entry)
             const { source, year } = primarySource(entry)
             const summary = [entry.kind, entry.voltages_kv.length && voltageOf(entry), entry.size?.join(' ')].filter(Boolean).join(' · ')
-            const detail = [valueOf(figure), figure?.money_year != null && w.priceYear(figure.money_year)].filter(Boolean).join(' · ')
+            const detail = [
+              valueOf(figure),
+              figure?.projection_year != null && w.projectionYear(figure.projection_year),
+              figure?.money_year != null && w.priceYear(figure.money_year),
+            ].filter(Boolean).join(' · ')
             const Symbol = shelfSymbols[entry.shelf]
             return (
               <div key={entry.id} data-library-entry={entry.id}>
@@ -177,7 +182,7 @@ export function FromUnitBand({ unit, onBack }: { unit: string; onBack: () => voi
   return <Band kind="openedFrom" text={w.fromUnit(unit)} action={{ label: w.backTo(unit), onClick: onBack }} />
 }
 
-const filters = ['kind', 'voltage', 'size', 'country', 'mark', 'sourceYear', 'priceYear'] as const
+const filters = ['kind', 'voltage', 'size', 'country', 'mark', 'sourceYear', 'projectionYear', 'priceYear'] as const
 type Filter = typeof filters[number]
 type Filters = Partial<Record<Filter, string>>
 
@@ -190,6 +195,10 @@ function filterValues(entry: Entry, filter: Filter, project?: LibraryProject): s
     case 'mark': return [entry.mark]
     case 'sourceYear': {
       const { year } = primarySource(entry)
+      return year == null ? [] : [String(year)]
+    }
+    case 'projectionYear': {
+      const year = primaryFigure(entry)?.projection_year
       return year == null ? [] : [String(year)]
     }
     case 'priceYear': {
