@@ -276,3 +276,10 @@ def test_what_a_solve_took_off_stays_off():
     store.put("at", n, was)
     got, _ = store.get("at", today)
     assert got.meta == {"stays": 1} and "ppa_price" not in got.generators
+
+
+@pytest.mark.parametrize("limits", ["x", 7, [1], {"Generator": 7}])
+def test_limits_that_are_no_table_are_no_limits(tmp_path, limits):
+    n = _site()
+    n.meta["vintage_bounds"] = limits
+    assert S.key(n, SolverConfig(), tmp_path)
