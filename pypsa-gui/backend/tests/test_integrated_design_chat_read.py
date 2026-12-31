@@ -41,7 +41,17 @@ def shows(monkeypatch):
 
 
 def test_the_parts_offered_are_the_parts_served():
-    assert schema.PART_ENUM == list(chat.PARTS)
+    assert schema.PART_ENUM == [*chat.PARTS, chat.START_CHECK]
+
+
+def test_the_start_check_is_that_of_the_page(world, monkeypatch):
+    said = {"ready": False, "saved": True, "reasons": [{"input": "Currency year"}], "more": 0}  # fmt: skip
+    asked = []
+    monkeypatch.setattr(route.run, "can_run", lambda name, project_key, **_: asked.append(project_key) or said)  # fmt: skip
+    got = reads._result(world, TOOL, {"part": chat.START_CHECK})
+    assert got == {"part": chat.START_CHECK, **said}
+    (key,) = asked
+    assert key.endswith(world["project"])
 
 
 @pytest.mark.parametrize("name", list(PAGE))

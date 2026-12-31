@@ -971,9 +971,9 @@ def test_a_fleet_at_other_ends():
     from services.adequacy.assumed_ranges import End
     from services.adequacy.link_supply import sampled_fleet
 
-    fleet = sampled_fleet(_ranged("g1", "g2"))
+    n = _ranged("g1", "g2")
     ends = {("generators", "g1"): End(1.0, 10.0), ("generators", "g2"): None}
-    at = {u.name: u for u in RC.fleet_at(fleet, ends).units}
+    at = {u.name: u for u in sampled_fleet(RC.network_at(n, ends)).units}
     assert (at["g1"].q, at["g1"].mttr_hours) == (10 / 8760, 10.0)
     assert at["g2"].q == 0.0 and at["g2"].mttr_hours > 0.0
 
@@ -996,7 +996,7 @@ def test_the_other_ends_keep_the_projects_common_cause_groups(tmp_path):
 
     end = End(1.0, 10.0)
     keys = [("generators", "g1"), ("generators", "g2")]
-    case = steps(RC.fleet_at(fleet, dict.fromkeys(keys, end)))
+    case = steps(sampled_fleet(RC.network_at(n, dict.fromkeys(keys, end))))
     assert case.units[0].q < end.out
     assert case.common_cause[0].q < as_run.common_cause[0].q
 
@@ -1097,9 +1097,8 @@ def test_the_other_ends_keep_the_projects_maintenance_windows(tmp_path, monkeypa
     window = {"component": "g1", "start_h": 0, "end_h": 2}
     ram_inputs.save_windows(tmp_path, 0, [window], lambda w: None)
     n = _ranged("g1")
-    fleet = sampled_fleet(n)
     ends = {("generators", "g1"): End(1.0, 10.0)}
-    case = M._ram_steps(n, str(tmp_path))(RC.fleet_at(fleet, ends))
+    case = M._ram_steps(n, str(tmp_path))(sampled_fleet(RC.network_at(n, ends)))
     ((unit, out),) = case.planned_out
     assert case.units[unit].name == "g1" and out[:2].all() and not out[2:].any()
 
@@ -1188,18 +1187,23 @@ def test_a_stop_between_the_two_cases_keeps_the_one_that_was_ready(
 
 
 def test_a_site_whose_hours_cannot_be_told_reads_not_decided(client, install_network):
-    """E4-60: the study ends with the reason, not as failed and without any figure."""
+    """E4-60: the study ends with the reason, not as failed and without any figure. "second" goes first and is empty
+    after two hours of 5 MW above the 120 MW connections; the third hour needs 30 MW, and "bess" has 25."""
     from tests.test_adequacy_grid_connection import STATED, _site
 
-    n = _site(control=STATED)
-    n.add(
-        "StorageUnit", "second", bus="site", carrier="battery", p_nom=5.0, max_hours=2.0
-    )
-    install_network(n)
-    r = client.post("/api/results/mc", json={"draws": DRAWS, "seed": SEED, "elcc_assets": [{"kind": "storage_unit", "name": "bess"}]})  # fmt: skip
-    assert r.status_code == 200, r.text
-    body = _poll(client)
+    def study(load):
+        n = _site(control=STATED, load=load)
+        n.add("StorageUnit", "second", bus="site", carrier="battery", p_nom=5.0, max_hours=2.0)  # fmt: skip
+        install_network(n)
+        r = client.post("/api/results/mc", json={"draws": DRAWS, "seed": SEED, "elcc_assets": [{"kind": "storage_unit", "name": "bess"}]})  # fmt: skip
+        assert r.status_code == 200, r.text
+        return _poll(client)
+
+    body = study([125.0, 125.0, 150.0] + [80.0] * 165)
     assert (body["status"], body["result"], body["error"]) == ("done", None, None)
     assert body["not_decided"].startswith(
-        "Reliability goal not decided: this site has more than one battery, and at least one (“bess”)"
+        "Reliability goal not decided: only some batteries of this site react to a failure by themselves (“bess”)."
     )
+    body = study(80.0)
+    assert body["status"] == "done" and body.get("not_decided") is None
+    assert body["result"]["metrics"]["lole_hours"] > 0.0
