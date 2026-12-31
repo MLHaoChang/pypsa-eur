@@ -418,7 +418,7 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
     # Both together: 42,931,323 before issue 49 came in. Costs, sizes and the energy bill of every year are the same, also
     # in the aged solves; an equally cheap dispatch cycles the batteries otherwise, so one is replaced a year later and
     # two wear out two years earlier. So far the figure moves (0.3 %) without anything real changing.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(42_821_295.0, rel=0.01)
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(42_821_295.0, rel=0.005)
 
 
 
