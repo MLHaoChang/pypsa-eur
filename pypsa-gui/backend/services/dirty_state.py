@@ -115,6 +115,18 @@ def in_file(ctx: ProjectContext | None = None) -> bool | None:
     return None if target.file_stamp is None else target.file_stamp == _stamp(target)
 
 
+def unsaved(ctx: ProjectContext | None = None) -> bool:
+    """
+    Whether the project has work its file may not hold: results, undo steps, or
+    an undo after an autosave, which leaves no step while the file still holds
+    the undone edit.
+
+    `is_dirty` is about results only; ask this before work is replaced or left.
+    """
+    target = ctx or _active()
+    return is_dirty(target) or len(target.undo.stack) > 0 or in_file(target) is False
+
+
 def bump_revision(ctx: ProjectContext | None = None) -> int:
     """
     Record that an edit seam was crossed on this context (P33b 10b).

@@ -4777,9 +4777,7 @@ def load_project(
         # Before the save, so an edit during it counts as moved (`_moved_since`).
         kept_mark = _edit_mark(displaced)
         results_unsaved = displaced.results_unsaved
-        # `in_file`: an undo after an autosave leaves no step, but the file still has the undone edit.
-        unsaved = (results_unsaved or len(displaced.undo.stack) > 0
-                   or dirty_state.in_file(displaced) is False)
+        unsaved = dirty_state.unsaved(displaced)
         if not unsaved and _solver_in_flight_ctx(displaced):
             raise HTTPException(409, {
                 "error_kind": "solver_in_flight",
