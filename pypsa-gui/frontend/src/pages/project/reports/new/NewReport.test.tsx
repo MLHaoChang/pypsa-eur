@@ -136,6 +136,23 @@ describe('new project report', () => {
     expect(onEdited).toHaveBeenCalledTimes(1)
   })
 
+  it('refreshes evidence and the list if the job is already done on its first status read', async () => {
+    const client = new QueryClient()
+    const list = REPORTS_LIST_KEY(project)
+    client.setQueryData(list, [])
+    vi.mocked(api.generateReport).mockImplementation(async () => {
+      vi.mocked(api.getGenerateStatus).mockResolvedValue({ ...running, status: 'done', version: 1 })
+      return { report_id: running.report_id, status: 'running' }
+    })
+    const { onEdited } = mount({}, client)
+    await written()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the report' }).hasAttribute('aria-disabled')).toBe(false))
+    click('Make the report')
+    await screen.findByText('Report written')
+    expect(client.getQueryState(list)?.isInvalidated).toBe(true)
+    expect(onEdited).toHaveBeenCalledTimes(1)
+  })
+
   it('shows the failure reason and retry without an Open action', async () => {
     vi.mocked(api.getGenerateStatus).mockResolvedValue({ ...running, status: 'failed', error: 'Example writing failure' })
     mount()

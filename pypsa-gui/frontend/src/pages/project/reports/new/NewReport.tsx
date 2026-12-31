@@ -10,7 +10,7 @@ import {
 import { useUIStore } from '../../../../store/uiStore'
 import { reportsText as text } from '../../../../texts/pages/reports'
 import { Band } from '../../../../ui/Band'
-import { Button, MainButton, TextLink } from '../../../../ui/Button'
+import { Button, TextLink } from '../../../../ui/Button'
 import { ChoiceCard, ChoiceCards } from '../../../../ui/ChoiceCard'
 import { Dialog } from '../../../../ui/Dialog'
 import { Field } from '../../../../ui/Field'
@@ -113,6 +113,7 @@ function NewReportForProject({ projectId, result, onOpen, onEdited, onReadEviden
       if (record.mode === 'generate' && (record.status === 'done' || record.status === 'aborted')) onEdited?.()
     },
   })
+  // Observe the hook's query without starting a second poll.
   const status = useQuery({
     queryKey: REPORT_JOB_KEY(projectId), queryFn: () => getGenerateStatus(projectId),
     enabled: false, retry: false,
@@ -212,8 +213,7 @@ function NewReportForProject({ projectId, result, onOpen, onEdited, onReadEviden
   return (
     <div className="grid gap-3">
       <div>
-        {open ? <Button label={text.start} disabled={cannotStart} onClick={() => openForm()} /> :
-          <MainButton label={text.start} disabled={cannotStart} onClick={() => openForm()} />}
+        <Button label={text.start} disabled={cannotStart} onClick={() => openForm()} />
         {status.isError && <Button label={text.retry} onClick={() => { void status.refetch() }} />}
         {result === 'unknown' && onReadEvidence && <Button label={text.retry} onClick={onReadEvidence} />}
       </div>
