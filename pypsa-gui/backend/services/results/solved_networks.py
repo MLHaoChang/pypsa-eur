@@ -71,8 +71,11 @@ def _without_fixed_costs(n):
         if flag is None:
             continue
         # Limits per period let the solve choose the size of a row that says it is fixed (`vintage_service`).
-        limited = (n.meta.get("vintage_bounds") or {}).get(c.name) or {}
-        fixed = ~c.static[flag].astype(bool) & ~c.static.index.isin(list(limited))
+        limits = n.meta.get("vintage_bounds")
+        limited = limits.get(c.name) if isinstance(limits, dict) else None
+        fixed = ~c.static[flag].astype(bool)
+        if isinstance(limited, dict):
+            fixed &= ~c.static.index.isin(list(limited))
         for col in list(c.static.columns):
             if col in FIXED_COSTS:
                 c.static.loc[fixed, col] = 0.0
