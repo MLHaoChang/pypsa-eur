@@ -189,13 +189,13 @@ export function missingShare(series: Series): number {
   return totalHours ? missingHours / totalHours : 0
 }
 
-/** Energy is value × hours. With no observations the numeric totals are zero and peakAt is NaN. */
+/** Energy is value × hours. With no observations, only missingHours has a numeric value. */
 export function totals(series: Series): {
-  energy: number
-  peak: number
-  peakAt: number
-  low: number
-  mean: number
+  energy: number | null
+  peak: number | null
+  peakAt: number | null
+  low: number | null
+  mean: number | null
   missingHours: number
 } {
   validate(series)
@@ -214,8 +214,11 @@ export function totals(series: Series): {
       observedHours += weight
     }
   }
+  if (values.length === 0) {
+    return { energy: null, peak: null, peakAt: null, low: null, mean: null, missingHours }
+  }
   const { min: low, max: peak } = safeMinMax(values)
-  const peakAt = series.t[series.v.indexOf(peak)] ?? NaN
-  const mean = observedHours ? energy / observedHours : 0
+  const peakAt = series.t[series.v.indexOf(peak)]
+  const mean = energy / observedHours
   return { energy, peak, peakAt, low, mean, missingHours }
 }

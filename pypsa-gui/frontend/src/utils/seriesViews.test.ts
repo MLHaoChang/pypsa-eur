@@ -40,6 +40,7 @@ describe('seriesViews', () => {
     series.v[17] = 800
     series.v[123] = -200
     const energy = totals(series).energy
+    if (energy === null) throw new Error("Expected energy for the populated series")
     for (let points = 2; points <= length; points++) {
       const result = reduce(series, points)
       expect(result.t).toHaveLength(points)
@@ -150,7 +151,7 @@ describe('seriesViews', () => {
     expect(averageDay(empty)).toEqual([])
     expect(durationCurve(empty)).toEqual([])
     expect(missingShare(empty)).toBe(0)
-    expect(totals(empty)).toEqual({ energy: 0, peak: 0, peakAt: NaN, low: 0, mean: 0, missingHours: 0 })
+    expect(totals(empty)).toEqual({ energy: null, peak: null, peakAt: null, low: null, mean: null, missingHours: 0 })
 
     const one = { t: [start], v: [-5] }
     expect(totals(one)).toEqual({ energy: -5, peak: -5, peakAt: start, low: -5, mean: -5, missingHours: 0 })
@@ -160,7 +161,7 @@ describe('seriesViews', () => {
     const missing = { t: [start], v: [null], hours: [2] }
     expect(durationCurve(missing)).toEqual([])
     expect(missingShare(missing)).toBe(1)
-    expect(totals(missing)).toEqual({ energy: 0, peak: 0, peakAt: NaN, low: 0, mean: 0, missingHours: 2 })
+    expect(totals(missing)).toEqual({ energy: null, peak: null, peakAt: null, low: null, mean: null, missingHours: 2 })
   })
 
   it('keeps the first timestamp of tied peaks', () => {
@@ -199,5 +200,16 @@ describe('seriesViews', () => {
     const leapYear = year(8784)
     expect(totals(leapYear).energy).toBe(366 * 24 * 11.5)
     expect(reduce(leapYear, 500).t).toHaveLength(500)
+  })
+})
+
+it('distinguishes an observed zero from an entire gap of unequal steps', () => {
+  const t = [start, start + HOUR]
+  const hours = [1, 4]
+  expect(totals({ t, hours, v: [null, null] })).toEqual({
+    energy: null, peak: null, peakAt: null, low: null, mean: null, missingHours: 5,
+  })
+  expect(totals({ t, hours, v: [null, 0] })).toEqual({
+    energy: 0, peak: 0, peakAt: t[1], low: 0, mean: 0, missingHours: 1,
   })
 })
