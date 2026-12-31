@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { useRef, useState, type ComponentType, type ReactNode } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { LibraryItem } from '../../../api/commercial'
 import type { ReferenceDetail } from '../../../api/libraryReferences'
 import type { LibraryItemRef } from '../../../api/types'
@@ -16,6 +16,7 @@ import { Heading } from '../../../ui/Heading'
 import { SourceMark } from '../../../ui/SourceMark'
 import type { DataTableProps, EmptyProps, FailedProps, LoadingProps } from '../../../ui/contracts'
 import { libraryKeys, shelvesApi, type Entry as ShelfEntry, type Figure } from '../api'
+import { shelfForEntryId } from '../entryReader'
 import { shelfSymbols } from '../shelf/Shelf'
 import {
   readItem, readReference, referenceSelector, referenceTarget, refusal, safeSource, savedSelector, unavailable,
@@ -186,7 +187,12 @@ function LibraryEntry({ id, scope, projectId, unitId, from, parts, targets, usag
   const viewer = useUIStore(s => s.readOnlyReason === 'viewer')
   const [picked, setPicked] = useState<Figure | null>(null)
   const origin: From = from === 'shelf' || from === 'unit' || from === 'value' ? from : 'library'
-  const shelf = useQuery({ queryKey: libraryKeys.shelves(scope), queryFn: ({ signal }) => shelvesApi.read(signal), retry: false })
+  const shelfId = shelfForEntryId(id)
+  const shelf = useQuery({
+    queryKey: libraryKeys.shelves(scope, shelfId ?? undefined),
+    queryFn: shelfId ? ({ signal }) => shelvesApi.read(signal, shelfId) : skipToken,
+    retry: false,
+  })
   const item = shelf.data?.entries.find(row => row.id === id)
   const Symbol = item && shelfSymbols[item.shelf]
   const selector = item && !item.unreadable ? referenceSelector(item.id) : null
@@ -206,7 +212,7 @@ function LibraryEntry({ id, scope, projectId, unitId, from, parts, targets, usag
   const savedRef = saved.data?.ref
   const savedMatches = !saved.data || !!stored && savedRef?.kind === stored.kind &&
     savedRef.id === stored.name && savedRef.version === stored.version
-  const missing = unavailable(error) || !refMatches || !savedMatches || (shelf.isSuccess && (!item || item.unreadable))
+  const missing = !shelfId || unavailable(error) || !refMatches || !savedMatches || (shelf.isSuccess && (!item || item.unreadable))
   const pending = shelf.isPending || !!selector && reference.isPending || !!stored && saved.isPending
   const retry = { label: w.retry, onClick: () => {
     if (shelf.isError) void shelf.refetch()
