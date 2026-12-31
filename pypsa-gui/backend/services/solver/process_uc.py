@@ -58,7 +58,7 @@ import numpy as np
 import pandas as pd
 
 from models.process_unit import product_role_generators
-from services.solver import built_rings, committable_ramp, inactive_parts, open_branches, run_deadline
+from services.solver import built_rings, committable_ramp, inactive_parts, open_branches, run_deadline, window_state
 from services.solver.candidate_start import not_running
 
 inactive_parts.install()
@@ -813,6 +813,11 @@ def window_copy(n, period, first: int):
     not_running(m)   # E1-38: what the plan built started from standstill, also with its size fixed here
     _fix_capacities(m)
     _start_from_plan(m, n, period, first)
+    start = first if period is None else first + int(np.argmax(m.snapshots.get_level_values(0) == period))
+    if first > 0:
+        window_state.whole_before(m, m.c.links, "p0", process_committable(m), start)
+    elif start > 0:
+        m.set_snapshots(m.snapshots[start:])   # the network's own start, as in the first period: no hour before it
     return m
 
 
@@ -979,9 +984,10 @@ def binary_check(n, cfg, *, solver_options: dict | None = None, solve=None) -> d
 _WORKER: dict = {}
 
 
-def _init_worker(path: str, cfg, opts: dict) -> None:
+def _init_worker(path: str, cfg, opts: dict, left: float) -> None:
     import pypsa
 
+    run_deadline.begin(left)  # the process ends with the check, and shares the end of its run
     _WORKER.update(n=pypsa.Network(path), cfg=cfg, opts=opts)
 
 
@@ -1007,7 +1013,7 @@ def _solve_in_workers(n, cfg, solver_options: dict, slots: list, workers: int) -
         with PyPSAService.get_netcdf_io_lock():
             plan.export_to_netcdf(path)
         pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
-                                   initializer=_init_worker, initargs=(path, cfg, solver_options))
+                                   initializer=_init_worker, initargs=(path, cfg, solver_options, run_deadline.left()))
         try:
             futures = [pool.submit(_row_in_worker, slot) for slot in slots]
             pending = set(futures)

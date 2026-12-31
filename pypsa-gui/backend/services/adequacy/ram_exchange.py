@@ -66,6 +66,20 @@ BASIS_NOTE = (
     "which planning does not apply yet."
 )
 
+#: Added to it where the floor and the diagram count a connection differently.
+HIGHEST_HOUR_NOTE = (
+    "A connection that is limited in some hours counts here at its highest "
+    "hour, because its loss must be covered then too."
+)
+
+
+def basis_note(models: Iterable) -> str:
+    """The floor's basis note over the periods' diagrams ``models``."""
+    if any(getattr(m, "rated", None) for m in models):
+        return f"{BASIS_NOTE} {HIGHEST_HOUR_NOTE}"
+    return BASIS_NOTE
+
+
 FLEET_ALL_OUT = (
     "every unit in the diagram would have to be assumed out to meet the "
     "target, so no firm floor follows from it"
@@ -280,7 +294,9 @@ def constraints_out(
 
     ``rows`` are ``constraints_out`` rows the stage record accepts, each
     citing ``run_id``. A refused floor adds no floor row; its cause is in
-    ``floor["refused"]``. A staged network's all-periods diagram is refused:
+    ``floor["refused"]``. The floor and the derates read the site at its highest
+    hour (``RBDModel.rated``), the check at its lowest. A staged network's
+    all-periods diagram is refused:
     ``constraints_out_by_period`` reads its periods."""
     try:
         rbd.refuse_all_periods(model)
@@ -290,8 +306,10 @@ def constraints_out(
     if not run:
         raise RamExchangeError("a RAM exchange needs the id of its run")
     gens = list(generators)
-    floor = firm_floor(model, gens, target_availability)
-    derates = block_derates(model, gens)
+    # A supply that is there in some hours only can still be lost in them (E4-07).
+    rated = getattr(model, "rated", None) or model
+    floor = firm_floor(rated, gens, target_availability)
+    derates = block_derates(rated, gens)
     return {
         "rows": _rows(floor, derates, run),
         "floor": floor,
@@ -364,8 +382,15 @@ def constraints_out_by_period(
     derates = dict(sorted(derates.items()))
     check = AV.period_metric(models, target=_target(target_availability))
     check["lever"] = R.FIRM_FLOOR
+    rows = _rows(floor, derates, str(run_id))
+    if (held := floor_row(rows)) is not None:
+        # A period without critical load asks for no cover (E4-61).
+        own = {r["period"]: r for r in held["by_period"]}
+        held["by_period"] = [
+            own.get(p) or {"period": p, "value": 0.0, "k": 0} for p in models
+        ]
     return {
-        "rows": _rows(floor, derates, str(run_id)),
+        "rows": rows,
         "floor": floor,
         "check": check,
         "derates": derates,

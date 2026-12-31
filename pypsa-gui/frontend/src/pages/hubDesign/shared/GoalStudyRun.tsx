@@ -16,10 +16,12 @@ import { STUDY_ABORT_TITLE } from '../../../hooks/useStudyAbort'
 import { ScopeGate } from '../../../components/flowScope/ScopeGate'
 import { useVerdictStudyEntry } from '../../../hooks/useVerdictStudyEntry'
 import { useGoalStudy } from '../useGoalStudy'
+import { RUN_THE_STUDY, STUDY_WHEN } from '../runWords'
 import { STEPS_MAX, STEPS_MIN } from '../studySteps'
 import { useUIStore } from '../../../store/uiStore'
 import { useSimulationStore } from '../../../store/simulationStore'
 import { useHubDesignStore } from '../hubDesignStore'
+import { LoopDrawing } from '../../results/LoopDrawing'
 
 export const RELIABILITY_OUT_OF_SCOPE =
   'Outside scope: add Reliability goal & study (below) to run the study.'
@@ -80,6 +82,7 @@ export function GoalStudyRun() {
 
   return (
     <div data-testid="hub-run" className="flex flex-col gap-2">
+      <p className="text-[12px] text-muted">{STUDY_WHEN}</p>
       <StepsField steps={steps} disabled={viewerReadOnly || running} />
       {!running && steps.timeNote && <p data-testid="hub-run-time" className="text-[11px] text-warn">{steps.timeNote}</p>}
       <div className="flex flex-wrap items-center gap-2">
@@ -92,7 +95,7 @@ export function GoalStudyRun() {
           className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50">
           {/* While aborting, the pill says so; the button stops spinning (template-e2e 59 item 3, UX). */}
           {running && !aborting ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
-          {running ? (aborting ? 'Run study' : 'Studying…') : again ? 'Run again' : 'Run study'}
+          {running ? (aborting ? RUN_THE_STUDY : 'Studying…') : again ? `${RUN_THE_STUDY} again` : RUN_THE_STUDY}
         </button>
         {running && (
           <>
@@ -106,6 +109,7 @@ export function GoalStudyRun() {
               className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] text-muted hover:border-danger hover:text-danger">
               <Square size={10} /> {aborting ? 'Aborting…' : 'Abort'}
             </button>
+            {!aborting && <LoopDrawing drawing={study?.drawing} testId="hub-run-drawing" />}
           </>
         )}
       </div>

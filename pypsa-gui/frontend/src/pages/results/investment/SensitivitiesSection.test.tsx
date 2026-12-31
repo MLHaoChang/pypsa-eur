@@ -117,16 +117,16 @@ describe('a partial run', () => {
 describe('the figures', () => {
   it('writes NPV as money with the minus first, and IRR in % with changes in pp', () => {
     const f = npvFormat('EUR')
-    expect(f.value(-1_200_000)).toMatch(/^−€\s?1\.2\s?m$/)
+    expect(f.value(-1_200_000)).toMatch(/^-€\s?1\.2\s?m$/)
     expect(f.value(7_900_000)).toMatch(/^€\s?7\.9\s?m$/)
     expect(f.axis).toBe('NPV (€)')
-    // The change is the step minus the base: above the base reads "+", below "−" (GK B #2288).
+    // The change is the step minus the base: above the base reads "+", below "-" (GK B #2288).
     expect(f.delta(8e6, 7e6)).toMatch(/^\+/)
-    expect(f.delta(6e6, 7e6)).toMatch(/^−/)
+    expect(f.delta(6e6, 7e6)).toMatch(/^-/)
     expect(IRR_FORMAT.value(0.0712)).toBe('7.12\u00a0%')
-    expect(IRR_FORMAT.value(-0.005)).toBe('−0.50\u00a0%')
+    expect(IRR_FORMAT.value(-0.005)).toBe('-0.50\u00a0%')
     expect(IRR_FORMAT.delta(0.081, 0.0712)).toBe('+0.98\u00a0pp')
-    expect(IRR_FORMAT.delta(0.062, 0.0712)).toBe('−0.92\u00a0pp')
+    expect(IRR_FORMAT.delta(0.062, 0.0712)).toBe('-0.92\u00a0pp')
     expect(IRR_FORMAT.axis).toBe('IRR (%)')
   })
 

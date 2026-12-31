@@ -96,6 +96,8 @@ from services.solver.periodized_costs import (  # noqa: F401
 from services.validation_service import has_errors, validate_for_run
 from services.solver import capex_budget as _capex_budget
 from services.solver import fixed_sizes as _fixed_sizes
+from services.solver import held_reserves as _held_reserves
+from services.solver import import_room as _import_room
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
 from services.solver import partial_dispatch as _partial_dispatch
@@ -305,8 +307,8 @@ class SolverConfig:
     reserve_spinning_response_min: float | None = None
     reserve_spinning_duration_min: float | None = None
     # ── Generator-contingency SCUC (DC study chain 22) ────────────────────
-    # Off by default. When on, each listed contingency (empty = the largest
-    # committable unit, the largest responding battery, the grid import) must
+    # Off by default. When on, each listed contingency (empty = every
+    # committable unit, every responding battery, the grid import) must
     # be covered by the others' response within `scuc_response_min` minutes
     # (`services/solver/scuc.py`).
     scuc: bool = False
@@ -804,6 +806,7 @@ def build_lp_chain(network, config, log_queue):
     # Opt-in; refused, with the reason, on a path that is not the plain
     # LOPF as it will actually run (see `_wrap_with_island`).
     extra_fn = _wrap_with_island(network, extra_fn, config, log_queue=log_queue)
+    extra_fn = _import_room.wrap_lp(network, extra_fn)
     # Split power/energy storage (AS-02): the E/P-hour range, C-rate cap and
     # power tie of each Store tagged by `split_storage`. No-op when none is.
     extra_fn = _wrap_with_split_storage(network, extra_fn, log_queue=log_queue)
@@ -935,7 +938,8 @@ def run_simulation(
     # One time limit for all solves of this run. Not as a decorator: `run_simulation` stays its own code object.
     _one_time_limit = _run_deadline.begin()
     typed = None
-    # From the first solution written until success, no recorded solve describes the dispatch (coherence 01).
+    # Keeps the results before this run until it has a plan. From the first solution written until then, no recorded
+    # solve describes the dispatch (coherence 01).
     _writes = _partial_dispatch.Watch(network)
     try:
         # Compile user code + curtailment wrapper INSIDE the try so a
@@ -957,7 +961,11 @@ def run_simulation(
             # A raise before the restore is released by the outer `finally`.
             from services.workflow_tools import hold_solve_inputs
             release_inputs = hold_solve_inputs(network, lock)
+            # What the project's own run reads at this same moment (`study_chain.run_record`).
+            if (on_inputs := getattr(state_update, "on_inputs", None)) is not None:
+                on_inputs()
             typed = typed_topology(network)
+            _writes.retype = lambda: put_back(network, typed, {})  # a run that failed has no answer
             # Study harness #42: a resident network misses the Link port frames
             # another network's multi-port Link added to PyPSA's shared table.
             from services.solver.link_ports import ensure_link_port_frames
@@ -1205,7 +1213,7 @@ def run_simulation(
                 # chosen source BEFORE the commercial binding, so the
                 # connection agreement pins the connection (a fixed design). The bounds are always restored, last of all, by
                 # `_real_restore`; `_writes` keeps every static result
-                # column when the solve wrote nothing.
+                # column when the solve finds no plan.
                 _unfreeze = lambda: None   # noqa: E731
                 _fixed = getattr(config, "fixed_sizes", "off")
                 if _fixed != "off":
@@ -1220,8 +1228,8 @@ def run_simulation(
                         # outer handlers (through `restore_modelling`) for a
                         # raise before the guarded restore is set.
                         if _frozen["v"]:
-                            _frozen["v"] = False
                             _undo_freeze()
+                            _frozen["v"] = False  # after: a failed undo is tried again, and not taken for done
 
                     restore_modelling = _writes.undo = _unfreeze
                     phase(f"Sizing off: dispatching on fixed sizes from "
@@ -1674,18 +1682,36 @@ def run_simulation(
                                     return "ok", "time_limit"
                                 return _real_plan.status, _real_plan.condition
 
-                            status, condition = _size(_plan)
+                            def _solve_plan() -> tuple[str, str]:
+                                got = _size(_plan)
+                                if _real_plan.relaxed:
+                                    return got
+                                return _ramp_limits.broken_is_a_failure(network, *got, phase)
+
+                            if getattr(config, "island_constraints", False):
+                                status, condition = _held_reserves.solve(network, config, _solve_plan, phase)
+                            else:
+                                status, condition = _solve_plan()
                             plan_uc_kwargs, _uc_mode = _real_plan.uc_kwargs, _real_plan.mode
                             _plain = _uc_mode == "plain"
-                            if not _real_plan.relaxed:
-                                status, condition = _ramp_limits.broken_is_a_failure(
-                                    network, status, condition, phase)
                         else:
                             with full_solve_uc(network, config, proc_uc_kwargs, phase) as plan_uc_kwargs:
-                                status, condition = _size(lambda: _optimize(plan_uc_kwargs, merged_solver_options))
-                                # Here, where an island's gensets are still marked as switched on and off.
-                                status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
+                                def _sized() -> tuple[str, str]:
+                                    return _size(lambda: _optimize(plan_uc_kwargs, merged_solver_options))
+
+                                def _solve_plan() -> tuple[str, str]:
+                                    # Here, where an island's gensets are still marked as switched on and off.
+                                    return _ramp_limits.broken_is_a_failure(network, *_sized(), phase)
+
+                                if getattr(config, "island_constraints", False):
+                                    status, condition = _held_reserves.solve(network, config, _solve_plan, phase)
+                                else:
+                                    # Not through ``_solve_plan``: each step more makes the traceback of a failed solve
+                                    # longer, and the assistant gets a log over its limit only in part.
+                                    status, condition = _sized()
+                                    status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
                         if status in ("ok", "optimal"):
+                            captured[_assumptions.RESULTS_WRITTEN] = True
                             _inactive_parts.zero_inactive_results(network)  # before anything below reads them
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
                         # Same post-solve diagnostics the myopic path emits,
@@ -1702,6 +1728,7 @@ def run_simulation(
                     if use_myopic or use_rolling:
                         status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
                     if status in ("ok", "optimal"):
+                        captured[_assumptions.RESULTS_WRITTEN] = True
                         _inactive_parts.zero_inactive_results(network)
                     # The mandatory binary operational check after a
                     # linearised (or year-base plain) plan with committable process units (design
@@ -1738,7 +1765,8 @@ def run_simulation(
                     # DC 22: stamp the SCUC solve time; report the runtime.
                     _scuc_rec = _scuc.finish(network)
                     # DC 20: the built fleet's actual trip and the margin left after it.
-                    if getattr(network, "objective", None) is not None:
+                    # Only of a plan: a run in parts that failed has an objective too, of its last good part (E1-62).
+                    if status in ("ok", "optimal") and getattr(network, "objective", None) is not None:
                         _firm_power.finish(network)
                         _battery_wear.finish(network)
                         # DC 26: the per-mode cost split, expected shortfall and scope, kept with the run.
@@ -1796,6 +1824,8 @@ def run_simulation(
                 # produced a dispatch (re-review #5: no rows mixing one run's
                 # prices with another run's dispatch).
                 if status in ("ok", "optimal"):
+                    from services.project_context import cleared_result_state
+                    _writes.unpublish = lambda: _emit_state(**cleared_result_state())
                     # AS-12: the PCS/STATCOM sizes live only in n.model; keep them on the network.
                     # Rolling and myopic rebuild the rows per LP; keep the largest size over them (AS-14).
                     for _warning in _persist_pcs_statcom(
@@ -1878,7 +1908,9 @@ def run_simulation(
                     "ens_target_applied": bool(_ens_targets),
                     "ens_cap_permyriad": getattr(config, "ens_cap_permyriad", None),
                     "reserve_margin_applied": bool(_margin_targets),
-                    "reserve_margin": getattr(config, "reserve_margin", None),
+                    "reserve_margin": (
+                        max(_rm.values()) if isinstance(_rm := getattr(config, "reserve_margin", None), dict)
+                        else _rm),
                     # Only when on: an off solve's settings stay byte-identical (01a R1).
                     **({"min_renewable_fraction": _rf_target}
                        if (_rf_target := _rf_target_of(config)) is not None else {}),
@@ -1964,7 +1996,8 @@ def run_simulation(
                 # The lost-production capture (grid-to-process ticket 08) rides in the
                 # same record (`captured["lost_production"]`): saved, reloaded and
                 # handed to every reader with it.
-                if captured.get("lost_load_t") is not None or captured.get("lost_production"):
+                if status in ("ok", "optimal") and (
+                        captured.get("lost_load_t") is not None or captured.get("lost_production")):
                     try:
                         # Keyed to the network as restored, so a later edit reads it stale.
                         _lost_production.stamp(network, captured)
@@ -1977,10 +2010,13 @@ def run_simulation(
                         pass
             elif config.mode == "pf":
                 phase("Solving non-linear AC power flow (Newton–Raphson)...")
-                from services.solver import pf_parts
+                from services.solver import pf_parts, pf_reactive
                 from services.solver.pf_seed import run_pf as _run_pf
                 _writes.note()
-                pf_parts.solve(network, lambda m: _run_pf(m, phase))
+                kept_limits = pf_reactive.nothing_kept()
+                pf_parts.solve(network, lambda m: _run_pf(m, phase, kept=kept_limits))
+                pf_reactive.say(kept_limits, phase)
+                _held_reserves.flow_solved(network)
                 status, condition = "ok", "ok"
             solve_secs = time.time() - t_solve
             phase(
@@ -2013,6 +2049,9 @@ def run_simulation(
                     getattr(config, "solver_options", None) or {}))
                 phase(_co2["refusal"]["message"])
             _emit_state(last_co2_cap=_co2)
+
+            if status not in ("ok", "optimal"):
+                _writes.put_back()  # after the diagnosis, before anything reads the network as a result
 
             # Post-process — PyPSA already populates the result DataFrames in
             # place during n.optimize() / n.pf(). We don't need to
@@ -2292,9 +2331,9 @@ def run_simulation(
         # boundary; shutdown joins the watcher thread).
         _abort_watcher.shutdown()
         _heartbeat.shutdown()
-        if status not in ("ok", "optimal"):
-            _built_rings.notes_stay(network)
-        if typed is not None:
+        if _writes.said:
+            log_queue.put(f"[PHASE] {_writes.said}")
+        if typed is not None and status in ("ok", "optimal"):
             with lock:
                 put_back(network, typed)
         release_inputs()  # issue 30: after every handler's restore; idempotent
@@ -2312,7 +2351,10 @@ def run_simulation(
         # a taxonomy hiccup must never block the sentinel below.
         try:
             from services.failure_taxonomy import classify_failure
-            _emit_state(last_failure=classify_failure(status, condition))
+            _card = classify_failure(status, condition)
+            if _card and _writes.said:
+                _card["hint"] = f"{_card['hint']} {_writes.said}"
+            _emit_state(last_failure=_card)
         except Exception:
             pass
         # ALWAYS emit the SSE sentinel — without this the consumer

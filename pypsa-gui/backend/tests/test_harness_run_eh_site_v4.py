@@ -1565,6 +1565,16 @@ def test_an_irr_that_hangs_on_its_early_income_is_handed_over_with_its_note(
     assert "note" not in rows["ic_npv_at_wacc"]
 
 
+def test_the_npv_is_handed_over_with_the_one_without_end_value(monkeypatch):
+    """END-VALUE-1: the hand-off never shows the NPV alone when the case counts an end value."""
+    returns, pre = _established()
+    returns["returns"]["npv_without_end_value"] = -2.5e6
+    _readers(monkeypatch, returns, pre)
+    rows = _by_id(run_handoff.read_kpis(KPIS))
+    assert rows["ic_npv_at_wacc"]["note"] == "Without any end value: -2,500,000 EUR"
+    assert "note" not in rows["ic_post_tax_irr"]
+
+
 @pytest.mark.parametrize("reason", ["case_stale", "results_not_current"])
 def test_a_stale_case_reads_not_current_never_its_old_number(monkeypatch, reason):
     """K2: the network changed after the case: no figure is read, and the

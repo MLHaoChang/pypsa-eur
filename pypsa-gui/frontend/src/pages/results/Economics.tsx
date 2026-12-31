@@ -27,6 +27,7 @@ import type { PartState } from '../../utils/resultsSource'
 import { withheldCell, withheldTotalNote } from './sectionWords'
 import { figureBasis, figureName, figureTag } from '../../utils/figureWords'
 import { idleElectrolysers, idleElectrolysersNote, UNSURE_ELECTROLYSERS } from '../../utils/idleElectrolysers'
+import { fmtPrice } from '../../utils/format'
 
 // ── Economics tab ──────────────────────────────────────────────────────────
 // Per-asset profitability view. Each row is one Generator / StorageUnit /
@@ -936,7 +937,7 @@ export default function Economics() {
                   stroke="var(--color-grid)" tickLine={false} />
                 <RTooltip {...CHART_TOOLTIP}
                   formatter={(v: number, _n: string, ctx: { payload?: { kind?: string } }) =>
-                    [`${v.toFixed(2)} €/MWh`, ctx.payload?.kind ?? 'LCOE']} />
+                    [fmtPrice(v, 2), ctx.payload?.kind ?? 'LCOE']} />
                 <Legend {...CHART_LEGEND} />
                 <Bar dataKey="value" name="€/MWh">
                   {lcoeChartData.map((row, i) => (
@@ -1183,12 +1184,12 @@ function GroupSection({
         </td>
         <td className="px-2 py-1 text-right"><ProfitChip value={total.net_profit_eur} priceLimit={priceLimit} /></td>
         <td className="px-2 py-1 text-right font-mono text-[11px]">
-          {total.lcoe_or_lcos != null ? `${total.lcoe_or_lcos.toFixed(2)} €/MWh`
+          {total.lcoe_or_lcos != null ? fmtPrice(total.lcoe_or_lcos, 2)
             : priceLimit && priceBasedLcoe(groupKey) ? <Withheld reason={priceLimit} />
             : costsAvailable ? '—' : <Unavailable />}
         </td>
         <td className="px-2 py-1 text-right font-mono text-[11px]">
-          {total.spread_or_avg_price != null ? `${total.spread_or_avg_price.toFixed(2)} €/MWh`
+          {total.spread_or_avg_price != null ? fmtPrice(total.spread_or_avg_price, 2)
             : priceLimit ? <Withheld reason={priceLimit} /> : '—'}
         </td>
       </tr>
@@ -1267,12 +1268,12 @@ function AssetRow({
         </td>
         <td className="px-2 py-1 text-right"><ProfitChip value={row.net_profit_eur} priceLimit={priceLimit} /></td>
         <td className="px-2 py-1 text-right font-mono text-[11px]">
-          {row.lcoe_or_lcos != null ? `${row.lcoe_or_lcos.toFixed(2)} €/MWh`
+          {row.lcoe_or_lcos != null ? fmtPrice(row.lcoe_or_lcos, 2)
             : lcoeWithheld ? <Withheld reason={priceLimit!} />
             : costsAvailable ? '—' : <Unavailable />}
         </td>
         <td className="px-2 py-1 text-right font-mono text-[11px]">
-          {row.spread_or_avg_price != null ? `${row.spread_or_avg_price.toFixed(2)} €/MWh`
+          {row.spread_or_avg_price != null ? fmtPrice(row.spread_or_avg_price, 2)
             : priceLimit ? <Withheld reason={priceLimit} /> : '—'}
         </td>
       </tr>
@@ -1315,7 +1316,7 @@ function AssetRow({
                     </td>
                     <td className="px-2 py-0.5 text-right"><ProfitChip value={pe.net_profit_eur} priceLimit={priceLimit} /></td>
                     <td className="px-2 py-0.5 text-right font-mono">
-                      {pe.lcoe_or_lcos != null ? `${pe.lcoe_or_lcos.toFixed(2)} €/MWh`
+                      {pe.lcoe_or_lcos != null ? fmtPrice(pe.lcoe_or_lcos, 2)
                         : lcoeWithheld ? <Withheld reason={priceLimit!} />
                         : costsAvailable ? '—' : <Unavailable />}
                     </td>
@@ -1401,7 +1402,7 @@ function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: Pa
         <div className="grid gap-3 grid-cols-2 md:grid-cols-4 mb-3">
           <KPI accent label="Fleet LCOH"
                value={fleetLcohMwh != null ? `${fleetLcohMwh.toFixed(1)} €/MWh` : '—'}
-               sub={fleetLcohKg != null ? `${fleetLcohKg.toFixed(2)} €/kg` : ''}
+               sub={fleetLcohKg != null ? fmtPrice(fleetLcohKg, 2, 'kg') : ''}
                hint={`Σ (capex + opex + elec) ÷ Σ H₂ produced over ${scopeLabel}`} />
           <KPI label="H₂ produced"
                value={fmtEnergy(fleetH2)}

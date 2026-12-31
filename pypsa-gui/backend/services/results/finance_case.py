@@ -217,7 +217,6 @@ from services.commercial import contracts as _K
 from services.commercial import lp_bindings as _lp
 from services.commercial import participants as P
 from services.commercial.lp_bindings import same_party
-from services.period_utils import in_the_run
 from services.finance import baseline_text as _baseline_text
 from services.finance.case import (
     CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, DEGRADATION_SOURCE, UPFRONT_FROM_CAPITAL_COST, AssetFinance, AssetPart,
@@ -228,11 +227,14 @@ from services.finance.cashflow import REFERENCE_CLASS, esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
+from services.finance.without_owner import without_owner_flag
+from services.period_utils import active_assets, in_the_run, reads_otherwise
 from services.results import battery_fade as _fade
 from services.results import starts_flags as _starts_flags
 from services.solver import battery_wear
 from services.solver.bess_roles import cells_wear
 from services.solver.periodized_costs import basis_in_force
+from services.results.case_money import extras_to_case_money, to_case_money, worth_naming
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
 COMMODITY_TOL = 0.01                    # plan C13: the ledger cross-check, a cent …
@@ -653,7 +655,7 @@ def _exported_under_contract(n, cfg, parsed, vf, fin, first_years: dict[str, int
              and any(a in site and same_party(c.seller, receiver[a]) for a in c.asset_ids)]
     if not twice:
         return {}
-    price = _committed_price(n, parsed.export_link, n.meta.get(_lp.META_LINKS) or {})
+    price = _committed_price(n, parsed.export_link, _lp.links_record(n) or {})
     away = {c.id for c in twice if not same_party(c.buyer, parsed.site_party)}
     parties = {c.id: c.seller.strip().casefold() for c in twice}
     share = {who: np.ones(len(n.snapshots)) if vf.export_revenue_to != "asset_owner" else
@@ -2394,14 +2396,17 @@ def owner_assets_digest(n, commercial) -> str:
     them, read without model parsing. Raw columns, not computed parts: the
     parts read the config `discount_rate`, which `solver_config` already names.
     An asset absent from the network is digested as `missing`, a malformed
-    entry as `invalid`; never raises. The caller holds the network lock."""
+    entry as `invalid`; never raises. The caller holds the network lock.
+    A built asset without an owner (`_built_without_owner`), which the case
+    names with its cost, is digested too; a network without one keeps its digest."""
     from services.finance.investment_case_runner import json_digest
 
     try:
         vf = commercial.get("value_flows") if isinstance(commercial, dict) else None
         entries = vf.get("asset_owners") if isinstance(vf, dict) else None
         out = []
-        for o in entries if isinstance(entries, list) else ():
+        entries = entries if isinstance(entries, list) else []
+        for o in (*entries, *_unowned_entries(n, commercial)):
             comp = o.get("component") if isinstance(o, dict) else None
             name = o.get("asset_id") if isinstance(o, dict) else None
             frame = _frame_of(comp) if isinstance(comp, str) else None
@@ -2436,10 +2441,12 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
     whose figures it can move. Raise the version when the rule changes.
 
     `switched_off_beside` 1: a switched-off part that is not the owner's no longer changes the case; the owner's own
-    are in `owner_assets_digest`. `running_costs` 1: the case counts start-up costs weighted like the objective
-    (E5-06) and the opex sensitivity moves a generator's or a link's stand-by and fuel-curve costs (E5-05).
-    `investment_year` 1 (E5-12): the first investment is paid at least a year before the first year of operation
-    (`investment_year_moved`). Never raises (what it cannot read is version 0); the caller holds the network lock."""
+    are in `owner_assets_digest`. `years_in_service` 1: an asset is in service in the periods the solve has it in,
+    also without a build year or a lifetime (E1-47, E1-49). `running_costs` 1: the case counts start-up costs weighted
+    like the objective (E5-06) and the opex sensitivity moves a generator's or a link's stand-by and fuel-curve costs
+    (E5-05). `investment_year` 1 (E5-12): the first investment is paid at least a year before the first year of
+    operation (`investment_year_moved`). Never raises (what it cannot read is version 0); the caller holds the network
+    lock."""
     from services.fuel_curve import running_costs
     from services.solver.process_uc import counts_starts
 
@@ -2452,7 +2459,7 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
                    for name in df.index.difference(in_the_run(df).index))
 
     out: dict[str, int] = {}
-    for rule, touches in (("switched_off_beside", off),
+    for rule, touches in (("switched_off_beside", off), ("years_in_service", lambda: reads_otherwise(n)),
                           ("running_costs", lambda: counts_starts(n) or running_costs(n)),
                           ("investment_year", lambda: investment_year_moved(n, commercial, finance))):
         try:
@@ -2611,7 +2618,7 @@ def _committed_price(n, link: str | None, solved: dict) -> np.ndarray | None:
 def _import_price(n, parsed, sides) -> tuple[np.ndarray, np.ndarray, str | None]:
     """(the site's import MW, what a MWh of it costs, why that is not one price per interval or None):
     the flow-weighted committed tariff on the import members plus the grid supply's price."""
-    solved = n.meta.get(_lp.META_LINKS) or {}
+    solved = _lp.links_record(n) or {}
     p0 = n.links_t.p0
     members = [m for m in _lp.import_links(parsed) if m in n.links.index]
     imp = np.zeros(len(n.snapshots))
@@ -2690,7 +2697,7 @@ def _storage_years(n, parsed, sides, owned_list, result_df, accs: dict[str, dict
             charge_known = False
         else:
             total_charge += ch
-    solved = n.meta.get(_lp.META_LINKS) or {}
+    solved = _lp.links_record(n) or {}
     imp, import_price, imp_reason = _import_price(n, parsed, sides)
     surplus_price: np.ndarray | None
     if parsed.export_link is None or parsed.export_link not in n.links.index:
@@ -2984,6 +2991,65 @@ def _extra_assets(extras: tuple[ExtraOwnerAsset, ...], owned_list, invest_list
     return tuple(out), flags
 
 
+def _built_without_owner(n, parsed, vf) -> list[tuple[str, str]]:
+    """The built assets with a purchase cost that no `asset_owners` entry names, on the site's side of the meter:
+    the case reads an owner's investments from those entries, so it leaves these out while the ledger books their
+    running costs on the site party. Not named: a grid-side asset, which cannot be owned; the plant of a PPA whose
+    seller is outside the site, which is the seller's; a meter Link without a cost of its own, which is no investment
+    (`_uncosted_meter_links`); an asset in service in no period."""
+    owned = {(o.component, o.asset_id) for o in vf.asset_owners}
+    owned |= {("Generator", a) for c in parsed.contracts if c.type == "ppa"
+              and any(same_party(c.seller, e) for e in vf.externals) for a in c.asset_ids}
+    owned |= {("Link", m) for m in _uncosted_meter_links(n, parsed, [("Link", str(m)) for m in n.links.index])}
+    sides = None
+    out = []
+    for comp, col in _CAPACITY_COLS.items():
+        df = getattr(n, _frame_of(comp))
+        cost = [c for c in ("overnight_cost", "capital_cost", *_schema.part_columns(comp))
+                if c in df.columns and not c.endswith(("_lifetime", "_fom_share"))]
+        priced = df.index[(df[cost].apply(pd.to_numeric, errors="coerce") > 0.0).any(axis=1)] if cost else ()
+        for name in priced:
+            if (comp, str(name)) in owned or not (_built_capacity(n, comp, name) or 0.0) > _RESIDUE_MW \
+                    or not _in_service(n, comp, name):
+                continue
+            sides = sides or P.classify_buses(n, parsed)
+            if P.asset_side(n, comp, str(name), sides)[0] != "grid":
+                out.append((comp, str(name)))
+    return out
+
+
+def _in_service(n, comp: str, name: str) -> bool:
+    """Whether the solve could run the asset in at least one period."""
+    periods = _periods(n)
+    if periods[0] is not None:
+        return any(_active_periods(n, comp, name, periods))
+    df = getattr(n, _frame_of(comp))
+    return bool(df.at[name, "active"]) if "active" in df.columns else True
+
+
+def _without_owner_flags(n, parsed, vf, fin, extras: tuple[ExtraOwnerAsset, ...],
+                         discount_rate: float | None, *, compared: bool) -> list[str]:
+    """A `without_owner_flag` per asset of `_built_without_owner`. An element a study's extra asset stands for is in
+    the case under that asset."""
+    counted = {el for e in extras for name in e.stands_for for el in _drawn_from(n, e.kind, name)}
+    left_out = [key for key in _built_without_owner(n, parsed, vf) if key not in counted]
+    assets, _rates, _flags = _assets(n, left_out, discount_rate=discount_rate)
+    return [without_owner_flag(a.name, fin.currency, a.overnight_cost, compared=compared)
+            for a in assets if a.overnight_cost != 0.0]
+
+
+def _unowned_entries(n, commercial) -> list[dict]:
+    """`_built_without_owner` of the raw commercial config, each as an entry; none when it does not parse or has no
+    value flows (the case is refused then, so it names no asset)."""
+    try:
+        parsed = _lp._parse(commercial)
+        vf = P.parse_value_flows(parsed.value_flows)
+        found = _built_without_owner(n, parsed, vf) if vf is not None else []
+    except Exception:                               # noqa: BLE001 — a digest never raises
+        return []
+    return [{"component": comp, "asset_id": name} for comp, name in found]
+
+
 def _drawn_from(n, kind: str, name: str) -> list[tuple[str, str]]:
     """The network components a study asset of ``kind`` can be drawn from under ``name`` (components may share
     one): the campus draft makes its transformers from Links alone, its cables from Lines and from Links."""
@@ -3045,12 +3111,12 @@ def _built_capacity(n, comp: str, name: str) -> float | None:
 
 
 def _active_periods(n, comp: str, name: str, periods: list) -> list[bool]:
-    """Whether the asset is active in each investment period (PyPSA's own
-    `get_active_assets`: build_year ≤ period < build_year + lifetime, and the
+    """Whether the asset is active in each investment period
+    (`period_utils.active_assets`: build_year ≤ period < build_year + lifetime, and the
     static `active` flag) — the same mask the LP used."""
     out = []
     for p in periods:
-        act = n.components[comp].get_active_assets(int(p))
+        act = active_assets(n, comp, int(p))
         out.append(bool(act.get(name, False)))
     return out
 
@@ -3208,7 +3274,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                              "no commercial config, no value_flows, or no solve")
     inputs, vf, ledger, conservation = got
     parsed = _lp._parse(cfg.commercial)
-    if _lp.ppa_priced_without_share(parsed, n.meta.get(_lp.META_LINKS)):
+    if _lp.ppa_priced_without_share(parsed, _lp.links_record(n)):
         # The whole site ran on a wrong price, so no owner's figures stand on it (E5-10).
         partly = ", ".join(f"“{c.id}”" for c in _lp.dispatch_ppas(parsed) if c.share != 1.0)
         raise FinanceRefused("ppa_recipe_changed",
@@ -3260,8 +3326,6 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         # resolved COD (`cod_mismatch`), a refusal `not_built` must not cause.
         fin = fin.model_copy(update={"cod_by_asset": {
             k: v for k, v in fin.cod_by_asset.items() if k not in dropped}})
-    extras = tuple(extra_assets)
-    extra_finance, extra_flags = _extra_assets(extras, owned_list, invest_list)
 
     # C3: the template must be a year.
     info: dict[str, tuple[int, float]] = {}
@@ -3284,6 +3348,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     contracts = {c.id: c for c in parsed.contracts}
     owned_names = {name for _c, name in owned_list}
     base_year = info[_key(periods[0])][0]
+    extras, conversions = extras_to_case_money(tuple(extra_assets), fin, base_year)
+    extra_finance, extra_flags = _extra_assets(extras, owned_list, invest_list)
     site_gens = [g for g in _lp.site_generators(n, parsed) if not _switched_off(n, "Generator", g)]
     gen_links = _lp.site_generating_links(n, parsed)
     gens: dict[str, dict[str, float | None]] = {}
@@ -3472,6 +3538,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     _stage_rules(n, periods, info[_key(periods[0])][0], invest_list, dates, extras,
                  extra_dates, cod)
     flags += asset_flags + cod_flags + extra_flags + extra_cod_flags
+    flags += _without_owner_flags(n, parsed, vf, fin, extras, lp_rate,
+                                  compared=same_party(owner, inputs.site_party))
     # P5c: `asset_cod` names every invested asset only when they differ, so an
     # unstaged case keeps its hash. A later extra's fixed O&M starts in its period.
     asset_cod = {**dates, **extra_dates} if len({*dates.values(), *extra_dates.values()}) > 1 \
@@ -3486,18 +3554,21 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     # H2e: the CO2 lines priced per operating year, now that the COD is known.
     templates, counterfactual = _price_co2(templates, counterfactual,
                                            getattr(parsed, "co2_price", None), cod.year, flags)
+    # MONEY-YEAR-2, -3: the costs the network records in another money year, in the case's.
+    money = to_case_money(n, owned_list, assets, templates, counterfactual, fin, base_year)
+    conversions = worth_naming(money.conversions + conversions)
     lp = LpBasis(discount_rate=lp_rate,
                  inflation_rate=_fin(getattr(cfg, "inflation_rate", None)),
                  auto_discount_periods=bool(getattr(cfg, "auto_discount_periods", False)),
                  asset_discount_rates=rates,
                  annuity_rate_basis=basis_in_force(cfg))
     case = FinanceCase(inputs=fin, owner=owner, base_year=base_year, cod=cod,
-                       templates=tuple(templates), assets=assets + extra_finance,
+                       templates=money.templates, assets=money.assets + extra_finance,
                        flags=tuple(dict.fromkeys(flags)),
-                       counterfactual=tuple(counterfactual), lp_basis=lp,
+                       counterfactual=money.counterfactual, lp_basis=lp,
                        counterfactual_hash=cf_hash, conservation_ok=conservation.ok,
                        extra_assets=extras, asset_cod=asset_cod,
-                       product_shortfall=shortfall,
+                       product_shortfall=shortfall, money_conversions=conversions,
                        unknown_output=(_unknown_output(baseline.network, parsed, cf_electricity.values())
                                        if cf_electricity else {})
                        | _unknown_output(n, parsed, electricity.values()),
@@ -3551,6 +3622,8 @@ def _canon(o):
             del out["voltage_kv"], out["only_plant"]
             if o.stands_for == ():
                 del out["stands_for"]
+            if o.money_year is None:            # MONEY-YEAR-2: in the case's money
+                del out["money_year"]
         # P5 (staged builds) likewise: a case without stages, at the default
         # lead, keeps its pre-P5 hash.
         if isinstance(o, FinanceCase):
@@ -3562,10 +3635,19 @@ def _canon(o):
             # DC chain 45: a case without degradation keeps its hash.
             if not o.degradation:
                 del out["degradation"]
+            # END-VALUE-1: a stored case valued by the older rule reads out of date.
+            if o.inputs.terminal_value.method == "remaining_life_annuity":
+                out["end_value"] = "real rate, last year's prices"
             # K4 (party board): a case without other parties keeps its hash; with
             # them it enters the hash, since the report reads it.
             if not o.party_scope:
                 del out["party_scope"]
+            # MONEY-YEAR-2: only a converted cost changes a figure, so only it enters
+            # the hash; a case that converts nothing keeps its hash.
+            out["money_conversions"] = [_canon(c) for c in o.money_conversions
+                                        if c.converted is not None]
+            if not out["money_conversions"]:
+                del out["money_conversions"]
             if o.inputs.stage_capex_lead_years == 1 and isinstance(out.get("inputs"), dict):
                 out["inputs"].pop("stage_capex_lead_years", None)
             # The island-capability break-even's outage hours (2026-10-15): not stated, the

@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-Status: ready-for-agent (split from brief G on 2026-10-23 by owner decision; written against `origin/master` `bcd81b268`, plan-reviewed by the gatekeeper)
+Status: done (#694); merged 2026-10-26, checked against master 2026-12-30
 
 # Outsourced task G-a: profile tuning and compare, the backend
 

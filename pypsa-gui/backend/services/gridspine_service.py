@@ -27,7 +27,9 @@ Nothing here is derived from a stored path: the run directory is always
 `<project dir>/gridspine/run`, so a project that is copied, restored from a
 bundle or moved by a rename keeps working.
 """
+import functools
 import json
+import logging
 import math
 import os
 import re
@@ -43,11 +45,14 @@ from fastapi import HTTPException
 
 from db.models import Project
 from services.atomic_io import atomic_write_bytes
+from services import out_of_date
 from services import project_acl
 from services import project_registry
 from services import saved_solve
 from services.provenance_graph.runs import SavedRun
 from services.solver import inactive_parts, open_branches
+
+logger = logging.getLogger(__name__)
 
 # A study solves in this process through `gridspine.producers.pypsa_nodal`.
 inactive_parts.install()
@@ -71,7 +76,10 @@ try:
     from gridspine.drivers.readback import result_figure as _result_figure
     from gridspine.drivers.status import ledger_entries as _ledger_entries
     from gridspine.drivers.year_study import check_external as _check_external
+    from gridspine.drivers.year_study import load_solved_network as _load_solved_network
     from gridspine.drivers.status import ranked_snapshots as _ranked_snapshots
+    from gridspine.drivers.freshness import project_now as _project_now
+    from gridspine.drivers.status import dispatch_project as _dispatch_project
     from gridspine.drivers.status import stage_status as _stage_status
     from gridspine.drivers.study import StudyConfig, run_study
     from gridspine.schema.contracts import ContractError, SourceChanged
@@ -95,6 +103,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
         """Likewise."""
 
     StudyConfig = run_study = None
+    _project_now = _dispatch_project = _load_solved_network = None
     _stage_status = _ranked_snapshots = _ledger_entries = _run_inputs = _read_run_record = None
     load_unit_templates = provenance_counts = None
 
@@ -106,7 +115,7 @@ def require_gridspine() -> None:
             status_code=503,
             detail=(
                 "The planning → dynamics pipeline is not available in this build: "
-                f"{GRIDSPINE_IMPORT_ERROR}. gridspine and its engines (pandapower, "
+                f"{GRIDSPINE_IMPORT_ERROR}. The grid study engine and its solvers (pandapower, "
                 "lightsim2grid) are not part of the packaged app yet."
             ),
         )
@@ -321,6 +330,29 @@ def _project_file_behind(config: StudyConfig) -> Path | None:
     return config.from_network
 
 
+@functools.lru_cache(maxsize=64)
+def years_read_otherwise(network: Path, network_sha256: str) -> bool:
+    """Whether a study that read ``network`` by PyPSA's own years had a unit in service in other years than the solve
+    (`period_utils.reads_otherwise`). Kept per file and its digest. True when the file cannot be read."""
+    from services.period_utils import reads_otherwise
+    from services.pypsa_service import PyPSAService
+
+    try:
+        with PyPSAService.get_netcdf_io_lock():
+            return reads_otherwise(_load_solved_network(network))
+    except Exception:  # noqa: BLE001 - the status must still answer, and a new run is what repairs it
+        logger.warning("the years in service in %s cannot be read: the study reads as out of date", network,
+                       exc_info=True)
+        return True
+
+
+def _tables_by_other_years(run_dir, network) -> bool:
+    """Whether the run's tables were read from ``network`` by other years than its solve."""
+    project = _dispatch_project(run_dir)
+    return bool(project) and "years_rule" not in project and _project_now(project, network) == "same" and (
+        years_read_otherwise(Path(network), project["network_sha256"]))
+
+
 def stage_status_for_dir(gs_dir) -> dict:
     """`stage_status` of the run in `gs_dir`, judged against the study's
     config, overlay and source files as they are NOW (project-io 07): an edit
@@ -342,6 +374,11 @@ def stage_status_for_dir(gs_dir) -> dict:
     if inputs is None:
         status["freshness"], status["stale_inputs"] = "unknown", []
         status["freshness_reason"] = "the study's configuration does not parse"
+    elif status["freshness"] == "current" and _tables_by_other_years(
+            gs_dir / "run", config.from_network or project_file):
+        # A reused dispatch is made again where it comes from.
+        status["freshness"], status["resumable"] = "stale", False
+        status["stale_inputs"] = ["from_dispatch" if config.from_dispatch is not None else "rules"]
     return status
 
 
@@ -481,7 +518,8 @@ def _active_job_for(project):
 
     return next(
         (j for j in sq.solve_queue.list_jobs()
-         if j.get("project_id") == project.name and j.get("status") in ("queued", "running")),
+         if j.get("project_id") == project.name and j.get("status") in ("queued", "running")
+         and not sq.has_own_lane(j.get("kind"))),
         None,
     )
 
@@ -881,6 +919,8 @@ def export_handoff_bundle(project, hour: int) -> Path:
         for path in sorted(bundle.rglob("*")):
             if path.is_file():
                 zf.write(path, arcname=str(Path(bundle.name) / path.relative_to(bundle)))
+        if stage_status_for_dir(gridspine_dir(project)).get("freshness") == "stale":
+            zf.writestr(f"{bundle.name}/{out_of_date.NOTE_FILE}", out_of_date.note(out_of_date.STUDY))
     return target
 
 

@@ -59,7 +59,7 @@ const download = (modal: HTMLElement) => within(modal).getByRole('button', { nam
 beforeEach(() => {
   vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 0, unsaved: false } as never)
   vi.mocked(workbookApi.project).mockResolvedValue({ blob: new Blob(['x']), filename: 'oj-grid.xlsx' })
-  vi.mocked(workbookApi.template).mockResolvedValue({ blob: new Blob(['x']), filename: 'PyPSA Studio input workbook.xlsx' })
+  vi.mocked(workbookApi.template).mockResolvedValue({ blob: new Blob(['x']), filename: 'GridSpine input workbook.xlsx' })
   URL.createObjectURL = vi.fn(() => 'blob:x')
   URL.revokeObjectURL = vi.fn()
 })
@@ -110,7 +110,7 @@ describe('the Export chooser’s input workbook rows', () => {
     let name = ''
     click.mockImplementation(function (this: HTMLAnchorElement) { name = this.download })
     fireEvent.click(download(modal))
-    await waitFor(() => expect(name).toBe('PyPSA Studio input workbook.xlsx'))
+    await waitFor(() => expect(name).toBe('GridSpine input workbook.xlsx'))
     click.mockRestore()
   })
 })

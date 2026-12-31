@@ -24,6 +24,8 @@ export interface EditCardRow {
   unit: string
   role: 'typed' | 'derived' | 'follows' | 'at_solve' | 'note'
   note?: string
+  /** A note in the warning colour: something known to fail. */
+  tone?: 'warn'
   display?: { old: number | null; new: number | null; unit: string }
   /** A setting's values in the Settings panel's words, which Guided shows ("Rolling horizon"). */
   words?: { old: Scalar; new: Scalar }
@@ -329,7 +331,7 @@ export function EditCardTable({ card, guided, labels }: { card: EditCard; guided
             if (r.role === 'note' && !r.component_class && !r.name) return null
             if (r.role === 'note') {
               return (
-                <tr key={i} className="text-muted" data-testid="chat-edit-row-note">
+                <tr key={i} className={r.tone === 'warn' ? 'text-warn' : 'text-muted'} data-testid="chat-edit-row-note">
                   <td className="p-1 border-b border-border break-words">{asset(r)}</td>
                   <td colSpan={4} className="p-1 border-b border-border break-words text-[11px]">{r.note}</td>
                 </tr>
@@ -359,7 +361,7 @@ export function EditCardTable({ card, guided, labels }: { card: EditCard; guided
                     ({[show(r.source.raw), r.source.raw_unit].filter(Boolean).join(' ')}{r.source.formula ? ', saved formula value' : ''})
                   </span>}
                   {r.money && <span className="block text-[10px] text-muted" data-testid="chat-edit-money">
-                    {r.money.currency}, {r.money.money_year} money, not adjusted for inflation
+                    {r.money.currency}, {r.money.money_year} money, copied as stated
                   </span>}
                   {follows && <span className="block text-[10px]">
                     {r.role === 'derived' ? 'Follows from the change, read-only'

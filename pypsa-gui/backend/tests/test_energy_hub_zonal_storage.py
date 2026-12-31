@@ -55,7 +55,9 @@ def _oracle(z, **kw):
 
 
 def _blocks(z, **kw):
-    return Z.simulate_zonal_blocks(z, draws=DRAWS, seed=SEED, **kw)
+    # The dispatch: one pass over these hours from full stores. What stores
+    # start with where the hours stand for the year is test_adequacy_run_up's.
+    return Z._run_zonal(z, draws=DRAWS, seed=SEED, **kw)
 
 
 def _total(blocks, i):

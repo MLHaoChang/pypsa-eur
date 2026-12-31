@@ -456,7 +456,8 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
             "peak_snapshots": [snapshot_label(x) for x in (per.get("peak_snapshots") or [])],
             "max_achievable_mw": float(per.get("max_achievable_mw", 0.0) or 0.0),
             "net_window": net_by_period.get(str(P)),
-            "deciding": deciding.get(str(P)) or _peak_decides(per, firm),
+            # No margin is asked for in this period (E4-61): no hour decides.
+            "deciding": None if peak > 0 >= required else deciding.get(str(P)) or _peak_decides(per, firm),
             "price_eur_per_mw": _margin_price(n, str(P), peak),
             "price_covers": "horizon" if len(n.investment_periods) else "year",
         })
@@ -561,18 +562,11 @@ def old_shortfall_capture(n, captured: dict | None) -> bool:
 
 def cost_before_shortfall(n, captured: dict | None) -> float | None:
     """The solve's cost before any shortfall costs: the LP objective less the lost-load (VoLL) cost
-    the solve captured. The study's `cost_at_target` and the Results Summary read this one figure
-    (template-e2e 58). None when the objective is not a finite number, or
-    of an older solve (`old_shortfall_capture`)."""
-    if old_shortfall_capture(n, captured):
-        return None
-    captured = captured or {}
-    shed_cost = float(captured.get("lost_load_objective_eur", captured.get("lost_load_cost_eur")) or 0.0)
-    try:
-        objective = float(n.objective)
-    except (TypeError, ValueError, AttributeError):
-        return None
-    return objective - shed_cost if math.isfinite(objective) else None
+    the solve captured, as the LP charged it. The study's `cost_at_target` and the Results Summary read
+    this one figure (template-e2e 58). None when not established; `solve_basis.study_cost` says why."""
+    from services.adequacy.solve_basis import study_cost
+
+    return study_cost(n, captured)[0]
 
 
 def battery_wear_eur(n) -> float | None:
@@ -653,8 +647,9 @@ def build_adequacy_report(n, cfg, targets: dict, captured: dict,
     sh = captured.get("shed_hours_electrical") or {"total": 0.0}
     involuntary_mwh = float(captured.get("lost_load_total_mwh", 0.0) or 0.0)
     # Never 0 for a cost that was not established (AA 21): None with a reason.
-    total_system_cost = cost_before_shortfall(n, captured)
-    total_system_cost_reason = "objective_not_finite" if total_system_cost is None else None
+    from services.adequacy.solve_basis import study_cost
+
+    total_system_cost, total_system_cost_reason = study_cost(n, captured)
 
     # Zone field population — computed from the network, not from targets:
     # it must be reportable even when no zone ceiling was requested.

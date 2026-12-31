@@ -3,7 +3,7 @@
 
 # 04 Critical-load availability counts retired and future units
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3080, #3502, #3505), checked 2026-12-30; left: On a project without investment years, the failure table still counts switched-off equipment.
 Size: M
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555
@@ -59,3 +59,5 @@ The PR needs a second pass, because it changes a headline figure. It needs no se
 - [ ] The FMECA and the RBD panels still read `template_rbd(n)`. On a staged project they show the all-periods figure.
 - [ ] On a flat project with an inactive asset they still count that asset, while the mix and the RAM stage leave it out: 0.9945 against 0.8798 with `grid_supply` inactive on the flat data centre. On a flat network every availability figure must come from the same assets. Check that a stored common-cause group or maintenance window naming an inactive unit is still handled.
 - [ ] Test: the mix, RAM and FMECA figures of a flat network with one inactive unit are equal.
+
+**2026-12-29 · Slice 2 dropped; S8 done.** #3353 and #3359 give every period its own diagram and failure table and replace slice 2 (coordinator, 28 Dec). They cut a common-cause group to a period's members without naming it. `claude/name-cut-common-cause-groups` names it, under the three conditions of GK A2 (14): the words speak of the period's reliability diagram, since a member can be in service and not be credited; a period without a diagram names no group; and when another period than the shown one is affected, a sentence on top says which. Still open: an inactive asset in the failure table of a project without periods (with E4-07), and a cut-set search that was cut short.

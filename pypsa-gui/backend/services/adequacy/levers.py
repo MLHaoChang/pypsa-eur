@@ -24,6 +24,7 @@ from models.energy_hub import (
     AvailabilityTarget,
     ImportOverlaySpec,
 )
+from services.adequacy.solve_basis import reason_text
 from services.solver.real_starts import reached_gap, too_close
 
 IMPORT_ROLES = EH_IMPORT_ROLES
@@ -430,6 +431,7 @@ def compare_lever_scenarios(
     ``max_solves`` caps the LPs attempted (EH study budget); the loop stops
     before exceeding it and flags ``budget_exhausted``.
     """
+    from services.solver.held_reserves import state
     from services.solver_service import SolverConfig, run_simulation
 
     if kind not in DEFAULT_LEVER_KINDS:
@@ -556,7 +558,9 @@ def compare_lever_scenarios(
                 "exceeds_pack_cap": exceeds_pack_cap,
                 "status": status,
                 "condition": condition,
+                "island_reserves": state(nn) if ok else None,
                 "cost_at_target_eur": cost.get("total_system_cost_eur"),
+                "cost_reason": reason_text(cost.get("total_system_cost_reason")),
                 **({"reached_gap": gap} if (gap := reached_gap(nn)) is not None else {}),
                 "achieved_ens_mwh": achieved,
                 "cap_mwh": cap,
@@ -592,6 +596,7 @@ def compare_lever_scenarios(
         "pack_hash": pack_hash,
         "assumptions_hash": assumptions_hash,
         "options": options,
+        "reserves_note": reserves_note(options),
         "solves_attempted": solves_attempted,
         "aborted": aborted,
         "budget_exhausted": budget_exhausted,
@@ -616,6 +621,22 @@ def _distinct_costs(solved: Iterable[dict[str, Any]]) -> list[float]:
     return [float(o["cost_at_target_eur"]) for o in distinct]
 
 
+#: As the page heads these rows.
+_KIND_WORDS = {"storage_duration": "Battery duration", "import_cap": "Import capacity",
+               "import_energy": "Import energy"}
+
+
+def reserves_note(options: list[dict[str, Any]], base: Iterable[tuple[str, str | None]] = ()) -> str | None:
+    """Where only some of the solved options, or of the ``base`` plans beside them, keep the reserves for running
+    without the grid."""
+    from services.adequacy.lever_text import format_lever_value
+    from services.solver.held_reserves import said_of_costs
+
+    return said_of_costs([*base, *(
+        (f"{_KIND_WORDS.get(o['kind'], o['kind'])} {format_lever_value(o['value'])} {o['unit']}", o.get("island_reserves"))
+        for o in options if o.get("status") in ("ok", "optimal"))])
+
+
 def levers_section_status(table: dict[str, Any]) -> tuple[str, str | None]:
     """Honest gate: ≥2 effective solved options with distinct costs@target.
 
@@ -636,6 +657,8 @@ def levers_section_status(table: dict[str, Any]) -> tuple[str, str | None]:
     if len(solved) < 2:
         return "not_established", "fewer than two comparable solved lever options"
     costs = _distinct_costs(solved)
+    if not costs and (why := reason_text(solved[0].get("cost_reason"))):
+        return "not_established", f"Cost not established: {why}"
     if len(costs) < 2:
         return (
             "not_established",

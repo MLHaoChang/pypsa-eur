@@ -2960,8 +2960,15 @@ _IC_P4_SECTIONS = ("project", "debt", "tax", "participants", "gates")
 
 def _cut(v, n: int = 80):
     """User text (party ids, contract / asset names, flags) cut so one row or
-    entry can never outgrow the cap (the P3 rule: ids 80, flags 160)."""
-    return None if v is None else str(v)[:n]
+    entry can never outgrow the cap (the P3 rule: ids 80, flags 160). It can come
+    from an imported report: what UTF-8 can't write is a "?"."""
+    return None if v is None else str(v)[:n].encode(errors="replace").decode()
+
+
+def _flags(record: dict) -> list[str]:
+    """The flags of a stored report or run; none when they are no list."""
+    flags = record.get("flags")
+    return [_cut(f, 160) for f in flags if f is not None] if isinstance(flags, list) else []
 
 
 def _ne(v, nd: int | None = None):
@@ -3082,6 +3089,8 @@ def _ic_headlines(report: dict) -> dict:
         "project_post_tax_irr": pick("project_post_tax_irr", "project_irr_post_tax"),
         "project_pre_tax_irr": pick("project_pre_tax_irr", "project_irr_pre_tax"),
         "project_post_tax_npv_at_wacc": pick("project_post_tax_npv", "npv_at_wacc", nd=2),
+        **({"project_post_tax_npv_without_end_value": pick("project_post_tax_npv_without_end_value", nd=2)}
+           if "project_post_tax_npv_without_end_value" in p else {}),
         "lifecycle_npv": pick("lifecycle_npv", nd=2),
         "payback_years": pick("payback_years", nd=2),
         "lcoe_nominal_per_mwh": pick("lcoe_nominal_per_mwh",
@@ -3098,6 +3107,8 @@ def _ic_headlines(report: dict) -> dict:
 def _ic_summary(status: dict | None, report: dict | None) -> dict:
     from services.finance.investment_case_runner import changed_words
     from services.finance.irr_note import stored_notes
+    from services.finance.money_text import stored_block
+    from services.finance.without_owner import without_owner_words
 
     st = status or {}
     rep_state = st.get("report") or {}
@@ -3110,7 +3121,7 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
     }
     if report is None:
         out["report"] = {"present": False}
-        out["flags"] = _fit([str(f)[:160] for f in st.get("flags") or []])
+        out["flags"] = _fit(_flags(st))
         out["hint"] = "no stored report yet: poll get_investment_case() while the run is running"
         return out
     stale = rep_state.get("stale")
@@ -3126,6 +3137,12 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
         out["refusal"] = {"code": _cut(refusal.get("code"), 120),
                           "detail": _cut(refusal.get("detail"), 300)}
     out["headlines"] = _ic_headlines(report)
+    from services.finance.campus_cost import cost_marks
+
+    if marks := cost_marks(p):          # beside the figures: the cut flags list can lose them
+        out["campus_cost"] = marks
+    if left_out := without_owner_words(p.get("flags")):
+        out["purchases_left_out"] = _cut(left_out, 900)
     if p.get("lcoe_not_established"):
         out["lcoe_not_established"] = _cut(p["lcoe_not_established"], 600)
     if notes := stored_notes(p):
@@ -3155,6 +3172,9 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
             outage_source=_cut(be.get("outage_source"), 120),
             needs_outage_duration=bool(be.get("needs_outage_duration")),
             text=_cut(be.get("text"), 300))
+    if money := stored_block(p):                   # MONEY-YEAR-2, -3: in the page's words
+        out["money"] = {k: _cut(money[k], 700) for k in ("lead", "warning") if money[k]} \
+            or {"lead": _cut(money["title"], 120)}
     gate = _section(report, "gates").get("payload") or {}
     consistent = gate.get("wacc_vs_discount_rate_consistent",
                           (report.get("gates") or {}).get("wacc_vs_discount_rate_consistent"))
@@ -3172,7 +3192,7 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
                             if v == "skipped" and k not in _IC_P4_SECTIONS)
     out["reasons"] = {k: str(_section(report, k).get("note") or "")[:300]
                       for k in _IC_P4_SECTIONS if completeness.get(k) == "not_established"}
-    flags = [str(f)[:160] for f in p.get("flags") or []]
+    flags = _flags(p)
     out["flags_total"] = len(flags)
     out["flags"] = _fit(flags)
     out["cashflow_lines"] = len(report.get("cashflow_lines") or [])
@@ -3429,7 +3449,7 @@ def solve_ppa_price(target_irr: float, target_year: int,
         # campus study's unmet needs (campus-IC 05).
         "flags": [_cut(f, 160) for f in [*(out.get("solve_ppa_flags") or []),
                                          *(f for f in case.flags if f.startswith(
-                                             ("campus_study_", "campus_needs_unresolved",
+                                             ("campus_study_", "campus_needs_unresolved", "campus_cost_preliminary",
                                               "growth_placeholder:")))]],
         "basis": ("post-tax equity IRR on the incremental cash against the counterfactual "
                   "supply cost, over operating years 1..target_year (SAM ppa_soln_mode=0)"),
@@ -5680,7 +5700,9 @@ def activate_project(project_id: str) -> dict:
     return _route(_h, project_id)
 
 
-def save_project(name: str, force: bool = False, expect: str | None = None) -> dict:
+def save_project(
+    name: str, force: bool = False, expect: str | None = None, replace_results: bool = False,
+) -> dict:
     """
     DESTRUCTIVE — overwrites projects/<name>/. The v6 F1 backend guard inside
     `with ctx.mutation_lock:` (projects.py:976-992) catches cross-project
@@ -5688,7 +5710,7 @@ def save_project(name: str, force: bool = False, expect: str | None = None) -> d
     asserting same-name autosave / first-save semantics).
     """
     from routers.projects import save_project as _h
-    return _route(_h, name, force=force, expect=expect)
+    return _route(_h, name, force=force, expect=expect, replace_results=replace_results)
 
 
 def save_project_as(name: str) -> dict:
@@ -10203,7 +10225,7 @@ DISPATCHERS.update({
 # `tests/test_chat_undo_snapshot.py`, which compares them against main's, so
 # this comment is not the only thing holding them together.
 _UNDO_PREFIXES = ("/api/network/", "/api/io/")
-_UNDO_EXCLUDE = frozenset({"/api/network/undo", "/api/network/undo/info"})
+_UNDO_EXCLUDE = frozenset({"/api/network/undo", "/api/network/undo/info", "/api/network/integrated-design/take"})
 
 
 def _undo_captured_tool_names() -> frozenset[str]:

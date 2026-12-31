@@ -258,10 +258,11 @@ def saved_supply(row):
 ROLLING = {"solve_strategy": "rolling", "rolling_horizon": 6, "rolling_overlap": 0}
 
 
-def test_a_failed_rolling_solve_never_reads_current_once_the_edit_is_undone(
-    client, hub
-):
+def test_a_failed_rolling_solve_leaves_the_run_before_it_whole(client, hub):
+    """Refused while the edit stands. Once it is undone the project reads current, and its dispatch is the earlier
+    run's in every hour, also in those that the failed run had written (E1-62 changes C1 of coherence 01)."""
     set_series(client, [40.0] * 6 + [75.0] * 6)
+    set_pv(client, 20.0)
     assert solve(client, **ROLLING)["condition"] == "optimal"
     save(client)
     assert ce.run(hub, RUN)["results"]
@@ -269,11 +270,12 @@ def test_a_failed_rolling_solve_never_reads_current_once_the_edit_is_undone(
 
     set_pv(client, 3.0)  # the import alone carries window 1, not window 2
     assert solve(client)["condition"] != "optimal"
+    save(client)
+    assert runs.CHANGED in refused(lambda: ce.run(hub, RUN))
     set_pv(client, 20.0)
     save(client)
-    after = saved_supply(hub)
-    assert (after[:6] != before[:6]).any(), "window 1 must have been written"
-    assert runs.PARTIAL in refused(lambda: ce.run(hub, RUN))
+    assert (saved_supply(hub) == before).all()
+    assert ce.run(hub, RUN)["results"]
     # A full solve then clears the mark.
     assert solve(client)["condition"] == "optimal"
     save(client)

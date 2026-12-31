@@ -9,7 +9,7 @@
         {
           "target": "eh-archetype",
           "title": "1 · Choose the archetype pack",
-          "body": "The pack is the planning situation: strong_grid (imports freely), weak_flexible (capped import, SCR gate, DSR opt-in) or off_grid (the import Links are islanded). It sets the ENS target, the LOLE certification rule and the default stages.",
+          "body": "The pack is the planning situation: strong_grid (imports freely), weak_flexible (capped import, SCR gate, DSR opt-in) or off_grid (the import Links are islanded). It sets the ENS target, the LOLE goal rule and the default stages.",
           "enter": "Pick the situation that matches the site's grid connection. A template project preselects it for you."
         },
         {
@@ -35,7 +35,7 @@
           "target": "eh-pack-settings",
           "reveal": "eh-pack-settings-toggle",
           "title": "5 · Targets and budget",
-          "body": "ENS target (‱ of energy demand unserved) drives the capacity expansion; LOLE target (h/yr) is what the Monte-Carlo certifies against; Budget caps the LP solves across all stages; Import cap / Import energy (weak_flexible) limit grid imports in MW and MWh/yr.",
+          "body": "ENS target (‱ of energy demand unserved) drives the capacity expansion; LOLE target (h/yr) is what the Monte-Carlo checks the plan against; Budget caps the LP solves across all stages; Import cap / Import energy (weak_flexible) limit grid imports in MW and MWh/yr.",
           "enter": "Typical: ENS 1–10 ‱, LOLE 3 h/yr, budget 30–60 solves."
         },
         {
@@ -74,8 +74,8 @@
         },
         {
           "target": "eh-certification-verdict",
-          "title": "11 · Certification verdict",
-          "body": "Certified only when the MC LOLE 95 % confidence interval lies entirely below the target (pass). Fail = entirely above; inconclusive = the interval straddles it (more draws help).",
+          "title": "11 · Reliability verdict",
+          "body": "Reliability goal reached only when the MC LOLE 95 % confidence interval lies entirely below the target (pass). Not reached (fail) = entirely above; not decided (inconclusive) = the interval straddles it (more draws help).",
           "enter": "Fail: tighten the energy target or add firm capacity, then ask the assistant for a reviewed recommendation. Inconclusive is not a failure: raise MC draws (Pack settings → Draws) or tighten the plan.",
           "after_run": true
         },
@@ -262,11 +262,11 @@
   "fields": {
     "archetype": "Planning situation: strong_grid (free import), weak_flexible (capped import, SCR gate, DSR opt-in), off_grid (import islanded).",
     "ens_cap_permyriad": "ENS target — the share of energy demand allowed unserved, in ‱ (1 ‱ = 0.01 %). Drives the capacity expansion.",
-    "target_lole_h": "LOLE target — expected hours per year with unserved load. The Monte-Carlo certifies against it (certified only when the 95 % CI is below it).",
+    "target_lole_h": "LOLE target — expected hours per year with unserved load. The Monte-Carlo checks the plan against it (the goal is reached only when the 95 % CI is below it).",
     "import_p_nom_mw": "weak_flexible import cap in MW, split equally across the import Links.",
     "import_energy_mwh_per_year": "weak_flexible energy import budget in MWh per year, metered at the hub (efficiency × flow) on grid→hub Links, per year of each period.",
     "budget_solves": "Ceiling on LP solves across all stages. Stages that would exceed it are skipped with a reason.",
-    "mc_draws": "Monte-Carlo sample years for certification; more draws narrow the confidence interval.",
+    "mc_draws": "Monte-Carlo sample years for the reliability check; more draws narrow the confidence interval.",
     "dsr_buses": "weak_flexible only: buses whose demand may be curtailed at a DSR price. Never applied globally.",
     "dtc_attribution": "By bus (assumed until you choose): a critical Load makes its whole bus critical. Per Load: each critical Load is reported, non-critical Loads are shed first (5 % VOLL priority, exact on loss-free paths).",
     "levers": "Design options priced at the same target: storage_duration, import_cap, import_energy, redundancy.",
@@ -294,10 +294,10 @@
     "electrical_load_multiplier": "Electrical loads × this factor, in (0, 10].",
     "renewable_availability_multiplier": "Profile-borne generators' availability × this factor, in [0, 1.5]; 0 = no renewable output.",
     "profile_pack": "A shipped series pack; its Load/Generator names must exist on your network.",
-    "mc_seed": "Random seed of the Monte-Carlo sample — fix it to reproduce a certification exactly.",
+    "mc_seed": "Random seed of the Monte-Carlo sample — fix it to reproduce a reliability check exactly.",
     "hub_start": "Start from a ready-made example site, or use the network you already have.",
     "hub_site": "Check what the study needs to know about the site: the grid connection, the load that must stay on, grid strength and how often equipment breaks.",
-    "hub_goal": "Set how many hours of shortfall per year you can accept, then run the study.",
+    "hub_goal": "The reliability study checks the site against these values. Set them, then run it.",
     "hub_results": "Read what the study found: whether the goal is met, what it costs and the biggest risks.",
     "hub_improve": "Work through the study's recommendations, check what happens when equipment fails, and add hard conditions to test.",
     "site_type": "How the site relates to the grid: a strong grid you can always import from, a weak or limited connection, or no grid connection at all.",
@@ -308,7 +308,7 @@
     "outage_data": "How often each generator or connection breaks down and how long a repair takes. The study needs this to estimate shortfall.",
     "shortfall_hours": "Expected hours per year when some demand cannot be served. Lower is more reliable; the study checks the site against your goal.",
     "energy_strictness": "How much of the yearly energy demand may go unserved at most, as a very small share. Stricter means more backup equipment and higher cost.",
-    "verdict": "The study's answer: certified (the goal is met), not certified (it is missed), not decided (more random trials are needed) or no goal set (nothing to check against).",
+    "verdict": "The study's answer: reliability goal reached, goal not reached, goal not decided (more random trials or better failure data are needed) or no reliability goal set (nothing to check against).",
     "cost_at_target": "The yearly cost of the planned design, including new equipment and running costs. It leaves out the cost of any shortfall; the verdict above says how reliable the design is.",
     "top_risks": "The failures that cost the most per year, combining how often they happen with how much damage each one does.",
     "not_established": "Parts of the study that could not be worked out, with the reason, so you know what the result does not cover.",

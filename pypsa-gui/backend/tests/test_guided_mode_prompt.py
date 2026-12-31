@@ -27,6 +27,7 @@ Two invariants carry the design:
     stance paragraph; only that paragraph was updated from master.
     Expert-catalogue 05 adds one plain-name sentence to the style guidance;
     both fixtures were re-recorded for exactly that sentence.
+    NAME-1 renames the assistant in the first sentence; both re-recorded.
 """
 from __future__ import annotations
 

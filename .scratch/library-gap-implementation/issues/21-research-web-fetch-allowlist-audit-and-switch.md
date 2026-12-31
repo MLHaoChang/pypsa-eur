@@ -3,7 +3,7 @@
 
 # LG-21: Research web_fetch has no host allowlist, audit row or runtime kill switch
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3016, #3032), checked 2026-12-30; left: One part of this item is left.
 Type: implementation
 Priority: P2
 Group: Shared

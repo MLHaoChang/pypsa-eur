@@ -26,6 +26,7 @@ import { useResultsFilter, resolveRange } from './filterContext'
 import { useResultsWindow } from '../../hooks/useResultsWindow'
 import NotSolved from './NotSolved'
 import { failedReadState } from '../../components/ResultState'
+import { fmtPrice } from '../../utils/format'
 
 // ── Prices tab ───────────────────────────────────────────────────────────────
 // Extracted from LoadFlow. Three sections:
@@ -451,7 +452,7 @@ export default function Prices() {
                 cols={priceView === 'avg' ? ['avg'] : priceChart.cols}
                 colors={priceView === 'avg' ? [PRICE_SERIES.colour] : SERIES_COLOURS}
                 unit="€/MWh"
-                valueFormatter={(v: number) => `${v.toFixed(2)} €/MWh`}
+                valueFormatter={(v: number) => fmtPrice(v, 2)}
                 dashed={priceView !== 'avg'}
                 height={170}
               />
@@ -465,7 +466,7 @@ export default function Prices() {
                   <CartesianGrid {...CHART_GRID} />
                   <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} {...timeAxis(thinRows(priceView === 'avg' ? priceChart.avgRows : priceChart.perBusRows).length)} />
                   <YAxis {...CHART_AXIS} label={yAxisLabel('€/MWh')} />
-                  <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => `${v.toFixed(2)} €/MWh`} />
+                  <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => fmtPrice(v, 2)} />
                   {priceView === 'per_bus' && priceChart.cols.length <= 8 && (
                     <Legend {...CHART_LEGEND} />
                   )}
@@ -500,7 +501,7 @@ export default function Prices() {
           hint="system mean price in each hour"
           grid={priceMap.grid} scale={priceMap.scale}
           colour={PRICE_SERIES.colour}
-          format={v => `${v.toFixed(1)} €/MWh`}
+          format={v => fmtPrice(v, 1)}
           csv="price_EUR_per_MWh" filename="prices_hour_by_day"
           unavailable={spansPeriods(tsP?.periods, range.from, range.to) ? PICK_ONE_PERIOD : null} />
       )}
@@ -516,7 +517,7 @@ export default function Prices() {
           hint="system mean, sorted descending"
           rows={durationCurve}
           series={[PRICE_SERIES]}
-          unit="€/MWh" format={v => `${v.toFixed(2)} €/MWh`}
+          unit="€/MWh" format={v => fmtPrice(v, 2)}
           mean={priceChart?.mean}
           filename="prices_duration_curve" />
       )}
@@ -549,7 +550,7 @@ export default function Prices() {
           </p>
           {!priceDrivers || priceDrivers.rows.length === 0 ? (
             <div className="border border-border rounded p-3 text-center text-[11px] text-muted">
-              No cells above {driverThreshold} €/MWh.
+              No cells above {fmtPrice(driverThreshold, 0)}.
             </div>
           ) : (
             <div className="border border-border rounded overflow-auto max-h-80">

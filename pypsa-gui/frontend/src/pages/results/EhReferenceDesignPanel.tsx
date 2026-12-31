@@ -36,7 +36,7 @@ import {
 import { StageGoalList } from '../../components/StageGoalList'
 import { averageLole, readStages, STAGES_UNREADABLE } from '../../utils/stageGoal'
 import { useUIStore } from '../../store/uiStore'
-import { MAX_GOAL_DRAWS, goalText, useReliabilityGoal } from '../../hooks/useReliabilityGoal'
+import { MAX_STUDY_DRAWS, goalText, useReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
 import { AssumedChip, AssumedOnlyKey } from '../../components/AssumedChip'
 import { openReliabilityGoal } from '../../layout/flowNavigation'
@@ -59,6 +59,8 @@ import { plainIds } from '../hubDesign/plainWords'
 import { takeImprovePrefill, useImprovePrefillStore } from '../hubDesign/improvePrefill'
 import { leverKindWords } from './leverKindWords'
 import { leverBaseLine, leverSameCostLines } from './leverBaseLine'
+import { CostReasons } from './CostReasons'
+import { csvCost } from './sectionWords'
 import { CORRECTED_EXPORT_TEXT, forStudy, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { countsPartSteps, StepClockNote, type StepClock } from './StepClockNote'
 
@@ -176,7 +178,7 @@ export function buildEhStudyBody(
         '≥ 0 MWh/yr') : undefined,
     budget: num(form.budget, 'budget', v => Number.isInteger(v) && v >= 1 && v <= 120,
       'an integer 1–120'),
-    draws: num(form.draws, 'MC draws', v => Number.isInteger(v) && v >= 1 && v <= 2000,
+    draws: num(form.draws, 'draws at the first look', v => Number.isInteger(v) && v >= 1 && v <= 2000,
       'an integer 1–2000'),
     seed: num(form.seed, 'MC seed', v => Number.isInteger(v) && v >= 0,
       'an integer ≥ 0'),
@@ -273,9 +275,11 @@ export function statusTone(status: EhSectionStatus): string {
 export function notEstablishedNotes(
   report: EhReferenceDesignReport,
 ): { name: string; note: string }[] {
+  // Without a cost there is no cost per MWh: the same reason, said once.
+  const noCost = report.completeness?.cost === 'not_established' && Boolean(report.sections?.cost?.note)
   return completenessRows(report.completeness)
     .filter(({ name, status }) =>
-      status === 'not_established'
+      status === 'not_established' && !(name === 'tea' && noCost)
       && name !== 'gates' && name !== 'multi_energy'
       && Boolean(report.sections?.[name]?.note))
     .map(({ name }) => ({ name, note: String(report.sections![name].note) }))
@@ -303,18 +307,17 @@ export function normalisedVerdict(verdict: unknown): string | null {
 /** What to do after each verdict (spec §2.9); null when nothing is owed. */
 export const CERTIFICATION_NEXT = {
   fail: 'Next: tighten the energy target or add firm capacity — press Ask the assistant for a reviewed recommendation.',
-  // The draws and the target are the reliability goal's (W3b-R); the line
-  // links there ("Change in Scenarios & optimisation ›").
-  inconclusive: 'Next: raise the MC draws in the reliability goal or tighten the plan; an inconclusive verdict is not a failure.',
-  noTarget: 'Next: set an allowed shortfall in the reliability goal to certify.',
+  // A study from before E4-32; a newer one says why itself (`undecided`).
+  inconclusive: 'Next: run the study again: it now draws outages until the goal is decided. Not decided is not a failure.',
+  noTarget: 'Next: set an allowed shortfall in the reliability goal to get a verdict.',
   // GK A F6': a must-stay-on bus behind one feeder holds the pass back; the
   // interval may sit under the goal, so more draws would not settle it.
-  feederBound: 'Next: add a second feeder to the must-stay-on bus or make its feeder more reliable; more simulation draws would not settle this verdict.',
+  feederBound: 'Next: add a second feeder to the must-stay-on bus or make its feeder more reliable; more draws would not settle this verdict.',
   // GK R2: a feeder without outage data is taken as always out; its data
   // comes first.
-  feederNoData: "Next: add outage data for the must-stay-on bus's feeder, or add a second feeder; more simulation draws would not settle this verdict.",
+  feederNoData: "Next: add outage data for the must-stay-on bus's feeder, or add a second feeder; more draws would not settle this verdict.",
   // E4-06: the bus has several feeders already; the note says what each needs.
-  feederUnbounded: "Next: change the must-stay-on bus's feeders as the note says; more simulation draws would not settle this verdict.",
+  feederUnbounded: "Next: change the must-stay-on bus's feeders as the note says; more draws would not settle this verdict.",
 } as const
 
 function feederNext(fb: unknown): string {
@@ -328,11 +331,11 @@ function feederNext(fb: unknown): string {
  *  show, so only the stated draw count (or a goal above zero) settles it; a
  *  tighter plan does not. */
 export function belowFloorNext(minDraws: unknown, partSteps = false): string {
-  if (typeof minDraws === 'number' && minDraws > MAX_GOAL_DRAWS && Number.isFinite(minDraws))
-    return `Next: allow more shortfall in the reliability goal. Even ${MAX_GOAL_DRAWS} simulation runs (the most allowed) could not show that this goal is met.`
+  if (typeof minDraws === 'number' && minDraws > MAX_STUDY_DRAWS && Number.isFinite(minDraws))
+    return `Next: allow more shortfall in the reliability goal. Even ${MAX_STUDY_DRAWS.toLocaleString('en-GB')} draws (the most there are) could not show that this goal is met.`
   return typeof minDraws === 'number' && Number.isFinite(minDraws)
-    ? `Next: raise the simulation runs per check to at least ${minDraws}. With fewer, ${partSteps ? 'one full time step without supply is already' : 'the smallest shortfall it can show is'} above your goal, so a tighter plan cannot settle it.`
-    : 'Next: allow some shortfall in the reliability goal. No number of simulation runs can show that a 0 h/yr goal is met.'
+    ? `Next: run the study again: it now draws outages until the goal is decided. With fewer than ${minDraws} draws, ${partSteps ? 'one full time step without supply is already' : 'the smallest shortfall it can show is'} above your goal, so a tighter plan cannot settle it.`
+    : 'Next: allow some shortfall in the reliability goal. No number of draws can show that a 0 h/yr goal is met.'
 }
 
 /** MC certification headline from the `certification` section, if it ran. */
@@ -340,7 +343,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   perYear: number
   /** The period of a staged plan the figures are for (E4-11); null with one period. */
   period: string | null
-  ci: [number, number] | null
+  ci: [number, number | null] | null
   verdict: string | null
   target: number | null
   next: string | null
@@ -360,8 +363,8 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   const years = typeof payload.horizon_years === 'number' ? payload.horizon_years : 1
   const raw = Array.isArray(payload.lole_ci) ? payload.lole_ci : null
   const ci = worst ? worst.lole_ci_h_per_year : raw && years > 0
-    && typeof raw[0] === 'number' && typeof raw[1] === 'number'
-    ? [raw[0] / years, raw[1] / years] as [number, number]
+    && typeof raw[0] === 'number' && (typeof raw[1] === 'number' || raw[1] === null)
+    ? [raw[0] / years, raw[1] === null ? null : raw[1] / years] as [number, number | null]
     : null
   const verdict = normalisedVerdict(payload.verdict)
   const { said: assumed, holds } = readAssumedData(payload)
@@ -373,6 +376,8 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
       ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
         : typeof (payload.rare_outages_held as EhRareOutagesHeld | null | undefined)?.text === 'string'
           ? (payload.rare_outages_held as EhRareOutagesHeld).text
+        : typeof payload.undecided === 'string' ? payload.undecided
+        : typeof payload.undecided_by_start === 'string' ? `Reliability goal not decided: ${payload.undecided_by_start}.`
         : payload.below_floor === true ? belowFloorNext(payload.min_draws, countsPartSteps(payload.clock as StepClock | undefined))
           : CERTIFICATION_NEXT.inconclusive)
       : verdict === 'pass' ? null
@@ -541,7 +546,7 @@ export function frontierCsvRows(
   return points.map(p => [
     p.target_permyriad,
     p.status,
-    p.point?.total_system_cost_eur ?? '',
+    csvCost(p.point?.total_system_cost_eur, p.cost_reason),
     p.point?.achieved_ens_mwh ?? '',
     p.point?.achieved_shed_hours ?? '',
     p.binding ?? '',
@@ -751,7 +756,7 @@ export function redundancyCsvRows(table: EhRedundancyTable): unknown[][] {
   return (table.options ?? []).map(o => [
     o.scenario_id,
     o.status,
-    o.cost_at_target_eur ?? '',
+    csvCost(o.cost_at_target_eur, o.cost_reason),
     o.achieved_ens_mwh ?? '',
     o.meets_target == null ? '' : o.meets_target ? 'yes' : 'no',
     o.scenario_id === selected ? 'selected' : '',
@@ -842,7 +847,7 @@ export function leverCsvRows(table: EhLeverTable): unknown[][] {
     o.value,
     o.unit ?? '',
     o.status,
-    o.cost_at_target_eur ?? '',
+    csvCost(o.cost_at_target_eur, o.cost_reason),
     o.achieved_ens_mwh ?? '',
     o.meets_target == null ? '' : o.meets_target ? 'yes' : 'no',
     [leverCsvNote(o), stale].filter(Boolean).join(' '),
@@ -1005,7 +1010,7 @@ export function dtcPlanningCsvRows(table: EhDtcPlanningTable): unknown[][] {
   return (table.contingencies ?? []).map(c => [
     c.contingency,
     c.status,
-    c.cost_at_target_eur ?? '',
+    csvCost(c.cost_at_target_eur, c.cost_reason),
     c.built_p_nom_mw ?? '',
     c.condition ?? '',
   ])
@@ -1070,7 +1075,8 @@ export function ReadinessSummary({ r }: { r: EhReadiness }) {
       <span data-testid="eh-readiness-solves">
         <span className="text-muted">Estimated solves </span>
         {r.estimated_solves} / {r.budget_solves}
-        <span className="text-muted"> · Class-B Links {r.class_b.k}</span>
+        <span className="text-muted"> · Class-B Links {r.class_b.k}
+          {r.class_b.unsized ? `, up to ${r.class_b.k + r.class_b.unsized} once the plan is sized` : ''}</span>
       </span>
       {studyTimeNote(r) && <span className="text-warn" data-testid="eh-readiness-time">{studyTimeNote(r)}</span>}
       {skipped.length > 0 && (
@@ -1115,10 +1121,21 @@ export function ehStudyQueryKeys(project: string | null) {
  *  block (the design options) into view (request-then-scroll). */
 export const LEVERS_SECTION = 'eh_levers'
 
-export function EhReferenceDesignPanel() {
+export function EhReferenceDesignPanel({ showRequest = 0 }: {
+  /** Each increase opens the panel, scrolls to it and focuses its header. */
+  showRequest?: number
+} = {}) {
   const currentProject = useUIStore(s => s.currentProject)
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
+  const toggleRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!showRequest) return
+    setOpen(true)
+    toggleRef.current?.focus({ preventScroll: true })
+    // After the frame that lays the open panel out.
+    requestAnimationFrame(() => toggleRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }))
+  }, [showRequest])
   // The site type, the LOLE and ENS targets and the MC draws are the project's
   // one reliability goal (W3b-R): shown read-only here and left out of the
   // request, which the backend fills from the stored goal.
@@ -1451,7 +1468,9 @@ export function EhReferenceDesignPanel() {
       data-testid="eh-reference-design-panel"
     >
       <button
+        ref={toggleRef}
         type="button"
+        aria-expanded={open}
         onClick={() => setOpen(o => !o)}
         data-testid="eh-reference-design-toggle"
         className="w-full flex items-center gap-2 px-3 py-1.5 border-b border-border bg-panel text-[10px] font-semibold uppercase tracking-wide text-muted hover:text-accent"
@@ -1479,7 +1498,7 @@ export function EhReferenceDesignPanel() {
           </div>
           <p className="text-[11px] text-muted">
             Runs an Energy Hub archetype pack through the reference-design
-            pipeline (apply pack → ENS solve → frontier → MC LOLE certify →
+            pipeline (apply pack → ENS solve → frontier → MC LOLE reliability check →
             FMEA top-N → assemble, plus any levers the pack enables). Produces one{' '}
             <code className="font-mono">ReferenceDesignReport</code> linking
             availability and cost. Sibling tables (redundancy, levers, DtC)
@@ -1794,7 +1813,7 @@ export function EhReferenceDesignPanel() {
                     </span>
                     {cert.ci && (
                       <span className="text-muted font-mono">
-                        {' '}[{cert.ci[0].toFixed(2)}–{cert.ci[1].toFixed(2)}]
+                        {' '}{cert.ci[1] === null ? `(above ${cert.ci[0].toFixed(2)})` : `[${cert.ci[0].toFixed(2)}–${cert.ci[1].toFixed(2)}]`}
                       </span>
                     )}
                   </span>
@@ -1804,11 +1823,10 @@ export function EhReferenceDesignPanel() {
                     data-testid="eh-certification-verdict"
                     data-verdict={cert.verdict}
                     className={verdictTone(cert.verdict)}
-                    title="MC LOLE certification (decision 2): certified only when the 95% CI upper bound is within the target"
+                    title="MC LOLE reliability check: the goal is reached only when the whole range is within the target, with outages counted that are too rare to simulate"
                   >
                     {verdictWord(cert.verdict)}
-                    {' '}({cert.verdict}
-                    {cert.target != null ? ` vs ${cert.target} h/yr` : ''})
+                    {cert.target != null ? ` (goal ${cert.target} h/yr)` : ''}
                   </span>
                 )}
                 {report.pipeline?.solves_consumed != null && (
@@ -1965,7 +1983,7 @@ export function EhReferenceDesignPanel() {
                   data-testid="eh-certification"
                 >
                   <h4 className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-                    MC LOLE certification
+                    MC LOLE reliability check
                   </h4>
                   {certification && !certificationReadable && (
                     <p data-testid="eh-certification-unreadable" className="text-[11px] text-warn">{STAGES_UNREADABLE}</p>
@@ -1980,7 +1998,7 @@ export function EhReferenceDesignPanel() {
                           {cert?.period ? ` (${cert.period})` : ''}
                           {readAssumedData(certification as Record<string, unknown>).said ? ' in the bad case' : ''}
                           {cert?.ci
-                            ? ` [${cert.ci[0].toFixed(2)}, ${cert.ci[1].toFixed(2)}]`
+                            ? cert.ci[1] === null ? ` (above ${cert.ci[0].toFixed(2)})` : ` [${cert.ci[0].toFixed(2)}, ${cert.ci[1].toFixed(2)}]`
                             : ''}
                         </span>
                       </span>
@@ -2014,7 +2032,7 @@ export function EhReferenceDesignPanel() {
                         </span>
                       )}
                       {certification.repair_note && (
-                        <span data-testid="eh-certification-repair" className={certification.repair_low ? 'text-warn' : 'text-muted'}>
+                        <span data-testid="eh-certification-repair" className="text-muted">
                           {certification.repair_note}
                         </span>
                       )}
@@ -2181,7 +2199,7 @@ export function EhReferenceDesignPanel() {
                                   <span className="text-warn font-sans" data-testid="eh-frontier-knee"> knee</span>
                                 )}
                               </td>
-                              <td className="py-0.5 pr-3 font-sans">{p.status}</td>
+                              <td className="py-0.5 pr-3 font-sans">{p.status === 'cost_not_established' ? 'cost not established' : p.status}</td>
                               <td className="py-0.5 pr-3 text-right">
                                 {p.point?.total_system_cost_eur != null
                                   ? eur(p.point.total_system_cost_eur) : '—'}
@@ -2198,6 +2216,7 @@ export function EhReferenceDesignPanel() {
                       </tbody>
                     </table>
                   </div>
+                  <CostReasons rows={frPoints} testId="eh-frontier-cost-reason" />
                   {report.sections?.frontier?.note && (
                     <p className="text-[10px] text-muted" data-testid="eh-frontier-note">
                       {report.sections.frontier.note}
@@ -2451,6 +2470,10 @@ export function EhReferenceDesignPanel() {
                   </tbody>
                 </table>
               </div>
+              <CostReasons rows={redTable.options} testId="eh-redundancy-cost-reason" />
+              {redTable.reserves_note && (
+                <p className="text-[10px] text-warn" data-testid="eh-redundancy-reserves">{redTable.reserves_note}</p>
+              )}
             </div>
           )}
 
@@ -2517,6 +2540,10 @@ export function EhReferenceDesignPanel() {
                   </tbody>
                 </table>
               </div>
+              <CostReasons rows={levTable.options} testId="eh-levers-cost-reason" />
+              {levTable.reserves_note && (
+                <p className="text-[10px] text-warn" data-testid="eh-levers-reserves">{levTable.reserves_note}</p>
+              )}
               {leverBaseLine(levTable, eur) && (
                 <p className="text-[10px] text-muted" data-testid="eh-levers-base">
                   {leverBaseLine(levTable, eur)}
@@ -2661,6 +2688,7 @@ export function EhReferenceDesignPanel() {
                   </tbody>
                 </table>
               </div>
+              <CostReasons rows={dtcPlanTable.contingencies} testId="eh-dtc-planning-cost-reason" />
             </div>
           )}
         </div>
