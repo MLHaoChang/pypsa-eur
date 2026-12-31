@@ -49,9 +49,9 @@ def _takes_project() -> bool:
 MASTER = {
     None: {
         # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point"); and #2616 (TRGC clause numbers dropped from the readiness names under a non-TRGC code); and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3198 (E6-03: the two distortion rows read all of the site's equipment, not the drives and heaters alone); and #3291 (the N-1 row's source says "on the campus as described, without the purchases"); and #3604 (the EU profile's clauses say whom the DCC binds and that the RfG leaves storage out; no limit moved)
-        "scorecard": "eabb87a67e215e7e24975bed77672f75cbb8f7f1bd8f25fb2e691c901a23ee81",
+        "scorecard": "96b87f41e6efc57aca1b179f0eced3d7a1dfe389e2a949265e92bb80d761e8d5",
         # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point"); and #2616 (TRGC clause numbers dropped from the readiness names under a non-TRGC code); and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3198 (E6-03: the two distortion rows read all of the site's equipment, not the drives and heaters alone); and #3291 (the N-1 row's source says "on the campus as described, without the purchases"); and #3604 (the EU profile's clauses say whom the DCC binds and that the RfG leaves storage out; no limit moved)
-        "chapter": "072df335a0ce12e892f1eabe47acaa227a6860449744bec87618121512cbe6ac",
+        "chapter": "b025991e4b1172df458f33f06a98d23d0deb39e3b82a27d7cdf5ddd210190130",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",
     },
     "us_ieee2800_nerc": {

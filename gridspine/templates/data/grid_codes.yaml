@@ -42,14 +42,14 @@ profiles:
         kv_max: 300.0
         v_min: 0.90
         v_max: 1.118
-        clause: "DCC Annex II (first table) and RfG Art. 16(2)(a) Table 6.1, Continental Europe: 0,90-1,118 pu unlimited; the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the value is indicative and the national rule decides"
+        clause: "DCC Annex II (first table) and RfG Art. 16(2)(a) Table 6.1, Continental Europe: 0,90-1,118 pu unlimited; the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the value is indicative and the national rule decides; that is the demand side: the RfG binds type D generating modules on any grid (Art. 16(2)(a))"
         source: code
       - kv_min: 300.0
         kv_max: 400.0
         kv_max_inclusive: true
         v_min: 0.90
         v_max: 1.05
-        clause: "DCC Annex II (second table) and RfG Art. 16(2)(a) Table 6.2, Continental Europe: 0,90-1,05 pu unlimited; the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the value is indicative and the national rule decides"
+        clause: "DCC Annex II (second table) and RfG Art. 16(2)(a) Table 6.2, Continental Europe: 0,90-1,05 pu unlimited; the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the value is indicative and the national rule decides; that is the demand side: the RfG binds type D generating modules on any grid (Art. 16(2)(a))"
         source: code
     # The widest reactive range a TSO may require of a transmission-connected
     # demand facility, as a fraction of the larger of max import / export.
@@ -103,7 +103,7 @@ profiles:
       - id: frequency_ranges
         requirement: "Stay connected over the frequency ranges and times"
         value: "49.0-51.0 Hz unlimited; 47.5-48.5 Hz and 48.5-49.0 Hz for TSO-specified times (at least 30 min at 47.5-48.5 Hz); 51.0-51.5 Hz 30 min (Continental Europe)"
-        clause: "DCC Art. 12(1) and Annex I, Table 1 (demand facilities); RfG Art. 13(1)(a) Table 2 (generating modules); the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the value is indicative and the national rule decides"
+        clause: "DCC Art. 12(1) and Annex I, Table 1 (demand facilities); RfG Art. 13(1)(a) Table 2 (generating modules); the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the value is indicative and the national rule decides; that is the demand side: the RfG binds generating modules from type A on any grid (Art. 13(1)(a))"
         source: code
         applies_to: facility
       - id: rocof

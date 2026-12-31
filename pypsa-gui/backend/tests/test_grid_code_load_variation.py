@@ -103,6 +103,9 @@ def test_pre_existing_keys_are_unchanged():
 #: here, so every value and every other word stays pinned against it.
 _SCOPE = ("; the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the "
           "value is indicative and the national rule decides")
+#: On the three limits that rest on the RfG too, the sentence that the one before is the demand side.
+_RFG_SIDE = ("; that is the demand side: the RfG binds generating modules from type A on any grid (Art. 13(1)(a))",
+             "; that is the demand side: the RfG binds type D generating modules on any grid (Art. 16(2)(a))")
 _STORAGE = ("; for PV; the RfG leaves storage out (Art. 3(2)(d), except pump storage), so for the battery the national "
             "rule decides and this is the nearest analogue")
 
@@ -114,12 +117,12 @@ def _without_the_scope_sentences(profile: dict) -> dict:
         if isinstance(v, list):
             return [strip(x) for x in v]
         if isinstance(v, str):
-            for sentence in (_SCOPE, _STORAGE):
+            for sentence in (*_RFG_SIDE, _SCOPE, _STORAGE):
                 v = v.removesuffix(sentence)
         return v
 
-    seen = str(profile).count(_SCOPE), str(profile).count(_STORAGE)
-    assert seen == (4, 3), seen  # exactly the seven clauses of #3604
+    seen = str(profile).count(_SCOPE), str(profile).count(_STORAGE), *(str(profile).count(s) for s in _RFG_SIDE)
+    assert seen == (4, 3, 1, 2), seen  # exactly the seven clauses of #3604
     return strip({k: v for k, v in profile.items() if k != "notes"})
 
 

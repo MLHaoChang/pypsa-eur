@@ -15,6 +15,9 @@ SCOPE = (
     "the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the "
     "value is indicative and the national rule decides"
 )
+#: Where a limit rests on the RfG too, the sentence above is the demand side only (second pass, #3604).
+RFG_FREQUENCY = "; that is the demand side: the RfG binds generating modules from type A on any grid (Art. 13(1)(a))"
+RFG_VOLTAGE = "; that is the demand side: the RfG binds type D generating modules on any grid (Art. 16(2)(a))"
 STORAGE = (
     "for PV; the RfG leaves storage out (Art. 3(2)(d), except pump storage), so for the battery the national "
     "rule decides and this is the nearest analogue"
@@ -37,8 +40,10 @@ def test_every_limit_that_rests_on_the_dcc_says_whom_it_binds(eu):
         _dynamic(eu)["frequency_ranges"],
     ]
     assert len(dcc) == 4
-    for lim in dcc:
-        assert "DCC" in lim["clause"] and lim["clause"].endswith(SCOPE), lim["clause"]
+    ends = [SCOPE, SCOPE + RFG_VOLTAGE, SCOPE + RFG_VOLTAGE, SCOPE + RFG_FREQUENCY]
+    for lim, end in zip(dcc, ends):
+        assert "DCC" in lim["clause"] and lim["clause"].endswith(end), lim["clause"]
+        assert ("RfG" in lim["clause"]) == (end != SCOPE), lim["clause"]
         assert lim["source"] == "code"
 
 

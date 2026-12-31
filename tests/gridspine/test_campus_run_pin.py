@@ -50,6 +50,8 @@ _CABLE_CHECKS = ", at 80% of its rated current as laid, within the voltage drop 
 #: (the profile's new ``notes`` text reaches no run file). The hash is taken with both sentences left out, so
 #: the values, sources and every other word of the requirement files are still held to master's pins.
 _SCOPE_SENTENCES = (
+    "; that is the demand side: the RfG binds generating modules from type A on any grid (Art. 13(1)(a))",
+    "; that is the demand side: the RfG binds type D generating modules on any grid (Art. 16(2)(a))",
     "; the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the "
     "value is indicative and the national rule decides",
     "; for PV; the RfG leaves storage out (Art. 3(2)(d), except pump storage), so for the battery the national "
