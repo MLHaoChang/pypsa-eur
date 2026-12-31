@@ -5,11 +5,15 @@ import { Switch } from '../ui/Choice'
 import { TextLink } from '../ui/Button'
 import { LogoMark } from '../ui/LogoMark'
 import type { HeaderProps, Mode, Option } from '../ui/contracts'
+import { UI_MODE_TITLES } from '../utils/uiMode'
 
-const MODES: readonly Option<Mode>[] = [{ id: 'guided', label: 'Guided' }, { id: 'expert', label: 'Expert' }]
+const MODES: readonly Option<Mode>[] = [
+  { id: 'guided', label: 'Guided', about: UI_MODE_TITLES.guided },
+  { id: 'expert', label: 'Expert', about: UI_MODE_TITLES.expert },
+]
 
 /** The top line of every page. It has one size in Guided and Expert, so nothing moves when the mode changes. */
-export function Header({ project, onHome, onOpenProject, saved, onLibrary, onSettings, assistant, mode, onMode }: HeaderProps) {
+export function Header({ project, onHome, onOpenProject, saved, onLibrary, onSettings, assistant, mode, onMode, onModeAgain }: HeaderProps) {
   return (
     <header className="flex flex-none flex-wrap items-center gap-x-4.5 gap-y-1 border-b border-line bg-bg px-7 py-2.5 text-text" data-size="guided">
       <button className="ui-focus relative flex min-h-ui-control cursor-pointer items-center gap-2 rounded-ui" onClick={onHome} type="button">
@@ -33,7 +37,7 @@ export function Header({ project, onHome, onOpenProject, saved, onLibrary, onSet
               {assistant.label}
             </button>
           )}
-          <Switch label="Mode" onChange={onMode} options={MODES} value={mode} />
+          <Switch label="Mode" onAgain={onModeAgain} onChange={onMode} options={MODES} value={mode} />
         </div>
       </>}
     </header>

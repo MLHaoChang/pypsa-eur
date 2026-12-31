@@ -30,7 +30,6 @@ export interface SaveFacts {
   refusal: SaveRefusal | null
   /** The autosave's clock runs. */
   autosave: boolean
-  savedAt?: string
 }
 
 /** Never "saved" without the server's word for it: a failed question is a state of its own. */
@@ -52,7 +51,7 @@ export function saveStateOf(f: SaveFacts): SaveState | null {
   if (f.unsaved === null) return { state: 'unknown' }
   if (f.unsaved) return { state: 'unsaved' }
   // An unnamed network without edits was never saved.
-  return f.project ? { state: 'saved', at: f.savedAt } : null
+  return f.project ? { state: 'saved' } : null
 }
 
 function useSaveState(): SaveState | null {
@@ -61,7 +60,6 @@ function useSaveState(): SaveState | null {
   const held = useUIStore(s => s.saveHeldForResults)
   const otherProject = useUIStore(s => !!project && s.projectMismatch?.tab === project)
   const autosave = useSaveActivity(s => s.autosaves)
-  const savedAt = useUIStore(s => (project ? s.lastSavedByProject[project] : undefined))
   const saving = useSaveActivity(s => s.saving.includes(project))
   const refused = useSaveActivity(s => s.refused)
   const { data, isError, dataUpdatedAt } = useQuery({
@@ -85,7 +83,6 @@ function useSaveState(): SaveState | null {
     saving,
     refusal: refused && refused.project === project ? refused.refusal : null,
     autosave,
-    savedAt,
   })
 }
 

@@ -12,9 +12,11 @@ export const GroupName = createContext<string | null>(null)
  * draws the look and carries `ui-focus-inside`. One that cannot be used stays
  * reachable, so that its reason is heard.
  */
-export function HiddenInput({ checked, onPick, disabled, describedBy, labelledBy }: {
+export function HiddenInput({ checked, onPick, onAgain, disabled, describedBy, labelledBy }: {
   checked: boolean
   onPick: () => void
+  /** A radio button that is already chosen says nothing by itself when it is picked again. */
+  onAgain?: () => void
   disabled?: DisabledReason
   describedBy?: string
   labelledBy?: string
@@ -29,6 +31,7 @@ export function HiddenInput({ checked, onPick, disabled, describedBy, labelledBy
       checked={checked}
       className="sr-only"
       name={group ?? alone}
+      onClick={() => { if (checked && !disabled) onAgain?.() }}
       onChange={() => { if (!disabled) onPick() }}
       type={group ? 'radio' : 'checkbox'}
     />

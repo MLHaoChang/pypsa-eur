@@ -15,16 +15,18 @@ import { setAuthEnabled } from '../auth/config'
 import { useSimulationStore } from '../store/simulationStore'
 import { useUIStore } from '../store/uiStore'
 import { WRITABLE } from '../utils/lockState'
+import { stopRunningStudy, switchToProject } from '../utils/projectActions'
 import { useSaveActivity } from '../utils/saveProject'
 
 vi.mock('../api/projects', async orig => {
   const real = await orig<typeof import('../api/projects')>()
-  return { ...real, projectsApi: { ...real.projectsApi, save: vi.fn(), list: vi.fn() } }
+  return { ...real, projectsApi: { ...real.projectsApi, save: vi.fn(), list: vi.fn(), load: vi.fn() } }
 })
 vi.mock('../api/network', async orig => {
   const real = await orig<typeof import('../api/network')>()
   return { ...real, networkApi: { ...real.networkApi, undoInfo: vi.fn() } }
 })
+vi.mock('../utils/projectActions', async orig => ({ ...await orig<typeof import('../utils/projectActions')>(), stopRunningStudy: vi.fn(), switchToProject: vi.fn() }))
 vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn(), loading: vi.fn() }) }))
 vi.mock('../hooks/useSolveQueue', () => ({
   useSolveQueue: () => ({ data: { jobs: [], running: [], paused: false } }),
@@ -39,7 +41,7 @@ function show() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/app']}><AppHeader inNewFrame /><OpenOtherProject /><OpenEditLock /><Place /></MemoryRouter>
+      <MemoryRouter initialEntries={['/app']}><AppHeader inNewFrame /><OpenOtherProject /><OpenEditLock /><main id="main-content" tabIndex={-1}><Place /></main></MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -90,8 +92,11 @@ describe('the new header', () => {
     expect(screen.queryByTestId('ui-mode-guided')).toBeNull()
   })
 
-  it('names the parent project and the scenario', async () => {
-    vi.mocked(projectsApi.list).mockResolvedValue([{ id: '1', name: 'Port' }, { id: '2', name: 'demo', parent_project: 'Port' }] as never)
+  it.each([
+    ['of a project', [{ id: '2', name: 'demo', parent_project: 'Port' }]],
+    ['of another scenario', [{ id: '2', name: 'Big port', parent_project: 'Port' }, { id: '3', name: 'demo', parent_project: 'Big port' }]],
+  ])('names the project and the scenario, for a scenario %s', async (_, scenarios) => {
+    vi.mocked(projectsApi.list).mockResolvedValue([{ id: '1', name: 'Port' }, ...scenarios] as never)
     show()
     expect(await screen.findByRole('button', { name: /^Port.*demo$/ })).toBeTruthy()
   })
@@ -161,5 +166,36 @@ describe('who may change the project', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
     expect(projectsApi.save).not.toHaveBeenCalled()
     expect(toast.error).toHaveBeenCalled()
+  })
+
+  it('offers to abort the study only beside its reason, and starts nothing else meanwhile', async () => {
+    let stopped: (r: unknown) => void = () => {}
+    vi.mocked(stopRunningStudy).mockReturnValue(new Promise(r => { stopped = r as never }) as never)
+    const busyStudy = { status: 'busy-study', message: 'A study is running.', label: 'the study' }
+    vi.mocked(switchToProject).mockResolvedValue(busyStudy as never)
+    vi.mocked(projectsApi.load).mockRejectedValue(new Error('no'))
+    useUIStore.setState({ projectMismatch: { tab: 'demo', backend: 'other' } })
+    show()
+    await userEvent.click(button('Switch to other')!)
+    expect(await screen.findByRole('button', { name: 'Abort and switch' })).toBeTruthy()
+    await userEvent.click(button('Reload demo')!)
+    await waitFor(() => expect(projectsApi.load).toHaveBeenCalledTimes(1))
+    expect(button(/^Abort and switch/)).toBeNull()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Switch to other' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Abort and switch' }))
+    await userEvent.click(button(/^Reload demo/)!)
+    expect(projectsApi.load).toHaveBeenCalledTimes(1)
+    vi.mocked(switchToProject).mockResolvedValue({ status: 'switched' } as never)
+    stopped({ ok: true })
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it('gives the keyboard focus to the page when its line goes', async () => {
+    vi.mocked(switchToProject).mockResolvedValue({ status: 'switched' } as never)
+    useUIStore.setState({ projectMismatch: { tab: 'demo', backend: 'other' } })
+    show()
+    await userEvent.click(button('Switch to other')!)
+    await waitFor(() => expect(document.activeElement?.id).toBe('main-content'))
   })
 })

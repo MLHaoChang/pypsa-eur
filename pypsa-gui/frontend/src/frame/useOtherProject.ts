@@ -12,6 +12,7 @@ import {
   acquireProjectLock, invalidateNetworkQueries, lastHeldLockProject, switchToProject,
 } from '../utils/projectActions'
 import { nk } from '../utils/queryKeys'
+import { abortAndSwitch } from '../utils/studySwitchToast'
 
 export function useOtherProject() {
   const mismatch = useUIStore(s => s.projectMismatch)
@@ -27,7 +28,7 @@ export function useOtherProject() {
   const { tab, backend } = mismatch
 
   const reload = async () => {
-    setBusy('reload'); setReloadError(null); setSwitchError(null)
+    setBusy('reload'); setReloadError(null); setSwitchError(null); setStudyLabel(null)
     try {
       await projectsApi.load(tab)
       useUIStore.getState().setProjectMismatch(null)
@@ -68,5 +69,15 @@ export function useOtherProject() {
     }
   }
 
-  return { mismatch, busy, reload, adopt, reloadError, switchError, studyLabel }
+  // Nothing else can be started while the study is being stopped.
+  const abort = studyLabel === null ? undefined : async () => {
+    setBusy('switch')
+    try {
+      await abortAndSwitch(adopt, studyLabel)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return { mismatch, busy, reload, adopt, abort, reloadError, switchError, studyLabel }
 }

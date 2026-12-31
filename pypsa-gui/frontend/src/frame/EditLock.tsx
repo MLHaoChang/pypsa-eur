@@ -8,7 +8,7 @@ import { readOnlyBannerMessage } from '../utils/mutationGuard'
 export function EditLock({ reason, holder, owner, onAskPermission }: EditLockProps) {
   if (reason === 'writable' || reason === 'solving') return null
   const text = reason === 'viewer'
-    ? `You can look at everything, but not change it.${owner ? ` Ask ${owner} for edit access.` : ''}`
+    ? `You can look at everything, but not change it. Ask ${owner ?? 'its owner'} for edit access.`
     : readOnlyBannerMessage(reason, holder, owner)
   if (!text) return null
   return <Band action={onAskPermission && { label: 'Ask for permission', onClick: onAskPermission }} kind="viewOnly" text={text} />

@@ -8,11 +8,12 @@ import { EditLock } from './EditLock'
 import { Header } from './Header'
 import { OtherProject } from './OtherProject'
 import { SavedState } from './SavedState'
+import { UI_MODE_TITLES } from '../utils/uiMode'
 
 const button = (name: string | RegExp) => screen.queryByRole('button', { name })
 
 function header(props: Partial<HeaderProps> = {}) {
-  const calls = { onHome: vi.fn(), onOpenProject: vi.fn(), onLibrary: vi.fn(), onSettings: vi.fn(), onMode: vi.fn() }
+  const calls = { onHome: vi.fn(), onOpenProject: vi.fn(), onLibrary: vi.fn(), onSettings: vi.fn(), onMode: vi.fn(), onModeAgain: vi.fn() }
   const assistant = { label: 'Assistant', onClick: vi.fn() }
   render(<Header assistant={assistant} mode="guided" project={{ id: 'p', name: 'Port', scenario: { id: 's', name: 'With battery' } }} saved={<p>saved here</p>} {...calls} {...props} />)
   return { ...calls, assistant }
@@ -46,6 +47,18 @@ describe('Header', () => {
     expect(screen.getByText('Scenarios')).toBeTruthy()
   })
 
+  it('tells a click on the mode in use, and says what each mode is', async () => {
+    const calls = header()
+    const guided = screen.getByRole('radio', { name: 'Guided', description: UI_MODE_TITLES.guided })
+    expect(screen.getByRole('radio', { name: 'Expert', description: UI_MODE_TITLES.expert })).toBeTruthy()
+    await userEvent.click(guided)
+    expect(calls.onModeAgain).toHaveBeenCalledTimes(1)
+    expect(calls.onMode).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('radio', { name: 'Expert' }))
+    expect(calls.onMode).toHaveBeenCalledTimes(1)
+    expect(calls.onModeAgain).toHaveBeenCalledTimes(1)
+  })
+
   it('has only the logo without a project', () => {
     header({ project: null })
     expect(screen.getAllByRole('button')).toHaveLength(1)
@@ -57,7 +70,6 @@ describe('SavedState', () => {
 
   it.each<[SaveState, RegExp, string]>([
     [{ state: 'saved' }, /^Saved, versions$/, ''],
-    [{ state: 'saved', at: new Date(Date.now() - 125_000).toISOString() }, /^Saved 2m ago, versions$/, ''],
     [{ state: 'unsaved' }, /^Not saved,/, ''],
     [{ state: 'saving' }, /^Saving,/, ''],
     [{ state: 'viewOnly' }, /^View only,/, ''],
@@ -106,6 +118,8 @@ describe('EditLock', () => {
     expect(container.textContent).toContain('a@b is currently editing this project')
     rerender(<EditLock holder={null} owner="c@d" reason="viewer" />)
     expect(container.textContent).toContain('You can look at everything, but not change it. Ask c@d for edit access.')
+    rerender(<EditLock holder={null} owner={null} reason="viewer" />)
+    expect(container.textContent).toContain('Ask its owner for edit access.')
     expect(button('Ask for permission')).toBeNull()
   })
 })

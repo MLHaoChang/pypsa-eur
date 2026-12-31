@@ -14,7 +14,7 @@
  * sees the read-only line and cannot edit in Guided or Expert but still reads
  * the project, and after the owner makes them an editor a reload removes that line.
  * Then the edit lock: while the owner has the project open the colleague is told
- * who is editing and a write is refused; when the owner leaves they can edit.
+ * who is editing and a write is refused; when the owner gives the lock back they can edit.
  * Run it once more with Vite started with VITE_NEW_FRAME=1 for the new page frame.
  */
 import assert from 'node:assert/strict'

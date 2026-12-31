@@ -3,14 +3,10 @@
 import { useCallback, useLayoutEffect, useRef } from 'react'
 import { TextLink } from '../ui/Button'
 import type { SavedStateProps, SaveState } from '../ui/contracts'
-import { formatRelativeTime } from '../utils/projectActions'
 
 function word(save: SaveState): string {
   switch (save.state) {
-    case 'saved': {
-      const ago = formatRelativeTime(save.at)
-      return ago ? `Saved ${ago}` : 'Saved'
-    }
+    case 'saved': return 'Saved'
     case 'saving': return 'Saving'
     case 'viewOnly': return 'View only'
     case 'unknown': return 'Not known if saved'
