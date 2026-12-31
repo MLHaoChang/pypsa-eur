@@ -14,7 +14,7 @@ import { StartNew } from './StartNew'
 
 const start = vi.hoisted(() => vi.fn())
 vi.mock('./useStartCreation', () => ({ useStartCreation: () => ({
-  start, retry: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), confirming: false,
+  start, retry: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), confirming: false, clearNameConflict: vi.fn(),
 }) }))
 
 function Failed({ cause, others }: FailedProps) {

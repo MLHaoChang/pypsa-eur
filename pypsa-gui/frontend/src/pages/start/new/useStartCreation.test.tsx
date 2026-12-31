@@ -5,7 +5,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import type { PropsWithChildren } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { useUIStore } from '../../../store/uiStore'
-import { useStartCreation } from './useStartCreation'
+import { useStartCreation, type CreateBlank } from './useStartCreation'
 
 const mocks = vi.hoisted(() => ({
   template: vi.fn(), list: vi.fn(), save: vi.fn(), open: vi.fn(), undo: vi.fn(), reset: vi.fn(), quietSave: vi.fn(),
@@ -23,10 +23,10 @@ vi.mock('../../../utils/projectActions', () => ({
 const request = { name: 'Example port', templateId: 'example-template' }
 const saved = { imported: request.name }
 
-function fixture(taken: readonly string[] = [], disabled?: string) {
+function fixture(taken: readonly string[] = [], disabled?: string, createBlank?: CreateBlank) {
   const query = new QueryClient()
   const onOpened = vi.fn()
-  const { result } = renderHook(() => useStartCreation({ taken, disabled, onOpened }), {
+  const { result } = renderHook(() => useStartCreation({ taken, disabled, createBlank, onOpened }), {
     wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={query}>{children}</QueryClientProvider>,
   })
   return { result, onOpened }
@@ -105,14 +105,13 @@ it('retries identifying a created project without creating it again', async () =
   expect(mocks.template).toHaveBeenCalledTimes(1)
 })
 
-it('uses the legacy reset and save path for an empty project', async () => {
-  mocks.list.mockResolvedValueOnce([])
-  const { result, onOpened } = fixture()
+it('uses the injected create-only adapter and opens the resolved stable ID', async () => {
+  const createBlank = vi.fn().mockResolvedValue({ saved: request.name })
+  const { result, onOpened } = fixture([], undefined, createBlank)
   await act(() => result.current.start({ name: request.name }))
-  expect(mocks.reset).toHaveBeenCalledTimes(1)
-  expect(mocks.save).toHaveBeenCalledExactlyOnceWith(request.name)
-  expect(mocks.reset.mock.invocationCallOrder[0]).toBeLessThan(mocks.save.mock.invocationCallOrder[0])
-  expect(mocks.open).not.toHaveBeenCalled()
+  expect(createBlank).toHaveBeenCalledExactlyOnceWith(request.name)
+  expect(mocks.reset).not.toHaveBeenCalled()
+  expect(mocks.save).not.toHaveBeenCalled()
   expect(mocks.template).not.toHaveBeenCalled()
   expect(onOpened).toHaveBeenCalledExactlyOnceWith('example-project-id')
   expect(useUIStore.getState()).toMatchObject({ currentProject: request.name, lastProjectId: 'example-project-id' })
@@ -185,25 +184,25 @@ it('does not let a delayed opening retry replace a workspace selected after a fa
   expect(useUIStore.getState().lastProjectId).toBe('example-other-id')
 })
 
-it('refuses a blank name found in the fresh list before resetting the open network', async () => {
+it('cannot reset or save a blank project without the create-only adapter', async () => {
   const { result, onOpened } = fixture()
   await act(() => result.current.start({ name: request.name }))
   expect(mocks.reset).not.toHaveBeenCalled()
   expect(mocks.save).not.toHaveBeenCalled()
   expect(onOpened).not.toHaveBeenCalled()
-  expect(result.current.error).toMatch(/already exists/i)
+  expect(result.current.error).toMatch(/unavailable/i)
 })
 
-it('reflects a detached workspace when blank reset succeeds and the save is refused', async () => {
+it('keeps the active workspace bound when create-only blank is refused', async () => {
   useUIStore.setState({ currentProject: 'Example active', lastProjectId: 'active-id', projectName: 'Example active' })
-  mocks.list.mockResolvedValueOnce([])
-  mocks.save.mockRejectedValueOnce(new Error('Example save refused'))
-  const { result, onOpened } = fixture()
+  const createBlank = vi.fn().mockRejectedValue(new Error('Example save refused'))
+  const { result, onOpened } = fixture([], undefined, createBlank)
   await act(() => result.current.start({ name: request.name }))
-  expect(mocks.reset).toHaveBeenCalledTimes(1)
+  expect(mocks.reset).not.toHaveBeenCalled()
+  expect(mocks.save).not.toHaveBeenCalled()
   expect(onOpened).not.toHaveBeenCalled()
-  expect(useUIStore.getState().currentProject).toBeNull()
-  expect(useUIStore.getState().lastProjectId).toBe('active-id')
-  expect(useUIStore.getState().projectName).toBe('Untitled')
+  expect(useUIStore.getState()).toMatchObject({
+    currentProject: 'Example active', lastProjectId: 'active-id', projectName: 'Example active',
+  })
   expect(result.current.error).toContain('Example save refused')
 })

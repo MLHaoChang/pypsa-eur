@@ -13,7 +13,7 @@ import { TEMPLATES } from '../../../layout/NewProjectWizard'
 import { exampleRequest, type TemplateId, type SiteKind } from './kinds'
 import { HowToBegin, WhatToPlan, type StartWays } from './StartChoices'
 import { OwnSite } from './OwnSite'
-import { useStartCreation } from './useStartCreation'
+import { useStartCreation, type CreateBlank } from './useStartCreation'
 
 type CreateChoice = 'blank' | 'own' | TemplateId
 type View = 'kind' | 'begin' | 'create'
@@ -21,6 +21,8 @@ type View = 'kind' | 'begin' | 'create'
 export interface StartNewProps extends StartWays {
   projects: readonly ProjectInfo[]
   disabled?: string
+  /** Foundation provides this when the create-only endpoint is available. */
+  createBlank?: CreateBlank
   onOpened: (id: string) => void
   onBack?: () => void
   // Foundation connects the shared states when both packages are available.
@@ -28,7 +30,7 @@ export interface StartNewProps extends StartWays {
   Loading: ComponentType<LoadingProps>
 }
 
-export function StartNew({ projects, disabled, onOpened, onBack, Failed, Loading, ...ways }: StartNewProps) {
+export function StartNew({ projects, disabled, createBlank, onOpened, onBack, Failed, Loading, ...ways }: StartNewProps) {
   const headingId = useId()
   const nameId = useId()
   const wrapper = useRef<HTMLElement>(null)
@@ -40,9 +42,9 @@ export function StartNew({ projects, disabled, onOpened, onBack, Failed, Loading
   const [name, setName] = useState('')
   const [touched, setTouched] = useState(false)
   const taken = projects.map(project => project.name)
-  const creation = useStartCreation({ taken, disabled, onOpened })
+  const creation = useStartCreation({ taken, disabled, createBlank, onOpened })
   const title = view === 'kind' ? text.what : view === 'begin' ? text.begin : text.create
-  const fault = touched ? nameProblem(name, taken) ?? undefined : undefined
+  const fault = creation.nameConflict ? text.nameTaken : touched ? nameProblem(name, taken) ?? undefined : undefined
 
   useLayoutEffect(() => {
     const heading = wrapper.current?.querySelector('h1')
@@ -56,6 +58,7 @@ export function StartNew({ projects, disabled, onOpened, onBack, Failed, Loading
     const suggestion = TEMPLATES.find(template => template.id === next)?.name ?? text.baseName
     let copy = 2
     setName(taken.includes(suggestion) ? freeName(suggestion, taken, () => text.suggest(suggestion, copy++)) : suggestion)
+    creation.clearNameConflict()
     setTouched(false)
     setFrom(origin)
     setChoice(next)
@@ -76,7 +79,7 @@ export function StartNew({ projects, disabled, onOpened, onBack, Failed, Loading
     () => setView(view === 'begin' ? 'kind' : from)
   const nameField = <Field id={nameId} label={text.name} input={{ type: 'text' }} value={name}
     readOnly={blocked ? (disabled ?? text.identifying) : undefined}
-    fault={fault} onChange={value => { setName(value); setTouched(true) }} />
+    fault={fault} onChange={value => { creation.clearNameConflict(); setName(value); setTouched(true) }} />
 
   return (
     <section ref={wrapper} aria-labelledby={headingId} className="grid gap-ui-card text-ui text-text">
@@ -87,7 +90,7 @@ export function StartNew({ projects, disabled, onOpened, onBack, Failed, Loading
             if (kind !== picked) setGrid(undefined)
             setPicked(kind)
             setView('begin')
-          }} onEmpty={() => choose('blank', 'kind')} onClassic={id => choose(id, 'kind')} />}
+          }} onEmpty={createBlank && (() => choose('blank', 'kind'))} onClassic={id => choose(id, 'kind')} />}
           {view === 'begin' && picked && <HowToBegin kind={picked} grid={grid} onGrid={setGrid}
             onDiagram={ways.onDiagram} onExample={id => choose(id, 'begin')} onBuild={() => choose('own', 'begin')} />}
           {view === 'create' && (choice === 'own'
