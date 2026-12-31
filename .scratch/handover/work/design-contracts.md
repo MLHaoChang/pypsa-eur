@@ -15,3 +15,14 @@ Rules:
 - Parts compute nothing: values, counts and verdicts come in as props.
 - The foundation also builds: Switch, Chips, Tabs, CheckBox, SelectBox, Why, Dialog, ListRow and the step parts (needed line, Expert values, step end, ask links). Don't build your own.
 - The basic parts exist now in `ui/` (Button, Field, Choice, ChoiceCard, ClosedRow, Dialog, FigureRow, Heading, ListRow, Picture, SourceMark, StatusWord, StepParts, ValueList, Why). Use them; the gallery (`ui/Gallery.tsx`) shows them. Not there yet: the page frame (task 14), tables, charts, states.
+
+## Changed names, 31 December 11:35Z
+
+Start new work from `ui/contracts.ts` on `claude/design-frame-save` @2e4ac7927ac80033100a31690e5ebb8d56ccef33. Work already begun on 60657c0e keeps its base and takes these over before handoff:
+
+- New: `ShownValue.missing?: 'notCalculated' | 'notEntered'`, `ExpertValuesProps.fault?`.
+- `FrameProps.project` is gone; `FrameProps.fill` and `Step.oldSections` are new.
+- `SaveState`: `interrupted` has `again`; new state `unknown`; `UseSave` is new.
+- Coming with the header: `OpenProject.id` may be null; `HeaderProps` has no `onOpenScenarios`; `SavedStateProps.save` may be null; `EditLockProps.owner`; `OtherProjectProps` takes names and faults, no ready sentence.
+- `DataTable` and the chart parts: only `missing` is new. The props asked for by Codex (unit and hours per series, unit of the sum, line or steps, out of date) are not there yet.
+- `ui/oldParts.test.ts` counts today's uses of old parts: a change that adds one fails once both are on master.
