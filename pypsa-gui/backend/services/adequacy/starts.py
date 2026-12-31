@@ -460,6 +460,9 @@ class Run:
             np.flatnonzero([x in p.units for x in names]) for p in inputs.pockets
         ]
         self.running = self.blocked = None
+        # What all sets give together at most, per step, and that none runs (``_idle``).
+        self.most = (np.maximum(self.mw, 0.0) * self.here[:, None]).sum(axis=0)
+        self.none = np.zeros((self.p.size, self.draws), dtype=bool)
 
     def start_block(self, first: int) -> None:
         """At the first step of each stretch: nothing carries over to it."""
@@ -504,6 +507,8 @@ class Run:
         that a failed start keeps away."""
         rng = self.rng if self.counted[h] else self.rng_before
         call, repaired = rng.random((2, *self.blocked.shape))
+        if self._idle(h, deficit):
+            return self._none_called(h, deficit, repaired)
         mw = self.mw[:, h, None]
         here = self.up[h] & self.here[:, None] & (mw > 0.0)
         need = deficit + (mw * here).sum(axis=0)
@@ -527,6 +532,27 @@ class Run:
         # What charges a battery is short of these too (``aside``).
         self.held = away & ~now & self.up[h]
         self.down = ~self.up[h] | (away & ~now)
+        self.blocked = self.blocked & (repaired >= self.repair_start[h])
+        if self.groups:
+            self._shared_repairs(h)
+        return deficit + out
+
+    def _idle(self, h: int, deficit) -> bool:
+        """Whether no draw calls a set at ``h``: the load is met without them all."""
+        return float(deficit.max()) + self.most[h] <= 0.0 and not any(
+            x.size for x in self.of_pocket
+        )
+
+    def _none_called(self, h: int, deficit, repaired):
+        """``step`` for such an hour, with the same figures: most hours of a site with a grid."""
+        self.called = np.zeros(self.p.size)
+        self.running = self.none
+        self.hit, self.own = self.struck & self.up[h], self.blocked & self.up[h]
+        self.held = self.hit | self.own
+        self.down = ~self.up[h] | self.held
+        which, draw = np.nonzero(self.held)
+        lost = (np.maximum(self.mw[:, h], 0.0) * self.here)[which]
+        out = np.bincount(draw, lost, minlength=self.draws)
         self.blocked = self.blocked & (repaired >= self.repair_start[h])
         if self.groups:
             self._shared_repairs(h)

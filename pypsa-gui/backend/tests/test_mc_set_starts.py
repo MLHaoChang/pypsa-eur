@@ -652,3 +652,47 @@ def test_as_many_sets_are_out_together_from_the_first_step_on_with_a_planned_sto
         assert together == pytest.approx(first, abs=5 * np.sqrt(0.25 / draws))
         assert together[2:] == pytest.approx(first[2:], abs=5 * np.sqrt(2 * first[2] / draws))  # fmt: skip
         assert alone == pytest.approx(each, abs=5 * np.sqrt(2 * each.max() / draws))
+
+
+@pytest.mark.parametrize("draws", [1, 7, 300])
+def test_hours_that_call_no_set_are_worked_out_the_short_way_with_the_same_figures(
+    draws, monkeypatch
+):
+    """Most hours of a site with a grid. Every figure of every hour is compared with the long way, to the last bit."""
+    hours, rng = 400, np.random.default_rng(5)
+    up = {k: rng.random((hours, draws)) > 0.1 for k in range(4)}
+    group = starts.Group((0, 1, 2, 3), running=((2, 0.3), (4, 0.2)), starts=((2, 0.4),))
+    units = [_set(x, mw, 0.02, 60.0) for x, mw in zip("abcd", (10.1, 7.3, 0.0, 3.7))]
+    site = _site(units, np.full(hours, 5.0), 0.1, groups=[group])
+    model = replace(starts.settled(site).starts, running=(0.05,) * 4)
+    site = replace(site, starts=model)
+    # A connection beside them that is lost now and then: load less all that is up.
+    grid = np.where(rng.random((hours, draws)) > 0.001, 30.0, 0.0)
+    own = sum(units[k].capacity_mw * x for k, x in up.items())
+    deficit = 12.3 - grid - own
+    short, real = [], starts.Run._idle
+
+    def run_through():
+        run, seen = starts.Run(site, up, draws, np.random.SeedSequence(3)), {}
+        run.start_block(0)
+        out = []
+        for h in range(hours):
+            rest = run.step(h, deficit[h])
+            run.count(h, seen, 1.0)
+            state = (run.struck, run.blocked, run.running, run.held, run.called)
+            out.append([np.array(x) for x in (rest, *state)])
+        return out, seen
+
+    monkeypatch.setattr(
+        starts.Run, "_idle", lambda *a: short.append(real(*a)) or short[-1]
+    )
+    quick = run_through()
+    assert 0 < sum(short) and (draws == 1 or sum(short) < hours)
+    monkeypatch.setattr(starts.Run, "_idle", lambda *a: False)
+    slow = run_through()
+    for a, b in zip(quick[0], slow[0]):
+        for x, y in zip(a, b):
+            np.testing.assert_array_equal(x, y)
+    assert quick[1].keys() == slow[1].keys()
+    for key, x in quick[1].items():
+        np.testing.assert_array_equal(x, slow[1][key])
