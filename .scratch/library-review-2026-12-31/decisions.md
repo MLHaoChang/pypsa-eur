@@ -14,3 +14,12 @@ Keys as in docs/agents/owner-decisions.md: LIBRARY-PRICE-PATH-1, LIBRARY-BATTERY
 | 2026-12-31 | LIBRARY-OUTLOOK-1 | Which outlook is the default for gas, CO2 and power? | Owner: "try to integrate danish and tyndp both values but keep tyndp mainly for future projections". | coordinator (ume5QucS) |
 
 **OUTAGE-DATA-6 (31 December, after the above):** without a spare, "goal reached" must hold at 94 h a year (worst reported case); 4 h and 18.1 h are shown.
+
+## Second round, 31 December 2026 (owner, as cards)
+
+- **LIBRARY-BATTERY-2:** 4 hours 185 EUR/kWh, 2 hours about 210, range 110 to 245, marked uncertain.
+- **LIBRARY-ELECTROLYSER-1:** 2,100 EUR/kW for builds to 2028, range 1,250 to 2,600, marked uncertain.
+- **LIBRARY-GAS-ENGINE-1:** engines of 5 to 20 MW get their own price, 890 EUR/kW with connections (680 to 1,150), upkeep 18 EUR/kW a year and 8.4 EUR/MWh.
+- **LIBRARY-FAILURES-1:** breaker 100 to 150 kV 0.0029 faults a year, cable 0.33 per 100 km a year; hospital backup within 15 s (0.5 s where life is at risk) and 200 h of fuel, hospitals only. Transformer stays at one fault in 65 years.
+- Every change shows old value, new value, source and effect on the ten templates to the owner before it goes live.
+- Never beside the engine price a second time: the 890 holds the connections, so a template must not add them again.
