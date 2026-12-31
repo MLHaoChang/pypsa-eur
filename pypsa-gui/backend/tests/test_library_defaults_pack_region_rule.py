@@ -149,3 +149,21 @@ def test_the_regions_are_data():
     )
     # words for both layers of LIBRARY-FALLBACK-1; no row is worldwide yet
     assert set(table["used_for_lack"]) == {"europe", "worldwide"}
+
+
+def test_the_desktop_build_ships_the_regions_file():
+    """Second pass on #3627: the loader is a module and is collected by import, its data file is not.
+    Without this entry ``pack_for_site`` fails in the desktop app, also for a site in Europe."""
+    from pathlib import Path
+
+    spec = (Path(__file__).resolve().parents[2] / "pypsa-gui.spec").read_text(
+        encoding="utf-8"
+    )
+    assert (
+        G._REGIONS_FILE.name == "regions.json"
+        and G._REGIONS_FILE.parent.name == "defaults_pack"
+    )
+    assert (
+        '(str(BACKEND / "services" / "library" / "defaults_pack" / "regions.json"),\n'
+        '     "services/library/defaults_pack"),'
+    ) in spec
