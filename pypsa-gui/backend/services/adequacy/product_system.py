@@ -429,6 +429,7 @@ def read_system(
     flows: list[Flow] = []
     stores: list[Store] = []
     machines: dict[str, Machine] = {}
+    absent: set[str] = set()  # no size in this period
 
     # Generators: no slack and no missing product; bought-in product stands apart.
     offers: list[BuyIn] = []
@@ -437,6 +438,8 @@ def read_system(
     active = ActivityContext(n, "generators", blocks)
     for g in map(str, gens.index):
         size = active.capacity_by_period(g, gens.loc[g])[block]
+        if size <= 0.0:
+            absent.add(g)
         if size <= 0.0 or bool(slack[g]):
             continue
         if role := generator_role(n, g)[0]:
@@ -495,6 +498,8 @@ def read_system(
     active = ActivityContext(n, "links", blocks)
     for x in map(str, links.index):
         size = active.capacity_by_period(x, links.loc[x])[block]
+        if size <= 0.0:
+            absent.add(x)
         if size <= 0.0 or ("links", x) in their_rows:
             continue
         high = capped_mw(
@@ -644,17 +649,18 @@ def read_system(
     )
     if not windows:
         return system
-    return _with_stops(
-        system, windows, named, _hours_of_the_year(n, start, steps, year)
-    )
+    hours = _hours_of_the_year(n, start, steps, year)
+    return _with_stops(system, windows, named, hours, absent)
 
 
 def _hours_of_the_year(n, start: int, steps, year) -> np.ndarray | str:
-    """The hour of the 365-day year behind every position of ``year``, or why there is none.
+    """The hour of the 365-day year behind every position of ``year`` (-1: none), or why there is none.
 
-    Modelled hours on their dates keep them (``ram_inputs._step_starts``). Hours that stand for more time than they
-    last have no season: there the year is counted on from the first modelled hour of the period, as
-    ``ram_inputs.window_copies`` does it for the electricity simulation."""
+    A modelled hour on its date keeps it the first time it comes (``ram_inputs._step_starts``; 29 February reads as
+    28 February there). Every other position has no season: hours that stand for more time than they last, and a
+    stretch that is repeated to fill the year. These count on from the position before them, the first one from the
+    first modelled hour of the period, as ``ram_inputs.window_copies`` does it for the electricity simulation. An
+    hour of the year is given once at most that way, so a year of more than 8,760 positions repeats no stop."""
     from services.adequacy.maintenance import MaintenanceError
     from services.adequacy.ram_inputs import YEAR_H, _step_starts
 
@@ -664,10 +670,22 @@ def _hours_of_the_year(n, start: int, steps, year) -> np.ndarray | str:
         )
     except MaintenanceError as why:
         return str(why)
-    hour = year - np.searchsorted(steps, steps[year])  # within its step
-    dated = hoy[steps[year]] + hour
-    counted = int(hoy[start]) + np.arange(year.size)
-    return np.where(weighted[steps[year]], counted, dated) % YEAR_H
+    first = np.zeros(year.size, dtype=bool)
+    first[np.unique(year, return_index=True)[1]] = True
+    on_date = first & ~weighted[steps[year]]
+    dated = (hoy[steps[year]] + year - np.searchsorted(steps, steps[year])) % YEAR_H
+    given = np.zeros(YEAR_H, dtype=bool)
+    given[dated[on_date]] = True
+    out, hour = np.full(year.size, -1), int(hoy[start]) - 1
+    for p in range(year.size):
+        if on_date[p]:
+            out[p] = hour = int(dated[p])
+            continue
+        hour = (hour + 1) % YEAR_H
+        if not given[hour]:
+            given[hour] = True
+            out[p] = hour
+    return out
 
 
 def _each_hour_of_the_year(system: ProductSystem) -> ProductSystem:
@@ -698,14 +716,16 @@ def _each_hour_of_the_year(system: ProductSystem) -> ProductSystem:
 
 
 def _with_stops(
-    system: ProductSystem, windows, named: Sequence[str], hours
+    system: ProductSystem, windows, named: Sequence[str], hours, absent=frozenset()
 ) -> ProductSystem:
     """``system`` with the planned stops ``windows`` (task 83). ``named``: each flow's own machine, before links of one
-    connection were joined. ``hours``: ``_hours_of_the_year``.
+    connection were joined. ``hours``: ``_hours_of_the_year``. ``absent``: generators and links that have no size in
+    this period, so that a stop of one changes nothing.
 
     A generator or link is out in the hours of its windows: its limits are 0 there, which the plan knows ahead like
-    the weather. What cannot be counted is named in ``not_counted``, never dropped."""
-    from services.adequacy.ram_inputs import on_steps, windows_map
+    the weather. Links that are one connection stop together. What cannot be counted is named in ``not_counted``,
+    never dropped. Hours are placed one by one: a window is out for its own hours, not for a whole time step."""
+    from services.adequacy.ram_inputs import YEAR_H, windows_map
 
     spans = windows_map(windows)
     if isinstance(hours, str):
@@ -716,18 +736,35 @@ def _with_stops(
     out, planned, not_counted = {}, [], []
     for name in sorted(spans):
         machine = next((m for m in (name, f"link:{name}") if m in flows), None)
+        if machine is None and name in absent:
+            continue
         if machine is None:
             what = (
                 "is a store, and a planned stop of a store is not counted yet"
                 if f"store:{name}" in stores
-                else "is not a unit of this simulation"
+                else "is not a unit of this simulation (it stops generators and links; a planned stop of a battery, "
+                "a line or a feeder is not counted here)"
             )
             not_counted.append(
                 f"The planned stop of “{name}” is not counted: “{name}” {what}."
             )
             continue
-        out[flows[machine]] = on_steps(spans[name], hours, np.ones(hours.size))
-        planned.append((machine, int(out[flows[machine]].sum())))
+        in_year = np.zeros(YEAR_H + 1, dtype=bool)  # the last one for no hour (-1)
+        for a, z in spans[name]:
+            in_year[a:z] = True
+        off = in_year[hours]
+        if left := int(in_year.sum() - np.unique(hours[off]).size):
+            not_counted.append(
+                f"Of the planned stop of “{name}”, {left:,} h are not counted: the modelled hours stand for "
+                f"{hours.size:,} h and do not hold them."
+            )
+        if not off.any():
+            continue
+        joined = system.flows[flows[machine]].machine
+        for k, f in enumerate(system.flows):
+            if f.machine == joined:
+                out[k] = out.get(k, False) | off
+        planned.append((machine, int(off.sum())))
     if not out:
         return replace(system, not_counted=tuple(not_counted))
     system = _each_hour_of_the_year(system)

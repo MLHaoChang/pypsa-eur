@@ -1615,7 +1615,7 @@ def get_maintenance():
                 windows,
                 n.snapshots,
                 n.snapshot_weightings.generators,
-                {*n.generators.index, *n.links.index},
+                {*n.generators.index, *n.links.index} - process_units(n),
                 stores=bool(len(n.storage_units) or len(n.stores)),
             )
 

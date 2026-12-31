@@ -176,3 +176,86 @@ def test_the_result_names_the_stops_and_what_is_not_counted():
 def test_a_result_without_stops_keeps_its_keys():
     period = product_reliability(_mill(168), looks=(2,), workers=1)["periods"]["ALL"]
     assert "planned_stops" not in period and "not_counted" not in period
+
+
+# ── where the year has no room, and what else a stop meets ────────────────
+
+
+def _zero(system, name: str = "link:mill") -> list:
+    flow = next(f for f in system.flows if f.machine == name)
+    return np.flatnonzero(flow.high == 0.0).tolist()
+
+
+def test_52_weeks_have_no_last_day_and_say_so():
+    """52 weeks are 8,736 h: a stop in the last 24 h of the year has no place and is named, never counted as placed."""
+    system = read_system(_mill(168, weight=52.0), windows=[Window("mill", 8724, 8760)])
+    assert system.planned == (("link:mill", 12),)
+    assert _zero(system) == list(range(8724, 8736))
+    assert (
+        len(system.not_counted) == 1 and "24 h are not counted" in system.not_counted[0]
+    )
+    none = read_system(_mill(168, weight=52.0), windows=[Window("mill", 8736, 8760)])
+    assert none.planned == () and "24 h are not counted" in none.not_counted[0]
+    assert none.flows[1].high.size == 168
+
+
+def test_a_year_of_more_than_8760_positions_has_the_stop_once():
+    system = read_system(_mill(168, weight=52.3), windows=[Window("mill", 0, 24)])
+    assert system.year.size > YEAR_H
+    assert _zero(system) == list(range(24))
+    assert system.planned == (("link:mill", 24),) and system.not_counted == ()
+
+
+def test_dates_that_end_before_the_year_count_on_from_their_last_hour():
+    """8,736 h on their dates, weighted to a year: the day that fills the year is 31 December, not 1 January again."""
+    n = _mill(8736, weight=YEAR_H / 8736)
+    system = read_system(n, windows=[Window("mill", 0, 24), Window("mill", 8750, 8760)])
+    assert _zero(system) == [*range(24), *range(8750, 8760)]
+    assert system.not_counted == ()
+
+
+def test_a_stop_takes_its_own_hours_of_a_longer_step():
+    n = _mill(4380)
+    n.set_snapshots(pd.date_range("2030-01-01", periods=4380, freq="2h"))
+    n.snapshot_weightings["objective"] = n.snapshot_weightings["generators"] = 2.0
+    n.snapshot_weightings["stores"] = 2.0
+    system = read_system(n, windows=[Window("mill", 101, 103)])
+    assert _zero(system) == [101, 102]
+
+
+def test_a_unit_that_only_comes_later_blocks_nothing():
+    n = _mill()
+    n.add("Link", "mill_2040", bus0="site", bus1="concentrate", p_nom=0.0, efficiency=10.0, eh_process=True)  # fmt: skip
+    system = read_system(n, windows=[Window("mill_2040", *STOP)])
+    assert system.planned == () and system.not_counted == ()
+
+
+def test_only_a_stop_that_is_not_counted_leaves_the_hours_as_they_are():
+    system = read_system(_mill(168), windows=[Window("pump", *STOP)])
+    assert system.flows[1].high.size == 168 and system.year.size == YEAR_H
+    assert len(system.not_counted) == 1 and system.planned == ()
+
+
+def test_a_minimum_load_without_on_and_off_gives_way_to_the_stop():
+    system = read_system(_mill(p_min_pu=-0.5), windows=[Window("mill", *STOP)])
+    mill = next(f for f in system.flows if f.machine == "link:mill")
+    assert mill.low.min() < 0.0
+    np.testing.assert_array_equal(mill.low[slice(*STOP)], 0.0)
+    np.testing.assert_array_equal(np.flatnonzero(mill.low == 0.0), np.arange(*STOP))
+
+
+def test_a_stock_follows_a_repeated_week_through_the_stop():
+    system = read_system(_mill(168, stock=12_000.0), windows=[Window("mill", *STOP)])
+    assert all(s.size.size == YEAR_H and s.floor.size == YEAR_H for s in system.stores)
+    assert _missed(system).sum() == pytest.approx(12_000.0, abs=1e-3)
+
+
+def test_links_that_are_one_connection_stop_together():
+    n = _mill()
+    n.add("Link", "mill_b", bus0="site", bus1="concentrate", p_nom=10.0, efficiency=10.0, eh_process=True)  # fmt: skip
+    n.links["physical_connection"] = "line 1"
+    n.loads.loc["contract", "p_set"] = 2 * RATE
+    system = read_system(n, windows=[Window("mill_b", *STOP)])
+    assert system.planned == (("link:mill_b", 240),)
+    assert [np.flatnonzero(f.high == 0.0).size for f in system.flows if f.machine == "link:mill"] == [240, 240]  # fmt: skip
+    assert _missed(system).sum() == pytest.approx(48_000.0)
