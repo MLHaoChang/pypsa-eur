@@ -3145,6 +3145,39 @@ def _study_refusal(exc) -> dict:
     return {"error_kind": "island_study_multi_period_unsupported", "message": str(exc), "years": exc.years}
 
 
+@functools.lru_cache(maxsize=32)
+def _tank_use_of(key: tuple, gensets: tuple[str, ...]) -> str | None:
+    """``fuel_source.tank_words`` for the saved network ``_file_key`` names, from its unit names and carriers alone."""
+    from types import SimpleNamespace
+
+    import xarray as xr
+
+    from services.adequacy.fuel_source import tank_words
+
+    def frame(ds, comp):
+        if f"{comp}_i" not in ds.variables:
+            return pd.DataFrame({"carrier": []})
+        names = ds[f"{comp}_i"].values
+        carrier = ds[f"{comp}_carrier"].values if f"{comp}_carrier" in ds.variables else ""
+        return pd.DataFrame({"carrier": carrier}, index=names)
+
+    with _netcdf_lock(), xr.open_dataset(key[0]) as ds:
+        n = SimpleNamespace(generators=frame(ds, "generators"), links=frame(ds, "links"))
+    present = [g for g in gensets if g in n.generators.index or g in n.links.index]
+    return tank_words(n, present) if present else None
+
+
+def _tank_use(project, valid) -> str | None:
+    """Which of the site's gensets burn from the tank of ``requirements.fuel_tank_mwh``, in words; None where all do or
+    the saved network cannot be read."""
+    gensets = tuple(u for u, block in valid["units"].items() if block["kind"] == "genset")
+    try:
+        return _tank_use_of(_file_key(_network(project)), gensets)
+    except (HTTPException, OSError, ValueError, KeyError) as exc:
+        logger.info("island: the gensets of %s could not be read: %s", project.name, exc)
+        return None
+
+
 def get_island(project) -> dict:
     """``{config, study, study_refusal, presets, services, warnings}``: the project's island
     sidecar as written (None when it has none), the last island study (None
@@ -3179,7 +3212,7 @@ def get_island(project) -> dict:
     if config is not None and not isinstance(config.get("requirements"), dict):
         config = None
     refusal = island_study_refusal(project)
-    services, warnings, unit_controls = None, [], None
+    services, warnings, unit_controls, tank_use = None, [], None, None
     if config is not None:
         try:
             valid = validate(config)
@@ -3188,6 +3221,7 @@ def get_island(project) -> dict:
         if valid is not None:
             services, warnings = offered_services(valid), island_warnings(valid)
             unit_controls = _unit_controls(config, valid)
+            tank_use = _tank_use(project, valid)
     # As written: ``settled_study`` says which variants cannot be read.
     stored = _object_as_written(study.read_bytes()) if study.is_file() else None
     refused = multi_period_reason(refusal["years"]) if refusal else island_study_outdated(sidecar.parent, stored)
@@ -3202,6 +3236,8 @@ def get_island(project) -> dict:
             "revision": _revision(raw),
             "study": settled_study(stored, refused=refused),
             "study_refusal": refusal,
+            # FUEL-TANK-1: which gensets the tank size counts for; null when it is all of them.
+            "fuel_tank_use": tank_use,
             # When the study was written (UTC, ISO 8601): the Results tab says "run <date>".
             "study_at": (datetime.fromtimestamp(study.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
                          if study.is_file() else None),
@@ -3457,7 +3493,7 @@ def _switch_control(where: str, unit: dict, change: dict, project_preset: str | 
 
 
 #: The requirements that have a rule of their own when they are not set (E3-10, E4-19), so a PATCH can clear them.
-CLEARABLE_REQUIREMENTS = ("island_loss_mw", "battery_reserve_s", "fuel_delivery_h")
+CLEARABLE_REQUIREMENTS = ("island_loss_mw", "battery_reserve_s", "fuel_delivery_h", "fuel_tank_mwh")
 
 
 def merge_island_patch(config: dict, patch: dict) -> None:

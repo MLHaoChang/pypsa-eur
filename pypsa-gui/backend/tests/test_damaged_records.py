@@ -366,7 +366,7 @@ def test_damaged_frequency_cuts_are_refused_and_name_the_way_out(tmp_path, held)
 
     _put(tmp_path / CUTS_FILE, held)
     with pytest.raises(IslandRefusal) as said:
-        load_applied_cuts(tmp_path)
+        load_applied_cuts(tmp_path, [])
     assert str(said.value) == CUTS_UNREADABLE
 
 
@@ -381,6 +381,7 @@ def test_the_page_of_the_cuts_refuses_a_damaged_file_and_reads_odd_trials(
     monkeypatch.setattr(cic, "_cuts_path", lambda project: tmp_path / CUTS_FILE)
     monkeypatch.setattr(cic, "_proposed_rows", lambda project: [])
     monkeypatch.setattr(cic, "_closed", lambda project: None)
+    monkeypatch.setattr(cic, "_origin", lambda project: None)
     _put(tmp_path / CUTS_FILE, json.dumps({"cuts": [CUT], "trials": 7}))
     out = cic.get_cuts(None)
     assert out["applied"] == [CUT] and out["trials"] == []

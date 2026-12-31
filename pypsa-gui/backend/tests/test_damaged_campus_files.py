@@ -164,7 +164,7 @@ def test_a_solve_refuses_island_settings_that_cannot_be_read(
         island.load_project_island()
     assert "island_config.json" in str(said.value)
     on = SimpleNamespace(island_constraints=True, mode="lopf")
-    assert isinstance(island.fingerprint_part(on, tmp_path), str)
+    assert isinstance(island.fingerprint_part(on, tmp_path, []), str)
 
 
 @pytest.mark.parametrize("odd", ODD)

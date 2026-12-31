@@ -3,6 +3,9 @@ No site is ever created implicitly (visual-layers plan 3, S4; owner decision
 O3 of 2026-10-06: the 3D site is generated on demand from the assets, never
 at project or template creation).
 
+SITE-EXAMPLE-1 (2026-12-30) adds one exception: a template with an example
+site starts with that site's plot drawn. No 3D scene is generated for it.
+
 Every project template and every route that brings a project into being —
 save a new project, create from a template, branch a scenario, import a
 bundle — must leave `sites.json` absent (or empty) and `sites/` absent (or
@@ -21,6 +24,7 @@ import project_templates.eh_site as site
 import project_templates.eh_templates as eh
 from routers import projects as projects_router
 from routers.projects import _PROJECT_TEMPLATES_DIR, _TEMPLATE_DEFAULT_NAMES
+from services import example_site
 from services import site_service as ss
 
 _CLASSIC_BUILDERS = {
@@ -86,8 +90,16 @@ def test_create_from_template_creates_no_site(client, project_storage_dir, tmp_p
     r = client.post(f"/api/projects/from_template/{tid}", params={"name": f"t_{tid}"})
     assert r.status_code == 200, r.text
     name = r.json().get("name", f"t_{tid}")
-    assert client.get(f"/api/projects/{name}/sites").json() == {"version": 1, "sites": []}
-    _assert_no_site(project_storage_dir(name))
+    rec = example_site.record(tid)
+    if rec is None:
+        assert client.get(f"/api/projects/{name}/sites").json() == {"version": 1, "sites": []}
+        _assert_no_site(project_storage_dir(name))
+        return
+    # SITE-EXAMPLE-1: the example's drawn plot, and still no generated 3D scene.
+    pdir = project_storage_dir(name)
+    assert client.get(f"/api/projects/{name}/sites").json()["sites"] == [rec["site"]]
+    sites_dir = pdir / ss.SITES_DIR
+    assert not sites_dir.exists() or not any(sites_dir.iterdir()), list(sites_dir.iterdir())
 
 
 def test_saving_a_new_project_creates_no_site(client, api_project, project_storage_dir):

@@ -3,6 +3,11 @@
 Owner decision STAGED-OUTAGE-1: the headline is the worst period and every
 period is listed. A period holds only the assets in service in it and its own
 peak, never a retired or future unit and never the horizon's highest peak.
+
+The failure data are the ones that the figures were worked out with. The gas
+line's own (issue 30) moved them by hand: it is out 9.75e-6 of the time, not
+1.15e-5, so where the engines have to run the availability is 1.7e-6 higher
+(0.015 h a year), and beside the import 1.75e-6 x 0.002 x 0.884 = 3.1e-9.
 """
 
 from __future__ import annotations
@@ -22,6 +27,7 @@ from services.study_chain import availability as AV
 from services.study_chain import mix as M
 from services.study_chain import record as R
 from services.study_chain.availability import system_metric
+from tests._outage_data_before import PUBLISHED, with_former_outage_data
 
 PERIODS = (2027, 2030, 2035)
 
@@ -29,11 +35,12 @@ PERIODS = (2027, 2030, 2035)
 def staged():
     """The staged campus with a weaker grid import, its four gensets retired
     after 2027 and one genset built for 2035 (the review's modified case, at
-    the sizes its plan built). Only the servers are critical, as when these figures
-    were worked out: the template marks its cooling too (E4-54)."""
+    the sizes its plan built), at the failure data the case was worked out with.
+    Only the servers are critical, as when these figures were worked out: the
+    template marks its cooling too (E4-54)."""
     from project_templates import eh_templates as T
 
-    n = T.build_eh_datacenter_staged()
+    n = with_former_outage_data(T.build_eh_datacenter_staged(), links=PUBLISHED)
     n.loads["eh_critical"] = False
     n.links.loc["grid_import", "p_nom"] *= 0.6
     for k in range(1, 5):
@@ -88,7 +95,7 @@ def hours(model) -> float:
 
 @pytest.mark.parametrize(
     ("period", "peak", "h_per_year"),
-    [(2027, 12.5, 20.55), (2030, 25.0, 36.29), (2035, 37.5, 300.55)],
+    [(2027, 12.5, 20.55), (2030, 25.0, 36.29), (2035, 37.5, 300.54)],
 )
 def test_a_period_counts_its_own_assets_and_peak(period, peak, h_per_year):
     m = rbd.template_rbd(staged(), period=period)
@@ -167,7 +174,7 @@ def test_a_period_holds_only_what_is_in_service_in_every_class(comp):
 def test_every_period_has_its_own_diagram():
     got = rbd.period_rbds(staged())
     assert tuple(got) == PERIODS
-    assert [round(hours(m), 2) for m in got.values()] == [20.55, 36.29, 300.55]
+    assert [round(hours(m), 2) for m in got.values()] == [20.55, 36.29, 300.54]
 
 
 # ── what leaves the diagram ───────────────────────────────────────────────
@@ -282,7 +289,7 @@ def flat():
     """The one-period site with only its servers critical, as ``staged``."""
     from project_templates import eh_templates as T
 
-    n = T.BUILDERS["eh_datacenter"]()
+    n = with_former_outage_data(T.BUILDERS["eh_datacenter"](), links=PUBLISHED)
     n.loads["eh_critical"] = False
     return n
 
@@ -290,11 +297,11 @@ def flat():
 def test_the_headline_is_the_worst_period_and_lists_every_one():
     m = AV.period_metric(rbd.period_rbds(staged()), target=0.99)
     assert m["period"] == 2035 and not m["meets_target"]
-    assert m["lole_hours_per_year"] == pytest.approx(300.55, abs=0.05)
+    assert m["lole_hours_per_year"] == pytest.approx(300.54, abs=0.05)
     assert [
         (p["period"], round(p["lole_hours_per_year"], 2), p["meets_target"])
         for p in m["periods"]
-    ] == [(2027, 20.55, True), (2030, 36.29, True), (2035, 300.55, False)]
+    ] == [(2027, 20.55, True), (2030, 36.29, True), (2035, 300.54, False)]
     for p in m["periods"]:
         assert p["eue_mwh_per_year"] == pytest.approx(
             p["lole_hours_per_year"] * p["critical_load_mw"]
@@ -311,7 +318,7 @@ def test_a_tie_goes_to_the_earliest_period():
 def test_the_mix_verdict_is_the_worst_periods():
     # All periods' assets in one diagram gave 0.9861, which met 98 %.
     fig = M._availability(staged(), 0.98)
-    assert fig["value"] == pytest.approx(0.965691, abs=1e-6)
+    assert fig["value"] == pytest.approx(0.965692, abs=1e-6)
     assert fig["meets_target"] is False
     assert fig["period"] == 2035 and len(fig["periods"]) == 3
 
@@ -394,7 +401,7 @@ def test_a_flat_import_counts_no_more_than_it_is_energized_for(read):
 
     assert available(_flat_import()) == pytest.approx(0.997423, abs=1e-6)
     small = available(_flat_import(p_nom=1.0))
-    assert small == pytest.approx(0.882366, abs=1e-6)
+    assert small == pytest.approx(0.882368, abs=1e-6)
     assert available(_flat_import(1.0)) == small
     # The least hour of the schedule is what is firm; an hour without a value is free.
     hours = [float("nan"), 1.0] + [40.0] * (len(flat().snapshots) - 2)
@@ -645,7 +652,7 @@ def test_a_mix_figure_of_all_periods_at_once_is_not_shown(monkeypatch):
     assert g["co2_t_per_yr"]["value"] == 5.0
     assert g["availability"] == {"value": None, "reason": M.SCHEDULE_FIGURE}
     assert not g["meets_target"]
-    assert h["availability"]["value"] == pytest.approx(0.882366, abs=1e-6)
+    assert h["availability"]["value"] == pytest.approx(0.882368, abs=1e-6)
     assert i["availability"]["reason"] == "no diagram"
     assert not a["meets_target"] and not a["judged_availability"]
     assert b["availability"]["value"] == 0.9628

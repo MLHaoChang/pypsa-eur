@@ -1,5 +1,5 @@
 FREQ_UPS_CSV = "campus_freq_ups.csv"
-(FREQ_BRIDGE_CSV, study.bridge), (FREQ_PLANNED_CSV, study.planned), (FREQ_UPS_CSV, study.ups),
+(FREQ_BRIDGE_CSV, said.bridge), (FREQ_PLANNED_CSV, said.planned), (FREQ_UPS_CSV, said.ups),
 ups = r["scenario"] == "ups_bridged"
 "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
 def _ups_names(spec: dict) -> set:

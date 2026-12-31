@@ -392,6 +392,124 @@ def test_et14_a_zip_bomb_or_a_doctype_refuses_before_openpyxl_opens_it(grid, mon
     assert opened == []
 
 
+_SHEET = "xl/worksheets/sheet1.xml"
+_CELL = b"<c><v>1</v></c>"
+
+
+def _rows(*rows: bytes) -> dict[str, bytes]:
+    data = b"".join(b"<row>" + r + b"</row>" for r in rows)
+    return {_SHEET: b"<worksheet><sheetData>" + data + b"</sheetData></worksheet>"}
+
+
+@pytest.mark.parametrize(("parts", "limit"), [
+    (_rows(_CELL * 16_385), "row_cells"),
+    (_rows(_CELL.replace(b"<", b"<x:").replace(b"<x:/", b"</x:") * 16_385), None),
+    (_rows(*[b"<c/>" * 200] * 2_501), "cells"),
+    ({_SHEET: b"<worksheet>" + b"<a/>" * 1_500_001 + b"</worksheet>"}, "elements"),
+    ({"xl/sharedStrings.xml": b"<sst>" + b"<si/>" * 1_000_001 + b"</sst>"}, "texts"),
+    ({"xl/sharedStrings.xml": b"<sst><si><t>" + b"a" * 20 * 1024 * 1024 + b"</t></si></sst>"}, "text_bytes"),
+    ({_SHEET: b"<row " + b"".join(b"a%d = '1' " % i for i in range(50_000)) + b"/>"}, "element_attributes"),
+    ({_SHEET: b"<row>" + (b"<c " + b"a='1' " * 3 + b"/>") * 199 + b"</row>" + b"<b a='1' b='2'/>" * 1_000_001}, "attributes"),
+], ids=list("abcdefgh"))
+def test_et14c_a_very_large_workbook_refuses_before_openpyxl_opens_it(parts, limit, monkeypatch):
+    import openpyxl
+
+    monkeypatch.setattr(openpyxl, "load_workbook", lambda *a, **k: pytest.fail("the workbook was opened"))
+    monkeypatch.setattr(T, "MAX_XLSX_RATIO", 10**6)  # the counts alone are asked here
+    with pytest.raises(HTTPException) as exc:
+        T._read_xlsx(_xlsx_bytes(parts), None)
+    assert exc.value.detail["error_kind"] == "table_too_large"
+    assert list(exc.value.detail["limits"]) == [limit or "row_cells"]
+    assert "Save the one sheet as its own file." in exc.value.detail["message"]
+
+
+def test_et14g_a_reader_of_larger_tables_gives_its_own_limits(monkeypatch):
+    monkeypatch.setattr(T, "MAX_XLSX_RATIO", 10**6)
+    blob = _xlsx_bytes(_rows(*[b"<c/>" * 200] * 2_501))
+    T._check_xlsx(blob, cells=2_000_000, elements=5_000_000)
+    with pytest.raises(HTTPException):
+        T._check_xlsx(blob)
+
+
+def test_et14d_the_counts_hold_wherever_the_file_is_cut():
+    data = _rows(_CELL * 150, b'<c r="A1"><v>1</v></c>' * 150)[_SHEET]
+    for step in (1, 7, 64, len(data)):
+        counts, tail = T._Counts(10**6, 10**6, 10**6), b""
+        counts.part(len(data))
+        for at in range(0, len(data), step):
+            joined = tail + data[at : at + step]
+            counts.chunk(len(tail), joined)
+            tail = joined[-16:]
+        assert (counts.cells, counts.row, counts.elements, counts.attributes) == (300, 150, 604, 150), step
+
+
+@pytest.mark.parametrize("sheet", [
+    b'<row><c r="XFD1"><v>1</v></c></row>',
+    b'<row r="90000000"><c r="A90000000"><v>1</v></c></row>',
+    b"<row><c><v>1</v></c></row>" * 502,
+], ids=list("abc"))
+def test_et14e_reading_stops_at_the_first_row_past_the_limits(sheet):
+    with pytest.raises(HTTPException) as exc:
+        T._read_xlsx(_workbook(sheet), None)
+    assert exc.value.detail["error_kind"] == "table_too_large"
+
+
+def _workbook(*sheets: bytes) -> bytes:
+    """A workbook of these sheets' data, without the `<dimension>` entry some programs leave out."""
+    import zipfile
+
+    book, buf, out = Workbook(), io.BytesIO(), io.BytesIO()
+    for _ in sheets[1:]:
+        book.create_sheet()
+    book.save(buf)
+    head = b'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+    with zipfile.ZipFile(buf) as src, zipfile.ZipFile(out, "w") as dst:
+        for item in src.infolist():
+            data = src.read(item)
+            for k, sheet in enumerate(sheets, 1):
+                if item.filename == f"xl/worksheets/sheet{k}.xml":
+                    data = head + sheet + b"</sheetData></worksheet>"
+            dst.writestr(item.filename, data)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("rest", [
+    (b'<row r="9"><c r="NB9" s="0"/></row>',),
+    (b'<row r="900"><c r="A900" s="0"/><c r="XFD900" s="0"/></row>',),
+    (b"", b"<row>" + _CELL * 366 + b"</row>"),
+    (b"", b"<row>" + _CELL * 8_760 + b"</row>"),
+], ids=list("abcd"))
+def test_et14h_what_lies_beside_a_table_does_not_refuse_it(rest):
+    table = b"<row>" + _CELL * 2 + b"</row>"
+    _, _, headers, rows = T._read_xlsx(_workbook(table * 3 + rest[0], *rest[1:]), None)
+    assert headers == ["1", "1"] or headers[:2] == ["1", "1"] and not any(headers[2:])
+    assert len(rows) == 2
+
+
+@pytest.mark.parametrize("sheet", [
+    b'<row><c r="NB1" s="0"/></row><row r="2"><c r="A2"><v>1</v></c></row>',
+    b"".join(b'<row r="%d"><c r="XFD%d" s="0"/></row>' % (r, r) for r in range(1, 1_300)),
+], ids=list("ab"))
+def test_et14i_a_wide_row_above_the_last_one_counts(sheet):
+    with pytest.raises(HTTPException) as exc:
+        T._read_xlsx(_workbook(sheet), None)
+    assert exc.value.detail["error_kind"] == "table_too_large"
+
+
+def test_et14f_a_table_with_formatted_blank_rows_below_is_read():
+    book = Workbook()
+    sheet = book.active
+    for r in range(1, 402):
+        for c in range(1, 5):
+            sheet.cell(r, c, r * c)
+    for r in range(402, 5_000):
+        sheet.cell(r, 1).number_format = "0.00"
+    buf = io.BytesIO()
+    book.save(buf)
+    _, _, headers, rows = T._read_xlsx(buf.getvalue(), None)
+    assert headers == ["1", "2", "3", "4"] and len(rows) == 400 and rows[-1][3]["raw"] == 1604
+
+
 def test_et14b_a_malformed_sheet_refuses_as_unreadable_not_a_server_error(grid):
     import zipfile
 
