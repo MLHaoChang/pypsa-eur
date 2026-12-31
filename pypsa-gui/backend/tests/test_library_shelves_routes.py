@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Exercise the Library read endpoints on a small app with native access checks."""
+"""Exercise Library read endpoints and the real app access checks."""
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -16,6 +16,9 @@ from deps import require_user
 from routers import library_shelves
 from services import project_registry
 from services.library import shelves, project_fit
+from tests import test_viewer_role_gate as gate
+
+as_user = gate.as_user
 
 
 @pytest.fixture
@@ -198,3 +201,85 @@ def test_invalid_source_metadata_does_not_stop_other_search_results(monkeypatch)
         assert entries[0].mark == "missing"
     finally:
         library_shelves._CACHE.pop(key, None)
+
+
+def test_read_exception_returns_same_safe_503(scenario, monkeypatch):
+    first, _, _, project_ids, *_ = scenario
+
+    def failed_read(_path):
+        raise KeyError("Synthetic reader failure")
+
+    monkeypatch.setattr(pypsa, "Network", failed_read)
+    response = first.get(f"/api/library/shelves/fit/{project_ids[0]}")
+    assert response.status_code == 503, response.text
+    assert response.json() == {"detail": "The project voltages could not be read."}
+
+
+def test_project_voltage_cache_uses_file_identity_and_expires(scenario, monkeypatch):
+    import os
+
+    first, _, _, project_ids, _, tmp_path = scenario
+    clock = [100]
+    monkeypatch.setattr(library_shelves, "monotonic", lambda: clock[0])
+    reads = []
+    summarise = project_fit.of_network
+
+    def measured(network):
+        reads.append(None)
+        return summarise(network)
+
+    monkeypatch.setattr(project_fit, "of_network", measured)
+    url = f"/api/library/shelves/fit/{project_ids[0]}"
+    assert set(first.get(url).json()["fits"].values()) == {"yes"}
+    assert first.get(url, params={"page": 2}).status_code == 200
+    assert len(reads) == 1
+
+    path = tmp_path / "site-0/network.nc"
+    stamp = path.stat()
+    net = pypsa.Network()
+    net.add("Bus", "Replacement", carrier="AC", v_nom=110)
+    net.export_to_netcdf(path)
+    os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
+    assert set(first.get(url).json()["fits"].values()) == {"no"}
+    assert len(reads) == 2
+
+    clock[0] += 60
+    assert first.get(url).status_code == 200
+    assert len(reads) == 3
+
+
+def test_mounted_fit_routes_use_real_access_before_read(
+    scenario, client, other_org_client, as_user, _auth_db, seeded_identity, monkeypatch
+):
+    _, _, _, project_ids, _, _ = scenario
+    _, sessions = _auth_db
+    org = seeded_identity["org_id"]
+    viewer = gate._member(sessions, org)
+    editor = gate._member(sessions, org)
+    hidden = gate._member(sessions, org)
+    for user, role in ((viewer, "viewer"), (editor, "editor")):
+        gate._grant(sessions, project_ids[0], user, role, by=seeded_identity["user_id"])
+
+    project_reads = []
+    read = library_shelves._project_voltages
+
+    def measured(project):
+        project_reads.append(project.registry_key)
+        return read(project)
+
+    monkeypatch.setattr(library_shelves, "_project_voltages", measured)
+    url = "/api/library/shelves/fit/"
+    for authorised in (client, as_user(viewer), as_user(editor)):
+        response = authorised.get(url + str(project_ids[0]))
+        assert response.status_code == 200, response.text
+        assert set(response.json()["fits"].values()) == {"yes"}
+
+    refused = [
+        as_user(hidden).get(url + str(project_ids[0])),
+        other_org_client.get(url + str(project_ids[0])),
+        client.get(url + str(uuid4())),
+    ]
+    for response in refused:
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Project not found."}
+    assert len(project_reads) == 3
