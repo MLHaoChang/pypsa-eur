@@ -704,6 +704,7 @@ pypsa-gui/backend/services/adequacy/connected.py	7	#3301	#3301 #3314 #3328 #3331
 pypsa-gui/backend/services/adequacy/eh_columns.py	7	#3276	#3276 #3439 #3455 #3243 #3385 #3404 #3231
 pypsa-gui/backend/services/adequacy/plant_chain.py	7	#3497	#3497 #3508 #3439 #3455 #3385 #3404 #3231
 pypsa-gui/backend/services/adequacy/report.py	7	#3301	#3301 #3276 #3439 #3455 #3243 #3231 #3677
+pypsa-gui/backend/services/adequacy/sizing_loop.py	7	#3439	#3439 #3455 #3385 #3404 #3231 #3699 #3670
 pypsa-gui/backend/services/asset_schema/guide/generator.bad_case_failures_a_year.md	7	#3276	#3276 #3317 #3390 #3437 #3243 #3231 #3335
 pypsa-gui/backend/services/asset_schema/guide/generator.bad_case_hours_to_repair.md	7	#3276	#3276 #3317 #3390 #3437 #3243 #3231 #3335
 pypsa-gui/backend/services/asset_schema/guide/generator.good_case_failures_a_year.md	7	#3276	#3276 #3317 #3390 #3437 #3243 #3231 #3335
@@ -730,6 +731,7 @@ pypsa-gui/backend/services/asset_schema/guide/store.hours_until_the_transformer_
 pypsa-gui/backend/services/asset_schema/guide/store.without_failure_data_assume.md	7	#3276	#3276 #3317 #3390 #3437 #3243 #3231 #3335
 pypsa-gui/backend/services/chat_dispatchers/campus_electrical.py	7	#3276	#3276 #3439 #3455 #3243 #3385 #3404 #3231
 pypsa-gui/backend/services/chat_dispatchers/lv08_bcampus.py	7	#3276	#3276 #3439 #3455 #3243 #3385 #3404 #3231
+pypsa-gui/backend/services/compare/intent_table.py	7	#3439	#3439 #3455 #3385 #3404 #3231 #3699 #3670
 pypsa-gui/backend/services/dc_energization_timeline.py	7	#3314	#3314 #3328 #3331 #3276 #3455 #3243 #3231
 pypsa-gui/backend/services/grid_compliance/tracker.py	7	#3276	#3276 #3439 #3455 #3243 #3385 #3404 #3231
 pypsa-gui/backend/services/integrated_design/normal_operation.py	7	#3301	#3301 #3560 #3401 #3547 #3408 #3296 #3635
@@ -805,6 +807,8 @@ pypsa-gui/frontend/src/layout/Palette.tsx	7	#3700	#3700 #3696 #3693 #3691 #3682 
 pypsa-gui/frontend/src/layout/RunControls.tsx	7	#3700	#3700 #3696 #3693 #3691 #3682 #3678 #3674
 pypsa-gui/frontend/src/layout/properties/AssetFields.tsx	7	#3276	#3276 #3317 #3390 #3437 #3243 #3231 #3335
 pypsa-gui/frontend/src/pages/CampusIslandSection.test.tsx	7	#3276	#3276 #3439 #3455 #3243 #3385 #3404 #3231
+pypsa-gui/frontend/src/pages/IntentComparisonSection.test.tsx	7	#3439	#3439 #3455 #3385 #3404 #3231 #3699 #3670
+pypsa-gui/frontend/src/pages/IntentComparisonSection.tsx	7	#3439	#3439 #3455 #3385 #3404 #3231 #3699 #3670
 pypsa-gui/frontend/src/pages/SiteCanvas.tsx	7	#3301	#3301 #3276 #3401 #3243 #3231 #3186 #3677
 pypsa-gui/frontend/src/pages/campusRunProgress.ts	7	#3276	#3276 #3439 #3455 #3243 #3385 #3404 #3231
 pypsa-gui/frontend/src/pages/hubDesign/HubDesignPanel.flow.test.tsx	7	#3301	#3301 #3317 #3390 #3437 #3186 #3335 #3677
@@ -852,13 +856,11 @@ pypsa-gui/backend/harness/loop.py	6	#3276	#3276 #3401 #3439 #3243 #3231 #3644
 pypsa-gui/backend/services/adequacy/island_config.py	6	#3401	#3401 #3439 #3455 #3385 #3404 #3231
 pypsa-gui/backend/services/adequacy/product_system.py	6	#3439	#3439 #3455 #3385 #3404 #3231 #3667
 pypsa-gui/backend/services/adequacy/redundancy.py	6	#3276	#3276 #3170 #3401 #3416 #3243 #3335
-pypsa-gui/backend/services/adequacy/sizing_loop.py	6	#3439	#3439 #3455 #3385 #3404 #3231 #3699
 pypsa-gui/backend/services/asset_results/compute.py	6	#3276	#3276 #3615 #3632 #3439 #3243 #3231
 pypsa-gui/backend/services/asset_results/service.py	6	#3314	#3314 #3328 #3331 #3276 #3455 #3243
 pypsa-gui/backend/services/asset_schema/ranges.py	6	#3276	#3276 #3455 #3243 #3385 #3404 #3231
 pypsa-gui/backend/services/campus_island_sync.py	6	#3276	#3276 #3560 #3408 #3296 #3243 #3635
 pypsa-gui/backend/services/commercial/connection.py	6	#3314	#3314 #3328 #3331 #3276 #3455 #3243
-pypsa-gui/backend/services/compare/intent_table.py	6	#3439	#3439 #3455 #3385 #3404 #3231 #3699
 pypsa-gui/backend/services/dirty_state.py	6	#3700	#3700 #3696 #3693 #3691 #3682 #3678
 pypsa-gui/backend/services/failure_taxonomy.py	6	#3276	#3276 #3170 #3243 #3231 #3335 #3671
 pypsa-gui/backend/services/finance/ageing_words.py	6	#3560	#3560 #3401 #3447 #3547 #3430 #3269
@@ -946,8 +948,6 @@ pypsa-gui/frontend/src/frame/useSave.test.tsx	6	#3700	#3700 #3696 #3693 #3691 #3
 pypsa-gui/frontend/src/frame/useSave.ts	6	#3700	#3700 #3696 #3693 #3691 #3682 #3678
 pypsa-gui/frontend/src/pages/CampusPsseSection.test.tsx	6	#3276	#3276 #3439 #3455 #3243 #3385 #3404
 pypsa-gui/frontend/src/pages/GridspinePanel.tsx	6	#3401	#3401 #3439 #3455 #3385 #3404 #3231
-pypsa-gui/frontend/src/pages/IntentComparisonSection.test.tsx	6	#3439	#3439 #3455 #3385 #3404 #3231 #3699
-pypsa-gui/frontend/src/pages/IntentComparisonSection.tsx	6	#3439	#3439 #3455 #3385 #3404 #3231 #3699
 pypsa-gui/frontend/src/pages/Results.sourcePill.test.tsx	6	#3276	#3276 #3401 #3547 #3416 #3243 #3231
 pypsa-gui/frontend/src/pages/ScenariosPanel.tsx	6	#3276	#3276 #3243 #3700 #3693 #3691 #3682
 pypsa-gui/frontend/src/pages/SolverSettings.reliabilityGoal.test.tsx	6	#3497	#3497 #3343 #3391 #3508 #3385 #3404
@@ -3086,6 +3086,7 @@ pypsa-gui/backend/tests/test_inactive_results.py	2	#3439	#3439 #3231
 pypsa-gui/backend/tests/test_integrated_design_chat_read.py	2	#3301	#3301 #3547
 pypsa-gui/backend/tests/test_integrated_design_grid_checks.py	2	#3401	#3401 #3594
 pypsa-gui/backend/tests/test_integrated_design_run_routes.py	2	#3301	#3301 #3547
+pypsa-gui/backend/tests/test_intent_table.py	2	#3699	#3699 #3670
 pypsa-gui/backend/tests/test_invalid_character_body.py	2	#3335	#3335 #3711
 pypsa-gui/backend/tests/test_investment_assurance.py	2	#3276	#3276 #3243
 pypsa-gui/backend/tests/test_ipp_finance_staleness_e2e.py	2	#3276	#3276 #3243
@@ -3138,6 +3139,7 @@ pypsa-gui/backend/tests/test_run_ppa_price.py	2	#3276	#3276 #3243
 pypsa-gui/backend/tests/test_run_profile_ipp.py	2	#3276	#3276 #3243
 pypsa-gui/backend/tests/test_scenario_solve_rules.py	2	#3276	#3276 #3243
 pypsa-gui/backend/tests/test_site_scene_routes.py	2	#3401	#3401 #3335
+pypsa-gui/backend/tests/test_sizing_loop.py	2	#3699	#3699 #3670
 pypsa-gui/backend/tests/test_sizing_loop_stages.py	2	#3699	#3699 #3670
 pypsa-gui/backend/tests/test_solve_queue_concurrency.py	2	#3276	#3276 #3243
 pypsa-gui/backend/tests/test_solve_rules_readers.py	2	#3276	#3276 #3243
@@ -3173,6 +3175,7 @@ pypsa-gui/frontend/src/api/client.quietToast.test.ts	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/api/client.ts	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/api/displayedResults.ts	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/api/gasSupply.ts	2	#3390	#3390 #3437
+pypsa-gui/frontend/src/api/intentComparison.ts	2	#3699	#3699 #3670
 pypsa-gui/frontend/src/api/llmSettings.ts	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/api/projects.saveWarning.test.ts	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/api/projects.sideFilesNotice.test.tsx	2	#3276	#3276 #3243

@@ -4933,9 +4933,9 @@
     "pypsa-gui/backend/tests/test_library_project_fit.py",
     "doc/release-notes.d/codex-cx-106-library-shelves-routes.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:47Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:49:04Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -4949,7 +4949,8 @@
    ],
    "not_allowed": "everything else; shared files stay closed.",
    "validation": "an own small FastAPI app with this router, two organisations; the table above. Faults: \"all wanted voltages needed\", \"foreign organisation read\", \"unknown shown as yes\", \"`org_id` in the request is obeyed\", \"the 404 differs between foreign and missing\".",
-   "reviewers": "Security, GK app, second pass."
+   "reviewers": "Security, GK app, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-111-r1",
@@ -4966,9 +4967,9 @@
     "pypsa-gui/frontend/src/texts/pages/reportView.ts",
     "doc/release-notes.d/codex-cx-111-report-view.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:47Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:49:09Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -4984,7 +4985,8 @@
    ],
    "not_allowed": "everything else; shared files stay closed.",
    "validation": "the points above, each block type. Faults: \"unverified not marked\", \"not established left out\", \"late answer of another version shown\", \"an outside address (also `javascript:`) is a link\", \"outside picture is loaded\", \"id `constructor` breaks the page\", \"missing audit reads as clean\".",
-   "reviewers": "Security (text of a model and of Word files), GK app, second pass, UX."
+   "reviewers": "Security (text of a model and of Word files), GK app, second pass, UX.",
+   "offer": "posted"
   }
  ]
 }

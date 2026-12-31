@@ -1,5 +1,5 @@
 {
- "written": "31 December 2026, 17:48 UTC",
+ "written": "31 December 2026, 17:49 UTC",
  "master": "c0985aa59a13c614ed1c2207dd3ffd4695943fe7",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -3551,9 +3551,9 @@
     "pypsa-gui/backend/tests/test_library_project_fit.py",
     "doc/release-notes.d/codex-cx-106-library-shelves-routes.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:47Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:49:04Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3567,7 +3567,8 @@
    ],
    "not_allowed": "everything else; shared files stay closed.",
    "validation": "an own small FastAPI app with this router, two organisations; the table above. Faults: \"all wanted voltages needed\", \"foreign organisation read\", \"unknown shown as yes\", \"`org_id` in the request is obeyed\", \"the 404 differs between foreign and missing\".",
-   "reviewers": "Security, GK app, second pass."
+   "reviewers": "Security, GK app, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-111-r1",
@@ -3584,9 +3585,9 @@
     "pypsa-gui/frontend/src/texts/pages/reportView.ts",
     "doc/release-notes.d/codex-cx-111-report-view.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:47Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:49:09Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3602,7 +3603,8 @@
    ],
    "not_allowed": "everything else; shared files stay closed.",
    "validation": "the points above, each block type. Faults: \"unverified not marked\", \"not established left out\", \"late answer of another version shown\", \"an outside address (also `javascript:`) is a link\", \"outside picture is loaded\", \"id `constructor` breaks the page\", \"missing audit reads as clean\".",
-   "reviewers": "Security (text of a model and of Word files), GK app, second pass, UX."
+   "reviewers": "Security (text of a model and of Word files), GK app, second pass, UX.",
+   "offer": "posted"
   }
  ],
  "task_counts": {
@@ -9460,10 +9462,10 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-003-r1",
-   "last_update": "2026-12-31T16:31:11Z",
+   "last_update": "2026-12-31T17:49:08Z",
    "assigned_to": "",
    "branch": "codex/cx-003-planning-way",
-   "sha": "06f35fd53c2af28ec3623331187a45d9a9e5f701",
+   "sha": "142a66179bbe8e01c24f6c2e731be3273e3b88c5",
    "base": "master",
    "draft": true,
    "batch": "",
@@ -9473,7 +9475,7 @@
    "next_step": "see what is missing",
    "overlap": "",
    "landing_place": 1000,
-   "files_changed": 8,
+   "files_changed": 15,
    "codex": "CONTINUE",
    "codex_why": "Codex's own assignment",
    "if_handed_on": "continue from its branch, never write it again"
@@ -11107,24 +11109,18 @@
    "kind": "open-change",
    "title": "A switchgear pass on an assumed highest grid fault level says so (E6-24)",
    "tasks": [],
-   "status": "CHANGES_REQUESTED",
+   "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T11:33:54Z",
+   "last_update": "2026-12-31T17:48:34Z",
    "assigned_to": "session_01G7qCuo5UfndinHuPvJ9Jvz",
    "branch": "claude/rating-names-assumed-fault-level",
-   "sha": "94c65c29b85e6df9a7aa0d9841a53abd33c8c432",
+   "sha": "45db82e0b5ed29f00a7b05747a0a26db90458d9f",
    "base": "master",
    "draft": true,
    "batch": "",
-   "verdicts": {
-    "FINANCE": "-",
-    "GK": "NOT OK",
-    "SECOND PASS": "-",
-    "SECURITY": "-",
-    "UX": "ok"
-   },
-   "missing": "GK: builder fixes; SECOND PASS: first review; SECURITY: first review; CI failed: Changes, GUI backend, GUI backend pilot gate and QA drivers, GUI backend shard ${{ matrix.shard }}/8, GUI frontend, GUI owner journeys (browser), GUI template journeys (browser), Gridspine, Guards, Integration, Unit",
+   "verdicts": {},
+   "missing": "reviews of this version not read yet",
    "waits_for": "",
    "next_step": "one ask of the grid gatekeeper",
    "overlap": "",

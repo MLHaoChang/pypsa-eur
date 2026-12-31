@@ -119,8 +119,8 @@ In work: 0. Waiting in the queue: 31.
 | CX-108-r1 | The same value in Europe, the UK, the US and Canada | 77 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-109-r1 | Read a price path by year and by period | 77 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-110-r1 | What one assistant request carries, and what a smaller tool list would save | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-106-r1 | The library's shelves over HTTP, with what fits a project | 78 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-111-r1 | Reports page 2: read a report and compare its versions | 58 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-106-r1 | The library's shelves over HTTP, with what fits a project | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-111-r1 | Reports page 2: read a report and compare its versions | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
