@@ -106,8 +106,18 @@ Security's four places: `solve_validity._is_gap` (a finite number from 0 to 1, a
 
 UX: the three new paths in plain text use ">" (UX-RULES-1122).
 
+### After the reviews of 31 December (head 0823886e)
+
+Finance's asks: a stored gap above 100 % is kept (`solve_validity._is_gap`, any finite number from 0 up to 1e9), and a plan that fell back without a stored gap has none (`applied_gap`). A damaged stored gap leaves the ranking of two options open (`real_starts._stored_gap` gives `UNKNOWN_GAP`); only an absent one counts as 0. This is the engine gatekeeper's ask too.
+
+The engine gatekeeper's three asks:
+
+1. **Ring.** A first search that ends without a built plan (`built_rings.NoPlan`) counts as "no plan with real starts", and the second search runs (`real_starts.first_search`, used by the solve and the sizing loop). The reason stored is the limit at which a solve of the first search stopped, if one did. Tests: the ring with the new line limited to 2 MVA, the same with a trial that runs out of time, and the helper alone.
+2. **Held reserves.** With the reserves held, the plan first asks for real starts only, with the reserves and then without them, and falls back to the plan without real starts only when both find none. Each of these solves takes its limit from the time the run has left. Test: the site of `test_held_reserves.py` with a process unit. Not changed: a solve with the reserves that stops at its time limit is not tried again without them; the reserves are let go only where the solver proves that no plan exists, as before.
+3. `test_mip_price_readers.py`: master's `solver/unsolved_hours.py` is on the list of files that show no price.
+
 Session: session_01G7qCumW1EjKMH9VUN6b8zK
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
-https://claude.ai/code/session_01G7qCumJauB8SHUCiqkYBko
+https://claude.ai/code/session_01G7qCumW1EjKMH9VUN6b8zK

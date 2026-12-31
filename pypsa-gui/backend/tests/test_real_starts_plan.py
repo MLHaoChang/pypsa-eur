@@ -562,3 +562,75 @@ def test_in_a_ring_the_search_as_a_whole_falls_back_when_no_trial_has_real_start
     assert status == "ok", lines[-5:]
     assert rec["plan_method"] == RS.RELAXED and rec["plan_why"]
     assert any("searching once more without" in ln for ln in lines)
+
+
+def _ring_too_small_for_the_unit():
+    """As `_ring`, but the new line can't be built large enough for the unit's minimum load of 4 MW."""
+    n = _ring(_process_net(load=1.0))
+    n.remove("Generator", "__lost_NH3")
+    n.lines.loc["new", "s_nom_max"] = 2.0
+    return n
+
+
+@pytest.mark.live_solve
+def test_in_a_ring_a_search_that_ends_without_a_built_plan_is_run_again_without_real_starts(
+    reset_backend,
+):
+    """GK A on 0823886e, ask 1: here the first search ends with `built_rings.NoPlan`, not with a failed solve."""
+    n, (status, _), _, lines = _run(_ring_too_small_for_the_unit())
+    rec = _record(n)
+    assert status == "ok", lines[-5:]
+    assert rec["plan_method"] == RS.RELAXED and rec["plan_why"] == "infeasible"
+    assert any("searching once more without" in ln for ln in lines)
+    assert n.objective == pytest.approx(959.89, abs=0.01)
+    assert n.lines.s_nom_opt["new"] <= 2.0 + 1e-6
+    assert (n.lines_t.p0.abs() <= n.lines.s_nom_opt + 1e-3).all().all()
+
+
+@pytest.mark.live_solve
+def test_in_a_ring_the_fallback_names_the_limit_where_a_trial_of_the_first_search_stopped(
+    reset_backend, monkeypatch
+):
+    whole, asked = RS.solve_plan_of, []
+
+    def stopped_once(n, cfg, *a, **kw):
+        asked.append(cfg.process_uc)
+        if len(asked) == 2:  # the first trial sizes the line freely and finds a plan
+            return RS.Plan("warning", "time_limit", RS.REAL, "binary", {}, None, None, "time_limit")  # fmt: skip
+        return whole(n, cfg, *a, **kw)
+
+    monkeypatch.setattr(RS, "solve_plan_of", stopped_once)
+    n, (status, _), _, lines = _run(_ring_too_small_for_the_unit())
+    rec = _record(n)
+    assert status == "ok", lines[-5:]
+    assert set(asked) == {
+        PU.REAL_ONLY
+    }  # no trial of the first search fell back by itself
+    assert rec["plan_method"] == RS.RELAXED and rec["plan_why"] == "time_limit"
+
+
+def _no_plan(text):
+    from services.solver import built_rings
+
+    def size(solve):
+        solve()
+        raise built_rings.NoPlan(text)
+
+    return size
+
+
+def test_a_search_that_ends_without_a_built_plan_found_none_with_real_starts():
+    """What `run_simulation` and the sizing loop both ask (`first_search`)."""
+    from services.solver import built_rings
+
+    failed = lambda: ("warning", "infeasible")  # noqa: E731
+    assert RS.first_search(_no_plan("no size fits"), failed, lambda: "infeasible") == ("warning", "infeasible", "infeasible")  # fmt: skip
+    assert RS.first_search(_no_plan(built_rings.STOPPED), failed, lambda: None) == ("warning", "time_limit", "time_limit")  # fmt: skip
+    # A solve that stopped at its limit is why, whatever the search says at its end.
+    stopped = lambda: ("warning", "time_limit")  # noqa: E731
+    assert RS.first_search(_no_plan("no size fits"), stopped, lambda: "time_limit")[2] == "time_limit"  # fmt: skip
+
+
+@pytest.mark.parametrize("ended", [("ok", "optimal"), ("ok", "time_limit"), ("aborted", "aborted")])  # fmt: skip
+def test_a_search_that_found_a_plan_or_was_stopped_by_the_user_is_not_run_again(ended):
+    assert RS.first_search(lambda solve: solve(), lambda: ended, lambda: "time_limit") == (*ended, None)  # fmt: skip

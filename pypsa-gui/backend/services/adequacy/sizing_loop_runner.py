@@ -905,14 +905,20 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
             planned, _proc = ss.plan_uc(
                 n, cfg, dict((solver_options or {}).get("solver_options") or {}), solver_name=solver_name)
             real_only = real_starts.searches_for_real_starts_only(n, cfg) if in_ring else None
-            status, condition = size(
-                lambda: _solve_real_starts(n, real_only or cfg, solver_options, kw, solver_name, info, planned))
-            if real_only is not None and status not in ("ok", "optimal", "aborted"):
-                logger.info("sizing loop: no size of the lines in the ring has a plan with real starts (%s); "
-                            "searching once more without them", condition)
-                why = str((info.get("plan") or {}).get("why") or condition)
-                status, condition = size(
-                    lambda: _solve_real_starts(n, cfg, solver_options, kw, solver_name, info, planned, relaxed_why=why))
+            def real():
+                return _solve_real_starts(n, real_only or cfg, solver_options, kw, solver_name, info, planned)
+
+            if real_only is None:
+                status, condition = size(real)
+            else:
+                status, condition, why = real_starts.first_search(
+                    size, real, lambda: (info.get("plan") or {}).get("why"))
+                if why is not None:
+                    logger.info("sizing loop: no size of the lines in the ring has a plan with real starts (%s); "
+                                "searching once more without them", why)
+                    status, condition = size(
+                        lambda: _solve_real_starts(
+                            n, cfg, solver_options, kw, solver_name, info, planned, relaxed_why=why))
         else:
             with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                           relaxed=speed) as (uc_kw, info["uc"]):

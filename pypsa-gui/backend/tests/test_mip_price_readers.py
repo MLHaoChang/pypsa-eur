@@ -461,6 +461,7 @@ _NO_PRICE_SHOWN = {
     "services/results/load_frames.py": "fetches the table for callers that ask the gate",
     "services/results/solved_hours.py": "asks which hours have a price",
     "services/solver/objective.py": "undoes the objective's scale on the table",
+    "services/solver/unsolved_hours.py": "asks which hours a solve wrote",
     "services/user_timeseries.py": "names the table in a comment",
 }
 
