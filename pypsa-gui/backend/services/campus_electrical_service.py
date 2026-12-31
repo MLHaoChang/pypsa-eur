@@ -1513,7 +1513,7 @@ def _run_results(run: Path):
            else dict.fromkeys(("taps", "tap_positions", "tap_hours_moved"))),
         # Who buys the PCC switchgear: {"pcc_switchgear": "campus" | "grid_operator"}, and who moves the
         # PCC transformer's taps: {"pcc_tap_control": "campus" | "grid_operator"}.
-        "scope": (_stored_json(run / cs.INVEST_SCOPE_JSON)
+        "scope": (_shown_scope(_stored_json(run / cs.INVEST_SCOPE_JSON))
                   if investment is not None and (run / cs.INVEST_SCOPE_JSON).is_file() else None),
         # Part three D1a: the rate, money year and currency the costs were annualised on, and where
         # each came from. None when the run did not invest.
@@ -2099,6 +2099,11 @@ def _stored_json(path: Path) -> dict | None:
         return _object_of(path.read_bytes())
     except OSError:
         return None
+
+
+def _shown_scope(scope: dict | None) -> dict | None:
+    """The scope without ``cable_judging``, which only says whether the run is out of date."""
+    return None if scope is None else {k: v for k, v in scope.items() if k != "cable_judging"}
 
 
 def _layout_record(path: Path) -> str:
@@ -4269,7 +4274,7 @@ def _milp_results(milp_dir: Path):
         "compliance_invested": _read_csv(milp_dir / cs.COMPLIANCE_INVESTED_CSV),
         "history": _read_csv(milp_dir / cs.MILP_HISTORY_CSV),
         "comparison": _read_csv(milp_dir / cs.MILP_COMPARISON_CSV),
-        "scope": json.loads(scope.read_text()) if scope.is_file() else None,
+        "scope": _shown_scope(json.loads(scope.read_text())) if scope.is_file() else None,
         "summary": meta["summary"],
         "fallback": meta["fallback"],
         "stop": meta["summary"]["stop"],
