@@ -832,6 +832,24 @@ def _outside(n: int) -> str:
     return f". {n} {'is' if n == 1 else 'are'} outside the modelled hours" if n else ""
 
 
+def on_steps(spans, hour_of_year, step_h):
+    """Per step, whether one of ``spans`` (``[start_h, end_h)`` of the
+    365-day year) takes any hour of it: the one rule by which a window is
+    placed, for the electricity simulation and for the products' (task 83).
+    ``hour_of_year``: the hour each step starts in; ``step_h``: how long it
+    lasts. A step that a window touches is out in full."""
+    import numpy as np
+
+    hoy, step = np.asarray(hour_of_year), np.asarray(step_h, dtype=float)
+    year = np.zeros(YEAR_H, dtype=bool)
+    for start, end in spans:
+        year[start:end] = True
+    out = np.zeros(len(hoy), dtype=bool)
+    for k in range(int(np.ceil(step.max()))) if len(hoy) else ():
+        out |= year[(hoy + k) % YEAR_H] & (k < step)
+    return out
+
+
 def apply_windows_to_fleet(
     inputs, windows, snapshots, diagram_names=frozenset()
 ) -> tuple:
@@ -871,14 +889,7 @@ def apply_windows_to_fleet(
     hoy, step, weighted = _step_starts(snapshots, inputs.weights)
 
     def on_dates(spans):
-        """Per snapshot, whether one of ``spans`` takes any hour of the step."""
-        year = np.zeros(YEAR_H, dtype=bool)
-        for start, end in spans:
-            year[start:end] = True
-        out = np.zeros(len(hoy), dtype=bool)
-        for k in range(int(np.ceil(step.max()))):
-            out |= year[(hoy + k) % YEAR_H] & (k < step)
-        return out & ~weighted
+        return on_steps(spans, hoy, step) & ~weighted
 
     planned = [(index[c], on_dates(by_comp[c])) for c in applied]
     if weighted.any() and applied:

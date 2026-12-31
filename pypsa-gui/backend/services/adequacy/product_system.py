@@ -144,6 +144,11 @@ class ProductSystem:
     year: np.ndarray
     notes: tuple = ()
     buy_ins: tuple = ()  # never part of what the system delivers
+    #: Planned stops that are counted: ``((machine, hours of the year it is out), ...)``. They are in the limits of
+    #: each hour, so a year without outages has them and a failure in one counts nothing twice.
+    planned: tuple = ()
+    #: A sentence for each planned stop that is not counted. A result with one cannot show that a goal is reached.
+    not_counted: tuple = ()
 
 
 def _hours(n, start: int, end: int, notes: list) -> tuple[np.ndarray, np.ndarray]:
@@ -351,10 +356,12 @@ def read_system(
     terms: Sequence[ProductTerms] = (),
     priority: Sequence[str] = (),
     cfg=None,
+    windows: Sequence = (),
 ) -> ProductSystem:
     """One investment period of the solved network ``n`` (None on a network without periods), copied under the caller's
     lock. ``terms``: delivery terms that differ from the default. ``priority``: load buses, the first is served first;
-    those left out follow, electricity before products and products by their lost-production value."""
+    those left out follow, electricity before products and products by their lost-production value. ``windows``: the
+    project's planned stops (``ram_inputs.Window``), by the name of the generator, link or store."""
     from services.adequacy.activity import ActivityContext, period_blocks
     from services.adequacy.demand import demand_frame_for
     from services.adequacy.energization import capped_mw
@@ -619,10 +626,11 @@ def read_system(
         )
 
     stands = _connections(n, machines)
+    named = [f.machine for f in flows]
     flows = [replace(f, machine=stands.get(f.machine, f.machine)) for f in flows]
     kept = tuple(m for name, m in machines.items() if stands.get(name, name) == name)
     bought = _buy_ins(offers, products, buses, notes)
-    return ProductSystem(
+    system = ProductSystem(
         buses,
         tuple(flows),
         tuple(stores),
@@ -633,6 +641,99 @@ def read_system(
         year,
         tuple(notes),
         bought,
+    )
+    if not windows:
+        return system
+    return _with_stops(system, windows, named, _hours_of_the_year(n, start, steps, year))
+
+
+def _hours_of_the_year(n, start: int, steps, year) -> np.ndarray | str:
+    """The hour of the 365-day year behind every position of ``year``, or why there is none.
+
+    Modelled hours on their dates keep them (``ram_inputs._step_starts``). Hours that stand for more time than they
+    last have no season: there the year is counted on from the first modelled hour of the period, as
+    ``ram_inputs.window_copies`` does it for the electricity simulation."""
+    from services.adequacy.maintenance import MaintenanceError
+    from services.adequacy.ram_inputs import YEAR_H, _step_starts
+
+    try:
+        hoy, _step, weighted = _step_starts(
+            n.snapshots, n.snapshot_weightings["generators"].to_numpy(dtype=float)
+        )
+    except MaintenanceError as why:
+        return str(why)
+    hour = year - np.searchsorted(steps, steps[year])  # within its step
+    dated = hoy[steps[year]] + hour
+    counted = int(hoy[start]) + np.arange(year.size)
+    return np.where(weighted[steps[year]], counted, dated) % YEAR_H
+
+
+def _each_hour_of_the_year(system: ProductSystem) -> ProductSystem:
+    """``system`` with a modelled hour of its own for every hour of the year, so that hours which repeat can differ."""
+    at = system.year
+    if np.array_equal(at, np.arange(at.size)) and at.size == system.flows[0].high.size:
+        return system
+    return replace(
+        system,
+        flows=tuple(
+            replace(
+                f,
+                ports=tuple((bus, factor[at]) for bus, factor in f.ports),
+                low=f.low[at],
+                high=f.high[at],
+            )
+            for f in system.flows
+        ),
+        stores=tuple(
+            replace(s, floor=s.floor[at], size=s.size[at]) for s in system.stores
+        ),
+        demand={bus: mw[at] for bus, mw in system.demand.items()},
+        buy_ins=tuple(
+            replace(b, high=b.high[at], price=b.price[at]) for b in system.buy_ins
+        ),
+        year=np.arange(at.size),
+    )
+
+
+def _with_stops(system: ProductSystem, windows, named: Sequence[str], hours) -> ProductSystem:
+    """``system`` with the planned stops ``windows`` (task 83). ``named``: each flow's own machine, before links of one
+    connection were joined. ``hours``: ``_hours_of_the_year``.
+
+    A generator or link is out in the hours of its windows: its limits are 0 there, which the plan knows ahead like
+    the weather. What cannot be counted is named in ``not_counted``, never dropped."""
+    from services.adequacy.ram_inputs import on_steps, windows_map
+
+    spans = windows_map(windows)
+    if isinstance(hours, str):
+        why = f"Planned stops are not counted here: {hours}"
+        return replace(system, not_counted=(why,))
+    flows = {name: k for k, name in enumerate(named)}
+    stores = {s.machine for s in system.stores if s.machine}
+    out, planned, not_counted = {}, [], []
+    for name in sorted(spans):
+        machine = next((m for m in (name, f"link:{name}") if m in flows), None)
+        if machine is None:
+            what = (
+                "is a store, and a planned stop of a store is not counted yet"
+                if f"store:{name}" in stores
+                else "is not a unit of this simulation"
+            )
+            not_counted.append(f"The planned stop of “{name}” is not counted: “{name}” {what}.")
+            continue
+        out[flows[machine]] = on_steps(spans[name], hours, np.ones(hours.size))
+        planned.append((machine, int(out[flows[machine]].sum())))
+    if not out:
+        return replace(system, not_counted=tuple(not_counted))
+    system = _each_hour_of_the_year(system)
+    stopped = list(system.flows)
+    for k, off in out.items():
+        f = stopped[k]
+        stopped[k] = replace(f, low=np.where(off, 0.0, f.low), high=np.where(off, 0.0, f.high))
+    return replace(
+        system,
+        flows=tuple(stopped),
+        planned=tuple(planned),
+        not_counted=tuple(not_counted),
     )
 
 
