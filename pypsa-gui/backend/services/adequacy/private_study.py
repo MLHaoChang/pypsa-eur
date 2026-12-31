@@ -178,12 +178,13 @@ def write_if_current(ctx, key: str, record: dict, update=None, **fields) -> bool
         return True
 
 
-def mark_basis(record: dict, ctx, private: PrivateStudy, key: str) -> None:
+def mark_basis(record: dict, ctx, private: PrivateStudy, key: str, *, ram_basis: dict | None = None) -> None:  # fmt: skip
     """Put the study's freshness basis on ``record`` (while it is still the
     slot ``key``'s): the project dir, the snapshot's `study_basis` (read once)
     and the marker `edited_since` reads; ``common_cause_note`` when the
     project stores common-cause groups, ``maintenance_note`` when it stores
-    maintenance windows."""
+    maintenance windows. A study that counts both (E4-22) gives the
+    ``ram_basis`` it read instead: an edit of them makes it out of date."""
     from services.adequacy import study_rules
     from services.adequacy.ram_inputs import mw_note_field, note_field
 
@@ -198,9 +199,15 @@ def mark_basis(record: dict, ctx, private: PrivateStudy, key: str) -> None:
         **study_rules.mark(),
         # Stored common-cause groups this study's engines do not model (DC
         # chain 72 1b); no key at all without groups, so records stay as were.
-        **note_field(private.common_cause_note),
         # Nor do they model the stored maintenance windows (DC chain 72 2b).
-        **mw_note_field(private.maintenance_note),
+        **(
+            {
+                **note_field(private.common_cause_note),
+                **mw_note_field(private.maintenance_note),
+            }
+            if ram_basis is None
+            else {"ram_inputs_basis": ram_basis}
+        ),
     )
 
 
@@ -212,19 +219,23 @@ def is_current(ctx, key: str, record: dict) -> bool:
 
 def final_apply_allowed(ctx, key: str, record: dict, revision: int) -> bool:
     """A `restore="final"` loop's gate, read under the project's shared
-    mutation lock (the caller holds it). All three must hold:
+    mutation lock (the caller holds it). All of these must hold:
 
     - the project's revision is still the one its preflight read (any edit,
       a solver-config write included, withholds it; GK A (53) 2);
     - the solve sidecars the study read are unchanged: the record's
       `study_basis` is checked as `study_state.edited_since` checks it, and a
       stale (True) or unknown (None) basis withholds it (GK A (53) 1);
+    - so are the common-cause groups and maintenance windows it drew (E4-22);
     - the record is still the slot's own (K3).
     """
     from services import dirty_state
     from services.adequacy.front_runner import study_basis_changed
+    from services.adequacy.ram_inputs import inputs_changed, record_basis
 
     if dirty_state.revision(ctx) != revision:
+        return False
+    if inputs_changed(record.get("project_dir"), record_basis(record)):
         return False
     if (
         study_basis_changed(record.get("project_dir"), record.get("sidecar_digests"))

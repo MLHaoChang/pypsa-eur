@@ -47,7 +47,9 @@ def _quiet():
     logging.disable(logging.NOTSET)
 
 
-def _setup(target=0.99, **kw):
+# In the bad case the site transformer, without a spare, is out 0.0283 x 3,311 = 93.7 h a year and the grid connection
+# 97.7 h. Servers and cooling need 51.5 MW, more than all four gensets, so both are needed: no plan passes 97.83 %.
+def _setup(target=0.97, **kw):
     n = M._campus()
     cfg = SolverConfig(
         commercial=M._block(n, tariff=True),
@@ -104,8 +106,9 @@ def test_the_template_converges_within_four_rounds_with_cost_never_falling(tmp_p
         "firm_cover_mw" in out["rounds"][0]["added"]
         and out["rounds"][-1]["added"] == {}
     )
-    assert out["firm"]["k"] >= 1 and out["sources"]["firm"].startswith(
-        "round 1 ram: RAM run t/r1/ram"
+    # At the bad case of the engines' failure data two units count as out, and the plan of round 2 covers them.
+    assert out["firm"]["k"] == 2 and out["sources"]["firm"].startswith(
+        "round 2 ram: RAM run t/r2/ram"
     )
     # GK A F9: the network handed in is the same object, unchanged.
     assert t.network is n and _digest(n) == before
@@ -116,18 +119,19 @@ def test_the_template_converges_within_four_rounds_with_cost_never_falling(tmp_p
 
 @pytest.mark.parametrize(
     ("saved_mw", "library_mva", "meets", "firm_mw"),
-    [(58.0, 10.0, False, 10.0), (58.0, 30.0, True, 29.85), (0.0, 63.0, True, 62.685)],
+    [(58.0, 10.0, False, 20.0), (58.0, 30.0, False, 39.85), (0.0, 63.0, True, 72.685)],
 )
 def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
     saved_mw, library_mva, meets, firm_mw
 ):
     """E8-25. The project's last solve left `saved_mw`; the plan freezes the grid transformer at `library_mva`.
 
-    By hand, without the balance-of-plant blocks: servers and cooling need 51.5 MW, more than the four gensets
-    of 10 MW (each out 3 % of the time), so the grid link (0.2 %) and the site transformer (0.2065 %, 18.09 h a
-    year, `test_template_outage_data`) are always needed. With 10 MW the site is short even with everything up.
-    With 30 MW (29.85 after losses) three gensets are needed too, with 63 MW none."""
-    n, t = _setup(target=0.99)
+    By hand at the bad ends, without the balance-of-plant blocks: servers and cooling need 51.5 MW, more than the four
+    gensets of 10 MW, so the grid connection and the site transformer are always needed. A genset is out 2.26 x 478 =
+    1,080.3 h a year (12.33 %), the connection 0.0283 x 3,311 + 95 / 24 = 97.7 h (1.11 %), the transformer 0.0283 x 3,311
+    = 93.7 h (1.07 %). With 10 MW the site is short even with everything up. With 30 MW (29.85 after losses) three
+    gensets are needed too: 0.98930 x 0.98885 x 0.92307 = 90.30 %. With 63 MW none: 97.83 %."""
+    n, t = _setup()
     for col, v in (
         ("p_nom_extendable", True),
         ("p_nom", 0.0),
@@ -145,12 +149,15 @@ def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
     plan = t.plan(state)
     assert plan["sizes"][f"links:{M.LINK}"] == library_mva
     seen = t.ram(plan, state)
-    three = 0.97**4 + 4 * 0.03 * 0.97**3
-    hand = (1 - 0.002065448) * 0.998 * {10.0: 0.0, 30.0: three, 63.0: 1.0}[library_mva]
+    transformer, genset = 1 - 0.0283 * 3311 / 8760, 1 - 2.26 * 478 / 8760
+    connection = 1 - (0.0283 * 3311 + 95 / 24) / 8760
+    three = genset**4 + 4 * (1 - genset) * genset**3
+    hand = transformer * connection * {10.0: 0.0, 30.0: three, 63.0: 1.0}[library_mva]
     # The balance-of-plant library values the hand count leaves out are worth under 0.2 points.
     assert seen["value"] == pytest.approx(hand, abs=0.002)
     assert seen["ok"] is meets
-    # The floor the next round has to keep: the largest single unit, a genset of 10 MW or the link at 99.5 %.
+    # The floor the next round has to keep. Two of the four gensets or more are out 7.7 % of the time, three or more
+    # 0.7 %: at 97 % the two largest units count as out, the link at 99.5 % of its size and a genset of 10 MW.
     assert seen["firm"]["value"] == pytest.approx(firm_mw)
     handed = {}
     t.sizing = lambda n, cfg, inp, **kw: (

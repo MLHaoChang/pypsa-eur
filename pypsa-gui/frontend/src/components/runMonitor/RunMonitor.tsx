@@ -44,6 +44,15 @@ function errorKind(err: unknown): string | null {
 
 /** The facts whose `reason` is written for the reader. The other reasons carry internal words and stay out. */
 const REASON_IN_WORDS = new Set(['process.motor_start'])
+const LOOP_FACT = 'adequacy.loop.converged'
+/** The same for the loop's rule, by the reason's name (`run_gates._loop_converged`). */
+const LOOP_REASONS = new Set(['goal_undecided', 'feeder_hours_unknown', 'search_stopped', 'search_failed'])
+
+/** Why a rule doesn't pass, where the server wrote it for the reader: a missed reliability goal names the way on (E4-13). */
+function reasonWords(r: GateRule): string | undefined {
+  if (r.fact === LOOP_FACT) return r.verdict === 'fail' || LOOP_REASONS.has(String(r.value)) ? r.reason : undefined
+  return r.verdict === 'not_evaluated' && REASON_IN_WORDS.has(r.fact) ? r.reason : undefined
+}
 
 /** A gate rule in words; a failing counted rule adds its count:
  *  "Every load is connected · 1 unconnected load group". A passing rule's
@@ -101,7 +110,7 @@ function CurrentStage({ stage, view }: { stage: RunStage; view: RunMonitorView }
     {(stage.gate ?? []).map((r, i) => <div key={i} data-testid="run-gate-rule" data-verdict={r.verdict}>
       {ruleWords(r)} · <span className={r.verdict === 'pass' ? 'text-text' : 'text-amber-400'}>
         {r.verdict === 'pass' ? 'pass' : r.verdict === 'not_evaluated' ? 'not evaluated' : 'fail'}</span>
-      {r.verdict === 'not_evaluated' && r.reason && REASON_IN_WORDS.has(r.fact) && <span data-testid="run-gate-reason">. {r.reason}</span>}
+      {reasonWords(r) && <span data-testid="run-gate-reason">. {reasonWords(r)}</span>}
     </div>)}
     {stage.loop && <div data-testid="run-loop">Round {stage.loop.round} of {stage.loop.of}</div>}
     <ResearchStops stage={stage.stage} view={view} />

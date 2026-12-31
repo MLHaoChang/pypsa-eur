@@ -60,6 +60,7 @@ from functools import partial
 import numpy as np
 import pandas as pd
 
+from services.adequacy.assumed_ranges import machines_in
 from services.adequacy.battery_relief import Relief, ReliefControl, Split, refuse_worse_order
 from services.adequacy.grid_connection import battery_field, beside_helps, with_range_note
 
@@ -190,7 +191,7 @@ class MCInputs:
     # missing a Link, unequal charge and dispatch power, an untagged
     # Store + Links), one sentence each; `mc_adequacy` reports them.
     storage_notes: tuple = ()
-    # Adequacy loops 01 (`link_supply.sampled_fleet`): what the supplying-
+    # Adequacy loops 01 (`link_supply.assemble_fleet`): what the supplying-
     # Link walk decided (a Link not credited, a grid import taken as never
     # failing), and the Links it considered. Empty on `snapshot_inputs`.
     fleet_notes: tuple = ()
@@ -845,7 +846,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                 f"{len(bad_rates)} storage unit(s): {', '.join(bad_rates[:10])}"
                 f"{' …' if len(bad_rates) > 10 else ''}. An outage rate is a "
                 "probability-like unavailability; fix the value (or clear it "
-                "so the per-carrier default applies).")
+                "so the per-carrier default applies).", bad=bad_rates)
 
     for note in notes:
         logger.warning("adequacy storage: %s", note)
@@ -1149,6 +1150,121 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
         rng = _run_up_stream(stream)
         for first, start in run_up:
             _run_up_chain(rng, u, first, start, out, step_h)
+
+
+def _some_of(n, p: float) -> np.ndarray:
+    """The chance that at least one of ``n`` things with the chance ``p`` each happens."""
+    if p >= 1.0:
+        return (n > 0).astype(np.float64)
+    return -np.expm1(n * math.log1p(-p))
+
+
+def _at_least_one(rng, n, p: float) -> np.ndarray:
+    """How many of ``n`` (1 or more) things with the chance ``p`` each happen, given that one does: the place of the
+    first of them, then the ones after it."""
+    first = np.ones(n.shape)
+    if p < 1.0:
+        first = np.ceil(np.log1p(-rng.random(n.shape) * _some_of(n, p)) / math.log1p(-p))
+    return 1 + rng.binomial(n - np.clip(first, 1, n).astype(np.int64), p)
+
+
+def _after_a_change(rng, t: Transition, m: int, out) -> np.ndarray:
+    """How many of ``m`` machines are out after a step in which something changed, ``out`` before it."""
+    up = m - out
+    repair, fail = _some_of(out, t.p_repair), _some_of(up, t.p_fail)
+    repaired, failed = np.zeros_like(out), np.zeros_like(out)
+    a = rng.random(out.shape) * (repair + (1.0 - repair) * fail) < repair
+    repaired[a] = _at_least_one(rng, out[a], t.p_repair)
+    failed[a] = rng.binomial(up[a], t.p_fail)
+    failed[~a] = _at_least_one(rng, up[~a], t.p_fail)
+    return out + failed - repaired
+
+
+def _machines_out(rng, laws, m: int, out, steps) -> np.ndarray:
+    """``(steps + 1, draws)``: how many of ``m`` machines are out, ``out`` of them at first; across step ``i`` each has
+    the ``Transition`` ``laws[steps[i]]``. In most steps nothing changes, so the time to the next change is drawn,
+    then what changed: as exact as step by step."""
+    n, draws = len(steps), len(out)
+    path = np.zeros((n + 1, draws), dtype=np.min_scalar_type(-m - 1))
+    path[0] = out
+    # What each machine that is out, or up, adds to -log(nothing changes) in a step.
+    repair, fail = (np.array([-max(math.log1p(-p), -700.0) if p < 1.0 else 700.0 for p in ps])
+                    for ps in ([t.p_repair for t in laws], [t.p_fail for t in laws]))
+    even = len(laws) == 1
+    if not even:
+        repair_by, fail_by = (np.concatenate([[0.0], np.cumsum(x[steps])]) for x in (repair, fail))
+    who, at = np.arange(draws), np.zeros(draws, dtype=np.int64)
+    out = np.array(out, dtype=np.int64)
+    while who.size:
+        wait = rng.standard_exponential(who.size)
+        if even:
+            hit = at + np.minimum(wait / (out * repair[0] + (m - out) * fail[0]), n).astype(np.int64)
+        else:
+            hit = np.empty_like(at)
+            for d in np.unique(out):
+                mine = out == d
+                passed = d * repair_by + (m - d) * fail_by
+                hit[mine] = np.searchsorted(passed, passed[at[mine]] + wait[mine], side="right") - 1
+        left = hit < n
+        who, hit, out = who[left], hit[left], out[left]
+        after = out.copy()
+        for i, t in enumerate(laws):
+            mine = slice(None) if even else steps[hit] == i
+            after[mine] = _after_a_change(rng, t, m, out[mine])
+        path[hit + 1, who] = after - out
+        out, at = after, hit + 1
+    return np.cumsum(path, axis=0, dtype=path.dtype, out=path)
+
+
+def _park(stream, u, H, draws, blocks, step_h, totals,  # noqa: N803
+          event_up, out_mask, run_up=()) -> None:
+    """Add a park's equal machines to every ``(array, MW with all of them up)`` of ``totals``: the first one
+    by ``_unit_chain`` from the park's own ``stream``, so a stage with one
+    machine is that machine, and of the others how many are out, from a stream
+    below it. That number is a Markov chain itself, so this is exact for any
+    number of machines. It has the same chances in both directions, so the
+    steps of a ``run_up`` are drawn back from the counted ones as in
+    ``_unit_chain``. A common cause (``event_up``, ``(H, draws)``: none of them
+    happens) and a maintenance window take all of them. A certain outage of the park is the first machine's: by symmetry
+    and the sum over the machines that bounds an outage of any of them."""
+    first = np.empty((H, draws), dtype=bool)
+    _unit_chain(stream, u, H, draws, blocks, first, step_h, **_with(run_up))
+    others = stream.spawn(1)[0]
+    before = {start: start0 for start0, start in run_up}
+    back = _run_up_stream(others) if before else None
+    q = float(u.q)
+    lengths, kinds = (([None], np.zeros(H, dtype=np.int64)) if step_h is None
+                      else np.unique(step_h, return_inverse=True))
+    laws = [transition_probs(q, u.mttr_hours, name=u.name,
+                             **({} if d is None else {"step_h": float(d)}))
+            for d in lengths]
+    totals = [(total, np.broadcast_to(np.asarray(mw, dtype=np.float64).reshape(-1), (H,)))
+              for total, mw in totals]
+
+    def add(k, down, hours):
+        for out, h in zip(down, hours):
+            if out_mask is not None and out_mask[h]:
+                continue
+            up = first[h] + (k - 1 - out)
+            if event_up is not None:
+                up = np.where(event_up[h], up, 0)
+            for total, mw in totals:
+                total[h] += mw[h] / k * up
+
+    for _label, start, end in blocks:
+        k = machines_in(u, start, end)
+        counted = np.ones(end - start, dtype=bool)
+        for to, at in before.items():
+            counted[max(at - start, 0):max(to - start, 0)] = False
+        hours = start + np.flatnonzero(counted)
+        down = _machines_out(others, laws, k - 1,
+                             others.binomial(k - 1, q, size=draws),
+                             kinds[hours[:-1]])
+        add(k, down, hours)
+        for i in np.flatnonzero([h in before for h in hours.tolist()]):
+            earlier = np.arange(hours[i] - 1, before[hours[i]] - 1, -1)
+            add(k, _machines_out(back, laws, k - 1, down[i],
+                                 kinds[earlier])[1:], earlier)
 
 
 def _plant_chain(stream, u, H, draws, blocks, step_h=None,  # noqa: N803
@@ -1580,6 +1696,16 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
 
         # One block of uniforms per unit, consumed identically whether or not
         # the unit is included — that identity IS the bit-identity guarantee.
+        if q > 0.0 and getattr(u, "machines", 1) > 1:
+            up = np.ones((H, draws), dtype=bool)
+            for j in events:
+                up &= shock[j]
+            totals = [(acc, cap), *((parts[k], cap) for k in mine),
+                      *((into, u.aside) for into in behind)]
+            _park(children[i], u, H, draws, blocks, step_h,
+                  totals if included else [],
+                  up if events else None, out_mask, run_up)
+            continue
         level = own = None
         if states is not None and i in states and getattr(u, "shares", ()):
             own = np.ones((H, len(u.shares), draws), dtype=bool)
@@ -1753,8 +1879,7 @@ def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order,
     each store shares, MW its feeders leave for charging; ``room`` is used up.
     ``give_room`` (E4-28): the same for what the stores give.
     """
-    n_store, n_draw = soc.shape
-    cols = np.arange(n_draw)
+    n_store = len(soc)
     per_draw = np.ndim(p_nom) == 2
     # A draw is either in deficit or in surplus, never both, so the two passes
     # below are mutually exclusive per draw — the masks come out of the
@@ -1762,32 +1887,39 @@ def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order,
     need = np.maximum(deficit, 0.0)
     surplus = np.maximum(-deficit, 0.0)
 
-    for r in range(n_store - 1, -1, -1):                  # descending SoC
-        si = order[r]
+    # Most draws have nothing to serve and full stores: only the others move.
+    cols = np.flatnonzero(need)
+    left = need[cols]
+    for r in range(n_store - 1 if cols.size else -1, -1, -1):  # descending SoC
+        si = order[r][cols]
         cur = soc[si, cols]
         ed = eff_dispatch[si]
         pn = p_nom[si, cols] if per_draw else p_nom[si]
-        give = np.minimum(np.minimum(pn, cur * ed), need)
+        give = np.minimum(np.minimum(pn, cur * ed), left)
         if give_room is not None:
             row, room = give_room
             give = np.minimum(give, room[row[si], cols])
             room[row[si], cols] -= give
         soc[si, cols] = cur - give / ed
-        need -= give
+        left -= give
+    need[cols] = left
 
-    for r in range(n_store):                              # ascending SoC
-        si = order[r]
+    cols = np.flatnonzero((surplus > 0.0) & (soc < e_nom[:, None]).any(axis=0))
+    left = surplus[cols]
+    for r in range(n_store if cols.size else 0):          # ascending SoC
+        si = order[r][cols]
         cur = soc[si, cols]
         es = eff_store[si]
         headroom = np.maximum(e_nom[si] - cur, 0.0) / es
         pn = p_nom[si, cols] if per_draw else p_nom[si]
-        take = np.minimum(np.minimum(pn, headroom), surplus)
+        take = np.minimum(np.minimum(pn, headroom), left)
         if charge_room is not None:
             row, room = charge_room
             take = np.minimum(take, room[row[si], cols])
             room[row[si], cols] -= take
         soc[si, cols] = cur + take * es
-        surplus -= take
+        left -= take
+    surplus[cols] = left
 
     # Exactly one of the two terms is non-zero per draw.
     return need - surplus
@@ -2599,7 +2731,18 @@ def store_gate(stores, start: int, end: int, *, any_series: bool,
         out, into = gives[:, h - start], takes[:, h - start]
         if out.all() and into.all() and not groups:
             return power
-        power = power if np.ndim(power) == 2 else power[:, None]
+        # Any of these can have one column for all draws; the answer has one for each.
+        wide = power if np.ndim(power) == 2 else power[:, None]
+        shape = np.broadcast_shapes(wide.shape, soc.shape, (1, np.size(need)),
+                                    (1, 1) if given is None else given.shape)
+        wide = np.broadcast_to(wide, shape)
+        held = np.where(into[:, None], wide, 0.0)
+        # Shortfalls are rare, so what a store may give is worked out in their draws only.
+        short = np.flatnonzero(np.broadcast_to(need, shape[1:]) > 0.0)
+        if not len(short):
+            return held
+        power, soc = (np.broadcast_to(x, shape)[:, short] for x in (wide, soc))
+        given = None if given is None else np.broadcast_to(given, shape)[:, short]
         may = np.where(out[:, None], power, 0.0)
         for rows, most in groups:
             left = np.full(soc.shape[1], most[h - start])
@@ -2615,6 +2758,8 @@ def store_gate(stores, start: int, end: int, *, any_series: bool,
                 total = mine.sum(axis=0)
                 now = mine * np.divide(left, total, out=np.ones(total.shape),
                                        where=total > left)
+            elif len(rows) == 1:
+                now = np.minimum(np.minimum(mine, soc[rows] * eff_d[rows, None]), left)
             else:
                 # In ``_dispatch``'s order, so what one cannot give the next may.
                 by = np.argsort(soc[rows], axis=0, kind="stable")[::-1]
@@ -2623,10 +2768,9 @@ def store_gate(stores, start: int, end: int, *, any_series: bool,
                 before = np.cumsum(can, axis=0) - can
                 now = np.empty(can.shape)
                 np.put_along_axis(now, by, np.clip(left - before, 0.0, can), axis=0)
-            if may.shape[1] == 1 and now.shape[1] > 1:
-                may = np.repeat(may, now.shape[1], axis=1)
             may[rows] = now
-        return np.where(need > 0.0, may, np.where(into[:, None], power, 0.0))
+        held[:, short] = may
+        return held
 
     return gate
 
@@ -3094,8 +3238,8 @@ def _same_streams(seed):
         if isinstance(seed, np.random.SeedSequence) else seed)
 
 
-def _mixed_blocks(runs, *, seed, pocket_drawn=None, count=None, **kw) -> dict:
-    """``_run_blocks`` for ``planned_states`` (E4-10): one of ``runs``, ``(share
+def _mixed_blocks(runs, *, seed, pocket_drawn=None, count=None, once=None, **kw) -> dict:
+    """``_run_blocks`` (or ``once``, for a site of two areas) for ``planned_states`` (E4-10): one of ``runs``, ``(share
     of the year, inputs)``, per copy of the modelled hours the maintenance
     windows make, on the same outages, mixed draw by draw by share. The
     feeders' outages are the same in every run, so ``pocket_drawn`` counts them
@@ -3104,8 +3248,9 @@ def _mixed_blocks(runs, *, seed, pocket_drawn=None, count=None, **kw) -> dict:
     for k, (share, inputs) in enumerate(runs):
         if count is not None:
             count.share = share
-        run = _run_blocks(inputs, seed=_same_streams(seed), count=count,
-                          pocket_drawn=pocket_drawn if k == 0 else None, **kw)
+        run = (once or _run_blocks)(
+            inputs, seed=_same_streams(seed), count=count,
+            pocket_drawn=pocket_drawn if k == 0 else None, **kw)
         for label, (lole, eue) in run.items():
             a, b = out.get(label, (0.0, 0.0))
             out[label] = (a + share * lole, b + share * eue)

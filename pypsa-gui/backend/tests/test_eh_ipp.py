@@ -395,8 +395,8 @@ def test_a_project_reopened_before_its_first_save_binds_its_prices(client, tmp_p
 def test_the_flow_states_at_create_hold_spec_8_2(client, tmp_projects_dir):
     """Issue 03's acceptance (spec §8.2), through GET /flow on the created project. `assumed`
     rows read `warning` until confirmed, as on every template (B1's rule), where the table says
-    "complete, with assumed badges". Assets reads `warning` for the export link's failure data, which have no
-    source (OUTAGE-DATA-3)."""
+    "complete, with assumed badges". Assets reads `warning` for the export link's failure data, which are
+    assumed from comparable connections (ASSUMED-RANGE-1)."""
     name = _create(client).json().get("name", "ipp")
     body = client.get(f"/api/projects/{name}/flow").json()
     states = {s["section"]: s["state"] for s in body["sections"]}
@@ -405,7 +405,7 @@ def test_the_flow_states_at_create_hold_spec_8_2(client, tmp_projects_dir):
         "project": "warning", "carriers": "complete", "connection": "warning",
         "loads": "not_needed", "assets": "warning", "profiles": "complete",
         "commercial": "warning", "scenarios": "complete"}, json.dumps(codes, indent=1)
-    assert codes["assets"] == ["assumed_grid_export_outage_rate", "assumed_grid_export_mttr"]
+    assert codes["assets"] == ["assumed_grid_export_failure_data"]
     loads = next(s for s in body["sections"] if s["section"] == "loads")
     assert loads["summary"] == "Generation-only: export through the POI in section 3"
     assert loads["required"] is False
@@ -602,11 +602,14 @@ def test_each_ppa_line_is_its_two_legs(solved):
     n, cfg, _da = solved
     case, _res = _case(n, cfg)
     op = build_operating(case, build_timeline(case))
-    assert sorted(op.legs) == sorted(f"contract:{cid}:ppa_energy" for cid, _p in M.PPA.values())
+    # E5-21: what ageing changes of a PPA line has the same two legs.
+    assert sorted(k for k in op.legs if not k.startswith("ageing")) == sorted(
+        f"contract:{cid}:ppa_energy" for cid, _p in M.PPA.values())
     for key, (price_leg, reference_leg) in op.legs.items():
         np.testing.assert_allclose(price_leg + reference_leg, op.lines[key], rtol=1e-12,
                                    atol=1e-9)
-        assert (price_leg[op.tl.operating_mask()] > 0).any()
+        if not key.startswith("ageing"):
+            assert (price_leg[op.tl.operating_mask()] > 0).any()
 
 
 @pytest.mark.live_solve

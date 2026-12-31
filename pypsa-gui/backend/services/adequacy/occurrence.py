@@ -35,11 +35,18 @@ given a guessed number.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import pandas as pd
 
-from services.adequacy.assumed_ranges import CLASS_COL, AssumedRangeError, range_of
+from services.adequacy.assumed_ranges import (
+    CLASS_COL,
+    MACHINE_COL,
+    AssumedRangeError,
+    machine_mw_of,
+    range_of,
+)
 from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
 
 VALID_BASES = ("FOR", "EFORd")
@@ -246,10 +253,12 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
       "FOR" when unset; a basis outside ``VALID_BASES`` is kept as
       given and refused by every consumer through ``basis_refusal``; MTTR falls back to the carrier
       default's MTTR when unset, since MTTR is a repair property, not a
-      rate-basis property);
+      rate-basis property; without one to the hours of the bad end of its
+      assumed range, ``mttr_source="assumed_range"``);
     * unset, but the asset asks for an assumed range (``assumed_ranges``) →
       ``source="assumed_range"`` with the bad end (the good one where no bad
-      end is known) and the ``Range`` itself in ``range``; a range that cannot
+      end is known), the ``Range`` itself in ``range`` and, for a park, the
+      size of one machine in ``machine_mw``; a range that cannot
       be read has a NaN rate, which every engine refuses by name;
     * unset, carrier in CARRIER_DEFAULTS → ``source="carrier_default"``: the
       library's rate with its basis, and the asset's own MTTR when set (E4-30:
@@ -263,7 +272,8 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
     out = pd.DataFrame(
         {"rate": float("nan"), "basis": "", "mttr_hours": float("nan"),
          "source": "missing", "mttr_source": "missing",
-         "outages_in_availability": False, "range": None},
+         "outages_in_availability": False, "range": None,
+         "machine_mw": float("nan")},
         index=df.index,
     )
     has_carrier = "carrier" in df.columns
@@ -289,6 +299,14 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
             basis = row.get("outage_rate_basis")
             out.loc[name, ["rate", "basis", "source"]] = [
                 _as_float(rate), str(basis) if _is_set(basis) else "FOR", "asset"]
+            out.at[name, "machine_mw"] = _as_float(row.get(MACHINE_COL))
+            if repair[1] == "missing" and has_range:
+                try:
+                    ends = range_of(row)
+                except AssumedRangeError:
+                    ends = None
+                if ends:
+                    repair = ((ends.bad or ends.good).hours_to_repair, RANGE_SOURCE)
         elif has_range and _is_set(row.get(CLASS_COL)):
             # The range brings its own hours: a typed repair time is not read.
             try:
@@ -300,6 +318,7 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
                 end.out if end else float("nan"), "FOR", RANGE_SOURCE]
             repair = (end.hours_to_repair if end else float("nan"), RANGE_SOURCE)
             out.at[name, "range"] = ends
+            out.at[name, "machine_mw"] = _as_float(machine_mw_of(row))
         elif default is not None:
             out.loc[name, ["rate", "basis", "source"]] = [
                 default.rate, default.basis, "carrier_default"]
@@ -358,7 +377,15 @@ class OutageRateError(ValueError):
     """An asset carries an outage rate no engine can use — non-finite, or
     outside [0, 1). Raised by the engines' membership walk (never by the
     resolver, which preflight and the margin also read and must not crash),
-    and mapped to a 422 by every study route. Whole-branch review, S1."""
+    and mapped to a 422 by every study route. Whole-branch review, S1.
+    ``bad`` holds the same assets as ``(asset, rate)`` pairs, from the
+    ``"<asset> (rate X)"`` entries of the message, so a consumer reads them as
+    data and never parses the message."""
+
+    def __init__(self, message: str = "", bad: Iterable[str] = ()):
+        super().__init__(message)
+        pairs = (entry.rpartition(" (rate ") for entry in bad)
+        self.bad = tuple((asset, rate.removesuffix(")")) for asset, _sep, rate in pairs)
 
 
 class OutageBasisError(OutageRateError):

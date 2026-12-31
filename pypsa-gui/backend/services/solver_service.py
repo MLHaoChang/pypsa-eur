@@ -97,12 +97,14 @@ from services.validation_service import has_errors, validate_for_run
 from services.solver import capex_budget as _capex_budget
 from services.solver import fixed_sizes as _fixed_sizes
 from services.solver import held_reserves as _held_reserves
+from services.solver import import_room as _import_room
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
 from services.solver import partial_dispatch as _partial_dispatch
 from services.solver import assumptions as _assumptions
 from services.solver import built_rings as _built_rings
 from services.solver import run_deadline as _run_deadline
+from services.solver import stopped_solves
 from services.solver import whole_numbers
 from services.solver.adequacy import (  # noqa: F401
     _prm_margin,
@@ -798,6 +800,7 @@ def build_lp_chain(network, config, log_queue):
     # Opt-in; refused, with the reason, on a path that is not the plain
     # LOPF as it will actually run (see `_wrap_with_island`).
     extra_fn = _wrap_with_island(network, extra_fn, config, log_queue=log_queue)
+    extra_fn = _import_room.wrap_lp(network, extra_fn)
     # Split power/energy storage (AS-02): the E/P-hour range, C-rate cap and
     # power tie of each Store tagged by `split_storage`. No-op when none is.
     extra_fn = _wrap_with_split_storage(network, extra_fn, log_queue=log_queue)
@@ -928,6 +931,7 @@ def run_simulation(
     release_inputs = lambda: None  # noqa: E731 — issue 30; bound under the lock below
     # One time limit for all solves of this run. Not as a decorator: `run_simulation` stays its own code object.
     _one_time_limit = _run_deadline.begin()
+    stopped_solves.begin()
     typed = None
     # Keeps the results before this run until it has a plan. From the first solution written until then, no recorded
     # solve describes the dispatch (coherence 01).
@@ -1691,8 +1695,9 @@ def run_simulation(
                             and len(_process_uc.process_committable(network))
                             and not getattr(network, "_ic_operational", False)):
                         if uc_check:
-                            _proc_check = _run_process_uc_check(
-                                network, config, merged_solver_options, phase)
+                            with stopped_solves.aside():
+                                _proc_check = _run_process_uc_check(
+                                    network, config, merged_solver_options, phase)
                         else:
                             # Never None: that says "nothing to check".
                             _proc_check = _process_uc.unverified_payload(
@@ -1963,6 +1968,12 @@ def run_simulation(
                 pf_reactive.say(kept_limits, phase)
                 _held_reserves.flow_solved(network)
                 status, condition = "ok", "ok"
+            if config.mode != "pf" and status == "ok":
+                # A plan from a stop at a limit says so, wherever it is read later.
+                if (stop := stopped_solves.seen()) is not None:
+                    network.meta[stopped_solves.META_KEY] = stop
+                else:
+                    network.meta.pop(stopped_solves.META_KEY, None)
             solve_secs = time.time() - t_solve
             phase(
                 f"Solve complete (status={status}, condition={condition}, {solve_secs:.2f} s)"
@@ -2123,6 +2134,7 @@ def run_simulation(
                 # Persist input provenance with results under the SAME solve
                 # lock. Axis alignment alone cannot detect parameter edits.
                 try:
+                    from services.solver import cut_origin
                     from services.workflow_tools import _record_solve_inputs
                     _record_solve_inputs(network, config)
                     _seal_applied(network, _applied)
@@ -2131,6 +2143,8 @@ def run_simulation(
                 except Exception as exc:
                     network.meta.pop("assistant_solve_input_fingerprint", None)
                     network.meta.pop("assistant_solve_exact_input_fingerprint", None)
+                    network.meta.pop(cut_origin.META_KEY, None)
+                    network.meta.pop(cut_origin.HOURS_KEY, None)
                     _seal_applied(network, None)
                     phase(f"Result input provenance unavailable: {type(exc).__name__}")
     except KeyboardInterrupt:

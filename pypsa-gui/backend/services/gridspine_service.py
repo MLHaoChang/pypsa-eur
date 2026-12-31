@@ -115,7 +115,7 @@ def require_gridspine() -> None:
             status_code=503,
             detail=(
                 "The planning → dynamics pipeline is not available in this build: "
-                f"{GRIDSPINE_IMPORT_ERROR}. gridspine and its engines (pandapower, "
+                f"{GRIDSPINE_IMPORT_ERROR}. The grid study engine and its solvers (pandapower, "
                 "lightsim2grid) are not part of the packaged app yet."
             ),
         )

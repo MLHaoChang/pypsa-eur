@@ -144,6 +144,8 @@ DESIGN_MODULES = (
     "services.adequacy.island_config",
     "services.adequacy.island_survival",
     "services.solver.island",
+    "services.solver.import_room",
+    "services.integrated_design.sharing",
     "services.solver.island_fuel",
     "services.campus_island_verdict",
     "services.site_facts",
@@ -161,6 +163,7 @@ CAMPUS_DATA = ("campus_assets.yaml", "wecc_generic.yaml")
 ALSO_PINNED = (
     "services.adequacy.dc_backup",
     "services.adequacy.front",
+    "services.adequacy.fuel_source",
     "services.adequacy.process_loss",
     "services.adequacy.ram_inputs",
     "services.adequacy.site_peak",
@@ -204,7 +207,7 @@ RULE_HELPERS = {
     "services.solver.adequacy": ("_grid_imports",),
     "services.solver.envelope_floors": ("_flagged",),
     "services.solver.held_reserves": ("time_unchecked",),
-    "services.solver.process_uc": ("_fallback_truthy", "flag_column"),
+    "services.solver.process_uc": ("_fallback_truthy", "flag_column", "process_mask"),
     "services.solver.split_storage": ("_tagged",),
     "services.vintage_service": ("get_all_bounds",),
 }
@@ -373,7 +376,7 @@ def _own_profile(name: str, dirs) -> str | None:
         from gridspine.schema.refusal import MAX_WRITTEN_CHARS
     except ImportError as exc:
         raise OSError(
-            "a grid code needs gridspine, which this build does not have"
+            "a grid code needs the grid study engine, which this build does not have"
         ) from exc
 
     for path in (pathlib.Path(d) / f"{name}.yaml" for d in dirs):

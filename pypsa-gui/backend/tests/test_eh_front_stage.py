@@ -642,6 +642,9 @@ def test_a_study_without_front_is_masters():
     assert all(r["delta_eue_mwh"] <= r["full_outage_eue_mwh"] for r in b_rows)
     a_rows = fmea["class_a"]["rows"]
     assert all(r["delta_eue_basis"].startswith("expected_per_") for r in a_rows)
+    # What the hours leave out: pinned here by value.
+    [gas] = report.sections["certification"].payload.pop("not_counted")
+    assert "“base” and “peaker” at once" in gas
     # E7-02: the screening's totals are the exact calculation's; those it ranks
     # with stay beside them. Pinned here by value; the digest sees master's form.
     totals = ("lole_hours", "eue_mwh", "lolp_max", "by_period")

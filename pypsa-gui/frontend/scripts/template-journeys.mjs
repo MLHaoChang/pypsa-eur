@@ -35,6 +35,7 @@ import JSZip from 'jszip'
 import { headerKeepsItsPlaces } from './header-places.mjs'
 import * as L from './template-journeys-lib.mjs'
 import { biggestRiskProblem } from './template-journeys-risk.mjs'
+import { verdictProblem } from './template-journeys-verdict.mjs'
 import { STEP_DECIDE, STEP_EXTRA_JOURNEYS, isShortSkip, shortSkipReason } from './template-journeys-skips.mjs'
 
 const { assert } = L
@@ -61,13 +62,15 @@ const dcForm = async page => { await page.getByTestId('dc-form-create').click() 
 
 /** id, card name in the wizard, optional form, goal: the template asks for a reliability goal.
  *  short_budget_s: the staged concentrator's study draws 256,000 years, all needed for each period's own answer (E4-32).
- *  Measured 272 s, about 305 s expected on a CI runner, plus a margin of more than half. */
+ *  Measured 272 s, about 305 s expected on a CI runner, plus a margin of more than half.
+ *  The verdict of your own site and of the staged microgrid lies between a good and a bad case of the assumed failure
+ *  data, so their studies simulate up to 24 cases after outages of up to seven weeks: 857 s and 301 s measured. */
 const TEMPLATES = [
   { id: 'eh_datacenter', card: 'Data Center Energy Hub', form: dcForm, goal: true, dc: true },
   { id: 'eh_datacenter_staged', card: 'Data Center Energy Hub (staged growth)', form: dcForm, goal: true, dc: true },
-  { id: 'eh_site', card: 'Set up your own site', form: siteForm, goal: true },
+  { id: 'eh_site', card: 'Set up your own site', form: siteForm, goal: true, short_budget_s: 1500 },
   { id: 'eh_microgrid', card: 'Island Microgrid', goal: true, offgrid: true },
-  { id: 'eh_microgrid_staged', card: 'Island Microgrid (staged growth)', goal: true, offgrid: true },
+  { id: 'eh_microgrid_staged', card: 'Island Microgrid (staged growth)', goal: true, offgrid: true, short_budget_s: 900 },
   { id: 'eh_h2_hub', card: 'Industrial Hydrogen Hub', goal: true, processes: true },
   { id: 'eh_h2_hub_staged', card: 'Industrial Hydrogen Hub (staged growth)', goal: true, processes: true },
   { id: 'eh_ammonia_staged', card: 'Green Ammonia Hub (staged growth)', goal: true, processes: true },
@@ -555,15 +558,14 @@ async function journey(t) {
     ctx.runSeconds = seconds
     await L.step(ctx, 'results: verdict with hours per year, a cost in euro and a biggest risk with its cost', async () => {
       const verdict = await verdictOf(page).innerText()
-      // The H2 hub template has no goal yet (gap 06): its verdict then says so instead of giving hours per year.
-      // The microgrids' solar and wind have no failure data: the verdict names them instead of deciding (#3264).
-      // The data centres' figure rests on a range (how often several gensets fail together), so its sentence gives "h a year";
-      // what the study assumes about a unit's size stands right after the verdict (#3377).
-      assert.match(verdict, /\d+(\.\d+)? h\/yr|Shortfall: \d+(\.\d+)? h a year|No reliability goal set|No reliability verdict for this site type|^Reliability goal not decided(, if .+ \(assumed\))?\. The goal is reached if “.+ never fail/, `verdict is neither a goal result nor a known notice: ${verdict.slice(0, 80)}`)
+      const wrong = verdictProblem(t.id, verdict)
+      assert.ok(!wrong, wrong)
+      // The verdict comes from the review; a long plan's report with the risks loads after it.
+      await page.getByTestId('hub-results-risks').or(page.getByTestId('hub-results-no-shortfall')).first().waitFor({ timeout: UI_WAIT_MS }).catch(() => {})
       const text = await panelText(ctx)
       assert.match(text, /(Yearly cost|Cost over the plan)[\s\S]{0,120}€\s*\d/, 'no cost in euro')
       const riskProblem = biggestRiskProblem(t.id, text)
-      assert.ok(!riskProblem, riskProblem)
+      assert.ok(!riskProblem, `${riskProblem}: ${text.match(/Biggest risks.{0,400}/)?.[0] ?? 'the card lists no risks'}`)
       if (mode === 'short') assert.ok(seconds <= shortBudget(t), `study took ${seconds}s, over the ${shortBudget(t)}s short budget`)
     })
     await L.step(ctx, 'section 10 (Results & reports) shows the same verdict the run page handed over', async () => {
@@ -664,7 +666,7 @@ async function journey(t) {
         })
         await runStudy(ctx, t, 'second run')
         await L.step(ctx, 'hand-off: the new verdict reflects the saved goal', async () => {
-          await page.getByText(/(^|[^\d.])2 h\/yr/).first().waitFor({ timeout: runTimeoutMs(t) })
+          await page.getByText(/(^|[^\d.])2 h\/yr|, for a goal of 2 h a year[.,]/).first().waitFor({ timeout: runTimeoutMs(t) })
         })
       }
       await L.step(ctx, 'Expert: the same project opens with its ten section blocks', async () => {

@@ -1,17 +1,18 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
-"""OUTAGE-DATA-1 to -3: where the templates' failure data come from.
+"""OUTAGE-DATA-1 to -4: where the templates' failure data come from.
 
 The data centre's transformer and the microgrid's hospital feeder carry
 published values, computed by ``services.adequacy.bop`` (no copied number).
-The grid connection's 0.2 % has no source yet and says so in every template
-that has it, on the shipped years and on entered ones.
+The grid connection takes a good and a bad case, and its row says what they
+rest on, on the shipped years and on entered ones.
 """
 
 from __future__ import annotations
 
 import re
 
+import pandas as pd
 import pytest
 
 from project_templates import eh_site as site
@@ -54,51 +55,58 @@ def test_the_entered_years_are_not_the_shipped_ones():
         assert T._planned(tid, T.planning_spec(tid, raw)) is not None, tid
 
 
+def _cases(link):
+    """``((failures a year, hours), ...)`` of the good and the bad case typed on a link."""
+    assert link["outage_range"] == "own"
+    assert pd.isna(link.get("outage_rate_value")) and pd.isna(link.get("mttr_hours"))
+    return (
+        (link["failures_per_year_good"], link["repair_hours_good"]),
+        (link["failures_per_year_bad"], link["repair_hours_bad"]),
+    )
+
+
 @pytest.mark.parametrize("tid", DATA_CENTRES)
-def test_the_site_transformer_is_the_library_row_without_a_spare(tid):
+def test_the_site_transformer_has_the_two_cases_of_a_transformer_without_a_spare(tid):
     link = T.BUILDERS[tid]().links.loc["site_transformer"]
-    c = bop.bop_component("power_transformer_above_10mva", "t")
-    assert link["outage_rate_value"] == pytest.approx(c.q, abs=5e-10)
-    assert link["mttr_hours"] == pytest.approx(1178.5, abs=1e-9)
-    assert link["outage_rate_value"] * HOURS == pytest.approx(18.09, abs=5e-3)
+    good, bad = _cases(link)
+    c = bop.BOP_LIBRARY["power_transformer_above_10mva"]
+    assert good == pytest.approx((c.failure_rate_per_year, c.mttr_hours), abs=1e-8)
+    # By hand: 1178.5 / 65 h, and 0.0283 x 3,311 h.
+    assert good[0] * good[1] == pytest.approx(18.13, abs=5e-3)
+    assert bad[0] * bad[1] == pytest.approx(93.70, abs=5e-3)
     assert link["p_nom"] > 10.0  # the class is "above 10 MVA"
 
 
 @pytest.mark.parametrize("tid", MICROGRIDS)
 def test_the_hospital_feeder_is_one_km_of_cable_and_two_terminations(tid):
-    link = T.BUILDERS[tid]().links.loc["hospital_feeder"]
-    lam, r = bop.cable_feeder(1.0)
-    assert link["outage_rate_value"] == pytest.approx(
-        bop.unavailability(lam, r), abs=5e-10
-    )
-    assert link["mttr_hours"] == pytest.approx(93.45, abs=5e-3)
-    assert link["outage_rate_value"] * HOURS == pytest.approx(1.95, abs=5e-3)
+    good, bad = _cases(T.BUILDERS[tid]().links.loc["hospital_feeder"])
+    assert good == pytest.approx(bop.cable_feeder(1.0), abs=1e-8)
+    assert good[0] * good[1] == pytest.approx(1.95, abs=5e-3)
+    # By hand: 1/33.4 + 2/1,130 = 0.03171 a year; 168/33.4 + 902/1,130 = 5.828 h a year, so 183.8 h each.
+    assert bad == pytest.approx((0.03171, 183.8), rel=1e-3)
+    assert bad[0] * bad[1] == pytest.approx(5.828, abs=1e-3)
 
 
 @pytest.mark.parametrize("entered", [False, True])
 @pytest.mark.parametrize("tid", DATA_CENTRES)
-def test_the_transformer_rows_state_the_values_the_network_carries(tid, entered):
-    rows = _rows(tid, ENTERED[tid] if entered else None)
-    link = T.BUILDERS[tid]().links.loc["site_transformer"]
-    rate, mttr = rows["site_transformer_outage_rate"], rows["site_transformer_mttr"]
-    assert (rate["value"], mttr["value"]) == (
-        link["outage_rate_value"],
-        link["mttr_hours"],
+def test_the_transformer_row_states_both_cases_and_their_sources(tid, entered):
+    r = _rows(tid, ENTERED[tid] if entered else None)["site_transformer_failure_data"]
+    assert (r["component"], r["entity"], r["field"]) == (
+        "Link",
+        "site_transformer",
+        "outage_range",
     )
-    for r, field in ((rate, "outage_rate_value"), (mttr, "mttr_hours")):
-        assert (r["component"], r["entity"], r["field"]) == (
-            "Link",
-            "site_transformer",
-            field,
-        )
-        assert (r["source"], r["section"]) == ("assumed", "assets")
-        assert "TU Eindhoven report 93-E-276 (1993), Table 3, p. 7" in r["note"]
-        # O5: the survey's range, and that the repair time is an estimate.
-        assert "33.5" in r["note"] and "2.9 h/yr" in r["note"]
-        assert "1,178.5 h is the survey's estimate" in r["note"]
-        assert "no spare" in r["note"] and "192 h" in r["note"]
-        # O2: only the staged campus draws the outage beside a battery.
-        assert ("0.7 h/yr too low" in r["note"]) == (tid == "eh_datacenter_staged")
+    assert (r["source"], r["section"]) == ("assumed", "assets")
+    assert r["value"] == "out 18.1 h/yr in the good case, 93.7 h/yr in the bad case"
+    assert "TU Eindhoven report 93-E-276 (1993), Table 3, p. 7" in r["note"]
+    assert "Bad case: 0.0283 failures a year" in r["note"]
+    assert "NERC" in r["note"] and "Breaker" not in r["note"]
+    # O5: the survey's range, and that the repair time is an estimate.
+    assert "33.5" in r["note"] and "2.9 h/yr" in r["note"]
+    assert "1,178.5 h is the survey's estimate" in r["note"]
+    assert "no spare" in r["note"] and "192 h" in r["note"]
+    # O2: only the staged campus draws the outage beside a battery.
+    assert ("0.7 h/yr too low" in r["note"]) == (tid == "eh_datacenter_staged")
 
 
 def test_the_transformer_range_is_what_the_survey_range_gives():
@@ -110,29 +118,35 @@ def test_the_transformer_range_is_what_the_survey_range_gives():
 
 @pytest.mark.parametrize("entered", [False, True])
 @pytest.mark.parametrize("tid", MICROGRIDS)
-def test_the_feeder_rows_state_the_values_and_the_assumed_km(tid, entered):
-    rows = _rows(tid, ENTERED[tid] if entered else None)
-    link = T.BUILDERS[tid]().links.loc["hospital_feeder"]
-    rate, mttr = rows["hospital_feeder_outage_rate"], rows["hospital_feeder_mttr"]
-    assert (rate["value"], mttr["value"]) == (
-        link["outage_rate_value"],
-        link["mttr_hours"],
+def test_the_feeder_row_states_both_cases_and_the_assumed_km(tid, entered):
+    r = _rows(tid, ENTERED[tid] if entered else None)["hospital_feeder_failure_data"]
+    assert (r["source"], r["section"], r["entity"], r["field"]) == (
+        "assumed",
+        "assets",
+        "hospital_feeder",
+        "outage_range",
     )
-    for r in (rate, mttr):
-        assert (r["source"], r["section"], r["entity"]) == (
-            "assumed",
-            "assets",
-            "hospital_feeder",
-        )
-        assert "1 km" in r["label"] and "assumed" in r["label"]
-        assert "Table 42, p. 94" in r["note"] and "Table 46, p. 99" in r["note"]
-        # O3, O4: the breaker, the hours per km, the length that misses 3 h/yr.
-        assert (
-            "The feeder's breakers are not counted; each would add about 0.30 h/yr "
-            "(MV switchgear)." in r["note"]
-        )
-        assert "1.93 h/yr per km" in r["note"] and "0.02 h/yr" in r["note"]
-        assert "about 1.5 km" in r["note"]
+    assert "1 km" in r["label"] and "assumed" in r["label"]
+    assert r["value"] == "out 1.9 h/yr in the good case, 5.8 h/yr in the bad case"
+    assert "Tables 42 and 44, pp. 94 and 98" in r["note"]
+    assert "Table 46, p. 99" in r["note"]
+    # O3, O4: the breaker, the hours per km, the length that misses 3 h/yr.
+    assert (
+        "The feeder's breakers are not counted; each would add about 0.30 h/yr "
+        "(MV switchgear)." in r["note"]
+    )
+    assert "1.93 h/yr per km" in r["note"] and "0.02 h/yr" in r["note"]
+    assert "about 1.5 km" in r["note"]
+    assert "5.03 h/yr per km, plus 0.80 h/yr" in r["note"]
+    assert "about 0.4 km" in r["note"]
+
+
+def test_the_lengths_at_which_the_bad_case_misses_three_hours():
+    hours = [
+        e.failures_per_year * e.hours_to_repair
+        for e in (T.hospital_feeder_range(km).bad for km in (0.4, 0.5))
+    ]
+    assert hours[0] < 3.0 < hours[1]
 
 
 def test_the_feeder_row_s_figures_follow_from_the_library():
@@ -158,35 +172,45 @@ def test_the_feeder_row_s_figures_follow_from_the_library():
     [(t, False) for t in GRID_IMPORT]
     + [(t, True) for t in GRID_IMPORT if t in ENTERED],
 )
-def test_the_grid_connection_says_it_has_no_source(tid, entered):
-    # OUTAGE-DATA-3 until published data replaces it.
+def test_the_grid_connection_says_what_its_cases_assume(tid, entered):
+    """OUTAGE-DATA-4 and ASSUMED-RANGE-1: a transformer without a spare and its breaker; the hybrid plant is connected
+    at the grid's own voltage, so its breaker alone."""
     rows = _rows(tid, ENTERED[tid] if entered else None)
     n = T.BUILDERS[tid]()
-    links = ["grid_import"] + (["grid_export"] if tid == "eh_ipp_hybrid" else [])
-    for link in links:
-        rate, mttr = rows[f"{link}_outage_rate"], rows[f"{link}_mttr"]
-        assert (rate["value"], mttr["value"]) == (0.002, 12.0)
-        assert n.links.at[link, "outage_rate_value"] == rate["value"]
-        assert n.links.at[link, "mttr_hours"] == mttr["value"]
-        for r in (rate, mttr):
-            assert r["source"] == "assumed" and r["entity"] == link
-            assert "assumed, no source" in r["label"]
-            assert r["note"] == (
-                "Assumed, no source. The connection is out 0.2 % of the time, which is "
-                "17.5 h/yr. Ask the network operator for the connection's outage record."
-            )
+    hybrid = tid == "eh_ipp_hybrid"
+    key = "grid_connection_without_transformer" if hybrid else "grid_connection"
+    for link in ["grid_import"] + (["grid_export"] if hybrid else []):
+        r = rows[f"{link}_failure_data"]
+        assert n.links.at[link, "outage_range"] == key
+        assert "outage_rate_value" not in n.links or pd.isna(
+            n.links.at[link, "outage_rate_value"]
+        )
+        assert (
+            r["source"] == "assumed"
+            and r["entity"] == link
+            and r["field"] == "outage_range"
+        )
+        assert r["value"] == (
+            "Grid connection without transformer" if hybrid else "Grid connection"
+        )
+        # 1/65 x 1,178.5 h + 1/48 x 15 h and 0.0283 x 3,311 h + 1/24 x 95 h; the breaker is the second part.
+        hours = ("0.3", "4.0") if hybrid else ("18.4", "97.7")
+        assert r["note"].startswith(
+            "Out {} h/yr in the good case and {} h/yr in the bad case.".format(*hours)
+        )
+        assert (
+            "line or cable to the grid is not counted" in r["note"]
+            and "93-E-276" in r["note"]
+        )
+        assert ("12 to 24 months" in r["note"]) != hybrid
 
 
 def test_the_site_form_marks_its_grid_connection_too():
     p = site.site_params({"site_type": "hospital"})
     rows = {r["item"]: r for r in site.template_meta(p)["ledger"]}
     n = site.build_eh_site(p)
-    for item, field in (
-        ("grid_import_outage_rate", "outage_rate_value"),
-        ("grid_import_mttr", "mttr_hours"),
-    ):
-        assert rows[item]["value"] == n.links.at["grid_import", field]
-        assert "assumed, no source" in rows[item]["label"]
+    assert n.links.at["grid_import", "outage_range"] == "grid_connection"
+    assert rows["grid_import_failure_data"]["value"] == "Grid connection"
 
 
 def test_no_template_marks_a_link_it_does_not_have():
@@ -200,10 +224,7 @@ def test_no_template_marks_a_link_it_does_not_have():
 @pytest.mark.parametrize(
     "tid, item, text",
     [
-        ("eh_datacenter", "site_transformer_outage_rate", "0.207 %"),
-        ("eh_microgrid", "hospital_feeder_outage_rate", "0.0222 %"),
         ("eh_datacenter", "grid_supply_outage_rate", "0.000751 %"),
-        ("eh_datacenter", "grid_import_outage_rate", "0.2 %"),
     ],
 )
 def test_an_outage_rate_shows_in_percent_to_three_figures_and_binds_them_all(
@@ -228,13 +249,13 @@ def test_an_outage_rate_that_is_no_number_shows_as_it_is():
     from services import flow_service
 
     row = {
-        **_rows("eh_datacenter")["grid_import_outage_rate"],
+        **_rows("eh_datacenter")["grid_supply_outage_rate"],
         "value": "to be measured",
     }
     [flow] = [
         i
         for i in flow_service._assumed_items({"ledger": [row]})
-        if i["code"] == "assumed_grid_import_outage_rate"
+        if i["code"] == "assumed_grid_supply_outage_rate"
     ]
     assert "to be measured p.u. (FOR)" in flow["message"]
 
@@ -242,33 +263,31 @@ def test_an_outage_rate_that_is_no_number_shows_as_it_is():
 def test_other_rows_keep_their_digits():
     from services.study_chain import data_gaps
 
-    row = _rows("eh_datacenter")["site_transformer_mttr"]
+    row = {**_rows("eh_datacenter")["grid_supply_mttr"], "value": 1178.5}
     [table] = data_gaps._ledger_rows([row], frozenset())
     assert table["shown"] == "1,178 h"  # the table's own four figures
+    assert data_gaps.outage_rate_text(0.002) == "0.2 %"
     assert data_gaps.outage_rate_text(None) is None
     assert data_gaps.outage_rate_text(True) is None
     assert data_gaps.outage_rate_text(float("nan")) is None
 
 
-@pytest.mark.parametrize(
-    "tid, item, text",
-    [
-        ("eh_datacenter", "site_transformer_mttr", "1,178.5 h"),
-        ("eh_microgrid", "hospital_feeder_mttr", "93.4506 h"),
-        ("eh_datacenter", "grid_import_mttr", "12 h"),
-    ],
-)
-def test_a_repair_time_groups_its_thousands_in_the_to_check_list(tid, item, text):
+@pytest.mark.parametrize("hours, text", [(1178.5, "1,178.5 h"), (93.4506, "93.4506 h")])
+def test_a_repair_time_groups_its_thousands_in_the_to_check_list(hours, text):
     from services import flow_service
 
-    row = _rows(tid)[item]
-    [flow] = [
-        i
-        for i in flow_service._assumed_items({"ledger": [row]})
-        if i["code"] == f"assumed_{item}"
-    ]
+    row = {**_rows("eh_datacenter")["grid_supply_mttr"], "value": hours}
+    [flow] = flow_service._assumed_items({"ledger": [row]})
     assert f"{row['label']}: {text} (assumed)" in flow["message"]
-    assert flow["_value"] == str(row["value"])
+    assert flow["_value"] == str(hours)
+
+
+def test_a_whole_repair_time_shows_without_decimals():
+    from services import flow_service
+
+    row = {**_rows("eh_datacenter")["grid_supply_mttr"], "value": 12.0}
+    [flow] = flow_service._assumed_items({"ledger": [row]})
+    assert ": 12 h (assumed)" in flow["message"]
 
 
 #: Component → its frame, read route, write route and the class the asset form sends.
