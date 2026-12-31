@@ -10,9 +10,9 @@ All are comments on their PRs, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, 
 Open NOT OK, the asks are on the PR; only the fix needs reading:
 - **#3650** @2c487572d47fbb798d23b33056798f20c4275d02: units that the reader renames are skipped without a word
 - **#3659** @ed2f9275, two asks; **#3663** @44c028b3, three asks (head is now 95e60164, asks still open)
-- **#3672** @91b145f5, two asks; **#3690** @9aae59b3a656469c9e4982e0ede99874834e7149, one ask (details with the builder)
+- **#3672** @91b145f5, two asks
 
-OK given on 31 December: #3186, #3447, #3598, #3600, #3602, #3612, #3614, #3618, #3619, #3628, #3629, #3633, #3634, #3638, #3640, #3642, #3643, #3644, #3648, #3651, #3652, #3654, #3657, #3658, #3660, #3662, #3664, #3666, #3668, #3669, #3671, #3674, #3675, #3678, #3679, #3681, #3682, #3683, #3685, #3691. The full head is in the verdict on each PR.
+OK given on 31 December: #3186, #3447, #3598, #3600, #3602, #3612, #3614, #3618, #3619, #3628, #3629, #3633, #3634, #3638, #3640, #3642, #3643, #3644, #3648, #3651, #3652, #3654, #3657, #3658, #3660, #3662, #3664, #3666, #3668, #3669, #3671, #3674, #3675, #3678, #3679, #3681, #3682, #3683, #3685, #3690, #3691. The full head is in the verdict on each PR.
 
 To check in later PRs:
 - the page that first uses #3683: `canCalculate` and `summary` require `unplaced`; open items without a step that need a confirmation are counted
