@@ -130,7 +130,7 @@ function ReportsForProject({ projectId, onOpen, onEdited, states }: ReportListPr
           onReadEvidence={() => { void flow.refetch(); void hash.refetch() }}
         />
       )}
-      {list.isPending && (states ? <states.Loading state="loading" what={text.listLoading} /> : <p role="status">{text.listLoading}</p>)}
+      {list.isPending && (states ? <states.Loading state="loading" what={text.listSubject} /> : <p role="status">{text.listLoading}</p>)}
       {error && (states ? <states.Failed title={text.listFailed} cause={error} others={[retry]} /> : (
         <div role="alert"><p>{error}</p><Button {...retry} /></div>
       ))}

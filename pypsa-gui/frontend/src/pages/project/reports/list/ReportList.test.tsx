@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../../../../api/reports'
 import { useProjectFlow } from '../../../../hooks/useProjectFlow'
 import { useUIStore } from '../../../../store/uiStore'
-import { ReportList } from './ReportList'
+import { ReportList, type ReportStates } from './ReportList'
 
 const download = vi.hoisted(() => vi.fn())
 vi.mock('../../../reports/ReportViewer', () => ({
@@ -32,11 +32,11 @@ const unknown: api.ReportMeta = {
   ...changed, report_id: 'unknown', title: 'Example unknown', evidence_hash: '',
 }
 
-function mount(projectId = project) {
+function mount(projectId = project, states?: ReportStates) {
   const onOpen = vi.fn()
   const onEdited = vi.fn()
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const view = render(<QueryClientProvider client={client}><ReportList {...{ projectId, onOpen, onEdited }} /></QueryClientProvider>)
+  const view = render(<QueryClientProvider client={client}><ReportList {...{ projectId, onOpen, onEdited, states }} /></QueryClientProvider>)
   return { ...view, onOpen, onEdited, client }
 }
 
@@ -65,6 +65,16 @@ function setProjectFreshness(freshness: 'fresh' | 'not_run' | 'stale' | 'uncompa
 }
 
 describe('project reports', () => {
+  it('gives the shared loading component the thing being loaded', async () => {
+    vi.mocked(api.listReports).mockReturnValue(new Promise(() => {}))
+    mount(project, {
+      Empty: () => null,
+      Failed: () => null,
+      Loading: ({ what }) => <p role="status">Loading {what}</p>,
+    })
+    expect(await screen.findByText('Loading reports')).toBeTruthy()
+  })
+
   it('requires a calculation even when model-only evidence has established sections', async () => {
     setProjectFreshness('not_run')
     mount()
