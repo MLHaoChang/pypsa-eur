@@ -49,6 +49,8 @@ MEASURE_ROUNDS = 6
 MEASURE_TOL = 0.01
 #: How many of the repeated hours it counts in a row.
 MEASURE_REPEATS = 20
+#: The share of repairs that last longer than a run looks back for the causes that struck before it begins.
+PAST_LEFT = 1e-6
 
 
 @dataclass(frozen=True)
@@ -230,7 +232,7 @@ def _measure(inputs, run) -> tuple:
         seen: dict = {}
         for share, x in years:
             part: dict = {}
-            draws = MEASURE_CELLS // max(x.residual.size, 1)
+            draws = MEASURE_CELLS // max(x.residual.size * len(years), 1)
             run(
                 _lowered(x, q, blocked),
                 max(50, min(MEASURE_DRAWS, draws)),
@@ -272,15 +274,15 @@ def _in_a_row(inputs) -> list:
 
 
 def without_stores(inputs) -> int:
-    """The repeats of a run-up that only the sets need: a repair is over by then."""
+    """The repeats of a run-up that only the sets need: the repair after a failed start is over by then. Everything
+    else that takes a set out begins as it is in the long run (``Run._struck_before``)."""
     from services.adequacy import run_up
 
     again = run_up._repeated_stretches(inputs)
     if not again:
         return 0
     shortest = min(run_up._hours(inputs, a, b) for *_, a, b in again)
-    repair = max(float(inputs.units[i].mttr_hours) for i, _p in inputs.starts.sets)
-    repair = max(repair, float(repair_hours(inputs).max()))
+    repair = float(repair_hours(inputs).max())
     return max(math.ceil(run_up.REPAIRS * repair / shortest), 1)
 
 
@@ -451,8 +453,8 @@ class Run:
             int(k): n for n, (mine, _g, _f) in enumerate(self.groups) for k in mine
         }
         # The run-up on a stream of its own: the counted steps keep their numbers.
-        streams = [np.random.default_rng(x) for x in root.spawn(4)]
-        self.rng, self.rng_before, self.shared, self.shared_before = streams
+        streams = [np.random.default_rng(x) for x in root.spawn(5)]
+        self.rng, self.rng_before, self.shared, self.shared_before, self.past = streams
         names = [str(inputs.units[i].name) for i, _p in model.sets]
         self.of_pocket = [
             np.flatnonzero([x in p.units for x in names]) for p in inputs.pockets
@@ -469,15 +471,28 @@ class Run:
         self.running = ~self.blocked
         # What a shared cause took out while running.
         self.struck = np.zeros(shape, dtype=bool)
-        if self.groups:
-            rng = self.shared_before if run_up else self.shared
-            draw = rng.random((len(self.groups), self.draws))
-            for n, (mine, _g, fails) in enumerate(self.groups):
-                # As many as are under repair at any time.
-                lasts = 1.0 / float(self.repair[first][mine].mean())
-                self._strike(
-                    mine, tuple((k, x * lasts) for k, x in fails[first]), draw[n]
-                )
+        for mine, _g, fails in self.groups:
+            self._struck_before(mine, fails[first], self.repair[first][:, 0])
+
+    def _struck_before(self, mine, chances, repaired) -> None:
+        """The sets ``mine`` that causes of the past still keep out: they came at any step before, and each set has
+        been repaired since with its own chance. The last one that took a set counts."""
+        often = sum(x for _k, x in chances)
+        if often <= 0.0:
+            return
+        slowest = min(max(float(repaired[mine].min()), 1e-12), 0.5)
+        steps = math.ceil(-math.log(PAST_LEFT) / slowest)
+        came = self.past.binomial(steps, min(often, 1.0), self.draws)
+        draws = np.repeat(np.arange(self.draws), came)
+        ago, which = (
+            self.past.integers(steps, size=draws.size),
+            self.past.random(draws.size),
+        )
+        for at in np.argsort(-ago, kind="stable"):
+            k, v = _which(chances, float(which[at]) * often)
+            sets = _partners(mine, k, v)
+            left = (1.0 - repaired[sets]) ** float(ago[at])
+            self.struck[sets, draws[at]] = self.past.random(len(sets)) < left
 
     def _strike(self, mine, chances, draw) -> None:
         for d in np.flatnonzero(draw < sum(x for _k, x in chances)):
