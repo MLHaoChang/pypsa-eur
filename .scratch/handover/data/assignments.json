@@ -3654,6 +3654,115 @@
    "validation": "the new test file, written first. In `test_viewer_role_members.py` change only what the new rules really contradict, and name it in the HANDOFF; we expect nothing. Mutants: \"fixed row deleted when left out\", \"fixed row takes the role sent\", \"fixed row added\", \"fixed asked on the scenario instead of the root\", \"fixed people compared too\", \"empty `read_roles` treated as missing\", \"409 after the first write\", \"stored empty role compared as editor\". Commands, from `pypsa-gui/backend/`: `$PY -m pytest tests/test_members_save_rules.py tests/test_viewer_role_members.py tests/test_viewer_role_gate.py tests/test_projects_tenancy.py tests/test_project_acl.py tests/test_project_locks.py tests/test_project_route_acl_policy.py -q` (`handover/VALIDATION.md`).",
    "reviewers": "Security, GK app, second pass. The coordinator calls them.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-079-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 13,
+   "part": "dates and times",
+   "title": "One way to write a date and time, in the reader's own time zone, used in eight places",
+   "branch": "codex/cx-079-one-date-format",
+   "files": [
+    "pypsa-gui/frontend/src/utils/when.ts",
+    "pypsa-gui/frontend/src/utils/when.test.ts",
+    "pypsa-gui/frontend/src/utils/whenPlaces.test.tsx",
+    "pypsa-gui/frontend/src/components/ProjectPicker.tsx",
+    "pypsa-gui/frontend/src/components/memory/MemoryDialog.tsx",
+    "pypsa-gui/frontend/src/components/memory/MemoryHistory.tsx",
+    "pypsa-gui/frontend/src/pages/reports/ReportViewer.tsx",
+    "pypsa-gui/frontend/src/pages/reports/TemplatePicker.tsx",
+    "pypsa-gui/frontend/src/pages/decision/ReportStep.tsx",
+    "pypsa-gui/frontend/src/pages/admin/liveFetchWords.ts",
+    "pypsa-gui/frontend/src/components/SourceRunLine.tsx",
+    "doc/release-notes.d/codex-cx-079-one-date-format.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T12:12Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "none; this offer is complete. Rules for tests: `.scratch/handover/VALIDATION.md` on `claude/merge-batches-list`",
+   "acceptance": [
+    "No result depends on the regional setting: the tests run with `TZ=UTC`, `TZ=Asia/Shanghai` and `TZ=America/Los_Angeles`, and once with `LANG=de_DE.UTF-8`; commands in the HANDOFF.",
+    "By hand: 2026-12-31T18:30:00Z is \"2027-01-01 02:30\" in Shanghai and \"2026-12-31 10:30\" in Los Angeles; `day` gives 2027-01-01 and 2026-12-31. Clock change in Los Angeles: 2026-11-01T08:30Z and T09:30Z both read 01:30, and `zoneName` tells them apart (UTC-07:00 and UTC-08:00).",
+    "No date in the eight files is written with `toLocaleString` or `toLocaleDateString` any more."
+   ],
+   "not_allowed": "everything else, in particular `projectActions.ts`, `readableTime.ts`, `runWhen.ts` and every page not named. ",
+   "validation": "the module as a table; `whenPlaces.test.tsx` shows each of the eight places with one fixed moment, a missing and an unreadable one, the last two written first against today's behaviour. Mutants: \"the day in UTC\", \"seconds taken as milliseconds\", \"a calendar day moved by the zone\". Then: the present tests of the eight files, `src/pages/results/fmeaSourceWords.test.ts`, `src/pages/hubDesign/cards/PlantResult.test.tsx`, `src/uiCopyGuard.test.ts` and the type check.",
+   "reviewers": "UX (the form and the hover text), GK app. The coordinator calls them. Picture in the PR: the project list and the memory history before and after, small files."
+  },
+  {
+   "id": "CX-080-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 6,
+   "part": "land of many units",
+   "title": "The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new",
+   "branch": "codex/cx-080-land-of-many-units",
+   "files": [
+    "pypsa-gui/frontend/src/site3d/landOfUnits.ts",
+    "pypsa-gui/frontend/src/site3d/landOfUnits.test.ts",
+    ".scratch/integrated-tool-2026-12-31/research/land-of-many-units.md",
+    "doc/release-notes.d/codex-cx-080-land-of-many-units.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T12:12Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "on `claude/merge-batches-list`: `.scratch/handover/work/RbYATLge.md`, \"More than 120 units\"; `.scratch/integrated-tool-2026-12-31/issues/06-*.md`. This offer is complete",
+   "acceptance": [
+    "Up to 120 units `landOf` equals `runTemplate(...).areaM2` for every entry of the library, to 0.01 m2, for each count from 1 to 120: this holds the two files together when somebody changes one.",
+    "For each entry the land never falls from n to n+1 units, for n from 1 to 1,000.",
+    "By hand: 121 battery units, 8 in a row, 16 rows: width 8 x 7.6 - 1.5 + 6 = 65.3 m, depth 16 x 3.94 - 1.5 = 61.54 m, land 4,018.6 m2 (today 1,960).",
+    "Wind: the note says how far \"drawn area times each\" is from the full grid, because this one would change too.",
+    "An entry whose measures the user changed gives the land of the changed measures."
+   ],
+   "not_allowed": "everything else. All of `site3d/` is read only besides your two files. ",
+   "validation": "the above, written first. Mutants: \"rows rounded down\", \"side building left out\", \"capped at 120\", \"unknown template gives 0\". One test names the entries whose land falls today, so that it speaks up when the repair is connected. Command from `pypsa-gui/frontend`: `npx vitest run src/site3d/landOfUnits.test.ts src/site3d/templates.test.ts` and the type check.",
+   "reviewers": "GK app, second pass. The coordinator calls them. The table goes to the owner before the calculation is connected."
+  },
+  {
+   "id": "CX-081-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "tests",
+   "title": "Tests for five front-end files that decide what the user sees and have none of their own",
+   "branch": "codex/cx-081-tests-for-deciding-files",
+   "files": [
+    "pypsa-gui/frontend/src/pages/results/CarrierFilter.test.tsx",
+    "pypsa-gui/frontend/src/pages/results/WindowSlider.test.tsx",
+    "pypsa-gui/frontend/src/hooks/useRunOutcome.test.tsx",
+    "pypsa-gui/frontend/src/pages/decision/useDecisionEntry.test.tsx",
+    "pypsa-gui/frontend/src/pages/reports/ReportJobStrip.test.tsx",
+    "doc/release-notes.d/codex-cx-081-tests-for-deciding-files.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T12:12Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "none; this offer is complete. Rules for tests: `.scratch/handover/VALIDATION.md` on `claude/merge-batches-list`",
+   "acceptance": [
+    "Each exported function and hook of the five files is called by a test of yours, and each statement in the lists above has a test whose name says it.",
+    "Three mutants per file, made by hand in the source and put back, are killed; list them in the HANDOFF with the test that kills each.",
+    "A behaviour that looks wrong is NOT repaired and NOT pinned as right: `it.fails` with one line of reason, and a line in the HANDOFF. We decide.",
+    "Fake timers only where time matters; every file passes alone, in any order, and ten times in a row."
+   ],
+   "not_allowed": "everything else; the five source files are read only. ",
+   "validation": "the five files. Commands from `pypsa-gui/frontend`: `npx vitest run` with the five paths, and the type check.",
+   "reviewers": "GK app, second pass. The coordinator calls them."
   }
  ]
 }
