@@ -13,6 +13,7 @@ import pytest
 
 from services import dirty_state, study_state
 from services.adequacy import engine_revision as R
+from services.adequacy import metrics
 
 
 def _net(p_nom=100.0, freq="h", rate=0.05, **gen):
@@ -198,6 +199,58 @@ def test_an_older_verdict_is_old_on_any_network(made_with, by_period, old):
     assert R.outdated(rec(None), _net()) is False
     # Revision 2's own corrections do not mark a study made with it.
     assert R.outdated(rec(None), _net(p_nom=33.3)) is (made_with is None)
+
+
+def _named_like_a_bus(load, bus):
+    """``_net`` with a hydrogen bus "tank" and a load called ``load`` on ``bus``;
+    "b" and "c" are electric. A load counts by its bus (E1-46)."""
+    n = _net()
+    n.add("Bus", "tank", carrier="H2")
+    n.add("Load", load, bus=bus, p_set=1.0)
+    return n
+
+
+@pytest.mark.parametrize(
+    "load, bus, old",
+    [
+        ("tank", "b", True),
+        ("c", "tank", True),
+        ("c", "b", False),
+        ("pump", "tank", False),
+    ],
+)
+@pytest.mark.parametrize("made_with", [None, 3, 16])
+def test_a_load_named_like_a_bus_of_another_carrier_marks_it(load, bus, old, made_with):
+    # Revision 17 (E4-50): the load stood for the bus of its name.
+    n = _named_like_a_bus(load, bus)
+    assert metrics.name_clash(n) is old
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    # A study without a Monte Carlo has other figures by bus.
+    plain = {**rec, "report": {"achieved_ens_permyriad": 1.0}}
+    if old or made_with == 16:  # an older one has other reasons too
+        assert R.outdated(rec, n) is old
+    assert R.outdated(plain, n) is old
+    assert R.outdated({**rec, "report": None}, n) is False
+
+
+def test_a_name_clash_is_marked_only_with_the_network_at_hand(monkeypatch):
+    clash = _named_like_a_bus("tank", "b")
+    made_with_it = _record(**{R.ENGINE_KEY: 17})
+    assert R.outdated(made_with_it, clash) is False
+    monkeypatch.setattr(R, "ENGINE_REVISION", 99)  # nor does a later correction
+    assert R.outdated(made_with_it, clash) is False
+    plain = {"achieved_ens_permyriad": 1.0}  # no Monte Carlo: no other reason
+    before = _record(report=plain, **{R.ENGINE_KEY: 16})
+    assert R.outdated(before, clash) is True
+    for n in (None, object()):
+        assert R.outdated(before, n) is False
+
+
+def test_the_open_project_marks_a_study_with_a_name_clash(open_project):
+    rec = _record(report=STAMPED, **{R.ENGINE_KEY: 16})
+    assert study_state.corrected_since(rec) is False
+    open_project.network = _named_like_a_bus("tank", "b")
+    assert study_state.corrected_since(rec) is True
 
 
 @pytest.mark.parametrize("damaged", ["text", ["a"], 3, True])
@@ -601,6 +654,7 @@ def test_every_revision_has_its_rule(monkeypatch):
         14: ({"mc_lole_h": 1.0}, camp),
         15: ({"mc_lole_h": 1.0}, _staged_net()),
         16: ({"mc_lole_h": 1.0}, _two_batteries()),
+        17: ({"mc_lole_h": 1.0}, _named_like_a_bus("tank", "b")),
     }
     # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
     # and 11 mark no study alone any more.
