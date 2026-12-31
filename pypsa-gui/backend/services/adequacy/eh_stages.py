@@ -801,7 +801,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
         raise OutageRateError(
             f"outage rate outside [0, 1) on import Link(s): {', '.join(bad)}. "
             "An outage rate is a probability-like unavailability; fix the "
-            "value (or clear it) before checking the hub's reliability.")
+            "value (or clear it) before checking the hub's reliability.", bad=bad)
     import_units = _one_unit_per_connection(n, models, import_units, link_grid,
                                             common_mode)
     scope = FleetScope(mode="hub_side", note="", import_links=list(links),

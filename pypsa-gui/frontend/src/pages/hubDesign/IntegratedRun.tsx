@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, Square } from 'lucide-react'
-import { designGoalKey, designRunKey, integratedDesignApi, type DesignRun, type RunStepId } from '../../api/integratedDesign'
+import { designCheckKey, designGoalKey, designRunKey, integratedDesignApi, type DesignRun, type PlaceId, type RunStepId } from '../../api/integratedDesign'
 import { formatApiDetail } from '../../api/client'
 import { Btn } from '../../components/PageKit'
 import { useDesignRun, useIntegratedDesign } from '../../hooks/useIntegratedDesign'
@@ -13,9 +13,13 @@ import { useSimulationStore } from '../../store/simulationStore'
 import { useUIStore } from '../../store/uiStore'
 import { runWhen } from '../results/runWhen'
 import { saveProjectQuietly } from '../../utils/projectActions'
+import { IntegratedCheck, useDesignCheck } from './IntegratedCheck'
 
 export const RUN_READ_FAILED = 'It is not known whether a design is running.'
 export const RUN_START_FAILED = 'The run was not started. Try again.'
+/** The backend names them all in one text; the list above has them with their links. */
+export const RUN_IN_ITS_WAY = 'The run was not started. What is in its way is listed above.'
+export const RUN_ONLY_IF = 'The project is saved and checked again first. The run starts only if nothing is in its way any more.'
 export const RUN_NOT_SAVED = 'The run was not started, because the app could not save the project. Save the project, then start again.'
 export const RUN_STOP_FAILED = 'The run was not stopped. Try again.'
 export const RUN_WAITS = 'Waiting for its turn'
@@ -138,18 +142,21 @@ export function RunEnded({ run }: { run: DesignRun }) {
 /** The result page's sentence, on a page that shows no result. */
 const ofLast = (text: string) => text.replace(/\bthis result\b/i, x => x[0] === 'T' ? 'The last result' : 'the last result')
 
-/** `changeGoal` and `seeResult` open those pages. */
-export function IntegratedRun({ changeGoal, seeResult }: { changeGoal: () => void; seeResult: () => void }) {
+type Ways = { changeGoal: () => void; seeResult: () => void; openPlace: (id: PlaceId) => void }
+
+/** `changeGoal`, `seeResult` and `openPlace` open those pages. */
+export function IntegratedRun(ways: Ways) {
   const project = useUIStore(s => s.currentProject)
-  return project ? <RunOf key={project} project={project} changeGoal={changeGoal} seeResult={seeResult} /> : null
+  return project ? <RunOf key={project} project={project} {...ways} /> : null
 }
 
-function RunOf({ project, changeGoal, seeResult }: { project: string; changeGoal: () => void; seeResult: () => void }) {
+function RunOf({ project, changeGoal, seeResult, openPlace }: Ways & { project: string }) {
   const qc = useQueryClient()
   const readOnly = useUIStore(s => s.readOnly)
   const { data: run, isError, on, refetch } = useDesignRun(project)
   const goal = useQuery({ queryKey: designGoalKey(project), queryFn: () => integratedDesignApi.goal(project), retry: false })
   const result = useIntegratedDesign()
+  const listed = useDesignCheck(project, false).data?.reasons.some(x => x.blocks)
   const typed = useDesignGoalStore(s => typedIn(s, project) != null)
   const solving = useSimulationStore(s => s.status === 'running')
   const unsaved = useRef(false)
@@ -169,6 +176,8 @@ function RunOf({ project, changeGoal, seeResult }: { project: string; changeGoal
     },
     // “Already running” is news about the run too.
     onError: () => void refetch(),
+    // The start saved the project, so the check is of another one now.
+    onSettled: () => void qc.invalidateQueries({ queryKey: designCheckKey(project) }),
   })
   const { reset } = start
   useEffect(() => {
@@ -199,13 +208,15 @@ function RunOf({ project, changeGoal, seeResult }: { project: string; changeGoal
           </ol>
           <p className={note}>{RUN_NOT_VALIDATED}</p>
           {run && !start.isError && <RunEnded run={run} />}
+          <IntegratedCheck project={project} openPlace={openPlace} />
           <div className="flex flex-wrap items-center gap-3">
             <Btn variant="primary" disabled={readOnly || solving || !run || start.isPending} onClick={() => start.mutate()}>
               <Play size={12} aria-hidden /> {start.isPending ? 'Starting…' : 'Run the integrated design'}
             </Btn>
-            <span className={note}>{readOnly ? 'This project is read-only.' : solving ? RUN_AFTER_SOLVE : 'The project is saved first. A run can take half an hour or more; you can go on working.'}</span>
+            <span className={note}>{readOnly ? 'This project is read-only.' : solving ? RUN_AFTER_SOLVE : listed ? RUN_ONLY_IF : 'The project is saved first. A run can take half an hour or more; you can go on working.'}</span>
           </div>
-          {start.isError && <p role="alert" className="text-[12px] text-warn">{unsaved.current && kind(start.error) === 'integrated_design_unsaved' ? RUN_NOT_SAVED : said(start.error, RUN_START_FAILED)}</p>}
+          {start.isError && <p role="alert" className="text-[12px] text-warn">{unsaved.current && kind(start.error) === 'integrated_design_unsaved' ? RUN_NOT_SAVED
+            : listed && kind(start.error) === 'integrated_design_refused' ? RUN_IN_ITS_WAY : said(start.error, RUN_START_FAILED)}</p>}
         </>
       )}
       {result.data?.answer && (
