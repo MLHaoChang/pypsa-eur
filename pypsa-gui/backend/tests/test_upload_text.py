@@ -1,6 +1,7 @@
 """Read untrusted uploads as data, without a tool or a project."""
 
 import json
+import tracemalloc
 from io import BytesIO
 from time import monotonic
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -11,12 +12,14 @@ from harness.fence import fenced
 from services import upload_text as u
 
 
-def _zip(document, extra=b"", compression=0):
+def _zip(document, extra=b"", compression=0, *, word_parts=()):
     out = BytesIO()
     with ZipFile(out, "w", compression=compression) as archive:
         archive.writestr("word/document.xml", document)
         if extra:
             archive.writestr("other.bin", extra)
+        for part in word_parts:
+            archive.writestr(f"word/{part}.xml", "<unused/>")
     return out.getvalue()
 
 
@@ -120,9 +123,10 @@ def test_word_omissions():
         )
     )
     page = u.read_text(blob, "x.docx")
-    assert page["lines"][0]["text"] == "safe!"
+    assert page["lines"][0]["text"] == "safe[field][field]!"
     assert "text boxes" in " ".join(page["notes"]).lower()
     assert "footnotes" in " ".join(page["notes"]).lower()
+    assert "Fields were omitted." in page["notes"]
 
 
 @pytest.mark.parametrize(
@@ -213,7 +217,6 @@ def test_json_bounded():
 
 def test_at_unpacked_limit():
     from random import Random
-    import tracemalloc
 
     # Deterministic, compressible enough for upload but below the 100x cap.
     doc = _body(_p("OK")).encode()
@@ -343,3 +346,193 @@ def test_disabled_vanish_flag_and_nul_in_xml():
     with pytest.raises(u.UploadTextError) as error:
         u.read_text(_zip(_body(text), b"<w>\0</w>"), "x.docx")
     assert error.value.kind == "unsafe_word"
+
+
+def test_word_tab_stops_do_not_add_columns():
+    document = _body(
+        "<w:tbl><w:tr>"
+        f"<w:tc>{_p('Peak')}</w:tc>"
+        "<w:tc><w:p><w:pPr><w:tabs><w:tab w:pos='100'/><w:tab w:pos='200'/>"
+        "</w:tabs></w:pPr><w:r><w:t>120</w:t></w:r></w:p></w:tc>"
+        f"<w:tc>{_p('EUR/MW')}</w:tc>"
+        "</w:tr></w:tbl>"
+    )
+    assert u.read_text(_zip(document), "a.docx")["lines"][0]["text"] == (
+        "Peak\t120\tEUR/MW"
+    )
+
+
+@pytest.mark.parametrize(
+    ("xml", "expected"),
+    [
+        ("<w:r><w:t>10</w:t><w:noBreakHyphen/><w:t>20 MW</w:t></w:r>", "10-20 MW"),
+        ("<w:r><w:t>Peak</w:t><w:ptab/><w:t>120</w:t></w:r>", "Peak\t120"),
+        (
+            "<w:r><w:t>10</w:t></w:r><w:r><w:rPr>"
+            "<w:vertAlign w:val='superscript'/></w:rPr><w:t>6</w:t><w:t>7</w:t>"
+            "</w:r><w:r><w:t> kWh</w:t></w:r>",
+            "10^67 kWh",
+        ),
+        (
+            "<w:r><w:rPr><w:rPrChange><w:rPr><w:vanish/></w:rPr></w:rPrChange>"
+            "</w:rPr><w:t>120 MW</w:t></w:r>",
+            "120 MW",
+        ),
+    ],
+    ids=["hyphen", "position-tab", "superscript", "former-hidden"],
+)
+def test_word_visible_run_content(xml, expected):
+    page = u.read_text(_zip(_body(f"<w:p>{xml}</w:p>")), "a.docx")
+    assert page["lines"][0]["text"] == expected
+    assert "Hidden text was omitted." not in page["notes"]
+
+
+@pytest.mark.parametrize(
+    ("xml", "marker", "note"),
+    [
+        (
+            "<w:r><w:sym w:font='Symbol' w:char='F0A3'/></w:r>",
+            "[symbol]",
+            "Symbols were omitted.",
+        ),
+        (
+            "<m:oMath xmlns:m='http://schemas.openxmlformats.org/officeDocument/2006/math'>"
+            "<m:r><m:t>12.5</m:t></m:r></m:oMath>",
+            "[equation]",
+            "Equations were omitted.",
+        ),
+        (
+            "<w:r><w:rPr><w:strike/></w:rPr><w:t>80 MW</w:t></w:r>",
+            "[struck text]",
+            "Struck-through text was omitted.",
+        ),
+        (
+            "<w:r><w:rPr><w:dstrike/></w:rPr><w:t>80 MW</w:t></w:r>",
+            "[struck text]",
+            "Struck-through text was omitted.",
+        ),
+    ],
+    ids=["symbol", "equation", "strike", "double-strike"],
+)
+def test_word_omission_has_a_marker(xml, marker, note):
+    document = _body(
+        f"<w:p><w:r><w:t>Peak </w:t></w:r>{xml}<w:r><w:t> 95 MW</w:t></w:r></w:p>"
+    )
+    page = u.read_text(_zip(document), "a.docx")
+    assert page["lines"][0]["text"] == f"Peak {marker} 95 MW"
+    assert note in page["notes"]
+
+
+def test_word_custom_xml_wraps_paragraph_and_table():
+    document = _body(
+        "<w:customXml><w:customXmlPr/>"
+        + _p("Start")
+        + f"<w:tbl><w:tr><w:tc>{_p('Peak')}</w:tc></w:tr></w:tbl>"
+        "</w:customXml>" + _p("End")
+    )
+    assert [
+        line["text"] for line in u.read_text(_zip(document), "a.docx")["lines"]
+    ] == ["Start", "Peak", "End"]
+
+
+def test_word_grid_spans_and_missing_leading_cells_keep_columns():
+    document = _body(
+        "<w:tbl><w:tr>"
+        + "".join(f"<w:tc>{_p(value)}</w:tc>" for value in ("Item", "Summer", "Winter"))
+        + "</w:tr><w:tr><w:tc><w:tcPr><w:gridSpan w:val='2'/></w:tcPr>"
+        + _p("x")
+        + f"</w:tc><w:tc>{_p('120')}</w:tc></w:tr>"
+        + "<w:tr><w:trPr><w:gridBefore w:val='2'/></w:trPr>"
+        + f"<w:tc>{_p('240')}</w:tc></w:tr></w:tbl>"
+    )
+    page = u.read_text(_zip(document), "a.docx")
+    assert [line["text"] for line in page["lines"]] == [
+        "Item\tSummer\tWinter",
+        "x\t\t120",
+        "\t\t240",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("part", "reference", "notice"),
+    [
+        ("endnotes", "endnoteReference", "Endnotes"),
+        ("header1", "headerReference", "Headers"),
+        ("footer1", "footerReference", "Footers"),
+        ("comments", "commentReference", "Comments"),
+    ],
+)
+def test_word_notes_for_omitted_parts(part, reference, notice):
+    with_part = _zip(_body(_p("Body")), word_parts=(part,))
+    with_reference = _zip(_body(_p("Body") + f"<w:{reference}/>"))
+    for document in (with_part, with_reference):
+        assert f"{notice} are not read." in u.read_text(document, "a.docx")["notes"]
+
+
+def test_search_preview_contains_first_match_with_original_case_and_spacing():
+    first = "First NEEDLE\t\tStraße"
+    line = "ß" * 800 + " " * 800 + first + "b" * 700 + "second needle strasse"
+    result = u.find(line.encode(), "a.txt", "needle strasse")
+    hit = result["hits"][0]
+    assert first in hit["text"]
+    assert "second needle" not in hit["text"]
+    assert hit["n"] == 1 and hit["where"] == "line 1"
+    assert len(hit["text"]) == 600 and hit["omitted_chars"] == len(line) - 600
+
+
+def test_search_preview_contains_match_across_more_than_600_spaced_characters():
+    line = "a" * 700 + " Peak" + " " * 800 + "120 MW"
+    hit = u.find(line.encode(), "a.txt", "peak 120")["hits"][0]
+    assert "Peak 120" in hit["text"]
+    assert hit["omitted_chars"] == len(line) - len(hit["text"])
+
+
+def test_repetitive_word_table_under_unpacked_floor_is_read():
+    row = f"<w:tr><w:tc>{_p('120.00')}</w:tc></w:tr>"
+    blob = _zip(_body("<w:tbl>" + row * 3_000 + "</w:tbl>"), compression=ZIP_DEFLATED)
+    with ZipFile(BytesIO(blob)) as archive:
+        member = archive.getinfo("word/document.xml")
+        assert member.file_size > 100 * member.compress_size
+    page = u.read_text(blob, "a.docx", start_line=3_000)
+    assert page["total_lines"] == 3_000
+    assert page["lines"] == [
+        {"n": 3_000, "text": "120.00", "where": "table 1, row 3000"}
+    ]
+
+
+@pytest.mark.parametrize("suffix", ["txt", "docx"])
+def test_invisible_formatting_is_replaced(suffix):
+    text = "10\u200b\u202e\U000e006120 MW"
+    blob = text.encode() if suffix == "txt" else _zip(_body(_p(text)))
+    page = u.read_text(blob, f"a.{suffix}")
+    assert page["lines"][0]["text"] == "10���20 MW"
+    assert any(
+        "3 control or invisible formatting characters replaced" in n
+        for n in page["notes"]
+    )
+    if suffix == "docx":
+        assert any("colour or size" in note for note in page["notes"])
+
+
+@pytest.mark.parametrize("kind", ["namespace", "element-names", "attribute-names"])
+def test_word_xml_names_are_bounded_before_parsing(kind):
+    namespace = "n" * 257 if kind == "namespace" else "urn:sample"
+    count = 1_000 if kind == "namespace" else 35_000
+    xml = (
+        "".join(f"<x:item x:a{i}='v'/>" for i in range(count))
+        if kind == "attribute-names"
+        else "".join(f"<x:e{i}/>" for i in range(count))
+    )
+    document = _body(f"<w:p fake=\"xmlns:x='short'\" xmlns:x='{namespace}'>{xml}</w:p>")
+    blob = _zip(document, compression=ZIP_DEFLATED)
+    tracking = tracemalloc.is_tracing()
+    if not tracking:
+        tracemalloc.start()
+    try:
+        with pytest.raises(u.UploadTextError, match="limits") as error:
+            u.read_text(blob, "a.docx")
+        assert error.value.kind == "too_large"
+        assert tracemalloc.get_traced_memory()[1] < 32_000_000
+    finally:
+        if not tracking:
+            tracemalloc.stop()
