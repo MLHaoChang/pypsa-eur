@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
@@ -146,3 +148,9 @@ def test_a_second_assessment_of_a_project_is_refused_while_one_runs(
     monkeypatch.setattr(dc_backup, "_assess_project", inner)
     assert dc_backup.assess_project(tmp_path, None) == "first"
     assert dc_backup.assess_project(tmp_path, None) == "first"  # released
+
+
+def test_the_time_limit_leaves_the_page_room_for_the_running_window():
+    api = Path(__file__).parents[2] / "frontend/src/api/campusElectrical.ts"
+    waits = re.search(r"DC_BACKUP_ASSESS_TIMEOUT_MS = ([\d_]+)", api.read_text())
+    assert dc_backup.ASSESS_TIME_LIMIT_S <= int(waits[1]) / 1000 - 120

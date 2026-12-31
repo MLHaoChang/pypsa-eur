@@ -114,7 +114,9 @@ class DcBackupBusy(Exception):
 
 
 #: One request's solves grow with the investment periods: past this, no further period's window is started.
-ASSESS_TIME_LIMIT_S = 300.0
+#: Well under the page's own wait (DC_BACKUP_ASSESS_TIMEOUT_MS, 300 s), so the running window can end and the
+#: periods left out can still be named.
+ASSESS_TIME_LIMIT_S = 180.0
 
 #: Projects whose assessment is running (one at a time for each).
 _ASSESSING: set[str] = set()
