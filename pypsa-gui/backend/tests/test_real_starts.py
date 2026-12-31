@@ -89,6 +89,19 @@ def test_the_prices_and_the_cost_of_the_hand_case():
     assert n.generators_t.status["unit"].tolist() == [1, 1, 0]
 
 
+def test_on_and_off_are_fixed_at_whole_numbers_whatever_the_solver_left():
+    """SP20 on 0823886e: a solver's 0.9999999 is "on", and the LP runs the unit as on."""
+    n = by_hand()
+    assert n.optimize(**HIGHS) == ("ok", "optimal")
+    name = "Generator-status"
+    v = n.model.variables[name]
+    v.solution = v.solution * 0.9999999
+    assert n.model.variables[name].solution.max().item() < 1.0
+    r = price(n)
+    assert r.ok and r.cost == pytest.approx(330)
+    assert n.generators_t.status["unit"].tolist() == [1.0, 1.0, 0.0]  # exactly
+
+
 def test_sizes_stay_free_so_a_new_asset_earns_its_cost():
     relaxed = sized()
     relaxed.optimize(linearized_unit_commitment=True, **HIGHS)

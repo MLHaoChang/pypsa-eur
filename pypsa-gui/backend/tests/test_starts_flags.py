@@ -27,8 +27,9 @@ def _solved(cost, gap=1e-4, mode="binary", on=1.0, **net):
 
 
 def test_the_two_gaps_add_up_in_eur():
-    flags = F.flags(_solved(100e6, 1e-4), _Site(_solved(200e6, 5e-5)))
-    assert flags == ["plan_precision_eur:20000"]
+    """The plan's 10,000 and the site's 40,000: each solve with its own gap (SP20 on 0823886e)."""
+    flags = F.flags(_solved(100e6, 1e-4), _Site(_solved(200e6, 2e-4)))
+    assert flags == ["plan_precision_eur:50000"]
 
 
 def test_an_unknown_gap_is_never_a_figure():
