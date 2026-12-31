@@ -247,22 +247,19 @@ def test_an_unknown_peak_stays_unknown():
 
 def test_more_used_or_planned_than_contracted_is_said_beside_the_bill():
     res = rate(_dispatch({"2030-01": 40.0}), _tariff(), step_hours=1.0, timezone=None)
-    assert not any(
-        x.startswith("contracted_demand_exceeded") for x in res.notes.get("grid", [])
-    )
+    assert "contracted_demand_exceeded" not in res.notes.get("grid", [])
     over = rate(
         _dispatch({"2030-01": 110.0, "2030-02": 120.0, "2030-03": 105.0}),
         _tariff(),
         step_hours=1.0,
         timezone=None,
     )
-    assert over.demand_lines.set_index(["tariff_item", "month"])["billed_kw"][
-        ("grid", "2030-02")
-    ] == pytest.approx(120_000.0)
+    billed = over.demand_lines.set_index(["tariff_item", "month"])["billed_kw"]
+    assert billed[("grid", "2030-02")] == pytest.approx(
+        120_000.0
+    )  # as used, never the contract
     for item in ("grid", "generation"):
-        assert [
-            x for x in over.notes[item] if x.startswith("contracted_demand_exceeded")
-        ] == ["contracted_demand_exceeded:100000kW:needs_120000kW"]
+        assert over.notes[item].count("contracted_demand_exceeded") == 1
     planned = rate(
         _dispatch({"2030-01": 40.0}),
         _tariff(),
@@ -270,7 +267,10 @@ def test_more_used_or_planned_than_contracted_is_said_beside_the_bill():
         timezone=None,
         capacity_kw=130_000.0,
     )
-    assert "contracted_demand_exceeded:100000kW:needs_130000kW" in planned.notes["grid"]
+    assert "contracted_demand_exceeded" in planned.notes["grid"]
+    from services.study import report
+
+    assert report.help_for("contracted_demand_exceeded")[1] == "study"
 
 
 def test_a_tariff_without_a_minimum_keeps_its_hash_and_one_with_it_differs():
@@ -290,6 +290,13 @@ def test_a_tariff_without_a_minimum_keeps_its_hash_and_one_with_it_differs():
     assert H.digest(list(plain.items)) != H.digest(list(_tariff().items))
     assert H.digest(list(_tariff(0.85).items)) != H.digest(list(_tariff(0.80).items))
     assert H.FIELDS_AFTER_V1[("TariffItem", "minimum_demand")] is None
+    # A full dump of an item without a minimum has the bytes it had before the field.
+    assert "minimum_demand" not in plain.items[0].model_dump(mode="json")
+    assert "minimum_demand" not in plain.model_dump_json()
+    assert _tariff().items[0].model_dump(mode="json")["minimum_demand"] == {
+        "share": 0.85,
+        "contracted_kw": CONTRACT_KW,
+    }
 
 
 # ── LP ───────────────────────────────────────────────────────────────────────

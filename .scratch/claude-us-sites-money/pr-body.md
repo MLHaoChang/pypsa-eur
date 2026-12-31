@@ -41,13 +41,13 @@ The shares of the minimum bill are inputs; no Virginia value is stored anywhere.
 
 ### Existing projects
 
-- A tariff without `minimum_demand` has the same hash, the same LP rows and the same bill (tested).
+- A tariff without `minimum_demand` has the same hash, the same LP rows and the same bill (tested). It also serialises byte for byte as before, so shipped template files and stored configs don't change.
 - US cases get the same numbers: a production credit on electrolysis gave 0 and still gives 0 (the reason is now the date or "not valued"); solar beside an electrolyser keeps its credit (tested). `H2 electrolysis` and `fuel_cell` were unclassified carriers (no result) and are now classified.
 - The US pack's hash changes (rules were added; pin updated in `tests/fixtures/investment_case/pack_hashes.json`), so a stored US case reads as built with an older pack until it is run again.
 
 ### Minimum bill: what the gatekeeper asked for
 
-One window over all hours only (months may be named), cost on import, per kW and month; other items are refused by name. A demand item has no kVA unit, so there is no power-factor case. An unknown peak stays unknown. More used or more connection planned than contracted is a note beside the bill (`contracted_demand_exceeded:<contracted>kW:needs_<x>kW`). One contracted figure holds for all stages and the LP says so when there are several (`minimum_demand_one_contract_for_all_stages`). The LP row and the record name the floor (`ic_minimum_demand_*`, `minimum_mw`), not a ratchet. The words for these codes on screen come with the UI PR.
+One window over all hours only (months may be named), cost on import, per kW and month; other items are refused by name. A demand item has no kVA unit, so there is no power-factor case. An unknown peak stays unknown. More used or more connection planned than contracted is a note beside the bill (`contracted_demand_exceeded`, with its sentence in the study's table; the figures stand in the bill lines, the code carries none because the vocabulary check takes plain codes only). One contracted figure holds for all stages and the LP says so when there are several (`minimum_demand_one_contract_for_all_stages`). The LP row and the record name the floor (`ic_minimum_demand_*`, `minimum_mw`), not a ratchet. The words for these codes on screen come with the UI PR.
 
 ### Not in this PR
 

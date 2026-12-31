@@ -351,6 +351,15 @@ class TariffItem(BaseModel):
     measured_on: MeasuredOn = "import"
     direction: Direction = "cost"
 
+    @model_serializer(mode="wrap")
+    def _omit_no_minimum(self, handler):
+        # An item without a minimum serialises as before the field, so stored configs,
+        # template sidecars and input fingerprints keep their bytes (task 92).
+        out = handler(self)
+        if isinstance(out, dict) and self.minimum_demand is None:
+            out.pop("minimum_demand", None)
+        return out
+
     @model_validator(mode="before")
     @classmethod
     def _migrate_p1_windowed_tiers(cls, data):

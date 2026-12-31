@@ -729,11 +729,8 @@ def rate(dispatch: pd.DataFrame, tariff: Tariff, *, step_hours, timezone: str | 
                                   and np.isfinite(capacity_kw) else peak)
                         if top > item.minimum_demand.contracted_kw * (1 + 1e-9):
                             note = notes.setdefault(item.id, [])
-                            word = (f"contracted_demand_exceeded:{item.minimum_demand.contracted_kw:g}"
-                                    f"kW:needs_{top:g}kW")
-                            old = [x for x in note if x.startswith("contracted_demand_exceeded:")]
-                            if not old or float(old[0].split("needs_")[1][:-2]) < top:
-                                note[:] = [x for x in note if x not in old] + [word]
+                            if "contracted_demand_exceeded" not in note:
+                                note.append("contracted_demand_exceeded")
                     if item.tiers:
                         # Demand tiers (P2 WP2.1a-i): the billed kW priced
                         # through the tiers (thresholds in kW, rates per kW).
