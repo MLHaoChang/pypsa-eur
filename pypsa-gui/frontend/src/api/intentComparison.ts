@@ -22,6 +22,8 @@ export interface IntentRow {
   outcome: Outcome
   verdict: string
   cost_eur: number | null
+  /** Captured when the scenario was prepared. Older comparisons have no basis. */
+  cost_basis?: 'annual' | 'staged'
   /** Why the cost is not that of the sizes shown; null when it is. */
   cost_note?: string | null
   assets: Record<string, { value: number; unit: 'MW' | 'MWh' | 'Mvar' }>
