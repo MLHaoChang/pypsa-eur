@@ -100,17 +100,22 @@ def _figure(value):
     }
 
 
-def _envelope(rows, offset, total, *, scope, cap=None):
+def _envelope(rows, offset, total, *, scope, cap=None, details=None):
     from services.chat_tools import _paginate
 
     page_total = min(total, cap) if cap is not None else total
     if cap is not None:
         rows = rows[: max(0, cap - offset)]
-    page = _paginate(rows, 0, len(rows) or 1)
-    items = page["items"]
+    # Count entry metadata in the same JSON budget as its figure rows.
+    if details is None:
+        items = _paginate(rows, 0, len(rows) or 1)["items"]
+    else:
+        items = _paginate([details, *rows], 0, len(rows) + 1)["items"][1:]
+        if not items:
+            items = rows[:1]
     returned = len(items)
     result = {
-        "items": items,
+        "items" if details is None else "figures": items,
         "total": total,
         "returned": returned,
         "left_out": max(0, total - offset - returned),
@@ -118,6 +123,8 @@ def _envelope(rows, offset, total, *, scope, cap=None):
     }
     if offset + returned < page_total and returned:
         result["next_offset"] = offset + returned
+    if details is not None:
+        result.update(details)
     return result
 
 
@@ -259,11 +266,13 @@ def read_library_shelves(
     ]
     if offset > len(figures):
         _invalid("offset is past the end")
-    result = _envelope(figures[offset:], offset, len(figures), scope="own")
-    result["id"] = _entry_ref(wanted)
-    result["name"] = _clean_text(found.get("name"))
-    result["figures"] = result.pop("items")
-    return result
+    return _envelope(
+        figures[offset:],
+        offset,
+        len(figures),
+        scope="own",
+        details={"id": _entry_ref(wanted), "name": _clean_text(found.get("name"))},
+    )
 
 
 DISPATCHERS = {"read_library_shelves": read_library_shelves}

@@ -173,6 +173,28 @@ def test_unicode_names_are_bounded_and_page_can_advance(monkeypatch):
     assert first["items"][0]["source_truncated"] is True
 
 
+def test_detail_budget_includes_the_entry_reference_and_name(monkeypatch):
+    from services import chat_tools
+
+    entry_id = "item:tariff:" + "📚" * 127 + "<"
+    entry = {
+        "id": entry_id,
+        "name": "🌍" * 100,
+        "mark": "yours",
+        "figures": [
+            {"label": f"Price {index}", "value": index, "unit": "EUR/MWh"}
+            for index in range(40)
+        ],
+    }
+    monkeypatch.setattr(
+        chat_tools, "_route", lambda *args, **kwargs: {"entries": [entry], "total": 1}
+    )
+    figures = _walk_native(
+        dispatch.read_library_shelves, "figures", action="list", entry=entry_id
+    )
+    assert [figure["value"] for figure in figures] == list(range(40))
+
+
 def test_entry_missing_and_zero_values_are_distinguished(monkeypatch):
     import services.chat_tools as chat_tools
 
