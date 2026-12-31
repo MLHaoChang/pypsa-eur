@@ -330,3 +330,41 @@ def test_the_run_check_names_weights_that_cover_other_hours(reset_network):
     plain = _axis("h", 48)
     codes = [i.code for i in validation_service.validate_for_run(plain, SolverConfig())]
     assert "time_step_weights_miscounted" not in codes
+
+
+def test_a_stored_study_from_before_the_rule_reads_out_of_date_and_still_opens(
+    client, install_network, monkeypatch
+):
+    from models.energy_hub import ReferenceDesignReport
+    from services.adequacy import eh_report
+    from services.pypsa_service import PyPSAService
+    from services.solver import solve_rules
+    from tests.test_energy_hub_study import _ens_bind_network
+
+    n = install_network(_ens_bind_network())
+    n.set_snapshots(pd.date_range("2025-01-01", periods=4, freq="3h"))
+    n.snapshot_weightings.loc[:, :] = 3.0
+    hours = pd.date_range("2025-01-01", periods=12, freq="h")
+    uts._user_ts[("loads", "p_set", n.loads.index[0])] = pd.Series(50.0, index=hours)
+    uts._reapply_user_ts_to_network(n)
+    assert uts.averages_a_series(n)
+    ctx = PyPSAService.get_active_context()
+
+    # A report as stored before the app had the rule.
+    with monkeypatch.context() as before:
+        before.delitem(solve_rules.RULES, "calendar_step_weights")
+        stored = ReferenceDesignReport(
+            archetype="strong_grid",
+            pack_hash="a",
+            assumptions_hash="b",
+            input_stamp=eh_report.input_stamp(ctx),
+        )
+        eh_report.store_eh_report(ctx.solver_state, stored)
+
+    answer = client.get("/api/results/eh_reference_design")
+    assert answer.status_code == 200
+    assert answer.json()["input_stamp"] == stored.input_stamp
+    assert answer.json()["inputs_freshness"] == {
+        "state": "stale",
+        "reason": "solve_rules",
+    }
