@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 10:59 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
+Written by `tools/register.py` on 31 December 2026, 11:04 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
 
-**112 tasks**, and 99 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 100 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -67,6 +67,8 @@ Written by `tools/register.py` on 31 December 2026, 10:59 UTC; don't edit by han
 | CX-067-r1 | 10 the whole shape | `codex/cx-067-shape-need-goal` | `pypsa-gui/backend/services/shapes/need.py`, `pypsa-gui/backend/services/shapes/source.py`, `pypsa-gui/backend/harness/catalogue_tools/shapes.py`, `pypsa-gui/backend/tests/test_shape_need.py`, `doc/release-notes.d/codex-cx-067-shape-need-goal.md` | OFFERED |
 | CX-068-r1 | 12 the whole shape | `codex/cx-068-shape-result-record` | `pypsa-gui/backend/services/shapes/result.py`, `pypsa-gui/backend/harness/catalogue_tools/shapes.py`, `pypsa-gui/backend/tests/test_shape_result.py`, `doc/release-notes.d/codex-cx-068-shape-result-record.md` | OFFERED |
 | CX-069-r1 | 8 the whole shape | `codex/cx-069-shape-time-step` | `pypsa-gui/backend/services/shapes/time_step.py`, `pypsa-gui/backend/harness/catalogue_tools/shapes.py`, `pypsa-gui/backend/tests/test_shape_time_step.py`, `doc/release-notes.d/codex-cx-069-shape-time-step.md` | OFFERED |
+| CX-070-r1 | 86 part 1: the gap in cooling, as a pure rule with sourced times | `codex/cx-070-cooling-gap` | `gridspine/static/cooling_gap.py`, `tests/gridspine/test_cooling_gap.py`, `doc/release-notes.d/codex-cx-070-cooling-gap.md` | RESERVED_CODEX |
+| CX-071-r1 | 82 part 1: how long the fuel lasts, and in which month it is shortest | `codex/cx-071-fuel-days` | `pypsa-gui/backend/services/fuel_days.py`, `pypsa-gui/backend/tests/test_fuel_days.py`, `doc/release-notes.d/codex-cx-071-fuel-days.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -77,7 +79,7 @@ Written by `tools/register.py` on 31 December 2026, 10:59 UTC; don't edit by han
 | Status | Tasks | Meaning |
 |---|---|---|
 | UNASSIGNED_READY | 0 | nobody has it, can start |
-| RESERVED_CODEX | 27 | given to Codex, not acknowledged yet |
+| RESERVED_CODEX | 29 | given to Codex, not acknowledged yet |
 | ASSIGNED_WAITING | 6 | given to someone, not started |
 | IN_DEVELOPMENT | 10 | being built |
 | UNPUBLISHED_WORK | 0 | being built, code not on GitHub yet |
@@ -88,10 +90,10 @@ Written by `tools/register.py` on 31 December 2026, 10:59 UTC; don't edit by han
 | AWAITING_CI | 1 | tests are running |
 | AWAITING_MERGE | 1 | approved and planned for the next batch |
 | MERGED | 1 | live on master |
-| BLOCKED | 56 | waits for other work, nobody has started |
+| BLOCKED | 54 | waits for other work, nobody has started |
 | OWNER_DECISION | 0 | waits for the owner |
 
-## RESERVED_CODEX (27)
+## RESERVED_CODEX (29)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -112,6 +114,8 @@ Written by `tools/register.py` on 31 December 2026, 10:59 UTC; don't edit by han
 | [59](../../.scratch/integrated-tool-2026-12-31/issues/59-files-for-the-grid-operator.md) | Files for the grid operator | codex CX-026-r1 | - | - | 56 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-026-r1 (does the exported grid file hold the design it says it holds?) reserved for CODEX-C | - |
 | [70](../../.scratch/integrated-tool-2026-12-31/issues/70-new-template-industrial-plant.md) | New template: Industrial plant | codex CX-028-r1 | - | - | 27, 33, 34, 36 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-028-r1 (steam in tonnes per hour, energy and let-down between two pressures) reserved for CODEX-A | - |
 | [78](../../.scratch/integrated-tool-2026-12-31/issues/78-library-pages-in-the-new-design.md) | Library pages in the new design | codex CX-052-r1 | - | - | 14, 76 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-063-r1 (Library pages 2: the page of one entry, and "Use in this project") reserved for CODEX-C | - |
+| [82](../../.scratch/integrated-tool-2026-12-31/issues/82-fuel-on-site-and-the-next-delivery-count.md) | Fuel on site and the next delivery count | codex CX-071-r1 | `zD1vRTvW` | `claude/fuel-tank-runs-empty-join`, `claude/fuel-tank-in-simulation` | #3324, #3352, #3594 | everything; #3324 (approved) and #3594 (no review yet) must be live first | RESERVED: CX-071-r1 (Fuel on site: days without a delivery, shortest month, one long outage by hand) reserved for CODEX-A | free to take when #3324 and #3594 are live |
+| [86](../../.scratch/integrated-tool-2026-12-31/issues/86-cooling-that-stops-in-a-transfer.md) | Cooling that stops in a transfer | codex CX-070-r1 | - | - | 02 | plan first (free to write), code after fault 5 of 02 and #3594 | RESERVED: CX-070-r1 (Cooling that stops in a transfer: the gap, by hand and with sources) reserved for CODEX-A | the plan can be written at once |
 | [88](../../.scratch/integrated-tool-2026-12-31/issues/88-groups-of-loads-with-an-order.md) | Groups of loads, each with its own rule, switched off in order | codex CX-023-r1 | - | - | 10, 25, 29 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-023-r1 (groups of loads, switched off in an order, with a limit for each break) reserved for CODEX-A | - |
 | [90](../../.scratch/integrated-tool-2026-12-31/issues/90-electrolyser-and-synthesis-as-real-machines.md) | Electrolyser and synthesis as real machines | codex CX-024-r1 | - | - | 25, 76 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-024-r1 (an electrolyser with smallest load, standby, part load and stack change) reserved for CODEX-A | - |
 | [91](../../.scratch/integrated-tool-2026-12-31/issues/91-wind-and-solar-with-battery-as-a-lender-reads-it.md) | Wind and solar with battery, as a lender reads it | codex CX-020-r1 | - | - | 25 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-020-r1 (a poor year's yield (P90) and the debt it carries) reserved for CODEX-A | - |
@@ -192,7 +196,7 @@ Written by `tools/register.py` on 31 December 2026, 10:59 UTC; don't edit by han
 |---|---|---|---|---|---|---|---|---|
 | [01](../../.scratch/integrated-tool-2026-12-31/issues/01-plan-specs-function-list-and-owner-decisions-on-master.md) | Plan, specs, function list and owner decisions on master | claude | `EycvVWxS` | [#3597](https://github.com/MLHaoChang/pypsa-eur/pull/3597) | - | - | WAIT: finished | nothing to do |
 
-## BLOCKED (56)
+## BLOCKED (54)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -242,8 +246,6 @@ Written by `tools/register.py` on 31 December 2026, 10:59 UTC; don't edit by han
 | [75](../../.scratch/integrated-tool-2026-12-31/issues/75-comparison-with-outside-tools-and-published-cases.md) | Comparison with outside tools and published cases | none | - | - | 72 | everything | WAIT: waits for 72 | free to take when they are live |
 | [79](../../.scratch/integrated-tool-2026-12-31/issues/79-the-assistant-in-the-library.md) | The assistant in the library | none | - | - | 24, 78 | everything | WAIT: waits for 24, 78 | free to take when they are live |
 | [81](../../.scratch/integrated-tool-2026-12-31/issues/81-search-grid-checks-strategy-and-one-result-for-every-site.md) | Search: grid checks, strategy and one result for every site | none | - | - | 30, 80 | everything | WAIT: waits for 30, 80 | free to take when they are live |
-| [82](../../.scratch/integrated-tool-2026-12-31/issues/82-fuel-on-site-and-the-next-delivery-count.md) | Fuel on site and the next delivery count | claude | `zD1vRTvW` | `claude/fuel-tank-runs-empty-join`, `claude/fuel-tank-in-simulation` | #3324, #3352, #3594 | everything; #3324 (approved) and #3594 (no review yet) must be live first | WAIT: "Ready" was wrong: two of its three bases are still open | free to take when #3324 and #3594 are live |
-| [86](../../.scratch/integrated-tool-2026-12-31/issues/86-cooling-that-stops-in-a-transfer.md) | Cooling that stops in a transfer | none | - | - | 02 | plan first (free to write), code after fault 5 of 02 and #3594 | WAIT: same file as 02 and #3594 | the plan can be written at once |
 | [95](../../.scratch/integrated-tool-2026-12-31/issues/95-stage-by-stage-every-yearly-limit-and-goal-works.md) | Stage by stage: every yearly limit and goal works | none | - | - | 93, 03, 25 | everything | WAIT: waits for 93, 03, 25 | free to take when they are live |
 | [96](../../.scratch/integrated-tool-2026-12-31/issues/96-with-a-look-ahead-limits-n-1-and-running-without-the-grid.md) | With a look ahead: limits, N-1 and running without the grid | none | - | - | 95 | everything | WAIT: waits for 95 | free to take when they are live |
 | [97](../../.scratch/integrated-tool-2026-12-31/issues/97-the-reliability-loop-and-the-sizing-loop-follow-the-way.md) | The reliability loop and the sizing loop follow the way | none | - | - | 95, 29 | everything | WAIT: waits for 95, 29 | free to take when they are live |

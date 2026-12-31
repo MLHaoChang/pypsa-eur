@@ -347,7 +347,7 @@
    "last_update": "2026-12-31T08:20Z"
   },
   "82": {
-   "status": "BLOCKED",
+   "status": "RESERVED_CODEX",
    "assigned": "wave2a",
    "branches": [
     "claude/fuel-tank-runs-empty",
@@ -356,11 +356,11 @@
    ],
    "done": "its first base #3352 is live",
    "remaining": "everything; #3324 (approved) and #3594 (no review yet) must be live first",
-   "codex": "WAIT",
-   "why": "\"Ready\" was wrong: two of its three bases are still open",
+   "codex": "RESERVED",
+   "why": "CX-071-r1 (Fuel on site: days without a delivery, shortest month, one long outage by hand) reserved for CODEX-A",
    "if_handed_on": "free to take when #3324 and #3594 are live",
-   "platform": "claude",
-   "last_update": "2026-12-31T08:20Z"
+   "platform": "codex",
+   "last_update": "2026-12-31T11:04Z"
   },
   "83": {
    "status": "IN_REVIEW",
@@ -402,13 +402,13 @@
    "last_update": "2026-12-31T08:20Z"
   },
   "86": {
-   "status": "BLOCKED",
+   "status": "RESERVED_CODEX",
    "remaining": "plan first (free to write), code after fault 5 of 02 and #3594",
-   "codex": "WAIT",
-   "why": "same file as 02 and #3594",
+   "codex": "RESERVED",
+   "why": "CX-070-r1 (Cooling that stops in a transfer: the gap, by hand and with sources) reserved for CODEX-A",
    "if_handed_on": "the plan can be written at once",
-   "platform": "none",
-   "last_update": "2026-12-31T08:20Z"
+   "platform": "codex",
+   "last_update": "2026-12-31T11:04Z"
   },
   "87": {
    "status": "IN_REVIEW",
@@ -3301,6 +3301,66 @@
    "validation": "written first; the points above; route and chat tool once each; no full solve. Mutants: \"mean weighted by the yearly count\", \"step across a period\", \"peak taken from the averages\", \"a moment averaged\", \"study without proof listed as reading the original\". Commands: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_shape_time_step.py tests/test_shapes.py tests/test_fine_step_weights.py tests/test_calendar_step_weights.py -q` (`VALIDATION.md`).",
    "reviewers": "GK A2, GK app, SP18, and Security (it reads saved projects). The coordinator calls them.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-070-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 86,
+   "part": "part 1: the gap in cooling, as a pure rule with sourced times",
+   "title": "Cooling that stops in a transfer: the gap, by hand and with sources",
+   "branch": "codex/cx-070-cooling-gap",
+   "files": [
+    "gridspine/static/cooling_gap.py",
+    "tests/gridspine/test_cooling_gap.py",
+    "doc/release-notes.d/codex-cx-070-cooling-gap.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T11:04Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/issues/86-*.md` and `.scratch/handover/work/kvn3ud7Yq.md`. This offer is the first part only and wins where they differ",
+   "acceptance": [
+    "the hand cases; longer restart or later supply never makes a gap shorter; the order of the parts changes nothing; no default time hidden in the code; no existing file changes."
+   ],
+   "not_allowed": "everything else: every engine, every template, `solve_rules.py`, `models/schemas.py`, stored fields, library values, routes, pages and existing tests are read only. ",
+   "validation": "the above, plus a property test on random times. Mutants (`scripts/coord/mutants.py`): \"gap without the restart\", \"UPS that ends early counts as enough\", \"missing hall time counts as met\", \"shortest gap rules\", \"overlapping ranges count as met\". Command: `$PY -m pytest tests/gridspine/test_cooling_gap.py -q` from the root (`handover/VALIDATION.md`).",
+   "reviewers": "GK GridSpine, GK A2, SP18. The coordinator calls them."
+  },
+  {
+   "id": "CX-071-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 82,
+   "part": "part 1: how long the fuel lasts, and in which month it is shortest",
+   "title": "Fuel on site: days without a delivery, shortest month, one long outage by hand",
+   "branch": "codex/cx-071-fuel-days",
+   "files": [
+    "pypsa-gui/backend/services/fuel_days.py",
+    "pypsa-gui/backend/tests/test_fuel_days.py",
+    "doc/release-notes.d/codex-cx-071-fuel-days.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T11:04Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/issues/82-*.md` and `.scratch/handover/work/kvn3ud7Yq.md`. This offer is the first part only and wins where they differ",
+   "acceptance": [
+    "The hand cases; `lasts` equals a plain loop over every start on random series; for one tank, one genset and an outage of fixed length the shortest time equals `lasts_h` within 1e-6 h, or the difference is explained in the PR.",
+    "A larger tank never lasts shorter; at a constant burn a later delivery never gives fewer hours without fuel in an outage from a full tank (with a varying burn it can); hours served plus hours without equal the hours in which fuel was needed.",
+    "8,760 steps in under 1 s without a loop over all starts. No existing file changes and no figure in the app moves."
+   ],
+   "not_allowed": "everything else: every engine, every template, `solve_rules.py`, `models/schemas.py`, stored fields, library values, routes, pages and existing tests are read only. `adequacy/fuel_tank.py`, `site_fuel.py` and `island_fuel.py` too. ",
+   "validation": "written first; the above, also with steps of 3 h. Mutants (`scripts/coord/mutants.py`): \"delivery ordered when the tank is empty\", \"delivery never arrives\", \"electricity taken for fuel\", \"outage stops at the end of the year\", \"assumed time shown as entered\". Command: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_fuel_days.py -q` (`handover/VALIDATION.md`).",
+   "reviewers": "GK A2, GK GridSpine, SP18, UX for the words. The coordinator calls them."
   }
  ]
 }
