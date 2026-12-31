@@ -35,6 +35,8 @@ import json
 import logging
 import math
 import pathlib
+import threading
+import time
 from typing import Any
 from collections.abc import Iterable
 
@@ -109,6 +111,14 @@ class DcBackupError(ValueError):
 class DcBackupBusy(Exception):
     """The project's template marker stayed locked past its bound (another
     marker write or an undo holds it): nothing was stored; retry."""
+
+
+#: One request's solves grow with the investment periods: past this, no further period's window is started.
+ASSESS_TIME_LIMIT_S = 300.0
+
+#: Projects whose assessment is running (one at a time for each).
+_ASSESSING: set[str] = set()
+_ASSESSING_LOCK = threading.Lock()
 
 
 def _finite(name: str, *values) -> None:
@@ -1388,6 +1398,7 @@ def _proof_in_every_period(
     *,
     candidate_mw=None,
     candidate_unit_mw=None,
+    deadline: float = math.inf,
     **kw,
 ) -> dict[str, Any]:
     """``_proof`` on ``headline`` (the leg's window over all periods) and each
@@ -1396,7 +1407,9 @@ def _proof_in_every_period(
     its ``window`` and ``period``, and the rest under ``other_windows``, where
     ``no_critical_load`` marks a period with nothing to carry. A
     period too short for the outage is tried in no window: it is named in
-    ``not_tried_note``, and the leg is not ``pass``."""
+    ``not_tried_note``, and the leg is not ``pass``. So is a period whose window
+    had not started when ``deadline`` (``time.monotonic``) passed; ``headline``
+    is always tried. A window with no critical load is not solved."""
     periods = _periods(n)
     fleet = _with_fleet(n, candidate_mw)
     in_service = {}
@@ -1414,8 +1427,15 @@ def _proof_in_every_period(
         in_service,
     )
     windows = [headline, *(w for w in windows if w["start"] != headline["start"])]
-    proofs = []
-    for window in windows:
+    proofs, late = [], []
+    for i, window in enumerate(windows):
+        if i and window["energy_mwh"] <= 0.0:
+            proof = {"verdict": "pass", "window_unserved_mwh": 0.0, "window_first": window.get("first")}
+            proofs.append({**proof, "window": window, "period": _period_of(n, window["start"])})
+            continue
+        if i and time.monotonic() >= deadline:
+            late.append(str(_period_of(n, window["start"])))
+            continue
         _stamp(n, window)
         proof = _proof(
             n,
@@ -1442,12 +1462,21 @@ def _proof_in_every_period(
         if hours[periods == p].sum() < backup.autonomy_h - 1e-9
     ]
     result = dict(worst)
+    notes = []
     if short:
-        note = (
+        notes.append(
             f"Not tried: period{'s' if len(short) > 1 else ''} {', '.join(short)}, "
             f"because {'they have' if len(short) > 1 else 'it has'} fewer modelled "
             "hours than the outage."
         )
+    if late:
+        late = list(dict.fromkeys(late))
+        notes.append(
+            f"Not tried: {'windows of periods' if len(late) > 1 else 'a window of period'} "
+            f"{', '.join(late)}, because the assessment reached its time limit."
+        )
+    if notes:
+        note = " ".join(notes)
         result["not_tried_note"] = note
         if result["verdict"] == "pass":
             result["verdict"], result["reason"] = "not_shown", note
@@ -1692,6 +1721,7 @@ def assess(
         "lock": lock or threading.Lock(),
         "stop_event": stop_event or threading.Event(),
         "log_queue": log_queue or queue.SimpleQueue(),
+        "deadline": time.monotonic() + ASSESS_TIME_LIMIT_S,
     }
     gens = genset_units(n, island)
     unit = (
@@ -2120,6 +2150,22 @@ NOT_GENSET_FORM = (
 
 
 def assess_project(project_dir, tpl, mode: str | None = None) -> dict[str, Any]:
+    """``_assess_project``, one at a time for each project: ``DcBackupBusy`` while one runs."""
+    key = str(pathlib.Path(project_dir).resolve())
+    with _ASSESSING_LOCK:
+        if key in _ASSESSING:
+            raise DcBackupBusy(
+                "backup: an assessment of this project is already running; wait for it to finish"
+            )
+        _ASSESSING.add(key)
+    try:
+        return _assess_project(project_dir, tpl, mode)
+    finally:
+        with _ASSESSING_LOCK:
+            _ASSESSING.discard(key)
+
+
+def _assess_project(project_dir, tpl, mode: str | None = None) -> dict[str, Any]:
     """``assess`` on a private copy of the project's saved network and island
     sidecar, in ``mode`` (None: the stored setting). The solver config is
     read through ``routers.projects._solver_config_from_dict``; the solves

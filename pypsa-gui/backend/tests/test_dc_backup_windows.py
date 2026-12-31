@@ -83,8 +83,14 @@ def test_a_period_too_short_for_the_outage_is_named_and_blocks_a_pass():
 
 
 @pytest.mark.live_solve
-def test_a_period_without_critical_load_is_named_not_passed():
+def test_a_period_without_critical_load_is_named_not_passed(monkeypatch):
     from project_templates import eh_templates as t
+    from services.adequacy import dtc
+
+    solves, real = [], dtc.run_dtc_stress
+    monkeypatch.setattr(
+        dtc, "run_dtc_stress", lambda *a, **k: solves.append(1) or real(*a, **k)
+    )
 
     n, island = _two_periods()
     for load in dc_backup.critical_loads(island):
@@ -106,3 +112,37 @@ def test_a_period_without_critical_load_is_named_not_passed():
     assert [(o["period"], o["no_critical_load"]) for o in proof["other_windows"]] == [
         (2030, True)
     ]
+    assert len(solves) == 1  # 2030 has no critical load: nothing to solve
+
+
+@pytest.mark.live_solve
+def test_a_period_left_by_the_time_limit_is_named_and_blocks_a_pass(monkeypatch):
+    from project_templates import eh_templates as t
+
+    monkeypatch.setattr(dc_backup, "ASSESS_TIME_LIMIT_S", 0.0)
+    n, island = _two_periods()
+    out = dc_backup.assess(
+        n,
+        island,
+        _dc("genset"),
+        years=10,
+        prices=dc_backup.pack_prices(t.TEMPLATE_PACK_VERSION),
+        **_run(),
+    )
+    proof = out["proofs"]["genset"]
+    note = "Not tried: a window of period 2030, because the assessment reached its time limit."
+    assert proof["not_tried_note"] == note
+    assert (proof["verdict"], out["verdict"]) == ("not_shown", "not_shown")
+
+
+def test_a_second_assessment_of_a_project_is_refused_while_one_runs(
+    monkeypatch, tmp_path
+):
+    def inner(project_dir, tpl, mode):
+        with pytest.raises(dc_backup.DcBackupBusy, match="already running"):
+            dc_backup.assess_project(project_dir, tpl, mode)
+        return "first"
+
+    monkeypatch.setattr(dc_backup, "_assess_project", inner)
+    assert dc_backup.assess_project(tmp_path, None) == "first"
+    assert dc_backup.assess_project(tmp_path, None) == "first"  # released
