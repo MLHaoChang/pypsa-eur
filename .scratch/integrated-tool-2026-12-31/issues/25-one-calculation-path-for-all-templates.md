@@ -38,3 +38,13 @@ TEMPLATE-MERGE-1 to -3
 - H03: Create project from a template
 - H04: Ask "do I need a battery" decision study
 - H52: Follow and control a multi-stage study run
+
+## From the review of all templates (31 December 2026)
+
+- [ ] Microgrid (MICROGRID-START-1): one card, first question "Is there a grid supply in normal running?". Campus and island are two starting data sets of one generator, each with its own word list. With "yes" the tie is closed, and tariff, outages and export count. With "no" mainland price, its CO2 and the cable's ramp aren't in the network at all.
+- [ ] With a closed tie the island study judges the moment it opens, as for the data centre.
+- [ ] "What is on site today?": every unit the template brings can be left out without breaking the network; a test removes each in turn.
+- [ ] Battery hours, loop and store that can't grow become values of the template's data (TEMPLATE-MERGE-3), no longer fixed in code.
+- [ ] The full year is task 85: this task leaves the hours calculated as one value per template.
+
+Size: +1 PR (the microgrid's two starts).

@@ -42,3 +42,10 @@ STEP-ORDER-1
 - E61: See cost of ammonia and hydrogen
 - G26: Economics per asset and group, LCOE and LCOH
 - N10: Money result without end value beside the one with it
+
+## From the review of all templates (31 December 2026)
+
+- [ ] The owner's tax follows from who owns the site: company, council, public hospital. Today German trade tax is taken for all.
+- [ ] The US credits and minimum bill are task 92.
+
+Size: no change of size.

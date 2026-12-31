@@ -47,3 +47,10 @@ TIME-SERIES-1, STEP-AVERAGE-1
 - B45: Profile Studio: generate profiles for typed points
 - B47: Analyse a fast power trace and mark storage for smoothing
 - E10: Upload metered load history (peaks and energy)
+
+## From the review of all templates (31 December 2026)
+
+- [ ] Arrivals and calls as a way to make a series: list, log or window, with the peak inside the hour beside the hourly value (task 87).
+- [ ] The page says which hours are calculated and lets the user change them (task 85).
+
+Size: no change of size.

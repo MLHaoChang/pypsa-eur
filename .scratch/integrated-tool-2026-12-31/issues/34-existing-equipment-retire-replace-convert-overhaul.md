@@ -28,3 +28,9 @@ LEGACY-1
 - E35: Set price escalation and asset degradation
 - N06: Existing unit: year built, condition, end of life; replace, convert, overhaul, switch off
 - N21: A unit with an upfront cost and no lifetime: the assumed years and its last year are named, and the real lifetime is asked for
+
+## From the review of all templates (31 December 2026)
+
+- [ ] Overhaul and stack change use one way: a cost and a stop in the year. The electrolyser's running hours that trigger it are task 90.
+
+Size: no change of size.

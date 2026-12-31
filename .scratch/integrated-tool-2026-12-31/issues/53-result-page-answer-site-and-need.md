@@ -42,3 +42,9 @@ RESULT-REDESIGN-1, issue 13
 - G14: Aggregated overview of the whole horizon
 - N11: "Not decided" with its range, and how far the draws went
 - N24: One set of four reliability marks on every page, report and assistant text: reached, not reached, not decided, no goal set
+
+## From the review of all templates (31 December 2026)
+
+- [ ] Beside the verdict: which hours were calculated, which units can't fail for lack of data, which stops don't count yet (tasks 82, 83, 85 give the facts).
+
+Size: no change of size.

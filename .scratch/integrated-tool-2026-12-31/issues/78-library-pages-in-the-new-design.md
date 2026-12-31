@@ -23,3 +23,9 @@ LIBRARY-DESIGN-1, TEMPLATE-LINK-1
 - F12: List available grid codes and drafts
 - H67: Organisation Library: tariffs, contracts, connection agreements
 - H73: Update a project from a newer Library version
+
+## From the review of all templates (31 December 2026)
+
+- [ ] Every value shows its region, and "worldwide, no value for <region>" where it is the fallback.
+
+Size: no change of size.

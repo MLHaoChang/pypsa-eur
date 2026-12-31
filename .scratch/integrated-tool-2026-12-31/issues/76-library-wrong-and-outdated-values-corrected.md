@@ -16,3 +16,10 @@ Before and after for all templates; every moved result goes to the owner as old 
 ## Takes in
 
 LIBRARY-DATA-1
+
+## From the review of all templates (31 December 2026)
+
+- [ ] One efficiency of the electrolyser in templates and library (0.68 and 0.6217 are both in use).
+- [ ] The mills' ride-through curve belongs to another type of drive: the right one with source, or marked as a stand-in.
+
+Size: no change of size.

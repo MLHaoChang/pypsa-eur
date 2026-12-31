@@ -27,3 +27,11 @@ Load size in step 4, growth in step 5; every energy type the template offers. Ye
 - D62: Mark a site load as critical from outage results
 - E16: Add a demand response contract
 - N07: Growth of each need between two years (same, even, percent, own values)
+
+## From the review of all templates (31 December 2026)
+
+- [ ] The need may be asked as counts times use: tonnes, trucks, calls (tasks 87 and 36 calculate it).
+- [ ] Which parts must stay on, by name and MW, and the order of switching off (task 88 calculates it).
+- [ ] Process limits in plain words for units that run today; a default with "Why?" for units still to be built.
+
+Size: no change of size.

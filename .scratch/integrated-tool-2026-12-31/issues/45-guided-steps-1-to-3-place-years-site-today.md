@@ -54,3 +54,11 @@ SITE-BUILD-1, EXISTING-SITE-1
 - H59: Read a network diagram picture into a model
 - N06: Existing unit: year built, condition, end of life; replace, convert, overhaul, switch off
 - N15: A blank site offers to add the equipment; units outside every period are named
+
+## From the review of all templates (31 December 2026)
+
+- [ ] The first question of the microgrid and "What is on site today?" (task 25 brings the data).
+- [ ] A US place sets currency, frequency, voltages, tax pack and tariffs as one confirmed list (task 92, PR 3).
+- [ ] The connection offer in view, not under "More": agreed power, firm or not, the year it can grow.
+
+Size: no change of size.

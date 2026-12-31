@@ -16,3 +16,9 @@ No line of engine code for this template; both modes from start to report.
 ## Takes in
 
 NEW-TEMPLATES-1
+
+## From the review of all templates (31 December 2026)
+
+- [ ] Steam levels and let-down come from task 36, waste heat and the reach of the heat pump are inputs of it.
+
+Size: no change of size.

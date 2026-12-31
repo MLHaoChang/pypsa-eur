@@ -45,3 +45,13 @@ EXPERT-TERMS-1, issue 12
 - E41: Set expected grid outage hours for island backup value
 - H15: Backup autonomy hours
 - N09: Room on the grid import for the loss of one unit
+
+## From the review of all templates (31 December 2026)
+
+- [ ] The cost of a missed unit is asked in the user's unit and converted in view. Beside it: "A very short stop is valued by its missing energy only." (FAILURE-COST-1)
+- [ ] Make-up period per product: today the engine takes 720 h without asking.
+- [ ] How long the site must run alone and how long a delivery takes (task 82).
+- [ ] Default for grid outages names source and region; the port's is checked against the Dutch value.
+- [ ] Heat and electricity: two lines of one question.
+
+Size: no change of size.

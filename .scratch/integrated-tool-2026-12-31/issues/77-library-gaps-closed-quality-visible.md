@@ -16,3 +16,11 @@ No value a template uses is unmarked; the check fails for a new one.
 ## Takes in
 
 LIBRARY-DATA-1, library-gap-implementation
+
+## From the review of all templates (31 December 2026)
+
+- [ ] The value's region is stored and shown with it; where a region has none, the worldwide one is taken and named (LIBRARY-FALLBACK-1).
+- [ ] Surcharge on prices for islands, household tariffs, monthly peak charges by region.
+- [ ] US values by region as needed by task 92.
+
+Size: +1 PR.

@@ -36,3 +36,10 @@ One cost for one design everywhere.
 - G25: Electricity prices and price drivers
 - G26: Economics per asset and group, LCOE and LCOH
 - N10: Money result without end value beside the one with it
+
+## From the review of all templates (31 December 2026)
+
+- [ ] Battery wear is a cost of use that steers the size, no payment; the page says so and never adds it to the yearly cost.
+- [ ] A power contract settled after the run says that it did not size the battery.
+
+Size: no change of size.

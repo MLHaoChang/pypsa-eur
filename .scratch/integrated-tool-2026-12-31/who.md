@@ -1,6 +1,6 @@
 # Who does what, and when
 
-31 December 2026. The coordinator keeps this file. The tasks are in `issues/` (81, each with what, done when, functions, builder track and reviewers), the open changes in `open-changes.md`, the order in `plan.md`.
+31 December 2026. The coordinator keeps this file. The tasks are in `issues/` (92, each with what, done when, functions, builder track and reviewers), the open changes in `open-changes.md`, the order in `plan.md`.
 
 ## Roles
 
@@ -41,6 +41,14 @@ One session per track. It takes the track's tasks in number order and starts the
 | Expert | 60 to 65 | after 20 |
 | Results, grid hand-over | 53 to 59 | after 20 and 30 |
 | New templates | 69 to 71 | last |
+| Fuel on site | 82 | now, with the hand-over of #3324; best its builder |
+| Process sites | 83, 84, 90 | 83 now; 84 after the owner's answer; 90 after 25 |
+| Full year | 85 | measurement now; mining after #3416; the rest after 25 |
+| Cooling in a transfer | 86 | plan now, code after the fifth fault of task 2 and #3594 |
+| Needs from counts | 87 | now |
+| Library, second session | 89, 92 | now; 92's PR 2 after 77 |
+| Groups of loads | 88 | after 25 and 29, with track Reliability |
+| Plant for a lender | 91 | after 25, with track Money |
 | Proof | 72 to 75 | last; the runs after each step from step 3 |
 
 ## Rules of the hand-over

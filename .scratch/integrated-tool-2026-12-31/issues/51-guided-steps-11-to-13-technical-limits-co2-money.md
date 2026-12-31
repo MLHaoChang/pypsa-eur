@@ -57,3 +57,11 @@ Each limit is shown again in the result with "kept" or "missed".
 - F43: Recommend and apply grid-forming inverter settings
 - F44: Screen and apply a grid-connected control strategy
 - F45: Include island limits in the least-cost optimisation
+
+## From the review of all templates (31 December 2026)
+
+- [ ] Kind of changeover per group of loads: no break, UPS bridge, x seconds (task 88). The microgrid's is fixed to "no break" today.
+- [ ] "Must the product be certified green?" The tool has no rule for it (matching by the hour, origin of the CO2). Until it has one, the result says "not checked". The hourly carbon-free share that exists isn't called a certificate.
+- [ ] Budget per stage, loan, grant; who owns the site.
+
+Size: no change of size.

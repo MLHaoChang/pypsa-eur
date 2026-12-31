@@ -115,6 +115,30 @@ Within a step, everything without an arrow runs side by side. "→" means: the s
 
 One build session per package or slice, about 8,500 changed lines per stack. The planning lead owns A1 and all B packages, the coordinator assigns the rest, the merge lead sets the landing order.
 
+## Added on 31 December: the review of all templates
+
+Source: `templates/combined.md` (51 points, 11 templates read by two kinds of readers). Where each point went is in `template-inputs.md`. **Eleven new tasks, 82 to 92.** What is shown but not counted comes first, because it misleads today.
+
+| Place | Task | PRs | Waits for | Reviewers | Starts |
+|---|---|---|---|---|---|
+| 1 | 82 fuel on site and the next delivery | 2 | #3352, #3324, #3594 | GK A2, GridSpine, SP18, UX | now |
+| 1 | 83 planned stops and restarts of process units | 2 | - | GK A2, SP18 | now |
+| 1 | 84 a missed product costs its own price | 1 | the owner's default; #3295 or #3231 | GK A2, Finance, SP18 | after the answer |
+| 1 | 86 cooling that stops in a transfer | 2 | the fifth fault of task 02, #3594 | GridSpine, GK A2, SP18 | plan and values now |
+| 2 | 85 the full year by default | 4 | PR 1 nothing; PR 2 #3416; then 25 | GK A2, SP18, Finance | measurement now |
+| 3 | 89 one default per parameter | 2 | PR 2: the owner's value | GK app, GK A2, SP20 | now |
+| 3 | 87 needs from arrivals, calls and counts | 2 | -; before 69 and 71 | GK A2, SP18 | now |
+| 3 | 92 sites in the United States | 3 | PR 2: 77; PR 3: 45 | Finance, GridSpine, GK A2, SP20 | PR 1 now |
+| 4 | 90 electrolyser and synthesis as real machines | 3 | #3416, 25, 76 | GK A2, SP18, Finance | later |
+| 4 | 88 groups of loads with an order | 3 | 10, 25, 29 | GK A2, GridSpine, SP18 | later |
+| 5 | 91 wind and solar with battery for a lender | 3 | 25, #3231 | Finance, GK A2, SP18 | later |
+
+None of the eleven needs a new page: the pages show them in tasks 45 to 57.
+
+**Existing tasks with a new list at their end:** 16, 34, 39, 45, 46, 47, 48, 50, 51, 53, 57, 69, 70, 71, 76, 78 (same size); 25 and 37 (one PR more each); 77 (one PR more); 36 (two PRs more, of which the units and conversions need no page). 69 and 71 now also wait for 87.
+
+A figure that moves in 82 to 86 and 90 goes to the owner before it goes live (rule 7).
+
 ## Before a page is built
 
 `functions.tsv` was read on master 87926ac9. Before C1 to C5 start, compare it with master again and add what landed since then (for example fuel tank, issue 50's check, weekly steps, board sections). The 19 functions without a place get theirs in these packages: C1: C19 H13; C2: A69 B39 A72; C3: F02 D50 F16 F44 D17 D12 D07 D44 H52; C4: F53; C5: F03 A38 F65, and the Expert side of the rest; D2: A49. Where this file and `functions.tsv` differ, `functions.tsv` holds. Start page questions (C05, C17) fill the same stored values as the steps. Doubles become one field: E29 and E31 (CO2 price), B27 and D49 (maintenance windows), E41 and the grid's failure data, A51 and "use the drawn length".

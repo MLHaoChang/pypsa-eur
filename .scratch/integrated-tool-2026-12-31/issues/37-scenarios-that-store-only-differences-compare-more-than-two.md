@@ -26,3 +26,9 @@ SCENARIO-TREE-1
 - G42: Compare two saved projects side by side
 - G67: Compare button on a version (opens project compare, not that version)
 - H13: Create a scenario branch of a project
+
+## From the review of all templates (31 December 2026)
+
+- [ ] The wind and solar template declares its ready cases and nothing runs them. A template can bring cases as scenarios; the user runs the set and compares it in one table.
+
+Size: +1 PR.

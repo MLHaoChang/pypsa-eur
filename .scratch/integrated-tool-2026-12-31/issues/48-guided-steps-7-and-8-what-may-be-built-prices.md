@@ -75,3 +75,11 @@ The area text (fits, within the margin, above it) follows each change.
 - H74: Edit the project electrical equipment library
 - N08: Technology cost falling over the years, per kind of equipment
 - N21: A unit with an upfront cost and no lifetime: the assumed years and its last year are named, and the real lifetime is asked for
+
+## From the review of all templates (31 December 2026)
+
+- [ ] Prices in the invoice's unit: EUR per litre with litres per kWh, EUR/t, EUR/kg, and the charge per kW of the monthly peak. The peak charge is set for own site, depot, port and campus; today no template has one.
+- [ ] Battery: may it charge from the grid, cycles a year (task 91 makes them count).
+- [ ] Surcharge for an island and household tariffs come from task 77.
+
+Size: no change of size.
