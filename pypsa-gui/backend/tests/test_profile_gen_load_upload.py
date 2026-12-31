@@ -397,3 +397,36 @@ def test_date_only_hyphen_row_does_not_supply_a_utc_offset():
     csv = b"time,office [MW]\n31-01-2025,131\n31-01-2025 01:00+0000,132\n"
     with pytest.raises(UploadFormatError, match="some timestamps carry a UTC offset"):
         read_load_upload(csv, "readings.csv", unit=None)
+
+
+def test_text_workbook_refuses_first_ambiguous_requested_cell():
+    idx = _year(2025)
+    data = pd.DataFrame(
+        {"Office [MW]": 100, "Plant [MW]": 200, "Ignored [MW]": "1.250"}, index=idx
+    ).astype(object)
+    data.iloc[1, 1] = "1.250"
+    data.iloc[2, 0] = "2.375"
+    stream = io.BytesIO()
+    data.to_excel(stream, engine="openpyxl")
+    with pytest.raises(UploadFormatError, match=r"row 2.*Plant.*1\.250"):
+        read_load_upload(
+            stream.getvalue(), "readings.xlsx", unit=None, only={"Office", "Plant"}
+        )
+
+
+def test_workbook_preserves_zero_leading_text_and_native_numbers():
+    idx = _year(2025)
+    data = pd.DataFrame({"Office [MW]": 100}, index=idx).astype(object)
+    data.iloc[:4, 0] = ["0.125", 2.375, 0.125, 1250]
+    stream = io.BytesIO()
+    data.to_excel(stream, engine="openpyxl")
+    result = read_load_upload(stream.getvalue(), "readings.xlsx", unit=None)
+    np.testing.assert_array_equal(result.frame.iloc[:4, 0], [0.125, 2.375, 0.125, 1250])
+
+
+def test_semicolon_zero_leading_decimal_point_is_unambiguous():
+    idx = _year(2025)
+    data = pd.DataFrame({"Office [MW]": "980"}, index=idx)
+    data.iloc[:3, 0] = ["0.125", "0,250", "0.375"]
+    result = read_load_upload(data.to_csv(sep=";").encode(), "readings.csv", unit=None)
+    np.testing.assert_array_equal(result.frame.iloc[:3, 0], [0.125, 0.25, 0.375])
