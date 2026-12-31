@@ -7,3 +7,4 @@ Run from `pypsa-gui/backend` with `PYTHONPATH=$PWD:<repo root> OMP_NUM_THREADS=1
 - `template_counts.py out.json`: the counts of all nine templates, 1,000 draws, seed 0. Compare with `template_counts_d4ade06c.json`. After #3656 (new failure data) they may move; then compare the count's figures with and without the join and explain the difference.
 - `related_tests.txt`: the 199 backend test files to run on the joined head.
 - `app_path.py`: a template's study through the app's own path, for the figures in #3343. Copy it to `tests/test_zz_app_path.py` on that branch; set `APP_OUT` and `APP_TIDS`. Do not commit it there.
+- `app_path_long.py`, `app_path_templates.py`, `app_path_hub.py`: older variants of `app_path.py`, kept as they were; they fit older branches.
