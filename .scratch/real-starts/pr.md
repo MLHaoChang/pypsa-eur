@@ -126,6 +126,28 @@ Session: session_01G7qCumW1EjKMH9VUN6b8zK
 
 After the reviews of be05bbc9: a record that can't be read is not a plan known to be exact (the reader of a plan's gap answered "exact" for it); a gap that was asked is read with the same check as a gap that was reached; tests for a plan in periods, a plan whose years can't be counted and an unknown gap with the case's years. Mutants on the lines new since 0823886e: `solve_validity.py` 3 of 3 caught; `starts_flags.py` and `real_starts.py`: every survivor of the first run got a test (a plan in periods, years that can't be counted, an unknown gap with years, which trial of a search is named as the reason), except three guards in `real_starts.reached_gap` that no readable record can reach (`applied_record_of` already refuses a solver that is no text and options that are no table). `solver_service.py` and `sizing_loop_runner.py` were not run through mutants: their tests are live solves.
 
+### Ammonia's end value, master cf449f89 against this head (Finance, 31 December)
+
+With real starts the plan builds later and larger, so more value is left at the end; without the end value the NPV falls by 0.74 million before tax and 1.10 million after tax.
+
+| Asset (bought, life, years left) | Base, master → head | Value at the last year, master → head |
+| --- | --- | --- |
+| `solar_new_2035` (2035, 40 y, 30) | 8,942,870 → 10,430,481 | 7,993,565 → 9,323,263 |
+| `h2_storage` (2027, 30 y, 12) | 2,837,017 → 6,025,485 | 1,626,477 → 3,454,443 |
+| `nh3_tank` (2027, 20 y, 2) | 60,865 → 44,578 | 9,018 → 6,605 |
+| `electrolyser_new_2030` (2030, 25 y, 10) | 49,274,671 → 47,349,119 | 26,859,485 → 25,809,872 |
+| `electrolyser_new_2035` (2035, 25 y, 15) | 28,151,828 → 33,738,318 | 20,666,230 → 24,767,268 |
+| Sum | | 57,154,776 → 63,361,452 |
+
+| EUR | master | head |
+| --- | --- | --- |
+| NPV before tax | 58,216,518 | 59,315,855 |
+| NPV after tax | 38,118,194 | 38,399,499 |
+| NPV before tax, without end value | 41,306,482 | 40,569,488 |
+| NPV after tax, without end value | 25,359,572 | 24,255,365 |
+
+Reached gaps on this head: plan 0.0060 %, site as it stands 0.0098 % (0.01 % asked of each, both finished); together 27,383 EUR, the precision the case states. On master both solves are linearised and have no such gap.
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 https://claude.ai/code/session_01G7qCumW1EjKMH9VUN6b8zK
