@@ -91,7 +91,22 @@ Not in here:
 - [x] A release note is added as a new file under `doc/release-notes.d/` (see its `README.md`); `doc/release_notes.md` is not edited directly.
 - [ ] The description is human-written and any AI-generated content is marked. (Written by Claude Code.)
 
-Session: session_01G7qCumJauB8SHUCiqkYBko
+### After the reviews of 29 December (head 6de7a992)
+
+Master cf449f89 is merged; twelve files were joined by hand, both sides kept: `eh_review.py`, `eh_study.py`, `front.py`, `frontier.py`, `levers.py`, `redundancy.py`, `process_uc.py`, `solver_service.py`, `test_eh_front_stage.py`, `template-journeys.mjs`, `EhReferenceDesignPanel.test.tsx`, `FrontierPanel.tsx`. In `solver_service.py` the plan with real starts is now held to the reserves for running without the grid like every other full solve (`held_reserves.solve`, new on master).
+
+GK A's four asks:
+
+1. **Ring.** Each solve of a search in a ring asks for real starts only (`real_starts.searches_for_real_starts_only`). A search that finds no plan runs once more, as a whole, without them (`relaxed_plan_of`). The sizing loop does the same. Test site: demand of 1 t/h, no lost-production generator; before, the relaxed plan won at 960.04 with the line at 2.67 MVA; now the line is built with 3 MVA at 960.05 and the unit is off or at 4 MW.
+2. **Modules.** `process_uc.may_fall_back` is false where the relaxed method would be linearised and a committable unit has modules. A plan that was found stays with its gap; none in time says so. The switch "without real starts" keeps master's refusal. Tests: 3 x 4 MW with and without a ramp limit, each with a plan far from the best one and with none in time.
+3. **Gap after stages.** `module_stages` keeps the proven bound of its last solve per model (`proven_bound`), and `real_starts.solved_gap` reads it. Tests: finished with the starts given, finished by the search, out of time, and a later plain solve forgets it.
+4. **Time.** Each solve of a search takes its limit from the time the run has left (`process_uc.options_for_next_trial`); the user's own limit stays. A round of the sizing loop calls `plan_uc` once, so its search counts as one of the study's solves.
+
+Security's four places: `solve_validity._is_gap` (a finite number from 0 to 1, a whole number too large for a float included), `real_starts.gap_eur` (finite or none), `process_plan` (a check that can't be read counts as not checked), `starts_flags.reach`, `real_starts.too_close`. Tests in `tests/test_real_starts_stored_values.py`.
+
+UX: the three new paths in plain text use ">" (UX-RULES-1122).
+
+Session: session_01G7qCumW1EjKMH9VUN6b8zK
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 

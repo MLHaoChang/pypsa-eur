@@ -1,3 +1,9 @@
+# Where this stands, 31 December
+
+Taken over by session_01G7qCumW1EjKMH9VUN6b8zK (owner decision FABLE-OK-1). Master cf449f89 is merged, GK A's four asks and Security's ask are built with tests, and the three new plain-text paths use ">". What was done is in `pr.md`, "After the reviews of 29 December". Open: renewals of GK A, UX, Security and GK finance, and the first second pass.
+
+The rest of this file is the history.
+
 # Where this stands, 29 December
 
 PR #3416 rests until 4 January, 17:00Z: the owner's priorities for this week (USAGE-PRIO-1, told by the coordinator). No reviews before that. Then go on here.

@@ -5,3 +5,5 @@
 * Feat(pypsa-gui): An investment case of a site with process units says how far the precision of its two solves can move the NPV, whether that leaves open if the project pays, and which process unit the site as it stands does not run, in which period and why.
 
 * Feat(pypsa-gui): The sensitivities of an investment case with process units say how far the precision of their solves reaches, and which steps move the NPV by less than that. A purchase of product equipment under 1 % of all purchases no longer takes the cost of electricity (LCOE) away.
+
+* Fix(pypsa-gui): Where lines are sized in a ring, a plan without real starts can no longer win over one with them. A process unit of several modules keeps the plan that was found, and the precision stated for a plan solved in stages is the proven one. A search in a ring stays within the time limit of its run.
