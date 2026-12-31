@@ -9,7 +9,7 @@ All are comments on their PRs, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, 
 
 Open NOT OK, the asks are on the PR; only the fix needs reading:
 - **#3663** @44c028b3, three asks (head is now 95e60164, asks still open)
-- **#3709** @6a6924e250297e57a1a1f1ed50795cc9f0d27e0c, seven asks (chart frame: axes, limits, numbers); **#3712** @6f96674ad850350ae4dd78f3f5bf7b034e172071, two asks (values over years); **#3714** @1ce96d55b34bc1e7c9cb81d4232f06e02923d548, one ask (island strategy finding: wrong run kind); **#3713** @a736f41c386525c481759ac9eca58563a0b97aa3, one ask (show the year a price is expected for)
+- **#3709** @2cd47c8eea5d6a47bc349f2865bc0ad0b44d7ff4, one ask left (chart frame: right scale when the lowest value is not 0); **#3712** @6f96674ad850350ae4dd78f3f5bf7b034e172071, two asks (values over years); **#3714** @1ce96d55b34bc1e7c9cb81d4232f06e02923d548, one ask (island strategy finding: wrong run kind); **#3713** @a736f41c386525c481759ac9eca58563a0b97aa3, one ask (show the year a price is expected for)
 - **#3650** @645558b449e88164d16c996a2062e640f4c33d96 has the OK, but gets one more push (guard for the gridspine import); renew then
 
 OK given on 31 December: #3186, #3447, #3598, #3600, #3602, #3612, #3614, #3618, #3619, #3628, #3629, #3633, #3634, #3638, #3640, #3642, #3643, #3644, #3648, #3651, #3652, #3654, #3657, #3658, #3659, #3660, #3662, #3664, #3666, #3668, #3669, #3671, #3672, #3674, #3675, #3678, #3679, #3681, #3682, #3683, #3685, #3688, #3689, #3690, #3691, #3693, #3694, #3696, #3700, #3701, #3702, #3703, #3704, #3705, #3706, #3711, #3715, #3707, #3716, #3710. The full head is in the verdict on each PR.
