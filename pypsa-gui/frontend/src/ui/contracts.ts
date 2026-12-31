@@ -74,7 +74,7 @@ export interface ButtonProps extends Action {
   type?: 'button' | 'submit'
 }
 
-/** The one red button of a screen. A second one on the same page fails the guard. */
+/** The one red button of a screen. Each page's test asserts at most one with `mainButtons.ts`. */
 export type MainButtonProps = ButtonProps
 
 /** Underlined text. With `href` it is a link, else a button. */
@@ -173,7 +173,7 @@ export interface FieldProps {
   /** Read-only, with the reason in view. */
   readOnly?: DisabledReason
   onChange: (value: string) => void
-  /** Leaving the field or Enter: the moment to store. */
+  /** Leaving the field or Enter, only when something was typed since: the moment to store. */
   onCommit?: () => void
   /** Present only while the value is the user's own and can go back ("Yours, undo"). */
   onReset?: () => void
@@ -219,7 +219,7 @@ export interface ClosedRowProps {
 export interface ChoiceCardProps {
   title: string
   text?: string
-  /** A `Picture` or a `SeriesOverTime` small curve. */
+  /** A `Picture` or a `SmallCurve`. */
   picture?: ReactNode
   /** Bold last line: "about 25 min, 32 GB". */
   detail?: string
@@ -314,7 +314,7 @@ export interface ListRowProps {
   detail?: string
   value?: ShownValue
   status?: Status
-  /** A `SeriesOverTime` small curve or a `Picture`. */
+  /** A `SmallCurve` or a `Picture`. */
   picture?: ReactNode
   current?: boolean
   onOpen: () => void
@@ -364,7 +364,7 @@ export interface Column<Row> {
   unit?: string
   /** The raw value: sorting, copying and editing use it. */
   value: (row: Row) => Cell
-  /** How it is shown; absent = the value as text. Null values show a dash. */
+  /** How it is shown; absent = the value as text. A null value is shown as "not calculated". */
   show?: (row: Row) => ReactNode
   align?: 'start' | 'end'
   sortable?: boolean
@@ -540,6 +540,16 @@ export interface SeriesOverTimeProps {
   empty: string
 }
 
+/** The usual range beside a library value, with a mark where the value lies. */
+export interface RangeBarProps {
+  /** Spoken in place of the bar: value, range and unit in words. */
+  label: string
+  low: number
+  high: number
+  /** Null = not calculated: the range without a mark. */
+  value: number | null
+}
+
 /** The same series as a small curve in a list or card: no axis, no tabs, no focus. */
 export interface SmallCurveProps {
   /** Spoken in place of the curve. */
@@ -663,6 +673,20 @@ export interface UndoButtonProps {
   last: { label: string; canUndo: true } | { label: string; canUndo: false; reason: string } | null
   onUndo: () => void
   busy?: boolean
+  /** The step just undone, in words; said once in a live region. */
+  undone?: string | null
+}
+
+/** Said beside a control before it is used, when its step cannot be undone. */
+export interface NoUndoNoteProps {
+  /** What stays changed, in one sentence. */
+  text: string
+}
+
+/** Light or dark (H76). It stands in Settings; the approved header has none. */
+export interface ThemeSwitchProps {
+  theme: 'light' | 'dark'
+  onTheme: (theme: 'light' | 'dark') => void
 }
 
 export interface EditLockProps {

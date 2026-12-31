@@ -4,9 +4,11 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { Dialog } from '../components/Dialog'
 import { Button, IconButton, MainButton, TextLink } from './Button'
 import type { FieldProps, SourceKind, StatusKind } from './contracts'
 import { Field } from './Field'
+import { Gallery } from './Gallery'
 import { mainButtons } from './mainButtons'
 import { SOURCE_WORDS, SourceMark } from './SourceMark'
 import { StatusWord } from './StatusWord'
@@ -37,6 +39,7 @@ describe('buttons', () => {
     expect(document.activeElement).toBe(button)
     expect(button.getAttribute('aria-disabled')).toBe('true')
     expect(description(button)).toBe('Two values are missing')
+    expect(screen.getByText('Two values are missing').closest('[hidden], .hidden, [aria-hidden]')).toBeNull()
     await userEvent.keyboard('{Enter} ')
     await userEvent.click(button)
     expect(onClick).not.toHaveBeenCalled()
@@ -98,6 +101,17 @@ it('Why opens, and Escape closes it and gives the focus back', async () => {
   expect(document.activeElement).toBe(screen.getByRole('button'))
 })
 
+it('Escape in Why leaves the dialog around it open; the next one closes the dialog', async () => {
+  const onClose = vi.fn()
+  render(<Dialog aria-label="Values" onClose={onClose} open><Why of="Peak load" text="It sets the size." /></Dialog>)
+  await userEvent.click(screen.getByRole('button', { name: 'Why? Peak load' }))
+  await userEvent.keyboard('{Escape}')
+  expect(screen.queryByText('It sets the size.')).toBeNull()
+  expect(onClose).not.toHaveBeenCalled()
+  await userEvent.keyboard('{Escape}')
+  expect(onClose).toHaveBeenCalledOnce()
+})
+
 describe('Field', () => {
   const field = (p: Partial<FieldProps> = {}) =>
     render(<Field id="f" input={{ type: 'number' }} label="Peak load" onChange={noop} value="5" {...p} />)
@@ -110,14 +124,30 @@ describe('Field', () => {
     expect(screen.getByRole('alert').textContent).toBe('Must be above 0')
   })
 
-  it('passes on what is typed and commits on Enter and on leaving', async () => {
+  it('passes on what is typed and commits it once, on Enter or on leaving', async () => {
     const onChange = vi.fn(), onCommit = vi.fn()
     field({ onChange, onCommit })
     await userEvent.type(screen.getByLabelText('Peak load'), '7{Enter}')
     expect(onChange).toHaveBeenCalledWith('57')
     expect(onCommit).toHaveBeenCalledTimes(1)
     await userEvent.tab()
+    expect(onCommit).toHaveBeenCalledTimes(1)
+    await userEvent.type(screen.getByLabelText('Peak load'), '8')
+    await userEvent.tab()
     expect(onCommit).toHaveBeenCalledTimes(2)
+  })
+
+  it('going through without typing stores nothing', async () => {
+    const onCommit = vi.fn()
+    field({ onCommit })
+    await userEvent.tab()
+    await userEvent.tab()
+    expect(onCommit).not.toHaveBeenCalled()
+  })
+
+  it('a choice that cannot be taken says why in its text', () => {
+    field({ input: { type: 'select', options: [{ id: 'a', label: 'One' }, { id: 'b', label: 'Two', disabled: 'needs a grid' }] }, value: 'a' })
+    expect(screen.getByRole<HTMLOptionElement>('option', { name: 'Two: needs a grid' }).disabled).toBe(true)
   })
 
   it('shows an empty value as empty and marks it as needed', () => {
@@ -161,4 +191,33 @@ describe('Field', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Undo your value for Peak load' }))
     expect(onReset).toHaveBeenCalledOnce()
   })
+
+  it('the source and the undo work by keyboard', async () => {
+    const onOpen = vi.fn(), onReset = vi.fn()
+    field({ source: { kind: 'yours', onOpen }, onReset })
+    await userEvent.tab()
+    await userEvent.tab()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.tab()
+    await userEvent.keyboard('{Enter}')
+    expect(onOpen).toHaveBeenCalledOnce()
+    expect(onReset).toHaveBeenCalledOnce()
+  })
+
+  it('undo with the mouse after typing does not store the typed value first', async () => {
+    const onCommit = vi.fn(), onReset = vi.fn()
+    field({ source: { kind: 'yours', onOpen: noop }, onCommit, onReset })
+    await userEvent.type(screen.getByLabelText('Peak load'), '7')
+    await userEvent.click(screen.getByRole('button', { name: /^Undo/ }))
+    await userEvent.tab()
+    expect(onReset).toHaveBeenCalledOnce()
+    expect(onCommit).not.toHaveBeenCalled()
+  })
+})
+
+it('everything that takes the focus shows it', () => {
+  const { container } = render(<Gallery mode="guided" />)
+  const all = [...container.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')]
+  expect(all.length).toBeGreaterThan(20)
+  expect(all.filter(el => !el.classList.contains('ui-focus')).map(el => el.outerHTML)).toEqual([])
 })
