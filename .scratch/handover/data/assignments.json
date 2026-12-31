@@ -4417,9 +4417,9 @@
     "pypsa-gui/backend/tests/test_invalid_character_body.py",
     "doc/release-notes.d/codex-cx-095-timed-search-test.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T16:43Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T16:44:11Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -4433,7 +4433,8 @@
    ],
    "not_allowed": "everything else, in particular `services/request_text.py` and every `conftest.py`. ",
    "validation": "the file itself 20 times in a row, once alone and once at the end of a long group; the context manager with GC on and with GC off before it, each also with an error inside. Mutants, by hand, not committed: \"each place written in full\" (`_keys((place, key))` called for every list entry; 8.8 s here with GC paused, so it must be red), \"GC not switched on again after a failure\".",
-   "reviewers": "GK app only. The coordinator calls it. It is a plain test file, not a gate file (checked against `scripts/coord/gate_files.py`)."
+   "reviewers": "GK app only. The coordinator calls it. It is a plain test file, not a gate file (checked against `scripts/coord/gate_files.py`).",
+   "offer": "posted"
   }
  ]
 }

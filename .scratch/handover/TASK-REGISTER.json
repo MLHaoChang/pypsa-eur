@@ -1,5 +1,5 @@
 {
- "written": "31 December 2026, 16:43 UTC",
+ "written": "31 December 2026, 16:44 UTC",
  "master": "6811403487fa5f2070b373b5ed1d0807d6333775",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -3044,9 +3044,9 @@
     "pypsa-gui/backend/tests/test_invalid_character_body.py",
     "doc/release-notes.d/codex-cx-095-timed-search-test.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T16:43Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T16:44:11Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -3060,7 +3060,8 @@
    ],
    "not_allowed": "everything else, in particular `services/request_text.py` and every `conftest.py`. ",
    "validation": "the file itself 20 times in a row, once alone and once at the end of a long group; the context manager with GC on and with GC off before it, each also with an error inside. Mutants, by hand, not committed: \"each place written in full\" (`_keys((place, key))` called for every list entry; 8.8 s here with GC paused, so it must be red), \"GC not switched on again after a failure\".",
-   "reviewers": "GK app only. The coordinator calls it. It is a plain test file, not a gate file (checked against `scripts/coord/gate_files.py`)."
+   "reviewers": "GK app only. The coordinator calls it. It is a plain test file, not a gate file (checked against `scripts/coord/gate_files.py`).",
+   "offer": "posted"
   }
  ],
  "task_counts": {
@@ -8786,10 +8787,10 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T11:02:20Z",
+   "last_update": "2026-12-31T16:44:12Z",
    "assigned_to": "",
    "branch": "claude/template-figures-lock",
-   "sha": "1ea5ea4a3e9928ebb3105e67acb2897f99e162dc",
+   "sha": "b005ffdd1fa89a9a88999243632ed64e8c44d33f",
    "base": "master",
    "draft": false,
    "batch": "",
@@ -8799,7 +8800,7 @@
    "next_step": "see what is missing",
    "overlap": "",
    "landing_place": 1000,
-   "files_changed": 10,
+   "files_changed": 8,
    "codex": "WAIT",
    "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
    "if_handed_on": "continue from its branch, never write it again"

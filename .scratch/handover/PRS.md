@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 31 December 2026, 16:43 UTC; don't edit by hand. 120 open, 17 old drafts. PR_SUBMITTED 82, IN_REVIEW 13, CHANGES_REQUESTED 13, AWAITING_CI 5, AWAITING_MERGE 4, APPROVED 3.
+Written by `tools/register.py` on 31 December 2026, 16:44 UTC; don't edit by hand. 120 open, 17 old drafts. PR_SUBMITTED 82, IN_REVIEW 13, CHANGES_REQUESTED 13, AWAITING_CI 5, AWAITING_MERGE 4, APPROVED 3.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -88,7 +88,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3658](https://github.com/MLHaoChang/pypsa-eur/pull/3658) | Task 13 slice 2: rows, cards, figures, headings, bands, dialog | `claude/design-shared-parts-2` @3fbfb9402a | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3659](https://github.com/MLHaoChang/pypsa-eur/pull/3659) | Add an ordered scenario table with inherited edits and validation | `codex/cx-001-scenario-table` @ebad477601 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3660](https://github.com/MLHaoChang/pypsa-eur/pull/3660) | Feat(pypsa-gui): compare multiple scenarios against a selected base | `codex/cx-014-compare-many` @3c9e3af227 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3661](https://github.com/MLHaoChang/pypsa-eur/pull/3661) | Test(pypsa-gui): Lock the inputs, figures and study of every shipped template | `claude/template-figures-lock` @1ea5ea4a3e | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3661](https://github.com/MLHaoChang/pypsa-eur/pull/3661) | Test(pypsa-gui): Lock the inputs, figures and study of every shipped template | `claude/template-figures-lock` @b005ffdd1f | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3662](https://github.com/MLHaoChang/pypsa-eur/pull/3662) | GUI: Parse and resolve scenario cells and guarded clipboard input | `codex/cx-041-scenario-cells` @2efb32f0d2 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3663](https://github.com/MLHaoChang/pypsa-eur/pull/3663) | Library: a project states the region of its site (setting, routes, copies) | `claude/library-site-region` @95e601640e, base `claude/library-region-field` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3664](https://github.com/MLHaoChang/pypsa-eur/pull/3664) | GUI: Add UTC and time-weighted series views | `codex/cx-040-series-views` @0d2aac540f | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |

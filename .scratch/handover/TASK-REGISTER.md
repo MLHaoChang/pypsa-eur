@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 16:43 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `6811403487fa`.
+Written by `tools/register.py` on 31 December 2026, 16:44 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `6811403487fa`.
 
 **112 tasks**, and 106 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -92,7 +92,7 @@ Written by `tools/register.py` on 31 December 2026, 16:43 UTC; don't edit by han
 | CX-090-r1 | 0 E4-59, `e4-59-search-loops-leave-out-site-feeder-outages.md` | `codex/cx-090-loops-and-study-agree` | `pypsa-gui/backend/tests/test_loops_and_study_agree.py`, `doc/release-notes.d/codex-cx-090-loops-and-study-agree.md` | OFFERED |
 | CX-091-r1 | 0 E4-53, `e4-53-joint-optimisation-one-way-connections.md` (another issue has the same number) | `codex/cx-091-one-way-connections` | `pypsa-gui/backend/services/solver/contingency_dispatch.py`, `pypsa-gui/backend/services/solver/contingency_dispatch_view.py`, `pypsa-gui/backend/services/solver/contingency_zones.py`, `pypsa-gui/backend/tests/test_contingency_one_way.py`, `doc/release-notes.d/codex-cx-091-one-way-connections.md` | OFFERED |
 | CX-094-r1 | 106 runs side by side share their helper processes | `codex/cx-094-shared-helpers` | `pypsa-gui/backend/services/run_slots.py`, `pypsa-gui/backend/tests/test_run_slots.py`, `pypsa-gui/backend/services/helper_share.py`, `pypsa-gui/backend/services/solver/process_uc.py`, `pypsa-gui/backend/services/adequacy/product_workers.py`, `pypsa-gui/backend/tests/test_helper_share.py`, `pypsa-gui/backend/tests/test_helpers_same_figures.py`, `doc/release-notes.d/codex-cx-094-shared-helpers.md` | OFFERED |
-| CX-095-r1 | 113 a time limit in a test that fails by chance | `codex/cx-095-timed-search-test` | `pypsa-gui/backend/tests/test_invalid_character_body.py`, `doc/release-notes.d/codex-cx-095-timed-search-test.md` | RESERVED_CODEX |
+| CX-095-r1 | 113 a time limit in a test that fails by chance | `codex/cx-095-timed-search-test` | `pypsa-gui/backend/tests/test_invalid_character_body.py`, `doc/release-notes.d/codex-cx-095-timed-search-test.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
