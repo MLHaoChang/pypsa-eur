@@ -1,6 +1,6 @@
 # A solve leaves its own Slack mark on a generator
 
-Status: fixed (claude/solve-keeps-controls)
+Status: done (#3393); merged 2026-12-29, checked against master 2026-12-30
 Severity: minor
 Review: GK B
 Area: grid (e2e walkthrough 2026-12-22)

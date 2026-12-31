@@ -112,7 +112,7 @@ def test_a_reached_goal_stands_beside_not_validated():
     ]
     assert a["headline"] == "€ 10 of upgrades reach the goal"
     assert a["text"] == (
-        "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, "
+        "Expected shortfall of the critical load falls from 9.0, as first sized, to 1.0 h a year, "
         "range 0.5 to 2.0. The goal is at most 3."
     )
     assert a["goal"] == (
@@ -236,7 +236,7 @@ def test_a_missed_goal_shows_the_closest_design_and_never_proposes_it():
     a = answer(made(*[MISS] * 5, (8.0, 7.0, 9.0), outcome=C.UNREACHABLE, chosen=5))
     assert a["text"].startswith("The closest design brings expected shortfall")
     assert "for € 24: Generator + 2 × Generator." in a["text"]
-    assert a["text"].endswith("As first dimensioned it is 9.0.")
+    assert a["text"].endswith("As first sized it is 9.0.")
     assert "The goal is not reached." in texts(a["missing"])
 
 
@@ -526,9 +526,13 @@ def test_each_state_has_its_sentence_and_only_a_readable_one_an_answer():
             "text": W.STATE_WORDS[state],
             "stored_at": None,
             "because": [],
+            "taken_at": None,
             "changed": {"rows": [], "more": 0},
             "answer": None,
         }
+    out = W.view(S.Design(S.OUT_OF_DATE, M.result()), taken_at="2026-12-24T10:00:00+00:00")  # fmt: skip
+    assert (out["state"], out["text"]) == (S.OUT_OF_DATE, W.TAKEN)
+    assert out["answer"]["headline"]
 
 
 def test_what_changed_is_in_words_and_names_no_file():
@@ -553,7 +557,14 @@ def test_what_changed_is_in_words_and_names_no_file():
 
 
 def test_every_pin_of_a_run_has_a_word():
-    pins = {I.OUTAGE_INPUTS, I.SOLVED_SIZES, I.SETTINGS, I.GRID_CODE, I.RULES}
+    pins = {
+        I.OUTAGE_INPUTS,
+        I.SOLVED_SIZES,
+        I.SETTINGS,
+        I.GRID_CODE,
+        I.RULES,
+        I.SOLVE_RULES,
+    }
     assert set(W.CHANGED_PINS) == pins
 
 
@@ -1066,6 +1077,17 @@ def test_grid_checks_that_are_open_as_a_whole_give_the_reason():
     assert "The grid checks are not decided: no fault level." in texts(answer(r)["missing"])  # fmt: skip
 
 
+@pytest.mark.parametrize(("status", "sums_up"), [(C.FAIL, C.CHECKS_FAIL), (C.OPEN, C.CHECKS_OPEN)])  # fmt: skip
+def test_a_check_that_is_named_is_not_summed_up_as_well(status, sums_up):
+    x = C.Check("v", "Voltage", status, "why", "campus study", M.CALC, assumed=())
+    checks = M.compliance(M.design(M.G), status, checks=(x,), reason="open")  # fmt: skip
+    r = M.result(compliance=checks)
+    verdict = dataclasses.replace(r.verdict, reasons=(*r.verdict.reasons, sums_up, "Something else"))  # fmt: skip
+    said = texts(answer(dataclasses.replace(r, verdict=verdict))["missing"])
+    assert len([y for y in said if "grid check" in y.lower()]) == 1
+    assert "Something else." in said
+
+
 def test_a_site_whose_baseline_failed_says_why():
     sets = tuple(M.row(u, M.not_judged()) for u in M.SETS)
     base = M.baseline(C.FIRST_DIMENSIONED, "x", None, reason="the solve failed")
@@ -1310,3 +1332,45 @@ def test_a_unit_on_offer_stands_with_its_label():
     assert t.machine(own) == "Generator" and "“g”" not in json.dumps(
         a, ensure_ascii=False
     )
+
+
+# --- a share of the demand -------------------------------------------------------------------------------------------
+
+
+def test_every_index_has_a_name():
+    assert set(W._INDICES) == set(C.INDICES)
+
+
+def test_a_goal_on_the_share_of_the_demand_is_told_as_one(tmp_path):
+    from tests import test_integrated_design_engine as E
+
+    r = E.design(tmp_path, E.site(), E.share(0.01)).result
+    critical = R(r.goal.targets[0], subject=C.CRITICAL_LOAD)
+    assert "energy not supplied of at most 1 % of the demand" in W.goal_sentence(r)
+    assert (
+        "energy not supplied of the critical load of at most 1 % of the demand"
+        in W.goal_sentence(
+            SimpleNamespace(
+                goal=R(r.goal, targets=(critical,)),
+                site=r.site,
+                short_interruption=None,
+            )
+        )
+    )
+    out = json.dumps(told(r), ensure_ascii=False)
+    assert re.search(
+        r"to 0\.\d{3} % of the demand, range 0\.\d{3} to 0\.\d{3}\. The goal is at most 1\.",
+        out,
+    )
+    assert "failure-free" not in out and "Export" not in out
+
+
+@pytest.mark.parametrize(
+    "limit, says",
+    [(1e-6, "0.00040"), (1.5e-6, "0.000400"), (1e-5, "0.0004"), (1e-2, "< 0.001")],
+)
+def test_a_small_share_of_the_demand_has_a_digit_more_than_its_limit(limit, says):
+    from tests import test_integrated_design_engine as E
+
+    site = SimpleNamespace(goal=C.Goal(C.CAPEX), short_interruption=None)
+    assert W._Of(E.share(limit), site).show(4e-6) == says

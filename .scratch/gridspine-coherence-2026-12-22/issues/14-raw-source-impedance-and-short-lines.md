@@ -3,7 +3,7 @@
 
 # 14 The PSS/E file has fixed source impedances and rounds short lines badly
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3128), checked 2026-12-30; left: Very short lines are still rounded badly in the PSS/E file, and the grid and converter source impedance is still a fixed 0.15.
 Size: S
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555

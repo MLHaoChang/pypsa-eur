@@ -3,7 +3,7 @@
 
 # E5-26 · A · The fee of a contract on new plant cancels in the comparison
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3192), checked 2026-12-30; left: The follow-up is not built: the app never asks 'Signed for this project?' for a contract on plant already standing, so a fee signed for the project still cancels out (the case only says it is not counted).
 
 **Wrong.** The investment case compares the project with the site as it stands today. That comparison removed the plant the project builds but kept the contracts on it. A fee that does not depend on the plant's output (a lease, energy as a service by the year, a baseload contract) was then on both sides and cancelled. On `eh_microgrid_staged`, a lease of 1,000,000 EUR a year on `pv_new_2035` changed the NPV by 0.
 

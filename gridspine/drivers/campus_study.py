@@ -89,7 +89,8 @@ assembles the PCC compliance report (``campus_compliance.csv``,
 ``invest_campus`` then buys the electrical assets (plan C8,
 ``gridspine.static.campus_invest``): least cost from the asset library (the
 shipped one, or a project's copy), every choice re-checked by AC load flow at
-every hour of ``campus_study_hours.csv`` and case. It recomputes part one's sizing from the
+every hour of the solved network and every case (E9-01). A run whose tables
+lack an hour is refused. It recomputes part one's sizing from the
 prepared and ranked run, with the same profile and power factor as
 ``size_campus``; without the sizing's table it takes the ranked hours of
 ``campus_selected.csv`` alone. It writes:
@@ -121,7 +122,7 @@ prepared and ranked run, with the same profile and power factor as
 ``campus_invest_history.csv``
     Every escalation: iteration, need, from, to, the failing check.
 ``campus_invest_dispatch.csv``
-    The reactive dispatch per selected hour: inverters, STATCOMs, steps.
+    The reactive dispatch per hour: inverters, STATCOMs, steps.
 ``campus_invest_scope.json``
     Who buys the PCC switchgear (``pcc_switchgear``), the rules a unit
     added next to existing transformers had to meet (``parallel``,
@@ -130,9 +131,11 @@ prepared and ranked run, with the same profile and power factor as
     horizon (``horizon``, plan C14: the span of each period, where it came
     from, the horizon's end and the notes: assumed spans and commissioning
     years, overdue and unpriced replacements, and that replacements are
-    reported, not ranked).
+    reported, not ranked). ``hours_total`` and
+    ``hours_judged`` are the hours due and judged and ``hours_rule`` the mark of a result judged at every hour; one without
+    it is from before and reads as out of date.
 ``campus_invest_taps.csv``
-    The tap of every transformer with tap data, per selected hour and case
+    The tap of every transformer with tap data, per hour and case
     of the re-check (plan C15, ``gridspine.static.campus_taps``): ``period,
     hour, case, transformer, group, tap_pos, ratio_pct, moved_by``. The
     study moves the on-load taps where a campus voltage is out of its band,
@@ -143,7 +146,10 @@ prepared and ranked run, with the same profile and power factor as
 
 ``invest_campus(..., method="milp")`` chooses the assets jointly instead
 (plan C11, ``gridspine.static.campus_milp``), warm-started from the
-least-cost pick, and writes the same files, plus:
+least-cost pick, and writes the same files, plus those below. It optimises
+over some of the hours and checks its choice at every one; the worst failing
+hours join and it chooses again (``gridspine.static.campus_joint``). Where no
+round holds at every hour, the least-cost choice is kept.
 
 ``campus_milp_history.csv``
     One row per iteration of the loop: cost, AC feasibility, worst
@@ -198,6 +204,7 @@ from gridspine.producers.campus import (  # noqa: F401  (the GUI reads not_built
     rated_mva, unit_id_by_pypsa_name, units_by_pypsa_name, unstated_connections, unstated_reason,
 )
 from gridspine.producers.pypsa_nodal import load_solved_network
+from gridspine.producers.service_years import YEARS_RULE
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
 from gridspine.drivers.freshness import JUDGING_RULES
 from gridspine.schema.campus import HOURLY_CSV, P_TOL_MW, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
@@ -218,10 +225,10 @@ from gridspine.static.campus_flow import (
 from gridspine.static.campus_reactive import (ibr_q_capability, ibr_q_curve, reactive_need, requirement_from,
                                               size_compensation, supplier_rating)
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, Supply, campus_compliance, require_solved
-from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
+from gridspine.static.campus_invest import HourRun, ParallelRules, period_spans, select_assets, unsolved_hours
+from gridspine.static.campus_joint import JointLimit, select_joint
 from gridspine.static.campus_load_pf import COLUMNS as LOAD_PF_COLUMNS
-from gridspine.static.campus_load_pf import demand_table, load_pf_cases, withhold_leading
-from gridspine.static.campus_milp import select_assets_milp
+from gridspine.static.campus_load_pf import demand_table, leading_left_out, load_pf_cases, withhold_leading
 from gridspine.static import every_hour
 from gridspine.static.campus_ratings import (
     CableAssumptions,
@@ -234,6 +241,9 @@ from gridspine.static.campus_ratings import (
     cable_ith_ka,
 )
 from gridspine.static.campus_sc import NO_SUPPLY_ANYWHERE, campus_fault_levels, position_fault_levels
+from gridspine.static.every_hour import HOURS_RULE, alike_hours, judge_hours
+from gridspine.static.parallel import used
+from gridspine.static.planning_hours import FAIL, INTACT_UNSOLVED, LOAD_LOST_TOL_MW, PASS, not_judged_table, outage_table, period_hours
 from gridspine.static.switches import SWITCH_COLUMNS, at_connection_point, switched_over
 from gridspine.static.campus_taps import PCC_TAP_CONTROL  # noqa: F401  (re-exported: the backend's seam)
 from gridspine.templates.campus_assets import DEFAULT_PATH as ASSET_LIBRARY_PATH  # noqa: F401  (the backend's seam)
@@ -448,6 +458,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
         "period_years_source": {str(p): src for p, src in span_source.items()},
         **({UNSTATED: unstated} if unstated else {}),
         LOAD_DEMANDS_KEY: True,
+        "years_rule": YEARS_RULE,
     }
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -1045,6 +1056,54 @@ def _settings_hold(c, item):
 MAX_SETTINGS_CHECKS = 150_000
 
 
+def _failing_left_out(stored, bridge, summary, not_viable, plan) -> list:
+    """The failing events that no grid-forming setting is searched for, as
+    ``[{event, hours, of, first, why, judged}]``: E4 and E6, the energy a
+    battery or UPS lacks (``bridge_failing_hours``) and the hours without an
+    island (``not_viable``). How many hours, of how many that were checked, the
+    first one and what it breaks there. ``judged`` False: an E4 or E6 that is
+    neither a pass nor a failure. A search without them is no pass of the island;
+    the rules are those of ``frequency.hour_verdicts``."""
+    from gridspine.static import frequency as F
+
+    def at(r):
+        return int(r["period"]), int(r["hour"])
+
+    planned = {(int(p), int(h)): "it cannot be done" for p, h in summary.get("planned_infeasible_hours") or ()}
+    found = {"island": dict.fromkeys(not_viable, "the running units cannot form the island"), "E4": {}, "bridge": {},
+             "E6": dict(planned)}
+    ran = {"island": set(plan), "E4": set(), "bridge": set(plan), "E6": set(planned)}
+    outside, open_ = stored[stored["event"].isin(["E4", "E6"])].to_dict("records"), {"E4": {}, "E6": {}}
+    for r in outside:
+        ran[r["event"]].add(at(r))
+        why = r["binding"] if isinstance(r["binding"], str) and r["binding"] else ""
+        if F.failed(r["ok"]):
+            found[r["event"]].setdefault(at(r), why or "it fails")
+        elif not F.passed(r["ok"]) and why != F.TIE_OPEN_NA:
+            open_[r["event"]].setdefault(at(r), why or "it has no result")
+    for r in outside:                                # a pickup that never settles fails its hour, and ends there
+        if F.failed(r.get("pickup_complete")):
+            found["E4"].setdefault(at(r), "it does not settle after the last block it picked up")
+    # what a battery or UPS lacks at the opening of a seamless island is a case of the search where its event fails
+    in_search = {at(r) for r in stored[stored["event"].isin(["E1", "E2", "E3", "E5"])].to_dict("records") if F.failed(r["ok"])}
+    short = {}
+    for r in bridge.to_dict("records"):
+        if F.failed(r["ok"]) and not F.failed(r["pickup_complete"]):
+            ups = r["scenario"] == "ups_bridged"
+            if ups:
+                in_search.discard(at(r))
+            short.setdefault(at(r), f"{r['unit']} lasts {r['autonomy_s']:.3g} s, {r['needed_s']:.3g} s are needed" if ups
+                             else f"{r['unit']} runs empty")
+    for hour in sorted((int(p), int(h)) for p, h in summary.get("bridge_failing_hours") or ()):
+        if hour not in in_search:
+            found["bridge"][hour] = short.get(hour, "it runs empty")
+
+    def said(hours_of, judged):
+        return [{"event": event, "hours": len(hours), "of": len(ran[event]), "first": list(min(hours)),
+                 "why": hours[min(hours)], "judged": judged} for event, hours in hours_of.items() if hours]
+    return said(found, True) + said({e: {h: w for h, w in hours.items() if h not in found[e]} for e, hours in open_.items()}, False)
+
+
 def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 400, margin=None,
                         should_stop=None, workers=1, max_checks: int = MAX_SETTINGS_CHECKS, progress=None) -> dict:
     """Recommended grid-forming settings for a run whose frequency check has
@@ -1054,7 +1113,9 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     does, the capacity I7 would buy. The search's cases are the E1, E2, E3 and
     E5 rows that come nearest to each limit, passing or failing
     (``frequency.worst_events``), each rebuilt as the study ran it; E4 has no
-    GFM in it and E6 is not rebuilt, so neither is a case. What the search
+    GFM in it and E6 is not rebuilt, so neither is a case; where one fails,
+    ``failing_left_out`` names it. Without any case the status is
+    ``nothing_checked``, never a pass (E8-20). What the search
     finds is then run on every event of every hour, over ``workers``
     processes: where one fails, the worst of them join the cases and the
     search goes on. Events with the same inputs are run once. ``max_sims``
@@ -1146,6 +1207,7 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
                              "events outside the search")
             rec.achievable, rec.status = None, "incomplete"
             break
+    summary = run_dir / FREQ_SUMMARY_JSON
     said = [f"{p} h{h}" for p, h in not_viable]
     # the hours without a load step, unit trip and PV loss have no row to check
     ran = {(int(p), int(h)) for p, h, e in stored[["period", "hour", "event"]].itertuples(index=False) if e == "E2"}
@@ -1158,6 +1220,9 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
            "cases": rec.cases, "capacity": rec.capacity, "comparison": rec.comparison,
            "simulations": sims, "max_simulations": max_sims, "events": len(events), "events_checked": checked,
            "hours_total": len(plan), "hours_checked": len(seen),
+           "failing_left_out": _failing_left_out(stored, pd.read_csv(run_dir / FREQ_BRIDGE_CSV),
+                                                json.loads(summary.read_text()) if summary.is_file() else {},
+                                                not_viable, plan),
            "margin": margin, "bounds": dataclasses.asdict(rec.bounds), "allow_i_max": allow_i_max, "notes": rec.notes,
            "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
                         "E6 (planned islanding is not rebuilt)",
@@ -1648,10 +1713,11 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
 def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria(), profile: str = DEFAULT_PROFILE,
                   pf: float | None = None, profile_dirs=(), pcc_switchgear: bool = True,
                   method: str = "least_cost", progress=None, should_stop=None,
-                  parallel: ParallelRules = ParallelRules(), pcc_tap_control: str = "campus",
+                  parallel: ParallelRules = ParallelRules(), pcc_tap_control: str = "campus", workers=1,
+                  limit: JointLimit = JointLimit(), on_hours=None, due=None,
                   cables: CableAssumptions = CableAssumptions()) -> dict:
-    """Least-cost electrical assets for a ranked run, AC-checked (module
-    docstring). ``library`` is a path, or None for the shipped library;
+    """Least-cost electrical assets for a ranked run, AC-checked at every hour
+    of the solved project (module docstring). ``library`` is a path, or None for the shipped library;
     ``profile`` may be a project profile in ``profile_dirs``, as for
     ``size_campus``. ``pcc_switchgear`` False leaves the PCC's switchgear to
     the grid operator (``select_assets``); the choice is written with the
@@ -1660,14 +1726,20 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     Writes the investment files and returns ``{"investment", "cost",
     "compliance", "history", "dispatch", "spec", "unresolved", "scope"}``.
 
-    ``method="milp"`` chooses jointly (plan C11, ``campus_milp``), starting
-    from the least-cost pick, and also writes ``campus_milp_history.csv``
-    and ``campus_milp_comparison.csv``; its result adds ``milp_history``,
-    ``comparison``, ``summary`` and ``fallback``. ``progress`` and
-    ``should_stop`` go to the MILP's loop (``select_assets_milp``): one call
-    per iteration, and a cancel that ends the loop with
-    ``summary["stop"] == "cancelled"``, its best point still written; the
-    least-cost pick takes neither.
+    ``method="milp"`` chooses jointly (plan C11, ``campus_joint``) over a set
+    of hours, starting from the selected ones, until the purchase holds at
+    every hour or ``limit`` is reached; then the least-cost choice stands. It
+    also writes ``campus_milp_history.csv`` and ``campus_milp_comparison.csv``;
+    its result adds ``milp_history``, ``comparison``, ``summary`` and
+    ``fallback``. ``progress`` is told once per iteration of its loop.
+
+    The hours are those of the solved project, read from it unless ``due``
+    (``due_hours`` of this run) gives them: a caller that must not read the
+    project then. They run over ``workers`` processes; ``on_hours(done, total)`` is
+    told as they finish and ``should_stop()`` is asked between them. A stop
+    raises ``parallel.Stopped`` and writes nothing, but for the joint choice
+    once the least-cost one is made: that one is then written, with
+    ``summary["stop"] == "cancelled"``.
 
     ``parallel`` are the rules for adding units next to existing
     transformers (plan C13, ``campus_invest.ParallelRules``); the defaults
@@ -1681,8 +1753,8 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     ``campus_invest_taps.csv``."""
     if method not in METHODS:
         raise ContractError(f"unknown investment method {method!r}; allowed {list(METHODS)}")
-    if method != "milp" and (progress is not None or should_stop is not None):
-        raise ContractError("progress and should_stop belong to method='milp'; the least-cost pick takes neither")
+    if method != "milp" and progress is not None:
+        raise ContractError("progress belongs to method='milp'; the least-cost pick has no iterations to tell")
     run_dir = Path(run_dir)
     hourly, pcc = campus_tables(run_dir)
     selection = study_hours(run_dir)
@@ -1690,17 +1762,29 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     lib = load_asset_library(library)
     grid_code = load_grid_code(profile, extra_dirs=profile_dirs)
     req, _, _ = _requirement(grid_code, build_campus(spec), pcc, pf)
-    choose = select_assets_milp if method == "milp" else select_assets
-    hooks = {"progress": progress, "should_stop": should_stop} if method == "milp" else {}
-    manifest = json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text())
     # YAML reads the name ``1:`` as a number; every table of the study has names as text
     spec["campus"].update({k: {str(name): e for name, e in spec["campus"][k].items()}
                            for k in ("buses", "transformers", "cables", "units") if spec["campus"].get(k)})
-    out = choose(spec, hourly, selection, lib, req, grid_code, criteria,
-                 pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control, cables=cables,
-                 period_years=manifest.get("period_weightings"), hours_of_run=len(pcc[["period", "hour"]].drop_duplicates()),
-                 not_judged={eid: f"{UNJUDGED_NOTE}{unstated_reason({eid: pair})}" for eid, pair in run_unstated(run_dir).items()},
-                 **hooks)
+    hours, missing = _every_hour(run_dir, hourly, due)
+    if missing:
+        raise ContractError(f"the run's tables lack {len(missing)} of the {len(hours) + len(missing)} hours of the solved "
+                            f"project (first: period {missing[0][0]}, hour {missing[0][1]}), so a purchase cannot be "
+                            "judged at every hour; prepare the run again")
+    how = HourRun(workers, alike_hours(hours, [hourly]), should_stop, on_hours)
+    kw = {"pcc_switchgear": pcc_switchgear, "pcc_tap_control": pcc_tap_control, "run": how, "cables": cables,
+          "not_judged": {eid: f"{UNJUDGED_NOTE}{unstated_reason({eid: pair})}" for eid, pair in run_unstated(run_dir).items()},
+          "period_years": json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text()).get("period_weightings")}
+    if method == "milp":
+        start = [(int(p), int(h)) for p, h in selection[["period", "hour"]].itertuples(index=False)]
+        out = select_joint(spec, hourly, hours, start, lib, req, grid_code, criteria, parallel_rules=parallel,
+                           limit=limit, progress=progress, **kw)
+    else:
+        out = select_assets(spec, hourly, pd.DataFrame(hours, columns=["period", "hour"]), lib, req, grid_code, criteria,
+                            parallel=parallel, **kw)
+    _record_workers(run_dir, "invest", used(workers, len(hours)))
+    out["scope"] = {**out["scope"], "hours_rule": HOURS_RULE, "hours_total": len(hours),
+                    "hours_judged": out["summary"]["hours_judged"] if method == "milp"
+                    else len(hours) - len(unsolved_hours(out["state"].study))}
     build_campus(out["spec"])                                # the invested file must build before it is written
     out["compliance"] = _compliance_not_judged(run_dir, out["compliance"])
     _reactive_not_judged(run_dir, out)
@@ -1708,7 +1792,11 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
     _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
     _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
-    out["compliance"] = withhold_leading(out["compliance"], _load_demands(run_dir))
+    demands = _load_demands(run_dir)
+    out["compliance"] = withhold_leading(out["compliance"], demands)
+    if left := leading_left_out(demands):
+        # Beside ``band_distance``: it was measured without these loads' reactive power.
+        out["scope"]["leading_left_out"] = left
     _write_text_atomic(run_dir / COMPLIANCE_INVESTED_CSV, out["compliance"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_HISTORY_CSV, out["history"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_DISPATCH_CSV, out["dispatch"].to_csv(index=False))
@@ -2863,13 +2951,14 @@ STRENGTH_JUDGED = ("sk_", "scr_", "escr_", "wscr_", "band_")
 #: PoCs of the SCR screen. A genset is not a converter, so not a PoC (GENSET_SK_NOTE).
 IBR_KINDS = ("pv", "wind", "fuel_cell", "bess", "ups")
 #: Per-case verdicts in ``campus_planning.csv``.
-PLANNING_CASE_FAIL, PLANNING_CASE_PASS = "fail", "pass"
+PLANNING_CASE_FAIL, PLANNING_CASE_PASS = FAIL, PASS
 #: A case that would pass on a campus with two links that may be one
 #: connection (``run_unstated``), and every case of a normally open
 #: connection: neither a pass nor a fail.
 PLANNING_CASE_NOT_JUDGED = "not_judged"
 #: Summary verdicts: "not_evaluated" when nothing was screened, and
-#: "incomplete" when a contingency was left out or not judged; neither is a pass.
+#: "incomplete" when a contingency was left out or not judged or an hour of the
+#: project is missing; neither is a pass.
 PLANNING_VERDICTS = ("pass", "fail", "incomplete", "not_evaluated")
 #: Why no case of a campus whose connection is normally open is judged (``pcc.tie_normally_open``).
 OPEN_TIE_PLANNING = ("the connection to the grid is normally open, and the outage check does not run on the island "
@@ -2877,7 +2966,6 @@ OPEN_TIE_PLANNING = ("the connection to the grid is normally open, and the outag
 NO_EMERGENCY_NOTE = "Judged on normal ratings: no emergency rating given"
 UNIT_Q_NOTE = ("converter Q held at 0 (unity power factor), as in the campus load flow: "
                "the campus spec gives no unit Q; load Q from each load's power factor")
-_LOAD_LOST_TOL_MW = 1e-3
 
 
 def _gc03_hour_net(campus, rows, hour: int):
@@ -2895,6 +2983,9 @@ def _gc03_hour_net(campus, rows, hour: int):
     work = copy.deepcopy(campus)
     apply_hour(work, rows)
     net = work.net
+    if net.load.empty:  # a plant that only exports: the tables below need one row to say that no load draws anything
+        import pandapower as pp
+        pp.create_load(net, int(net.bus.index[0]), p_mw=0.0, q_mvar=0.0, name="no load")
     # An out-of-service load draws nothing: zero it and keep it in, so the
     # per-bus loads table and the net agree. Same for an idle converter.
     off = ~net.load["in_service"].astype(bool)
@@ -2921,36 +3012,87 @@ def _gc03_hour_net(campus, rows, hour: int):
     return net, dispatch, loads, registry
 
 
-def _gc03_hours(run_dir, periods):
-    """Per period, the max-import and max-export intact converged hours of
-    the sized run (``LF_PCC_CSV``, ``p_mw`` > 0 imports), or the reason none.
-    A period that never exports labels its second hour "min_import".
+def _due_hours(n) -> dict:
+    """``{period: [hours]}`` of the solved project ``n``: the hours a check over every hour has to judge."""
+    from gridspine.producers.campus import _periods
 
-    An hour without a solution that imports or exports more than every hour
-    with one, both by the capacity expansion (``_imports``), comes first: it
-    is screened too, and one whose base case does not converge there fails
-    the screen."""
-    pcc = pd.read_csv(_require(Path(run_dir), LF_PCC_CSV))
-    model = pd.read_csv(_require(Path(run_dir), PCC_CSV)) if not pcc["converged"].astype(bool).all() else None
-    out = {}
-    for period in periods:
-        rows = pcc[(pcc["period"] == period) & (pcc["case"] == "intact") & pcc["converged"].astype(bool)]
-        if rows.empty:
-            out[period] = "no converged intact hour in the period"
-            continue
-        p = rows["p_mw"].astype(float)
-        imp, exp = int(rows.loc[p.idxmax(), "hour"]), int(rows.loc[p.idxmin(), "hour"])
-        # A period that never exports has no export hour: its least-import hour is named so.
-        low = "max_export" if float(p.min()) < 0 else "min_import"
-        out[period] = [("max_import", imp)] + ([] if exp == imp else [(low, exp)])
-        found = _Imports({}, {}, 0.0) if model is None else _imports(pcc, model, period)
-        if found.unsolved:
-            lost, solved = found.unsolved, found.solved.values()
-            most, least = max(lost, key=lost.get), min(lost, key=lost.get)
-            above = [("max_import", most)] if lost[most] > max(solved) else []
-            below = [("max_export" if lost[least] < 0 else low, least)] if lost[least] < min(solved) else []
-            out[period] = above + below + out[period]
-    return out
+    return {int(p): list(range(len(sns))) for p, sns in _periods(n)}
+
+
+def due_hours(run_dir) -> dict:
+    """``{period: [hours]}`` of the project the run was prepared from, refused when it changed since."""
+    return _due_hours(_unchanged_project(Path(run_dir)))
+
+
+def _every_hour(run_dir, hourly, due=None) -> tuple:
+    """``(hours, missing)``: every ``(period, hour)`` of the solved project (``due``, read from it when None)
+    that the run's tables have, and those they lack. Hours of the tables that the project does not have are refused."""
+    in_tables = {(int(p), int(h)) for p, h in hourly[["period", "hour"]].drop_duplicates().itertuples(index=False)}
+    due = [(p, h) for p, hs in (due_hours(run_dir) if due is None else due).items() for h in hs]
+    if left := in_tables - set(due):
+        raise ContractError(f"the run's tables have {len(left)} hours the solved project has not; prepare the run again")
+    return [h for h in due if h in in_tables], [h for h in due if h not in in_tables]
+
+
+class _PlanningHour(NamedTuple):
+    """One hour of the planning screen: a result row per outage, whether its net has an emergency rating, and why
+    its load flow has no solution before any outage ("" when it has one)."""
+    rows: list
+    emergency: bool
+    intact: str
+
+
+def _planning_context(run_dir, profile, profile_dirs, contingencies, unsolved):
+    """What every hour of the screen reads, built once per process."""
+    campus = load_run_campus(run_dir)
+    hourly, _ = campus_tables(run_dir)
+    slices = {(int(p), int(h)): g[["unit_id", "p_mw", "status"]].reset_index(drop=True)
+              for (p, h), g in hourly.groupby(["period", "hour"])}
+    return campus, slices, load_grid_code(profile, extra_dirs=profile_dirs), contingencies, unsolved
+
+
+def _planning_hour(context, at) -> _PlanningHour:
+    """The outages of one hour. An hour whose load flow has no solution before any outage, here or in the sizing
+    (``unsolved``), fails every outage. Any other error ends the screen and names the hour."""
+    from gridspine.static.contingency import BaseCaseNotConverged
+    from gridspine.static.contingency_set import branch_contingencies, unit_contingencies
+    from gridspine.static.planning_criteria import screen_planning
+
+    campus, slices, grid_code, cset, unsolved = context
+    refuse_built(campus)
+    period, hour = at
+    try:
+        net, dispatch, loads, registry = _gc03_hour_net(campus, slices[at], hour)
+        emergency = any(c in t.columns and t[c].notna().any()
+                        for t, c in ((net.line, "max_i_ka_emergency"), (net.trafo, "sn_mva_emergency")))
+        if cset is None:
+            parts = [p for p in (branch_contingencies(net), unit_contingencies(registry)) if len(p)]
+            cset = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+        intact = "the sizing found no load flow solution" if at in unsolved and not campus.tie_normally_open else ""
+        if not len(cset):
+            return _PlanningHour([], emergency, intact)
+        if campus.tie_normally_open:                   # listed, not judged
+            return _PlanningHour(cset[["contingency_id", "kind"]].to_dict("records"), emergency, "")
+        if not intact:
+            try:
+                res, _report = screen_planning(net, cset, dispatch, loads, hour, registry, profile=grid_code)
+            except BaseCaseNotConverged as exc:
+                intact = str(exc)
+        if intact:
+            return _PlanningHour([{"contingency_id": c, "kind": k, "intact": True, "verdict": PLANNING_CASE_FAIL,
+                                   "converged": False, "islanded": False, "load_lost_mw": 0.0, "stage2_branch": "",
+                                   "stage1_verdict": "not_solved", "stage2_verdict": "not_solved",
+                                   "angle_verdict": "not_solved", "note": f"{INTACT_UNSOLVED} ({intact})"}
+                                  for c, k in zip(cset["contingency_id"], cset["kind"])], emergency, intact)
+        if not emergency:
+            res["note"] = ["; ".join(x for x in (t if isinstance(t, str) else "", NO_EMERGENCY_NOTE) if x)
+                           for t in res["note"]]
+        rows = res.drop(columns="hour").to_dict("records")
+        return _PlanningHour([{**r, "verdict": _gc03_case_verdict(r)} for r in rows], emergency, "")
+    except ContractError as exc:
+        raise ContractError(f"planning screen, period {period} hour {hour}: {exc}") from exc
+    except Exception as exc:
+        raise RuntimeError(f"planning screen, period {period} hour {hour}: {type(exc).__name__}: {exc}") from exc
 
 
 def _chosen_hours_only(run_dir, hours: pd.DataFrame) -> str:
@@ -2967,16 +3109,17 @@ def _gc03_case_verdict(r) -> str:
     converge, or islands the load, is a violation, never a skip."""
     if r["stage2_verdict"] != "pass" or r["angle_verdict"] == "fail":
         return PLANNING_CASE_FAIL
-    if float(r["load_lost_mw"]) > _LOAD_LOST_TOL_MW:
+    if float(r["load_lost_mw"]) > LOAD_LOST_TOL_MW:
         return PLANNING_CASE_FAIL
     return PLANNING_CASE_PASS
 
 
 def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), contingencies=None,
-                    source: str | None = None) -> dict:
+                    source: str | None = None, workers=1, should_stop=None, progress=None) -> dict:
     """The planning-criteria screen (``static/planning_criteria.screen_planning``)
-    of a sized run at each period's max-import and max-export hour, written
-    to ``campus_planning.csv``. Returns the summary.
+    of a sized run at every hour of the solved project, one row per period
+    and outage in ``campus_planning.csv`` (``static/planning_hours``).
+    Returns the summary.
 
     ``contingencies`` is the screened set: the campus N-1 (every in-service
     branch and converter or genset unit) when None, or the TSO's list
@@ -2988,7 +3131,7 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     verdict is then never "pass" (fail closed). ``source`` names the list in
     the summary's ``source``. While the project does not say whether opposite
     links are one connection (``run_unstated``), the flow splits over the two
-    in every case: a case that would pass reads "not_judged" with the reason
+    in every case: an outage that would pass reads "not_judged" with the reason
     in its note (their count is the summary's ``not_judged``), a fail stays a
     fail with the reason added, and the summary's ``unstated_connections``
     holds the ``reason`` and the first pair's ``links``.
@@ -2997,22 +3140,26 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     does not run on the load flow this screens: its cases are listed, each
     "not_judged" and without a result, nothing is solved, and the summary's
     ``not_judged_reason`` says why, also with no case to list. The verdict is
-    then "incomplete", or "not_evaluated" without a case."""
-    from gridspine.ingest.contingency_list import read_contingency_list
-    from gridspine.static.contingency import BaseCaseNotConverged
-    from gridspine.static.contingency_set import branch_contingencies, unit_contingencies
-    from gridspine.static.planning_criteria import screen_planning
+    then "incomplete", or "not_evaluated" without a case.
 
+    The hours due come from the solved project and are held against the run's
+    tables: an hour the tables lack is not judged, and the verdict is then
+    never "pass". The hours run over ``workers`` processes (default 1, this
+    one); ``should_stop()`` and ``progress(done, total)`` are
+    ``parallel.ordered_map``'s, and a stop or an error writes nothing."""
+    from gridspine.ingest.contingency_list import read_contingency_list
     run_dir = Path(run_dir)
-    grid_code = load_grid_code(profile, extra_dirs=profile_dirs)
-    _unchanged_project(run_dir)
+    load_grid_code(profile, extra_dirs=profile_dirs)      # refuse an unknown profile before any hour
     unstated = run_unstated(run_dir)
     why = unstated_reason(unstated) if unstated else ""
-    campus = load_run_campus(run_dir)
-    open_tie = campus.tie_normally_open
+    open_tie = load_run_campus(run_dir).tie_normally_open   # refuses a campus with switches, which the screen can't judge yet
     hourly, _ = campus_tables(run_dir)
+    hours, lacking = _every_hour(run_dir, hourly)
+    due = {}
+    for p, h in sorted([*hours, *lacking]):
+        due.setdefault(p, []).append(h)
     if isinstance(contingencies, Path):
-        contingencies = read_contingency_list(contingencies, campus.net)
+        contingencies = read_contingency_list(contingencies, load_run_campus(run_dir).net)
     imported = contingencies is not None
     unmatched = getattr(contingencies, "unmatched", None)
     unmatched = [] if unmatched is None else [  # the elements left out, each by its line in the list
@@ -3020,64 +3167,34 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
          "reason": str(r["reason"])} for r in unmatched.to_dict("records")]
     cset = getattr(contingencies, "contingencies", contingencies)
     excluded = list(getattr(contingencies, "excluded", []) or [])
-    periods = sorted(int(x) for x in hourly["period"].unique())
-    rows, notes, not_converged, unscreened = [], [], [], []
-    emergency = False
-    lf_pcc, model = pd.read_csv(_require(run_dir, LF_PCC_CSV)), campus_tables(run_dir)[1]
-    for period, hours in _gc03_hours(run_dir, periods).items():
-        if isinstance(hours, str) and open_tie:
-            notes.append(f"The load flow with the connection closed found no solution in period {period}; "
+    lf = pd.read_csv(_require(run_dir, LF_PCC_CSV))
+    lf = lf[(lf["case"] == "intact") & ~lf["converged"].astype(bool)]
+    unsolved = frozenset((int(p), int(h)) for p, h in zip(lf["period"], lf["hour"]))
+    ran = judge_hours(hours, _planning_hour, _planning_context, (run_dir, profile, tuple(profile_dirs), cset, unsolved),
+                      alike=alike_hours(hours, [hourly], unsolved), n_workers=workers, should_stop=should_stop,
+                      progress=progress)
+    rows = [{**r, "period": p, "hour": h} for (p, h), found in ran.items() for r in found.rows]
+    table = not_judged_table(rows, due, UNJUDGED_NOTE + OPEN_TIE_PLANNING) if open_tie else outage_table(rows, due)
+    notes, not_converged, unscreened, missing = [], [], [], []
+    for period, hs in due.items():
+        found = {h: ran[(period, h)] for h in hs if (period, h) in ran}
+        for out, picked, text in (
+                (not_converged, [h for h, f in found.items() if f.intact], "no load flow solution before any outage"),
+                (unscreened, [h for h, f in found.items() if not f.rows], "no contingency to screen"),
+                (missing, [h for h in hs if h not in found], "not in the run's tables, so not judged")):
+            if picked:
+                name = period_hours(period, picked)
+                out.append(name)
+                notes.append(f"{name}: {text}")
+        if open_tie and (lost := [h for p, h in unsolved if p == period]):
+            notes.append(f"The load flow with the connection closed found no solution in {period_hours(period, lost)}; "
                          "the site does not run that way.")
-            continue
-        if left := _unsolved_note(_imports(lf_pcc, model, period)):
-            notes.append(f"period {period}: {left}")
-        if isinstance(hours, str):
-            # the intact load flow failed at every hour: a violation, never a skip
-            notes.append(f"period {period}: {hours}; not screened")
-            not_converged.append(f"period {period}")
-            continue
-        for which, hour in hours:
-            sl = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)][["unit_id", "p_mw", "status"]]
-            net, dispatch, loads, registry = _gc03_hour_net(campus, sl.reset_index(drop=True), hour)
-            emergency_h = any(
-                c in t.columns and t[c].notna().any()
-                for t, c in ((net.line, "max_i_ka_emergency"), (net.trafo, "sn_mva_emergency")))
-            emergency = emergency or emergency_h
-            if not imported:
-                parts = [p for p in (branch_contingencies(net), unit_contingencies(registry)) if len(p)]
-                cset_h = pd.concat(parts, ignore_index=True) if parts else None
-            else:
-                cset_h = cset
-            if cset_h is None or len(cset_h) == 0:
-                notes.append(f"period {period} hour {hour}: no contingency to screen")
-                unscreened.append(f"period {period} hour {hour}")
-                continue
-            if open_tie:
-                rows.append(cset_h[["contingency_id", "kind"]].assign(
-                    period=period, hour_kind=which, hour=hour, verdict=PLANNING_CASE_NOT_JUDGED,
-                    note=UNJUDGED_NOTE + OPEN_TIE_PLANNING))
-                continue
-            try:
-                res, _report = screen_planning(net, cset_h, dispatch, loads, hour, registry, profile=grid_code)
-            except BaseCaseNotConverged as exc:
-                notes.append(f"period {period} hour {hour} ({which}): {exc}")
-                not_converged.append(f"period {period} hour {hour} ({which})")
-                continue
-            res = res.assign(period=period, hour_kind=which)
-            if not emergency_h:
-                res["note"] = ["; ".join(x for x in (t if isinstance(t, str) else "", NO_EMERGENCY_NOTE) if x)
-                               for t in res["note"]]
-            res["verdict"] = [_gc03_case_verdict(r) for r in res.to_dict("records")]
-            if why:
-                failed = res["verdict"] == PLANNING_CASE_FAIL
-                res["note"] = [f"{SPLIT_FAIL_NOTE if f else UNJUDGED_NOTE}{why} {t}".strip()
-                               for f, t in zip(failed, res["note"].fillna(""))]
-                res.loc[~failed, "verdict"] = PLANNING_CASE_NOT_JUDGED
-            rows.append(res)
-    table = pd.concat(rows, ignore_index=True) if rows else pd.DataFrame(
-        columns=["period", "hour_kind", "contingency_id", "kind", "hour", "verdict"])
-    lead = ["period", "hour_kind", "contingency_id", "kind", "hour", "verdict"]
-    table = table[lead + [c for c in table.columns if c not in lead]]
+    _record_workers(run_dir, "planning", used(workers, len(hours)))
+    if why and len(table) and not open_tie:
+        failed = table["verdict"] == PLANNING_CASE_FAIL
+        table["note"] = [f"{SPLIT_FAIL_NOTE if f else UNJUDGED_NOTE}{why} {t}".strip()
+                         for f, t in zip(failed, table["note"].fillna(""))]
+        table.loc[~failed, "verdict"] = PLANNING_CASE_NOT_JUDGED
     _write_text_atomic(run_dir / PLANNING_CSV, table.to_csv(index=False))
     cases = int(len(table))
     failures = int((table["verdict"] == PLANNING_CASE_FAIL).sum()) if cases else 0
@@ -3086,21 +3203,20 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
         verdict = "fail"
     elif cases == 0:
         verdict = "not_evaluated"
-    elif excluded or unscreened or not_judged:
+    elif excluded or unscreened or missing or (table["verdict"] != PLANNING_CASE_PASS).any():
         verdict = "incomplete"
     else:
         verdict = "pass"
     if not open_tie:                          # what the figures rest on: an open connection has none
-        if not emergency:
+        if not any(f.emergency for f in ran.values()):
             notes.append(NO_EMERGENCY_NOTE)
         notes.append(UNIT_Q_NOTE)
-        words = _chosen_hours_only(run_dir, table[["period", "hour"]])
-        if words:
-            notes.append(words)
     label = ("TSO list" + (f" {source}" if source else "")) if imported else "campus N-1 (branches and units)"
-    out = {"verdict": verdict, "cases": cases, "failures": failures, "excluded": excluded,
-           "not_converged": not_converged, "unscreened": unscreened, "source": label,
-           "profile": grid_code.get("name"), "notes": notes, "rules": JUDGING_RULES}
+    out = {"verdict": verdict, "hours_rule": HOURS_RULE, "cases": cases, "failures": failures, "excluded": excluded,
+           "not_converged": not_converged, "unscreened": unscreened, "hours_missing": missing,
+           "hours_total": sum(map(len, due.values())), "hours_judged": 0 if open_tie else len(hours), "source": label,
+           "profile": load_grid_code(profile, extra_dirs=profile_dirs).get("name"), "notes": notes,
+           "rules": JUDGING_RULES}
     if imported:
         out["unmatched"] = unmatched
     if why:

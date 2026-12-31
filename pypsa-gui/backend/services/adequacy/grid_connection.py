@@ -29,6 +29,9 @@ LEFT_OUT = "left_out"
 # How a battery is treated, in the words of the integrated design's records (#3098).
 HELD, CONTROLLED, OFF_GRID = "held", "controlled", "off_grid"
 UNKNOWN, NOT_COUNTED = "connection_unknown", "not_counted"
+#: The code of ``OFF_GRID`` where a connection with a capacity brings nothing: no supply feeds it, or it leads to no load
+#: (E4-38).
+NOT_FED = "connection_not_fed"
 
 
 @dataclass(frozen=True)
@@ -200,7 +203,7 @@ def protected_names(value) -> tuple[str, ...]:
     if not isinstance(value, (list, tuple)):
         try:
             value = json.loads(value or "[]")
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             return ()
     if not isinstance(value, (list, tuple)) or not all(
         isinstance(x, str) for x in value
@@ -318,10 +321,23 @@ def _statement(
     return BatteryUse(name, CONTROLLED, failure_on_demand=fails, source=source), made
 
 
-def battery_uses(n, side, storage, connections, known, unknown) -> tuple[tuple, tuple]:
+def not_fed(scope) -> dict[str, str]:
+    """``{import Link: why}`` for those with a capacity that brings the site nothing."""
+    from services.adequacy.eh_stages import SENDS_AWAY
+
+    return {
+        m.name: m.reason
+        for m in scope.link_models or ()
+        if m.model == "islanded" and m.reason and m.reason != SENDS_AWAY
+    }
+
+
+def battery_uses(
+    n, side, storage, connections, known, unknown, idle=None
+) -> tuple[tuple, tuple]:
     """``(storage, uses)``: the fleet's ``StorageSpec``s with their stated controls, and every battery's
     ``BatteryUse``. ``side`` is the network they were read from, ``connections`` the grid Links in use by name,
-    ``known`` all of them and ``unknown`` ``unknown_causes``' answer."""
+    ``known`` all of them, ``unknown`` ``unknown_causes``' answer and ``idle`` ``not_fed``'s."""
     import dataclasses
 
     from services.adequacy.slack import is_slack_carrier, is_slack_name
@@ -358,12 +374,14 @@ def battery_uses(n, side, storage, connections, known, unknown) -> tuple[tuple, 
             words = "The app can't tell which connection limits this site."
             use = BatteryUse(e.name, UNKNOWN, "connection_unknown", words)
         elif not connections:
-            tie = (
-                f"{_quoted(known)} {'have' if len(known) > 1 else 'has'} no capacity in any hour."
-                if known
-                else None
-            )
-            use = BatteryUse(e.name, OFF_GRID, reason=tie)
+            unfed = [x for x in known if x in (idle or {})]
+            bare = [x for x in known if x not in unfed]
+            why = [f"“{x}” brings nothing: {idle[x]}." for x in unfed[:3]]
+            if bare:
+                verb = "have" if len(bare) > 1 else "has"
+                why.append(f"{_quoted(bare)} {verb} no capacity in any hour.")
+            code, tie = NOT_FED if unfed else None, " ".join(why) or None
+            use = BatteryUse(e.name, OFF_GRID, code, tie)
         uses.append(
             dataclasses.replace(
                 use, component="Store" if e.layout == SPLIT else "StorageUnit"
@@ -414,6 +432,10 @@ NOTES_MAX, USES_MAX = 10, 25
 RULE_NOTES = 2
 
 
+#: What to do about a connection that brings nothing.
+CHECK_FEED = "If the grid does supply this site, add its supply or open the connection on its way."
+
+
 def _notes(uses, causes) -> list[str]:
     """What a reader without the page's own layout says about the batteries."""
     counted = [u for u in uses if u.use != NOT_COUNTED]
@@ -428,6 +450,10 @@ def _notes(uses, causes) -> list[str]:
         ]
     if counted[0].use == OFF_GRID:
         what = f"{_quoted(names)} counts" if len(names) == 1 else "the batteries count"
+        if counted[0].code == NOT_FED:
+            return [
+                f"{counted[0].reason} The site is treated as off the grid, so {what} in full. {CHECK_FEED}"
+            ]
         if counted[0].reason:
             return [
                 f"{counted[0].reason} The site is treated as off the grid, so {what} in full. "
@@ -631,13 +657,10 @@ def undecided(metrics: dict) -> bool:
     )
 
 
-def either_h(metrics: dict, period=None) -> float | None:
-    """The LOLE beside where it may be the right one as well (B5), for ``lole_verdict``; that of one ``period`` alone,
-    or of the whole horizon."""
+def either_h(metrics: dict) -> float | None:
+    """The LOLE beside where it may be the right one as well (B5)."""
     batteries = metrics.get("batteries") or {}
     other = batteries.get("beside")
     if not other or not batteries.get("connection_unknown"):
         return None
-    return float(
-        (other if period is None else other["by_period"][period])["lole_hours"]
-    )
+    return float(other["lole_hours"])

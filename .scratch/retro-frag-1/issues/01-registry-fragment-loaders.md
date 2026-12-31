@@ -1,4 +1,4 @@
-Status: in progress (#1566 merged, loaders; #1610 docs; migration pending a coordinator slot)
+Status: in progress (#1566 merged, loaders; #1610 docs; migration pending a coordinator slot); partly done (#1566, #1610), checked 2026-12-30; left: The new per-file registry loaders work, but the existing entries have not been moved into them.
 
 # RETRO-FRAG-1: registry fragments
 

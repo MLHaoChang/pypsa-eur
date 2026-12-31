@@ -330,6 +330,18 @@ const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourTok
     },
   },
   {
+    // The grid connection (the slack generator the templates call `grid_supply`):
+    // a substation at the plot, never a power plant, whatever its rating.
+    before: 'thermal',
+    spec: { id: 'gridConnection', label: 'Grid connection', icon: 'transformer', match: [{ cls: 'Generator', carrier: /^grid$/i }] },
+    look: {
+      zone: 'north', flags: { infrastructure: true },
+      size: { Generator: { param: 'none', unit: '' } },
+      geometry: { template: 'gridEntry', params: { width: 36, depth: 24, mastHeight: 14, mastColor: STEEL, fenceColor: '--color-scene-post' } },
+      summary: s => `Grid connection (placeholder size): ${s.name}`,
+    },
+  },
+  {
     before: 'feeder',
     spec: { id: 'dcSubstation', label: 'HV/MV substation', icon: 'transformer', match: [{ cls: 'Link', name: /transformer|substation|grid.?import/i }] },
     look: {

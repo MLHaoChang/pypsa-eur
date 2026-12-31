@@ -2051,11 +2051,65 @@ def _matpower_snapshot(live, text: str):
 
 def _in_service(live, at):
     """``live`` with only the rows that exist and are on in the snapshot ``at`` left on."""
-    copy = live.copy(snapshots=live.snapshots[:0])
+    from services.period_utils import active_assets
+    from services.period_utils import static_private_copy
+
+    # PyPSA refuses to copy a network that still holds its solver model.
+    without_model = static_private_copy(live)
+    without_model._model = None
+    copy = without_model.copy(snapshots=live.snapshots[:0])
     for cls in MATPOWER_CLASSES - {"Bus"}:
-        mask = live.c[cls].get_activity_mask().loc[at]
+        mask = active_assets(live, cls, at[0] if isinstance(at, tuple) else None)
         copy.static(cls)["active"] = mask.reindex(copy.static(cls).index).astype(bool)
     return copy
+
+
+def _as_built(live, at):
+    """``live`` with the sizes its solve chose by the snapshot ``at``, for a file that says it has those (a copy that
+    shares the time series), and the limits of its built transformers. None where that cannot be true: nothing is
+    sized, there is no solve, or its inputs have changed since."""
+    import numpy as np
+
+    from services.adequacy.activity import period_capacities
+    from services.provenance_graph import runs
+    from services.solver import built_rings
+    from services.period_utils import static_private_copy
+
+    if not live.is_solved or runs.kept_run_withheld(live):
+        return None
+    n, sized, limits = static_private_copy(live), 0, {}
+    for cls, comp, nom in (
+        ("Generator", "generators", "p_nom"),
+        ("Line", "lines", "s_nom"),
+        ("Transformer", "transformers", "s_nom"),
+    ):
+        table = n.static(cls)
+        steps = (
+            period_capacities(live, comp, cls, nom, int(at[0]))
+            if isinstance(at, tuple)
+            else {}
+        )
+        for name in table.index[table[f"{nom}_extendable"].astype(bool)]:
+            size = float(table.at[name, f"{nom}_opt"])
+            if not np.isfinite(size):
+                return None
+            sized += 1
+            if name in steps:
+                size = steps[name]
+                table.at[name, "build_year"] = int(at[0])
+                table.at[name, "lifetime"] = 1.0
+            if size <= built_rings.HELD:
+                table.at[name, "active"] = False
+                continue
+            if cls == "Line":
+                built_rings.fix(n, {(cls, name): size})
+            elif cls == "Transformer":
+                limits[name] = size
+                if kind := table.at[name, "type"]:
+                    own = float(n.transformer_types.at[kind, "s_nom"])
+                    table.at[name, "num_parallel"] = size / own
+            table.at[name, nom] = size
+    return (n, limits) if sized else None
 
 
 def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
@@ -2089,6 +2143,12 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
         at = _matpower_snapshot(live, text)
         if at is None:
             return False
+        limits = {}
+        if "%% Sizes are the ones the last run chose" in text:
+            built = _as_built(live, at)
+            if built is None:
+                return False
+            live, limits = built
 
         def value(cls, attr):
             return live.get_switchable_as_dense(cls, attr).loc[at]
@@ -2178,6 +2238,9 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
                     return False
         # A type brings its own rating (`_branch_circuits` has read it into `ours`).
         sized = ours.transformers.assign(own_rating=ours.transformers["type"] != "")
+        for one, size in limits.items():  # the size that the run chose, not the type's
+            if one in sized.index:
+                sized.at[one, "s_nom"] = size
         if not ratings_hold(sized, theirs.transformers):
             return False
         if not all(

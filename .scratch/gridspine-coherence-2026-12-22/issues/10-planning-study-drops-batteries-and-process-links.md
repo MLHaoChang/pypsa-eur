@@ -3,7 +3,7 @@
 
 # 10 The planning study drops batteries and process links, and never checks the balance
 
-Status: ready-for-agent (in progress on claude/gridspine-coherence-10-batteries-links, PR open)
+Status: done (#3077); merged 2026-12-28, checked against master 2026-12-30
 Size: S
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555

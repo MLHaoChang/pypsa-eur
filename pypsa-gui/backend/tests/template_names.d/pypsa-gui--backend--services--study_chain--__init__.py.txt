@@ -1,0 +1,1 @@
+has = site_facts.project_has_data_centre(project_dir, network)

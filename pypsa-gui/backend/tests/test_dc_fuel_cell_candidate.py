@@ -252,7 +252,7 @@ def test_the_staged_plan_adds_one_per_period_and_no_single_year_unit():
     assert _fc(n) == [f"fuel_cell_new_{y}" for y in years]
     assert [int(n.generators.at[g, "build_year"]) for g in _fc(n)] == list(years)
     tid = "eh_datacenter_staged"
-    cfg = T._with_fuel_cell_owned(T.solver_config(tid), tid, None, _spec(tid, "pem"))
+    cfg = T._with_candidates_owned(T.solver_config(tid), tid, None, _spec(tid, "pem"))
     assert all(cfg["finance"]["degradation_by_asset"][g] == 0.0 for g in _fc(n))
 
 
@@ -335,7 +335,7 @@ def staged_with_sofc(reset_backend, monkeypatch):
     n.generators.loc[_fc(n), "marginal_cost"] = 0.0
     install_network_into_backend(n)
     cfg = _solver_config_from_dict(
-        T._with_fuel_cell_owned(T.solver_config(tid), tid, None, _spec(tid, "sofc"))
+        T._with_candidates_owned(T.solver_config(tid), tid, None, _spec(tid, "sofc"))
     )
     sim_router._state["solver_config"] = cfg
     n = PyPSAService.get_network()
@@ -425,7 +425,7 @@ def test_every_template_builds_the_same_network_on_the_new_pack(tid, monkeypatch
     )
     monkeypatch.setattr(T, "TEMPLATE_PACK_VERSION", "2026-12-04")
     assert _digest(T.BUILDERS[tid]()) == _digest(now)
-    assert T._with_fuel_cell_owned(
+    assert T._with_candidates_owned(
         T.solver_config(tid), tid, None, None
     ) == T.solver_config(tid)
 
@@ -841,9 +841,18 @@ from tests.test_energy_hub_template_staged import _without_technology, before_th
 n = _without_technology(T.BUILDERS["eh_datacenter"]())
 def before(data):
     heads = _heads(data)
+    assert not any(heads["About"][1:])
+    heads["About"] = []  # the title line carries the tool's name (NAME-1), which is not what is pinned here
     heads["Links"].remove("Physical connection")  # which links are one connection: a column added since
+    for label in ("Maximum reactive power", "Minimum reactive power"):  # E2-21: two generator fields added since
+        heads["Generators"].remove(label)
     heads["Loads"].remove("Power factor of this load")  # LOAD-PF-3: a field added since
     return heads
+def payload():
+    p = schema_payload("Generator")
+    left = [{**g, "fields": [f for f in g["fields"] if f["key"] not in ("q_max_mvar", "q_min_mvar")]} for g in p["groups"]]
+    assert sum(len(g["fields"]) for g in left) == sum(len(g["fields"]) for g in p["groups"]) - 2
+    return {**p, "groups": left}
 before_the_smoothing_mark(n)
 blank = before(X.template_bytes())
 for sheet, mark in (("Stores", "Smoothing tier"), ("Stores", "Backup reserve"), ("Storage", "Smoothing tier")):
@@ -851,7 +860,7 @@ for sheet, mark in (("Stores", "Smoothing tier"), ("Stores", "Backup reserve"), 
 blank["Loads"].remove("Eh critical")  # E4-54: without the critical-load mark, master's sheet
 print(json.dumps([_h(blank),
                   _h(before(X._write(n, None, template=False))),
-                  _h(schema_payload("Generator"))]))
+                  _h(payload())]))
 """
 
 
@@ -878,8 +887,10 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
         # (the five relief columns of a storage unit and of a store), and by #3376, which gives those five
         # a name and a form field, so that an export carries them too. Moved again by claude/turbine-upkeep, the
         # O&M per MWh beside a fuel curve: without its column, and its words in two help texts, all three are the ones before.
-        "dd8bd5344b02e5e8",
-        "df79a918bd88bfc1",
+        # The first two taken again for NAME-1: the About sheet's title line is left out, so the tool's name
+        # cannot move them again (they are the same with the old name and with the new one).
+        "3449595e771feab3",
+        "13d9881f690a1992",
         "dc044008f9472c95",
     ]
 

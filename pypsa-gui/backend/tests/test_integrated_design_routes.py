@@ -5,9 +5,12 @@ chain (P0)."""
 
 import dataclasses
 import json
+import threading
+import time
 
 import pytest
 
+from routers import integrated_design as route
 from services import study_chain
 from services.integrated_design import inputs, store
 from services.study_chain import feedback_store, pq_record
@@ -106,3 +109,92 @@ def test_every_other_writer_of_the_chain_keeps_the_design(designed, monkeypatch)
         write()
         assert _stored(d)["design"] == design
     assert study_chain.stored_state(d) == "readable"
+
+
+def _in_use(ctx, seconds):
+    """Another request holds the project's lock for ``seconds``."""
+    held = threading.Event()
+
+    def hold():
+        with ctx.mutation_lock:
+            held.set()
+            time.sleep(seconds)
+
+    t = threading.Thread(target=hold, daemon=True)
+    t.start()
+    assert held.wait(10)
+    return t
+
+
+def _read_as_the_page_does(d, ctx):
+    return store.read(d, dataclasses.replace(route._now(ctx, d), inputs=()))
+
+
+def test_another_read_at_the_same_moment_does_not_make_the_design_unknown(
+    designed, ctx_of
+):
+    name, d, _ = designed
+    t = _in_use(ctx_of(name), 0.2)
+    assert _read_as_the_page_does(d, ctx_of(name)).state == store.CURRENT
+    t.join(30)
+
+
+def test_a_project_that_stays_in_use_reads_unknown_after_the_wait(
+    designed, ctx_of, monkeypatch
+):
+    monkeypatch.setattr(study_chain, "QUIET_WAIT_S", 0.1)
+    name, d, _ = designed
+    t = _in_use(ctx_of(name), 3)
+    assert _read_as_the_page_does(d, ctx_of(name)).state == store.UNKNOWN
+    assert t.is_alive()
+    t.join(30)
+
+
+def test_a_project_replaced_during_the_read_is_not_read_as_the_new_one(
+    designed, ctx_of, monkeypatch
+):
+    monkeypatch.setattr(study_chain, "superseded", lambda ctx, since: True)
+    name, d, _ = designed
+    assert _read_as_the_page_does(d, ctx_of(name)).state == store.UNKNOWN
+
+
+def test_a_project_in_use_is_read_again_only_once_it_is_free(
+    designed, ctx_of, monkeypatch
+):
+    name, d, _ = designed
+    reads, now = [], inputs.now
+    monkeypatch.setattr(inputs, "now", lambda *a: reads.append(a) or now(*a))
+    t = _in_use(ctx_of(name), 0.3)
+    route._now(ctx_of(name), d)
+    t.join(30)
+    assert len(reads) == 2
+
+
+def test_a_project_that_is_not_open_is_not_waited_for(designed, monkeypatch):
+    monkeypatch.setattr(route.time, "sleep", lambda s: pytest.fail("it waited"))
+    assert _read_as_the_page_does(designed[1], None).state == store.UNKNOWN
+
+
+def test_a_project_that_nobody_uses_is_read_once(designed, ctx_of, monkeypatch):
+    monkeypatch.setattr(route.time, "sleep", lambda s: pytest.fail("it waited"))
+    name, d, _ = designed
+    assert _read_as_the_page_does(d, ctx_of(name)).state == store.CURRENT
+
+
+def test_when_a_project_was_busy(designed, ctx_of):
+    """Its network said so, or none of its own values could be read. One that cannot be read alone is no such case."""
+    name, d, _ = designed
+    free = inputs.now(d, ctx_of(name))
+    own = (
+        inputs.OUTAGE_INPUTS,
+        inputs.SOLVED_SIZES,
+        inputs.SETTINGS,
+        inputs.SOLVE_RULES,
+    )
+    busy = study_chain.NetworkProbe(None, study_chain.BUSY)
+    assert not inputs.was_busy(free)
+    assert inputs.was_busy(dataclasses.replace(free, network=busy))
+    pins = {**free.pins, **dict.fromkeys(own)}
+    assert inputs.was_busy(dataclasses.replace(free, pins=pins))
+    pins = {**free.pins, inputs.SETTINGS: None}
+    assert not inputs.was_busy(dataclasses.replace(free, pins=pins))

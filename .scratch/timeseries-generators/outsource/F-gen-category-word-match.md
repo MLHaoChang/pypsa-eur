@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-Status: ready-for-agent — GK triage 2026-10-23: G1 (a), G2 accept, G3 'other', G4 accept
+Status: done (#676); merged 2026-10-23, checked against master 2026-12-30
 
 # Outsourced task F: "hydro" and "hydrogen" generators stop filing under demand response
 

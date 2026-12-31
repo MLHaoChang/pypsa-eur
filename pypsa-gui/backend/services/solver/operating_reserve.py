@@ -16,11 +16,13 @@ with ``a``, ``b``, ``c`` the shares in `SolverConfig` (``reserve_share_load``, `
   (VoLL, DSR, lost production) and not variable renewable (solar, PV, wind, run-of-river, wave, tidal); the same
   classification as the renewable fraction (`renewable_fraction.classify`). Their headroom is
   ``p_nom·status(t)·p_max_pu(t) − p(t)`` when committable (an off unit holds none: the reserve can make a genset
-  run), ``p_nom·p_max_pu(t) − p(t)`` otherwise, with ``p_nom`` the LP variable when extendable. A committable and
+  run; for a plant of modules ``p_nom_mod`` in place of ``p_nom``, since its status counts the modules that run), ``p_nom·p_max_pu(t) − p(t)`` otherwise, with ``p_nom`` the LP variable when extendable. A committable and
   extendable unit holds ``h ≤ p_nom·p_max_pu − p`` and ``h ≤ p_nom_max·status·p_max_pu − p`` (linear; it needs a
   finite ``p_nom_max``, and holds none without one, with a warning: 0 in the row and in the result, its output
   not subtracted). On a multi-period network a unit holds headroom only in the periods it is active (build year
-  and lifetime, `n.get_active_assets`).
+  and lifetime, `period_utils.active_assets`).
+- What stands behind a grid import (`behind_imports`) is left out altogether: its units and batteries hold no
+  reserve for the site, and its loads, solar and wind ask for none.
 - StorageUnits on electrical buses whose battery role takes reserve (`bess_roles`: unset, generation-side or
   both; a load-side unit holds none) (GK B Q2 (a), O4): ``r_s(t) ≥ 0`` with
   ``r_s ≤ p_nom·p_max_pu(t) − p_dispatch(t) + p_store(t)`` (the power it could still add, cancelling its charge
@@ -74,24 +76,34 @@ LP and a MILP (a committable unit makes the solve a MILP, whose duals are absent
 
 from __future__ import annotations
 
+import functools
 import math
 from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
+import xarray as xr
 
+from services.carrier_kind import unknown_bus_carriers
+from services.period_utils import active_assets
 from services.results.carrier_kpis import _without_hydrogen_words
 from services.solver.renewable_fraction import (
     _electrical_buses,
+    reads_other_buses,
+    target_of,
     _load_mw,
     _withdrawing_generators,
     classify,
 )
 from services.solver.bess_roles import RESERVE, takes
+from services.solver import module_shares, module_stages
 from services.solver.runtime import _safe_log
 
 ROW = "operating_reserve"
 LABEL = "Operating reserve"
+#: ``generators_t`` tables of a solve, one per product: the MW that the modules of a plant could add in time, where
+#: a start, stop or ramp limit holds some of them lower than the others.
+READY = "eh_modules_ready_mw"
 SHARES = ("reserve_share_load", "reserve_share_pv", "reserve_share_wind")
 _AUX = "operating_reserve-StorageUnit-r"
 _AUX_G = "operating_reserve-Generator-h"
@@ -208,6 +220,40 @@ def _ramp_frame(n, sns, names, response_min: float) -> pd.DataFrame:
     return rf.where(np.isfinite(rf))
 
 
+def by_module(gens: pd.DataFrame, names) -> pd.Series:
+    """{unit: MW of one module} for the on/off units whose size counts in modules: PyPSA's status is then the number of
+    modules that run, whatever size the plan chooses (issue 33)."""
+    if "p_nom_mod" not in gens.columns or "committable" not in gens.columns:
+        return pd.Series(dtype=float)
+    g = gens.loc[names]
+    size = pd.to_numeric(g["p_nom_mod"], errors="coerce").fillna(0.0)
+    return size[g["committable"].fillna(False).astype(bool) & (size > 0)]
+
+
+def on_size(gens: pd.DataFrame, names) -> pd.Series:
+    """What one step of a unit's status stands for, MW: a module where it has them, else the whole unit."""
+    size = gens.loc[names, "p_nom"].astype(float)
+    size.update(by_module(gens, names))
+    return size
+
+
+def _held_down(n, sns, names, rf):
+    """``(plant, its rows' part, what a module can ramp in time in MW)`` where a start or a stop limit holds some of the
+    modules down. ``rf`` is what one can ramp in time, p.u. of it."""
+    for g, size in by_module(n.generators, names).items():
+        x = module_shares.plant(n, "Generator", str(g), math.inf, float(size), sns)
+        if x.few is not None:
+            cap = xr.DataArray(rf[g].to_numpy(dtype=float) * size, coords=[sns])
+            yield str(g), x, cap
+
+
+def hold_in_time(n, sns, names, held, rf, key: str) -> None:
+    """Keep ``held`` to what such modules can add in time. Where the modules are planned one by one, `_write_modules`
+    does it, and any other plant can share its output evenly."""
+    for g, x, cap in _held_down(n, sns, names, rf):
+        module_shares.groups(n.model, f"{key}-{g}", x, held.sel(name=g), cap)
+
+
 def ramped_units(n, sns, names) -> list[str]:
     """The units with a finite ramp limit at some snapshot: they hold reserve through their own variable."""
     if not names:
@@ -223,8 +269,6 @@ def _sustain_bound(
     duration D. Cancelling the planned charge draws no stored energy, but the plan charges only through its own
     step w(t), so the cancelled charge is credited for at most min(D, w(t)) hours and the rest comes from the
     end-of-step SoC (the same soc(t) the step-energy bound reads, GK B F1; GK A R2 amended)."""
-    import xarray as xr
-
     idx = soc.indexes["snapshot"]
     if (w.reindex(idx).astype(float) >= duration_h).all():
         # Every step lasts at least D: the step-energy row r ≤ (1 − η_d·η_s)·p_store + η_d·soc/w already implies
@@ -250,21 +294,112 @@ def _has(carrier: str, kws) -> bool:
     return any(k in carrier for k in kws)
 
 
+def most(n, comp: str, name: str, attr: str, *, least=False) -> float:
+    """The largest (or least) value ``attr`` takes over the run."""
+    c = n.c[comp]
+    values = c.dynamic[attr] if attr in c.dynamic else None
+    if values is not None and name in values.columns:
+        return float(values[name].min() if least else values[name].max())
+    return float(c.static.at[name, attr])
+
+
+def in_service(n, comp: str) -> pd.DataFrame:
+    """The rows of ``comp`` that are not switched off."""
+    c = n.c[comp]
+    return c.static[~c.static.index.isin(c.inactive_assets)]
+
+
+def grid_imports(links: pd.DataFrame) -> list[str]:
+    """The grid-import Links (``eh_role == "grid_import"``), sorted."""
+    if "eh_role" not in links.columns:
+        return []
+    return sorted(
+        str(x) for x in links.index[links["eh_role"].astype(str) == "grid_import"]
+    )
+
+
+def behind_imports(n) -> set[str]:
+    """The buses whose power reaches the site only through grid imports. What stands there is not the site's: at the
+    loss of the import it can't answer, and at any other loss it is bound by the room the import has left. A branch
+    counts as a way round where it is open in every hour and period."""
+    links = n.links
+    imports = grid_imports(links)
+    if not imports:
+        return set()
+
+    def joined(always: bool) -> dict[str, set[str]]:
+        out: dict[str, set[str]] = {}
+        for comp in ("Line", "Transformer", "Link"):
+            df = in_service(n, comp)
+            if always:
+                for p in n.investment_periods:
+                    df = df[active_assets(n, comp, p).reindex(df.index)]
+            for x in df.index.difference(imports) if comp == "Link" else df.index:
+                a, b = str(df.at[x, "bus0"]), str(df.at[x, "bus1"])
+                if comp != "Link" or most(n, "Link", x, "p_max_pu", least=always) > 0:
+                    out.setdefault(a, set()).add(b)
+                if (
+                    comp != "Link"
+                    or most(n, "Link", x, "p_min_pu", least=not always) < 0
+                ):
+                    out.setdefault(b, set()).add(a)
+        return out
+
+    def reached(ways: dict[str, set[str]], bus: str) -> set[str]:
+        seen, todo = {bus}, [bus]
+        while todo:
+            new = ways.get(todo.pop(), set()) - seen
+            seen |= new
+            todo += new
+        return seen
+
+    always, ever = joined(True), joined(False)
+    out: set[str] = set()
+    for x in imports:  # one that is switched off joins the grid's plants to the site no more than one that is lost
+        start, site = str(links.at[x, "bus0"]), str(links.at[x, "bus1"])
+        out |= {b for b in reached(ever, start) if site not in reached(always, b)}
+    return out
+
+
+def reserve_changed(n, cfg) -> bool:
+    """Whether a run before issue 34 held its reserve on other parts (`solve_rules`): another list of electric buses,
+    or what stands behind a grid import, which counted."""
+    from services.solver import scuc
+
+    cover = scuc.enabled(cfg)
+    if not cover and shares_of(cfg) is None:
+        return target_of(cfg) is not None and reads_other_buses(n)
+    if reads_other_buses(n) or _counted(n, set()) != assets(n):
+        return True
+    gens = in_service(n, "Generator")
+    far = gens[gens["bus"].astype(str).isin(behind_imports(n))]
+    return cover and bool(far["committable"].any())
+
+
 def assets(n) -> dict[str, list[str]]:
     """Which assets the reserve reads (see the module docstring)."""
+    return _counted(n, behind_imports(n))
+
+
+def _counted(n, behind: set[str]) -> dict[str, list[str]]:
     cls = classify(n)
     gens = n.generators
-    elec = _electrical_buses(n)
+    elec = _electrical_buses(n) - behind
     sign = gens["sign"] if "sign" in gens.columns else pd.Series(1.0, index=gens.index)
     withdraw = set(_withdrawing_generators(n)) | set(cls["injecting_generators"])
     dispatchable = [
         g
         for g in cls["nonren_generators"] + cls["renewable_generators"]
         if float(sign[g]) > 0
+        and str(gens.at[g, "bus"]) in elec
         and g not in withdraw
         and not _has(_carrier(n, g), _VRE_KW)
     ]
-    vre = [g for g in cls["renewable_generators"] if g not in withdraw]
+    vre = [
+        g
+        for g in cls["renewable_generators"]
+        if g not in withdraw and str(gens.at[g, "bus"]) not in behind
+    ]
     su = n.storage_units
     stores = n.stores
     return {
@@ -285,8 +420,96 @@ def assets(n) -> dict[str, list[str]]:
             if str(stores.at[s, "bus"]) not in elec
             and _feeds_elec(n, str(stores.at[s, "bus"]), elec)
         ),
-        "loads": cls["loads"],
+        "loads": [l for l in cls["loads"] if str(n.loads.at[l, "bus"]) not in behind],
     }
+
+
+def _on(n, comp: str, names) -> list[str]:
+    """Those of ``names`` that are not switched off."""
+    return [str(x) for x in in_service(n, comp).index.intersection(names)]
+
+
+def nothing_holds(n) -> str | None:
+    """Why nothing on the site can hold a reserve or answer a loss, with what to do; None where something can."""
+    from services.solver.scuc import supply_links
+
+    sel = assets(n)
+    if _on(n, "Generator", sel["dispatchable"]) or _on(
+        n, "StorageUnit", sel["storage_units"]
+    ):
+        return None
+    gens = in_service(n, "Generator")
+    stands = {
+        str(gens.at[g, "bus"]) for g in gens.index if not _has(_carrier(n, g), _VRE_KW)
+    }
+    stands |= set(in_service(n, "StorageUnit")["bus"].astype(str))
+    stands -= behind_imports(n)
+    unknown = [
+        f"“{b}” (carrier “{carrier}”)"
+        for carrier, buses in unknown_bus_carriers(n).items()
+        for b in buses
+        if b in stands
+    ]
+    if len(unknown) == 1:
+        return (
+            f"the app doesn't know what bus {unknown[0]} carries, so the units there don't count. If it carries "
+            "electricity, set its carrier to AC. If not, set it to what it carries, for example gas."
+        )
+    if unknown:
+        more = f", and {len(unknown) - 3} more" if len(unknown) > 3 else ""
+        return (
+            f"the app doesn't know what the buses {', '.join(unknown[:3])}{more} carry, so the units there don't "
+            "count. If they carry electricity, set their carrier to AC. If not, set it to what they carry, for "
+            "example gas."
+        )
+    out = []
+    if supply_links(n) or _on(n, "Store", sel["not_counted"]):
+        out.append(
+            "units built as links and batteries built as stores don't count here"
+        )
+    # What is left there after the checks above: batteries whose role takes no reserve.
+    at = in_service(n, "StorageUnit")["bus"].astype(str)
+    load_side = at.isin(_electrical_buses(n) - behind_imports(n)).any()
+    if load_side:
+        out.append(
+            "a battery on the load side (smoothing, ride-through) holds no reserve"
+        )
+    if out:
+        role = " or give the battery another role" if load_side else ""
+        return (
+            f"{', and '.join(out)}. No other unit that can be controlled and no other battery is in service on the "
+            f"site's own electric buses. Add one as a generator or a storage unit{role}, or switch this setting off."
+        )
+    return (
+        "no unit that can be controlled and no battery is in service on the site's own electric buses. "
+        "Add one or switch one on, or switch this setting off."
+    )
+
+
+def refusal(n, cfg) -> str | None:
+    """`nothing_holds` for a run that has the rows: a power flow enforces nothing, so a setting left on must not stop
+    it. A battery role the app doesn't know is left to the run, which names it."""
+    if (_read(cfg, "mode") or "lopf") != "lopf":
+        return None
+    try:
+        return nothing_holds(n)
+    except ValueError:
+        return None
+
+
+def issues(n, cfg) -> list[tuple[str, str, str, str]]:
+    """``(severity, code, name, message)`` for the preflight."""
+    shares = shares_of(cfg)
+    if shares is None:
+        return []
+    if (why := refusal(n, cfg)) is None:
+        return []
+    sel = assets(n)
+    asks = zip(shares, ("loads", "pv", "wind"), strict=True)
+    comps = {"loads": "Load", "pv": "Generator", "wind": "Generator"}
+    if not any(share and _on(n, comps[part], sel[part]) for share, part in asks):
+        return []
+    return [("error", "reserve_nothing_holds_it", "", f"{LABEL}: {why}")]
 
 
 def _feeds_elec(n, bus: str, elec: set[str]) -> bool:
@@ -301,7 +524,7 @@ def _feeds_elec(n, bus: str, elec: set[str]) -> bool:
 
 
 def _active(n, comp: str, sns, names) -> pd.DataFrame:
-    """1.0 where the asset is in service at the snapshot: its period's `get_active_assets` on a multi-period
+    """1.0 where the asset is in service at the snapshot: its period's `active_assets` on a multi-period
     network (build year and lifetime), the static ``active`` flag otherwise."""
     if not names:
         return pd.DataFrame(index=sns)
@@ -309,7 +532,7 @@ def _active(n, comp: str, sns, names) -> pd.DataFrame:
         periods = sns.get_level_values(0)
         rows = np.zeros((len(sns), len(names)))
         for P in pd.unique(periods):
-            act = n.get_active_assets(comp, P).reindex(names).fillna(False)
+            act = active_assets(n, comp, P).reindex(names).fillna(False)
             rows[np.asarray(periods == P)] = act.to_numpy(dtype=float)
         return pd.DataFrame(rows, index=sns, columns=names)
     act = n.get_active_assets(comp).reindex(names).fillna(False).astype(float)
@@ -331,6 +554,9 @@ def _avail(n, comp: str, sns, names) -> pd.DataFrame:
 
 def _wrap_with_operating_reserve(network, user_fn, cfg, log_queue=None):
     """Chain the per-snapshot reserve rows after ``user_fn``; ``user_fn`` unchanged when the reserve is off."""
+    results = {} if network is None else network.generators_t
+    for attr in [k for k in results if k.startswith(READY)]:
+        del results[attr]  # no record of an earlier run
     shares = shares_of(cfg)
     if shares is None:
         return user_fn
@@ -345,8 +571,6 @@ def _wrap_with_operating_reserve(network, user_fn, cfg, log_queue=None):
 
 
 def add_rows(n, snapshots, shares, log_queue=None, products=None) -> None:
-    import xarray as xr
-
     a, b, c = shares
     products = products or products_of({})
     m = n.model
@@ -385,7 +609,8 @@ def add_rows(n, snapshots, shares, log_queue=None, products=None) -> None:
     gext = m.variables["Generator-p_nom"] if "Generator-p_nom" in m.variables else None
     every = names_in(gvar, sel["dispatchable"])
     # A committable and extendable unit without a finite p_nom_max holds none: it stays on the plain path below.
-    ext_all = set(names_in(gext, every))
+    # One that counts in modules is not sized by its p_nom here: its modules that run decide.
+    ext_all = set(names_in(gext, every)) - set(by_module(gens, every).index)
     no_max = {
         g
         for g in names_in(stat, every)
@@ -396,8 +621,8 @@ def add_rows(n, snapshots, shares, log_queue=None, products=None) -> None:
     ramped = [g for g in ramped_units(n, sns, every) if g not in no_max]
     disp = [g for g in every if g not in set(ramped)]
     committed = names_in(stat, disp)
-    extendable = [g for g in names_in(gext, disp) if g not in committed]
-    both = [g for g in committed if g in set(names_in(gext, disp))]
+    extendable = [g for g in disp if g in ext_all and g not in committed]
+    both = [g for g in committed if g in ext_all]
     committed = [g for g in committed if g not in both]
     fixed = [
         g for g in disp if g not in committed and g not in extendable and g not in both
@@ -407,7 +632,7 @@ def add_rows(n, snapshots, shares, log_queue=None, products=None) -> None:
     lhs = 0
     const = pd.Series(0.0, index=sns)
     if committed:
-        cap = avail[committed].mul(gens.loc[committed, "p_nom"])
+        cap = avail[committed].mul(on_size(gens, committed))
         lhs = lhs + (stat.sel(name=committed) * da(cap, committed)).sum("name")
     if extendable:
         lhs = lhs + (gext.sel(name=extendable) * da(avail, extendable)).sum("name")
@@ -577,13 +802,14 @@ def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
     rf = rf.where(rf.notna(), avail - _dense(n, "Generator", "p_min_pu", sns, ramped))
     is_com = set(ramped) & set(stat.indexes["name"] if stat is not None else [])
     is_ext = set(ramped) & set(gext.indexes["name"] if gext is not None else [])
+    is_ext -= set(by_module(gens, ramped).index)
     com = [g for g in ramped if g in is_com and g not in is_ext]
     ext = [g for g in ramped if g in is_ext]
     both = [g for g in ext if g in is_com]
     fix = [g for g in ramped if g not in is_com and g not in is_ext]
     tag = f"{ROW}{pr.tag}-Generator-ramped"
     if com:
-        p_nom = gens.loc[com, "p_nom"]
+        p_nom = on_size(gens, com)
         m.add_constraints(
             h.sel(name=com)
             + p.sel(name=com)
@@ -594,6 +820,13 @@ def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
         m.add_constraints(
             h.sel(name=com) - stat.sel(name=com) * da(rf[com].mul(p_nom), com) <= 0,
             name=f"{tag}-ramp-status",
+        )
+        hold_in_time(n, sns, com, h, rf, tag)
+        module_stages.beside(
+            n,
+            m,
+            functools.partial(_write_modules, sns, com, pr, rf),
+            functools.partial(_read_modules, sns, com, pr, rf),
         )
     if ext:
         m.add_constraints(
@@ -624,6 +857,36 @@ def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
             h.sel(name=fix) <= da(rf[fix].mul(p_nom), fix), name=f"{tag}-ramp-fixed"
         )
     return h
+
+
+def _write_modules(sns, com, pr, rf, n, m) -> None:
+    """The reserve of a plant whose modules have outputs of their own is what each can add (`module_shares`)."""
+    names = module_shares.planned_apart(m, "Generator", com)
+    if names:
+        size, most_ = on_size(n.generators, names), _avail(n, "Generator", sns, names)
+        held = m.variables[f"{ROW}{pr.tag}-Generator-ramped"].sel(name=names)
+        key = f"reserve{pr.tag}"
+        module_shares.of_modules(
+            m, "Generator", key, names, size, most_, held, rf[names]
+        )
+
+
+def _read_modules(sns, com, pr, rf, n, m) -> None:
+    """Keep what the modules of the plan can add where the plant's output alone doesn't tell it."""
+    key = f"{ROW}{pr.tag}-Generator-ramped"
+    ready = {
+        g: module_shares.group_ready(x, f"{key}-{g}", cap).to_numpy()
+        for g, x, cap in _held_down(n, sns, com, rf)
+    }
+    if names := module_shares.planned_apart(m, "Generator", com):
+        size, most_ = on_size(n.generators, names), _avail(n, "Generator", sns, names)
+        ready |= module_shares.ready_of(m, "Generator", names, size, most_, rf[names])
+    if not ready:
+        return
+    kept = n.generators_t.get(READY + pr.tag, pd.DataFrame(index=n.snapshots))
+    kept = kept.reindex(columns=kept.columns.union(list(ready), sort=False))
+    kept.loc[sns, list(ready)] = pd.DataFrame(ready, index=sns)
+    n.generators_t[READY + pr.tag] = kept
 
 
 # ── the result ──────────────────────────────────────────────────────────────
@@ -699,13 +962,19 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
     ramp_caps = {
         pr.key: _ramp_frame(n, sns, sorted(ramped), pr.response_min) for pr in products
     }
+    modules = by_module(gens, sel["dispatchable"])
     for g in sel["dispatchable"]:
-        if _committable(gens, g) and _unbounded_extendable(gens, g):
+        size = modules.get(g, _solved_p_nom(gens, g))
+        if (
+            g not in modules
+            and _committable(gens, g)
+            and _unbounded_extendable(gens, g)
+        ):
             continue  # holds none, as in the LP
         p = need(g, gp)
         if p is None:
             continue
-        cap = avail[g] * _solved_p_nom(gens, g)
+        cap = avail[g] * size
         on = 1.0
         if _committable(gens, g):
             st = need(g, status)
@@ -720,10 +989,11 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
             hold = room
             if g in ramped:
                 # What it can ramp within T (the LP's ramped variable is ≥ 0, so a negative room reads 0).
-                lim = (ramp_caps[pr.key][g] * _solved_p_nom(gens, g) * on).fillna(
-                    np.inf
-                )
+                lim = (ramp_caps[pr.key][g] * size * on).fillna(np.inf)
                 hold = np.minimum(room, lim).clip(lower=0.0)
+                own = _col(n.generators_t.get(READY + pr.tag), g, sns)
+                if own is not None:  # not all its modules give the same
+                    hold = own.where(own.notna(), hold)
             by[pr.key].append((str(g), "generator", hold.mask(hold.abs() <= _ABS, 0.0)))
     su = n.storage_units
     su_t = n.storage_units_t
@@ -754,7 +1024,8 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
                 (str(s), "storage_unit", np.minimum(hold, sustain).clip(lower=0.0))
             )
     parts = by[SPINNING]
-    held = _held(parts, sns)
+    held_by = {pr.key: _held(by[pr.key], sns) for pr in products}
+    held = held_by[SPINNING]
     req = a * _load_mw(n, sel["loads"], sns)
     for share, names in ((b, sel["pv"]), (c, sel["wind"])):
         if not share:
@@ -768,7 +1039,7 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
             sorted(set(map(str, unknown)))
         )
         return out
-    if not (np.isfinite(req.to_numpy()).all() and np.isfinite(held.to_numpy()).all()):
+    if not all(np.isfinite(x.to_numpy()).all() for x in (req, *held_by.values())):
         out["reason"] = "the dispatch has missing values (NaN)"
         return out
     for t in sns:
@@ -789,9 +1060,7 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
         if binds:
             out["binding"].append(_label(t))
     if len(products) > 1:
-        out["products"] = [
-            _product_block(pr, req, _held(by[pr.key], sns)) for pr in products
-        ]
+        out["products"] = [_product_block(pr, req, held_by[pr.key]) for pr in products]
     return out
 
 
@@ -802,7 +1071,7 @@ def _held(parts, sns) -> pd.Series:
         len(parts), len(sns)
     )
     return pd.Series(
-        [math.fsum(c) if np.isfinite(c).all() else float(c.sum()) for c in cols.T],
+        [math.fsum(c) if np.isfinite(c.sum()) else float(c.sum()) for c in cols.T],
         index=sns,
     )
 

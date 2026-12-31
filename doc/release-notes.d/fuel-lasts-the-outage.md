@@ -1,0 +1,5 @@
+* Fix(pypsa-gui): The island check now fails a plan whose fuel on site does not last the hours asked for, and says how many hours it lasts. Before, a tank with fuel for 2.4 hours of 24 still read "survives". Only the fuel an outage can use counts: fuel that has to stay in the tank, a tank that is switched off and a tank that is not built in that year no longer count. The need includes the site's own losses. Gensets on several fuel buses are checked together, each with its own tank and power, and with the spare gensets out.
+
+* Feat(pypsa-gui): Plans with a fuel tank keep the fuel for the outage in the tank at every hour, so a tank that the plan also uses in normal operation gets larger and the plan gets dearer. No template in the app has a fuel tank, so their costs stay the same.
+
+* Feat(pypsa-gui): Fuel by pipeline is neither a pass nor a fail until the island requirements say that the pipeline holds during a grid outage. The time until a fuel delivery can be entered too; it is shown beside the hours and never counted. Results of the island check from before this change have to be run again.
