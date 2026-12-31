@@ -766,6 +766,19 @@ jobs:
         path: ${{ env.SWISS_FILE }}
         key: swiss-energy-balances-${{ env.SWISS_MD5 }}
 
+    # Checked on every run, whichever cache the file came from: a file with other
+    # contents is removed, so the rule downloads it again.
+    - name: Check the restored Swiss energy file
+      id: swiss-restored
+      run: |
+        if [[ -f $SWISS_FILE ]]; then
+          found=$(openssl md5 -r "$SWISS_FILE" | cut -d' ' -f1)
+          if [[ $found != "$SWISS_MD5" ]]; then
+            echo "::warning::$SWISS_FILE has MD5 $found, expected $SWISS_MD5: removed"
+            rm -f -- "$SWISS_FILE"
+          fi
+        fi
+
     - name: Restore git-tracked files in data/
       run: |
         git checkout HEAD -- data/

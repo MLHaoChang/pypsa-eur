@@ -231,7 +231,25 @@ def test_the_swiss_file_is_kept_under_its_md5_and_only_when_it_matches(tmp_path)
         file.unlink(missing_ok=True)
         return output.read_text()
 
+    def restored(contents, md5):
+        file = tmp_path / "restored.xlsx"
+        file.write_bytes(contents)
+        subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", step(id="swiss-restored")["run"]],
+            check=True,
+            capture_output=True,
+            env=os.environ | {"SWISS_FILE": str(file), "SWISS_MD5": md5},
+        )
+        return file.exists()
+
     md5 = "5d41402abc4b2a76b9719d911017c592"  # of b"hello"
+    assert restored(b"hello", md5)
+    assert not restored(b"hell", md5)  # downloaded again
+    assert (
+        STEPS.index(restore)
+        < STEPS.index(step(id="swiss-restored"))
+        < STEPS.index(next(s for s in STEPS if "integration-tests" in s.get("run", "")))
+    )
     assert keep(b"hello", md5) == "keep=true\n"
     assert keep(b"hell", md5) == ""  # half a download
     assert keep(None, md5) == ""  # no download
