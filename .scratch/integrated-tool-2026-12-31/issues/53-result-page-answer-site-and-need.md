@@ -17,7 +17,7 @@ The page equals the result record; goal missed, not decided and area exceeded ha
 
 RESULT-REDESIGN-1, issue 13
 
-## Functions (20, `../../one-template-2026-12-30/functions.tsv`)
+## Functions (21, `../../one-template-2026-12-30/functions.tsv`)
 
 - C21: Read verdict and why
 - C30: See inputs that are Expert-only
@@ -39,3 +39,4 @@ RESULT-REDESIGN-1, issue 13
 - G11: Download evidence of one run as JSON
 - G14: Aggregated overview of the whole horizon
 - N11: "Not decided" with its range, and how far the draws went
+- N24: One set of four reliability marks on every page, report and assistant text: reached, not reached, not decided, no goal set

@@ -17,7 +17,7 @@ A network can be built, changed and calculated without Guided.
 
 EXPERT-WORKBENCH-1
 
-## Functions (56, `../../one-template-2026-12-30/functions.tsv`)
+## Functions (57, `../../one-template-2026-12-30/functions.tsv`)
 
 - A01: Add a bus (node)
 - A02: Add a line between two buses
@@ -75,3 +75,4 @@ EXPERT-WORKBENCH-1
 - H78: Paste or drag new assets onto the canvas (editor palette)
 - N06: Existing unit: year built, condition, end of life; replace, convert, overhaul, switch off
 - N15: A blank site offers to add the equipment; units outside every period are named
+- N21: A unit with an upfront cost and no lifetime: the assumed years and its last year are named, and the real lifetime is asked for

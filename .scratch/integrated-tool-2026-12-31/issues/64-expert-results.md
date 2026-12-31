@@ -13,7 +13,7 @@ The result groups in the workbench, loadings on the lines, filters, export of on
 
 Same figures as the Guided result.
 
-## Functions (86, `../../one-template-2026-12-30/functions.tsv`)
+## Functions (92, `../../one-template-2026-12-30/functions.tsv`)
 
 - C21: Read verdict and why
 - C22: Test robustness of decision result (tornado)
@@ -101,3 +101,9 @@ Same figures as the Guided result.
 - N10: Money result without end value beside the one with it
 - N11: "Not decided" with its range, and how far the draws went
 - N12: Relay and earth-fault results of the island study
+- N17: A reliability loop that cannot start: feeders alone take more hours than the goal; which feeders, how many hours, what helps
+- N19: Result names what the study left out or refused: a load that nothing connects, a supply behind a shut connection, loads apart ("not decided")
+- N20: Result says when a plan with all sizes fixed runs without its reserves for running without the grid; the island check is then no pass
+- N22: Rare outages: "several units at once" in the list, and the range where few years were short
+- N23: Result says when the storage level does not settle or a repair time is too long for the simulation, and names the unit
+- N24: One set of four reliability marks on every page, report and assistant text: reached, not reached, not decided, no goal set
