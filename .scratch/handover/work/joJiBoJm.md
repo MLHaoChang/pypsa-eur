@@ -1,4 +1,4 @@
-# UX reviewer, UX (68): state on 31 December 2026, 10:45 UTC
+# UX reviewer, UX (68): state on 31 December 2026, 10:50 UTC
 
 Session: session_01G7qCujqkKtcD8jjoJiBoJm. Role: judges words, layout and flow of plans and PRs. Pushes no code, only this note.
 
@@ -26,6 +26,7 @@ Every verdict is a comment on its PR: `UX OK @<sha>` or `UX NOT OK @<sha>`, endi
 - OK: #3620 @2b3aaa68c9fb808c9617c319224e9c387b619ee2
 - OK: #3430 @6cfbb3c5f68ba994bd600a235f204686dc888c26
 - OK: #3604 @15189871fbbb0717409b9e959629edcb70ca04f2
+- OK: #3314 @a2b5055dbb8ed428cb9cc5a9a1308151f129003c, #3328 @4c60dc85de63874bb9c56fbc56acf45d4e864f58, #3331 @d4ade06c922270c3bb2bac1c41e7ad303da83cef
 - OK: #3658 @60657c0e39b9f9ae5920c849ee968aab372ab64d
 - OK: #3654 @2fde2fc11ee3a684fa0413b725ceb02f369f5a69
 - NOT OK, waits for a new head: #3650 @fc898a2caf029f21c5cabe273f1839ab38074dcf
@@ -34,7 +35,6 @@ Every verdict is a comment on its PR: `UX OK @<sha>` or `UX NOT OK @<sha>`, endi
 
 ## Waiting for
 
-- Renewals of #3314, #3328 and #3331 after they join #3484.
 - New heads of #3385 and #3404.
 - #3560, being reworked; #3401, #3447 and #3547 carry its old pages and get no verdict before that.
 - Task 89, part 2: the initial state of charge in %; its words are agreed by message.
