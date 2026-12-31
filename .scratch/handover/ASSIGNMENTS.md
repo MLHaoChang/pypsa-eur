@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A (`gridspine-pilot-root`)
 
-In work: 4. Waiting in the queue: 18.
+In work: 4. Waiting in the queue: 20.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -30,10 +30,12 @@ In work: 4. Waiting in the queue: 18.
 | CX-070-r1 | Cooling that stops in a transfer: the gap, by hand and with sources | 86 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-071-r1 | Fuel on site: days without a delivery, shortest month, one long outage by hand | 82 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-072-r1 | The sizing loop solves a site in stages, with the cost of every stage | 97 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-085-r1 | The reliability simulation can follow a fuel tank that runs empty: #3324 finished | 82 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-086-r1 | Each machine draws its outages by its own name: #3279 written anew on today's engine | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 26.
+In work: 0. Waiting in the queue: 27.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -63,6 +65,7 @@ In work: 0. Waiting in the queue: 26.
 | CX-079-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-080-r1 | The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new | 6 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-081-r1 | Tests for five front-end files that decide what the user sees and have none of their own | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-083-r1 | A date that cannot exist is shown as recorded, and the layout of the open project can be saved with a slash at the end | - | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
@@ -1226,3 +1229,52 @@ In work: 0. Waiting in the queue: 22.
 - **Depends on:** nothing
 - **Tests and mutants:** the five files. Commands from `pypsa-gui/frontend`: `npx vitest run` with the five paths, and the type check.
 - **Reviewers outside Codex:** GK app, second pass. The coordinator calls them.
+
+### CX-083-r1: A date that cannot exist is shown as recorded, and the layout of the open project can be saved with a slash at the end
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** none; this offer is complete. Your own HANDOFF of CX-045 names the two cases
+- **Accepted when:**
+  - 2026-00-10, 2026-13-01, 2026-02-30, 2026-04-31, 2026-02-29 and 24:00 are shown as recorded; 2028-02-29 is read. Every window that is right today reads the same, letter by letter.
+  - One readable and one unreadable stamp: both as recorded, never half and half.
+  - Still refused: the layout of another project with or without the slash, two slashes, anything behind `/layout/`, POST, PATCH and DELETE on the layout, a name that only starts like the tab's. A name with a space, "%", "+", "." or "(" is compared rightly in both forms.
+  - No other rule of `mismatchAllows` changes: the table of CX-045 passes unchanged but for its one expected failure.
+- **Allowed files:** `pypsa-gui/frontend/src/utils/readableTime.ts`, `pypsa-gui/frontend/src/utils/readableTime.test.ts`, `pypsa-gui/frontend/src/utils/projectMismatch.ts`, `pypsa-gui/frontend/src/utils/projectMismatch.test.ts`, `doc/release-notes.d/codex-cx-083-date-and-layout-address.md`
+- **Not allowed:** everything else, in particular `api/client.ts`, `api/projects.ts` and every page that shows a window. 
+- **Branch and base:** `codex/cx-083-date-and-layout-address` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the lists above as tables, in the two test files of CX-045, red first. Mutants: "day not checked", "leap year by 4 only" (2100-02-29), "slash rule without the project's name", "any number of slashes". Run with `TZ=UTC`, `TZ=Asia/Shanghai` and `TZ=America/Los_Angeles`. Then the tests of `CheckedChart`, `CheckedEvidenceCard` and `api/client`, and the type check.
+- **Reviewers outside Codex:** GK app (reads the second rule word by word: a mistake there saves into the wrong project). The coordinator calls it.
+
+### CX-085-r1: The reliability simulation can follow a fuel tank that runs empty: #3324 finished
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/issues/82-fuel-on-site-and-the-next-delivery-count.md`; the text of #3324; the hand-over note on your base
+- **Accepted when:**
+  - Without a tank every figure is the same to the last digit as on master: the nine templates and the recorded results. `ENGINE_REVISION` stays untouched; if any figure moves, stop and send STATUS.
+  - Interruptions by hand: one 10 MW engine at full load, efficiency 41 %, tank for 24 h, delivery after 72 h, grid lost once for 80 h: 24 h served, 48 h dark, then served; one interruption, not two, not none.
+  - Condition: the hand case gives 363 h a year at 72 h and 819 at 96 h, within 5 %; a site whose engine runs only in outages stays within its range.
+  - All tests of #3324 are still there; none is weakened. The sentence "if the fuel lasts through every outage" stands wherever it stood.
+- **Allowed files:** `.scratch/claude-fuel-tank-runs-empty/affected-tests.txt`, `.scratch/claude-fuel-tank-runs-empty/hand-over.md`, `.scratch/engine-check-2026-12-22/issues/e4-43-fuel-tank-never-runs-empty.md`, `.scratch/engine-check-2026-12-22/repro/e443/capture_inputs.py`, `.scratch/engine-check-2026-12-22/repro/e443/simulate_tank.py`, `doc/release-notes.d/fuel-tank-runs-empty.md`, `pypsa-gui/backend/services/adequacy/battery_relief.py`, `pypsa-gui/backend/services/adequacy/copt_endpoint.py`, `pypsa-gui/backend/services/adequacy/coupling_loop_runner.py`, `pypsa-gui/backend/services/adequacy/eh_review.py`, `pypsa-gui/backend/services/adequacy/eh_study.py`, `pypsa-gui/backend/services/adequacy/fuel_tank.py`, `pypsa-gui/backend/services/adequacy/grid_readiness.py`, `pypsa-gui/backend/services/adequacy/joint_outages.py`, `pypsa-gui/backend/services/adequacy/margin_loop_runner.py`, `pypsa-gui/backend/services/adequacy/mc.py`, `pypsa-gui/backend/services/adequacy/mc_loop_runner.py`, `pypsa-gui/backend/services/adequacy/mc_zonal.py`, `pypsa-gui/backend/services/adequacy/range_certificate.py`, `pypsa-gui/backend/services/adequacy/range_text.py`, `pypsa-gui/backend/services/adequacy/rare_outages.py`, `pypsa-gui/backend/services/adequacy/run_assumptions.py`, `pypsa-gui/backend/services/adequacy/run_up.py`, `pypsa-gui/backend/services/adequacy/verdict_line.py`, `pypsa-gui/backend/services/integrated_design/inputs.py`, `pypsa-gui/backend/services/reports/evidence.py`, `pypsa-gui/backend/tests/data/verdict_line_cases.json`, `pypsa-gui/backend/tests/test_adequacy_coupling_endpoint.py`, `pypsa-gui/backend/tests/test_adequacy_maintenance_store.py`, `pypsa-gui/backend/tests/test_adequacy_margin_loop.py`, `pypsa-gui/backend/tests/test_adequacy_mc_endpoint.py`, `pypsa-gui/backend/tests/test_adequacy_ram_inputs.py`, `pypsa-gui/backend/tests/test_adequacy_range_certificate.py`, `pypsa-gui/backend/tests/test_adequacy_range_text.py`, `pypsa-gui/backend/tests/test_adequacy_run_up.py`, `pypsa-gui/backend/tests/test_eh_front_stage.py`, `pypsa-gui/backend/tests/test_energy_hub_critical_feeder.py`, `pypsa-gui/backend/tests/test_fuel_tank_battery_rule.py`, `pypsa-gui/backend/tests/test_fuel_tank_empty.py`, `pypsa-gui/backend/tests/test_integrated_design_inputs.py`, `pypsa-gui/backend/tests/test_loads_in_service.py`, `pypsa-gui/backend/tests/test_staged_goal_ranges.py`, `pypsa-gui/frontend/src/api/simulation.ts`, `pypsa-gui/frontend/src/components/StageGoalList.test.tsx`, `pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsCard.tsx`, `pypsa-gui/frontend/src/pages/hubDesign/chapters.test.ts`, `pypsa-gui/frontend/src/pages/hubDesign/chapters.ts`, `pypsa-gui/frontend/src/pages/hubDesign/headline.ts`, `pypsa-gui/frontend/src/pages/results/EhReferenceDesignPanel.tsx`, `pypsa-gui/frontend/src/pages/results/McPanel.test.tsx`, `pypsa-gui/frontend/src/pages/results/McPanel.tsx`, `pypsa-gui/backend/services/adequacy/fuel_cycle.py`, `pypsa-gui/backend/tests/test_fuel_tank_cycle.py`, `doc/release-notes.d/codex-cx-085-fuel-tank-runs-empty.md`
+- **Not allowed:** everything else, in particular `engine_revision.py`, templates, `models/schemas.py`, the fields of the tank and every recorded figure. 
+- **Branch and base:** `codex/cx-085-fuel-tank-runs-empty` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the above, red first; the 152 files not run and those of the files you touch, listed with results. Mutants: "empty tank not counted as an interruption", "every draw starts full", "the mixing moves an outage", "units on the tank charge behind a shut connection".
+- **Reviewers outside Codex:** GK A2 (the condition and the new rule), second pass, Security, UX (renamed places). The coordinator calls them.
+
+### CX-086-r1: Each machine draws its outages by its own name: #3279 written anew on today's engine
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** the text of #3279; this offer wins where they differ
+- **Accepted when:**
+  - One more machine, another order, a changed rate: no other machine's outages move, bit for bit, in each of the places above, with a run-up (stores) and with several periods too.
+  - Two machines, a generator and a link of one name, a hub machine and a grid machine of one name: different outages. The same name twice: different too.
+  - The long-run share of hours out is right for 400 names that differ by a number, and neighbours don't fail together.
+  - The published cases RTS-79 and RBTS lie in the 95 % range at the seed the test has today. Nothing without random draws moves.
+  - In the table no template moves by more than three standard errors, and no goal changes its answer. If one does, send STATUS before going on.
+- **Allowed files:** `pypsa-gui/backend/services/adequacy/common_cause.py`, `pypsa-gui/backend/services/adequacy/copt.py`, `pypsa-gui/backend/services/adequacy/eh_stages.py`, `pypsa-gui/backend/services/adequacy/elcc.py`, `pypsa-gui/backend/services/adequacy/link_supply.py`, `pypsa-gui/backend/services/adequacy/mc.py`, `pypsa-gui/backend/services/adequacy/mc_zonal.py`, `pypsa-gui/backend/services/adequacy/rbd.py`, `pypsa-gui/backend/services/adequacy/named_streams.py`, `pypsa-gui/backend/tests/test_adequacy_named_streams.py`, `pypsa-gui/backend/tests/fixtures/dc_coh_28_zonal_no_pocket.json`, `pypsa-gui/backend/tests/test_adequacy_activity.py`, `pypsa-gui/backend/tests/test_adequacy_benchmarks.py`, `pypsa-gui/backend/tests/test_adequacy_common_cause.py`, `pypsa-gui/backend/tests/test_adequacy_maintenance_store.py`, `pypsa-gui/backend/tests/test_adequacy_mc.py`, `pypsa-gui/backend/tests/test_adequacy_mc_pocket_drawn.py`, `pypsa-gui/backend/tests/test_adequacy_mc_pockets_zonal.py`, `pypsa-gui/backend/tests/test_adequacy_profiled_units.py`, `pypsa-gui/backend/tests/test_adequacy_ram_inputs.py`, `pypsa-gui/backend/tests/test_adequacy_rbd.py`, `pypsa-gui/backend/tests/test_eh_front_stage.py`, `pypsa-gui/backend/tests/test_energy_hub_common_mode.py`, `pypsa-gui/backend/tests/test_energy_hub_critical_feeder.py`, `pypsa-gui/backend/tests/test_energy_hub_zonal_areas.py`, `doc/release-notes.d/codex-cx-086-one-stream-per-machine.md`
+- **Not allowed:** everything else, in particular `engine_revision.py`, templates, library values, `product_reliability.py` and `battery_relief.py`. A further test file whose recorded value moves: STATUS with its name, then you get it. 
+- **Branch and base:** `codex/cx-086-one-stream-per-machine` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the above, red first, then every test file that imports a touched module, listed with results. Mutants: "name without class", "number left out for equal names", "place used in one of the places", "seed's own key dropped".
+- **Reviewers outside Codex:** GK A2, second pass, Security (first reading). The owner sees the table before it lands. `ENGINE_REVISION`: the merge lead gives the number; name it as open in the PR.
