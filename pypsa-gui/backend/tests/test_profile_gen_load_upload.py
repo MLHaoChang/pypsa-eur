@@ -515,3 +515,12 @@ def test_measured_load_accepts_compact_utc_dates():
     data = pd.DataFrame({"Office [MW]": np.arange(len(idx)) + 1}, index=idx.strftime("%Y%m%dT%H%MZ"))
     result = read_load_upload(data.to_csv().encode(), "readings.csv", unit=None)
     assert result.frame.loc["2025-02-01 00:00", "Office"] == 745
+
+
+def test_numeric_text_normalization_keeps_native_values():
+    from services.profile_gen import load_upload
+
+    table = pd.DataFrame({"meter": [1250, "850,5", None]})
+    load_upload._read_number_text(table, decimal_comma=True)
+    assert table["meter"].iloc[:2].tolist() == [1250, "850.5"]
+    assert pd.isna(table["meter"].iloc[2])
