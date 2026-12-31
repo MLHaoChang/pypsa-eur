@@ -1,5 +1,6 @@
 """The shared shapes (track Shapes): a read of the project that no engine uses, so no figure can change by it."""
 
+# ruff: noqa: F811  pytest fixtures shadow their imports
 from __future__ import annotations
 
 import json
@@ -17,8 +18,13 @@ from tests import test_viewer_role_gate as gate
 from tests.test_viewer_role_gate import as_user, baseline, world  # noqa: F401  fixtures
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
-NETWORKS = {**eh_templates.BUILDERS,
-            **{t: (lambda t=t: eh_site.build_eh_site({"site_type": t})) for t in eh_site.SITE_TYPES}}
+NETWORKS = {
+    **eh_templates.BUILDERS,
+    **{
+        t: (lambda t=t: eh_site.build_eh_site({"site_type": t}))
+        for t in eh_site.SITE_TYPES
+    },
+}
 
 
 def _source(n, config=None, island=None, problems=None, solved=False):
@@ -42,7 +48,10 @@ def test_only_the_shapes_route_reads_the_shapes():
         rel = path.relative_to(BACKEND).as_posix()
         if rel.startswith(("tests/", "services/shapes/")):
             continue
-        if re.search(r"services\.shapes|from services import .*\bshapes\b", path.read_text("utf-8")):
+        if re.search(
+            r"services\.shapes|from services import .*\bshapes\b",
+            path.read_text("utf-8"),
+        ):
             users.append(rel)
     assert users == ["routers/shapes.py"]
 
@@ -60,9 +69,19 @@ def test_every_row_of_a_template_is_a_unit_a_part_of_one_or_a_connection(templat
     assert not [u for u in units if "error" in u]
     seen = [(u["component"], u["name"]) for u in units]
     seen += [("Link", part) for u in units for part in u.get("parts", {}).values()]
-    seen += [("Link", i) for i, row in n.links.iterrows() if not unit.link_converts(n, row)]
-    rows = [(c, i) for c, frame in (("Generator", n.generators), ("StorageUnit", n.storage_units),
-                                    ("Store", n.stores), ("Link", n.links)) for i in frame.index]
+    seen += [
+        ("Link", i) for i, row in n.links.iterrows() if not unit.link_converts(n, row)
+    ]
+    rows = [
+        (c, i)
+        for c, frame in (
+            ("Generator", n.generators),
+            ("StorageUnit", n.storage_units),
+            ("Store", n.stores),
+            ("Link", n.links),
+        )
+        for i in frame.index
+    ]
     assert sorted(seen) == sorted(rows)
 
 
@@ -77,17 +96,25 @@ def test_two_places_with_different_sizes_show_both_and_choose_none():
     from types import SimpleNamespace
 
     n, name = _two_sizes()
-    got = next(u for u in _all_units(n, config=SimpleNamespace(firm_power_unit_mw={name: 2.0})) if u["name"] == name)
+    got = next(
+        u
+        for u in _all_units(n, config=SimpleNamespace(firm_power_unit_mw={name: 2.0}))
+        if u["name"] == name
+    )
     assert got["unit_size"]["value"] == "not set" and got["unit_size"]["conflict"]
     assert [p["mw"] for p in got["unit_size"]["places"]] == [2.0, 5.0]
 
 
-@pytest.mark.parametrize("size", ["many", 10 ** 400, float("nan"), [[1]]])
+@pytest.mark.parametrize("size", ["many", 10**400, float("nan"), [[1]]])
 def test_a_size_that_cannot_be_used_says_so(size):
     from types import SimpleNamespace
 
     n, name = _two_sizes()
-    got = next(u for u in _all_units(n, config=SimpleNamespace(firm_power_unit_mw={name: size})) if u["name"] == name)
+    got = next(
+        u
+        for u in _all_units(n, config=SimpleNamespace(firm_power_unit_mw={name: size}))
+        if u["name"] == name
+    )
     assert got["unit_size"]["value"] == "cannot be read"
 
 
@@ -95,7 +122,11 @@ def test_hostile_values_still_give_a_small_answer():
     n = eh_templates.BUILDERS["eh_microgrid"]()
     name = n.generators.index[0]
     n.generators.loc[name, "carrier"] = "x\ud800" + "y" * 5000
-    n.generators.loc[name, ["p_nom", "marginal_cost", "build_year"]] = [float("inf"), float("nan"), -3]
+    n.generators.loc[name, ["p_nom", "marginal_cost", "build_year"]] = [
+        float("inf"),
+        float("nan"),
+        -3,
+    ]
     got = next(u for u in _all_units(n) if u["name"] == name)
     assert len(got["kind"]) <= 100 and got["size"][0]["value"] == "cannot be read"
     assert got["years"]["built"]["value"] == "not set"
@@ -118,20 +149,33 @@ def test_a_viewer_reads_and_nothing_is_written(world, as_user):
     url = f"/api/projects/{world['project']}/shapes/unit"
     served = as_user(world["viewer"]).get(url)
     assert served.status_code == 200, served.text
-    assert reads._result(world, "get_project_shape", {"shape": "unit"}, user=world["viewer"]) == served.json()
+    assert (
+        reads._result(
+            world, "get_project_shape", {"shape": "unit"}, user=world["viewer"]
+        )
+        == served.json()
+    )
     assert gate._state(world) == before and _files(world["path"]) == files
-    assert as_user(world["viewer"]).get(url.replace("/unit", "/nothing")).status_code == 404
+    assert (
+        as_user(world["viewer"]).get(url.replace("/unit", "/nothing")).status_code
+        == 404
+    )
 
 
 def test_someone_who_may_not_open_the_project_gets_nothing(world, as_user):
     member = gate._member(world["session_local"], gate._org_of(world))
-    assert as_user(member).get(f"/api/projects/{world['project']}/shapes/unit").status_code == 404
+    assert (
+        as_user(member).get(f"/api/projects/{world['project']}/shapes/unit").status_code
+        == 404
+    )
 
 
 def test_the_saved_project_is_read_when_it_is_not_open_and_damage_is_named(tmp_path):
     n = eh_templates.BUILDERS["eh_microgrid"]()
     n.export_to_netcdf(str(tmp_path / "network.nc"))
-    with open_or_saved("no-such-key", tmp_path) as source:          # an old project: the network only
+    with open_or_saved(
+        "no-such-key", tmp_path
+    ) as source:  # an old project: the network only
         assert (source.state, source.problems) == (SAVED, {})
         assert unit.read(source)["total"]
     (tmp_path / "solver_config.json").write_text("[" * 100_000)
@@ -143,7 +187,10 @@ def test_the_saved_project_is_read_when_it_is_not_open_and_damage_is_named(tmp_p
         assert first["unit_size"]["value"] == "cannot be read"
     assert _files(tmp_path) == files
     (tmp_path / "network.nc").write_bytes(b"not a network")
-    with pytest.raises(ShapeUnavailable) as refused, open_or_saved("no-such-key", tmp_path):
+    with (
+        pytest.raises(ShapeUnavailable) as refused,
+        open_or_saved("no-such-key", tmp_path),
+    ):
         pass
     assert refused.value.status == 422
 
@@ -158,3 +205,246 @@ def test_a_second_read_of_a_project_being_read_is_refused():
             assert refused.value.status == 409
     with _one_read("a"):
         pass
+
+
+def _hub(**kwargs):
+    import pypsa
+
+    n = pypsa.Network()
+    for bus, carrier in (("e", "AC"), ("e2", "AC"), ("h", "H2"), ("b", "battery")):
+        n.add("Bus", bus, carrier=carrier, x=1.0, y=2.0)
+    n.add("Link", "tie", bus0="e", bus1="e2", p_nom=7.0)
+    n.add(
+        "Link",
+        "electrolyser",
+        bus0="e",
+        bus1="h",
+        p_nom=10.0,
+        carrier="electrolysis",
+        capital_cost=3.0,
+        overnight_cost=4.0,
+        build_year=2025,
+        lifetime=20,
+    )
+    n.add(
+        "Generator",
+        "gas",
+        bus="e",
+        p_nom=50.0,
+        p_nom_extendable=True,
+        carrier="OCGT",
+        marginal_cost=9.0,
+    )
+    n.add("StorageUnit", "psh", bus="e", p_nom=4.0, carrier="PHS")
+    return n
+
+
+def _by_name(n, **kwargs):
+    return {u["name"]: u for u in _all_units(n, **kwargs)}
+
+
+def test_a_link_between_two_kinds_of_energy_is_a_unit_and_between_one_is_not():
+    got = _by_name(_hub())
+    assert "electrolyser" in got and "tie" not in got
+    el = got["electrolyser"]
+    assert (el["buses"], el["energy"], el["kind"]) == (
+        ["e", "h"],
+        ["AC", "H2"],
+        "electrolysis",
+    )
+    assert el["size"] == [
+        {"year": "all", "unit": "MW", "value": 10.0, "how": "as stored in the network"}
+    ]
+    assert el["place"] == {"bus": "e", "coordinates": [1.0, 2.0]}
+
+
+def test_costs_years_and_their_sources():
+    from types import SimpleNamespace
+
+    got = _by_name(_hub(), config=SimpleNamespace(finance={"currency_year": 2024}))[
+        "electrolyser"
+    ]
+    assert (
+        got["years"]["built"]["value"] == 2025
+        and got["years"]["lifetime"]["value"] == 20
+    )
+    assert got["cost"]["capital_cost"] == {
+        "value": 3.0,
+        "source": {"kind": "imported", "text": "capital_cost in the network"},
+    }
+    assert (
+        got["cost"]["overnight_cost"]["value"] == 4.0
+        and got["cost"]["purchase_year"]["value"] == 2025
+    )
+    assert got["cost"]["marginal_cost"]["value"] == "0 or not set"
+    assert got["cost"]["money_year"]["value"] == 2024
+    for bad in (True, "2024", 10**30, None):
+        other = _by_name(
+            _hub(), config=SimpleNamespace(finance={"currency_year": bad})
+        )["gas"]
+        assert other["cost"]["money_year"]["value"] == "not set"
+    lost = _by_name(_hub(), problems={"solver settings": True})["gas"]
+    assert lost["cost"]["money_year"]["value"] == "cannot be read"
+    assert lost["cost"]["marginal_cost"]["value"] == 9.0
+
+
+def test_a_solved_capacity_is_the_one_the_solve_chose_even_when_it_is_nothing():
+    n = _hub()
+    for chosen in (33.0, 0.0):
+        n.generators.loc["gas", "p_nom_opt"] = chosen
+        got = next(u for u in _all_units(n, solved=True) if u["name"] == "gas")
+        assert got["size"][0] == {
+            "year": "all",
+            "unit": "MW",
+            "value": chosen,
+            "how": "calculated",
+        }
+    stale = unit.read(Source(n, None, None, "x", True, True, {}), only="gas")["units"][
+        0
+    ]
+    assert stale["size"][0]["how"] == "calculated; the solve is out of date"
+
+
+def test_each_year_says_whether_the_row_is_in_service_and_how_large_it_is():
+    n = _hub()
+    n.set_investment_periods([2025, 2030, 2050])
+    n.meta = {"vintage_results": {"Generator": {"gas": {"per_period": {}}}}}
+    got = _by_name(n)["electrolyser"]
+    assert got["years"]["in_service"] == [2025, 2030]
+    assert [(s["year"], s["value"]) for s in got["size"]] == [
+        (2025, 10.0),
+        (2030, 10.0),
+        (2050, 0.0),
+    ]
+
+
+def test_a_failure_rate_is_the_one_a_study_uses_with_its_source():
+    n = _hub()
+    n.generators.loc["gas", ["outage_rate_value", "mttr_hours"]] = [0.05, 12.0]
+    got = _by_name(n)
+    assert got["gas"]["failures"] == {
+        "rate": 0.05,
+        "basis": "FOR",
+        "hours_to_repair": 12.0,
+        "assumed": False,
+        "source": {"kind": "user", "text": "asset"},
+    }
+    assert got["psh"]["failures"] == "not set" or got["psh"]["failures"]["assumed"]
+
+
+def test_one_row_by_name_and_a_page_from_an_offset():
+    n = _hub()
+    for i in range(60):
+        n.add("Generator", f"g{i}", bus="e", p_nom=1.0)
+    first, rest = unit.read(_source(n)), unit.read(_source(n), offset=50)
+    assert (len(first["units"]), first["left_out"], first["total"]) == (50, 13, 63)
+    assert (len(rest["units"]), rest["left_out"], rest["offset"]) == (13, 0, 50)
+    assert [u["name"] for u in unit.read(_source(n), only="psh")["units"]] == ["psh"]
+
+
+def _split(**kwargs):
+    from services.solver.split_storage import add_split_storage
+
+    n = _hub()
+    add_split_storage(
+        n, "bat", "e", "energy_bess", p_nom=8.0, hours=(2.0, 4.0), **kwargs
+    )
+    return n
+
+
+def test_a_split_storage_shows_the_power_and_cost_of_its_two_links():
+    n = _split(power_capital_cost=6.0, efficiency_discharge=0.9)
+    got = _by_name(n)["bat"]
+    assert set(got["parts"]) == {"charger", "discharger"}
+    discharger = n.links.loc[got["parts"]["discharger"]]
+    assert (
+        got["power"]["charger"][0]["value"]
+        == n.links.at[got["parts"]["charger"], "p_nom"]
+    )
+    assert got["power"]["discharger"][0]["value"] == pytest.approx(
+        discharger["p_nom"] * 0.9
+    )
+    assert (
+        set(got["parts_cost"])
+        == set(got["power_unit_size"])
+        == {"charger", "discharger"}
+    )
+    assert got["parts_cost"]["charger"]["capital_cost"]["value"] == 6.0
+
+
+def test_a_store_built_in_steps_has_its_size_per_year():
+    n = _hub()
+    n.set_investment_periods([2030, 2040])
+    n.add("Bus", "s", carrier="battery")
+    n.add(
+        "Store",
+        "tank",
+        bus="s",
+        e_nom=0.0,
+        e_nom_extendable=True,
+        build_year=2030,
+        lifetime=40,
+    )
+    n.stores.loc["tank", "e_nom_opt"] = 30.0
+    n.meta["vintage_results"] = {
+        "Store": {
+            "tank": {
+                "initial_capacity": 0.0,
+                "periods": [
+                    {"build_year": 2030, "p_nom_opt": 10.0},
+                    {"build_year": 2040, "p_nom_opt": 20.0},
+                ],
+            }
+        }
+    }
+    got = next(u for u in _all_units(n, solved=True) if u["name"] == "tank")
+    assert [s["value"] for s in got["size"]] == [10.0, 30.0]
+
+
+def test_an_entered_unit_size_counts_and_an_assumed_one_does_not_make_a_conflict():
+    from types import SimpleNamespace
+
+    n = _hub()
+    island = {
+        "units": {
+            "psh": {},
+            "electrolyser": {"unit_mw": {"value": 2.0, "source": "assumed"}},
+        }
+    }
+    config = SimpleNamespace(firm_power_unit_mw={"electrolyser": 5.0})
+    got = _by_name(n, config=config, island=island)["electrolyser"]["unit_size"]
+    assert (got["value"], got["assumed"], got.get("conflict")) == (5.0, False, None)
+    assert [p["assumed"] for p in got["places"]] == [False, True]
+
+
+def test_no_unit_size_says_a_study_counts_one_unit():
+    got = _by_name(_hub())["psh"]["unit_size"]
+    assert (got["value"], got["assumed"]) == ("not set", True) and "one unit" in got[
+        "why"
+    ]
+
+
+def test_a_failure_rate_a_study_refuses_says_so():
+    n = _hub()
+    n.generators["outage_rate_value"] = 1.5
+    n.generators["outage_rate_basis"] = "FOR"
+    n.generators["mttr_hours"] = 6.0
+    got = _by_name(n)["gas"]["failures"]
+    assert got["rate"] == 1.5 and "refuses" in got["cannot_be_used"]
+
+
+def test_a_value_edit_that_kept_the_results_makes_them_out_of_date(tmp_path):
+    from services.dispatch_status import EDIT_KEPT_KEY
+    from services.shapes.source import _is_out_of_date
+
+    n = _hub()
+    assert _is_out_of_date(n, "fresh", None) is False
+    n.meta[EDIT_KEPT_KEY] = True
+    assert _is_out_of_date(n, "fresh", None) is True
+
+
+def test_a_name_loses_its_control_characters_and_line_breaks():
+    from services.shapes.common import name
+
+    assert name("steam\x00\x1b[31m\nnow") == "steam[31m now"
+    assert len(name("y" * 500)) == 100

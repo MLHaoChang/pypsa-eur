@@ -377,10 +377,18 @@ def test_mc_inputs_refuses_a_second_application():
         cc.mc_inputs(once, [_gas()])
 
 
-def test_zonal_mc_fails_closed_on_common_cause():
+def test_zonal_mc_fails_closed_on_common_cause_in_the_grid():
     from services.adequacy import mc_zonal
 
-    hub = cc.mc_inputs(_fleet(H=24), [_gas()])
-    z = mc_zonal.ZonalInputs(hub=hub, areas=())
+    grid = cc.mc_inputs(_fleet(H=24), [_gas()])
+    area = mc_zonal.GridArea(
+        grid=grid,
+        import_idx=(),
+        firm_import_mw=np.zeros(24),
+        delivery_ratio=np.ones(24),
+        firm_links=(),
+        stream=0,
+    )
+    z = mc_zonal.ZonalInputs(hub=_fleet(H=24), areas=(area,))
     with pytest.raises(ValueError, match="zonal adequacy does not model common-cause"):
         mc_zonal.simulate_zonal_blocks(z, draws=2, seed=0)
