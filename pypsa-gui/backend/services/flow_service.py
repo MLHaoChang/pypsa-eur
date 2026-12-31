@@ -1871,6 +1871,11 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     # Out of date although nobody changed an input: the Results page then says so (`solve_rules`).
     rules_only = ({"only_rules_changed": True}
                   if by_kind["optimisation"] == "stale" and runs.only_rules_changed() else {})
+    # The frequency cuts the results rest on, when they are not known to be this site's (`cut_origin`).
+    from services.solver import cut_origin
+
+    notes = cut_origin.results_notes(PyPSAService.get_active_context())
+    cuts_said = {"frequency_cuts_notes": notes} if notes else {}
     loadflow_requested = _loadflow_requested(facts)
 
     run_request = {"optimisation": True, "study": study_requested,
@@ -1880,7 +1885,7 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
         sections = [{"section": s, "label": F.SECTION_LABELS[s],
                      "state": "unknown" if s in F.INPUT_SECTIONS else None,
                      "required": s in F.INPUT_SECTIONS, "items": [], "summary": None,
-                     **({"freshness": freshness, "freshness_by_kind": by_kind, **rules_only}
+                     **({"freshness": freshness, "freshness_by_kind": by_kind, **rules_only, **cuts_said}
                         if s == "results" else {})}
                     for s in F.SECTION_IDS]
         reason = deferred.get("deferred_reason") or "validation deferred"
@@ -2000,7 +2005,7 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     check = sum(1 for it in shown if it["severity"] == "warning" and not it["acknowledged"])
     by_id["readiness"]["summary"] = f"{todo} to do, {check} to check"
     by_id["results"]["freshness"] = freshness
-    by_id["results"].update(freshness_by_kind=by_kind, **rules_only)
+    by_id["results"].update(freshness_by_kind=by_kind, **rules_only, **cuts_said)
     if by_kind["optimisation"] == "uncompared":
         from services.provenance_graph import runs
 

@@ -1932,6 +1932,9 @@ class ResultsSummary(BaseModel):
     # says so above both sides: a plan from before a rule beside one from
     # after it would show the correction as a difference between the projects.
     solve_outdated: bool = False
+    # What the stored solve says about the frequency cuts it rests on
+    # (`services/solver/cut_origin.py`); None when they are this site's.
+    frequency_cuts_note: str | None = None
     # Phase 1.
     capacity: CapacityComparison | None = None
     dispatch: DispatchComparison | None = None

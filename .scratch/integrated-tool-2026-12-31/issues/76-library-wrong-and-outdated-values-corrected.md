@@ -1,0 +1,18 @@
+# Library: wrong and outdated values corrected
+
+Status: ready-for-agent
+Blocked by: 01
+
+Package B9 of `../plan.md`, step 2 of its order. Builder track: **Library**. Led by: planning lead. Reviewed by: GK A2, Finance for prices, GridSpine for grid data, SP20.
+
+## What
+
+The findings of the library review (`.scratch/library-review-2026-12-31/`, by group: electrical, technology, failures, money, gridrules, space). Wrong units, sizes and money years first, then outdated values; one value per thing (library, templates and code defaults read the same place).
+
+## Done when
+
+Before and after for all templates; every moved result goes to the owner as old value, new value, source, effect before it goes live. Existing projects keep their values until the user updates them.
+
+## Takes in
+
+LIBRARY-DATA-1

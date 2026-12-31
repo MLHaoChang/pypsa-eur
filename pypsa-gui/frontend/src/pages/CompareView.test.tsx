@@ -255,6 +255,23 @@ beforeEach(() => {
   mockBothSides(1, 1)  // default: A/A identity payload
 })
 
+describe('a design solved with frequency cuts of an earlier site (E8-35)', () => {
+  it('names the side above the tab, and says nothing without such cuts', async () => {
+    seedPicker('economics')
+    vi.mocked(projectsApi.resultsSummary).mockImplementation(async (name: string) =>
+      ({ ...summary(name, 1), frequency_cuts_note: name === 'B' ? 'Solved with 3 frequency cuts of unknown origin.' : null }) as never)
+    const { unmount } = renderCompare()
+    const said = (await screen.findByTestId('compare-frequency-cuts')).textContent
+    expect(said).toContain('“B”: Solved with 3 frequency cuts of unknown origin.')
+    expect(said).not.toContain('“A”')
+    unmount()
+    mockBothSides(1, 1)
+    renderCompare()
+    await waitFor(() => expect(projectsApi.resultsSummary).toHaveBeenCalled())
+    expect(screen.queryByTestId('compare-frequency-cuts')).toBeNull()
+  })
+})
+
 describe('a plan from before a corrected solve rule', () => {
   const outdated = (...names: string[]) =>
     vi.mocked(projectsApi.resultsSummary).mockImplementation(async (name: string) =>

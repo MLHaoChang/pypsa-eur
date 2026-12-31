@@ -38,6 +38,7 @@ import StudyChainStepper from '../../../components/studyChain/StudyChainStepper'
 import { BusinessCaseTile } from './BusinessCaseTile'
 import { ChaptersSection } from '../ChaptersSection'
 import DownloadReport from '../DownloadReport'
+import FrequencyCutsNote from '../../../components/FrequencyCutsNote'
 import SourceRunLine from '../../../components/SourceRunLine'
 import { useDispatchRun } from '../../../hooks/useDispatchRun'
 import { useProjectRun } from '../../../hooks/useProjectRun'
@@ -265,6 +266,7 @@ export function ResultsCard() {
         <StudyChainStepper />
         {/* A solve under the CO₂ limit that found no design says so first (DC review 02). */}
         <Co2LimitRefusal mode="guided" />
+        <FrequencyCutsNote />
         {noLoad ? (
           <PlantResult reliability={reliability} />
         ) : running ? (
@@ -299,6 +301,7 @@ export function ResultsCard() {
     <CardShell step="results" next="improve" testId="hub-card-results" title="Results">
       <StudyChainStepper />
       <Co2LimitRefusal mode="guided" />
+      <FrequencyCutsNote />
       {/* One amber line (D-3): the edited fact subsumes solved-since. */}
       {outOfDate && (
         <p data-testid="hub-results-edited"
