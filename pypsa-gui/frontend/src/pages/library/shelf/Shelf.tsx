@@ -11,7 +11,7 @@ import { Heading } from '../../../ui/Heading'
 import { StatusWord } from '../../../ui/StatusWord'
 import type { Column, DataTableProps, EmptyProps, LoadingProps, Status } from '../../../ui/contracts'
 import { libraryWords as w } from '../../../texts/pages/library'
-import { libraryKeys, shelvesApi, type Entry, type Figure, type ShelfId, type Shelves } from '../api'
+import { libraryKeys, shelfIds, shelvesApi, type Entry, type Figure, type ShelfId, type Shelves } from '../api'
 import { canonicalKind, entryFit, safeReturnPath, useLibraryStore, type LibraryProject } from '../libraryStore'
 
 export interface LibraryRow { entry: Entry; why?: readonly string[] }
@@ -28,7 +28,7 @@ export interface LibraryPageProps {
   scope: string
   parts: LibraryParts
   project?: LibraryProject
-  read?: (signal?: AbortSignal) => Promise<Shelves>
+  read?: (signal?: AbortSignal, shelf?: ShelfId) => Promise<Shelves>
   viewOnly?: string
   onOpenEntry: (id: string) => void
   onCompare?: (ids: string[]) => void
@@ -208,11 +208,18 @@ function filterValues(entry: Entry, filter: Filter, project?: LibraryProject): s
   }
 }
 
-export function useShelves(scope: string, read: LibraryPageProps['read'] = shelvesApi.read, enabled = true) {
-  return useQuery({ queryKey: libraryKeys.shelves(scope), queryFn: ({ signal }) => read(signal), enabled })
+export function useShelves(
+  scope: string, read: LibraryPageProps['read'] = shelvesApi.read, enabled = true, shelf?: ShelfId,
+) {
+  return useQuery({
+    queryKey: libraryKeys.shelves(scope, shelf),
+    queryFn: ({ signal }) => shelf ? read(signal, shelf) : read(signal),
+    enabled,
+  })
 }
 
-interface ShelfProps extends LibraryPageProps {
+interface ShelfProps extends Omit<LibraryPageProps, 'project'> {
+  project?: Omit<LibraryProject, 'fits'> & { fits?: LibraryProject['fits'] }
   shelf: ShelfId
   unit?: { name: string; kind: string }
   onNavigate: (path: string) => void
@@ -229,8 +236,17 @@ export function Shelf({ shelf, unit, onNavigate, ...props }: ShelfProps) {
     else next.delete(key)
     setParams(next, { replace: true })
   }
-  const { project, viewOnly, parts: { Loading, Empty } } = props
-  const read = useShelves(props.scope, props.read)
+  const { project: openProject, viewOnly, parts: { Loading, Empty } } = props
+  const read = useShelves(props.scope, props.read, true, shelf)
+  const counts = read.data?.counts
+  const total = counts ? shelfIds.reduce((sum, id) => sum + counts[id].total, 0) : 0
+  const projectId = openProject?.id ?? null
+  const fit = useQuery({
+    queryKey: libraryKeys.fit(props.scope, projectId, total),
+    queryFn: ({ signal }) => shelvesApi.fit(projectId ?? '', total, signal),
+    enabled: !!projectId && openProject?.fits === undefined && total > 0,
+  })
+  const project = openProject && { ...openProject, fits: openProject.fits ?? fit.data ?? {} }
   const title = w.sections[shelf].title
   const entries = read.data?.entries.filter(entry => entry.shelf === shelf &&
     (!unit || !from || canonicalKind(entry, project) === unit.kind)) ?? []
@@ -249,7 +265,7 @@ export function Shelf({ shelf, unit, onNavigate, ...props }: ShelfProps) {
         <div><TextLink label={w.backLibrary} onClick={() => onNavigate('/library')} /></div>}
       <Heading level={1} text={title} />
       {viewOnly && <Band kind="viewOnly" text={viewOnly} />}
-      {read.isPending ? <Loading state="loading" what={w.loading} /> : read.isError ?
+      {read.isPending ? <Loading state="loading" what={w.librarySubject} /> : read.isError ?
         <Loading state="unreadable" what={w.error} onRetry={() => void read.refetch()} /> : (
           <>
             {!!read.data.unreadable && <p role="status">{w.unreadable(read.data.unreadable)}</p>}
@@ -267,7 +283,7 @@ export function Shelf({ shelf, unit, onNavigate, ...props }: ShelfProps) {
                 checked={!!project && onlyFits} onChange={enabled => change('fit', enabled ? '1' : '')} />
             </div>
             {rows.length ? (
-              <><p role="status">{w.shown(rows.length)}</p><LibraryEntries {...props} rows={rows} /></>
+              <><p role="status">{w.shown(rows.length)}</p><LibraryEntries {...props} project={project} rows={rows} /></>
             ) : <Empty text={onlyFits && project ? w.noFits : entries.length ? w.noFiltered : w.noEntries}
               action={entries.length ? { label: w.showAll, onClick: clear } : undefined} />}
           </>
