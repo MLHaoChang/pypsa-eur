@@ -1,127 +1,127 @@
 {
  "mix": {
-  "eue_mwh_per_year": 847.5458454396374,
-  "lole_hours_per_year": 22.576113747872032,
-  "meets_target": false,
-  "metric": "critical_load_availability",
-  "note": "no maintenance inputs: operational equals inherent",
+  "value": 0.9974228211690398,
   "reason": null,
+  "metric": "critical_load_availability",
+  "value_pct": 99.74228211690398,
+  "lole_hours_per_year": 22.576086559211376,
+  "eue_mwh_per_year": 847.5448247309079,
   "target": 0.999,
-  "value": 0.9974228180653114,
-  "value_pct": 99.74228180653114
+  "meets_target": false,
+  "note": "no maintenance inputs: operational equals inherent"
  },
  "ram": {
-  "check": {
-   "availability": 0.9974228180653114,
-   "critical_load_mw": 37.54170690779431,
-   "downtime_minutes_per_year": 1354.566824872322,
-   "eue_basis": "whole critical load lost while the system block is down (conservative upper bound, not an adequacy-engine EUE)",
-   "eue_mwh_per_year": 847.5458454396374,
-   "inherent_availability": 0.9974228180653114,
-   "label": "Critical-load availability",
-   "lever": "firm_cover_mw",
-   "lole_hours_per_year": 22.576113747872032,
-   "lole_label": "Expected shortfall (h/yr)",
-   "meets_target": false,
-   "metric": "critical_load_availability",
-   "note": "no maintenance inputs: operational equals inherent",
-   "target": 0.999,
-   "target_pct": 99.9,
-   "unit": "%",
-   "value_pct": 99.74228180653114
-  },
-  "derates": {
-   "genset_1": 0.969758222008789,
-   "genset_2": 0.969758222008789,
-   "genset_3": 0.969758222008789,
-   "genset_4": 0.969758222008789,
-   "grid_supply": 0.997992509012
-  },
+  "rows": [
+   {
+    "key": "firm_cover_mw",
+    "direction": "floor",
+    "value": 49.8,
+    "k": 2,
+    "source": "RAM run r1",
+    "run": "r1"
+   },
+   {
+    "key": "derate",
+    "direction": "derate",
+    "target": "genset_1",
+    "value": 0.9697599212093603,
+    "source": "RAM run r1",
+    "run": "r1"
+   },
+   {
+    "key": "derate",
+    "direction": "derate",
+    "target": "genset_2",
+    "value": 0.9697599212093603,
+    "source": "RAM run r1",
+    "run": "r1"
+   },
+   {
+    "key": "derate",
+    "direction": "derate",
+    "target": "genset_3",
+    "value": 0.9697599212093603,
+    "source": "RAM run r1",
+    "run": "r1"
+   },
+   {
+    "key": "derate",
+    "direction": "derate",
+    "target": "genset_4",
+    "value": 0.9697599212093603,
+    "source": "RAM run r1",
+    "run": "r1"
+   },
+   {
+    "key": "derate",
+    "direction": "derate",
+    "target": "grid_supply",
+    "value": 0.997992509012,
+    "source": "RAM run r1",
+    "run": "r1"
+   }
+  ],
   "floor": {
-   "cover_mw": 49.8,
-   "critical_peak_mw": 37.54170690779431,
-   "floor_mw": 87.3417069077943,
    "k": 2,
    "n_units": 5,
-   "p_exceed": 0.00011848269735303951,
-   "refused": null,
+   "p_exceed": 0.00011846348612754021,
+   "critical_peak_mw": 37.54170690779431,
    "units": [
     {
-     "capacity_mw": 39.8,
      "name": "grid_supply",
+     "capacity_mw": 39.8,
      "q": 0.002007490988000016
     },
     {
-     "capacity_mw": 10.0,
      "name": "genset_1",
-     "q": 0.030241777991210972
+     "capacity_mw": 10.0,
+     "q": 0.030240078790639724
     },
     {
-     "capacity_mw": 10.0,
      "name": "genset_2",
-     "q": 0.030241777991210972
+     "capacity_mw": 10.0,
+     "q": 0.030240078790639724
     },
     {
-     "capacity_mw": 10.0,
      "name": "genset_3",
-     "q": 0.030241777991210972
+     "capacity_mw": 10.0,
+     "q": 0.030240078790639724
     },
     {
-     "capacity_mw": 10.0,
      "name": "genset_4",
-     "q": 0.030241777991210972
+     "capacity_mw": 10.0,
+     "q": 0.030240078790639724
     }
-   ]
+   ],
+   "cover_mw": 49.8,
+   "floor_mw": 87.3417069077943,
+   "refused": null
   },
-  "rows": [
-   {
-    "direction": "floor",
-    "k": 2,
-    "key": "firm_cover_mw",
-    "run": "r1",
-    "source": "RAM run r1",
-    "value": 49.8
-   },
-   {
-    "direction": "derate",
-    "key": "derate",
-    "run": "r1",
-    "source": "RAM run r1",
-    "target": "genset_1",
-    "value": 0.969758222008789
-   },
-   {
-    "direction": "derate",
-    "key": "derate",
-    "run": "r1",
-    "source": "RAM run r1",
-    "target": "genset_2",
-    "value": 0.969758222008789
-   },
-   {
-    "direction": "derate",
-    "key": "derate",
-    "run": "r1",
-    "source": "RAM run r1",
-    "target": "genset_3",
-    "value": 0.969758222008789
-   },
-   {
-    "direction": "derate",
-    "key": "derate",
-    "run": "r1",
-    "source": "RAM run r1",
-    "target": "genset_4",
-    "value": 0.969758222008789
-   },
-   {
-    "direction": "derate",
-    "key": "derate",
-    "run": "r1",
-    "source": "RAM run r1",
-    "target": "grid_supply",
-    "value": 0.997992509012
-   }
-  ]
+  "check": {
+   "metric": "critical_load_availability",
+   "label": "Critical-load availability",
+   "unit": "%",
+   "availability": 0.9974228211690398,
+   "value_pct": 99.74228211690398,
+   "target": 0.999,
+   "target_pct": 99.9,
+   "meets_target": false,
+   "downtime_minutes_per_year": 1354.5651935526826,
+   "lole_hours_per_year": 22.576086559211376,
+   "lole_label": "Expected shortfall (h/yr)",
+   "eue_mwh_per_year": 847.5448247309079,
+   "eue_basis": "whole critical load lost while the system block is down (conservative upper bound, not an adequacy-engine EUE)",
+   "critical_load_mw": 37.54170690779431,
+   "inherent_availability": 0.9974228211690398,
+   "note": "no maintenance inputs: operational equals inherent",
+   "lever": "firm_cover_mw"
+  },
+  "derates": {
+   "genset_1": 0.9697599212093603,
+   "genset_2": 0.9697599212093603,
+   "genset_3": 0.9697599212093603,
+   "genset_4": 0.9697599212093603,
+   "grid_supply": 0.997992509012
+  }
  }
 }
