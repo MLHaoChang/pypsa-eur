@@ -26,3 +26,15 @@ New: the test, a script beside task 85's, `../research/memory-per-run.md`.
 ## Not in it
 
 Any change to the queue.
+
+## How many runs at once: figures for the first setting (GK A2, 31 December 16:08Z, with #3673)
+
+| Run | Count |
+|---|---|
+| Weeks in stages, or one stage over a full year, without start/stop checks | 1 GB (highest measured 0.69 GB) |
+| Each helper process of a run with start/stop checks (ammonia, concentrator) | + 0.4 GB (4 cores, 3 helpers, all processes: ammonia 1.4 GB, concentrator 1.6 GB) |
+| Full year in stages (concentrator: 2.6 GB, 38 minutes, one process) | 3 GB, and alone until the figure with helpers is there |
+| App and system | 4 GB |
+
+- [ ] **The helpers are shared between the runs.** `process_uc.check_workers` counts all cores less one for each run and doesn't know of other runs: four runs on 4 cores can open 12 helpers. Limiting only the number of runs is not enough. (Also for task 106.)
+- [ ] Still to measure, doesn't block a careful first setting: full year of the other staged templates; 2 and 4 solver threads for ammonia and concentrator.
