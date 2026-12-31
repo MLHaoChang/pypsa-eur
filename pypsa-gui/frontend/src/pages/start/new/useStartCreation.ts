@@ -9,6 +9,7 @@ import { useCreateFromTemplate } from '../../../hooks/useCreateFromTemplate'
 import { useUIStore } from '../../../store/uiStore'
 import { startNewText as text } from '../../../texts/pages/startNew'
 import { blockerMessage } from '../../../utils/blockerMessage'
+import { nameClashFrom } from '../../../utils/nameClashToast'
 import { invalidateNetworkQueries, saveProjectQuietly } from '../../../utils/projectActions'
 
 export type StartRequest =
@@ -16,6 +17,7 @@ export type StartRequest =
   | { name: string; templateId?: never }
 type Binding = { name: string | null; id: string | null }
 type Pending = { request: StartRequest; binding: Binding }
+export type CreateBlank = (name: string) => Promise<{ saved: string }>
 
 function currentBinding(): Binding {
   const { currentProject, lastProjectId } = useUIStore.getState()
@@ -30,19 +32,21 @@ function checkBinding(before: Binding) {
   if (!sameBinding(before, currentBinding())) throw new Error(text.activeChanged)
 }
 
-export function useStartCreation({ taken, disabled, onOpened }: {
+export function useStartCreation({ taken, disabled, createBlank, onOpened }: {
   taken: readonly string[]
   disabled?: string
+  createBlank?: CreateBlank
   onOpened: (projectId: string) => void
 }) {
   const query = useQueryClient()
-  const template = useCreateFromTemplate()
+  const template = useCreateFromTemplate({ guarded: true })
   const operation = useRef(false)
   const waiting = useRef<Pending | null>(null)
   const lastRequest = useRef<StartRequest | null>(null)
   const created = useRef<{ name: string; blank: boolean; binding: Binding } | null>(null)
   const [stage, setStage] = useState<'checking' | 'creating' | 'opening'>()
   const [error, setError] = useState<string>()
+  const [nameConflict, setNameConflict] = useState(false)
   const [confirming, setConfirming] = useState<string | false>(false)
   const [hasCreated, setHasCreated] = useState(false)
 
@@ -57,55 +61,53 @@ export function useStartCreation({ taken, disabled, onOpened }: {
     const id = matches.length === 1 ? matches[0].id : undefined
     if (!id) throw new Error(text.openFailed)
     const store = useUIStore.getState()
-    if (saved.blank) {
-      store.noteNewProjectCreated('blank')
-      invalidateNetworkQueries(query, saved.name)
-      store.setCurrentProject(saved.name, id)
-    } else {
-      store.setLastProjectId(id)
-    }
+    store.noteNewProjectCreated(saved.blank ? 'blank' : 'template')
+    if (saved.blank) invalidateNetworkQueries(query, saved.name)
+    store.setCurrentProject(saved.name, id)
     onOpened(id)
   }
 
   async function create({ request, binding }: Pending) {
     checkBinding(binding)
     setStage('creating')
-    if (request.templateId !== undefined) {
-      const result = await template.mutateAsync(request)
-      const now = currentBinding()
-      // The legacy hook can activate its newly created project before resolving.
-      // Never attach our callback to a different workspace selected meanwhile.
-      created.current = { name: result.imported, blank: false,
-        binding: now.name === result.imported ? now : binding }
-    } else {
-      const projects = await projectsApi.list()
-      checkBinding(binding)
-      const taken = nameProblem(request.name, projects.map(project => project.name))
-      if (taken) throw new Error(taken)
-      await networkApi.resetNetwork()
-      checkBinding(binding)
-      // Reset unbinds the server workspace even if the following save is refused.
-      // Keep the previous stable ID as a recent project, without keeping it active.
-      const store = useUIStore.getState()
-      store.setCurrentProject(null)
-      store.setProjectName(text.untitled)
-      invalidateNetworkQueries(query, null)
-      const detached = currentBinding()
-      const result = await projectsApi.save(request.name)
-      created.current = { name: result.saved, blank: true, binding: detached }
+    try {
+      if (request.templateId !== undefined) {
+        const result = await template.mutateAsync(request)
+        created.current = { name: result.imported, blank: false, binding }
+      } else {
+        if (!createBlank) throw new Error(text.blankUnavailable)
+        const result = await createBlank(request.name)
+        created.current = { name: result.saved, blank: true, binding }
+      }
+    } catch (failure) {
+      const response = (failure as { response?: {
+        status?: number; data?: { detail?: { error_kind?: string } }
+      } })?.response
+      const kind = response?.data?.detail?.error_kind
+      const blank = request.templateId === undefined
+      if ((response?.status === 409 && (kind === 'project_exists' ||
+        (!blank && nameClashFrom(blockerMessage(failure)) === request.name))) ||
+        (blank && response?.status === 403 && kind === 'project_view_only')) {
+        setNameConflict(true)
+        return
+      }
+      throw failure
     }
     setHasCreated(true)
     await identify()
   }
 
-  function denial(request?: StartRequest) {
-    return disabled ?? (!navigator.onLine ? text.offline : undefined) ?? (request ? nameProblem(request.name, taken) : null)
+  function denial(request: StartRequest) {
+    return disabled ?? (!navigator.onLine ? text.offline : undefined) ??
+      (request.templateId === undefined && !createBlank ? text.blankUnavailable : undefined) ??
+      nameProblem(request.name, taken)
   }
 
   async function run(task: () => Promise<void>) {
     if (operation.current) return
     operation.current = true
     setError(undefined)
+    setNameConflict(false)
     try {
       await task()
     } catch (failure) {
@@ -154,7 +156,8 @@ export function useStartCreation({ taken, disabled, onOpened }: {
   }
 
   return {
-    start, confirm, stage, error, confirming, hasCreated,
+    start, confirm, stage, error, confirming, hasCreated, nameConflict,
+    clearNameConflict: () => setNameConflict(false),
     cancel() {
       waiting.current = null
       setConfirming(false)

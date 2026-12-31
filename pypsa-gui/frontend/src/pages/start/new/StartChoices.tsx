@@ -19,7 +19,7 @@ export interface StartWays {
 export function WhatToPlan({ picked, onKind, onEmpty, onClassic, onDiagram, onWorkbook, onModel, onDescription, onBattery }: StartWays & {
   picked?: SiteKind
   onKind: (kind: SiteKind) => void
-  onEmpty: () => void
+  onEmpty?: () => void
   onClassic: (id: TemplateId) => void
 }) {
   const [classic, setClassic] = useState(false)
