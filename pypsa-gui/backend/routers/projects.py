@@ -849,7 +849,15 @@ def _drop_unopened_staged_flow(n, project_dir: pathlib.Path) -> tuple[dict, str 
 
     meta = _read_meta(project_dir)
     if not counted_every_period(n):
-        return meta, None
+        # STAGED-AC-1: a flow alone that ran per period and has no whole result for every period. Its tables are
+        # the network's own, with the missing period empty; no reader of the saved file may sum that to 0.
+        from services.dispatch_status import clear_dispatch
+        from services.results import flow_periods
+
+        why = flow_periods.refusal(n)
+        if why is not None:
+            clear_dispatch(n)
+        return meta, why
     changes = drop_saved_staged_flow(n, meta, _saved_results_state(project_dir))
     if "status" in changes:
         return meta | {k: changes[k] for k in ("condition", "objective", "solve_time")}, changes["ac_pf_error"]

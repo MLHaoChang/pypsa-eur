@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): After an AC power flow alone that left an investment period without a result, the assistant, the investment case, the billing preview, the scenario figures, the project's result bundle, the comparison and a study that starts from the saved file show no figure and give the reason, where the missing period counted as 0.

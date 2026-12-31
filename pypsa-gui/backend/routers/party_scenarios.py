@@ -25,7 +25,7 @@ def get_party_scenarios(
     scenario branched from it that has a stored case report (SCU15D-SCOPE-1), empty when it has none or
     nothing is solved. `state` is one of `services.results_workbook.party_scenarios.STATES`; `npv` is
     set only for `figure`. `omitted` names a branched scenario with no stored case; `why` is the bare reason, `message` the sentence; at most `MAX_CASES` branches are read and `not_read` counts the rest and `read_cap` is the cap."""
-    from routers.results import _dispatch_ready, _workbook_readers, _workbook_scenarios
+    from routers.results import _results_ready, _workbook_readers, _workbook_scenarios
     from routers.simulation import _solver_in_flight, _state
     from harness import sensitivity_comparison as sc
     from services import chat_tools
@@ -50,7 +50,7 @@ def get_party_scenarios(
         )
 
     def read(n):
-        if not _dispatch_ready(n):
+        if not _results_ready(n):
             return {
                 "scenarios": [],
                 "omitted": [],
