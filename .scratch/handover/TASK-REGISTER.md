@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 11:57 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
+Written by `tools/register.py` on 31 December 2026, 11:58 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
 
 **112 tasks**, and 106 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -71,8 +71,8 @@ Written by `tools/register.py` on 31 December 2026, 11:57 UTC; don't edit by han
 | CX-071-r1 | 82 part 1: how long the fuel lasts, and in which month it is shortest | `codex/cx-071-fuel-days` | `pypsa-gui/backend/services/fuel_days.py`, `pypsa-gui/backend/tests/test_fuel_days.py`, `doc/release-notes.d/codex-cx-071-fuel-days.md` | OFFERED |
 | CX-072-r1 | 97 a fault repaired ahead of it | `codex/cx-072-sizing-loop-stages` | `pypsa-gui/backend/services/adequacy/sizing_loop_runner.py`, `pypsa-gui/backend/tests/test_sizing_loop_stages.py`, `doc/release-notes.d/codex-cx-072-sizing-loop-stages.md` | OFFERED |
 | CX-073-r1 | 44 a small repair | `codex/cx-073-tour-targets` | `pypsa-gui/backend/data/guides/eh_fmea_guide.json`, `pypsa-gui/backend/tests/test_guides.py`, `pypsa-gui/frontend/src/pages/hubDesign/HubDesignPanel.flow.test.tsx`, `pypsa-gui/frontend/src/pages/tourTargets.test.tsx`, `doc/release-notes.d/codex-cx-073-tour-targets.md` | OFFERED |
-| CX-074-r1 | 14 the server side of "Ask for permission" | `codex/cx-074-edit-requests` | `pypsa-gui/backend/services/project_edit_requests.py`, `pypsa-gui/backend/routers/project_edit_requests.py`, `pypsa-gui/backend/db/models.py`, `pypsa-gui/backend/alembic/versions/0020_project_edit_requests.py`, `pypsa-gui/backend/services/project_registry.py`, `pypsa-gui/backend/tests/test_project_edit_requests.py`, `doc/release-notes.d/codex-cx-074-edit-requests.md` | RESERVED_CODEX |
-| CX-075-r1 | 14 "Ask for permission" and the entry in People | `codex/cx-075-ask-permission-page` | `pypsa-gui/frontend/src/pages/project/editRequests/**`, `pypsa-gui/frontend/src/api/editRequests.ts`, `pypsa-gui/frontend/src/texts/pages/editRequests.ts`, `doc/release-notes.d/codex-cx-075-ask-permission-page.md` | RESERVED_CODEX |
+| CX-074-r1 | 14 the server side of "Ask for permission" | `codex/cx-074-edit-requests` | `pypsa-gui/backend/services/project_edit_requests.py`, `pypsa-gui/backend/routers/project_edit_requests.py`, `pypsa-gui/backend/db/models.py`, `pypsa-gui/backend/alembic/versions/0020_project_edit_requests.py`, `pypsa-gui/backend/services/project_registry.py`, `pypsa-gui/backend/tests/test_project_edit_requests.py`, `doc/release-notes.d/codex-cx-074-edit-requests.md` | OFFERED |
+| CX-075-r1 | 14 "Ask for permission" and the entry in People | `codex/cx-075-ask-permission-page` | `pypsa-gui/frontend/src/pages/project/editRequests/**`, `pypsa-gui/frontend/src/api/editRequests.ts`, `pypsa-gui/frontend/src/texts/pages/editRequests.ts`, `doc/release-notes.d/codex-cx-075-ask-permission-page.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

@@ -56,7 +56,7 @@ In work: 0. Waiting in the queue: 20.
 | CX-061-r1 | Guided 2b: one load in detail, what must never stop, all kinds of energy | 46 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-062-r1 | Project pages 1: the tab row, versions, people | 43 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-073-r1 | Every step of the guided tours points at something that is on the page | 44 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-075-r1 | Ask for permission: the button in the header and the open requests in People | 14 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-075-r1 | Ask for permission: the button in the header and the open requests in People | 14 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
@@ -84,7 +84,7 @@ In work: 0. Waiting in the queue: 21.
 | CX-063-r1 | Library pages 2: the page of one entry, and "Use in this project" | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-064-r1 | Fill from a file 1: the list of found values with the choice what to use | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-066-r1 | Shipped template files (grid codes and others) are parsed once per process | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-074-r1 | A person who may only view a project asks to edit it; who manages the people answers | 14 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-074-r1 | A person who may only view a project asks to edit it; who manages the people answers | 14 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 

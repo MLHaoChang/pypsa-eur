@@ -3457,9 +3457,9 @@
     "pypsa-gui/backend/tests/test_project_edit_requests.py",
     "doc/release-notes.d/codex-cx-074-edit-requests.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T11:57Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T11:58:05Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3470,7 +3470,8 @@
    ],
    "not_allowed": "everything else. In particular `main.py`, `services/project_acl.py`, `services/project_write_gate.py`, `services/_project_write_rules.py`, `services/not_via_chat.py`, `routers/projects.py`, the route inventories and the existing tests: read only. ",
    "validation": "written first; the above; two asks at once give one row (unique constraint hit, no 500); two answers at once give one change; the 24 hours with a row read in a FRESH session; a role sent again unchanged keeps the request; project and person deleted; a scenario addressed by name. The app under test mounts your router and the gate `check_project_write` (model: `tests/test_viewer_role_members.py` and its fixtures). Mutants: \"editor may answer\", \"accept without the check for `open`\", \"removed person added again\", \"person removed between the check and the write\" (the test deletes the member row after the request row changed), \"answer without rollback\", \"list shown to a viewer\", \"role given on the scenario instead of the root\", \"refusal has no waiting time\".",
-   "reviewers": "Security, GK app, second pass. The coordinator calls them."
+   "reviewers": "Security, GK app, second pass. The coordinator calls them.",
+   "offer": "posted"
   },
   {
    "id": "CX-075-r1",
@@ -3487,9 +3488,9 @@
     "pypsa-gui/frontend/src/texts/pages/editRequests.ts",
     "doc/release-notes.d/codex-cx-075-ask-permission-page.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T11:57Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T11:58:02Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3504,7 +3505,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/`, `frame/`, `App.tsx`, `routes.tsx`, `pages/project/people/**`, `pages/project/shell/**`, `layout/AssignMembersDialog.tsx`, `layout/ShareButton.tsx`: read only. ",
    "validation": "written first; each state; the points above; the three reasons of the band. Mutants: \"button also shown when someone else is editing\", \"list shown to a viewer\", \"own copy shown after a refused answer\", \"no question before letting someone edit\", \"address put into the link\", \"cached list shown to the next person who signs in\". Commands: `VALIDATION.md`, `npx vitest run src/pages/project/editRequests/<file>`, type check.",
-   "reviewers": "Security, GK app, second pass, UX (look and sentences). The coordinator calls them."
+   "reviewers": "Security, GK app, second pass, UX (look and sentences). The coordinator calls them.",
+   "offer": "posted"
   }
  ]
 }
