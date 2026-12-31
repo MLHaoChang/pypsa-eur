@@ -134,21 +134,30 @@ logger = logging.getLogger("pypsa_gui.results")
 _PERIOD_READERS = frozenset({"/ac_pf/status"})
 
 
+def _refuse_partial(n) -> None:
+    """STAGED-AC-1: no figure from a network whose tables are those of an AC power flow alone that has no whole
+    result for every investment period (`flow_periods.partial`): a period without a result is empty there, and a
+    reader would sum it to 0. Raises the one refusal, with the reason and the periods."""
+    gaps = flow_periods.partial(n)
+    if gaps is not None:
+        raise HTTPException(
+            409,
+            detail={"error_kind": "flow_period_missing", "message": flow_periods.refusal(n), "periods": gaps},
+        )
+
+
 def _whole_periods(request: Request) -> None:
-    """STAGED-AC-1: after a flow alone the network's own tables are the flow's, and a period that was refused is
-    empty there. No reader may sum that to 0, so the one place every results route passes refuses for it, with the
-    reason and the periods; the readers above answer and carry the same summary."""
-    if request.method != "GET":
+    """The guard of every results route for the readers that take their figures from the open network itself. A
+    reader that asks `_results_run` is refused there, for the run it reads, so no request resolves its run
+    twice. Nothing calculated on the open network (a new time axis, an edit that dropped the results): the
+    route says so itself. `/ac_pf/status` answers: it names the periods, or says that no flow is stored."""
+    if request.method != "GET" or request.url.path.rsplit("/results", 1)[-1] in _PERIOD_READERS:
         return
     try:
-        run = _held_run()
+        n = PyPSAService.get_network()
     except Exception:  # noqa: BLE001 - no open project: the route answers as it always did
         return
-    if run is None:
-        # nothing calculated is held (a new time axis, an edit that dropped the results): the route says so itself
-        return
-    if request.url.path.rsplit("/results", 1)[-1] not in _PERIOD_READERS:
-        _refuse_partial(run.network)
+    _results_ready(n)
 
 
 results_router = APIRouter(dependencies=[Depends(_whole_periods)])
@@ -434,18 +443,6 @@ def served_settings_unknown() -> bool:
     return run is not None and settings_not_kept(run.state)
 
 
-def _refuse_partial(n) -> None:
-    """STAGED-AC-1: no figure from a network whose tables are those of an AC power flow alone that has no whole
-    result for every investment period (`flow_periods.partial`): a period without a result is empty there, and a
-    reader would sum it to 0. Raises the one refusal, with the reason and the periods."""
-    gaps = flow_periods.partial(n)
-    if gaps is not None:
-        raise HTTPException(
-            409,
-            detail={"error_kind": "flow_period_missing", "message": flow_periods.refusal(n), "periods": gaps},
-        )
-
-
 def _results_ready(n) -> bool:
     """`_dispatch_ready` for a reader that takes its figures from ``n`` itself and not through `_results_run`: it
     refuses the same run of the flow alone (`_refuse_partial`)."""
@@ -457,8 +454,9 @@ def _results_ready(n) -> bool:
 
 def _results_run() -> ResultsRun | None:
     """The run a results reader takes its figures from, or None (the route answers `_not_solved()`). Refuses a
-    run of the flow alone with a period missing (`_refuse_partial`), for every caller: the routes, and the
-    assistant's tools, the reports and the views that call the handlers without the router."""
+    run of the flow alone with a period missing (`_refuse_partial`), whichever run it is (the open network's, a
+    kept one, a study's) and whoever asks: a route, or the assistant's tools, the reports and the views that call
+    the handlers without the router."""
     run = _held_run()
     if run is not None:
         _refuse_partial(run.network)
