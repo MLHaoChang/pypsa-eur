@@ -174,6 +174,13 @@ def apply_undo():
     undone = False
     try:
         with PyPSAService.get_lock():
+            # First, so that what follows takes the project as it is after the read.
+            n = PyPSAService.read_network_file(tmp)
+            from routers.simulation import _solver_in_flight
+
+            if _solver_in_flight():  # started during the read: its results belong to the network as it is
+                raise HTTPException(409, "A solve is running on this project, so nothing was undone. "
+                                         "Undo again when it has finished.")
             # Undo is an in-place edit of the CURRENT project (not a project
             # switch), so identity must survive it. `reset_network()` clears
             # the binding to None; capture it first and restore it after the
@@ -199,7 +206,6 @@ def apply_undo():
                 and not record_is_running(prev_state.get(k))
             }
             had = unit_size_entry.names(PyPSAService.get_network())
-            n = PyPSAService.read_network_file(tmp)
             PyPSAService.reset_network(carry="same", network=n)  # same project, in place
             undone = True
             PyPSAService.set_binding(prev_binding)

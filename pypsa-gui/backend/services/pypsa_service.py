@@ -1081,8 +1081,10 @@ class PyPSAService:
         install_log_filter()  # the `ic:` reference frames are not buses (P2 WP2.2-0)
         try:
             n.import_from_netcdf(str(path))
-        except (json.JSONDecodeError, RecursionError, TypeError) as exc:
-            if isinstance(exc, TypeError) and not str(exc).startswith("Meta must be"):  # PyPSA's own words
+        except (ValueError, RecursionError, TypeError) as exc:
+            # The words of PyPSA for notes that are no table, and of Python for a number of too many digits.
+            if not isinstance(exc, (json.JSONDecodeError, RecursionError)) \
+                    and not str(exc).startswith(("Meta must be", "Exceeds the limit")):
                 raise
             raise _unreadable_network("the notes saved with the network cannot be read") from exc
         refuse_unreadable(n)

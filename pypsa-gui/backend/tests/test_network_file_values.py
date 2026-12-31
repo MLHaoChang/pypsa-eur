@@ -1,6 +1,7 @@
 """A network file is opened only when the values of its time series are numbers and its notes can be read."""
 
 import io
+import threading
 import zipfile
 
 import pandas as pd
@@ -50,6 +51,7 @@ NOTES = [
     _deep(100_000),
     '{"a": "\\ud800"}',
     '{"\\ud800": 1}',
+    '{"a": ' + "9" * 5_000 + "}",
 ]
 
 
@@ -84,7 +86,7 @@ def _refused(answer, why):
     "table, value, why",
     [(t, v, "values that are not numbers") for t, v in ODD.items()]
     + [("meta", v, "the notes saved with the network") for v in NOTES],
-    ids=list("abcdefghijkl"),
+    ids=list("abcdefghijklm"),
 )
 def test_a_file_that_cannot_be_read_is_refused_wherever_it_is_opened(
     table, value, why, client, saved
@@ -175,35 +177,125 @@ def test_a_saved_version_is_restored_over_a_file_that_cannot_be_read(client, sav
     assert _open(client) == before
 
 
-def test_an_undo_that_cannot_be_read_changes_nothing(client, saved, tmp_path):
-    from services import undo_service
+@pytest.fixture
+def during_the_read(monkeypatch):
+    """Runs what it is given while the next network file is read, before or after its content."""
 
-    path = tmp_path / "n.nc"
-    path.write_bytes((saved / "network.nc").read_bytes())
-    _with_values(path, "generators_t_p", "text")
-    undo_service.push(path.read_bytes(), {})
-    before = (_open(client), undo_service.depth())
-    _refused(client.post("/api/network/undo"), "values that are not numbers")
-    assert (_open(client), undo_service.depth()) == before
+    def install(before=None, after=None):
+        read = PyPSAService.import_network_from_netcdf
+
+        def reads(n, path):
+            monkeypatch.setattr(
+                PyPSAService, "import_network_from_netcdf", staticmethod(read)
+            )
+            if before:
+                before(path)
+            read(n, path)
+            if after:
+                after()
+
+        monkeypatch.setattr(
+            PyPSAService, "import_network_from_netcdf", staticmethod(reads)
+        )
+
+    return install
 
 
-def test_an_undo_keeps_its_step_when_a_study_starts_meanwhile(
-    client, saved, monkeypatch
-):
-    from fastapi import HTTPException
+@pytest.fixture
+def worker():
+    """A thread that works until the test ends it."""
+    end = threading.Event()
+    thread = threading.Thread(target=end.wait, args=(60,), daemon=True)
+    thread.start()
+    thread.end = lambda: (end.set(), thread.join(10))
+    yield thread
+    thread.end()
 
-    from services import undo_service
 
+@pytest.fixture
+def edited(client, saved):
+    """The project "saved", open with one edit that can be undone; its context."""
     assert client.post("/api/projects/saved/activate").status_code == 200
-    undo_service.push((saved / "network.nc").read_bytes(), {})
-    before = undo_service.depth()
+    row = {"name": "gas", "bus": _open(client)[0][0]["bus"], "p_nom": 123.0}
+    r = client.put("/api/network/generators/gas", json=row)
+    assert r.status_code == 200, r.text
+    assert _steps(client) == 1 and _p_nom(client) == 123.0
+    (ctx,) = [c for c in PyPSAService._contexts.values() if c.loaded_project == "saved"]
+    return ctx
 
-    def refuses(**_):
-        raise HTTPException(409, "a study is running")
 
-    monkeypatch.setattr(PyPSAService, "reset_network", refuses)
-    assert client.post("/api/network/undo").status_code == 409
-    assert undo_service.depth() == before
+def _steps(client):
+    return client.get("/api/network/undo/info").json()["depth"]
+
+
+def _p_nom(client):
+    return next(g for g in _open(client)[0] if g["name"] == "gas")["p_nom"]
+
+
+def test_an_undo_that_cannot_be_read_changes_nothing(client, edited, during_the_read):
+    during_the_read(before=lambda path: _with_values(path, "generators_t_p", "text"))
+    _refused(client.post("/api/network/undo"), "values that are not numbers")
+    assert (_steps(client), _p_nom(client)) == (1, 123.0)
+    assert client.post("/api/network/undo").status_code == 200
+    assert (_steps(client), _p_nom(client) == 123.0) == (0, False)
+
+
+@pytest.mark.parametrize("what", ["a study", "a solve"])
+def test_an_undo_is_refused_when_a_run_starts_meanwhile(
+    what, client, edited, during_the_read, worker
+):
+    started = (
+        {"fmea_sweep": {"status": "running", "thread": worker}}
+        if what == "a study"
+        else {"status": "running", "thread": worker}
+    )
+    during_the_read(after=lambda: edited.solver_state.update(started))
+    r = client.post("/api/network/undo")
+    assert r.status_code == 409 and "Nothing to undo" not in r.text
+    worker.end()
+    edited.solver_state.update(status="completed", fmea_sweep=None)
+    assert (_steps(client), _p_nom(client)) == (1, 123.0)
+    # The run ends where the page looks.
+    assert client.get("/api/simulation/status").json()["status"] == "completed"
+    assert client.post("/api/network/undo").status_code == 200
+
+
+def test_an_undo_keeps_a_study_that_ends_meanwhile(client, edited, during_the_read):
+    study = {"status": "completed", "result": {"value": 1}}
+    during_the_read(after=lambda: edited.solver_state.update(eh_study=study))
+    assert client.post("/api/network/undo").status_code == 200
+    (ctx,) = [c for c in PyPSAService._contexts.values() if c.loaded_project == "saved"]
+    assert ctx is not edited and ctx.solver_state["eh_study"] == study
+
+
+def test_a_restore_is_refused_before_it_writes_when_a_study_starts_meanwhile(
+    client, saved, edited, during_the_read, worker
+):
+    made = client.post("/api/projects/saved/snapshots", json={"label": "s"}).json()
+    n = pypsa.Network(saved / "network.nc")
+    n.generators.loc["gas", "p_nom"] = 7.0
+    path = next(saved.glob(f"**/{made['id']}/network.nc"))
+    n.export_to_netcdf(path)
+    running = {"fmea_sweep": {"status": "running", "thread": worker}}
+    during_the_read(after=lambda: edited.solver_state.update(running))
+    r = client.post(f"/api/projects/saved/snapshots/{made['id']}/restore")
+    assert r.status_code == 409, r.text
+    assert pypsa.Network(saved / "network.nc").generators.p_nom["gas"] != 7.0
+    worker.end()
+    edited.solver_state.update(fmea_sweep=None)
+    r = client.post(f"/api/projects/saved/snapshots/{made['id']}/restore")
+    assert r.status_code == 200, r.text
+    assert _p_nom(client) == 7.0
+
+
+def test_a_load_names_the_change_when_a_study_starts_meanwhile(
+    client, edited, during_the_read, worker
+):
+    running = {"fmea_sweep": {"status": "running", "thread": worker}}
+    during_the_read(after=lambda: edited.solver_state.update(running))
+    r = client.get("/api/projects/saved")
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["error_kind"] == "project_changed_while_opening"
 
 
 def test_true_and_false_with_missing_values_are_numbers(client, saved):

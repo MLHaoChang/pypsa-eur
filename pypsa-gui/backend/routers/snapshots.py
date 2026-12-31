@@ -847,6 +847,7 @@ def restore_snapshot(
     # to it is in progress.
     with PyPSAService.get_lock(), _reports_copy_guard(snap_dir, project_dir):
         _refuse_if_changed_since(project, saved_revision)
+        PyPSAService.refuse_if_study_running("restore a snapshot")  # one that started since the check above
         # Copy snapshot's files over the project's. Use atomic-write per file
         # so a crash mid-restore leaves either the pre-restore file or the
         # snapshot file in place — never a half-written one.
