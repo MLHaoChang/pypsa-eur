@@ -3,8 +3,8 @@ Recommended grid-forming settings of a hub project (E2E demo plan
 2026-10-14 §7.2, slice 5, GFM-b; owner Q7(b)).
 
 gridspine's ``gfm_settings_campus`` searches one droop and one equivalent
-inertia per GFM converter that make the last campus run's island-hour events
-pass with margin, or, when none within the bounds does, the capacity I7 would
+inertia per GFM converter that make the last campus run's events pass at
+every hour with margin, or, when none within the bounds does, the capacity I7 would
 buy. Here it is:
 
 - run on demand, never inside the campus Run, as a ``campus`` job of the
@@ -44,7 +44,8 @@ import logging
 
 from fastapi import HTTPException
 
-from services import campus_electrical_service as ce
+from services import campus_electrical_service as ce, campus_island_sync
+from services.adequacy.lole_verdict import finite
 
 logger = logging.getLogger(__name__)
 
@@ -62,11 +63,12 @@ MAX_SIMS = 1500
 
 
 def recommend(run_dir: Path, *, allow_i_max: bool = False, max_sims: int = MAX_SIMS,
-              should_stop=None) -> dict:
+              should_stop=None, progress=None) -> dict:
     """gridspine's recommender on a run directory (replaced in tests);
-    ``should_stop`` is asked before every simulation."""
+    ``should_stop`` is asked before every simulation and, in the check on
+    every hour, between the events."""
     return ce.cs.gfm_settings_campus(run_dir, allow_i_max=allow_i_max, max_sims=max_sims,
-                                     should_stop=should_stop)
+                                     should_stop=should_stop, workers=ce.parallel.workers(), progress=progress)
 
 
 def _run_dir(project) -> Path:
@@ -109,6 +111,11 @@ def _state(project) -> dict:
     except (OSError, ValueError):
         return {"state": "stale", "recommendation": None,
                 "reason": "The last recommendation could not be read; recommend GFM settings again"}
+    if isinstance(rec, dict):
+        if rec.get("status") == "unchanged" and not rec.get("cases"):
+            rec = {**rec, "status": NOTHING_CHECKED, "achievable": None}      # written before E8-20
+        said = {"hours_limit": hours_limit(rec), "left_out": left_out(rec)}
+        rec = {**rec, **{key: words for key, words in said.items() if words}}
     if isinstance(rec, dict) and isinstance(rec.get("ledger"), list):
         rec = {**rec, "ledger": [*rec["ledger"], *_limit_lines(run)]}
     again = "recommend them again"
@@ -117,9 +124,56 @@ def _state(project) -> dict:
                 "reason": f"The campus run changed since these settings were recommended; {again}"}
     if ce._stale(project, ce.campus_dir(project)):
         return {"state": "stale", "recommendation": rec,
-                "reason": "The campus file, the network or the library changed since the campus run "
+                "reason": "The campus file, the island settings, the network or the library changed since the campus run "
                           f"these settings come from; run the campus study, then {again}"}
     return {"state": "ready", "reason": "", "recommendation": rec}
+
+
+#: The status of a search that had no event to run (E8-20).
+NOTHING_CHECKED = "nothing_checked"
+
+
+#: What fails outside the search, by its ``failing_left_out`` event.
+_LEFT_OUT_WORDS = {"E4": "The start from a dead bus (E4) fails", "E6": "Planned islanding (E6) fails",
+                   "bridge": "A UPS or battery does not last until the gensets have taken over",
+                   "island": "The running units cannot form an island"}
+LEFT_OUT_UNKNOWN = ("This result is from an earlier version and does not say whether events outside the search fail. "
+                    "Recommend again to see them.")
+
+
+def left_out(rec: dict) -> str:
+    """The failing and the not judged events that the search does not cover,
+    and what to do, as sentences; that they are not known, for a recommendation written before
+    E8-20; "" when none fails."""
+    from services.campus_island_verdict import NEXT_STEP
+
+    found = rec.get("failing_left_out")
+    if not isinstance(found, list):
+        return LEFT_OUT_UNKNOWN
+    if not found:
+        return ""
+    said = []
+    for r in found:
+        (period, hour), n, of = r["first"], r["hours"], r["of"]
+        why = "" if r["event"] == "island" else f" ({r['why']})"
+        what = _LEFT_OUT_WORDS[r["event"]]
+        if not r.get("judged", True):
+            what = f"{what.removesuffix(' fails')} is not judged"
+        said.append(f"{what} in {n} of {of} hour{'' if of == 1 else 's'}, "
+                    f"first at hour {hour} of {period}{why}.")
+    return " ".join([*said, f"This search does not cover {'it' if len(said) == 1 else 'them'}.", NEXT_STEP])
+
+
+def hours_limit(rec: dict) -> str:
+    """Where a passing ``rec`` holds when the campus run could not check every
+    hour, as words that follow "pass with margin"; "" when it covers them all,
+    or when it is no pass."""
+    if rec.get("status") not in ("recommended", "unchanged"):
+        return ""
+    checked, total = rec.get("hours_checked"), rec.get("hours_total")
+    if type(checked) is not int or type(total) is not int or not 0 <= checked <= total or not total:
+        return "at the hours that could be checked; how many that is was not recorded, so recommend them again"
+    return "" if checked == total else f"at the {checked} of {total} hours that could be checked"
 
 
 def _finite(value):
@@ -140,8 +194,8 @@ _LIMIT_WORDS = {"rocof_hz_per_s": ("RoCoF", "Hz/s"), "f_min_hz": ("f min", "Hz")
 
 
 def _number(v):
-    """``v`` when it is a real number (not a bool), else None."""
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    """``v`` when it is a finite number (not a bool), else None."""
+    return v if finite(v) is not None else None
 
 
 def _limit_lines(run: Path) -> list[str]:
@@ -152,7 +206,7 @@ def _limit_lines(run: Path) -> list[str]:
     import yaml
 
     try:
-        island = (yaml.safe_load((run / ce.cs.CAMPUS_YAML).read_text()) or {})["campus"]["island"]
+        island = (ce.load_yaml((run / ce.cs.CAMPUS_YAML).read_bytes()) or {})["campus"]["island"]
         limits, window = island["frequency_limits"], island.get("rocof_window_ms")
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
         return []
@@ -207,7 +261,7 @@ def enqueue_settings(project, user=None, *, allow_i_max: bool = False) -> dict:
     return sq.solve_queue.get_job(job.id) or job.to_public(None)
 
 
-def run_queued(project, settings: dict, *, progress, should_stop) -> None:
+def run_queued(project, settings: dict, *, progress, should_stop, hour_progress=None) -> None:
     """The ``campus`` job's body for ``ACTION``: the recommender on the run."""
     try:
         from gridspine.static.gfm_tuning import SearchStopped
@@ -219,7 +273,7 @@ def run_queued(project, settings: dict, *, progress, should_stop) -> None:
     progress(STAGE, 0, 1)
     try:
         recommend(_run_dir(project), allow_i_max=bool(settings.get("allow_i_max")), max_sims=MAX_SIMS,
-                  should_stop=should_stop)
+                  should_stop=should_stop, progress=hour_progress)
     except SearchStopped as exc:
         raise ce.CampusRunAborted(f"aborted during {STAGE}") from exc
     progress(STAGE, 1, 1)
@@ -233,6 +287,8 @@ _REFUSE = {
     "unchanged": "the current settings already pass with margin: nothing to apply",
     "incomplete": "the recommendation is incomplete (the search hit its simulation cap); recommend "
                   "again",
+    NOTHING_CHECKED: "nothing was checked: this run has no event these settings can change, so there is "
+                     "nothing to apply",
 }
 
 
@@ -336,7 +392,8 @@ def _project_busy(project) -> str | None:
         return "the frequency cuts are being applied to this project"
     key = project_registry.registry_key(project)
     for job in sq.solve_queue.list_jobs():
-        if job.get("project_key") == key and job.get("status") in ("queued", "running"):
+        if (job.get("project_key") == key and job.get("status") in ("queued", "running")
+                and not sq.has_own_lane(job.get("kind"))):
             return f"the project has a {job.get('kind')} job {job.get('status')}"
     return None
 
@@ -361,12 +418,15 @@ def _plan_apply(project) -> dict:
         raise HTTPException(status_code=409, detail="these settings are already applied; re-solve the hub, "
                                                     "run the campus study and recommend again")
     status = rec.get("status")
+    if status == "unchanged" and rec.get("hours_limit"):
+        raise HTTPException(status_code=422, detail=f"the current settings pass with margin {rec['hours_limit']}: "
+                                                    "nothing to apply")
     if status != "recommended":
         raise HTTPException(status_code=422, detail=_REFUSE.get(status, f"status {status!r}: nothing to apply"))
     campus_path = ce.campus_dir(project) / ce.CAMPUS_FILE
     sidecar_path, study_path = ce._island_paths(project)
     old_sidecar = sidecar_path.read_text() if sidecar_path.is_file() else None
-    spec = yaml.safe_load(campus_path.read_text())
+    spec = ce.load_yaml(campus_path.read_bytes())
     units = spec["campus"]["units"]
     config = json.loads(old_sidecar) if old_sidecar is not None else None
     if config is None:
@@ -478,9 +538,10 @@ def apply_settings(project) -> dict:
     busy = _project_busy(project)
     if busy:
         raise HTTPException(status_code=409, detail=f"{busy}; wait for it before applying GFM settings")
-    plan = _plan_apply(project)
-    write_island_files(plan["sidecar_path"], plan["campus_path"], plan["study_path"], plan["old_sidecar"],
-                       plan["sidecar_text"], plan["campus_text"])
+    with ce.campus_file_lock(project):       # an edit saved meanwhile is not written over
+        plan = _plan_apply(project)
+        write_island_files(plan["sidecar_path"], plan["campus_path"], plan["study_path"], plan["old_sidecar"],
+                           plan["sidecar_text"], plan["campus_text"])
     record = record_applied(project, plan["changes"], from_basis="the recommendation's current value",
                             recommendation_mtime=plan["rec_path"].stat().st_mtime)
     return {"changes": plan["changes"], "hub_resolve_needed": record["hub_resolve_needed"]}
@@ -499,12 +560,16 @@ def write_island_files(sidecar_path: Path, campus_path: Path, study_path: Path, 
         atomic_write_text(campus_path, campus_text)
     except BaseException:
         try:
-            atomic_write_text(sidecar_path, old_sidecar)      # both or neither
+            if old_sidecar is None:
+                sidecar_path.unlink(missing_ok=True)
+            else:
+                atomic_write_text(sidecar_path, old_sidecar)  # both or neither
         except Exception:                                     # noqa: BLE001 - the original error wins
             logger.exception("GFM apply: the campus file write failed and the island sidecar could "
                              "not be restored; the two files may disagree")
         raise
     study_path.unlink(missing_ok=True)                        # made with the old inputs
+    campus_island_sync.follow_apply(campus_path.parent / campus_island_sync.SYNC_FILE, old_sidecar, sidecar_text)
 
 
 def record_applied(project, changes: list, *, ledger=(), **fields) -> dict:
@@ -605,9 +670,9 @@ def card_readback(project, rows: list[dict]) -> list:
     import yaml
 
     try:
-        units = yaml.safe_load((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())["campus"]["units"]
+        units = ce.load_yaml((ce.campus_dir(project) / ce.CAMPUS_FILE).read_bytes())["campus"]["units"]
         sidecar = json.loads(ce._island_paths(project)[0].read_text())["units"]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
         return [None] * len(rows)
     out = []
     for row in rows:

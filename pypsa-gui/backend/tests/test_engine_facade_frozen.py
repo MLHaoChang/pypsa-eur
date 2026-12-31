@@ -27,7 +27,11 @@ and study harness 53 of 2026-12-09: the `network_fingerprint` keyword of
 `series_semantics` keyword of `bind_commercial`; and LG-03 PR2 of 2026-12-18: the
 `currency` keyword of `put_flat_export_series`, `series_semantics.resolve`,
 `monetary_refusal` and `SemanticsRefused`; and REAL-RATE-1 of 2026-12-22: the `inflation`
-keyword of `materialise_poc_prices`).
+keyword of `materialise_poc_prices`; E6-13 of 2026-12-22:
+`ExtraOwnerAsset.stands_for`; and E5-02 of 2026-12-22:
+`FinanceCase.product_equipment`, `unknown_output` and `new_capacity_share`; and CAMPUS-DEPR-1 of 2026-12-22:
+`ExtraOwnerAsset.voltage_kv` and `only_plant`; and MONEY-YEAR-2 of 2026-12-22:
+`ExtraOwnerAsset.money_year` and `FinanceCase.money_conversions`).
 
 Every facade name is imported and its call signature pinned with
 `inspect.signature` against the expectation below, so any change — a renamed
@@ -83,7 +87,9 @@ SIGNATURES: dict[str, str] = {
         "(name: 'str', kind: 'str', basis: 'str', quantity: 'float', "
         "parts: 'tuple[ExtraAssetPart, ...]', build_year: 'int', source: 'str', "
         "source_hash: 'str', renewals: 'tuple[CampusRenewal, ...]' = (), "
-        "service_to: 'float | None' = None, existing_renewal: 'bool' = False) -> None",
+        "service_to: 'float | None' = None, existing_renewal: 'bool' = False, "
+        "voltage_kv: 'float | None' = None, only_plant: 'bool' = False, "
+        "stands_for: 'tuple[str, ...]' = (), money_year: 'int | None' = None) -> None",
     # Gate r1 note 2: the finance-side part the extra asset normalises its parts to.
     "services.finance.case.ExtraAssetPart":
         "(name: 'str', upfront_per_unit: 'float', lifetime: 'float', fom_share: 'float', "
@@ -122,7 +128,8 @@ SIGNATURES: dict[str, str] = {
         "provenance: 'dict[str, Any] | None' = None, "
         "network_fingerprint: 'str | None' = None) -> 'InvestmentCaseReport'",
     "services.finance.export_xlsx.build_workbook":
-        "(report: 'InvestmentCaseReport', *, project: 'str | None' = None) -> 'bytes'",
+        "(report: 'InvestmentCaseReport', *, project: 'str | None' = None, "
+        "state: 'dict | None' = None) -> 'bytes'",
     "services.finance.packs.base.load_pack":
         "(jurisdiction: 'str', *, as_of: 'date') -> 'JurisdictionPack'",
     "services.library.items.resolve":
@@ -161,6 +168,11 @@ SIGNATURES: dict[str, str] = {
     "services.asset_schema.derive.apply_parts":
         "(n, component_class: 'str', name: 'str', parts: 'Mapping[str, Any]', *, "
         "discount_rate: 'float') -> 'None'",
+    "services.asset_schema.derive.effective_discount_rate":
+        "(asset_rate: 'Any', project: 'Rates | float') -> 'float'",
+    "services.asset_schema.derive.scale_purchase_cost":
+        "(n, component_class: 'str', name: 'str', factor: 'float', *, discount_rate: 'float') -> 'bool'",
+    "services.asset_schema.derive.upfront_zero_beside_yearly": "(row) -> 'bool'",
     "services.asset_schema.derive.has_parts":
         "(component_class: 'str', values: 'Mapping[str, Any]') -> 'bool'",
     "services.commercial.cost_rows.commercial_cost_terms":
@@ -291,7 +303,8 @@ DATACLASS_FIELDS: dict[str, tuple[str, ...]] = {
     # IC G2 (plan G-4, G-5): the extra asset and the case field that carries it.
     "services.finance.case.ExtraOwnerAsset": (
         "name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash",
-        "renewals", "service_to", "existing_renewal"),
+        "renewals", "service_to", "existing_renewal", "voltage_kv", "only_plant", "stands_for",
+        "money_year"),
     "services.finance.case.ExtraAssetPart": (
         "name", "upfront_per_unit", "lifetime", "fom_share", "derived_from_capital_cost"),
     "services.library.series_store.SeriesPin": ("project_dir", "via"),
@@ -299,7 +312,8 @@ DATACLASS_FIELDS: dict[str, tuple[str, ...]] = {
     "services.finance.case.FinanceCase": (
         "inputs", "owner", "base_year", "cod", "templates", "assets", "flags", "counterfactual",
         "lp_basis", "counterfactual_hash", "conservation_ok", "extra_assets", "campus",
-        "asset_cod", "product_shortfall", "degradation", "party_scope"),
+        "asset_cod", "product_shortfall", "degradation", "party_scope", "money_conversions",
+        "product_equipment", "unknown_output", "new_capacity_share"),
 }
 
 # The literal choices the guided study compiles to (IC S0b plan S7: C2 compiles

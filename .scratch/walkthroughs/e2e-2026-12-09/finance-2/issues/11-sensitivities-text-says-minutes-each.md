@@ -1,6 +1,6 @@
 # Sensitivities say '10 runs, one after another, minutes each' but a step takes about 10 s
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22 on f11b1555: still there; 10 steps took 137 s, about 14 s each)
 Severity: polish
 Area: finance-2 (e2e walkthrough 2026-12-09)
 

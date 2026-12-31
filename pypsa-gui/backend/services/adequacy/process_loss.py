@@ -50,8 +50,10 @@ import numpy as np
 import pandas as pd
 
 from models.process_unit import CRITICALITY_TIERS
+from services.adequacy.demand import loads_in_service
 from services.adequacy.metrics import HOURS_PER_YEAR
 from services import process_products as PP
+from services.solver import minimum_times
 from services.solver.process_uc import process_mask
 
 #: The flags this module raises (module docstring).
@@ -101,7 +103,9 @@ def _usable_inventory(n, bus: str, sns, start: int) -> float:
 
 
 def _delivered(n, bus: str, sns) -> np.ndarray:
-    loads = n.loads.index[n.loads.bus.astype(str) == bus]
+    # `loads_t.p` keeps a value for a load that is switched off.
+    on = n.loads.loc[loads_in_service(n)]
+    loads = on.index[on.bus.astype(str) == bus]
     if len(loads) == 0:
         return np.zeros(len(sns))
     p = n.loads_t.p.reindex(columns=loads).reindex(sns).fillna(0.0)
@@ -127,7 +131,7 @@ def outage_loss(n, period, start: int, hours: float, units=None, lost_load=None)
             flags.append(f"{TIER_UNSET}:{u}")
             tier = ""
         bus = str(links.at[u, "bus1"])
-        restart_sn = int(links.at[u, "min_down_time"] or 0) if tier in ("process_critical", "") else 0
+        restart_sn = minimum_times.snapshots(links, u, "min_down_time") if tier in ("process_critical", "") else 0
         restart_h = float(sum(w[(start + out_span + i) % len(w)] for i in range(restart_sn)))
         span = {"safety": 0, "deferrable": 0, "process_flexible": out_span}.get(tier, out_span + restart_sn)
         made = _output(n, u, sns)

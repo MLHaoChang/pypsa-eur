@@ -3,7 +3,7 @@
 
 # The LP's CO2 price divides by the static efficiency
 
-Status: needs-triage
+Status: done (#3181); merged 2026-12-24, checked against master 2026-12-30
 Review: GK A
 Blocked by: none
 Size: S

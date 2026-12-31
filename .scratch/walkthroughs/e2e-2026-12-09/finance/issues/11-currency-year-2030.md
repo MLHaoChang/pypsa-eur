@@ -1,6 +1,6 @@
 # IPP finance inputs show Currency year 2030 and price basis 'nominal'
 
-Status: needs-triage
+Status: done (#3427); merged 2026-12-29, checked against master 2026-12-30
 Severity: polish
 Area: finance (e2e walkthrough 2026-12-09)
 

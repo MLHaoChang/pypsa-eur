@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { getEnergizationTimeline, type EnergizationTimeline as Timeline } from '../../api/flow'
 import { networkApi } from '../../api/network'
+import { useProjectFlow } from '../../hooks/useProjectFlow'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 
@@ -21,7 +22,12 @@ export function shortfallSentences(t: Timeline): string[] {
     + `(demand ${mw(p.demand_mw)}, grid ${mw(p.grid_mw)}, on-site ${mw(p.onsite_mw)}).`)
 }
 
-export function EnergizationTimelineView({ data, busy = false }: { data: Timeline; busy?: boolean }) {
+/** Why the run is out of date: an input was edited, or only the app's own solve rules were corrected. */
+type OutOfDateCause = 'inputs' | 'rules'
+const CAUSE_WORDS = { inputs: ': inputs changed since', rules: ": the app's calculation was corrected since" }
+
+/** `cause` is null while it is not known: the line then says "out of date" with no reason. */
+export function EnergizationTimelineView({ data, busy = false, cause = null }: { data: Timeline; busy?: boolean; cause?: OutOfDateCause | null }) {
   const kinds = Array.from(new Set(data.periods.flatMap(p => p.onsite.map(o => o.kind))))
   const rows = data.periods.map(p => ({
     period: periodWords(p.period),
@@ -38,7 +44,8 @@ export function EnergizationTimelineView({ data, busy = false }: { data: Timelin
       <div className="font-semibold">Demand against energization</div>
       <div data-testid="energization-timeline-basis" className="text-muted">
         {data.basis === 'run'
-          ? `Last run${data.run_state === 'out_of_date' ? ' (out of date: inputs changed since)' : ''}: `
+          ? `Last run${data.run_state === 'out_of_date' ? ` (out of date${cause ? CAUSE_WORDS[cause] : ''})`
+            : data.run_state === 'not_compared' ? ' (not checked against the current inputs)' : ''}: `
           : 'From inputs, no run: '}{data.basis_note}
       </div>
       <div data-testid="energization-timeline-key" className="text-muted">
@@ -89,6 +96,8 @@ export function EnergizationTimelineView({ data, busy = false }: { data: Timelin
 /** Self-hiding where the project has no data-centre load (the route refuses). */
 export function EnergizationTimeline() {
   const project = useUIStore(s => s.currentProject)
+  const { flow, section } = useProjectFlow()
+  const results = flow?.deferred ? null : section('results')
   const { data: undo } = useQuery({
     queryKey: nk(project, 'undoInfo'),
     queryFn: () => networkApi.undoInfo(),
@@ -110,5 +119,6 @@ export function EnergizationTimeline() {
       ? <div role="status" className="px-3 py-2 text-[11px] text-muted">Demand against energization could not be read: reload to try again.</div>
       : null
   }
-  return <EnergizationTimelineView data={data} busy={isFetching} />
+  return <EnergizationTimelineView data={data} busy={isFetching}
+    cause={results && (results.only_rules_changed ? 'rules' : 'inputs')} />
 }

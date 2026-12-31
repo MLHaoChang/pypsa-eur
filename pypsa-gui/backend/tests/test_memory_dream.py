@@ -498,9 +498,8 @@ def test_a_profile_without_a_provider_fails_the_job_with_its_kind(
     from harness.providers import wiring
     from services import llm_config
 
-    monkeypatch.setattr(
-        llm_config, "resolve_profile", lambda pid: SimpleNamespace(model="m")
-    )
+    profile = SimpleNamespace(id="p", wire="openai", model="m")
+    monkeypatch.setattr(llm_config, "resolve_profile", lambda pid: profile)
     monkeypatch.setattr(
         wiring,
         "_provider_for_profile",

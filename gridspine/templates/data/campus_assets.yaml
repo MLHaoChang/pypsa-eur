@@ -18,8 +18,8 @@
 # `assumed`: no usable source was found for that kind or size, or the value is
 # extrapolated outside the source's range; the note says which. Ratings,
 # impedances and losses are unchanged from the shipped library, except the
-# 220/110 kV units' losses (see below), and stay `assumed` (only a cost may be
-# tagged `literature`).
+# 220/110 kV units' losses and the 110/33 kV units (see below), and stay
+# `assumed` (only a cost may be tagged `literature`).
 #
 # Cable resistance (LG-05 PR2). Each cable's r_ohm_per_km is the IEC 60228
 # class-2 aluminium maximum DC resistance at 20 °C, and its r_basis (dc20_al)
@@ -63,6 +63,18 @@
 #               load loss HV-LV at rated current and 75 degC 260 kW and 200 kW.
 #               Clause 9.3 states the limits follow the latest CEA guideline.
 #               https://www.optcl.co.in/writereaddata/Tender/110325040316TenderSpecification%20(2).pdf
+#   [IEEMA-SM]  Indian Electrical and Electronics Manufacturers' Association
+#               (IEEMA), "Power Transformer - Standardisation Manual", Chapter 1,
+#               Annexure 1.1 "Standardised losses for power transformers", p. 11,
+#               table "145kV class transformer": impedance, and no-load and
+#               full-load loss in the column "Low loss". No edition is printed; the PDF was
+#               made on 2014-02-14 and read on 2026-12-22.
+#               sha256 a062b1daf6e80de9117767848e3b779deaedb2d6a9a1e571833230193be6552d
+#               https://ieema.org/wp-content/uploads/2020/07/TManual-Chapter-01.pdf
+#   [EU-548]    Commission Regulation (EU) No 548/2014, Annex I, Table I.7, as
+#               amended by Regulation (EU) 2019/1783: minimum Peak Efficiency
+#               Index of large liquid-immersed power transformers, Tier 1 (from
+#               2015-07-01) and Tier 2 (from 2021-07-01).
 #
 # Conversion. Money is EUR in 2025 prices. SEK of 2022 -> EUR at the ECB's
 # 2022 annual average reference rate, 10.6296 SEK/EUR (series
@@ -101,6 +113,27 @@
 # rating may not be tagged literature, and the winding factor and the
 # scaled sizes are not the source's own.
 # The no-load current has no source and follows the class rule.
+#
+# The 110/33 kV units (2026-12-22, integrated design 27) are R10 sizes from 16
+# to 63 MVA priced from the [EI-NVL] rows R-NR-T-5-1..6 (123-145/36-52 kV), as
+# the 132/33 kV units are. Their impedance and losses are [IEEMA-SM]'s
+# standardised values (low loss), unchanged. The table is for the 145 kV class:
+# no table for 110 or 123 kV that covers all seven sizes was found (a maker's
+# typical 110 kV values start at 31.5 MVA). They stay tagged assumed: a rating
+# may not be tagged literature, and the voltage class is not the unit's own. The
+# impedance is above that of the 132/33 kV class rule (10 against
+# 8 %, 12.5 against 10 or 11 %): the safe side for grid strength, but not for the
+# breaking duty of the switchgear behind the transformer. Each unit's Peak
+# Efficiency Index, 1 - 2 sqrt(P0 Pk) / Sr, stands in its loss note beside the
+# minimum of [EU-548]. A new unit placed on the EU market must meet Tier 2: 16,
+# 20, 25 and 31.5 MVA miss it, and 16 and 20 MVA miss Tier 1 too, so an EU
+# project buys units with lower losses there than these.
+#
+# The 33/11 kV units of 16 to 40 MVA (2026-12-24, integrated design 06) cost what
+# [EI-NVL] asks for the next voltage class, 52/12-24 kV. They are tagged `assumed`
+# although the figures are published: the class is not the unit's own. Ei's own
+# 24-36/12 kV rows ask more for the same unit at 16, 20 and 25 MVA, and end there.
+# The reference-cost document above still shows the earlier prices of these five.
 #
 # The discount rate is unchanged (0.07, assumed): no source here justifies
 # another, and the project's own rate replaces it when the study runs.
@@ -198,6 +231,83 @@ transformers:
     pfe_kw: {value: 100.0, source: assumed}
     i0_percent: {value: 0.1, source: assumed}
     capex_eur: {value: 2201300, source: literature, note: "[EI-NVL] R-NR-T-5-8, 123-145/36-52 kV 100 MVA, 21210929 SEK (2022) -> EUR 2025"}
+    opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
+    lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
+  - id: TR_110_33_16
+    hv_kv: {value: 110.0, source: assumed, note: "[EI-NVL] R-NR-T-5 voltage class 123-145/36-52 kV"}
+    lv_kv: {value: 33.0, source: assumed, note: "33 kV is below the 36-52 kV of [EI-NVL] R-NR-T-5 and is the nominal voltage of 36 kV equipment"}
+    s_mva: {value: 16.0, source: assumed, note: "R10 size, a row of [IEEMA-SM]'s 145 kV class table"}
+    vk_percent: {value: 10.0, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 16 MVA. Above the 8 % of the 132/33 kV class: the safe side for grid strength, not for switchgear duty"}
+    vkr_percent: {value: 0.625, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 16 MVA, low loss: full-load loss 100 kW / 16 MVA"}
+    pfe_kw: {value: 11.0, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 16 MVA, low loss: no-load loss 11 kW. Peak Efficiency Index 99.585 %, [EU-548] minimum 99.615 % (Tier 1) and 99.663 % (Tier 2): misses Tier 1 and Tier 2; new units on the EU market must meet Tier 2"}
+    i0_percent: {value: 0.1, source: assumed, note: "no public source; producers/campus.py class rule"}
+    capex_eur: {value: 1103700, source: literature, note: "[EI-NVL] R-NR-T-5-1, 123-145/36-52 kV 16 MVA, 10635175 SEK (2022) -> EUR 2025"}
+    opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
+    lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
+  - id: TR_110_33_20
+    hv_kv: {value: 110.0, source: assumed, note: "[EI-NVL] R-NR-T-5 voltage class 123-145/36-52 kV"}
+    lv_kv: {value: 33.0, source: assumed, note: "33 kV is below the 36-52 kV of [EI-NVL] R-NR-T-5 and is the nominal voltage of 36 kV equipment"}
+    s_mva: {value: 20.0, source: assumed, note: "R10 size, a row of [IEEMA-SM]'s 145 kV class table"}
+    vk_percent: {value: 10.0, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 20 MVA. Above the 8 % of the 132/33 kV class: the safe side for grid strength, not for switchgear duty"}
+    vkr_percent: {value: 0.55, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 20 MVA, low loss: full-load loss 110 kW / 20 MVA"}
+    pfe_kw: {value: 12.0, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 20 MVA, low loss: no-load loss 12 kW. Peak Efficiency Index 99.637 %, [EU-548] minimum 99.639 % (Tier 1) and 99.684 % (Tier 2): misses Tier 1 and Tier 2; new units on the EU market must meet Tier 2"}
+    i0_percent: {value: 0.1, source: assumed, note: "no public source; producers/campus.py class rule"}
+    capex_eur: {value: 1311000, source: literature, note: "[EI-NVL] R-NR-T-5-2, 123-145/36-52 kV 20 MVA, 12632363 SEK (2022) -> EUR 2025"}
+    opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
+    lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
+  - id: TR_110_33_25
+    hv_kv: {value: 110.0, source: assumed, note: "[EI-NVL] R-NR-T-5 voltage class 123-145/36-52 kV"}
+    lv_kv: {value: 33.0, source: assumed, note: "33 kV is below the 36-52 kV of [EI-NVL] R-NR-T-5 and is the nominal voltage of 36 kV equipment"}
+    s_mva: {value: 25.0, source: assumed, note: "R10 size, a row of [IEEMA-SM]'s 145 kV class table"}
+    vk_percent: {value: 10.0, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 25 MVA. Above the 8 % of the 132/33 kV class: the safe side for grid strength, not for switchgear duty"}
+    vkr_percent: {value: 0.46, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 25 MVA, low loss: full-load loss 115 kW / 25 MVA"}
+    pfe_kw: {value: 14.0, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 25 MVA, low loss: no-load loss 14 kW. Peak Efficiency Index 99.679 %, [EU-548] minimum 99.657 % (Tier 1) and 99.700 % (Tier 2): meets Tier 1, misses Tier 2; new units on the EU market must meet Tier 2"}
+    i0_percent: {value: 0.1, source: assumed, note: "no public source; producers/campus.py class rule"}
+    capex_eur: {value: 1352200, source: literature, note: "[EI-NVL] R-NR-T-5-3, 123-145/36-52 kV 25 MVA, 13029601 SEK (2022) -> EUR 2025"}
+    opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
+    lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
+  - id: TR_110_33_31p5
+    hv_kv: {value: 110.0, source: assumed, note: "[EI-NVL] R-NR-T-5 voltage class 123-145/36-52 kV"}
+    lv_kv: {value: 33.0, source: assumed, note: "33 kV is below the 36-52 kV of [EI-NVL] R-NR-T-5 and is the nominal voltage of 36 kV equipment"}
+    s_mva: {value: 31.5, source: assumed, note: "R10 size, a row of [IEEMA-SM]'s 145 kV class table"}
+    vk_percent: {value: 12.5, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 31.5 MVA. Above the 10 % of the 132/33 kV class: the safe side for grid strength, not for switchgear duty"}
+    vkr_percent: {value: 0.396825, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 31.5 MVA, low loss: full-load loss 125 kW / 31.5 MVA"}
+    pfe_kw: {value: 18.0, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 31.5 MVA, low loss: no-load loss 18 kW. Peak Efficiency Index 99.699 %, [EU-548] minimum 99.671 % (Tier 1) and 99.712 % (Tier 2): meets Tier 1, misses Tier 2; new units on the EU market must meet Tier 2"}
+    i0_percent: {value: 0.1, source: assumed, note: "no public source; producers/campus.py class rule"}
+    capex_eur: {value: 1404500, source: literature, note: "[EI-NVL] 123-145/36-52 kV, log-log interpolation between R-NR-T-5-4 (30 MVA, 13438444 SEK) and R-NR-T-5-5 (40 MVA, 14006581 SEK), exponent 0.144: 13533150 SEK (2022) -> EUR 2025"}
+    opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
+    lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
+  - id: TR_110_33_40
+    hv_kv: {value: 110.0, source: assumed, note: "[EI-NVL] R-NR-T-5 voltage class 123-145/36-52 kV"}
+    lv_kv: {value: 33.0, source: assumed, note: "33 kV is below the 36-52 kV of [EI-NVL] R-NR-T-5 and is the nominal voltage of 36 kV equipment"}
+    s_mva: {value: 40.0, source: assumed, note: "R10 size, a row of [IEEMA-SM]'s 145 kV class table"}
+    vk_percent: {value: 12.5, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 40 MVA. Above the 10 % of the 132/33 kV class: the safe side for grid strength, not for switchgear duty"}
+    vkr_percent: {value: 0.35, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 40 MVA, low loss: full-load loss 140 kW / 40 MVA"}
+    pfe_kw: {value: 20.0, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 40 MVA, low loss: no-load loss 20 kW. Peak Efficiency Index 99.735 %, [EU-548] minimum 99.684 % (Tier 1) and 99.724 % (Tier 2): meets Tier 1 and Tier 2"}
+    i0_percent: {value: 0.1, source: assumed, note: "no public source; producers/campus.py class rule"}
+    capex_eur: {value: 1453600, source: literature, note: "[EI-NVL] R-NR-T-5-5, 123-145/36-52 kV 40 MVA, 14006581 SEK (2022) -> EUR 2025"}
+    opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
+    lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
+  - id: TR_110_33_50
+    hv_kv: {value: 110.0, source: assumed, note: "[EI-NVL] R-NR-T-5 voltage class 123-145/36-52 kV"}
+    lv_kv: {value: 33.0, source: assumed, note: "33 kV is below the 36-52 kV of [EI-NVL] R-NR-T-5 and is the nominal voltage of 36 kV equipment"}
+    s_mva: {value: 50.0, source: assumed, note: "R10 size, a row of [IEEMA-SM]'s 145 kV class table"}
+    vk_percent: {value: 12.5, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 50 MVA. Above the 11 % of the 132/33 kV class: the safe side for grid strength, not for switchgear duty"}
+    vkr_percent: {value: 0.32, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 50 MVA, low loss: full-load loss 160 kW / 50 MVA"}
+    pfe_kw: {value: 25.0, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 50 MVA, low loss: no-load loss 25 kW. Peak Efficiency Index 99.747 %, [EU-548] minimum 99.696 % (Tier 1) and 99.734 % (Tier 2): meets Tier 1 and Tier 2"}
+    i0_percent: {value: 0.1, source: assumed, note: "no public source; producers/campus.py class rule"}
+    capex_eur: {value: 1548000, source: literature, note: "[EI-NVL] 123-145/36-52 kV, log-log interpolation between R-NR-T-5-5 (40 MVA, 14006581 SEK) and R-NR-T-5-6 (63 MVA, 15920189 SEK), exponent 0.282: 14916001 SEK (2022) -> EUR 2025"}
+    opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
+    lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
+  - id: TR_110_33_63
+    hv_kv: {value: 110.0, source: assumed, note: "[EI-NVL] R-NR-T-5 voltage class 123-145/36-52 kV"}
+    lv_kv: {value: 33.0, source: assumed, note: "33 kV is below the 36-52 kV of [EI-NVL] R-NR-T-5 and is the nominal voltage of 36 kV equipment"}
+    s_mva: {value: 63.0, source: assumed, note: "R10 size, a row of [IEEMA-SM]'s 145 kV class table"}
+    vk_percent: {value: 12.5, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 63 MVA. Above the 11 % of the 132/33 kV class: the safe side for grid strength, not for switchgear duty"}
+    vkr_percent: {value: 0.301587, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 63 MVA, low loss: full-load loss 190 kW / 63 MVA"}
+    pfe_kw: {value: 27.0, source: assumed, note: "[IEEMA-SM] p. 11, 145 kV class (not 123 kV), 63 MVA, low loss: no-load loss 27 kW; the 4 kW of auxiliary (cooling) loss is left out. Peak Efficiency Index 99.773 %, [EU-548] minimum 99.709 % (Tier 1) and 99.745 % (Tier 2): meets Tier 1 and Tier 2"}
+    i0_percent: {value: 0.1, source: assumed, note: "no public source; producers/campus.py class rule"}
+    capex_eur: {value: 1652200, source: literature, note: "[EI-NVL] R-NR-T-5-6, 123-145/36-52 kV 63 MVA, 15920189 SEK (2022) -> EUR 2025"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
   - id: TR_110_20_16
@@ -329,7 +439,7 @@ transformers:
     vkr_percent: {value: 0.6, source: assumed}
     pfe_kw: {value: 16.0, source: assumed}
     i0_percent: {value: 0.1, source: assumed}
-    capex_eur: {value: 857200, source: literature, note: "[EI-NVL] R-NR-T-1-4, 24-36/12 kV 16 MVA, 8260262 SEK (2022) -> EUR 2025"}
+    capex_eur: {value: 592200, source: assumed, note: "[EI-NVL] R-NR-T-2-4, 52/12-24 kV 16 MVA, 5706087 SEK (2022) -> EUR 2025. Assumed: the next voltage class, because Ei asks more for the same unit at the lower voltage (24-36/12 kV, R-NR-T-1-4, 8260262 SEK = 857200 EUR)"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
   - id: TR_33_11_20
@@ -340,7 +450,7 @@ transformers:
     vkr_percent: {value: 0.6, source: assumed}
     pfe_kw: {value: 20.0, source: assumed}
     i0_percent: {value: 0.1, source: assumed}
-    capex_eur: {value: 782500, source: literature, note: "[EI-NVL] R-NR-T-1-5, 24-36/12 kV 20 MVA, 7540068 SEK (2022) -> EUR 2025"}
+    capex_eur: {value: 773800, source: assumed, note: "[EI-NVL] R-NR-T-2-5, 52/12-24 kV 20 MVA, 7455782 SEK (2022) -> EUR 2025. Assumed: the next voltage class, because Ei asks more for the same unit at the lower voltage (24-36/12 kV, R-NR-T-1-5, 7540068 SEK = 782500 EUR)"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
   - id: TR_33_11_25
@@ -351,7 +461,7 @@ transformers:
     vkr_percent: {value: 0.6, source: assumed}
     pfe_kw: {value: 25.0, source: assumed}
     i0_percent: {value: 0.1, source: assumed}
-    capex_eur: {value: 1135400, source: literature, note: "[EI-NVL] R-NR-T-1-6, 24-36/12 kV 25 MVA, 10940180 SEK (2022) -> EUR 2025"}
+    capex_eur: {value: 850000, source: assumed, note: "[EI-NVL] R-NR-T-2-6, 52/12-24 kV 25 MVA, 8190743 SEK (2022) -> EUR 2025. Assumed: the next voltage class, because Ei asks more for the same unit at the lower voltage (24-36/12 kV, R-NR-T-1-6, 10940180 SEK = 1135400 EUR)"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
   - id: TR_33_11_31p5
@@ -362,7 +472,7 @@ transformers:
     vkr_percent: {value: 0.5, source: assumed}
     pfe_kw: {value: 31.5, source: assumed}
     i0_percent: {value: 0.1, source: assumed}
-    capex_eur: {value: 1173600, source: assumed, note: "outside the source's range (Ei 24-36/12 kV: 4-25 MVA): power law fitted to its six rows, 1334738 x S^0.619 SEK (2022), extrapolated, -> EUR 2025"}
+    capex_eur: {value: 936200, source: assumed, note: "[EI-NVL] 52/12-24 kV, log-log interpolation between R-NR-T-2-6 (25 MVA, 8190743 SEK) and R-NR-T-2-7 (40 MVA, 9967730 SEK), exponent 0.418, 2022 -> EUR 2025. Assumed: Ei's list ends at 25 MVA for 24-36/12 kV, so the next voltage class stands in"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
   - id: TR_33_11_40
@@ -373,7 +483,7 @@ transformers:
     vkr_percent: {value: 0.5, source: assumed}
     pfe_kw: {value: 40.0, source: assumed}
     i0_percent: {value: 0.1, source: assumed}
-    capex_eur: {value: 1360800, source: assumed, note: "outside the source's range (Ei 24-36/12 kV: 4-25 MVA): power law fitted to its six rows, 1334738 x S^0.619 SEK (2022), extrapolated, -> EUR 2025"}
+    capex_eur: {value: 1034500, source: assumed, note: "[EI-NVL] R-NR-T-2-7, 52/12-24 kV 40 MVA, 9967730 SEK (2022) -> EUR 2025. Assumed: Ei's list ends at 25 MVA for 24-36/12 kV, so the next voltage class stands in"}
     opex_frac: {value: 0.015, source: literature, note: "[DEA-TRANS] Table 13, onshore AC substation, 1.5 % of capex a year"}
     lifetime_a: {value: 40, source: literature, note: "[DEA-DIST] technical lifetime of distribution stations and cables, 40 a"}
   - id: TR_20_0p4_0p4

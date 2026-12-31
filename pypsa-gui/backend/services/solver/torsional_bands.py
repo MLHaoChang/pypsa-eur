@@ -9,7 +9,7 @@ the smoothing run (`load_smoothing.smooth_windows` shapes the PoC target on them
 
 ``([], None)`` when the study has no bands (no run, no SSTI screens, a stage error, or no torsional modes): the
 smoothing run is then made, stored and fingerprinted byte for byte as before. ``(None, reason)`` when the meta or
-its bands cannot be read: never read as "no bands" (a run made on bands then reads stale, and the sizing loop's
+its bands cannot be read, or the campus has switches, which the SSTI stage does not support yet: never read as "no bands" (a run made on bands then reads stale, and the sizing loop's
 ``torsional`` check reads not evaluated with the reason). A read: no lock, no write.
 """
 
@@ -19,7 +19,11 @@ import json
 import math
 import pathlib
 
-UNREADABLE = "the grid study's torsional bands cannot be read: rerun the grid study"
+CLOSED = "the shaft-oscillation bands are not calculated, because the grid study does not support switches there yet"
+UNREADABLE = (
+    "the grid study's shaft-oscillation bands cannot be read. Run the grid study again"
+)
+SCREEN_FAILED = "the shaft-oscillation limits could not be worked out in the grid study. Run the grid study again"
 BASES = ("uif", "no_share", "no_row")
 #: The inputs a band can rest on as assumed (`ssti_uif.band_limits`), in the order a verdict names them.
 ASSUMED_INPUTS = ("eps", "clearance")
@@ -57,8 +61,12 @@ def meta_path(project_dir) -> pathlib.Path:
 
 
 def read_bands(project_dir) -> tuple[list[dict] | None, str | None]:
-    """``(bands, None)``, ``([], None)`` without bands, or ``(None, UNREADABLE)``; see the module docstring."""
+    """``(bands, None)``, ``([], None)`` without bands, or ``(None, UNREADABLE or CLOSED)``; see the module docstring."""
     path = meta_path(project_dir)
+    from services import campus_electrical_service as ce
+
+    if ce.closed_now(path.parent):
+        return None, CLOSED
     if not path.exists():
         return [], None
     try:
@@ -71,3 +79,14 @@ def read_bands(project_dir) -> tuple[list[dict] | None, str | None]:
     if not isinstance(bands, list) or not all(_valid(b) for b in bands):
         return None, UNREADABLE
     return bands, None
+
+
+def read_judged(project_dir) -> tuple[list[dict] | None, str | None]:
+    """`read_bands` for a verdict on the bands: a screen that failed leaves no bands behind, which is not "none"
+    (``(None, SCREEN_FAILED)``). The run's fingerprint keeps to `read_bands`."""
+    from services import campus_electrical_service as ce
+
+    bands, reason = read_bands(project_dir)
+    if bands == [] and meta_path(project_dir).with_name(ce.SSTI_SCREENS_ERROR).exists():
+        return None, SCREEN_FAILED
+    return bands, reason

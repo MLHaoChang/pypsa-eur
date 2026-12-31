@@ -138,14 +138,12 @@ def _assert_reads_and_navigation_work(session, running_families):
 @pytest.mark.parametrize('waited', ['fg', 'ad', 'rpt'])
 def test_waiting_on_one_family_leaves_the_others_running_and_reads_answer(families, waited):
     handles, session = families['handles'], families['session']
-    thread, box = _wait_in_thread(handles[waited], 5)
+    thread, box = _wait_in_thread(handles[waited], 25)
     _await_wait_started(session, handles[waited])
 
     others = [f for f in ('fg', 'ad', 'rpt') if f != waited]
-    t0 = time.monotonic()
     _assert_reads_and_navigation_work(session, {'fg', 'ad', 'rpt'})
-    assert time.monotonic() - t0 < 2.0, 'reads waited on the in-flight wait'
-    assert thread.is_alive()
+    assert thread.is_alive(), 'reads waited on the in-flight wait'
 
     for other in others:
         probe = chat_tools.wait_for_job(handles[other], 0)

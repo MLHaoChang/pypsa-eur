@@ -259,36 +259,62 @@ def _capped_words(granted, wanted):
 # gate shows: the verdict, what it cost, how the network was left, and the
 # goal it was judged against with where each part came from.
 LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restored", "base_restore_status",
-               "target_lole_h", "horizon_years", "draws", "basis", "goal_sources", "lever_star", "eps_star", "confident",
+               "target_lole_h", "horizon_years", "draws", "draws_limit", "basis", "goal_sources", "lever_star", "eps_star", "confident",
                "started_at", "finished_at", "error", "network_revision",
                # Adequacy loops 04 (D3): the goal verdict's numbers.
-               "event_h", "settle_draws", "settle_reason",
+               "event_h", "settle_draws", "settle_reason", "range_h",
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
-               "fleet_notes")
+               "fleet_notes",
+               # E4-14: the import Links whose site side was assumed.
+               "site_assumed",
+               # E4-11: the loop judged a staged plan's goal on the average over its years.
+               "judges_the_average")
 
 FIRM_IMPORT_NOTE = "grid import taken as never failing"
 
 
-def _firm_import_words(loop):
-    """AL-2: the loop's own notes that a grid import was taken as never failing,
-    so the LOLE verdict rests on it; "" when the loop made none."""
+def _assumption_words(loop):
+    """What the loop's LOLE verdict rests on: an import taken as never failing
+    (AL-2) and a site side that the network does not settle (E4-14); "" when
+    it rests on neither."""
+    from services.adequacy.eh_stages import site_step
+
+    rows = (loop.get("site_assumed") if isinstance(loop, dict) else None) or ()
+    site = "; ".join(f"with “{row['site_bus']}” taken as the site, {row['reason']}; if that is wrong, {site_step(row)}"
+                     for row in rows)
     notes = loop.get("fleet_notes") if isinstance(loop, dict) else None
     firm = [n for n in (notes or ()) if isinstance(n, str) and n.startswith(FIRM_IMPORT_NOTE)]
-    return ("the verdict rests on an import taken as firm: " + "; ".join(firm)) if firm else ""
+    taken = ("the verdict rests on an import taken as firm: " + "; ".join(firm)) if firm else ""
+    return "; ".join(filter(None, (site, taken)))
 
-# Adequacy loops 04 (D3, GK A (25)): a loop whose nearest plan sits at or
-# below the goal without confidence, within one more sampled draw of it.
+
+def _loop_note(loop):
+    """What the loop's verdict rests on (``_assumption_words``) and the average of a staged plan; "" for neither."""
+    from services.adequacy.lole_verdict import LOOP_JUDGES_THE_AVERAGE
+    average = LOOP_JUDGES_THE_AVERAGE if loop.get("judges_the_average") is True else ""
+    return " ".join(w for w in (average, _assumption_words(loop)) if w)
+
+
+# Adequacy loops 04 (D3, GK A (25)); E4-27: a loop whose nearest plan could
+# not be decided against the goal.
 # Read as not evaluated with words, like the budget cut: never met, never a
 # pass.
 LOOP_NOT_CONFIDENT = "not_confident"
 
 
 def _not_confident_words(loop):
-    from services.adequacy.lole_verdict import settle_text
-    return ("the loop's nearest plan estimates LOLE at or below the goal, but not confidently, and one "
-            "more sampled draw as heavy as the heaviest seen would put it above, so the rule is not evaluated; "
-            f"it never counts as met; {settle_text(loop)}"
-            + (f"; {_firm_import_words(loop)}" if _firm_import_words(loop) else ""))
+    from services.adequacy.lole_verdict import range_text, settle_text
+    if loop.get("draws_limit"):
+        # E4-27: drawn up to the limit; the estimate may lie above the goal too.
+        why = (f"after {int(loop['draws_limit']):,} draws, the most for one plan, the loop couldn't decide whether "
+               "its nearest plan meets the goal")
+        where = range_text(loop, float(loop.get("horizon_years") or 1.0))
+        why += f": its shortfall is {where}" if where else ""
+    else:
+        why = ("the loop's nearest plan estimates LOLE at or below the goal, but not confidently, and one "
+               "more sampled draw as heavy as the heaviest seen would put it above")
+    return (f"{why}, so the rule is not evaluated; it never counts as met; {settle_text(loop)}"
+            + (f"; {_assumption_words(loop)}" if _assumption_words(loop) else ""))
 
 
 def converged(record) -> bool:
@@ -339,6 +365,8 @@ def _loop_converged(env, rule):
         wanted = min(wanted, MAX_LOOP_SOLVES)
         if granted < wanted:  # GK B (47) Q4: the cap, not the loop's own budget, ended it
             return NoEvidence(LOOP_BUDGET_SPENT, _capped_words(granted, wanted))
+    if loop.get("not_decided"):  # E4-60: no plan can be judged, so there is no nearest one
+        return NoEvidence(LOOP_NOT_CONFIDENT, str(loop["not_decided"]))
     if loop.get("status") == LOOP_NOT_CONFIDENT:
         return NoEvidence(LOOP_NOT_CONFIDENT, _not_confident_words(loop))
     return Looped(converged(loop), {k: loop[k] for k in LOOP_FIELDS if k in loop})
@@ -531,7 +559,11 @@ def _eh_record(env):
     # the record readable; a user edit since the study does not.
     from services import dirty_state, study_state
     if study_state.edited_since(record, revision=dirty_state.revision(env.ctx), ctx=env.ctx) is not False:
+        if note := study_state.out_of_date_note(record, ctx=env.ctx):
+            return NoEvidence("inputs_changed", note)
         return NoEvidence("inputs_changed", "the network was edited after the run's EH study, or the study recorded no revision")
+    if study_state.corrected_since(record, ctx=env.ctx):
+        return NoEvidence("inputs_changed", "an app update corrected the reliability calculation after the run's EH study")
     return record
 
 
@@ -801,6 +833,7 @@ def _electrolyser_utilisation(env, rule):
     period over the Links active in it, each with its verdict against the
     rule's band; the value the period furthest outside it."""
     from harness.calculations import solve_matches_inputs
+    from services.period_utils import active_assets
     lo, hi = rule["value"]
 
     def read(ctx):
@@ -814,7 +847,7 @@ def _electrolyser_utilisation(env, rule):
             return _utilisation(n, fleet, None, n.snapshot_weightings["generators"].reindex(n.snapshots))
 
         def one(mask, w, period):
-            active = n.get_active_assets("Link", period)
+            active = active_assets(n, "Link", period)
             u = _utilisation(n, [link for link in fleet if active.get(link, False)], mask, w)
             if u is None or isinstance(u, NoEvidence):
                 return u
@@ -1056,11 +1089,13 @@ def _ic_figure(env, reader, key):
 def _ic_pre_tax_irr(env):
     """I5: the stored case's project pre-tax IRR (a current case, an
     established counterfactual, an IRR the case established), as `{"irr":
-    value}` so the rule asks that it is present, never what it is worth (the
+    value}` with its note, if it has one (`irr_note`), so the rule asks that it is present, never what it is worth (the
     gate reports it, as `ic.returns`)."""
     from services import ic_counterfactual as ic
-    out = _ic_figure(env, ic.read_pre_tax_irr, "irr")
-    return out if isinstance(out, NoEvidence) else {"irr": out}
+    fact = ic.read_pre_tax_irr(env.ctx, lambda fn: _on(env.ctx, fn))
+    if fact["irr"] is None:
+        return NoEvidence(fact["state"], ic.reason_words(fact))
+    return {k: fact[k] for k in ("irr", "irr_note") if k in fact}
 
 
 def _ic_min_dscr(env):
@@ -1137,7 +1172,7 @@ CHAIN_SKIPPABLE = ("dynamics",)
 
 def _chain_settled(row) -> bool:
     from services.study_chain import record as R
-    return row["status"] == R.DONE or (row["status"] == R.SKIPPED and row["stage"] in CHAIN_SKIPPABLE)
+    return R.settled(row["status"]) and (row["status"] != R.SKIPPED or row["stage"] in CHAIN_SKIPPABLE)
 
 
 def _chain_rows(env) -> dict[str, dict]:
@@ -1156,8 +1191,11 @@ def _chain_rows(env) -> dict[str, dict]:
 
 def _chain_status(stage):
     def read(env):
+        from services.study_chain import marking
         from services.study_chain import record as R
         row = _chain_rows(env)[stage]
+        if R.unread(row):
+            return NoEvidence(row["status"], marking.APPLIES[R.UNREAD])
         if row["status"] in R.RECORD_STATUSES and row["freshness"] == R.UNKNOWN:
             return NoEvidence(row["status"], "the record's inputs could not be compared with the "
                                              "current network or ledger")
@@ -1181,8 +1219,13 @@ def _chain_depends_on(stage) -> list[str]:
 
 def _chain_upstream_open(stage):
     def read(env):
+        from services.study_chain import marking
+        from services.study_chain import record as R
         rows = _chain_rows(env)
-        return [f"{up}: {rows[up]['status']}" for up in _chain_depends_on(stage) if not _chain_settled(rows[up])]
+        still_open = [up for up in _chain_depends_on(stage) if not _chain_settled(rows[up])]
+        if still_open and all(R.unread(rows[up]) for up in still_open):
+            return NoEvidence(R.NOT_RUN, marking.APPLIES[R.UNREAD])
+        return [f"{up}: {rows[up]['status']}" for up in still_open]
     return read
 
 
@@ -1243,11 +1286,8 @@ def _mg_settings(env):
         return NoEvidence(exc.state, str(exc))
 
 
-def _mg_survival(env):
-    """The run's own island check (12b): `survives` or `fails` (each
-    shortfall named) while it is current on the live network and island
-    settings (B4); no evidence otherwise (B5, B7, M10). The basis names each
-    step of the project's own solve the check did not take (C1)."""
+def _mg_check(env):
+    """`run_actions.mg_outcome` of the run's island check, or NoEvidence."""
     from services import dirty_state, run_actions
     island = _mg_settings(env)
     if isinstance(island, NoEvidence):
@@ -1255,15 +1295,40 @@ def _mg_survival(env):
     if not hasattr(env.ctx, "network_revision"):
         return NoEvidence("edited", "the network's edit counter cannot be read")
     out = run_actions.mg_outcome(env.task, dirty_state.revision(env.ctx), run_actions.settings_digest(island))
-    if "no_evidence" in out:
-        return NoEvidence(out["no_evidence"], out["reason"])
+    return NoEvidence(out["no_evidence"], out["reason"]) if "no_evidence" in out else out
+
+
+def _mg_survival(env):
+    """The run's own island check (12b): `survives` or `fails` (each
+    shortfall named) while it is current on the live network and island
+    settings (B4); no evidence otherwise (B5, B7, M10). The basis names each
+    step of the project's own solve the check did not take (C1)."""
+    from services import run_actions
+    out = _mg_check(env)
+    if isinstance(out, NoEvidence):
+        return out
     skipped = [run_actions.MG_SKIPPED.get(k, str(k)) for k in out["result"]["skipped"]]
     basis = ("The island check solved without " + "; ".join(skipped) + ".") if skipped else None
     return Detailed(out["state"], [f"{s['row']}: {s['sentence']}" for s in out["result"]["shortfalls"]], basis)
 
 
 def _mg_fuel(env):
-    """GK A Q5: fuel autonomy is not modelled, so the rule never reads it."""
+    """The run's own island check on the fuel (E4-19): held or short, with
+    what it counted; no evidence where no tank of the model feeds a genset
+    (GK A Q5), or where the fuel comes by pipeline."""
+    from services.solver import island as rows
+
+    out = _mg_check(env)
+    if isinstance(out, NoEvidence):
+        return out
+    facts = {"fuel": out["result"]["fuel"]}
+    fuel = facts["fuel"]
+    if short := rows.fuel_shortfall(facts):
+        return Detailed(False, [f"{rows.capital(short)}."], rows.fuel_notes(facts) or None)
+    if fuel.get("status") == "row" and not fuel.get("unchecked"):
+        return Detailed(True, [], rows.fuel_notes(facts) or None)
+    if fuel.get("status") in ("row", "pipeline"):
+        return NoEvidence("not_checked", rows.fuel_not_held(facts))
     return NoEvidence("not_modelled", MG_NO_FUEL)
 
 
@@ -1363,8 +1428,8 @@ def _eh_contingencies(task):
 
 
 def _mg_frequency(env):
-    """M11, B6: the island hours the run's own campus run fails the frequency
-    judge in, each (period, hour) once and named; a count of hours of the
+    """M11, B6: the hours, of all hours of the plan, that fail the frequency check of
+    the run's own campus run, each (period, hour) once and named; a count of hours of the
     campus run's year, not weighted (`run_actions.MG_FREQUENCY_BASIS`)."""
     from services import dirty_state, run_actions
     if env.project is None:
@@ -1376,11 +1441,15 @@ def _mg_frequency(env):
         return NoEvidence(out["state"], out["reason"])
     # SH 40: an island hour with the tie open is named, never counted: E1 and
     # the bridge were not judged there (neither failing nor passing).
-    detail = [f"period {p} hour {h}" for p, h in out["hours"]]
+    detail = [out["two_values"]] if out.get("two_values") else []
+    detail += [f"period {p} hour {h}" for p, h in out["hours"]]
     detail += [f"period {p} hour {h}: E1 and bridge not applicable (tie open)"
                for p, h in out.get("tie_open_hours", [])]
     if out.get("note"):
         detail.append(f"E1 and bridge: {out['note']}")
+    if out.get("not_judged"):
+        detail.append(out["not_judged"])
+    detail += out["governor_notes"]  # where the governor model for PSS/E does worse than this check
     return Detailed(len(out["hours"]), detail, run_actions.MG_FREQUENCY_BASIS)
 
 
@@ -1415,7 +1484,7 @@ def _grid_template_source(env):
         return NoEvidence("source_missing", f"the Belgium grid's source {source.name} is not built here")
     if importlib.util.find_spec("gridspine") is not None:
         return "available"
-    return NoEvidence("source_missing", "the IEEE 39-bus network needs gridspine, which is not installed here")
+    return NoEvidence("source_missing", "the IEEE 39-bus network needs the grid study engine, which is not installed here")
 
 
 def _grid_pf(read_fact):
@@ -1799,8 +1868,8 @@ def evaluate(rules: list[dict], env: Env) -> list[dict]:
             result["facts"][0]["rows"] = scored.rows
         if looped is not None:
             result["facts"][0]["loop"] = looped.record
-            if _firm_import_words(looped.record):
-                result["note"] = _firm_import_words(looped.record)
+            if said := _loop_note(looped.record):
+                result["note"] = said
         if detailed is not None:
             result["facts"][0]["detail"] = list(detailed.detail)
             if detailed.basis:

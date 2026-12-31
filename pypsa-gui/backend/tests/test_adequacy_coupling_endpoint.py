@@ -26,6 +26,10 @@ import pandas as pd
 import pypsa
 import pytest
 
+from tests.loop_draws import answer_looks
+
+from services.adequacy.enough_draws import LOOP_STREAM, MAX_LOOP_DRAWS
+from services.adequacy.lole_verdict import MIN_LOOK, looks
 from services.adequacy.coupling import MAX_LOOP_SOLVES
 from routers.results import MARGIN_LOOP_PANEL_LABEL
 from services.adequacy.lever_text import format_lever_value
@@ -40,6 +44,15 @@ SEED = 5
 
 
 # ── fixtures ──────────────────────────────────────────────────────────────
+
+
+def assert_ends_with_the_range(body):
+    """E4-27: a met verdict ends with the shortfall and the range that decided it."""
+    from services.adequacy.lole_verdict import met_range_text
+
+    sentence = met_range_text(body["final"], body["horizon_years"])
+    assert "almost surely" in sentence
+    assert body["verdict"].endswith(sentence), body["verdict"]
 
 
 def _network() -> pypsa.Network:
@@ -175,7 +188,14 @@ def _metrics(lole: float, *, floor: float = 1.0 / DRAWS, by_period=None) -> dict
         "eue_ci": (0.0, lole * 20.0),
         "by_period": by_period
         if by_period is not None
-        else {"ALL": {"lole_hours": lole, "eue_mwh": lole * 10.0}},
+        else {
+            "ALL": {
+                "lole_hours": lole,
+                "eue_mwh": lole * 10.0,
+                "lole_ci": (max(lole - 0.1, 0.0), lole + 0.1),
+                "eue_ci": (0.0, lole * 20.0),
+            }
+        },
         "n_samples": DRAWS,
         "converged": True,
         "time_basis": "hours_per_horizon",
@@ -214,6 +234,8 @@ class _Stubs:
     def mc_adequacy(self, inputs, **kw):
         self.mc_kwargs.append(dict(kw))
         i = min(len(self.mc_kwargs) - 1, len(self.lole_seq) - 1)
+        if kw.get("until") is not None:
+            answer_looks(kw["until"], self.lole_seq[i])
         return _metrics(self.lole_seq[i], by_period=self.by_period)
 
     def run_simulation(self, cfg, n, lock, stop_event, log_queue, **kw):
@@ -310,13 +332,13 @@ _422_CASES = [
         {"target_lole_h": 1.0},
         ["myopic"],
     ),
-    # weights are 1.0, so the floor is exactly 1/draws = 0.05 h.
+    # weights are 1.0, so the floor is exactly 1/256,000 h.
     (
         "below_floor",
         _network,
         {},
-        {"target_lole_h": 0.001, "draws": 20},
-        ["20", "floor"],
+        {"target_lole_h": 1e-6, "draws": 20},
+        ["256000", "floor", "Allow more shortfall"],
     ),
 ]
 
@@ -607,6 +629,7 @@ def test_restore_final_leaves_the_certified_cap_applied(
 
     body = _poll(client)
     assert body["status"] == "met", body
+    assert_ends_with_the_range(body)
     assert body["restore"] == restore
     assert body["eps_star"] == pytest.approx(100.0)
     assert body["base_restored"] is True
@@ -652,7 +675,9 @@ def test_a_not_confident_coupling_loop_restores_the_base_and_reports_the_nearest
     plain = stubs.mc_adequacy
 
     def with_event(inputs, **kw):
-        return {**plain(inputs, **kw), "event_h": 0.2}
+        out = {**plain(inputs, **kw), "event_h": 0.2}
+        answer_looks(kw["until"], 0.95, 0.2)
+        return out
 
     # template-e2e 59 (2), GK A (53) 3: the `restore_ok=False` case (a
     # closing re-solve that fails) is gone with the closing re-solve; a
@@ -687,6 +712,7 @@ def test_a_not_confident_coupling_loop_restores_the_base_and_reports_the_nearest
         1.0,
         f"the energy strictness ε = {format_lever_value(nearest['eps_permyriad'])}‱",
         base_restored=True,
+        years=body["horizon_years"],
     )
     assert "ran on a copy" in body["verdict"]
 
@@ -819,29 +845,44 @@ def test_the_completed_payload_carries_the_studys_own_shape(
         "solve_status",
         "condition",
         "cost_eur",
+        "cost_reason",
         "ens_mwh",
         "cap_mwh",
         "binding",
         "plateau",
         "mc",
     }
+    assert row["cost_reason"] is None
     assert row["mc"]["engine"] == "mc"
     assert row["mc"]["fidelity"] == "sequential_mc"
     assert set(row["mc"]["by_period"]) == {"ALL"}
     assert body["final"] == row
 
-    # §3's normative CRN call: one batch of exactly N draws.
-    # `stop_event=None` is passed EXPLICITLY since Phase 12e, and belongs in
-    # this contract rather than being tolerated by it: this call is a REPLAY of
-    # the baseline's batch sequence, which is what the loop's common random
-    # numbers rest on, so a live flag here would truncate the replay and return
-    # a wrong answer with `status="ok"`. The value is the default, so nothing
-    # about the call changed — but the explicitness is the point, and
-    # `test_F1j_no_replay_call_site_can_forward_the_stop_flag` enforces it
-    # statically over the source.
-    assert stubs.mc_kwargs == [
-        {"draws": DRAWS, "seed": SEED, "max_draws": DRAWS, "stop_event": None}
-    ]
+    # E4-27: drawn until decided, on the loop's own random numbers. The stop
+    # reaches the draws, since a stopped plan is never judged (`BatchStopped`).
+    (kw,) = stubs.mc_kwargs
+    assert (kw["draws"], kw["max_draws"]) == (MIN_LOOK, MAX_LOOP_DRAWS)
+    assert (kw["seed"].entropy, kw["seed"].spawn_key) == (SEED, (LOOP_STREAM,))
+    assert kw["until"] is not None and not kw["stop_event"].is_set()
+    assert set(kw) == {"draws", "max_draws", "seed", "until", "batch", "stop_event"}
+
+
+def test_the_payload_names_steps_that_are_not_one_hour(
+    client, install_network, monkeypatch
+):
+    """E4-03: an hourly study says nothing, a 3 h one says how it counts."""
+    for freq, hours in (("h", 1.0), ("3h", 3.0)):
+        n = _network()
+        n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq=freq))
+        n.snapshot_weightings.loc[:, :] = hours
+        _install_stubs(monkeypatch, _Stubs(lole_seq=[0.5]))
+        _setup(client, install_network, n)
+        r = client.post(
+            LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED}
+        )
+        assert r.status_code == 200, r.text
+        clock = _poll(client).get("clock")
+        assert (clock or {}).get("step_hours") == (None if hours == 1.0 else [3.0])
 
 
 def test_a_multi_period_evaluation_adds_the_per_period_caveat(
@@ -852,8 +893,18 @@ def test_a_multi_period_evaluation_adds_the_per_period_caveat(
     ``by_period`` is the only diagnostic. Say so where the number is read."""
     stubs = _Stubs(lole_seq=[0.5])
     stubs.by_period = {
-        "2030": {"lole_hours": 0.2, "eue_mwh": 2.0},
-        "2040": {"lole_hours": 0.3, "eue_mwh": 3.0},
+        "2030": {
+            "lole_hours": 0.2,
+            "eue_mwh": 2.0,
+            "lole_ci": [0.2, 0.2],
+            "years": 0.5,
+        },
+        "2040": {
+            "lole_hours": 0.3,
+            "eue_mwh": 3.0,
+            "lole_ci": [0.3, 0.3],
+            "years": 0.5,
+        },
     }
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
@@ -861,6 +912,12 @@ def test_a_multi_period_evaluation_adds_the_per_period_caveat(
     client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS})
     body = _poll(client)
     assert "per period" in body["warning"]
+    # E4-11: the loop's word can differ from the study's, which judges every period.
+    assert (
+        "judges the goal on average over the plan, so the goal can still be missed in one period. "
+        "Run the Monte Carlo study afterwards: it judges every period."
+    ) in body["warning"]
+    assert body["judges_the_average"] is True  # what a run gate's note rests on
     assert set(body["iterations"][0]["mc"]["by_period"]) == {"2030", "2040"}
 
 
@@ -868,11 +925,19 @@ def test_an_unreachable_verdict_names_all_three_mechanisms(
     client, install_network, monkeypatch
 ):
     """[N6]: the user's NEXT ACTION differs by mechanism, so a bare
-    "unreachable" is unactionable. All three are named."""
+    "unreachable" is unactionable. All three are named, once a limit took
+    effect and the plan still missed (E4-47: without one none of them applies)."""
     stubs = _Stubs(lole_seq=[9.0])
-    stubs.solve_once = lambda cfg, n, lock, lq, sink: sink.update(
-        {"_status": "warning", "_condition": "infeasible", "adequacy_report": None}
-    )
+    bound = stubs.solve_once
+
+    def _bound_then_infeasible(cfg, n, lock, lq, sink):
+        if not stubs.solve_eps:
+            return bound(cfg, n, lock, lq, sink)
+        sink.update(
+            {"_status": "warning", "_condition": "infeasible", "adequacy_report": None}
+        )
+
+    stubs.solve_once = _bound_then_infeasible
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
@@ -883,6 +948,7 @@ def test_an_unreachable_verdict_names_all_three_mechanisms(
     assert "foresight" in verdict
     assert "demand response" in verdict or "dsr" in verdict
     assert "storage" in verdict
+    assert "one of these limits has no solution" in verdict
     assert body["final"] is None and body["eps_star"] is None
 
 
@@ -926,7 +992,7 @@ def test_an_unreachable_verdict_says_so_when_the_cap_never_bound(
     body = _poll(client)
     assert body["status"] == "unreachable", body
     verdict = body["verdict"].lower()
-    assert "never bound" in verdict or "never binds" in verdict, body["verdict"]
+    assert "never took effect" in verdict, body["verdict"]
     assert "outage" in verdict, body["verdict"]
     # And it must NOT send the user after the three mechanisms that are not
     # happening here.
@@ -980,7 +1046,7 @@ def test_never_bound_does_not_recommend_a_margin_the_user_already_set(
     body = _poll(client)
     assert body["status"] == "unreachable", body
     verdict = body["verdict"].lower()
-    assert "never bound" in verdict, body["verdict"]
+    assert "never took effect" in verdict, body["verdict"]
     # It must ACKNOWLEDGE the margin rather than PRESCRIBE it. Asserting on
     # the word "already" alone was vacuous — the base copy contains "already
     # covers demand" — so pin the prescription's absence and the
@@ -1049,7 +1115,7 @@ def test_never_bound_names_the_study_that_can_move_the_number(
     body = _poll(client)
     assert body["status"] == "unreachable", body
     verdict = body["verdict"]
-    assert "never bound" in verdict.lower(), verdict
+    assert "never took effect" in verdict.lower(), verdict
     assert MARGIN_LOOP_PANEL_LABEL.lower() in verdict.lower(), (
         "the verdict diagnoses a dead end the margin loop exists to answer "
         f"and never names it: {verdict!r}"
@@ -1071,6 +1137,50 @@ def test_the_unreachable_copy_does_NOT_point_at_the_margin_loop():
     from routers.results import MARGIN_LOOP_PANEL_LABEL, UNREACHABLE_COPY_V1
 
     assert MARGIN_LOOP_PANEL_LABEL.lower() not in UNREACHABLE_COPY_V1.lower()
+
+
+def test_a_limit_without_a_solution_is_not_called_outages(client, install_network):
+    """0.2 MW is short with every machine working: the loop keeps to 0.8 MWh under the first limit of 2.0 MWh,
+    and the next limit has no solution. The text about outages would be wrong in each claim."""
+    n = _network()
+    n.generators.loc["peak", "p_nom_max"] = 39.8
+    _setup(client, install_network, n)
+    r = client.post(
+        LOOP_URL, json={"target_lole_h": 0.5, "draws": 64, "eps0": 50.0, "seed": 5}
+    )
+    assert r.status_code == 200, r.text
+    body = _poll(client, timeout=600.0)
+    assert body["status"] == "unreachable", body
+    first, last = body["iterations"][0], body["iterations"][-1]
+    assert (
+        first["ens_mwh"] == pytest.approx(0.8, abs=1e-3)
+        and first["binding"] != "system_cap"
+    )
+    assert "infeasible" in str(last["condition"]).lower()
+    assert "one of these limits has no solution" in body["verdict"]
+    assert "Allow more supply" in body["verdict"]
+    assert body["verdict"].startswith(
+        "This search did not reach the target; a larger plan may."
+    )
+    assert (
+        "outages" not in body["verdict"] and "serves all demand" not in body["verdict"]
+    )
+
+
+def test_no_ending_says_that_no_plan_can_reach_the_goal():
+    """A site that needs one more engine read "could not be reached" (E4-47): the search never tried one."""
+    from routers import results
+
+    for copy in (
+        results.NEVER_BOUND_COPY_V1,
+        results.NEVER_BOUND_WITH_MARGIN_COPY_V1,
+        results.UNREACHABLE_COPY_V1,
+    ):
+        assert copy.startswith(
+            "This search did not reach the target; a larger plan may."
+        )
+        assert "does not try spare units or a second transformer" in copy
+        assert "no cap can" not in copy
 
 
 # ── the real thing ────────────────────────────────────────────────────────
@@ -1113,7 +1223,7 @@ def test_end_to_end_against_a_real_network_and_real_solves(client, install_netwo
         assert row["eps_permyriad"] > 0
         if row["mc"] is not None:
             assert row["mc"]["engine"] == "mc"
-            assert row["mc"]["n_samples"] == DRAWS
+            assert row["mc"]["n_samples"] in looks(DRAWS, MAX_LOOP_DRAWS)
             assert (
                 row["mc"]["lole_ci"][0]
                 <= row["mc"]["lole_hours"]
@@ -1124,7 +1234,8 @@ def test_end_to_end_against_a_real_network_and_real_solves(client, install_netwo
         assert body["final"]["mc"]["lole_hours"] <= 4.0
     # The floor is lifted from a REAL evaluation, not recomputed off the body.
     if any(r["mc"] for r in body["iterations"]):
-        assert body["resolution_floor_h"] == pytest.approx(1.0 / DRAWS)
+        n = body["iterations"][-1]["mc"]["n_samples"]
+        assert body["resolution_floor_h"] == pytest.approx(1.0 / n)
 
 
 @pytest.mark.slow
@@ -1242,7 +1353,8 @@ class _NoCostStubs(_Stubs):
     def solve_once(self, cfg, n, lock, log_queue, sink):
         super().solve_once(cfg, n, lock, log_queue, sink)
         sink["adequacy_report"]["cost"].update(
-            total_system_cost_eur=None, total_system_cost_reason="objective_not_finite"
+            total_system_cost_eur=None,
+            total_system_cost_reason="objective_covers_last_period_only",
         )
 
 
@@ -1265,6 +1377,7 @@ def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
     assert len(rows) == 2, body
     assert all(row["solve_status"] == "ok" for row in rows), rows
     assert all(row["cost_eur"] is None for row in rows), rows
+    assert all("solved one period at a time" in row["cost_reason"] for row in rows)
     assert body["final"] is None, body
 
 
@@ -1424,3 +1537,173 @@ def test_dc17_the_frontier_record_names_the_ram_state_and_what_it_applied(
     else:
         assert ram["applied"] is None
         assert margins and all(m is None for m in margins)
+
+
+def test_stop_reaches_the_extra_runs_for_rare_outages(
+    client, install_network, monkeypatch
+):
+    """The draws and the extra runs that `draw_plan` adds both get the flag, so
+    Stop does not wait for all of them (Security (15))."""
+    from services.adequacy import coupling_loop_runner as runner
+
+    given = []
+    real = runner.draw_plan
+    monkeypatch.setattr(
+        runner,
+        "draw_plan",
+        lambda *a, **kw: given.append(kw["stop_event"]) or real(*a, **kw),
+    )
+    stubs = _Stubs(lole_seq=[0.5])
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    _poll(client)
+    assert given and all(isinstance(x, threading.Event) for x in given)
+
+
+def _undrawn_connection() -> pypsa.Network:
+    """100 MW behind one connection that is out for 5,000 h once in a very long time: 256,000 draws of a week hold no
+    such outage, so the simulation alone sees no shortfall, while the outage is worth 0.00002 h."""
+    n = _network()
+    n.remove("Generator", "firm")
+    n.set_snapshots(pd.date_range("2030-01-01", periods=168, freq="h"))
+    n.add(
+        "Generator",
+        "connection",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        outage_rate_value=1e-7,
+        outage_rate_basis="FOR",
+        mttr_hours=5000.0,
+    )
+    n.loads["p_set"] = 100.0
+    return n
+
+
+def test_an_outage_no_draw_holds_keeps_the_loop_from_saying_met(
+    client, install_network, monkeypatch
+):
+    """The real simulation on every plan: the line of the outage reaches the plan's range, its verdict and the text.
+    A merge that drops any of the three would say "met" again (second pass (18))."""
+    stubs = _Stubs(lole_seq=[0.0])
+    import services.adequacy.mc as mc
+
+    real = mc.mc_adequacy
+    _install_stubs(monkeypatch, stubs)
+    monkeypatch.setattr(mc, "mc_adequacy", real)
+    _setup(client, install_network, _undrawn_connection())
+    goal = {"target_lole_h": 1e-5, "draws": 200, "seed": SEED, "max_solves": 2}
+    r = client.post(LOOP_URL, json=goal)
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["nearest"], body
+    nearest = body["nearest"]["mc"]
+    assert nearest["lole_hours"] == 0.0  # no draw holds the outage
+    assert nearest["lole_ci"][1] > 1e-5
+    assert [r["name"] for r in nearest["rare_outages"]] == ["connection"]
+    assert nearest["goal"]["held_by"] == ["connection"]
+    assert body["status"] == "not_confident" and body["confident"] is False
+    assert "utages of “connection” are too rare to draw often enough" in body["verdict"]
+
+
+def test_the_loop_says_from_start_to_end_that_it_uses_the_bad_case(
+    client, install_network, monkeypatch
+):
+    from routers import results
+
+    started, publish = [], results._publish_study
+
+    def record_start(key, record, *a, **kw):
+        started.append(record["warning"])
+        return publish(key, record, *a, **kw)
+
+    monkeypatch.setattr(results, "_publish_study", record_start)
+    n = _network()
+    n.generators["outage_range"] = ""
+    n.generators.loc["firm", "outage_rate_value"] = float("nan")
+    n.generators.loc["firm", "outage_range"] = "own"
+    for col, v in (
+        ("failures_per_year_good", 1.0),
+        ("repair_hours_good", 5.0),
+        ("failures_per_year_bad", 4.0),
+        ("repair_hours_bad", 9.0),
+    ):
+        n.generators.loc["firm", col] = v
+    _install_stubs(monkeypatch, _Stubs(lole_seq=[0.5]))
+    _setup(client, install_network, n)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    said = "The bad case of the assumed failure data of “firm” is used throughout"
+    assert r.status_code == 200 and said in started[0]
+    body = _poll(client)
+    assert body["status"] == "met" and said in body["warning"]
+
+
+def test_a_met_target_that_rests_on_supply_without_failure_data_says_so(
+    client, install_network, monkeypatch
+):
+    """The loop still sizes the plan, but its verdict names the condition it holds under."""
+    stubs = _Stubs(lole_seq=[0.5])
+    _install_stubs(monkeypatch, stubs)
+    n = _network()
+    n.add("Generator", "Solar 1", bus=n.buses.index[0], carrier="my source", p_nom=1.0)
+    _setup(client, install_network, n)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "met", body
+    assert body["no_failure_data"]["names"] == ["Solar 1"]
+    assert "This holds only if “Solar 1” never fails" in body["verdict"]
+
+
+@pytest.mark.parametrize("component", ["StorageUnit", "Generator"])
+def test_a_machine_without_failure_data_that_the_loop_builds_is_named(
+    client, install_network, monkeypatch, component
+):
+    """Second pass: it starts at 0 MW, so a look before the first solve does not find it."""
+    stubs = _Stubs(lole_seq=[0.5])
+
+    def solve_and_build(cfg, n, *a):
+        stubs.solve_once(cfg, n, *a)
+        n.c[component].static.loc["new", "p_nom_opt"] = 10.0
+
+    _install_stubs(monkeypatch, stubs)
+    monkeypatch.setattr("services.adequacy.sweep._solve_once", solve_and_build)
+    n = _network()
+    n.add(
+        component,
+        "new",
+        bus=n.buses.index[0],
+        carrier="my source",
+        p_nom_extendable=True,
+    )
+    _setup(client, install_network, n)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "met", body
+    assert body["no_failure_data"]["names"] == ["new"]
+    assert "This holds only if “new” never fails" in body["verdict"]
+    assert "“new” has no failure data" in body["warning"]
+
+
+def test_a_cap_search_stops_with_the_reason_the_hours_cannot_be_told(
+    client, install_network, monkeypatch
+):
+    import services.adequacy.mc as mc_mod
+    from services.adequacy.battery_relief import BatteryOrderUnknown
+
+    _install_stubs(monkeypatch, _Stubs(lole_seq=[9.0]))
+
+    def refuses(*_a, **_k):
+        raise BatteryOrderUnknown(["bess"])
+
+    monkeypatch.setattr(mc_mod, "mc_adequacy", refuses)
+    _setup(client, install_network)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "not_confident" and body["solves_used"] == 1, body
+    assert body["verdict"] == body["not_decided"] == str(BatteryOrderUnknown(["bess"]))
+    assert body["nearest"] is None and body["error"] is None

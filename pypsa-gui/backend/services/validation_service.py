@@ -26,9 +26,14 @@ from typing import Any, Literal, NamedTuple
 import numpy as np
 import pandas as pd
 
+from services import period_utils
 from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
-from services.solver.split_storage import size_conflicts, tied_unpriced_members
+from services.solver import inactive_parts, minimum_times
+from services.solver.split_storage import size_conflicts, staged_members, tied_unpriced_members
+from services.solver.typed_topology import bus_controls
+
+inactive_parts.install()
 
 # Severity literal kept narrow on purpose — anything beyond error/warning
 # pushes UX complexity onto every callsite for marginal value.
@@ -239,6 +244,14 @@ def _check_carrier_emissions(n) -> list[Issue]:
     return out
 
 
+def _check_fuel_efficiency(n) -> list[Issue]:
+    """A fuel unit without an efficiency reports too little CO2 (E5-34)."""
+    from services.fuel_efficiency import efficiency_note, fuel_units_without_efficiency
+
+    return [_warn("generator_fuel_no_efficiency", "Generator", name, efficiency_note([name]))
+            for name in fuel_units_without_efficiency(n)]
+
+
 def _check_bus_v_nom(n) -> list[Issue]:
     out: list[Issue] = []
     for name in n.buses.index:
@@ -246,6 +259,27 @@ def _check_bus_v_nom(n) -> list[Issue]:
         if not _is_finite_pos(v):
             out.append(_err("bus_v_nom_invalid", "Bus", str(name),
                 f"v_nom must be > 0 (got {_pretty(v)})."))
+    return out
+
+
+def _check_bus_carriers(n) -> list[Issue]:
+    """A bus carrier the app doesn't know (`carrier_kind`), by name."""
+    from services.adequacy.rare_outages import quoted
+    from services.carrier_kind import blank_buses_not_electric, unknown_bus_carriers
+
+    out = [_warn("bus_carrier_missing", "Bus", bus,
+        f"Bus “{bus}” has no carrier, and all its loads name another energy, such as {kind}. So nothing there counts "
+        f"as electric, neither the loads nor the generators. If the bus carries electricity, set its carrier to AC. "
+        f"If not, set it to what the bus carries, for example {kind}.")
+        for bus, kind in blank_buses_not_electric(n).items()]
+    for carrier, buses in unknown_bus_carriers(n).items():
+        one = len(buses) == 1
+        out.append(_warn("bus_carrier_unknown", "Bus", buses[0],
+            f"The app doesn't know the carrier “{carrier}” of {'bus' if one else 'buses'} {quoted(buses, 20)}. To be safe, "
+            "it counts a load there as electric unless the load's own carrier names another energy, and nothing there "
+            "as electric supply. A generator there that isn't renewable counts against a renewable target where its "
+            f"power can reach an electric load. If {'the bus carries' if one else 'they carry'} electricity, set the carrier to AC. "
+            f"If not, set it to what {'the bus carries' if one else 'they carry'}, for example H2, heat or gas."))
     return out
 
 
@@ -364,8 +398,23 @@ def _check_loads_p_set(n) -> list[Issue]:
 
 # ── PF mode ──────────────────────────────────────────────────────────────────
 
+#: Why the AC power flow gives nothing for a project with investment periods (E3-11).
+AC_PF_NO_STAGES = (
+    "The AC power flow isn't available for a project with investment periods: it would "
+    "count lines, transformers and generators in years when they are not in service. "
+    "Switch it off under What the Run computes › Load flow, or use a project without "
+    "investment periods.")
+
+
+def _check_no_stages(n) -> list[Issue]:
+    """The AC power flow's refusal of a staged network, read from the network, not from the settings."""
+    from services.period_utils import has_stages
+
+    return [_err("stage2_multi_period", "", "", AC_PF_NO_STAGES)] if has_stages(n) else []
+
+
 def _check_pf(n) -> list[Issue]:
-    out: list[Issue] = []
+    out: list[Issue] = _check_no_stages(n)
     out += _line_x_check(n.lines, "Line")
     out += _line_x_check(n.transformers, "Transformer")
     out += _check_loads_p_set(n)
@@ -375,7 +424,7 @@ def _check_pf(n) -> list[Issue]:
     # have multiple disconnected components it'll surface as a PyPSA error,
     # but the most common bug is "zero slacks anywhere" which we catch.
     if "control" in n.buses.columns:
-        slacks = n.buses[n.buses["control"].astype(str).str.lower() == "slack"]
+        slacks = n.buses[bus_controls(n).str.lower() == "slack"]
         if len(slacks) == 0 and len(n.buses) > 0:
             out.append(_err("pf_no_slack", "Bus", "",
                 "Non-linear PF needs at least one bus with control='Slack'."))
@@ -585,12 +634,22 @@ def _check_modelling_assumptions(n, solver_config) -> list[Issue]:
     cfg = solver_config
 
     # CO2 price > 0 but no carrier has co2_emissions > 0 → no fossil to charge.
+    from services.co2_override import prices_anything, unpaid_removal
     if getattr(cfg, "co2_price", 0.0) > 0.0:
         co2 = n.carriers.get("co2_emissions", pd.Series(dtype=float)) if not n.carriers.empty else pd.Series(dtype=float)
-        if co2.empty or not (co2.fillna(0.0) > 0).any():
+        if (co2.empty or not (co2.fillna(0.0) > 0).any()) and not prices_anything(n, cfg):
             out.append(_warn("co2_price_no_fossil", "", "",
                 f"co2_price={cfg.co2_price} €/tCO2 set, but no carrier has co2_emissions > 0. "
                 "Surcharge applies to nothing."))
+
+    # A price, and a plant that removes CO2 but is not paid for it (CO2-REMOVAL-1).
+    if names := unpaid_removal(n, cfg):
+        more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+        one = len(names) == 1
+        out.append(_warn("co2_removal_not_paid", "", "",
+            f"{', '.join(f'“{g}”' for g in names[:5])}{more} {'removes' if one else 'remove'} CO₂ and {'earns' if one else 'earn'} "
+            "nothing for it: the CO₂ price is charged on emissions only. If somebody pays for the removal, turn on "
+            "“Pay for removed CO₂ at this price” under Solver settings, Economic assumptions."))
 
     # VOLL > 0 but no loads → slack generators are pointless overhead.
     if getattr(cfg, "voll", 0.0) > 0.0:
@@ -698,6 +757,28 @@ def _check_sclopf(n, cfg) -> list[Issue]:
             "transformers to check (all of them, a voltage threshold or a "
             "list), or switch N-1 security off under What the Run computes."))
         return out
+    from services.solver.open_branches import hourly_opening_text, shut_by_the_hour
+
+    from services.solver import built_rings
+
+    if refused := built_rings.refusal(n, cfg):
+        out.append(_err("sclopf_sizes_in_a_ring", "", "", refused))
+    if by_the_hour := shut_by_the_hour(n, n.snapshots):
+        out.append(_err("sclopf_shut_by_the_hour", "", "", hourly_opening_text(by_the_hour)))
+    # PyPSA works out where the power of a lost branch goes once per solve, from the grid of the last period in it.
+    from services.period_utils import branches_change
+    if getattr(cfg, "multi_investment_periods", False) and branches_change(n):
+        if getattr(cfg, "solve_strategy", "full") != "myopic":
+            out.append(_err("sclopf_grid_changes", "", "",
+                "N-1 security can't cover all investment periods in one solve when a line or transformer is in "
+                "service in some periods only: it would check every period with the grid of the last one. Choose "
+                "“Myopic foresight” in Solver settings, which solves period by period, or switch N-1 security off "
+                "under What the Run computes."))
+        elif getattr(cfg, "sclopf_scope", "horizon") != "current_period" and getattr(cfg, "lf_aggregate_future", False):
+            out.append(_err("sclopf_grid_changes", "", "",
+                "N-1 security can't look ahead to later investment periods when a line or transformer is in "
+                "service in some periods only: it would check this period with the grid of a later one. Set "
+                "“Contingency scope” to “Current period”, or switch off “Limited foresight”."))
     if len(outages) > 200:
         out.append(_warn("sclopf_large_contingency_set", "", "",
             f"N-1 security will check {len(outages)} contingencies. Each adds "
@@ -708,17 +789,19 @@ def _check_sclopf(n, cfg) -> list[Issue]:
     # If the user picked ALL passive branches, any radial subnet will have at
     # least one bridge whose outage islands part of the system → infeasible.
     try:
-        n.determine_network_topology()
-        for sn in n.sub_networks.obj:
-            n_buses = len(sn.buses())
-            n_branches = len(sn.branches())
-            if n_branches > 0 and n_branches <= n_buses - 1:
-                out.append(_warn("sclopf_radial_subnet", "", "",
-                    f"Sub-network with {n_buses} bus(es) and {n_branches} branch(es) "
-                    "looks radial — N-1 will island the network at some contingency "
-                    "and the LP will be infeasible there. Consider excluding radial "
-                    "branches from the outage set or adding redundancy."))
-                break
+        from services.adequacy.sweep import preserve_bus_topology
+        with preserve_bus_topology(n):  # E2-22: a check leaves the region labels and controls as typed
+            n.determine_network_topology()
+            for sn in n.sub_networks.obj:
+                n_buses = len(sn.buses())
+                n_branches = len(sn.branches())
+                if n_branches > 0 and n_branches <= n_buses - 1:
+                    out.append(_warn("sclopf_radial_subnet", "", "",
+                        f"Sub-network with {n_buses} bus(es) and {n_branches} branch(es) "
+                        "looks radial — N-1 will island the network at some contingency "
+                        "and the LP will be infeasible there. Consider excluding radial "
+                        "branches from the outage set or adding redundancy."))
+                    break
     except Exception:
         pass  # topology computation isn't critical; just skip the hint
     return out
@@ -974,6 +1057,10 @@ def _check_rolling_horizon(n, cfg) -> list[Issue]:
             "rolling-horizon strategy yet: the dispatch fix needs a per-window "
             "slack story. Switch off What the Run computes › Load flow, or use "
             "the full solve."))
+    from services.solver import built_rings
+
+    if not getattr(cfg, "sclopf", False) and (refused := built_rings.refusal(n, cfg)):
+        out.append(_err("rolling_sizes_in_a_ring", "", "", refused))
     total = len(n.snapshots) if hasattr(n, "snapshots") else 0
     if H > total and total > 0:
         out.append(_warn("rolling_horizon_exceeds_snapshots", "", "",
@@ -1205,6 +1292,7 @@ def _check_myopic_capacity_lock(n, periods) -> list[Issue]:
 # code here.
 STAGE2_CODES = frozenset({
     "stage2_multi_period", "stage2_zero_impedance", "stage2_no_explicit_slack",
+    "stage2_slack_bus_no_generator", "stage2_slack_bus_gone",
     "stage2_multi_slack", "rolling_with_ac_pf", "myopic_with_ac_pf"})
 
 
@@ -1217,25 +1305,20 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
     optimisation only for `n.pf()` to error on the back end.
 
     Issues raised here:
-      • Hard error if `multi_investment_periods=True` AND Stage 2 is on —
-        PyPSA's `n.pf()` doesn't accept a `pd.MultiIndex` snapshot index.
+      • Hard error if the network has investment periods (`_check_no_stages`).
       • Hard error if any Line has both `r=0` AND `x=0` — produces a
         singular admittance matrix; Newton-Raphson cannot start.
+      • Hard error if `ac_pf_slack_bus` names a bus without a generator in
+        service: the flow's slack is a generator.
       • Warn if no generator has `control='Slack'` AND the user didn't set
-        an explicit `ac_pf_slack_bus` — `_pick_ac_pf_slack_bus` will pick
+        an explicit `ac_pf_slack_bus` — PyPSA will pick
         one, but flag it so users understand the auto-pick is happening.
       • Warn if more than one Slack-controlled generator exists in the same
         sub-network — PyPSA needs exactly one slack per island.
     """
     out: list[Issue] = []
 
-    # Multi-investment-period + AC PF: incompatible
-    if getattr(cfg, "multi_investment_periods", False):
-        out.append(_err("stage2_multi_period", "", "",
-            "Load flow (AC power flow after the solve) doesn't support "
-            "multi-investment-period snapshots: PyPSA's power flow takes a "
-            "flat snapshot index only. Switch off What the Run computes › "
-            "Load flow, or use a single investment period."))
+    out += _check_no_stages(n)
 
     # Zero-impedance lines: singular Y-bus
     if not n.lines.empty:
@@ -1252,18 +1335,28 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
     # is acceptable. Only warn when none of those are in place AND the user
     # might be expecting their network to "just work".
     user_bus = (getattr(cfg, "ac_pf_slack_bus", "") or "").strip()
+    if user_bus in n.buses.index:
+        from services.ac_pf_service import no_slack_generator, slack_candidates
+
+        if slack_candidates(n, user_bus).empty:
+            out.append(_err("stage2_slack_bus_no_generator", "Bus", user_bus,
+                no_slack_generator(user_bus)))
+    elif user_bus:
+        from services.ac_pf_service import slack_bus_gone
+
+        out.append(_warn("stage2_slack_bus_gone", "", "", slack_bus_gone(user_bus)))
     if not user_bus:
         gen_slack_count = 0
         bus_slack_count = 0
         if not n.generators.empty and "control" in n.generators.columns:
             gen_slack_count = int((n.generators["control"].astype(str).str.lower() == "slack").sum())
         if "control" in n.buses.columns:
-            bus_slack_count = int((n.buses["control"].astype(str).str.lower() == "slack").sum())
+            bus_slack_count = int((bus_controls(n).str.lower() == "slack").sum())
         if gen_slack_count == 0 and bus_slack_count == 0:
             out.append(_warn("stage2_no_explicit_slack", "", "",
                 "No generator or bus has control='Slack' and ac_pf_slack_bus is "
-                "blank. Stage 2 will auto-pick the bus with the largest "
-                "generation. Set a Slack generator (right panel → Control) "
+                "blank. Stage 2 will use the first generator in service of each "
+                "electrical island. Set a Slack generator (right panel → Control) "
                 "to take control of the choice."))
 
         # Multi-slack within one sub-network — only a warning since PyPSA's
@@ -1425,6 +1518,25 @@ def _check_storage_cyclic_initial(n) -> list[Issue]:
                 f"cyclic_state_of_charge=True so state_of_charge_initial={soc} is ignored. "
                 "PyPSA enforces SoC(start)=SoC(end) instead."))
     return out
+
+
+def _check_battery_own_running_cost(n, solver_config) -> list[Issue]:
+    """A battery whose cell wear the sizing charges, with a running cost of its own that may stand for the same wear
+    (projects made from older examples, owner decision WEAR-OLD-1). Named with a button, never changed unasked."""
+    from services.solver.battery_wear import batteries, out_of_range, unreadable
+
+    out = [_warn("battery_wear_not_counted", "StorageUnit", name,
+                 f"Sizing can't count the wear of the cells of “{name}”: {found['rule']}.")
+           for name, found in out_of_range(n, solver_config).items()]
+    if unreadable(n):
+        out.append(_warn("battery_wear_unreadable", "", "",
+                         "The saved record of battery wear can't be read, so the results leave the wear out. "
+                         "Solve again to count it."))
+    return out + [_warn("battery_wear_counted_twice", "StorageUnit", name,
+                  f"“{name}” has a running cost of {b['own_cost']:g} EUR/MWh. Sizing already counts the wear of its "
+                  "cells. If this cost stands for wear, wear is counted twice: set it to 0. If it stands for "
+                  "something else, keep it.")
+            for name, b in batteries(n, solver_config).items() if b["own_cost"] > 0]
 
 
 def _check_p_max_pu_bounds(n) -> list[Issue]:
@@ -1884,7 +1996,11 @@ def _check_nonfinite_inputs(n) -> list[Issue]:
 # 12f's names, kept: the three solver checkpoints and both loop guards import
 # them, and through the alias they now cover the whole input set.
 _nonfinite_bound_hits = _nonfinite_input_hits
-_check_nonfinite_bounds = _check_nonfinite_inputs
+
+
+def _check_nonfinite_bounds(n) -> list[Issue]:
+    """What stops a solve that is under way: the refusals alone, without the parts that are switched off."""
+    return [i for i in _notes_for_parts_that_are_off(n, _check_nonfinite_inputs(n)) if i.severity == "error"]
 
 
 def _zero_cost_generators(n) -> list[str]:
@@ -1982,12 +2098,15 @@ def _check_lopf(n, solver_config) -> list[Issue]:
     out += _check_snapshot_weights_nyears(n)
     out += _check_loss_magnitude(n, solver_config)
     out += _check_storage_cyclic_initial(n)
+    out += _check_battery_own_running_cost(n, solver_config)
     out += _check_inventory_cadence(n)
     out += _check_heat_levels(n)
     out += _check_p_max_pu_bounds(n)
     out += _check_unweighted_start_costs(n)
     out += _check_safety_tier_off_critical_bus(n)
     out += _check_lost_production_value(n)
+    out += [_err("gen_uc_param_invalid", comp, unit, sentence)
+            for comp in ("Generator", "Link") for unit, sentence in minimum_times.too_long(n.c[comp])]
 
     # Generators
     out += _check_extendable_bounds(n.generators, "Generator", "p_nom", True)
@@ -2063,6 +2182,11 @@ def _check_lopf(n, solver_config) -> list[Issue]:
     out += [_err("split_storage_sizes", "Store", name,
                  f"Split storage {name}: {why}; change its sizes, bounds or hours.")
             for name, why in size_conflicts(n)]
+    out += [_err("split_storage_stages", "Store", name,
+                 f"Split storage “{name}” has size limits per period, and the solve cannot yet keep its power and "
+                 "its energy together in each period. Remove the limits per period from its charger, discharger "
+                 "and cells, or use one battery per stage, each with its build year.")
+            for name in staged_members(n)]
 
     # Links — Link.efficiency is a generic conversion coefficient (not
     # bounded by thermodynamics like Generator.efficiency). Heat pumps
@@ -2138,37 +2262,7 @@ def _check_lopf(n, solver_config) -> list[Issue]:
                 "multi_investment_periods=True but n.investment_periods is empty. "
                 "Configure periods in Model Horizon."))
         else:
-            periods = list(n.investment_periods)
-            min_p, max_p = min(periods), max(periods)
-            for comp_name, df in [
-                ("Generator",   n.generators),
-                ("StorageUnit", n.storage_units),
-                ("Store",       n.stores),
-                ("Line",        n.lines),
-                ("Link",        n.links),
-                ("Transformer", n.transformers),
-            ]:
-                if df.empty:
-                    continue
-                if "build_year" not in df.columns or "lifetime" not in df.columns:
-                    continue
-                for name in df.index:
-                    by = df.at[name, "build_year"]
-                    lt = df.at[name, "lifetime"]
-                    if not _is_finite(by):
-                        continue  # treated as 0 by PyPSA — fine
-                    by_v = float(by)
-                    lt_v = float(lt) if _is_finite(lt) else float("inf")
-                    # Asset is buildable in some period iff
-                    # by ≤ max_period AND by + lifetime > min_period.
-                    if by_v > max_p:
-                        out.append(_warn("asset_unbuildable_period", comp_name, str(name),
-                            f"build_year={by_v:.0f} > max investment_period={max_p}. "
-                            "Asset will never be built."))
-                    elif by_v + lt_v <= min_p:
-                        out.append(_warn("asset_retired_before_periods", comp_name, str(name),
-                            f"build_year+lifetime={by_v+lt_v:.0f} ≤ min investment_period={min_p}. "
-                            "Asset is already retired in every period."))
+            out += _build_year_issues(n, solver_config)
 
     # Solver availability — only matters for lopf.
     try:
@@ -2185,6 +2279,57 @@ def _check_lopf(n, solver_config) -> list[Issue]:
 
 
 # ── public entry point ───────────────────────────────────────────────────────
+
+def _build_year_issues(n, cfg) -> list[Issue]:
+    """The assets of a staged project whose build year or lifetime says something the modeller may not expect: in
+    service in no investment period, without a build year (E1-47), or ended early only because no lifetime is entered
+    (E1-49)."""
+    years = period_utils.assumed_life(n, cfg)
+    ended = period_utils.ended_by_assumption(n, years=years)
+    no_life = {(a["frame"], a["name"]) for a in ended}
+    first, last = min(n.investment_periods), max(n.investment_periods)
+    out = []
+    for asset in period_utils.left_out(n, years=years):
+        year, until = asset["build_year"], asset["until"]
+        assumed = (asset["frame"], asset["name"]) in no_life
+        because = (f"No lifetime is entered, so {years:g} years are assumed (the project's default lifetime), and it "
+                   f"ends in {until:.0f}") if assumed else ""
+        if asset["why"] == "later":
+            code = "asset_unbuildable_period"
+            text = (f"Built in {year}, after the last investment period ({last}), so it takes no part in the plan. "
+                    "Enter an earlier build year, or add an investment period.")
+        elif asset["why"] == "retired":
+            code = "asset_retired_before_periods"
+            text = (f"Built in {year}. {because}, before the first investment period ({first}): it takes no part in "
+                    "the plan. If it still runs, enter its real lifetime.") if assumed else (
+                    f"Built in {year} and retired in {until:.0f}, before the first investment period ({first}), so it "
+                    "takes no part in the plan. If it still runs, enter a longer lifetime.")
+        else:
+            code = "asset_between_periods"
+            text = (f"Built in {year}. {because}. No investment period lies in between, so it takes no part in "
+                    "the plan. Enter its real lifetime, or change its build year.") if assumed else (
+                    f"In service from {year} until {until:.0f}, in none of the investment periods, so it takes no part "
+                    "in the plan. Change its build year or lifetime, or add an investment period.")
+        out.append(_warn(code, _CLASS_OF_FRAME[asset["frame"]], asset["name"], text))
+    named_above = {(_CLASS_OF_FRAME[a["frame"]], a["name"])
+                   for a in period_utils.left_out(n, years=years)}
+    leaving = [a for a in ended if (_CLASS_OF_FRAME[a["frame"]], a["name"]) not in named_above]
+    out += [_warn("asset_lifetime_assumed", "", "", note) for note in period_utils.assumed_life_notes(n, leaving)]
+    assumed = period_utils.assumed_years(n)
+    if assumed:
+        named = ", ".join(f"“{a['name']}” until {a['until']:.0f}" for a in assumed[:5])
+        more = f" and {len(assumed) - 5} more" if len(assumed) > 5 else ""
+        out.append(_warn("asset_build_year_assumed", "", "",
+            f"No build year is entered, so these are taken as in service from the first investment period ({first}) "
+            f"for their lifetime: {named}{more}. Enter a build year where that is wrong."))
+    return out
+
+
+_CLASS_OF_FRAME = {
+    "generators": "Generator", "storage_units": "StorageUnit", "stores": "Store",
+    "links": "Link", "lines": "Line", "transformers": "Transformer",
+}
+
 
 def _check_dsr_coherence(n, solver_config) -> list[Issue]:
     """
@@ -2395,6 +2540,51 @@ def _check_min_cfe_share(solver_config) -> list[Issue]:
     return out
 
 
+_MARGIN_CHECK_SECONDS = 10.0
+
+
+def _check_sizes_in_rings(n, solver_config) -> list[Issue]:
+    """Lines sized in a ring make the run solve the plan many times (E1-42)."""
+    from services.solver import built_rings
+
+    text = built_rings.many_solves(n, solver_config)
+    return [_warn("sizes_in_a_ring_take_many_solves", "", "", text)] if text else []
+
+
+def _check_line_losses(n, solver_config) -> list[Issue]:
+    """The segments of a line's loss need an end (E1-50)."""
+    from services.solver import line_losses
+
+    if not getattr(solver_config, "transmission_losses", False) or n.has_scenarios:
+        return []
+    if getattr(solver_config, "fixed_sizes", "off") != "off":
+        return []
+    names = line_losses.without_a_largest_size(n)
+    return [_err("line_losses_need_a_largest_size", "Line", names[0], line_losses.largest_size_message(names))] if names else []
+
+
+def _check_capex_budget(n, solver_config) -> list[Issue]:
+    """The investment budget covers what the solve can build, or says what it leaves out (E1-10)."""
+    from services.solver import capex_budget
+
+    issues: list[Issue] = []
+    if capex_budget.unreadable(solver_config):
+        issues.append(_warn("capex_budget_unreadable", "", "", capex_budget.UNREADABLE))
+    if capex_budget.not_applied(solver_config):
+        issues.append(_warn("capex_budget_not_applied", "", "",
+                            f"{capex_budget.NOT_APPLIED} Nothing is built in this run. The budget applies again "
+                            "when the run sizes the assets."))
+    if names := capex_budget.unclear(n, solver_config):
+        issues.append(_err("capex_budget_unclear", "", "", capex_budget.unclear_message(names, solver_config)))
+    if names := capex_budget.outside_the_periods(n, solver_config):
+        issues.append(_warn("capex_budget_asset_not_covered", "", "",
+                            capex_budget.outside_the_periods_message(names)))
+    if names := capex_budget.without_an_upfront_cost(n, solver_config):
+        issues.append(_warn("capex_budget_asset_not_covered", "", "",
+                            capex_budget.without_an_upfront_cost_message(names)))
+    return issues
+
+
 def _check_reserve_margin(n, solver_config) -> list[Issue]:
     """
     Firm-capacity (reserve-margin) coherence — Phase 8 spec §3.
@@ -2427,6 +2617,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
     implementation of the derating chain here would be a second standard: the
     one this blocks on and the one the LP enforces.
     """
+    from services.solver.adequacy import _margin_in
     from services.solver_service import _prm_margin, reserve_margin_facts
 
     margin = _prm_margin(solver_config)
@@ -2474,7 +2665,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
     from services.solver.adequacy import ReserveMarginError
 
     try:
-        facts = reserve_margin_facts(n, solver_config)
+        facts = reserve_margin_facts(n, solver_config, seconds=_MARGIN_CHECK_SECONDS)
     except ReserveMarginError as exc:
         # Not a crashed diagnosis: the margin cannot read the network, and the
         # solve would refuse the same way. Say so here, by name (DC 20 b).
@@ -2499,6 +2690,34 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "1.0 — so the margin would be enforced against a fleet smaller "
             "than the one you built. Enter an outage rate and basis, or an "
             "availability profile, or unset the margin.",
+        ))
+
+    from services.solver.adequacy import left_out_messages, unreachable_text
+    from services.solver.margin_batteries import not_counted_text
+    issues.extend(_warn("reserve_margin_supply_not_counted", "", "", text)
+                  for text in left_out_messages(facts))
+
+    if facts.get("too_slow"):
+        issues.append(_warn(
+            "reserve_margin_left_to_the_solve", "", "",
+            f"This check stopped after {_MARGIN_CHECK_SECONDS:.0f} s: with this many connections and "
+            "different hours, what reaches every load takes longer to work out. The solve works it out "
+            "in full. If the reserve margin can't be reached, the solve fails or the results show the "
+            "margin as not met.",
+        ))
+
+    if facts.get("longer_solve"):
+        issues.append(_warn("reserve_margin_longer_solve", "", "", facts["longer_solve"]))
+
+    no_rate = list(facts.get("imports_without_data") or [])
+    if no_rate:
+        from services.solver.margin_flow import quoted
+
+        issues.append(_warn(
+            "reserve_margin_import_without_outage_data", "", "",
+            f"The reserve margin takes these grid imports as always available, because they have no "
+            f"outage data: {quoted(no_rate)}. Enter an outage rate if they "
+            "can fail.",
         ))
 
     # Option (y): extendable capacity behind a grid_import Link. The margin
@@ -2531,15 +2750,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             where = "" if P == "ALL" else f" in period {P}"
             issues.append(_err(
                 "reserve_margin_unreachable", "", "",
-                f"No plan built from your candidate set can reach the "
-                f"{margin:.1%} reserve margin{where}: it requires "
-                f"{required:,.1f} MW of derated firm capacity against a "
-                f"{float(per.get('peak_mw', 0.0)):,.1f} MW peak, and the "
-                f"whole fleet — every extendable at its p_nom_max, derated — "
-                f"tops out at {reachable:,.1f} MW. Raise a p_nom_max, add "
-                "candidate capacity, or lower the margin. (This is a "
-                "preflight error rather than an infeasible LP because every "
-                "term of it is a constant before the solve.)",
+                " ".join(filter(None, (unreachable_text(n, _margin_in(solver_config, P), where, per), not_counted_text(facts["stash"], P, unreached=True)))),
             ))
 
     defaults = list(facts.get("carrier_default") or [])
@@ -2596,7 +2807,7 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
     try:
         from services.adequacy.copt import (
             _membership_walk, occurrence_units, series_is_informative)
-        from services.adequacy.metrics import electrical_columns
+        from services.carrier_kind import electric_buses
         from services.adequacy.occurrence import FLAG_COL, flag_is_set
         rows = occurrence_units(n)
     except Exception:                                         # noqa: BLE001
@@ -2687,8 +2898,7 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
     if flags is not None and any(flag_is_set(v) for v in flags):
         try:
             buses = getattr(n, "buses", None)
-            elec = set(electrical_columns(n, list(buses.index))) \
-                if buses is not None else set()
+            elec = electric_buses(n) if buses is not None else set()
             for g, _cap, _series, mrow in _membership_walk(n, elec):
                 if str(g) in seen or not _flagged(g):
                     continue
@@ -2781,6 +2991,25 @@ def _check_fuel_curves(n) -> list[Issue]:
     return issues
 
 
+def _check_assumed_ranges(df, cls: str) -> list[Issue]:
+    """A range that cannot be read, on a unit without a rate of its own: the reliability studies refuse the unit."""
+    from services.adequacy import assumed_ranges as ranges
+
+    if df is None or df.empty or ranges.CLASS_COL not in df.columns:
+        return []
+    out = []
+    typed = df["outage_rate_value"] if "outage_rate_value" in df.columns else None
+    for name in df.index:
+        if typed is not None and typed.notna()[name]:
+            continue
+        try:
+            ranges.range_of(df.loc[name])
+        except ranges.AssumedRangeError as exc:
+            out.append(_warn("assumed_range_unreadable", cls, str(name),
+                             f"The good and bad case of its failures cannot be used: {exc}"))
+    return out
+
+
 def _check_outage_params(n) -> list[Issue]:
     """
     Adequacy occurrence attributes (design spec §5.4): warn on implausible
@@ -2791,6 +3020,9 @@ def _check_outage_params(n) -> list[Issue]:
     so the UI can group them.
     """
     from services.adequacy.occurrence import (
+        NOT_A_REPAIR_TIME,
+        STORAGES,
+        is_entered,
         resolve_outage_params,
         validate_outage_params,
     )
@@ -2801,19 +3033,58 @@ def _check_outage_params(n) -> list[Issue]:
         ("stores", "Store"), ("links", "Link"), ("lines", "Line"),
     ):
         df = getattr(n, component, None)
-        if df is None or df.empty or "outage_rate_value" not in df.columns:
+        issues += _check_assumed_ranges(df, cls)
+        if df is None or df.empty or not (
+                {"outage_rate_value", "mttr_hours"} & set(df.columns)):
             # Only networks where someone actually entered outage data get
             # validated — carrier defaults alone are library values and
             # already plausible by construction.
             continue
         try:
             all_params = resolve_outage_params(n, component)
-            params = all_params[all_params["source"] == "asset"]
-            for msg in validate_outage_params(params):
+            own_time = component not in STORAGES and "mttr_hours" in df.columns
+            params = all_params[(all_params["source"] == "asset")
+                                | (own_time & (all_params["mttr_source"] == "asset"))]
+            messages = validate_outage_params(params)
+            if own_time:
+                messages += [
+                    f"“{name}”: the repair time is not used, because {NOT_A_REPAIR_TIME}; the library's "
+                    f"{all_params.at[name, 'mttr_hours']:g} h is used instead."
+                    for name in df.index[all_params["mttr_source"] == "carrier_default"]
+                    if is_entered(df.at[name, "mttr_hours"])]
+            for msg in messages:
                 issues.append(_warn("outage_params_implausible", cls, "", msg))
         except Exception:
             continue
     return issues
+
+
+#: Faults that stop the run although the part is switched off: PyPSA checks every part's buses before it builds the
+#: model.
+STOPS_WHEN_OFF = frozenset({"bus_ref_missing", "bus_ref_unknown"})
+#: The same with transmission losses, whose approximation reads the largest size of every branch.
+STOPS_LOSSES_WHEN_OFF = frozenset(
+    {"line_s_nom_invalid", "line_s_nom_bounds", "transformer_s_nom_invalid", "transformer_s_nom_bounds"})
+
+
+def _notes_for_parts_that_are_off(n, issues: list[Issue], losses: bool = False) -> list[Issue]:
+    """A switched-off part takes no part in the run, so its refusals do not stop it and become notes (E1-48)."""
+    stops = STOPS_WHEN_OFF | (STOPS_LOSSES_WHEN_OFF if losses else frozenset())
+    off = {}
+
+    def is_off(cls: str, name: str) -> bool:
+        if cls not in off:
+            c = n.c[cls] if cls in n.all_components else None
+            off[cls] = frozenset() if c is None or "active" not in c.static.columns else frozenset(
+                c.static.index[~c.static["active"].astype(bool)].astype(str))
+        return name in off[cls]
+
+    return [
+        Issue("warning", i.code, i.component_class, i.name,
+              f"It is switched off, so this does not stop the run. Correct it before you switch it on: {i.message}")
+        if i.severity == "error" and i.code not in stops and is_off(i.component_class, i.name) else i
+        for i in issues
+    ]
 
 
 def validate_for_run(n, solver_config) -> list[Issue]:
@@ -2824,11 +3095,13 @@ def validate_for_run(n, solver_config) -> list[Issue]:
     if any(i.code in ("snapshots_empty", "buses_empty") for i in issues):
         return issues
     issues += _check_bus_v_nom(n)
+    issues += _check_bus_carriers(n)
     issues += _check_bus_references(n)
     # Ungated on purpose — see _check_carrier_emissions docstring. Not
     # conditioned on co2_price or a global constraint, unlike the
     # carrier_co2_nan check further down in _check_lopf.
     issues += _check_carrier_emissions(n)
+    issues += _check_fuel_efficiency(n)
     # Adequacy occurrence data — warnings only, any mode.
     issues += _check_outage_params(n)
     issues += _check_fuel_curves(n)
@@ -2874,10 +3147,14 @@ def validate_for_run(n, solver_config) -> list[Issue]:
 
     issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
                for sev, code, name, msg in _scuc.issues(n, solver_config)]
+    from services.solver import operating_reserve as _reserve
+
+    issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
+               for sev, code, name, msg in _reserve.issues(n, solver_config)]
 
     mode = solver_config.mode
     if mode == "pf":
-        issues += _check_pf(n)
+        issues = _notes_for_parts_that_are_off(n, issues + _check_pf(n))
     elif mode == "lopf":
         issues += _check_lopf(n, solver_config)
         # When Stage 2 auto-chains, the AC PF inherits the LP's dispatch and
@@ -2904,6 +3181,11 @@ def validate_for_run(n, solver_config) -> list[Issue]:
         # margin left in the config cannot make an AC power flow wrong, and
         # blocking one on it would be a refusal with no standard behind it.
         issues += _check_reserve_margin(n, solver_config)
+        issues += _check_capex_budget(n, solver_config)
+        issues = _notes_for_parts_that_are_off(n, issues, bool(solver_config.transmission_losses))
+        # The next ones look only at parts in service, or say what is wrong with a setting.
+        issues += _check_sizes_in_rings(n, solver_config)
+        issues += _check_line_losses(n, solver_config)
         # Edge Investment Case commercial layer (P1 WP1.8): the solve's own
         # binding refusals, stated at preflight, plus the warnings that bind
         # but mislead (arbitrage loop, demand resolution / partial months,

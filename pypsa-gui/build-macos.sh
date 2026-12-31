@@ -21,7 +21,7 @@ REPO="$(cd "$HERE/.." && pwd)"
 VENV="${BUILD_VENV:-$HERE/.build-venv}"
 DIST="${DIST_DIR:-$HERE/dist-app}"
 WORK="${WORK_DIR:-$HERE/.build-work}"
-APP="$DIST/PyPSA Studio.app"
+APP="$DIST/GridSpine.app"
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
 
@@ -212,7 +212,7 @@ if [ -z "${SKIP_DMG:-}" ]; then
   STAGE="$WORK/dmg-stage"
   rm -rf "$STAGE" && mkdir -p "$STAGE"
   # ditto, not cp: preserves symlinks, resource forks and the signature.
-  /usr/bin/ditto "$APP" "$STAGE/PyPSA Studio.app"
+  /usr/bin/ditto "$APP" "$STAGE/GridSpine.app"
   ln -s /Applications "$STAGE/Applications"
 
   # MEASURED instructions, not the usual folklore. On macOS 15.0.1 with this
@@ -222,12 +222,12 @@ if [ -z "${SKIP_DMG:-}" ]; then
   # Control-click -> Open override that spec J.3 tells us to document, so that
   # instruction would have shipped broken.
   cat > "$STAGE/README.txt" <<'READ'
-PyPSA Studio — installation
-===========================
+GridSpine — installation
+========================
 
 Requires macOS 14 (Sonoma) or later, on Apple Silicon.
 
-1. Drag "PyPSA Studio" onto the Applications folder in this window.
+1. Drag "GridSpine" onto the Applications folder in this window.
 2. Open it from Applications (Spotlight, Launchpad, or double-click).
 
 On macOS 12 or 13 the app will not start and Finder says "requires a newer
@@ -250,7 +250,7 @@ Two ways past it, either is fine:
 
   * Or, in Terminal, one line:
 
-        xattr -d com.apple.quarantine "/Applications/PyPSA Studio.app"
+        xattr -d com.apple.quarantine "/Applications/GridSpine.app"
 
     Note: NOT `xattr -dr`. The recursive form fails on this app with
     "Operation not permitted" and leaves it blocked.
@@ -266,7 +266,8 @@ Where your data lives
   App data:  ~/Library/Application Support/PyPSA Studio/
   Log:       ~/Library/Application Support/PyPSA Studio/pypsa-gui.log
 
-Upgrading from a build called "PyPSA GUI"? Your existing folders keep
+Upgrading from "PyPSA Studio" or "PyPSA GUI"? Delete the old app from
+Applications. The data folders keep their old names and keep
 working — the app uses them when they are there, so nothing moves and
 nothing is lost.
 
@@ -275,9 +276,9 @@ New project -> From folder, and point it at your old projects directory.
 It copies; your originals are left untouched.
 READ
 
-  DMG="$DIST/PyPSA-Studio.dmg"
+  DMG="$DIST/GridSpine.dmg"
   rm -f "$DMG"
-  hdiutil create -volname "PyPSA Studio" -srcfolder "$STAGE" -ov -format UDZO -quiet "$DMG"
+  hdiutil create -volname "GridSpine" -srcfolder "$STAGE" -ov -format UDZO -quiet "$DMG"
   rm -rf "$STAGE"
 
   if [ -n "${CODESIGN_IDENTITY:-}" ]; then
@@ -297,15 +298,15 @@ echo "  $APP"
 echo
 echo "Quit any running copy FIRST — replacing the bundle under a live process"
 echo "breaks it minutes later, in ways that read as product bugs:"
-echo "  osascript -e 'tell application \"PyPSA Studio\" to quit'"
+echo "  osascript -e 'tell application \"GridSpine\" to quit'"
 echo
-echo "Install:  rm -rf '/Applications/PyPSA Studio.app' && cp -R '$APP' /Applications/"
-# NOT `open -a 'PyPSA Studio'`. `-a` asks LaunchServices to resolve the NAME,
+echo "Install:  rm -rf '/Applications/GridSpine.app' && cp -R '$APP' /Applications/"
+# NOT `open -a 'GridSpine'`. `-a` asks LaunchServices to resolve the NAME,
 # and this build just registered the copy in dist-app/; the most recently
 # registered bundle tends to win. Measured: immediately after a verified
 # install, `open -a` started the dist-app copy, so the "installed" app under
 # test was running out of the build directory with nothing looking wrong.
-echo 'Run:      open "/Applications/PyPSA Studio.app"'
+echo 'Run:      open "/Applications/GridSpine.app"'
 
 if [ -z "${CODESIGN_IDENTITY:-}" ]; then
   cat <<'MSG'

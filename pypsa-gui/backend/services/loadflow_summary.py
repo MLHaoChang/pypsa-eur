@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 from fastapi import HTTPException
 
-from services import assumed_rating, retained_results, run_evidence
+from services import assumed_rating, load_reactive, retained_results, run_evidence
 from services.pypsa_service import PyPSAService
 
 SOURCES = ("lopf", "ac_pf")
@@ -182,8 +182,12 @@ def _gate(n: Any, solve: dict, source: str, state: dict | None = None) -> dict |
     if source == "ac_pf":
         st = solver_state()
         if st.get("ac_pf_results") is None or st.get("ac_pf_convergence") is None:
+            from services.run_grid_pf import failure_reason
+
+            why = failure_reason(st)
             return _unavailable("ac_pf_not_available",
-                                "No AC power-flow result exists; run the AC PF stage or use source='lopf'.",
+                                "No AC power flow has run yet. Switch it on in the solver settings and run again."
+                                if why is None else f"The AC power flow failed: {why}. There are no AC results.",
                                 solve=solve)
     elif solver_state().get("ac_pf_results") is not None:
         if not isinstance(solver_state().get("lopf_results"), dict):
@@ -210,6 +214,8 @@ def _ac_convergence(n: Any, win_index: pd.Index, start: int, end: int,
     entries = state.get("ac_pf_convergence_list") or []
     info = {"converged_count": state.get("ac_pf_converged_count"),
             "total_snapshots": state.get("ac_pf_total_snapshots")}
+    if assumed := load_reactive.assumed_line(state):
+        info["load_power_factor"] = assumed
     if (not isinstance(entries, list) or len(entries) != len(n.snapshots)
             or any(not isinstance(e, dict) for e in entries)):
         info["per_snapshot"] = "unaligned"
@@ -495,6 +501,9 @@ def _loadflow(source: str, limit: int, window_from: int | None,
     if recorded != input_sha256:
         return _unavailable("solve_inputs_changed",
                             "Inputs changed after the recorded solve. Re-solve before reading load flow.")
+    if not workflow_tools.solve_is_current(active, exact=True):
+        return _unavailable("solve_inputs_changed",
+                            "The app now solves this project more accurately. Re-solve before reading load flow.")
     missing: list[str] = []
     valid_mask = None
     ac_info = None
@@ -573,6 +582,10 @@ def _loadflow(source: str, limit: int, window_from: int | None,
     if skipped:
         missing.append(f"{len(skipped)} branch(es) not ranked; see skipped.")
 
+    # LOAD-PF-2: the solve is current here, but the AC flow may have taken power factors that no longer hold. The
+    # figures stay readable (the Load Flow page shows them with the reason); they are never called fresh.
+    outdated = (load_reactive.outdated(active, PyPSAService.get_solver_state() if state is None else state)
+                if source == "ac_pf" else None)
     out = {
         "status": "ok",
         "scope": "current",
@@ -581,7 +594,8 @@ def _loadflow(source: str, limit: int, window_from: int | None,
         "window": {"from": start, "to": end, "snapshots": len(win_index),
                    "of": len(n.snapshots), "start": str(win_index[0]), "end": str(win_index[-1]),
                    "weighted_hours": _r(window_weights.sum(), 2)},
-        "freshness": "fresh",
+        "freshness": "stale" if outdated else "fresh",
+        **({"out_of_date": outdated} if outdated else {}),
         "source_provenance": "recorded_exact_inputs",
         "solve": solve,
         "claims": {"full_ac_thermal_compliance": False, "reason": LIMITS_CLAIM},

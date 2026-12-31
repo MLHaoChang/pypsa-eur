@@ -10,7 +10,7 @@ import { useId, type ReactNode } from 'react'
 import type { ReliabilityGoal } from '../../api/flow'
 import {
   assumedLole, CFE_TARGET, CO2_LIMIT, CO2_LIMIT_UNIT, GOAL_DEFAULT_KEY, goalIsDefault, goalPatchFromEdits, goalText, goalWords,
-  GOAL_UNSET, MAX_GOAL_DRAWS,
+  GOAL_UNSET, MAX_GOAL_DRAWS, MAX_STUDY_DRAWS, MIN_FIRST_LOOK,
   type GoalEdits, type GoalNumberField,
 } from '../../hooks/useReliabilityGoal'
 import { useProjectFlow } from '../../hooks/useProjectFlow'
@@ -24,6 +24,9 @@ import { Term } from '../../pages/hubDesign/shared/Term'
 import { useGuide } from '../GuidedTour'
 import { InfoTip } from '../../layout/properties/cardKit'
 import { fmtCo2Tonnes } from '../../utils/format'
+import { useSharedGoal } from '../../hooks/useSharedGoal'
+import { openDesignGoal } from '../../layout/flowNavigation'
+import { DESIGN_GOAL_TITLE, SHARED_CO2, SHARED_SHORTFALL } from '../../pages/hubDesign/designGoalWords'
 
 /** The ENS target's hint, as Solver settings has always worded it. */
 export const ENS_HINT = "Caps unserved ELECTRICAL energy per investment period at this share (parts per ten thousand) of the period's demand. 0 = off. Adequate systems run ~0.1–1‱; GB's standard is 3 loss-of-load hours/yr. Requires a VOLL > 0."
@@ -39,6 +42,23 @@ const ALL_FIELDS: GoalNumberField[] = ['target_lole_h', 'ens_cap_permyriad', 'mc
 export const CO2_LIMIT_LABEL = 'CO₂ limit'
 export const CO2_LIMIT_HINT = `No CO₂ limit. Type the most CO₂ per year the site may emit, for example ${fmtCo2Tonnes(50_000)}.`
 export const CO2_LIMIT_ZERO = '0: the site may emit no CO₂ at all.'
+
+/** A value that the goal of the integrated design holds too: the figure, and the way to the one place that changes it. */
+function SharedValue({ mode, label, value, row, testId, children }: {
+  mode: 'guided' | 'expert'; label: ReactNode; value: string; row: string; testId: string; children?: ReactNode
+}) {
+  const guided = mode === 'guided'
+  return (
+    <div data-testid={testId} className="flex flex-col gap-1">
+      <span className={guided ? 'text-[12px] font-semibold text-text' : 'text-[10px] text-muted'}>{label}</span>
+      <p className={guided ? 'text-[12px] text-text' : 'text-xs text-text'}>
+        {value} · <button type="button" onClick={() => openDesignGoal(row)}
+          className="text-link underline underline-offset-2">Change it in “{DESIGN_GOAL_TITLE}” ›</button>
+      </p>
+      {children}
+    </div>
+  )
+}
 
 export function ReliabilityGoalEditor({
   mode, goal, edits, onChange, fields = ALL_FIELDS, disabled = false, co2Limit, cfeShare,
@@ -72,11 +92,11 @@ export function ReliabilityGoalEditor({
   const label: Record<GoalNumberField, ReactNode> = guided ? {
     target_lole_h: <Term k="shortfall_hours">{SHORTFALL_LABEL}</Term>,
     ens_cap_permyriad: <><Term k="energy_strictness">Energy strictness</Term> ({ENS_UNIT})</>,
-    mc_draws: <InfoTip text={fieldTip('mc_draws')}>Simulation runs per check</InfoTip>,
+    mc_draws: <InfoTip text={fieldTip('mc_draws')}>Draws at the first look</InfoTip>,
   } : {
     target_lole_h: <InfoTip text={fieldTip('target_lole_h')}>{SHORTFALL_LABEL}</InfoTip>,
     ens_cap_permyriad: <InfoTip text={fieldTip('ens_cap_permyriad')}>{`ENS target (${ENS_UNIT})`}</InfoTip>,
-    mc_draws: <InfoTip text={fieldTip('mc_draws')}>MC draws</InfoTip>,
+    mc_draws: <InfoTip text={fieldTip('mc_draws')}>Draws at the first look</InfoTip>,
   }
   // An empty field reads what the goal says, the same in both modes and in
   // the Results summary: `not set`, `off`, or the default draws.
@@ -98,10 +118,18 @@ export function ReliabilityGoalEditor({
     onChange: (v: string) => onChange({ ...edits, [k]: v }),
   })
   const show = (k: GoalNumberField) => fields.includes(k)
+  // A value handed over by an Improve card is still typed here, so its field stays until it is saved.
+  const shared = useSharedGoal().shortfall && !('target_lole_h' in edits)
 
   return (
     <div className="flex flex-col gap-2">
-      {show('target_lole_h') && (guided
+      {show('target_lole_h') && (shared
+        ? <SharedValue mode={mode} label={label.target_lole_h} row={SHARED_SHORTFALL}
+            value={shown('target_lole_h') ? `${shown('target_lole_h')} h a year` : 'No limit set'}
+            testId={guided ? 'hub-goal-lole-shared' : 'solver-goal-lole-shared'}>
+            {lole && <LoleChip testId={guided ? 'hub-goal-lole' : 'solver-goal-lole'} standing={lole} field={false} />}
+          </SharedValue>
+        : guided
         ? <GoalInput testId="hub-goal-lole" {...common('target_lole_h')} />
         : <GoalInput testId="solver-goal-lole" {...common('target_lole_h')} />)}
       {show('ens_cap_permyriad') && (guided
@@ -125,7 +153,8 @@ export function ReliabilityGoalEditor({
 
 const HINT: Partial<Record<GoalNumberField, string>> = {
   ens_cap_permyriad: ENS_HINT,
-  mc_draws: `Samples of the sequential Monte Carlo every reliability study runs (1–${MAX_GOAL_DRAWS}).`,
+  mc_draws: `Simulated years before a study first checks the goal (1–${MAX_GOAL_DRAWS}; fewer than ${MIN_FIRST_LOOK} count as ${MIN_FIRST_LOOK}). `
+    + `It then goes on, up to ${MAX_STUDY_DRAWS.toLocaleString('en-GB')}, until it is clear whether the goal is met. The trade-off curve uses this number as it is.`,
 }
 
 /** Where the allowed shortfall's value comes from, for its chip: typed (or
@@ -148,7 +177,8 @@ function useLoleStanding(goal: ReliabilityGoal | null, edits: GoalEdits): LoleSt
   return assumed === null ? null : { typed: false, from: 'site_type', value: assumed, kept }
 }
 
-function LoleChip({ testId, standing }: { testId: string; standing: LoleStanding }) {
+/** `field`: the value is typed right above, so the chip says how. */
+function LoleChip({ testId, standing, field = true }: { testId: string; standing: LoleStanding; field?: boolean }) {
   const typed = standing.typed
   return (
     <span className="flex flex-col gap-0.5 text-[10px]">
@@ -156,10 +186,10 @@ function LoleChip({ testId, standing }: { testId: string; standing: LoleStanding
         confirmed={!standing.typed && standing.kept}
         source={standing.typed ? null : standing.from === 'template' ? 'Project template' : 'Site type'}
         note={standing.typed ? null : `${standing.value} h/yr`} />
-      <span data-testid={`${testId}-key`} className="text-muted">
+      {field && <span data-testid={`${testId}-key`} className="text-muted">
         {standing.typed ? GOAL_KEY_TYPED : standing.kept ? GOAL_KEY_KEPT
           : standing.from === 'template' ? GOAL_KEY_TEMPLATE : GOAL_KEY_SITE_TYPE}
-      </span>
+      </span>}
     </span>
   )
 }
@@ -222,6 +252,11 @@ export function Co2LimitField({ mode, co2Limit, edits, onChange, disabled = fals
   const guided = mode === 'guided'
   const testId = guided ? 'hub-goal-co2' : 'solver-goal-co2'
   const errorId = useId()
+  const shared = useSharedGoal().co2 && !(CO2_LIMIT in edits)
+  if (shared) {
+    return <SharedValue mode={mode} label={CO2_LIMIT_LABEL} row={SHARED_CO2} testId={`${testId}-shared`}
+      value={co2Limit == null ? 'No limit' : `${fmtCo2Tonnes(co2Limit)} t CO₂ a year`} />
+  }
   const value = edits[CO2_LIMIT] ?? (co2Limit == null ? '' : String(co2Limit))
   const v = value.trim()
   const error = goalPatchFromEdits({ [CO2_LIMIT]: value }).error

@@ -683,7 +683,7 @@ describe('P26 gate B2: Guided cards name what they touch', () => {
       'Replace the demand of it_load with values from the uploaded file f1'],
     ['delete_upload', { file_id: 'f9' }, 'Delete the uploaded file f9'],
     ['abort_adequacy_study', { study: 'eh_study' }, 'Stop the running eh_study study'],
-    ['run_mc_study', { draws: 1000 }, 'Run the reliability simulation (1000 runs)'],
+    ['run_mc_study', { draws: 1000 }, 'Run the reliability simulation (1000 draws)'],
     ['run_coupling_loop', { target_lole_h: 3 }, 'Size the design to meet 3 h/yr of shortfall (repeated calculations)'],
     ['solve_queue_enqueue', { project_id: 'Demo' }, 'Queue a calculation of the project Demo'],
     // LC-19: the re-run card says the results already match; retry and cancel name what they touch.

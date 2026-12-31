@@ -3,7 +3,7 @@
 
 # LG-15: Map mining, ammonia, hydrogen and DC process data to existing example consumers
 
-Status: needs-info
+Status: needs-info; partly done (#2934), checked 2026-12-30; left: The field gap map and ammonia check landed, but the hydrogen/ammonia reference pilot still lacks a cleared data source and the mining and data-centre research is not done.
 Type: research-and-implementation
 Priority: P2
 Group: R5
