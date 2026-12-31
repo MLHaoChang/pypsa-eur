@@ -42,6 +42,7 @@ from dataclasses import dataclass, field, replace
 
 from services.finance.baseline_text import flag_text  # noqa: F401  (the flags' wording)
 from services.reliability_goal import goal_free_config
+from services.results import solved_networks
 
 _EPS_MW = 1e-6
 #: A removed row's upper bound in the baseline (MW): see `baseline_network`.
@@ -281,12 +282,12 @@ class Baseline:
     solves: int = 0
 
 
-_CACHE: dict[str, Baseline] = {}
-_CACHE_LOCK = threading.Lock()
-_CACHE_MAX = 4
+_STORE = solved_networks.Store(most=4)
 
 
 def _key(n, cfg, plan: BaselinePlan, island=None, supplies=()) -> str:
+    """The case's mark of its comparison site (`finance_case`): saved cases hold it, so it stays as it is. What may be
+    used again is another question (`solved_networks.key`)."""
     from dataclasses import asdict
 
     from services.dispatch_status import dispatch_digest
@@ -343,8 +344,8 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     connection agreement, the island rows and the modelling assumptions apply
     as in the actual solve. Isolated: a private lock, stop event, log queue and
     state sink, inside a private solving context that shares only the project's
-    storage folder (its island sidecar). Cached by its inputs: reading a case
-    again does not re-solve. Refused `baseline_not_established:<condition>`
+    storage folder (its island sidecar). Kept by its project and inputs
+    (`solved_networks`): reading a case again does not re-solve. Refused `baseline_not_established:<condition>`
     when the baseline does not solve, or stops at a limit without a plan. The result's `solves` (and a refusal's)
     is the LPs this call ran: 0 on a cache hit. `solve` replaces
     `run_simulation` in tests."""
@@ -354,16 +355,20 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     storage = getattr(live, "storage_dir", None) if live is not None else None
     cfg = without_contracts(cfg, plan)
     supplies = reference_supplies(n, cfg)
-    key = _key(n, cfg, plan, _island_sidecar(storage), supplies)
-    with _CACHE_LOCK:
-        hit = _CACHE.get(key)
+    today = baseline_network(n, plan, supplies)
+    digest = _key(n, cfg, plan, _island_sidecar(storage), supplies)
+    key = solved_networks.key(today, cfg, storage, site=digest)
+    hit = _STORE.get(key, today)
     if hit is not None:
-        return hit
+        network, (lost_load, relaxed) = hit
+        return Baseline(network=network, lost_load=lost_load, plan=_told(n, plan, relaxed, storage),
+                        digest=digest)
     if solve is None:
         from services.solver_service import run_simulation as solve
 
     def attempt(conf):
         base = baseline_network(n, plan, supplies)
+        before = _STORE.before(base)
         ctx = PyPSAService.build_context()
         ctx.network = base
         ctx.storage_dir = storage
@@ -373,11 +378,11 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
                                       queue.SimpleQueue(),
                                       state_update=lambda **kw: sink.update(kw),
                                       uc_check=False)
-        return base, sink, status, condition
+        return base, sink, status, condition, before
 
-    base, sink, status, condition = attempt(copy.copy(cfg))
+    base, sink, status, condition, before = attempt(copy.copy(cfg))
     solves = 1
-    relaxed: tuple[str, ...] = ()
+    relaxed = False
     # A stop at a limit says nothing about whether the site can meet the island rows. An error may name one too.
     limited = status == "warning" and "limit" in str(condition)
     if status not in ("ok", "optimal") and not limited and getattr(cfg, "island_constraints", False):
@@ -386,26 +391,27 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
         # them. Its comparison is then solved without them, disclosed.
         conf = copy.copy(cfg)
         conf.island_constraints = False
-        base, sink, status, condition = attempt(conf)
+        base, sink, status, condition, before = attempt(conf)
         solves = 2
-        relaxed = ("baseline_island_rows_relaxed", *_other_critical_loads(n, storage))
+        relaxed = True
     if status not in ("ok", "optimal"):
         detail = "the site without the plan's new builds does not solve"
         if status == "warning" and "limit" in str(condition):
             detail = (f"the solve of the site without the plan's new builds stopped at a limit ({condition}) before "
                       "it had a valid plan; raise or remove that limit in the solver settings")
         raise BaselineRefused(f"baseline_not_established:{condition or status}", detail, solves=solves)
-    if relaxed:
-        plan = BaselinePlan(removed=plan.removed, kept=plan.kept,
-                            flags=plan.flags + relaxed, fixed=plan.fixed)
-    got = Baseline(network=base, lost_load=sink.get("last_lost_load"), plan=plan, digest=key)
-    with _CACHE_LOCK:
-        if len(_CACHE) >= _CACHE_MAX:
-            _CACHE.pop(next(iter(_CACHE)))
-        _CACHE[key] = got  # a later hit reads it with solves 0
-    return replace(got, solves=solves)
+    lost_load = sink.get("last_lost_load")
+    _STORE.put(key, base, before, (lost_load, relaxed))
+    return Baseline(network=base, lost_load=lost_load, plan=_told(n, plan, relaxed, storage), digest=digest,
+                    solves=solves)
+
+
+def _told(n, plan: BaselinePlan, relaxed: bool, storage) -> BaselinePlan:
+    """``plan`` with what a solve without the island rows has to say."""
+    if not relaxed:
+        return plan
+    return replace(plan, flags=(*plan.flags, "baseline_island_rows_relaxed", *_other_critical_loads(n, storage)))
 
 
 def clear_cache() -> None:
-    with _CACHE_LOCK:
-        _CACHE.clear()
+    _STORE.clear()
