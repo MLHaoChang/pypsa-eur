@@ -2,7 +2,7 @@ Closes # (if applicable).
 
 ## Changes proposed in this Pull Request
 
-> **Not ready for review.** The head shown here (b7ff320f) holds an older way of counting that must not land. The current work is `claude/gensets-fail-to-start-wip2`, which this branch can be moved to without a force push. No verdict given on an older head stands for it. Missing: the full test run, the engine revision number, `prepush.sh`, and a fresh OK of all four reviewers. State: `.scratch/handover/work/Kis2Nu95.md` on `claude/merge-batches-list`.
+> **Not ready for review.** The head shown here (b7ff320f) holds an older way of counting that must not land. The current work is `claude/gensets-fail-to-start-wip2`, which this branch can be moved to without a force push. It holds master 68114034, #3331 @d4ade06c, #3301 @eea40d94 and #3677 @1f63443c, which gets one more head first. No verdict given on an older head stands for it. Missing: that head, the rest of the tests, `prepush.sh`, and a fresh OK of all four reviewers. State: `.scratch/handover/work/hvoffYqe.md` on `claude/merge-batches-list`.
 
 The outage simulation knows that a generator set has to start before it can help (finding E4-40, a false pass). It builds on #3656 (assumed failure ranges) and #3331 (count of interruptions).
 
@@ -22,27 +22,30 @@ The outage simulation knows that a generator set has to start before it can help
 - **How a study judges both chances.** It runs the plan at the assumed chance, which gives the hours, and again at the worst one. More failed starts never help, so the second run sets the upper end and decides whether the goal is met. The guided loops judge by the worst chance alone, so they don't stop at a plan that the study can't pass.
 - **"Not decided" says why and what helps.** When only the worst chance keeps the goal from being met, the certification, its headline and the design review say so and name the two ways on: the chance your own sets have, or more supply. Where the worst chance clearly misses the goal, it says so even if the usual result is still open, since nothing else could turn it into a pass. Where both results are open, it says that the upper end comes from the worst chance.
 - "Edit in Expert" on the rows about shared failures opens the common-cause groups.
-- Older studies with such sets read out of date (engine revision: the number is still to be given by the merge lead).
+- Older studies with such sets read out of date (engine revision 19).
 
-**The templates that have generators to start**, hours short per year at the good and at the bad end of the assumed failure data, goal 3 h/yr. Measured over the app's own path (project from the template, its solve, its study), seed 0. "Before" is #3295 alone, on which the engine code is the same as on #3656.
+**The templates that have generators to start**, hours short per year at the good and at the bad end of the assumed failure data, goal 3 h/yr. Measured over the app's own path (project from the template, its solve, its study), seed 0, on 31 December. "Before" is #3677 @1f63443c, which this branch holds; "after" adds the failed starts.
 
-| Template | Before: good / bad end | 0.13 % on top | 0.94 % on top | Bad end at 1.88 % | Verdict, before and after |
-|---|---|---|---|---|---|
-| Microgrid | 1.95 (to 2.06) / 14.9 | 1.95 (to 3.62) / 15.0 | 1.97 (to 3.62) / 17.9 | 23.0 | not decided, both |
-| Microgrid, staged | 1.95 (to 2.21) / 9.1 | 1.95 (to 5.11) / 5.8 | 1.96 (to 5.11) / 5.8 | 9.3 | not decided, both |
-| Data centre | 18.1 / 107 | 18.1 / 101 | 18.1 / 101 | 103 | not met, both |
-| Data centre, staged | 18.1 / 111 | 18.1 / 111 | 18.1 / 111 | 106 | not met, both |
-| Generic site | 5.03 / 36.2 | 5.03 / 38.8 | 5.08 / 38.8 | 31.6 | not met, both |
+| Template | Before: good / bad end | After, 0.94 % on top | Bad end at 1.88 % | Verdict, before and after |
+|---|---|---|---|---|
+| Microgrid | 1.95 (to 2.06) / 14.9 | 1.97 (to 3.65) / 17.9 | 23.0 | not decided, both |
+| Microgrid, staged | 1.95 (to 2.21) / 9.1 | 1.96 (to 5.21) / 5.8 | 9.3 | not decided, both |
+| Data centre | 18.1 / 107 | 18.1 / 101 | 103 | not met, both |
+| Data centre, staged | 18.1 / 111 | 18.1 / 111 | 106 | not met, both |
+| Generic site | 5.03 / 36.2 | 5.08 / 38.8 | 31.6 | not met, both |
 
-- For the staged templates a bad end is that of the period the verdict is about. "To" is the upper end of the good end's range, which decides whether that end reaches the goal. The lower end is 1.95 in both microgrids.
+- **For the owner, a moved figure:** in both microgrids the good end was "reached" and is now "open". Its hours hardly move (1.95 to 1.97), but its range now reaches past 3 h a year, because failed starts of several sets together are too rare to rule out with these draws. The verdict stays "not decided". The study no longer says that the hospital feeder's failure data alone decide.
+- "To" is the upper end of the good end's range, which decides whether that end reaches the goal. The lower end is 1.95 in both microgrids.
 - A bad end stops after 500 draws (generic site 2,000), as soon as the miss is certain. So its hours are rough, and small differences there are chance: more failed starts never give fewer hours.
-- **No template is missed at 0.94 % that isn't at 0.13 %.** The verdict of none changes.
-- **Changed for both microgrids:** the good end reached the goal before; now it is open, because the allowance for rare failures that come together reaches past 3 h/yr (at 0.13 % too). The result therefore no longer says that the hospital feeder's failure data decide.
+- For the staged templates a bad end is that of the period the verdict is about.
 - Starts a year: microgrid 261 to 366 per set, staged microgrid 289 to 395, data centre 0 to 38, staged data centre 0 to 111, generic site 1 to 4.
 
-**A study takes longer**, since every case is simulated again at 1.88 %. Whole study, up to three side by side: microgrid 50 s (before 47), staged microgrid 1,510 s (253), data centre 60 s (41), staged data centre 153 s (90), generic site 678 s (241).
+**How long a study takes**, before and after, with other work on the machine: microgrid 34 and 38 s, staged microgrid 220 and 146 s, data centre 30 and 47 s, staged data centre 74 and 119 s, generic site 212 and 541 s. Every case is simulated again at 1.88 %.
+
+**What the draws can't show** has a fixed share of the error, set before the run: 2.5 % for the average, 2.5 % for everything the draws don't show, half of that for outages of several units and half for rare failed starts. Each run uses its own random numbers.
 
 **Limits**
+- Where a feeder's outages make up most of the good case, the result names it and says how many hours come from it ("Of the 1.97 h a year in the good case, 1.95 h come from outages of “hospital_feeder” alone"). A staged plan doesn't have this sentence: those hours are only worked out over all periods together, and the figure beside them is one period's.
 - The outage rate counts while a set stands still too. That is on the safe side for a pass, but can make the hours too high. Failures per running hour (1,100 h between failures) and a choice "poorly maintained" (1.65 %) follow in a second, small PR.
 - The bad end of the assumed range for diesels (NERC, 12.3 % out when needed) partly holds hours after failed starts, so these count partly twice there. Only the bad end is affected, so it can't cause a false "missed"; a sentence beside the range says so.
 - Open until #3404, which lands after this: what a cut-off section has left counts against the site's need, so too few sets may be asked to start in those hours. That errs towards too few hours. #3404 corrects it.
@@ -57,7 +60,7 @@ The standing note under every simulation no longer says that all outages are ind
 
 **Found while joining, and fixed:** where a study runs the good and the bad case of assumed failure data, the good case took over the outage rate measured for the bad one (1,146 h/yr instead of fewer than 100 in the test). Each case is measured on its own now. And the study of the microgrid broke off where the usual result was still open for rare failures and the worst chance missed the goal: the reason came from one result and the list of outages from the other. Both come from the same result now, also where batteries are counted either way. The range of the energy not served could end below its start, where chance gave the second run more hours but less energy; each figure is compared by itself now. Hours, verdicts and the template figures were not affected.
 
-**Tests.** So far 85 of the 387 test files over the reliability code ran on this state, 0 with a failure; which ones: `.scratch/gensets-fail-to-start/test-files-run.txt` and `test-files-to-run.txt`. One more file ran on the same engine code before the move to #3656 and has **one failing test, left red on purpose:** `test_energy_hub_critical_feeder.py::test_island_microgrid_is_not_decided_where_its_generators_may_not_start` expects the microgrid's result to name the hospital feeder, which it no longer does (see the templates above). Of the frontend only the two result panels ran (117 tests), and `tsc`. **Not run on this state:** the full backend and frontend suites and `prepush.sh`. `test_adequacy_maintenance_share` asks for fewer draws than before (`cov_target` 1.0, as its sister test); it checks notes and the number of runs, not figures.
+**Tests.** The 37 backend test files this branch changes pass (on 6c11d1f8, before #3677 was joined), and after that join the three files about the engine revision, the electric buses and the failed starts. `test_energy_hub_critical_feeder.py`, once left red on purpose, follows the new wording. **Not run on this state:** the full backend and frontend suites and `prepush.sh`. `test_adequacy_maintenance_share` asks for fewer draws than before (`cov_target` 1.0, as its sister test); it checks notes and the number of runs, not figures.
 
 **For a reviewer: three changes to the calculation that keep a study short.**
 1. `range_certificate.case_limits`: cases that can't change the verdict get 4,000 draws also where one end is "not decided", not only where one passes and the other misses.
@@ -85,8 +88,8 @@ The standing note under every simulation no longer says that all outages are ind
 - [x] A release note is added as a new file under `doc/release-notes.d/` (see its `README.md`); `doc/release_notes.md` is not edited directly.
 - [x] The description is human-written and any AI-generated content is marked: this description is AI-generated.
 
-Session: session_01G7qCumALoLRn49Kis2Nu95
+Session: session_01G7qCuivkC63sLKhvoffYqe (took the PR over from session_01G7qCumALoLRn49Kis2Nu95)
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
-https://claude.ai/code/session_01G7qCumALoLRn49Kis2Nu95
+https://claude.ai/code/session_01G7qCuivkC63sLKhvoffYqe

@@ -11,17 +11,24 @@
   "deciding": [],
   "deciding_plants": [],
   "every_mix": true,
+  "feeders": {
+   "h_per_year": 1.9483499344243689,
+   "names": [
+    "hospital_feeder"
+   ]
+  },
   "figure": "2 h a year in the good case, 17.9 in the bad case",
   "good_case": {
    "lole_ci_h_per_year": [
     1.9483499344243689,
-    3.6174508413319413
+    3.6506078854306074
    ],
    "lole_h_per_year": 1.9703428096616986
   },
   "matter_too": [],
   "matter_too_plants": [],
   "notes": [
+   "Of the 1.97 h a year in the good case, 1.95 h come from outages of \u201chospital_feeder\u201d alone. Its failure data counts too, beside what the study can't show for certain.",
    "Other figures of this study, such as the unserved energy, are those of the bad case.",
    "This rests on assumed failure data for \u201cpv_plant\u201d, \u201cwind_turbines\u201d, \u201cdiesel_1\u201d, \u201cdiesel_2\u201d, \u201cdiesel_3\u201d and 3 more.",
    "Failures that hit several of the machines with assumed failure data at once are not counted, so the real shortfall can be higher.",
@@ -209,13 +216,13 @@
    ],
    "eue_ci": [
     8.742255239349229,
-    1389.286694319851
+    1414.2377140683568
    ],
    "eue_mwh": 23.21433375971842,
    "event_h": 2.1899999999999995,
    "lole_ci": [
     11.973281724262987,
-    237.3364143026023
+    241.28550706817873
    ],
    "lole_hours": 17.91726459125022,
    "rare_outages": [
@@ -228,7 +235,7 @@
      "upper_h_per_year": 112.50152290330028
     },
     {
-     "at_least_h": 115.20846333071177,
+     "at_least_h": 119.15755609628823,
      "draws_needed": 556,
      "expected_draws": 27.0,
      "kind": "joint outages",
@@ -236,8 +243,8 @@
      "roughly": [
       "failed starts"
      ],
-     "upper_h": 93.65647198273108,
-     "upper_h_per_year": 93.65647198273106
+     "upper_h": 97.60556474830754,
+     "upper_h_per_year": 97.60556474830751
     }
    ],
    "resolution_floor_h": 0.10428571428571429,
@@ -284,7 +291,7 @@
  "ens_met": true,
  "eue_ci": [
   2.9225249016362325,
-  1389.286694319851
+  1414.2377140683568
  ],
  "eue_mwh": 23.21433375971842,
  "feeder_bound": null,
@@ -383,7 +390,7 @@
   "limit_draws": 64000,
   "range_h": [
    1.9483499344243693,
-   3.617450841331942
+   3.6506078854306083
   ],
   "settle_draws": null,
   "settle_reason": "what the draws hardly show decides",
@@ -438,11 +445,11 @@
    "expected_draws": 23.306909330647805,
    "kind": "failed starts",
    "name": "failed starts and shared failures",
-   "upper_h": 0.6262626591825373,
-   "upper_h_per_year": 0.6262626591825372
+   "upper_h": 0.6265375968903757,
+   "upper_h_per_year": 0.6265375968903756
   },
   {
-   "at_least_h": 0.9161126602040722,
+   "at_least_h": 0.9490360072510756,
    "draws_needed": 71112,
    "expected_draws": 27.0,
    "kind": "joint outages",
@@ -450,16 +457,17 @@
    "roughly": [
     "failed starts"
    ],
-   "upper_h": 0.49512831019841075,
-   "upper_h_per_year": 0.49512831019841064
+   "upper_h": 0.5280104165892383,
+   "upper_h_per_year": 0.5280104165892382
   }
  ],
  "rare_outages_held": {
   "draws_needed": 82380,
   "names": [
-   "failed starts and shared failures"
+   "failed starts and shared failures",
+   "several units at once"
   ],
-  "text": "Failed starts and failures that hit several generators at once are so rare that the 64,000 draws hold too few of them. A simulation with more of them shows that they may add up to 0.626 h/yr, and the upper end of the range counts that. More draws can't settle it: it would take 82,380, and the limit is 64,000. Plan supply for several generators out at once."
+  "text": "Failed starts and failures that hit several generators at once are so rare that the 64,000 draws hold too few of them. A simulation with more of them shows that they may add up to 0.627 h/yr, and the upper end of the range counts that. More draws can't settle it: it would take 82,380, and the limit is 64,000. Plan supply for several generators out at once. Several units rarely fail together: only 27 of the 64,000 draws have a shortfall. Your generators can also fail to start. Together with other outages that can't be worked out exactly, so every hour counts at its worst, which can be too much. The upper end of the range therefore counts what it may add: up to 0.528 h/yr, or more if the fuel runs out during an outage. More draws than the app can make would be needed. Check the outage data of the units and how often your generators fail to start, or plan enough supply on the site for such an outage."
  },
  "repair_note": "The longest repair (776 h) is longer than the 168 h modelled at a time. It is cut off at the end. The yearly hours stay right on average.",
  "resolution_floor_h": 0.0008147321428571429,

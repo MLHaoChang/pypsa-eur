@@ -15,7 +15,7 @@
   "good_case": {
    "lole_ci_h_per_year": [
     1.948349934424369,
-    5.1103360780056235
+    5.210528439400099
    ],
    "lole_h_per_year": 1.9613827493798237
   },
@@ -353,13 +353,13 @@
    ],
    "eue_ci": [
     26.226765718047684,
-    3678.8158860388003
+    3946.4182398270814
    ],
    "eue_mwh": 26.226765718047684,
    "event_h": 0.3128571428571429,
    "lole_ci": [
     17.484510478697427,
-    582.2601780559954
+    624.6146200807477
    ],
    "lole_hours": 17.484510478697427,
    "rare_outages": [
@@ -372,7 +372,7 @@
      "upper_h_per_year": 116.5517617170772
     },
     {
-     "at_least_h": 582.2601780559954,
+     "at_least_h": 624.6146200807477,
      "draws_needed": 7500,
      "expected_draws": 2.0,
      "kind": "joint outages",
@@ -380,8 +380,8 @@
      "roughly": [
       "failed starts"
      ],
-     "upper_h": 206.89990411375584,
-     "upper_h_per_year": 68.96663470458526
+     "upper_h": 249.25434613850814,
+     "upper_h_per_year": 83.08478204616935
     }
    ],
    "resolution_floor_h": 0.3128571428571429,
@@ -394,13 +394,13 @@
    ],
    "eue_ci": [
     48.08240381642076,
-    14509.13276416673
+    15194.752967332548
    ],
    "eue_mwh": 56.08936326632337,
    "event_h": 1.5642857142857143,
    "lole_ci": [
     29.140850797829046,
-    1952.3045071149693
+    2044.559463670023
    ],
    "lole_hours": 32.26734073705777,
    "rare_outages": [
@@ -413,7 +413,7 @@
      "upper_h_per_year": 116.5517617170772
     },
     {
-     "at_least_h": 1952.3045071149693,
+     "at_least_h": 2044.559463670023,
      "draws_needed": 1667,
      "expected_draws": 9.0,
      "kind": "joint outages",
@@ -421,8 +421,8 @@
      "roughly": [
       "failed starts"
      ],
-     "upper_h": 1299.0147496970872,
-     "upper_h_per_year": 259.80294993941743
+     "upper_h": 1391.2697062521408,
+     "upper_h_per_year": 278.25394125042817
     }
    ],
    "resolution_floor_h": 0.5214285714285715,
@@ -435,13 +435,13 @@
    ],
    "eue_ci": [
     110.52288240706442,
-    28925.577872775655
+    30415.948840149736
    ],
    "eue_mwh": 229.32335664231266,
    "event_h": 13.557142857142859,
    "lole_ci": [
     61.02247075900311,
-    3384.917367705769
+    3559.3229610521703
    ],
    "lole_hours": 99.96823411870778,
    "rare_outages": [
@@ -454,7 +454,7 @@
      "upper_h_per_year": 116.5517617170772
     },
     {
-     "at_least_h": 3384.9173677057693,
+     "at_least_h": 3559.3229610521703,
      "draws_needed": 2143,
      "expected_draws": 7.0,
      "kind": "joint outages",
@@ -462,8 +462,8 @@
      "roughly": [
       "failed starts"
      ],
-     "upper_h": 2095.10376091583,
-     "upper_h_per_year": 209.51037609158303
+     "upper_h": 2269.5093542622317,
+     "upper_h_per_year": 226.95093542622317
     }
    ],
    "resolution_floor_h": 1.042857142857143,
@@ -509,8 +509,8 @@
  "engine": "mc",
  "ens_met": true,
  "eue_ci": [
-  59.911760483542764,
-  47113.526522981185
+  59.9361196354714,
+  49557.12004730936
  ],
  "eue_mwh": 311.6394856266837,
  "feeder_bound": null,
@@ -609,7 +609,7 @@
   "limit_draws": 64000,
   "range_h": [
    35.07029881963865,
-   85.35101760684785
+   87.78537445345393
   ],
   "settle_draws": null,
   "settle_reason": "what the draws hardly show decides",
@@ -617,7 +617,7 @@
    {
     "lole_ci_h_per_year": [
      1.948349934424369,
-     5.1103360780056235
+     5.210528439400099
     ],
     "lole_h_per_year": 1.9613827493798237,
     "period": "2027",
@@ -627,7 +627,7 @@
    {
     "lole_ci_h_per_year": [
      1.9483499344243693,
-     4.526538233045646
+     4.662601813695586
     ],
     "lole_h_per_year": 1.950793587228517,
     "period": "2030",
@@ -637,7 +637,7 @@
    {
     "lole_ci_h_per_year": [
      1.9483499344243693,
-     4.944208430169192
+     5.08955461608649
     ],
     "lole_h_per_year": 1.9499790362938012,
     "period": "2035",
@@ -652,7 +652,7 @@
   "worst_stage": {
    "lole_ci_h_per_year": [
     1.948349934424369,
-    5.1103360780056235
+    5.210528439400099
    ],
    "lole_h_per_year": 1.9613827493798237,
    "period": "2027",
@@ -706,11 +706,11 @@
    "expected_draws": 23.663256791737723,
    "kind": "failed starts",
    "name": "failed starts and shared failures",
-   "upper_h": 1.2333479508624774,
-   "upper_h_per_year": 0.06851933060347096
+   "upper_h": 1.20162519869193,
+   "upper_h_per_year": 0.06675695548288499
   },
   {
-   "at_least_h": 49.87627026474271,
+   "at_least_h": 52.336751370482226,
    "draws_needed": 320000,
    "expected_draws": 6.0,
    "kind": "joint outages",
@@ -718,8 +718,8 @@
    "roughly": [
     "failed starts"
    ],
-   "upper_h": 15.818656500441591,
-   "upper_h_per_year": 0.8788142500245326
+   "upper_h": 18.284736099218243,
+   "upper_h_per_year": 1.0158186721787912
   }
  ],
  "rare_outages_held": {
@@ -728,7 +728,7 @@
    "several units at once",
    "failed starts and shared failures"
   ],
-  "text": "Failed starts and failures that hit several generators at once are so rare that the 64,000 draws hold too few of them. A simulation with more of them shows that they may add up to 0.238 h/yr, and the upper end of the range counts that. Run the study again to the end: at least 27,047 draws can settle it. Several units rarely fail together: only 18 of the 64,000 draws have a shortfall. Your generators can also fail to start. Together with other outages that can't be worked out exactly, so every hour counts at its worst, which can be too much. The upper end of the range therefore counts what it may add: up to 1.53 h/yr, or more if the fuel runs out during an outage. More draws than the app can make would be needed. Check the outage data of the units and how often your generators fail to start, or plan enough supply on the site for such an outage."
+  "text": "Failed starts and failures that hit several generators at once are so rare that the 64,000 draws hold too few of them. A simulation with more of them shows that they may add up to 0.216 h/yr, and the upper end of the range counts that. Run the study again to the end: at least 27,047 draws can settle it. Several units rarely fail together: only 18 of the 64,000 draws have a shortfall. Your generators can also fail to start. Together with other outages that can't be worked out exactly, so every hour counts at its worst, which can be too much. The upper end of the range therefore counts what it may add: up to 1.65 h/yr, or more if the fuel runs out during an outage. More draws than the app can make would be needed. Check the outage data of the units and how often your generators fail to start, or plan enough supply on the site for such an outage."
  },
  "repair_note": "The longest repair (776 h) is longer than the 168 h modelled at a time. It is cut off at the end. The yearly hours stay right on average.",
  "resolution_floor_h": 0.002444196428571429,

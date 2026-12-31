@@ -206,13 +206,13 @@
    ],
    "eue_ci": [
     3375.8712112386756,
-    9576.260939713507
+    10307.69729484734
    ],
    "eue_mwh": 3387.2207922623393,
    "event_h": 7.821428571428584,
    "lole_ci": [
     93.70129999999973,
-    203.82900450408064
+    216.8178155654979
    ],
    "lole_hours": 101.43906669642831,
    "rare_outages": [
@@ -225,7 +225,7 @@
      "upper_h_per_year": 85.69373914051499
     },
     {
-     "at_least_h": 201.43237804158233,
+     "at_least_h": 216.8178155654979,
      "draws_needed": 5000,
      "expected_draws": 3.0,
      "kind": "joint outages",
@@ -233,8 +233,8 @@
      "roughly": [
       "failed starts"
      ],
-     "upper_h": 0.0,
-     "upper_h_per_year": 0.0
+     "upper_h": 12.988811061417266,
+     "upper_h_per_year": 12.988811061417262
     }
    ],
    "resolution_floor_h": 0.10428571428571429,
@@ -281,7 +281,7 @@
  "ens_met": true,
  "eue_ci": [
   653.2154874434751,
-  9576.260939713507
+  10307.69729484734
  ],
  "eue_mwh": 3387.2207922623393,
  "feeder_bound": null,
@@ -479,7 +479,7 @@
    "upper_h_per_year": 85.69373914051499
   },
   {
-   "at_least_h": 201.43237804158233,
+   "at_least_h": 216.8178155654979,
    "draws_needed": 5000,
    "expected_draws": 3.0,
    "kind": "joint outages",
@@ -487,8 +487,8 @@
    "roughly": [
     "failed starts"
    ],
-   "upper_h": 0.0,
-   "upper_h_per_year": 0.0
+   "upper_h": 12.988811061417266,
+   "upper_h_per_year": 12.988811061417262
   }
  ],
  "repair_note": "The longest repair (1,396 h) is longer than the 168 h modelled at a time. It is cut off at the end. The yearly hours stay right on average.",
