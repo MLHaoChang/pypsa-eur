@@ -56,7 +56,9 @@ def test_a_finished_run_is_done_at_every_stage(done_run):
     assert [st["stages"][s]["state"] for s in STAGES] == ["done"] * len(STAGES)
     assert st["status"] == "completed"
     assert st["selected_hours"] == [int(h) for h in res.selected["hour"]]
-    assert st["converged_hours"] == st["selected_hours"]
+    # an hour that no set of machines within their reactive limits can carry has no solution
+    solved = res.selected[res.selected["converged"]]
+    assert st["converged_hours"] == [int(h) for h in solved["hour"]] and len(solved) >= 1
     assert set(st["bundles"]) == {str(h) for h in st["selected_hours"]}
     assert st["error"] is None
 
@@ -142,9 +144,12 @@ def test_ranked_snapshots_joins_the_selection_to_every_metric(done_run):
     for hour, reasons in zip(table["hour"], table["reasons"]):
         assert isinstance(reasons, list) and reasons
         assert table.loc[table["hour"] == hour, "n1_severity_ac"].iloc[0] == pytest.approx(
-            metrics.at[int(hour), "n1_severity_ac"]
+            metrics.at[int(hour), "n1_severity_ac"], nan_ok=True
         )
-    assert table["converged"].all()
+    assert table["converged"].tolist() == res.selected["converged"].tolist()
+    # without a solution an hour has a reason and no severity
+    assert table["n1_severity_ac"].isna().tolist() == (~table["converged"]).tolist()
+    assert table.loc[~table["converged"], "reactive_note"].str.contains("no solution").all()
 
 
 def test_ranked_snapshots_refuses_a_directory_without_a_selection(tmp_path):

@@ -925,8 +925,17 @@ def test_a_missing_location_blocks_run_until_it_is_set(client, site, edit):
 @pytest.mark.unlocated
 @pytest.mark.parametrize("tid", ["eh_datacenter", "eh_h2_hub", "eh_microgrid", "eh_ipp_hybrid",
                                  "eh_ammonia_staged"])
-def test_each_template_section_one_without_and_with_a_location(client, tmp_projects_dir, tid):
+def test_each_template_section_one_without_and_with_a_location(client, tmp_projects_dir,
+                                                               project_storage_dir, session_ctx,
+                                                               tid):
     name = _create(client, tid, "loc")
+    # SITE-EXAMPLE-1: the example site counts as a set location.
+    body = _flow(client, name)
+    assert _states(body)["project"] != "incomplete" and body["run_ready"] is True
+    assert "site_location_missing" not in _codes(body, "project")
+    # As a project made before example sites: no anchor, no bus has a place.
+    (project_storage_dir(name) / "site_anchor.json").unlink()
+    session_ctx(client).network.buses[["x", "y"]] = 0.0
     body = _flow(client, name)
     assert _states(body)["project"] == "incomplete"
     assert body["run_ready"] is False
