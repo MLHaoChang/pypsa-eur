@@ -3,8 +3,6 @@ operation) and which solve again."""
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pandas as pd
 import pypsa
 import pytest
@@ -25,6 +23,12 @@ def _net():
         "sizing_record": {"solved_at": "a", "revision": 1, "sizes": {}},
     }
     return n
+
+
+def _config():
+    from services.solver_service import SolverConfig
+
+    return SolverConfig()
 
 
 def _set(table, column, value):
@@ -60,11 +64,11 @@ def _outputs(n):
         _outputs,
     ],
 )
-def test_a_change_that_cannot_alter_operation_keeps_the_solve(change):
+def test_a_change_that_cannot_alter_operation_keeps_the_solve(change, tmp_path):
     n = _net()
-    before = A._lp_inputs(n)
+    before = A._key(n, _config(), [], tmp_path)
     change(n)
-    assert A._lp_inputs(n) == before
+    assert A._key(n, _config(), [], tmp_path) == before is not None
 
 
 @pytest.mark.parametrize(
@@ -81,45 +85,126 @@ def test_a_change_that_cannot_alter_operation_keeps_the_solve(change):
         lambda n: n.meta.update(battery_wear={"price": 1}),
     ],
 )
-def test_a_change_that_can_alter_operation_solves_again(change):
+def test_a_change_that_can_alter_operation_solves_again(change, tmp_path):
     n = _net()
-    before = A._lp_inputs(n)
+    before = A._key(n, _config(), [], tmp_path)
     change(n)
-    assert A._lp_inputs(n) != before
+    assert A._key(n, _config(), [], tmp_path) != before
 
 
-def _cfg(price, dispatch, wacc=0.07):
-    contract = {"id": "p", "type": "ppa", "price": price, "changes_dispatch": dispatch}
-    return SimpleNamespace(commercial={"contracts": [contract]}, finance={"wacc": wacc})
-
-
-def test_only_a_ppa_that_changes_dispatch_is_keyed_on_its_price():
-    assert A._lp_config(_cfg(50, False)) == A._lp_config(_cfg(60, False, wacc=0.1))
-    assert A._lp_config(_cfg(50, True)) != A._lp_config(_cfg(60, True))
-
-
-def test_other_island_settings_and_another_contracts_price_solve_again():
-    n, cfg = _net(), _cfg(50, False)
-    assert A._key(n, cfg, [], {"bridge_s": 1}) != A._key(n, cfg, [], {"bridge_s": 2})
-    dear = _cfg(60, False)
-    for c in (cfg, dear):
-        c.commercial["contracts"][0]["type"] = "toll"
-    assert A._lp_config(cfg) != A._lp_config(dear)
-
-
-def test_the_goal_and_the_order_of_columns_keep_the_solve():
+def _cfg(price, dispatch, kind="ppa", **finance):
     from services.solver_service import SolverConfig
 
-    assert A._lp_config(SolverConfig(target_lole_h=3.0)) == A._lp_config(SolverConfig())
-    n, other = _net(), _net()
-    other.generators = other.generators[other.generators.columns[::-1]]
-    assert A._lp_inputs(n) == A._lp_inputs(other)
+    contract = {"id": "p", "type": kind, "price": price, "changes_dispatch": dispatch}
+    return SolverConfig(commercial={"contracts": [contract]}, finance=finance or None)
 
 
-def test_the_replacement_rule_that_prices_battery_wear_solves_again():
-    cells, other = _cfg(50, False), _cfg(50, False)
-    cells.finance["replacement_rule"] = "part_lifetimes"
-    assert A._lp_config(cells) != A._lp_config(other)
+def _keyed(cfg, home, n=None, points=()):
+    return A._key(n or _net(), cfg, points, home)
+
+
+def test_only_a_ppa_that_changes_dispatch_is_keyed_on_its_price(tmp_path):
+    cheap = _cfg(50, False, wacc=0.07)
+    assert _keyed(cheap, tmp_path) == _keyed(_cfg(60, False, wacc=0.1), tmp_path)
+    assert _keyed(_cfg(50, True), tmp_path) != _keyed(_cfg(60, True), tmp_path)
+    # The case still reads the price from the settings themselves.
+    assert cheap.commercial["contracts"][0]["price"] == 50
+
+
+def test_another_contracts_price_and_another_loss_solve_again(tmp_path):
+    toll = _cfg(50, False, "toll")
+    assert _keyed(toll, tmp_path) != _keyed(_cfg(60, False, "toll"), tmp_path)
+    assert _keyed(toll, tmp_path) != _keyed(toll, tmp_path, points=[{"g": 0.1}])
+
+
+def test_the_goal_keeps_the_solve(tmp_path):
+    from services.solver_service import SolverConfig
+
+    goal = SolverConfig(target_lole_h=3.0)
+    assert _keyed(goal, tmp_path) == _keyed(_config(), tmp_path)
+
+
+def test_the_replacement_rule_that_prices_battery_wear_solves_again(tmp_path):
+    cells = _cfg(50, False, replacement_rule="part_lifetimes")
+    assert _keyed(cells, tmp_path) != _keyed(_cfg(50, False), tmp_path)
+
+
+def test_another_project_with_the_same_plan_solves_for_itself(tmp_path):
+    A.clear_cache()
+    n, cfg = _wearing()
+    homes = [tmp_path / x for x in ("a", "b")]
+    for home in homes:
+        home.mkdir()
+    points = [{"cheap": 0.1}]
+    assert [A.solve_aged(n, cfg, points, h).solves for h in (*homes, *homes)] == [
+        1,
+        1,
+        0,
+        0,
+    ]
+    # Without a folder nothing is kept.
+    assert [A.solve_aged(n, cfg, points, None).solves for _ in range(2)] == [1, 1]
+    A.clear_cache()
+
+
+def test_a_cost_column_that_is_gone_today_is_gone_from_the_stored_solve(tmp_path):
+    A.clear_cache()
+    n, cfg = _wearing()
+    n.storage_units["inv_power_fom_share"] = 0.42
+    A.solve_aged(n, cfg, [{"cheap": 0.1}], tmp_path)
+    del n.storage_units["inv_power_fom_share"]
+    got = A.solve_aged(n, cfg, [{"cheap": 0.1}], tmp_path)
+    assert got.solves == 0
+    assert "inv_power_fom_share" not in got.network.storage_units.columns
+    A.clear_cache()
+
+
+def test_a_larger_frequency_cut_solves_again(tmp_path, monkeypatch):
+    """The case of GK A2: 10 MW of load, a battery, a genset that runs, and supply that is dear in the second hour. A cut
+    there asks for more room to give; it stands in the project's file alone."""
+    import json
+
+    from services.solver import island
+    from services.solver_service import SolverConfig
+    from tests.test_island_rows import _genset, _hub, _seamless, _units
+
+    A.clear_cache()
+    n = _hub(load=10.0, hours=2, gensets=[("g1", 5.0)])
+    n.storage_units.loc["bess", ["p_nom_extendable", "p_nom", "p_nom_opt"]] = [
+        False,
+        12.0,
+        12.0,
+    ]
+    n.storage_units.loc[
+        "bess", ["cyclic_state_of_charge", "state_of_charge_initial"]
+    ] = [False, 24.0]
+    n.generators_t.marginal_cost["supply"] = [10.0, 500.0]
+    settings = _seamless(_units(gensets={"g1": _genset()}))
+    monkeypatch.setattr(
+        island,
+        "load_project_island",
+        lambda: {**settings, "cuts": island.load_applied_cuts(tmp_path, n.snapshots)},
+    )
+    cfg = SolverConfig(island_constraints=True)
+
+    def bought(required):
+        cut = {
+            "period": int(n.snapshots[0].year),
+            "hour": 1,
+            "scenario": "seamless",
+            "kind": "headroom_up",
+            "required": required,
+        }
+        (tmp_path / "island_cuts.json").write_text(
+            json.dumps({"cuts": [cut], "trials": []})
+        )
+        got = A.solve_aged(n, cfg, [{"g1": 0.0}], tmp_path)
+        return got.solves, float(got.network.storage_units_t.p["bess"].iloc[1])
+
+    (first, much), (again, same), (second, less) = (bought(x) for x in (1.0, 1.0, 14.0))
+    assert (first, again, second) == (1, 0, 1)
+    assert less < same - 1.0 and much == same
+    A.clear_cache()
 
 
 def _wearing(**settings):
@@ -137,13 +222,13 @@ def _wearing(**settings):
 @pytest.mark.parametrize(
     "settings", [{"discount_rate": 0.12}, {"inflation_rate": 0.03}]
 )
-def test_a_rate_that_prices_battery_wear_solves_again(settings):
+def test_a_rate_that_prices_battery_wear_solves_again(settings, tmp_path):
     from services.solver.battery_wear import batteries
 
     n, base = _wearing()
     _, moved = _wearing(**settings)
     assert batteries(n, base) != batteries(n, moved)
-    assert A._key(n, base, [], None) != A._key(n, moved, [], None)
+    assert _keyed(base, tmp_path, n) != _keyed(moved, tmp_path, n)
 
 
 def test_an_input_the_solve_fills_in_decides_what_is_reused(tmp_path):
@@ -170,7 +255,7 @@ def test_a_reused_solve_carries_the_costs_of_today_and_stays_the_longest(
     tmp_path, monkeypatch
 ):
     A.clear_cache()
-    monkeypatch.setattr(A, "_CACHE_MAX", 2)
+    monkeypatch.setattr(A, "_STORE", A.solved_networks.Store(most=2))
     n, cfg = _wearing()
 
     def solve(loss):

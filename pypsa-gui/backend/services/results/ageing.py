@@ -31,9 +31,6 @@ from __future__ import annotations
 import copy
 import bisect
 import dataclasses
-import hashlib
-import json
-import threading
 from dataclasses import dataclass
 
 import numpy as np
@@ -46,6 +43,7 @@ from services.finance.case import (
     cod_year_of,
 )
 from services.finance.cashflow import degradation_factor
+from services.results import solved_networks
 
 #: The shares of each period's last-year loss that are solved, rising to 1. More
 #: points read the cost closer, one solve a side each.
@@ -396,14 +394,12 @@ def _value(v: float) -> str:
     return f"{round(float(v), 4):.10g}"
 
 
-_CACHE: dict[str, Aged] = {}
-_CACHE_LOCK = threading.Lock()
-_CACHE_MAX = 24  # a sensitivity chain's steps, so the base's entries outlast them
+#: A sensitivity chain's steps, so the base's entries outlast them; those of one case always stay.
+_STORE = solved_networks.Store(most=24, least=8)
 
 
 def clear_cache() -> None:
-    with _CACHE_LOCK:
-        _CACHE.clear()
+    _STORE.clear()
 
 
 def _island_settings(storage) -> dict | None:
@@ -417,116 +413,35 @@ def _island_settings(storage) -> dict | None:
         return rows.load_project_island()
 
 
-#: Cost columns the LP does not read once every size is fixed, as in the aged solve.
-_FIXED_COSTS = ("capital_cost", "overnight_cost", "fom_cost")
-#: `n.meta` entries that only say when a solve ran and of what.
-_SOLVE_STAMPS = (
-    "assistant_solve_at",
-    "assistant_solve_input_fingerprint",
-    "assistant_solve_exact_input_fingerprint",
-    "solve_snapshot_tag",
-)
+def _as_the_lp_reads(cfg):
+    """`cfg` with the price of each PPA that leaves dispatch alone at 0: the case reads it from `cfg` itself."""
+    com = getattr(cfg, "commercial", None)
+    if not com:
+        return cfg
+    com = com.model_dump(mode="json") if hasattr(com, "model_dump") else dict(com)
+    com["contracts"] = [
+        {**c, **{k: 0.0 for k in ("price", "premium_eur_per_mwh") if k in c}}
+        if c.get("type", "ppa") == "ppa" and not c.get("changes_dispatch")
+        else c
+        for c in com.get("contracts") or []
+    ]
+    out = copy.copy(cfg)
+    out.commercial = com
+    return out
 
 
-def _lp_inputs(n) -> str:
-    """A digest of what the aged LP is built from: every input column and time
-    series but the fixed-cost columns (`_FIXED_COSTS`, `*_fom_share`), the
-    hours, their weights and `n.meta`. Solved outputs are left out, so the
-    same LP gives the same digest."""
-    h = hashlib.sha256()
-
-    def add(label, frame):
-        frame = frame[sorted(frame.columns, key=str)]
-        frame = frame.astype(
-            {c: str for c in frame.columns if frame[c].dtype == object}
-        )
-        h.update(json.dumps([label, [str(c) for c in frame.columns]]).encode())
-        h.update(pd.util.hash_pandas_object(frame, index=True).to_numpy().tobytes())
-
-    add("snapshots", n.snapshot_weightings)
-    add("periods", n.investment_period_weightings)
-    for c in sorted(n.components, key=lambda c: c.name):
-        attrs = c.defaults
-        out = set(attrs.index[attrs.status.str.startswith("Output")])
-        if len(c.static):
-            add(
-                c.name,
-                c.static[
-                    [
-                        x
-                        for x in c.static.columns
-                        if x not in out
-                        and x not in _FIXED_COSTS
-                        and not x.endswith("_fom_share")
-                    ]
-                ],
-            )
-        for attr, frame in sorted(c.dynamic.items()):
-            if attr not in out and attr not in _FIXED_COSTS and len(frame.columns):
-                add(f"{c.name}.{attr}", frame)
-    meta = {k: v for k, v in n.meta.items() if k not in _SOLVE_STAMPS}
-    if isinstance(meta.get("sizing_record"), dict):
-        meta["sizing_record"] = {
-            k: v
-            for k, v in meta["sizing_record"].items()
-            if k not in ("solved_at", "revision")
-        }
-    h.update(json.dumps(meta, sort_keys=True, default=str).encode())
-    return h.hexdigest()
-
-
-def _lp_config(cfg) -> dict:
-    """The solver settings the aged LP reads: of the money inputs only whether
-    worn cells are replaced (battery wear is charged only then), not the goal,
-    and not the price of a PPA that leaves dispatch alone (the case reads it
-    from `cfg` itself)."""
-    from services.reliability_goal import goal_free_config
+def _key(aged, cfg, points, storage) -> str | None:
+    """`solved_networks.key` of the aged LP. It reads of the money inputs only whether worn cells are replaced (battery
+    wear is charged only then)."""
     from services.solver.battery_wear import replaces_worn_cells
 
-    try:
-        conf = dataclasses.asdict(cfg)
-    except TypeError:
-        conf = dict(vars(cfg))
-    conf.pop("finance", None)
-    conf["replaces_worn_cells"] = replaces_worn_cells(cfg)
-    conf = goal_free_config(conf)
-    com = conf.get("commercial")
-    if com:
-        com = com.model_dump(mode="json") if hasattr(com, "model_dump") else dict(com)
-        com["contracts"] = [
-            {k: v for k, v in c.items() if k not in ("price", "premium_eur_per_mwh")}
-            if c.get("type", "ppa") == "ppa" and not c.get("changes_dispatch")
-            else c
-            for c in com.get("contracts") or []
-        ]
-        conf["commercial"] = com
-    return conf
-
-
-def _key(aged, cfg, points, island) -> str:
-    blob = {
-        "inputs": _lp_inputs(aged),
-        "config": _lp_config(cfg),
-        "island": island,
-        "points": [sorted(p.items()) for p in points],
-    }
-    return hashlib.sha256(
-        json.dumps(blob, sort_keys=True, default=str).encode()
-    ).hexdigest()
-
-
-def _reused(solved, aged, n):
-    """A stored aged solve for the same LP, carrying the current network's fixed
-    costs and extendable flags: the case prices what was built from those."""
-    net = solved.copy()
-    for c in aged.components:
-        if not len(c.static):
-            continue
-        for col in c.static.columns:
-            if col in _FIXED_COSTS or col.endswith("_fom_share"):
-                net.components[c.name].static[col] = c.static[col]
-    _restore_flags(net, n)
-    return net
+    return solved_networks.key(
+        aged,
+        _as_the_lp_reads(cfg),
+        storage,
+        replaces_worn_cells=replaces_worn_cells(cfg),
+        points=[sorted(p.items()) for p in points],
+    )
 
 
 def solve_aged(
@@ -556,19 +471,19 @@ def solve_aged(
         and not (getattr(n, "_island_facts", None) or {}).get("skipped")
         and not (settings is not None and rows.dispatch_only(n, settings))
     )
-    key = _key(aged, cfg, points, B._island_sidecar(storage))
-    with _CACHE_LOCK:
-        hit = _CACHE.pop(key, None)
-        if hit is not None:
-            _CACHE[key] = hit  # last used is last dropped
+    key = _key(aged, cfg, points, storage)
+    hit = _STORE.get(key, aged)
     if hit is not None:
-        return dataclasses.replace(hit, network=_reused(hit.network, aged, n), solves=0)
+        network, lost_load = hit
+        _restore_flags(network, n)
+        return Aged(network=network, lost_load=lost_load)
     if not allow_solve:
         raise AgeingRefused("no_solve_left_in_run_budget")
     # Every size is fixed there, so the solve would read itself as dispatch-only
     # and add no rows: hold it to the settings.
     if ruled and settings is not None:
         setattr(aged, rows.HELD_ATTR, settings)
+    before = _STORE.before(aged)
     sink, status, condition = B.solve_isolated(aged, copy.copy(cfg), storage, solve)
     if status not in ("ok", "optimal"):
         targets = _targets(n, cfg)
@@ -586,12 +501,9 @@ def solve_aged(
     aged._model = (
         None  # the LP itself: large, read by nothing here, and `copy` refuses it
     )
-    got = Aged(network=aged, lost_load=sink.get("last_lost_load"))
-    with _CACHE_LOCK:
-        if len(_CACHE) >= _CACHE_MAX:
-            _CACHE.pop(next(iter(_CACHE)))
-        _CACHE[key] = got
-    return dataclasses.replace(got, solves=1)
+    lost_load = sink.get("last_lost_load")
+    _STORE.put(key, aged, before, lost_load)
+    return Aged(network=aged, lost_load=lost_load, solves=1)
 
 
 @dataclass(frozen=True)

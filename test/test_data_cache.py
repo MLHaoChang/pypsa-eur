@@ -164,12 +164,92 @@ def test_only_a_pull_request_may_start_from_an_older_folder(name, older):
 def test_the_data_is_saved_only_under_the_chosen_keys():
     used = [s for s in STEPS if s.get("uses", "").startswith("actions/cache")]
     assert [s["uses"].split("@")[0] for s in used] == (
-        ["actions/cache/restore"] * 2 + ["actions/cache/save"] * 2
+        ["actions/cache/restore"] * 3 + ["actions/cache/save"] * 3
     )
-    for name, save in zip(["data", "cutouts"], used[2:]):
+    for name, save in zip(["data", "cutouts"], used[3:5]):
         assert save["with"]["key"] == f"${{{{ steps.save.outputs.{name} }}}}"
         assert f"steps.save.outputs.{name} != ''" in save["if"]
         assert "always()" not in save["if"]  # a cancelled job can hold half a file
     assert STEPS.index(step(id="save")) > STEPS.index(
         next(s for s in STEPS if "integration-tests" in s.get("run", ""))
     )
+
+
+def swiss_env():
+    return yaml.safe_load((ROOT / ".github/workflows/test.yaml").read_text())["jobs"][
+        "integration-tests"
+    ]["env"]
+
+
+def test_the_swiss_file_is_the_one_the_rule_writes():
+    import csv
+
+    with open(ROOT / "data/versions.csv", newline="") as f:
+        (row,) = [
+            r
+            for r in csv.DictReader(f)
+            if r["dataset"] == "swiss_energy_balances"
+            and r["source"] == "primary"
+            and "latest" in r["tags"].split()
+        ]
+    version = row["version"]
+    assert swiss_env()["SWISS_FILE"] == (
+        f"data/swiss_energy_balances/primary/{version}/"
+        f"12361-VWZ_Webtabellen_{version}.xlsx"
+    )
+    rule = (ROOT / "rules/retrieve.smk").read_text()
+    rule = rule[rule.index("rule retrieve_swiss_energy_balances:") :]
+    assert "retries: 2" in rule[: rule.index("run:")]
+
+
+def test_the_swiss_file_is_kept_under_its_md5_and_only_when_it_matches(tmp_path):
+    restore, save = step(id="swiss"), STEPS[STEPS.index(step(id="swiss-check")) + 1]
+    assert restore["with"]["key"] == "swiss-energy-balances-${{ env.SWISS_MD5 }}"
+    assert "restore-keys" not in restore["with"]  # never another edition's file
+    assert restore["with"]["path"] == save["with"]["path"] == "${{ env.SWISS_FILE }}"
+    assert save["with"]["key"] == "${{ steps.swiss.outputs.cache-primary-key }}"
+    assert "steps.swiss-check.outputs.keep == 'true'" in save["if"]
+    assert (
+        "always()" not in save["if"] and "always()" not in step(id="swiss-check")["if"]
+    )
+    assert STEPS.index(restore) < STEPS.index(
+        next(s for s in STEPS if "touch" in s.get("run", ""))
+    )  # a restored file is not "new" for the week's data folder
+
+    def keep(contents, md5):
+        file, output = tmp_path / "file.xlsx", tmp_path / "output"
+        output.write_text("")
+        if contents is not None:
+            file.write_bytes(contents)
+        subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", step(id="swiss-check")["run"]],
+            check=True,
+            capture_output=True,
+            env=os.environ
+            | {"SWISS_FILE": str(file), "SWISS_MD5": md5, "GITHUB_OUTPUT": str(output)},
+        )
+        file.unlink(missing_ok=True)
+        return output.read_text()
+
+    def restored(contents, md5):
+        file = tmp_path / "restored.xlsx"
+        file.write_bytes(contents)
+        subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", step(id="swiss-restored")["run"]],
+            check=True,
+            capture_output=True,
+            env=os.environ | {"SWISS_FILE": str(file), "SWISS_MD5": md5},
+        )
+        return file.exists()
+
+    md5 = "5d41402abc4b2a76b9719d911017c592"  # of b"hello"
+    assert restored(b"hello", md5)
+    assert not restored(b"hell", md5)  # downloaded again
+    assert (
+        STEPS.index(restore)
+        < STEPS.index(step(id="swiss-restored"))
+        < STEPS.index(next(s for s in STEPS if "integration-tests" in s.get("run", "")))
+    )
+    assert keep(b"hello", md5) == "keep=true\n"
+    assert keep(b"hell", md5) == ""  # half a download
+    assert keep(None, md5) == ""  # no download
