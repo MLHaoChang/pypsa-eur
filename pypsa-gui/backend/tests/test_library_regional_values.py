@@ -131,10 +131,27 @@ def test_wind_uses_the_four_declared_money_bases_and_battery_is_unpriced(packs):
     )
 
 
-def test_a_broken_region_leaves_a_diagnostic_column(monkeypatch, packs):
+@pytest.mark.parametrize(
+    "failure", ["loader error", "list manifest", "numeric sources"]
+)
+def test_a_broken_region_leaves_a_diagnostic_column(
+    monkeypatch, packs, tmp_path, failure
+):
+    directory = tmp_path / packs["uk"].version
+    directory.mkdir()
+    if failure == "list manifest":
+        (directory / "manifest.json").write_text("[]", encoding="utf-8")
+    elif failure == "numeric sources":
+        original = loader.VERSIONS_DIR / packs["uk"].version / "manifest.json"
+        manifest = json.loads(original.read_text(encoding="utf-8"))
+        manifest["sources"] = 42
+        (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
     def load(*, region=None):
         if region == "uk":
-            raise loader.DefaultsPackError("a synthetic corrupt pack")
+            if failure == "loader error":
+                raise loader.DefaultsPackError("a synthetic corrupt pack")
+            return loader.parse_regional_dir(directory)
         return packs[region or "eu"]
 
     monkeypatch.setattr(loader, "load_defaults_pack", load)
@@ -150,9 +167,12 @@ def test_a_broken_region_leaves_a_diagnostic_column(monkeypatch, packs):
         assert cells["uk"]["basis"] == "none"
         assert cells["uk"]["value"] is None
         assert "could not be read" in cells["uk"]["why"]
-    assert (
-        cells_by_key(answer)["onwind.investment.overnight"]["eu"]["value"] is not None
-    )
+    wind = cells_by_key(answer)["onwind.investment.overnight"]
+    for region in ("eu", "ca_federal", "us_federal"):
+        assert (
+            wind[region]["value"]
+            == packs[region].value("onwind.investment.overnight").value
+        )
 
 
 def test_empty_region_set_and_unknown_technology(monkeypatch):

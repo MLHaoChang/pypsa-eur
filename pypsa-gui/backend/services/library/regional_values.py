@@ -112,7 +112,15 @@ def by_region(technology) -> dict:
         name = _REGION_NAMES.get(region, region)
         try:
             pack = loader.load_defaults_pack(region=region)
-        except (loader.DefaultsPackError, OSError, JSONDecodeError, UnicodeError):
+        except (
+            loader.DefaultsPackError,
+            OSError,
+            JSONDecodeError,
+            UnicodeError,
+            AttributeError,
+            TypeError,
+        ):
+            # A manifest with wrong JSON field types can fail before loader validation.
             pack = None
         info = pack.region_info if pack is not None else None
         packs[region] = pack if info is not None else None
