@@ -163,7 +163,6 @@ _TYPE_FIELDS = {
     "steps": ("Steps", ""),
     "losses_percent": ("Losses", "%"),
     "ik_rated_ka": ("Short-circuit current", "kA"),
-    "ip_rated_ka": ("Peak current", "kA"),
     "capex_eur": ("Investment cost", "EUR"),
     "capex_eur_per_km": ("Investment cost per kilometre", "EUR/km"),
     "opex_frac": ("Fixed upkeep", "share/year"),
@@ -231,7 +230,8 @@ def _type_entries(types, groups, pack):
 
 
 def _type_figures(row, price_year, parameters, campus_assets):
-    for field, (label, unit) in _TYPE_FIELDS.items():
+    figure_fields = _TYPE_FIELDS | campus_assets.LIBRARY_FIELD_LABELS
+    for field, (label, unit) in figure_fields.items():
         if field not in row or _TYPE_ESTIMATE_PARAMETERS.get(field) in parameters:
             continue
         tagged = row[field]
@@ -513,14 +513,22 @@ def _org_entries(db, org_id, kind):
     yield from (_read_saved(db, org_id, kind, ref) for ref in refs)
 
 
-def load(db: Session, org_id: UUID, region: str | None = None) -> list[Entry]:
+def load(
+    db: Session,
+    org_id: UUID,
+    region: str | None = None,
+    *,
+    version: str | None = None,
+) -> list[Entry]:
     """Read shipped sources and exactly the given organization's stored items."""
+    if region is not None and not version:
+        raise ValueError("Select a version when reading a regional defaults pack")
     references = (
         load_europe_technology_reference(r.technology, r.projection_year)
         for r in list_references()
     )
     return collect(
-        pack=load_defaults_pack(region=region),
+        pack=load_defaults_pack(version, region=region),
         references=references,
         types=_require_campus_assets().load_asset_library(),
         items=(

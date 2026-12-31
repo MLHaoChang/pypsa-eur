@@ -88,6 +88,17 @@ def test_pack_technologies_and_figures_are_present_once_without_conversion():
         transformer.mark = "sourced"
 
 
+def test_switchgear_keeps_the_catalogue_peak_rating():
+    entries = _collect(load_defaults_pack(), types=load_asset_library())
+    switchgear = [entry for entry in entries if entry.kind == "Switchgear"]
+    assert switchgear
+    for entry in switchgear:
+        figures = {figure.label: figure for figure in entry.figures}
+        peak = figures["Peak current"]
+        assert peak.unit == "kA"
+        assert peak.value == 2.5 * figures["Short-circuit current"].value
+
+
 def test_counts_balance_in_base_and_every_regional_pack():
     marks = ("sourced", "assumed", "yours", "missing")
     for region in (None, *available_regions()):
@@ -113,6 +124,18 @@ def test_counts_balance_in_base_and_every_regional_pack():
                 )
                 if regional_gaps and regional_gaps == list(entry.figures):
                     assert entry.name != regional_gaps[0].label
+
+
+def test_shelf_load_uses_the_selected_regional_version(monkeypatch):
+    monkeypatch.setattr(shelves, "_org_entries", lambda *args: ())
+    entries = shelves.load(None, UUID(int=1), region="uk", version="2026-10-26")
+    versions = {entry.origin_version for entry in entries if entry.pack_technology}
+    assert versions == {"2026-10-26+uk"}
+
+
+def test_shelf_load_rejects_a_region_without_a_version():
+    with pytest.raises(ValueError, match="Select a version"):
+        shelves.load(None, UUID(int=1), region="uk")
 
 
 def test_illustrative_values_and_explicit_assumptions_mark_entries_but_ranges_do_not():
