@@ -66,7 +66,7 @@ Closed documents PRs that must not be merged: #3616 and #3621. #3623 replaces bo
 | **#3383**, cables in their years of service | not in a batch at `74738c12` | `tests/test_template_names_in_engines.py` fails: an engine file names a template. One small fix |
 | **#3602**, steps longer than an hour | not in a batch at `6034c8c8` | `tests/test_investment_case_tripwires.py` fails: the finance package may not load the solver. One small fix |
 | **#3385, #3404**, starts that fail, losses | out of the queue | failed starts count on top of the outage rate; then the owner's table |
-| Slowdown in the reliability simulation | on master since #3368 | #3295 repairs it |
+| Slowdown in the reliability simulation | on master since #3368 | #3295 repairs it. Its version `290baf48` contains the closed batch 86, so it can't land as it is: its content comes back on a version without #3560 (the merge lead speaks of its successor) |
 | Nightly browser journeys | red on master since 30 December | probably an old test, not the app; a proof in the browser is still missing |
 | Loops judge the average of the stages, not the worst | on master: a pass may be wrong | first PR of task 25, table to the owner |
 | Five checks that can pass wrongly | on master | task 02; first PR #3606 |
