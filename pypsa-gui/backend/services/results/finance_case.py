@@ -1509,6 +1509,11 @@ def _month_shares(n, parsed, fin) -> dict:
     return out
 
 
+def _months_of(n, parsed, fin) -> tuple[dict, dict]:
+    """What every `value_flow_ledger` of a case counts its monthly items by (its `month_shares`)."""
+    return _month_shares(n, parsed, fin), _monthly_items(parsed.import_tariff)
+
+
 def _demand_months_recounted(n, commercial, finance) -> bool:
     """Whether the case's demand charge differs from what it was before it
     shared the twelve months as the solve does (12 / the modelled months each,
@@ -3089,7 +3094,7 @@ def degradation_digest(n, commercial) -> str | None:
         return json_digest({"error": type(exc).__name__})
 
 
-def _battery_lines(n, cfg, parsed, vf, owner: str, owned_list, storage_years, factors: dict[str, float],
+def _battery_lines(n, cfg, fin, parsed, vf, owner: str, owned_list, storage_years, factors: dict[str, float],
                    kept: set[str] | None, result_df, lost_load, owner_side, actual: dict[str, list[TemplateLine]],
                    flags: list[str]):
     """A function (period key, its lines) → the lines with what the case's own batteries add to each
@@ -3117,7 +3122,9 @@ def _battery_lines(n, cfg, parsed, vf, owner: str, owned_list, storage_years, fa
     with _fade.in_force(n, alone.frames):
         from services.results.value_flows import value_flow_ledger
 
-        inputs, _vf, ledger, _ok = value_flow_ledger(n, cfg, result_df=_fade.live, lost_load=lost_load)
+        inputs, _vf, ledger, _ok = value_flow_ledger(
+            n, cfg, result_df=_fade.live, lost_load=lost_load,
+            month_shares=lambda parsed: _months_of(n, parsed, fin))
         _accs, then = owner_side(ledger, inputs, _fade.live, [], refuse=False)
     for _c, a in own:
         if stays := max(v.get(a, 0.0) * factors[k] for k, v in alone.stays.items()):
@@ -3471,8 +3478,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     try:
         got = value_flow_ledger(
             n, cfg, result_df=result_df, lost_load=lost_load,
-            month_shares=lambda parsed: (_month_shares(n, parsed, fin),
-                                         _monthly_items(parsed.import_tariff)))
+            month_shares=lambda parsed: _months_of(n, parsed, fin))
     except P.ValueFlowsInvalid as exc:
         raise FinanceRefused("value_flows_invalid", str(exc)[:300]) from exc
     if got is None:
@@ -3583,7 +3589,9 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         if dated != parsed:
             parsed, cfg = dated, copy.copy(cfg)
             cfg.commercial = parsed.model_dump(mode="json", exclude_unset=True)
-            inputs, vf, ledger, conservation = value_flow_ledger(n, cfg, result_df=result_df, lost_load=lost_load)
+            inputs, vf, ledger, conservation = value_flow_ledger(
+                n, cfg, result_df=result_df, lost_load=lost_load,
+                month_shares=lambda parsed: _months_of(n, parsed, fin))
             contracts = {c.id: c for c in parsed.contracts}
     other_output = _other_output(n, parsed, owned - set(off))
     products = {x.name for x in inputs.assets if P._product_role(x) is not None}
@@ -3645,7 +3653,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                                    result_df, accs, flags, factors) \
         if any(c in _STORAGE_FRAMES for c, _a in in_run) else {}
 
-    battery_lines = _battery_lines(n, cfg, parsed, vf, owner, in_run, storage_years, factors,
+    battery_lines = _battery_lines(n, cfg, fin, parsed, vf, owner, in_run, storage_years, factors,
                                    None if baseline is None else {a for _c, a in baseline.plan.kept},
                                    result_df, lost_load, owner_side, actual, flags)
 
