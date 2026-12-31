@@ -7,7 +7,7 @@ is read from PROBE_ANTHROPIC_KEY into the SDK client only: it is never put in
 the environment, printed or written.
 
     python tools/run_assistant_live.py --count                 # free: token counts only
-    python tools/run_assistant_live.py --cap-usd 20 [--only ID ...] [--model M]
+    python tools/run_assistant_live.py --cap-usd <usd> [--only ID ...] [--model M]
 
 Transcripts go to the folder of the spend file, outside the repository.
 """
@@ -114,7 +114,8 @@ def play(scenario: dict, sdk, ledger, model: str, count_only: bool, tag: str, re
             files = []
             if turn.get("attach"):
                 up = web.post(f"/api/projects/{name}/uploads", files={
-                    "file": (turn["attach"]["name"], turn["attach"]["text"].encode(), "text/plain")})
+                    "file": (turn["attach"]["name"], turn["attach"]["text"].encode(),
+                             "text/csv" if turn["attach"]["name"].endswith(".csv") else "text/plain")})
                 if up.status_code != 200:
                     raise RuntimeError(f"upload: {up.status_code} {up.text[:300]}")
                 files = [up.json()["file_id"]]
