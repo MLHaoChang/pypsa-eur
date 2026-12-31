@@ -229,7 +229,8 @@ def _step(directory) -> dict:
     ):
         raise ValueError("changed on disk")
     held = json.loads(before)
-    taken = held["taken"]
+    taken = dict(held["taken"], island=_bytes(held["taken"]["island"]))
+    _check_kinds(held, taken)
     return {
         "netcdf_bytes": netcdf,
         "user_ts_data": held["user_ts"],
@@ -237,17 +238,48 @@ def _step(directory) -> dict:
         "profile_cutouts": held["profile_cutouts"],
         "candidate_config": held["candidate_config"],
         "unit_sizes": held["unit_sizes"],
-        "taken": dict(taken, island=_bytes(taken["island"])),
+        "taken": taken,
     }
 
 
-def undo(ctx, directory) -> list[str]:
-    """Undo the stored take, all of it or nothing (``take.Refused``). Returns the units that left the settings."""
+def _check_kinds(held: dict, taken: dict) -> None:
+    """``ValueError`` (or ``KeyError``) when a field of a stored step is not of its kind. The hashes only say that the
+    files are the ones written: this is asked before anything changes, so that no undo stops half done."""
+    from services import dc_candidates
+    from services.user_timeseries import _restore_user_ts
+
+    def names(value) -> bool:
+        return isinstance(value, list) and all(isinstance(x, str) for x in value)
+
+    config = held["candidate_config"]
+    if not (
+        isinstance(held["user_ts"], dict)
+        and all(
+            held[k] is None or isinstance(held[k], dict)
+            for k in ("profile_cutouts", "unit_sizes", "candidate_config")
+        )
+        and set(config or ()) <= set(dc_candidates.config_fields())
+        and all(v is None or isinstance(v, dict) for v in (config or {}).values())
+        and names(taken["new"])
+        and names(taken["gone"])
+        and isinstance(taken["id"], str)
+        and isinstance(taken["config"], dict)
+        and (taken["island"] is None or isinstance(json.loads(taken["island"]), dict))
+    ):
+        raise ValueError(_BEFORE)
+    # Read the series into stores that are thrown away: what would fail then, fails now.
+    _restore_user_ts(held["user_ts"], {}, {})
+
+
+def undo(ctx, directory, idle) -> list[str]:
+    """Undo the stored take, all of it or nothing (``take.Refused``). Returns the units that left the settings.
+    ``idle`` raises when something runs: it is asked again under the lock, as ``take.put`` does."""
     from services import undo_service
     from services.network_undo import apply_undo
     from services.pypsa_service import PyPSAService
 
     with PyPSAService.get_lock():  # compare and apply: no edit comes between
+        idle()
         said = status(ctx, directory)
         if said != CAN:
             raise take.Refused(_WHY[said])

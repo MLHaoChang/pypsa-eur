@@ -340,11 +340,15 @@ def undo_the_taken_design(body: StoredUndoRequest) -> dict:
     ctx = PyPSAService.get_active_context()
     if ctx.loaded_project != body.project or not ctx.storage_dir:
         raise _refused(run.BUSY, "Another project is open now. Go back to this one, and start again.")  # fmt: skip
-    _no_solve(ctx)
-    PyPSAService.refuse_if_study_running("undo the design", swap=False)
-    _no_job(ctx.registry_key)
+
+    def idle() -> None:
+        _no_solve(ctx)
+        PyPSAService.refuse_if_study_running("undo the design", swap=False)
+        _no_job(ctx.registry_key)
+
+    idle()
     try:
-        units = taken.undo(ctx, ctx.storage_dir)
+        units = taken.undo(ctx, ctx.storage_dir, idle)
     except take.Refused as exc:
         raise _refused(run.REFUSED, str(exc)) from exc
     return {

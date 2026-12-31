@@ -3,12 +3,16 @@
 # ruff: noqa: F811  (the imported fixture is every test's argument)
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import pathlib
+import shutil
 import zipfile
 
 import pytest
 
+from services import legacy_import
 from services.integrated_design import taken
 from services.pypsa_service import PyPSAService
 from tests.test_integrated_design_take import (  # noqa: F401  (fixtures)
@@ -197,3 +201,76 @@ def test_after_the_memory_undo_it_is_not_taken(client, opened):
     name, _ = take_it(client, opened, *ONE)
     assert client.post("/api/network/undo").status_code == 200
     assert shape(client, name)["undo"] == taken.NOT_TAKEN
+
+
+def test_a_run_that_starts_after_the_first_look_stops_the_undo(
+    client, opened, monkeypatch
+):
+    from services import solve_queue
+
+    name, _ = take_it(client, opened, *ONE)
+    now = everything(project(name))
+    real, jobs = taken.undo, []
+    monkeypatch.setattr(solve_queue.solve_queue, "list_jobs", lambda: jobs)
+
+    def and_then_a_run(ctx, directory, idle):
+        jobs.append({"project_key": ctx.registry_key, "status": "running"})
+        return real(ctx, directory, idle)
+
+    monkeypatch.setattr(taken, "undo", and_then_a_run)
+    r = undo(client, name)
+    assert r.status_code == 409 and "under way" in r.text, r.text
+    assert same(now, everything(project(name))) == []
+
+
+@pytest.mark.parametrize(
+    "where, wrong",
+    [
+        (("user_ts",), ["x"]),
+        (("template_meta",), 3),
+        (("profile_cutouts",), ["x"]),
+        (("candidate_config",), {"nope": {}}),
+        (("candidate_config",), {"finance": 3}),
+        (("unit_sizes",), ["x"]),
+        (("taken",), ["x"]),
+        (("taken", "new"), 3),
+        (("taken", "gone"), [1]),
+        (("taken", "id"), 3),
+        (("taken", "config"), ["x"]),
+        (("taken", "island"), "WyJ4Il0="),  # ["x"]
+    ],
+)
+def test_a_field_of_the_wrong_kind_cannot_be_read_and_changes_nothing(
+    client, opened, where, wrong
+):
+    name, _ = take_it(client, opened, *ONE)
+    folder = pathlib.Path(project(name).storage_dir) / taken.FOLDER
+    before = json.loads((folder / "before.json").read_bytes())
+    inner = before
+    for key in where[:-1]:
+        inner = inner[key]
+    inner[where[-1]] = wrong
+    data = json.dumps(before).encode()
+    (folder / "before.json").write_bytes(data)
+    record = json.loads((folder / "record.json").read_text())
+    record["before.json"] = hashlib.sha256(data).hexdigest()
+    (folder / "record.json").write_text(json.dumps(record))
+    now = everything(project(name))
+    r = undo(client, name)
+    assert r.status_code == 422 and "cannot be read" in r.text, r.text
+    assert same(now, everything(project(name))) == []
+
+
+def test_the_import_of_a_folder_leaves_the_record_behind(tmp_path):
+    source, staged = tmp_path / "source", tmp_path / "staged"
+    for folder in (source, source / "child"):
+        (folder / taken.FOLDER.upper()).mkdir(parents=True)
+        (folder / taken.FOLDER.upper() / "record.json").write_text("{}")
+        (folder / "network.nc").write_bytes(b"n")
+    shutil.copytree(source, staged, ignore=legacy_import._skip_report_locks(source))
+    assert not [p for p in staged.rglob("*") if p.name.casefold() == taken.FOLDER]
+    assert legacy_import._verify_copy(source, staged) is None
+    kept = tmp_path / "kept"
+    ignore = legacy_import._skip_report_locks(source, keep_undo=True)
+    shutil.copytree(source, kept, ignore=ignore)
+    assert (kept / taken.FOLDER.upper() / "record.json").is_file()
