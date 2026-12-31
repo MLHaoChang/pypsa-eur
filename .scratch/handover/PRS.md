@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 31 December 2026, 13:07 UTC; don't edit by hand. 120 open, 17 old drafts. PR_SUBMITTED 74, IN_REVIEW 14, CHANGES_REQUESTED 14, AWAITING_CI 7, AWAITING_MERGE 6, APPROVED 4, OWNER_DECISION 1.
+Written by `tools/register.py` on 31 December 2026, 13:08 UTC; don't edit by hand. 120 open, 17 old drafts. PR_SUBMITTED 74, IN_REVIEW 14, CHANGES_REQUESTED 14, AWAITING_CI 7, AWAITING_MERGE 6, APPROVED 4, OWNER_DECISION 1.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -105,7 +105,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3662](https://github.com/MLHaoChang/pypsa-eur/pull/3662) | GUI: Parse and resolve scenario cells and guarded clipboard input | `codex/cx-041-scenario-cells` @2efb32f0d2 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3663](https://github.com/MLHaoChang/pypsa-eur/pull/3663) | Library: a project states the region of its site (setting, routes, copies) | `claude/library-site-region` @95e601640e, base `claude/library-region-field` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3664](https://github.com/MLHaoChang/pypsa-eur/pull/3664) | GUI: Add UTC and time-weighted series views | `codex/cx-040-series-views` @0d2aac540f | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3665](https://github.com/MLHaoChang/pypsa-eur/pull/3665) | Feat(pypsa-gui): a reader of what was taken and one stored undo of a take (shape task 09) | `claude/taken-undo` @f86e4da12d | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3665](https://github.com/MLHaoChang/pypsa-eur/pull/3665) | Feat(pypsa-gui): a reader of what was taken and one stored undo of a take (shape task 09) | `claude/taken-undo` @c0df667e97 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3666](https://github.com/MLHaoChang/pypsa-eur/pull/3666) | Feat(pypsa-gui): list and search library shelves by organization | `codex/cx-052-library-shelves` @eae63b30c5 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3667](https://github.com/MLHaoChang/pypsa-eur/pull/3667) | Planned stops of process units count in the plan (task 83, PR 1b) | `claude/process-stops-in-plan` @48c7750951 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3668](https://github.com/MLHaoChang/pypsa-eur/pull/3668) | fix(pypsa-gui): the change history shows the edits of the project you are working on | `claude/change-history-project` @85bba4382f | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |

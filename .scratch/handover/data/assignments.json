@@ -4135,9 +4135,9 @@
     "pypsa-gui/backend/tests/test_stopped_solve_not_served.py",
     "doc/release-notes.d/codex-cx-092-stopped-solves-in-studies.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T13:07Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T13:08:15Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -4151,7 +4151,8 @@
    ],
    "not_allowed": "everything else, in particular `stopped_solves.py` (STATUS if it has to change), `engine_revision.py`, templates and recorded figures. CX-093 changes some of the same files, but only after this has landed. ",
    "validation": "the above. Mutants: take the refusal out at each of the nine call sites (each killed by that study's own test), and \"main run refuses a stopped plan too\". The PR says that the 158 mutants of 22 December ran on older code.",
-   "reviewers": "GK A3, second pass, UX (texts of refused rows and of a search that ends unsolved), Security. The coordinator calls them on your HANDOFF head."
+   "reviewers": "GK A3, second pass, UX (texts of refused rows and of a search that ends unsolved), Security. The coordinator calls them on your HANDOFF head.",
+   "offer": "posted"
   },
   {
    "id": "CX-093-r1",
@@ -4213,9 +4214,9 @@
     "pypsa-gui/frontend/src/pages/results/solveWords.ts",
     "doc/release-notes.d/codex-cx-093-reliability-search-loops.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T13:07Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T13:08:18Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -4232,7 +4233,8 @@
    ],
    "not_allowed": "everything else, in particular `engine_revision.py`, `site_shortfall.py`, `enough_draws.py`, templates and recorded figures. The files shared with CX-092 are free once that has landed. ",
    "validation": "the above and all of the branch. Mutants on the lines the joins changed: \"#3656's refusal left out\", \"search ends at the first infeasible value\", \"failed solve counts as infeasible\", \"largest margin not solved\".",
-   "reviewers": "GK A3 (the search and the join), second pass, UX (new combinations of sentences), Security (the assistant's tool in `adequacy_studies.py`). The coordinator calls them."
+   "reviewers": "GK A3 (the search and the join), second pass, UX (new combinations of sentences), Security (the assistant's tool in `adequacy_studies.py`). The coordinator calls them.",
+   "offer": "posted"
   },
   {
    "id": "CX-089-r1",
@@ -4266,9 +4268,9 @@
     "tests/gridspine/test_campus_taps.py",
     "doc/release-notes.d/codex-cx-089-campus-joint-decides.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T13:07Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T13:08:20Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -4282,7 +4284,8 @@
    ],
    "not_allowed": "everything else, in particular library values, templates, `services/business_case/`. ",
    "validation": "those of the branch, unchanged in what they assert, and every test file of `tests/gridspine/` and the backend that imports a touched module. Mutants: the two the branch didn't catch are named in its PR text; add \"not complete counts as passing\" and \"failing check matched by name alone\".",
-   "reviewers": "GK GridSpine, second pass, GK app (service, page), UX, Finance (which cost reaches the investment case). The coordinator calls them."
+   "reviewers": "GK GridSpine, second pass, GK app (service, page), UX, Finance (which cost reaches the investment case). The coordinator calls them.",
+   "offer": "posted"
   },
   {
    "id": "CX-090-r1",
@@ -4297,9 +4300,9 @@
     "pypsa-gui/backend/tests/test_loops_and_study_agree.py",
     "doc/release-notes.d/codex-cx-090-loops-and-study-agree.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T13:07Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T13:08:23Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -4314,7 +4317,8 @@
    ],
    "not_allowed": "everything else; `services/` is read only. ",
    "validation": "the file itself, twice in a row with the same result. Mutants, on a local copy: \"loops drop the feeders\" (`site_shortfall.read_loop` returns none), \"feeder hours added twice\", \"assumed data read as certain in the loop only\". Each must be caught.",
-   "reviewers": "GK A2 (whether the cases are the right ones; he then closes E4-59), second pass. The coordinator calls them."
+   "reviewers": "GK A2 (whether the cases are the right ones; he then closes E4-59), second pass. The coordinator calls them.",
+   "offer": "posted"
   }
  ]
 }

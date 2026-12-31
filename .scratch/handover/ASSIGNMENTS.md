@@ -32,10 +32,10 @@ In work: 4. Waiting in the queue: 24.
 | CX-072-r1 | The sizing loop solves a site in stages, with the cost of every stage | 97 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-085-r1 | The reliability simulation can follow a fuel tank that runs empty: #3324 finished | 82 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-086-r1 | Each machine draws its outages by its own name: #3279 written anew on today's engine | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-092-r1 | The reliability studies take no figure from a solve that a limit stopped: finish and open the PR | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-093-r1 | The two reliability loops test the user's own plan first, search both sides and prove "unreachable": #3170 finished | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-089-r1 | The joint optimisation of a campus judges its steps rightly, buys nothing in vain and no longer stops at one missing product | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-090-r1 | A test holds the search loops, the Reliability tab and the study to one answer for a site with inner feeders | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-092-r1 | The reliability studies take no figure from a solve that a limit stopped: finish and open the PR | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-093-r1 | The two reliability loops test the user's own plan first, search both sides and prove "unreachable": #3170 finished | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-089-r1 | The joint optimisation of a campus judges its steps rightly, buys nothing in vain and no longer stops at one missing product | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-090-r1 | A test holds the search loops, the Reliability tab and the study to one answer for a site with inner feeders | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 

@@ -1196,6 +1196,7 @@ pr	file
 #3665	pypsa-gui/backend/services/integrated_design/taken.py
 #3665	pypsa-gui/backend/services/legacy_import.py
 #3665	pypsa-gui/backend/services/network_table.py
+#3665	pypsa-gui/backend/services/not_via_chat.d/claude-integrated-design-take.json
 #3665	pypsa-gui/backend/services/project_contents.py
 #3665	pypsa-gui/backend/services/shapes/__init__.py
 #3665	pypsa-gui/backend/services/shapes/branch.py
