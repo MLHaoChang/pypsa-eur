@@ -27,3 +27,7 @@ How it works:
 | R15 | Growth of data centre load, open sources; stages of one site | researcher src-loads | done, not checked a second time; no source states building in fixed blocks | task 46 (growth examples) |
 | R16 | Further NREL sources worth adding (owner's question) | researcher src-outlooks | both rounds done; five main values checked, owner decided the diesel sets (OUTAGE-DATA-7) | tasks 76 and 77 |
 | R17 | US values: prices, grid CO2, costs, grid rules, failures, finance; what changes with the region in the model | researcher src-us | first round done, with the checker; three files of the US energy agency from the owner being read | task 77; a task for the region choice if the model needs one |
+| R18 | US power by region: regional wholesale prices, capacity and delivery charges, state prices after 2020 | running since 31 December, 05:45Z |  |  |
+| R19 | US prices of equipment: transformers, switchgear, engines, electrolysers, batteries, solar, wind, with import duties | running since 31 December, 05:45Z |  |  |
+| R20 | US outages by state, sun and wind by region, load curves | running since 31 December, 05:45Z |  |  |
+| R21 | Table of every library value by region (US, Europe, worldwide) with the best value or a worldwide stand-in (LIBRARY-FALLBACK-1) | running since 31 December, 05:45Z |  |  |
