@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useElementWidth } from '../../../hooks/useElementWidth'
 import { timeWords as words } from '../../../texts/parts/seriesOverTime'
 import { Button } from '../../Button'
@@ -10,7 +10,7 @@ import { ChartFrame } from '../frame/ChartFrame'
 import { SeriesFigures } from './SeriesFigures'
 import { SeriesTable } from './SeriesTable'
 import { TimePlot } from './TimePlot'
-import { calendarDay, dateKey, DAY_MS, HOUR_MS, prepareSeries, selectedWeek, timeView, WEEK_MS,
+import { calendarDay, dateKey, DAY_MS, prepareSeries, selectedWeek, timeView, WEEK_MS,
   weekFromInput, weekInput, type PreparedSeries } from './timeViews'
 
 const VIEWS = (['year', 'week', 'day', 'sorted'] as const).map(id => ({ id, label: words[id] }))
@@ -34,7 +34,8 @@ export function SeriesOverTime(props: SeriesOverTimeProps) {
   const [day, setDay] = useState('all')
   const tableTrigger = useRef<HTMLElement | null>(null)
   const width = useElementWidth(element)
-  const limit = Math.max(2, Math.min(400, Math.floor((width ?? 200) * 2)))
+  // Cap the total number of bins in overlays while preserving extrema inside each bin.
+  const limit = Math.max(2, Math.min(240, Math.floor(600 / Math.max(1, series.length)), Math.floor((width ?? 120) * 2)))
 
   const { sources, invalid, incompatible, effectiveUnit } = useMemo(() => {
     const sources: PreparedSeries[] = []
@@ -66,27 +67,38 @@ export function SeriesOverTime(props: SeriesOverTimeProps) {
   const monthOptions = useMemo(() => {
     if (view !== 'day' || requestedDay !== undefined || dayUnavailable) return []
     const months = new Set<string>()
-    for (const { data } of sources) data.t.forEach((t, i) => {
-      months.add(dateKey(t).slice(0, 7))
-      months.add(dateKey(t + Math.max(0, data.hours[i] * HOUR_MS - 1)).slice(0, 7))
-    })
+    for (const { data, end } of sources) {
+      if (!data.t.length) continue
+      const month = new Date(data.t[0])
+      month.setUTCDate(1)
+      month.setUTCHours(0, 0, 0, 0)
+      for (; month.getTime() < end; month.setUTCMonth(month.getUTCMonth() + 1)) {
+        months.add(dateKey(month.getTime()).slice(0, 7))
+      }
+    }
     return [...months].sort().map(month => ({ id: month, label: month }))
   }, [view, sources, requestedDay, dayUnavailable])
-  const { clock, tick, zone } = useMemo(() => {
-    const clock = timeFormat(timeZone, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    const tick = timeFormat(timeZone, view === 'year' ? { month: 'short', day: 'numeric' } : { weekday: 'short', day: 'numeric' })
-    return { clock, tick, zone: clock.resolvedOptions().timeZone }
-  }, [timeZone, view])
+  const { clock, yearTick, weekTick, zone } = useMemo(() => {
+    const clock = timeFormat(timeZone, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit',
+      minute: '2-digit', hourCycle: 'h23', timeZoneName: 'shortOffset' })
+    return {
+      clock, zone: clock.resolvedOptions().timeZone,
+      yearTick: timeFormat(timeZone, { month: 'short', day: 'numeric' }),
+      weekTick: timeFormat(timeZone, { weekday: 'short', day: 'numeric' }),
+    }
+  }, [timeZone])
   const chronological = view === 'year' || view === 'week'
   const xLabel = chronological ? `${words.time} (${zone})` : view === 'day' ? `${words.hour} (UTC)` : `${words.percent} (%)`
-  const clockText = (time: number) => zone === 'UTC' ? new Date(time).toISOString().replace('T', ' ').replace('Z', '') + ' UTC' : clock.format(time)
+  const clockText = useCallback((time: number) => zone === 'UTC'
+    ? new Date(time).toISOString().replace('T', ' ').replace('Z', '') + ' UTC'
+    : clock.format(time), [clock, zone])
   const formatX = (x: number) => {
     if (chronological) return clockText(x)
     if (view === 'sorted') return `${Number(x.toPrecision(8))}%`
     const minutes = Math.round(x * 60)
     return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
   }
-  const formatTick = (x: number) => chronological ? tick.format(x) : formatX(x)
+  const formatTick = (x: number) => view === 'year' ? yearTick.format(x) : view === 'week' ? weekTick.format(x) : formatX(x)
   const problem = [error, incompatible, invalid.length ? words.invalid(invalid.join(', ')) : undefined,
     dayUnavailable ? words.dayLength : undefined].filter(Boolean).join(' ')
   const available = curves.some(curve => curve.trace.points.some(point => point.y !== null || point.band))
@@ -99,7 +111,8 @@ export function SeriesOverTime(props: SeriesOverTimeProps) {
   return <div ref={setElement} className="grid min-w-0 gap-2">
     <Tabs label={words.views} options={VIEWS} value={view} onChange={onView}>
       <ChartFrame title={label} summary={words.viewSummary(words[view])}
-        x={{ label: xLabel, type: chronological ? 'time' : 'number' }} y={{ label: words.value, unit: effectiveUnit }}
+        x={{ label: chronological ? words.time : xLabel, type: chronological ? 'time' : 'number' }}
+        y={{ label: words.value, unit: effectiveUnit }} timeZone={chronological ? zone : undefined}
         series={frameSeries} loading={loading} empty={empty} error={problem || undefined}
         period={view === 'week' ? `${week} – ${dateKey(startWeek + WEEK_MS - DAY_MS)}` : view === 'day' ? from : undefined}
         onRetry={error ? onRetry : undefined} outOfDate={outOfDate}

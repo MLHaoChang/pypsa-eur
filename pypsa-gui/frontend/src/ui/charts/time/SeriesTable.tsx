@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { useId, useMemo, useRef, useState } from 'react'
-import { useVirtualizer } from '@tanstack/react-virtual'
+import { useMemo, useRef, useState } from 'react'
+import { measureElement, observeElementRect, useVirtualizer } from '@tanstack/react-virtual'
 import { CHART_HEIGHT } from '../../../components/charts/chartTheme'
 import { timeWords as words } from '../../../texts/parts/seriesOverTime'
 import { guardCell, serialiseTsv } from '../../../utils/clipboardTsv'
@@ -18,7 +18,7 @@ export function SeriesTable({ label, xLabel, unit, sources, formatX, onClose }: 
 }) {
   const scroll = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<'copied' | 'copyError'>()
-  const help = useId()
+  const rowSize = useRef(CHART_HEIGHT.sm / 4)
   const ends = useMemo(() => {
     let end = 0
     return sources.map(source => (end += source.data.t.length))
@@ -30,8 +30,17 @@ export function SeriesTable({ label, xLabel, unit, sources, formatX, onClose }: 
     enabled: isVirtual,
     getScrollElement: () => scroll.current,
     initialRect: { width: 0, height: CHART_HEIGHT.md },
-    estimateSize: () => Number.parseFloat(getComputedStyle(scroll.current ?? document.documentElement).getPropertyValue('--ui-row'))
-      || CHART_HEIGHT.sm / 4,
+    estimateSize: () => rowSize.current,
+    observeElementRect: (instance, notify) => observeElementRect(instance, rect => {
+      if (!rect.height || !instance.scrollElement) return
+      const measured = Number.parseFloat(getComputedStyle(instance.scrollElement).getPropertyValue('--ui-row'))
+      if (measured > 0 && measured !== rowSize.current) {
+        rowSize.current = measured
+        instance.measure()
+      }
+      notify(rect)
+    }),
+    measureElement: (element, entry, instance) => measureElement(element, entry, instance) || rowSize.current,
   })
   const nearest = (index: number) => {
     const i = ends.findIndex(end => end > index)
@@ -55,7 +64,8 @@ export function SeriesTable({ label, xLabel, unit, sources, formatX, onClose }: 
   }
   const row = (index: number) => {
     const row = nearest(index)
-    return <tr key={index} aria-rowindex={index + 2} className="h-ui-row border-b border-line">
+    return <tr key={index} aria-rowindex={index + 2} data-index={index}
+      ref={isVirtual ? items.measureElement : undefined} className="h-ui-row border-b border-line">
       <th scope="row" className="px-ui-field-x text-start font-normal">{row.label}</th>
       <td className="px-ui-field-x text-right">{formatX(row.time)}</td>
       <td className="px-ui-field-x text-right">{row.value === null ? words.unknown : row.value}</td>
@@ -68,7 +78,7 @@ export function SeriesTable({ label, xLabel, unit, sources, formatX, onClose }: 
     <div className="flex flex-wrap items-center gap-2">
       <Button label={words.copy} onClick={() => void copy()} />
       <Button label={words.hide} onClick={onClose} />
-      {status && <span id={help} role="status">{words[status]}</span>}
+      {status && <span role="status">{words[status]}</span>}
     </div>
     <div ref={scroll} tabIndex={0} aria-label={label} className="ui-focus max-h-[calc(var(--ui-row)*8)] overflow-auto">
       <table aria-label={label} aria-rowcount={count + 1} className="w-full border-separate border-spacing-0 text-ui-table tabular-nums">

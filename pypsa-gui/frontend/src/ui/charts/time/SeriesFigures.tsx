@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
+import { memo } from 'react'
 import { timeWords as words } from '../../../texts/parts/seriesOverTime'
 import { joinFigure } from '../../../utils/format'
 import type { PreparedSeries } from './timeViews'
 
 const number = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 8 })
 
-export function SeriesFigures({ sources, unit, sumUnit, formatTime }: {
+export const SeriesFigures = memo(function SeriesFigures({ sources, unit, sumUnit, formatTime }: {
   sources: readonly PreparedSeries[]
   unit: string
   sumUnit?: string
@@ -31,4 +32,4 @@ export function SeriesFigures({ sources, unit, sumUnit, formatTime }: {
       </div>
     ))}
   </div>
-}
+})
