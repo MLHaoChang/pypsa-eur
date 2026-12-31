@@ -724,6 +724,13 @@ def seeded(request):
 
 
 @pytest.fixture
+def failure_data(request):
+    """Which failure data: "shipped", or "former", the machines' values before ASSUMED-RANGE-1 with the hospital's
+    feeder at its good case, 1.95 h/yr."""
+    return getattr(request, "param", "shipped")
+
+
+@pytest.fixture
 def goal_h(request):
     """The goal in h/yr these tests set. The templates propose 3, and a run asks for it."""
     return getattr(request, "param", 2.0)
@@ -731,7 +738,15 @@ def goal_h(request):
 
 @pytest.fixture
 def baseline(
-    client, session_ctx, install_network, tmp_path, ties, template, seeded, goal_h
+    client,
+    session_ctx,
+    install_network,
+    tmp_path,
+    ties,
+    template,
+    seeded,
+    failure_data,
+    goal_h,
 ):
     """The shipped template's network as the run's project (eh_microgrid
     unless parametrized), its battery candidate capped at `seeded` MW (5 MW
@@ -742,6 +757,10 @@ def baseline(
     from services.solver_service import SolverConfig
 
     n = T.BUILDERS[template]()
+    if failure_data == "former":
+        from tests._outage_data_before import PUBLISHED, with_former_outage_data
+
+        n = with_former_outage_data(n, links=PUBLISHED)
     if seeded is not None:
         n.storage_units.at["bess_new", "p_nom_max"] = seeded
     for i in range(ties):
@@ -1769,13 +1788,43 @@ def goal_granted(session, site, detached):
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize("seeded", [None], indirect=True)
+@pytest.mark.parametrize("failure_data", ["shipped"], indirect=True)
+@pytest.mark.parametrize("goal_h", [3.0], indirect=True)
+@pytest.mark.parametrize("template", list(REFS), indirect=True)
+def test_a_run_on_the_shipped_failure_data_stops_at_the_goal(
+    goal_granted, rated, fake_report, template, seeded, failure_data, goal_h
+):
+    """ASSUMED-RANGE-1: with the bad case of each machine and of the hospital's feeder, neither microgrid can
+    be shown to reach even the 3 h/yr it proposes, so no run may hand one off as met."""
+    from tests.test_harness_run_loops import go
+    from tests.test_harness_run_report_handoff import runner as run_runner
+    from tests.test_harness_runner import Clicks
+
+    task, path = goal_granted(REFS[template])
+    record = go(run_runner(Clicks(refs={"solve.2"})), path, task)
+    run = record["run"]
+    assert (run["stage"], run["status"]) == ("result_gate", "needs_user")
+    rules = {r["rule"]: r for r in run["stages"]["result_gate"]["gate"]["rules"]}
+    lole = rules["eh.adequacy.lole"]
+    # The feeder takes 1.95 h/yr in its good case and 5.83 in its bad one, so the search leaves the goal open.
+    assert (lole["verdict"], lole["facts"][0]["value"]) == (
+        "not_evaluated",
+        "goal_undecided",
+    )
+    assert "“hospital_feeder” (5.83 h/yr)" in lole["reason"]
+    assert "In the good case they take 1.95 h/yr" in lole["reason"]
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("seeded", [None], indirect=True)
+@pytest.mark.parametrize("failure_data", ["former"], indirect=True)
 @pytest.mark.parametrize(
     "template, goal_h",
     [("eh_microgrid", 3.0), ("eh_microgrid", 2.0), ("eh_microgrid_staged", 2.0)],
     indirect=True,
 )
 def test_the_hand_off_run_on_each_template(
-    goal_granted, rated, fake_report, template, goal_h, seeded
+    goal_granted, rated, fake_report, template, goal_h, seeded, failure_data
 ):
     """The shipped profile on its shipped template (no seeded battery), the
     EH study with its off-grid stress, the island check and the LOLE coupling

@@ -796,8 +796,8 @@ def test_the_report_says_how_many_more_links_a_warning_is_about():
 
 @pytest.mark.parametrize("tid", ["eh_datacenter", "eh_microgrid"])
 def test_a_feeder_that_only_the_study_counts_is_named(tid):
-    """The data centre's transformer is out 0.002065 of the year, 18.1 h; its UPS may carry some of them, which nothing
-    simulates."""
+    """The data centre's transformer, without a spare, is out 0.0283 x 3,311 = 93.7 h a year in the bad case of its
+    failure data; its UPS may carry some of them, which nothing simulates."""
     from project_templates import eh_templates as T
 
     n = T.BUILDERS[tid]()
@@ -816,7 +816,7 @@ def test_a_feeder_that_only_the_study_counts_is_named(tid):
         f"The energy hub study{study}."
     )
     if tid == "eh_datacenter":
-        assert left_out["h_per_year"] == pytest.approx(0.002065448 * 8760)
+        assert left_out["h_per_year"] == pytest.approx(0.0283 * 3311)
     assert _copt(T.BUILDERS["eh_h2_hub"]())["scope"]["left_out_feeders"] == []
 
 
@@ -848,7 +848,7 @@ def test_the_report_says_the_feeder_warning_beside_the_figure():
     payload = _copt(T.BUILDERS["eh_datacenter"]())
     rows = {r["id"]: r for r in _sections(lambda k: payload if k == "copt" else None)}
     assert rows["copt"]["caveat"].startswith(
-        "Outages of “site_transformer” (at most 18.1 h/yr) are"
+        "Outages of “site_transformer” (at most 93.7 h/yr) are"
     )
     assert "screening only" in rows["copt"]["caveat"]
     hub = _copt(T.BUILDERS["eh_h2_hub"]())

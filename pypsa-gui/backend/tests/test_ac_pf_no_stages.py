@@ -161,7 +161,7 @@ def test_no_other_function_starts_the_flow():
 
 #: Each function that hands a project's network to gridspine, whose own load flows, N-1 screens and exports for
 #: PSS/E and PowerFactory are not refused, and which period it takes. gridspine never starts PyPSA's flow on it.
-_CAMPUS = "one hour of one named period; the campus cables and transformers have no years yet (E3-14)"
+_CAMPUS = "one hour of one named period, with the cables and transformers in service in it (E3-14)"
 READS_FOR_GRIDSPINE = {
     (
         "gridspine/drivers/year_study.py",
@@ -197,6 +197,10 @@ READS_FOR_GRIDSPINE = {
         "services/campus_electrical_service.py",
         "_read_site_infinite",
     ): "the names of what is infinite, no flow",
+    (
+        "services/campus_electrical_service.py",
+        "_read_later_branches",
+    ): "the years in service of cables and transformers, no flow",
     ("services/campus_island_cuts.py", "get_cuts"): _CAMPUS,
 }
 
