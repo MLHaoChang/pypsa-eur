@@ -107,6 +107,10 @@ def _read_table(blob: bytes, filename: str) -> tuple[pd.DataFrame, bool]:
     name = (filename or "").lower()
     try:
         if name.endswith((".xlsx", ".xls")):
+            from gridspine.ingest import xlsx_safe
+
+            if name.endswith(".xlsx") or blob.startswith(b"PK"):
+                xlsx_safe.check_xlsx(blob)
             return pd.read_excel(io.BytesIO(blob), index_col=0), False
         head = blob[:4096].decode("utf-8-sig", errors="replace").splitlines()[:1]
         first = head[0] if head else ""

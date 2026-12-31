@@ -20,17 +20,170 @@ from __future__ import annotations
 
 import logging
 import pathlib
+import re
 import zipfile
+from functools import cache
+from io import BytesIO
+from xml.parsers import expat
 
 from gridspine.ingest import excel_layout as L
 
 logger = logging.getLogger(__name__)
 
 
-def check_zip(path: pathlib.Path) -> None:
+_SHEET_NAMESPACES = frozenset(
+    {
+        "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+        "http://purl.oclc.org/ooxml/spreadsheetml/main",
+    }
+)
+_CELL = re.compile(r"([A-Z]{1,3})([1-9][0-9]{0,6})")
+_MAX_XML_DEPTH = 128
+_MAX_XML_NAMES = 32_768
+_MAX_XML_NAME_BYTES = 256
+
+
+def _limit(key: str, value: int) -> None:
+    if value > L.LIMITS[key]:
+        raise L.ImportLimitError(key, value)
+
+
+@cache
+def _column(letters: str) -> int:
+    # Only Excel column letters of at most three characters reach this cache.
+    out = 0
+    for letter in letters:
+        out = out * 26 + ord(letter) - ord("A") + 1
+    return out
+
+
+def _coordinates(ref: str) -> tuple[int, int]:
+    match = _CELL.fullmatch(ref)
+    if match is None:
+        raise L.ImportFormatError("The workbook contains an invalid cell reference.")
+    return int(match[2]), _column(match[1])
+
+
+def _refuse_xml(*_args) -> None:
+    raise L.ImportFormatError("The workbook contains an unsafe XML declaration.")
+
+
+class _Part:
+    """Keep worksheet extents and optionally formula coordinates, without cell values."""
+
+    def __init__(self, formulas: bool):
+        self.depth = 0
+        self.prefix = ""
+        self.kind = ""
+        self.names: set[str] = set()
+        self.sheets = 0
+        self.row = self.col = self.height = self.width = 0
+        self.cell: tuple[int, int] | None = None
+        self.formulas: set[tuple[int, int]] | None = set() if formulas else None
+
+    def name(self, name: str) -> None:
+        if name in self.names:
+            return
+        if len(name.rsplit("|", 1)[-1].encode("utf-8")) > _MAX_XML_NAME_BYTES:
+            raise L.ImportFormatError(
+                "The workbook contains an XML name that is too long."
+            )
+        self.names.add(name)
+        if len(self.names) > _MAX_XML_NAMES:
+            raise L.ImportFormatError(
+                "The workbook contains too many different XML names."
+            )
+
+    def namespace(self, _prefix: str | None, uri: str | None) -> None:
+        if uri and len(uri.encode("utf-8")) > _MAX_XML_NAME_BYTES:
+            raise L.ImportFormatError(
+                "The workbook contains an XML namespace that is too long."
+            )
+
+    def bounds(self, row: int, col: int) -> None:
+        _limit("rows", row)
+        _limit("columns", col)
+        self.height = max(self.height, row)
+        self.width = max(self.width, col)
+        _limit("cells", self.height * self.width)
+
+    def start(self, qualified: str, attrs: dict[str, str]) -> None:
+        self.depth += 1
+        if self.depth > _MAX_XML_DEPTH:
+            raise L.ImportFormatError("The workbook contains XML nested too deeply.")
+        self.name(qualified)
+        for key in attrs:
+            self.name(key)
+        if self.depth == 1:
+            ns, _, tag = qualified.rpartition("|")
+            if ns in _SHEET_NAMESPACES:
+                self.kind = tag
+                self.prefix = ns + "|"
+        elif self.kind == "workbook":
+            if qualified == self.prefix + "sheet":
+                self.sheets += 1
+                _limit("sheets", self.sheets)
+        elif self.kind == "worksheet":
+            self.worksheet_element(qualified, attrs)
+
+    def worksheet_element(self, qualified: str, attrs: dict[str, str]) -> None:
+        if self.depth == 2 and qualified == self.prefix + "dimension":
+            ref = attrs.get("ref")
+            if ref:
+                self.bounds(*_coordinates(ref.rsplit(":", 1)[-1].replace("$", "")))
+        elif self.depth == 3 and qualified == self.prefix + "row":
+            raw = attrs.get("r")
+            if raw is not None and (not re.fullmatch(r"[1-9][0-9]{0,6}", raw)):
+                raise L.ImportFormatError(
+                    "The workbook contains an invalid row reference."
+                )
+            self.row = int(raw) if raw is not None else self.row + 1
+            self.col = 0
+            self.bounds(self.row, self.width)
+        elif self.depth == 4 and qualified == self.prefix + "c":
+            ref = attrs.get("r")
+            row, self.col = _coordinates(ref) if ref else (self.row, self.col + 1)
+            self.bounds(row, self.col)
+            self.cell = (row, self.col)
+        elif self.depth == 5 and qualified == self.prefix + "f":
+            if self.formulas is not None and self.cell is not None:
+                self.formulas.add(self.cell)
+
+    def end(self, _qualified: str) -> None:
+        if self.depth == 4:
+            self.cell = None
+        self.depth -= 1
+
+
+def _scan(archive: zipfile.ZipFile, info: zipfile.ZipInfo, formulas: bool) -> _Part:
+    part = _Part(formulas)
+    with archive.open(info) as stream:
+        head = stream.read(1 << 16)
+        xml = info.filename.lower().endswith((".xml", ".rels"))
+        if not xml and not head.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"<"):
+            return part
+        parser = expat.ParserCreate(namespace_separator="|")
+        parser.StartDoctypeDeclHandler = _refuse_xml
+        parser.ExternalEntityRefHandler = _refuse_xml
+        parser.StartNamespaceDeclHandler = part.namespace
+        parser.StartElementHandler = part.start
+        parser.EndElementHandler = part.end
+        parser.Parse(head, not head)
+        if head:
+            while chunk := stream.read(1 << 16):
+                parser.Parse(chunk, False)
+            parser.Parse(b"", True)
+    return part
+
+
+def check_xlsx(
+    source: str | pathlib.Path | bytes, *, formulas: bool = False
+) -> dict[str, set[tuple[int, int]]]:
+    """Bound archive and worksheet work before a native workbook reader opens it."""
     try:
-        with zipfile.ZipFile(path) as zf:
-            infos = zf.infolist()
+        archive = zipfile.ZipFile(
+            BytesIO(source) if isinstance(source, bytes) else source
+        )
     except (
         zipfile.BadZipFile,
         zipfile.LargeZipFile,
@@ -39,13 +192,44 @@ def check_zip(path: pathlib.Path) -> None:
         ValueError,
         EOFError,
     ) as exc:
-        # A damaged header can claim a zip version or feature Python does not support.
         raise L.ImportFormatError("The file is not an Excel workbook (.xlsx).") from exc
-    if len(infos) > L.LIMITS["zip_members"]:
-        raise L.ImportLimitError("zip_members", len(infos))
-    total = sum(i.file_size for i in infos)
-    if total > L.LIMITS["uncompressed_bytes"]:
-        raise L.ImportLimitError("uncompressed_bytes", total)
+    cells = sheets = 0
+    found = {}
+    try:
+        with archive:
+            infos = archive.infolist()
+            _limit("zip_members", len(infos))
+            _limit("uncompressed_bytes", sum(info.file_size for info in infos))
+            for info in infos:
+                if info.is_dir():
+                    continue
+                part = _scan(archive, info, formulas)
+                if part.kind != "worksheet":
+                    continue
+                sheets += 1
+                cells += part.height * part.width
+                _limit("sheets", sheets)
+                _limit("workbook_cells", cells)
+                if part.formulas:
+                    found[info.filename] = part.formulas
+    except (
+        expat.ExpatError,
+        zipfile.BadZipFile,
+        zipfile.LargeZipFile,
+        OSError,
+        NotImplementedError,
+        ValueError,
+        EOFError,
+        RuntimeError,
+    ) as exc:
+        if isinstance(exc, L.ImportFormatError):
+            raise
+        raise L.ImportFormatError("The file is not a readable Excel workbook.") from exc
+    return found
+
+
+def check_zip(path: pathlib.Path) -> None:
+    check_xlsx(path)
 
 
 def declared_within_limits(ws) -> int:
