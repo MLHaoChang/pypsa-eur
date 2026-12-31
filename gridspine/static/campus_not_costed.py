@@ -24,6 +24,7 @@ A transformer group always has a need and so a row. A busbar without any feeder 
 
 import pandas as pd
 
+from gridspine.static.branch_years import in_service
 from gridspine.static.campus_bays import feeders
 from gridspine.static.campus_compliance import _named
 from gridspine.templates.campus_assets import library_entries
@@ -43,13 +44,23 @@ def not_costed_count(investment: pd.DataFrame) -> int:
 
 
 def _cable_reason(study, name: str, no_solution: tuple) -> str:
-    cases = sum(len(c) for c in study.flows.values())
+    years = getattr(getattr(study, "campus", None), "branch_years", {}).get(name)
+    # only the periods the cable stands in have a loading of it (``static/branch_years``)
+    cases = sum(
+        len(c)
+        for (period, _), c in study.flows.items()
+        if years is None or in_service(years, period)
+    )
     loading = (
         study.line.loc[study.line["cable"].astype(str) == name, "loading_pct"]
         .astype(float)
         .dropna()
     )
     uncounted = "the price of the cable itself is not counted"
+    if years is not None and not cases and study.flows:
+        return (
+            f"nothing to buy: the cable stands in no period of the study; {uncounted}"
+        )
     if loading.max() > 100.0 + 1e-9:  # without a loading: NaN, so False
         return f"loaded to {loading.max():.1f} %, and the study chose no other cable; {uncounted}"
     if no_solution:

@@ -267,6 +267,7 @@ def test_the_assistants_tools_say_what_the_costs_leave_out(tool):
         "3",
         '"three"',
         "{not json",
+        pytest.param("[" * 200_000, id="unreadable"),
     ],
 )
 def test_a_stored_count_that_is_no_count_reads_as_not_recorded(hub, stored):  # noqa: F811
