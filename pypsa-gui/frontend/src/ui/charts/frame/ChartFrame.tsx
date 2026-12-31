@@ -4,14 +4,14 @@ import { useId, useState } from 'react'
 import { chartWords } from '../../../texts/parts/charts'
 import { Button } from '../../Button'
 import { StatusWord } from '../../StatusWord'
-import type { ChartFrameProps } from '../../contracts'
 import { FramePlot } from './FramePlot'
-import { axisLabel, isValue, xLabel } from './chartScale'
+import { axisLabel, chartNumber, isValue } from './chartScale'
+import { chartClock, type FrameChartProps } from './frameAxes'
 
 /** Gives all chart drawings one figure, header, state and data disclosure. */
-export function ChartFrame(props: ChartFrameProps) {
+export function ChartFrame(props: FrameChartProps) {
   const { title, summary, period, x, y, y2, series, loading, empty, error, onRetry,
-    outOfDate, onOpenTable, children, controls } = props
+    outOfDate, onOpenTable, children, controls, timeZone } = props
   const [open, setOpen] = useState(false)
   const id = useId()
   const tableId = `${id}-table`
@@ -21,7 +21,14 @@ export function ChartFrame(props: ChartFrameProps) {
   const hasPoints = series.some(s => s.points.some(p => isValue(p.x)))
   const hasData = series.some(s => s.points.some(p => isValue(p.x) && isValue(p.y)))
   const openHere = !onOpenTable && open
-  const xHeading = x.type === 'time' ? axisLabel({ ...x, unit: x.unit ?? chartWords.utc }) : axisLabel(x)
+  const timeBounds = x.type === 'time' ? series.flatMap(s => {
+    const first = s.points.find(p => isValue(p.x))
+    const last = s.points[s.points.length - 1]
+    return first && last ? [first.x, last.x] : []
+  }).sort((a, b) => a - b) : []
+  const clock = x.type === 'time' ? chartClock(timeZone, timeBounds) : undefined
+  const xHeading = axisLabel(clock ? { ...x, unit: clock.timeZone } : x)
+  const formatX = (value: number) => clock ? clock.format(value, true) : x.type === 'year' ? String(value) : chartNumber(value)
 
   return (
     <figure className="grid min-w-0 gap-3 rounded-ui-card border border-line bg-bg p-ui-card text-ui text-text"
@@ -56,7 +63,7 @@ export function ChartFrame(props: ChartFrameProps) {
         {onRetry && <Button label={chartWords.retry} onClick={onRetry} />}
       </div>}
       {!error && loading && <p role="status">{chartWords.loading}</p>}
-      {hasData && (children ?? <FramePlot {...props} />)}
+      {hasData && (children ?? <FramePlot {...props} clock={clock} xHeading={xHeading} />)}
       {!hasData && !error && !loading && <p>{empty}</p>}
       <div id={tableId} hidden={!openHere || !hasPoints} className="overflow-x-auto">
         {openHere && hasPoints && <table className="w-full text-left text-ui-table tabular-nums" aria-label={title}>
@@ -68,8 +75,8 @@ export function ChartFrame(props: ChartFrameProps) {
           <tbody>{series.map(s => s.points.map((p, i) => isValue(p.x) && (
             <tr key={`${s.id}-${i}`} className="border-b border-line">
               <th scope="row" className="p-2 font-normal">{s.label}</th>
-              <td className="p-2 text-right">{xLabel(x.type, p.x)}</td>
-              <td className="p-2 text-right">{isValue(p.y) ? String(p.y) : chartWords.notCalculated}</td>
+              <td className="p-2 text-right">{formatX(p.x)}</td>
+              <td className="p-2 text-right">{isValue(p.y) ? chartNumber(p.y) : chartWords.notCalculated}</td>
             </tr>
           )))}</tbody>
         </table>}

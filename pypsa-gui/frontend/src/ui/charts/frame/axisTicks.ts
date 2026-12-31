@@ -13,14 +13,19 @@ export function axisTicks(min: number, max: number, count: number): number[] {
   if (!(target > 0) || !Number.isFinite(target)) return endpoints
 
   const exponent = Math.floor(Math.log10(target))
-  const step = [1, 2, 2.5, 5, 10].map(n => Number(`${n}e${exponent}`)).find(n => n >= target)
+  const factor = [1, 2, 2.5, 5, 10].find(n => Number(`${n}e${exponent}`) >= target)
+  if (factor === undefined) return endpoints
+  const step = Number(`${factor}e${exponent}`)
   if (!step || !Number.isFinite(step)) return endpoints
 
   const start = Math.floor(min / step)
   const end = Math.ceil(max / step)
   const ticks = new Set<number>()
   for (let offset = 0; offset <= end - start; offset += 1) {
-    const tick = Number(((start + offset) * step).toPrecision(16))
+    const index = start + offset
+    const mantissa = index * factor
+    const tick = Number.isSafeInteger(index) && Math.abs(mantissa) < 1e21
+      ? Number(`${mantissa}e${exponent}`) : index * step
     if (Number.isFinite(tick)) ticks.add(tick || 0)
   }
   const result = [...ticks]
