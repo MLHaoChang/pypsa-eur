@@ -272,7 +272,7 @@ def start_mc(
                 grid_side, inputs, common_cause_block, ram_inputs_basis, maintenance_block,
                 activity_block, has_process, population, snapshot_fp, margin_payload,
                 margin_missing, site, hub, scope, copied, pair.cfg, island,
-                ranged, alike, no_data, several, fleet_with)
+                ranged, alike, no_data, several, fleet_with, load_note)
 
     with PyPSAService.get_lock():
         # STUDY-GATE-1 (issue 48): the gate reads the project's network inside
@@ -298,7 +298,7 @@ def start_mc(
          common_cause_block, ram_inputs_basis, maintenance_block, activity_block,
          has_process, population, snapshot_fp, margin_payload,
          margin_missing, site, hub, scope, copied, solver_config, island,
-         ranged, alike, no_data, several, fleet_with) = study_solve.read_pair(study_ctx, snapshot, network=n)
+         ranged, alike, no_data, several, fleet_with, load_note) = study_solve.read_pair(study_ctx, snapshot, network=n)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = site_shortfall.nothing_fails(site)
