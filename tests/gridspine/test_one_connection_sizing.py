@@ -179,10 +179,9 @@ def test_a_plan_of_the_joint_method_names_what_it_did_not_judge(tmp_path, monkey
     assert pair in {u["need"] for u in result["unresolved"]}
     table = pd.read_csv(out / INVESTMENT_CSV)
     assert not table["need"].duplicated().any()
-    assert table.set_index("need").loc[pair, ["status", "capex_eur"]].tolist() == [
-        "unresolved",
-        0.0,
-    ]
+    row = table.set_index("need").loc[pair]
+    # what is not judged has no cost: an empty amount, never 0 (E6-09)
+    assert row["status"] == "unresolved" and pd.isna(row["capex_eur"])
 
 
 @pytest.mark.parametrize("method", METHODS)

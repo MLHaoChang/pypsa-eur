@@ -94,6 +94,8 @@ FILE = {
     "producers/campus.py": {"check_connections", "unstated_connections"},
     # Its switches are not counted; ``campus_study.SWITCH_BAYS`` says so in the ratings.
     "static/campus_bays.py": {"feeders", "rated_currents"},
+    # The investment hands it the file that it has built through the gate.
+    "static/campus_not_costed.py": {"not_costed"},
 }
 #: The methods with a built campus. The solver builds its campus itself, through the gate. Those of ``campus_bays``
 #: take a campus file, as in ``FILE``.
