@@ -826,11 +826,115 @@ def test_a_load_behind_two_ways_of_other_losses_is_refused_too():
         n.add("Bus", b, carrier="AC")
     n.add("Link", ["w1", "w2"], bus0="site", bus1="m", p_nom=5.0, efficiency=[0.9, 0.8])
     n.add("Link", "feeder", bus0="m", bus1="hall", p_nom=5.0, efficiency=1.0)
-    parsed = lp._parse(_f6_com())
+    parsed, load = lp._parse(_f6_com()), {"hall": np.ones(len(n.snapshots))}
     with pytest.raises(FinanceRefused, match="'hall' depends on the way"):
-        _efficiency_from_meter(n, parsed, set(), {"hall"})
+        _efficiency_from_meter(n, parsed, set(), load)
     n.add("Link", "clean", bus0="site", bus1="hall", p_nom=5.0, efficiency=1.0)
-    assert _efficiency_from_meter(n, parsed, set(), {"hall"}) == {}
+    assert _efficiency_from_meter(n, parsed, set(), load) == {}
+
+
+def _arrives(n, *owned, load=1.5):
+    """What arrives at the F6 site per MW the meter bills, without the `owned` parts: one number, or per hour."""
+    from services.commercial import lp_bindings as lp
+    from services.results.finance_case import _efficiency_from_meter
+
+    com = _f6_com()
+    if "import2" in n.links.index:
+        com.update(group_contract="hub", group_members=["import", "import2"], group_cap_mw=60.0)
+    got = _efficiency_from_meter(n, lp._parse(com), set(owned), {"site": np.full(len(n.snapshots), load)})
+    eff = got.get("site", np.ones(1))
+    return float(eff[0]) if np.ptp(eff) == 0.0 else eff
+
+
+@pytest.mark.parametrize("comp", ["Line", "Transformer"])
+def test_a_line_the_owner_builds_takes_no_losses_off_the_site_without_it(comp):
+    n = _lossy_f6(1.0, 0.9)
+    if comp == "Transformer":
+        n.buses.loc["poc", "v_nom"] = 110.0
+    n.add(comp, "new", bus0="poc", bus1="site", x=0.1, s_nom=10.0)
+    assert _arrives(n) == 1.0
+    assert _arrives(n, (comp, "new")) == pytest.approx(0.9)
+    # The only way in, and it loses nothing: the figure stays as it was.
+    n.remove("Link", "poc_site")
+    assert _arrives(n, (comp, "new")) == 1.0
+
+
+def test_an_import_link_the_owner_builds_is_no_way_of_the_site_without_it():
+    from services.results.finance_case import FinanceRefused
+
+    n = _lossy_f6()
+    n.add("Link", "import2", bus0="grid", bus1="poc", p_nom=5.0, efficiency=0.95, eh_role="grid_import")
+    mine = ("Link", "import2")
+    with pytest.raises(FinanceRefused, match="import links lose different shares"):
+        _arrives(n, mine)                               # uncosted: it is the connection the site has
+    n.links.loc["import2", "overnight_cost"] = 1_000.0
+    assert _arrives(n, mine) == 1.0
+
+    n = _lossy_f6(0.98)
+    assert _arrives(n, ("Link", "import")) == pytest.approx(0.98)
+    n.links.loc["import", "overnight_cost"] = 1_000.0
+    with pytest.raises(FinanceRefused, match="only an import link the owner builds"):
+        _arrives(n, ("Link", "import"))
+    n.links.loc["import", "efficiency"] = 1.0
+    assert _arrives(n, ("Link", "import")) == 1.0
+
+
+def test_a_way_counts_in_the_periods_it_is_in_service():
+    """A loss-free link from 2040 on takes no losses off 2030; one that retires brings them back."""
+    n = _network(multi=True)
+    n.links["p_nom_extendable"] = False
+    n.links.loc["poc_site", ["efficiency", "p_min_pu"]] = [0.9, 0.0]
+    n.add("Link", "later", bus0="poc", bus1="site", p_nom=99.0, build_year=2040, lifetime=30.0)
+    first = n.snapshots.get_level_values(0) == 2030
+    assert _arrives(n) == pytest.approx(np.where(first, 0.9, 1.0))
+    n.links.loc["later", ["build_year", "lifetime"]] = [2030, 10.0]
+    assert _arrives(n) == pytest.approx(np.where(first, 1.0, 0.9))
+
+
+def test_a_way_counts_with_the_size_it_has():
+    """A candidate that is not built leads nowhere; a loss-free one too narrow for the load leaves the split open."""
+    from services.results.finance_case import FinanceRefused
+
+    n = _lossy_f6(1.0, 0.9)
+    n.add("Link", "second", bus0="poc", bus1="site", p_nom_extendable=True, efficiency=1.0)
+    assert _arrives(n) == pytest.approx(0.9)
+    n.links.loc["second", "efficiency"] = 0.95
+    assert _arrives(n) == pytest.approx(0.9)
+    n.links.loc["second", ["efficiency", "p_nom_opt"]] = [1.0, 0.1]
+    with pytest.raises(FinanceRefused, match="'site' depends on the way"):
+        _arrives(n)
+    n.links.loc["second", "p_nom_opt"] = 1.5
+    assert _arrives(n) == 1.0
+    # Two side by side carry it together; alone, the narrow one is the only way and keeps its figure.
+    n.links.loc["second", "p_nom_opt"] = 0.8
+    n.add("Link", "third", bus0="poc", bus1="site", p_nom=0.7)
+    assert _arrives(n) == 1.0
+    n.remove("Link", ["poc_site", "third"])
+    assert _arrives(n) == 1.0
+
+
+def test_the_owners_part_without_losses_counts_where_nothing_else_leads():
+    n = _lossy_f6()
+    n.add("Bus", "mid", carrier="AC")
+    n.add("Link", "old", bus0="poc", bus1="mid", p_nom=5.0, efficiency=0.9)
+    n.links.loc["poc_site", "bus0"] = "mid"
+    assert _arrives(n, ("Link", "poc_site")) == pytest.approx(0.9)
+
+
+def test_a_load_on_a_further_output_of_a_link_is_refused():
+    """How much import that output takes depends on what the first one delivers."""
+    from services.results.finance_case import FinanceRefused, network_rules
+
+    n = _lossy_f6()
+    n.add("Bus", "mid", carrier="heat")
+    n.remove("Link", "poc_site")
+    n.add("Link", "unit", bus0="poc", bus1="mid", bus2="site", p_nom=5.0, efficiency=0.5, efficiency2=0.4)
+    with pytest.raises(FinanceRefused, match="'site' depends on the way"):
+        _arrives(n)
+    assert network_rules(n, _f6_com())["losses_on_the_way"] == 1
+    n.links.loc["unit", "efficiency2"] = -0.4           # an input: it leads nowhere
+    assert _arrives(n) == 1.0
+    assert "losses_on_the_way" not in network_rules(n, _f6_com())
 
 
 @pytest.mark.live_solve
