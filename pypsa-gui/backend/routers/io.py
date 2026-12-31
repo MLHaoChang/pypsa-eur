@@ -878,8 +878,10 @@ async def import_csv(
     session: SessionRow | None = Depends(current_session),
 ):
     import zipfile as _zip
+    from services import new_unit_fill
     from services.adequacy.eh_columns import normalise_eh_columns
     data = await read_capped(file)
+    filled: list[str] = []
     with tempfile.TemporaryDirectory() as tmpdir:
 
         def parse(c):
@@ -887,6 +889,8 @@ async def import_csv(
                 safe_extract(zf, tmpdir)
             _map_csv_folder(tmpdir, _unescape_formula)
             c.import_from_csv_folder(tmpdir)
+            # A storage unit's empty cells get what a new unit gets in the app (services/new_unit_fill.py).
+            filled.extend(new_unit_fill.fill(c, new_unit_fill.empty_cells_csv(tmpdir)))
 
         n = _parse_candidate("CSV bundle (a .zip of PyPSA CSV tables)", parse)
         normalise_eh_columns(n)
@@ -898,7 +902,7 @@ async def import_csv(
     change_log_service.log(
         "import", "Network", file.filename or "network_csv.zip",
         f"Imported CSV zip '{file.filename}': {summary.buses} buses, {summary.generators} generators, {summary.snapshots} snapshots"
-        + _rederived_note(rederived),
+        + _rederived_note(rederived) + "".join(f" {line}" for line in filled),
     )
     _unbind_session(db, session)
     return summary

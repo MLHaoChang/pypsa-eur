@@ -484,6 +484,7 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
     """
     from routers.io import _refuse_invalid_names, _refuse_reserved_buses
     from services.adequacy.eh_columns import normalise_eh_columns
+    from services import new_unit_fill
     from services.network_crud import rederive_imported_parts
 
     L, reader, _ = _gs()
@@ -511,6 +512,8 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
             raise _unreadable(
                 f"The file is not a readable Excel workbook.{unchanged}"
             ) from exc
+        # A storage unit's empty cells get what a new unit gets in the app; the report lists each one.
+        open_cells = new_unit_fill.empty_cells_xlsx(path)
     res.report.source_files = [filename]
     input_workbook = L.SIDECAR_SOLVER in res.sidecars
     if input_workbook and not new_project:
@@ -529,6 +532,7 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
         )
     _refuse_reserved_buses(n)
     _refuse_invalid_names(n)
+    res.report.warnings.extend(new_unit_fill.fill(n, open_cells))
     refuse_bad_form_values(n, unchanged)
     refuse_bad_technology(n, unchanged)
     refuse_bad_circuit(n, unchanged)

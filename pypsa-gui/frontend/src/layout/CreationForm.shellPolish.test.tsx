@@ -112,9 +112,9 @@ describe('Q5 — a battery can be sized at creation; its parts are priced on its
     expect(payload).toMatchObject({ name: 'BESS', p_nom_extendable: true, p_nom_max: 50, marginal_cost: 0 })
     expect(payload).not.toHaveProperty('capital_cost')
     // Stored as a share: the default shown in % goes back as the backend's value (the fixture's stand-in for the
-    // library's efficiency), and the duration is the class's 4 h.
-    expect(payload.efficiency_store).toBeCloseTo(NEW_UNIT.StorageUnit.defaults.efficiency_store, 12)
-    expect(payload.max_hours).toBe(NEW_UNIT.StorageUnit.defaults.max_hours)
+    // library's efficiency), and the duration is the battery's 4 h.
+    expect(payload.efficiency_store).toBeCloseTo(NEW_UNIT.StorageUnit.form.battery.efficiency_store, 12)
+    expect(payload.max_hours).toBe(NEW_UNIT.StorageUnit.form.battery.max_hours)
   })
 
   it('does not post hidden bounds for a fixed-size battery', async () => {

@@ -93,13 +93,7 @@ def _known_disagreements() -> dict:
 BATTERY_KNOWN_DIFFERENCES = {
     "form": set(),
     "quick add": set(),
-    "file": {
-        "max_hours",
-        "efficiency_store",
-        "efficiency_dispatch",
-        "cyclic_state_of_charge",
-        "state_of_charge_initial",
-    },
+    "file": set(),
 }
 
 
@@ -371,25 +365,15 @@ def test_the_frontend_fixture_is_the_route_s_body():
     )
 
 
-def _workbook_with_a_blank_battery() -> bytes:
+STORAGE_HEAD = ["name", "bus", "carrier", "p_nom", *N.CLASS["StorageUnit"]]
+
+
+def _workbook(*units: list, head: list[str] | None = None) -> bytes:
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
     for sheet, rows in {
         "buses": [["name", "v_nom", "carrier"], ["B1", 110.0, "AC"]],
-        "storage_units": [
-            [
-                "name",
-                "bus",
-                "carrier",
-                "p_nom",
-                "max_hours",
-                "efficiency_store",
-                "efficiency_dispatch",
-                "cyclic_state_of_charge",
-                "state_of_charge_initial",
-            ],
-            ["file", "B1", "battery", 0.0, None, None, None, None, None],
-        ],
+        "storage_units": [head or STORAGE_HEAD, *units],
     }.items():
         ws = wb.create_sheet(sheet)
         for row in rows:
@@ -397,6 +381,10 @@ def _workbook_with_a_blank_battery() -> bytes:
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+def _workbook_with_a_blank_battery() -> bytes:
+    return _workbook(["file", "B1", "battery", 0.0, None, None, None, None, None])
 
 
 def test_the_same_new_battery_by_form_assistant_quick_add_and_file(client, session_ctx):
@@ -533,3 +521,123 @@ def test_a_new_battery_says_where_its_efficiency_comes_from_and_an_edit_does_not
     rows = {u["name"]: u for u in client.get("/api/network/storage_units").json()}
     assert (rows["bat"]["max_hours"], rows["phs"]["max_hours"]) == (2.0, 6.0)
     assert rows["phs"]["efficiency_store"] == 0.9
+
+
+# -- a file's empty cells (services/new_unit_fill.py) -------------------------------------------------------------
+
+
+def _read_xlsx(client, body: bytes) -> dict:
+    r = client.post("/api/io/import/excel", files={"file": ("x.xlsx", body, MIME)})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _storage_rows(client) -> dict:
+    cols = list(N.CLASS["StorageUnit"])
+    return {
+        u["name"]: {c: u[c] for c in cols}
+        for u in client.get("/api/network/storage_units").json()
+    }
+
+
+def test_a_file_s_empty_cells_get_the_values_by_the_unit_s_carrier_and_a_zero_stays(
+    client,
+):
+    """A battery's empty cells get the battery's values, another carrier's the class's; a cell that holds a value,
+    0 and "off" included, is left alone, and so is a unit with nothing empty."""
+    from services import new_unit_fill
+
+    assert STORAGE_HEAD[4:] == list(new_unit_fill._columns())
+    _read_xlsx(
+        client,
+        _workbook(
+            ["empty battery", "B1", "battery", 10.0, None, None, None, None, None],
+            ["empty hydro", "B1", "hydro", 10.0, None, None, None, None, None],
+            ["zeros", "B1", "battery", 10.0, 0, None, 0, False, 0],
+            ["engine", "B1", "battery", 10.0, 1.0, 1.0, 1.0, False, 0.0],
+        ),
+    )
+    rows = _storage_rows(client)
+    battery = N.class_defaults("StorageUnit") | N.storage_unit_defaults("battery")
+    assert battery["max_hours"] == 4.0
+    for col, v in battery.items():
+        assert N.same(rows["empty battery"][col], v), col
+    for col, v in N.class_defaults("StorageUnit").items():
+        assert N.same(rows["empty hydro"][col], v), col
+    assert rows["zeros"] == {
+        "max_hours": 0.0,
+        "efficiency_store": battery["efficiency_store"],
+        "efficiency_dispatch": 0.0,
+        "cyclic_state_of_charge": False,
+        "state_of_charge_initial": 0.0,
+    }
+    assert rows["engine"] == {
+        "max_hours": 1.0,
+        "efficiency_store": 1.0,
+        "efficiency_dispatch": 1.0,
+        "cyclic_state_of_charge": False,
+        "state_of_charge_initial": 0.0,
+    }
+    # The efficiency a file's battery got from the library says so, like the one made in the app.
+    fields = client.get(
+        "/api/network/asset_schema/StorageUnit/provenance/empty battery"
+    ).json()["fields"]
+    assert "battery.round_trip_efficiency" in fields["efficiency_store"]["source"]
+    assert (
+        client.get("/api/network/asset_schema/StorageUnit/provenance/engine")
+        .json()["fields"]
+        .get("efficiency_store")
+        is None
+    )
+
+
+def test_the_report_names_every_filled_cell_and_every_column_the_file_lacks(
+    client, tmp_path
+):
+    from services import new_unit_fill
+
+    head = ["name", "bus", "carrier", "p_nom", "max_hours"]
+    body = _workbook(
+        ["a", "B1", "battery", 10.0, None], ["b", "B1", "hydro", 10.0, 2.0], head=head
+    )
+    (tmp_path / "x.xlsx").write_bytes(body)
+    cells = new_unit_fill.empty_cells_xlsx(tmp_path / "x.xlsx")
+    assert cells.by_unit == {"a": ["max_hours"]}
+    assert cells.missing == [c for c in N.CLASS["StorageUnit"] if c != "max_hours"]
+    said = json.dumps(_read_xlsx(client, body), ensure_ascii=False)
+    assert "“a”" in said and "max_hours = 4" in said
+    assert "“b”" not in said
+    # A column the file lacks keeps the engine's value, and the report says for how many units and what to do.
+    assert "has no column for efficiency_store" in said
+    assert "2 storage unit(s) keep the engine's values" in said
+    assert "efficiency_store = 1" in said and "cyclic_state_of_charge = off" in said
+    assert "add the column and leave its cells empty" in said
+    rows = _storage_rows(client)
+    assert rows["a"]["max_hours"] == 4.0 and rows["a"]["efficiency_store"] == 1.0
+    assert (
+        rows["b"]["max_hours"] == 2.0 and rows["b"]["cyclic_state_of_charge"] is False
+    )
+
+
+@pytest.mark.parametrize("kind", ["excel", "csv"])
+@pytest.mark.parametrize("with_app_values", [False, True])
+def test_export_and_read_back_changes_no_storage_unit(client, kind, with_app_values):
+    """The engine's export leaves a column out when every unit holds the engine's default, so a unit at 1 h, 100 %,
+    cyclic off must come back as it left: alone, and beside units that hold other values."""
+    units = [["engine", "B1", "battery", 10.0, 1.0, 1.0, 1.0, False, 0.0]]
+    if with_app_values:
+        units += [
+            ["app", "B1", "battery", 10.0, 4.0, 0.96, 0.96, True, 0.5],
+            ["pump", "B1", "hydro", 10.0, 6.0, 0.9, 0.9, True, 0.0],
+        ]
+    _read_xlsx(client, _workbook(*units))
+    before = _storage_rows(client)
+    assert before["engine"]["max_hours"] == 1.0
+    out = client.get(f"/api/io/export/{kind}")
+    assert out.status_code == 200, out.text
+    name, mime = ("x.xlsx", MIME) if kind == "excel" else ("x.zip", "application/zip")
+    back = client.post(
+        f"/api/io/import/{kind}", files={"file": (name, out.content, mime)}
+    )
+    assert back.status_code == 200, back.text
+    assert _storage_rows(client) == before
