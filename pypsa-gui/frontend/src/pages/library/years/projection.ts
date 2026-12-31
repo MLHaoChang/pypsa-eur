@@ -13,6 +13,7 @@ export const usesMoney = (series: YearSeries) =>
 export function axisRefusal(main: YearSeries, other: YearSeries): string | undefined {
   if (main.unit !== other.unit) return w.wrongUnit
   if (main.money_year !== other.money_year) return w.wrongBasis
+  if ((main.capacity_basis ?? null) !== (other.capacity_basis ?? null)) return w.wrongCapacityBasis
   if (usesMoney(main) && main.money_year == null) return w.unknownBasis
 }
 

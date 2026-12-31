@@ -111,6 +111,47 @@ describe('Library values over the years', () => {
     expect(document.querySelector('[data-source-line="same"]')).toBeNull()
   })
 
+  it('refuses to mix costs per MW of input and output', async () => {
+    const cost = extra('input', 'Input investment', {
+      quantity: 'investment', unit: 'EUR/MW', capacity_basis: 'input_electric',
+    })
+    const output = extra('output', 'Output investment', {
+      quantity: 'investment', unit: 'EUR/MW', capacity_basis: 'output_electric',
+    })
+    const { user } = mount({ read: async () => ({ ...data, series: [cost, output] }) })
+    await user.click(await screen.findByRole('button', { name: 'Show all sources' }))
+    const differentBasis = screen.getByRole('checkbox', { name: /Output investment/ })
+    await user.click(differentBasis)
+    expect(differentBasis).toHaveProperty('checked', false)
+    expect(document.querySelector('[data-source-line="output"]')).toBeNull()
+  })
+
+  it('keeps assumed values and assumed low or high bounds distinct from publications', async () => {
+    const estimate = extra('estimate', 'Example assumption', {
+      points: [{ year: 2030, value: 100, kind: 'assumed' }],
+    })
+    const { user } = mount({ read: async () => ({ ...data, series: [estimate] }) })
+    const chart = await screen.findByRole('group', { name: 'Example assumption' })
+    expect(chart.querySelector('[data-year="2030"] title')?.textContent).toContain('Assumed')
+    expect(screen.queryByText('One published year.')).toBeNull()
+    await user.click(screen.getByRole('button', { name: /table|show values/i }))
+    expect(within(screen.getByRole('table')).getByText('Assumed')).toBeTruthy()
+  })
+
+  it.each(['Low', 'High'])('labels an assumed %s bound in chart and table', async mode => {
+    const study = extra('range', 'Example range', {
+      points: [{ year: 2030, value: 100, kind: 'published', low: 85, high: 110, range_kind: 'assumed' }],
+    })
+    const { user } = mount({ read: async () => ({ ...data, series: [study] }) })
+    await user.click(await screen.findByRole('radio', { name: mode }))
+    const point = document.querySelector('[data-year="2030"] title')
+    expect(point?.textContent).toContain('Assumed')
+    expect(point?.textContent).toContain(mode === 'Low' ? '85 EUR/MWh' : '110 EUR/MWh')
+    expect(screen.queryByText('One published year.')).toBeNull()
+    await user.click(screen.getByRole('button', { name: /table|show values/i }))
+    expect(within(screen.getByRole('table')).getByText('Assumed')).toBeTruthy()
+  })
+
   it('shows a read error and retries to a genuine empty result', async () => {
     const read = vi.fn().mockRejectedValueOnce(new Error('Example offline'))
       .mockResolvedValueOnce({ ...data, series: [] })
