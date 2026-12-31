@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { useId, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import { Assumed } from '../ui/Assumed'
 import type { Step, StepGroup, StepListProps, StepState } from '../ui/contracts'
@@ -61,10 +61,20 @@ function Groups({ steps, states, groups, current, onOpen, onToggleGroup }: Omit<
   })
 }
 
-/** The steps of the project, or one button that opens them. It counts nothing itself. */
+/** The steps of the project, or one button that opens them. It counts only its own rows. */
 export function StepList({ folded, ...list }: StepListProps) {
   const id = useId()
   const button = useRef<HTMLButtonElement>(null)
+  const place = useRef<HTMLDivElement>(null)
+  const open = !!folded?.open
+  const toggle = folded?.onToggle
+  // A click elsewhere closes the menu, also on a spot that takes no focus.
+  useEffect(() => {
+    if (!open || !toggle) return
+    const down = (e: PointerEvent) => { if (!place.current?.contains(e.target as Node)) toggle() }
+    document.addEventListener('pointerdown', down, true)
+    return () => document.removeEventListener('pointerdown', down, true)
+  }, [open, toggle])
   if (!folded) {
     return (
       <nav aria-label="Steps" className="w-ui-steps flex-none overflow-y-auto border-r border-line py-8 pr-3.5 pl-5">
@@ -83,6 +93,7 @@ export function StepList({ folded, ...list }: StepListProps) {
         folded.onToggle()
         button.current?.focus()
       }}
+      ref={place}
     >
       <button
         aria-controls={folded.open ? id : undefined}

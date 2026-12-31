@@ -94,6 +94,7 @@ describe('StepList', () => {
         <div onKeyDown={page}>
           <StepList current={null} folded={{ label: 'All steps', open, onToggle: () => setOpen(!open) }} groups={ALL} onOpen={() => {}} onToggleGroup={() => {}} states={{}} steps={STEPS} />
           <button>After</button>
+          <p>No control</p>
         </div>
       )
     }
@@ -110,6 +111,10 @@ describe('StepList', () => {
 
     await userEvent.click(button)
     await userEvent.click(screen.getByRole('button', { name: 'After' }))
+    expect(screen.queryByRole('navigation')).toBeNull()
+
+    await userEvent.click(button)
+    await userEvent.click(screen.getByText('No control'))
     expect(screen.queryByRole('navigation')).toBeNull()
   })
 })
