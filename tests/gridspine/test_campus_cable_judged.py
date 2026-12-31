@@ -266,7 +266,9 @@ def test_an_unjudged_cable_stays_in_the_optimisers_overload_checks(
     spec["campus"]["cables"]["CB1"]["max_i_ka"]["value"] = 5.0
     out = run(tmp_path, monkeypatch, lambda call: True, spec)
     assert "CB1" not in out["state"].not_judged
-    assert out["state"].feasible is False and out["state"].else_feasible is False      # not shown to be enough
+    assert (
+        out["state"].feasible is False and out["state"].else_feasible is False
+    )  # not shown to be enough
     row = out["investment"].set_index("need").loc["cable CB1"]
     assert (row["status"], row["capex_eur"]) == (
         "unresolved",
