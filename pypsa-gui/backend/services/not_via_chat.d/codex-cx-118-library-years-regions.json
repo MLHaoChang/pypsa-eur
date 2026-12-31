@@ -4,10 +4,10 @@
       "id": "library_years_and_regions",
       "title": "Library values over the years and by region",
       "disposition": "unbuilt",
-      "reason": "The Library's year and region tables need shorter pages before they can be read in chat. Open the Library to see the tables.",
+      "reason": "Values over the years and by region will be in the new Library pages. Chat cannot read them yet.",
       "page": "Library",
       "panel": null,
-      "keywords": ["yearly", "regional"],
+      "keywords": ["years", "yearly", "region", "regional"],
       "routes": [
         ["GET", "/api/library/shelves/{entry_id}/years"],
         ["GET", "/api/library/shelves/{entry_id:path}/years"],
