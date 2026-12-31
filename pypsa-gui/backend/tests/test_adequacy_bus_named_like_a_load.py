@@ -126,3 +126,59 @@ def test_no_caller_asks_the_load_lookup_about_buses():
         if asked.search(p.read_text(encoding="utf-8"))
     ]
     assert found == []
+
+
+@pytest.mark.parametrize("names", [{}, *CLASHES])
+def test_a_solve_from_before_reads_out_of_date_where_the_names_clash(names):
+    # Its stored adequacy report holds the figure the target was judged on.
+    from services.solver import solve_rules
+    from services.solver_service import SolverConfig
+
+    n, cfg = _network(**names), SolverConfig()
+    assert ("bus_named_like_a_load" in solve_rules.outdated(n, cfg)) is bool(names)
+    solve_rules.record(n, cfg)
+    assert solve_rules.outdated(n, cfg) == ()
+
+
+@pytest.mark.parametrize("names", [{}, *CLASHES])
+def test_a_sweep_from_before_reads_out_of_date_where_the_names_clash(names):
+    from services import study_state
+    from services.adequacy import study_rules
+
+    n = _network(**names)
+    rule = next(r for r in study_rules.RULES if r.key == study_rules.SWEEP_BUS_BY_NAME)
+    before = {"status": "done", "rows": []}
+    note = study_state.out_of_date_note(before, network=n)
+    assert note == (rule.note if names else None)
+    made_now = {**before, study_rules.KEY: [rule.key]}
+    assert study_state.out_of_date_note(made_now, network=n) is None
+    # A study with a report has its own mark (the engine's revision).
+    assert not rule.applies({**before, "report": {}}, n)
+    assert not rule.applies(before, None)
+
+
+def test_a_new_sweep_carries_the_mark(monkeypatch):
+    import routers.results as R
+    from routers.simulation import _state
+    from services import study_state
+    from services.adequacy import study_rules
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig
+
+    done = {"base_restored": True, "base_restore_status": "ok", "aborted": False}
+    monkeypatch.setattr(sweep, "run_class_b_sweep", lambda *a, **k: ([], done))
+    n = _network(**CLASHES[0])
+    PyPSAService.set_network(n)
+    monkeypatch.setitem(_state, "solver_config", SolverConfig(voll=1000.0))
+    monkeypatch.setitem(_state, "status", "idle")
+    monkeypatch.delitem(_state, "fmea_sweep", raising=False)
+    try:
+        assert R.post_fmea_sweep(body=R.FmeaSweepRequest())["status"] == "running"
+        _state["fmea_sweep"]["thread"].join(timeout=60)
+        record = _state["fmea_sweep"]
+        assert record["status"] == "done"
+        assert study_state.out_of_date_note(record, network=n) is None
+        del record[study_rules.KEY]
+        assert study_state.out_of_date_note(record, network=n)
+    finally:
+        _state.pop("fmea_sweep", None)

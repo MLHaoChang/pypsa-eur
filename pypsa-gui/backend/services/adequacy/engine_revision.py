@@ -101,6 +101,7 @@ from __future__ import annotations
 import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
+from services.adequacy.metrics import name_clash
 
 ENGINE_REVISION = 17
 ENGINE_KEY = "reliability_engine"
@@ -137,7 +138,7 @@ def outdated(record, n=None, ctx=None) -> bool:
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
     # Beside `ENGINE_REVISION`, the one place that holds this correction's number.
-    if _made_with(record) < 17 and record.get("report") is not None and _name_clash(n):
+    if _made_with(record) < 17 and record.get("report") is not None and name_clash(n):
         return True
     if not _has_mc_figures(record.get("report")):
         return False
@@ -189,18 +190,6 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
         or (made < 15 and _units_moved(report, n))
         or (made < 16 and n is not None and _battery_order_may_matter(n))
     )
-
-
-def _name_clash(n) -> bool:
-    """Whether a load named like a bus is electric where the bus is not, or the
-    other way round."""
-    from services.adequacy.metrics import electrical_buses, electrical_columns
-
-    try:
-        shared = n.buses.index.intersection(n.loads.index)
-        return electrical_columns(n, shared) != electrical_buses(n, shared)
-    except Exception:  # noqa: BLE001  no network, or an unreadable one, shows none
-        return False
 
 
 def _units_moved(report, n) -> bool:

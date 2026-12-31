@@ -131,6 +131,16 @@ def electrical_buses(n, names) -> list[str]:
     return [b for b in names if str(b) in buses or str(b) not in bus_names]
 
 
+def name_clash(n) -> bool:
+    """Whether a load named like a bus is electric where the bus is not, or the
+    other way round: a figure from before E4-50 then read that bus wrongly."""
+    try:
+        shared = n.buses.index.intersection(n.loads.index)
+        return electrical_columns(n, shared) != electrical_buses(n, shared)
+    except Exception:  # noqa: BLE001  no network, or an unreadable one, shows none
+        return False
+
+
 # ── time basis ────────────────────────────────────────────────────────────
 #
 # LOLE and EUE are per-YEAR quantities by convention, and every reliability

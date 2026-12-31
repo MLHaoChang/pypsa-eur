@@ -13,6 +13,7 @@ import pytest
 
 from services import dirty_state, study_state
 from services.adequacy import engine_revision as R
+from services.adequacy import metrics
 
 
 def _net(p_nom=100.0, freq="h", rate=0.05, **gen):
@@ -222,7 +223,7 @@ def _named_like_a_bus(load, bus):
 def test_a_load_named_like_a_bus_of_another_carrier_marks_it(load, bus, old, made_with):
     # Revision 17 (E4-50): the load stood for the bus of its name.
     n = _named_like_a_bus(load, bus)
-    assert R._name_clash(n) is old
+    assert metrics.name_clash(n) is old
     rec = _record(**{R.ENGINE_KEY: made_with})
     # A study without a Monte Carlo has other figures by bus.
     plain = {**rec, "report": {"achieved_ens_permyriad": 1.0}}
