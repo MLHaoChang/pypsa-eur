@@ -40,7 +40,10 @@ export function NewHeader({ save, saveNow, saving, running }: Pick<UseSave, 'sav
   const assistantOpen = useUIStore(s => s.assistantDockOpen)
   const { setSlidePanel, setUiMode, setAssistantDockOpen, setAssistantEntry } = useUIStore.getState()
   // `save` is null for a network without a name and without edits; it can still be saved under one.
-  const toSave = save ? save.state !== 'saved' && save.state !== 'saving' && save.state !== 'viewOnly' : project.id === null
+  // While the server has another project open it cannot be saved either; the line below says so.
+  const toSave = save
+    ? save.state !== 'saved' && save.state !== 'saving' && save.state !== 'viewOnly' && !(save.state === 'unknown' && save.otherProject)
+    : project.id === null
   return (
     // A click in the header is no click beside the open page, which would close it.
     <div className="contents" data-no-panel-close>

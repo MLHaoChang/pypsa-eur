@@ -37,7 +37,7 @@ export interface SaveFacts {
 export function saveStateOf(f: SaveFacts): SaveState | null {
   if (f.readOnly === 'viewer' || f.readOnly === 'locked-by-user') return { state: 'viewOnly' }
   if (f.saving) return { state: 'saving' }
-  if (f.otherProject) return { state: 'unknown' }
+  if (f.otherProject) return { state: 'unknown', otherProject: true }
   // A refusal is about work that is not saved.
   if (f.refusal && f.unsaved !== false) {
     if (f.refusal.kind === 'interrupted') return { state: 'interrupted', again: f.autosave && f.readOnly === 'writable' }
@@ -49,7 +49,7 @@ export function saveStateOf(f: SaveFacts): SaveState | null {
     }
   }
   if (f.unsaved === undefined) return null
-  if (f.unsaved === null) return { state: 'unknown' }
+  if (f.unsaved === null) return { state: 'unknown', otherProject: false }
   if (f.unsaved) return { state: 'unsaved' }
   // An unnamed network without edits was never saved.
   return f.project ? { state: 'saved' } : null

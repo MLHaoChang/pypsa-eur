@@ -1,16 +1,20 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { networkApi } from '../api/network'
 import { projectsApi } from '../api/projects'
+import * as catalogueApi from '../catalogue/api'
+import { useGuideStore } from '../catalogue/guideStore'
+import { entry } from '../catalogue/testEntries'
 import CommandPalette from '../components/CommandPalette'
 import { useDecisionStore } from '../pages/decision/decisionStore'
 import { useUIStore } from '../store/uiStore'
 import { STUDY_KIND } from '../utils/projectActions'
-import { NewSearch, OpenShortcuts } from './NewSearch'
+import { NewSearch, NewWindows } from './NewSearch'
 import { useLastStep } from './openStep'
 
 vi.mock('../api/projects')
@@ -76,6 +80,37 @@ describe('NewSearch', () => {
     expect(useUIStore.getState().activeSlidePanel).toBe('economics')
   })
 
+  it('a page that is no step does not count as the step opened last', async () => {
+    useLastStep.setState({ last: 'outages' })
+    show(<NewSearch />)
+    await find('All inputs')
+    await userEvent.keyboard('{Enter}')
+    expect(useUIStore.getState().paletteMode).toBeNull()
+    expect(useLastStep.getState().last).toBe('outages')
+  })
+
+  it('keeps the explanation of a value that the project has none of, and names one way where there is one', async () => {
+    vi.spyOn(networkApi, 'getGenerators').mockResolvedValue([])
+    vi.spyOn(catalogueApi, 'fetchCatalogue').mockResolvedValue({ version: 'v', functions: [], asset_types: [], groups: [], entries: [
+      entry({ id: 'generator.p_nom', plain_name: 'Capacity' }),
+      entry({ id: 'globalconstraint.constant', plain_name: 'Emission limit', scope: 'GlobalConstraint' }),
+    ] })
+    const { unmount } = show(<NewSearch />)
+    await find('capacity')
+    await screen.findByText('None in this project', { exact: false })
+    await userEvent.keyboard('{Shift>}{Enter}{/Shift}')
+    expect(useGuideStore.getState().view).toEqual({ kind: 'entry', id: 'generator.p_nom' })
+    unmount()
+
+    useUIStore.setState({ paletteMode: 'all' })
+    show(<NewSearch />)
+    await find('emission limit')
+    await screen.findByText('Emission limit')
+    expect(screen.queryByText(/for its explanation/)).toBeNull()
+    await userEvent.keyboard('{Enter}')
+    expect(useGuideStore.getState().view).toEqual({ kind: 'entry', id: 'globalconstraint.constant' })
+  })
+
   it('offers no step without a project, and only the pages that fit a study', async () => {
     useUIStore.setState({ currentProject: null })
     const { unmount } = show(<NewSearch />)
@@ -120,11 +155,15 @@ describe('NewSearch', () => {
   })
 })
 
-describe('OpenShortcuts', () => {
+describe('NewWindows', () => {
   it('shows the list when asked and closes it', async () => {
-    useUIStore.setState({ shortcutsOpen: true })
-    show(<OpenShortcuts />)
+    useUIStore.setState({ shortcutsOpen: true, paletteMode: null })
+    show(<NewWindows />)
     expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeTruthy()
+    // Guided has no sidebar to fold, and the window has the size of the mode.
+    expect(screen.queryByText('Fold or unfold the sidebar')).toBeNull()
+    act(() => useUIStore.setState({ uiMode: 'expert' }))
+    expect(screen.getByText('Fold or unfold the sidebar').closest('[data-size]')?.getAttribute('data-size')).toBe('expert')
     await userEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(useUIStore.getState().shortcutsOpen).toBe(false)
   })

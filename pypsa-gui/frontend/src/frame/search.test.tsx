@@ -87,6 +87,18 @@ describe('Search', () => {
     expect(onPick).not.toHaveBeenCalled()
   })
 
+  it('a row that cannot be opened keeps its explanation', async () => {
+    const onPick = vi.fn(), onGuide = vi.fn()
+    const row = { id: 'x', kind: 'value', label: 'Capacity', disabled: 'None in this project', guide: true } as const
+    render(<Search hits={[row]} onClose={() => {}} onGuide={onGuide} onPick={onPick} onText={() => {}} open text="cap" />)
+    expect(active()?.textContent).toContain('None in this project')
+    expect(screen.queryByText(/Enter to open/)).toBeNull()
+    await userEvent.keyboard('{Enter}')
+    expect(onPick).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Shift>}{Enter}{/Shift}')
+    expect(onGuide).toHaveBeenCalledExactlyOnceWith(row)
+  })
+
   it('says when there is nothing, and Enter does nothing then', async () => {
     const { onPick } = setup()
     await userEvent.keyboard('zzz{Enter}')

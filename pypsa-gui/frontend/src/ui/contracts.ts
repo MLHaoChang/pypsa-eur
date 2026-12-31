@@ -687,8 +687,8 @@ export type SaveState =
   | { state: 'refused'; sentence: string }
   /** No answer came. `again`: the autosave will try again. */
   | { state: 'interrupted'; again: boolean }
-  /** The server does not say whether there is unsaved work, or speaks of another project. */
-  | { state: 'unknown' }
+  /** The server does not say whether there is unsaved work. `otherProject`: because it has another one open, which has its own line. */
+  | { state: 'unknown'; otherProject: boolean }
   | { state: 'viewOnly' }
 
 export interface SavedStateProps {

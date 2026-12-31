@@ -27,9 +27,9 @@ describe('saveStateOf', () => {
     ['no answer to a save, while the autosave goes on', { unsaved: true, refusal: { kind: 'interrupted', sentence: '' } }, { state: 'interrupted', again: true }],
     ['no answer to a save, without autosave', { unsaved: null, autosave: false, refusal: { kind: 'interrupted', sentence: '' } }, { state: 'interrupted', again: false }],
     ['no promise to try again while the autosave waits for a calculation', { unsaved: true, readOnly: 'solving', refusal: { kind: 'interrupted', sentence: '' } }, { state: 'interrupted', again: false }],
-    ['unknown while the server has another project open', { otherProject: true }, { state: 'unknown' }],
+    ['unknown while the server has another project open', { otherProject: true }, { state: 'unknown', otherProject: true }],
     ['saved again once the work of a refused save is gone', { refusal: LOCKED }, { state: 'saved' }],
-    ['unknown, never saved, when the question failed', { unsaved: null }, { state: 'unknown' }],
+    ['unknown, never saved, when the question failed', { unsaved: null }, { state: 'unknown', otherProject: false }],
     ['nothing before the first answer', { unsaved: undefined }, null],
     ['nothing for an unnamed network without edits', { project: null }, null],
     ['unsaved for an unnamed network with edits', { project: null, unsaved: true }, { state: 'unsaved' }],
@@ -105,6 +105,6 @@ describe('useSave', () => {
   it('does not say "saved" when the server stops answering', async () => {
     undoInfo.mockRejectedValue(new Error('no network'))
     const { result } = renderHook(() => useSave(), { wrapper })
-    await waitFor(() => expect(result.current.save).toEqual({ state: 'unknown' }))
+    await waitFor(() => expect(result.current.save).toEqual({ state: 'unknown', otherProject: false }))
   })
 })

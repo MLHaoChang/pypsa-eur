@@ -14,16 +14,23 @@ interface Key {
   whileTyping?: true
   label: string
   group: string
+  /** Only where today's sidebar is in sight. */
+  sidebar?: true
 }
 
 const TABLE = {
-  search: { key: 'k', ctrl: true, label: 'Search commands, pages, projects and values', group: 'Find and ask' },
+  search: { key: 'k', ctrl: true, label: 'Find a function, a project or a value', group: 'Find and ask' },
   projects: { key: 'p', ctrl: true, label: 'Switch to another project', group: 'Find and ask' },
   // Its own message field is where it is closed from most often.
   assistant: { key: 'j', ctrl: true, whileTyping: true, label: 'Open or close the assistant', group: 'Find and ask' },
   save: { key: 's', ctrl: true, label: 'Save the project', group: 'Project' },
   undo: { key: 'z', ctrl: true, label: 'Undo the last change', group: 'Project' },
   close: { key: 'Escape', label: 'Close the open page or comparison', group: 'View' },
+  select: { key: 'v', label: 'On the map: select and move', group: 'View' },
+  connect: { key: 'c', label: 'On the map: connect two parts', group: 'View' },
+  sidebar: { key: '[', label: 'Fold or unfold the sidebar', group: 'View', sidebar: true },
+  // '[' needs AltGr on some keyboards.
+  sidebarToo: { key: '\\', ctrl: true, label: 'Fold or unfold the sidebar, second key', group: 'View', sidebar: true },
   help: { key: '?', label: 'Show this list', group: 'View' },
 } satisfies Record<string, Key>
 
@@ -43,8 +50,9 @@ export function isTyping(target: EventTarget | null): boolean {
 /** The key was hit, also in a text field: for a key whose browser action must never happen. */
 export function isKey(e: KeyboardEvent, id: KeyId): boolean {
   const { key, ctrl } = KEYS[id]
-  if (!ctrl) return e.key === key
-  // Lower case, for Caps Lock. With Shift the keys are the browser's own.
+  // Lower case, for Caps Lock.
+  if (!ctrl) return e.key.toLowerCase() === key.toLowerCase() && !((e.ctrlKey || e.metaKey || e.altKey) && /^[a-z[]$/.test(key))
+  // With Shift the keys are the browser's own.
   return (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === key
 }
 
@@ -52,10 +60,14 @@ export function isKey(e: KeyboardEvent, id: KeyId): boolean {
 export const pressed = (e: KeyboardEvent, id: KeyId): boolean =>
   isKey(e, id) && (!!KEYS[id].whileTyping || !isTyping(e.target))
 
-/** The table as people read it, with ⌘ on a Mac. */
-export const shortcuts = (): readonly Shortcut[] =>
-  Object.values(KEYS).map(({ key, ctrl, label, group }) => ({
-    keys: [...(ctrl ? [isMacPlatform() ? '⌘' : 'Ctrl'] : []), key === 'Escape' ? 'Esc' : key.toUpperCase()],
-    label,
-    group,
-  }))
+/** A key as people read it, with ⌘ on a Mac. */
+export const keysOf = (id: KeyId): string[] => {
+  const { key, ctrl } = KEYS[id]
+  return [...(ctrl ? [isMacPlatform() ? '⌘' : 'Ctrl'] : []), key === 'Escape' ? 'Esc' : key.toUpperCase()]
+}
+
+/** The table as people read it. */
+export const shortcuts = (withSidebar = true): readonly Shortcut[] =>
+  (Object.keys(KEYS) as KeyId[])
+    .filter(id => withSidebar || !KEYS[id].sidebar)
+    .map(id => ({ keys: keysOf(id), label: KEYS[id].label, group: KEYS[id].group }))

@@ -21,7 +21,7 @@ const field = (tag: string, type?: string) => {
 
 describe('the table of keys', () => {
   it.each(IDS)('%s has a handler that asks the table', id => {
-    const handlers = ['App.tsx', 'frame/useSave.ts', 'layout/AppHeader.tsx', 'components/ChatPanel.tsx']
+    const handlers = ['App.tsx', 'frame/useSave.ts', 'layout/AppHeader.tsx', 'components/ChatPanel.tsx', 'layout/Sidebar.tsx']
       .map(f => readFileSync(join(__dirname, '..', f), 'utf8')).join('\n')
     expect(handlers).toMatch(new RegExp(`(pressed|isKey)\\(e, '${id}'\\)`))
   })
@@ -50,7 +50,17 @@ describe('the table of keys', () => {
     expect(pressed(hit('help', document.body, { shiftKey: true }), 'help')).toBe(true)
   })
 
+  it('leaves a letter with Ctrl, ⌘ or Alt alone, as in copy and paste', () => {
+    for (const more of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+      expect(pressed(hit('connect', document.body, more), 'connect')).toBe(false)
+      expect(pressed(hit('select', document.body, more), 'select')).toBe(false)
+      expect(pressed(hit('sidebar', document.body, more), 'sidebar')).toBe(false)
+    }
+    expect(pressed(hit('connect', document.body, { key: 'C' }), 'connect')).toBe(true)
+  })
+
   it('shows every key once', () => {
-    expect(shortcuts().map(s => s.keys.join(' + '))).toEqual(['Ctrl + K', 'Ctrl + P', 'Ctrl + J', 'Ctrl + S', 'Ctrl + Z', 'Esc', '?'])
+    expect(shortcuts().map(s => s.keys.join(' + '))).toEqual(['Ctrl + K', 'Ctrl + P', 'Ctrl + J', 'Ctrl + S', 'Ctrl + Z', 'Esc', 'V', 'C', '[', 'Ctrl + \\', '?'])
+    expect(shortcuts(false).map(s => s.keys.join(' + '))).toEqual(['Ctrl + K', 'Ctrl + P', 'Ctrl + J', 'Ctrl + S', 'Ctrl + Z', 'Esc', 'V', 'C', '?'])
   })
 })

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { slidePanelClickShouldClose } from './utils/slidePanelDismiss'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { FailureInfo } from './api/types'
@@ -10,7 +11,7 @@ import { newFrame } from './frame/frameSwitch'
 import { isKey, isTyping, pressed } from './frame/keys'
 import { NewFrame } from './layout/NewFrame'
 import { OpenEditLock, OpenOtherProject } from './layout/NewHeader'
-import { NewSearch, OpenShortcuts } from './layout/NewSearch'
+import { NewWindows } from './layout/NewSearch'
 import RecipeCard from './layout/properties/RecipeCard'
 import { RECIPE_FIELD } from './pages/hubDesign/holdWords'
 import { SCENARIO_BUNDLE_FIELD } from './pages/scenarioBundle/bundleField'
@@ -588,7 +589,7 @@ export default function App() {
       // second Esc then closes the panel as before.
       //
       // Skipped entirely while the caret is in an editable element, using the
-      // check as the '?' branch below (`isTyping`, frame/keys.ts).
+      // same check as the '?' branch below (`isTyping`, frame/keys.ts).
       // The assistant's composer is now permanently on screen (AssistantDock),
       // and ChatPanel binds Escape in it to "stop dictation" — so without this
       // guard the keystroke that stops the mic also closes the compare rail,
@@ -623,6 +624,8 @@ export default function App() {
       // need to reopen) or in some other field where stealing focus would
       // be jarring. The browser shortcut is still suppressed above.
       if (isTyping(e.target)) return
+      // First close the list of keys: it gives the focus back, and would lie over the search.
+      flushSync(() => setShowShortcuts(false))
       useUIStore.getState().setPaletteMode(find)
     }
     window.addEventListener('keydown', onKey)
@@ -825,7 +828,7 @@ export default function App() {
   const hosts = (
     <>
         {newFrame()
-          ? <><NewSearch /><OpenShortcuts /></>
+          ? <NewWindows />
           : <><CommandPalette /><ShortcutsHelp open={showShortcuts} onClose={() => setShowShortcuts(false)} /></>}
         {/* Single app-wide instance of the impedance-rescale consent dialog
             (D-B4, Finding 1 of the 2026-07-31 review). Every write path that

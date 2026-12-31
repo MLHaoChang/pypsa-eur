@@ -27,6 +27,7 @@ import { parameterRows, type PaletteAsset } from '../catalogue/parameterRows'
 import { openParameter, takePaletteSeed } from '../catalogue/openParameter'
 import { openGuide } from '../catalogue/guideStore'
 import { newFrame } from '../frame/frameSwitch'
+import { keysOf } from '../frame/keys'
 import { shiftEnterLabel } from '../utils/platformKeys'
 import type { Bus, Generator, Load, Line, Link, StorageUnit, Store, Transformer } from '../api/types'
 
@@ -426,7 +427,7 @@ export function useCommands(mode: PaletteMode): Command[] {
           kind: 'action',
           title: 'Save project',
           subtitle: currentProject ?? 'Will prompt for a name',
-          hint: 'Ctrl S',
+          hint: keysOf('save').join(' '),
           icon: <SaveIcon size={14} />,
           run: async () => {
             if (!currentProject) {
@@ -449,7 +450,7 @@ export function useCommands(mode: PaletteMode): Command[] {
           kind: 'action',
           title: 'Toggle the assistant',
           subtitle: 'Ask about the open network, drive tools, get taken to the view',
-          hint: 'Cmd J',
+          hint: keysOf('assistant').join(' '),
           icon: <MessageSquare size={14} />,
           run: () => {
             const ui = useUIStore.getState()

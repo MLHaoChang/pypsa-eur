@@ -35,7 +35,7 @@ const SAVES: Record<SaveState['state'], SaveState> = {
   saving: { state: 'saving' },
   refused: { state: 'refused', sentence: 'The reason the server gives, in one sentence.' },
   interrupted: { state: 'interrupted', again: true },
-  unknown: { state: 'unknown' },
+  unknown: { state: 'unknown', otherProject: false },
   viewOnly: { state: 'viewOnly' },
 }
 

@@ -22,9 +22,11 @@ export function Search({ open, onClose, text, onText, hits, onPick, onGuide, onl
   const field = useRef<HTMLInputElement>(null)
   const [chosen, setChosen] = useState<{ id: string; text: string } | null>(null)
   const rows = KINDS.flatMap(kind => hits.filter(h => h.kind === kind))
+  // A row that cannot be opened can still have an explanation.
+  const usable = rows.filter(h => !h.disabled || h.guide)
   // The row chosen by hand holds while the text stays and the row is there; else the first that can be opened.
-  const byHand = chosen?.text === text ? rows.find(h => h.id === chosen.id) : undefined
-  const current = byHand && !byHand.disabled ? byHand : rows.find(h => !h.disabled)
+  const byHand = chosen?.text === text ? usable.find(h => h.id === chosen.id) : undefined
+  const current = byHand ?? usable.find(h => !h.disabled) ?? usable[0]
   const idOf = (hit: SearchHit) => `${base}-${rows.indexOf(hit)}`
   const currentId = current && idOf(current)
   const choose = (hit: SearchHit | undefined) => { if (hit) setChosen({ id: hit.id, text }) }
@@ -39,14 +41,13 @@ export function Search({ open, onClose, text, onText, hits, onPick, onGuide, onl
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      const usable = rows.filter(h => !h.disabled)
       const at = current ? usable.indexOf(current) : -1
       choose(usable[at + (e.key === 'ArrowDown' ? 1 : -1)])
     } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
       e.preventDefault()
       if (!current) return
       if (e.shiftKey && current.guide) onGuide?.(current)
-      else onPick(current)
+      else if (!current.disabled) onPick(current)
     }
   }
 
@@ -69,7 +70,7 @@ export function Search({ open, onClose, text, onText, hits, onPick, onGuide, onl
         value={text}
       />
       <div className="mt-3 flex flex-wrap justify-between gap-3 text-ui-small text-ink-600">
-        <p>↑ ↓ to choose, Enter to open{current?.guide && `, ${shiftEnterLabel()} for its explanation`}</p>
+        <p>↑ ↓ to choose{!current?.disabled && ', Enter to open'}{current?.guide && `, ${shiftEnterLabel()} for its explanation`}</p>
         <p role="status">{rows.length === 0 ? 'Nothing found. Try other words.' : `${rows.length} found`}</p>
       </div>
       <div aria-label={title} className="mt-3 h-[50vh] overflow-y-auto" id={`${base}-list`} role="listbox">
@@ -87,7 +88,7 @@ export function Search({ open, onClose, text, onText, hits, onPick, onGuide, onl
                   key={hit.id}
                   onClick={() => { if (!hit.disabled) onPick(hit) }}
                   // Not "enter": rows that scroll under a resting pointer must not take the choice.
-                  onMouseMove={() => { if (!hit.disabled && hit !== current) choose(hit) }}
+                  onMouseMove={() => { if (usable.includes(hit) && hit !== current) choose(hit) }}
                   role="option"
                 >
                   <span className="min-w-0 flex-1">

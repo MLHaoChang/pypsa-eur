@@ -9,7 +9,7 @@ import { shortcuts } from '../frame/keys'
 import { Search } from '../frame/Search'
 import { Shortcuts } from '../frame/Shortcuts'
 import { GROUPS, STEPS } from '../frame/steps'
-import { useOpenProjectKind } from '../hooks/useOpenProjectKind'
+import { useOpenProjectIsStudy, useOpenProjectKind } from '../hooks/useOpenProjectKind'
 import { useDecisionStore } from '../pages/decision/decisionStore'
 import { useUIStore } from '../store/uiStore'
 import type { SearchHit } from '../ui/contracts'
@@ -53,7 +53,8 @@ function OpenSearch({ mode, onClose, onConfirm }: { mode: PaletteMode; onClose: 
   const steps = useStepCommands()
   const values = useParameterCommands(mode, text)
   const found = useMemo(
-    () => [...fuzzyFilter(mode === 'all' ? [...steps, ...commands] : commands, text), ...values],
+    // The steps apart: the filter keeps 50 hits, and they must not push out a part of the site.
+    () => [...(mode === 'all' ? fuzzyFilter(steps, text) : []), ...fuzzyFilter(commands, text), ...values],
     [mode, steps, commands, values, text],
   )
   const hits = found.map((c): SearchHit => ({
@@ -64,7 +65,8 @@ function OpenSearch({ mode, onClose, onConfirm }: { mode: PaletteMode; onClose: 
     detail: c.disabled ? undefined : c.subtitle,
     disabled: c.disabled ? c.subtitle || 'Nothing to open' : undefined,
     note: c.hint,
-    guide: !!c.guide,
+    // Where Enter opens the explanation already, there is no second way to name.
+    guide: !!c.guide && !c.guideOnly,
   }))
   const command = (hit: SearchHit) => found.find(c => c.id === hit.id)
   return (
@@ -115,5 +117,13 @@ export function NewSearch() {
 export function OpenShortcuts() {
   const open = useUIStore(s => s.shortcutsOpen)
   const setOpen = useUIStore(s => s.setShortcutsOpen)
-  return <Shortcuts onClose={() => setOpen(false)} open={open} shortcuts={shortcuts()} />
+  const expert = useUIStore(s => s.uiMode === 'expert')
+  const isStudy = useOpenProjectIsStudy()
+  return <Shortcuts onClose={() => setOpen(false)} open={open} shortcuts={shortcuts(expert || isStudy)} />
+}
+
+/** Both windows. They open over the whole app, outside the frame, so they carry its size themselves. */
+export function NewWindows() {
+  const mode = useUIStore(s => s.uiMode)
+  return <div className="contents" data-size={mode}><NewSearch /><OpenShortcuts /></div>
 }

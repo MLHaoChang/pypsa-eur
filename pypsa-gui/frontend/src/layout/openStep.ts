@@ -14,7 +14,7 @@ export function openStep(id: string, mode: Mode): void {
   const step = STEPS.find(s => s.id === id)
   if (!step) return
   const section = step.group ? step.oldSections?.[0] : undefined
-  useLastStep.setState({ last: id })
+  if (step.group) useLastStep.setState({ last: id })
   if (mode === 'guided' && section) openSectionInGuided(section)
   else if (step.oldPanel) useUIStore.getState().setSlidePanel(step.oldPanel as SlidePanel)
   else if (section) openSectionInExpert(section)
