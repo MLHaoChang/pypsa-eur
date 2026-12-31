@@ -154,15 +154,14 @@ def test_a_unit_with_on_and_off_is_off_in_the_stop_and_pays_its_start():
     n = _solve(n)
     status = n.links_t.status["mill"].round().astype(int)
     assert np.flatnonzero(status == 0).tolist() == list(range(30, 40))
-    starts = lambda x: int((x.links_t.status["mill"].round().diff() > 0.5).sum())  # noqa: E731
-    assert starts(n) == starts(base) + 1
-    paid = lambda x: (
-        float(x.links_t.start_up["mill"].round().sum())
-        if "mill" in x.links_t.get("start_up", pd.DataFrame()).columns
-        else None
-    )  # noqa: E731
-    if paid(n) is not None:
-        assert paid(n) == paid(base) + 1
+    assert _starts(n) == _starts(base) + 1
+    assert n.objective == pytest.approx(
+        base.objective + 1000.0 + 10 * 10 * (500.0 - 1.0), rel=1e-6
+    )
+
+
+def _starts(n) -> int:
+    return int((n.links_t.status["mill"].round().diff() > 0.5).sum())
 
 
 def test_a_unit_with_ramps_comes_down_before_the_stop_and_starts_again():
