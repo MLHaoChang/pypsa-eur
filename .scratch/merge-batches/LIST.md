@@ -85,7 +85,8 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 93 | #3727 | 4e2eeb74 | #3301 #3695 #3635 #3186 #3659 #3672 #3673 #3683 #3652 #3701 #3655 | **closed**: #3186 fails a frontend test |
 | 93 | #3732 | d0be640c | #3729 #3301 #3695 #3635 #3659 #3672 #3673 #3683 #3652 #3701 #3655 #3315 #3327 #3634 #3648 #3643 | **closed**: #3634 leaves a generated file stale |
 | 93 | #3739 | a4e844e7 | #3729 #3301 #3695 #3635 #3659 #3672 #3673 #3683 #3652 #3701 #3655 #3315 #3327 #3648 #3643 | testing, on master 0a0a2c9c |
-| 94 | #3743 | 8280055e | #3740 #3654 #3658 #3702 #3703 #3717 #3669 #3674 #3678 #3682 #3691 #3693 #3700 #3696 | testing, on batch 93 |
+| 94 | #3743 | 8280055e | #3740 #3654 #3658 #3702 #3703 #3717 #3669 #3674 #3678 #3682 #3691 #3693 #3700 #3696 | green, waits for batch 93 |
+| 95 | #3746 | 3261c676 | #3745 #3224 #3186 #3666 #3653 #3694 #3649 #3723 | testing, on batch 94 |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |

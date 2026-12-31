@@ -1,6 +1,6 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 31 December 2026, 22:20Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 31 December 2026, 23:20Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
 Master is batch 92, see below. Before it: c0985aa5 = batch 90 (#3697), 17:45Z.
@@ -10,11 +10,12 @@ Master is batch 92, see below. Before it: c0985aa5 = batch 90 (#3697), 17:45Z.
 #3729 @d18cddf0, #3301 @eea40d94 (revision 17), #3695 @ab9b670b, #3635 @70105d20, #3659 @ebad4776, #3672 @e997570f, #3673 @05a6f235, #3683 @3be15b9d, #3652 @1a1e0a79, #3701 @1d821e6d, #3655 @2a5184d5, #3315 @b73c9abe, #3327 @06a4343e, #3648 @03f6c94f, #3643 @d4ab2b1d. Two reviewer lines for #3327 are asked.
 
 ## Next, all approved, no clash, in this order (each built on the one before)
-- 94 is open: #3743 @8280055e (branch -182), on batch 93's exact head: #3740 @1d7ff970, #3654 @402c2ec8, #3658 @3fbfb940, #3702 @06988936, #3703 @bd499480, #3717 @23e0510c, #3669 @c920337b, #3674 @9d55a3e3, #3678 @63ccec4e, #3682 @9073d7c7, #3691 @b9483422, #3693 @4aba41a6, #3700 @0585175a, #3696 @c3e94a5f. Reviewer lines for the files named in its comment are asked.
-- 95: #3224 @2158d0e3, #3186 @4c57ef23, #3666 @f285baf6, #3653 @dcc9481c, #3694 @2caedfad, #3649 @6d0ca920, #3723 @5860aa0c.
+- 94 is green and lands after 93: #3743 @8280055e (branch -182), on batch 93's exact head: #3740 @1d7ff970, #3654 @402c2ec8, #3658 @3fbfb940, #3702 @06988936, #3703 @bd499480, #3717 @23e0510c, #3669 @c920337b, #3674 @9d55a3e3, #3678 @63ccec4e, #3682 @9073d7c7, #3691 @b9483422, #3693 @4aba41a6, #3700 @0585175a, #3696 @c3e94a5f. Reviewer lines for the files named in its comment are asked.
+- 95 is open: #3746 @3261c676 (branch -183), on 94's exact head: #3745 @b503d7d7, #3224 @2158d0e3, #3186 @4c57ef23, #3666 @f285baf6, #3653 @dcc9481c, #3694 @2caedfad, #3649 @6d0ca920, #3723 @5860aa0c.
 - 96: #3710 @3277ce6d, #3715 @651e9204, #3608 @624492bf, #3613 @e406d15d, #3714 @54128d16, #3707 @d58344b5, #3719 @71e24bc8, #3699 @449ebeb8, #3708 @af205e48.
 - 97, all approved: #3692 @dcc9005e, #3677 @c38a0868 (revision 18), #3256 @ae9cd374, #3606 @d6f92acc, #3604 @3864ede7, #3617 @2006a220, #3272 @b6cb6a35, #3690 @a4f135e4, #3736 @b77a3251, #3665 @7aa66a9a, #3731 @a3a3b1b1, #3734 @62034ed1 and #3735 @0dbf9b47 (base must be master first), #3689 @ea4eefa0, #3634 @60f08916.
-- 98, library: #3730 @e1c52a40, #3713 @de57da8d, #3733 @bc7124a2, #3720 @abb02b1f, #3742 @287a2170, #3721 @d9f5ce9c.
+- 98, library: #3741 @cac4f396, #3730 (new head coming), #3713 @de57da8d, #3733 @bc7124a2, #3720 @abb02b1f, #3742 @287a2170, #3721 @d9f5ce9c, #3738 @14571f0a.
+- 99: #3667 (after one merge of #3186), #3392 (after one merge of #3690 and #3604).
 - Later: #3716 @99d65f4e, #3712 @82805907 (after #3709), #3741 @cac4f396, #3680 @c7e6045d (never with #3296 by a plain merge: same rule number).
 - Behind the two missing library routes: #3722 @37fa22b1, #3725 @1ba92bf7, #3737 @354627da.
 - Before opening: Guards steps, route check, generated files, complete frontend tests, guard tests.
