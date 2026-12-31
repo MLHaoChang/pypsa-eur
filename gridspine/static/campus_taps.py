@@ -80,6 +80,7 @@ import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.transformer import ratio as tap_ratio
+from gridspine.static.branch_years import at_period
 from gridspine.static.campus_flow import apply_hour, apply_setpoints, trafo_groups
 from gridspine.static.campus_reactive import reactive_need
 from gridspine.static.switches import dead_buses, joined
@@ -151,7 +152,7 @@ def _graph(net):
     adj = {int(i): set() for i in net.bus.index}
     # a series capacitor (GC-01b) is an impedance: the buses behind it hang off it
     for tbl, a, b in (("line", "from_bus", "to_bus"), ("trafo", "hv_bus", "lv_bus"), ("impedance", "from_bus", "to_bus")):
-        for i in net[tbl].index:
+        for i in net[tbl].index[net[tbl]["in_service"].astype(bool)]:
             x, y = int(net[tbl].at[i, a]), int(net[tbl].at[i, b])
             adj[x].add((y, tbl, i))
             adj[y].add((x, tbl, i))
@@ -234,6 +235,16 @@ class Taps:
             self.groups.append(dataclasses.replace(g, zone=frozenset(g.fed - below)))
         self.searched = [g for g in self.groups if g.controlled]
         self.file_pos = {m: tp["pos"] for m, tp in self.data.items()}
+        self._campus, self._profile, self._of = campus, profile, {}
+
+    def of(self, period):
+        """The rule for ``period``: this one, or for a campus whose branches
+        have build years the one of the units in service then."""
+        if not self._campus.branch_years or self._campus.period is not None:
+            return self
+        if period not in self._of:
+            self._of[period] = Taps(at_period(self._campus, period), self._profile, self.control)
+        return self._of[period]
 
     @property
     def active(self) -> bool:
@@ -381,7 +392,7 @@ class Taps:
     def rows(self, key, log: dict) -> list:
         """The ``campus_invest_taps.csv`` rows of one hour from a hook's log."""
         period, hour = key
-        group_of = {m: g.name for g in self.groups for m in g.members}
+        group_of = {m: g.name for g in self.of(period).groups for m in g.members}
         out = []
         for case, pos in log.items():
             for m, p in pos.items():
@@ -418,7 +429,7 @@ class Taps:
         here = taps[(taps["period"] == key[0]) & (taps["hour"] == key[1]) & (taps["case"] == case)] \
             if len(taps) else taps
         pos = dict(zip(here["transformer"], here["tap_pos"])) if len(here) else {}
-        up = sorted((g for g in self.groups if b in g.fed), key=lambda g: (-g.depth, g.name))
+        up = sorted((g for g in self.of(key[0]).groups if b in g.fed), key=lambda g: (-g.depth, g.name))
         where = f"{b} {vm:.3f} pu at {key} ({case})"
         if not up:
             return f"no transformer feeds {b}; {where}"
@@ -451,7 +462,7 @@ def compliance_note(tapper, bus: pd.DataFrame, taps: pd.DataFrame, hunted=()) ->
         _, key, case, _, _ = w
         here = taps[(taps["period"] == key[0]) & (taps["hour"] == key[1]) & (taps["case"] == case)]
         pos = dict(zip(here["transformer"], here["tap_pos"]))
-        said = [f"{g.name} {p:+d}" for g in tapper.searched
+        said = [f"{g.name} {p:+d}" for g in tapper.of(key[0]).searched
                 if (p := tapper.group_position(g, pos)) is not None]
         if said:
             out.append(f"taps at {key} ({case}): " + ", ".join(said))
