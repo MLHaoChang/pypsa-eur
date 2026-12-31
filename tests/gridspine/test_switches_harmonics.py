@@ -256,3 +256,29 @@ def test_positions_that_are_not_scanned_are_named_up_to_five():
     assert hs._not_scanned([], 0, False) == ""
     assert hs._not_scanned([], 1, False).startswith("Not scanned: 1 switch position, because the scan stops")
     assert hs._not_scanned([], 4, False).startswith("Not scanned: 4 switch positions, because")
+
+
+def test_a_cable_beside_a_closed_switch_is_named_and_keeps_its_capacitance():
+    spec = with_bank(two_bars())
+    c = spec["campus"]
+    c["switches"]["T12"] = {"kind": "tie", "from_bus": "MV1", "to_bus": "MV2", "normal_position": "closed"}
+    campus = build_campus(spec, READER)
+    net = campus.net
+    bus = int(net.ext_grid["bus"].iloc[0])
+    study = hs.impedance_scan(net, bus, CASES)
+    assert ("a closed switch joins the two ends of CB1: its impedance is left out, a cable's capacitance stays"
+            in study.notes)
+    # the same net without the cable, and its capacitance as a shunt at the joined node
+    bare = copy.deepcopy(net)
+    bare.line["in_service"] = False
+    farad = 330e-9 * 2.0
+    mv1 = int(net.bus.index[net.bus["name"] == "MV1"][0])
+    shunts = hs.switched_shunts(net)
+    state = {i: 0 for i in shunts.index}
+    orders = hs.orders()
+    want = hs.z_poc(bare, bus, 3000.0, 0.1, state, shunts, orders,
+                    filters=[(mv1, lambda h: 1.0 / (2j * np.pi * 50.0 * np.asarray(h) * farad))])
+    got = hs.z_poc(net, bus, 3000.0, 0.1, state, shunts, orders)
+    np.testing.assert_allclose(got, want, rtol=1e-9)
+    without = hs.z_poc(bare, bus, 3000.0, 0.1, state, shunts, orders)
+    assert not np.allclose(got, without, rtol=1e-6)               # the capacitance counts
