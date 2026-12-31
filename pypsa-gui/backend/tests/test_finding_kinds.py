@@ -216,6 +216,8 @@ def test_reviewed_notes_do_not_require_confirmation(code):
         "eh_readiness_note",
         "commercial.arbitrage_loop",
         "tariff_export_exceeds_import",
+        "series_averaged_to_steps",
+        "time_step_weights_miscounted",
     ],
 )
 def test_reviewed_unusual_warnings_require_confirmation_in_scope(code):
