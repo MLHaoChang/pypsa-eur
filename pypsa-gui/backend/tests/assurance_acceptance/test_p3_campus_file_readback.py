@@ -186,6 +186,18 @@ def test_a_library_with_the_requested_bay_current_is_completed(hub, paths, monke
     assert _verdict(note)["outcome"] == "uncertain"
 
 
+def test_a_library_with_the_requested_bay_price_is_completed(hub, paths, monkeypatch):
+    from services import campus_bay_ratings as B
+
+    monkeypatch.setattr(B.ce, "require_capacity_expansion", lambda project: None)
+    name = B.library_levels(hub)[0]["prices"][0]["id"]
+    note = _note(
+        "campus_set_switchgear_bays", prices=[{"id": name, "price_eur": 400000}]
+    )
+    _put(paths, R._LIBRARY, B.library_with_ratings(hub, {}, {name: 400000}))
+    assert _verdict(note)["outcome"] == "completed"
+
+
 # ── reset_library ───────────────────────────────────────────────────────────
 
 

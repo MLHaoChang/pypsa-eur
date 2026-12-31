@@ -339,9 +339,63 @@ def test_the_bay_current_card_shows_old_to_new_per_voltage(grid, island_hub):
         "11": ("Rated current per switchgear bay at 11 kV", 1250.0, 2500.0, "A"),
         "33": ("Rated current per switchgear bay at 33 kV", 1250.0, 1250.0, "A")}
     notes = " ".join(r["note"] for r in card["rows"] if r["role"] == "note")
-    assert "price per bay stays" in notes and "own copy" in notes
+    assert "Prices per bay that are not listed here stay" in notes and "own copy" in notes
     _verified(result, grid)
     _refused("campus_set_switchgear_bays", args, "empty_edit")
+
+
+def test_the_bay_price_card_shows_old_to_new_per_entry(grid, island_hub):
+    entry = next(e for e in _shipped_library()["switchgear"] if e["vn_kv"]["value"] == 11)
+    args = {"project_id": "Island Hub", "prices": [{"id": entry["id"], "price_eur": 60000}]}
+    frames, cards, result = _dispatch(grid, "campus_set_switchgear_bays", args)
+    card = cards[0]["edit_card"]
+    ((field, row),) = _rows(card).items()
+    assert field == f"price {entry['id']}"
+    assert (row["label"], row["old"], row["new"], row["unit"]) == (
+        f"Price per switchgear bay at 11 kV, {entry['ik_rated_ka']['value']:g} kA", entry["capex_eur"]["value"], 60000.0, "EUR")
+    assert row["words"] == {"old": f"{entry['capex_eur']['value']:,}", "new": "60,000"}
+    assert row["label"] in card["says"] and "60,000 EUR" in card["says"] and "price SG" not in card["says"]
+    assert "not listed here" not in " ".join(r["note"] for r in card["rows"] if r["role"] == "note")
+    _verified(result, grid)
+    _refused("campus_set_switchgear_bays", args, "empty_edit")
+    _refused("campus_set_switchgear_bays", {"project_id": "Island Hub", "prices": [{"id": entry["id"], "price_eur": 0}]},
+             "invalid_edit_value", 422)
+
+
+def test_the_bay_card_says_when_a_price_of_the_new_rating_is_not_listed(island_hub):
+    """A new rated current with every price of its level: nothing stays unsaid. One left out: the card says so."""
+    entries = [e for e in _shipped_library()["switchgear"] if e["vn_kv"]["value"] == 11]
+    prices = [{"id": e["id"], "price_eur": e["capex_eur"]["value"] + 1000} for e in entries]
+    assert len(prices) > 1
+
+    def notes(listed):
+        card = edit_card.preview("campus_set_switchgear_bays", {
+            "project_id": "Island Hub", "levels": [{"vn_kv": 11, "i_rated_a": 2500}], "prices": listed})
+        return " ".join(r["note"] for r in card["rows"] if r["role"] == "note")
+
+    assert "not listed here" not in notes(prices)
+    for i in range(len(prices)):
+        assert "Prices per bay that are not listed here stay" in notes(prices[:i] + prices[i + 1:])
+
+
+def test_the_bay_price_card_names_the_librarys_currency(island_hub, monkeypatch, tmp_path):
+    from services import campus_electrical_service as ce
+
+    library = {**_shipped_library(), "currency": "USD"}
+    path = tmp_path / "library.yaml"
+    path.write_text(yaml.safe_dump(library, sort_keys=False))
+    monkeypatch.setattr(ce, "effective_library", lambda d: path)
+    entry = next(e for e in library["switchgear"] if e["vn_kv"]["value"] == 11)
+    card = edit_card.preview("campus_set_switchgear_bays",
+                             {"project_id": "Island Hub", "prices": [{"id": entry["id"], "price_eur": 60000}]})
+    assert _rows(card)[f"price {entry['id']}"]["unit"] == "USD" and "60,000 USD" in card["says"]
+
+
+def test_the_bay_price_card_shows_every_digit(island_hub):
+    entry = next(e for e in _shipped_library()["switchgear"] if e["vn_kv"]["value"] == 11)
+    card = edit_card.preview("campus_set_switchgear_bays",
+                             {"project_id": "Island Hub", "prices": [{"id": entry["id"], "price_eur": 1234567.5}]})
+    assert _rows(card)[f"price {entry['id']}"]["words"]["new"] == "1,234,567.5" and "1,234,567.5 EUR" in card["says"]
 
 
 def test_the_bay_current_card_says_when_the_entries_differ(island_hub):
