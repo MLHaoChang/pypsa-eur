@@ -1,20 +1,24 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
 // The page frame in its states (development only, `npm run gallery`, ?part=frame).
-// ?steps=folded|none, ?assistant=open, ?save=<state of a save>, ?other=1 (another project on the server). The words and states are placeholders.
+// ?steps=folded|none, ?assistant=open, ?save=<state of a save>, ?other=1 (another project on the server), ?search=<text> (may be empty), ?keys=1, ?colours=1. The words and states are placeholders.
 import { useState } from 'react'
 import { Band } from '../ui/Band'
 import { MainButton } from '../ui/Button'
-import type { Mode, SaveState, StepGroup } from '../ui/contracts'
+import type { Mode, SaveState, SearchHit, StepGroup } from '../ui/contracts'
 import { Heading } from '../ui/Heading'
 import { AssistantPlace } from './AssistantPlace'
 import { EditLock } from './EditLock'
 import { Frame, focusPage } from './Frame'
 import { Header } from './Header'
 import { OtherProject } from './OtherProject'
+import { shortcuts } from './keys'
 import { SavedState } from './SavedState'
+import { Search } from './Search'
+import { Shortcuts } from './Shortcuts'
 import { StepList } from './StepList'
 import { GROUPS, STEPS, stepsFor } from './steps'
+import { ThemeSwitch } from './ThemeSwitch'
 
 const noop = () => {}
 const STATES = {
@@ -31,9 +35,18 @@ const SAVES: Record<SaveState['state'], SaveState> = {
   saving: { state: 'saving' },
   refused: { state: 'refused', sentence: 'The reason the server gives, in one sentence.' },
   interrupted: { state: 'interrupted', again: true },
-  unknown: { state: 'unknown' },
+  unknown: { state: 'unknown', otherProject: false },
   viewOnly: { state: 'viewOnly' },
 }
+
+const HITS: SearchHit[] = [
+  { id: 'a', kind: 'command', label: 'A command', detail: 'What it does', note: 'Ctrl K' },
+  { id: 'b', kind: 'command', label: 'A command that cannot be used', disabled: 'Why it cannot be used now' },
+  ...STEPS.slice(0, 3).map((s): SearchHit => ({ id: s.id, kind: 'step', label: s.name, detail: s.group ? GROUPS[s.group] : undefined })),
+  { id: 'c', kind: 'project', label: 'A project', note: 'When it was changed' },
+  { id: 'd', kind: 'value', label: 'A value', detail: 'Where it stands', note: 'Its value', guide: true },
+  { id: 'e', kind: 'version', label: 'A saved version', detail: 'What it holds', note: 'When' },
+]
 
 export function FrameGallery({ mode, asked }: { mode: Mode; asked: URLSearchParams }) {
   const steps = asked.get('steps')
@@ -42,6 +55,10 @@ export function FrameGallery({ mode, asked }: { mode: Mode; asked: URLSearchPara
   const [open, setOpen] = useState<Record<StepGroup, boolean>>({ site: true, goals: false, calculate: false })
   const [menu, setMenu] = useState(false)
   const [assistant, setAssistant] = useState(asked.get('assistant') === 'open')
+  const [search, setSearch] = useState(asked.get('search'))
+  const [keys, setKeys] = useState(asked.has('keys'))
+  const [theme, setTheme] = useState<'light' | 'dark'>('light')
+  const text = search ?? ''
   const name = STEPS.find(s => s.id === current)?.name
   const list = (
     <StepList
@@ -87,6 +104,9 @@ export function FrameGallery({ mode, asked }: { mode: Mode; asked: URLSearchPara
       {steps === 'folded' && <div className="mb-4">{list}</div>}
       <Heading level={1} text={name ?? 'A page outside the steps'} />
       <p className="mt-3">The page.</p>
+      {asked.has('colours') && <ThemeSwitch onTheme={setTheme} theme={theme} />}
+      <Search hits={HITS.filter(h => h.label.toLowerCase().includes(text.toLowerCase()))} onClose={() => setSearch(null)} onPick={() => setSearch(null)} onText={setSearch} open={search !== null} text={text} />
+      <Shortcuts onClose={() => setKeys(false)} open={keys} shortcuts={shortcuts()} />
     </Frame>
   )
 }

@@ -16,10 +16,11 @@ function word(save: SaveState): string {
   }
 }
 
-/** Why the last save failed. Only this is read out: an autosave every few minutes is not. */
+/** Why the work is not saved, or not known to be. Only this is read out: an autosave every few minutes is not. */
 function fault(save: SaveState | null): string | null {
   if (save?.state === 'refused') return save.sentence
   if (save?.state === 'interrupted') return `The server did not answer.${save.again ? ' Trying again.' : ''}`
+  if (save?.state === 'unknown' && !save.otherProject) return 'The server does not answer. Keep this page open until it says “Saved”.'
   return null
 }
 
@@ -41,7 +42,7 @@ export function SavedState({ save, onOpenVersions, onSave }: SavedStateProps) {
   return (
     <div className="flex flex-wrap items-center gap-x-3">
       <button
-        className="ui-focus relative min-h-ui-control cursor-pointer rounded-ui text-ui-small text-ink-600 hover:underline"
+        className="ui-focus relative min-h-ui-control cursor-pointer rounded-ui text-ui-small text-ink-600 underline underline-offset-3"
         onClick={onOpenVersions}
         ref={state}
         type="button"

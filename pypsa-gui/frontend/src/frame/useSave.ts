@@ -17,6 +17,7 @@ import { downloadProjectBundle, type BundleSaveResult } from '../utils/projectAc
 import { mismatchSentence } from '../utils/projectMismatch'
 import { nk } from '../utils/queryKeys'
 import { persistProject, raiseOtherProject, readSaveRefusal, useSaveActivity, type SaveRefusal } from '../utils/saveProject'
+import { pressed } from './keys'
 
 /** What is known about the open project, from which `saveStateOf` makes one state. */
 export interface SaveFacts {
@@ -36,7 +37,7 @@ export interface SaveFacts {
 export function saveStateOf(f: SaveFacts): SaveState | null {
   if (f.readOnly === 'viewer' || f.readOnly === 'locked-by-user') return { state: 'viewOnly' }
   if (f.saving) return { state: 'saving' }
-  if (f.otherProject) return { state: 'unknown' }
+  if (f.otherProject) return { state: 'unknown', otherProject: true }
   // A refusal is about work that is not saved.
   if (f.refusal && f.unsaved !== false) {
     if (f.refusal.kind === 'interrupted') return { state: 'interrupted', again: f.autosave && f.readOnly === 'writable' }
@@ -48,7 +49,7 @@ export function saveStateOf(f: SaveFacts): SaveState | null {
     }
   }
   if (f.unsaved === undefined) return null
-  if (f.unsaved === null) return { state: 'unknown' }
+  if (f.unsaved === null) return { state: 'unknown', otherProject: false }
   if (f.unsaved) return { state: 'unsaved' }
   // An unnamed network without edits was never saved.
   return f.project ? { state: 'saved' } : null
@@ -234,9 +235,7 @@ export function useSave(): UseSave {
   // Global Ctrl+S / Cmd+S shortcut for save
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 's' && !e.shiftKey) {
-        const tag = (e.target as HTMLElement)?.tagName
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable) return
+      if (pressed(e, 'save')) {
         e.preventDefault()
         saveNow()
       }

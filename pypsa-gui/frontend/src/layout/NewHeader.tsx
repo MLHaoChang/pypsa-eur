@@ -13,8 +13,6 @@ import { Header } from '../frame/Header'
 import { OtherProject } from '../frame/OtherProject'
 import { SavedState } from '../frame/SavedState'
 import { useOtherProject } from '../frame/useOtherProject'
-import { useLLMSettingsAvailable } from '../hooks/useLLMSettings'
-import { useLocalSettingsAvailable } from '../hooks/useLocalSettings'
 import { useUIStore } from '../store/uiStore'
 import type { OpenProject, UseSave } from '../ui/contracts'
 import { projectRoot } from '../utils/projectTree'
@@ -41,10 +39,11 @@ export function NewHeader({ save, saveNow, saving, running }: Pick<UseSave, 'sav
   const readOnly = useUIStore(s => s.readOnly)
   const assistantOpen = useUIStore(s => s.assistantDockOpen)
   const { setSlidePanel, setUiMode, setAssistantDockOpen, setAssistantEntry } = useUIStore.getState()
-  const local = useLocalSettingsAvailable()
-  const llm = useLLMSettingsAvailable()
   // `save` is null for a network without a name and without edits; it can still be saved under one.
-  const toSave = save ? save.state !== 'saved' && save.state !== 'saving' && save.state !== 'viewOnly' : project.id === null
+  // While the server has another project open it cannot be saved either; the line below says so.
+  const toSave = save
+    ? save.state !== 'saved' && save.state !== 'saving' && save.state !== 'viewOnly' && !(save.state === 'unknown' && save.otherProject)
+    : project.id === null
   return (
     // A click in the header is no click beside the open page, which would close it.
     <div className="contents" data-no-panel-close>
@@ -56,7 +55,7 @@ export function NewHeader({ save, saveNow, saving, running }: Pick<UseSave, 'sav
         onModeAgain={() => setUiMode(mode, { explicit: true })}
         onMode={next => { setUiMode(next, { explicit: true }); toast.success(uiModeToast(next)) }}
         onOpenProject={() => setSlidePanel('scenarios')}
-        onSettings={local || llm ? () => setSlidePanel('settings') : undefined}
+        onSettings={() => setSlidePanel('settings')}
         project={project}
         saved={<SavedState onOpenVersions={() => setSlidePanel('snapshots')} onSave={toSave && !saving && !running && !readOnly ? saveNow : undefined} save={save} />}
       />

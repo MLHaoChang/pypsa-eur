@@ -327,6 +327,8 @@ export interface DialogProps {
   children: ReactNode
   main?: Action
   actions?: readonly Action[]
+  /** A click beside it closes it too: only where nothing that was typed can be lost. */
+  closeBeside?: boolean
 }
 
 /** A row that leads somewhere: project, unit, series. */
@@ -764,8 +766,8 @@ export type SaveState =
   | { state: 'refused'; sentence: string }
   /** No answer came. `again`: the autosave will try again. */
   | { state: 'interrupted'; again: boolean }
-  /** The server does not say whether there is unsaved work, or speaks of another project. */
-  | { state: 'unknown' }
+  /** The server does not say whether there is unsaved work. `otherProject`: because it has another one open, which has its own line. */
+  | { state: 'unknown'; otherProject: boolean }
   | { state: 'viewOnly' }
 
 export interface SavedStateProps {
@@ -844,9 +846,13 @@ export interface OtherProjectProps {
 
 export interface SearchHit {
   id: string
-  kind: 'command' | 'project' | 'value' | 'step' | 'result'
+  kind: 'command' | 'step' | 'project' | 'value' | 'unit' | 'version' | 'result'
   label: string
   detail?: string
+  /** On the right: the value, the key, how long ago. */
+  note?: string
+  /** Shift and Enter open its explanation. */
+  guide?: boolean
   disabled?: DisabledReason
 }
 
@@ -857,6 +863,9 @@ export interface SearchProps {
   onText: (text: string) => void
   hits: readonly SearchHit[]
   onPick: (hit: SearchHit) => void
+  onGuide?: (hit: SearchHit) => void
+  /** The short way to another project: no other hits, and its own title. */
+  only?: 'project'
 }
 
 export interface Shortcut {

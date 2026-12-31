@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // The header of the new page frame with the app's own state behind it.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -163,7 +163,9 @@ describe('who may change the project', () => {
     expect(screen.getByRole('alert').textContent).toContain('This tab shows demo, but the app is now on other.')
     expect(button('Reload demo')).toBeTruthy()
     expect(button('Switch to other')).toBeTruthy()
-    await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('button', { name: /^Not known if saved/ })).toBeTruthy()
+    expect(button('Save')).toBeNull()
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
     expect(projectsApi.save).not.toHaveBeenCalled()
     expect(toast.error).toHaveBeenCalled()
   })
