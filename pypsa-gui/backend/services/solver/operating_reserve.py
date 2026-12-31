@@ -20,7 +20,7 @@ with ``a``, ``b``, ``c`` the shares in `SolverConfig` (``reserve_share_load``, `
   extendable unit holds ``h ≤ p_nom·p_max_pu − p`` and ``h ≤ p_nom_max·status·p_max_pu − p`` (linear; it needs a
   finite ``p_nom_max``, and holds none without one, with a warning: 0 in the row and in the result, its output
   not subtracted). On a multi-period network a unit holds headroom only in the periods it is active (build year
-  and lifetime, `n.get_active_assets`).
+  and lifetime, `period_utils.active_assets`).
 - What stands behind a grid import (`behind_imports`) is left out altogether: its units and batteries hold no
   reserve for the site, and its loads, solar and wind ask for none.
 - StorageUnits on electrical buses whose battery role takes reserve (`bess_roles`: unset, generation-side or
@@ -85,6 +85,7 @@ import pandas as pd
 import xarray as xr
 
 from services.carrier_kind import unknown_bus_carriers
+from services.period_utils import active_assets
 from services.results.carrier_kpis import _without_hydrogen_words
 from services.solver.renewable_fraction import (
     _electrical_buses,
@@ -332,7 +333,7 @@ def behind_imports(n) -> set[str]:
             df = in_service(n, comp)
             if always:
                 for p in n.investment_periods:
-                    df = df[n.get_active_assets(comp, p).reindex(df.index)]
+                    df = df[active_assets(n, comp, p).reindex(df.index)]
             for x in df.index.difference(imports) if comp == "Link" else df.index:
                 a, b = str(df.at[x, "bus0"]), str(df.at[x, "bus1"])
                 if comp != "Link" or most(n, "Link", x, "p_max_pu", least=always) > 0:
@@ -523,7 +524,7 @@ def _feeds_elec(n, bus: str, elec: set[str]) -> bool:
 
 
 def _active(n, comp: str, sns, names) -> pd.DataFrame:
-    """1.0 where the asset is in service at the snapshot: its period's `get_active_assets` on a multi-period
+    """1.0 where the asset is in service at the snapshot: its period's `active_assets` on a multi-period
     network (build year and lifetime), the static ``active`` flag otherwise."""
     if not names:
         return pd.DataFrame(index=sns)
@@ -531,7 +532,7 @@ def _active(n, comp: str, sns, names) -> pd.DataFrame:
         periods = sns.get_level_values(0)
         rows = np.zeros((len(sns), len(names)))
         for P in pd.unique(periods):
-            act = n.get_active_assets(comp, P).reindex(names).fillna(False)
+            act = active_assets(n, comp, P).reindex(names).fillna(False)
             rows[np.asarray(periods == P)] = act.to_numpy(dtype=float)
         return pd.DataFrame(rows, index=sns, columns=names)
     act = n.get_active_assets(comp).reindex(names).fillna(False).astype(float)

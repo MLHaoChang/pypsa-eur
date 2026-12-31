@@ -148,6 +148,10 @@ def test_multi_period_activity_follows_the_snapshot_periods():
     n.transformers.loc["T2", ["build_year", "lifetime"]] = [2040, 20]
     assert phase_shift_transformers(n, n.snapshots[:1]) == []
     assert phase_shift_transformers(n, n.snapshots[1:]) == ["T2"]
+    n.transformers.loc["T2", ["build_year", "lifetime"]] = [0, 5]
+    assert phase_shift_transformers(n, n.snapshots[:1]) == ["T2"]
+    assert phase_shift_transformers(n, n.snapshots[1:]) == []
+    assert phase_shift_transformers(n) == ["T2"]
 
 
 def test_call_sites_use_run_pf():
