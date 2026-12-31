@@ -31,3 +31,5 @@ The results tables use `ui/DataTable`; the network picture is the Diagram of tas
 **Waits for:** task 63 (studies and the Calculate control), task 60 (workbench).
 
 **Depends on the owner's approval of the redrawn pages:** only the arrangement inside the workbench; this study has no design page of its own. Equal results do not depend on it.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet):** not drawn; the Expert tree has no node for it. Where planning to dynamics is reached from (a node under Studies or Results) is open and goes to the owner with the approval.

@@ -30,3 +30,5 @@
 **Waits for:** task 53, task 12; task 26 (load flow for every stage) for per-stage rows; task 18 slice 6 for loadings on the diagram.
 
 **Depends on the owner's approval of the redrawn pages:** the pages of the group and the look of a check's row. The three words with their reason, and equal figures on table and diagram, do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet):** drawn only as the figure "Grid checks 5 of 5", the closed row "Grid checks" and Expert's Results node Grid; no picture of the detail yet.

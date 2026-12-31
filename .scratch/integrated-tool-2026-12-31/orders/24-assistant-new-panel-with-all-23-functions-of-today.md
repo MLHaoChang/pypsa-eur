@@ -36,3 +36,5 @@ The library part (LIBRARY-DESIGN-1, task 79) is not in this order.
 **Waits for:** task 23 (suggestions and marks by id), task 14 slice 1 (the place), task 13 (parts). Slice 0 can start with the owner's approval alone.
 
 **Depends on the owner's approval of the redrawn pages:** the figure and its moods, the place and width of the panel, the look of the change card and of the suggestions. Slice 0, the stream, the queue and every guarantee in the tests do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** Assistant, LibraryAssistant. The panel narrows the page and covers nothing; head "New" and "Close"; an answer may carry "Show: <value>"; a proposal shows old → new with "Apply" and "No"; below, suggestions, the box "Ask, or say what to change", "Send", "Talk", "Add file". Open point: with a proposal open the pictures show two red buttons ("Apply" and the page's own); see order 79 for the rule this order follows.

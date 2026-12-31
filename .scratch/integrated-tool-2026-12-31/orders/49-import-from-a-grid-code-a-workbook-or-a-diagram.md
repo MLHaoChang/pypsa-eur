@@ -29,3 +29,5 @@ After Apply every imported value carries the source mark "Source" with the file'
 **Waits for:** task 45 (step 3) and task 47 (series from a workbook), task 16 (`texts/fields.ts`), task 09 (undo). `FoundValues` alone can be built after task 13.
 
 **Depends on the owner's approval of the redrawn pages:** the look of the confirmation list and of the diagram proposal. "Shown with its place, confirmed before use, nothing overwritten silently" does not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** GridCode, BringIn, SiteRead, LibraryAdd. One page "Fill from a file" with eight kinds: Workbook, Grid code, Hourly or weekly data, Contract or tariff, Data sheet, Network, Project or folder, Results of another program. `FoundValues` has the columns Use, Value, In the file, Where (page or sheet and passage), In the project now; the red button counts ("Use 4 values"). The library's "Add your own" uses the same table with Read and Passage.

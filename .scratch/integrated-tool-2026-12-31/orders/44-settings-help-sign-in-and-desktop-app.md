@@ -34,3 +34,5 @@ Three behaviours that land on today's page before this task (a small change by a
 **Waits for:** task 14 (frame), task 13. Slice 1 needs only task 13 (the sign-in page stands outside the frame).
 
 **Depends on the owner's approval of the redrawn pages:** the look of sign-in and of the settings list, and how help and tours are opened. The protections and who sees which page do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** Settings, TemplateValues. Tabs Account, Assistant, Memory, Data sources, Units, Users and workspaces, Help. The page of one value ("In your project", "In the library", "Usual range", "Your value", "Confirm this value") is built in order 78 (`ValuePage`) and linked from Help.

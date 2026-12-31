@@ -19,3 +19,7 @@ Orders 54 to 59, 49, 22, 21, 65 and 44 are in `orders/` too, each checked agains
 - 78 and 79 wait until the library pages are drawn.
 - After the owner has seen the pages: adjust every order's "Depends on the owner's approval" part.
 - Read of today's code: master afd1f0c6, by file listings and sizes; line counts per slice are estimates.
+
+## Later, 31 December: redrawn pages
+
+Orders 78 (library pages) and 79 (assistant in the library) are written. All 37 orders end with a paragraph checked against `prototype-v2` / `pictures-v2` (not approved yet); the disagreements and the contradicting example figures are in `orders/redraw-check.md`. Next: the owner's changes to the pages, relayed by the coordinator; the density question (H76) and the start-page question (nine or eight cards, the four other ways) are open.

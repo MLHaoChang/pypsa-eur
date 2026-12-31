@@ -32,3 +32,5 @@ Under "Network" the tree offers what Guided steps 1, 3 and 7 hold, with the same
 **Waits for:** task 14, task 20 (card as properties), task 18 (diagram). Slice 1 can start when tasks 14 and 18 slice 2 are on master.
 
 **Depends on the owner's approval of the redrawn pages:** the arrangement of the areas, the control row, the tree's look and its five groups' contents. Fields, selection everywhere and the table's rules do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** ExpertEmpty, ExpertModel, Expert3D. Tool row: the four views, year slider, Add, Undo, Delete, Show, Table, Properties, and the red "Calculate" at the right. Tree: Network, Inputs, Limits, Studies, Results with counts. Table columns: Name, Type, Connected to, Size, Unit, Failures a year (failure rate), Repair time, h (MTTR), Investment (CAPEX), Highest loading. Status bar: "7 units, 5 busbars, 6 stages", "17 assumed values", the run state, the data state. Empty: "Nothing here yet", "Add", "Choose an example".

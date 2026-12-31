@@ -26,3 +26,5 @@
 **Waits for:** task 56 (grid checks), task 43 slice 2 (`Files` page), task 09 (taken design), task 12.
 
 **Depends on the owner's approval of the redrawn pages:** only where this section stands and the look of a deliverable's row. What is exported and the out-of-date rule do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet):** drawn only as Expert's Results node "Hand over"; no picture yet.

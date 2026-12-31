@@ -32,3 +32,5 @@ Expert shows more at once than Guided, never other figures: every panel reads th
 **Depends on the owner's approval of the redrawn pages:** how the answer looks as panels, the filters' place, how many panels stand side by side. That Expert shows the Guided figures from the same record does not.
 
 **Note for the coordinator:** tasks 54 to 59 have no order yet; this one assumes they build the result parts per group, as their task files say.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** ExpertResults. Tree under Results: Overview, Energy, Money, Grid, Reliability, CO2, Decision, Hand over. Overview: verdict, goal bars with the term in brackets, three figures, year slider with the site picture, "Equipment by year" as a table over the stages.

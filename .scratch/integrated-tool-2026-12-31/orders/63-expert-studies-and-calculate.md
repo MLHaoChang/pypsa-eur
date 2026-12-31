@@ -30,3 +30,5 @@ Switching a study off never leaves a verdict that needs it: the result says "not
 **Waits for:** task 60, task 52 (the Calculate control and findings); task 81 for the one chain. Slices 1 and 2 can follow task 52's slice 3.
 
 **Depends on the owner's approval of the redrawn pages:** the look of the study list and of a study's setup. The list of studies, their states and the rule on switched-off studies do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** ExpertStudies. Tree under Studies: Calculations, Assumed values, How it calculates. Table Run, Calculation, Method, State with a tick per run.

@@ -28,3 +28,5 @@ Expert arrangement: per-year values (CO2, budget, connection, prices) as one tab
 **Waits for:** task 60, tasks 50 and 51 (their slices in the same order).
 
 **Depends on the owner's approval of the redrawn pages:** the arrangement of each node and the per-year table. Everything else follows the Guided orders.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** ExpertLimits. Tree under Limits: Reliability, Outages and maintenance, Technical limits, CO2. Reliability: the three level cards with the term in brackets, the cost chart of calculated points only ("Full point: your goal"), open groups Main values, Reserves, How outages are simulated, closed "Goal, other ways to say it" and "Reserves, more".
