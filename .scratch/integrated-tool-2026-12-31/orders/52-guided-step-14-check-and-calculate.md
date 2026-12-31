@@ -28,3 +28,5 @@
 **Waits for:** task 50; task 81 (one run for every site) for the single chain; until then `Calculate` starts today's runs in today's order through the same control. Slices 1 and 2 need only tasks 14 and 16.
 
 **Depends on the owner's approval of the redrawn pages:** the look of the check rows and of the progress, the words of "what runs". The rule for Calculate and the one count do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** G13Check, Calculating, Failed. "Ready to calculate?": one row per step with its summary, "N assumed" and "Change"; closed rows "Assumed values" and "How it calculates"; the red button is "Calculate". Calculating and Failed as in order 15.

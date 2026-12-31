@@ -24,3 +24,5 @@ The goal of each need is set in step 9 and only shown here with a link; the shap
 **Waits for:** task 45 (shell), task 10 (Need shape), task 33 (growth and hardest year in the engine), task 36 (any energy type). Step 4 for electricity only can be built on task 10 alone.
 
 **Depends on the owner's approval of the redrawn pages:** the look of a need's row and of the growth chart, the wording of the four kinds of growth. Fields and their step do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** G03Needs, NeedsDataCentre, G04Growth. Step 4: one table Name, Kind, Today, Unit with needed / made, "Add a need or product", closed rows "What must stay on", "May be moved or switched off for money" and the template's own rows (Data centre, Cooling plant, Making products). Step 5: per need a drop-down "Growth" and one bar per year with a number box and the sum "in all". VISUAL-INPUT-1 asks for a curve per energy carrier with points that can be dragged; the page draws bars with boxes: the owner's approval decides, both use `ValueOverYears`.

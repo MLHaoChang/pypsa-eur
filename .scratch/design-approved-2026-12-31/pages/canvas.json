@@ -1,0 +1,1046 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-30T15:49:05Z"
+ },
+ "title": "GridSpine start pages",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1320,
+   "h": 1020,
+   "title": "Choose an example",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Home.dc.html": {
+   "x": 1400,
+   "y": 0,
+   "w": 1320,
+   "h": 630,
+   "title": "Your projects",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "StartChoice.dc.html": {
+   "x": 2800,
+   "y": 0,
+   "w": 1320,
+   "h": 690,
+   "title": "How to begin",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SiteRead.dc.html": {
+   "x": 4200,
+   "y": 0,
+   "w": 1320,
+   "h": 990,
+   "title": "From your own diagram",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DcPlace.dc.html": {
+   "x": 0,
+   "y": 1280,
+   "w": 1320,
+   "h": 1210,
+   "title": "1 Place, data centre",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "NeedsDataCentre.dc.html": {
+   "x": 1400,
+   "y": 1280,
+   "w": 1320,
+   "h": 1790,
+   "title": "2 Years and load, data centre",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LoadRow.dc.html": {
+   "x": 2800,
+   "y": 1280,
+   "w": 1320,
+   "h": 2600,
+   "title": "2 Years and load, IT load opened",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LoadWhy.dc.html": {
+   "x": 4200,
+   "y": 1280,
+   "w": 1320,
+   "h": 2210,
+   "title": "2 Years and load, why and growth between two years",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DcSite.dc.html": {
+   "x": 5600,
+   "y": 1280,
+   "w": 1320,
+   "h": 1900,
+   "title": "3 Site and grid connection, data centre",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SiteNetworkAuto.dc.html": {
+   "x": 7000,
+   "y": 1280,
+   "w": 1320,
+   "h": 1960,
+   "title": "3 Site and grid connection, the missing part is proposed",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SiteNetworkChoices.dc.html": {
+   "x": 8400,
+   "y": 1280,
+   "w": 1320,
+   "h": 1570,
+   "title": "3 Site and grid connection, set up the network for me",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SiteBusbar.dc.html": {
+   "x": 9800,
+   "y": 1280,
+   "w": 1320,
+   "h": 2170,
+   "title": "3 Site and grid connection, one busbar",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DcHours.dc.html": {
+   "x": 0,
+   "y": 4140,
+   "w": 1320,
+   "h": 2050,
+   "title": "4 Hour by hour, data centre",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DcHoursBlocks.dc.html": {
+   "x": 1400,
+   "y": 4140,
+   "w": 1320,
+   "h": 2530,
+   "title": "4 Hour by hour, time blocks and a training run",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DcHoursFile.dc.html": {
+   "x": 2800,
+   "y": 4140,
+   "w": 1320,
+   "h": 2380,
+   "title": "4 Hour by hour, a file is recognised",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DcHoursLater.dc.html": {
+   "x": 4200,
+   "y": 4140,
+   "w": 1320,
+   "h": 2010,
+   "title": "4 Hour by hour, 2040 with a different curve",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DcEquipment.dc.html": {
+   "x": 5600,
+   "y": 4140,
+   "w": 1320,
+   "h": 1990,
+   "title": "5 What may be built, data centre",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DcPrices.dc.html": {
+   "x": 7000,
+   "y": 4140,
+   "w": 1320,
+   "h": 2540,
+   "title": "6 Prices and contracts, data centre",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UnitCostYears.dc.html": {
+   "x": 8400,
+   "y": 4140,
+   "w": 1320,
+   "h": 1900,
+   "title": "A battery's cost over the years",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UnitAgeing.dc.html": {
+   "x": 9800,
+   "y": 4140,
+   "w": 1320,
+   "h": 1900,
+   "title": "A battery's ageing",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DcReliability.dc.html": {
+   "x": 0,
+   "y": 6940,
+   "w": 1320,
+   "h": 1500,
+   "title": "7 Reliability, data centre",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DcOutages.dc.html": {
+   "x": 1400,
+   "y": 6940,
+   "w": 1320,
+   "h": 1850,
+   "title": "8 Outages and maintenance, data centre",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DcLimits.dc.html": {
+   "x": 2800,
+   "y": 6940,
+   "w": 1320,
+   "h": 1090,
+   "title": "9 Technical limits, data centre",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DcCO2.dc.html": {
+   "x": 4200,
+   "y": 6940,
+   "w": 1320,
+   "h": 1070,
+   "title": "10 CO2, data centre",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DcMoney.dc.html": {
+   "x": 5600,
+   "y": 6940,
+   "w": 1320,
+   "h": 1390,
+   "title": "11 Money, data centre",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DcCheck.dc.html": {
+   "x": 7000,
+   "y": 6940,
+   "w": 1320,
+   "h": 1840,
+   "title": "12 Check, data centre",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DcResult.dc.html": {
+   "x": 8400,
+   "y": 6940,
+   "w": 1320,
+   "h": 3880,
+   "title": "Result, data centre",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "G01Place.dc.html": {
+   "x": 0,
+   "y": 11080,
+   "w": 1320,
+   "h": 1210,
+   "title": "1 Place, port",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "G02Years.dc.html": {
+   "x": 1400,
+   "y": 11080,
+   "w": 1320,
+   "h": 1990,
+   "title": "2 Years and load, port",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LoadAll.dc.html": {
+   "x": 2800,
+   "y": 11080,
+   "w": 1320,
+   "h": 1610,
+   "title": "2 Years and load, all kinds of energy",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "G02bSite.dc.html": {
+   "x": 4200,
+   "y": 11080,
+   "w": 1320,
+   "h": 2400,
+   "title": "3 Site and grid connection, port",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SiteDiagram.dc.html": {
+   "x": 5600,
+   "y": 11080,
+   "w": 1320,
+   "h": 1920,
+   "title": "3 Site and grid connection, diagram",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SitePlan.dc.html": {
+   "x": 7000,
+   "y": 11080,
+   "w": 1320,
+   "h": 1680,
+   "title": "3 Site and grid connection, site plan while editing",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SiteMap.dc.html": {
+   "x": 8400,
+   "y": 11080,
+   "w": 1320,
+   "h": 1620,
+   "title": "3 Site and grid connection, map",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SiteThree.dc.html": {
+   "x": 9800,
+   "y": 11080,
+   "w": 1320,
+   "h": 2590,
+   "title": "3 Site in 2050, after the calculation",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SiteBuild.dc.html": {
+   "x": 11200,
+   "y": 11080,
+   "w": 1320,
+   "h": 1340,
+   "title": "3 Build it myself",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "G05Profiles.dc.html": {
+   "x": 0,
+   "y": 13930,
+   "w": 1320,
+   "h": 2070,
+   "title": "4 Hour by hour, port",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MonthlyValues.dc.html": {
+   "x": 1400,
+   "y": 13930,
+   "w": 1320,
+   "h": 620,
+   "title": "4 Monthly values",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "G06Equipment.dc.html": {
+   "x": 2800,
+   "y": 13930,
+   "w": 1320,
+   "h": 1990,
+   "title": "5 What may be built, port",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "G07Prices.dc.html": {
+   "x": 4200,
+   "y": 13930,
+   "w": 1320,
+   "h": 2650,
+   "title": "6 Prices and contracts, port",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "G08Reliability.dc.html": {
+   "x": 0,
+   "y": 16840,
+   "w": 1320,
+   "h": 1500,
+   "title": "7 Reliability, port",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "G09Outages.dc.html": {
+   "x": 1400,
+   "y": 16840,
+   "w": 1320,
+   "h": 2190,
+   "title": "8 Outages and maintenance, port",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "G10Limits.dc.html": {
+   "x": 2800,
+   "y": 16840,
+   "w": 1320,
+   "h": 1090,
+   "title": "9 Technical limits, port",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GridCode.dc.html": {
+   "x": 4200,
+   "y": 16840,
+   "w": 1320,
+   "h": 860,
+   "title": "9 Grid code upload",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "G11CO2.dc.html": {
+   "x": 5600,
+   "y": 16840,
+   "w": 1320,
+   "h": 1070,
+   "title": "10 CO2, port",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "G12Budget.dc.html": {
+   "x": 7000,
+   "y": 16840,
+   "w": 1320,
+   "h": 1390,
+   "title": "11 Money, port",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "G13Check.dc.html": {
+   "x": 8400,
+   "y": 16840,
+   "w": 1320,
+   "h": 1840,
+   "title": "12 Check, port",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GuidedPreCheck.dc.html": {
+   "x": 9800,
+   "y": 16840,
+   "w": 1320,
+   "h": 2470,
+   "title": "12 Check with a missing and three unusual values",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Calculating.dc.html": {
+   "x": 0,
+   "y": 19570,
+   "w": 1320,
+   "h": 900,
+   "title": "Calculating",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Failed.dc.html": {
+   "x": 1400,
+   "y": 19570,
+   "w": 1320,
+   "h": 900,
+   "title": "Calculation failed",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ResultGuided.dc.html": {
+   "x": 2800,
+   "y": 19570,
+   "w": 1320,
+   "h": 3860,
+   "title": "Result",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ResultMissed.dc.html": {
+   "x": 4200,
+   "y": 19570,
+   "w": 1320,
+   "h": 3280,
+   "title": "Result, goal missed",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ResultArea.dc.html": {
+   "x": 5600,
+   "y": 19570,
+   "w": 1320,
+   "h": 3420,
+   "title": "Result, area exceeded within the margin",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "OutOfDate.dc.html": {
+   "x": 7000,
+   "y": 19570,
+   "w": 1320,
+   "h": 3070,
+   "title": "Result out of date",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ViewOnly.dc.html": {
+   "x": 8400,
+   "y": 19570,
+   "w": 1320,
+   "h": 3080,
+   "title": "Result, view only",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhoneResult.dc.html": {
+   "x": 9800,
+   "y": 19570,
+   "w": 390,
+   "h": 1790,
+   "title": "Result on a phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ExpertModel.dc.html": {
+   "x": 0,
+   "y": 23690,
+   "w": 1600,
+   "h": 980,
+   "title": "Expert, network",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ExpertNetwork.dc.html": {
+   "x": 1680,
+   "y": 23690,
+   "w": 1600,
+   "h": 980,
+   "title": "Expert, busbars and transformers in tables",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ExpertLoad.dc.html": {
+   "x": 3360,
+   "y": 23690,
+   "w": 1600,
+   "h": 980,
+   "title": "Expert, years and load",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ExpertSeries.dc.html": {
+   "x": 5040,
+   "y": 23690,
+   "w": 1600,
+   "h": 980,
+   "title": "Expert, time series",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ExpertGoals.dc.html": {
+   "x": 6720,
+   "y": 23690,
+   "w": 1600,
+   "h": 980,
+   "title": "Expert, goals",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ExpertLimits.dc.html": {
+   "x": 8400,
+   "y": 23690,
+   "w": 1600,
+   "h": 980,
+   "title": "Expert, reliability",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ExpertStudies.dc.html": {
+   "x": 10080,
+   "y": 23690,
+   "w": 1600,
+   "h": 980,
+   "title": "Expert, check before calculating",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ExpertSolver.dc.html": {
+   "x": 11760,
+   "y": 23690,
+   "w": 1600,
+   "h": 980,
+   "title": "Expert, solver settings",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ExpertScenarios.dc.html": {
+   "x": 13440,
+   "y": 23690,
+   "w": 1600,
+   "h": 980,
+   "title": "Expert, scenarios",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ExpertScenariosRunning.dc.html": {
+   "x": 15120,
+   "y": 23690,
+   "w": 1600,
+   "h": 980,
+   "title": "Expert, scenarios calculated together",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ExpertResults.dc.html": {
+   "x": 16800,
+   "y": 23690,
+   "w": 1600,
+   "h": 980,
+   "title": "Expert, results",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ExpertExplorer.dc.html": {
+   "x": 18480,
+   "y": 23690,
+   "w": 1600,
+   "h": 980,
+   "title": "Expert, results explorer",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ExpertValues.dc.html": {
+   "x": 20160,
+   "y": 23690,
+   "w": 1600,
+   "h": 980,
+   "title": "Expert, values used",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Expert3D.dc.html": {
+   "x": 21840,
+   "y": 23690,
+   "w": 1600,
+   "h": 980,
+   "title": "Expert, in 3D after the calculation",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ExpertEmpty.dc.html": {
+   "x": 23520,
+   "y": 23690,
+   "w": 1600,
+   "h": 980,
+   "title": "Expert, empty",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Library.dc.html": {
+   "x": 0,
+   "y": 24930,
+   "w": 1320,
+   "h": 890,
+   "title": "Library",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibrarySearch.dc.html": {
+   "x": 1400,
+   "y": 24930,
+   "w": 1320,
+   "h": 680,
+   "title": "Library, search",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibraryShelf.dc.html": {
+   "x": 2800,
+   "y": 24930,
+   "w": 1320,
+   "h": 1390,
+   "title": "Library, equipment",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibraryExpert.dc.html": {
+   "x": 4200,
+   "y": 24930,
+   "w": 1320,
+   "h": 1040,
+   "title": "Library, equipment in Expert",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibraryFromCard.dc.html": {
+   "x": 5600,
+   "y": 24930,
+   "w": 1320,
+   "h": 780,
+   "title": "Library, opened from a unit",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibraryEntry.dc.html": {
+   "x": 7000,
+   "y": 24930,
+   "w": 1320,
+   "h": 1470,
+   "title": "Library, one entry",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibrarySources.dc.html": {
+   "x": 8400,
+   "y": 24930,
+   "w": 1320,
+   "h": 1710,
+   "title": "Library, all outlooks and sources",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibraryOwn.dc.html": {
+   "x": 9800,
+   "y": 24930,
+   "w": 1320,
+   "h": 1870,
+   "title": "Library, own projection in Expert",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibraryPrice.dc.html": {
+   "x": 11200,
+   "y": 24930,
+   "w": 1320,
+   "h": 1000,
+   "title": "Library, an energy price over the years",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibraryRule.dc.html": {
+   "x": 12600,
+   "y": 24930,
+   "w": 1320,
+   "h": 880,
+   "title": "Library, a rule and its editions",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibraryTransformer.dc.html": {
+   "x": 14000,
+   "y": 24930,
+   "w": 1320,
+   "h": 1080,
+   "title": "Library, a transformer",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibraryCompare.dc.html": {
+   "x": 15400,
+   "y": 24930,
+   "w": 1320,
+   "h": 1520,
+   "title": "Library, compare",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibraryNewer.dc.html": {
+   "x": 16800,
+   "y": 24930,
+   "w": 1320,
+   "h": 680,
+   "title": "Library, a newer value",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibraryQuality.dc.html": {
+   "x": 18200,
+   "y": 24930,
+   "w": 1320,
+   "h": 910,
+   "title": "Library, data quality",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibraryAdd.dc.html": {
+   "x": 19600,
+   "y": 24930,
+   "w": 1320,
+   "h": 790,
+   "title": "Library, add your own",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibraryAssistant.dc.html": {
+   "x": 21000,
+   "y": 24930,
+   "w": 1320,
+   "h": 1730,
+   "title": "Library with the assistant",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LibraryOutlook.dc.html": {
+   "x": 22400,
+   "y": 24930,
+   "w": 1320,
+   "h": 1820,
+   "title": "Assistant about future prices",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TemplateValues.dc.html": {
+   "x": 23800,
+   "y": 24930,
+   "w": 1320,
+   "h": 620,
+   "title": "Where a value comes from",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Assistant.dc.html": {
+   "x": 0,
+   "y": 27060,
+   "w": 1320,
+   "h": 2830,
+   "title": "Assistant",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Scenarios.dc.html": {
+   "x": 1400,
+   "y": 27060,
+   "w": 1320,
+   "h": 2140,
+   "title": "Scenarios",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ScenariosRunning.dc.html": {
+   "x": 2800,
+   "y": 27060,
+   "w": 1320,
+   "h": 2470,
+   "title": "Scenarios, all calculated together",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PriceScenarios.dc.html": {
+   "x": 4200,
+   "y": 27060,
+   "w": 1320,
+   "h": 1990,
+   "title": "Low against high prices",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BringIn.dc.html": {
+   "x": 5600,
+   "y": 27060,
+   "w": 1320,
+   "h": 860,
+   "title": "Fill from a file",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Settings.dc.html": {
+   "x": 7000,
+   "y": 27060,
+   "w": 1320,
+   "h": 620,
+   "title": "Settings",
+   "expand": "fill",
+   "is_interactive": true
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Home.dc.html",
+  "StartChoice.dc.html",
+  "SiteRead.dc.html",
+  "DcPlace.dc.html",
+  "NeedsDataCentre.dc.html",
+  "LoadRow.dc.html",
+  "LoadWhy.dc.html",
+  "DcSite.dc.html",
+  "SiteNetworkAuto.dc.html",
+  "SiteNetworkChoices.dc.html",
+  "SiteBusbar.dc.html",
+  "DcHours.dc.html",
+  "DcHoursBlocks.dc.html",
+  "DcHoursFile.dc.html",
+  "DcHoursLater.dc.html",
+  "DcEquipment.dc.html",
+  "DcPrices.dc.html",
+  "UnitCostYears.dc.html",
+  "UnitAgeing.dc.html",
+  "DcReliability.dc.html",
+  "DcOutages.dc.html",
+  "DcLimits.dc.html",
+  "DcCO2.dc.html",
+  "DcMoney.dc.html",
+  "DcCheck.dc.html",
+  "DcResult.dc.html",
+  "G01Place.dc.html",
+  "G02Years.dc.html",
+  "LoadAll.dc.html",
+  "G02bSite.dc.html",
+  "SiteDiagram.dc.html",
+  "SitePlan.dc.html",
+  "SiteMap.dc.html",
+  "SiteThree.dc.html",
+  "SiteBuild.dc.html",
+  "G05Profiles.dc.html",
+  "MonthlyValues.dc.html",
+  "G06Equipment.dc.html",
+  "G07Prices.dc.html",
+  "G08Reliability.dc.html",
+  "G09Outages.dc.html",
+  "G10Limits.dc.html",
+  "GridCode.dc.html",
+  "G11CO2.dc.html",
+  "G12Budget.dc.html",
+  "G13Check.dc.html",
+  "GuidedPreCheck.dc.html",
+  "Calculating.dc.html",
+  "Failed.dc.html",
+  "ResultGuided.dc.html",
+  "ResultMissed.dc.html",
+  "ResultArea.dc.html",
+  "OutOfDate.dc.html",
+  "ViewOnly.dc.html",
+  "PhoneResult.dc.html",
+  "ExpertModel.dc.html",
+  "ExpertNetwork.dc.html",
+  "ExpertLoad.dc.html",
+  "ExpertSeries.dc.html",
+  "ExpertGoals.dc.html",
+  "ExpertLimits.dc.html",
+  "ExpertStudies.dc.html",
+  "ExpertSolver.dc.html",
+  "ExpertScenarios.dc.html",
+  "ExpertScenariosRunning.dc.html",
+  "ExpertResults.dc.html",
+  "ExpertExplorer.dc.html",
+  "ExpertValues.dc.html",
+  "Expert3D.dc.html",
+  "ExpertEmpty.dc.html",
+  "Library.dc.html",
+  "LibrarySearch.dc.html",
+  "LibraryShelf.dc.html",
+  "LibraryExpert.dc.html",
+  "LibraryFromCard.dc.html",
+  "LibraryEntry.dc.html",
+  "LibrarySources.dc.html",
+  "LibraryOwn.dc.html",
+  "LibraryPrice.dc.html",
+  "LibraryRule.dc.html",
+  "LibraryTransformer.dc.html",
+  "LibraryCompare.dc.html",
+  "LibraryNewer.dc.html",
+  "LibraryQuality.dc.html",
+  "LibraryAdd.dc.html",
+  "LibraryAssistant.dc.html",
+  "LibraryOutlook.dc.html",
+  "TemplateValues.dc.html",
+  "Assistant.dc.html",
+  "Scenarios.dc.html",
+  "ScenariosRunning.dc.html",
+  "PriceScenarios.dc.html",
+  "BringIn.dc.html",
+  "Settings.dc.html"
+ ],
+ "notes": {
+  "n0": {
+   "x": 0,
+   "y": -130,
+   "text": "Start",
+   "kind": "title1",
+   "maxW": 2400
+  },
+  "n1": {
+   "x": 0,
+   "y": 1150,
+   "text": "Guided, data centre: your site",
+   "kind": "title1",
+   "maxW": 2400
+  },
+  "n2": {
+   "x": 0,
+   "y": 4010,
+   "text": "Guided, data centre: hour by hour and prices",
+   "kind": "title1",
+   "maxW": 2400
+  },
+  "n3": {
+   "x": 0,
+   "y": 6810,
+   "text": "Guided, data centre: goals, check and result",
+   "kind": "title1",
+   "maxW": 2400
+  },
+  "n4": {
+   "x": 0,
+   "y": 10950,
+   "text": "Guided, port: your site",
+   "kind": "title1",
+   "maxW": 2400
+  },
+  "n5": {
+   "x": 0,
+   "y": 13800,
+   "text": "Guided, port: hour by hour and prices",
+   "kind": "title1",
+   "maxW": 2400
+  },
+  "n6": {
+   "x": 0,
+   "y": 16710,
+   "text": "Guided, port: goals and check",
+   "kind": "title1",
+   "maxW": 2400
+  },
+  "n7": {
+   "x": 0,
+   "y": 19440,
+   "text": "Calculate and result",
+   "kind": "title1",
+   "maxW": 2400
+  },
+  "n8": {
+   "x": 0,
+   "y": 23560,
+   "text": "Expert",
+   "kind": "title1",
+   "maxW": 2400
+  },
+  "n9": {
+   "x": 0,
+   "y": 24800,
+   "text": "Library",
+   "kind": "title1",
+   "maxW": 2400
+  },
+  "n10": {
+   "x": 0,
+   "y": 26930,
+   "text": "Around the project",
+   "kind": "title1",
+   "maxW": 2400
+  }
+ },
+ "designSystems": []
+}

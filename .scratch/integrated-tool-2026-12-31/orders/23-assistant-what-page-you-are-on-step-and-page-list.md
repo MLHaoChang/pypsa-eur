@@ -25,3 +25,5 @@
 **Waits for:** task 14 slice 1 (`steps.ts`), task 04 (unit by name). Year and scenario are added when tasks 05 and 11 are on master; until then the keys are absent.
 
 **Depends on the owner's approval of the redrawn pages:** only the names and order of steps and pages in the list. Keys, allow list and tools do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** every Guided step shows two question links under its heading (for example "What does the place change?"); these are the step's suggestions and open the panel with the question asked. The list of steps carries them, with the library pages of order 79.

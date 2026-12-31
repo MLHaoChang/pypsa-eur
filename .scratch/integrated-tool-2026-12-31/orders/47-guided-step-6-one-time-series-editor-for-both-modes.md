@@ -28,3 +28,5 @@ Opened from a view or a card, Back returns to the same view, zoom, year and unit
 **Waits for:** task 14, task 08 (time step), task 16 (the server's input list). It does not wait for the other steps; until task 45 the old Guided page opens it.
 
 **Depends on the owner's approval of the redrawn pages:** the look of the list and of the editor, where origin, step and scale stand. What the editor must offer does not (TIME-SERIES-1: at least what today's generators, uploads, refinements and comparisons offer).
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** G05Profiles, MonthlyValues. List of series with small curves (groups Needs and products, Weather), one chart with tabs Year, Week, Day, Sorted and Average / Highest / Lowest; fields Shape, Highest value, Always needed, Weekend, Difference summer and winter, Random changes, Holidays; "Own file", "Monthly values" (a page of twelve bars with boxes and "Use these values"), "From library".

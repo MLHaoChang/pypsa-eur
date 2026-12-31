@@ -23,3 +23,5 @@
 **Slices:** (1) server list, generated file, `fields.ts`, `inputsShown.test.ts` with today's gaps, about 1,200; (2) `en.ts`, the guard, wider roots of the three copy guards, about 800.
 
 **Waits for:** task 13's slice 1. The list starts from `inputs.py` of today and grows with the shapes.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet):** no page of its own. The source marks seen (Yours, Template, Source, Assumed, Grid code) and "N assumed" per step come from the field list of this order.

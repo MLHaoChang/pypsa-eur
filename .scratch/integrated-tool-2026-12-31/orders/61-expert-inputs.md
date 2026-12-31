@@ -29,3 +29,5 @@ Expert arrangement: each node is one main view with a `ui/DataTable` where there
 **Waits for:** task 60, and for each node its Guided task (45, 46, 47, 48, 50).
 
 **Depends on the owner's approval of the redrawn pages:** only the arrangement of each node (table and properties, or a form). Everything else follows the Guided orders.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** ExpertSeries. Tree under Inputs: Site and grid rules, Years, Needs and growth, Time series, Connection and area, Prices and contracts, Money. Time series: groups Needs and products, Weather, Prices, Outages and maintenance; the editor of order 47 with the price fields (Average, Peak price from / until, Peak above average, Ups and downs).

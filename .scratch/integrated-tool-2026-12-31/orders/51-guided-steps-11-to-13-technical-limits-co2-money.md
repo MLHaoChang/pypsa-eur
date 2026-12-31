@@ -25,3 +25,5 @@ Each limit of steps 11 to 13 is shown again on the result with "kept" or "missed
 **Waits for:** task 50 (shell is from 45; the order of steps), task 39 (one money result) for slice 5 and 6; slices 1 to 4 need only tasks 14 and 16.
 
 **Depends on the owner's approval of the redrawn pages:** which limits stand in view, how per-year values are entered (table or chart), the words for the money inputs. Fields, doubles made one, and their step do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** G10Limits, G11CO2, G12Budget. Step 11: eight limits with their source (Template or Grid code). Step 12: No goal / 80 % / 100 % carbon-free and one box per year. Step 13: "Keep low: Investment" or "Lifetime cost", "Highest investment by year", interest, inflation, tax, grants.

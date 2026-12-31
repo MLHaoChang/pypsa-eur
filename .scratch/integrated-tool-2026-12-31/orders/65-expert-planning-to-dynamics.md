@@ -4,7 +4,7 @@
 
 Expert only by the owner's decision (STEP-ORDER-1 point 8: the one exception to "every function in both modes").
 
-**Files today:** `pages/GridspinePanel.tsx` (1,238: every stage drawn from the status payload; dispatch source; study hours; run; uploads), its test `GridspinePanel.test.tsx`, the study entry of `layout/NewProjectWizard.tsx` (gone with task 42, whose `StartChoice` keeps the entry "Planning → dynamics study"), `api/gridspine*.ts`, server `routers/gridspine.py` (unchanged).
+**Files today:** `pages/GridspinePanel.tsx` (1,238: every stage drawn from the status payload; dispatch source; study hours; run; uploads), its test `GridspinePanel.test.tsx`, the study entry of `layout/NewProjectWizard.tsx` (gone with task 42, whose `WaysToStart` keeps the entry "Planning → dynamics study"), `api/gridspine*.ts`, server `routers/gridspine.py` (unchanged).
 
 **New in `pages/expert/dynamics/`** (tree group "Studies", node "Planning → dynamics", in a project of that kind)
 
@@ -31,3 +31,5 @@ The results tables use `ui/DataTable`; the network picture is the Diagram of tas
 **Waits for:** task 63 (studies and the Calculate control), task 60 (workbench).
 
 **Depends on the owner's approval of the redrawn pages:** only the arrangement inside the workbench; this study has no design page of its own. Equal results do not depend on it.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet):** not drawn; the Expert tree has no node for it. Where planning to dynamics is reached from (a node under Studies or Results) is open and goes to the owner with the approval.

@@ -27,3 +27,5 @@ The budget and CO2 price of steps 12 and 13 are shown here with "kept" or "misse
 **Waits for:** task 53, task 39 (one money result, both views), task 12. Slice 1 can be built on today's cost figures once they are in the record.
 
 **Depends on the owner's approval of the redrawn pages:** the pages of the group, which figures lead, the look of cash flows and bars. One cost everywhere, both views and the figure without end value do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet):** drawn only as the closed rows "Cost over the lifetime", "Low and high prices", "What would a stricter goal cost?" and Expert's Results node Money; no picture of the detail yet.
