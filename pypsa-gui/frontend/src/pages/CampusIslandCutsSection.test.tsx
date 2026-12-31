@@ -14,7 +14,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { CutJobRecord, IslandCuts, ProposedCut } from '../api/campusElectrical'
 import { NOT_CALCULATED } from '../api/campusElectrical'
-import CampusIslandCutsSection from './CampusIslandCutsSection'
+import CampusIslandCutsSection, { newSearchConfirm } from './CampusIslandCutsSection'
 
 const api = vi.hoisted(() => ({
   islandCuts: vi.fn(), applyIslandCuts: vi.fn(), islandCutsStatus: vi.fn(), cancelIslandCuts: vi.fn(),
@@ -260,6 +260,50 @@ it.each([
   const table = await screen.findByTestId('cuts-proposed')
   expect(within(table).getByTitle(event).textContent).toBe(label)
   expect(table.textContent).toContain('down headroom')
+})
+
+describe('cuts found for an earlier version of the site (E8-35)', () => {
+  const NOTE = 'Solved with 1 frequency cut found for an earlier version of this project .'
+  const OLD: IslandCuts = {
+    ...CUTS, proposed: [], new_search: true, origin: { state: 'earlier_site', changed: ['project'], note: NOTE },
+    trials: [{ trial: 1, added: [], without_cuts: true, objective: 1, verdict: 'pass' }],
+  }
+
+  it('says so above the cuts, and a new search is offered although nothing is proposed', async () => {
+    api.islandCuts.mockResolvedValue(OLD)
+    api.applyIslandCuts.mockResolvedValue({ ...running, without_cuts: true })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    renderSection()
+    expect((await screen.findByTestId('cuts-origin')).textContent).toBe(NOTE)
+    expect(screen.getByTestId('cuts-trials').textContent).toContain('none: solved without the earlier cuts')
+    const search = screen.getByRole('button', { name: /Search for new cuts/ })
+    await userEvent.click(search)
+    expect(confirm).toHaveBeenCalledWith(newSearchConfirm(3))
+    expect(api.applyIslandCuts).not.toHaveBeenCalled()       // nothing is taken back without a yes
+    await userEvent.click(search)
+    await waitFor(() => expect(api.applyIslandCuts).toHaveBeenCalledWith('Hub A'))
+    expect((await screen.findByTestId('cuts-job')).textContent).toBe('Solving without the earlier cuts…')
+    confirm.mockRestore()
+  })
+
+  it('does not say that a solve reads cuts of other time steps, and leaves the note to Results where it only lists them', async () => {
+    api.islandCuts.mockResolvedValue({ ...OLD, origin: { ...OLD.origin!, changed: ['time'] } })
+    renderSection('read')
+    expect((await screen.findByTestId('cuts-applied')).textContent).toContain('Applied cuts (a solve no longer uses these)')
+    expect(screen.queryByTestId('cuts-origin')).toBeNull()
+  })
+
+  it('asks nothing and says nothing for this site’s cuts', async () => {
+    api.islandCuts.mockResolvedValue({ ...CUTS, new_search: false, origin: { state: 'this_site', changed: [], note: null } })
+    api.applyIslandCuts.mockResolvedValue(running)
+    const confirm = vi.spyOn(window, 'confirm')
+    renderSection()
+    await userEvent.click(await screen.findByRole('button', { name: /Apply cuts/ }))
+    await waitFor(() => expect(api.applyIslandCuts).toHaveBeenCalled())
+    expect(confirm).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('cuts-origin')).toBeNull()
+    confirm.mockRestore()
+  })
 })
 
 describe('a campus with switches', () => {

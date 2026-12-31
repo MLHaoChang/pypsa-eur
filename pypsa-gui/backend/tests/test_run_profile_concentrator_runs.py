@@ -14,6 +14,7 @@ pinned in `test_run_profile_concentrator.py`."""
 
 from __future__ import annotations
 
+import copy
 import json
 import sys
 from pathlib import Path
@@ -23,7 +24,7 @@ import pytest
 from fastapi.testclient import TestClient  # noqa: F401 - the client fixture's type
 
 from harness import runner as harness_runner
-from services import chat_tools, flow_service, project_registry
+from services import chat_tools, flow_service, project_registry, run_profiles
 from services.pypsa_service import PyPSAService
 from tests.test_assistant_tasks_study_brief import helpers_state, session  # noqa: F401
 from tests.test_harness_envelope import envelope_of, granted, profile  # noqa: F401
@@ -263,7 +264,29 @@ def test_a_v2_run_solves_its_case_against_the_site_today(
     envelope = envelope_of(path)
     assert not [a for a in envelope["audit"] if a["event"] == "refused"]
     row = next(a for a in envelope["audit"] if a.get("tool") == "run_investment_case")
-    assert (row["reserved"], row["solves"]) == (run_envelope.CASE_BASELINE_SOLVES, 1)
+    assert (row["reserved"], row["solves"]) == (run_envelope.BASELINE_SOLVES_BOUND, 1)
     assert case["result"]["solves"] == 1
     assert run_envelope.solves_used(envelope) == 2  # the plan and the baseline
     assert run["budget"]["used"]["solves"] == 2
+
+
+def test_v3_differs_from_v2_only_by_the_case_solves_and_the_budget_they_need():
+    """E5-21: each of the run's three cases is granted the aged solves too, the budget
+    held to the envelope's limit."""
+    from services import run_envelope
+
+    v2, v3 = (
+        copy.deepcopy(run_profiles.PROFILES[r])
+        for r in (REF_V2, "eh_concentrator_staged@3")
+    )
+    assert (v2.pop("version"), v3.pop("version")) == (2, 3)
+    a, b = v2["envelope"], v3["envelope"]
+    assert (a["budget"].pop("solves"), b["budget"].pop("solves")) == (
+        9,
+        run_envelope.CAPS["solves"],
+    )
+    (old,), (new,) = (
+        [r for r in e["runs"] if r["tool"] == "run_investment_case"] for e in (a, b)
+    )
+    assert (old.pop("baseline_solves"), new.pop("baseline_solves")) == (2, 10)
+    assert v2 == v3

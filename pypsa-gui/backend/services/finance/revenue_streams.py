@@ -19,6 +19,8 @@ from typing import Any
 
 import numpy as np
 
+from services.finance.case import base_line
+
 #: The rows, in display order, with the labels the results view shows (UX, 2026-10-21).
 ROWS: tuple[str, ...] = ("ppa", "merchant", "cfd", "grid_imports", "om", "other")
 LABELS: dict[str, str] = {
@@ -77,7 +79,9 @@ def revenue_by_stream(op, escalation: dict | None = None) -> dict[str, Any] | No
             rows["merchant"] += reference_leg
             continue
         if row == "other" and np.any(arr != 0.0):
-            other_keys.append(key)
+            named = base_line(ln).key  # a change from ageing: the line it changes
+            if named not in other_keys:
+                other_keys.append(named)
         has_reserve = has_reserve or row == "reserve"
         rows[row] += arr
     total = op.revenue - op.costs

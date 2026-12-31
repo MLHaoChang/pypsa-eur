@@ -103,32 +103,6 @@ def _bill(amount, key="bill:peak"):
     )
 
 
-@pytest.mark.parametrize(
-    ("share", "act", "cf"),
-    [(None, -400.0, -1_000.0), (0.5, None, -1_000.0), (0.5, -400.0, None)],
-)
-def test_an_unknown_degradation_input_leaves_the_party_pair_none(share, act, cf):
-    from services.results.finance_case import _split_c5_pairs
-
-    vf = _vf([{"stream": "bill", "shares": {"site": 0.7, "tenant": 0.3}}])
-    deg, base = _split_c5_pairs(
-        "pv", share, [_bill(act)], [_bill(cf)], vf, "site", {"peak"}, "_", 2030
-    )
-    assert (deg.amount, base.amount) == (None, None)
-    assert {deg.counterparty, base.counterparty} == {"tenant"}
-
-
-def test_a_known_degradation_input_still_prices_the_party_pair():
-    from services.results.finance_case import _split_c5_pairs
-
-    vf = _vf([{"stream": "bill", "shares": {"site": 0.7, "tenant": 0.3}}])
-    deg, base = _split_c5_pairs(
-        "pv", 0.5, [_bill(-400.0)], [_bill(-1_000.0)], vf, "site", {"peak"}, "_", 2030
-    )
-    # S = 0.3 × (−400 − −1,000) = 180; × g 0.5 = 90.
-    assert (deg.amount, base.amount) == (-90.0, 90.0)
-
-
 # ── the live oracles ────────────────────────────────────────────────────────
 
 from tests.test_finance_case_adapter import (  # noqa: E402

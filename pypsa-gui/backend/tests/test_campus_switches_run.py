@@ -191,8 +191,13 @@ def test_the_frequency_cuts_of_the_run_before_the_switches_are_not_applied(hub):
     pd.DataFrame([cut], columns=list(cuts.CUT_COLUMNS)).to_csv(path, index=False)
     assert cuts._proposed_rows(hub)[0]["applicable"] and cuts._closed(hub) is None
     ce.save_campus(hub, with_a_coupler(hub))
+    held = {k: cut[k] for k in ("period", "hour", "scenario", "kind", "required")}
+    cuts._write(hub, {"cuts": [held], "trials": []})
     got = cuts.get_cuts(hub)
     assert got["proposed"] == [] and got["not_calculated"] == NOT_CALCULATED
+    # its cuts of unknown origin get no offer of a search that would be refused
+    assert got["origin"]["state"] == "unknown" and got["new_search"] is False
+    assert "Search for new cuts" not in got["origin"]["note"]
     never = lambda *_: pytest.fail("the hub was solved")  # noqa: E731
     for start in (
         lambda: cuts.apply_loop(hub, solve=never, rerun=never, stop_event=None),

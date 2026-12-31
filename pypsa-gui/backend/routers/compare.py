@@ -476,6 +476,7 @@ def get_results_summary(
         has_solve=has_solve,
         unsolved_reason=unsolved_reason,
         solve_outdated=has_solve and _solve_outdated(src, temp_n),
+        frequency_cuts_note=_frequency_cuts_note(src, temp_n) if has_solve else None,
         capacity=capacity,
         dispatch=dispatch,
         loading=loading,
@@ -660,6 +661,16 @@ def _solve_outdated(directory: pathlib.Path, n) -> bool:
     ctx.storage_dir, ctx.network = str(directory), n
     ctx.solver_state["solver_config"] = cfg
     return bool(solve_rules.outdated_in(ctx))
+
+
+def _frequency_cuts_note(directory: pathlib.Path, n) -> str | None:
+    from services.solver import cut_origin
+
+    try:
+        cfg = _project_solver_config(directory)
+    except HTTPException:
+        cfg = None
+    return cut_origin.note_of(n, cfg, directory)
 
 
 def _price_limit(directory: pathlib.Path, n):

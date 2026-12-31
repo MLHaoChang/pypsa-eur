@@ -2978,7 +2978,10 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
     GK B (60) A2: `run_envelope.case_baseline_reserved`). Each call writes
     the baseline LPs it ran (0 on a cache hit or with no baseline; absent
     while unknown) into the runner's per-call `BUILD_STATS`, which the runner
-    keeps on the case's record (study-harness issue 52).
+    keeps on the case's record (study-harness issue 52). Where a solar or wind
+    unit ages (E5-21), each side is solved once more, aged, outside the lock and
+    on a copy; those LPs are added to the same count, and on a run's step they
+    come out of the same grant.
 
     A sensitivity step (business-case 20, `services.ic_sensitivity`)
     builds on an off-to-the-side copy: it passes the copy's ``result_df``
@@ -2998,8 +3001,14 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
     active = PyPSAService.get_active_context() if lock is None else None
 
     in_run = assistant_tasks.RUN_CONTEXT.get() is not None
+    reserved = None  # not in a run: the solves are not capped
+    ageing_cap = None
     if in_run:
         from services import harness_locks, run_envelope
+        reserved = run_envelope.case_solves_reserved(harness_locks.in_run())
+        # E5-21: a run on an earlier profile version solves nothing for the ageing.
+        if not run_envelope.case_grants_ageing(harness_locks.in_run()):
+            ageing_cap = 0
         in_run = not run_envelope.case_baseline_reserved(harness_locks.in_run())
 
     def build():
@@ -3009,8 +3018,9 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
         stats["baseline_solves"] = 0  # no LP yet
         from models.finance import FinanceInputs
         from services.finance.case import FinanceRefused
-        from services.results.finance_case import build_finance_case
+        from services.results.finance_case import add_ageing, build_finance_case
 
+        from services.results import ageing as _A
         from services.results import baseline as _B
         from services.results.finance_case import baseline_plan
 
@@ -3049,10 +3059,23 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
             if BUILD_STATS.get() is not None and getattr(active, "network", None) is n:
                 from services.provenance_graph.runs import input_fingerprint
                 stats["network_fingerprint"] = input_fingerprint(active)
+            extras = campus.extras if campus is not None else ()
             case = build_finance_case(n, cfg, fin, result_df=read_df, lost_load=lost_load,
-                                      owner=owner,
-                                      extra_assets=campus.extras if campus is not None else (),
-                                      baseline=base)
+                                      owner=owner, extra_assets=extras, baseline=base,
+                                      ageing=False)
+            aged_copy = _network_copy(n) if _A.ageing_units(n, fin) else None
+        if aged_copy is not None:
+            # E5-21: the aged solves run outside the lock, on their own copy.
+            used = stats.pop("baseline_solves", 0)
+            ran: dict = {}
+            try:
+                case = add_ageing(case, aged_copy, cfg, fin, baseline=base, lost_load=lost_load,
+                                  owner=owner, extra_assets=extras, stats=ran,
+                                  solve_budget=None if reserved is None else
+                                  max(reserved - used, 0) if ageing_cap is None else ageing_cap)
+            finally:
+                if "ageing_solves" in ran:
+                    stats["baseline_solves"] = used + ran["ageing_solves"]
         if campus is not None and campus.summary is not None:
             case = dataclasses.replace(case, campus=campus.summary)
         flags = (campus.run_flags if campus is not None else ()) + tuple(growth_flags)
@@ -3548,9 +3571,12 @@ def get_investment_case_export():
     # ("investment_case_investment_case.xlsx") told the user nothing.
     project = PyPSAService.get_active_context().loaded_project
     stem = re.sub(r"[^A-Za-z0-9_-]", "_", project or report.case_id)[:40]
+    from services.solver import cut_origin
+
     # Same helper as the other download routes (test_download_headers forbids interpolating).
     return Response(
-        content=build_workbook(report, project=project, state=get_investment_case()["report"]),
+        content=build_workbook(report, project=project, state=get_investment_case()["report"],
+                               cuts_note=cut_origin.with_meaning(cut_origin.note(PyPSAService.get_active_context()))),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": content_disposition(f"investment_case_{stem}.xlsx")})
 
@@ -4396,6 +4422,13 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     freshness = (solve_freshness() if study is None
                  else _kept_run_freshness() if kept
                  else {"inputs_changed_since_solve": False, "results_current": True})
+    if study is not None:       # `solve_freshness` speaks of the project's own solve
+        from services.solver import cut_origin
+
+        ctx = PyPSAService.get_active_context()
+        cuts_note = (cut_origin.note_of(n, study["cfg"], getattr(ctx, "storage_dir", None)) if kept
+                     else cut_origin.note(ctx))
+        freshness |= {"frequency_cuts_note": cuts_note} if cuts_note else {}
     if not freshness.get("results_current") and not stored:
         message = (WORKBOOK_RULES_CHANGED_MESSAGE if freshness.get("only_rules_changed")
                    else WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")

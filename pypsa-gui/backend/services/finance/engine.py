@@ -54,7 +54,8 @@ from services.finance.added_energy import (
 )
 from services.finance.money_year import first_investment_factor
 from services.finance.case import (
-    CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
+    base_line,
+    CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, DEGRADATION_SOURCE, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
 )
 from services.finance.cashflow import Operating, build_operating
 from services.finance.debt import Debt, build_debt
@@ -461,11 +462,42 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
                 "incentives": "ok" if inc.established() else "not_established",
                 "tax": "ok" if tax is not None else "not_established"}
     result.sections = sections
+    if _solve:
+        _npv_without_ageing(case, pack, layers, m)
     if _solve and fin.solve_ppa is not None:
         sol = solve_ppa(case, pack, layers=layers)
         result.flags = sorted(set(result.flags) | set(sol.pop("solve_ppa_flags", [])))
         m.update(sol)
     return result
+
+
+#: Every name `_npv_without_ageing` writes. A reader of a stored report asks for
+#: these and no others: an imported report can hold any key.
+NPV_WITHOUT_AGEING = tuple(f"{k}_without_ageing" for k in (
+    "project_pre_tax_npv", "project_post_tax_npv", "equity_pre_tax_npv", "equity_post_tax_npv",
+    "lifecycle_npv", "project_pre_tax_npv_without_end_value", "project_post_tax_npv_without_end_value"))
+
+
+def _npv_without_ageing(case: FinanceCase, pack, layers, m: dict) -> None:
+    """E5-21: where the effect of ageing is not established, the NPVs of the same
+    case without it, each under its own name (finance: never shown as the NPV),
+    with the project's without any end value beside them (END-VALUE-1)."""
+    def aged(ln: TemplateLine) -> bool:
+        return ln.key.startswith("ageing_not_established:")
+
+    if not any(aged(ln) for t in case.templates for ln in t.lines):
+        return
+    plain = dataclasses.replace(case, templates=tuple(
+        dataclasses.replace(t, lines=tuple(ln for ln in t.lines if not aged(ln)))
+        for t in case.templates))
+    other = run_case(plain, pack, layers=layers, _solve=False).metrics
+    m.update({f"{k}_without_ageing": v for k, v in other.items() if k.endswith("_npv")})
+    if plain.inputs.terminal_value.method != "none":
+        bare = dataclasses.replace(plain, inputs=plain.inputs.model_copy(
+            update={"terminal_value": TerminalValueRule()}))
+        without = run_case(bare, pack, layers=layers, _solve=False).metrics
+        for key in ("project_pre_tax_npv", "project_post_tax_npv"):
+            m[f"{key}_without_end_value_without_ageing"] = without[key]
 
 
 def _basis_flags(case: FinanceCase) -> list[str]:
@@ -629,7 +661,8 @@ def solve_ppa(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     lines = [ln for t in case.templates for ln in t.lines if ln.contract_id is not None or
              ln.stream == "ppa_settlement"]
     # The market revenue a contract replaces does not move with the contract's price (E5-09).
-    lines = [ln for ln in lines if ln.source != CONTRACT_MARKET_SOURCE]
+    # Nor the ageing pairs (E5-21): they follow their line, scaled with it below.
+    lines = [ln for ln in lines if ln.source not in (CONTRACT_MARKET_SOURCE, DEGRADATION_SOURCE)]
     if sp.contract_id is not None:
         lines = [ln for ln in lines if ln.contract_id == sp.contract_id]
     else:
@@ -661,6 +694,8 @@ def solve_ppa(case: FinanceCase, pack: JurisdictionPack | None = None, *,
             out["solve_ppa_status"] = "solve_ppa_price_unknown"
             return out
     keys = {ln.key for ln in lines}
+    keys |= {ln.key for t in case.templates for ln in t.lines
+             if ln.source == DEGRADATION_SOURCE and base_line(ln).key in keys}
     # The reported price is the earliest template's (its money year stated).
     first_t = min(case.templates, key=lambda t: t.first_year)
     ref = [ln for ln in first_t.lines if ln.key in keys and ln.price is not None]
