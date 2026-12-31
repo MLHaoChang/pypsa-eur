@@ -151,6 +151,74 @@ def test_bus_hard_range_and_invalid_numeric_edits(bad):
         table.add("bad", {"voltage": s.Cell("percent", bad)}).resolve("bad", {row: 10})
 
 
+@pytest.mark.parametrize(
+    ("component", "attribute", "valid", "invalid", "message"),
+    [
+        ("lines", "x", -0.1, 0, "Reactance"),
+        ("lines", "num_parallel", 2, 1.5, "Parallel circuits"),
+        ("lines", "s_max_pu", 0.8, 0, "Usable share"),
+        ("transformers", "tap_side", 1, 2, "Tap side"),
+        ("transformers", "tap_position", -1, 0.5, "Tap position"),
+        ("buses", "v_mag_pu_max", 1.1, 0, "Maximum voltage"),
+        ("transformers", "model", "pi", "invalid", "Equivalent circuit"),
+    ],
+)
+def test_catalogue_rules(component, attribute, valid, invalid, message):
+    row = s.Row(component=component, unit="A", attribute=attribute)
+    t = s.Table().add_row("field", row)
+    assert (
+        t.add("ok", {"field": s.Cell("value", valid)})
+        .resolve("ok", {row: valid})
+        .values[row]
+        == valid
+    )
+    with pytest.raises(ValueError, match=message):
+        t.add("bad", {"field": s.Cell("value", invalid)}).resolve("bad", {row: valid})
+
+
+def test_line_type_uses_no_active_or_default_network(monkeypatch):
+    from services.asset_schema import ranges
+
+    def unexpected_lookup():
+        pytest.fail("The sparse table has no network line-type registry")
+
+    monkeypatch.setattr(ranges, "_line_types", unexpected_lookup)
+    row = s.Row(component="lines", unit="A", attribute="type")
+    t = s.Table().add_row("type", row).add("edit", {"type": s.Cell("value", "custom")})
+    assert t.resolve("edit", {row: ""}).values[row] == "custom"
+
+
+def test_unbounded_input_preserves_numeric_type():
+    import pypsa
+
+    network = pypsa.Network()
+    network.add("Bus", "AC")
+    network.add("Generator", "A", bus="AC")
+    row = s.Row(component="generators", unit="A", attribute="p_nom_max")
+    base = s.network_inputs(network, [row])
+    assert base == {row: None}
+    t = s.Table().add_row("limit", row)
+    limited = t.add("finite", {"limit": s.Cell("value", 40)})
+    assert limited.resolve("finite", base).values[row] == 40
+    for value in ("nonsense", "40", True):
+        with pytest.raises(ValueError, match="finite number"):
+            t.add("bad", {"limit": s.Cell("value", value)}).resolve("bad", base)
+    with pytest.raises(ValueError, match="no parent value"):
+        t.add("bad", {"limit": s.Cell("percent", -10)}).resolve("bad", base)
+
+
+def test_fuel_price_percent_at_inclusive_lower_bound():
+    row = s.Row(component="site", attribute="fuel_price")
+    t = s.Table().add_row("price", row)
+    base = {row: 1.0}
+    assert (
+        t.add("low", {"price": s.Cell("percent", -90)}).resolve("low", base).values[row]
+        == 0.1
+    )
+    with pytest.raises(ValueError, match="outside"):
+        t.add("bad", {"price": s.Cell("percent", -90.01)}).resolve("bad", base)
+
+
 def test_stored_three_futures_round_trip_including_run_record():
     members = ["best", "average", "worst"]
     overrides = [{"stress_member": m} for m in members]

@@ -21,8 +21,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.dataclasses import dataclass as validated
 
 from services import attribute_catalog
+from services.asset_schema import ranges
+from services.asset_schema.fields import fields_for
 from services.serialization import clean_scalar
-from services.asset_schema.ranges import HARD
 from services.study_chain import bundle
 
 Name = Annotated[str, Field(strict=True, pattern=r"\S")]
@@ -89,7 +90,8 @@ def _apply(cell, old, series):
         raise ValueError("Cannot apply a change: no parent value")
     x, y = _number(old), _number(value)
     if op == "percent":
-        return x * (1 + y / 100)
+        # Add before dividing to avoid cancellation near a 100% reduction.
+        return x * ((100 + y) / 100)
     return x * y if op == "scale" else x + y
 
 
@@ -127,26 +129,26 @@ def _describe(row, old, new):
 
 def _check(row, value, limits):
     attr = row.attribute.removesuffix(" (series)")
-    hard = HARD.get((attribute_catalog_class(row.component), attr))
+    component = attribute_catalog_class(row.component)
+    numeric = component is not None and any(
+        field.key == attr and field.kind in ranges.NUMERIC_KINDS
+        for field in fields_for(component)
+    )
 
     def check(v):
         if isinstance(v, (list, dict)):
             for item in v if isinstance(v, list) else v.values():
                 check(item)
             return
-        if type(v) in (float, int) or hard or limits:
+        if type(v) in (float, int) or numeric or limits:
             _number(v)
         if limits and not limits[0] <= v <= limits[1]:
             raise ValueError(f"{row.label} outside {limits}")
-        if hard:
-            if hard.min is not None and (
-                v < hard.min or hard.min_open and v == hard.min
-            ):
-                raise ValueError(f"{row.label} outside lower bound")
-            if hard.max is not None and (
-                v > hard.max or hard.max_open and v == hard.max
-            ):
-                raise ValueError(f"{row.label} outside upper bound")
+        # Line types can be project-specific. Resolving the table has no project.
+        if component and (component, attr) != ("Line", "type"):
+            message = ranges.problem(component, attr, v)
+            if message is not None:
+                raise ValueError(f"{row.label} outside catalogue rules. {message}")
 
     check(value)
 
