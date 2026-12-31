@@ -523,6 +523,33 @@ def _alone(net, poc_bus: int) -> bool:
     return len(_in_service(net.bus)) > len(pos) and not any(a in pos for a, *_ in series)
 
 
+#: How many positions that were not scanned are named; the rest is counted.
+NAMED = 5
+
+
+def _not_scanned(labels, more, limit: bool) -> str:
+    """What stands on every row that would read clear while positions are not scanned ("" when all
+    are): the positions ``labels``, ``more`` that are not listed (None: too many to count), why, what
+    it means and what to do. ``limit``: one of the named ones was left out for ``MAX_SCANS``."""
+    if not labels and more == 0:
+        return ""
+    limit = limit or more != 0
+    shown = labels[:NAMED]
+    rest = None if more is None else len(labels) - len(shown) + more
+    many = rest is None or len(shown) + rest > 1
+    if rest is None:
+        names = "switch positions " + "; ".join([*shown, "and more than can be listed"])
+    elif not shown:
+        names = f"{rest} switch position{'s' if many else ''}"
+    else:
+        names = f"switch position{'s' if many else ''} " + "; ".join([*shown, *([f"and {rest} more"] if rest else [])])
+    why = (f"the scan stops at {MAX_SCANS:,} scans (switch positions x capacitor states x grid cases)" if limit
+           else "the scan could not be made there (the notes say why)")
+    return (f"Not scanned: {names}, because {why}, so a resonance there is "
+            f"not known. Have {'them' if many else 'it'} covered by a harmonic study, or forbid "
+            f"{'them' if many else 'it'} with an interlock")
+
+
 def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), **kw) -> ScanStudy:
     """``impedance_scan`` of a built campus. Without switches it is that scan of its net.
 
@@ -536,7 +563,7 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), **kw) -> ScanStu
         return impedance_scan(campus.net, poc_bus, cases, notes=notes, **kw)
     most = max(1, MAX_SCANS // max(1, len(cases)))
     ways, total = study_positions(campus, most)
-    placed, room, said, left = [], MAX_SCANS, [], 0
+    placed, room, said, over, failed = [], MAX_SCANS, [], [], []
     for position, out in ways:
         moved = {k: p for k, p in position.items() if p != campus.switches[k]["normal_position"]}
         label = position_text(moved, out) or NORMAL
@@ -545,22 +572,17 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), **kw) -> ScanStu
             need = _scans(net, poc_bus, cases)
         except ContractError as exc:           # a closed switch across a series capacitor, in this position only
             said.append(f"{label}: not scanned: {exc}")
-            left += 1
+            failed.append(label)
             continue
         if _alone(net, poc_bus):
             said.append(f"{label}: nothing of the site is connected to the PoC, so there is nothing to scan")
             continue
         if need > room:
-            left += 1
+            over.append(label)
             continue
         room -= need
         placed.append((label, net))
-    missing = None if total is None else total - len(ways) + left
-    open_question = ""
-    if total is None:
-        open_question = (f"only {len(placed)} switch positions are scanned, because there are too many to list")
-    elif missing:
-        open_question = f"{missing} of {total} switch positions are not scanned"
+    open_question = _not_scanned([*over, *failed], None if total is None else total - len(ways), bool(over))
     studies = [(label, impedance_scan(net, poc_bus, cases, notes=notes, **kw)) for label, net in placed]
     common = set.intersection(*(set(st.notes) for _, st in studies)) if studies else set()
     all_notes = list(dict.fromkeys(

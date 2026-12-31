@@ -97,6 +97,12 @@ CASES = {"max": (3000.0, 0.1), "min": (2000.0, 0.12)}
 CLOSED = "with “BC-20” closed"
 
 
+def why(scans, named="switch position with “BC-20” closed"):
+    return (f"Not scanned: {named}, because the scan stops at {scans} scans (switch positions x capacitor states x "
+            "grid cases), so a resonance there is not known. Have it covered by a harmonic study, or forbid it with "
+            "an interlock")
+
+
 def scanned(spec, **kw):
     campus = build_campus(spec, READER)
     return hs.campus_scan(campus, int(campus.net.ext_grid["bus"].iloc[0]), CASES, **kw)
@@ -140,8 +146,8 @@ def test_above_the_limit_nothing_reads_clear(monkeypatch):
     assert set(cut.scan[hs.POSITION]) == {hs.NORMAL}
     assert "clear" not in set(cut.resonance["verdict"])
     held = cut.resonance[cut.resonance["verdict"] == hs.NOT_SCANNED]
-    assert len(held) and held["note"].str.contains("1 of 2 switch positions are not scanned").all()
-    assert "1 of 2 switch positions are not scanned" in cut.notes
+    assert len(held) and held["note"].str.endswith(why(per_position)).all()
+    assert why(per_position) in cut.notes
     monkeypatch.setattr(hs, "MAX_SCANS", 2 * per_position)      # just enough for both
     assert scanned(spec).resonance.equals(full.resonance)
 
@@ -176,7 +182,7 @@ def test_an_open_question_is_a_row_even_when_no_resonance_was_found(monkeypatch)
     cut = scanned(spec)
     assert list(cut.resonance[hs.POSITION]) == [hs.UNSCANNED]
     assert list(cut.resonance["verdict"]) == [hs.NOT_SCANNED]
-    assert list(cut.resonance["note"]) == ["1 of 2 switch positions are not scanned"]
+    assert list(cut.resonance["note"]) == [why(2, "1 switch position")]  # too few even to list it
     monkeypatch.setattr(hs, "MAX_SCANS", 2 * len(CASES))
     assert scanned(spec).resonance.empty
 
@@ -210,7 +216,9 @@ def test_a_switch_closed_across_a_series_capacitor_leaves_that_position_unjudged
     assert set(study.scan[hs.POSITION]) == {hs.NORMAL}
     said = [n for n in study.notes if n.startswith("with “BYP” closed: not scanned: ")]
     assert len(said) == 1 and "['SC1'] have a closed bus-bus switch across them" in said[0]
-    assert "1 of 2 switch positions are not scanned" in study.notes
+    assert ("Not scanned: switch position with “BYP” closed, because the scan could not be made there (the notes "
+            "say why), so a resonance there is not known. Have it covered by a harmonic study, or forbid it "
+            "with an interlock") in study.notes
     assert "clear" not in set(study.resonance["verdict"])
     assert hs.NOT_SCANNED in set(study.resonance["verdict"])
 
@@ -235,3 +243,14 @@ def test_the_scan_of_a_run_with_switches_writes_every_position(tmp_path, monkeyp
         assert list(stored.columns)[0] == hs.POSITION and len(stored) == len(frame)
         assert set(stored[hs.POSITION]) == {hs.NORMAL, CLOSED}
     assert hs.POSITION not in pd.read_csv(run / cs.HARMONIC_ENVELOPE_CSV)
+
+
+def test_positions_that_are_not_scanned_are_named_up_to_five():
+    labels = [f"with “S{k}” closed" for k in range(7)]
+    text = hs._not_scanned(labels, 3, True)
+    assert text.startswith("Not scanned: switch positions " + "; ".join(labels[:5]) + "; and 5 more, because the scan stops")
+    assert "Have them covered" in text and "forbid them" in text
+    assert hs._not_scanned([], None, False).startswith("Not scanned: switch positions and more than can be listed, because the scan stops")
+    assert hs._not_scanned([], 0, False) == ""
+    assert hs._not_scanned([], 1, False).startswith("Not scanned: 1 switch position, because the scan stops")
+    assert hs._not_scanned([], 4, False).startswith("Not scanned: 4 switch positions, because")
