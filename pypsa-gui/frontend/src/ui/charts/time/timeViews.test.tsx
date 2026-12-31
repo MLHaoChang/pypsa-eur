@@ -87,3 +87,13 @@ it('shows the selected UTC day at its actual sub-hour timestamps', () => {
   expect(trace.rows.hours).toEqual([0.25, 0.5, 1])
   expect(trace.bounds).toEqual([0, 24])
 })
+
+it('places quarter-hour and hourly readings on the same actual time scale', () => {
+  const quarter = prepareSeries(raw([4, 4, 4, 4], { stepMinutes: 15 }))
+  const hour = prepareSeries(raw([4]))
+  const first = Date.parse(start)
+  expect(quarter.data.t.map(t => (t - first) / 60_000)).toEqual([0, 15, 30, 45])
+  expect(hour.end).toBe(quarter.end)
+  expect(quarter.sum).toBe(4)
+  expect(hour.sum).toBe(4)
+})

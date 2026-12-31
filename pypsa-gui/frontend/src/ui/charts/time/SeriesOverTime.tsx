@@ -137,7 +137,8 @@ export function SeriesOverTime(props: SeriesOverTimeProps) {
             type="date" value={from} onChange={event => { if (event.target.value) onFrom(event.target.value) }} />
         </label> : view === 'day' && requestedDay === undefined ? <SelectBox label={words.averageDay} value={day}
           options={[...DAY_OPTIONS, ...monthOptions]} onChange={setDay} /> : undefined}>
-        <TimePlot curves={curves} view={view} form={form} marks={marks} xLabel={xLabel} formatTick={formatTick} />
+        <TimePlot curves={curves} view={view} form={form} marks={marks} xLabel={xLabel}
+          unit={effectiveUnit} timeZone={zone} formatTick={formatTick} />
         <SeriesFigures sources={sources} unit={effectiveUnit} sumUnit={sumUnit} formatTime={clockText} />
       </ChartFrame>
       {table && canOpenTable && <SeriesTable key={view} label={label} xLabel={xLabel} unit={effectiveUnit} formatX={formatX}

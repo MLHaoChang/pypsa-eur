@@ -72,3 +72,15 @@ it('uses an explicitly shared per-series unit', () => {
   expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.getByText('7 kW')).toBeTruthy()
 })
+
+it('uses a dedicated limit dash and keeps the number in the keyboard-reachable legend', () => {
+  render(<SeriesOverTime {...props} series={[raw([1, 3]), raw([2, 4], { id: 'b', label: 'Example solar' })]}
+    marks={[{ value: 5, label: 'Example limit' }]} />)
+  const legend = screen.getByRole('list', { name: 'Series legend' })
+  const limit = within(legend).getByText('Example limit').closest('li')!
+  const second = within(legend).getByText('Example solar').closest('li')!
+  expect(legend.tabIndex).toBe(0)
+  expect(within(limit).getByText('5 MW')).toBeTruthy()
+  expect(limit.querySelector('path')?.getAttribute('stroke-dasharray'))
+    .not.toBe(second.querySelector('path')?.getAttribute('stroke-dasharray'))
+})

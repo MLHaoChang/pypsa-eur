@@ -3,20 +3,26 @@
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Scatter, XAxis, YAxis } from 'recharts'
 import { carrierColour, CHART_HEIGHT, seriesDash } from '../../../components/charts/chartTheme'
 import { timeWords as words } from '../../../texts/parts/seriesOverTime'
+import { joinFigure } from '../../../utils/format'
 import { safeMinMax } from '../../../utils/numeric'
 import type { SeriesOverTimeProps } from '../../contracts'
 import { axisTicks } from '../frame/axisTicks'
+import { chartNumber } from '../frame/chartScale'
+import { calendarTicks, chartClock } from '../frame/frameAxes'
 import type { TimeTrace } from './timeViews'
 
 export type TimePlotSeries = { input: SeriesOverTimeProps['series'][number]; trace: TimeTrace }
+const LIMIT_DASH = '4 4'
 const AXIS_TICK = { fill: 'var(--color-axis)', className: 'text-ui-small tabular-nums' }
 
-export function TimePlot({ curves, marks = [], view, form, xLabel, formatTick }: {
+export function TimePlot({ curves, marks = [], view, form, xLabel, unit, timeZone, formatTick }: {
   curves: readonly TimePlotSeries[]
   marks?: SeriesOverTimeProps['marks']
   view: SeriesOverTimeProps['view']
   form?: SeriesOverTimeProps['form']
   xLabel: string
+  unit: string
+  timeZone: string
   formatTick: (x: number) => string
 }) {
   const { min: left } = safeMinMax(curves.map(curve => curve.trace.bounds[0]))
@@ -26,6 +32,7 @@ export function TimePlot({ curves, marks = [], view, form, xLabel, formatTick }:
     ...marks.map(mark => mark.value),
   ])
   const ticks = axisTicks(low, high, 5)
+  const dateTicks = view === 'year' || view === 'week' ? calendarTicks(left, right, chartClock(timeZone, [left, right])) : undefined
   const leftNumber = ticks[0] ?? low
   const rightNumber = ticks[ticks.length - 1] ?? high
   const domainY = leftNumber === rightNumber ? [leftNumber - 1, rightNumber + 1] : [leftNumber, rightNumber]
@@ -48,12 +55,12 @@ export function TimePlot({ curves, marks = [], view, form, xLabel, formatTick }:
       <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: CHART_HEIGHT.lg, height: CHART_HEIGHT.md }}>
         <ComposedChart>
           <CartesianGrid stroke="var(--color-line)" vertical={false} />
-          <XAxis dataKey="x" type="number" domain={[left, right]} allowDataOverflow tickFormatter={formatTick}
+          <XAxis dataKey="x" type="number" domain={[left, right]} allowDataOverflow ticks={dateTicks} tickFormatter={formatTick}
             tick={AXIS_TICK} axisLine={{ stroke: 'var(--color-control)' }} tickLine={false} />
-          <YAxis dataKey="y" type="number" domain={domainY} allowDataOverflow ticks={ticks}
+          <YAxis dataKey="y" type="number" domain={domainY} allowDataOverflow ticks={ticks} tickFormatter={chartNumber}
             tick={AXIS_TICK} axisLine={false} tickLine={false} />
           {marks.filter(mark => Number.isFinite(mark.value)).map((mark, index) =>
-            <ReferenceLine key={index} y={mark.value} stroke="var(--color-text)" strokeDasharray={seriesDash(1)} />)}
+            <ReferenceLine key={index} y={mark.value} stroke="var(--color-text)" strokeDasharray={LIMIT_DASH} />)}
           {view === 'year' && styled.map(({ input, trace, colour }) => (
             <Area key={input.id} data={trace.points.map(point => ({ ...point, band: point.gap ? undefined : point.band }))}
               dataKey="band" type={type} fill={colour} fillOpacity={0.22} stroke="none"
@@ -77,7 +84,10 @@ export function TimePlot({ curves, marks = [], view, form, xLabel, formatTick }:
       </li>)}
       {marks.filter(mark => Number.isFinite(mark.value)).map((mark, index) => (
         <li key={index} className="flex items-center gap-2">
-          <span className="w-6 border-b-2 border-dashed" aria-hidden />{mark.label}
+          <svg aria-hidden viewBox="0 0 24 8" className="h-2 w-6">
+            <path d="M0 4H24" stroke="var(--color-text)" strokeDasharray={LIMIT_DASH} strokeWidth="2" />
+          </svg>{mark.label}
+          <span className="tabular-nums">{joinFigure({ value: chartNumber(mark.value), unit })}</span>
         </li>
       ))}
     </ul>
