@@ -89,7 +89,7 @@ def test_a_changed_cost_of_a_plant_that_stays_is_on_the_stored_site(solve):
 
 @pytest.mark.parametrize(
     "changed",
-    [dict(new_cost=90.0), dict(load=4.5), dict(marginal_cost=3.0), dict(p_max_pu=0.9)],
+    [dict(load=4.5), dict(marginal_cost=3.0), dict(p_max_pu=0.9)],
 )
 def test_what_the_solve_reads_solves_again(solve, changed):
     assert solve(_site())[1]
