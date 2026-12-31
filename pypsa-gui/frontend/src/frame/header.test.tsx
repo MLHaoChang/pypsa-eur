@@ -22,6 +22,8 @@ function header(props: Partial<HeaderProps> = {}) {
 describe('Header', () => {
   it('leads home, to the project, the search, the library, the settings, the assistant and the other mode', async () => {
     const calls = header()
+    const names = screen.getAllByRole('button').map(b => b.textContent)
+    expect(names.indexOf('Search')).toBe(names.indexOf('Library') - 1)
     const user = userEvent.setup()
     await user.click(button('GridSpine, your projects')!)
     await user.click(button(/^Port.*project and scenarios.*With battery$/)!)

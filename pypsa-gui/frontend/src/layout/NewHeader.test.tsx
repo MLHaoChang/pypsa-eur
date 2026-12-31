@@ -69,7 +69,7 @@ describe('the new header', () => {
     const user = userEvent.setup()
     const panel = () => useUIStore.getState().activeSlidePanel
     expect(screen.getAllByRole('banner')).toHaveLength(1)
-    // The old row under it has no second way to the search.
+    // The old row under it has no second button for it.
     expect(screen.queryByTitle(/^Command palette/)).toBeNull()
     await user.click(button('Search')!)
     expect(useUIStore.getState().paletteMode).toBe('all')

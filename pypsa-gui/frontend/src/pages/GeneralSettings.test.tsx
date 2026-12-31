@@ -30,6 +30,7 @@ describe('GeneralSettings', () => {
     expect((screen.getByRole('radio', { name: 'Comfortable' }) as HTMLInputElement).checked).toBe(true)
     await userEvent.click(screen.getByRole('radio', { name: 'Compact' }))
     expect(useUIStore.getState().density).toBe('compact')
+    expect(screen.getByText(/tables under the diagram, in Expert/)).toBeTruthy()
   })
 
   it('changes the colours and opens the search and the keys', async () => {

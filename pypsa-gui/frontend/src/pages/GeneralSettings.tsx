@@ -22,6 +22,7 @@ export function GeneralSettings() {
       <ThemeSwitch onTheme={setTheme} theme={theme} />
       <Heading level={2} text="Spacing" />
       <Switch label="Spacing" onChange={setDensity} options={SPACINGS} value={density} />
+      <p className="text-ui-small text-ink-600">Changes the rows of the tables under the diagram, in Expert.</p>
       {notify && (
         <>
           <Heading level={2} text="Notifications" />
