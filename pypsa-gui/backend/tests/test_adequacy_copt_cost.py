@@ -325,7 +325,8 @@ def test_F2c2_a_fleet_below_the_switch_uses_the_direct_path_and_still_makes_no_d
     C.attribute_criticality(list(split.table), dist, res, weights=W, voll=0.0,
                             mixed=split.mixed, netted=split.netted)
     assert calls["deconvolve"] == 0
-    assert calls["mixture"] == 1 + len(split.table) + len(split.mixed)
+    # One per kind of table unit (size and outage rate): units of a kind share their counterfactual.
+    assert calls["mixture"] == 1 + len({C._kind(u) for u in split.table}) + len(split.mixed)
 
 
 def test_F2d_the_switch_picks_the_path_it_claims_to(monkeypatch):
@@ -360,7 +361,8 @@ def test_F2d_the_switch_picks_the_path_it_claims_to(monkeypatch):
             list(split.table), dist, res, weights=W, voll=0.0, mixed=split.mixed)}
         monkeypatch.setattr(C, "mixture_hourly", real_mix)
 
-        direct_calls = 1 + len(split.table) + len(split.mixed)
+        # One per kind of table unit (size and outage rate), not one per unit.
+        direct_calls = 1 + len({C._kind(u) for u in split.table}) + len(split.mixed)
         if want_binned:
             assert calls["n"] == 0, (k, calls["n"])          # netted-only, none here
         else:
