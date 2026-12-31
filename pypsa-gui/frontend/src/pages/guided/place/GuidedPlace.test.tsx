@@ -6,6 +6,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { campusApi } from '../../../api/campusElectrical'
+import { getProjectFlow, type ProjectFlow } from '../../../api/flow'
+import { profilesApi } from '../../../api/profiles'
 import { geocodeApi } from '../../../api/geocode'
 import { siteSceneApi, type SiteAnchorDoc } from '../../../api/siteScene'
 import { GuidedPlace, type GuidedPlaceProps } from './GuidedPlace'
@@ -23,6 +25,16 @@ vi.mock('../../../api/campusElectrical', async original => {
   const api = await original<typeof import('../../../api/campusElectrical')>()
   return { ...api, campusApi: { ...api.campusApi, gridCodeSetting: vi.fn(), setGridCodeSetting: vi.fn(), gridCodes: vi.fn() } }
 })
+
+vi.mock('../../../api/flow', async original => ({
+  ...await original<typeof import('../../../api/flow')>(), getProjectFlow: vi.fn(),
+}))
+vi.mock('../../../api/profiles', async original => {
+  const api = await original<typeof import('../../../api/profiles')>()
+  return { ...api, profilesApi: { ...api.profilesApi, weather: vi.fn(), saveWeather: vi.fn() } }
+})
+const weather = { source: 'synthetic', year: 2020, year_source: 'snapshots', time_basis: { value: 'Example', assumed: true } } as const
+const flow = (freshness: 'stale' | 'fresh') => ({ sections: [{ id: 'results', freshness }] } as ProjectFlow)
 
 const exampleCode = { id: 'example', title: 'Example code', source: 'default', missing: false, unreadable: null, process: null, trgc: false } as const
 
@@ -48,6 +60,9 @@ function latitude() {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(getProjectFlow).mockResolvedValue(flow('fresh'))
+  vi.mocked(profilesApi.weather).mockResolvedValue(weather)
+  vi.mocked(profilesApi.saveWeather).mockResolvedValue({ ...weather, source: 'atlite', year_source: 'saved' })
   useUIStore.setState({ currentProject: 'Example', readOnly: false, readOnlyReason: 'writable', projectMismatch: null })
   vi.mocked(siteSceneApi.getAnchor).mockResolvedValue(original)
   vi.mocked(siteSceneApi.putAnchor).mockResolvedValue(saved)
@@ -175,4 +190,32 @@ it('shows server-reported freshness without making a write', async () => {
   expect(screen.getByText('Result out of date')).toBeTruthy()
   await waitFor(() => expect(latitude().value).toBe('41'))
   expect(siteSceneApi.putAnchor).not.toHaveBeenCalled()
+})
+
+it('requires both weather choices and writes them in one request', async () => {
+  view()
+  fireEvent.click(await screen.findByRole('button', { name: /climate and grid rules/i }))
+  await screen.findByText(/2020.*Assumed/i)
+  const save = screen.getByRole('button', { name: 'Save weather' })
+  fireEvent.change(screen.getByLabelText('Weather source'), { target: { value: 'atlite' } })
+  fireEvent.click(save)
+  expect(profilesApi.saveWeather).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByLabelText('Weather year'), { target: { value: '2020' } })
+  fireEvent.click(save)
+  await waitFor(() => expect(profilesApi.saveWeather).toHaveBeenCalledExactlyOnceWith('Example', { source: 'atlite', year: 2020 }))
+})
+
+it('checks freshness after an accepted edit without displaying the old result verdict', async () => {
+  let resolve!: (value: ProjectFlow) => void
+  vi.mocked(getProjectFlow).mockImplementationOnce(() => new Promise(r => { resolve = r }))
+  const next = view({ resultOutOfDate: true })
+  await waitFor(() => expect(latitude().value).toBe('41'))
+  fireEvent.change(latitude(), { target: { value: '42' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  expect(await screen.findByText('Checking whether the result still fits')).toBeTruthy()
+  expect(screen.queryByText('Result out of date')).toBeNull()
+  expect(next).not.toHaveBeenCalled()
+  await act(async () => resolve(flow('fresh')))
+  expect(next).toHaveBeenCalledTimes(1)
+  expect(screen.queryByText('Result out of date')).toBeNull()
 })
