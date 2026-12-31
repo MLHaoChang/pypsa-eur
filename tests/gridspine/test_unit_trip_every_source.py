@@ -12,6 +12,7 @@ on the island's units; an order built from made-up outcomes. The campus is
 import dataclasses
 import math
 
+import pandas as pd
 import pytest
 
 from gridspine.drivers import campus_study as D
@@ -20,11 +21,13 @@ from gridspine.static import gfm_tuning as T
 from tests.gridspine.test_open_tie_running import (
     base,
     bess,
+    build_campus,
     driver_run,
     genset,
     rows_,
     spec_,
     study,
+    t,
 )
 
 #: GEN1 gives 9 MW and BESS1 1 MW. Without GEN1 the battery holds the island;
@@ -186,3 +189,20 @@ def test_the_settings_search_checks_every_trip(tmp_path, monkeypatch):
         key.rsplit(" ", 1)[-1] for e, key in seen if e == "case" and " E3 " in key
     }
     assert tripped == {"BESS1", "GEN1"}
+
+
+def test_the_search_loses_what_each_source_gives_in_the_network_of_the_period():
+    """TR2 is built for 2040: the losses, and so the units' output, differ by period."""
+    s = spec_()
+    s["campus"]["transformers"]["TR2"].update(build_year=t(2040), lifetime=t(50))
+    camp = build_campus(s)
+    hours = [(2030, 0), (2040, 0)]
+    hourly = pd.concat([rows_(**BOTH_HOLD).assign(period=p, hour=h) for p, h in hours])
+    st = F.campus_frequency_study(camp, hourly, hours, t_end=3.0, tie_open=hours)
+    stored = st.events[st.events["event"] == "E3"]
+    out = F.every_trip(camp, hourly, None, stored, {}, frozenset(hours))
+    key = ["period", "unit"]
+    lost, want = (x.set_index(key)["dp_mw"].sort_index() for x in (out, st.unit_trips))
+    assert list(lost.index) == [(p, u) for p, _ in hours for u in ("BESS1", "GEN1")]
+    assert want[2030].to_dict() != pytest.approx(want[2040].to_dict(), abs=1e-6)
+    assert lost.to_dict() == pytest.approx(want.to_dict(), abs=1e-12)

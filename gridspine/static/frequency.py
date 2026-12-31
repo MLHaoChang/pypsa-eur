@@ -3215,7 +3215,7 @@ def every_trip(campus, hourly, iu, events, ctx, tie_open=frozenset()):
     one row for the trip of every other source of its hour (``unit_trips``):
     the stored row is the worst of them only at the settings it ran with. The
     added rows carry the event, the source and the loss, and no result."""
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     import pandas as pd
 
     out = []
@@ -3224,7 +3224,8 @@ def every_trip(campus, hourly, iu, events, ctx, tie_open=frozenset()):
         if r["event"] != "E3" or not isinstance(r.get("unit"), str):
             continue
         period, hour = int(r["period"]), int(r["hour"])
-        isl = _hour_island(campus, _hour_context(campus, hourly, iu, period, hour, ctx), period, hour, tie_open)
+        here = at_period(campus, period)
+        isl = _hour_island(here, _hour_context(here, hourly, iu, period, hour, ctx), period, hour, tie_open)
         for trip, _ in unit_trips(isl or [], (period, hour) in tie_open):
             if trip.name != r["unit"]:
                 out.append({**dict.fromkeys(r), "period": r["period"], "hour": r["hour"], "scenario": r["scenario"],
