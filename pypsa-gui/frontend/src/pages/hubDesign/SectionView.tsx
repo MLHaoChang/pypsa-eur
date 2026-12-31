@@ -109,7 +109,13 @@ export function SectionView({ id, onNext, children }: {
       {!stateless && <SectionNotInScope section={id} />}
       {infos.length > 0 && (
         <ul data-testid="section-infos" className="flex flex-col gap-0.5 text-[11px] text-muted">
-          {infos.map((it, i) => <li key={`${it.code}-${i}`}>{it.message}</li>)}
+          {infos.map((it, i) => (
+            <li key={`${it.code}-${i}`}>
+              {it.message}
+              {it.target.entity && <>{' '}<button type="button" data-testid="section-info-open" title={`Open ${it.target.entity} here`}
+                onClick={() => openFlowTargetInPlace(it.target)} className="text-link underline underline-offset-2">Open here ›</button></>}
+            </li>
+          ))}
         </ul>
       )}
       {children}

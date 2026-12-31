@@ -103,6 +103,8 @@ export interface SiteInput {
   links: Link[]
   /** `"<Class>:<name>"` → where the user put it (site frame). Others are packed. */
   placements?: Record<string, { x: number; y: number; heading: number; on?: string }>
+  /** Wind fields that stand away from the plot: drawn north of `plotNorth`, over no plant item. */
+  away?: { units: readonly string[]; plotNorth: number }
   /** Native scene buildings (SC-02): obstacles to everything packed; their roofs take roof placements. */
   buildings?: readonly NativeObstacle[]
   /** Every network bus's carrier (not only members'); unknown = AC. */
@@ -565,6 +567,20 @@ export function buildSiteLayout(input: SiteInput): SiteLayout {
 
   const keys = new Set(objects.map(objectKey))
   const orphans = Object.keys(placements).filter(k => !keys.has(k))
+
+  // A wind field is far wider than the plot it was packed against: one that
+  // counts as away, and that the user has not placed, starts beyond the plot's
+  // north edge, where it hides no plant item from the camera south of it.
+  if (input.away) {
+    // 60 m: past the widest keep-out (50 m, H₂ storage), so it raises no warning.
+    let north = input.away.plotNorth + 60
+    for (const o of objects) {
+      const key = objectKey(o)
+      if (o.kind !== 'wind' || placements[key] || !input.away.units.includes(key)) continue
+      o.origin = [o.origin[0], north + o.footprint[1] / 2]
+      north += o.footprint[1] + 20
+    }
+  }
 
   let reach = 250
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity

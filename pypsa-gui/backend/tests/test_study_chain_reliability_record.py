@@ -23,6 +23,7 @@ from services.reports import chapters
 from services.study_chain import bundle as B
 from services.study_chain import bundle_chain, marking, ram_stage, study_record
 from services.study_chain import record as R
+from tests._outage_data_before import PUBLISHED, with_former_outage_data
 from tests.test_study_chain_every_site import _call, site  # noqa: F401 - a fixture
 from tests.test_study_chain_run_record import Case, _wait
 
@@ -126,6 +127,21 @@ def _goal(case, hours):
 
 def _solve_again(case):
     case.run("direct")
+
+
+def _entered(case):
+    """The project with one entered figure per machine, in place of the good and bad case the templates now ship."""
+    n = case.ctx().network
+    if getattr(n, "model", None) is not None:
+        n.model.solver_model = None  # a network holding one cannot be copied
+    before = with_former_outage_data(n, links=PUBLISHED)
+    for c in ("generators", "links", "storage_units", "stores"):
+        now, former = getattr(n, c), getattr(before, c)
+        now.drop(columns=now.columns.difference(former.columns), inplace=True)
+        for col in former.columns.intersection(["outage_rate_value", "mttr_hours"]):
+            now[col] = former[col]
+    case.ctx().network_revision += 1
+    return n
 
 
 def _resize(case, name="genset_new", by=1.0):
@@ -426,7 +442,7 @@ def test_one_stage_without_a_floor_leaves_the_whole_step_open(case, study):
 
 @CENTRE
 def test_a_site_without_any_failure_data_says_what_to_enter(case, study):
-    n = case.ctx().network
+    n = _entered(case)
     for df in (n.generators, n.links, n.storage_units):
         df["carrier"], df["outage_rate_value"] = "unknown", math.nan
     case.ctx().network_revision += 1
@@ -442,7 +458,7 @@ def test_a_site_without_any_failure_data_says_what_to_enter(case, study):
 @CENTRE
 def test_a_unit_without_failure_data_is_named_beside_the_floor(case, study):
     n = case.ctx().network
-    n.generators.loc["genset_1", "carrier"] = "unknown"
+    n.generators.loc["genset_1", ["carrier", "outage_range"]] = ["unknown", ""]
     n.generators.loc["genset_1", "outage_rate_value"] = float("nan")
     case.ctx().network_revision += 1
     _solve_again(case)
@@ -460,7 +476,7 @@ def test_a_machine_on_assumed_failure_data_is_named_with_the_end_the_floor_count
     from services.adequacy import rbd
     from services.study_chain import data_gaps
 
-    n = case.ctx().network
+    n = _entered(case)
     n.generators.loc["genset_1", "outage_rate_value"] = float("nan")
     n.generators["outage_range"] = ""
     # 10 failures a year of 100 h: out 1000 / (8760 + 1000) of the time; the good end 2 of 50 h
@@ -498,6 +514,10 @@ def test_a_machine_on_assumed_failure_data_is_named_with_the_end_the_floor_count
 
 @CENTRE
 def test_entered_failure_data_are_no_assumption(case, study):
+    study()
+    assert "Failure data of “genset_1” are assumed" in str(_row(case)["record"])
+    _entered(case)
+    _solve_again(case)
     study()
     assert "Failure data of" not in str(_row(case)["record"]["assumptions"])
 
@@ -705,14 +725,29 @@ def test_the_feedback_runs_planning_record_stays_as_it_is(case, study):
     )
 
 
-@pytest.mark.parametrize("site", ["eh_microgrid", "eh_site"], indirect=True)
-def test_the_real_study_marks_it(case):
+def _real_study(case):
     started = case.client.post("/api/results/eh_study", json={"mc": {"draws": 100}})
     assert started.status_code == 200, started.text
     state = case.ctx().solver_state
     _wait(lambda: state["eh_study"]["status"] != "running", "the study", timeout=300)
     assert state["eh_study"]["status"] == "done", state["eh_study"]["error"]
-    row = _row(case)
+    return _row(case)
+
+
+@pytest.mark.parametrize("site", ["eh_microgrid"], indirect=True)
+def test_the_shipped_failure_data_leave_the_microgrid_without_a_floor(case):
+    """The floor counts the bad case, where the hospital's feeder alone takes 5.83 of the 3 h/yr."""
+    row = _real_study(case)
+    assert (row["status"], row["record"]) == ("failed", None)
+    assert "there is no firm floor to hand to planning" in row["covers"]
+    assert row["covers"].endswith(ram_stage.LOWER_GOAL)
+
+
+@pytest.mark.parametrize("site", ["eh_microgrid", "eh_site"], indirect=True)
+def test_the_real_study_marks_it(case):
+    _entered(case)
+    _solve_again(case)
+    row = _real_study(case)
     assert (row["status"], row["freshness"]) == ("done", "fresh"), row
     assert row["record"]["verdict"]["state"] in R.VERDICTS
     floor = row["record"]["constraints_out"][0]
