@@ -1,6 +1,6 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 31 December 2026, 09:55Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 31 December 2026, 10:10Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
 Master 20b89ef8 = batch 85 (#3599). Its own test run: 52920844648.
@@ -21,7 +21,7 @@ It replaces #3641 and #3645: #3600 needs two browser scripts updated, #3608 wait
 - Batch 90: #3606 @b89ff885, #3617 @f354a821, #3604 @15189871, #3602 @27a86443, #3605 @1010b0a4 (second pass and Security partly open).
 - #3635: a new head comes from its review; it corrects results on master, so it takes the first batch after its OKs.
 - Then: #3601 + #3615 @6a3adc08 + #3632 @2eec021e together; #3272 @be7d2092, #3336; #3619 (joins #3612 first); #3607 @abb8749a + #3608 @624492bf + #3613 @9af8bb10 together; #3600 → #3186; #3620, #3622 → #3626, #3625, #3627, #3628, #3629, #3631, #3637, #3639.
-- `services/adequacy`, in this order: #3636 @75d02ed1 (replaces #3295); #3314 #3328 #3331; #3473; #3497; #3276. #3304 goes directly after #3636. Then #3324, #3317 → #3390 → #3437, #3343 → #3391, #3508, #3170, #3279.
+- `services/adequacy`, in this order: #3636's successor (from f69b895a + #3598 @a657a9cf; #3636 @75d02ed1 holds a closed batch); #3314 #3328 #3331; #3473; #3497; #3276. #3304 goes directly after #3636. Then #3324, #3317 → #3390 → #3437, #3343 → #3391, #3508, #3170, #3279.
 - #3560 comes back with its extra solves reused (coordinator, 07:39Z). #3401, #3447, #3547, #3430, #3269 hold its old head 072d2cda and wait for the new one, or take it off.
 - Then #3416, #3408, #3296, #3617, #3601 with #3615, #3594, #3439, #3448, #3238, #3216, #3243.
 - Out of the queue: #3385, #3404 (a fault, their builder is on it).
@@ -42,7 +42,7 @@ It replaces #3641 and #3645: #3600 needs two browser scripts updated, #3608 wait
 `tests/test_ic_sensitivity_e2e.py -k "each_bar or ten_chained"`: 316 s on ba63669e, both pass; 846 s with #3560 (b73309a2), one hits its limit of 300 s. On GitHub the ten-step test took 51 and 60 s before, 425 s with #3560.
 
 ## Lesson for the next batches
-Run `tests/test_investment_case_tripwires.py` and `tests/test_template_names_in_engines.py` on every assembled head before it opens, and `tests/test_family_manifest.py` when a member adds an assistant tool.
+Run `tests/test_investment_case_tripwires.py` and `tests/test_template_names_in_engines.py` on every assembled head before it opens. Never name a batch commit for a builder to merge: if the batch closes, the PR is blocked for good. Also run `tests/test_family_manifest.py` when a member adds an assistant tool.
 
 ## Unpublished
 Nothing but trial output.
