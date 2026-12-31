@@ -575,3 +575,117 @@ def test_a_search_that_stops_before_any_split_says_how_far_it_came():
     held = {x: 0 for x in on if x != "engine_0"}
     with pytest.raises(bf.LayoutError, match="first 0"):
         bs.best_split(layout, "main", supply, rates=RATES, fixed=held, most=0)
+
+
+def _beside(**limits):
+    """A plant of 30 MW in three units and a unit of 30 MW, each out 5 % of the time, and a load of 25 MW."""
+    units = {
+        "g": CoptUnit("g", 30.0, 0.05, shares=(1 / 3, 1 / 3, 1 / 3)),
+        "h": CoptUnit("h", 30.0, 0.05),
+    }
+    return bs.Supply(units, np.full(4, 25.0), {}, WEIGHTS, **limits)
+
+
+@pytest.mark.parametrize("lost", [(), ("h",), ("g",)])
+def test_a_limit_that_never_binds_changes_nothing_for_a_plant_of_several_units(lost):
+    """Behind a limit the plant was one machine, all or nothing: 0.05 with `h` lost, where one unit of three out
+    already leaves the site short (1 - 0.95 ** 3 = 0.1426)."""
+    free = _beside()
+    behind = _beside(limits=(bs.SharedLimit(frozenset({"g", "h"}), 1000.0),))
+    assert behind.short_share(lost) == pytest.approx(free.short_share(lost), abs=1e-12)
+    by_hand = {(): 0.05 * (1 - 0.95**3), ("h",): 1 - 0.95**3, ("g",): 0.05}
+    assert behind.short_share(lost) == pytest.approx(by_hand[lost])
+
+
+@pytest.mark.parametrize("load, short", [(10.0, 0.19), (5.0, 0.01)])
+def test_two_halves_behind_a_limit_count_as_two(load, short):
+    units = {"p": CoptUnit("p", 10.0, 0.1, shares=(0.5, 0.5))}
+    limit = bs.SharedLimit(frozenset({"p"}), 100.0)
+    supply = bs.Supply(units, np.full(4, load), {}, WEIGHTS, (limit,))
+    assert supply.short_share(()) == pytest.approx(short)
+
+
+@pytest.mark.parametrize("lost", [(), ("c1",), ("engine",), ("c1", "c2")])
+def test_a_limit_that_never_binds_changes_nothing_for_plain_units(lost):
+    supply = two_circuits()
+    wide = dataclasses.replace(
+        supply, limits=(bs.SharedLimit(frozenset({"c1", "c2"}), 1000.0),)
+    )
+    free = dataclasses.replace(supply, limits=())
+    assert wide.short_share(lost) == pytest.approx(free.short_share(lost), abs=1e-12)
+
+
+def test_joint_failures_behind_a_shared_limit_are_refused_by_name():
+    units = {
+        "g": CoptUnit("g", 30.0, 0.05, shares=(0.5, 0.5), joint="mean"),
+        "h": CoptUnit("h", 30.0, 0.05),
+    }
+    limit = bs.SharedLimit(frozenset({"g", "h"}), 40.0)
+    with pytest.raises(bf.LayoutError, match="^g fails together"):
+        bs.Supply(units, np.full(4, 25.0), {}, WEIGHTS, (limit,))
+
+
+def test_a_lost_unit_that_is_no_source_of_the_layout_is_out_of_the_supply():
+    """A grid connection of 40 MW, two engines of 10 MW and a unit of 30 MW that the layout does not call a source
+    (a battery, a feeder with outage data), none of them ever out, and a load of 55 MW. The section with that unit and
+    one engine leaves 50 MW behind when it is lost."""
+    on = ["grid", "engine_0", "engine_1", "store", "load"]
+    layout = bf.Layout(
+        {"main": ("main",)},
+        tuple(bf.Connection(x, "main") for x in on),
+        frozenset({"grid", "engine_0", "engine_1"}),
+        frozenset({"load"}),
+    )
+    units = {x: CoptUnit(x, mw, 0.0) for x, mw in (("grid", 40.0), ("engine_0", 10.0), ("engine_1", 10.0), ("store", 30.0))}  # fmt: skip
+    supply = bs.Supply(units, np.full(4, 55.0), {}, WEIGHTS)
+    two = bf.in_two(layout, "main", {"store", "engine_1"}, {"load"})
+    first, second = two.boards["main"]
+    assert bs._share(two, second, supply, {}) == pytest.approx(1.0)
+    assert bs._share(two, first, supply, {}) == pytest.approx(1.0)  # 40 MW are left
+    whole = dataclasses.replace(supply, residual=np.full(4, 35.0))
+    assert bs._share(two, second, whole, {}) == pytest.approx(0.0)
+
+
+def test_feeders_that_are_units_and_lead_to_different_boards_are_not_equal():
+    layout = bf.Layout(
+        {"main": ("main",), "a": ("a",), "b": ("b",)},
+        (
+            bf.Connection("grid", "main"),
+            bf.Connection("lines/fa", "main"),
+            bf.Connection("lines/fa", "a"),
+            bf.Connection("lines/fb", "main"),
+            bf.Connection("lines/fb", "b"),
+            bf.Connection("L", "main"),
+        ),
+        frozenset({"grid"}),
+        frozenset({"L"}),
+    )
+    feeders = {x: CoptUnit(x, 20.0, 0.01) for x in ("lines/fa", "lines/fb")}
+    held = {"grid": 0, "L": 0}
+    as_units = bs.Supply(feeders, RESIDUAL, {}, WEIGHTS)
+    assert sorted(bs._groups(layout, "main", as_units, set(), held)) == [
+        ["lines/fa"],
+        ["lines/fb"],
+    ]
+    plain = bs.Supply({}, RESIDUAL, {}, WEIGHTS)
+    assert sorted(bs._groups(layout, "main", plain, set(), held)) == [
+        ["lines/fa"],
+        ["lines/fb"],
+    ]
+
+
+def test_at_a_tie_between_two_kinds_the_more_balanced_split_is_taken():
+    """Three engines of 10 MW and two of 20 MW beside the grid, and no load to keep supplied, so every split has the
+    same hours. The search starts with one engine of each kind on the second section, four elements against two."""
+    layout, supply = site(engines=3, feeders=2, sun=False)
+    big = ["big_0", "big_1"]
+    layout = dataclasses.replace(
+        layout,
+        connections=(*layout.connections, *(bf.Connection(x, "main") for x in big)),
+        sources=layout.sources | set(big),
+    )
+    units = dict(supply.units) | {x: CoptUnit(x, 20.0, 0.05) for x in big}
+    supply = dataclasses.replace(supply, units=units, residual=np.zeros(4))
+    found = bs.best_split(layout, "main", supply, second_feeds={"load"}, rates=RATES)
+    a, b = (len(found.layout.on(s)) for s in found.layout.boards["main"])
+    assert abs(a - b) <= 1

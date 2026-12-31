@@ -391,11 +391,37 @@ def test_a_board_fault_during_a_grid_outage_by_hand(grid_hours, hours, places):
 
 
 def test_the_coincidence_counts_as_outages_in_both_orders():
-    """10 / 650 x 97.7 / 8,760 board faults in a grid outage, and 3 grid outages x 10 x 0.139 / 8,760 the other way."""
+    """10 x (1 / 650 + 1 / 1,000) x 97.7 / 8,760 board faults in a grid outage, bus and breaker as in the hours, and
+    3 grid outages x 10 x 0.139 / 8,760 the other way: 0.00076 a year."""
     found = B.coincidence(10, grid_hours=97.7, grid_outages=3.0)
     assert found.faults == pytest.approx(
-        10 / 650 * 97.7 / 8760 + 3 * 10 * 0.13905 / 8760, rel=1e-3
+        10 * (1 / 650 + 1 / 1000) * 97.7 / 8760 + 3 * 10 * 0.13905 / 8760, rel=1e-3
     )
+    assert found.faults == pytest.approx(0.00076, abs=5e-6)
+
+
+def test_the_coincidence_uses_the_rates_it_is_given():
+    bad, published = (
+        B.coincidence(10, grid_hours=97.7, grid_outages=3.0, rates=r)
+        for r in (B.BAD_END, B.PUBLISHED)
+    )
+    during = 97.7 / 8760
+    assert published.hours == pytest.approx(2 * 10 * B.PUBLISHED.hours * during)
+    assert published.faults == pytest.approx(
+        10 * B.PUBLISHED.faults * during + 3 * 10 * B.PUBLISHED.hours / 8760
+    )
+    assert published.hours < bad.hours and published.faults != bad.faults
+
+
+@pytest.mark.parametrize("connections", [-3, True, 2.5, "10", None])
+def test_connections_that_are_no_count_are_refused(connections):
+    with pytest.raises(B.LayoutError, match="whole number"):
+        B.coincidence(connections, grid_hours=97.7, grid_outages=3.0)
+
+
+def test_a_site_without_a_connection_has_no_coincidence():
+    found = B.coincidence(0, grid_hours=97.7, grid_outages=3.0)
+    assert found.hours == 0.0 and found.faults == 0.0
 
 
 @pytest.mark.parametrize(

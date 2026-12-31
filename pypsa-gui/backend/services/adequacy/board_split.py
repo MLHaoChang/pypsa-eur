@@ -24,7 +24,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from services.adequacy import board_faults as bf
-from services.adequacy.copt import CoptUnit, build_copt, mixture_hourly
+from services.adequacy.copt import CoptUnit, build_copt, mixture_hourly, unit_levels
 
 #: Above this many splits of one board the search stops and says so.
 MOST_SPLITS = 5000
@@ -47,14 +47,16 @@ class SharedLimit:
             raise bf.LayoutError("a shared outage is a share from 0 to below 1")
 
     def outputs(self, units: Mapping[str, CoptUnit], lost: Collection[str]):
-        """What they give together, in MW, with the probability of each."""
+        """What they give together, in MW, with the probability of each. A plant of several units gives every level
+        the outage table gives it (``unit_levels``), so a limit that never binds changes nothing."""
         left = [units[x] for x in sorted(self.units - set(lost))]
         found: dict[float, float] = {0.0: self.q}
-        for up in itertools.product((True, False), repeat=len(left)):
-            p = (1 - self.q) * math.prod(
-                1 - u.q if on else u.q for u, on in zip(left, up)
+        for state in itertools.product(*(unit_levels(u) for u in left)):
+            p = (1 - self.q) * math.prod(chance for _, chance in state)
+            mw = min(
+                sum(u.capacity_mw * part for u, (part, _) in zip(left, state)),
+                self.limit_mw,
             )
-            mw = min(sum(u.capacity_mw for u, on in zip(left, up) if on), self.limit_mw)
             found[mw] = found.get(mw, 0.0) + p
         return [(mw, p) for mw, p in found.items() if p > 0]
 
@@ -86,6 +88,10 @@ class Supply:
                 raise bf.LayoutError("a unit has one shared limit at most")
             if any(not _plain(self.units[x]) for x in limit.units):
                 raise bf.LayoutError("a unit behind a shared limit has one capacity")
+            if joint := sorted(x for x in limit.units if self.units[x].joint):
+                raise bf.LayoutError(
+                    f"{', '.join(joint)} fails together with other units, which is not worked out behind a shared limit"
+                )
             seen |= limit.units
 
     def short_share(self, lost: Collection[str]) -> float:
@@ -206,8 +212,11 @@ def best_split(
 
 
 def _share(layout, section, supply, known) -> float:
-    """The share of a fault of ``section``, without the sources it cuts off from the board's other section."""
-    lost = bf.section_loss(layout, section).lost & layout.sources
+    """The share of a fault of ``section``, without what it cuts off from the board's other section: the sources, and
+    every other element the supply counts (a battery, a feeder with outage data)."""
+    lost = bf.section_loss(layout, section).lost & (
+        layout.sources | set(supply.units) | set(supply.must_take)
+    )
     if lost not in known:
         if unknown := lost - set(supply.units) - set(supply.must_take):
             raise bf.LayoutError(
@@ -236,6 +245,12 @@ def _kind(layout, element, section, supply) -> tuple:
         element in layout.off,
         element in layout.both_ways,
     )
+    # Every end in the order listed, which is the direction of the supply.
+    ends = tuple(
+        "" if c.section == section else c.section
+        for c in layout.connections
+        if c.element == element
+    )
     if element in supply.units:
         u = supply.units[element]
         if _plain(u):
@@ -247,18 +262,13 @@ def _kind(layout, element, section, supply) -> tuple:
                 u.shares,
                 u.joint,
                 u.builds_up,
+                ends,
                 *wired,
                 *limits,
             )
         return ("unit", element)
     if element in layout.sources:
         return ("source", element)
-    # Every end in the order listed, which is the direction of the supply.
-    ends = tuple(
-        "" if c.section == section else c.section
-        for c in layout.connections
-        if c.element == element
-    )
     return (
         ("feeder", ends, *wired)
         if len(ends) > 1

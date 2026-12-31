@@ -389,13 +389,21 @@ def coincidence(
     in both orders, with nothing subtracted. ``connections``: those of the site's boards. ``grid_hours``: the whole
     bad end of the grid in the same result (supply, transformers, cables and breakers), h/yr; ``grid_outages``: the
     times a year. Neither may be left out: without them the line is not known."""
+    if (
+        isinstance(connections, bool)
+        or not isinstance(connections, int)
+        or connections < 0
+    ):
+        raise LayoutError(
+            "the connections of the boards are a whole number, not below 0"
+        )
     for x, most in ((grid_hours, HOURS_A_YEAR), (grid_outages, math.inf)):
         if x is None or not (math.isfinite(x) and 0 <= x <= most):
             raise LayoutError("the grid's outage hours and count a year are not known")
     during = grid_hours / HOURS_A_YEAR
     hours = 2 * connections * rates.hours * during
     faults = (
-        connections / rates.bus_years * during
+        connections * rates.faults * during
         + grid_outages * connections * rates.hours / HOURS_A_YEAR
     )
     return Part(COINCIDENCE, "the site", connections, 1.0, hours, faults)
