@@ -1,6 +1,6 @@
 # Process walk 05: Renewables IPP: the shipped template carries the warning 'Export pays more than import after storage losses'
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22 on f11b1555: reworded, still shown on the shipped template); partly done (#2455), checked 2026-12-30; left: The warning now says grid charging can be intended, but the untouched example still opens with it.
 Severity: minor
 Area: process (WALK-E2E-1, WALK-FIX-1: file)
 

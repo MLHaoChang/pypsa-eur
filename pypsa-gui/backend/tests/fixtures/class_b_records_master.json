@@ -1,0 +1,403 @@
+{
+ "eh_study": {
+  "archetype": "strong_grid",
+  "assumptions": [
+   {
+    "card": "reliability",
+    "component": "",
+    "entity": "",
+    "field": "mc_draws",
+    "key": "mc_draws",
+    "label": "Simulation runs per reliability check",
+    "reason": "the engine default",
+    "section": "scenarios",
+    "shown": "500 runs",
+    "source": "default",
+    "value": 500
+   },
+   {
+    "card": "reliability",
+    "component": "",
+    "entity": "",
+    "field": "site_archetype",
+    "key": "site_archetype",
+    "label": "Site type",
+    "reason": "the engine default",
+    "section": "scenarios",
+    "shown": "Strong grid",
+    "source": "default",
+    "value": "strong_grid"
+   },
+   {
+    "card": "reliability",
+    "component": "Generator",
+    "entity": "g",
+    "field": "outage_rate_value",
+    "key": "outage_rate:Generator:gas",
+    "label": "Outage rate of gas generating units (g)",
+    "reason": "the typical value for gas units, about NERC GADS 2019\u20132023 gas CT/CC fleet class average (forced outage rate on demand)",
+    "section": "assets",
+    "shown": "5 % forced outage rate on demand, repair 50 h",
+    "source": "carrier_default",
+    "value": 0.05
+   }
+  ],
+  "budget_solves": 30,
+  "dsr_buses": null,
+  "dtc_attribution": null,
+  "dtc_config": null,
+  "error": null,
+  "finished_at": 1797931184.8296278,
+  "freshness_basis": "study_basis",
+  "goal_sources": {
+   "ens_cap_permyriad": "default",
+   "mc_draws": "default",
+   "site_archetype": "override",
+   "target_lole_h": "default"
+  },
+  "mc": null,
+  "network_revision": 1,
+  "pack_overrides": null,
+  "project_dir": null,
+  "report": {
+   "achieved_ens_permyriad": 0.0,
+   "achieved_shed_hours": 0.0,
+   "archetype": "strong_grid",
+   "assumptions_hash": "caa80472347ec4d2",
+   "certified": null,
+   "completeness": {
+    "certification": "skipped",
+    "cost": "ok",
+    "dtc": "skipped",
+    "fmea_top": "ok",
+    "frontier": "skipped",
+    "gates": "skipped",
+    "levers": "skipped",
+    "multi_energy": "skipped",
+    "redundancy": "skipped",
+    "sizing": "ok",
+    "target": "ok",
+    "tea": "ok"
+   },
+   "cost_at_target_eur": 1000.0045662100456,
+   "ens_cap_permyriad": 10.0,
+   "excludes_shed_cost": true,
+   "gates": null,
+   "input_stamp": {
+    "digest": "b1aef41dd4abb6196934e75775a9fd4b869476de2418a7f454ad2d1f22b73957",
+    "form": "plain",
+    "recipe": "input_fingerprint",
+    "version": 3
+   },
+   "mc_lole_h": null,
+   "notes": [],
+   "pack_hash": "1750ed1240eb3d64",
+   "period_basis": "single_period",
+   "pipeline": {
+    "aborted": false,
+    "budget_solves": 30,
+    "solves_consumed": 3,
+    "stages": [
+     {
+      "note": null,
+      "solves_charged": 0,
+      "stage": "apply_pack",
+      "status": "run"
+     },
+     {
+      "note": null,
+      "solves_charged": 1,
+      "stage": "ens_solve",
+      "status": "run"
+     },
+     {
+      "note": null,
+      "solves_charged": 0,
+      "stage": "frontier",
+      "status": "skipped"
+     },
+     {
+      "note": null,
+      "solves_charged": 0,
+      "stage": "mc_certify",
+      "status": "skipped"
+     },
+     {
+      "note": "1 ranked of 1",
+      "solves_charged": 2,
+      "stage": "fmea_top",
+      "status": "run"
+     },
+     {
+      "note": null,
+      "solves_charged": 0,
+      "stage": "redundancy",
+      "status": "skipped"
+     },
+     {
+      "note": null,
+      "solves_charged": 0,
+      "stage": "levers",
+      "status": "skipped"
+     },
+     {
+      "note": null,
+      "solves_charged": 0,
+      "stage": "dtc_stress",
+      "status": "skipped"
+     },
+     {
+      "note": null,
+      "solves_charged": 0,
+      "stage": "dtc_planning",
+      "status": "skipped"
+     },
+     {
+      "note": null,
+      "solves_charged": 0,
+      "stage": "assemble",
+      "status": "skipped"
+     }
+    ]
+   },
+   "sections": {
+    "certification": {
+     "note": "no LOLE target \u2014 certification not requested",
+     "payload": null,
+     "status": "skipped"
+    },
+    "cost": {
+     "note": null,
+     "payload": {
+      "excludes_shed_cost": true,
+      "period_basis": "single_period",
+      "total_system_cost_eur": 1000.0045662100456
+     },
+     "status": "ok"
+    },
+    "dtc": {
+     "note": "dtc_stress/dtc_planning not requested",
+     "payload": null,
+     "status": "skipped"
+    },
+    "fmea_top": {
+     "note": "Link-primary residual risk (Class-B Link sweep); AC Line/Transformer N-1 remains on SCLOPF and is omitted from FMEA ranking",
+     "payload": {
+      "basis": "pack_applied_ens_plan",
+      "class_a": {
+       "engine": "copt",
+       "n_modes": 0,
+       "reason": "import Links were selected only by carrier (spec \u00a76 rule 3), which also matches internal hub Links \u2014 the hub side cannot be established; tag the grid-side Link eh_role=grid_import or the grid-side bus eh_poc to certify",
+       "rows": [],
+       "solves_charged": 0,
+       "status": "not_established",
+       "top_n": 5
+      },
+      "excluded_closed_import_links": [],
+      "in_metric_scope_counts": {
+       "in": 1,
+       "out": 0
+      },
+      "k_links": 1,
+      "ranked": 1,
+      "rows": [
+       {
+        "component_class": "Link",
+        "criticality_basis": "annualised",
+        "criticality_eur_per_year": 15767999.474399999,
+        "delta_eue_basis": "expected_per_year",
+        "delta_eue_mwh": 5255.9998248,
+        "engine": "lp_proxy",
+        "failure_class": "B",
+        "fidelity": "deterministic_scenario",
+        "full_outage_eue_mwh": 262799.99124,
+        "horizon_years": 0.00022831050228310502,
+        "in_metric_scope": true,
+        "mode_id": "link:tie:forced_outage",
+        "name": "tie",
+        "occurrence_basis": "FOR",
+        "occurrence_per_year": 7.300000000000001,
+        "severity_eur": 2159999.928,
+        "zero_reason": null
+       }
+      ],
+      "solves_charged": 2,
+      "top_n": 5,
+      "unsolved": []
+     },
+     "status": "ok"
+    },
+    "frontier": {
+     "note": "frontier not requested (default only for strong_grid)",
+     "payload": null,
+     "status": "skipped"
+    },
+    "gates": {
+     "note": "SCR gate not required for this archetype (P9 thin slice is weak_flexible only)",
+     "payload": null,
+     "status": "skipped"
+    },
+    "levers": {
+     "note": "levers not requested",
+     "payload": null,
+     "status": "skipped"
+    },
+    "multi_energy": {
+     "note": "no non-electrical loads \u2014 multi-energy section not applicable",
+     "payload": null,
+     "status": "skipped"
+    },
+    "redundancy": {
+     "note": "redundancy not requested",
+     "payload": null,
+     "status": "skipped"
+    },
+    "sizing": {
+     "note": null,
+     "payload": {
+      "assets": [
+       {
+        "basis": "bus0",
+        "built_mw": 20.0,
+        "carrier": "AC",
+        "component": "Link",
+        "max_mw": 200.0,
+        "min_mw": 0.0,
+        "name": "grid",
+        "unit": "MW"
+       }
+      ],
+      "assets_solved": true,
+      "by_carrier": {},
+      "connection_check": null,
+      "grid_connection_mw": null,
+      "grid_connection_refusal": "The grid import link grid is sized by the optimisation, so its capacity is not a connection limit: fix its capacity (turn off extendable) or choose another site type.",
+      "grid_import_peak_by_period": null,
+      "grid_import_peak_mw": 50.0,
+      "grid_supply_counted": [],
+      "grid_supply_mw": 200.0,
+      "horizon": "2 h",
+      "product_slacks": [],
+      "total_p_nom_mw": 0.0
+     },
+     "status": "ok"
+    },
+    "target": {
+     "note": null,
+     "payload": {
+      "binding": "voll",
+      "metrics": {
+       "confidence_interval": null,
+       "ens_mwh": 0.0,
+       "eue_ci": null,
+       "eue_mwh": null,
+       "horizon_years": 0.00022831050228310502,
+       "lole_ci": null,
+       "lole_hours": null,
+       "n_samples": null,
+       "shed_hours": 0.0,
+       "time_basis": "hours_per_horizon"
+      },
+      "system": {
+       "achieved_ens_mwh": 0.0,
+       "achieved_shed_hours": 0.0,
+       "by_period": [
+        {
+         "achieved_ens_mwh": 0.0,
+         "binding": false,
+         "cap_mwh": 0.1,
+         "period": "ALL"
+        }
+       ],
+       "cap_mwh": 0.1
+      }
+     },
+     "status": "ok"
+    },
+    "tea": {
+     "note": null,
+     "payload": {
+      "currency": null,
+      "lcoa_eur_per_t": null,
+      "lcoa_note": "Cost of ammonia skipped: the network has no ammonia-synthesis Links",
+      "lcoa_status": "skipped",
+      "lcoe_eur_per_mwh": 10.000045662100456,
+      "lcoh_eur_per_kg": null,
+      "lcoh_note": "LCOH skipped: the network has no electrolyser Links",
+      "lcoh_status": "skipped",
+      "notes": "LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)"
+     },
+     "status": "ok"
+    }
+   },
+   "tea": {
+    "currency": null,
+    "lcoa_eur_per_t": null,
+    "lcoa_note": "Cost of ammonia skipped: the network has no ammonia-synthesis Links",
+    "lcoa_status": "skipped",
+    "lcoe_eur_per_mwh": 10.000045662100456,
+    "lcoh_eur_per_kg": null,
+    "lcoh_note": "LCOH skipped: the network has no electrolyser Links",
+    "lcoh_status": "skipped",
+    "notes": "LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)"
+   },
+   "valued_to_year": null
+  },
+  "sidecar_digests": null,
+  "solve_file": "not_saved",
+  "solves_consumed": 3,
+  "stages": [
+   "apply_pack",
+   "ens_solve",
+   "fmea_top"
+  ],
+  "started_at": 1797931181.048408,
+  "status": "done",
+  "study": "eh_study"
+ },
+ "fmea_sweep": {
+  "base_restore_status": "not_needed (private copy)",
+  "base_restored": true,
+  "error": null,
+  "finished_at": 1797931180.9781535,
+  "freshness_basis": "study_basis",
+  "network_revision": 1,
+  "project_dir": null,
+  "rows": [
+   {
+    "delta_eue_mwh": 5255.9998248,
+    "failure_mode": {
+     "component_class": "Link",
+     "criticality_basis": "annualised",
+     "criticality_eur_per_year": 15767999.474399999,
+     "delta_eue_basis": "expected_per_year",
+     "engine": "lp_proxy",
+     "failure_class": "B",
+     "fidelity": "deterministic_scenario",
+     "full_outage_eue_mwh": 262799.99124,
+     "horizon_years": 0.00022831050228310502,
+     "in_metric_scope": true,
+     "mode_id": "link:tie:forced_outage",
+     "name": "tie",
+     "occurrence_basis": "FOR",
+     "occurrence_per_year": 7.300000000000001,
+     "severity_eur": 2159999.928,
+     "zero_reason": null
+    },
+    "full_outage_eue_mwh": 262799.99124,
+    "id": "link:tie:forced_outage",
+    "meta": {
+     "basis": "FOR",
+     "in_metric_scope": true,
+     "mttr_hours": 24.0,
+     "name": "tie",
+     "q": 0.02
+    },
+    "status": "ok"
+   }
+  ],
+  "sidecar_digests": null,
+  "started_at": 1797931177.676565,
+  "status": "done"
+ }
+}

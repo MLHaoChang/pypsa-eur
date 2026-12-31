@@ -5,7 +5,7 @@ editor or a viewer (`project_acl.project_role`). A viewer may open a project and
 read everything in it; every write is refused with one kind,
 ``project_view_only``.
 
-`require_project_write` is an app-level dependency (``main.app``), so it runs
+`check_project_write` is an app-level dependency (``main.app``), so it runs
 before every handler. It denies by default: every POST/PUT/PATCH/DELETE route
 has a row in `RULES` (`tests/test_viewer_role_gate.py` fails on a route with no
 row and on a row whose route is gone), and a route the table does not know is
@@ -35,14 +35,16 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
+from typing import Any
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import HTTPException, Request
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session as DBSession
 
 from db.models import Project, User
-from db.session import get_db
 from services import project_acl
 
 logger = logging.getLogger(__name__)
@@ -245,23 +247,88 @@ def _active_project(db: DBSession) -> Project | None:
         return None
 
 
-def require_project_write(request: Request, db: DBSession = Depends(get_db)) -> None:
-    """App-level dependency: refuse a viewer's write before the handler runs."""
+@cache
+def _handler_routes(app) -> dict:
+    """Each route's handler with the (method, full path) pairs it serves."""
+    found: dict = {}
+
+    def walk(routes):
+        for route in routes:
+            effective = getattr(route, "effective_route_contexts", None)
+            if callable(effective):
+                walk(effective())
+                continue
+            endpoint = getattr(
+                getattr(route, "original_route", route), "endpoint", None
+            )
+            methods = getattr(getattr(route, "original_route", route), "methods", None)
+            for method in methods or ():
+                found.setdefault(endpoint, set()).add((method, route.path))
+
+    walk(app.routes)
+    return found
+
+
+def require_handler_write(
+    app, db: DBSession, user: User | None, handler, arguments: Mapping[str, Any]
+) -> None:
+    """`require_project_write` for a route's handler called in this process.
+
+    The rows of the handler's own route decide. A handler that serves no route
+    counts as a write to the active project."""
+    from routers.deps import AuthorizedProject
+
+    # No route: the row of a route the table does not know (`rule_for`).
+    for method, path in _handler_routes(app).get(handler, {("POST", None)}):
+        rule = rule_for(method, path)
+        if method not in WRITE_METHODS or rule.kind != "write":
+            continue
+        if rule.detail == "handler":
+            continue  # it calls `require_writable` itself
+        named = [v.uuid for v in arguments.values() if isinstance(v, AuthorizedProject)]
+        value = arguments.get(rule.detail.partition(":")[2])
+        if isinstance(value, str):
+            named.append(value)
+        if rule.detail == "active" or not named:
+            projects = [_active_project(db)]
+        else:
+            projects = [p for v in named for p in _path_projects(db, user, v)]
+        for project in projects:
+            require_writable(db, user, project)
+
+
+def require_project_write(request: Request, db: DBSession) -> None:
+    """Refuse a viewer's write; `check_project_write` runs it before the handler."""
     method = request.method.upper()
     if method not in WRITE_METHODS:
         return
     rule = rule_for(method, route_path(request))
     if rule.kind != "write" or rule.detail == "handler":
         return
-    from deps import optional_user
+    from deps import ProjectLookupUnavailable, optional_user
 
     user = optional_user(request, db)
     if user is None:
         return
-    if rule.detail == "active":
-        projects = [p for p in [_active_project(db)] if p is not None]
-    else:
-        value = request.path_params.get(rule.detail.split(":", 1)[1])
-        projects = _path_projects(db, user, str(value)) if value is not None else []
-    for project in projects:
-        require_writable(db, user, project)
+    try:
+        if rule.detail == "active":
+            projects = [p for p in [_active_project(db)] if p is not None]
+        else:
+            value = request.path_params.get(rule.detail.split(":", 1)[1])
+            projects = _path_projects(db, user, str(value)) if value is not None else []
+        for project in projects:
+            require_writable(db, user, project)
+    except SQLAlchemyError as exc:
+        logger.exception("could not read the caller's role; refusing the write")
+        raise ProjectLookupUnavailable from exc
+
+
+def check_project_write(request: Request) -> None:
+    """App-level dependency: `require_project_write` on a session of its own.
+
+    It is closed before the route starts, also when the write is refused.
+    """
+    from db import session as db_session
+
+    with db_session.SessionLocal() as db:
+        require_project_write(request, db)

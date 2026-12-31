@@ -23,7 +23,7 @@ database inside the checkout, which is why it cannot live under `--apply`'s
 refusal. It prompts, names the database and the row, and defaults to no.
 
 `--forget-legacy` moves the old tree OUT of the checkout, by default to
-`~/PyPSA GUI legacy-<date>/`. Renaming it in place would leave it untracked
+`~/GridSpine legacy-<date>/`. Renaming it in place would leave it untracked
 *and* un-ignored — `.gitignore` covers `backend/projects/` specifically — so
 `git status` would go permanently dirty and a plain `git clean -df` would
 reach it. Deleting is always your decision; this only moves.
@@ -211,7 +211,7 @@ def _do_forget_legacy(args) -> int:
     destination = (
         Path(args.destination).expanduser().resolve()
         if args.destination
-        else Path.home() / f"PyPSA GUI legacy-{date.today():%Y%m%d}"
+        else Path.home() / f"GridSpine legacy-{date.today():%Y%m%d}"
     )
     if destination.exists():
         print(f"Refusing: {destination} already exists.")

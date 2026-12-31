@@ -43,6 +43,7 @@ import pandas as pd
 
 from services import process_products as PP
 from services.adequacy import process_loss as PL
+from services.solver.minimum_times import MinimumTime
 from services.solver.process_uc import process_mask
 from datetime import UTC
 
@@ -72,12 +73,13 @@ STALE = "stale"
 @dataclass(frozen=True)
 class CampusRun:
     """The last campus run as the route found it: its run directory (None: no run), whether the campus state calls
-    it stale, the units 12b-3 calls out of date, and the run's stamp."""
+    it stale, the units 12b-3 calls out of date, the run's stamp, and what a line without its figures needs."""
 
     run_dir: Path | None = None
     stale: bool = False
     out_of_date: tuple[str, ...] = ()
     stamp: dict = field(default_factory=dict)
+    needs: tuple = field(default_factory=lambda: CAMPUS_RUN)
 
 
 # ── helpers ──────────────────────────────────────────────────────────────
@@ -86,7 +88,7 @@ class CampusRun:
 def _num(v) -> float | None:
     try:
         x = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return x if math.isfinite(x) else None
 
@@ -125,6 +127,8 @@ def _target(section, panel=None, component=None, entity=None, field=None) -> dic
     }
 
 
+#: The campus has switches, which the dip and restart screens do not support yet: a run does not help, so no target.
+CAMPUS_CLOSED = ("dips and restart of a campus with switches", "campus_closed", None)
 #: The campus study's dips and restarts (section 10's campus results); the frontend's word for it.
 CAMPUS_RUN = ("campus study run", "campus_run", _target("results", "campusResults"))
 
@@ -312,7 +316,7 @@ def _ride_through(n, campus: CampusRun, prices: _Prices, periods) -> dict:
     src = [DIP_TRIPS_CSV]
     rows = None if campus.run_dir is None else _rows(campus.run_dir / DIP_TRIPS_CSV)
     if rows is None:
-        return _line("ride_through", source_files=src, missing=[CAMPUS_RUN])
+        return _line("ride_through", source_files=src, missing=[campus.needs])
     total = next((r for r in rows if r.get("level") == "total"), None)
     units = [r for r in rows if r.get("level") == "unit"]
     known = int(_num((total or {}).get("known_count")) or 0)
@@ -347,7 +351,7 @@ def _ride_through(n, campus: CampusRun, prices: _Prices, periods) -> dict:
             source_files=src,
             stamp=campus.stamp,
             stale=stale,
-            missing=missing or [CAMPUS_RUN],
+            missing=missing or [campus.needs],
             flags=flags,
             rows=detail,
         )
@@ -378,12 +382,12 @@ def _island(n, campus: CampusRun, prices: _Prices, periods) -> dict:
         return _line(
             "island",
             source_files=src,
-            missing=["the gridspine restart screen (not in this build)"],
+            missing=["the grid study engine's restart screen (not in this build)"],
         )
     missing = []
     rows = None if campus.run_dir is None else _rows(campus.run_dir / RESTART_CSV)
     if rows is None:
-        missing.append(CAMPUS_RUN)
+        missing.append(campus.needs)
     link, why = _import_link(n)
     q = mttr = None
     if link is None:
@@ -562,7 +566,11 @@ def _n_1(n, lost_load, periods) -> dict:
         if q is None or not mttr or mttr <= 0 or not PL.units_cut_off(n, link):
             skipped.append(link)
             continue
-        res = PL.expected_outage_loss(n, link, mttr, q, lost_load=lost_load)
+        try:
+            res = PL.expected_outage_loss(n, link, mttr, q, lost_load=lost_load)
+        except MinimumTime as exc:
+            refused.append(_need(str(exc), None, None))
+            continue
         feeding.append(link)
         rows.append(
             {
@@ -800,6 +808,8 @@ def campus_run_of(project) -> CampusRun:
 
     d = project_registry.project_dir(project) / ce.SUBDIR
     run = d / "run"
+    if ce.closed_now(run):
+        return CampusRun(needs=CAMPUS_CLOSED)
     files = [run / f for f in (DIP_TRIPS_CSV, RESTART_CSV) if (run / f).is_file()]
     if not files:
         return CampusRun()

@@ -111,6 +111,7 @@ from services.commercial.tariff_engine import (
     is_windowed_tiered,
     window_rate,
 )
+from services.period_utils import in_the_run
 
 EXPORT_PRICE_ATTR = "ic_export_price"
 # The wholesale import price on the import Link(s) (IPP ticket 07): a persisted input like
@@ -274,15 +275,26 @@ def _side(item: TariffItem) -> str:
 #   5 — changes_dispatch PPAs bound (WP2.2d).
 #   6 — a net cost energy item on a multi-member group with an export Link
 #       priced once on the group's net import (P3 WP3.3b; refused before).
-LP_RECIPE = 6
+#   7 — a changes_dispatch PPA priced at its covered share (before: the whole
+#       output; engine check E5-10).
+LP_RECIPE = 7
 PPA_DISPATCH_RECIPE = 5
+PPA_SHARE_RECIPE = 7
 GROUP_NET_RECIPE = 6
 WINDOWED_TIERS_RECIPE = 3
 CAPACITY_RECIPE = 4
 
 
+def links_record(n) -> dict | None:
+    """What the solve wrote about the site's connection. None without one, also when it is no record at all."""
+    rec = (getattr(n, "meta", None) or {}).get(META_LINKS)
+    return rec if isinstance(rec, dict) else None
+
+
 def energy_recipe_of(rec: dict | None) -> int:
-    return int((rec or {}).get("lp_recipe") or 1)
+    """The recipe a solve was made with. A value no solve writes counts as the first one: solve again."""
+    recipe = (rec or {}).get("lp_recipe")
+    return recipe if type(recipe) is int and 1 <= recipe <= LP_RECIPE else 1
 
 
 def item_tier_rates(item: TariffItem) -> list[list[float]]:
@@ -603,6 +615,20 @@ def site_generators(n, cfg: CommercialConfig) -> list[str]:
 _LINK_PORTS = (1, 2, 3, 4)
 
 
+def link_negative(n, attr: str, name) -> bool:
+    """Whether a Link's `attr` is negative in any hour, by its series or its single value: a port
+    with a negative efficiency draws, a Link with a negative `p_min_pu` runs both ways."""
+    tv = getattr(n.links_t, attr, None)
+    if tv is not None and name in getattr(tv, "columns", []):
+        if bool((tv[name] < 0).any()):
+            return True
+    v = n.links.at[name, attr] if attr in n.links.columns else None
+    try:
+        return v is not None and float(v) < 0
+    except (TypeError, ValueError):
+        return False
+
+
 def _converting_links(n, cfg: CommercialConfig) -> dict[str, tuple[list[int], bool]]:
     """{link: (electric ports to sum, mixed)} for the site's converting Links.
 
@@ -637,17 +663,6 @@ def _converting_links(n, cfg: CommercialConfig) -> dict[str, tuple[list[int], bo
     meter = set(import_links(cfg)) | ({cfg.export_link} if cfg.export_link else set())
     electric = _electric_bus_test(n, cfg)
 
-    def negative(attr: str, name) -> bool:
-        tv = getattr(n.links_t, attr, None)
-        if tv is not None and name in getattr(tv, "columns", []):
-            if bool((tv[name] < 0).any()):
-                return True
-        v = n.links.at[name, attr] if attr in n.links.columns else None
-        try:
-            return v is not None and float(v) < 0
-        except (TypeError, ValueError):
-            return False
-
     def ports_of(name) -> list[tuple[int, str, bool]]:
         """(k, bus, is_input) for ports 0–4 (port 0 = bus0, always an input)."""
         out = [(0, str(n.links.at[name, "bus0"]), True)]
@@ -655,7 +670,7 @@ def _converting_links(n, cfg: CommercialConfig) -> dict[str, tuple[list[int], bo
             col = f"bus{k}"
             b = str(n.links.at[name, col]).strip() if col in n.links.columns else ""
             if b and b != "nan":
-                out.append((k, b, negative("efficiency" if k == 1 else f"efficiency{k}", name)))
+                out.append((k, b, link_negative(n, "efficiency" if k == 1 else f"efficiency{k}", name)))
         return out
 
     pmax_t = getattr(n.generators_t, "p_max_pu", None)
@@ -669,11 +684,11 @@ def _converting_links(n, cfg: CommercialConfig) -> dict[str, tuple[list[int], bo
     edges: dict[str, set[str]] = {}
     charged_seed: set[str] = set()
     candidates: list[tuple[str, list[int], set[str]]] = []
-    for name in n.links.index:
+    for name in in_the_run(n.links).index:
         if name in meter or str(n.links.at[name, "bus0"]) not in seen:
             continue
         ports = [(k, b, inp) for k, b, inp in ports_of(name) if b in seen]
-        reversible = negative("p_min_pu", name)
+        reversible = link_negative(n, "p_min_pu", name)
         ins = {b for _, b, inp in ports if inp or reversible}
         outs = {b for _, b, inp in ports if not inp or reversible}
         ne_in = {b for b in ins if not electric(b)}
@@ -686,7 +701,7 @@ def _converting_links(n, cfg: CommercialConfig) -> dict[str, tuple[list[int], bo
             charged_seed |= ne_out           # site electricity enters the non-electric side
         if e_out and ne_in:
             candidates.append((str(name), [k for k, b, _ in ports if electric(b)], ne_in))
-    primary_seed = {str(n.generators.at[g, "bus"]) for g in n.generators.index
+    primary_seed = {str(n.generators.at[g, "bus"]) for g in in_the_run(n.generators).index
                     if can_produce(g) and str(n.generators.at[g, "bus"]) in seen
                     and not electric(str(n.generators.at[g, "bus"]))}
 
@@ -1354,7 +1369,7 @@ def demand_all_newly_bound(links_rec: dict | None, wanted_items: list) -> bool:
     has no `lp_recipe` ≥ 2), whose current demand items are all of a kind that
     recipe could not bind: it wrote no record because it bound nothing — a
     recipe change, not a drift (WP2.1c-i review #2)."""
-    return (bool(links_rec) and int(links_rec.get("lp_recipe") or 1) < 2
+    return (bool(links_rec) and energy_recipe_of(links_rec) < 2
             and bool(wanted_items)
             and not any(_bound_before_wp21c(i) for i in wanted_items))
 
@@ -1841,7 +1856,7 @@ def _read_capacity_solution(n, spec: dict) -> dict | None:
 
 def capacity_all_newly_bound(links_rec: dict | None) -> bool:
     """A solve made before WP2.1c-iii bound no capacity item (no record)."""
-    return bool(links_rec) and int(links_rec.get("lp_recipe") or 1) < CAPACITY_RECIPE
+    return bool(links_rec) and energy_recipe_of(links_rec) < CAPACITY_RECIPE
 
 
 # ── energy-hub group contract (WP1.6) ──────────────────────────────────────
@@ -2058,6 +2073,31 @@ def ppa_dispatch_hash(cfg: CommercialConfig, version: int = _H.HASH_VERSION) -> 
                       "site_party": cfg.site_party}, version=version)
 
 
+def ppa_priced_without_share(cfg: CommercialConfig, links_rec: dict | None) -> bool:
+    """Whether the solve recorded in `links_rec` charged a dispatch PPA on the plant's whole
+    output although the contract covers a part of it (a recipe before `PPA_SHARE_RECIPE`): its
+    dispatch answers a price nobody pays, so it needs a new solve."""
+    return (bool(links_rec) and energy_recipe_of(links_rec) < PPA_SHARE_RECIPE
+            and any(c.share != 1.0 for c in dispatch_ppas(cfg)))
+
+
+def ppa_lp_prices(n, frame: pd.DataFrame) -> pd.DataFrame | None:
+    """The committed PPA prices as the objective charged them: `constant_money` at the solve's inflation. None when
+    the record, which travels with an imported project, holds no usable one."""
+    record = n.meta.get(META_PPA) or {}
+    if not isinstance(record, dict):
+        return None
+    inflation = record.get("inflation")
+    if inflation is not None:
+        # Bounds first: a whole number of any length compares, but doesn't always convert.
+        if not isinstance(inflation, (int, float)) or isinstance(inflation, bool) or not -1 < inflation < 1e6:
+            return None
+        inflation = float(inflation)
+    if not inflation or not isinstance(n.snapshots, pd.MultiIndex):
+        return frame
+    return frame.apply(lambda p: constant_money(p, n.snapshots.get_level_values(0), inflation))
+
+
 def add_ppa_terms(n) -> None:
     """objective += Σ_t w_t · price_t · p_gen,t for the dispatch PPAs, weighted
     as PyPSA weights a marginal cost: the snapshot's objective weight, times
@@ -2073,7 +2113,10 @@ def add_ppa_terms(n) -> None:
         raise CommercialBindingError("a changes_dispatch PPA is not supported on a stochastic "
                                      "(scenario) network")
     m = n.model
-    gens = sorted(spec)
+    # A switched-off generator is not in the model.
+    gens = sorted(set(spec) & set(m["Generator-p"].indexes["name"]))
+    if not gens:
+        return
     p = m["Generator-p"].sel(name=gens)
     snaps = p.indexes["snapshot"]
     pos = n.snapshots.get_indexer(snaps)
@@ -2089,11 +2132,21 @@ def add_ppa_terms(n) -> None:
     m.objective += (p * da).sum()
 
 
+def constant_money(price, years, inflation: float):
+    """A contract's nominal price per snapshot in the money of the first modelled year, the money of every other
+    cost in the LP (REAL-RATE-1). Unchanged without an inflation, and with `years` None: one modelled year is its
+    own base year."""
+    if not inflation or years is None:
+        return price
+    years = np.asarray(years, dtype=float)
+    return price / (1.0 + inflation) ** (years - years.min())
+
+
 def _ppa_dispatch_spec(n, cfg: CommercialConfig) -> dict[str, np.ndarray] | None:
     """{generator: €/MWh adder per snapshot} for the dispatch PPAs, or None.
     v1 binds a fixed-price pay-as-produced PPA on ON-SITE Generators with the
-    site as the BUYER: the site pays price_y for every MWh produced, a marginal
-    cost of the asset. Everything else is refused with its reason (an annual
+    site as the BUYER: the site pays price_y for the covered share of every MWh
+    produced, so share × price_y is a marginal cost of the asset. Everything else is refused with its reason (an annual
     cap is not a marginal cost; the seller's revenue is not the site's cost)."""
     from services.commercial.contracts import indexed
 
@@ -2150,7 +2203,7 @@ def _ppa_dispatch_spec(n, cfg: CommercialConfig) -> dict[str, np.ndarray] | None
             price = np.array([indexed(c.price, c.indexation_pct_per_year, c.base_year, int(p))
                               for p in inv], dtype=float)
         for a in c.asset_ids:
-            out[a] = price
+            out[a] = price * c.share
     return out
 
 
@@ -2159,7 +2212,7 @@ def _ppa_dispatch_spec(n, cfg: CommercialConfig) -> dict[str, np.ndarray] | None
 
 def materialise_poc_prices(n, commercial: dict | CommercialConfig | None,
                            *, log=None, solve_strategy: str = "full",
-                           multi_period: bool = False) -> Applied:
+                           multi_period: bool = False, inflation: float = 0.0) -> Applied:
     """Apply PoC energy prices for one solve (see module docstring).
 
     Always returns an `Applied`: with no commercial config it mutates nothing,
@@ -2202,6 +2255,7 @@ def materialise_poc_prices(n, commercial: dict | CommercialConfig | None,
     group_net = _group_net_spec(n, cfg)
     refuse_windowed_terms(demand, tier_spec, solve_strategy, multi_period, capacity)
     ppa_adders = _ppa_dispatch_spec(n, cfg) or {}
+    ppa_years = n.snapshots.get_level_values(0) if isinstance(n.snapshots, pd.MultiIndex) else None
     has_price = cfg.export_price_ref is not None
     price = _export_price(n, cfg) if has_price else None
     if cfg.import_price_ref is not None:
@@ -2240,7 +2294,7 @@ def materialise_poc_prices(n, commercial: dict | CommercialConfig | None,
         # An objective term, not a marginal-cost adder: a CO2 price (or any
         # other writer of `marginal_cost`) cannot clobber it, nor it them
         # (WP2.2d review #1).
-        setattr(n, PPA_SPEC_ATTR, ppa_adders)
+        setattr(n, PPA_SPEC_ATTR, {g: constant_money(p, ppa_years, inflation) for g, p in ppa_adders.items()})
 
         def undo_ppa() -> None:
             if hasattr(n, PPA_SPEC_ATTR):
@@ -2357,6 +2411,10 @@ def materialise_poc_prices(n, commercial: dict | CommercialConfig | None,
             n.meta[META_PPA] = {"contracts": [c.id for c in dispatch_ppas(cfg)],
                                 "generators": sorted(ppa_adders),
                                 "hash": ppa_dispatch_hash(cfg), "hash_version": _H.HASH_VERSION}
+            if inflation and ppa_years is not None:
+                # The frame stays the contract's own price (settlement and billing read it); this says what the
+                # objective charged (`ppa_lp_prices`).
+                n.meta[META_PPA]["inflation"] = float(inflation)
         else:
             if n.generators_t.get(PPA_PRICE_ATTR) is not None:
                 n.generators_t[PPA_PRICE_ATTR] = pd.DataFrame(index=n.snapshots)
@@ -2445,7 +2503,7 @@ def energy_cost_rows(n, commercial: dict | None) -> dict | None:
     `n.statistics()` OPEX: the caller ADDS them to the total. A value that
     cannot be computed is None with a flag (ADR-0001), never 0.
     """
-    solved = n.meta.get(META_LINKS) if hasattr(n, "meta") else None
+    solved = links_record(n)
     if not commercial and not solved:
         return None
     flags: list[str] = []

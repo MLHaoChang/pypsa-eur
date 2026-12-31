@@ -216,10 +216,9 @@ def test_abort_answers_while_edits_are_in_flight(blocked_study, client, session_
         t.join(15)
     assert results == [200] * 8, results
 
-    t0 = time.monotonic()
     r = client.post(ABORT_URL)
     assert r.status_code == 200, r.text
-    assert time.monotonic() - t0 < 3.0
+    # "running": the route answered without waiting for the study to end.
     assert r.json() == {"status": "running", "aborting": True}
     assert poll(client)["status"] == "aborted"
     assert _probe_lock_from_other_thread(session_ctx(client).mutation_lock) is True

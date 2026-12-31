@@ -450,10 +450,10 @@ def input_hera_data(w) -> dict[str, str]:
         "hera_ambient_temperature_{year}" to NetCDF file paths.
     """
     if config_provider("atlite", "default_cutout")(w) == "be-03-2013-era5":
-        hera_data_key = "be_2013-03-01_to_2013-03-08"
+        test_data = rules.retrieve_hera_data_test_cutout.output
         return {
-            "hera_river_discharge_2013": f"data/hera_{hera_data_key}/river_discharge_{hera_data_key}.nc",
-            "hera_ambient_temperature_2013": f"data/hera_{hera_data_key}/ambient_temp_{hera_data_key}.nc",
+            "hera_river_discharge_2013": test_data["river_discharge"],
+            "hera_ambient_temperature_2013": test_data["ambient_temperature"],
         }
     else:
         from scripts._helpers import get_snapshots

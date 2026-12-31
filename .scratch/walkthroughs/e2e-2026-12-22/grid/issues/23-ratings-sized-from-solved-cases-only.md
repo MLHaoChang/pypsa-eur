@@ -1,6 +1,6 @@
 # Cable, switchgear and compensation ratings are chosen from the solved cases only
 
-Status: needs-triage
+Status: needs-triage; partly done, checked 2026-12-30; left: Cable ratings are still picked from the solved hours only, without saying so, and the assistant's description omits unsolved hours.
 Severity: major
 Review: GK A, high priority (GK A (59) 6: an unknown is never counted as passing)
 Area: grid (found while fixing issue 06, PR #3061)

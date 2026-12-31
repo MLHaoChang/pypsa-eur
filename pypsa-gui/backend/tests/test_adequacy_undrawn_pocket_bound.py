@@ -148,7 +148,7 @@ def test_the_upper_end_never_exceeds_the_hours_there_are():
     assert out["lole_ci"] == pytest.approx([0.0, 8760.0])
 
 
-def test_each_period_adds_on_its_own_weights_and_the_total_is_their_sum():
+def test_each_period_adds_on_its_own_weights_and_the_total_on_the_mcs_own():
     p = _sampled(u=0.01, load=np.ones(8760))
     w = np.concatenate([np.full(4380, 1.0), np.full(4380, 3.0)])
     by = {
@@ -166,7 +166,8 @@ def test_each_period_adds_on_its_own_weights_and_the_total_is_their_sum():
     assert out["by_period"]["a"]["lole_ci"] == pytest.approx([0.0, 43.8])
     assert out["by_period"]["a"]["x"] == 1
     assert out["by_period"]["b"]["lole_ci"] == pytest.approx([0.0, 132.4])
-    assert out["lole_ci"] == pytest.approx([0.0, 43.8 + 132.4])
+    # 1.5 h is the MC's own upper end of the horizon, not the stages' 0 + 1.
+    assert out["lole_ci"] == pytest.approx([0.0, 1.5 + 43.8 + 131.4])
 
 
 def test_whole_number_period_labels_carry_the_bound_too():
@@ -187,7 +188,7 @@ def test_whole_number_period_labels_carry_the_bound_too():
     assert set(out["by_period"]) == {2030, 2040}
     assert out["by_period"][2030]["lole_ci"] == pytest.approx([0.0, 43.8])
     assert out["by_period"][2040]["lole_ci"] == pytest.approx([0.0, 44.8])
-    assert out["lole_ci"] == pytest.approx([0.0, 43.8 + 44.8])
+    assert out["lole_ci"] == pytest.approx([0.0, 1.5 + 87.6])
 
 
 def test_the_note_says_no_outage_was_drawn_only_then():
@@ -260,6 +261,25 @@ def test_no_periods_given_is_the_whole_horizon():
         _res({"crit": 0}), [p], _rows(p), weights=np.ones(8760), periods=None, years=1.0
     )
     assert out["lole_ci"] == pytest.approx([0.0, 87.6])
+
+
+@pytest.mark.parametrize("expected, held", [(9.9, True), (10.0, False)])
+def test_a_pocket_drawn_too_rarely_carries_its_closed_form_too(expected, held):
+    p = _sampled(u=0.0001)
+    rows = _rows(p)
+    out = cf.bound_undrawn(
+        _res({"crit": 2}, ci=(0.0, 1.0)),
+        [p],
+        rows,
+        weights=np.ones(8760),
+        periods=(),
+        years=1.0,
+        expected={"crit": expected},
+    )
+    assert out["lole_ci"][1] == pytest.approx(1.876 if held else 1.0)
+    assert {r["method"] for r in rows} == {
+        cf.RARELY_DRAWN_METHOD if held else cf.SAMPLED
+    }
 
 
 def test_a_zero_year_horizon_states_the_rows_per_horizon():

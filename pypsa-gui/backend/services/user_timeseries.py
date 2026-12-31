@@ -217,7 +217,7 @@ def _meta_store_for(store: dict) -> dict | None:
     The pairing rule of `_serialize_user_ts` / `_restore_user_ts` is "store
     and meta store describe the same project" — the same rule the docstrings
     there state for `n`/`store` pairs. Rather than threading a second
-    parameter through every call site (save, hydrate, undo), the owner is
+    parameter through every call site (save, hydrate), the owner is
     found BY IDENTITY: the one resident context whose `user_ts` IS this dict
     instance. Candidates mirror `services/shutdown.resident_contexts` — the
     registry, the process-foreground bootstrap slot, and the request-scoped
@@ -617,7 +617,13 @@ _TS_COMPONENTS: list[str] = [
 ]
 
 
-def _backup_network_ts_to_user_ts(n=None, store: dict | None = None) -> None:
+#: Input attributes a solve writes on the network too: never taken for the user's.
+SOLVER_WRITTEN_INPUTS = frozenset({"marginal_cost"})
+
+
+def _backup_network_ts_to_user_ts(
+    n=None, store: dict | None = None, meta_store: dict | None = None
+) -> None:
     """
     Copy time series from the network's _t tables into a user time-series store.
 
@@ -626,6 +632,9 @@ def _backup_network_ts_to_user_ts(n=None, store: dict | None = None) -> None:
     is right for every route; a caller that passes a non-active ``n`` (a save of
     a background context) must pass that context's ``store`` with it, or it
     ingests one project's profiles into another project's store.
+
+    ``meta_store`` is given only with a ``store`` that no context owns, such as
+    the undo snapshot's own copy.
 
     Walks every non-empty (component, attribute) pair. Only copies a column when:
       - it is not already in _user_ts, OR
@@ -650,8 +659,9 @@ def _backup_network_ts_to_user_ts(n=None, store: dict | None = None) -> None:
     # The paired provenance channel (RP-14): a seeded column is the network's
     # own series, recorded as such so it is not read as a measured upload
     # (`defaults.is_measured`: an entry with no record is an upload).
-    meta_store = (_user_ts_meta if (store is None or store is _user_ts)
-                  else _meta_store_for(store))
+    if meta_store is None:
+        meta_store = (_user_ts_meta if (store is None or store is _user_ts)
+                      else _meta_store_for(store))
     if store is None:
         store = _user_ts
     for comp in _TS_COMPONENTS:
@@ -681,7 +691,7 @@ def _backup_network_ts_to_user_ts(n=None, store: dict | None = None) -> None:
             # rewrites the columns and the autosave-after re-ingests them.
             # Legitimate user uploads bypass this path (the upload endpoint
             # writes _user_ts directly) and persist via user_ts.json on save.
-            if attr == "marginal_cost":
+            if attr in SOLVER_WRITTEN_INPUTS:
                 continue
             df = ts_store.get(attr) if hasattr(ts_store, "get") else getattr(ts_store, attr, None)
             if df is None or not hasattr(df, "empty") or df.empty:
@@ -704,6 +714,88 @@ def _backup_network_ts_to_user_ts(n=None, store: dict | None = None) -> None:
                         store[key] = series.copy()
                         if meta_store is not None:
                             meta_store[key] = dict(NETWORK_NATIVE_META)
+
+
+def _stored_series_of(n) -> dict:
+    """The network's own column (a copy) for each series in the active context's
+    store, to compare after an edit with ``_refresh_rewritten``. Empty when ``n``
+    is not the active network: the store describes that one only."""
+    if n is None or n is not PyPSAService.get_network():
+        return {}
+    with _user_ts_lock:
+        keys = list(_user_ts)
+    out = {}
+    for comp, attr, col in keys:
+        frame = getattr(n, f"{comp}_t", {}).get(attr)
+        if frame is not None and col in frame.columns:
+            out[(comp, attr, col)] = frame[col].copy()
+    return out
+
+
+def carried_series(ctx, key: tuple[str, str, str]) -> tuple[pd.Series | None, dict | None]:
+    """The series a component carries and its record: the store's, or else the
+    network's own column, which the store takes in only at a save. (None, None)
+    for a component without one; prices a solve may have written do not count."""
+    stored = ctx.user_ts.get(key)
+    if stored is not None:
+        return stored, ctx.user_ts_meta.get(key)
+    comp, attr, col = key
+    frame = None if attr in SOLVER_WRITTEN_INPUTS else getattr(
+        ctx.network, f"{comp}_t", {}).get(attr)
+    if frame is None or col not in frame.columns or frame[col].isna().all():
+        return None, None
+    return frame[col], dict(NETWORK_NATIVE_META)
+
+
+def _on_the_axis(index, snapshots):
+    """Which rows of a stored series ``_reapply_user_ts_to_network`` puts on
+    ``snapshots``, as a boolean array."""
+    import numpy as np
+
+    if not isinstance(index, pd.MultiIndex) and isinstance(snapshots, pd.MultiIndex):
+        return index.isin(snapshots.get_level_values(1))
+    if isinstance(index, pd.MultiIndex) != isinstance(snapshots, pd.MultiIndex):
+        return np.zeros(len(index), dtype=bool)
+    return index.isin(snapshots)
+
+
+def stored_beyond_the_snapshots(n, names) -> pd.Index | None:
+    """The index of a stored series of one of ``names`` with steps that the
+    active network's snapshots leave out (a shorter range, a coarser step,
+    sampled weeks), or None. Writing the shorter series over it would leave
+    those steps empty once the time steps are set back. A series
+    with no hour in common is another year's, which a save leaves alone."""
+    if n is None or n is not PyPSAService.get_network():
+        return None
+    with _user_ts_lock:
+        stored = [s.index for (_, _, col), s in _user_ts.items() if col in names]
+    for index in stored:
+        on = _on_the_axis(index, n.snapshots)
+        if on.any() and not on.all():
+            return index
+    return None
+
+
+def _refresh_rewritten(n, before: dict) -> None:
+    """Bring the store in line with each series that an edit rewrote on the
+    network, put on it or removed from it since ``before``
+    (``_stored_series_of``).
+
+    Every save re-applies the store, so an edit that writes the network alone
+    would be put back by the next one. A rewritten series is the network's own
+    now: what was recorded about the old one no longer describes it. A stored
+    series with no hour on the snapshots stays: no save applies it."""
+    now = _stored_series_of(n)
+    with _user_ts_lock:
+        for key in before.keys() - now.keys():
+            _user_ts.pop(key, None)
+            _user_ts_meta.pop(key, None)
+        for key, new in now.items():
+            if key in before and new.equals(before[key]):
+                continue
+            if _on_the_axis(_user_ts[key].index, n.snapshots).any():
+                _user_ts[key] = new
+                _user_ts_meta[key] = dict(NETWORK_NATIVE_META)
 
 
 def _rebase_flat_user_ts(new_idx: pd.DatetimeIndex) -> int:

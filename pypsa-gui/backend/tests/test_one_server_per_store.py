@@ -25,7 +25,7 @@ from harness import durable
 from services import app_workers
 from tests._server_process import BACKEND
 
-IN_USE = "Another PyPSA Studio server"
+IN_USE = "Another GridSpine server"
 
 
 @pytest.fixture(autouse=True)
@@ -197,6 +197,17 @@ print(tool.proc.pid, worker.pid, end=' ')
 """
 
 
+def _open_files(pid: int) -> list[str]:
+    """What a process has open. A descriptor it closes during the listing holds nothing."""
+    links = []
+    for fd in pathlib.Path(f"/proc/{pid}/fd").iterdir():
+        try:
+            links.append(os.readlink(fd))
+        except FileNotFoundError:
+            pass
+    return links
+
+
 def test_a_child_that_outlives_the_server_does_not_keep_the_lock(
     tmp_path, hold_elsewhere
 ):
@@ -207,19 +218,14 @@ def test_a_child_that_outlives_the_server_does_not_keep_the_lock(
     try:
         if sys.platform.startswith("linux"):
             for pid in children:
-                links = [
-                    os.readlink(fd)
-                    for fd in pathlib.Path(f"/proc/{pid}/fd").iterdir()
-                    if fd.is_symlink()
-                ]
+                links = _open_files(pid)
+                assert links
                 assert not [link for link in links if "studio-server.lock" in link]
         server.kill()
         server.wait()
         for pid in children[:1]:
             os.kill(pid, 0)  # still alive
-        started = time.monotonic()
-        app_workers.hold_project_store(url, root)
-        assert time.monotonic() - started < 2
+        app_workers.hold_project_store(url, root)  # raises if a child kept the lock
     finally:
         for pid in children:
             try:

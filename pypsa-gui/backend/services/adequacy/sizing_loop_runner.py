@@ -57,16 +57,33 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
+from services import load_reactive
 from services.adequacy import bess_four_stage as bfs
 from services.adequacy import sizing_loop as sl
+from services.adequacy.demand import loads_in_service, loads_off, loads_off_note
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
-from services.solver.envelope_floors import _flagged, floors_from_envelope
+from services.solver.envelope_floors import (BUILD_ONE_EARLIER, BY_PERIOD, _flagged, floors_from_envelope, has_smoothing_battery,
+                                             least_smoothing, marked_out_of_service, smoothing_held, periods_without_smoothing,
+                                             phases_by_period, smoothing_reaches, swing_note)
+from services.solver import built_rings, inactive_parts, open_branches
 from services.solver.load_smoothing_store import floors_with_smoothing
-from services.solver.pcs_statcom import pcs_statcom_tags, solution
+from services.solver.pcs_statcom import (
+    hours_in,
+    pcs_statcom_tags,
+    periods_of,
+    solution,
+    standing,
+    stands,
+    store_stands,
+)
+from services.solver.run_deadline import one_run
 from services.solver.runtime import _AbortWatcher
 from services.solver.torsional_bands import ASSUMED_INPUTS
 from services.solver.vintage_store import _frozen_vintage_store
+
+inactive_parts.install()
+open_branches.install()
 
 logger = logging.getLogger(__name__)
 
@@ -94,10 +111,12 @@ BASIS_NOTE = ("the loop's LP matches the project solve's: the same extra_functio
 
 
 #: The only `commercial` keys with no effect on a solve's LP: the PoC link and timezone are read by the
-#: connection agreement and the price adders, the site party by contract checks, and the value flows
-#: only after the solve (participants, results, finance case). An allowlist: any other truthy key
+#: connection agreement and the price adders, the site party by contract checks, and the value flows,
+#: the CO2 price path and the purchases a product is compared with only after the solve (participants, results,
+#: finance case); `test_sizing_loop_commercial` holds the last two against the project's solve. An allowlist: any other truthy key
 #: (a contract, connection, price ref, a key added later) refuses (GK A, #1711).
-COMMERCIAL_NO_LP_KEYS = frozenset({"poc_link", "site_party", "timezone", "value_flows"})
+COMMERCIAL_NO_LP_KEYS = frozenset({"co2_price", "poc_link", "reference_purchases", "site_party", "timezone",
+                                   "value_flows"})
 #: The `commercial` keys the loop applies itself, per solve, as the project solve does (AS-20): the import tariff,
 #: admitted while its LP terms are per-hour energy adders (`_tariff_refusals`).
 COMMERCIAL_APPLIED_KEYS = frozenset({"import_tariff", "import_tariff_id", "import_tariff_ref"})
@@ -513,14 +532,50 @@ def reduce_year(n, config) -> tuple[object, dict]:
 # ── one solve ───────────────────────────────────────────────────────────────
 
 
-def _config_with_floors(config, cuts: dict):
+#: The smoothing floors and the cuts that raise them.
+_FLOOR_CUTS = {"power_floor_mw": "p_floor_mw", "energy_floor_mwh": "e_floor_mwh"}
+
+
+def _config_with_floors(config, cuts: dict, needs: dict | None = None):
+    """``config`` with the floors of ``cuts``. ``needs`` (`_phase_needs`): a period whose load phases need less holds only that,
+    but never less than what the user typed for the whole plan. A cut above every phase's need is of unknown origin
+    and holds in every period."""
     cfg = copy.deepcopy(config)
-    floors = dict(getattr(cfg, "envelope_floors", None) or {})
-    for key, cut in (("power_floor_mw", "p_floor_mw"), ("energy_floor_mwh", "e_floor_mwh")):
+    typed = dict(getattr(cfg, "envelope_floors", None) or {})
+    floors, single = dict(typed), {}
+    for key, cut in _FLOOR_CUTS.items():
         if cut in cuts:
-            floors[key] = max(float(floors.get(key) or 0.0), cuts[cut])
+            floors[key] = max(float(typed.get(key) or 0.0), cuts[cut])
+            if needs and cuts[cut] <= _largest(needs, key) * (1 + 1e-9):
+                for period, need in needs.items():
+                    single.setdefault(period, {})[key] = max(float(typed.get(key) or 0.0), need[key])
+    if single:
+        floors[BY_PERIOD] = single
     cfg.envelope_floors = floors or None
     return cfg
+
+
+def _largest(needs: dict, key: str) -> float:
+    return max(need[key] for need in needs.values())
+
+
+def _phase_needs(n, inp) -> dict:
+    """GK A2: ``{period: {power_floor_mw, energy_floor_mwh, swing_mw, simulated}}``, each investment period with the load
+    phases that run in it (`phases_by_period`); {} where the largest phase alone sets every period. A simulated requirement counts
+    where the phase it was simulated for, the largest, runs (``simulated``)."""
+    phases, periods = inp.envelope.get("phases") or [], periods_of(n.snapshots)
+    if len(phases) < 2 or len(periods) < 2:
+        return {}
+    swing = {id(ph): float(ph["swing_mw"]) + float((ph.get("oscillation") or {}).get("amplitude_mw") or 0.0)
+             for ph in phases}
+    out = {}
+    for period, running in phases_by_period(phases, periods).items():
+        largest = max(swing[id(ph)] for ph in running)
+        simulated = largest >= max(swing.values()) * (1 - 1e-9)
+        closed = floors_from_envelope({"phases": running}, inp.ramp_mw_per_min)
+        out[period] = {**floors_with_smoothing(closed, inp.simulated_floors if simulated else None),
+                       "swing_mw": largest, "simulated": simulated}
+    return {} if all(need["simulated"] for need in out.values()) and len({*map(str, out.values())}) == 1 else out
 
 
 def _size_limits(n, link: str) -> tuple[float, float]:
@@ -589,14 +644,10 @@ def _size_notes(n, inp: SizingInputs, final: dict) -> list[str]:
 
 
 def _has_capex_budget(config) -> bool:
-    """Whether the project sets a capex budget: a finite value above 0, as `objective._wrap_with_capex_budget` reads it."""
-    for v in (getattr(config, "capex_budget_per_period", None) or {}).values():
-        try:
-            if 0 < float(v) < math.inf:
-                return True
-        except (TypeError, ValueError):
-            continue
-    return False
+    """Whether the project sets a capex budget, read as the solve reads it, also when the sizes are fixed."""
+    from services.solver import capex_budget
+
+    return bool(capex_budget.budgets(config)) or capex_budget.not_applied(config)
 
 
 def _freeze(n, link: str, size_mva: float) -> None:
@@ -612,9 +663,8 @@ def _freeze(n, link: str, size_mva: float) -> None:
     n.links.at[link, "pq_p_cap_mw"] = size_mva * pu
 
 
-def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
+def _prepare(n, cfg, undo: list) -> dict:
     """The project solve's pre-LP transforms on the private copy `n`, and the `n.optimize` keywords it would pass.
-    `frozen` maps a link held at a size to that size, which its connection schedule is read against.
     Each transform's restore goes on `undo`: the modelling assumptions register their VOLL and DSR slacks in the
     open project's transient rows, and only their restore clears them."""
     from services import fuel_curve
@@ -631,11 +681,12 @@ def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
     # assumptions, so its undo runs after theirs); never committed. One full-horizon LP: strategy "full".
     undo.append(connection.apply_commercial_for_solve(
         n, getattr(cfg, "commercial", None), solve_strategy="full",
-        multi_period=bool(getattr(cfg, "multi_investment_periods", False))).undo)
-    undo.append(apply_energization(n, frozen))
+        multi_period=bool(getattr(cfg, "multi_investment_periods", False)),
+        inflation=ss.rates_in_force(cfg).inflation).undo)
+    undo.append(apply_energization(n))
     undo.append(ss._apply_modelling_assumptions(n, cfg, lambda _msg: None)[0])
     if getattr(cfg, "transmission_losses", False):
-        kw["transmission_losses"] = ss._compute_loss_atol(n)
+        kw["transmission_losses"] = True
     return kw
 
 
@@ -643,15 +694,21 @@ def _nominal(frame, attr, name) -> float:
     return float(frame.at[name, f"{attr}_opt" if bool(frame.at[name, f"{attr}_extendable"]) else attr])
 
 
-def _sum_var(m, var) -> float:
-    return float(m.variables[var].solution.sum()) if var in m.variables else 0.0
+def _smoothed(n, var) -> float:
+    """What the smoothing batteries hold back together, in the period with the least (E6-25)."""
+    return least_smoothing(n, _slices(n, var))
+
+
+def _slices(n, var) -> dict:
+    """Each smoothing battery's own slice."""
+    m = n.model
+    return m.variables[var].solution.to_series().to_dict() if var in m.variables else {}
 
 
 def _sizes(n, link: str) -> dict:
-    m = n.model
     pq = solution(n)
     sizes = {link: _nominal(n.links, "p_nom", link), "q_ss": pq["q_ss"], "q_dyn": pq["q_dyn"],
-             "p_sm": _sum_var(m, "EnvelopeFloor-p_smooth"), "e_sm": _sum_var(m, "EnvelopeFloor-e_smooth")}
+             "p_sm": _smoothed(n, "EnvelopeFloor-p_smooth"), "e_sm": _smoothed(n, "EnvelopeFloor-e_smooth")}
     for s in n.stores.index:
         sizes[f"store:{s}"] = _nominal(n.stores, "e_nom", s)
         ch = n.stores.at[s, "charger"] if "charger" in n.stores.columns else None
@@ -716,15 +773,15 @@ def _mip_note(n, cfg, *, time_limit: bool) -> str | None:
     return None
 
 
-def _classify_mip(n, cfg, condition: str, info: dict) -> tuple[str, str]:
+def _classify_mip(n, cfg, condition: str, info: dict, status: str = "ok") -> tuple[str, str]:
     """`(status, condition)` of a binary-UC solve PyPSA returned "ok" (GK A U5). A MIP stopped by its time limit
-    passes only on an incumbent (a finite objective), as "optimal" with the stop in `info["mip"]`; with none it
+    passes only on an incumbent ("ok" with a finite objective, `stopped_solves`), as "optimal" with the stop in `info["mip"]`; with none it
     is a failed round. A gap that binds is named in `info["mip"]` too. Other solves pass through."""
     if info.get("uc") != UC_BINARY:
         return "ok", condition
     if condition == "time_limit":
         limit = float(getattr(cfg, "mip_time_limit_s", 0) or 0)
-        if not math.isfinite(float(n.objective)):
+        if status != "ok" or not math.isfinite(float(n.objective)):
             return "warning", f"no feasible solution before the {limit:g} s MIP time limit"
         info["mip"] = _mip_note(n, cfg, time_limit=True)
         return "ok", "optimal"
@@ -775,34 +832,39 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     mx = _envelope_max(inp.envelope)
     lp = {k: v for k, v in cuts.items() if k in sc.CUT_COLUMNS}
     sc.tag_cuts(n, inp.link, lp, swing_mw=float(mx["swing_mw"]) + float(mx["oscillation_amplitude_mw"]),
-                tan_phi_swing=_tan_phi(inp), xr=inp.xr)
+                tan_phi_swing=_tan_phi(inp), xr=inp.xr,
+                swing_by_period={period: need["swing_mw"] for period, need in _phase_needs(n, inp).items()})
     if inp.link in frozen:
         _freeze(n, inp.link, frozen[inp.link])
-    cfg = _config_with_floors(config, cuts)
+    cfg = _config_with_floors(config, cuts, _phase_needs(n, inp))
     watcher = _AbortWatcher(stop_event, threading.get_ident())
     watcher.start()
     own = undo is None
     undo = [] if own else undo
     vintages = dict(_frozen_vintage_store())
+    from services.solver.objective import _rescale_results_for_objective
+
     try:
         watcher.arm()
-        # The sizes the solve is held to, which a connection schedule is read against.
-        held = dict(frozen)
-        if bool(n.links.at[inp.link, "p_nom_extendable"]) and math.isfinite(_set_size(n, inp.link)):
-            held.setdefault(inp.link, _set_size(n, inp.link))
-        kw = _prepare(n, cfg, undo, held)
+        kw = _prepare(n, cfg, undo)
         with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                       relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
-            status, condition = n.optimize(solver_name=solver_name, **kw, **uc_kw)
-        watcher.disarm()
-        # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does: every
-        # round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).
-        from services.solver.objective import _rescale_results_for_objective
+            def solve():
+                ensure_link_port_frames(n)
+                got = n.optimize(solver_name=solver_name, **kw, **uc_kw)
+                # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does:
+                # every round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).
+                _rescale_results_for_objective(n)
+                return got
 
-        _rescale_results_for_objective(n)
-        if status != "ok":
+            undo.append(built_rings.give(n, built_rings.held_sizes(n)))
+            status, condition = built_rings.size(
+                n, n.snapshots, solve, lambda text: logger.info("sizing loop: %s", text),
+                rounding=built_rings.rounding(n, cfg, solver_options or {}))
+        watcher.disarm()
+        if status != "ok" and not (condition == "time_limit" and info["uc"] == UC_BINARY):
             return {"status": status, "condition": condition, "info": info}
-        status, condition = _classify_mip(n, cfg, condition, info)
+        status, condition = _classify_mip(n, cfg, condition, info, status)
         if status != "ok":
             return {"status": status, "condition": condition, "info": info, "kind": KIND_MIP_NO_INCUMBENT}
         if info["uc"] != UC_NONE:
@@ -863,7 +925,8 @@ def _check(name, ok, *, lever="cut", cut=None, value=None, limit=None, note="", 
 
 def _bus1_load(n, link, col) -> pd.Series:
     frame = n.get_switchable_as_dense("Load", col)
-    return frame[n.loads.index[n.loads["bus"] == n.links.at[link, "bus1"]]].sum(axis=1)
+    on = n.loads.loc[loads_in_service(n)]
+    return frame[on.index[on["bus"] == n.links.at[link, "bus1"]]].sum(axis=1)
 
 
 def _assumed(inp: SizingInputs) -> str:
@@ -910,19 +973,47 @@ def _gridspine():
     try:
         from gridspine.static import campus_reactive, flicker, island_sc_seq, strength
     except ImportError as exc:  # pragma: no cover - build-shape branch
-        raise SizingLoopRefusal(f"the sizing loop's forward checks need gridspine ({exc})") from exc
+        raise SizingLoopRefusal(f"the sizing loop's forward checks need the grid study engine ({exc})") from exc
     return campus_reactive, flicker, island_sc_seq, strength
 
 
-def _pq(n, inp, state, flow, s_n) -> tuple[dict, float]:
+def _link_periods(n, link: str) -> list:
+    """The investment periods the grid Link stands in ([None] on flat snapshots): the grid checks judge each on its
+    own hours, with what stands then. Every period when the Link stands in none."""
+    periods = periods_of(n.snapshots)
+    return [p for p in periods if stands(n, "Link", link, p)] or periods
+
+
+def _worst(rows: list[dict], key) -> tuple[dict, dict]:
+    """The row that decides, and the `periods` a check over several of them shows."""
+    shown = {} if len(rows) == 1 else {
+        "periods": [{k: r[k] for k in ("period", "ok", "value", "limit")} for r in rows]}
+    return max(rows, key=key), shown
+
+
+def _pq(n, inp, state, flow, s_n) -> tuple[dict, dict]:
+    """The reactive need at the connection against the converters' and the STATCOM's Mvar, in every period; the
+    period with the largest shortfall decides. Also the dynamic Mvar left free in each period."""
+    rows = [_pq_in(n, inp, flow, s_n, p) for p in _link_periods(n, inp.link)]
+    r, shown = _worst(rows, lambda r: (r["short"], r["limit"] - r["value"]))
+    # An existing transformer's own rating sets its losses; a sized one's are those of its library size.
+    note = _assumed(inp).strip() if state["frozen"].get(inp.link) is None and _built_rating(n, inp) is not None else ""
+    cut = {} if r["ok"] else {"pq_margin_mvar": state["cuts"].get("pq_margin_mvar", 0.0) + r["short"]}
+    return _check("pq", r["ok"], cut=cut, value=r["value"], limit=r["limit"], note=note, **shown), {
+        r["period"]: r["q_dyn_free"] for r in rows}
+
+
+def _pq_in(n, inp, flow, s_n, period) -> dict:
     cr = _gridspine()[0]
     pcs_s_mva, statcom_split = cr.pcs_s_mva, cr.statcom_split
     t = n.links.loc[inp.link]
-    q_load = _bus1_load(n, inp.link, "q_set").reindex(flow.index).to_numpy()
+    flow = flow.iloc[hours_in(flow.index, period)]
+    q_load, loads, _ = load_reactive.behind(n, inp.link)
+    q_load = (q_load + load_reactive.links_drew(n, inp.link, loads)).reindex(flow.index).to_numpy()   # as the pq row
     p = flow.to_numpy()
     q_need = float((q_load + float(t["pq_x_pu"]) * (p / float(t["pq_pf"])) ** 2 / s_n
                     - math.tan(math.acos(float(t["pq_pf_req"]))) * p).max())   # signed, as AS-05's pq row
-    pq = solution(n)
+    pq = standing(n, period)
     q_pcs = 0.0
     for s, s_x in pq["s_x"].items():
         p_mw = _nominal(n.links, "p_nom", n.stores.at[s, "charger"])
@@ -931,29 +1022,38 @@ def _pq(n, inp, state, flow, s_n) -> tuple[dict, float]:
     steady_need = max(0.0, q_need - q_pcs)
     _, q_dyn_free = statcom_split(statcom, steady_need)
     short = steady_need - statcom
-    # An existing transformer's own rating sets its losses; a sized one's are those of its library size.
-    note = _assumed(inp).strip() if state["frozen"].get(inp.link) is None and _built_rating(n, inp) is not None else ""
-    if short > 1e-3:
-        margin = state["cuts"].get("pq_margin_mvar", 0.0) + short
-        return _check("pq", False, cut={"pq_margin_mvar": margin}, value=q_pcs + statcom, limit=q_need,
-                      note=note), q_dyn_free
-    return _check("pq", True, value=q_pcs + statcom, limit=q_need, note=note), q_dyn_free
+    return {"period": period, "ok": not short > 1e-3, "value": q_pcs + statcom, "limit": q_need, "short": short,
+            "q_dyn_free": q_dyn_free}
 
 
 def _escr(n, inp, sizes) -> dict:
+    """The effective short-circuit ratio with the grid-forming converters that stand, in every period with a load;
+    the lowest decides."""
     gfm = sc._gfm_stores(n)
-    gfm_mva = sum(sizes.get(f"charger:{s}", 0.0) + sizes.get(f"s_x:{s}", 0.0) for s in gfm)
-    p_n = inp.p_n_mw if inp.p_n_mw is not None else float(_bus1_load(n, inp.link, "p_set").max())
-    if not p_n > 0:
+    load = _bus1_load(n, inp.link, "p_set")
+    strength = _gridspine()[3]
+    rows = []
+    for period in _link_periods(n, inp.link):
+        p_n = inp.p_n_mw if inp.p_n_mw is not None else float(load.iloc[hours_in(load.index, period)].max())
+        if not p_n > 0:
+            continue
+        here = [s for s in gfm if store_stands(n, s, period)]
+        gfm_mva = sum(sizes.get(f"charger:{s}", 0.0) + sizes.get(f"s_x:{s}", 0.0) for s in here)
+        escr = strength.escr(inp.sk_mva + inp.gfm_credit * gfm_mva, 0.0, p_n)   # no shunt Mvar here
+        rows.append({"period": period, "ok": escr >= inp.escr_min - 1e-9, "value": escr, "limit": inp.escr_min,
+                     "p_n": p_n, "gfm": here})
+    if not rows:
         raise SizingLoopRefusal(f"P_n must be > 0 for the ESCR check, got {p_n}")
-    escr = _gridspine()[3].escr(inp.sk_mva + inp.gfm_credit * gfm_mva, 0.0, p_n)   # no shunt Mvar here
-    if escr >= inp.escr_min - 1e-9:
-        return _check("escr", True, value=escr, limit=inp.escr_min)
-    if not gfm:
-        return _check("escr", False, lever="none", value=escr, limit=inp.escr_min,
-                      note="no grid-forming store is offered; the grid alone sets the ESCR")
-    return _check("escr", False, cut={"gfm_mva_min": sc.gfm_mva_min(inp.escr_min, p_n, inp.sk_mva, inp.gfm_credit)},
-                  value=escr, limit=inp.escr_min)
+    r, shown = _worst(rows, lambda r: -r["value"])
+    if r["ok"]:
+        return _check("escr", True, value=r["value"], limit=inp.escr_min, **shown)
+    if not r["gfm"]:        # no purchase can cure it: none is offered, or none stands in the period that fails
+        when = f" in {r['period']}" if gfm else ""
+        return _check("escr", False, lever="none", value=r["value"], limit=inp.escr_min,
+                      note=f"no grid-forming store is offered{when}; the grid alone sets the ESCR", **shown)
+    return _check("escr", False,
+                  cut={"gfm_mva_min": sc.gfm_mva_min(inp.escr_min, r["p_n"], inp.sk_mva, inp.gfm_credit)},
+                  value=r["value"], limit=inp.escr_min, **shown)
 
 
 def _smoothing_floors(inp) -> tuple[dict, dict]:
@@ -962,41 +1062,159 @@ def _smoothing_floors(inp) -> tuple[dict, dict]:
     return closed, floors_with_smoothing(closed, inp.simulated_floors)
 
 
+def _no_smoothing_battery(n) -> str:
+    """Why no battery counts as smoothing: the marked ones out of service, else the load-side ones in service that are
+    not marked (never guessed)."""
+    from services.solver import bess_roles
+
+    off = [f"“{b}”" for b in marked_out_of_service(n)]
+    if off:
+        return (f"The smoothing battery {off[0]} is out of service. Put it back in service." if len(off) == 1
+                else f"The smoothing batteries {', '.join(off)} are out of service. Put them back in service.")
+    unmarked = [f"“{u}”" for u in n.storage_units.index[n.components["StorageUnit"].get_active_assets()]
+                if bess_roles.role_of(n.storage_units, u) == "load_side"]
+    beside = "" if not unmarked else (f" {unmarked[0]} is on the load side but not marked." if len(unmarked) == 1
+                                      else f" {', '.join(unmarked)} are on the load side but not marked.")
+    return (f"No battery is marked as a smoothing battery.{beside} The app has no setting for this mark yet; the data "
+            "centre templates come with a marked battery.")
+
+
+def _apart(a: float, b: float) -> tuple[str, str]:
+    """Two different figures, with as many digits as it takes to tell them apart."""
+    for digits in range(4, 12):
+        if f"{a:.{digits}g}" != f"{b:.{digits}g}":
+            break
+    return f"{a:.{digits}g}", f"{b:.{digits}g}"
+
+
+def _none_in_service(n) -> str | None:
+    """Which periods have no smoothing battery although another one has, and what helps; None where all have one."""
+    bare = periods_without_smoothing(n) if has_smoothing_battery(n) else []
+    if not bare:
+        return None
+    return (f"No smoothing battery is in service in {', '.join(map(str, bare))}. "
+            + f"{BUILD_ONE_EARLIER.format(period=bare[0])} {swing_note(n)}".rstrip())
+
+
+def _out_of_reach(n, need_mw: float, need_mwh: float = 0.0, needs: dict | None = None) -> str | None:
+    """Why no size of the marked smoothing batteries meets the need, or None: a cut for it would only leave the
+    next round without a plan (E6-18). ``needs`` (`_phase_needs`): what single periods need instead."""
+    if not has_smoothing_battery(n):
+        return _no_smoothing_battery(n)
+    if max(need_mw, need_mwh) > 1e-6 and (none := _none_in_service(n)):
+        return none
+    short = []
+    for k, (need, key, unit) in enumerate(((need_mw, "power_floor_mw", "MW"), (need_mwh, "energy_floor_mwh", "MWh"))):
+        each = {period: ((needs or {}).get(period, {}).get(key, need), reach[k])
+                for period, reach in smoothing_reaches(n).items()}
+        period = max(each, key=lambda p: each[p][0] - each[p][1])
+        asked, have = each[period]
+        if asked > have * (1 + 1e-9) + 1e-6:
+            asked, most = _apart(asked, have)
+            when = f" in {period}" if len(set(each.values())) > 1 else ""
+            short.append(f"{asked} {unit} is needed, but the smoothing batteries reach {most} {unit} at most{when}.")
+    return " ".join([*short, "Raise their largest size, or lower the load swing.", swing_note(n)]).strip() if short else None
+
+
 def _smoothing(n, inp, sizes) -> dict:
     closed, floors = _smoothing_floors(inp)
     p_floor, e_floor = floors["power_floor_mw"], floors["energy_floor_mwh"]
     # DC07-FLOORS-1: the floor is the larger of the two, and both are shown. Without a run nothing is added.
     shown = {} if inp.simulated_floors is None else {
         "floors": {"closed_form": {k: closed[k] for k in floors}, "simulated": dict(inp.simulated_floors)}}
-    ok = sizes["p_sm"] >= p_floor - 1e-6 and sizes["e_sm"] >= e_floor - 1e-6
+    needs = _phase_needs(n, inp)
+    if not needs:
+        value, limit, note = sizes["p_sm"], p_floor, ""
+        ok = sizes["p_sm"] >= p_floor - 1e-6 and sizes["e_sm"] >= e_floor - 1e-6
+    else:
+        mw = smoothing_held(n, _slices(n, "EnvelopeFloor-p_smooth"))
+        mwh = smoothing_held(n, _slices(n, "EnvelopeFloor-e_smooth"))
+        needs = {period: needs[period] for period in mw}           # those in which the load swings
+        ok = all(mw[p] >= need["power_floor_mw"] - 1e-6 and mwh[p] >= need["energy_floor_mwh"] - 1e-6
+                 for p, need in needs.items())
+        worst = max(needs, key=lambda p: needs[p]["power_floor_mw"] - mw[p])
+        value, limit, note = mw[worst], needs[worst]["power_floor_mw"], _needs_note(needs, inp)
+        # the largest phase may run in none of these periods: ask for what they need, no more (GK A2)
+        p_floor, e_floor = _largest(needs, "power_floor_mw"), _largest(needs, "energy_floor_mwh")
     if ok:
-        return _check("smoothing", True, value=sizes["p_sm"], limit=p_floor, **shown)
-    if not _flagged(n.stores, "smoothing_tier"):
-        return _check("smoothing", False, lever="none", value=sizes["p_sm"], limit=p_floor,
-                      note="no store is flagged smoothing_tier", **shown)
-    return _check("smoothing", False, cut={"p_floor_mw": p_floor, "e_floor_mwh": e_floor}, value=sizes["p_sm"],
-                  limit=p_floor, **shown)
+        return _check("smoothing", True, value=value, limit=limit, note=note, **shown)
+    why = _out_of_reach(n, p_floor, e_floor, needs)
+    if why is not None:
+        return _check("smoothing", False, lever="none", value=value, limit=limit,
+                      note=" ".join(filter(None, (why, note))), **shown)
+    return _check("smoothing", False, cut={"p_floor_mw": p_floor, "e_floor_mwh": e_floor}, value=value, limit=limit,
+                  note=note, **shown)
+
+
+def _listed(periods: list) -> str:
+    return ", ".join(map(str, periods[:5])) + (f" and {len(periods) - 5} more" if len(periods) > 5 else "")
+
+
+def _needs_note(needs: dict, inp) -> str:
+    said = [f"{need['power_floor_mw']:.4g} MW in {period}" for period, need in needs.items()]
+    more = f" and {len(said) - 5} more" if len(said) > 5 else ""
+    counts = [str(period) for period, need in needs.items() if need["simulated"]]
+    note = f"Each period needs the smoothing power of its own load phases: {', '.join(said[:5])}{more}."
+    if inp.simulated_floors is None or len(counts) == len(needs):
+        return note
+    return f"{note} The simulated requirement is for the largest phase, " + (
+        f"so it counts only in {_listed(counts)}. The other periods use the calculated one." if counts else
+        "which runs in no period of the plan, so every period uses the calculated one.")
+
+
+def _pst_pairs(n, inp, sizes, q_dyn_free: dict) -> list[tuple]:
+    """``(period, smoothing MW, free dynamic Mvar, dynamic Mvar, load swing MW)`` of each period with a flicker limit, as
+    the row pairs them: what one period lacks is never added to what another lacks."""
+    mx, needs = _envelope_max(inp.envelope), _phase_needs(n, inp)
+    swing = float(mx["swing_mw"]) + float(mx["oscillation_amplitude_mw"])
+    periods = sc.pst_periods(n, inp.link)
+    if len(periods) == 1 and len(periods_of(n.snapshots)) == 1:
+        return [(None, sizes["p_sm"], q_dyn_free[periods[0]], sizes["q_dyn"], swing)]
+    held = smoothing_held(n, _slices(n, "EnvelopeFloor-p_smooth"))
+    return [(p, held.get(p, 0.0), q_dyn_free.get(p, 0.0), standing(n, p)["q_dyn"], needs.get(p, {}).get("swing_mw", swing))
+            for p in periods]
 
 
 def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
     _, fl, sc_seq, _ = _gridspine()
     c_factor = sc_seq.c_factor
     mx = _envelope_max(inp.envelope)
-    swing = float(mx["swing_mw"]) + float(mx["oscillation_amplitude_mw"])
     tan_phi = _tan_phi(inp)
     r = fl.changes_per_min(60.0 / float(mx["oscillation_period_s"]))
     sk_min = inp.sk_mva / c_factor(None, "max")
-    step = sc.pst_step_mva(swing, sizes["p_sm"], q_dyn_free, tan_phi, inp.xr)
+    # the period with the largest step decides
+    pairs = _pst_pairs(n, inp, sizes, q_dyn_free)
+    step, _, p_sm, q_dyn, swing = max(((sc.pst_step_mva(mw, p_sm, free, tan_phi, inp.xr), -i, p_sm, q_dyn, mw)
+                                       for i, (_, p_sm, free, q_dyn, mw) in enumerate(pairs)), key=lambda x: x[:2])
     d_pct = step / sk_min * 100.0
     pst = fl.pst(d_pct, r)
     if pst <= inp.pst_limit * (1 + 1e-6):
         return _check("pst", True, value=pst, limit=inp.pst_limit, note=xr_note(inp))
     rhs0 = sc.pst_rhs_mva(inp.pst_limit, r, inp.sk_mva)
     d_lim_pct = rhs0 / sk_min * 100.0
-    step_lp = sc.pst_step_mva(swing, sizes["p_sm"], sizes["q_dyn"], tan_phi, inp.xr)
+    # The least step any plan can reach: every marked battery at its largest size, and dynamic reactive power, which
+    # the plan may buy without limit, for the whole reactive swing. Above the limit no cut can help (E6-18). The row
+    # holds Q_res >= 0, so a STATCOM swinging against the active power is not counted; the note says so.
+    reaches = {p: mw for p, (mw, _) in smoothing_reaches(n).items()} if has_smoothing_battery(n) else {}
+    lowest = min(reaches.values(), default=0.0)
+    left_over = {p: (sc.pst_step_mva(mw, reaches.get(p, lowest), math.inf, tan_phi, inp.xr), mw, reaches.get(p, lowest))
+                 for p, _, _, _, mw in pairs}
+    where = max(left_over, key=lambda p: left_over[p][0])
+    least, most, reach = left_over[where]
+    if least > rhs0 * (1 + 1e-6):
+        left, allowed = _apart(least, rhs0)
+        when = f" in {where}" if len(set(left_over.values())) > 1 else ""
+        batteries = _none_in_service(n) or (
+            f"The smoothing batteries reach {reach:.4g} MW at most{when}. Raise their largest size, lower the load "
+            "swing, or plan a stronger grid connection." if has_smoothing_battery(n) else _no_smoothing_battery(n))
+        return _check("pst", False, lever="none", value=pst, limit=inp.pst_limit,
+                      note=f"The load's swing of {most:.4g} MW leaves a step of at least {left} MVA, and the limit "
+                           f"allows {allowed} MVA. {batteries} Not counted: reactive power that swings against the "
+                           "load and cancels the voltage step.")
+    step_lp = sc.pst_step_mva(swing, p_sm, q_dyn, tan_phi, inp.xr)      # as that period's row reads it
     rhs = sc.tightened_pst_rhs(state["cuts"].get("pst_rhs_mva", rhs0), step_lp_mva=step_lp, d_pct=d_pct,
                                d_lim_pct=d_lim_pct, sk_min_mva=sk_min)
-    return _check("pst", False, cut={"pst_rhs_mva": max(rhs, 0.0)}, value=pst, limit=inp.pst_limit,
+    return _check("pst", False, cut={"pst_rhs_mva": max(rhs, least)}, value=pst, limit=inp.pst_limit,
                   note=xr_note(inp))
 
 
@@ -1030,8 +1248,18 @@ def _torsional(n, inp, sizes) -> dict | None:
     if t.get("state") != "current":
         return _check("torsional", True, skipped=True, verdict="not_evaluated",
                       note=f"not evaluated: {t.get('reason') or 'no current smoothing run'}")
+    # the run is that of the largest load phase, so it judges only the periods in which this phase runs
+    needs = _phase_needs(n, inp)
+    power = smoothing_held(n, _slices(n, "EnvelopeFloor-p_smooth")) if needs else {}
+    judged_in = [p for p in power if needs[p]["simulated"]]
+    others = [p for p in power if not needs[p]["simulated"]]
     rows = t["rows"]
     by = {s: [r for r in rows if r["state"] == s] for s in ("emt", "fail", "pass_shaped", "not_evaluated")}
+    if needs and not judged_in:
+        near = f". {EMT_STUDY}: " + ", ".join(_band_name(r) for r in by["emt"]) if by["emt"] else ""
+        return _check("torsional", True, skipped=True, verdict="not_evaluated", bands=rows,
+                      note="not evaluated: the smoothing simulation is for the largest load phase, which runs in no "
+                           f"period of the plan{near}")
     shown = {"bands": rows}
     if by["emt"]:
         return _check("torsional", False, lever="none", verdict=EMT_STUDY, **shown,
@@ -1044,20 +1272,27 @@ def _torsional(n, inp, sizes) -> dict | None:
     assumed = f"assumed {', '.join(names)}" if names else ""
     shaped = by["pass_shaped"]
     need = float(t["power_floor_mw"]) if shaped else 0.0
-    if shaped and sizes["p_sm"] < need - 1e-6:
-        if not _flagged(n.stores, "smoothing_tier"):
-            return _check("torsional", False, lever="none", verdict="fail", value=sizes["p_sm"], limit=need,
-                          note="no store is flagged smoothing_tier", **shown)
+    needs = {p: {"power_floor_mw": need if row["simulated"] else 0.0} for p, row in needs.items()}
+    held = min(power[p] for p in judged_in) if judged_in else sizes["p_sm"]
+    if shaped and held < need - 1e-6:
+        why = _out_of_reach(n, need, needs=needs)
+        if why is not None:
+            return _check("torsional", False, lever="none", verdict="fail", value=held, limit=need, note=why,
+                          **shown)
         source = (f"{TORSIONAL_SOURCE}, band(s) " + ", ".join(_band_name(r) for r in shaped)
                   + (f"; {assumed}" if assumed else ""))
-        return _check("torsional", False, cut={"p_floor_mw": need}, value=sizes["p_sm"], limit=need,
+        return _check("torsional", False, cut={"p_floor_mw": need}, value=held, limit=need,
                       verdict="fail", source=source, **shown)
     if by["not_evaluated"]:
         return _check("torsional", True, skipped=True, verdict="not_evaluated", **shown,
                       note="not evaluated: " + "; ".join(f"{_band_name(r)}: {r['reason']}"
                                                          for r in by["not_evaluated"]))
-    return _check("torsional", True, value=sizes["p_sm"], limit=need, **shown,
-                  verdict=f"pass ({assumed})" if assumed else "pass")
+    verdict = f"pass ({assumed})" if assumed else "pass"
+    if others:
+        return _check("torsional", True, skipped=True, value=held, limit=need, **shown, verdict="not_evaluated",
+                      note=f"{verdict} in {_listed(judged_in)}; not evaluated in {_listed(others)}: the smoothing "
+                           "simulation is for the largest load phase, which does not run then")
+    return _check("torsional", True, value=held, limit=need, **shown, verdict=verdict)
 
 
 def forward_checks(result: dict, state: dict, inp: SizingInputs) -> list[dict]:
@@ -1120,6 +1355,7 @@ def _bess_check(n, inp, state, sizes) -> dict | None:
 # ── the loop ────────────────────────────────────────────────────────────────
 
 
+@one_run()
 def run_sizing(network, config, inp: SizingInputs, *, max_rounds: int = sl.MAX_ROUNDS,
                freeze_after: int = sl.FREEZE_AFTER, stop_event=None, on_iteration=None, solver_name: str = "highs",
                solver_options: dict | None = None, solve=None, storage_dir=None, initial_cuts=None) -> dict:
@@ -1185,6 +1421,8 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
     if built is not None:
         out["fixed_transformer_mva"] = built
     out["notes"] = _size_notes(base, inp, out["final"] or {})   # facts, not warnings: the table shows them apart
+    if off := loads_off(base):
+        out["notes"].append(f"{(note := loads_off_note(off))[0].upper()}{note[1:]}.")
     lines = basis_lines(config, base)
     linked = [r["info"] for r in out["rounds"] if r.get("info", {}).get("time_base") == "monthly_linked"]
     if inp.reduce and linked:
@@ -1193,6 +1431,9 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
                           if r.get("basis") == "rounds"):
         lines.append("tsam not available: inner rounds solve the full year" if not _tsam_available()
                      else "the year reduction fell back to the full year for some inner rounds")
+    _, loads, unread = load_reactive.behind(base, inp.link)
+    if said := load_reactive.sizing_note(base, inp.link, loads, unread):
+        lines.append(said)
     _label_uc(out, inp, config)
     lines.extend(out.pop("uc_lines"))
     out["basis_note"] = _join_basis([BASIS_NOTE, *lines])

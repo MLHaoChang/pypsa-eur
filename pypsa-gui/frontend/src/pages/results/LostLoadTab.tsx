@@ -8,6 +8,7 @@ import {
 import { displayedResultsApi } from '../../api/displayedResults'
 import { networkApi } from '../../api/network'
 import { type AdequacyReportPayload } from './adequacy'
+import { SETTINGS_NOT_KEPT_TEXT, useSettingsNotKept } from '../../hooks/useSettingsNotKept'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import {
@@ -20,7 +21,7 @@ import { resolveRange, useResultsFilter } from './filterContext'
 import { useResultsWindow } from '../../hooks/useResultsWindow'
 import { useFilterableTable, TableSearchBox, SortHeader } from './useFilterableTable'
 import { NOT_RECORDED_KPI, NotRecordedDash, NotRecordedNote } from './NotRecorded'
-import { signFirstEuro } from '../../utils/format'
+import { signFirstEuro, fmtPrice } from '../../utils/format'
 
 // ── Lost-load result tab ────────────────────────────────────────────────────
 // Unserved demand via the LP's VOLL slack generators. The backend already
@@ -86,6 +87,7 @@ export default function LostLoadTab() {
     enabled: winValid,
   })
   const lostLoad = displayed?.data.lost_load ?? null
+  const settingsNotKept = useSettingsNotKept()
   const rawAdequacy = displayed?.data.adequacy as { configured?: boolean } | null | undefined
   const adequacy = rawAdequacy?.configured === false ? null : rawAdequacy
   const adequacyUnreadable = displayed?.binding.adequacy_state === 'unreadable'
@@ -209,7 +211,9 @@ export default function LostLoadTab() {
           {ADEQUACY_CROSSLINK}
         </p>
         <div className="text-[12px] text-muted space-y-2" data-testid="lostload-empty-copy">
-          {notRecorded ? (
+          {lostLoad == null && settingsNotKept ? (
+            <div data-testid="lostload-settings-not-kept"><ResultState state="unavailable" reason={SETTINGS_NOT_KEPT_TEXT} /></div>
+          ) : notRecorded ? (
             <p data-testid="lostload-not-recorded">Lost load not recorded by this solve</p>
           ) : targeted ? (
             <p>
@@ -225,7 +229,7 @@ export default function LostLoadTab() {
               {lostLoad?.voll_eur_per_mwh != null ? (
                 <>
                   No load was shed in this solve: with a VOLL of{' '}
-                  {Math.round(lostLoad.voll_eur_per_mwh).toLocaleString('en-US')} €/MWh the plan
+                  {fmtPrice(lostLoad.voll_eur_per_mwh, 0)} the plan
                   served all demand, so there is no lost-load breakdown to chart.
                 </>
               ) : (
@@ -279,7 +283,7 @@ export default function LostLoadTab() {
              hint="Σ slack-generator dispatch × weights across every carrier" />
         <Kpi label="Lost-load cost"
              {...(totals.cost != null ? { value: fmtCurrency(totals.cost) } : NOT_RECORDED_KPI)}
-             hint={totals.voll != null ? `MWh × VOLL (${totals.voll.toFixed(0)} €/MWh)` : 'MWh × VOLL (VOLL not recorded)'} />
+             hint={totals.voll != null ? `MWh × VOLL (${fmtPrice(totals.voll, 0)})` : 'MWh × VOLL (VOLL not recorded)'} />
         <Kpi label="VOLL price"
              {...(totals.voll != null ? { value: `${totals.voll.toFixed(0)} €/MWh` } : NOT_RECORDED_KPI)}
              hint="The Value-Of-Lost-Load price the LP paid for unserved demand" />

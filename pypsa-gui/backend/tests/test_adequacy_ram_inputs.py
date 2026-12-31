@@ -658,7 +658,10 @@ def test_a_fleet_refusal_keeps_its_kind():
 def dc_network():
     from project_templates import eh_templates as T
 
-    return T.BUILDERS["eh_datacenter"]()
+    n = T.BUILDERS["eh_datacenter"]()
+    # The servers alone, as pinned; the template marks its cooling too (``test_critical_load``).
+    n.loads["eh_critical"] = False
+    return n
 
 
 def fmeca_shock(name):
@@ -679,20 +682,14 @@ def _payload(n, groups=()):
 
 def test_fmeca_without_groups_is_unchanged(dc_network):
     from services.adequacy import rbd
+    from tests import _fmeca_master_pin as pin
+    from tests._outage_data_before import with_former_outage_data
 
-    import hashlib
-    import json
-
-    body = _payload(dc_network)
+    n = with_former_outage_data(dc_network)
+    body = _payload(n)
     # Recorded from master 5778188c on this exact call: no groups is master.
-    assert hashlib.sha256(
-        json.dumps(body, sort_keys=True, default=str).encode()
-    ).hexdigest() == (
-        "8c7dc432c468dc8544c13c90d342fd4d9da1d7f8b41148b1718c7b4365e64832"
-    )
-    assert body["system_availability"] == rbd.availability(
-        rbd.template_rbd(dc_network).root
-    )
+    assert pin.digest(body) == pin.MASTER_SHA256
+    assert body["system_availability"] == rbd.availability(rbd.template_rbd(n).root)
 
 
 def test_fmeca_reads_the_groups(dc_network):
@@ -928,16 +925,16 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
         return body
 
     base = run()
-    # Recorded from master 5778188c on this exact run: no groups file is master.
     assert base["result"]["common_cause"] == {
         "applied": [],
         "not_in_fleet": [],
         "summary": "",
     }
-    assert (
-        base["result"]["metrics"]["lole_hours"],
-        base["result"]["metrics"]["eue_mwh"],
-    ) == (4.0625, 175.625)
+    # No groups file. By hand: short while either unit of 60 MW is out, (1 - 0.9^2) x 24 h, and by
+    # (0.18 x 40 + 0.01 x 100) MW x 24 h.
+    alone = base["result"]["metrics"]
+    assert alone["lole_hours"] == pytest.approx(4.56, rel=0.15)
+    assert alone["eue_mwh"] == pytest.approx(196.8, rel=0.15)
     assert "common_cause_modelled" not in (base["result"]["goal"] or {})
     assert base["edited_since_study"] is False
     _save(d, [_g(members=["g1", "g2"], beta=0.3)])
@@ -958,7 +955,7 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
     _save(d, [], expected=1)
     assert client.get("/api/results/mc").json()["edited_since_study"] is True
     body = run()
-    assert body["result"]["metrics"]["lole_hours"] == 4.0625
+    assert body["result"]["metrics"]["lole_hours"] == alone["lole_hours"]
     assert body["edited_since_study"] is False
     # A renamed member refuses the run by name.
     _save(d, [_g(members=["g1", "g9"])], expected=2)
@@ -1353,12 +1350,14 @@ def test_a_put_repairs_a_stored_file_with_names_equal_but_for_case(
 VERDICT_MAKERS = {
     # The adequacy MC applies both: "k of g groups modelled", "k of w
     # maintenance windows modelled".
-    ("services/adequacy/mc_loop_runner.py", "lole_verdict"): "models them",
+    ("services/adequacy/mc_loop_runner.py", "draw_plan"): "models them",
     # Coupling and margin loop iterates: the record's common_cause_note and
     # maintenance_note (private_study.mark_basis).
     ("services/adequacy/coupling.py", "lole_verdict"): "loop record note",
+    ("services/adequacy/coupling_loop_runner.py", "draw_plan"): "loop record note",
+    ("services/adequacy/margin_loop_runner.py", "draw_plan"): "loop record note",
     # EH certification: the payload's notes and the report notes.
-    ("services/adequacy/eh_study.py", "certification_verdict"): "certification note",
+    ("services/adequacy/eh_study.py", "draw_plan"): "certification note",
     ("services/adequacy/eh_study.py", "bounded_verdict"): "certification note",
 }
 

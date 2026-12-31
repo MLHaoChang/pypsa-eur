@@ -1,0 +1,54 @@
+{
+ "version": 1,
+ "kind": "settings_edit",
+ "tool": "update_solver_config",
+ "rows": [
+  {
+   "component_class": "Settings",
+   "name": "Solver settings",
+   "field": "design_goal.share_delivered/product/Hydrogen/any.limit",
+   "label": "Integrated design goal · Hydrogen delivered · at least",
+   "old": 0.99,
+   "new": 0.995,
+   "unit": "% of the contract",
+   "role": "typed",
+   "display": {
+    "old": 99.0,
+    "new": 99.5,
+    "unit": "% of the contract"
+   }
+  },
+  {
+   "component_class": "Settings",
+   "name": "Solver settings",
+   "field": "design_goal.lole/all_load//any.confirmed",
+   "label": "Integrated design goal · Expected shortfall · confirmed",
+   "old": null,
+   "new": "yes",
+   "unit": "",
+   "role": "typed"
+  },
+  {
+   "component_class": "Settings",
+   "name": "Solver settings",
+   "field": "design_goal.share_delivered/product/Hydrogen/any.make_up_days",
+   "label": "Integrated design goal · Hydrogen delivered · made up within",
+   "old": null,
+   "new": 14.0,
+   "unit": "days",
+   "role": "typed"
+  },
+  {
+   "component_class": "Settings",
+   "name": "Solver settings",
+   "field": "design_goal.share_delivered/product/Hydrogen/any.source",
+   "label": "Integrated design goal · Hydrogen delivered · source",
+   "old": null,
+   "new": "from the library: a contract",
+   "unit": "",
+   "role": "typed"
+  }
+ ],
+ "says": "Solver settings design_goal.share_delivered/product/Hydrogen/any.limit 99 → 99.5 % of the contract; Solver settings design_goal.lole/all_load//any.confirmed not set → yes; Solver settings design_goal.share_delivered/product/Hydrogen/any.make_up_days not set → 14 days; Solver settings design_goal.share_delivered/product/Hydrogen/any.source not set → from the library: a contract",
+ "complete": true
+}

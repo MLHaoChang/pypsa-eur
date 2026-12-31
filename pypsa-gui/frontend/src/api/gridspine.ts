@@ -82,6 +82,11 @@ export interface StageStatus {
   selected_hours: number[]
   converged_hours: number[]
   bundles: Record<string, string>
+  // What the run's dispatch leaves out of, or changes from, its source, one
+  // sentence each. Absent on a status written before the field.
+  source_notes?: string[]
+  // What could not be checked about that dispatch; each starts "Not checked: ".
+  source_unchecked?: string[]
   // `elapsed_s`: seconds since the running stage began, on the running stage
   // only, and only when the run recorded its start (pio/08).
   stages: Record<StageName, { state: StageState; done: number; total: number; elapsed_s?: number }>
@@ -182,6 +187,8 @@ export interface CapacityRow {
    *  the figure is then the worsening tolerance, not room on the network. */
   binding_preexisting: boolean
   method: 'ac' | 'dc'
+  /** What the row could not judge; with `binding_kind` `not_judged` it is why there is no figure. */
+  not_evaluated?: string | null
 }
 export interface CapacityTable { rows: CapacityRow[]; hours: number[]; buses: string[] }
 
@@ -199,7 +206,8 @@ export type ConnectionCheck =
   | 'connection' | 'energisation' | 'load_trip' | 'facility_trip'
   | 'q_lead' | 'q_lag' | 'scr_onsite' | 'scr_load' | 'q_ibr'
 /** One check of one assessment at one hour. `status` is pass/fail against the
- *  grid-code limit, or `reported` for a figure the code does not gate (SCR).
+ *  grid-code limit, `not_judged` when an outage has no load flow solution before
+ *  the site connects, or `reported` for a figure the code does not gate (SCR).
  *  `clause` names the rule applied; `source` is `code` for a number the
  *  regulation states and `assumed` for an engineering choice. */
 export interface ConnectionRow {
@@ -212,7 +220,7 @@ export interface ConnectionRow {
   onsite_converter: boolean
   profile: string
   check: ConnectionCheck
-  status: 'pass' | 'fail' | 'reported'
+  status: 'pass' | 'fail' | 'not_judged' | 'reported'
   value: number | null
   unit: string | null
   limit: number | null

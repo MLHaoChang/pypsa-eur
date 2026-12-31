@@ -1146,13 +1146,20 @@ def test_a_marked_profile_serves_the_role_and_survives_other_saves(appdata):
     assert llm_config.resolve_role("memory_analyzer").id == "anthropic-opus"
 
 
-def test_deleting_the_marked_profile_drops_the_role(appdata):
+def test_deleting_the_marked_profile_leaves_none_for_the_role(appdata):
     from services import llm_config
     llm_config.save_profiles([_local_profile()], "anthropic-sonnet")
     llm_config.set_role("memory_analyzer", "local")
     llm_config.save_profiles([], "anthropic-sonnet")
-    assert llm_config.load_roles() == {}
-    assert llm_config.resolve_role("memory_analyzer").id == "anthropic-sonnet"
+    # Nothing but a choice ends it: not another save, nor a model of the same name.
+    for save in (lambda: None, lambda: llm_config.set_active("anthropic-opus"),
+                 lambda: llm_config.save_profiles([_local_profile()], "anthropic-opus")):
+        save()
+        assert llm_config.load_roles() == {"memory_analyzer": llm_config.NONE_CHOSEN}
+        with pytest.raises(llm_config.ProfileNotConfiguredError):
+            llm_config.resolve_role("memory_analyzer")
+    llm_config.set_role("memory_analyzer", None)  # the active model, chosen
+    assert llm_config.resolve_role("memory_analyzer").id == "anthropic-opus"
 
 
 def test_unknown_roles_and_profiles_are_refused(appdata):
@@ -1164,14 +1171,15 @@ def test_unknown_roles_and_profiles_are_refused(appdata):
     assert not llm_config.profiles_path().exists()
 
 
-def test_a_hand_edited_role_naming_nothing_falls_back(appdata):
+def test_a_hand_edited_role_naming_nothing_asks_no_model(appdata):
     from services import llm_config
     llm_config.profiles_path().write_text(json.dumps({
         "version": 1, "active_profile_id": "anthropic-opus", "profiles": [],
         "roles": {"memory_analyzer": "gone", "other": "anthropic-sonnet"},
     }), encoding="utf-8")
     assert llm_config.load_roles() == {"memory_analyzer": "gone"}
-    assert llm_config.resolve_role("memory_analyzer").id == "anthropic-opus"
+    with pytest.raises(llm_config.ProfileNotConfiguredError):
+        llm_config.resolve_role("memory_analyzer")
 
 
 def test_a_role_on_a_kept_unloadable_entry_survives_other_saves(appdata):

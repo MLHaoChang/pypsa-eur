@@ -145,19 +145,35 @@ export const studyBasisApi = {
 // the harness workflow `dc-study-chain` shares (`STAGE_LABELS`).
 
 export type StageStatus =
-  'not_run' | 'running' | 'done' | 'out_of_date' | 'failed' | 'skipped' | 'unreadable'
+  'not_run' | 'running' | 'done' | 'out_of_date' | 'failed' | 'skipped' | 'unreadable' | 'not_applicable'
+
+export type StageRun = 'optimisation' | 'reliability_study' | 'load_profile'
+
+export interface StageVerdict { state: 'reached' | 'missed' | 'not_decided', line: string, note?: string }
 
 export interface StageRow {
   stage: string
   label: string
   status: StageStatus
-  /** What moved since the record: `ledger:<key>`, `basis:<id>`, `network`, `upstream:<stage>:<status|changed>`. */
+  /** What moved since the record: `ledger:<key>`, `ledger_new:<the row's name>`, `basis:<id>`, `network`, `upstream:<stage>:<status|changed>`, `all_periods`, `connection_schedule`, `branch_limits`, `sizes`, `study_settings:<which>`, `study_rules`, `load_run`, `load_run_gone`. */
   stale_because: string[]
   problem: string | null
   /** A running or failed attempt; `reason` says why a run failed. */
   attempt?: { status: string, reason: string | null, at?: string | null } | null
   /** The stage's stored record; `ran_at` is when it ran. */
-  record?: { ran_at?: string | null } | null
+  record?: { ran_at?: string | null, verdict?: StageVerdict | null } | null
+  /** A done stage's answer on its goal: stored with the reliability study, worked out on this read for the load. */
+  verdict?: StageVerdict | null
+  /** What a done stage does and does not say, where its name leaves that open; or what is still missing after its study ran. */
+  covers?: string | null
+  /** `where`: whether the app tracks the stage on this project ("here"), `by`: what marks it; `line`: what more there is to say about it, `lines` the same with only that mode's place. */
+  marking?: { where: string, by?: string[], line: string | null, lines?: { guided: string, expert: string } } | null
+  /** The state to read in place of the status, where the status alone would mislead. */
+  state?: string | null
+  /** The user's own runs that bring an open stage forward, in order, and the sentence that asks for them on an out-of-date one. */
+  next_run?: { runs: StageRun[], text: string | null } | null
+  /** Set on a stage that is not known to apply to the site: it does not, the app can't tell, or it can't check now. */
+  applies?: 'absent' | 'undecided' | 'unread'
 }
 
 export interface StudyChainStages { started: boolean, readable: boolean, stages: StageRow[] }
@@ -242,9 +258,9 @@ export const powerQualityKey = (project: string | null) => nk(project, 'study-ch
 /** The assumptions summary's key: a recorded check's gaps join it (46c). */
 export const studyAssumptionsKey = (project: string | null) => nk(project, 'study-chain', 'assumptions')
 
-/** The refusals the card shows in place (no toast): not a data centre, not open. Any other failure keeps
- *  the app's error toast (review-ux al). */
-export const PQ_QUIET_KINDS: ReadonlySet<string> = new Set(['pq_not_dc', 'project_not_open'])
+/** The refusals the card shows in place (no toast): not a data centre, not known, not open. Any other failure keeps
+ *  the app's error toast (review-ux al). `network_busy` is tried again, then said in the card (`BusyRead`). */
+export const PQ_QUIET_KINDS: ReadonlySet<string> = new Set(['pq_not_dc', 'pq_dc_not_known', 'project_not_open', 'network_busy'])
 
 export const powerQualityApi = {
   get: (project: string) =>

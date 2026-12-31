@@ -31,6 +31,7 @@ import uuid
 from collections.abc import Callable
 
 from services.atomic_io import atomic_write_text
+from services.request_text import invalid_text_message, sendable
 
 log = logging.getLogger(__name__)
 
@@ -88,8 +89,8 @@ def read_sites(project_dir: pathlib.Path) -> dict:
         # A directory named sites.json, an I/O error: unusable, not denied.
         return empty_document()
     try:
-        data = json.loads(raw)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+        data = sendable(json.loads(raw))
+    except (ValueError, RecursionError):
         return empty_document()
     return data if isinstance(data, dict) and isinstance(data.get("sites"), list) else empty_document()
 
@@ -164,6 +165,8 @@ def validate_sites(doc: object) -> None:
     """
     if not isinstance(doc, dict):
         raise SitesInvalid("document must be an object")
+    if refusal := invalid_text_message(doc):
+        raise SitesInvalid(refusal)
     if doc.get("version") != SCHEMA_VERSION:
         raise SitesInvalid(f"version must be {SCHEMA_VERSION}")
     sites = doc.get("sites")

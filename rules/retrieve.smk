@@ -1497,25 +1497,25 @@ if (LAU_REGIONS_DATASET := dataset_version("lau_regions"))["source"] in [
         script:
             scripts("retrieve_seawater_temperature.py")
 
+    HERA_TEST_CUTOUT_DATASET = dataset_version("hera_test_cutout")
+
     rule retrieve_hera_data_test_cutout:
         input:
-            hera_data_url=storage(
-                f"https://zenodo.org/records/15828866/files/hera_be_2013-03-01_to_2013-03-08.zip"
-            ),
+            zip=storage(HERA_TEST_CUTOUT_DATASET["url"]),
         output:
-            river_discharge=f"data/hera_be_2013-03-01_to_2013-03-08/river_discharge_be_2013-03-01_to_2013-03-08.nc",
-            ambient_temperature=f"data/hera_be_2013-03-01_to_2013-03-08/ambient_temp_be_2013-03-01_to_2013-03-08.nc",
+            river_discharge=f"{HERA_TEST_CUTOUT_DATASET['folder']}/hera_be_2013-03-01_to_2013-03-08/river_discharge_be_2013-03-01_to_2013-03-08.nc",
+            ambient_temperature=f"{HERA_TEST_CUTOUT_DATASET['folder']}/hera_be_2013-03-01_to_2013-03-08/ambient_temp_be_2013-03-01_to_2013-03-08.nc",
         log:
             "logs/retrieve_hera_data_test_cutout.log",
         retries: 2
         resources:
             mem_mb=10000,
         params:
-            folder="data",
+            folder=HERA_TEST_CUTOUT_DATASET["folder"],
         message:
             "Retrieving HERA test cutout data"
         run:
-            unpack_archive(input[0], params.folder)
+            unpack_archive(input["zip"], params.folder)
 
     rule retrieve_hera_data:
         input:

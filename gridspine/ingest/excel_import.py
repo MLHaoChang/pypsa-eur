@@ -388,10 +388,7 @@ class _Reader:
         rows = self.s.rows[sheet]
         width = max((len(r) for r in rows), default=0)
         allowed = set(
-            defaults.index[
-                defaults["static"]
-                & defaults["status"].astype(str).str.startswith("Input")
-            ]
+            defaults.index[defaults["static"] & L.is_input(defaults["status"])]
         )
         allowed |= self.custom.get(cls, set())
         out: list[tuple[int, str, str, float]] = []
@@ -591,6 +588,7 @@ class _Reader:
         solver: dict[str, Any] = {}
         period_header = None
         seen: set[str] = set()
+        unread: set[str] = set()
         for r, row in enumerate(rows, start=1):
             key = self.s.cell(sheet, r, 4)
             if key in settings:
@@ -608,7 +606,7 @@ class _Reader:
                         solver[key] = []
                     continue
                 try:
-                    if key == "discount_rate":
+                    if key in ("discount_rate", "inflation_rate"):
                         if (self.s.cell(sheet, r, 3) or "") != unit:
                             raise _Bad(f"the unit must be “{unit}”")
                         exact = self.exact_value((sheet, "", key, ""), v, scale)
@@ -617,6 +615,13 @@ class _Reader:
                             if exact is not None
                             else _convert(v, float, scale=scale)
                         )
+                    elif key == "annuity_rate_basis":
+                        basis = str(v).strip().lower()
+                        if basis not in L.RATE_BASES:
+                            raise L.ImportFormatError(
+                                f"{shown}: “{str(v)[:20]}” is not one of {', '.join(L.RATE_BASES)}."
+                            )
+                        solver[key] = basis
                     elif key == "multi_investment_periods":
                         solver[key] = _convert(v, bool, scale=1.0)
                     elif key == "investment_periods":
@@ -635,6 +640,7 @@ class _Reader:
                     elif key == "f_hz_assumed":
                         solver[key] = _convert(v, bool, scale=1.0)
                 except _Bad as exc:
+                    unread.add(key)
                     self.unmapped(shown, str(exc))
             elif [self.s.cell(sheet, r, j) for j in (1, 2, 3)] == [
                 k for k, _, _ in L.PERIOD_COLUMNS
@@ -661,6 +667,18 @@ class _Reader:
                         f"{sheet} row {r}", f"investment period weighting: {exc}"
                     )
             self._periods = periods
+        if "inflation_rate" not in solver:
+            self.report.warnings.append(
+                "The workbook's inflation rate could not be read; 0 % is assumed."
+                if "inflation_rate" in unread
+                else "The workbook states no inflation rate; 0 % is assumed."
+            )
+        elif solver["inflation_rate"] and "annuity_rate_basis" not in solver:
+            solver["annuity_rate_basis"] = "real"
+            self.report.warnings.append(
+                "The workbook states an inflation rate but not which rate annualises "
+                "investments; the real rate is used."
+            )
         return solver
 
     def time_series(self, kind: str) -> None:
@@ -1051,7 +1069,7 @@ def unescape_formula(value: Any) -> Any:
 def _static_inputs(n: pypsa.Network, cls: str, custom: Mapping[str, set]) -> set[str]:
     """The columns a file may set on `cls` (E1): its static input attributes and the caller's allow-list."""
     d = n.components[L.LIST_NAME[cls]].defaults
-    inputs = d.index[d["static"] & d["status"].astype(str).str.startswith("Input")]
+    inputs = d.index[d["static"] & L.is_input(d["status"])]
     return set(inputs) | set(custom.get(cls, ()))
 
 

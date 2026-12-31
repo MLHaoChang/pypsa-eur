@@ -79,6 +79,7 @@ META_FIXED_FEE = "ic_connection_fixed_fee"
 # a fee-less agreement without a re-solve is drift).
 META_AGREEMENT = "ic_connection"
 from services.commercial.hashing import HASH_VERSION as _HASH_VERSION  # noqa: E402
+from services.period_utils import assumed_life, in_service  # noqa: E402
 FEE_SPEC_ATTR = "_ic_fee_spec"          # transient: set by apply, read by the LP wrapper
 FEE_BUILT_ATTR = "_ic_fee_built"        # transient: set by the LP wrapper, read by commit
 # Set by `adequacy.sweep.freeze_capacities`: the solve is OPERATIONAL (the design
@@ -135,14 +136,14 @@ def nyears_by_period(n) -> dict:
 
 
 def active_periods(n, link: str) -> list:
-    """Periods in which `link` exists (build_year ≤ p < build_year + lifetime)."""
+    """Periods in which `link` is in service (`period_utils.in_service`)."""
     if not isinstance(n.snapshots, pd.MultiIndex):
         return [None]
-    by = float(n.links.at[link, "build_year"]) if "build_year" in n.links.columns else 0.0
-    life = float(n.links.at[link, "lifetime"]) if "lifetime" in n.links.columns else np.inf
-    if not np.isfinite(life) or life <= 0:
-        life = np.inf
-    return [p for p in n.investment_periods if by <= float(p) < by + life]
+    row = n.links.loc[[link]]
+    if "build_year" not in row.columns:
+        return list(n.investment_periods)
+    first = min(n.investment_periods)
+    return [p for p in n.investment_periods if bool(in_service(row, p, first, assumed_life(n)).iloc[0])]
 
 
 # ── mutation helpers (each registers its undo) ─────────────────────────────
@@ -479,7 +480,7 @@ def agreement_hash(agreement, version: int | None = None) -> str | None:
 
 def apply_commercial_for_solve(n, commercial: dict | None, *, log=None,
                                solve_strategy: str = "full",
-                               multi_period: bool = False) -> Applied:
+                               multi_period: bool = False, inflation: float = 0.0) -> Applied:
     """Everything the commercial layer does to the network for ONE solve: PoC
     energy prices (WP1.3), then the connection agreement (WP1.4). Undo reverses
     both; commit (after a successful solve) persists the price frame and fee.
@@ -487,7 +488,7 @@ def apply_commercial_for_solve(n, commercial: dict | None, *, log=None,
     from services.commercial.lp_bindings import materialise_poc_prices
 
     prices = materialise_poc_prices(n, commercial, log=log, solve_strategy=solve_strategy,
-                                    multi_period=multi_period)
+                                    multi_period=multi_period, inflation=inflation)
     try:
         conn = apply_for_config(n, commercial, solve_strategy=solve_strategy,
                                 multi_period=multi_period)
@@ -556,10 +557,9 @@ def capacity_fee_coefficient(n, link: str, fee_eur_per_mw_year: float) -> tuple[
 
 def _site_load(n, solver_cfg=None) -> np.ndarray:
     """Total load per snapshot (MW) as the LP solves it: static p_set,
-    overridden by any profile, with the profiles scaled by the config's
-    ``load_scalers`` (``demand.lp_demand_frame``, the LP's own rule; a static
-    p_set is never scaled, by the LP or here). ``solver_cfg`` None: the raw
-    profiles."""
+    overridden by any profile, both scaled by the config's ``load_scalers``
+    (``demand.lp_demand_frame``, the LP's own rule). ``solver_cfg`` None: the
+    raw loads."""
     from services.adequacy.demand import lp_demand_frame
 
     total = np.zeros(len(n.snapshots))

@@ -848,9 +848,9 @@ def test_stub_says_what_connected_means_only_when_the_contract_has_it(monkeypatc
     compile(text, "run_schedule.py", "exec")
 
 
-def test_lv_pcc_takes_c_min_095_on_sk_max_rows(tmp_path):
-    # GC-14 F2: a 0.4 kV PCC, Sk 20 / 10 MVA. Sk-max rows: c 0.95, |Z| = 0.95 * 0.16 / 20 =
-    # 0.0076 ohm; Sk-min rows: c 1.1, |Z| = 1.1 * 0.16 / 10 = 0.0176 ohm.
+def test_lv_pcc_takes_c_min_090_on_sk_max_rows(tmp_path):
+    # GC-14 F2: a 0.4 kV PCC, Sk 20 / 10 MVA. Sk-max rows: c 0.90, |Z| = 0.90 * 0.16 / 20 =
+    # 0.0072 ohm; Sk-min rows: c 1.1, |Z| = 1.1 * 0.16 / 10 = 0.0176 ohm.
     s = spec(sk_max_mva=20.0, sk_min_mva=10.0)
     c = s["campus"]
     c["pcc"]["vn_kv"] = 0.4
@@ -859,10 +859,10 @@ def test_lv_pcc_takes_c_min_095_on_sk_max_rows(tmp_path):
         tr["vn_hv_kv"], tr["vn_lv_kv"] = t(0.42, "datasheet"), t(0.4, "datasheet")
     rows_ = by_label(pack(tmp_path, s))
     want = {
-        "max": (0.95, 0.0076),
+        "max": (0.90, 0.0072),
         "min": (1.1, 0.0176),
-        "skmax_xrmin": (0.95, 0.0076),
-        "skmax_xrmax": (0.95, 0.0076),
+        "skmax_xrmin": (0.90, 0.0072),
+        "skmax_xrmax": (0.90, 0.0072),
         "skmin_xrmin": (1.1, 0.0176),
         "skmin_xrmax": (1.1, 0.0176),
     }

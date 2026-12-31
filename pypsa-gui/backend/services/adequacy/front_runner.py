@@ -20,6 +20,7 @@ from pydantic import BaseModel as _BaseModel
 from pydantic import ConfigDict, StrictInt
 
 from models.schemas import Finite as _Finite
+from services.adequacy import study_rules
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -115,8 +116,15 @@ def study_basis_changed(project_dir, basis) -> bool | None:
     """``sidecars_changed`` on ``study_basis``: False for a project with no
     directory; None when there is no basis, the files cannot be read, or the
     campus frequency was or is unreadable."""
+    moved = study_basis_moved(project_dir, basis)
+    return None if moved is None else bool(moved)
+
+
+def study_basis_moved(project_dir, basis) -> list[str] | None:
+    """The files of ``study_basis`` that differ from ``basis``; None as
+    ``study_basis_changed``."""
     if basis is None or not project_dir:
-        return None if project_dir else False
+        return None if project_dir else []
     try:
         now = study_basis(project_dir)
     except OSError:
@@ -126,7 +134,7 @@ def study_basis_changed(project_dir, basis) -> bool | None:
         or STUDY_BASIS_UNREADABLE in now.values()
     ):
         return None
-    return now != basis
+    return sorted(k for k in now.keys() | basis.keys() if now.get(k) != basis.get(k))
 
 
 class FrontRequest(_BaseModel):
@@ -215,6 +223,7 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
         # The edit counter when the study STARTED; `edited_since` and the
         # apply compare against it.
         "network_revision": None,
+        **study_rules.mark(),
         "thread": None,
         "stop_event": stop_event,
     }
@@ -296,6 +305,7 @@ def _apply_rows(
 
     from services import dirty_state
     from services.adequacy.sweep import _CAPACITY_ATTRS
+    from services.study_state import out_of_date_note
 
     if not record:
         raise HTTPException(404, "no front study has been run in this session")
@@ -303,7 +313,9 @@ def _apply_rows(
         raise HTTPException(409, f"the front study is {record.get('status')}")
     if front_edited_since(record) is not False:
         raise HTTPException(
-            409, "the network has changed since the front study started; rerun it"
+            409,
+            out_of_date_note(record)
+            or "the network has changed since the front study started; rerun it",
         )
     current = dirty_state.revision()
     if expected_revision != current:

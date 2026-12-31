@@ -18,7 +18,8 @@ describe('activityWords', () => {
     expect(activityModeWord('odd_mode')).toBe('Odd mode')
   })
   it('names the source outcome only when it adds to the plain status', () => {
-    expect(nativeOutcomeWord('met', 'completed')).toBe('Target met')
+    // A `met` loop may still be undecided (missing failure data), which the list is not told.
+    expect(nativeOutcomeWord('met', 'completed')).toBe('The loop found a plan')
     expect(nativeOutcomeWord('revoked', 'unavailable')).toBe('Withdrawn')
     expect(nativeOutcomeWord('completed', 'completed')).toBeNull()
     expect(nativeOutcomeWord('failed', 'failed')).toBeNull()

@@ -54,12 +54,15 @@ from dataclasses import asdict, dataclass, replace
 
 from services.adequacy.metrics import HOURS_PER_YEAR
 from services.adequacy.rbd import (
+    MW_TOL,
     Component,
     KofN,
     Parallel,
     RBDModel,
     Series,
     _rates,
+    availability,
+    capacity_mw,
     components,
     validate,
 )
@@ -70,7 +73,9 @@ class BopDefault:
     """One library row. ``failure_rate_per_year`` is λ (per year, see Units) and
     ``mttr_hours`` the mean time to repair or restore; ``rate_source`` and
     ``repair_source`` cite each one's public class value or say it is
-    engineering judgement; ``provenance`` is the assumptions ledger's."""
+    engineering judgement; ``provenance`` is the assumptions ledger's.
+    ``replace_hours`` is the time to swap in a spare held on site, with its
+    own ``replace_source``; None when the row has none."""
 
     label: str
     failure_rate_per_year: float
@@ -78,6 +83,8 @@ class BopDefault:
     rate_source: str
     repair_source: str
     provenance: str = "assumed"
+    replace_hours: float | None = None
+    replace_source: str = ""
 
     @property
     def source(self) -> str:
@@ -85,6 +92,10 @@ class BopDefault:
 
 
 _JUDGEMENT = "assumed, engineering judgement (no public survey value)"
+
+# The document that was read (OUTAGE-DATA-1): the surveys it quotes, and IEEE
+# Std 493, were not opened. https://pure.tue.nl/ws/files/4315803/9312415.pdf
+_BOLLEN = "as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993)"
 
 # Generic public class values only (SAGC-1, GC-TEXT-1): no vendor, client or
 # project figures. Each is a screening default; override with site data.
@@ -95,7 +106,34 @@ BOP_LIBRARY: dict[str, BopDefault] = {
         336.0,
         "IEEE Std 493 (Gold Book) liquid-filled power transformer class, "
         "1979 survey (≈ 0.0041–0.0062 /yr; the upper value)",
-        "assumed 336 h (two weeks): no on-site spare transformer",
+        "assumed 336 h (two weeks), no source: no on-site spare transformer",
+    ),
+    "power_transformer_above_10mva": BopDefault(
+        "Power transformer above 10 MVA",
+        1.0 / 65.0,
+        1178.5,
+        "1979 IEEE survey, transformers above 10 MVA, one failure in 65 years "
+        f"(range 35 to 400), {_BOLLEN}, Table 3, p. 7",
+        "1979 IEEE survey, 1178.5 h to repair, an estimate for work around "
+        f"the clock, no spare on site, {_BOLLEN}, Table 3, p. 7",
+        replace_hours=192.0,
+        replace_source="1979 IEEE survey, 192 h to replace with a spare, an "
+        f"estimate for work around the clock, {_BOLLEN}, Table 3, p. 7",
+    ),
+    "mv_cable_per_km": BopDefault(
+        "MV cable, buried, per km",
+        1.0 / 49.4,
+        95.5,
+        f"IEEE Gold Book 1991, one failure in 49.4 years per km, {_BOLLEN}, "
+        "Table 42, p. 94",
+        f"IEEE Gold Book 1991, 95.5 h per failure, {_BOLLEN}, Table 42, p. 94",
+    ),
+    "mv_cable_termination": BopDefault(
+        "MV cable termination (in duct or conduit below ground)",
+        1.0 / 3300.0,
+        25.0,
+        f"1972 IEEE survey, one failure in 3300 years, {_BOLLEN}, Table 46, p. 99",
+        f"1972 IEEE survey, 25 h per failure, {_BOLLEN}, Table 46, p. 99",
     ),
     "mv_switchgear": BopDefault(
         "MV switchgear (metal-clad drawout breaker)",
@@ -198,6 +236,33 @@ def unavailability(failure_rate_per_year: float, mttr_hours: float) -> float:
     return x / (HOURS_PER_YEAR + x)
 
 
+def series_rate_and_repair(parts: list[tuple[float, float]]) -> tuple[float, float]:
+    """``(λ, r)`` of parts in series, any one of which takes the whole down:
+    λ = Σλ_i and r = Σ(λ_i r_i) / Σλ_i (Billinton & Allan, ch. 8), from each
+    part's (failures per year, hours to repair)."""
+    for lam, r in parts:
+        unavailability(lam, r)  # validates both
+    total = sum(float(lam) for lam, _r in parts)
+    if not total > 0.0:
+        raise ValueError("parts in series need at least one failure rate above 0")
+    return total, sum(float(lam) * float(r) for lam, r in parts) / total
+
+
+def cable_feeder(length_km: float) -> tuple[float, float]:
+    """``(λ, r)`` of a buried MV cable of ``length_km`` and its two
+    terminations, from the library. Its breakers are not counted."""
+    km = float(length_km)
+    if not (math.isfinite(km) and km > 0.0):
+        raise ValueError(f"cable length must be finite and > 0 km, got {km}")
+    cable, end = _row("mv_cable_per_km"), _row("mv_cable_termination")
+    return series_rate_and_repair(
+        [
+            (km * cable.failure_rate_per_year, cable.mttr_hours),
+            (2.0 * end.failure_rate_per_year, end.mttr_hours),
+        ]
+    )
+
+
 def failure_rate_per_year(c: Component) -> float:
     """λ per 8760 h year of a component, ``8760·q / ((1 − q)·MTTR)``, read
     back exactly as the MC's chain reads it (``rbd._rates``, MTTR floored at
@@ -212,14 +277,23 @@ def bop_component(
     failure_rate_per_year: float | None = None,
     mttr_hours: float | None = None,
     capacity_mw: float = 0.0,
+    spare_on_site: bool = False,
 ) -> Component:
     """A library row as a component. An override replaces that value only,
-    and its source then says "user override"."""
+    and its source then says "user override". With ``spare_on_site`` the unit
+    is replaced, not repaired: the row's ``replace_hours``, refused when the
+    row has none."""
     row = _row(kind)
     lam, lam_src = row.failure_rate_per_year, row.rate_source
     r, r_src = row.mttr_hours, row.repair_source
     if failure_rate_per_year is not None:
         lam, lam_src = failure_rate_per_year, "user override"
+    if spare_on_site:
+        if mttr_hours is not None:
+            raise ValueError(f"{kind}: give a repair time or a spare, not both")
+        if row.replace_hours is None:
+            raise ValueError(f"{kind} has no replacement time in the library")
+        r, r_src = row.replace_hours, row.replace_source
     if mttr_hours is not None:
         r, r_src = mttr_hours, "user override"
     q = unavailability(lam, r)  # validates both
@@ -313,16 +387,56 @@ def fuel_kind(carrier) -> str | None:
     return None
 
 
-def fuel_pool(fuel, units: list, demand_mw: float, name: str) -> Series:
-    """Units sharing one fuel path, in series with it. The pool is up when
-    its up units reach ``min(demand, pool MW)`` and then counts at that
-    capacity: never optimistic (a pool partly up beside a partial other
-    supply is not credited; GK C3), exact when the other supply carries the
-    demand alone or not at all. Exact shared-fuel conditioning is issue 55."""
-    mw = sum(float(u.capacity_mw) for u in units)
-    need = min(float(demand_mw), mw)
+#: Of more other supplies than this the first are combined; fewer combinations only
+#: leave a stricter figure.
+MAX_BESIDE = 8
+
+
+#: Said on the diagram where one fixed level for the pool can miss a way of getting by.
+SHARES_THE_LOAD = (
+    "they share the load with another supply, so the hours down can be too high"
+)
+
+
+def _beside_need(fuel, units: list, demand_mw: float, name: str, beside: list) -> float:
+    """What the pool counts at beside the other supplies: the demand (or all of its MW),
+    or what some of the supplies together leave over, whichever keeps the supply up
+    longest. Never optimistic: the pool is up only when its up units reach the figure,
+    and it counts at no more."""
+    most = min(demand_mw, sum(float(u.capacity_mw) for u in units))
+    sums = {0.0}
+    for b in beside[:MAX_BESIDE]:
+        sums |= {round(s + float(capacity_mw(b)), 9) for s in sums}
+    left = {demand_mw - s for s in sums if MW_TOL < demand_mw - s < most}
+
+    def up(need: float) -> float:
+        pool = _pool(fuel, units, need, name)
+        return availability(
+            KofN("Supply", (*beside, pool), threshold_mw=float(demand_mw))
+        )
+
+    return max(sorted({most, *left}, reverse=True), key=up)
+
+
+def _pool(fuel, units: list, need: float, name: str) -> Series:
     pool = KofN(f"Units on {name}", tuple(units), threshold_mw=need, capacity_mw=need)
     return Series(f"{name} and its units", (fuel, pool), capacity_mw=need)
+
+
+def fuel_pool(
+    fuel, units: list, demand_mw: float, name: str, beside: list = ()
+) -> Series:
+    """Units sharing one fuel path, in series with it. The pool is up when its up units
+    reach one level, and then counts at that level. ``beside``: the other supplies; the
+    level is then the one of ``_beside_need``, else ``min(demand, pool MW)``. Never
+    optimistic (GK C3), and exact when the other supply carries the demand alone or not
+    at all. With one fixed level a site that is up through its units alone in some
+    states, and through the grid and a few units in others, is credited with only one of
+    the two; exact shared-fuel conditioning is issue 55."""
+    need = min(float(demand_mw), sum(float(u.capacity_mw) for u in units))
+    if beside:
+        need = _beside_need(fuel, units, float(demand_mw), name, list(beside))
+    return _pool(fuel, units, need, name)
 
 
 def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
@@ -357,6 +471,7 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
     kept: list = []
     pools: dict[str, list] = {}
     fuel_notes: list[dict] = []
+    sharing: list[dict] = []
     mixed: list = []
     zones: list[Component] = []
     gsu_added = False
@@ -427,14 +542,18 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
             "Fuel paths in series",
             tuple(bop_component(k, f"{_row(k).label} ({src})") for k in kinds),
         )
-        kept.append(fuel_pool(fuels, units, demand, " + ".join(labels)))
+        kept.append(fuel_pool(fuels, units, demand, " + ".join(labels), kept))
+        if any(MW_TOL < capacity_mw(b) < demand - MW_TOL for b in kept[:-1]):
+            sharing.append({"name": kept[-1].name, "reason": SHARES_THE_LOAD})
         pools = {k: [] for k in kinds}
     else:
         for kind, units in pools.items():
             label = _row(kind).label
-            kept.append(
-                fuel_pool(bop_component(kind, f"{label} ({src})"), units, demand, label)
-            )
+            fuel = bop_component(kind, f"{label} ({src})")
+            pool = fuel_pool(fuel, units, demand, label, kept)
+            if any(MW_TOL < capacity_mw(b) < demand - MW_TOL for b in kept):
+                sharing.append({"name": pool.name, "reason": SHARES_THE_LOAD})
+            kept.append(pool)
 
     new_supply = replace(supply, children=tuple(kept))
     zones += components(feeders)
@@ -472,9 +591,12 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
         # Units credited without (or across) a single fuel path, each with
         # its reason; the System row's note names them.
         "fuel_notes": fuel_notes,
+        # Pools whose one fixed level can miss a way of getting by.
+        "pools_sharing_the_load": sharing,
         "cooling": f"{COOLING_UNITS_NEEDED} of {COOLING_UNITS}",
         "controllers": CONTROLLERS,
-        "fuel_pool_rule": "pool up when its units reach the source demand "
+        "fuel_pool_rule": "pool up when its units reach the source demand, or what "
+        "the other supplies leave over, whichever keeps the supply up longer "
         "(never optimistic; conservative when the other supply is partial)",
     }
     return RBDModel(root=root, not_credited=model.not_credited, assumptions=assumptions)

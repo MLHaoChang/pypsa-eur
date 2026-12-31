@@ -22,7 +22,7 @@ import { networkApi } from '../../api/network'
 import { CHART_TICK, carrierColour, seriesDash, useChartFrame, useChartNoteSlot, useChartSource } from '../../components/charts/chartTheme'
 import { REPORT_CHART_LIMIT_TEXT, reportChartErrorMessage } from '../../api/reports'
 import { svgToPngBlob } from '../../utils/chartPng'
-import { csvExportMark, OUT_OF_DATE_EXPORT_LINE } from '../../store/resultsOutOfDate'
+import { outOfDateExportLine, outOfDateFileName } from '../../store/resultsOutOfDate'
 import {
   MAX_CELL_CHARS, addChart, findSnapshot, removeChart, sanitizeRows, useReportCharts,
 } from './reportCharts'
@@ -224,6 +224,11 @@ export function listPeriods(ts: TSPayload | null | undefined): Array<number | st
     : arr.map(String).sort()
 }
 
+/** A row without any value: the AC power flow found no solution there. Its sum is NaN (a gap), never 0. */
+export function isUnsolvedRow(row: ReadonlyArray<number | null>): boolean {
+  return row.length > 0 && row.every(v => v == null)
+}
+
 export function aggregateTS(
   ts: TSPayload | null | undefined,
   pickCols: Set<string>,
@@ -246,7 +251,7 @@ export function aggregateTS(
   const out: Array<{ snapshot: string; value: number }> = []
   for (let row = rFrom; row <= rTo; row++) {
     const r = ts.data[row]
-    let s = 0
+    let s = isUnsolvedRow(r) ? NaN : 0
     for (const i of idxs) {
       const v = r[i]
       if (typeof v === 'number' && Number.isFinite(v)) s += v
@@ -802,9 +807,10 @@ export function csvCell(v: unknown): string {
 export function downloadCSV(filename: string, header: string[], rows: unknown[][]): void {
   const lines = [header.map(csvCell).join(',')]
   // A stale run's figures never leave the app unmarked (provenance-graph 14, UX 42).
-  if (csvExportMark.outOfDate) {
-    lines.unshift(OUT_OF_DATE_EXPORT_LINE) // a comment line, left unquoted so readers skip it
-    filename = filename.replace(/(\.csv)?$/i, '_out_of_date$1')
+  const mark = outOfDateExportLine()
+  if (mark) {
+    lines.unshift(mark) // a comment line, left unquoted so readers skip it
+    filename = outOfDateFileName(filename)
   }
   for (const r of rows) lines.push(r.map(csvCell).join(','))
   // CRLF per RFC 4180 — Excel on Windows expects \r\n, and \n alone produces
@@ -839,7 +845,7 @@ export function downloadJSON(filename: string, data: unknown): void {
 // console warning if no svg is found (e.g. user clicked before the chart
 // mounted, or the container is an HTML heatmap).
 export interface SerializedSVG { source: string; width: number; height: number }
-export function serializeSVG(container: HTMLElement | null, background = '#ffffff', panels = false): SerializedSVG | null {
+export function serializeSVG(container: HTMLElement | null, background = '#ffffff', panels = false, mark = false): SerializedSVG | null {
   if (!container) return null
   if (panels) {
     const grid = serializePanels(container, background)
@@ -847,10 +853,36 @@ export function serializeSVG(container: HTMLElement | null, background = '#fffff
   }
   const svg = container.querySelector('svg')
   if (!svg) return null
-  return serializeOne(svg, background)
+  return serializeOne(svg, background, mark)
 }
 
-function serializeOne(svg: SVGSVGElement, background: string): SerializedSVG {
+/** Under a downloaded picture of a stale run's figures, the line its CSV starts with; the picture grows by it,
+ *  so the chart keeps its size. Nothing on a current one. */
+export function markOutOfDatePicture(clone: SVGSVGElement): void {
+  const line = outOfDateExportLine()
+  if (!line) return
+  const HEIGHT = 20
+  const w = Number(clone.getAttribute('width')) || 640
+  const h = Number(clone.getAttribute('height')) || 320
+  clone.setAttribute('width', String(w))
+  clone.setAttribute('height', String(h + HEIGHT))
+  const box = clone.getAttribute('viewBox')?.split(/[\s,]+/).map(Number)
+  const scale = box?.length === 4 && box[2] > 0 ? box[2] / w : 1
+  const [x0, y0, bw, bh] = box?.length === 4 ? box : [0, 0, w, h]
+  if (box) clone.setAttribute('viewBox', `${x0} ${y0} ${bw} ${bh + HEIGHT * scale}`)
+  const t = document.createElementNS('http://www.w3.org/2000/svg', 'text')
+  t.setAttribute('x', String(x0 + 6 * scale)); t.setAttribute('y', String(y0 + bh + 14 * scale))
+  t.setAttribute('font-size', String(11 * scale)); t.setAttribute('font-family', 'sans-serif')
+  t.setAttribute('fill', 'black'); t.setAttribute('data-out-of-date', 'true')
+  // A narrow chart squeezes the line rather than cutting it.
+  if (line.length * 5.5 * scale > bw) {
+    t.setAttribute('textLength', String(bw - 12 * scale)); t.setAttribute('lengthAdjust', 'spacingAndGlyphs')
+  }
+  t.textContent = line.replace(/^# /, '')
+  clone.appendChild(t)
+}
+
+function serializeOne(svg: SVGSVGElement, background: string, mark = false): SerializedSVG {
   const clone = svg.cloneNode(true) as SVGSVGElement
   // Recharts omits the namespace on the inner SVG when the parent <div> is
   // mounted — re-add so the file opens standalone in browsers / Illustrator.
@@ -874,6 +906,7 @@ function serializeOne(svg: SVGSVGElement, background: string): SerializedSVG {
     clone.insertBefore(bg, clone.firstChild)
   }
   resolveCssVars(clone)
+  if (mark) markOutOfDatePicture(clone)
   const serializer = new XMLSerializer()
   const source = '<?xml version="1.0" standalone="no"?>\r\n' + serializer.serializeToString(clone)
   const w = Number(clone.getAttribute('width')) || 0
@@ -922,8 +955,9 @@ function serializePanels(container: HTMLElement, background: string): Serialized
   return { source, width: W, height: H }
 }
 export function downloadSVG(container: HTMLElement | null, filename: string): boolean {
-  const out = serializeSVG(container)
+  const out = serializeSVG(container, undefined, false, true)
   if (!out) return false
+  if (outOfDateExportLine()) filename = outOfDateFileName(filename)
   const blob = new Blob([out.source], { type: 'image/svg+xml;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -1315,8 +1349,9 @@ export const legendName = (v: unknown): string =>
 // Chart standard: the legend sits top-left, with display names.
 export const CHART_LEGEND = {
   // paddingBottom leaves the axis-unit caption (yAxisLabel, drawn just above
-  // the plot) its own line under the legend instead of under the legend text.
-  wrapperStyle: { fontSize: 10.5, color: 'var(--color-legend)', paddingBottom: 14 } as CSSProperties,
+  // the plot) its own line under the legend: 14 px left it 2-3 px into the
+  // legend's last line.
+  wrapperStyle: { fontSize: 10.5, color: 'var(--color-legend)', paddingBottom: 20 } as CSSProperties,
   iconType: 'circle' as const,
   iconSize: 8,
   verticalAlign: 'top' as const,

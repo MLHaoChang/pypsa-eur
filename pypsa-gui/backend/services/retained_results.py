@@ -284,7 +284,8 @@ def run_binding(run_id: str) -> tuple[dict | None, dict]:
         recorded != workflow_tools.matching_input_fingerprint(PyPSAService.get_active_context(), recorded))
     if (record.get('status') == 'completed' and changed is False
             and latest and latest[0]['run_id'] == run_id
-            and getattr(n, 'meta', {}).get('assistant_solve_input_fingerprint') == recorded):
+            and getattr(n, 'meta', {}).get('assistant_solve_input_fingerprint') == recorded
+            and workflow_tools.solve_is_current(PyPSAService.get_active_context())):
         return (run_ref(run_id, record, current=True),
                 {'run_is_current': True, 'inputs_changed_since_run': False})
     return None, {'run_is_current': False, 'inputs_changed_since_run': changed}

@@ -17,6 +17,19 @@ export const COST_WORDS = {
   capital: 'Capital cost per year',
   newBuild: 'New-build capital cost',
 } as const
+/** The two lines beside the total (CO2-TOTAL-1): one inside it, one outside. */
+export const CO2_PRICE_COST = 'Cost of the CO₂ price'
+/** What the price pays for removed CO₂ (CO2-REMOVAL-1), inside the total and never netted with the cost.
+ *  The same words as the backend's component (`CO2_REMOVAL_COMPONENT`). */
+export const CO2_REMOVAL_CREDIT = 'CO₂ removal credit'
+/** The solve's own CO₂ price can't be read (`co2_cost` null): the total is without its cost. */
+export const CO2_COST_UNREAD = 'The CO₂ price of this solve can’t be read, so its cost is missing from the total. Run the model again.'
+/** The same when the solve paid for removed CO₂, or that can't be told (`co2_removal_credit` null too). */
+export const CO2_COST_AND_CREDIT_UNREAD = 'The CO₂ price of this solve can’t be read, so what it costs, and what it pays for removed CO₂, is missing from the total. Run the model again.'
+/** Which of the two a cost with an unreadable CO₂ price needs. */
+export const co2UnreadWords = (removalCredit: number | null | undefined) =>
+  removalCredit === null ? CO2_COST_AND_CREDIT_UNREAD : CO2_COST_UNREAD
+export const UNSERVED_PENALTY = 'Penalty for unserved energy'
 export const UNSERVED_ENERGY = 'Unserved energy'
 /** The CO₂ limit goal's card (DC review 02): the tile and Guided's figure. */
 export const CO2_EMISSIONS = 'CO₂ emissions'
@@ -41,6 +54,8 @@ interface Words {
   /** The Results tab that owns the figure, and its name for the "›" link. */
   tab: string
   tabLabel: string
+  /** The tab's own section; without it Investment lands on Participants. */
+  section?: string
 }
 
 export const HEADLINE_WORDS: Record<string, Words> = {
@@ -55,7 +70,7 @@ export const HEADLINE_WORDS: Record<string, Words> = {
   hydrogen_output: { label: 'Hydrogen output', tab: '', tabLabel: '' },
   lcoe: {
     label: figureName('lcoe_real'),
-    tab: 'investment', tabLabel: 'Investment case',
+    tab: 'investment', tabLabel: 'Investment case', section: 'case',
   },
   peak_line_loading: { label: 'Peak line loading', tab: 'loadflow', tabLabel: 'Load flow' },
   // The data-centre fact (DC 27): the strip is its only Results home, so no tab link.

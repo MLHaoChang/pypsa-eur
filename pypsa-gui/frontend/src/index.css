@@ -4,7 +4,7 @@
    public/brand.css, shared with the sign-in page (licences and provenance in public/fonts/README.md). */
 
 /* ══════════════════════════════════════════════════════════════════════════
-   Design tokens — "PyPSA Studio" design system.
+   Design tokens — "GridSpine" design system.
    Red accent shared with the sign-in landing page, engineering-clean
    (Linear / Vercel / Figma lineage), mono numerics.
 
@@ -277,6 +277,7 @@
   --color-asset-thermal-store: var(--color-carrier-heat);
   --color-asset-bess: var(--color-carrier-storage);
   --color-asset-load: var(--color-carrier-load);
+  --color-asset-data-hall: var(--color-carrier-load);
   --color-asset-transformer: var(--color-carrier-electricity);
   --color-asset-feeder: var(--color-carrier-grid);
   --color-asset-category-supply: var(--color-carrier-solar);
@@ -383,6 +384,7 @@
   --color-asset-dc-substation: #6d5bd0;
   --color-asset-dc-switchgear: #8a6d3b;
   --color-asset-dc-ups: #3f8f5f;
+  --color-asset-grid-connection: #5b6b7f;
   /* Schematic bus and line colour by voltage (SLD, map). */
   --color-voltage-ehv: #dc2626; /* > 300 kV */
   --color-voltage-hv: #16a34a; /* 200–300 kV */
@@ -513,6 +515,7 @@
   --color-asset-dc-substation: #9a8cf0;
   --color-asset-dc-switchgear: #c4a15f;
   --color-asset-dc-ups: #6bc48f;
+  --color-asset-grid-connection: #9fb0c6;
   --color-voltage-ehv: #ff8b8b;
   --color-voltage-hv: #4ade80;
   --color-voltage-mv: #60a5fa;
