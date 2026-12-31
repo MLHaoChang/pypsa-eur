@@ -131,10 +131,20 @@ def test_shelves_search_and_fit_share_scope_and_pagination(scenario):
     other_search = second.get(url + "/search", params={"q": "Transformer"}).json()
     assert (other_search["total"], other_search["left_out"]) == (52, 2)
     assert all(":1:" in hit["entry"]["id"] for hit in other_search["hits"])
-    assert first.get(url + "/search").json() == {"hits": []}
+    assert first.get(url + "/search").json() == {
+        "hits": [],
+        "total": 0,
+        "left_out": 0,
+    }
     assert first.get(url + "/search", params={"q": "x" * 201}).status_code == 422
 
     tail = first.get(url, params={"page": 2}).json()
+    first_fit = first.get(url + f"/fit/{project_ids[0]}").json()
+    assert (first_fit["total"], first_fit["left_out"], len(first_fit["names"])) == (
+        52,
+        2,
+        50,
+    )
     fit = first.get(url + f"/fit/{project_ids[0]}", params={"page": 2}).json()
     assert set(fit["fits"]) == {entry["id"] for entry in tail["entries"]}
     assert set(fit["fits"].values()) == {"yes", "unknown"}
