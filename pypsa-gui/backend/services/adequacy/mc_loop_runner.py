@@ -593,6 +593,8 @@ def _ram_steps(n, project_dir):
         return lambda fleet: fleet
     groups, windows = R.load_groups(project_dir).groups, R.load_windows(project_dir).windows
     snapshots, names = n.snapshots.copy(), _diagram_names(n)
+    # Task 83: a planned stop of a process unit is no outage of the supply.
+    windows = R.without_process_units(windows, R.process_units(n))
 
     def steps(fleet):
         fleet, _block = R.apply_to_fleet(fleet, groups, names)
@@ -638,8 +640,17 @@ def _maintenance(n, inputs, project_dir, basis, *, capacity_credit=False) -> tup
         return inputs, {"applied": [], "not_in_fleet": [], "summary": ""}, basis
     try:
         stored = load_windows(project_dir)
+        from services.adequacy.ram_inputs import (
+            process_units, process_windows_note, without_process_units)
+
+        # Task 83: a planned stop of a process unit is no outage of the
+        # supply; it is named, and neither sampled nor counted as a window.
+        units = process_units(n)
         inputs, block = apply_windows_to_fleet(
-            inputs, stored.windows, n.snapshots, _diagram_names(n))
+            inputs, without_process_units(stored.windows, units), n.snapshots,
+            _diagram_names(n))
+        if said := process_windows_note(stored.windows, units):
+            block["process_units"] = said
         if capacity_credit and inputs.planned_states:
             raise MaintenanceError(
                 "mw_capacity_credit_needs_full_year",
