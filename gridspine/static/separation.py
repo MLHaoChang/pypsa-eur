@@ -80,6 +80,7 @@ def separations(campus, outage: str, periods) -> list[Separation]:
     which it cuts buses off; one, whatever the period, where no branch has
     build years.
     """
+    refuse_built(campus, all_periods=True)
     if not campus.branch_years:
         return [separation(campus, outage)]
     out = []

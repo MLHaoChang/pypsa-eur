@@ -115,14 +115,17 @@ FILE = {
 }
 #: They take a campus with build years in no period: they put it into the
 #: period of each hour, or read nothing that the years change (``islands`` the
-#: tie, ``campus_cases`` the grid's fault level, ``governor`` the units).
+#: tie, ``campus_cases`` the grid's fault level, ``governor`` the units,
+#: ``plant_ratings`` the plant's own values).
 ALL_PERIODS = {
     "drivers/campus_study.py": {"campus_rerun", "_planning_hour"},
+    "handoff/test_battery.py": {"plant_ratings"},
     "static/campus_invest.py": {"_study_hour", "study_from"},
     "static/frequency.py": {"campus_frequency_study", "e1_every_hour", "propose_cuts"},
     "static/governor.py": {"frequency_notes", "screen"},
     "static/harmonic_scan.py": {"campus_cases"},
     "static/island_hours.py": {"island_static_study"},
+    "static/separation.py": {"separations"},
     "static/ssti_uif.py": {"islands"},
 }
 #: The methods with a built campus. The solver builds its campus itself, through the gate.
@@ -284,6 +287,10 @@ NETS = {
     ),
     "static/island_sc_seq.py:sequence_net": ({"fault_branches"}, "itself"),
     "static/separation.py:separation": (
+        {"branch_contingencies", "take_out"},
+        "itself",
+    ),
+    "static/separation.py:separations": (
         {"branch_contingencies", "take_out"},
         "itself",
     ),
