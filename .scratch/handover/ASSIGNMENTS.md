@@ -87,7 +87,7 @@ In work: 0. Waiting in the queue: 38.
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 37.
+In work: 0. Waiting in the queue: 38.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -128,6 +128,7 @@ In work: 0. Waiting in the queue: 37.
 | CX-115-r1 | The last dates that are read with day and month swapped | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-117-r1 | A report's versions come from the files that exist | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-118-r1 | Library: the addresses for values over the years and by region | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-119-r1 | The assistant reads the Library: shelves, search and what fits the site | 78 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1840,4 +1841,17 @@ In work: 0. Waiting in the queue: 37.
 - **Branch and base:** `codex/cx-118-library-years-regions-routes` from `see the offer`
 - **Depends on:** nothing
 - **Tests and mutants:** the odd inputs, one real entry of each kind, one entry without values by year. Faults: "the error lists every technology", "another organisation's entry answers 200".
+- **Reviewers outside Codex:** GK app, second pass, Security.
+
+### CX-119-r1: The assistant reads the Library: shelves, search and what fits the site
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** `.scratch/library-pages/issues/01-the-assistant-reads-the-library.md` (as in #3744); `pypsa-gui/backend/harness/README.md` and its page on tools
+- **Accepted when:**
+  - walking `next_offset` gives every entry of each shelf exactly once, equal to the route's; no answer is cut by the chat; nothing is written; route check, tool checks and Guards green.
+- **Allowed files:** `pypsa-gui/backend/harness/catalogue_tools/library_shelves.py`, `pypsa-gui/backend/services/chat_dispatchers/library_shelves.py`, `pypsa-gui/backend/routers/library_shelves.py`, `pypsa-gui/backend/tests/test_library_shelves_routes.py`, `pypsa-gui/backend/tests/test_library_shelves_chat_read.py`, `pypsa-gui/backend/smoke/assistant_route_parity_declarations.d/codex-cx-106-library-shelves-routes.json`, `pypsa-gui/backend/smoke/family_manifest.d/codex-cx-119-assistant-reads-library.json`, `doc/release-notes.d/codex-cx-119-assistant-reads-library.md`, `.scratch/library-pages/issues/01-the-assistant-reads-the-library.md`
+- **Not allowed:** everything else. The tool list, route check and control matrix are built in memory: nothing to regenerate.
+- **Branch and base:** `codex/cx-119-assistant-reads-library` from `abf474730f8786fb148e559eb2724b9bed6aca84`
+- **Depends on:** nothing
+- **Tests and mutants:** the odd inputs, walk of all shelves and of `pack:sofc` (longest entry), viewer equals route, other organisation sees nothing, and one scripted chat (`FakeProvider`, no paid call): list, search, fit, answer. Faults: "left_out counts only this page", "a missing value reads 0", "fit takes the project from the text".
 - **Reviewers outside Codex:** GK app, second pass, Security.

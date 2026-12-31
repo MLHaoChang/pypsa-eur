@@ -707,8 +707,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-118-r1 (Library: the addresses for values over the years and by region) reserved for CODEX-C",
-   "last_update": "2026-12-31T21:50Z",
+   "why": "CX-119-r1 (The assistant reads the Library: shelves, search and what fits the site) reserved for CODEX-C",
+   "last_update": "2026-12-31T22:17Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -5241,6 +5241,41 @@
    "validation": "the odd inputs, one real entry of each kind, one entry without values by year. Faults: \"the error lists every technology\", \"another organisation's entry answers 200\".",
    "reviewers": "GK app, second pass, Security.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-119-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 78,
+   "part": "the assistant's read tool for shelves, search and fit",
+   "title": "The assistant reads the Library: shelves, search and what fits the site",
+   "branch": "codex/cx-119-assistant-reads-library",
+   "files": [
+    "pypsa-gui/backend/harness/catalogue_tools/library_shelves.py",
+    "pypsa-gui/backend/services/chat_dispatchers/library_shelves.py",
+    "pypsa-gui/backend/routers/library_shelves.py",
+    "pypsa-gui/backend/tests/test_library_shelves_routes.py",
+    "pypsa-gui/backend/tests/test_library_shelves_chat_read.py",
+    "pypsa-gui/backend/smoke/assistant_route_parity_declarations.d/codex-cx-106-library-shelves-routes.json",
+    "pypsa-gui/backend/smoke/family_manifest.d/codex-cx-119-assistant-reads-library.json",
+    "doc/release-notes.d/codex-cx-119-assistant-reads-library.md",
+    ".scratch/library-pages/issues/01-the-assistant-reads-the-library.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T22:17Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "abf474730f8786fb148e559eb2724b9bed6aca84",
+   "specification": "`.scratch/library-pages/issues/01-the-assistant-reads-the-library.md` (as in #3744); `pypsa-gui/backend/harness/README.md` and its page on tools",
+   "acceptance": [
+    "walking `next_offset` gives every entry of each shelf exactly once, equal to the route's; no answer is cut by the chat; nothing is written; route check, tool checks and Guards green."
+   ],
+   "not_allowed": "everything else. The tool list, route check and control matrix are built in memory: nothing to regenerate.",
+   "validation": "the odd inputs, walk of all shelves and of `pack:sofc` (longest entry), viewer equals route, other organisation sees nothing, and one scripted chat (`FakeProvider`, no paid call): list, search, fit, answer. Faults: \"left_out counts only this page\", \"a missing value reads 0\", \"fit takes the project from the text\".",
+   "reviewers": "GK app, second pass, Security."
   }
  ]
 }
