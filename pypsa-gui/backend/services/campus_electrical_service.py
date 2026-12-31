@@ -1469,6 +1469,13 @@ def _with_short(rows, column):
     return rows
 
 
+def _branch_years_notes(run: Path) -> list[str]:
+    try:
+        return cs.branch_differences(run).get("notes", [])
+    except ContractError as exc:
+        return [str(exc)]
+
+
 def _run_results(run: Path):
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return None
@@ -1482,7 +1489,7 @@ def _run_results(run: Path):
         "short_circuit": _fault_levels(run),
         "compliance": _with_short(_read_csv(run / cs.COMPLIANCE_CSV), "no_result"),
         # Where the campus file and the project have a transformer or cable in different periods, in words.
-        "branch_years": cs.branch_differences(run).get("notes", []),
+        "branch_years": _branch_years_notes(run),
         "unsolved": _unsolved(run),
         # The hours the sizing judged and what its tables leave out (E9-01), and its reactive table at the hours
         # studied further; the file holds every hour.
@@ -1585,7 +1592,8 @@ def _read_once(read, path):
 
 
 def _run_spec(campus_yaml: str) -> dict:
-    return cs._run_campus_spec(Path(campus_yaml).parent)
+    """For what no reader asks the years of: the connection, and what the equipment serves and replaces."""
+    return cs._run_campus_spec(Path(campus_yaml).parent, years=False)
 
 
 def _as_dumped(campus_file: str) -> str:

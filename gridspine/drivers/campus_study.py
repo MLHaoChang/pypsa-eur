@@ -687,15 +687,15 @@ def _reader(study) -> str:
     return f"{__name__}.{study.__name__}"
 
 
-def _run_campus_spec(run_dir, study=None):
+def _run_campus_spec(run_dir, study=None, years=True):
     """The campus description a prepared run stores (``campus.yaml``), as read;
     refused when it has switches (``schema/switches.refuse_switches``) unless
     ``study``, the function that reads it, is known to handle them. Without the
     years of its transformers and cables where the project has no investment
-    periods (``branch_year_differences``' ``unused``)."""
+    periods (``branch_year_differences``' ``unused``). ``years=False``: for a reader of anything but these years."""
     spec = load_yaml(_require(Path(run_dir), CAMPUS_YAML).read_bytes())
     refuse_switches(spec, _reader(study) if study else __name__)
-    unused = set(branch_differences(run_dir).get("unused", []))
+    unused = set(branch_differences(run_dir).get("unused", [])) if years else ()
     for block in ("transformers", "cables") if unused else ():
         for name, branch in (spec["campus"].get(block) or {}).items():
             if str(name) in unused:
@@ -1861,10 +1861,32 @@ LOAD_PF_CSV = "campus_load_pf.csv"
 LOAD_PF_LOADS_CSV = "campus_load_pf_loads.csv"
 
 
+#: What a run says whose ``BRANCH_YEARS_JSON`` can't be read.
+BRANCH_YEARS_UNREADABLE = ("The record of the build years in this campus run can't be read, so it is not known whether its "
+                           "results count every transformer and cable in the right years. Run the campus study again.")
+
+
 def branch_differences(run_dir) -> dict:
-    """The run's ``BRANCH_YEARS_JSON``, {} where the campus file and the project agree."""
+    """The run's ``BRANCH_YEARS_JSON``, {} where the campus file and the project agree. A file with any other content
+    than ``branch_year_differences`` gives is refused: {} would say that there is no difference."""
     path = Path(run_dir) / BRANCH_YEARS_JSON
-    return json.loads(path.read_text()) if path.is_file() else {}
+    if not path.is_file():
+        return {}
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+        json.dumps(found, ensure_ascii=False).encode("utf-8")     # a text no answer could carry
+    except (OSError, ValueError, RecursionError):
+        found = None
+    periods, texts = ("later", "partly_there"), ("unused", "notes")
+
+    def listed(value, kind):
+        return isinstance(value, list) and all(type(v) is kind for v in value)
+
+    if not (isinstance(found, dict) and found and set(found) <= {*periods, *texts}
+            and all(isinstance(found.get(k, {}), dict) and all(listed(v, int) for v in found.get(k, {}).values()) for k in periods)
+            and all(listed(found.get(k, []), str) for k in texts)):
+        raise ContractError(BRANCH_YEARS_UNREADABLE)
+    return found
 
 
 def _load_demands(run_dir):

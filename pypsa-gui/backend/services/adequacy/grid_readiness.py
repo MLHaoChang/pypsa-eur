@@ -3365,6 +3365,7 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
     try:
         ce, run = _gc03_run(inp)
         from gridspine.drivers.campus_study import CAMPUS_YAML, STRENGTH_CSV, STRENGTH_GROUPS_CSV, branch_differences
+        from gridspine.schema.contracts import ContractError
         from gridspine.static.branch_years import no_year
     except ImportError as exc:  # pragma: no cover - build-shape branch
         ce = run = None
@@ -3372,7 +3373,11 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
     else:
         reason = None
         # a branch counted before it is built only makes the grid look stronger
-        lacking = no_year(branch_differences(run))
+        lacking = unreadable = ""
+        try:
+            lacking = no_year(branch_differences(run))
+        except ContractError as exc:
+            unreadable = str(exc)
         error = ce.closed_now(run) or _read_json(run / ce.STRENGTH_ERROR)
         meta = _read_json(run / ce.STRENGTH_META)
         tables = {}
@@ -3389,6 +3394,8 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
                 target = _target("connection", "Link", str(links[0]), "physical_connection")
         elif ce.unstated_not_recorded(run):
             reason = ce.UNSTATED_NOT_RECORDED
+        elif unreadable:
+            reason = unreadable
         else:
             try:
                 # ids and outage names stay text: "001" or "7" reads as written, never as a number

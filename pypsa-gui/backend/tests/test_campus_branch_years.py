@@ -149,3 +149,59 @@ def test_an_earlier_study_is_out_of_date_with_a_connection_that_grows(
     ce._read_later_branches.cache_clear()
     assert ce.get_state(row)["stale"]
     ce._read_later_branches.cache_clear()
+
+
+#: Texts that hold no record of the build years.
+NO_RECORD = {
+    "list": "[1, 2]",
+    "text": '"x"',
+    "null": "null",
+    "empty mapping": "{}",
+    "other key": '{"latr": {"NEW": [2030]}}',
+    "later is a number": '{"later": 5}',
+    "years are texts": '{"later": {"NEW": ["2030"]}}',
+    "year is true": '{"later": {"NEW": [true]}}',
+    "partly is a number": '{"partly_there": 7}',
+    "notes is a text": '{"notes": "x"}',
+    "unused is a mapping": '{"unused": {"NEW": 1}}',
+    "half a pair": '{"notes": ["\\ud800"]}',
+    "cut off": '{"later": {"NEW": [20',
+    "empty": "",
+    "deep": "[" * 100_000,
+}
+
+
+@pytest.mark.parametrize("text", NO_RECORD.values(), ids=NO_RECORD)
+def test_a_record_of_the_build_years_with_other_content_is_refused(tmp_path, text):
+    (tmp_path / ce.cs.BRANCH_YEARS_JSON).write_text(text)
+    with pytest.raises(ce.ContractError) as exc:
+        ce.cs.branch_differences(tmp_path)
+    assert str(exc.value) == ce.cs.BRANCH_YEARS_UNREADABLE
+
+
+def test_a_record_that_is_no_utf_8_is_refused(tmp_path):
+    (tmp_path / ce.cs.BRANCH_YEARS_JSON).write_bytes(b'{"notes": ["\xff"]}')
+    with pytest.raises(ce.ContractError):
+        ce.cs.branch_differences(tmp_path)
+
+
+def test_the_pages_open_and_say_that_the_record_cannot_be_read(project, client):
+    row = project()
+    ce.save_campus(row, ce.draft(row)["campus_yaml"])
+    ce.run(row, {"k": 1})
+    path = ce.campus_dir(row) / "run" / ce.cs.BRANCH_YEARS_JSON
+    said = ce.cs.BRANCH_YEARS_UNREADABLE
+
+    spec = ce._run_spec(str(path.parent / ce.cs.CAMPUS_YAML))
+    for case in ("list", "later is a number", "cut off", "deep"):
+        path.write_text(NO_RECORD[case])
+        got = client.get(f"/api/campus-electrical/{row.name}/grid-readiness")
+        assert got.status_code == 200, (case, got.text)
+        got = client.get(f"/api/campus-electrical/{row.name}")
+        assert got.status_code == 200, got.text
+        assert got.json()["results"]["branch_years"] == [said]
+        with pytest.raises(ce.ContractError):
+            ce.cs.load_run_campus(path.parent)
+        # what the equipment serves and the connection's state need no years
+        ce._outcome.cache_clear()
+        assert ce._run_spec(str(path.parent / ce.cs.CAMPUS_YAML)) == spec

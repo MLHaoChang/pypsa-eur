@@ -797,6 +797,25 @@ def test_no_ratio_passes_on_a_branch_that_is_not_built_yet(tmp_path):
     assert card["campus_escr"]["verdict"] == "warn"
 
 
+@pytest.mark.parametrize(
+    "text",
+    ["[1]", '{"later": 5}', '{"later": {"NEW": [20', "[" * 100_000],
+    ids=["list", "number", "cut off", "deep"],
+)
+def test_a_record_of_the_build_years_that_cannot_be_read_judges_no_ratio(
+    tmp_path, text
+):
+    from gridspine.drivers.campus_study import BRANCH_YEARS_UNREADABLE
+
+    _strength(tmp_path)
+    (_run_dir(tmp_path) / "campus_branch_years.json").write_text(text)
+    profile, dirs = _profile_with(tmp_path, scr_min=3.0, escr_min=3.6)
+    card = _card(tmp_path, profile, dirs)
+    for rid in ("campus_scr", "campus_escr", "campus_wscr"):
+        assert card[rid]["verdict"] == "unknown"
+        assert card[rid]["note"].startswith(BRANCH_YEARS_UNREADABLE)
+
+
 def test_a_value_just_below_the_minimum_never_prints_equal_to_it(tmp_path):
     _strength(tmp_path, pocs=[_poc(scr=2.99996)])
     profile, dirs = _profile_with(tmp_path, scr_min=3.0)
