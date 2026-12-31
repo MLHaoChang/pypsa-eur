@@ -117,3 +117,13 @@ One dated line each, newest first (UTC). Read the lines newer than your last loo
 - **Reviewers:** don't repeat the tests that a handover names for the same tree. Read the change, try your own inputs. On a new head read only the diff since your last verdict. Give all points in one verdict.
 - **Codex** now runs each test once (`.scratch/handover/CODEX-TEAM.md`, "Each test once") and no longer the full prepush: Ruff, repr, route parity and control matrix are decided by GitHub's run on the PR. "Not run here" for those is no fault.
 - **Merge lead:** approved Codex changes that merge cleanly go together in one batch.
+
+## 31 December, 17:30Z: less strict where nothing is lost (owner: "less strict where we can so that we do not create unnecessary bottlenecks")
+
+- **Reviewers: NOT OK only for something that would harm a user or the next builder:** a wrong or misleading figure or statement, a crash, lost data, a weakness, a broken promise of the package, a test that fails by chance or proves nothing. Everything else is `OK` with a line "Later: ..."; the coordinator keeps the list.
+- **A module that nothing calls yet:** odd cases that only matter once it is connected go under "Later: before connecting". Wrong results for ordinary input stay NOT OK.
+- **GK and second pass start at the same time.** Neither waits for the other. Second pass writes its own text before it reads GK's, as before.
+- **Only the reviewers that the merge check names.** Security where `boundary.py` names a file or the reviewer asks for it; no Security, UX or finance "to be safe".
+- **After a correction** the reviewer who asked reads the changed lines and answers in one line. Second pass on such a head: the changed lines too, one line.
+- **Unclear, but either way is fine:** the builder's choice stands.
+- Unchanged: wrong figures, security, the full test in the batch, gate files, the owner's decisions.

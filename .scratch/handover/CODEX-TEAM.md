@@ -28,7 +28,7 @@ Owner decision HYBRID-TEAM-1, 31 December 2026. Claude stays the master coordina
 - **Shared files** (answer shapes, stored data and migrations, generated lists, packages, routes, the assistant's contract, texts of rules) are in `data/shared-files.json`. No package holds one unless its row says so; `check_assignment.py` refuses it. If your package needs one: BLOCKED with the change you want. The coordinator puts these changes in order and has them connected by one builder.
 - **The queue:** each team has offers beyond the two in work, first in the queue first. Take the next one when a builder is free; nobody needs to ask. **Standing rule of the owner (CODEX-QUEUE-1): no team ever runs out of work, also while Claude is away or out of tokens.** So at least five packages wait for each team at any time, about two to three days of work. The coordinator looks at every wake (every three hours) and fills up to eight as soon as a team is below five. A team lead who sees fewer than three waiting says so in STATUS and may propose up to five packages there (task, files, why it is free, tests); the coordinator checks them and makes OFFERs of them.
 - **Machines:** each team works in its own clone and worktrees. One long solve at a time per machine.
-- **Reviews and tests in the cloud are shared by all:** at most four Codex packages wait for outside reviewers at once. Above that the coordinator asks the teams to fix findings first and to start nothing new. Every PR has the label `lands-in-batch`; nobody starts the full test in the cloud.
+- **Reviews and tests in the cloud are shared by all.** There is no limit on waiting packages; corrections go before new work. Every PR has the label `lands-in-batch`; nobody starts the full test in the cloud.
 
 ## The channel
 
@@ -141,6 +141,9 @@ On the first day about half of the 31 BLOCKED messages asked for something this 
 | **Pictures for the UX reader** | `.scratch/cx-NNN/*.small.png`, at most four, 300 KB each |
 | **A check runs out of time or memory on your machine, twice, alone** | Hand over with "NOT RUN HERE: <check>, <reason>". GitHub's run on the PR decides. A check that FAILS is no such case |
 | **A part from another package is missing** (a prop, a function) | Build the rest, put the missing point behind one small typed argument of your own, and name it in the HANDOFF |
+
+| **One more file is needed**, up to three, that no open assignment holds and that isn't shared | You need it for what the OFFER asks. Name it in the HANDOFF |
+| **The PR gets larger than the limit** | It is still one topic. Say why in one line |
 
 Shared files (`data/shared-files.json`), files with rules, stored data, rights and engine figures stay closed: BLOCKED.
 
