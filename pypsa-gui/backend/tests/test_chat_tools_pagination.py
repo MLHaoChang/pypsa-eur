@@ -17,6 +17,7 @@ for a model to reason about than a polymorphic one, and a response that
 always carries `total_count` answers "did I see everything?" on every call
 rather than only on the calls that overflowed.
 """
+
 from __future__ import annotations
 
 import pypsa
@@ -70,6 +71,7 @@ def test_a_page_stays_inside_the_result_budget(wide_network):
     item exists to remove, arrived at by a different route.
     """
     import json
+
     out = chat_tools.list_components("Bus")
 
     assert len(json.dumps(out["items"], default=str)) <= chat_tools.MAX_PAGE_CHARS + 512
@@ -167,6 +169,7 @@ def test_an_oversized_limit_is_clamped_rather_than_refused(wide_network):
 
 def test_a_negative_offset_is_refused(wide_network):
     from fastapi import HTTPException
+
     with pytest.raises(HTTPException) as exc:
         chat_tools.list_components("Bus", offset=-1)
     assert exc.value.status_code == 400
@@ -174,6 +177,7 @@ def test_a_negative_offset_is_refused(wide_network):
 
 def test_a_zero_or_negative_limit_is_refused(wide_network):
     from fastapi import HTTPException
+
     with pytest.raises(HTTPException) as exc:
         chat_tools.list_components("Bus", limit=0)
     assert exc.value.status_code == 400
@@ -183,6 +187,7 @@ def test_an_unknown_component_class_still_fails_before_paginating(install_networ
     n = pypsa.Network()
     install_network(n, name="EnumNet")
     from fastapi import HTTPException
+
     with pytest.raises(HTTPException) as exc:
         chat_tools.list_components("Reactor")
     assert exc.value.status_code == 400
@@ -196,6 +201,7 @@ def test_the_envelope_escapes_the_blind_list_truncation(wide_network):
     that boundary.
     """
     from services import chat_service
+
     out = chat_service._truncate_result(chat_tools.list_components("Bus"))
 
     assert "_truncated" not in out
@@ -205,6 +211,7 @@ def test_the_envelope_escapes_the_blind_list_truncation(wide_network):
 
 def test_list_all_timeseries_paginates_the_same_way(install_network):
     import pandas as pd
+
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2026-01-01", periods=3, freq="h"))
     n.add("Bus", "B1")
@@ -233,8 +240,15 @@ def seven_generators(install_network):
     for i in range(1, 5):
         n.add("Generator", f"genset_{i}", bus="site", carrier="gas", p_nom=10.0)
     n.add("Generator", "rooftop_pv", bus="site", carrier="solar", p_nom=4.0)
-    n.add("Generator", "genset_new", bus="site", carrier="gas", p_nom=0.0,
-          p_nom_extendable=True, p_nom_max=40.0)
+    n.add(
+        "Generator",
+        "genset_new",
+        bus="site",
+        carrier="gas",
+        p_nom=0.0,
+        p_nom_extendable=True,
+        p_nom_max=40.0,
+    )
     n.c.generators.static.loc["genset_new", "p_nom_opt"] = 36.667
     install_network(n, name="SevenGen")
     return n
@@ -253,9 +267,14 @@ def test_a_cut_page_names_every_row_of_the_class_with_its_size(seven_generators)
     assert out["has_more"] is True and out["returned"] < 7
     brief = {r["name"]: r for r in out["whole_class_brief"]}
     assert len(brief) == out["total_count"] == 7
-    assert brief["genset_new"] == {"name": "genset_new", "carrier": "gas", "p_nom": 0.0,
-                                   "p_nom_extendable": True, "p_nom_max": 40.0,
-                                   "p_nom_opt": 36.667}
+    assert brief["genset_new"] == {
+        "name": "genset_new",
+        "carrier": "gas",
+        "p_nom": 0.0,
+        "p_nom_extendable": True,
+        "p_nom_max": 40.0,
+        "p_nom_opt": 36.667,
+    }
     assert brief["genset_4"]["p_nom"] == 10.0
     # The whole answer still reaches the model as JSON, not as a preview string.
     assert "_truncated" not in _truncate_result(out)
@@ -277,7 +296,10 @@ def test_a_class_too_wide_for_a_brief_gets_none_and_keeps_its_page(wide_network)
     out = chat_tools.list_components("Bus")
 
     assert "whole_class_brief" not in out
-    assert out["returned"] == chat_tools._paginate(_get_component("Bus", "buses"), 0, None)["returned"]
+    assert (
+        out["returned"]
+        == chat_tools._paginate(_get_component("Bus", "buses"), 0, None)["returned"]
+    )
 
 
 def test_walking_the_pages_with_a_brief_still_reaches_every_row(seven_generators):
@@ -289,3 +311,30 @@ def test_walking_the_pages_with_a_brief_still_reaches_every_row(seven_generators
         if not out["has_more"]:
             break
     assert len(seen) == len(set(seen)) == 7
+
+
+def test_the_brief_is_on_the_first_page_only(seven_generators, monkeypatch):
+    def walk():
+        pages, offset = [], 0
+        while True:
+            out = chat_tools.list_components("Generator", offset=offset)
+            pages.append(out)
+            offset += out["returned"]
+            if not out["has_more"]:
+                return pages
+
+    pages = walk()
+    assert [("whole_class_brief" in p) for p in pages] == [True] + [False] * (
+        len(pages) - 1
+    )
+
+    monkeypatch.setattr(chat_tools, "MAX_BRIEF_CHARS", 0)
+    without = walk()
+    # The brief costs at most the rows it displaces from the first page.
+    assert len(pages) <= len(without) + 1
+    second = pages[1]
+    start = pages[0]["returned"]
+    assert (
+        second["items"]
+        == chat_tools.list_components("Generator", offset=start)["items"]
+    )
