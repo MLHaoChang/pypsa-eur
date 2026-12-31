@@ -109,3 +109,7 @@ Folders under `pypsa-gui/frontend/src/`. "+" names extra reviewers.
 ## Next packages
 
 As soon as wave 1's parts are pushed: 15 (B), start page part 2 (B), place (B), project tabs with versions and people (B), library entry (C), `FoundValues` (C), sign-in (C, after Security), calculation settings (A).
+
+## Project cards (CX-053, #3689): for the first page that uses them
+
+GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time; ask again first for those that were not read (the order is fixed, so otherwise the last ones never come); measure again with real projects (a stored design may have 300 KB, the test projects 31 KB); only if it is still slow, read the shared rules once per call. Security's notes for the later route stand in its OK comment on #3689.
