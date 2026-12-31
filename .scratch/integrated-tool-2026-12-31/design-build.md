@@ -165,3 +165,4 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 
 ### Before the Library pages are switched on: the assistant reads the library (31 December)
 - One read tool for list, search and "fits this site" (issue `.scratch/library-pages/issues/01-the-assistant-reads-the-library.md`, comes with #3733). Package for CODEX-C, `harness/` one builder at a time.
+- The entry page (#3720) and the comparison (#3737) must find entries beyond the first 50 of the list (UX on #3733); in work with CODEX-C, tested with an entry on the second page.
