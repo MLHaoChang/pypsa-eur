@@ -11,7 +11,17 @@ Successor of KKejDsvN. Order: slice 2, slice 1, the losses (DC-LOSSES-1), #3447,
 | #3447 | @0782fc2b4e | waits for the merge lead's word on #3560's new head; then join once and renew GK app, second pass app, Security |
 | Issue 53 | `claude/loops-judge-every-stage` @f20f38bccb (tests only) | waits until #3317 has taken in master; GK A2's conditions are in `KKejDsvN.md` |
 
-## State 31 December 21:45Z (newer than everything below)
+## State 31 December 23:10Z (newer than everything below)
+
+On "STOP 97": push, note, end the turn. No new package.
+
+- **#3392**: joined with #3690 @a4f135e41e and #3604 @3864ede78b, four files by hand, both sides kept, no pinned figure changed beyond the two sides' own; pictures at 800 px. Local c123808914, tests running, then prepush, ONE push, new text, one line each from GK GridSpine, second pass 18, Security, UX. Batch 99 at the earliest.
+- **#3740** @1d7ff970c1: both OKs, premerge done, reported ready to the merge lead.
+- **#3680** @295c0375f054231cf5d892f2101ca60e4d62e565: GK A2, GK GridSpine, Security and UX OK; second pass 18 open. Then premerge and "ready for batch". Join rule: #3296 also raises `EVENT_RULE` to -6 without a git conflict; whoever lands second takes -7.
+- **#3336** `claude/standing-boards-wip` @d0fc842620: all of tests/gridspine passes, prepush and eight templates against #3272 running (eh_microgrid: no cost, size or verdict differs). Then text, push, five reviews; GK reads the bay of a cable retired before the study.
+- Unchanged: #3692 (done), #3408, #3296 (wait for #3635's head), #3661 (push nothing), template values, #3455, #3447.
+
+## State 31 December 21:45Z
 
 On "STOP 97": push, note, end the turn. No new package.
 
