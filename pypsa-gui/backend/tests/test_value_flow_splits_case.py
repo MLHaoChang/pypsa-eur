@@ -96,27 +96,24 @@ def test_a_70_30_bill_split_by_hand(reset_backend):
     assert (
         row["participant"] == "tenant" and row["reason"] is None and row["incremental"]
     )
-    # By hand: the tenant's saving in operating year k — its share of the
-    # bill saving, less its share of the energy-item saving the PV loses as it
-    # degrades 0.5 %/yr (C5, g = 1: the only generator; demand does not
-    # degrade) — escalated 2 % a year from COD (the tariff class), over 15
-    # years, discounted at the WACC (7 %); index 0 (financial close) is empty.
-    s_energy = (3_960 - 2_880) * 365
-    cash = [0.0] + [
-        (tenant_saving - TENANT * s_energy * (1 - 0.995 ** (k - 1))) * 1.02 ** (k - 1)
-        for k in range(1, 16)
-    ]
+    # By hand: the tenant's share of the bill saving, escalated 2 % a year from
+    # COD (the tariff class), over 15 years, discounted at the WACC (7 %); index
+    # 0 (financial close) is empty. The PV's ageing takes nothing here (E5-21):
+    # 2 MW against a 1.5 MW midday load, so what it loses was curtailed anyway.
+    assert not any(
+        ln.key.startswith("ageing") for t_ in case.templates for ln in t_.lines
+    )
+    cash = [0.0] + [tenant_saving * 1.02 ** (k - 1) for k in range(1, 16)]
     assert len(r.op_incremental["net"]) == 16
     hand = sum(c / 1.07**k for k, c in enumerate(cash))
     assert row["npv"] == pytest.approx(hand, rel=1e-9)
     assert row["npv"] == pytest.approx(npv(0.07, cash), rel=1e-12)
-    # The two parties' incremental cash adds up to the site's, every year (F6:
-    # the site's S is the energy items plus the commodity, which is not split).
+    # The two parties' incremental cash adds up to the site's, every year.
     owner = r.op_incremental["net"]
-    s_site = s_energy + 50.0 * 6 * 365
     for k in range(1, 16):
-        site_k = (INCREMENTAL - s_site * (1 - 0.995 ** (k - 1))) * 1.02 ** (k - 1)
-        assert owner[k] + cash[k] == pytest.approx(site_k, abs=0.01)
+        assert owner[k] + cash[k] == pytest.approx(
+            INCREMENTAL * 1.02 ** (k - 1), abs=0.01
+        )
 
 
 @pytest.mark.live_solve

@@ -807,7 +807,7 @@ def test_the_site_without_the_battery_is_priced_from_its_own_flows(reset_backend
     given = float((w * st.p_dispatch["bess"]).sum()) * 8760.0 / w.sum()
     assert fee.amount == pytest.approx(-10.0 * given, rel=1e-6)
     assert [p.amount for p in fee.battery] == [pytest.approx(fee.amount)]
-    ageing = [ln for k, ln in lines.items() if "bill_degradation" in k]
+    ageing = [ln for k, ln in lines.items() if k.startswith("ageing")]
     assert ageing and any(ln.amount for ln in ageing)
     assert not any(ln.battery for ln in ageing)
 
@@ -909,7 +909,7 @@ def _half_size(n) -> dict | None:
 
 def _owned(case) -> list[TemplateLine]:
     """The lines of year 1, without the panels' ageing pair (it adds up to 0)."""
-    lines = [ln for ln in case.templates[0].lines if "bill_degradation" not in ln.key]
+    lines = [ln for ln in case.templates[0].lines if ln.source != "degradation"]
     assert all(ln.amount is not None for ln in lines)
     return lines
 

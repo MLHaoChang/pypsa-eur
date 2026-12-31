@@ -602,11 +602,14 @@ def test_each_ppa_line_is_its_two_legs(solved):
     n, cfg, _da = solved
     case, _res = _case(n, cfg)
     op = build_operating(case, build_timeline(case))
-    assert sorted(op.legs) == sorted(f"contract:{cid}:ppa_energy" for cid, _p in M.PPA.values())
+    # E5-21: what ageing changes of a PPA line has the same two legs.
+    assert sorted(k for k in op.legs if not k.startswith("ageing")) == sorted(
+        f"contract:{cid}:ppa_energy" for cid, _p in M.PPA.values())
     for key, (price_leg, reference_leg) in op.legs.items():
         np.testing.assert_allclose(price_leg + reference_leg, op.lines[key], rtol=1e-12,
                                    atol=1e-9)
-        assert (price_leg[op.tl.operating_mask()] > 0).any()
+        if not key.startswith("ageing"):
+            assert (price_leg[op.tl.operating_mask()] > 0).any()
 
 
 @pytest.mark.live_solve
