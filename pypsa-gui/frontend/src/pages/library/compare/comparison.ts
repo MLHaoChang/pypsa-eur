@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import type { Entry, Figure } from '../api'
 import type { YearSeries } from '../years/api'
+import { libraryCompareWords as w } from '../../../texts/pages/libraryCompare'
 
 export type ComparisonState = 'same' | 'different' | 'not comparable' | 'incomplete'
 
@@ -15,22 +16,6 @@ const packPart = (key?: string | null, technology?: string | null) =>
     ? key.slice(technology.length + 1)
     : key?.split('.').slice(1).join('.')) || undefined
 
-const packLabels: Record<string, string> = {
-  'investment.lifetime': 'Lifetime',
-  'investment.overnight': 'Overnight cost',
-  'investment.fom_share': 'Fixed operation and maintenance',
-  'investment.vom': 'Variable operation and maintenance',
-  'investment.efficiency': 'Efficiency',
-  'stack.lifetime': 'Stack lifetime',
-  'stack.overnight': 'Stack overnight cost',
-  'bop.lifetime': 'Balance of plant lifetime',
-  'bop.overnight': 'Balance of plant overnight cost',
-  'power.lifetime': 'Power part lifetime',
-  'power.overnight': 'Power part overnight cost',
-  'energy.lifetime': 'Energy part lifetime',
-  'energy.overnight': 'Energy part overnight cost',
-}
-
 export function hasSplitInvestment(entry?: Entry | null) {
   const parts = new Set(entry?.figures.map(figure => packPart(figure.pack_key, entry.pack_technology))
     .filter(part => part?.endsWith('.overnight')))
@@ -38,7 +23,7 @@ export function hasSplitInvestment(entry?: Entry | null) {
 }
 const currencies = new Set((Intl as { supportedValuesOf?: (key: 'currency') => string[] })
   .supportedValuesOf?.('currency') ?? ['EUR', 'GBP', 'USD', 'CAD'])
-const isMoneyUnit = (unit: string) => /[€£$]/.test(unit) || currencies.has(unit.split(/[\/\s]/, 1)[0])
+const isCurrencyUnit = (unit: string) => /[€£$]/.test(unit) || currencies.has(unit.split(/[\/\s]/, 1)[0])
 const hasValue = (figure: Figure | null): figure is Figure & { value: number | string } =>
   !!figure && (typeof figure.value === 'string' || Number.isFinite(figure.value))
 const knownYear = (year: unknown): year is number =>
@@ -49,9 +34,9 @@ function rowState(figures: readonly (Figure | null)[]): ComparisonState {
   if (!known.length || known.length !== figures.length) return 'incomplete'
   const [first] = known
   const year = first.money_year ?? null
-  const money = isMoneyUnit(first.unit) || year != null
+  const hasPriceBasis = isCurrencyUnit(first.unit) || year != null
   if (known.some(figure => figure.unit !== first.unit || (figure.money_year ?? null) !== year)
-    || (money && !knownYear(year))) return 'not comparable'
+    || (hasPriceBasis && !knownYear(year))) return 'not comparable'
 
   const values = known.map(figure => figure.value)
   if (values.every((value): value is number => typeof value === 'number')) {
@@ -74,11 +59,12 @@ export function compareRows(entries: readonly (Entry | null | undefined)[]): Com
         && (part && candidate.part ? candidate.part === part : candidate.normal === normal))
       if (group) {
         group.part ??= part
+        group.label = w.packFigure(part, group.label)
         group.figures[index] = figure
       } else {
         const figures: (Figure | null)[] = Array(entries.length).fill(null)
         figures[index] = figure
-        groups.push({ label: (part && packLabels[part]) || figure.label, normal, part, figures })
+        groups.push({ label: w.packFigure(part, figure.label), normal, part, figures })
       }
     }
   })

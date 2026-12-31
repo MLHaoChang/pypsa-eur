@@ -1,10 +1,28 @@
 // SPDX-License-Identifier: MIT
 import { libraryWords } from './library'
 
+const packFigureLabels: Readonly<Record<string, string>> = {
+  'investment.lifetime': 'Lifetime',
+  'investment.overnight': 'Overnight cost',
+  'investment.fom_share': 'Fixed operation and maintenance',
+  'investment.vom': 'Variable operation and maintenance',
+  'investment.efficiency': 'Efficiency',
+  'stack.lifetime': 'Stack lifetime',
+  'stack.overnight': 'Stack overnight cost',
+  'bop.lifetime': 'Balance of plant lifetime',
+  'bop.overnight': 'Balance of plant overnight cost',
+  'power.lifetime': 'Power part lifetime',
+  'power.overnight': 'Power part overnight cost',
+  'energy.lifetime': 'Energy part lifetime',
+  'energy.overnight': 'Energy part overnight cost',
+}
+
 export const libraryCompareWords = {
   title: 'Compare',
   figures: 'Compare figures',
   figure: 'Figure',
+  packFigure: (part: string | undefined, fallback: string) =>
+    part && Object.prototype.hasOwnProperty.call(packFigureLabels, part) ? packFigureLabels[part] : fallback,
   back: libraryWords.backLibrary,
   chooseAnother: 'Choose a second entry.',
   firstFour: 'Showing the first four entries.',
