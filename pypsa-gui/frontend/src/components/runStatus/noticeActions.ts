@@ -1,6 +1,6 @@
 import { useUIStore } from '../../store/uiStore'
 import { openResults } from './openResults'
-import { useRunNotices, type RunNotice } from './runNotices'
+import { useRunNotices, type RunNotice } from './runNoticeStore'
 
 /** Switch to the notice's project first when another one is on screen (spec §3). */
 function showProject(n: RunNotice): void {

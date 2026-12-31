@@ -7,7 +7,7 @@ import {
   awayJobs, claim, isMyNotice, lastSeen, markSeen, notifyPermission, pruneClaims,
   shouldNotifyBrowser,
 } from '../utils/runNotify'
-import { awayNotice, noticeFromJob, resetRunNotices, useRunNotices, type RunNotice } from '../components/runStatus/runNotices'
+import { awayNotice, noticeFromJob, resetRunNotices, useRunNotices, type RunNotice } from '../components/runStatus/runNoticeStore'
 import { openNoticeResults, openNoticeWhy } from '../components/runStatus/noticeActions'
 
 function safeStorage(): Storage | null {
