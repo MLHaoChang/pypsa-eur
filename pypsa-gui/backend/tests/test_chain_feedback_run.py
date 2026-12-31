@@ -12,6 +12,7 @@ import threading
 import uuid
 from types import SimpleNamespace
 
+import pypsa
 import pytest
 
 from services import study_chain
@@ -20,6 +21,7 @@ from services.study_chain import feedback_run as FR
 from services.study_chain import feedback_store as S
 from services.study_chain import feedback_template as FT
 from services.study_chain import record as R
+from tests.held_lock import held_never_waited
 
 FP = "fp-bound"
 ME = "replica-me"
@@ -107,11 +109,14 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(slr, "SizingInputs", lambda **kw: kw)
     from services.pypsa_service import PyPSAService
 
+    bind = PyPSAService.solving_context
+
     @contextlib.contextmanager
     def solving(ctx):
         contexts.append(("in", ctx))
         try:
-            yield
+            with bind(ctx):
+                yield
         finally:
             contexts.append(("out", ctx))
 
@@ -186,10 +191,48 @@ def test_a_converged_run_writes_planning_and_completes(env):
     assert rec["artefacts"][0]["id"] == "feedback#run-1/r1"
 
 
+@pytest.mark.parametrize("price", [100.0, 0.0])
+def test_the_planning_record_keeps_the_solve_rules_of_its_run(env, monkeypatch, price):
+    """E8-42: with a CO2 price the record read out of date as soon as it was written."""
+    from services.solver import solve_rules
+    from services.solver_service import SolverConfig
+
+    n = pypsa.Network()
+    ctx = SimpleNamespace(
+        network=n, fp=FP, solver_state={"solver_config": SolverConfig(co2_price=price)}
+    )
+    env.run(load=lambda sd, name: ctx)
+
+    def because():
+        probe = study_chain.NetworkProbe(
+            FP,
+            None,
+            frozenset(),
+            solve_rules={
+                **solve_rules.touching_in(ctx),
+                **solve_rules.cost_touching_in(ctx),
+            },
+            floor_rules=lambda: solve_rules.touching_with_a_margin(ctx),
+        )
+        state = study_chain.chain_state(env.dir, probe)
+        return next(s for s in state["stages"] if s["stage"] == "planning")[
+            "stale_because"
+        ]
+
+    assert "solve_rules" not in because()
+    rec = study_chain.stored_records(env.dir)["planning"]["inputs"]
+    assert rec.get("solve_rules", {}) == ({"co2_in_total": 1} if price else {})
+    monkeypatch.setitem(solve_rules.RULES, "later_rule", (1, lambda _n, _cfg: True))
+    assert "solve_rules" in because()
+
+
 def test_the_whole_driver_runs_in_the_private_context(env):
     FakeTemplate.during_plan = lambda s: env.contexts.append(("plan", s["round"]))
     _, ctx = env.run()
-    assert env.contexts == [("in", ctx), ("plan", 1), ("out", ctx)]
+    # Before it, the rules of the stored solve are asked about the same project, one at a time.
+    asked, driver = env.contexts[:-3], env.contexts[-3:]
+    assert driver == [("in", ctx), ("plan", 1), ("out", ctx)]
+    assert asked == [("in", ctx), ("out", ctx)] * (len(asked) // 2)
     assert FakeTemplate.seen["network"] is ctx.network
 
 
@@ -612,20 +655,16 @@ def test_a_probe_that_raises_ends_unverified_and_keeps_the_saved_round(env):
 
 def test_the_probe_reads_busy_on_a_real_held_mutation_lock(monkeypatch, tmp_path):
     """K4 with the real context, `_quiet` and `settled_digest_set`: the writer lock held here reads busy at once."""
-    import time
-
     from services import ic_sensitivity as ics
     from services.pypsa_service import PyPSAService
 
     ctx = PyPSAService.build_context()
     ctx.loaded_project = "p"
     monkeypatch.setattr(study_chain, "_resident", lambda name, key: ctx)
-    with ctx.mutation_lock:
-        t0 = time.monotonic()
+    with held_never_waited(ctx):
         out = FR.inputs_now(
             "p", "o:p", FP, str(tmp_path), ics._saved_stamp(str(tmp_path))
         )
-        assert time.monotonic() - t0 < 1.0
     assert out == "inputs_unverified"
 
 
@@ -1041,17 +1080,29 @@ def test_the_resolved_digest_covers_the_settings_and_the_inputs():
 
 
 def test_a_long_run_keeps_its_lease_and_saves_every_round(env, monkeypatch):
+    """The run's own clock is the test's, so a slow machine cannot expire the lease: each plan takes three
+    quarters of a lease (three leases over the four rounds) and ends once the heartbeat has renewed it."""
     import time
 
-    monkeypatch.setattr(FR, "LEASE_S", 0.6)
     monkeypatch.setattr(FR, "RENEW_S", 0.05)
+    now = [1_000_000.0]
+
+    def long_plan(s):
+        now[0] += 0.75 * FR.LEASE_S
+        give_up = time.monotonic() + 30  # only a heartbeat that does not renew
+        while (
+            FR._lease_until(S.read(env.dir)) < now[0] + FR.LEASE_S
+            and time.monotonic() < give_up
+        ):
+            time.sleep(0.01)
+
     FakeTemplate.plans = [_plan(100.0 + k) for k in range(4)]
     FakeTemplate.check_results = [
         *[_ok(cuts={"pst_rhs_mva": 5.0 - k}) for k in range(3)],
         _ok(),
     ]
-    FakeTemplate.during_plan = lambda s: time.sleep(0.3)
-    status, _ = env.run()
+    FakeTemplate.during_plan = long_plan
+    status, _ = env.run(clock=lambda: now[0])
     log = S.read(env.dir)
     assert status == "completed" and log["status"] == "converged"
     assert len(log["rounds"]) == 4

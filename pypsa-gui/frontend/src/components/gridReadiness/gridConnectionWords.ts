@@ -30,6 +30,9 @@ export const CHECK_LABEL: Record<ComplianceRow['check'], string> = {
   transformer_loading: 'Transformer loading',
   switchgear: 'Switchgear short circuit',
   cable_loading: 'Cable loading',
+  switch_loading: 'Current through switches',
+  switch_fault_level: 'Fault current through switches',
+  switch_over: 'After switching over',
   pcc_q_band: 'Reactive power band against active power at the PCC',
   pcc_power_factor: 'Minimum power factor at the PCC',
 }

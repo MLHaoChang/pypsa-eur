@@ -3,7 +3,7 @@
 
 # 24 "Overwrite & Create" keeps the old project's uploads, reports and side files
 
-Status: needs-triage
+Status: needs-triage; partly done (#3058), checked 2026-12-30; left: One clean-up step is left.
 Review: GK B + Security
 Blocked by: none
 Size: S

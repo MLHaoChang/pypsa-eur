@@ -243,7 +243,7 @@ const mockBothSides = (scaleA: number, scaleB: number) => {
 // e.g. the Prices tab's "min -5.0 €/MWh" badge, whose '-5.0' is a sibling
 // text node inside a span that also contains "min " and other siblings, so
 // that span's own concatenated text starts with "max ..." not with a sign.
-const signedTexts = () => screen.queryAllByText(/^[+−-]\s*\d/).map(e => e.textContent)
+const signedTexts = () => screen.queryAllByText(/^[+−-]\s*(€\s*)?\d/).map(e => e.textContent)
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -253,6 +253,23 @@ beforeEach(() => {
     { name: 'B', created_at: '2026-01-01T00:00:00', has_solver_config: true, bus_count: 5, snapshot_count: 8760, objective: 1 },
   ] as never)
   mockBothSides(1, 1)  // default: A/A identity payload
+})
+
+describe('a design solved with frequency cuts of an earlier site (E8-35)', () => {
+  it('names the side above the tab, and says nothing without such cuts', async () => {
+    seedPicker('economics')
+    vi.mocked(projectsApi.resultsSummary).mockImplementation(async (name: string) =>
+      ({ ...summary(name, 1), frequency_cuts_note: name === 'B' ? 'Solved with 3 frequency cuts of unknown origin.' : null }) as never)
+    const { unmount } = renderCompare()
+    const said = (await screen.findByTestId('compare-frequency-cuts')).textContent
+    expect(said).toContain('“B”: Solved with 3 frequency cuts of unknown origin.')
+    expect(said).not.toContain('“A”')
+    unmount()
+    mockBothSides(1, 1)
+    renderCompare()
+    await waitFor(() => expect(projectsApi.resultsSummary).toHaveBeenCalled())
+    expect(screen.queryByTestId('compare-frequency-cuts')).toBeNull()
+  })
 })
 
 describe('a plan from before a corrected solve rule', () => {
@@ -292,7 +309,7 @@ const AA_ANCHOR: Record<Tab, RegExp> = {
   capacity: /82\.50 M€/,               // capex_meur_by_carrier.solar.total
   dispatch: /12\.00 M€/,               // opex_meur.total
   loading: /80\.0 %/,                  // peak_loading.total (0.8 -> 80.0%)
-  prices: /45\.00 €\/MWh/,             // mean_price.total
+  prices: /€\s45\.00\/MWh/,             // mean_price.total
   emissions: /500\.0 kt/,              // total_kt.total
   economics: /60\.00 M€/,              // by_carrier.solar.revenue_meur.total
   curtailment: /20\.0 GWh/,            // total_gwh.total

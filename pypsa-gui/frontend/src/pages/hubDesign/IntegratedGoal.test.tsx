@@ -6,17 +6,18 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import examples from './__fixtures__/integratedGoal.json'
 import source from './IntegratedGoal.tsx?raw'
 import type { GoalPage } from '../../api/integratedDesign'
+import { useDesignGoalStore } from '../../store/designGoalStore'
 import { useUIStore } from '../../store/uiStore'
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
-vi.mock('../../api/client', () => ({ default: http }))
+vi.mock('../../api/client', async original => ({ ...await original<object>(), default: http }))
 const nav = vi.hoisted(() => ({
   withReturnFrom: vi.fn((jump: () => void, _label?: string) => jump()), openReliabilityGoalFrom: vi.fn(),
   openSectionInExpert: vi.fn(), openSectionInGuided: vi.fn(), openCfeTarget: vi.fn(), openFlowTargetInPlace: vi.fn(),
 }))
 vi.mock('../../layout/flowNavigation', () => nav)
 
-import { GOAL_BACK, GOAL_CHECK_FAILED, GOAL_CHECKING, GOAL_PROPOSED, GOAL_READ_FAILED, GOAL_SAVE_FAILED, IntegratedGoal, IntegratedGoalView } from './IntegratedGoal'
+import { GOAL_BACK, GOAL_CHECK_FAILED, GOAL_CHECKING, GOAL_OWN, GOAL_PROPOSED, GOAL_READ_FAILED, GOAL_SAVE_FAILED, IntegratedGoal, IntegratedGoalView } from './IntegratedGoal'
 
 const all = examples as unknown as Record<string, GoalPage>
 const TEMPLATES = Object.keys(all).filter(k => k.startsWith('eh_'))
@@ -36,6 +37,7 @@ const sentence = () => screen.getByTestId('integrated-goal-sentence').textConten
 
 beforeEach(() => {
   vi.clearAllMocks()
+  useDesignGoalStore.setState({ edits: {}, request: null })
   useUIStore.setState({ currentProject: 'My site', uiMode: 'expert', readOnly: false })
   stored = { ...all.confirmed, stored: true, changed: false, patch: null }
   design = { state: 'none', answer: null }
@@ -130,7 +132,7 @@ describe('IntegratedGoalView', () => {
   })
 
   it('names the site type only beside a value that it decides', () => {
-    const said = /The site type decides the value marked “site type default”/
+    const said = /The site type “Weak or limited” decides the value marked “site type default”/
     view('every_row')
     expect(screen.getByText(said)).toBeTruthy()
     cleanup()
@@ -253,6 +255,12 @@ describe('IntegratedGoal', () => {
     await screen.findByText(GOAL_PROPOSED)
   })
 
+  it('a goal of the user’s own values alone is not called proposed', async () => {
+    stored = all.stricter
+    render(ui())
+    await screen.findByText(GOAL_OWN)
+  })
+
   it('ticks, picks and changes the days, and undoes all of it', async () => {
     stored = { ...all.typed, changed: false, patch: null }
     render(ui())
@@ -298,6 +306,23 @@ describe('IntegratedGoal', () => {
     http.get.mockResolvedValue({ data: stored })
     fireEvent.click(screen.getByRole('button', { name: 'Read it again' }))
     await waitFor(() => expect(sentence()).toBe(stored.sentence))
+  })
+
+  it('says why the goal cannot be read for now', async () => {
+    const refused = (status: number, detail: unknown) => http.get.mockRejectedValue({ response: { status, data: { detail } } })
+    refused(409, { error_kind: 'network_busy', message: 'The model is being changed right now.' })
+    render(ui())
+    await screen.findByText('The model is being changed right now.')
+    refused(500, 'a trace')
+    fireEvent.click(screen.getByRole('button', { name: 'Read it again' }))
+    await screen.findByText(GOAL_READ_FAILED)
+  })
+
+  it('says why a change cannot be checked for now', async () => {
+    http.post.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'The project is not open.' } } })
+    render(ui())
+    await type('5')
+    await screen.findByText(`The project is not open. ${GOAL_CHECK_FAILED}`)
   })
 
   it('a read-only project shows the goal and stores nothing', async () => {

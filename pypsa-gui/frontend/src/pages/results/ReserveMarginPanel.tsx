@@ -8,7 +8,9 @@ import type {
 import { useSettingsNotKept } from '../../hooks/useSettingsNotKept'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
+import { BatteryLine, BatteryNote } from './BatteryNote'
 import { RESERVE_MARGIN_CAVEAT } from './adequacy'
+import { noMarginAsked } from './summary'
 
 // ── The firm-capacity (planning reserve margin) readout — Phase 8 §6 ────────
 //
@@ -51,7 +53,11 @@ function pct(v: number | null | undefined): string {
  * every period but the peak one — and announcing it as per-period would be a
  * claim the constraint does not support.
  */
-export function scopeSentence(horizonWide: boolean): string {
+export function scopeSentence(horizonWide: boolean, differ = false): string {
+  if (horizonWide && differ) {
+    return 'Each period has its own requirement. A generator’s capacity is one size for '
+      + 'the whole horizon, so the period that needs the most firm capacity sets it.'
+  }
   if (horizonWide) {
     return 'ONE horizon-wide standard at the maximum peak, not a per-period '
       + 'one: a generator’s capacity is a single variable for the whole horizon, so '
@@ -65,13 +71,21 @@ export function scopeSentence(horizonWide: boolean): string {
 }
 
 /** `met` — the plan reaches the standard. */
-export function metText(row: Pick<ReserveMarginPeriod, 'met'>): string {
-  return row.met ? 'met' : 'short'
+export function metText(row: Pick<ReserveMarginPeriod, 'met' | 'peak_mw' | 'required_mw'>): string {
+  return row.met ? 'met' : noMarginAsked(row) ? 'none asked for' : 'short'
+}
+
+type PeriodNeed = Pick<ReserveMarginPeriod, 'peak_mw' | 'required_mw'>
+
+/** Whether the periods hold different margins: a firm floor sets each period's own. */
+export function marginsDiffer(rows: PeriodNeed[]): boolean {
+  const asked = rows.filter(r => r.peak_mw && r.required_mw != null).map(r => r.required_mw! / r.peak_mw!)
+  return asked.length > 1 && Math.max(...asked) - Math.min(...asked) > 1e-6
 }
 
 /**
  * ★ `binding` — the standard SHAPED the plan, i.e. firm capacity is sitting on
- * the constraint's bound. Kept strictly separate from `met` (amendment
+ * the constraint's bound in the solve. Kept strictly separate from `met` (amendment
  * v1.2(5)): a margin the existing fixed fleet already satisfies is met and NOT
  * binding, and rendering one from the other would credit the margin for
  * capacity that was always there — the plan would look like the standard's
@@ -134,16 +148,95 @@ export function peakHoursCell(stamps: string[], n: number): string {
 /** E1-31: a supply counts only in the peak hours in which an open connection leads from it to the site.
  *  Null when that is all of them, or when the stored result does not say. */
 export function reachText(
-  a: Pick<ReserveMarginAsset, 'peak_hours_reached' | 'over_other_carrier'>, peakHours: number | undefined,
+  a: Pick<ReserveMarginAsset, 'peak_hours_reached'>, peakHours: number | undefined,
 ): string | null {
   const reached = a.peak_hours_reached
   if (reached == null || !peakHours || reached >= peakHours) return null
-  if (a.over_other_carrier) {
-    const counted = reached === 0 ? 'not counted' : `counted in ${reached} of the ${peakHours} peak hours`
-    return `${counted}: its way crosses another carrier and then a grid import`
-  }
   if (reached === 0) return `cannot reach the site in ${peakHours === 1 ? 'the peak hour' : 'any peak hour'}`
   return `reaches the site in ${reached} of the ${peakHours} peak hours`
+}
+
+/** What connections hold back or lose of a supply. */
+export function heldBackText(a: Pick<ReserveMarginAsset, 'capacity_mw' | 'derate' | 'firm_mw'>): string | null {
+  if (!((a.capacity_mw ?? 0) * a.derate - a.firm_mw > 1e-3)) return null
+  return a.firm_mw > 1e-3 ? 'only part arrives' : 'nothing arrives'
+}
+
+/** Whether connections hold back or lose part of what several supplies could give. */
+export function supplyIsShared(assets: Pick<ReserveMarginAsset, 'capacity_mw' | 'derate' | 'firm_mw'>[]): boolean {
+  return assets.length > 1 && assets.some(a => heldBackText(a) !== null)
+}
+
+/** “a”, “b” and “c”; from the sixth on only how many more, as in the check. */
+function quoted(names: string[]): string {
+  const shown = names.slice(0, 5).map(name => `“${name}”`)
+  if (names.length > 5) return `${shown.join(', ')} and ${names.length - 5} more`
+  return [shown.slice(0, -1).join(', '), shown[shown.length - 1]].filter(Boolean).join(' and ')
+}
+
+/** `rule`: whether to say how a ring works. Once per paragraph is enough. */
+function causeText(c: { shut: string[]; at_limit: string[]; split_by?: string[] }, rule = true): string {
+  const is = (names: string[], one: string, many: string) =>
+    names.length === 0 ? [] : [`${quoted(names)} ${names.length === 1 ? one : many}`]
+  const by = c.split_by ?? []
+  const it = by.length < c.at_limit.length ? quoted(by) : by.length === 1 ? 'it' : 'they'
+  const split = by.length === 0 ? '' : `, where ${it} ${by.length === 1 ? 'holds' : 'hold'} back the connections `
+    + `beside ${by.length === 1 ? 'it' : 'them'}`
+    + (rule ? ". In a ring, power splits by impedance and can't choose its way" : '')
+  return [...is(c.shut, 'is shut', 'are shut'), ...is(c.at_limit, 'is at its limit', 'are at their limits')].join(' and ')
+    + split
+}
+
+const hourText = (hour: string) => hour.replace(/(\d\d:\d\d):00$/, '$1')
+
+/** The hour that decides the period's firm capacity, why, and the lowest hour with another cause. */
+export function decidingHourText(
+  row: Pick<ReserveMarginPeriod, 'deciding' | 'n_peak_hours' | 'peak_mw' | 'firm_mw'>,
+): string | null {
+  const d = row.deciding
+  if (!d) return null
+  const load = d.buses.length === 0 ? 'the load' : `the load${d.buses.length === 1 ? '' : 's'} at ${quoted(d.buses)}`
+  const cause = causeText(d)
+  const n = row.n_peak_hours
+  const out = [n === 1
+    ? `The peak hour ${hourText(d.hour)} decides.`
+    : `The hour ${hourText(d.hour)} decides: of the ${n} peak hours, it is covered least.`]
+  if (d.uncounted.length > 0) {
+    out.push(`Only supply that the margin doesn't count feeds ${load} then: ${quoted(d.uncounted)}.`)
+  } else if (d.reaches_mw === 0) {
+    out.push(`Nothing feeds ${load} then.`)
+  } else {
+    out.push(`${d.reaches_mw == null ? 'Any amount' : mw(d.reaches_mw)} can reach ${load} then, `
+      + `and with the margin ${d.buses.length > 1 ? 'they need' : 'it needs'} ${mw(d.needs_mw)}.`)
+  }
+  if (cause) out.push(`On the way, ${cause}.`)
+  if (d.hours_short > 0) {
+    const hours = d.hours_short < n ? `${d.hours_short} of the ${n} peak hours`
+      : n === 1 ? 'the peak hour' : `all ${n} peak hours`
+    out.push(`There is too little in ${hours}.`)
+  }
+  // Where the load of that hour is the peak, what arrives is the firm capacity already.
+  if (d.arrives_mw != null && row.peak_mw != null && d.load_mw > 0 && Math.abs(d.load_mw - row.peak_mw) > 0.05) {
+    out.push(`In that hour ${mw(d.arrives_mw)} can arrive, for a load of ${mw(d.load_mw)}: `
+      + `${(d.arrives_mw / d.load_mw).toFixed(3)} times the load. `
+      + `Times the peak of ${mw(row.peak_mw)}, that is the firm capacity of ${mw(row.firm_mw)}.`)
+  }
+  if (d.next) {
+    const why = causeText(d.next, !d.split_by?.length)
+    out.push(`The lowest hour with another cause is ${hourText(d.next.hour)}, with a firm capacity of `
+      + `${mw(d.next.firm_mw)}${why ? `: ${why}` : ', where no connection holds it down'}.`)
+  }
+  return out.join(' ')
+}
+
+export function marginPriceText(row: Pick<ReserveMarginPeriod, 'price_eur_per_mw' | 'price_covers'>): string | null {
+  const price = row.price_eur_per_mw
+  if (price == null || !Number.isFinite(price)) return null
+  if (price < 0.5) return 'The margin adds no cost: the plan has this capacity anyway.'
+  const eur = price.toLocaleString('en-US', { maximumFractionDigits: 0 })
+  return `The last MW of this margin costs EUR ${eur} `
+    + `${row.price_covers === 'horizon' ? 'over all periods of the plan' : 'a year'}. `
+    + 'That is the price of one MW more or less, not the total cost of the margin.'
 }
 
 /** Phase 12b — the derate the row WOULD have had on the net-load window.
@@ -224,6 +317,7 @@ export function forOptimisticNote(
 
 /** The per-period achieved-vs-required table. */
 function PeriodTable({ rows }: { rows: ReserveMarginPeriod[] }) {
+  const differ = marginsDiffer(rows)
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-[10px]" data-testid="reserve-margin-periods">
@@ -253,7 +347,7 @@ function PeriodTable({ rows }: { rows: ReserveMarginPeriod[] }) {
                 {mw(r.peak_mw)}
               </td>
               <td className="py-1 pr-3 font-mono" data-testid={`rm-required-${r.period}`}>
-                {mw(r.required_mw)}
+                {mw(r.required_mw)}{differ && !noMarginAsked(r) && r.peak_mw && r.required_mw != null ? ` (${pct(r.required_mw / r.peak_mw - 1)})` : ''}
               </td>
               <td className="py-1 pr-3 font-mono" data-testid={`rm-firm-${r.period}`}>
                 {mw(r.firm_mw)}
@@ -262,7 +356,7 @@ function PeriodTable({ rows }: { rows: ReserveMarginPeriod[] }) {
                 {pct(r.margin_achieved)}
               </td>
               <td
-                className={'py-1 pr-3 ' + (r.met ? 'text-accent' : 'text-danger')}
+                className={'py-1 pr-3 ' + (r.met ? 'text-accent' : noMarginAsked(r) ? 'text-muted' : 'text-danger')}
                 data-testid={`rm-met-${r.period}`}
                 title="Whether the plan REACHES the standard — derated firm capacity ≥ (1 + margin) × peak."
               >
@@ -271,7 +365,7 @@ function PeriodTable({ rows }: { rows: ReserveMarginPeriod[] }) {
               <td
                 className="py-1 pr-3"
                 data-testid={`rm-binding-${r.period}`}
-                title="Whether the standard SHAPED the plan: firm capacity sitting on the constraint's bound. A margin the existing fleet already satisfies is met and NOT binding."
+                title="Whether the standard SHAPED the plan: firm capacity sitting on the constraint's bound in the solve. A margin the existing fleet already satisfies is met and NOT binding."
               >
                 {bindingText(r)}
               </td>
@@ -352,7 +446,7 @@ function DeratingTable({ assets, peakHours }: {
         <tbody>
           {assets.map(a => {
             const id = `${a.name}-${a.period}`
-            const reach = reachText(a, peakHours[a.period])
+            const reach = reachText(a, peakHours[a.period]) ?? heldBackText(a)
             return (
               <tr
                 key={id}
@@ -391,7 +485,7 @@ function DeratingTable({ assets, peakHours }: {
                 </td>
                 <td className="py-1 pr-3 font-mono">{mw(a.firm_mw)}</td>
                 <td className="py-1 pr-3">
-                  {(a.energy_limited || !reach) && (
+                  {(a.energy_limited || !(reach || a.battery_reason)) && (
                     <div
                       className={a.energy_limited ? 'text-warn' : 'text-muted'}
                       data-testid={`rm-asset-energy-limited-${id}`}
@@ -403,6 +497,9 @@ function DeratingTable({ assets, peakHours }: {
                     </div>
                   )}
                   {reach && <div className="text-warn" data-testid={`rm-asset-reach-${id}`}>{reach}</div>}
+                  {a.battery_reason && (
+                    <div className={a.derate > 0 ? 'text-muted' : 'text-warn'} data-testid={`rm-asset-battery-${id}`}>{a.battery_reason}</div>
+                  )}
                 </td>
               </tr>
             )
@@ -423,6 +520,7 @@ export function ReserveMarginPanel() {
   const settingsNotKept = useSettingsNotKept()
   const bases = Object.entries(payload?.derating_bases ?? {})
   const forNote = forOptimisticNote(payload?.derating_bases)
+  const differ = marginsDiffer(payload?.by_period ?? [])
 
   // The Adequacy tab says it once, above this panel.
   if (!payload && settingsNotKept) return null
@@ -451,13 +549,13 @@ export function ReserveMarginPanel() {
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-accent/10 text-accent text-[10px] font-semibold"
                 data-testid="reserve-margin-headline"
               >
-                standard: {pct(payload.margin)} over peak
+                standard: {differ ? 'up to ' : ''}{pct(payload.margin)} over peak
               </span>
               <span
                 className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]"
                 data-testid="reserve-margin-scope-chip"
               >
-                {payload.horizon_wide ? 'horizon-wide' : 'per period'} ·{' '}
+                {payload.horizon_wide && !differ ? 'horizon-wide' : 'per period'} ·{' '}
                 {payload.by_period.length} period
                 {payload.by_period.length === 1 ? '' : 's'}
               </span>
@@ -465,10 +563,50 @@ export function ReserveMarginPanel() {
 
             {/* ★ What the constraint actually is, in words. */}
             <p className="text-[10px] text-muted" data-testid="reserve-margin-scope">
-              {scopeSentence(payload.horizon_wide)}
+              {scopeSentence(payload.horizon_wide, differ)}
             </p>
 
+            {payload.judged_by_average && (
+              <p className="inline-flex items-start gap-1 text-[11px] text-warn" data-testid="rm-judged-by-average">
+                <AlertTriangle size={12} className="mt-[1px] shrink-0" />
+                <span>
+                  This result was judged by the average over the peak hours. Now the hour that is covered least
+                  decides. Solve again to see it.
+                </span>
+              </p>
+            )}
+
             <PeriodTable rows={payload.by_period} />
+
+            {payload.by_period.map(r => {
+              const text = [decidingHourText(r), marginPriceText(r)].filter(Boolean).join(' ')
+              return text && (
+                <p key={r.period} className="text-[10px] text-muted" data-testid={`rm-deciding-${r.period}`}>
+                  {payload.by_period.length > 1 && <strong>{r.period}: </strong>}{text}
+                </p>
+              )
+            })}
+
+            {payload.assets.some(a => a.profile_kind === 'varying') && (
+              <div className="text-[10px] text-muted" data-testid="rm-weather-note">
+                <p>
+                  Weather-dependent supply counts with its average over the peak hours, so the margin doesn't prove
+                  supply in a calm, dark hour. The reliability run judges that.
+                </p>
+                <details>
+                  <summary className="cursor-pointer">How this is counted</summary>
+                  This average is an assumption, and it also holds in the hour that decides. In that hour the full
+                  size of the supply has to fit through the connections, which is on the safe side. The number of
+                  peak hours changes this average. You can ask the assistant to set it.
+                </details>
+              </div>
+            )}
+
+            {payload.imports_without_data && payload.imports_without_data.length > 0 && (
+              <p className="text-[10px] text-muted" data-testid="rm-imports-without-data">
+                Counted as always available, because no outage data was entered: {quoted(payload.imports_without_data)}.
+              </p>
+            )}
 
             {/* Phase 12b — the net-load window, one line per period. A
                 SECOND PROXY: the margin credits profile-bearing capacity on
@@ -496,7 +634,8 @@ export function ReserveMarginPanel() {
             {/* ★ Why two columns and not one green tick. */}
             <p className="text-[10px] text-muted" data-testid="reserve-margin-binding-note">
               "Standard" is whether the plan REACHES the margin; "shaped the
-              plan" is whether firm capacity sits on the constraint's bound.
+              plan" is whether firm capacity sat on the constraint's bound in
+              the solve.
               They are different questions: a margin the existing fleet already
               satisfies is met and not binding, and reading it as binding would
               credit the margin for capacity that was always there.
@@ -510,6 +649,13 @@ export function ReserveMarginPanel() {
                 assets={payload.assets}
                 peakHours={Object.fromEntries(payload.by_period.map(r => [r.period, r.n_peak_hours]))}
               />
+              {supplyIsShared(payload.assets) && (
+                <span className="text-[10px] text-muted" data-testid="rm-split-note">
+                  Firm is what arrives in the hour that decides. Connections limit or lose part of this supply. How
+                  a shared limit is split between supplies follows their order in the project, so only their total
+                  describes the site.
+                </span>
+              )}
             </div>
 
             <div className="flex flex-col gap-1">
@@ -527,6 +673,15 @@ export function ReserveMarginPanel() {
                   </span>
                 ))}
               </div>
+              <BatteryLine text={payload.battery_note} />
+              <BatteryNote batteries={payload.batteries} unit="MW" />
+              {payload.store_batteries && payload.store_batteries.length > 0 && (
+                <p className="text-[10px] text-muted" data-testid="rm-store-batteries">
+                  {quoted(payload.store_batteries)} {payload.store_batteries.length === 1 ? 'is a battery' : 'are batteries'} drawn
+                  as a store with its own charger and discharger, so the reserve margin counts {payload.store_batteries.length === 1 ? 'it' : 'them'} as
+                  0 MW, also with an automatic control. The margin reads only batteries drawn as a storage unit.
+                </p>
+              )}
               {forNote && (
                 <p
                   className="inline-flex items-start gap-1 text-[10px] text-warn"

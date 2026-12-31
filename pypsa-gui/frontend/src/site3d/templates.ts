@@ -67,7 +67,7 @@ export interface Anchors {
 }
 
 export type TemplateId =
-  | 'yard' | 'manifold' | 'transformer' | 'bay'
+  | 'yard' | 'manifold' | 'transformer' | 'bay' | 'gridEntry'
   | 'unitGrid' | 'tankArray' | 'turbineArray'
   | 'pvField' | 'pvRoof' | 'hall' | 'reservoir' | 'plant' | 'cube'
 
@@ -107,7 +107,7 @@ export interface TemplateOutput {
 
 /** Which anchors each template provides (asserted by templates.test.ts). */
 export const TEMPLATE_ANCHORS: Record<TemplateId, AnchorKind[]> = {
-  yard: [], manifold: [], transformer: ['flow'], bay: ['flow'],
+  yard: [], manifold: [], transformer: ['flow'], bay: ['flow'], gridEntry: ['flow'],
   unitGrid: [], tankArray: ['fill'], turbineArray: ['rotor'],
   pvField: ['emissive'], pvRoof: ['emissive'], hall: ['emissive'], reservoir: ['fill'], plant: ['emissive'], cube: ['fill'],
 }
@@ -198,6 +198,24 @@ function transformer(p: Record<string, ParamValue>, input: TemplateInput): Templ
     ],
     footprint: [tank[0] + clear, tank[1] + clear], areaM2: (tank[0] + clear) * (tank[1] + clear), count: 1, each: 1,
     anchors: { flow: { from: [0, -tank[1] / 2 - 1, tank[2] + 2.5], to: [0, tank[1] / 2 + 1, tank[2] + 2.5] } },
+  }
+}
+
+/** A grid connection: a fenced compound with an incoming-line gantry (two masts and a beam) and a control cabin. */
+function gridEntry(p: Record<string, ParamValue>): TemplateOutput {
+  const w = num(p, 'width'), d = num(p, 'depth'), h = num(p, 'mastHeight')
+  const steel = str(p, 'mastColor'), fence = str(p, 'fenceColor')
+  const rail = (x: number, y: number, sx: number, sy: number) => ({ pos: [x, y, 1] as [number, number, number], size: [sx, sy, 2] as [number, number, number], color: fence })
+  return {
+    parts: [
+      { pos: [-w / 4, d / 4, h / 2], size: [0.8, 0.8, h], color: steel },
+      { pos: [w / 4, d / 4, h / 2], size: [0.8, 0.8, h], color: steel },
+      { pos: [0, d / 4, h], size: [w / 2 + 0.8, 0.6, 0.6], color: steel },
+      { pos: [-w / 5, -d / 5, 2], size: [8, 5, 4] },
+      rail(0, d / 2, w, 0.3), rail(0, -d / 2, w, 0.3), rail(-w / 2, 0, 0.3, d), rail(w / 2, 0, 0.3, d),
+    ],
+    footprint: [w, d], areaM2: w * d, count: 1, each: 1,
+    anchors: { flow: { from: [0, d / 4, h], to: [0, -d / 2, h] } },
   }
 }
 
@@ -415,7 +433,7 @@ function cube(p: Record<string, ParamValue>, input: TemplateInput): TemplateOutp
 }
 
 const RUN: Record<TemplateId, (p: Record<string, ParamValue>, input: TemplateInput) => TemplateOutput> = {
-  yard, manifold, transformer, bay: p => bay(p), unitGrid, tankArray, turbineArray, pvField, pvRoof, hall, reservoir, plant, cube,
+  yard, manifold, transformer, bay: p => bay(p), gridEntry: p => gridEntry(p), unitGrid, tankArray, turbineArray, pvField, pvRoof, hall, reservoir, plant, cube,
 }
 
 /**

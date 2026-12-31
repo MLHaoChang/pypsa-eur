@@ -47,7 +47,7 @@ async function download(url: string, fallback: string): Promise<WorkbookFile> {
 }
 
 export const workbookApi = {
-  template: () => download('/workbook/template', 'PyPSA Studio input workbook.xlsx'),
+  template: () => download('/workbook/template', 'GridSpine input workbook.xlsx'),
   /** The project as last saved: unsaved edits are not in it. */
   project: (name: string) => download(`/projects/${encodeURIComponent(name)}/workbook`, `${name}.xlsx`),
   /** Writes nothing. The dialog shows its own refusals (no toast). */

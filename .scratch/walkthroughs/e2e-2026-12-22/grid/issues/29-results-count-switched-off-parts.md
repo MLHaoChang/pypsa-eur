@@ -1,6 +1,6 @@
 # Several results still count switched-off parts
 
-Status: needs-triage
+Status: fixed (claude/switched-off-results)
 Severity: major
 Review: GK B
 Area: grid (e2e walkthrough 2026-12-22)

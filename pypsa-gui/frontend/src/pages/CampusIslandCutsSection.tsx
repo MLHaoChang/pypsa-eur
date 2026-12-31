@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, Square, Trash2 } from 'lucide-react'
 import { campusApi, errorText, type AppliedCut, type IslandCuts, type ProposedCut, type RefreshedRating } from '../api/campusElectrical'
+import { errorKind } from '../api/memory'
 import type { ShownPart } from '../api/displayedResults'
 import { islandScenarioLabel } from '../plainNames'
 import { Btn, Tag } from '../components/PageKit'
@@ -54,6 +55,11 @@ const kindWords = (id: string) => KIND_WORDS[id] ?? id
 
 const TH = 'text-left font-medium px-2'
 const TD = 'px-2'
+
+export const newSearchConfirm = (trials: number) =>
+  'Search for new cuts? The site is first solved and checked without the cuts in force now, then up to '
+  + `${trials} trials add the ones it needs. Each is a solve and a grid study, so this can take long. Once the first `
+  + 'solve is saved, the old cuts are gone. If you cancel after that, the frequency may not hold until you search again.'
 
 export type CutsMode = 'all' | 'read' | 'actions'
 
@@ -105,36 +111,48 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
   const isRunning = state === 'running'
   const applicable = (data?.proposed ?? []).some(c => c.applicable)
 
+  const clearAll = act && (
+    <Btn onClick={() => { if (window.confirm('Take every cut back, and the trials with them?')) clear.mutate() }}
+         disabled={isRunning || clear.isPending}>
+      <Trash2 size={12} /> Clear all cuts
+    </Btn>
+  )
+
   return (
     <div className="mt-4" data-testid="cuts-section">
       {/* The Control tab's section title already says "Frequency cuts". */}
       {act && <h3 className="text-[13px] font-semibold mb-1">Frequency cuts</h3>}
       {cuts.isError && <p className="text-[12px] text-danger">{errorText(cuts.error)}</p>}
+      {cuts.isError && errorKind(cuts.error) === 'island_cuts_unreadable' && clearAll}
       {shown?.state === 'unreadable' && (
         <div data-testid="cuts-unreadable"><ResultState state="read_failed" reason="The cuts could not be read. Try again in a moment." /></div>
       )}
       {data && <p className="text-[11.5px] text-muted mb-2" data-testid="cuts-limit">{data.limit}</p>}
       {refusal && <p className="text-[12px] text-danger mb-2" data-testid="cuts-refusal">{refusal}</p>}
 
-      {data && read && (
+      {/* Results, which shows these cuts read-only, says it above every tab for the solve itself. */}
+      {act && data?.origin?.note && <p className="text-[12px] text-warn mb-2" data-testid="cuts-origin">{data.origin.note}</p>}
+      {data?.not_calculated && <p className="text-[12px] text-muted" data-testid="cuts-closed">{data.not_calculated}</p>}
+      {data && read && !data.not_calculated && (
         <>
           <ProposedTable rows={data.proposed} />
           <p className="text-[11px] text-muted italic mt-1" data-testid="cuts-estimate-note">
-            Each estimate is primal: the cheapest extendable unit that meets the cut, at its capital cost.
-            It is not a solve. Inertia and headroom cuts are heuristic: the units' response is held at
+            Each estimate takes the cheapest unit that can still grow, at its yearly cost (investment and
+            fixed O&M). It is not a solve. Inertia and headroom cuts are heuristic: the units' response is held at
             the current solution.
           </p>
         </>
       )}
       {data && act && (
         <>
-          {!read && <p className="text-[12px] text-muted" data-testid="cuts-where">
+          {!read && !data.not_calculated && <p className="text-[12px] text-muted" data-testid="cuts-where">
             {data.proposed.length} cut{data.proposed.length === 1 ? '' : 's'} proposed by the last campus run.
             Review them in Results › Control › Island & ride-through.
           </p>}
           <div className="flex gap-2 items-center mt-2">
-            <Btn onClick={() => apply.mutate()} disabled={!applicable || isRunning || apply.isPending}>
-              <Play size={13} /> Apply cuts (up to {data.max_trials} trials)
+            <Btn onClick={() => { if (!data.new_search || window.confirm(newSearchConfirm(data.max_trials))) apply.mutate() }}
+                 disabled={(!applicable && !data.new_search) || isRunning || apply.isPending}>
+              <Play size={13} /> {data.new_search ? 'Search for new cuts' : 'Apply cuts'} (up to {data.max_trials} trials)
             </Btn>
             {isRunning && (
               <Btn onClick={() => cancel.mutate()} disabled={cancel.isPending}>
@@ -146,7 +164,9 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
       )}
       {job.data && (
         <p className="text-[12px] mt-2" data-testid="cuts-job">
-          {isRunning
+          {isRunning && job.data.without_cuts
+            ? 'Solving without the earlier cuts…'
+            : isRunning
             ? `Applying: trial ${Math.max(job.data.trials, 1)} of ${job.data.max_trials} (re-solving the hub, then the campus study)…`
             : job.data.state === 'failed'
               ? `The loop failed: ${job.data.error ?? ''}`
@@ -165,7 +185,8 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
               {data.trials.map(t => (
                 <tr key={t.trial}>
                   <td className={TD}>{t.trial}</td>
-                  <td className={TD}>{t.added.map(c => `${kindWords(c.kind)} ${hourWords(c.period, c.hour)} ≥ ${num(c.required)}`).join('; ')}</td>
+                  <td className={TD}>{t.without_cuts ? 'none: solved without the earlier cuts' : t.added.slice(0, IN_TRIAL).map(c => `${kindWords(c.kind)} ${hourWords(c.period, c.hour)} ≥ ${num(c.required)}`).join('; ')}
+                    {t.added.length > IN_TRIAL && `; and ${t.added.length - IN_TRIAL} more`}</td>
                   <td className={TD}>{cost(t.objective)}</td>
                   <td className={TD}>{(t.refreshed ?? []).map(refreshedText).join('; ') || 'none'}</td>
                   <td className={`${TD} whitespace-normal min-w-[260px]`}>{t.verdict}</td>
@@ -178,10 +199,10 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
 
       {data && data.applied.length > 0 && (
         <div className="mt-3" data-testid="cuts-applied">
-          <h4 className="text-[12.5px] font-semibold">Applied cuts (the hub solve reads these)</h4>
+          <h4 className="text-[12.5px] font-semibold">Applied cuts ({data.origin?.changed.includes('time') ? 'a solve no longer uses these' : 'the hub solve reads these'})</h4>
           <table className="text-[12px] whitespace-nowrap">
             <tbody>
-              {data.applied.map(c => (
+              {data.applied.slice(0, SHOWN).map(c => (
                 <tr key={`${c.period}-${c.hour}-${c.kind}`}>
                   <td className={TD}>{kindWords(c.kind)}</td>
                   <td className={TD}>{hourWords(c.period, c.hour)}</td>
@@ -195,14 +216,22 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
               ))}
             </tbody>
           </table>
-          {act && <Btn onClick={() => { if (window.confirm('Take every cut back, and the trials with them?')) clear.mutate() }}
-               disabled={isRunning || clear.isPending}>
-            <Trash2 size={12} /> Clear all cuts
-          </Btn>}
+          <More of={data.applied.length} what="The solve uses all of them." />
+          {clearAll}
         </div>
       )}
     </div>
   )
+}
+
+/** Every hour is judged, so a long plan can have thousands of cuts. */
+const SHOWN = 200
+/** How many cuts a trial's own line names. */
+const IN_TRIAL = 10
+
+function More({ of, what }: { of: number; what: string }) {
+  if (of <= SHOWN) return null
+  return <p className="text-[12px] text-muted" data-testid="cuts-more">The first {SHOWN} of {of} cuts in time are shown. {what}</p>
 }
 
 function ProposedTable({ rows }: { rows: ProposedCut[] }) {
@@ -210,17 +239,18 @@ function ProposedTable({ rows }: { rows: ProposedCut[] }) {
     return <p className="text-[12px] text-muted">The last campus run proposes no cut: nothing it can fix fails.</p>
   }
   return (
+    <>
     <div className="max-h-[320px] overflow-auto border border-border rounded">
       <table className="text-[12px] whitespace-nowrap" data-testid="cuts-proposed">
         <thead className="sticky top-0 bg-bg-2 z-10">
           <tr>
             {['Hour', 'Scenario', 'Event', 'Cut', 'Now', 'Needed', 'Limit reached', 'Cheapest unit', 'Added (MW)',
-              'Estimated cost'].map(h => <th key={h} className={TH}>{h}</th>)}
+              'Cost (EUR/year)'].map(h => <th key={h} className={TH}>{h}</th>)}
             <th />
           </tr>
         </thead>
         <tbody>
-          {rows.map(c => (
+          {rows.slice(0, SHOWN).map(c => (
             <tr key={`${c.period}-${c.hour}-${c.scenario}-${c.kind}`} data-applicable={c.applicable ? 'yes' : 'no'}>
               <td className={TD}>{hourWords(c.period, c.hour)}</td>
               <td className={TD}>{scenarioWords(c.scenario)}</td>
@@ -231,9 +261,12 @@ function ProposedTable({ rows }: { rows: ProposedCut[] }) {
               <td className={`${TD} max-w-[260px] truncate`} title={c.binding ?? ''}>{c.binding}</td>
               {c.applicable ? (
                 <>
-                  <td className={TD}>{c.candidate ?? '—'}</td>
+                  <td className={TD}>
+                    {c.candidate ?? '—'}
+                    {c.estimate_note && <div className="text-[10px] text-muted w-[230px] whitespace-normal leading-snug">{c.estimate_note}</div>}
+                  </td>
                   <td className={TD}>{num(c.added_mw)}</td>
-                  <td className={TD} title={c.label}>{cost(c.estimate)}</td>
+                  <td className={TD} title={c.label}>{c.candidate && c.estimate === null ? '—' : cost(c.estimate)}</td>
                 </>
               ) : (
                 <td className={`${TD} text-muted`} colSpan={3}>{c.reason}</td>
@@ -244,5 +277,7 @@ function ProposedTable({ rows }: { rows: ProposedCut[] }) {
         </tbody>
       </table>
     </div>
+    <More of={rows.length} what="Applying takes all that the solve can use." />
+    </>
   )
 }

@@ -11,7 +11,7 @@ import { campusApi, type DcLoadSmoothing, type SmoothingWindow } from '../../../
 import { AssumedChip } from '../../../components/AssumedChip'
 import { CHART_HEIGHT, ChartFrame, ChartSourceProvider, directLabel, seriesDash } from '../../../components/charts/chartTheme'
 import { LoadSettingsForm } from './LoadSettingsForm'
-import { powerQualityKey } from '../../../api/studyChain'
+import { powerQualityKey, studyStagesKey } from '../../../api/studyChain'
 import { PageSection } from '../../../components/PageKit'
 import ResultState from '../../../components/ResultState'
 import { errorKind } from '../../../api/profiles'
@@ -59,6 +59,11 @@ export function useGenerate(project: string) {
       else qc.invalidateQueries({ queryKey: own })
       // New 06 windows: the power-quality check's flicker reads them (DC 46b).
       qc.invalidateQueries({ queryKey: powerQualityKey(p) })
+    },
+    // The run marks the study chain's load step, also when it could not be made.
+    onSettled: (_out, _err, p) => {
+      qc.invalidateQueries({ queryKey: studyStagesKey(p) })
+      qc.invalidateQueries({ queryKey: nk(p, 'flow') })
     },
     onError: err => { if (RUN_WAIT_KINDS.has(errorKind(err) ?? '')) setWaiting(true) },
   })

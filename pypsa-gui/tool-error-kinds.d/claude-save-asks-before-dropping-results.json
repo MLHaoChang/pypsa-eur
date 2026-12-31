@@ -1,0 +1,1 @@
+{"kinds": {"stored_results_replaced": {"surface": "inline", "why": "save_project under the name of a project that has stored results, when the open network is not that project's own and has none: nothing is written, and the model names what would be removed and asks the user before it retries with replace_results=true."}}}

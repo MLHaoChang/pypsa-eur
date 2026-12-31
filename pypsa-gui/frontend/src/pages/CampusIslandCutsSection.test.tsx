@@ -13,7 +13,8 @@ import { render, screen, cleanup, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { CutJobRecord, IslandCuts, ProposedCut } from '../api/campusElectrical'
-import CampusIslandCutsSection from './CampusIslandCutsSection'
+import { NOT_CALCULATED } from '../api/campusElectrical'
+import CampusIslandCutsSection, { newSearchConfirm } from './CampusIslandCutsSection'
 
 const api = vi.hoisted(() => ({
   islandCuts: vi.fn(), applyIslandCuts: vi.fn(), islandCutsStatus: vi.fn(), cancelIslandCuts: vi.fn(),
@@ -105,6 +106,16 @@ describe('frequency cuts: the preview', () => {
     expect(screen.getByTestId('cuts-estimate-note').textContent).toMatch(/estimate/i)
   })
 
+  it('says beside the unit what its estimated cost alone does not', async () => {
+    const note = 'No cost is entered for “G1”, so the solve counts it as free.'
+    api.islandCuts.mockResolvedValue({ ...CUTS, proposed: [cut({ candidate: 'G1', added_mw: 4, estimate: null, estimate_note: note })] })
+    renderSection()
+    const table = await screen.findByTestId('cuts-proposed')
+    expect(table.textContent).toContain(note)
+    expect(table.textContent).toContain('Cost (EUR/year)')
+    expect(within(table).getAllByRole('cell').at(-2)!.textContent).toBe('—')     // not a cost of 0
+  })
+
   it('cannot apply when no proposed cut is applicable', async () => {
     api.islandCuts.mockResolvedValue({ ...CUTS, proposed: [CUTS.proposed[1]] })
     renderSection()
@@ -167,6 +178,18 @@ describe('frequency cuts: the record', () => {
     expect(row.textContent).toContain('“GEN” is out of service in the study, because this solve does not build it')
   })
 
+  it('shows the first cuts of a long plan and says how many there are', async () => {
+    const many = Array.from({ length: 450 }, (_, hour) => cut({ hour }))
+    api.islandCuts.mockResolvedValue({ ...CUTS, proposed: many, applied: many, trials: [{ ...CUTS.trials[0], added: many }] })
+    renderSection()
+    expect((await screen.findByTestId('cuts-proposed')).querySelectorAll('tr')).toHaveLength(201)   // and the head
+    expect(screen.getByTestId('cuts-applied').querySelectorAll('tr, li')).toHaveLength(200)
+    expect(screen.getAllByTestId('cuts-more').map(e => e.textContent)).toEqual([
+      'The first 200 of 450 cuts in time are shown. Applying takes all that the solve can use.',
+      'The first 200 of 450 cuts in time are shown. The solve uses all of them.'])
+    expect(screen.getByTestId('cuts-trials').textContent).toContain('; and 440 more')
+  })
+
   it('takes one cut back, or all of them', async () => {
     renderSection()
     const user = userEvent.setup()
@@ -176,6 +199,22 @@ describe('frequency cuts: the record', () => {
       { period: 2030, hour: 1, kind: 'headroom_up' }))
     await user.click(screen.getByRole('button', { name: /Clear all cuts/ }))
     await waitFor(() => expect(api.clearIslandCuts).toHaveBeenCalledWith('Hub A'))
+  })
+
+  it('offers to clear cuts that cannot be read, and nothing of the kind after another error', async () => {
+    const refused = (detail: unknown) => ({ response: { status: 422, data: { detail } } })
+    api.islandCuts.mockRejectedValue(refused({ error_kind: 'island_cuts_unreadable', message: 'The cuts cannot be read.' }))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderSection()
+    await screen.findByText('The cuts cannot be read.')
+    await userEvent.click(screen.getByRole('button', { name: /Clear all cuts/ }))
+    await waitFor(() => expect(api.clearIslandCuts).toHaveBeenCalledWith('Hub A'))
+
+    cleanup()
+    api.islandCuts.mockRejectedValue(refused('Another error.'))
+    renderSection()
+    await screen.findByText('Another error.')
+    expect(screen.queryByRole('button', { name: /Clear all cuts/ })).toBeNull()
   })
 })
 
@@ -221,4 +260,58 @@ it.each([
   const table = await screen.findByTestId('cuts-proposed')
   expect(within(table).getByTitle(event).textContent).toBe(label)
   expect(table.textContent).toContain('down headroom')
+})
+
+describe('cuts found for an earlier version of the site (E8-35)', () => {
+  const NOTE = 'Solved with 1 frequency cut found for an earlier version of this project .'
+  const OLD: IslandCuts = {
+    ...CUTS, proposed: [], new_search: true, origin: { state: 'earlier_site', changed: ['project'], note: NOTE },
+    trials: [{ trial: 1, added: [], without_cuts: true, objective: 1, verdict: 'pass' }],
+  }
+
+  it('says so above the cuts, and a new search is offered although nothing is proposed', async () => {
+    api.islandCuts.mockResolvedValue(OLD)
+    api.applyIslandCuts.mockResolvedValue({ ...running, without_cuts: true })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    renderSection()
+    expect((await screen.findByTestId('cuts-origin')).textContent).toBe(NOTE)
+    expect(screen.getByTestId('cuts-trials').textContent).toContain('none: solved without the earlier cuts')
+    const search = screen.getByRole('button', { name: /Search for new cuts/ })
+    await userEvent.click(search)
+    expect(confirm).toHaveBeenCalledWith(newSearchConfirm(3))
+    expect(api.applyIslandCuts).not.toHaveBeenCalled()       // nothing is taken back without a yes
+    await userEvent.click(search)
+    await waitFor(() => expect(api.applyIslandCuts).toHaveBeenCalledWith('Hub A'))
+    expect((await screen.findByTestId('cuts-job')).textContent).toBe('Solving without the earlier cuts…')
+    confirm.mockRestore()
+  })
+
+  it('does not say that a solve reads cuts of other time steps, and leaves the note to Results where it only lists them', async () => {
+    api.islandCuts.mockResolvedValue({ ...OLD, origin: { ...OLD.origin!, changed: ['time'] } })
+    renderSection('read')
+    expect((await screen.findByTestId('cuts-applied')).textContent).toContain('Applied cuts (a solve no longer uses these)')
+    expect(screen.queryByTestId('cuts-origin')).toBeNull()
+  })
+
+  it('asks nothing and says nothing for this site’s cuts', async () => {
+    api.islandCuts.mockResolvedValue({ ...CUTS, new_search: false, origin: { state: 'this_site', changed: [], note: null } })
+    api.applyIslandCuts.mockResolvedValue(running)
+    const confirm = vi.spyOn(window, 'confirm')
+    renderSection()
+    await userEvent.click(await screen.findByRole('button', { name: /Apply cuts/ }))
+    await waitFor(() => expect(api.applyIslandCuts).toHaveBeenCalled())
+    expect(confirm).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('cuts-origin')).toBeNull()
+    confirm.mockRestore()
+  })
+})
+
+describe('a campus with switches', () => {
+  it.each(['read', 'actions'] as const)('says why there are no cuts, not that nothing fails (%s)', async mode => {
+    api.islandCuts.mockResolvedValue({ ...CUTS, proposed: [], not_calculated: NOT_CALCULATED })
+    renderSection(mode)
+    expect((await screen.findByTestId('cuts-closed')).textContent).toBe(NOT_CALCULATED)
+    expect(screen.getByTestId('cuts-section').textContent).not.toMatch(/proposes no cut|0 cuts proposed/)
+    if (mode === 'actions') expect((screen.getByRole('button', { name: /Apply cuts/ }) as HTMLButtonElement).disabled).toBe(true)
+  })
 })

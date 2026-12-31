@@ -27,7 +27,15 @@ from collections.abc import Collection, Iterable, Mapping
 
 import numpy as np
 
-__all__ = ["BRANCHES", "open_hours", "reach", "reach_through", "way_mw"]
+__all__ = [
+    "BRANCHES",
+    "branch_ways",
+    "fed_hours",
+    "open_hours",
+    "reach",
+    "reach_through",
+    "way_mw",
+]
 
 BRANCHES = ("lines", "transformers", "links")
 
@@ -40,19 +48,21 @@ def _number(row, col) -> float:
     return 0.0 if math.isnan(v) else v
 
 
-def _size(n, comp: str, name, planning: bool) -> float:
-    """The branch's size in MW or MVA (module docstring). A size of 0 is one
+def _size(
+    n, comp: str, name, planning: bool, nom: str | None = None, flow: str = "p0"
+) -> float:
+    """The branch's (or supply's) size in MW or MVA (module docstring). A size of 0 is one
     the solve chose only when the solve covered the branch: otherwise it is
     PyPSA's default."""
     from services.adequacy.scr_gate import _solved
 
     row = getattr(n, comp).loc[name]
-    nom = "p_nom" if comp == "links" else "s_nom"
+    nom = nom or ("p_nom" if comp == "links" else "s_nom")
     if not bool(row.get(f"{nom}_extendable", False)):
         return max(_number(row, nom), 0.0)
     if not planning:
         opt = _number(row, f"{nom}_opt")
-        flows = getattr(n, f"{comp}_t").get("p0")
+        flows = getattr(n, f"{comp}_t").get(flow)
         if opt > 0 or (_solved(n) and flows is not None and name in flows.columns):
             return max(opt, 0.0)
     return max(_number(row, f"{nom}_max"), 0.0)
@@ -106,7 +116,73 @@ def way_mw(
     return {way: mw for way, mw in ways.items() if (mw > 0).any()}
 
 
+def branch_ways(n, comp: str, name) -> tuple[bool, dict]:
+    """``(extendable, {(from, to): (MW per hour that can leave, MW that arrive
+    per MW that left)})`` of one branch. For an extendable branch the MW are
+    per MW of its size, which the solve chooses. A way back never gives more
+    than was sent, though a Link that runs backward in PyPSA does."""
+    df = getattr(n, comp)
+    extendable = bool(
+        df.at[name, "p_nom_extendable" if comp == "links" else "s_nom_extendable"]
+    )
+    size = 1.0 if extendable else _size(n, comp, name, True)
+    if (
+        extendable and comp == "links"
+    ):  # an energization schedule is in MW of today's size
+        size = _number(df.loc[name], "p_nom") or 1.0
+    on = _active_hours(n, comp, name)
+    if size <= 0 or not on.any():
+        return extendable, {}
+    b0, one = str(df.at[name, "bus0"]), np.ones(len(n.snapshots))
+
+    def sized(share):
+        return np.where(on & (share > 0), size * np.where(share > 0, share, 1.0), 0.0)
+
+    if comp != "links":
+        mw = sized(_per_hour(n, comp, name, "s_max_pu", 1.0))
+        b1 = str(df.at[name, "bus1"])
+        ways = {(b0, b1): (mw, one), (b1, b0): (mw, one)}
+    else:
+        forward, backward, draws, feeds = _link_flows(n, name, b0, sized)
+        ways = {}
+        for a, out in draws.items():
+            for b, into in feeds.items():
+                if a == b:
+                    continue
+                there = np.divide(into, out, out=np.zeros(len(one)), where=out > 0)
+                back = np.divide(out, into, out=np.zeros(len(one)), where=into > 0)
+                for way, mw, eff in (
+                    ((a, b), np.where(into > 0, forward * out, 0.0), there),
+                    (
+                        (b, a),
+                        np.where(out > 0, backward * into, 0.0),
+                        np.minimum(back, 1.0),
+                    ),
+                ):
+                    if way not in ways or mw.max() > ways[way][0].max():
+                        ways[way] = (mw, eff)
+    per = size if extendable else 1.0
+    return extendable, {
+        w: (mw / per, eff) for w, (mw, eff) in ways.items() if (mw > 0).any()
+    }
+
+
 def _link_ways(n, name, b0: str, sized) -> dict[tuple[str, str], np.ndarray]:
+    forward, backward, draws, feeds = _link_flows(n, name, b0, sized)
+    ways: dict[tuple[str, str], np.ndarray] = {}
+    for a, out in draws.items():
+        for b, into in feeds.items():
+            for way, mw in (
+                ((a, b), np.where(into > 0, forward * out, 0.0)),
+                ((b, a), np.where(out > 0, backward * into, 0.0)),
+            ):
+                ways[way] = np.maximum(ways.get(way, 0.0), mw)
+    return ways
+
+
+def _link_flows(n, name, b0: str, sized) -> tuple:
+    """``(forward, backward, draws, feeds)``: the Link's MW at bus0 per hour
+    each way, and per MW what each bus gives and gets when it runs forward."""
     from services.adequacy.energization import capped_mw
 
     df = n.links
@@ -131,15 +207,7 @@ def _link_ways(n, name, b0: str, sized) -> dict[tuple[str, str], np.ndarray]:
         )
         feeds[port] = feeds.get(port, 0.0) + np.clip(eff, 0.0, None)
         draws[port] = draws.get(port, 0.0) + np.clip(-eff, 0.0, None)
-    ways: dict[tuple[str, str], np.ndarray] = {}
-    for a, out in draws.items():
-        for b, into in feeds.items():
-            for way, mw in (
-                ((a, b), np.where(into > 0, forward * out, 0.0)),
-                ((b, a), np.where(out > 0, backward * into, 0.0)),
-            ):
-                ways[way] = np.maximum(ways.get(way, 0.0), mw)
-    return ways
+    return forward, backward, draws, feeds
 
 
 def open_hours(
@@ -193,4 +261,39 @@ def reach_through(n, ways, targets) -> dict[str, np.ndarray]:
             if (more != out[a]).any():
                 out[a] = more
                 queue.append(a)
+    return out
+
+
+def fed_hours(
+    n, bus: str, *, without: Collection[tuple[str, str]] = (), planning: bool = False
+) -> np.ndarray:
+    """The hours in which some supply can get to ``bus``: a generator that is
+    no slack, or a storage, of a size above 0 with an open path to the bus."""
+    from services.adequacy.slack import slack_generator_mask
+
+    gets_there = reach(n, [bus], without=without, planning=planning)
+    out = np.zeros(len(n.snapshots), dtype=bool)
+    slack = slack_generator_mask(n.generators) if len(n.generators) else {}
+    for comp, nom, flow in (
+        ("generators", "p_nom", "p"),
+        ("storage_units", "p_nom", "p"),
+        ("stores", "e_nom", "e"),
+    ):
+        df = getattr(n, comp)
+        for name in df.index:
+            when = gets_there.get(str(df.at[name, "bus"]))
+            if (
+                when is None
+                or not when.any()
+                or (comp == "generators" and bool(slack.get(name, False)))
+            ):
+                continue
+            if _size(n, comp, name, planning, nom, flow) <= 0:
+                continue
+            has = _active_hours(n, comp, name) & when
+            out |= (
+                has & (_per_hour(n, comp, name, "p_max_pu", 1.0) > 0)
+                if comp == "generators"
+                else has
+            )
     return out

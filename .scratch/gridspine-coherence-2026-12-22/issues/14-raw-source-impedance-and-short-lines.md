@@ -3,7 +3,7 @@
 
 # 14 The PSS/E file has fixed source impedances and rounds short lines badly
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3128), checked 2026-12-30; left: Very short lines are still rounded badly in the PSS/E file, and the grid and converter source impedance is still a fixed 0.15.
 Size: S
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555
@@ -20,6 +20,9 @@ Write ZX from the grid fault level and each unit's subtransient reactance, and t
 
 - [ ] RAW, SEQ and DYR agree per machine
 - [ ] Round-trip error below 0.1 % for every line in the sweep
+
+DC study chain issue 83 does the genset part: a genset's ZX is the X''d of its .dyr record. The grid's ZX and the
+converters' stay open here, and so does the branch precision.
 
 ## Files
 

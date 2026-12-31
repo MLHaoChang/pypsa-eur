@@ -34,6 +34,7 @@ import numpy as np
 import pandas as pd
 from fastapi import HTTPException
 
+from services.finance import campus_cost
 from services.results_workbook.registry import register
 from services.results_workbook.views import HORIZON, Key, Table, ViewData, write_view
 from services.results_workbook.views_network import (
@@ -55,6 +56,11 @@ LABEL_COLUMNS = frozenset({"Period", "period", "hour", "snapshot", "year", "case
 
 
 # ── helpers ──────────────────────────────────────────────────────────────
+
+#: Said wherever the purchases of an older study are shown.
+PURCHASES_OUT_OF_DATE = ("the purchases, and the checks with them, are out of date: they were checked at the "
+                         "critical hours only. Run the campus study again.")
+
 
 def _scalar(v: Any) -> Any:
     if isinstance(v, (list, tuple)):
@@ -274,6 +280,10 @@ def _grid_code(run, project) -> ViewData | None:
                        "worst one.")
     elif state.get("stale"):
         d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
+    if res.get("investment_out_of_date"):
+        d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
+    if res.get("not_calculated"):
+        d.notes.append(res["not_calculated"])
     comp = res.get("compliance") or []
     # a verdict on an assumed value keeps its status in the counts; say so beside them (E6-24)
     for said in sorted({str(r[k]) for r in [*comp, *((res.get("compliance_invested") or []) if invested else [])]
@@ -289,6 +299,9 @@ def _grid_code(run, project) -> ViewData | None:
         inv = res.get("compliance_invested") or []
         d.keys.append(Key("Checks fail with the assets (AC re-solved)", "count",
                           {HORIZON: _count(inv, "status_with_measures", "fail")}))
+        unknown = _count(inv, "status_with_measures", "unknown")
+        if unknown:
+            d.keys.append(Key("Checks unknown with the assets (AC re-solved)", "count", {HORIZON: unknown}))
     req = res.get("requirement") or {}
     d.keys.append(Key("PCC reactive band (±)", "Mvar", {HORIZON: req.get("q_limit_mvar")}))
     d.keys.append(Key("P_ref", "MW", {HORIZON: req.get("p_ref_mw")}))
@@ -302,7 +315,7 @@ def _grid_code(run, project) -> ViewData | None:
                  [{"requirement": r} if not isinstance(r, dict) else r
                   for r in res.get("reported_requirements") or []]),
     ) if t is not None]
-    if res.get("harmonic_scan"):
+    if res.get("harmonic_scan") and not res["harmonic_scan"].get("error"):
         d.notes.append("The harmonic impedance scan is shown in the tab, not in this sheet.")
     return d
 
@@ -324,8 +337,14 @@ def _electrical_design(run, project) -> ViewData | None:
                         "cost has no horizon value (EUR/a of different periods do not add)."])
     if state.get("stale"):
         d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
+    if res.get("investment_out_of_date"):
+        d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
+    if res.get("not_calculated"):
+        d.notes.append(res["not_calculated"])
     cost = res.get("cost") or []
     if cost:
+        d.notes += [f"{run.name}: {m}" for m in campus_cost.marks(
+            state.get("owner_assets_preliminary") is not False, bool(res.get("unresolved")))]
         periods = {str(p) for p in _periods(n)}
         for field, label, unit in (("capex_eur", "Electrical capex", "EUR"),
                                    ("capex_replacement_eur", "Electrical capex, renewals", "EUR"),
@@ -338,6 +357,15 @@ def _electrical_design(run, project) -> ViewData | None:
             by[HORIZON] = (_sum_or_none(per.values())
                            if unit == "EUR" and whole else None)
             d.keys.append(Key(label, unit, by if _periods(n) else {HORIZON: by[HORIZON]}))
+        open_ = [u["need"] for u in res.get("unresolved") or [] if u.get("not_judged")]
+        if open_:
+            d.notes.append(f"{run.name}: the electrical costs leave out {', '.join(open_)}: not judged, because two "
+                           "links may be one connection.")
+        if any(r.get("bays_as_drawn") for r in res.get("investment") or []):
+            d.notes.append(f"{run.name}: the electrical costs count the switchgear bays for the links as drawn; there can "
+                           "be fewer, because two links may be one connection.")
+    elif res.get("purchases"):
+        d.notes.append(f"{run.name}: the purchases are not calculated, so no cost is shown.")
     elif res.get("investment") is None:
         d.notes.append(f"{run.name}: the last run did not invest; no costs.")
     d.keys.append(Key("Unresolved needs", "count",
@@ -375,6 +403,7 @@ def _island(run, project) -> ViewData | None:
         d.notes.append(f"{run.name}: island study run {island['study_at']}.")
     if report.get("missing"):
         d.notes.append(f"{run.name}: not in the report: {', '.join(report['missing'])}.")
+    d.notes += [f"{run.name}, {t.get('title')}: {t['note']}" for t in report.get("tables") or [] if t.get("note")]
     seen: set[str] = set()
     for t in report.get("tables") or []:
         base = name = t.get("title") or t.get("id")

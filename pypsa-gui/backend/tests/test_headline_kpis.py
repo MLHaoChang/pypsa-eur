@@ -1366,3 +1366,56 @@ def test_the_energy_hub_strip_lists_the_hydrogen_cards_after_the_co2_card():
     assert order.index("hydrogen_cost") == order.index("co2_annual") + 1
     assert order[order.index("hydrogen_cost") + 1] == "hydrogen_output"
     assert "hydrogen_cost" not in hk.ORDER["microgrid"]
+
+
+def test_the_cost_says_when_the_search_for_its_plan_ran_out_of_time(windy, client):
+    from services.solver import module_stages
+
+    solve(windy)
+    assert not cards(client)[1]["system_cost"].get("caveat")
+    windy.network.meta[module_stages.META_KEY] = {"plants": ["chp"], "gap": 0.034}
+    assert cards(client)[1]["system_cost"]["caveat"] == (
+        "The search ran out of time: the best plan may be up to 3.4% cheaper than this one. The modules of “chp” are "
+        "planned one by one, which takes long. A longer time limit for the solve may find a better plan."
+    )
+    left = {"plants": [f"chp {k}" for k in range(1, 8)], "gap": 0.0004}
+    windy.network.meta[module_stages.META_KEY] = left
+    said = cards(client)[1]["system_cost"]["caveat"]
+    assert "the best plan is less than 0.1% cheaper than this one." in said
+    assert "“chp 4”, “chp 5” and 2 more are planned" in said and "chp 6" not in said
+
+
+@pytest.mark.parametrize(
+    ("state", "told"),
+    [
+        (
+            "not_held",
+            "The sizes can't keep the reserves for running without the grid, so this cost is without them and can look "
+            "too low. Why: X.",
+        ),
+        (
+            "wrong_settings",
+            "This cost is without the reserves for running without the grid. Why: X.",
+        ),
+        ("held", None),
+        ("off", None),
+        # a project file that something else has written
+        (["not_held"], None),
+        ({"not_held": 1}, None),
+        (3, None),
+    ],
+)
+def test_the_cost_says_that_the_plan_is_without_the_reserves(
+    windy, client, state, told
+):
+    """Where the solve's other note on its plan stands, not in the log alone."""
+    from services.solver import held_reserves, module_stages
+
+    solve(windy)
+    windy.network.meta[held_reserves.META_KEY] = {"state": state, "why": "x"}
+    card = cards(client)[1]["system_cost"]
+    assert card.get("caveat") == told
+    windy.network.meta[module_stages.META_KEY] = {"plants": ["g"], "gap": 0.02}
+    first = module_stages.plan_caveat(windy.network)
+    card = cards(client)[1]["system_cost"]
+    assert card["caveat"] == (f"{first} {told}" if told else first)

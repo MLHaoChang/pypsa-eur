@@ -986,7 +986,7 @@ def test_security_constants_pinned_by_literals():
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "application/json",
     )
-    assert lf.USER_AGENT == "PyPSA-Studio-live-fetch/1"
+    assert lf.USER_AGENT == "GridSpine-live-fetch/1"
     assert (
         lf.CA_FILE_ENV == "PYPSA_GUI_LIVE_FETCH_CA_FILE"
         and lf.PROXY_ENV == "PYPSA_GUI_LIVE_FETCH_PROXY"

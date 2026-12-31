@@ -6,8 +6,8 @@ import { GROUP_TITLES } from './holdWords'
 
 describe('plainWords', () => {
   it('a feeder-bound title names the bus and feeder as the project does (GK A F6\')', () => {
-    expect(plainWords('Certification not decided: about 10.5 h/yr of shortfall expected, under the 25 h/yr goal; it_bus, behind site_transformer, could add up to 43.8 h/yr that the study did not resolve'))
-      .toBe('Certification not decided: about 10.5 h/yr of shortfall expected, under the 25 h/yr goal; IT bus, behind Site transformer, could add up to 43.8 h/yr that the study did not resolve')
+    expect(plainWords('Reliability goal not decided: about 10.5 h/yr of shortfall expected, under the 25 h/yr goal; it_bus, behind site_transformer, could add up to 43.8 h/yr that the study did not resolve'))
+      .toBe('Reliability goal not decided: about 10.5 h/yr of shortfall expected, under the 25 h/yr goal; IT bus, behind Site transformer, could add up to 43.8 h/yr that the study did not resolve')
   })
 
   it('a bare dtc_planning (dtc_critical_unserved effect)', () => {
@@ -39,13 +39,13 @@ describe('plainWords', () => {
   // interval" — "draws" and "confidence interval" are statistics jargon.
   it('the inconclusive re-run effect (MC draws, confidence interval)', () => {
     expect(plainWords('re-run the MC with 1000 draws (was 500) to narrow the confidence interval'))
-      .toBe('re-run the simulation with 1000 runs (was 500) to narrow the range of the estimate')
+      .toBe('re-run the simulation with 1000 draws (was 500) to narrow the range of the estimate')
   })
 
   // P26 gate friction 3: finding titles end in "— outage-driven".
   it('outage-driven', () => {
-    expect(plainWords('Not certified: LOLE 12.38 h/yr exceeds the 3 h/yr target — outage-driven'))
-      .toBe('Not certified: expected shortfall 12.38 h/yr exceeds the 3 h/yr target — caused by equipment outages')
+    expect(plainWords('Reliability goal not reached: LOLE 12.38 h/yr exceeds the 3 h/yr target — outage-driven'))
+      .toBe('Reliability goal not reached: expected shortfall 12.38 h/yr exceeds the 3 h/yr target — caused by equipment outages')
   })
 
   // P30 (C11, R8): the lone rule, with nothing around it.
@@ -168,5 +168,12 @@ describe('plainReason (issue 19, RAW-NAMES-1)', () => {
     expect(plainReason('Class-B Link sweep skipped')).toBe('link-by-link risk sweep skipped')
     // a name the reader must type stays as written
     expect(plainReason('Type `reserve_margin` or "p_nom_max" in the field')).toBe('Type `reserve_margin` or "p_nom_max" in the field')
+  })
+  it('reads the links the sweep leaves out', async () => {
+    const { plainReason } = await import('./plainWords')
+    expect(plainReason('No link outage was ranked. Left out: “grid_import”, no capacity in this plan (none built, or not solved yet) · “Old tie”, not active in any period · “spare”, no capacity entered · and 1 more.'))
+      .toBe('No link outage was ranked. Left out: “Grid import”, no capacity in this plan (none built, or not solved yet) · “Old tie”, not active in any period · “spare”, no capacity entered · and 1 more.')
+    const tooMany = 'up to 21 links with outage data if the plan builds them all, and one sweep takes at most 20'
+    expect(plainReason(tooMany)).toBe(tooMany)
   })
 })

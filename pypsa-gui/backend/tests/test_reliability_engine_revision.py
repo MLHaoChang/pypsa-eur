@@ -79,6 +79,69 @@ def test_a_link_marks_it_with_outage_data_or_without(rate):
     assert R.outdated(_record(), n) is True
 
 
+def _battery_net(tie=100.0, role="grid_import", **bess):
+    n = _net()
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="b",
+        carrier="battery",
+        p_nom=10.0,
+        max_hours=4.0,
+        **bess,
+    )
+    if tie is not None:
+        n.add("Generator", "grid", bus="c", p_nom=500.0, carrier="grid")
+        n.add("Link", "tie", bus0="c", bus1="b", p_nom=tie, carrier="AC", eh_role=role)
+    return n
+
+
+@pytest.mark.parametrize(
+    "net, marked",
+    [
+        (lambda: None, True),
+        (lambda: object(), True),
+        (_battery_net, True),
+        (lambda: _battery_net(tie=0.0), False),  # the open tie of an island
+        (lambda: _battery_net(tie=None), False),  # no sign of a grid
+        (lambda: _battery_net(eh_bess_role="load_side"), False),  # serves no hours
+        (lambda: _net(p_nom=33.3), False),  # no battery; revision 6 had the rest
+    ],
+)
+def test_the_battery_rule_marks_a_study_of_the_revision_before_it(net, marked):
+    assert R.outdated(_record(**{R.ENGINE_KEY: 6}), net()) is marked
+
+
+@pytest.mark.parametrize("made_with, marked", [(6, True), (7, False), (8, False)])
+def test_a_later_revision_leaves_the_battery_rules_studies_alone(
+    monkeypatch, made_with, marked
+):
+    """Revision 7 is the battery rule: once a higher one exists, a study made with 7 or 8 has it."""
+    monkeypatch.setattr(R, "ENGINE_REVISION", 9)
+    assert R.outdated(_record(**{R.ENGINE_KEY: made_with}), _battery_net()) is marked
+
+
+def test_the_battery_rule_marks_a_study_the_first_correction_spares():
+    """A site with a grid supply but no import link: only the unknown connection can change its figures."""
+    n = _battery_net(tie=None)
+    assert R.outdated(_record(), n) is False
+    n.add("Generator", "supply", bus="b", carrier="grid", p_nom=100.0, outage_rate_value=0.0,
+          outage_rate_basis="FOR", mttr_hours=5.0)  # fmt: skip
+    assert R._unaffected(n) and R.outdated(_record(), n) is True
+
+
+def test_the_note_on_batteries_needs_a_network_where_the_rule_matters():
+    assert R.battery_note_field(_battery_net(), "x") == {"battery_note": "x"}
+    assert R.battery_note_field(_net(), "x") == R.battery_note_field(None, "x") == {}
+
+
+def test_the_words_name_the_battery_rule_only_where_it_can_matter():
+    record = _record(**{R.ENGINE_KEY: 6})
+    assert R.battery_cause(record, _net()) == R.battery_cause(record, None) == ""
+    assert R.battery_cause(record, _battery_net()) == R.BATTERY_TEXT
+    assert R.battery_cause(_record(**{R.ENGINE_KEY: 7}), _battery_net()) == ""
+
+
 def test_the_step_is_read_per_period():
     # 8 h of one period then 8 h of the next: no step is longer than 1 h.
     n = _net()
@@ -117,32 +180,24 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     assert R.outdated(rec, _net(p_nom=33.3)) is True
 
 
+@pytest.mark.parametrize("by_period", [{"ALL": {}}, {"2030": {}, "2035": {}}, None])
 @pytest.mark.parametrize(
-    "made_with, by_period, old",
-    [
-        (None, {"ALL": {}}, True),
-        (3, {"ALL": {}}, True),
-        (4, {"ALL": {}}, True),
-        (5, {"ALL": {}}, False),
-        (5, {"2030": {}, "2035": {}}, True),
-        (5, None, True),
-        (6, {"2030": {}, "2035": {}}, False),
-    ],
+    "made_with, old", [(None, True), (5, True), (11, True), (12, False)]
 )
-def test_an_older_pass_is_old_on_any_network(made_with, by_period, old):
-    # Revision 3: a pass may rest on an outage the runs hardly held. Revision 5: on supply without failure data.
-    # Revision 6: on the average of several periods, or of an unknown number of them.
+def test_an_older_verdict_is_old_on_any_network(made_with, by_period, old):
+    # Revision 12 (E4-32): each verdict was taken after a fixed number of draws.
     def rec(verdict):
         payload = {"verdict": verdict, "by_period": by_period}
         sections = {"certification": {"payload": payload}}
         report = {"mc_lole_h": 1.0, "sections": sections}
         return _record(report=report, **{R.ENGINE_KEY: made_with})
 
-    assert R.outdated(rec("pass"), _net()) is old
-    for verdict in ("fail", "inconclusive", None):
-        assert R.outdated(rec(verdict), _net()) is False
-        # Revision 2's own corrections do not mark a study made with it.
-        assert R.outdated(rec(verdict), _net(p_nom=33.3)) is (made_with is None)
+    for verdict in ("pass", "fail", "inconclusive"):
+        assert R.outdated(rec(verdict), _net()) is old
+    # Without a goal nothing was judged.
+    assert R.outdated(rec(None), _net()) is False
+    # Revision 2's own corrections do not mark a study made with it.
+    assert R.outdated(rec(None), _net(p_nom=33.3)) is (made_with is None)
 
 
 @pytest.mark.parametrize("damaged", ["text", ["a"], 3, True])
@@ -154,6 +209,26 @@ def test_a_damaged_certification_is_marked_and_raises_nothing(key, damaged):
             report = {k: report}
     rec = _record(report={"mc_lole_h": 1.0, **report}, **{R.ENGINE_KEY: 2})
     assert R.outdated(rec, _net()) is True
+
+
+@pytest.mark.parametrize("made_with", [10, 11, 12])
+def test_a_study_from_before_the_open_path_rule_is_old_only_where_it_matters(
+    made_with,
+):
+    # Revision 13 (E4-38): some supply has no open path to a load, or loads lie apart.
+    from tests.test_supply_connected import hand_case
+
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    assert R.outdated(rec, hand_case(1.0)) is False
+    assert R.outdated(rec, hand_case(0.0)) is True
+    assert R.outdated(rec, hand_case(1.0, role=True)) is False
+    assert R.outdated(rec, hand_case(0.0, role=True)) is True
+    apart = _net()
+    apart.add("Load", "camp", bus="c", p_set=1.0)
+    assert R.outdated(rec, apart) is True
+    assert R.outdated(rec) is True  # no network at hand proves nothing
+    now = _record(**{R.ENGINE_KEY: R.ENGINE_REVISION})
+    assert R.outdated(now, hand_case(0.0)) is False
 
 
 @pytest.mark.parametrize("odd", ["text", 5, 0, True, 1.5, [1], ["text"], [None]])
@@ -341,16 +416,17 @@ def test_every_surface_says_the_same_sentence():
     )
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (3, True), (4, False)])
-def test_an_older_study_with_must_stay_on_feeders_is_old_whatever_it_says(
+@pytest.mark.parametrize("made_with, old", [(None, True), (8, True), (9, False)])
+def test_an_older_study_with_must_stay_on_feeders_is_old_without_a_goal_too(
     made_with, old
 ):
-    # Revision 4 (E4-06): such a feeder carries no more than its MW.
-    for verdict in ("fail", "inconclusive", None):
-        pay = {"verdict": verdict, "critical_feeders": [{"name": "feeder"}]}
-        report = {"mc_lole_h": 1.0, "sections": {"certification": {"payload": pay}}}
-        rec = _record(report=report, **{R.ENGINE_KEY: made_with})
-        assert R.outdated(rec, _net()) is old
+    # Revision 4 (E4-06): such a feeder carries no more than its MW; revision 9
+    # (E4-28): neither does what goes back to the hub.
+    # Without a goal, so that no verdict marks it (revision 12).
+    pay = {"verdict": None, "critical_feeders": [{"name": "feeder"}]}
+    report = {"mc_lole_h": 1.0, "sections": {"certification": {"payload": pay}}}
+    rec = _record(report=report, **{R.ENGINE_KEY: made_with})
+    assert R.outdated(rec, _net()) is old
 
 
 def test_the_workbook_drops_the_verdict_of_a_corrected_study(open_project, monkeypatch):
@@ -387,9 +463,9 @@ def test_the_compare_reads_a_corrected_study_out_of_date(monkeypatch, tmp_path):
         compare, "_saved_results_state", lambda _d: {"eh_study_record": rec}
     )
     monkeypatch.setattr(compare, "_inherited_marker_changed", lambda *_a: False)
-    assert compare._saved_study(tmp_path, {}).state == "out_of_date"
+    assert compare._saved_study(tmp_path, {}, pypsa.Network()).state == "out_of_date"
     rec[R.ENGINE_KEY] = R.ENGINE_REVISION
-    assert compare._saved_study(tmp_path, {}).state == "current"
+    assert compare._saved_study(tmp_path, {}, pypsa.Network()).state == "current"
 
 
 # ── The step note on every result that shows a Monte Carlo figure ──────────
@@ -411,6 +487,71 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
 
 
+def _staged_net():
+    """Two periods, and a unit without a build year whose lifetime is entered."""
+    n = _net()
+    hours = pd.date_range("2030-01-01", periods=4, freq="h")
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], hours]))
+    n.investment_periods = [2030, 2040]
+    n.generators.loc["g", "lifetime"] = 25.0
+    return n
+
+
+@pytest.mark.parametrize("made_with, old", [(None, True), (9, True), (10, False)])
+def test_an_older_study_with_storage_and_a_week_for_the_year_is_old(made_with, old):
+    # Revision 10 (E4-35): storage no longer starts such a week full.
+    def net(weight, store=True):
+        n = _net()
+        n.snapshot_weightings.loc[:] = weight
+        if store:
+            n.add("StorageUnit", "battery", bus="b", p_nom=5.0, max_hours=2.0)
+        return n
+
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    assert R.outdated(rec, net(1095.0)) is old
+    assert R.outdated(rec, net(1095.0, store=False)) is False
+    assert R.outdated(rec, net(1.0)) is False
+    assert R.outdated(rec, None)  # revision 13 wants to see the network too
+
+
+def test_a_store_alone_is_storage_too():
+    n = _net()
+    n.snapshot_weightings.loc[:] = 4.0
+    n.add("Store", "tank", bus="b", e_nom=20.0)
+    assert R.outdated(_record(**{R.ENGINE_KEY: 9}), n)
+
+
+def _two_batteries(control="automatic", role="grid_import", **second):
+    n = _battery_net(role=role, relief_control=control)
+    n.add("StorageUnit", "second", bus="b", p_nom=10.0, **{"max_hours": 4.0} | second)
+    return n
+
+
+def test_only_several_batteries_with_a_control_mark_a_study_for_the_order():
+    """E4-60: made after every other correction, so only this rule is asked."""
+    from services.solver.split_storage import migrate_storage_unit
+
+    old = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 15})
+    assert R.outdated(old, _two_batteries())
+    assert R.outdated(old, _two_batteries(control="", relief_control="automatic"))
+    assert not R.outdated(old, _two_batteries(control="none"))
+    assert not R.outdated(old, _battery_net(relief_control="automatic"))
+    alone, split = _two_batteries(), _two_batteries()
+    alone.remove("Link", "tie")  # off the grid, with nothing left that hints at one
+    alone.remove("Generator", "grid")
+    assert not R.outdated(old, alone)
+    for name in ("bess", "second"):
+        migrate_storage_unit(split, name)
+    assert R.outdated(old, split) and split.storage_units.empty
+    assert not R.outdated(old, None)
+    # A study that was refused has no hours, but its stage ran.
+    refused = {
+        "mc_lole_h": None,
+        "pipeline": {"stages": [{"stage": "mc_certify", "status": "run"}]},
+    }
+    assert R.outdated(_record(report=refused, **{R.ENGINE_KEY: 15}), _two_batteries())
+
+
 def test_every_revision_has_its_rule(monkeypatch):
     """The number follows the merge order, and git may show no conflict where two branches raise it: a revision
     without a study that it alone marks is a rule lost on the way. Add yours here."""
@@ -422,23 +563,75 @@ def test_every_revision_has_its_rule(monkeypatch):
 
     fed = {
         "certification": {
-            "payload": {"verdict": "fail", "critical_feeders": [{"name": "f"}]}
+            "payload": {"verdict": None, "critical_feeders": [{"name": "f"}]}
         }
     }
+    week = _net()
+    week.snapshot_weightings.loc[:] = 1095.0
+    week.add("StorageUnit", "battery", bus="b", p_nom=5.0, max_hours=2.0)
+    linked = _net()
+    linked.add("Bus", "grid side")
+    linked.add("Link", "tie", bus0="grid side", bus1=linked.buses.index[0])
+    shut = _net()
+    shut.add("Bus", "far", carrier="AC")
+    shut.add("Link", "shut", bus0="far", bus1="b", p_max_pu=0.0, carrier="AC")
+    shut.generators.loc[shut.generators.index[0], "bus"] = "far"
+    camp = _net()
+    camp.add("Bus", "grid side", carrier="AC")
+    camp.add("Generator", "grid", bus="grid side", p_nom=500.0, carrier="grid")
+    camp.add(
+        "Link",
+        "tie",
+        bus0="grid side",
+        bus1="b",
+        p_nom=100.0,
+        carrier="AC",
+        eh_role="grid_import",
+    )
+    camp.add("Load", "camp", bus="c", p_set=5.0)
     marked_by = {
         2: ({"mc_lole_h": 1.0}, _net(p_nom=33.3)),
-        4: ({**passed("ALL"), "sections": fed}, _net()),
-        5: (passed("ALL"), _net()),
-        6: (passed("2030", "2035"), _net()),
+        5: ({"mc_lole_h": 1.0}, linked),
+        7: ({"mc_lole_h": 1.0}, _battery_net()),
+        8: ({"mc_lole_h": 1.0}, _net(p_nom_mod=25.0)),
+        9: ({"mc_lole_h": 1.0, "sections": fed}, _net()),
+        10: ({"mc_lole_h": 1.0}, week),
+        12: (passed("ALL"), _net()),
+        13: ({"mc_lole_h": 1.0}, shut),
+        14: ({"mc_lole_h": 1.0}, camp),
+        15: ({"mc_lole_h": 1.0}, _staged_net()),
+        16: ({"mc_lole_h": 1.0}, _two_batteries()),
     }
-    # 3 marked every "pass", as 5 does, so no study is marked by it alone any more.
-    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3}
+    # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
+    # and 11 mark no study alone any more.
+    gone = {3, 4, 6, 11}
+    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - gone
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
     for revision, (report, net) in marked_by.items():
         for made_with, old in ((revision - 1, True), (revision, False)):
             rec = _record(report=report, **{R.ENGINE_KEY: made_with})
             assert R.outdated(rec, net) is old, (revision, made_with)
+
+
+def test_only_a_plant_that_splits_marks_a_study(tmp_path):
+    """The size can come from the build step, the solver settings or the island settings (E4-56)."""
+    old = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 6})
+    assert not R.outdated(old, _net(p_nom_mod=100.0))
+    assert R.outdated(old, _net(p_nom_mod=50.0))
+    assert not R.outdated(old, _net(p_nom_mod=50.0, rate=0.0))
+    assert R.outdated(old, _net(p_nom_mod=500.0, p_nom_extendable=True))
+
+    def project(**sizes):
+        state = {"solver_config": types.SimpleNamespace(firm_power_unit_mw=sizes)}
+        return types.SimpleNamespace(solver_state=state, storage_dir=None)
+
+    assert R.outdated(old, _net(), project(g=25.0))
+    assert not R.outdated(old, _net(), project(g=100.0))
+    (tmp_path / "island_config.json").write_text("{")
+    assert R.outdated(
+        old, _net(), types.SimpleNamespace(solver_state={}, storage_dir=tmp_path)
+    )
 
 
 def test_a_staged_pass_names_the_rule_as_the_cause():
@@ -452,6 +645,7 @@ def test_a_staged_pass_names_the_rule_as_the_cause():
     # A study that already judged each period is marked for another reason.
     assert R.cause_text({**staged, R.ENGINE_KEY: 6}) == R.CORRECTED_TEXT
     assert R.cause_text({"report": {"mc_lole_h": 1.0}}) == R.CORRECTED_TEXT
+    assert R.STAGES_TEXT in R.cause_text({**staged, R.ENGINE_KEY: 5})
 
 
 @pytest.mark.parametrize(
@@ -562,3 +756,56 @@ def test_a_network_that_proves_the_calculation_right_leaves_the_range_as_the_cau
     monkeypatch.setattr(study_state, "_inputs_moved", lambda *_: True)
     field = study_state.corrected_since_field(old, ctx=ctx)
     assert field["corrected_since_text"] == R.CORRECTED_TEXT
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_the_battery_sentence_stands_beside_every_other_cause(monkeypatch, moved):
+    """It is about the batteries as they are now, so a network that has moved on keeps it."""
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(study_state, "_inputs_moved", lambda *_: moved)
+    sections = {
+        "certification": {
+            "payload": {"verdict": "pass", "by_period": {"2030": {}, "2035": {}}}
+        }
+    }
+    staged = _record(report={"mc_lole_h": 1.0, "sections": sections}, **{R.ENGINE_KEY: 5})  # fmt: skip
+    for net, said in ((_battery_net(), f" {R.BATTERY_TEXT}"), (_net(), "")):
+        ctx = SimpleNamespace(network=net)
+        field = study_state.corrected_since_field(staged, ctx=ctx)
+        assert field["corrected_since_text"] == (
+            f"{R.CORRECTED_TEXT} {R.STAGES_TEXT}{said}"
+        )
+
+
+def test_a_study_whose_table_took_plants_at_their_average_is_marked():
+    """More than eight plants with an hourly availability (E4-56)."""
+    # Of a plan without stages, which revision 24 never marks.
+    report = {"mc_lole_h": 1.0, "period_basis": "single_period"}
+    old = _record(report=report, **{R.ENGINE_KEY: 7})
+    n = _net()
+    for i in range(9):
+        assert not R.outdated(old, n), i
+        n.add("Generator", f"farm{i}", bus=n.generators.bus.iloc[0], carrier="wind", p_nom=10.0,
+              outage_rate_value=0.05, outage_rate_basis="FOR", mttr_hours=50.0,
+              p_max_pu=[0.2 + 0.6 * (h % 2) for h in range(len(n.snapshots))])  # fmt: skip
+    assert R.outdated(old, n)
+    assert not R.outdated({**old, R.ENGINE_KEY: 8}, n)
+    # A fleet that cannot be read is in doubt, so it is marked; without a network at hand nothing shows that the study
+    # had no storage (revision 10).
+    assert R.outdated(old, None)
+    n = _net()
+    n.generators["outage_rate_value"] = 7.0
+    assert R._table_averaged(n)
+
+
+@pytest.mark.parametrize("made_with, old", [(None, True), (12, True), (13, False)])
+def test_an_older_study_whose_supply_misses_a_load_is_old(made_with, old):
+    # Revision 13 (E4-38): the network behind a shut Link no longer feeds the load.
+    n = _net()
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    assert made_with is None or R.outdated(rec, n) is False
+    n.add("Bus", "far", carrier="AC")
+    n.add("Link", "shut", bus0="far", bus1="b", p_nom=20.0, p_max_pu=0.0, carrier="AC")
+    n.generators.loc[n.generators.index[0], "bus"] = "far"
+    assert R.outdated(rec, n) is old

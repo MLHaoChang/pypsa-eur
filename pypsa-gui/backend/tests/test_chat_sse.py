@@ -84,14 +84,27 @@ def _short_confirmation_ttl(monkeypatch):
 # ─────────────────────────────────────────────────────────────────────────
 
 
-def test_session_init_emitted_first(client):
-    """POST /api/chat/stream emits session_init as the first event."""
-    t0 = time.monotonic()
+def test_session_init_emitted_first(client, monkeypatch):
+    """POST /api/chat/stream emits session_init first, before the script runs."""
+    log: list[str] = []
+
+    class Script(list):
+        def __iter__(self):
+            log.append("script read")
+            return super().__iter__()
+
+    real = chat_service.agent_loop_stub
+
+    def spy(session, script):
+        for event, payload in real(session, Script(script)):
+            log.append(event)
+            yield event, payload
+
+    monkeypatch.setattr(chat_service, "agent_loop_stub", spy)
     resp = client.post(
         "/api/chat/stream",
         json={"session_id": "sess-init-1", "script": [{"type": "session_done"}]},
     )
-    elapsed = time.monotonic() - t0
     assert resp.status_code == 200
     frames = _parse_sse(resp.content)
     assert frames, "no SSE frames received"
@@ -99,9 +112,7 @@ def test_session_init_emitted_first(client):
     assert first_event == "session_init"
     assert first_payload["session_id"] == "sess-init-1"
     assert first_payload["model"] == chat_service.DEFAULT_MODEL
-    # Exit criterion (a): within 200ms in the in-process TestClient harness
-    # (loose bound — sufficient to catch a slow regression).
-    assert elapsed < 1.0
+    assert log == ["session_init", "script read", "session_done"]
 
 
 # ─────────────────────────────────────────────────────────────────────────

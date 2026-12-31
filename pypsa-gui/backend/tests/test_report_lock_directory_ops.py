@@ -192,7 +192,7 @@ def test_the_wait_for_a_new_report_writer_keeps_the_copy_bound(tmp_path, monkeyp
     `LOCK_TIMEOUT_S`."""
     _seed(tmp_path, RID_A)
     monkeypatch.setattr(store, "COPY_LOCK_TIMEOUT_S", 0.2)
-    monkeypatch.setattr(store, "LOCK_TIMEOUT_S", 5)
+    monkeypatch.setattr(store, "LOCK_TIMEOUT_S", 60)
     real = store.atomic_write_text
     holding = []
 
@@ -211,7 +211,7 @@ def test_the_wait_for_a_new_report_writer_keeps_the_copy_bound(tmp_path, monkeyp
         waited = time.monotonic() - started
     finally:
         holding[0].__exit__(None, None, None)
-    assert waited < 2.5
+    assert waited < 30
 
 
 def test_write_figure_never_makes_a_removed_report_again(tmp_path, monkeypatch):

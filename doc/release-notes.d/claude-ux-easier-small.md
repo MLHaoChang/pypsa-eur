@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Pages say what is loading and show the open project's own name (also on exported network files); chart axis titles clear the legend, duration-curve ticks are plain numbers in the title's unit, and prices and signed money read the same way everywhere (for example "€ 413.20/MWh", "-€ 350 k").

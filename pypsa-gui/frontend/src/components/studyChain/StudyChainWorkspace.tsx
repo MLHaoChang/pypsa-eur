@@ -11,7 +11,7 @@ import { useState } from 'react'
 import { useNow } from '../../hooks/useNow'
 import { clock } from '../../utils/runStatus'
 import type { FlowItem } from '../../api/flow'
-import { StagePill, nextStage, showsAssumed, stageNote, otherOpenItems, stageOpenItems, useStageChain } from './stageChain'
+import { MoreSteps, StagePill, UntrackedLine, foldStages, nextStage, showsAssumed, stageNote, otherOpenItems, stageOpenItems, useStageChain } from './stageChain'
 import StageDownloads from './StageDownloads'
 import { ItemRow } from '../../pages/hubDesign/SectionView'
 import { useProjectFlow } from '../../hooks/useProjectFlow'
@@ -76,6 +76,60 @@ export default function StudyChainWorkspace() {
   const next = nextStage(data.stages)
   const label = (s: string) => data.stages.find(r => r.stage === s)?.label ?? s
   const order = data.stages.map(r => r.stage)
+  const { shown, folded } = foldStages(data.stages)
+  const group = (g: ReturnType<typeof groupStages>[number]) => (
+    <div key={g.id} data-testid={`stage-group-${g.id}`} className="flex flex-col gap-1.5">
+      <h4 className="text-[11px] font-semibold uppercase tracking-wide text-muted">{g.title}</h4>
+      <ol className="flex flex-col gap-2">
+        {g.rows.map(row => {
+          const note = stageNote(row, label, mode)
+          return (
+            <li key={row.stage} data-testid={`stage-${row.stage}`} data-status={row.status}
+              className="flex flex-col gap-1 rounded border border-border bg-surface px-3 py-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                  <span className="w-4 text-right text-muted">{order.indexOf(row.stage) + 1}</span>
+                  <span className="font-medium">{row.label}</span>
+                  <StagePill row={row} />
+                  {row.stage === next && row.status !== 'running' && (
+                    <span data-testid={`stage-${row.stage}-next`} className="text-[11px] text-muted">Next</span>
+                  )}
+                  {showsAssumed(row, assumed) && (
+                    <span data-testid={`stage-${row.stage}-assumed`}
+                      className="rounded-full bg-warn/12 px-2 py-0.5 text-[11px] text-warn whitespace-nowrap">
+                      {ISLAND_SOURCE_WORDS.assumed} · {assumed[row.stage]}
+                    </span>
+                  )}
+                </span>
+              </div>
+              <StageNoResult row={row} mode={mode} holds={holds} />
+              {STAGE_LINE_WORDS[row.stage] && (
+                <p className="pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-line`}>{STAGE_LINE_WORDS[row.stage]}</p>
+              )}
+              {note && (
+                <p className="pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="mt-1 block first:mt-0">{l}</span>)}</p>
+              )}
+              {row.status === 'running' && <StageRunLine row={row} position={order.indexOf(row.stage) + 1} total={order.length} />}
+              {hasSettings(row) && (
+                <div data-testid={`stage-${row.stage}-settings`} className="flex flex-col gap-1 pl-6">
+                  <p className="text-[11px] text-muted">Settings</p>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                    <StageOpeners row={row} next={next} mode={mode} controlInScope={controlInScope} holds={holds} part="settings" backLabel="Study chain" />
+                  </div>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-6 empty:hidden">
+                <StageOpeners row={row} next={next} mode={mode} controlInScope={controlInScope} holds={holds} part="results" />
+              </div>
+              <StageReadiness testId={`stage-${row.stage}-readiness`} items={stageOpenItems(row.stage, flow)} />
+              <StageDownloads row={row} project={project} assumptionRows={assumptionRows} />
+              {row.stage === 'ram' && <div data-testid="stage-battery-slot" className="empty:hidden" />}
+            </li>
+          )
+        })}
+      </ol>
+    </div>
+  )
   return (
     <section aria-label="Study chain" data-testid="study-chain-workspace" className="flex flex-col gap-3 text-[12px]">
       <header className="flex flex-wrap items-baseline gap-x-3">
@@ -87,59 +141,12 @@ export default function StudyChainWorkspace() {
           </button>
         </span>
       </header>
-      {groupStages(data.stages).map(g => (
-        <div key={g.id} data-testid={`stage-group-${g.id}`} className="flex flex-col gap-1.5">
-          <h4 className="text-[11px] font-semibold uppercase tracking-wide text-muted">{g.title}</h4>
-          <ol className="flex flex-col gap-2">
-            {g.rows.map(row => {
-              const note = stageNote(row, label)
-              return (
-                <li key={row.stage} data-testid={`stage-${row.stage}`} data-status={row.status}
-                  className="flex flex-col gap-1 rounded border border-border bg-surface px-3 py-2">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                      <span className="w-4 text-right text-muted">{order.indexOf(row.stage) + 1}</span>
-                      <span className="font-medium">{row.label}</span>
-                      <StagePill row={row} />
-                      {row.stage === next && row.status !== 'running' && (
-                        <span data-testid={`stage-${row.stage}-next`} className="text-[11px] text-muted">Next</span>
-                      )}
-                      {showsAssumed(row, assumed) && (
-                        <span data-testid={`stage-${row.stage}-assumed`}
-                          className="rounded-full bg-warn/12 px-2 py-0.5 text-[11px] text-warn whitespace-nowrap">
-                          {ISLAND_SOURCE_WORDS.assumed} · {assumed[row.stage]}
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                  <StageNoResult row={row} mode={mode} holds={holds} />
-                  {STAGE_LINE_WORDS[row.stage] && (
-                    <p className="pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-line`}>{STAGE_LINE_WORDS[row.stage]}</p>
-                  )}
-                  {note && (
-                    <p className="pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="block">{l}</span>)}</p>
-                  )}
-                  {row.status === 'running' && <StageRunLine row={row} position={order.indexOf(row.stage) + 1} total={order.length} />}
-                  {hasSettings(row.stage) && (
-                    <div data-testid={`stage-${row.stage}-settings`} className="flex flex-col gap-1 pl-6">
-                      <p className="text-[11px] text-muted">Settings</p>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                        <StageOpeners row={row} next={next} mode={mode} controlInScope={controlInScope} holds={holds} part="settings" backLabel="Study chain" />
-                      </div>
-                    </div>
-                  )}
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-6 empty:hidden">
-                    <StageOpeners row={row} next={next} mode={mode} controlInScope={controlInScope} holds={holds} part="results" />
-                  </div>
-                  <StageReadiness testId={`stage-${row.stage}-readiness`} items={stageOpenItems(row.stage, flow)} />
-                  <StageDownloads row={row} project={project} assumptionRows={assumptionRows} />
-                  {row.stage === 'ram' && <div data-testid="stage-battery-slot" className="empty:hidden" />}
-                </li>
-              )
-            })}
-          </ol>
-        </div>
-      ))}
+      {groupStages(shown).map(group)}
+      <MoreSteps count={folded.length}>
+        <div className="flex flex-col gap-3">{groupStages(folded).map(group)}</div>
+        <UntrackedLine rows={folded} />
+      </MoreSteps>
+      {folded.length === 0 && <UntrackedLine rows={shown} />}
       <StageReadiness testId="study-chain-other-readiness" title="Other inputs" items={otherOpenItems(flow)} />
       {data.stages.some(r => showsAssumed(r, assumed)) && (
         <p className="text-[11px] text-muted" data-testid="study-chain-assumed-key">

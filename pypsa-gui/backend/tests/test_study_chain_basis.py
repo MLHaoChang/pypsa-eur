@@ -873,7 +873,7 @@ def test_a_build_without_gridspine_names_the_problem(proj, monkeypatch):
 
     monkeypatch.setitem(sys.modules, "gridspine.templates", None)
     state = study_chain.study_basis(proj)
-    assert state["basis"] is None and "need gridspine" in state["problem"]
+    assert state["basis"] is None and "need the grid study engine" in state["problem"]
 
 
 def test_a_stored_setting_that_disagrees_reads_live_and_stales_its_judge(proj):

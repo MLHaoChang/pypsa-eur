@@ -165,7 +165,7 @@ const GUIDED_CARD_SUMMARY: Record<string, (a: Record<string, unknown>, openProje
   force_reset_simulation: () => 'Force-reset the calculation state (stops anything running)',
   run_frontier_study: () => 'Run the cost-versus-reliability check',
   run_mc_study: (a) => typeof a.draws === 'number'
-    ? `Run the reliability simulation (${a.draws} runs)` : 'Run the reliability simulation',
+    ? `Run the reliability simulation (${a.draws} draws)` : 'Run the reliability simulation',
   run_coupling_loop: (a) => typeof a.target_lole_h === 'number'
     ? `Size the design to meet ${a.target_lole_h} h/yr of shortfall (repeated calculations)`
     : 'Size the design to meet the shortfall goal (repeated calculations)',
@@ -213,7 +213,7 @@ const GUIDED_CARD_SUMMARY: Record<string, (a: Record<string, unknown>, openProje
     `Build the network from the uploaded image ${_str(a.file_id) ?? ''} (replaces the current network)`,
   clear_uploads: () => "Delete every uploaded file of this project",
   set_active_profile: (a) => `Switch the assistant to the model profile ${_str(a.profile_id) ?? ''}`.trimEnd(),
-  gridspine_run_pipeline: (a) => `Run the GridSpine pipeline for the project ${_str(a.project_id) ?? '(current)'}`,
+  gridspine_run_pipeline: (a) => `Run the Planning → dynamics pipeline for the project ${_str(a.project_id) ?? '(current)'}`,
 }
 for (const t of ['import_network_nc', 'import_csv_bundle', 'import_excel', 'import_matpower']) {
   GUIDED_CARD_SUMMARY[t] = (a) => (_str(a.filename)
@@ -556,7 +556,7 @@ export function ConfirmationCard() {
               || (edit && ((SAYS_HEADLINE.has(edit.tool) && edit.says) || editCardWords(edit) || edit.says))
               || sweep?.says || step?.says || (pending.external
               ? shortMcpToolName(pending.tool_name)
-              : guidedCardSummary(pending.tool_name, pending.args, openProject))}
+              : guidedCardSummary(pending.tool_name, pending.args, openProject))}{!!pending.results_dropped?.length && `. This removes its stored results: ${pending.results_dropped.join(', ')}`}
           </div>
           {/* P26 gate B2: a destructive card shows its raw call by default.
               LC-47 (UX (16)): a change set's rows are its detail. */}
@@ -575,7 +575,7 @@ export function ConfirmationCard() {
             {/* Study harness 10a (UX (14)): a runner-issued native card says what it runs, not "The assistant wants". */}
             {(changeSet && (pickMax !== null ? `Pick up to ${pickMax} of ${changeSet.items.length} cases to solve` : `${changeSet.items.length} changes proposed for this step`))
               || (edit?.kind === 'native' && edit.says) || step?.says || (pending.external
-              ? shortMcpToolName(pending.tool_name) : guidedCardSummary(pending.tool_name, pending.args, openProject))}
+              ? shortMcpToolName(pending.tool_name) : guidedCardSummary(pending.tool_name, pending.args, openProject))}{!!pending.results_dropped?.length && `. This removes its stored results: ${pending.results_dropped.join(', ')}`}
           </div>
           {/* UX (#1332, #1575): a runner-issued native card's args are only its digest; a hash is never a user row. */}
           {!isChangeSet && edit?.kind !== 'native' && Object.keys(pending.args ?? {}).length > 0 && (
