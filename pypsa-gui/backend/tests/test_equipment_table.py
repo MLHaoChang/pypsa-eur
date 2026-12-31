@@ -408,7 +408,9 @@ def _rows(*rows: bytes) -> dict[str, bytes]:
     ({_SHEET: b"<worksheet>" + b"<a/>" * 1_500_001 + b"</worksheet>"}, "elements"),
     ({"xl/sharedStrings.xml": b"<sst>" + b"<si/>" * 1_000_001 + b"</sst>"}, "texts"),
     ({"xl/sharedStrings.xml": b"<sst><si><t>" + b"a" * 20 * 1024 * 1024 + b"</t></si></sst>"}, "text_bytes"),
-], ids=list("abcdef"))
+    ({_SHEET: b"<row " + b"".join(b"a%d = '1' " % i for i in range(50_000)) + b"/>"}, "element_attributes"),
+    ({_SHEET: b"<row>" + (b"<c " + b"a='1' " * 3 + b"/>") * 199 + b"</row>" + b"<b a='1' b='2'/>" * 1_000_001}, "attributes"),
+], ids=list("abcdefgh"))
 def test_et14c_a_very_large_workbook_refuses_before_openpyxl_opens_it(parts, limit, monkeypatch):
     import openpyxl
 
@@ -430,15 +432,15 @@ def test_et14g_a_reader_of_larger_tables_gives_its_own_limits(monkeypatch):
 
 
 def test_et14d_the_counts_hold_wherever_the_file_is_cut():
-    data = _rows(_CELL * 150, _CELL * 150)[_SHEET]
+    data = _rows(_CELL * 150, b'<c r="A1"><v>1</v></c>' * 150)[_SHEET]
     for step in (1, 7, 64, len(data)):
-        counts, tail = T._Counts(10**6, 10**6), b""
+        counts, tail = T._Counts(10**6, 10**6, 10**6), b""
         counts.part(len(data))
         for at in range(0, len(data), step):
             joined = tail + data[at : at + step]
             counts.chunk(len(tail), joined)
             tail = joined[-16:]
-        assert (counts.cells, counts.row, counts.elements) == (300, 150, 604), step
+        assert (counts.cells, counts.row, counts.elements, counts.attributes) == (300, 150, 604, 150), step
 
 
 @pytest.mark.parametrize("sheet", [
