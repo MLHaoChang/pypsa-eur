@@ -224,6 +224,29 @@ def test_feeding_in_reactive_power_is_judged_at_unity_and_drawing_at_lower():
     assert check(out, "lower", "pcc_reactive")["side"] == "drawing"
 
 
+@pytest.mark.parametrize("pf, judged", [(None, False), (0.95, True)])
+def test_a_generating_plant_gets_no_verdict_against_the_limit_of_demand_sites(pf, judged):
+    """The same site as above, set as a generating plant: the band is the one for demand sites, so the exchange
+    is neither a pass nor a fail. A power factor stated for the site is judged for both classes."""
+    import dataclasses
+
+    s = spec(sn=80.0)
+    s["campus"]["cables"]["CB1"]["c_nf_per_km"] = t(60000.0)
+    s["campus"]["pcc"]["generating_plant"] = True
+    for uid in ("PV1", "BESS1", "GEN1"):
+        del s["campus"]["units"][uid]
+    tight = dataclasses.replace(ReactiveRequirement(1.0, "test band", "assumed"), pf=pf)
+    out = load_pf_cases(s, table().query("unit_id == 'DC_LOAD'"), METRICS, SELECTION, tight, PROFILE, k=1)
+    for case in ("unity", "lower"):
+        q = check(out, case, "pcc_reactive")
+        if judged:
+            assert q["status"] in ("pass", "fail") and q["limit"] == 1.0
+        else:
+            assert q["status"] == "unknown" and q["limit"] != q["limit"]            # no limit: NaN
+            assert q["detail"].startswith("Not checked: this site is a generating plant (set in the campus file")
+    assert (check(out, "unity", "pcc_reactive")["status"] == "fail") is judged
+
+
 def test_the_reactive_dispatch_is_solved_again():
     running = {**HEAVY, "PV1": 10.0}
     hourly = rows(running, OFF, 2030, 1)
@@ -376,8 +399,10 @@ def test_the_hour_with_the_largest_need_gives_the_own_mvar():
 
 def test_an_exchange_no_correction_solves_is_not_judged():
     study = SimpleNamespace(q=pd.DataFrame({"period": [2030], "hour": [1], "converged": [False],
-                                            "q_final_mvar": [float("nan")]}))
-    assert clp._exchange("lower", study, WIDE)["status"] == "unknown"
+                                            "q_final_mvar": [float("nan")]}),
+                            campus=build_campus(spec()))                  # a demand site: judged by its limit
+    row = clp._exchange("lower", study, WIDE)
+    assert row["status"] == "unknown" and row["limit"] == WIDE.q_limit_mvar
 
 
 def test_the_rating_names_every_power_factor_and_source_of_the_units_asked_for():

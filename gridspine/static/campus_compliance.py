@@ -660,6 +660,12 @@ def _pf_row(profile, hours, p_ref):
                    hours=counts), "_worst": ends}
 
 
+def plant_not_checked(why) -> str:
+    """Why the reactive exchange of a generating plant has no verdict; ``why`` is the site class in words."""
+    return (f"Not checked: this site is a generating plant ({why}). The limit on reactive power exchange is "
+            f"for demand sites. {RANGE_NOT_CHECKED}")
+
+
 def _reactive_row(reactive, comp, requirement, unsolved, rating=""):
     """The ``pcc_reactive`` row; unknown when no hour's exchange is known."""
     lim = float(requirement["q_limit_mvar"])
@@ -668,8 +674,7 @@ def _reactive_row(reactive, comp, requirement, unsolved, rating=""):
     plant, why = requirement.get("generating_plant"), requirement.get("site_class")
     not_checked = plant and requirement.get("pf") is None
     if not_checked:
-        not_checked = (f"Not checked: this site is a generating plant ({why}). The limit on reactive power exchange is "
-                       f"for demand sites. {RANGE_NOT_CHECKED}")
+        not_checked = plant_not_checked(why)
     if as_known.empty and not unsolved.after:
         if not_checked:
             return _unknown("pcc_reactive", "Mvar", "", "assumed", f"{not_checked} {NO_RESULT}")
