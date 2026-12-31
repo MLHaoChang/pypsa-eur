@@ -1,14 +1,20 @@
 # SWeBDojd: Build, small fixes (5)
 
-State 31 Dec 2026, 08:00Z. Session `session_01G7qCunhfVJssgNSWeBDojd`.
+State 31 Dec 2026, 09:45Z. Session `session_01G7qCunhfVJssgNSWeBDojd`.
 
 ## Tasks and PRs
 
 - **#3383** (E3-14, build years of campus cables), branch `claude/campus-build-years`,
   head `74738c125a201988a49896d5270737a2e77ce0f5`, base `master`. Planned for batch 88.
-  OK at this head: GK GridSpine, Security. Asked: second pass (18). UX's OK is from 98a81e0170; no page changed since.
+  OK at this head: GK GridSpine, Security, UX. Asked: second pass (18).
+  GitHub shows a conflict with master; `git merge-tree` of 20b89ef806 and this head has none.
   #3224 and #3606 build on it.
-- A further task from the coordinator: its state goes to the coordinator by message.
+- **#3639** (a stopped run ends its solve at once), branch `claude/stop-ends-solve`, head
+  `f7fb0d3d86f43c26470b4b423d3e8b6b0ea4b713`. OK: Security. Asked: GK A.
+- **#3643** (a failed study stage always says why), branch `claude/study-stage-reason`, head
+  `a4a47fed646535b642c48cafcd6cd3a19625b43d`. Security asks for one change, made locally; its push follows the tests.
+  Asked: Security, GK app (9).
+- Two further tasks from the coordinator: their state goes to the coordinator by message.
 - #3447, #3401 and #3455 belong to other sessions since 31 Dec 02:50Z.
 
 ## Done
@@ -18,7 +24,8 @@ Merged: #3090 #3104 #3110 #3132 #3175 #3207 #3210 #3240 #3330 #3340 #3341 #3342 
 
 ## Unpublished
 
-Nothing of the public tasks.
+- #3639: one small commit (limits of more than 24 days) goes with the next push that is needed anyway.
+- #3643: the change Security asked for.
 
 ## Next step
 
@@ -54,4 +61,5 @@ Nothing of the public tasks.
 
 ## Files only I should change at the moment
 
-Those of #3383, above all `gridspine/static/branch_years.py` and `gridspine/producers/service_years.py`.
+`services/highs_worker.py`, `services/solver/own_process.py` (#3639), `services/study_chain/record.py` (#3643), and
+those of #3383, above all `gridspine/static/branch_years.py` and `gridspine/producers/service_years.py`.
