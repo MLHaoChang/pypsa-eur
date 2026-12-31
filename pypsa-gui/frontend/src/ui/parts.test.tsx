@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
 // The first shared parts: each state, and each by keyboard alone.
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -180,14 +180,31 @@ describe('Field', () => {
     expect(screen.getByRole<HTMLSelectElement>('combobox').selectedOptions[0].textContent).toBe('Choose')
     unmount()
     field({ input, value: 'old' })
-    expect(screen.getByRole<HTMLSelectElement>('combobox').selectedOptions[0].textContent).toBe('old')
+    expect(screen.getByRole<HTMLSelectElement>('combobox').selectedOptions[0].textContent).toBe('Not in the list any more. Choose again.')
+    cleanup()
+    field({ input: { type: 'yesNo' }, value: 'old', readOnly: 'View only' })
+    expect(screen.getByLabelText<HTMLInputElement>('Peak load').value).toBe('Not in the list any more')
   })
 
-  it('yes or no', async () => {
-    const onChange = vi.fn()
-    field({ input: { type: 'yesNo' }, value: 'no', onChange })
+  it('a choice is stored at once, and leaving the field does not store it again', async () => {
+    const onChange = vi.fn(), onCommit = vi.fn()
+    field({ input: { type: 'yesNo' }, value: 'no', onChange, onCommit })
     await userEvent.selectOptions(screen.getByRole('combobox'), 'yes')
     expect(onChange).toHaveBeenCalledWith('yes')
+    await userEvent.tab()
+    expect(onCommit.mock.calls).toEqual([['yes']])
+  })
+
+  it('stores the typed value, not the one before it', async () => {
+    const onCommit = vi.fn()
+    function Page() {
+      const [value, setValue] = useState('5')
+      return <Field id="peak" input={{ type: 'number' }} label="Peak load" onChange={setValue} onCommit={onCommit} value={value} />
+    }
+    render(<Page />)
+    await userEvent.type(screen.getByLabelText('Peak load'), '7{Enter}8')
+    await userEvent.tab()
+    expect(onCommit.mock.calls).toEqual([['57'], ['578']])
   })
 
   it('read only: the reason is there, nothing can be changed or undone', async () => {
@@ -259,6 +276,7 @@ describe('Field', () => {
 it('everything that takes the focus shows it', () => {
   const { container } = render(<Gallery mode="guided" />)
   const all = [...container.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')]
+  const shows = (el: Element) => el.classList.contains('ui-focus') || !!el.closest('label.ui-focus-inside')
   expect(all.length).toBeGreaterThan(20)
-  expect(all.filter(el => !el.classList.contains('ui-focus')).map(el => el.outerHTML)).toEqual([])
+  expect(all.filter(el => !shows(el)).map(el => el.outerHTML)).toEqual([])
 })

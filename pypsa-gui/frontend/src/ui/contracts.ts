@@ -50,10 +50,12 @@ export interface Option<Id extends string = string> {
   disabled?: DisabledReason
 }
 
-/** A value ready to show. `text` null = not calculated. */
+/** A value ready to show. `text` null = there is none, and the page says which kind is missing. */
 export interface ShownValue {
   text: string | null
   unit?: string
+  /** What a missing value is: a result (the default) or something the user has to enter. */
+  missing?: 'notCalculated' | 'notEntered'
 }
 
 export interface SourceRef {
@@ -173,8 +175,11 @@ export interface FieldProps {
   /** Read-only, with the reason in view. */
   readOnly?: DisabledReason
   onChange: (value: string) => void
-  /** Leaving the field or Enter, only when something was typed since: the moment to store. */
-  onCommit?: () => void
+  /**
+   * The moment to store, with the value to store: at once for a choice; for typed
+   * text on leaving the field or Enter, and only when something was typed since.
+   */
+  onCommit?: (value: string) => void
   /** Present only while the value is the user's own and can go back ("Yours, undo"). */
   onReset?: () => void
 }
@@ -184,6 +189,8 @@ export interface ValueRow {
   id: string
   label: string
   value: ShownValue
+  /** How many values behind this row are assumed; 0 or absent shows nothing. */
+  assumed?: number
   source?: SourceRef
   status?: Status
   why?: Omit<WhyProps, 'of'>
@@ -207,6 +214,8 @@ export interface ClosedRowProps {
   assumed?: number
   /** A fault inside, said on the closed row too. */
   fault?: string
+  /** A plain title, for a row of less weight than the others. */
+  quiet?: boolean
   open: boolean
   onToggle: () => void
   disabled?: DisabledReason
@@ -224,9 +233,12 @@ export interface ChoiceCardProps {
   /** Bold last line: "about 25 min, 32 GB". */
   detail?: string
   status?: Status
-  selected: boolean
+  /** Absent = the card starts something (a template, an upload) instead of being chosen. */
+  selected?: boolean
   onSelect: () => void
   disabled?: DisabledReason
+  /** Controls below the text, outside the click area: the price link, "Not before". */
+  children?: ReactNode
 }
 
 /** The group around the cards; it gives the arrow keys and the spoken name. */
@@ -234,6 +246,10 @@ export interface ChoiceCardsProps {
   label: string
   /** True: any number of cards may be selected. */
   several?: boolean
+  /** True: the cards start something and none is chosen (each without `selected`). */
+  starts?: boolean
+  /** True: cards of words only, up to six in a row ("Or start another way"). */
+  small?: boolean
   /** `ChoiceCard`s only. */
   children: ReactNode
 }
@@ -264,7 +280,7 @@ export interface HeadingProps {
   text: string
   /** 1 only once per page, for its title. */
   level: 1 | 2 | 3
-  /** One line below (level 1) or beside (levels 2 and 3). */
+  /** One line below. */
   subtitle?: string
   status?: Status
   why?: Omit<WhyProps, 'of'>
@@ -286,7 +302,7 @@ export interface PictureProps {
   fallback?: ReactNode
 }
 
-/** outOfDate: orange. viewOnly: grey. openedFrom: blue, opened from a unit. */
+/** Put a band inside a `role="status"` that is always on the page (the frame has one). outOfDate: orange. viewOnly: grey. openedFrom: blue, opened from a unit. */
 export type BandKind = 'outOfDate' | 'viewOnly' | 'openedFrom'
 
 export interface BandProps {
@@ -323,7 +339,7 @@ export interface ListRowProps {
 
 // ── ui/StepParts.tsx: NeededLine, ExpertValues, StepEnd, AskLinks ───────────
 
-/** "2 values needed from you: ... The rest has defaults." Nothing is shown for an empty list. */
+/** "2 values needed from you: ... The rest has defaults." For an empty list: "Nothing is needed from you here." */
 export interface NeededLineProps {
   /** Names of the values still needed. */
   needed: readonly string[]
@@ -335,6 +351,10 @@ export interface NeededLineProps {
 /** "14 expert values, set for you / See them +". A `ClosedRow` with fixed words. */
 export interface ExpertValuesProps {
   count: number
+  /** How many of them are assumed; 0 or absent shows nothing. */
+  assumed?: number
+  /** A fault inside, said while the row is closed too: "1 value needs a correction." */
+  fault?: string
   open: boolean
   onToggle: () => void
   children: ReactNode

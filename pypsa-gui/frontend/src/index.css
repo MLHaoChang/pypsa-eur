@@ -190,7 +190,7 @@
   --color-chosen: #27466b;
   --color-chosen-tint: #eef3f8;
   --color-ring: #2f6db0; /* keyboard focus */
-  --color-off: #767676; /* text and fill of what cannot be used */
+  --color-off: #6c6c6c; /* text and fill of what cannot be used */
   --color-plain-tint: #f0f0f0; /* switch track, tag without a verdict */
   --color-passed: #166534;
   --color-passed-tint: #eaf4ed;
@@ -235,6 +235,7 @@
   --spacing-ui-input: var(--ui-input);
   --spacing-ui-unit: var(--ui-unit);
   --spacing-ui-source: var(--ui-source);
+  --spacing-ui-card: var(--ui-card);
   --radius-ui: var(--ui-radius);
   --radius-ui-card: var(--ui-radius-card);
 }
@@ -262,6 +263,7 @@
   --ui-unit: 118px;
   --ui-source: 92px;
   --ui-radius: 8px;
+  --ui-card: 18px; /* inner edge of a card */
   --ui-radius-card: 14px;
 }
 
@@ -286,12 +288,21 @@
   --ui-unit: 66px;
   --ui-source: 92px; /* "Yours, undo" stays on one line */
   --ui-radius: 4px;
+  --ui-card: 10px;
   --ui-radius-card: 4px;
 }
 
 /* The keyboard focus of every shared part. */
 @utility ui-focus {
   &:focus-visible {
+    outline: 3px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+}
+
+/* The same ring on a label around a hidden radio button or tick box. */
+@utility ui-focus-inside {
+  &:has(:focus-visible) {
     outline: 3px solid var(--color-ring);
     outline-offset: 2px;
   }
@@ -555,7 +566,7 @@
   --color-chosen: #9dbde0;
   --color-chosen-tint: #1d2733;
   --color-ring: #7db1ec;
-  --color-off: #9e8a8d;
+  --color-off: #a28e91;
   --color-plain-tint: #2e2729;
   --color-passed: #4ade80;
   --color-passed-tint: #14291c;
