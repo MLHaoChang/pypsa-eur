@@ -857,6 +857,7 @@ ASSUMED_RANGE = [
     "repair_hours_good",
     "failures_per_year_bad",
     "repair_hours_bad",
+    "replacement_hours",
 ]
 FORM_COLUMNS = {
     "Carrier": ["unit"],

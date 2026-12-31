@@ -156,7 +156,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
     summary: s => `PV field: ${fmt(s.amount, 'MW')} on ~${(s.areaM2 / 10_000).toFixed(1)} ha${eachBox(s.each, 'table')}`,
   },
   wind: {
-    hero: 'turbine', zone: 'south',
+    zone: 'south',
     size: { Generator: { param: 'p_nom', unit: 'MW' } },
     geometry: { template: 'turbineArray', params: { per: 5, hubHeight: 100, rotorDiameter: 140, spacingD: 4, perRow: 4, towerDiameter: 4, ratedRpm: 12, towerColor: STEEL, bladeColor: '--color-scene-blade' } },
     summary: s => `Wind turbines: ${fmt(s.amount, 'MW')} as ${s.count} × ${s.params.per} MW, ${s.params.hubHeight} m hub, ${s.params.rotorDiameter} m rotor${eachBox(s.each, 'turbine')}`,
@@ -201,7 +201,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
   h2store: {
     hero: 'tank', zone: 'east',
     size: { Store: { param: 'e_nom', unit: 'MWh' }, StorageUnit: { param: 'mwh', unit: 'MWh' } },
-    geometry: { template: 'tankArray', params: { diameter: 3, length: 20, axis: 'north', per: 20, perRow: 6, gap: 2, heroable: true } },
+    geometry: { template: 'tankArray', params: { diameter: 3, length: 20, axis: 'north', per: 20, perRow: 6, maxRows: 6, gap: 2, heroable: true } },
     // 50 m from everything: above the largest bulk gaseous H₂ separation distance in NFPA 2 / EIGA Doc 15 tables (~30 m); deliberately conservative placeholder.
     placement: { keepOutM: [{ from: ['*'], m: 50 }] },
     summary: s => `H₂ storage: ${fmt(s.amount, 'MWh')} in ${plural(s.count, 'bullet tank')}${s.each > 1 ? ` (each = ${s.each})` : ''}`,

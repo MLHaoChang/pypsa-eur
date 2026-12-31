@@ -29,6 +29,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from services.adequacy.assumed_ranges import machines_in
+
 from services.adequacy.metrics import HOURS_PER_YEAR
 from services.adequacy.run_up import plan_of, repeated
 
@@ -345,19 +347,20 @@ def _touched(inputs, chain, k: int, repeats: int, level: int = 0, members=()) ->
         )[0]
     step_h = None if inputs.step_h is None else np.tile(inputs.step_h[start:end], times)
     if serves.all():
-        return touch_probability(
-            chain.q, chain.mttr_hours, (end - start) * times, step_h
-        )
-    return serving_chance(chain.q, chain.mttr_hours, np.tile(serves, times), step_h)
+        p = touch_probability(chain.q, chain.mttr_hours, (end - start) * times, step_h)
+    else:
+        p = serving_chance(chain.q, chain.mttr_hours, np.tile(serves, times), step_h)
+    # Any of a park's k machines: at most k times the chance of one (``mc._park``).
+    return min(1.0, machines_in(chain, start, end) * p)
 
 
 def _out_of_time(line: RareOutage, inputs, k: int) -> float:
     """The share of period ``k`` that the outage of ``line`` lasts in the long run."""
     from services.adequacy.plant_chain import reach_probability
 
-    if not line.levels:
-        return float(line.chain.q)
     _label, start, end = inputs.periods[k]
+    if not line.levels:
+        return min(1.0, machines_in(line.chain, start, end) * float(line.chain.q))
     return reach_probability(line.chain, line.levels[k], start, end, inputs.step_h)[1]
 
 
@@ -476,17 +479,12 @@ def _first_rare(
     return found
 
 
-def rare_outages(
-    inputs, n_samples: int, *, areas=(), least=MIN_DRAWN
-) -> list[RareOutage]:
-    """Everything ``n_samples`` draws hold too few outages of: fewer than ``least`` expected in a period."""
+def _too_rare(inputs, n_samples: int, *, areas=(), least=MIN_DRAWN) -> list[RareOutage]:
+    """The outages of ``rare_outages``, with their chances in the counted hours alone and no hours yet."""
     n = int(n_samples or 0)
-    if n <= 0:
-        return []
-    weights = np.asarray(inputs.weights, dtype=float)
-    load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
-    store = bool(_stores(inputs, areas))
     out = []
+    if n <= 0:
+        return out
     for name, kind, chain, place, members in _chains(inputs, areas):
         q = float(chain.q)
         if q <= 0.0:
@@ -528,6 +526,17 @@ def rare_outages(
                     members=tuple(members),
                 )
             )
+    return out
+
+
+def rare_outages(
+    inputs, n_samples: int, *, areas=(), least=MIN_DRAWN
+) -> list[RareOutage]:
+    """Everything ``n_samples`` draws hold too few outages of: fewer than ``least`` expected in a period."""
+    weights = np.asarray(inputs.weights, dtype=float)
+    load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
+    store = bool(_stores(inputs, areas))
+    out = _too_rare(inputs, n_samples, areas=areas, least=least)
     plan = None
     if out and store:
         # E4-35: with stores an outage before the counted hours can cost some of
@@ -609,8 +618,9 @@ def lines_of_pockets(inputs, n_samples: int, *, areas=()) -> dict:
     out: dict = {}
     if not any(p.units or p.stores for p in inputs.pockets):
         return out
-    for line in rare_outages(inputs, n_samples, areas=areas):
-        if line.place and line.place[0] == "pockets":
+    # Only which of them there are: the run-up, most of the work, says nothing about that.
+    for line in _too_rare(inputs, n_samples, areas=areas):
+        if line.place[0] == "pockets":
             _, k, (names, _q, _mttr) = line.place
             has = tuple(x > 0.0 for x in line.counted)
             out.setdefault(inputs.pockets[k].name, []).append((frozenset(names), has))
