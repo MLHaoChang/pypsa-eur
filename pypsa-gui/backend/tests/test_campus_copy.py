@@ -935,7 +935,9 @@ def test_a_copy_counts_the_same_equipment_and_knows_when_it_is_out_of_date(
                     "confirmed": True,
                     "source": "manual",
                 },
-                "expected_revision": 0,
+                "expected_revision": client.get(
+                    f"/api/projects/{base}/site-anchor"
+                ).json()["revision"],
             },
         )
     )

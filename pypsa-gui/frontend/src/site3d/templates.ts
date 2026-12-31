@@ -273,7 +273,9 @@ function tankArray(p: Record<string, ParamValue>, input: TemplateInput): Templat
   const unit: [number, number, number] = axis === 'up' ? [dia, dia, len] : axis === 'north' ? [dia, len, dia] : [len, dia, dia]
   const n = count(input.amount, num(p, 'per'))
   const { drawn, each } = capped(n)
-  const g = gridParts(drawn, unit, num(p, 'perRow'), num(p, 'gap'), { shape: 'cylinder', axis, heroable: p.heroable === true })
+  // A large farm widens past `perRow` instead of running on as one long strip.
+  const perRow = typeof p.maxRows === 'number' ? Math.max(num(p, 'perRow'), Math.ceil(drawn / p.maxRows)) : num(p, 'perRow')
+  const g = gridParts(drawn, unit, perRow, num(p, 'gap'), { shape: 'cylinder', axis, heroable: p.heroable === true })
   return {
     parts: g.parts, footprint: g.footprint, areaM2: g.footprint[0] * g.footprint[1], count: n, each,
     anchors: { fill: gaugeAbove(g.footprint[0], unit[2]) },
@@ -425,10 +427,12 @@ function plant(p: Record<string, ParamValue>, input: TemplateInput): TemplateOut
 function cube(p: Record<string, ParamValue>, input: TemplateInput): TemplateOutput {
   // A tank whose volume grows with the energy — anything the library has no type for.
   const side = Math.max(num(p, 'minSide'), Math.cbrt(Math.max(input.amount, 1)) * 2)
+  // A large bulk store is a stockpile or a low tank farm: it spreads, it does not tower.
+  const height = Math.min(side, 15)
   return {
-    parts: [{ pos: [0, 0, side / 2], size: [side, side, side] }],
+    parts: [{ pos: [0, 0, height / 2], size: [side, side, height] }],
     footprint: [side, side], areaM2: side * side, count: 1, each: 1,
-    anchors: { fill: gaugeAbove(side, side) },
+    anchors: { fill: gaugeAbove(side, height) },
   }
 }
 

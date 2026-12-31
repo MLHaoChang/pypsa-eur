@@ -15,19 +15,18 @@ from project_templates import eh_templates as T
 from services.adequacy import fmea_sweep_runner as F
 from services.adequacy import ram_exchange as X
 from services.adequacy import rbd
+from tests._outage_data_before import with_former_outage_data
 
 GENSETS = ("genset_1", "genset_2", "genset_3", "genset_4")
 IMPORT = "grid_import"
 
 
 def site(cooling=False):
-    """The data centre; without ``cooling`` only the servers are critical. The site
-    transformer is out 0.5 % of the year, as when the finding's hours were worked out
-    (48.28 as shipped; 48.25 now); the template has published data for it since."""
-    n = T.build_eh_datacenter()
+    """The data centre at the failure data that the finding's hours were worked out with
+    (48.28 as shipped; 48.25 now); without ``cooling`` only the servers are critical."""
+    n = with_former_outage_data(T.build_eh_datacenter())
     # No library step-up transformer, so the enumeration needs no extra part.
     n.buses.at["dc_mv", "v_nom"] = 0.9
-    n.links.at["site_transformer", "outage_rate_value"] = 0.005
     if not cooling:
         n.loads["eh_critical"] = False
     return n

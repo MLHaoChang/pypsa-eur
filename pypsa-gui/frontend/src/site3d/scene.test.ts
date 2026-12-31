@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { toScene, toBoxArgs, fitCamera, chooseSite, unionBounds, halfSizeFor } from './scene'
+import { shiftPose, toScene, toBoxArgs, fitCamera, chooseSite, unionBounds, halfSizeFor } from './scene'
 import type { Site, SitesDocument } from './types'
 
 
@@ -66,5 +66,15 @@ describe('unionBounds / halfSizeFor', () => {
     expect(u).toEqual({ x0: -10, x1: 400, y0: -300, y1: 5 })
     expect(halfSizeFor({ x0: -1, x1: 1, y0: -1, y1: 1 })).toBe(300)
     expect(halfSizeFor(u)).toBe(500)
+  })
+})
+
+describe('shiftPose', () => {
+  it('moves camera and target west by half the inset, measured at the target', () => {
+    const pose = { position: [0, 300, 400] as [number, number, number], target: [0, 0, 0] as [number, number, number] }
+    const metresPerPx = (2 * 500 * Math.tan((45 * Math.PI) / 360)) / 800
+    const out = shiftPose(pose, 400, 800, 45)
+    expect(out.target[0]).toBeCloseTo(-200 * metresPerPx)
+    expect(out.position).toEqual([out.target[0], 300, 400])
   })
 })
