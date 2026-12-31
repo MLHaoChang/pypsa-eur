@@ -132,7 +132,7 @@ function NewReportForProject({ projectId, result, onOpen, onEdited, onReadEviden
   const availableSections = document.data?.sections.map(section => ({ id: section.section_id, title: section.heading }))
   const choices = availableSections?.length ? availableSections : DEFAULT_SECTION_CHOICES
   const titles = availableSections && Object.fromEntries(availableSections.map(section => [section.id, section.title]))
-  const unusable = written && (health.isPending ? text.modelCheck : health.data?.chat_ready === false || refusal?.model ? text.noModel : undefined)
+  const unusable = written ? (health.isPending ? text.modelCheck : health.data?.chat_ready === false || refusal?.model ? text.noModel : undefined) : undefined
   const statusError = status.error
   const interrupted = !job.record && isReportError(statusError) && statusError.detail.error_kind === 'report_interrupted'
   const cannotStart = writeReason ?? (starting ? text.starting : job.isRunning ? text.busy :
