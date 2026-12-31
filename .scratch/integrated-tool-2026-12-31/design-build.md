@@ -145,3 +145,6 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 
 ### Condition for connecting the Library page (#3713 with #3730, CX-106; second pass, 31 December)
 - The search answers in pages of 50; the Library page reads once and would show 50 of 149 entries. It reads all pages, or the route gets a filter by shelf. One test with more than 50 entries.
+
+### Condition for the PR that mounts #3730's routes (library search, CX-106)
+- Security's three conditions stand in its verdict on #3730 @68b6a104.
