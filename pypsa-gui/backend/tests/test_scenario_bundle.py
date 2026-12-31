@@ -867,9 +867,10 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid, monkeypatch
 # rule `first_investment_money` (E5-24) alone moved them on, from 750fc3ee and aede56f4. Then the German tax pack's own hash alone: the pack
 # gained the campus lives and the earlier declining-balance windows (with the old pack: f62e7423 and 118c8c49).
 # The rule `end_value` (END-VALUE-1) alone moved them on, from 4dfb41f3 and 6c66d783.
+# The rule `ageing` (E5-21) alone moved them on, from bb1a640d and c13279df.
 MASTER_IC_DIGESTS = {
-    "eh_datacenter": "bb1a640ddfd7624ec5c1004f11953fb5",
-    "eh_datacenter_staged": "c13279df008eabd96e91c977beaecbe4",
+    "eh_datacenter": "5bd656b4c1a87102de24a5371cbd6693",
+    "eh_datacenter_staged": "0375431044e95e8a93d92fe6441c9cf8",
 }
 
 

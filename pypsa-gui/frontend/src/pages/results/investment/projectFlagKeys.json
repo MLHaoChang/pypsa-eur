@@ -1,6 +1,15 @@
 {
   "_comment": "Every project flag key financeModel.projectFlagWords words, folds or leaves to another block (IBA-02); financeModel.test.ts keeps it equal to PROJECT_FLAG_KEYS, and scripts/smoke-template-journey-investment.mjs checks a live data-centre case against it.",
   "worded": [
+    "ageing_not_established",
+    "ageing_battery_life_from_plan",
+    "ageing_between_solves",
+    "ageing_lost_product",
+    "ageing_lost_product_today",
+    "ageing_missed_target",
+    "ageing_on_both_sides",
+    "ageing_unserved_mwh",
+    "ageing_unserved_today_mwh",
     "annualise_monthly_item_not_established",
     "asset_lifetime_unknown",
     "baseline_removed",

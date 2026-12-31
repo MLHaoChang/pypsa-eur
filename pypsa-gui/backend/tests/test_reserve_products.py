@@ -1053,10 +1053,6 @@ def test_the_owner_generation_split_leaves_a_reserve_line_whole():
         owned={("Generator", "pv")},
         owner_gens={"pv"},
         contracts={},
-        fin=None,
-        gen={"pv": 100.0},
-        site_gens=["pv"],
-        gen_links=[],
         flags=flags,
     )
     assert (ln.key, ln.amount, ln.esc_class, ln.stream, ln.degrades_with) == (

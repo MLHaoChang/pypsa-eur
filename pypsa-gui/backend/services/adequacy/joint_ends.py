@@ -100,28 +100,31 @@ def frozen_with(frozen, ends: dict[tuple[str, str], str]):
     )
 
 
-def at_bad_ends(inputs):
-    """The fleet a loop sizes a plan on. It needs no network and can take a while for large plants, so call it without
+def sides(frozen) -> list:
+    """Both sides of the site ``frozen`` (``eh_stages.FixedPlanSnapshot``)."""
+    areas = getattr(frozen.zonal_inputs, "areas", None) or ()
+    return [x for x in (frozen.mc_inputs, *(a.grid for a in areas)) if x is not None]
+
+
+def at_bad_ends(frozen):
+    """The site a loop sizes a plan on. It needs no network and can take a while for large plants, so call it without
     the network's lock."""
-    return fleet_with(
-        inputs, {key: ends.bad for key, (ends, _k) in ranged_plants([inputs]).items()}
-    )
+    bad = {key: ends.bad for key, (ends, _k) in ranged_plants(sides(frozen)).items()}
+    return frozen_with(frozen, bad)
 
 
-def worse_end(inputs, run):
-    """``(the fleet, run(it))`` for a fleet ``at_bad_ends``. The outage table that chose those ends knows no stores, and
+def worse_end(frozen, run):
+    """``(the site, run(it))`` for a site ``at_bad_ends``. The outage table that chose those ends knows no stores, and
     a store can turn the order round, so with one the plants are also run at their other ends. The worse verdict of the
     two counts, and with the same one the case with more hours short: both must reach the goal, and the draws behind
     each are as many as it takes (E4-27)."""
-    first = run(inputs)
-    if not inputs.storage or not any(u.joint for u in inputs.units):
-        return inputs, first
+    first, fleets = run(frozen), sides(frozen)
+    plants = [u for x in fleets for u in x.units if u.joint]
+    if not plants or not any(x.storage for x in fleets):
+        return frozen, first
     other = {"low": "high", "high": "low"}
-    turned = replace(
-        inputs,
-        units=tuple(
-            replace(u, joint=other.get(u.joint, u.joint)) for u in inputs.units
-        ),
+    turned = frozen_with(
+        frozen, {(PLANTS, u.name): other.get(u.joint, u.joint) for u in plants}
     )
     second = run(turned)
 
@@ -133,4 +136,4 @@ def worse_end(inputs, run):
 
     if how_bad(second) > how_bad(first):
         return turned, second
-    return inputs, first
+    return frozen, first

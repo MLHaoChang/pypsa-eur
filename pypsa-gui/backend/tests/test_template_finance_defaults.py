@@ -513,12 +513,16 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
         # earlier): -2 076 498.01 and -1 839 806.44 before them.
         # HiGHS 1.16.1 picks another equally cheap split of wind and solar: 15 030.83 more, and 14 381.45 on the old
         # basis. Solar ages 0.5 % a year here and wind does not.
-        ("eh_h2_hub", "real", 2_557_000.01),
         # On the old rate basis the cell wear leaves cost and pre-tax NPV as they were and picks an equally cheap
         # plan, taxed a little differently (then -1 837 032.50 without it).
-        ("eh_h2_hub", "nominal", 2_639_022.34),
         # 1 238 782.05 before END-VALUE-1, with the island limits on (MG-REPAIR-1).
-        ("eh_microgrid", "real", 1_348_231.27),
+        # E5-21: solar's ageing from the aged solve raises the hub and lowers the island.
+        # On the old rate basis the cell wear leaves cost and pre-tax NPV as they were and picks an equally cheap
+        # plan, taxed a little differently (-1 837 032.50 without it).
+        # 1 238 782.05 before E5-21: the diesel that makes up what the aged panels no longer give.
+        ("eh_h2_hub", "real", 3_045_619.44),
+        ("eh_h2_hub", "nominal", 2_878_029.82),
+        ("eh_microgrid", "real", 711_400.07),
     ],
 )
 def test_the_single_year_hub_and_island_cases_establish_tax(

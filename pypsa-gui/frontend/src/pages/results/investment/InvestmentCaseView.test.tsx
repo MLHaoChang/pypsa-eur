@@ -99,6 +99,22 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('InvestmentCaseView', () => {
+  it('says why ageing is not known once, above the rows (E5-21)', async () => {
+    const flag = 'ageing_not_established:no_solve_left_in_run_budget'
+    const note = `operating:line_not_established:${flag}`
+    api.getReport.mockResolvedValue({ ...REPORT, project_irr_pre_tax: null, npv_at_wacc: null,
+      sections: { ...REPORT.sections,
+        tax: { status: 'not_established', note, payload: {} },
+        project: { status: 'not_established', note, payload: { years: YEARS, flags: [flag],
+          project_post_tax_npv: null, project_post_tax_irr: null } } } })
+    renderView()
+    const report = await screen.findByTestId('ic-report')
+    expect(report.textContent!.split('the effect of solar and wind ageing is not known')).toHaveLength(2)
+    expect(screen.getByTestId('ic-ageing-not-known').textContent).toMatch(/^Not established: the effect/)
+    expect(screen.getByTestId('ic-headline-npv_at_wacc').textContent)
+      .toBe('Not established: ageing of solar and wind, see above')
+  })
+
   it('runs, shows the progress, and aborts', async () => {
     const { container } = renderView()
     expect((await screen.findByTestId('ic-not-run')).textContent).toMatch(/^Not run yet\. /)

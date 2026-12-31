@@ -21,6 +21,8 @@ _PATTERN = re.compile(r'8760|freq="h"|Timedelta\(hours=1\)')
 
 # file (relative to services/) -> (count, reason)
 ALLOWED: dict[str, tuple[int, str]] = {
+    "snapshot_index.py": (4, "`pd.Timedelta(hours=…)` turns step lengths into hours and back, and `end` names "
+                             "the window's last hour: no step is assumed to be one hour long"),
     "adequacy/copt.py": (1, "8760 h/yr in the occurrence-rate formula — a unit, not a step"),
     "adequacy/mc.py": (2, "prose about horizon length and accumulator size"),
     "adequacy/metrics.py": (4, "HOURS_PER_YEAR constant + prose; weights are hours (WP1.0)"),
@@ -122,6 +124,9 @@ ALLOWED: dict[str, tuple[int, str]] = {
                                    "(Σ snapshot weights, any resolution) are 8760 h (8784 in a leap "
                                    "year); `annualise` scales by 8760 / those hours, and so does the "
                                    "note on short-lived battery cells its cycles — units"),
+    "results/ageing.py": (1, "E5-21: the yearly targets of an aged solve are read per year; Σ snapshot "
+                             "weights / 8760 is the share of a year a period stands for, at any "
+                             "resolution — a unit"),
     "results/asset_economics.py": (1, "capacity factor = energy / (8760 × p_nom × years) — a unit"),
     "serialization.py": (1, "prose about payload size"),
     "solver/load_smoothing.py": (1, "DC chain 07: each 06 high-res window covers one hour (len × resolution "
@@ -239,6 +244,8 @@ def test_the_inventory_is_pinned():
     # Integrated design P0: integrated_design/contracts.py (1), the [0, 8760] h/yr bound of its records.
     # Integrated design slice 1: adequacy/eh_study.py +1, a repair longer than a full year (repair_note).
     # solver/minimum_times.py (1), the upper bound of a minimum up or down time.
-    assert sum(c for c, _ in ALLOWED.values()) == 128
-    assert len(ALLOWED) == 68
+    # snapshot_index.py (4) turns calendar step lengths into hours and back.
+    # E5-21: results/ageing.py (1), the share of a year each period stands for.
+    assert sum(c for c, _ in ALLOWED.values()) == 133
+    assert len(ALLOWED) == 70
     assert all(reason for _, reason in ALLOWED.values())
