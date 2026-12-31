@@ -34,7 +34,20 @@ vi.mock('../../../api/profiles', async original => {
   return { ...api, profilesApi: { ...api.profilesApi, weather: vi.fn(), saveWeather: vi.fn() } }
 })
 const weather = { source: 'synthetic', year: 2020, year_source: 'snapshots', time_basis: { value: 'Example', assumed: true } } as const
-const flow = (freshness: 'stale' | 'fresh') => ({ sections: [{ id: 'results', freshness }] } as ProjectFlow)
+const flow = (freshness: 'stale' | 'fresh'): ProjectFlow => ({
+  sections: [{ section: 'results', freshness, label: 'Results', state: null, required: false, items: [], summary: null }],
+  deferred: false,
+  deferred_reason: null,
+  run_ready: true,
+  run_blocker: null,
+  run_request: { optimisation: true, study: false, loadflow: false },
+  verdicts: { optimisation: { ready: true, blocker: null }, study: null },
+  notes: [],
+  scope: {
+    version: 1, groups: [], source: 'preset', preset_id: 'Example',
+    options: { capacity: [], grid: [], control: [], reliability: [], commercial: [], handoff: [] },
+  },
+})
 
 const exampleCode = { id: 'example', title: 'Example code', source: 'default', missing: false, unreadable: null, process: null, trgc: false } as const
 
@@ -78,6 +91,7 @@ it('leaves the example provenance and server records alone when proceeding with 
   fireEvent.click(screen.getByRole('button', { name: 'Use the defaults and go on' }))
   expect(siteSceneApi.putAnchor).not.toHaveBeenCalled()
   expect(campusApi.setGridCodeSetting).not.toHaveBeenCalled()
+  expect(profilesApi.saveWeather).not.toHaveBeenCalled()
   expect(next).toHaveBeenCalledTimes(1)
   expect(geocodeApi.search).not.toHaveBeenCalled()
 })
@@ -218,4 +232,20 @@ it('checks freshness after an accepted edit without displaying the old result ve
   await act(async () => resolve(flow('fresh')))
   expect(next).toHaveBeenCalledTimes(1)
   expect(screen.queryByText('Result out of date')).toBeNull()
+})
+
+it('retries a failed freshness read without sending the accepted coordinates again', async () => {
+  vi.mocked(getProjectFlow).mockRejectedValueOnce(new Error('Example offline')).mockResolvedValueOnce(flow('stale'))
+  const next = view()
+  await waitFor(() => expect(latitude().value).toBe('41'))
+  fireEvent.change(latitude(), { target: { value: '42' } })
+  const button = screen.getByRole('button', { name: 'Next' })
+  fireEvent.click(button)
+  expect(await screen.findByText(/The result could not be checked/)).toBeTruthy()
+  expect(screen.queryByText('Result out of date')).toBeNull()
+  expect(next).not.toHaveBeenCalled()
+  fireEvent.click(button)
+  await waitFor(() => expect(next).toHaveBeenCalledTimes(1))
+  expect(await screen.findByText('Result out of date')).toBeTruthy()
+  expect(siteSceneApi.putAnchor).toHaveBeenCalledTimes(1)
 })
