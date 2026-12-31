@@ -380,6 +380,8 @@ def _project_payload(result, case) -> dict[str, Any]:
         "project_post_tax_irr": _num(m.get("project_post_tax_irr")),
         "project_pre_tax_npv": _num(m.get("project_pre_tax_npv")),
         "project_post_tax_npv": _num(m.get("project_post_tax_npv")),
+        # E5-21: beside an NPV ageing leaves unknown, the same case without it.
+        **{k: _num(v) for k, v in m.items() if k.endswith("_without_ageing")},
         # The same two without any end value (END-VALUE-1); absent when the case counts none.
         **({k: _num(m[k]) for k in ("project_pre_tax_npv_without_end_value",
                                     "project_post_tax_npv_without_end_value") if k in m}),

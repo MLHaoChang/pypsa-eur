@@ -630,6 +630,8 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
     """A plan drawn up to the limit without a decision (``enough_draws``)."""
     from services.adequacy.rare_outages import quoted
 
+    if goal.get("feeder_text"):
+        return f"Reliability goal not decided for the plan at {lever}: {goal['feeder_text']} "
     head = (
         f"Reliability goal not decided: after {int(mc['n_samples']):,} draws, the most the loop "
         f"makes for one plan, it can't be said whether the plan at {lever} meets "
@@ -721,6 +723,8 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
         return f"Reliability goal not decided: {goal['settle_reason']}."
     if goal.get("settle_reason") in (OTHER_MISSING, CASE_MISSING):
         return f"Reliability goal not decided: {goal['settle_reason']}. Run the study again to the end."
+    if goal.get("feeder_text"):
+        return f"Reliability goal not decided: {goal['feeder_text']}"
     where = range_text(
         {"range_h": [None if x is None else x / years for x in goal["range_h"]]}, 1.0
     )
@@ -758,10 +762,11 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
 
 def goal_fields(nearest, final) -> dict:
     """A finished loop record's ``event_h`` / ``settle_draws`` /
-    ``settle_reason`` / ``range_h``: the nearest iterate's goal verdict when the loop ended
+    ``settle_reason`` / ``range_h`` / ``feeder_text``: the nearest iterate's goal verdict when the loop ended
     not confident, else the final iterate's, else all None."""
     row = nearest if nearest is not None else final
     goal = ((row or {}).get("mc") or {}).get("goal") or {}
     return {
-        k: goal.get(k) for k in ("event_h", "settle_draws", "settle_reason", "range_h")
+        k: goal.get(k)
+        for k in ("event_h", "settle_draws", "settle_reason", "range_h", "feeder_text")
     }

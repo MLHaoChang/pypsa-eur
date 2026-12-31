@@ -31,6 +31,7 @@ from models.finance import (
 )
 from services.finance import irr_note
 from services.finance import money_text as T
+from services.finance.ageing_words import ageing_note
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.campus_cost import cost_marks
 from services.finance.debt import CFADS_DEFINITION
@@ -62,6 +63,15 @@ def _put(ws, row: int, col: int, value: Any) -> None:
     cell.value = value
     if value.startswith(_FORMULA_LEADS):
         cell.data_type = "s"                 # never a formula
+
+
+def say_ageing(wb) -> None:
+    """E5-21: wherever a cell names why ageing is not known, it says the sentence."""
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str) and "ageing_not_established:" in cell.value:
+                    _put(ws, cell.row, cell.column, ageing_note(cell.value))
 
 
 def _rows(ws, rows: list[list[Any]], start: int = 1) -> int:
@@ -214,8 +224,9 @@ def _freshness(state: dict) -> str:
 
 
 def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
-                   state: dict | None = None) -> bytes:
-    """The report as .xlsx bytes; `state`, its staleness, is said on the About sheet."""
+                   state: dict | None = None, cuts_note: str | None = None) -> bytes:
+    """The report as .xlsx bytes; `state`, its staleness, and `cuts_note`, the caller's sentence on old frequency
+    cuts, are said on the About sheet."""
     from openpyxl import Workbook
 
     wb = Workbook()
@@ -247,6 +258,8 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
         # The terminal value's method (IC S0b plan S6); its terms are on the project sheet.
         ["Terminal value method", (project_payload.get("terminal_value") or {}).get("method")],
     ]
+    if cuts_note:       # the solve's sizes, and so the case, may rest on old frequency cuts
+        rows.append(["Frequency cuts", cuts_note])
     # Campus equipment bought as owner capex (IC G2 plan G-10), one row each.
     for e in project_payload.get("extra_assets") or []:
         rows.append(["Extra asset", f"{e.get('name')}: {e.get('kind')}, {e.get('quantity')} "
@@ -324,6 +337,8 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
                          m.get("value_stream"), None, None, None, m.get("source"), None, None,
                          None, m.get("key"), None, None])
     _rows(cf, [header] + body)
+
+    say_ageing(wb)
 
     buf = io.BytesIO()
     wb.save(buf)

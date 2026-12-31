@@ -4,6 +4,7 @@
 // GK B F1: every total shown is a `pnl.rows` value; nothing here sums streams.
 // GK B F3: there is no Interest line; net income is before financing.
 // GK B F4: a None row shows its reason, never 0.
+import { AGEING_KEY, ageingNote } from './ageingWords'
 import type {
   BusinessCaseKpi, BusinessCasePnl, BusinessCaseRowReasonItem, BusinessCaseStudy, YearSeries,
 } from '../../../api/businessCase'
@@ -260,6 +261,12 @@ function familyWords(codes: string[]): string[] {
 /** The served items in a sentence (UX on BC 17): grouped by section in served order,
  *  "Not established: the tax section needs a tax pack." No nested colons. */
 export function servedReasonText(items: BusinessCaseRowReasonItem[]): string {
+  // E5-21: ageing is nothing a line or an input gives, so it has its own whole sentence.
+  const aged = [...new Set(items.filter(isAgeing).map(it => ageingNote(it.code)))]
+  if (aged.length) {
+    const rest = items.filter(it => !isAgeing(it) && !/_not_established$/.test(it.code.split(':', 1)[0]))
+    return [...(rest.length ? [servedReasonText(rest)] : []), ...aged].join(' ')
+  }
   const groups = new Map<string, string[]>()
   const loose: string[] = []
   for (const it of items) {
@@ -278,6 +285,8 @@ export function servedReasonText(items: BusinessCaseRowReasonItem[]): string {
   return all.length ? `Not established: ${all.join('; ')}.` : 'Not established.'
 }
 
+const isAgeing = (it: BusinessCaseRowReasonItem) => it.code.includes(AGEING_KEY)
+
 /** Where a served item is fixed: the finance inputs, or the business-case lines. */
 const LINE_FAMILIES = new Set(['line_not_established', 'linked_output_not_evaluated', 'not_finite'])
 function fixPlace(it: BusinessCaseRowReasonItem): 'finance' | 'lines' {
@@ -289,7 +298,7 @@ function fixPlace(it: BusinessCaseRowReasonItem): 'finance' | 'lines' {
  *  cause, not a section that only waits on another (`capex_not_established` in tax),
  *  with its family merged over items, and where it is set. */
 function firstBlocker(items: BusinessCaseRowReasonItem[]): { phrase: string; place: 'finance' | 'lines'; sentence?: string } | null {
-  const real = items.filter(it => it.code !== 'not_established' && it.section !== null)
+  const real = items.filter(it => it.code !== 'not_established' && it.section !== null && !isAgeing(it))
   if (!real.length) return null
   // A section that only waits on another, or the generic "a terminal value" beside the
   // part that causes it, yields to a more specific cause.
@@ -453,7 +462,13 @@ export function kpiText(
 ): string {
   if (!k) return 'Not established: not in this report'
   if (k.status === 'not_established') {
-    const b = sectionReason(k.reason) ? firstBlocker(pnl?.row_reason?.[KPI_ROW[key ?? ''] ?? ''] ?? []) : null
+    const items = pnl?.row_reason?.[KPI_ROW[key ?? ''] ?? ''] ?? []
+    // E5-21: with nothing else to fix first, the ageing sentence with its next step.
+    const aged = items.find(isAgeing)?.code ?? (k.reason?.includes(AGEING_KEY) ? k.reason : null)
+    const others = firstBlocker(items.filter(it => !/_not_established$/.test(it.code.split(':', 1)[0])))
+    // The KPI's own reason leads with the section ("operating_not_established: <code>").
+    if (aged && !others) return ageingNote(aged.slice(aged.lastIndexOf(' ', aged.indexOf(AGEING_KEY)) + 1))
+    const b = sectionReason(k.reason) ? firstBlocker(items) : null
     return b?.sentence ? `Not established: ${b.sentence}` : b ? `Not established: needs ${b.phrase}` : `Not established: ${reasonWords(k.reason)}`
   }
   if (k.status === 'n/a' || k.value === null) return `n/a: ${reasonWords(k.reason)}`

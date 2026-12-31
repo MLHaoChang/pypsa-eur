@@ -286,10 +286,11 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
                 reasons["operating"].append(f"year_not_priced:{key}:{int(y)}")
                 ok = False
                 break
-            arr[i] = sum(got) * f_deg[i]
+            f_year = f_deg[i] * (dict(ln.year_weight).get(int(y), 0.0) if ln.year_weight else 1.0)
+            arr[i] = sum(got) * f_year
             if leg_p is not None:
                 pl, rl = legs.setdefault(key, (np.zeros(tl.n), np.zeros(tl.n)))
-                pl[i], rl[i] = got[0] * f_deg[i], got[1] * f_deg[i]
+                pl[i], rl[i] = got[0] * f_year, got[1] * f_year
             for part in ln.battery:
                 p_leg, rest = (v * f_deg[i] for v in grown(part) or (0.0, 0.0))
                 brings[i] += p_leg + rest
