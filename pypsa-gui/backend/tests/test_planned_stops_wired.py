@@ -8,6 +8,8 @@ import contextlib
 import queue
 import threading
 
+import pytest
+
 from services import solver_service
 from services.adequacy import planned_stops as S
 from services.adequacy import ram_inputs as R
@@ -115,3 +117,29 @@ def test_a_later_assumption_that_fails_leaves_no_stop_in_the_series(monkeypatch)
         )
     assert held == [True]
     assert n.links_t.p_max_pu.equals(before)
+
+
+def test_the_checks_worker_processes_hold_the_stops_as_one_process_does(monkeypatch):
+    from services.solver import process_uc as PU
+    from tests.test_process_uc_year_base import _year_net
+
+    n = _year_net()
+    n.links.loc["hb", "start_up_cost"] = (
+        1000.0  # staying "on" at no output saves a start
+    )
+    first = PU.YEAR_WINDOW_DAYS[0] * 24
+    S.carry(n, [Window("hb", first + 26, first + 32)])
+    undo = S.apply(n)
+    results = {}
+    try:
+        relaxed = PU.relax_for_plan(n, solver_service.SolverConfig())
+        n.optimize(solver_name="highs")
+        relaxed()
+        for workers in (1, 3):
+            monkeypatch.setattr(PU, "check_workers", lambda w=workers: w)
+            check = PU.binary_check(n, solver_service.SolverConfig())
+            assert check["workers"] == workers and check["status"] == "ok"
+            results[workers] = [r["cost_bin"] for r in check["periods"]]
+    finally:
+        undo()
+    assert results[3] == pytest.approx(results[1], rel=1e-3)

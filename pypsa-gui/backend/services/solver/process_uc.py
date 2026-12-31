@@ -863,8 +863,12 @@ def binary_check(n, cfg, *, solver_options: dict | None = None, solve=None) -> d
 _WORKER: dict = {}
 
 
-def _init_worker(path: str, cfg, opts: dict, left: float) -> None:
+def _init_worker(path: str, cfg, opts: dict, left: float, token: str) -> None:
     import pypsa
+
+    from services.adequacy import planned_stops
+
+    planned_stops.adopt_token(token)  # the planned stops placed on the plan are read in this process too
 
     run_deadline.begin(left)  # the process ends with the check, and shares the end of its run
     _WORKER.update(n=pypsa.Network(path), cfg=cfg, opts=opts)
@@ -884,6 +888,7 @@ def _solve_in_workers(n, cfg, solver_options: dict, slots: list, workers: int) -
     """``_period_row`` of each window in ``slots``, in order, on ``workers`` fresh processes. Each worker reads the
     solved network once from a temporary NetCDF export (a Network does not pickle); an abort's KeyboardInterrupt
     stops them all."""
+    from services.adequacy import planned_stops
     from services.pypsa_service import PyPSAService
 
     with tempfile.TemporaryDirectory(prefix="uc-check-") as tmp:
@@ -892,7 +897,8 @@ def _solve_in_workers(n, cfg, solver_options: dict, slots: list, workers: int) -
         with PyPSAService.get_netcdf_io_lock():
             plan.export_to_netcdf(path)
         pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
-                                   initializer=_init_worker, initargs=(path, cfg, solver_options, run_deadline.left()))
+                                   initializer=_init_worker, initargs=(path, cfg, solver_options, run_deadline.left(),
+                                             planned_stops.process_token()))
         try:
             futures = [pool.submit(_row_in_worker, slot) for slot in slots]
             pending = set(futures)

@@ -76,6 +76,16 @@ UNREADABLE = "The saved planned stops cannot be read, so none of them is in this
 WHOLE_STEPS = "A time step that a planned stop touches is out in full in the plan, as the steps are longer than an hour."
 
 
+def process_token() -> str:
+    return _TOKEN
+
+
+def adopt_token(token: str) -> None:
+    """In a solve's own worker process: read what the parent put in ``n.meta``."""
+    global _TOKEN
+    _TOKEN = token
+
+
 def _keep(n, key: str, value) -> None:
     n.meta[key] = {"by": _TOKEN, "value": value}
 
