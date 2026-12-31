@@ -133,11 +133,13 @@ MATRIX = {
     "sizing": _row(
         Cell(
             "works",
-            "The sizing loop solves all years together.",
+            "With a full year, the sizing loop solves all years together. "
+            "The app starts with a reduced year and refuses staged sites.",
         ),
         Cell(
             "works",
-            "The sizing loop solves all years together even when you choose a staged plan.",
+            "With a full year, the sizing loop solves all years together even for a staged plan. "
+            "The app starts with a reduced year and refuses staged sites.",
         ),
     ),
     "linked_days": _row(
