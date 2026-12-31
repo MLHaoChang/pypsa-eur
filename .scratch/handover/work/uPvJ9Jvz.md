@@ -1,51 +1,37 @@
-# Wave 3a builder (switchgear bays and campus cost stack)
+# Wave 3a builder (switchgear bays and campus cost stack): CLOSED
 
-Role: builder, took over six resting PRs. Session: session_01G7qCuo5UfndinHuPvJ9Jvz. Written 31 December, 07:57Z; table updated 10:25Z.
+Session session_01G7qCuo5UfndinHuPvJ9Jvz, commissioned by the coordinator. Closed on the owner's wrap-up, 31 December about 12:00Z. Nothing is unpublished.
 
 ## PRs, in landing order (one stack, each merged into the next)
 
-| PR | Branch | Head on GitHub | State |
+| PR | Branch | Head | State |
 |---|---|---|---|
-| #3224 | claude/campus-bays | d82df88950985aa3f9e49b067be529c923ae0859 | Reported ready; all five verdicts on this head. The merge lead takes it after #3383. Nothing more is pushed. |
-| #3256 | claude/campus-bay-price | c40c06d6c93ce115b544417f19d97cb66ec8d894 | As #3224. |
-| #3272 | claude/campus-not-costed | be7d20923467d1c05f887734756f7b174bbb7cd2 | GK, finance OK on this head; UX on cbcac7aa; second pass and Security asked. The merge lead wants one join with #3617 @f354a821: it is made and stands on `claude/campus-not-costed-wip` (4455d5ca). Push it to the PR only when the merge lead says; then all tests, pre-push, five renewals. |
-| #3336 | claude/standing-boards | see GitHub | Local work on `claude/standing-boards-wip` (29fc341b): holds #3272 be7d2092, 16 test failures from the joins fixed, all of tests/gridspine running again. It then takes #3272's joined head. Open: backend files, eight templates against #3272, pre-push, PR text, five reviews. |
-| #3238 | claude/fault-motors | 50e37bd3 on the PR | Merge of master 20b89ef8 and one fix from it on `claude/fault-motors-wip` (47a9c2cc); engine tests 2,999 pass. Open: backend files, pre-push, push to the PR, PR text, renewals. |
-| #3392 | claude/rating-names-assumed-fault-level | 94c65c29b85e6df9a7aa0d9841a53abd33c8c432 | Not started. GK NOT OK of 24 December has one ask (a rating that did not settle must win over every other one, with its own sentence; tests for busbars and switches). Label missing. |
+| #3224 | claude/campus-bays | d82df88950985aa3f9e49b067be529c923ae0859 | Ready for batch, reported. GK, second pass, Security, UX, FINANCE on this head. Lands right after #3383. Push nothing. |
+| #3256 | claude/campus-bay-price | c40c06d6c93ce115b544417f19d97cb66ec8d894 | As #3224, same batch. |
+| #3272 | claude/campus-not-costed | 667624dd45ccc6670f0ae8343e0099b0c14a997f | Holds #3617 @f354a821 (with #3606). GK, UX, FINANCE on this head; second pass and Security asked. Planned for batch 91. Goes to session_01G7qCuivkC63sLKhvoffYqe. |
+| #3336 | claude/standing-boards | PR head is behind | Work on `claude/standing-boards-wip` @e27f192742 (holds #3272 @667624dd). Not on the PR: tests not through. |
+| #3238 | claude/fault-motors | 47a9c2ccbd2ba957b313322912072558b3d0e5af | Holds master 20b89ef8. GK, UX on this head; second pass and Security asked. Goes to session_01G7qCuivkC63sLKhvoffYqe. |
+| #3392 | claude/rating-names-assumed-fault-level | PR head 94c65c29 is behind | Work on `claude/rating-names-assumed-fault-level-wip` @a7bdeb8f4d: master merged, the gatekeeper's ask done. Not on the PR: no pre-push yet. |
 
-## Done
-
-- #3224: master merged (076946ba7), the two tests the reviewers asked for, the joint search prices the bays of a peak current outside its hours and says why a cost is not confirmed, #3383 joined (f75241093), and a transformer or cable that stands in no period of the study gets no bay (d82df8895, GK's choice). Cost table measured again on eight templates; the owner said yes to the new figures (+271,800 EUR for both data centres). Finance's NPV table is in the PR text.
-- #3256: merged twice with #3224; all four OKs were on 4c89794a except Security.
-- #3272: merged with #3256; Security's ask of 29 December is in (`_not_costed` reads only a whole number from 0 on); eight tests of master follow the rows that are not costed.
-- #3336: nine conflicts with #3272 solved by hand (commit message lists them).
+Each PR's text starts with its state. Side branch `claude/campus-not-costed-wip` is the join as first made; it is in #3272 now and can go.
 
 ## Next steps
 
-1. #3256: check the job's result, PR text line 1 (head d82df889), ask GK, second pass, Security, UX.
-2. #3272: read the test log, pre-push check, PR text, ask GK, second pass, UX, Security, finance.
-3. #3336: merge #3272's head. `BayRule(..., campus_spec["campus"])` in `select_assets` must become `before=...`, because #3224 added the field `absent` before it. Then all of `tests/gridspine`, the backend files, the eight templates against #3272 (the PR says no cost moves), pre-push, PR text, all five reviews (it never had a second pass or Security).
-4. #3224: when the five renewals are in, `scripts/coord/premerge.sh 3224` and "ready for batch" to the merge lead; it gets a batch of its own.
-5. #3238, #3392.
-6. When the measuring script binds the hybrid template's prices (another session's PR), measure the ninth template once.
-
-Waiting for: the five verdicts on #3224 @d82df889.
+1. **#3272:** run all of `tests/gridspine` on 667624dd (my run showed one failure at 81 %, not named when I closed); fix or name it; then premerge and "ready for batch" to the merge lead, once second pass and Security are in.
+2. **#3238:** premerge once second pass and Security are in; "ready for batch". Its joins with #3224/#3256, #3383 and #3239 are read by the gatekeeper.
+3. **#3336:** on the side branch, run all of `tests/gridspine` (failures seen at 68 %, not named), fix; backend files `test_equipment_schedule`, `test_campus_draft_existing_mw`, `test_campus_du_draft`, `test_campus_electrical_service`, `test_campus_not_costed_readers`; page `tsc` and tests; solve the eight templates against #3272 (the PR claims no cost moves; tell the coordinator first if one does); pre-push; push to the PR; five reviews (it never had second pass or Security).
+4. **#3392:** on the side branch: four backend files again, `test_microgrid_island_frequency.py` (the gatekeeper asks which parent broke it; it may pass now that master is in), pre-push, push to the PR, label `lands-in-batch`, then GK, second pass, UX, Security.
+5. The ninth template (hybrid) was never measured for #3224: the measuring script skipped the price binding; its fix was with session_01G7qCumeDMXRJNgTZxjhsx4.
 
 ## Findings not on GitHub
 
-- A targeted test run is not enough on this stack: #3272 needed all of `tests/gridspine` to find five tests of master that looked at the last row of the purchase table or expected no row. With the label, CI skips a PR's own tests.
-- Backend tests started inside a git worktree import `gridspine` from the main checkout unless `PYTHONPATH=<worktree root>` is set.
-- `tests/template_figures.py solve` fails for the hybrid plant because the script does not bind the commercial prices as create-from-template does. The app is not affected (`tests/test_eh_ipp.py` passes on master).
-- The cost table of #3224 approved on 25 December was not overtaken by a merge: the old head a11cf12b buys the same 31.5 kA board from a fresh solve.
-- #3606 (cable without a loading figure) changes `_compliance`'s cable row and the end of `select_assets`; whoever lands second joins.
+- #3336: a cable marked `existing` that is retired before the study frees bays in `campus_standing.added_bays`. Not judged by the gatekeeper yet.
+- #3272's join: a cable both not costed and left open had two purchase rows, now one. GK and finance have agreed (on the PR).
+- #3238's merge: the joint search's held purchase crashed for want of two arguments; fixed in 47a9c2cc, and one of master's tests got 630 mm2 cables. GK agreed.
 
-## Measurements and local test results
+## Working rules that cost me time
 
-- #3224 @d82df889: `python -m pytest tests/gridspine/test_campus*.py tests/gridspine/test_switches*.py -n 2 -p no:randomly`: 2,774 pass. Eight backend files around the years of service, bays and schedule: pass. `tsc` clean, 278 page tests pass. Pre-push check passes (mapped backend tests cut off at their time limit without a failure).
-- #3224 figures (same solved networks, master cf449f89 → branch): data centre 5,943,900 → 6,215,700 EUR; staged 6,309,600 → 6,581,400 EUR; other six templates: investment unchanged. Unchanged by the #3383 join.
-- #3272 @24be10dc: `python -m pytest tests/gridspine -n 3 -p no:randomly`: 11,740 pass after the fixes; only the two `test_packaging.py` tests fail (gridspine is not installed as a package here). 17 backend files and 12 page test files (438) pass.
-- #3336 @0b48a71a: 397 of 399 selected engine tests passed before #3272's test fixes came in; not run since.
-
-## Files only I should change at the moment
-
-The six branches above. Nothing outside them.
+- Backend tests in a second worktree import gridspine from the main checkout unless `PYTHONPATH=<worktree>` is set.
+- The backend test run prints no "passed" line; read the exit code and grep for `^FAILED`.
+- Under `lands-in-batch` CI skips the PR's own tests: run all of `tests/gridspine` before asking for renewals. Targeted runs missed failures three times.
+- `node_modules` is only in the main checkout: link it into a worktree for `tsc`/vitest and remove the link after.
