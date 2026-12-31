@@ -592,7 +592,9 @@ def _behind_a_cable(run, tmp_path, at_seven):
     (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec, sort_keys=False))
     _write(run, motors=[0.1] * H, ely=[20, 20, 20, 5, 5, 5, 5, at_seven, 5, 5, 5, 5])
     sizes = (("C900", 0.9, 100e3), ("C1200", 1.2, 150e3))
-    library(tmp_path, cables=[cable(*size, r=0.05) for size in sizes])
+    # 630 mm2: the cable is chosen for the short circuit with the whole load as motors (42 kA here, E2-06)
+    wide = {"cross_section_mm2": _v(630.0)}
+    library(tmp_path, cables=[{**cable(*size, r=0.05), **wide} for size in sizes])
     return tmp_path / "lib.yaml"
 
 

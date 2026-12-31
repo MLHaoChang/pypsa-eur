@@ -14,6 +14,10 @@ not move them, and a changed figure does. ``campus_manifest.json`` is
 pinned without ``network_path`` and ``network_sha256``, which name the
 temporary network file of each run.
 
+The motors (E2-06) add the high end and its note there. The load does not state its
+motors, so the switchgear is chosen for all of it as motors: one size larger, in
+``campus_investment``, ``campus_cost``, ``campus_invested`` and ``campus_compliance_invested``.
+
 E9-01 (the sizing judges every hour) changed five of them on purpose: the
 per-hour PCC, bus and reactive tables hold more hours, and both compliance
 tables count them. The sizes, the purchases and
@@ -164,15 +168,15 @@ MASTER = {
     False: {
         "campus.yaml": "84e15adf89828cd6",
         "campus_compliance.csv": "4785df5c51fbf9f5",
-        "campus_compliance_invested.csv": "1e9f894c8cc6694c",
-        "campus_cost.csv": "5f7df15c0995d3bc",
+        "campus_compliance_invested.csv": "87b95304201ecdb1",
+        "campus_cost.csv": "dce8022c8a7caa9a",
         "campus_hourly.csv": "2e8f3414f964249e",
         "campus_invest_dispatch.csv": "c834807693a8058b",
         "campus_invest_history.csv": "c6078fd66c944338",
         "campus_invest_scope.json": "9d3981e772c75860",
         "campus_invest_taps.csv": "52b585d00d11e42b",
-        "campus_invested.yaml": "6f5a2243bebf5f3b",
-        "campus_investment.csv": "9b693e1f4e16191a",
+        "campus_invested.yaml": "548614a66748c587",
+        "campus_investment.csv": "706913947baad302",
         "campus_lf_bus.csv": "df2e20fa4eca9c57",
         "campus_lf_pcc.csv": "3a2eac051788b936",
         "campus_lf_trafo.csv": "a585efe1f5e212c9",
@@ -183,22 +187,22 @@ MASTER = {
         "campus_reported_requirements.json": "700196ca79a9dfae",
         "campus_requirement.json": "54c5cf021141b40d",
         "campus_selected.csv": "7c6bd957dc229506",
-        "campus_short_circuit.csv": "5931dc8a828d648f",
+        "campus_short_circuit.csv": "826c8bcc42d60f94",
         "campus_sizing_compensation.csv": "3090c7f548810417",
         "campus_sizing_trafo.csv": "bf0e05bf9c738699",
     },
     True: {
         "campus.yaml": "d688948fdd1b5f6c",
         "campus_compliance.csv": "472e128e086d6d6c",
-        "campus_compliance_invested.csv": "43393102956aa436",
-        "campus_cost.csv": "346e7bc713cbbcf0",
+        "campus_compliance_invested.csv": "6786e312e2b597e6",
+        "campus_cost.csv": "a8b1353f5c1ff1a4",
         "campus_hourly.csv": "2e8f3414f964249e",
         "campus_invest_dispatch.csv": "c834807693a8058b",
         "campus_invest_history.csv": "c6078fd66c944338",
         "campus_invest_scope.json": "97f2666efd35c5ae",
         "campus_invest_taps.csv": "52b585d00d11e42b",
-        "campus_invested.yaml": "0cb841bf1d3dbc79",
-        "campus_investment.csv": "4ac4c5344a1f1a95",
+        "campus_invested.yaml": "a48e3f7a9c4a9e23",
+        "campus_investment.csv": "f2a8c44ba1a360db",
         "campus_lf_bus.csv": "e1ae3d91122faf5b",
         "campus_lf_pcc.csv": "ea633a0f65b7d384",
         "campus_lf_trafo.csv": "1a73b808b72eb918",
@@ -209,7 +213,7 @@ MASTER = {
         "campus_reported_requirements.json": "700196ca79a9dfae",
         "campus_requirement.json": "54c5cf021141b40d",
         "campus_selected.csv": "7c6bd957dc229506",
-        "campus_short_circuit.csv": "fcd82e78b1a7438f",
+        "campus_short_circuit.csv": "56b4b6447931e110",
         "campus_sizing_compensation.csv": "3090c7f548810417",
         "campus_sizing_trafo.csv": "2fca442a6fa7d81a",
     },

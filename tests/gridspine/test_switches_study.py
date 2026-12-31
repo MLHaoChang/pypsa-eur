@@ -182,6 +182,14 @@ def rated(spec, ka=25.0):
     return spec
 
 
+def without_motors(spec):
+    """Every load states that it has no motor: the fault levels have one end."""
+    for unit in spec["campus"]["units"].values():
+        if unit["kind"] == "load":
+            unit["motors_total_kw"] = t(0.0)
+    return spec
+
+
 def test_an_hour_without_supply_is_studied_even_when_it_is_the_quietest(tmp_path):
     spec = rated(mill("open"))
     quiet = {"PRESS": 0.5, "DRYER": 0.2, "PUMPS": 0.1}
@@ -331,7 +339,7 @@ def test_a_run_with_switches_has_its_rows_and_files(tmp_path):
 
 
 def test_the_fault_levels_are_judged_in_the_worst_position(tmp_path):
-    spec = rated(mill("A"))
+    spec = without_motors(rated(mill("A")))
     normal = pd.read_csv(study(tmp_path, spec, {0: {}})[0] / cs.SC_POSITIONS_CSV)
     ik = normal.groupby("moved")["ikss_max_ka"].max()
     apart, together = ik["{}"], ik['{"BC": "closed"}']
@@ -339,7 +347,9 @@ def test_the_fault_levels_are_judged_in_the_worst_position(tmp_path):
     (tmp_path / "b").mkdir()
     # between the two: only the closed coupler is too much
     run, _, rows = study(
-        tmp_path / "b", rated(mill("A"), float(apart + together) / 2), {0: {}}
+        tmp_path / "b",
+        without_motors(rated(mill("A"), float(apart + together) / 2)),
+        {0: {}},
     )
     row = rows.loc["switchgear"]
     assert row["status_as_is"] == "fail" and row["value"] == pytest.approx(together)
@@ -365,7 +375,8 @@ def test_the_minimum_with_hot_cables_is_not_calculated_with_switches(tmp_path):
 def test_the_rating_of_a_board_without_any_fault_level_says_why(tmp_path):
     run, *_ = study(tmp_path, rated(mill("A")), {0: {}})
     levels = pd.read_csv(run / cs.SHORT_CIRCUIT_CSV)
-    levels.loc[levels["bus"] == "PUMP_BOARD", ["ikss_max_ka", "ip_max_ka"]] = math.nan
+    ends = ["ikss_max_ka", "ip_max_ka", "ikss_max_high_ka", "ip_max_high_ka"]
+    levels.loc[levels["bus"] == "PUMP_BOARD", ends] = math.nan
     levels.to_csv(run / cs.SHORT_CIRCUIT_CSV, index=False)
     chosen = cs.rate_campus(run)["switchgear"].set_index("bus")
     assert (
@@ -538,12 +549,23 @@ def test_a_transformer_with_a_closed_switch_beside_it_cuts_nothing_off():
 
 
 def fault(name, **over):
-    return {"switch": name, "ikss_max_ka": 10.0, "ip_max_ka": 25.0, "basis": "bus", "utilisation": 0.5,
+    over = {
+        "ikss_max_high_ka": over.get("ikss_max_ka", 10.0),
+        "ip_max_high_ka": over.get("ip_max_ka", 25.0),
+        **over,
+    }
+    return {"not_decided": False, "switch": name, "ikss_max_ka": 10.0, "ip_max_ka": 25.0, "basis": "bus", "utilisation": 0.5,
             "rated_ka": 20.0, "rating_source": "assumed", "adequate": True, "moved": "{}", "out": None,
             "period": 2030, **over}  # fmt: skip
 
 
 UNRATED = {"rated_ka": math.nan, "utilisation": math.nan, "adequate": None}
+OPEN = {
+    "ikss_max_high_ka": 22.0,
+    "utilisation": 1.1,
+    "adequate": None,
+    "not_decided": True,
+}
 BAD = {
     "ikss_max_ka": 30.0,
     "utilisation": 1.5,
@@ -563,6 +585,11 @@ BAD = {
     ([fault("BC", basis="not_closed", **UNRATED)], "unknown", "Never closed with supply in a calculated position: “BC”."),
     ([fault("BC", basis="not_closed", **UNRATED), fault("TS")], "pass", "Never closed with supply in a calculated position: “BC”."),
     ([fault("BC", utilisation=0.9, ikss_max_ka=18.0), fault("TS")], "pass", "Worst: “BC”, 18.00 kA"),
+    ([fault("BC", **OPEN), fault("TS")], "not_decided", "Not decided: “BC” within the rating with the "
+     "stated motors, above it with everything that may be a motor. To settle it, state the total motor power"),
+    ([fault("BC", **OPEN)], "not_decided", "Worst: “BC”, 10.00 to 22.00 kA of 20 kA, peak 25.00 kA"),
+    ([fault("BC", **OPEN), fault("TS", adequate=None)], "unknown", "Not judged: not every switch position is calculated for switch “TS”. Not decided"),
+    ([fault("BC", **OPEN), fault("TS", **BAD)], "fail", "Not decided: “BC”"),
 ])  # fmt: skip
 def test_the_fault_current_row_of_the_switches(rows, status, says):
     row = _switch_fault_row(pd.DataFrame(rows))
@@ -618,7 +645,11 @@ def test_the_position_named_is_the_one_of_the_current_shown(tmp_path, monkeypatc
         found = kept(campus, *args, **kwargs)
         if campus.net.switch.loc[campus.net.switch["name"] == "BC", "closed"].item():
             return found
-        return found.assign(ip_max_ka=found["ikss_max_ka"] * 4.0)
+        # both ends of the motors (E2-06): the position that decides is read at the high end
+        return found.assign(
+            ip_max_ka=found["ikss_max_ka"] * 4.0,
+            ip_max_high_ka=found["ikss_max_high_ka"] * 4.0,
+        )
 
     monkeypatch.setattr(campus_sc, "campus_fault_levels", peaky)
     run, _, rows = study(tmp_path, rated(mill("A"), 63.0), {0: {}})
@@ -676,3 +707,18 @@ def test_a_unit_that_was_not_built_is_found_on_a_site_with_switches(
     monkeypatch.setattr(cs, "_unchanged_project", lambda run_dir: None)
     monkeypatch.setattr(cs, "not_built", lambda n, name: name == "never")
     assert cs.counted_unbuilt(run) == [unit]
+
+
+def test_a_board_between_both_ends_of_the_motors_names_its_position_before_them(
+    tmp_path,
+):
+    run, *_ = study(tmp_path, rated(mill("A")), {0: {}})
+    levels = pd.read_csv(run / cs.SHORT_CIRCUIT_CSV).set_index("bus").loc["A"]
+    (tmp_path / "b").mkdir()
+    rating = float(levels["ikss_max_ka"] + levels["ikss_max_high_ka"]) / 2
+    run, _, rows = study(tmp_path / "b", rated(mill("A"), rating), {0: {}})
+    row = rows.loc["switchgear"]
+    assert row["status_as_is"] == "not_decided"
+    says = row["detail"]
+    assert "A: not decided: Ik''" in says
+    assert says.index("with “BC” closed") < says.index("Not stated how much of")

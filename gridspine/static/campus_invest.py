@@ -69,7 +69,8 @@ A cable or bus that first fails in a re-check becomes a need then.
   that pass the equipment schedule's checks (``campus_ratings.cable_checks``):
   the worst current with the margin on ``n`` times the usable current (the
   library's, derated as laid), the voltage drop and the short-circuit
-  withstand; costed per km times its length times n. The invested campus
+  withstand, with the whole load as motors (E2-06); the row names the cable
+  that the stated motors alone would need where it is cheaper. Costed per km times its length times n. The invested campus
   file carries the usable current, so every later check, the MILP and the
   hand-off files read the same one. The checks run again on the re-solved
   currents and fault levels (``cable_rule``).
@@ -228,9 +229,11 @@ from gridspine.static.campus_flow import (
 )
 from gridspine.static.campus_ratings import (
     WITHSTAND, CableAssumptions, SwitchgearAssumptions, bus_thermal_currents, cable_checks, cable_ith_ka, usable_i_ka,
+    with_all_motors,
 )
 from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation, supplier_rating
 from gridspine.static.campus_sc import campus_fault_levels, judge
+from gridspine.static.motor_fault import SETTLE
 from gridspine.static.campus_taps import PCC_TAP_CONTROL, Taps, compliance_note, tap_table
 from gridspine.static.every_hour import judge_hours
 from gridspine.static.planning_hours import period_hours
@@ -757,6 +760,33 @@ def _switchgear_candidates(library, kv, ik_ka, ip_ka, f_hz):
     return sorted(out, key=lambda c: c.annual)
 
 
+def _smaller_switchgear(need, chosen, bays, library, lib_by_id) -> str:
+    """What the bus would need with the stated motors alone (owner,
+    MOTOR-RANGE-1), where that is cheaper; else empty."""
+    t = need.target
+    low = next(iter(_switchgear_candidates(library, t["kv"], *t["stated"], t["f_hz"])), None)
+    if low is None or low.annual >= chosen.annual:
+        return ""
+    ours, then = (lib_by_id[c.items[0][1]] for c in (chosen, low))
+    return (f"chosen for the whole load as motors; with the stated motors alone {value(then['ik_rated_ka']):g} kA would do, "
+            f"EUR {bays * (value(ours['capex_eur']) - value(then['capex_eur'])):,.0f} less. {SETTLE}")
+
+
+def _smaller_cable(need, chosen, study, library, lib_by_id, criteria, cables) -> str:
+    """The cable that the stated motors alone would need at the final study's current and fault levels (owner,
+    MOTOR-RANGE-1), where the whole load as motors is too much for it and it is cheaper; else empty."""
+    t, f_hz = need.target, float(study.campus.net.f_hz)
+    now = {**t, "i_ka": float(study.line.loc[study.line["cable"] == t["cable"], "i_ka"].max())}
+    high, stated = (_cable_candidates(library, {**now, "ith_ka": _cable_ith(study, t["cable"], cables, stated=x)},
+                                      criteria, f_hz, cables) for x in (False, True))
+    if not stated or stated[0] in high or stated[0].annual >= chosen.annual:
+        return ""
+    ours, then = (_priced_item(lib_by_id[lid], library, "cable", n, t["length_km"])["capex_eur"]
+                  for ((_, lid, n),) in (chosen.items, stated[0].items))
+    return (f"chosen for the whole load as motors; with the stated motors alone {stated[0].label} would do, "
+            f"EUR {ours - then:,.0f} less. {SETTLE}")
+
+
 def open_candidates(need, library, lib_by_id, criteria, f_hz, cables=CableAssumptions()):
     """Every candidate of ``need`` the library offers, before C8's adequacy
     filters: the same generators with a requirement of zero. Transformers
@@ -799,11 +829,13 @@ def _replace_reason(target) -> str:
     return f"replaces {what}: {target['failed']}" if names else ""
 
 
-def _cable_ith(study, name, cables) -> float:
-    """The thermal equivalent current of cable ``name`` over the clearing time at the study's fault levels, kA."""
+def _cable_ith(study, name, cables, stated=False) -> float:
+    """The thermal equivalent current of cable ``name`` over the clearing time at the study's fault levels, kA, with
+    the whole load as motors, as the equipment schedule chooses its cables; ``stated``: with the stated motors alone."""
     net = study.campus.net
     ln = net.line[net.line["name"].astype(str) == str(name)].iloc[0]
-    ith = bus_thermal_currents(study.short_circuit, float(net.f_hz), cables.t_clear_s, SwitchgearAssumptions().n)
+    sc = study.short_circuit if stated else with_all_motors(study.short_circuit)
+    ith = bus_thermal_currents(sc, float(net.f_hz), cables.t_clear_s, SwitchgearAssumptions().n)
     return cable_ith_ka(ith, *(str(net.bus.at[int(ln[end]), "name"]) for end in ("from_bus", "to_bus")))
 
 
@@ -825,9 +857,11 @@ def _cable_need(name, study, library, criteria, spec, cables=CableAssumptions())
 
 def _switchgear_need(bus, study, library, first_period):
     rows = study.short_circuit[study.short_circuit["bus"] == bus]
-    ik, ip, kv = float(rows["ikss_max_ka"].max()), float(rows["ip_max_ka"].max()), float(rows["vn_kv"].iloc[0])
+    # chosen for the whole load as motors: a rating between the two ends would come back as not decided
+    ik, ip, kv = float(rows["ikss_max_high_ka"].max()), float(rows["ip_max_high_ka"].max()), float(rows["vn_kv"].iloc[0])
     f_hz = int(round(float(study.campus.net.f_hz)))
-    return Need(f"switchgear {bus}", "switchgear", {"bus": bus, "kv": kv, "ik_ka": ik, "ip_ka": ip},
+    stated = (float(rows["ikss_max_ka"].max()), float(rows["ip_max_ka"].max()))
+    return Need(f"switchgear {bus}", "switchgear", {"bus": bus, "kv": kv, "ik_ka": ik, "ip_ka": ip, "stated": stated, "f_hz": f_hz},
                 _switchgear_candidates(library, kv, ik, ip, f_hz), first_period)
 
 
@@ -1158,8 +1192,9 @@ def _failures(study, compliance, needs, req, criteria, not_judged, lib_by_id, ca
         if r.check in ("pcc_voltage", "campus_voltage") and r.status_as_is == "fail":
             out.append(("reactive", r.check, f"{r.value:.4f} pu against {r.limit:g} pu; {r.detail}", 0))
     sc = study.short_circuit
+    chosen = {n.target["bus"] for n in needs if n.kind == "switchgear"}     # those have to pass, not only not fail
     for bus, rows in sc[sc["rated_ka"].notna()].groupby("bus", sort=False):
-        bad = rows[[str(a).lower() == "false" for a in rows["adequate"]]]
+        bad = rows[[str(a).lower() == "false" or (str(bus) in chosen and str(a).lower() != "true") for a in rows["adequate"]]]
         if len(bad):
             out.append((f"switchgear {bus}", "switchgear", f"{bus}: {bad['detail'].iloc[0]}", int(bad["period"].min())))
     return out
@@ -1426,7 +1461,7 @@ def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kep
     return out
 
 
-def _investment(needs, added, spec, study, library, lib_by_id, periods, built, spans=None, span_source=None):
+def _investment(needs, added, spec, study, library, lib_by_id, periods, built, criteria, cables, spans=None, span_source=None):
     """The investment table, the cost per period and the horizon's scope
     (module docstring; plan C14 for the purchases)."""
     if spans is None:
@@ -1482,6 +1517,9 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, built, s
             length = need.target.get("length_km") if kind == "cable" else None
             if kind == "switchgear":
                 n = _bays(c, need.target["bus"], built)
+                base["reason"] = "; ".join(x for x in (base["reason"], _smaller_switchgear(need, cand, n, library, lib_by_id)) if x)
+            if kind == "cable":
+                base["reason"] = "; ".join(x for x in (base["reason"], _smaller_cable(need, cand, study, library, lib_by_id, criteria, cables)) if x)
             period = need.first_period
             if need.kind == "reactive":
                 mine = [next(names) for _ in range(n)]
@@ -1745,7 +1783,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
             history.append({"iteration": it, "need": key, "from": before, "to": after, "check": check,
                             "detail": detail})
     investment, cost, horizon = _investment(needs, added, spec, study, library, lib_by_id, periods,
-                                            ever_built(installed), spans, span_source)
+                                            ever_built(installed), criteria, cables, spans, span_source)
     final = with_measures(as_is, compliance)
     unresolved = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
     sound = not fails and not any(n.unresolved and n.kind != NOT_JUDGED for n in needs)

@@ -43,7 +43,7 @@ import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
 import {
   campusApi, errorText, isActiveRun, isNoAnswer, isOtherKind, isWrongProjectKind, NO_LIMIT_DETAIL,
   type CampusRunJob, type CampusSettings, type CampusState, type EquipmentSchedule, type CheckStatus, type ComplianceRow, type InfiniteValue,
-  type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type PsseBundle, type TransformerSizing,
+  type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type PsseBundle, type TransformerSizing, type FaultLevel,
   NOT_CALCULATED,
 } from '../api/campusElectrical'
 import { solveQueueApi } from '../api/solveQueue'
@@ -104,7 +104,19 @@ export const DEFAULT_SETTINGS: CampusSettings = {
 }
 
 const STATUS_TONE: Record<CheckStatus, 'ok' | 'err' | 'neutral' | 'warn'> = {
-  pass: 'ok', fail: 'err', not_rated: 'neutral', not_rechecked: 'warn', unknown: 'neutral',
+  pass: 'ok', fail: 'err', not_rated: 'neutral', not_decided: 'warn', not_rechecked: 'warn', unknown: 'neutral',
+}
+
+/** Each different motor note once, with the periods it holds for in front ("2030, 2035: "); none where all periods share it. */
+function motorNotes(rows: FaultLevel[]): [note: string, periods: string][] {
+  const by = new Map<string, Set<number>>()
+  for (const r of rows) by.set(r.motor_note ?? '', (by.get(r.motor_note ?? '') ?? new Set()).add(r.period))
+  return [...by].filter(([note]) => note).map(([note, periods]) => [note, by.size > 1 ? `${[...periods].join(', ')}: ` : ''])
+}
+
+/** One figure, or both ends where they differ as shown. */
+function range(low: number, high: number | undefined): string {
+  return high == null || num(high) === num(low) ? num(low) : `${num(low)} to ${num(high)}`
 }
 
 /** A figure and its unit; a missing figure is "—" alone, with no unit after it. */
@@ -1330,22 +1342,26 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                   <td className="py-1 pr-3">{f.period}</td><td className="pr-3">{f.bus}</td>
                   <td className="pr-3 tabular-nums">{num(f.vn_kv)}</td>
                   <td className="pr-3 tabular-nums">
-                    {f.position != null && f.ikss_max_ka == null ? 'No supply' : `${num(f.ikss_max_ka)} kA`}
+                    {f.position != null && f.ikss_max_ka == null ? 'No supply' : `${range(f.ikss_max_ka, f.ikss_max_high_ka)} kA`}
                     {f.position && <span className="block text-[11px] text-muted">Highest {f.position}</span>}
                   </td>
-                  <td className="pr-3 tabular-nums">{numU(f.ip_max_ka, 'kA')}</td>
+                  <td className="pr-3 tabular-nums">{f.ip_max_ka == null ? '—' : `${range(f.ip_max_ka, f.ip_max_high_ka)} kA`}</td>
                   <td className="pr-3 tabular-nums">{numU(f.ikss_min_ka, 'kA')}</td>
                   <td className={`pr-3 ${f.ikss_min_end_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.ikss_min_end_ka == null ? 'Not calculated' : `${num(f.ikss_min_end_ka)} kA`}</td>
                   <td className={`pr-3 ${f.rated_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.rated_ka == null ? 'Not declared' : `${num(f.rated_ka)} kA`}</td>
-                  <td>{f.adequate == null && f.position != null && f.rated_ka != null
+                  <td>{f.adequate == null ? (f.rated_ka == null ? <Tag tone="neutral">nothing to judge against</Tag>
+                    : f.position != null && !f.detail.startsWith('not decided')
                     ? <><Tag tone="neutral">not checked</Tag><span className="block text-[11px] text-muted">{f.detail}</span></>
-                    : f.adequate == null ? <Tag tone="neutral">nothing to judge against</Tag>
+                    : <Tag tone="warn">{[f.ikss_max_ka, f.ip_max_ka, f.ikss_max_high_ka, f.ip_max_high_ka].some(ka => ka === null) ? 'current not known' : 'not decided'}</Tag>)
                     : <Tag tone={f.adequate ? 'ok' : 'err'}>{f.adequate ? 'within rating' : 'over rating'}</Tag>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </TableScroll>
+        {motorNotes(r.short_circuit).map(([note, periods]) => (
+          <p key={note} data-testid="fault-motor-note" className="text-[11px] text-muted mt-1">{`${periods}Ik'' max and ip: ${note}.`}</p>
+        ))}
         {r.short_circuit.length > 0 && (
           <p className="text-[11px] text-muted mt-1" data-testid="fault-minima-note">
             {r.short_circuit.every(f => f.ikss_min_end_ka === null)

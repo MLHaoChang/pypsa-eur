@@ -8,7 +8,9 @@ current a cable carries as laid.
 
 import math
 import re
+import types
 
+import pandas as pd
 import pytest
 import yaml
 
@@ -63,10 +65,14 @@ THREE = (
 )
 
 
-def _bought(tmp_path, *cables, select=select_assets, **kw):
+def _bought(tmp_path, *cables, select=select_assets, motors_kw=0.0, **kw):
+    """``motors_kw``: the load's motors in total; None states none, so that they may be the whole load."""
     table, sel = hourly((2030, 7, H7, {}))
+    spec = campus_spec()
+    if motors_kw is not None:
+        spec["campus"]["units"]["DC_LOAD"]["motors_total_kw"] = t(motors_kw)
     return select(
-        campus_spec(),
+        spec,
         table,
         sel,
         _library(tmp_path, *cables),
@@ -126,6 +132,95 @@ def test_a_section_that_does_not_withstand_the_short_circuit_is_not_bought(tmp_p
     # a fault cleared at once heats nothing: the thin one is then the cheapest
     quick = _bought(tmp_path, thin, *THREE, cables=CableAssumptions(t_clear_s=0.01))
     assert row(quick, "cable CB1")["library_id"] == "THIN"
+
+
+@pytest.mark.parametrize("select", [select_assets, select_assets_milp])
+def test_a_cable_is_bought_for_the_whole_load_as_motors_and_says_what_less_would_do(
+    tmp_path, select
+):
+    """As the equipment schedule chooses it. 400 mm2 stands the fault of the stated motors alone."""
+    out = _bought(tmp_path, *THREE, select=select, motors_kw=None)
+    got = row(out, "cable CB1")
+    assert (got["library_id"], got["units"], got["status"]) == ("C800", 2, "chosen")
+    # 2 x 260,000 against 3 x 150,000 EUR/km over the cable's length
+    less = (520e3 - 450e3) * got["length_km"]
+    assert (
+        f"with the stated motors alone 3 x C400 would do, EUR {less:,.0f} less. To settle it"
+        in got["reason"]
+    )
+    ends = out["short_circuit"].set_index("bus").loc[["MV1", "MV2"]]
+    needs = {
+        c: 1e3
+        / 94.0
+        * max(
+            thermal_current(
+                float(r[f"ikss_max{c}_ka"]), float(r[f"ip_max{c}_ka"]), 50, 1.0
+            )
+            for _, r in ends.iterrows()
+        )
+        for c in ("", "_high")
+    }
+    assert needs[""] < 400 < needs["_high"] < 800
+
+
+def test_a_cable_that_stands_both_ends_says_nothing_of_motors(tmp_path):
+    big = ("C900", 0.7, 900, 150e3)
+    out = _bought(tmp_path, big, motors_kw=None)
+    assert row(out, "cable CB1")["library_id"] == "C900"
+    assert "motors" not in row(out, "cable CB1")["reason"]
+
+
+@pytest.mark.parametrize(
+    "high, stated, says", [(10.0, 10.0, False), (60.0, 10.0, True), (60.0, 60.0, False)]
+)
+def test_only_the_motors_are_named_as_the_reason_for_a_dearer_cable(
+    tmp_path, monkeypatch, high, stated, says
+):
+    """The joint optimisation can choose a dearer one for another reason, and there can be no cable at all."""
+    lib = _library(tmp_path, *THREE)
+    monkeypatch.setattr(
+        CI, "_cable_ith", lambda *a, stated=False: ends[1] if stated else ends[0]
+    )
+    ends = high, stated
+    study = types.SimpleNamespace(
+        line=pd.DataFrame({"cable": ["CB1"], "i_ka": [1.32]}),
+        campus=types.SimpleNamespace(net=types.SimpleNamespace(f_hz=50.0)),
+    )
+    target = {
+        "cable": "CB1",
+        "i_ka": 1.32,
+        "kv": 20.0,
+        "length_km": 1.0,
+        "ith_ka": high,
+    }
+    need = CI.Need("cable CB1", "cable", target, [], 2030)
+    dear = CI._cable_candidates(
+        lib, {**target, "ith_ka": 10.0}, MARGIN, 50, CableAssumptions()
+    )[-1]
+    by_id = {e["id"]: e for e in lib["cables"]}
+    said = CI._smaller_cable(need, dear, study, lib, by_id, MARGIN, CableAssumptions())
+    assert ("with the stated motors alone 3 x C400 would do" in said) == says
+    assert says or said == ""
+
+
+def test_the_recheck_after_the_purchases_counts_the_whole_load_as_motors_too(tmp_path):
+    """The bought transformers raise both ends: a section that stands only the lower one is not kept."""
+    out = _bought(tmp_path, *THREE, motors_kw=None)
+    after = max(
+        thermal_current(float(r.ikss_max_high_ka), float(r.ip_max_high_ka), 50, 1.0)
+        for r in out["short_circuit"].itertuples()
+        if str(r.bus) in ("MV1", "MV2")
+    )
+    edge = ("EDGE", 0.7, math.floor(after * 1e3 / 94.0) - 1, 100e3)
+    need = row(_bought(tmp_path, edge, motors_kw=None), "cable CB1")
+    assert (
+        need["status"] == "unresolved"
+        and "of its short-circuit withstand" in need["reason"]
+    )
+    assert (
+        row(_bought(tmp_path, edge, *THREE, motors_kw=None), "cable CB1")["library_id"]
+        == "C800"
+    )
 
 
 def test_the_voltage_drop_counts(tmp_path):
@@ -203,7 +298,7 @@ def test_a_failed_check_reads_as_before_and_the_cable_rule_as_a_sentence():
 @pytest.mark.parametrize("select", [select_assets, select_assets_milp])
 def test_a_cable_without_a_fault_level_says_so(tmp_path, monkeypatch, select):
     assert row(_bought(tmp_path, *THREE, select=select), "cable CB1")["reason"] == ""
-    monkeypatch.setattr(CI, "_cable_ith", lambda *a: math.nan)
+    monkeypatch.setattr(CI, "_cable_ith", lambda *a, **kw: math.nan)
     need = row(_bought(tmp_path, *THREE, select=select), "cable CB1")
     assert (need["status"], need["reason"]) == ("chosen", CI.NO_WITHSTAND)
     spec = campus_spec()

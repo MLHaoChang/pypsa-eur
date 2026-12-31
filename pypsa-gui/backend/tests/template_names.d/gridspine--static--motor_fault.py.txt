@@ -1,0 +1,5 @@
+"What a UPS carries of a load, up to its own rating, feeds nothing back (a UPS with a rectifier, assumed). A motor "
+"stated for a load that the UPS carries only in part counts whole",
+mine = [i for i in map(str, blocks[u]["it_load"]) if i in loads]
+f"{_names(behind)} behind a UPS cannot feed back ({sum(behind.values()):.4g} MW, up to the UPS's rating; "
+"a UPS with a rectifier is assumed)"

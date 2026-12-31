@@ -226,9 +226,15 @@ def test_the_bays_at_two_halves_are_marked_as_drawn(open_run):
         ends & bought
         and {r["need"] for r in rows if r.get("bays_as_drawn")} == ends & bought
     )
-    assert {r["bays_as_drawn"] for r in rows if r.get("bays_as_drawn")} == {
-        "Bays are counted for the links as drawn; there can be fewer once this is stated."
-    }
+    drawn = "Bays are counted for the links as drawn; there can be fewer once this is stated"
+    for r in (r for r in rows if r.get("bays_as_drawn")):
+        # the row's other note follows: what the stated motors alone would need
+        motors = r["bays_as_drawn"].removeprefix(drawn)
+        assert motors == "." or (
+            motors.startswith("; chosen for the whole load as motors; with the stated")
+            and motors.endswith(" 0 for no motors).")
+        )
+        assert r["bays_as_drawn"].startswith(drawn)
     said = [r for r in es.for_project(project)["rows"] if r["kind"] == "switchgear"]
     marked = [r for r in said if r.get("bays_as_drawn")]
     assert (
