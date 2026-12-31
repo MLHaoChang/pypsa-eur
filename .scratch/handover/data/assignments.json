@@ -765,6 +765,15 @@
    "last_update": "2026-12-31T11:16Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
+  },
+  "113": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-095-r1 (The time limit on the search for invalid characters measures the search, not the garbage collector) reserved for CODEX-A",
+   "last_update": "2026-12-31T16:43Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
   }
  },
  "prs": {
@@ -4394,6 +4403,37 @@
    "validation": "the lists above, red first; four `Crew`s in four threads with `split(9, 4, 8)`, that is (2, 2, 2, 2), core count set to 9 in the test and tasks that only wait: 8 processes in all, never more (32 on master); the product simulation with 1 and 2 helpers given, same result; then `test_process_uc_year_base.py`, `test_process_uc_solve_path.py`, `test_product_workers.py`, `test_product_reliability.py`. Mutants: \"helpers left out of memory\", \"left out of cores\", \"one helper counted as a process\", \"threads and helpers added\", \"inner block raises the number\", \"number not put back\".",
    "reviewers": "GK app (sharing), GK A2 (figures), second pass. The coordinator calls them.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-095-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 113,
+   "part": "a time limit in a test that fails by chance",
+   "title": "The time limit on the search for invalid characters measures the search, not the garbage collector",
+   "branch": "codex/cx-095-timed-search-test",
+   "files": [
+    "pypsa-gui/backend/tests/test_invalid_character_body.py",
+    "doc/release-notes.d/codex-cx-095-timed-search-test.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T16:43Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "none; this offer is complete",
+   "acceptance": [
+    "The limit stays 3 s, the body stays the same size, and the timed line is the only one with GC paused.",
+    "After the test GC is as it was: after success, after a failed assertion and after an error.",
+    "With 10 million new objects before it, the test passes; on master the same setup takes about 3 s.",
+    "The test still finds a truly slow search (mutant below)."
+   ],
+   "not_allowed": "everything else, in particular `services/request_text.py` and every `conftest.py`. ",
+   "validation": "the file itself 20 times in a row, once alone and once at the end of a long group; the context manager with GC on and with GC off before it, each also with an error inside. Mutants, by hand, not committed: \"each place written in full\" (`_keys((place, key))` called for every list entry; 8.8 s here with GC paused, so it must be red), \"GC not switched on again after a failure\".",
+   "reviewers": "GK app only. The coordinator calls it. It is a plain test file, not a gate file (checked against `scripts/coord/gate_files.py`)."
   }
  ]
 }

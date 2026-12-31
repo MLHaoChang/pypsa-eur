@@ -1,4 +1,7 @@
 pr	file
+#3702	doc/release-notes.d/codex-cx-088-props-for-charts-and-tables.md
+#3702	pypsa-gui/frontend/src/ui/contracts.ts
+#3702	pypsa-gui/frontend/src/ui/contractsAsked.test.tsx
 #3701	doc/release-notes.d/claude-report-job-open-project.md
 #3701	pypsa-gui/backend/routers/report_jobs.py
 #3701	pypsa-gui/backend/tests/test_report_job_http.py
@@ -1597,8 +1600,13 @@ pr	file
 #3671	pypsa-gui/backend/services/failure_taxonomy.py
 #3671	pypsa-gui/backend/tests/test_saved_run_figures.py
 #3670	doc/release-notes.d/codex-cx-003-planning-way.md
+#3670	doc/release-notes.d/codex-cx-072-sizing-loop-stages.md
+#3670	pypsa-gui/backend/services/adequacy/sizing_loop_runner.py
 #3670	pypsa-gui/backend/services/solver/planning_way.py
+#3670	pypsa-gui/backend/tests/test_homer_fuel_curve.py
+#3670	pypsa-gui/backend/tests/test_load_reactive_sizing.py
 #3670	pypsa-gui/backend/tests/test_planning_way_matrix.py
+#3670	pypsa-gui/backend/tests/test_sizing_loop_stages.py
 #3669	.scratch/design-frame/dark.small.png
 #3669	.scratch/design-frame/expert-beside-62.small.png
 #3669	.scratch/design-frame/guided-beside-08.small.png

@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A (`gridspine-pilot-root`)
 
-In work: 4. Waiting in the queue: 26.
+In work: 4. Waiting in the queue: 27.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -38,6 +38,7 @@ In work: 4. Waiting in the queue: 26.
 | CX-090-r1 | A test holds the search loops, the Reliability tab and the study to one answer for a site with inner feeders | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-091-r1 | The optimisation of normal and emergency operation lets no supply reach a load against a one-way connection | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-094-r1 | Runs that go side by side share their helper processes instead of opening one set each | 106 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-095-r1 | The time limit on the search for invalid characters measures the search, not the garbage collector | 113 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
@@ -1441,3 +1442,19 @@ In work: 0. Waiting in the queue: 23.
 - **Depends on:** nothing
 - **Tests and mutants:** the lists above, red first; four `Crew`s in four threads with `split(9, 4, 8)`, that is (2, 2, 2, 2), core count set to 9 in the test and tasks that only wait: 8 processes in all, never more (32 on master); the product simulation with 1 and 2 helpers given, same result; then `test_process_uc_year_base.py`, `test_process_uc_solve_path.py`, `test_product_workers.py`, `test_product_reliability.py`. Mutants: "helpers left out of memory", "left out of cores", "one helper counted as a process", "threads and helpers added", "inner block raises the number", "number not put back".
 - **Reviewers outside Codex:** GK app (sharing), GK A2 (figures), second pass. The coordinator calls them.
+
+### CX-095-r1: The time limit on the search for invalid characters measures the search, not the garbage collector
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** none; this offer is complete
+- **Accepted when:**
+  - The limit stays 3 s, the body stays the same size, and the timed line is the only one with GC paused.
+  - After the test GC is as it was: after success, after a failed assertion and after an error.
+  - With 10 million new objects before it, the test passes; on master the same setup takes about 3 s.
+  - The test still finds a truly slow search (mutant below).
+- **Allowed files:** `pypsa-gui/backend/tests/test_invalid_character_body.py`, `doc/release-notes.d/codex-cx-095-timed-search-test.md`
+- **Not allowed:** everything else, in particular `services/request_text.py` and every `conftest.py`. 
+- **Branch and base:** `codex/cx-095-timed-search-test` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the file itself 20 times in a row, once alone and once at the end of a long group; the context manager with GC on and with GC off before it, each also with an error inside. Mutants, by hand, not committed: "each place written in full" (`_keys((place, key))` called for every list entry; 8.8 s here with GC paused, so it must be red), "GC not switched on again after a failure".
+- **Reviewers outside Codex:** GK app only. The coordinator calls it. It is a plain test file, not a gate file (checked against `scripts/coord/gate_files.py`).

@@ -1,6 +1,6 @@
 # Who may change which file
 
-The tables are written by `tools/register.py` on 31 December 2026, 16:25 UTC. 3294 files are touched by more than one open pull request, 1059 of them code. All of them: `data/file-owners.tsv`.
+The tables are written by `tools/register.py` on 31 December 2026, 16:43 UTC. 3296 files are touched by more than one open pull request, 1059 of them code. All of them: `data/file-owners.tsv`.
 
 ## The rule
 
@@ -112,6 +112,7 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `gridspine/static/voltage_control.py` | 20 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3296 #3617 #3439 #3455 #3243 #3385 #3404 #3698 #3697 #3690 #3668 |
 | `pypsa-gui/backend/project_templates/eh_staged_hubs.py` | 20 | #3301 | #3301 #3276 #3317 #3390 #3437 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3335 #3675 |
 | `pypsa-gui/backend/routers/compare.py` | 20 | #3301 | #3301 #3276 #3317 #3390 #3437 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3335 #3392 |
+| `pypsa-gui/backend/services/adequacy/sizing_loop_runner.py` | 20 | #3276 | #3276 #3317 #3390 #3437 #3343 #3391 #3170 #3401 #3416 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3392 #3699 #3670 #3667 |
 | `pypsa-gui/backend/services/campus_island_cuts.py` | 20 | #3301 | #3301 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3296 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3392 #3635 |
 | `pypsa-gui/backend/services/grid_compliance/sources.py` | 20 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3617 #3439 #3243 #3231 #3392 #3698 #3690 #3668 |
 | `pypsa-gui/backend/services/library/defaults_pack/README.md` | 20 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3617 #3439 #3455 #3243 #3385 #3404 #3231 #3392 #3627 #3698 #3690 #3668 |
@@ -122,7 +123,6 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `gridspine/static/switches.py` | 19 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3296 #3617 #3455 #3243 #3231 #3392 #3698 #3697 #3690 #3668 |
 | `pypsa-gui/backend/harness/docs/durable-tasks.md` | 19 | #3301 | #3301 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3296 #3594 #3439 #3455 #3243 #3385 #3404 #3186 #3335 #3635 |
 | `pypsa-gui/backend/services/adequacy/front.py` | 19 | #3497 | #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3416 #3439 #3455 #3243 #3385 #3404 #3231 #3157 #3335 #3392 |
-| `pypsa-gui/backend/services/adequacy/sizing_loop_runner.py` | 19 | #3276 | #3276 #3317 #3390 #3437 #3343 #3391 #3170 #3401 #3416 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3392 #3699 #3667 |
 | `pypsa-gui/backend/services/equipment_schedule.py` | 19 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3269 #3617 #3439 #3455 #3238 #3243 #3231 #3392 #3698 #3690 #3668 |
 | `pypsa-gui/backend/smoke/check_bundle.py` | 19 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3560 #3617 #3439 #3455 #3243 #3385 #3404 #3231 #3392 #3698 #3690 #3668 |
 | `pypsa-gui/frontend/src/pages/hubDesign/headline.ts` | 19 | #3497 | #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3335 #3392 |
@@ -275,6 +275,7 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/frontend/src/pages/CampusLibrarySection.tsx` | 11 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3560 #3617 #3698 #3690 #3668 |
 | `pypsa-gui/frontend/src/pages/results/LoopNotStarted.tsx` | 11 | #3301 | #3301 #3314 #3328 #3331 #3497 #3508 #3401 #3447 #3269 #3186 #3675 |
 | `pypsa-gui/frontend/src/pages/results/front/FrontView.tsx` | 11 | #3276 | #3276 #3317 #3390 #3437 #3170 #3439 #3243 #3231 #3157 #3335 #3392 |
+| `pypsa-gui/frontend/src/ui/contracts.ts` | 11 | #3702 | #3702 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
 | `pypsa-gui/frontend/tsconfig.node.json` | 11 | #3629 | #3629 #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
 | `gridspine/drivers/freshness.py` | 10 | #3383 | #3383 #3314 #3328 #3331 #3439 #3455 #3385 #3404 #3231 #3335 |
 | `pypsa-gui/backend/harness/run_loops.py` | 10 | #3314 | #3314 #3328 #3331 #3497 #3508 #3401 #3447 #3269 #3439 #3231 |
@@ -308,7 +309,6 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/frontend/src/ui/SourceMark.tsx` | 10 | #3700 | #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
 | `pypsa-gui/frontend/src/ui/StatusWord.tsx` | 10 | #3700 | #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
 | `pypsa-gui/frontend/src/ui/Why.tsx` | 10 | #3700 | #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
-| `pypsa-gui/frontend/src/ui/contracts.ts` | 10 | #3700 | #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
 | `pypsa-gui/frontend/src/ui/galleryMain.tsx` | 10 | #3700 | #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
 | `pypsa-gui/frontend/src/ui/mainButtons.ts` | 10 | #3700 | #3700 #3696 #3693 #3691 #3682 #3678 #3674 #3669 #3658 #3654 |
 | `pypsa-gui/frontend/src/utils/projectActions.ts` | 10 | #3276 | #3276 #3390 #3437 #3243 #3700 #3696 #3693 #3691 #3682 #3678 |
