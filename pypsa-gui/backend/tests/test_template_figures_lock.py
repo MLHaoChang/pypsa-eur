@@ -101,26 +101,32 @@ def hash_of(names: list[str]) -> str:
     return hashlib.sha256("\n".join(names).encode()).hexdigest()[:16]
 
 
-def _differences(old, new, where: str = "") -> list[str]:
-    """Each figure that differs between two locks, as ``where: old -> new``."""
+def _differences(
+    old, new, where: str = "", rel: float = 10.0 ** (1 - DIGITS), slack: float = 0.0
+) -> list[str]:
+    """Each figure that differs between two locks, as ``where: old -> new``. Numbers may differ by ``rel`` of their
+    size or by ``slack``."""
     if isinstance(old, dict) and isinstance(new, dict):
-        return [d for k in sorted({*old, *new})
-                for d in _differences(old.get(k), new.get(k), f"{where}/{k}")]  # fmt: skip
+        return [
+            d
+            for k in sorted({*old, *new})
+            for d in _differences(old.get(k), new.get(k), f"{where}/{k}", rel, slack)
+        ]
     if isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
         return [
             d
             for i, (a, b) in enumerate(zip(old, new))
-            for d in _differences(a, b, f"{where}[{i}]")
+            for d in _differences(a, b, f"{where}[{i}]", rel, slack)
         ]
     numbers = all(
         isinstance(x, (int, float)) and not isinstance(x, bool) for x in (old, new)
     )
-    if numbers and math.isclose(old, new, rel_tol=10.0 ** (1 - DIGITS), abs_tol=0.0):
+    if numbers and math.isclose(old, new, rel_tol=rel, abs_tol=slack):
         return []
     return [] if old == new else [f"{where}: {old!r} -> {new!r}"]
 
 
-def _locked(name: str, tid: str, found: dict) -> None:
+def _locked(name: str, tid: str, found: dict, **allowed) -> None:
     """Hold ``found`` against the lock ``name`` for ``tid``, or write it there (``TEMPLATE_LOCK_WRITE=1``)."""
     path = LOCKS / name
     lock = json.loads(path.read_text()) if path.exists() else {}
@@ -132,7 +138,7 @@ def _locked(name: str, tid: str, found: dict) -> None:
     assert tid in lock, (
         f"{tid} has no figures in {path.name}: write the lock anew (see this file's head)"
     )
-    moved = _differences(lock[tid], found)
+    moved = _differences(lock[tid], found, **allowed)
     assert not moved, (
         f"{len(moved)} figure(s) of {tid} moved against {path.name}. If that is meant, write the lock anew and "
         "show its diff in the pull request:\n" + "\n".join(moved[:40])
@@ -148,9 +154,33 @@ def test_the_inputs_of_a_template_are_as_locked(
     _locked("inputs.json", tid, found)
 
 
+#: A solve may stop at another plan within the solver's gap: 0.01 % of a figure, and what rounding leaves
+#: (energy is kept to 0.1 MWh, a size to 0.001 MW).
+SOLVED_REL, SOLVED_SLACK = 1e-4, 0.2
+#: What the figures script adds about the run, not about the template.
+RUN_ONLY = ("commit", "changed_files", "seconds")
+
+
+@pytest.mark.live_solve
+@pytest.mark.slow
+@pytest.mark.parametrize("tid", _templates())
+def test_the_solved_figures_of_a_template_are_as_locked(
+    tid, client, tmp_projects_dir, bound_ctx, monkeypatch, tmp_path
+):
+    """Cost, CO2, energy and the sizes built, as ``template_figures.py solve`` writes them. About a minute and a half
+    a template on four cores."""
+    out = tmp_path / "figures"
+    out.mkdir()
+    monkeypatch.setenv("FIGURES_OUT", str(out))
+    F.test_solve(tid, client, tmp_projects_dir, bound_ctx, monkeypatch, tmp_path)
+    found = json.loads((out / f"{tid}.json").read_text())
+    _locked("solved.json", tid, {k: v for k, v in found.items() if k not in RUN_ONLY},
+            rel=SOLVED_REL, slack=SOLVED_SLACK)  # fmt: skip
+
+
 def test_the_lock_holds_every_template_and_no_other():
     """A new template comes with its figures, and one that is gone takes them along."""
-    for name in ("inputs.json",):
+    for name in ("inputs.json", "solved.json"):
         assert sorted(json.loads((LOCKS / name).read_text())) == _templates()
 
 
