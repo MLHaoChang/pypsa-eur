@@ -748,8 +748,9 @@ TEMPLATE_STATES = {
                      "commercial": "warning", "scenarios": "warning"},
     # Ammonia (#418): electricity, H2 and NH3 pre-filled. Its assumed rows
     # (energization; tanks, electrolyser, UC; finance and the NH3 value) read warning,
-    # and so do the study's assumed site type and draws (template-e2e 08).
-    "eh_ammonia_staged": {"project": "complete", "carriers": "complete",
+    # and so do the study's assumed site type and draws (template-e2e 08). Since library review M7
+    # the bought-in grey NH3 price is marked assumed too, a row of the project step → project warning.
+    "eh_ammonia_staged": {"project": "warning", "carriers": "complete",
                           "connection": "warning", "loads": "complete",
                           "assets": "warning", "profiles": "complete",
                           "commercial": "warning", "scenarios": "warning"},
