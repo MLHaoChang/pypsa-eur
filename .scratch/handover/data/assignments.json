@@ -716,8 +716,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-055-r1 (Reports page 1: list, make a report, follow the job, download) reserved for CODEX-C",
-   "last_update": "2026-12-31T09:40Z",
+   "why": "CX-084-r1 (The server says that a report is being written for this project, without saying by whom) reserved for CODEX-C",
+   "last_update": "2026-12-31T12:19Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -3942,6 +3942,41 @@
    "validation": "the above, red first, then every test file that imports a touched module, listed with results. Mutants: \"name without class\", \"number left out for equal names\", \"place used in one of the places\", \"seed's own key dropped\".",
    "reviewers": "GK A2, second pass, Security (first reading). The owner sees the table before it lands. `ENGINE_REVISION`: the merge lead gives the number; name it as open in the PR.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-084-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 58,
+   "part": "status for the other members",
+   "title": "The server says that a report is being written for this project, without saying by whom",
+   "branch": "codex/cx-084-report-being-written",
+   "files": [
+    "pypsa-gui/backend/routers/report_jobs.py",
+    "pypsa-gui/backend/tests/test_report_being_written.py",
+    "doc/release-notes.d/codex-cx-084-report-being-written.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T12:19Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "none; this offer is complete. Origin: your BLOCKED on CX-055 and the coordinator's answer of 11:59Z",
+   "acceptance": [
+    "While member A's job runs, A, an editor B and a viewer C of the project read `true`; after it ended, failed or was stopped, they read `false`.",
+    "The answer has exactly one field: no name, no report id, no title, no time, no kind of job, no count.",
+    "Someone who may not open the project gets the same answer as on `.../generate/status`: same code, same body. Not signed in: the same too.",
+    "A job for ANOTHER project gives `false` here, for members of both and of one: the answer never says that the machine is busy elsewhere. A start can then still be refused, with the text it has today; write this in the docstring.",
+    "Scenarios of one project have folders of their own: a job in the base scenario gives `false` for another scenario. If this is not so on master, send STATUS with what you found.",
+    "After a restart with a marker left on disk: `false`, and nothing is written or cleared.",
+    "`.../generate/status`, `abort` and every start answer byte for byte as before, and asking during a job doesn't delay it."
+   ],
+   "not_allowed": "everything else. `report_job.py`, `store.py`, `routers/reports.py`, `main.py`, the route lists and the frontend are read only. ",
+   "validation": "the above, red first, with real sign-in and roles (see `world` in `test_viewer_role_gate.py` and the holding provider in `test_report_job_http.py`). Mutants: \"slot_is_busy instead of running_for\", \"project check left out\", \"report id added\", \"marker counts as running\". Then: `test_report_job_http.py`, `test_report_job.py`, `test_report_job_viewer_role.py`, `test_report_roundtrip_routes.py`, `test_assistant_route_parity.py`, and `assistant_route_parity.py --check`.",
+   "reviewers": "Security (what the answer tells), GK app. The coordinator calls them."
   }
  ]
 }

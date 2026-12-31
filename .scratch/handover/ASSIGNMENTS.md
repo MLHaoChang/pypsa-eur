@@ -69,7 +69,7 @@ In work: 0. Waiting in the queue: 27.
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 22.
+In work: 0. Waiting in the queue: 23.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -95,6 +95,7 @@ In work: 0. Waiting in the queue: 22.
 | CX-066-r1 | Shipped template files (grid codes and others) are parsed once per process | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-074-r1 | A person who may only view a project asks to edit it; who manages the people answers | 14 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-082-r1 | Saving the people of a project keeps the roles you did not change | 14 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-084-r1 | The server says that a report is being written for this project, without saying by whom | 58 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1278,3 +1279,22 @@ In work: 0. Waiting in the queue: 22.
 - **Depends on:** nothing
 - **Tests and mutants:** the above, red first, then every test file that imports a touched module, listed with results. Mutants: "name without class", "number left out for equal names", "place used in one of the places", "seed's own key dropped".
 - **Reviewers outside Codex:** GK A2, second pass, Security (first reading). The owner sees the table before it lands. `ENGINE_REVISION`: the merge lead gives the number; name it as open in the PR.
+
+### CX-084-r1: The server says that a report is being written for this project, without saying by whom
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** none; this offer is complete. Origin: your BLOCKED on CX-055 and the coordinator's answer of 11:59Z
+- **Accepted when:**
+  - While member A's job runs, A, an editor B and a viewer C of the project read `true`; after it ended, failed or was stopped, they read `false`.
+  - The answer has exactly one field: no name, no report id, no title, no time, no kind of job, no count.
+  - Someone who may not open the project gets the same answer as on `.../generate/status`: same code, same body. Not signed in: the same too.
+  - A job for ANOTHER project gives `false` here, for members of both and of one: the answer never says that the machine is busy elsewhere. A start can then still be refused, with the text it has today; write this in the docstring.
+  - Scenarios of one project have folders of their own: a job in the base scenario gives `false` for another scenario. If this is not so on master, send STATUS with what you found.
+  - After a restart with a marker left on disk: `false`, and nothing is written or cleared.
+  - `.../generate/status`, `abort` and every start answer byte for byte as before, and asking during a job doesn't delay it.
+- **Allowed files:** `pypsa-gui/backend/routers/report_jobs.py`, `pypsa-gui/backend/tests/test_report_being_written.py`, `doc/release-notes.d/codex-cx-084-report-being-written.md`
+- **Not allowed:** everything else. `report_job.py`, `store.py`, `routers/reports.py`, `main.py`, the route lists and the frontend are read only. 
+- **Branch and base:** `codex/cx-084-report-being-written` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the above, red first, with real sign-in and roles (see `world` in `test_viewer_role_gate.py` and the holding provider in `test_report_job_http.py`). Mutants: "slot_is_busy instead of running_for", "project check left out", "report id added", "marker counts as running". Then: `test_report_job_http.py`, `test_report_job.py`, `test_report_job_viewer_role.py`, `test_report_roundtrip_routes.py`, `test_assistant_route_parity.py`, and `assistant_route_parity.py --check`.
+- **Reviewers outside Codex:** Security (what the answer tells), GK app. The coordinator calls them.
