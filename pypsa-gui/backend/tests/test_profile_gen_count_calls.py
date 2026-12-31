@@ -524,3 +524,34 @@ def test_a_long_list_of_calls_is_short_in_an_answer():
     answer = load_archetypes.answer_record(res.meta)
     assert answer["params"]["calls"] == {"rows": 8, "first": calls[:5]}
     assert res.meta["params"]["calls"] == calls
+
+
+def test_evenly_spread_classes_never_arrive_in_the_same_minute():
+    def fleet(**numbers):
+        return {**FLEET, "berths": 1, "connect_h": 0, "disconnect_h": 0,
+                "classes": {k: {"mw": 2, "stay_h": 24, "per_year": n} for k, n in numbers.items()}}  # fmt: skip
+
+    # 52 + 52 calls of 24 h on one berth: 104 at 84.2 h from each other, nobody waits
+    two = _gen("ship_calls", fleet(a=52, b=52))
+    assert two.meta["counts"]["waited"] == 0
+    assert two.meta["counts"]["calls_per_class"] == {"a": 52, "b": 52}
+    mw = _mw(two)
+    assert mw.max() == pytest.approx(2.0) and mw.sum() == pytest.approx(104 * 48)
+    starts = mw[(mw > 0) & (mw.shift(1, fill_value=0.0) == 0)].index
+    assert len(starts) == 104
+    gaps = np.diff(starts.asi8) / 3.6e12
+    assert gaps.min() >= 84 and gaps.max() <= 85
+    # 12 + 4 + 36 calls without a berth limit: one ship at a time, 2 MW, not 6 MW
+    three = _gen("ship_calls", {**fleet(a=12, b=4, c=36), "berths": None})
+    assert _mw(three).max() == pytest.approx(2.0)
+    assert three.meta["counts"]["calls_per_class"] == {"a": 12, "b": 4, "c": 36}
+    assert three.meta["counts"]["peak_within_hour_per_unit"] * three.meta[
+        "scale_mw"
+    ] == pytest.approx(2.0)
+    # each class keeps its own equal rhythm: the 4 calls of b lie a quarter of a year apart
+    only_b = fleet(a=12, b=4, c=36)
+    only_b["classes"]["a"]["mw"] = only_b["classes"]["c"]["mw"] = 1e-6
+    b = _mw(_gen("ship_calls", {**only_b, "berths": None}))
+    b_starts = b[(b > 1) & (b.shift(1, fill_value=0.0) < 1)].index
+    assert len(b_starts) == 4
+    assert np.diff(b_starts.asi8) / 3.6e12 == pytest.approx([2190] * 3, abs=170)

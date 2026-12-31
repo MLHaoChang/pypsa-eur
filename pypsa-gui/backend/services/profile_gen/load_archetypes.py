@@ -912,7 +912,11 @@ def _calls(p: Mapping[str, Any], year: int, n_hours: int, own: tuple[str, ...]):
         if seeded:
             share = _uniforms(int(p["seed"]), len(which))
         else:
-            share = _even_share(whole)   # each class at equal distances over the year
+            # All calls at equal distances over the year, the classes mixed
+            # by each call's place within its class (same place: class order),
+            # so two classes never arrive in the same minute.
+            which = which[np.lexsort((which, _even_share(whole)))]
+            share = (np.arange(len(which)) + 0.5) / len(which)
         hours = np.minimum(share * n_hours, np.nextafter(float(n_hours), 0.0))
         stay = np.asarray(table["stay_h"])[which]
     values = {key: np.asarray(table[key])[which] for key in own}
