@@ -124,31 +124,35 @@ def test_the_ledger_says_the_battery_inverter_is_replaced():
 
 # ── 3. the lossy PoC ────────────────────────────────────────────────────────
 
-def test_the_staged_poc_chain_is_loss_free_and_says_so():
-    n = T.BUILDERS[TID]()
-    assert n.links.at["grid_import", "efficiency"] == 1.0
-    assert n.links.at["site_transformer", "efficiency"] == 1.0
-    flat = T.build_eh_datacenter()
-    assert flat.links.at["grid_import", "efficiency"] == 0.995           # unchanged
-    assert flat.links.at["site_transformer", "efficiency"] == 0.99
+def test_the_staged_poc_chain_loses_what_the_one_stage_chain_loses_and_says_so():
+    """Owner decision DC-LOSSES-1."""
+    n, flat = T.BUILDERS[TID](), T.build_eh_datacenter()
+    for link, efficiency in (("grid_import", 0.995), ("site_transformer", 0.99)):
+        assert flat.links.at[link, "efficiency"] == efficiency
+        assert n.links.at[link, "efficiency"] == efficiency
     ledger = {r["item"]: r for r in T.TEMPLATE_META[TID]["ledger"]}
-    assert "not modelled" in ledger["PoC and transformer losses"]["note"]
+    row = ledger["PoC and transformer losses"]
+    assert "0.995" in row["value"] and "0.99 " in row["value"]
+    assert "not modelled" not in row["note"]
+    # The grid-readiness inputs state the same number as the Link.
+    assert T._GRID_READINESS_SITE[TID][2] == n.links.at["grid_import", "efficiency"]
 
 
 # ── the route binds what the template ships ────────────────────────────────
 
-def test_the_study_notes_say_the_poc_is_loss_free_and_the_connection_carries_the_peak():
-    """Review of #283: the Guided user sees the loss-free PoC and the grid-only
-    comparison's 2035 overload in the notes, not only in the ledger."""
+def test_the_study_notes_say_the_losses_and_that_the_connection_carries_the_peak():
+    """Review of #283: the Guided user sees the losses and the grid-only
+    comparison's 2035 peak in the notes, not only in the ledger."""
     n = T.BUILDERS[TID]()
     notes = " ".join(T.TEMPLATE_META[TID]["study_notes"])
     year, it_mw, pue = T.DC_PHASES[-1]
-    assert "losses are not modelled" in notes
+    assert "not modelled" not in notes and "about 1.5 %" in notes
     # The connection carries the 2035 peak (owner decision 2026-10-15), so the
     # grid-only comparison can run: the note says so, and it holds.
     poc = float(n.links.at["grid_import", "p_nom"])
     assert f"{poc:g} MW connection carries the {year} peak" in notes
-    assert float(n.loads_t.p_set.sum(axis=1).loc[year].max()) <= poc
+    chain = n.links.loc[["grid_import", "site_transformer"], "efficiency"].prod()
+    assert float(n.loads_t.p_set.sum(axis=1).loc[year].max()) / chain <= poc
     # The case compares against the site as it stands today, which sheds
     # nothing (gatekeeper review of #302, item 4): the notes say so and claim
     # no shed at VoLL; the island capability is a break-even.

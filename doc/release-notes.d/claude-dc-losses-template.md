@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The template of the data centre that grows in stages counts what is lost in the grid connection (0.5 %) and the site transformer (1 %), as the one-stage template does. Its cost over 2027 to 2035 rises by 1.3 %; what is built and the net present value stay the same. Projects made from the template before keep their values.

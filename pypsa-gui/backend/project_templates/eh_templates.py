@@ -1279,9 +1279,6 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
     n.remove("StorageUnit", "bess_new")
     n.storage_units.at["bess_smoothing_new", "build_year"] = years[0]
     n.links.at["grid_import", "p_nom"] = _DC_POC_MW
-    # Losses are not modelled in the staged plan (the ledger says so); the
-    # single-year template keeps them.
-    n.links.loc[["grid_import", "site_transformer"], "efficiency"] = 1.0
     # The existing campus is in service at the first period: a typed
     # overnight cost of 0 is an established 0 (no capex, never a cost
     # back-calculated from capital_cost). The PoC meter link stays untyped:
@@ -2178,12 +2175,12 @@ def _dc_staged_meta(plan: _DcPlan, load_spec=None) -> dict:
             {"item": "battery inverter replacement", "value": "after 10 years (inv_power_lifetime)",
              "source": "assumed",
              "note": inverter_note},
-            {"item": "PoC and transformer losses", "value": "efficiency 1.0 on grid_import and "
+            {"item": "PoC and transformer losses", "value": "efficiency 0.995 on grid_import, 0.99 on "
                                                             "site_transformer",
              "source": "assumed",
-             "note": "losses are not modelled in the staged plan (the single-year template keeps "
-                     "0.995 and 0.99), so the investment case's counterfactual bill (the served "
-                     "load at the meter) is established; about 1.5 % of the import is left out"},
+             "note": "the values of the single-year template: about 1.5 % of what the IT load takes from "
+                     "the grid is lost on the way; the meter bills it, for the plan and for the site "
+                     "the investment case compares with"},
             {"item": "import tariff", "value": f"{DC_TARIFF['id']}: network energy charge "
                                                "35 EUR/MWh 08-20 h, 20 EUR/MWh otherwise",
              "source": "synthetic",
@@ -2236,8 +2233,9 @@ def _dc_staged_meta(plan: _DcPlan, load_spec=None) -> dict:
             "After a solve the investment case runs on the shipped commercial config and finance "
             f"inputs: the existing campus is in service in {y0} at no capex, each candidate the plan "
             "builds is a stage with its own COD, and an unbuilt later candidate is not an investment.",
-            "PoC and transformer losses are not modelled in the staged plan (efficiency 1.0), so the "
-            "investment case can compare against the grid-only site.",
+            "The grid connection and the site transformer lose about 1.5 % of what the IT load takes "
+            "from the grid; the plan buys that energy too, and so does the site the investment case "
+            "compares with.",
             f"The {_DC_POC_MW:g} MW connection carries the {years[-1]} peak. The investment case "
             "compares against the site as it stands today: with the plan's new builds removed, "
             f"the site still meets its load (the {e0:g} MW energized in {y0} "
@@ -3033,7 +3031,7 @@ OSCILLATION_BAND_HZ = (0.1, 2.0)
 #: tests/test_grid_readiness.py.
 _GRID_READINESS_SITE = {
     "eh_datacenter": ("grid_import", 40.0, 0.995, "grid", 250.0, 3.0),
-    "eh_datacenter_staged": ("grid_import", _DC_POC_MW, 1.0, "grid", 250.0, 3.0),
+    "eh_datacenter_staged": ("grid_import", _DC_POC_MW, 0.995, "grid", 250.0, 3.0),
     "eh_h2_hub": ("grid_import", 200.0, 0.995, "grid", 5000.0, None),
     "eh_h2_hub_staged": ("grid_import", 200.0, 1.0, "grid", 5000.0, None),
     "eh_microgrid": ("subsea_tie", 20.0, 0.97, "mainland", None, 3.0),
