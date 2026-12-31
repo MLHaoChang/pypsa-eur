@@ -96,6 +96,7 @@ describe('project reports', () => {
     await screen.findByText(current.title)
     expect(screen.getAllByText('Could not be compared')).toHaveLength(3)
     expect(api.getEvidenceHash).not.toHaveBeenCalled()
+    expect(api.getGenerateStatus).not.toHaveBeenCalled()
     expect(screen.getByText('Open this project to make a report.')).toBeTruthy()
   })
 
