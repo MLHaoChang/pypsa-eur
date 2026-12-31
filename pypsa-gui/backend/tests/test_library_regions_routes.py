@@ -11,7 +11,9 @@ from services.library.regional_values import by_region
 def test_mounted_regions_matches_native_catalogue(client):
     response = client.get("/api/library/regions/onwind")
     assert response.status_code == 200
-    assert response.json() == json.loads(json.dumps(by_region("onwind"), allow_nan=False))
+    assert response.json() == json.loads(
+        json.dumps(by_region("onwind"), allow_nan=False)
+    )
 
 
 def test_mounted_regions_refuses_unknown_names_without_echoing(client):

@@ -332,13 +332,19 @@ def test_mounted_shelf_filter_pages_matches_and_preserves_global_counts(
 def test_mounted_years_matches_native_catalogue(client):
     import json
 
+    from services.library.reference_catalogue import list_references
     from services.library.years import over_years
 
-    response = client.get("/api/library/shelves/pack:onwind/years")
-    assert response.status_code == 200
-    expected = over_years("pack:onwind")
-    assert expected["series"]
-    assert response.json() == json.loads(json.dumps(expected, allow_nan=False))
+    ref = list_references()[0]
+    reference_id = (
+        f"reference:{ref.reference_id}:{ref.technology}:{ref.projection_year}"
+    )
+    for entry_id in ("pack:onwind", reference_id):
+        response = client.get(f"/api/library/shelves/{entry_id}/years")
+        assert response.status_code == 200
+        expected = over_years(entry_id)
+        assert expected["series"]
+        assert response.json() == json.loads(json.dumps(expected, allow_nan=False))
 
 
 def test_mounted_years_checks_organization_and_refuses_unknown_ids(
@@ -353,7 +359,8 @@ def test_mounted_years_checks_organization_and_refuses_unknown_ids(
     private = shelves.Entry("series:ordinary", "series", "Series", "Ordinary series")
     monkeypatch.setattr(library_shelves, "_CACHE", OrderedDict())
     monkeypatch.setattr(
-        shelves, "load",
+        shelves,
+        "load",
         lambda _db, org: [private] if org == seeded_identity["org_id"] else [],
     )
     url = "/api/library/shelves/series:ordinary/years"
