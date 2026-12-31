@@ -134,9 +134,9 @@ def test_assumed_failure_data_does_not_call_a_withheld_goal_reached():
     from services.adequacy.critical_load_gate import NEXT, withheld, withheld_goal
 
     said = _said("pass")
-    assert said["text"].startswith("Reached")
+    assert said["text"].startswith("Reliability goal reached")
     held = withheld({"verdict": "pass", "assumed_ranges": said}, "short")
-    assert "Reached" not in json.dumps(held)
+    assert "eached" not in json.dumps(held)
     assert held["assumed_ranges"]["bad_case"] == said["bad_case"]
     goal = {"verdict": "pass", "confident": True, "settle_draws": None}
     goal, said = withheld_goal(goal, said, "short")

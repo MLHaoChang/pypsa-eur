@@ -18,6 +18,7 @@ import pytest
 
 from models.flex_archetypes import DataCentreLoadSpec
 from project_templates import eh_templates as T
+from services.solver import island_fuel as IF
 from services import dc_load_profile as P
 from services.dc_assumed import FIELDS, LEGACY_CRITICAL_SHARE, read_assumed
 from services.dc_load_profile import DcLoadError
@@ -207,10 +208,14 @@ def project(client, tmp_path, monkeypatch, tmp_projects_dir, project_row, sessio
 
 @pytest.fixture
 def decided_by_the_draws(monkeypatch):
-    """Supply without failure data holds a pass back by itself; not here."""
+    """Supply without failure data holds a pass back by itself, and so do outages the run can't simulate; not here."""
     from services.adequacy import range_text
 
     monkeypatch.setattr(range_text, "without_data", lambda *_a, **_k: None)
+    # Nor do the units of a bus that is not simulated (`site_shortfall._bounded`).
+    from services.adequacy import site_shortfall
+
+    monkeypatch.setattr(site_shortfall, "_bounded", lambda *_a, **_k: (None, None))
 
 
 def _put(client, name, **patch):
@@ -913,7 +918,7 @@ def test_the_island_checks_show_no_pass_on_a_load_that_is_too_small(tmp_path):
         }
         (d / "island_config.json").write_text(json.dumps(config))
         facts = {"critical_loads": ["it_load"], "missing": {}}
-        facts["fuel"] = {"status": "row", "unchecked": [], "buses": {}}
+        facts["fuel"] = {"status": "row", "unchecked": [], "buses": {}, "rule": IF.FUEL_RULE}  # fmt: skip
         condition = "optimal" if status == "ok" else status
         variant = {"status": status, "condition": condition, "facts": facts}
         (d / "campus_electrical" / "island_study.json").write_text(
@@ -979,23 +984,51 @@ def test_a_verdict_the_plan_brings_itself_is_held_back_too():
     master's E4-32)."""
     from services.adequacy import critical_load_gate
 
-    own = {"verdict": "pass", "confident": True, "settle_draws": None, "settle_reason": None}
+    own = {
+        "verdict": "pass",
+        "confident": True,
+        "settle_draws": None,
+        "settle_reason": None,
+    }
     assert critical_load_gate.held_back(own, None) is own
     assert critical_load_gate.held_back(None, "Too small.") is None
     held = critical_load_gate.held_back(own, "Too small.")
-    assert (held["verdict"], held["confident"], held["withheld"]) == ("not_confident", False, "Too small.")
+    assert (held["verdict"], held["confident"], held["withheld"]) == (
+        "not_confident",
+        False,
+        "Too small.",
+    )
     miss = critical_load_gate.held_back({**own, "verdict": "miss"}, "Too small.")
     assert miss["verdict"] == "miss" and "withheld" not in miss
 
 
-def test_a_loop_whose_plan_brings_a_pass_never_reports_met_on_a_withheld_project(monkeypatch):
+def test_a_loop_whose_plan_brings_a_pass_never_reports_met_on_a_withheld_project(
+    monkeypatch,
+):
     from services.adequacy import coupling
     from tests.test_adequacy_coupling import Fake, _run
 
-    script = [{"hash": "A", "lole": 1.0, "cost_eur": 1000.0, "ens_mwh": 400.0, "cap_mwh": 1000.0, "binding": "voll"}]
-    own = {"verdict": "pass", "confident": True, "settle_draws": None, "settle_reason": None, "event_h": 0.1}
+    script = [
+        {
+            "hash": "A",
+            "lole": 1.0,
+            "cost_eur": 1000.0,
+            "ens_mwh": 400.0,
+            "cap_mwh": 1000.0,
+            "binding": "voll",
+        }
+    ]
+    own = {
+        "verdict": "pass",
+        "confident": True,
+        "settle_draws": None,
+        "settle_reason": None,
+        "event_h": 0.1,
+    }
     seen = []
-    monkeypatch.setattr(coupling, "lole_verdict", lambda *a, **k: seen.append(1) or dict(own))
+    monkeypatch.setattr(
+        coupling, "lole_verdict", lambda *a, **k: seen.append(1) or dict(own)
+    )
     fake = Fake(script)
     plain = fake.evaluate
 
