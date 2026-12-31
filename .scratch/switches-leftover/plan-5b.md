@@ -52,3 +52,26 @@ Without switches none may move (S10): sha256 of the scan, envelope, resonance, f
 
 ## Left out
 Positions with two or more operations; island sub-synchronous rows (5d); PSS/E and EMT files of the filter (5e).
+
+## Comments
+
+### GO of GK GridSpine, 31 December, on 236622aec8 (read as a plan, no code run)
+
+Positions: (a), changed in two points. The positions come from `positions_with_one_out`, not `allowed_positions`: with two feeders and a coupler, two of three closed, the coupler closes only while a transformer is out, and that element is out in the scan too. One operation is the fallback, not the rule, as in `campus_sc.fault_positions`: up to the limit every position is scanned and a plain pass is possible; above it the normal one and those with one operation, the rest named, verdict "not judged: n of m". One helper for both studies.
+
+Conditions:
+
+1. A flag or fail in a scanned position stands, however many are left out. Order: fail or flag, not judged, check, clear or pass; also in `campus_uif`'s overall verdict, where a "not evaluated" row would read as clear today.
+2. The limit counts scans (positions x capacitor states x grid cases), never seconds.
+3. `plant_mva_by_bus` sums converters per bus: with a closed coupler `S_plant` is the sum over the joined buses. Test by hand: two converters that clear alone and flag together.
+4. A filter is judged over all positions: it solves the resonance only when every scanned position passes with it; where its board has no path to the PoC it has no effect. Its range is the worst over the positions, and its row names the position.
+5. A position in which nothing of the site is connected to the PoC is named and neither fails nor holds back the verdict. Only that case: otherwise a part without a path is named and the rest judged.
+6. Emission: a unit without supply in the normal position counts when some allowed position supplies it and not when none does; both named. If the limit is exceeded only because units count that no single position connects together, the row says so and stays a fail.
+7. A capacitor bank without a path in a position is no state there; state labels stay unique per position.
+8. The column `position`: every reader of the scan, envelope, resonance, filter and UIF tables (report, workbook, chat, packs, scorecard, page) either groups by it or takes the governing row. The packs keep refusing until 5e.
+9. A NaN margin or factor is "not evaluated" with its reason in both judges, also without switches; `None` stays "check". `band_clear`, `resonance_free`, `band_limits` and the scorecard must not take "not evaluated" as clear; a test for each.
+10. If the NaN rule changes a stored verdict, that result reads out of date, and only that one. The deciding modules are in the rules digest.
+11. Joined buses: a transformer or cable with both ends on one joined node is left out and named. Phase shift and base voltage come from the element, not from the node's first bus.
+12. `series_caps.series_branches` refuses a closed switch across a capacitor per scanned position; that position reads "not judged", the study does not stop.
+13. The island part keeps its refusal; the UIF result says the island rows are not calculated, and the overall verdict does not read clear for the island.
+14. Without switches: the table of hashes over the nine templates; old and new figures to the gatekeeper too if the NaN rule moves one.
