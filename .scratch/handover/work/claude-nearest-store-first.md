@@ -9,20 +9,31 @@ Where product stores stand one behind the other before a delivery, the store nea
 
 ## Done
 
-- The rule, its tests and the release note: one commit, 8df8b9d7. `scripts/coord/prepush.sh` passed on it.
-- Measurements, mutants and the review of the diff: in the PR text.
-- Review asked of GK A2 on 8df8b9d7.
+- The rule, its tests and the release note: 8df8b9d7. `scripts/coord/prepush.sh` passed on it.
+- fdb00005: the three cases now use GK A2's own inputs (its plan answer of 31 December, which reached the builder after the PR was open) and give its figures: battery 41.0 MWh (40.6 at 97 %; 60.0 with the last store worth 1.1), two ways to the quay 0 t (240 t with "same loads"), second mill 1,500 t in the shed (10 %: about 1,494.7 t here, 1,495.3 t with the first patch). Added: two stores at one bus, and the module text on a later store that can fail itself. `prepush.sh` on it: all steps passed, the random-order step was cut at its time limit with no failure.
+- Measurements, mutants and the review of the diff: in the PR text. The mutants were run before fdb00005 and not again.
+- Review asked of GK A2 on 8df8b9d7; no verdict yet. CI on 445de971 finished with nothing red.
 
 ## Next step
 
-1. GK A2's verdict, then the second pass (engine), then Security's word if `scripts/coord/premerge.sh 3631` asks for it.
-2. `premerge.sh 3631`, then "ready for batch <sha>" to the merge lead. The PR has the label `lands-in-batch`.
-3. Other PRs in `services/adequacy` land first; merge master once, when the merge lead names the commit.
+1. Tell GK A2 the new head (fdb00005 or later) and what changed since 8df8b9d7; get its verdict.
+2. Then the second pass (engine), then Security's word if `scripts/coord/premerge.sh 3631` asks for it.
+3. `premerge.sh 3631`, then "ready for batch <sha>" to the merge lead. The PR has the label `lands-in-batch`.
+4. Other PRs in `services/adequacy` land first; merge master once, when the merge lead names the commit.
 
-## Open questions
+## Open conditions and questions
 
-- At 1 % a step the concentrator delivers a little less in time than at 10 % (85.8 % against 87.1 % in eight years). Asked of GK A2.
+- GK A2 (plan answer): the later store must reach a load; "loses no more over time" stays; two stores at one bus: neither is later, with a test; the module text says that a later store that can fail itself is still filled first; no test on master's 450 t. All five are in fdb00005; GK A2 has not confirmed them.
+- At 1 % a step the concentrator delivers a little less in time than at 10 % (85.8 % against 87.1 % in eight years). Asked of GK A2, no answer yet.
 - Not counted: how often a concentrator year ends "not decided" over 100 years or more. A fixed order of the two equal mills goes to GK A2 with its proof first.
+- Not checked: whether `read_system` can hand over a port with a factor of exactly 0 (two surviving mutants in `_reached` differ only there).
+
+## The follow-up (mining default window), measurement only, nothing changed
+
+Spec: `.scratch/mining-default-window/spec.md` on `claude/merge-batches-list`. `build_eh_concentrator_staged(T, time_base=...)`, all three periods, HiGHS 1.16.1, 4 threads, gap 1 %:
+
+- default window (3,090 hours): solved in 251 s, cost 207,373,526; PV 40.0 / 21.2 / 20.8 MW, battery 4.5 MW in 2030, stockpile extension 800 t in 2030; none of the curtailed hours is in it.
+- full year (26,280 hours): not finished after 52 minutes on a machine that ran tests beside it; stopped. No table yet. Run it alone, with a time limit of several hours, before deciding.
 
 ## How to test
 
