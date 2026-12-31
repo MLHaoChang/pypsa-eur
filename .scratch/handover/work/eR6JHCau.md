@@ -11,7 +11,16 @@ Successor of KKejDsvN. Order: slice 2, slice 1, the losses (DC-LOSSES-1), #3447,
 | #3447 | @0782fc2b4e | waits for the merge lead's word on #3560's new head; then join once and renew GK app, second pass app, Security |
 | Issue 53 | `claude/loops-judge-every-stage` @f20f38bccb (tests only) | waits until #3317 has taken in master; GK A2's conditions are in `KKejDsvN.md` |
 
-## State 31 December 19:05Z (newer than everything below)
+## State 31 December 19:55Z (newer than everything below)
+
+On "STOP 97": push, note, end the turn. No new package.
+
+- **#3392**: the pull request has @43721bc5 (UX OK, GK GridSpine OK, **Security NOT OK**: the search for how high a rating holds needs a stop, one shared search and a limit). Fixed with tests at `claude/rating-names-assumed-fault-level-wip` @f2e70822; the module's tests, the switch study and the run pin pass there; backend files, mutants and prepush are running. Then push to `claude/rating-names-assumed-fault-level`, add the result to the text, ask Security (the fix commit only), GK GridSpine, UX and second pass SP18 for this head.
+- **Repair of the unsupplied board**: `claude/island-unsupplied-board-wip` @1d7ff970, mutants 3 of 3 killed; tests/gridspine 80 % through without a failure, prepush follows. Then its pull request (`lands-in-batch`, GK GridSpine and second pass).
+- **#3680**: `claude/unit-trip-every-source-wip` @b3f10a3c; one test of #3383 got a larger engine, since the battery's trip failed every hour of its small plant (assertions unchanged). tests/gridspine and prepush running. Then push, text, out of draft, reviews: GK GridSpine, GK A2, second pass, UX.
+- Unchanged: #3408, #3296 (wait for #3635's head), #3692, #3661 (push nothing), template values, #3336, #3455.
+
+## State 31 December 19:05Z
 
 - **Repair, coordinator's order 18:56Z**: a board whose cable is built later made the island of the earlier periods fail ("voltage out of band"). `claude/island-unsupplied-board-wip` @1d7ff970, one file and tests, from master c0985aa5; all of tests/gridspine and prepush running. Then its own pull request, `lands-in-batch`, GK GridSpine and second pass.
 - **#3392** @43721bc5 (`-wip`): tests pass, prepush in its last step. Then push, new text, reviews. Order: #3392, the repair, #3680.
