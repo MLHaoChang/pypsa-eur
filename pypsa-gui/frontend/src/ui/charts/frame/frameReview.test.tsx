@@ -210,3 +210,12 @@ it('shows the exact quantities in the data table even when the ticks are rounded
   expect(table.getByRole('row', { name: 'Example base 2030 1,234,568' })).toBeTruthy()
   expect(table.getByRole('row', { name: 'Example base 2040 0.00000001' })).toBeTruthy()
 })
+
+it('preserves signed primary observations when a secondary percent scale would clip them', () => {
+  const { container } = render(<ChartFrame {...base} y2={{ label: 'Share of peak', unit: '%', min: 0, max: 100 }}
+    series={[{ ...base.series[0], points: [{ x: 2026, y: -12 }, { x: 2050, y: 104 }] }]} />)
+  expect(container.querySelector('[data-y2-tick]')).toBeNull()
+  const low = Number(container.querySelector('[data-series-path]')?.getAttribute('d')?.match(/^M0,([^L]+)/)?.[1])
+  expect(low).toBeGreaterThan(50)
+  expect(low).toBeLessThanOrEqual(100)
+})
