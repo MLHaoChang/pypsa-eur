@@ -9,7 +9,7 @@ Build order (files, slices, tests): `../orders/47-guided-step-6-one-time-series-
 
 ## What
 
-Flat, hourly, daily, weekly or uploaded, for load, sun, wind, prices, outages, maintenance; opened from every view and back.
+Flat, hourly, daily, weekly or uploaded, for load, sun, wind, prices, outages, maintenance; opened from every view and back. VISUAL-INPUT-1 (owner, 31 December): inputs with many values are shown as a picture that changes at once, never a single value; which ones, and the rules, stand in `.scratch/one-template-2026-12-30/review-2026-12-31/checklist.md`, last section. Here: the curve is the page, blocks and points can be dragged.
 
 ## Done when
 

@@ -9,7 +9,7 @@ Build order (files, slices, tests): `../orders/48-guided-steps-7-and-8-what-may-
 
 ## What
 
-Units on offer, connection, area for new equipment with its margin; prices and contracts. One setting for the projection of all prices, with exceptions per value (LIBRARY-YEARS-1).
+Units on offer, connection, area for new equipment with its margin; prices and contracts. One setting for the projection of all prices, with exceptions per value (LIBRARY-YEARS-1). VISUAL-INPUT-1 (owner, 31 December): inputs with many values are shown as a picture that changes at once, never a single value; which ones, and the rules, stand in `.scratch/one-template-2026-12-30/review-2026-12-31/checklist.md`, last section. Here: the main price as a curve on the page, the others by button.
 
 ## Done when
 
