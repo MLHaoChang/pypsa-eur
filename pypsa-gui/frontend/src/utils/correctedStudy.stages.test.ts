@@ -13,7 +13,7 @@ describe('the cause of a corrected study', () => {
     expect(forStudy({ corrected_since_text: STAGED }, CORRECTED_REASON)).toBe(`${STAGED} Run the study again to refresh.`)
     for (const edited of [true, false, null]) {
       expect(forStudy({ corrected_since_text: STAGED }, correctedBannerText(edited)))
-        .toContain('may be wrong. The goal now has to be met in every period. Run the study again to refresh.')
+        .toMatch(/risks( may be wrong)?\. The goal now has to be met in every period\. Run the study again to refresh\./)
     }
   })
 

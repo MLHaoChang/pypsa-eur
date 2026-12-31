@@ -196,10 +196,11 @@ SIZE_SNAP = 1e-9
 TIE_MW = 1e-6
 #: The most states a table of the units' own states may have (``_exact_states``).
 MAX_CELLS = 2_000_000
-#: The most steps the exact tables of one fleet may cost (``_exact_work``): about half an hour. Above it, or above
-#: ``MAX_CELLS``, the table takes a step that does not fit, with its stated bounds (ACCURACY-FIRST-1: only where
-#: the exact way would not end in time).
-MAX_WORK = 100_000_000_000
+#: The most steps the exact tables of one fleet may cost (``_exact_work``): about half a minute (measured: 3 s
+#: for 100 million on four busy cores), which the page's route spends holding the project's lock. Above it, or
+#: above ``MAX_CELLS``, the table takes the finest step its length allows, with its stated bounds: on a million
+#: steps those lie a few kW apart.
+MAX_WORK = 1_000_000_000
 #: The table's steps, in MW: the widest on which every size lies makes the table exact (``grid_step_mw``).
 STEPS_MW = (1.0, 0.5, 0.25, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001)
 #: The most steps a table on a step may have.

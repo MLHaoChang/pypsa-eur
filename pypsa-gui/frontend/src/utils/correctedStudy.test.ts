@@ -18,8 +18,8 @@ describe('the cause a study is out of date for', () => {
     const s = { corrected_since_study: true, corrected_since_text: 'An app update changed the assumed failure data that this study used.' }
     expect(forStudy(s, CORRECTED_REASON))
       .toBe('An app update changed the assumed failure data that this study used. Run the study again to refresh.')
-    expect(forStudy(s, CORRECTED_BANNER_TEXT)).toBe('An app update changed the assumed failure data that this study used, so its '
-      + 'verdict and expected shortfall may be wrong. Run the study again to refresh.')
+    expect(forStudy(s, CORRECTED_BANNER_TEXT)).toBe('An app update changed the assumed failure data that this study used, so some '
+      + 'of its figures may be wrong: the verdict, the expected shortfall or the risks. Run the study again to refresh.')
     expect(forStudy(s, CORRECTED_GREETING))
       .toBe('An app update changed the assumed failure data that the last study used. Run the study again in Hub design.')
     for (const t of ALL) expect(forStudy(s, t)).not.toContain('corrected')

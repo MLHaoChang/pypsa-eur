@@ -538,7 +538,7 @@ describe('ResultsCard: edited since the study (P33b)', () => {
     vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true }))
     mount()
     expect((await screen.findByTestId('hub-results-edited')).textContent).toBe(
-      'An app update corrected the reliability calculation after this study ran, so its verdict and expected shortfall may be wrong. Run the study again to refresh. The app can\'t tell whether the network changed since.')
+      'An app update corrected the reliability calculation after this study ran, so some of its figures may be wrong: the verdict, the expected shortfall or the risks. Run the study again to refresh. The app can\'t tell whether the network changed since.')
   })
 
   it.each([false, null, undefined])('edited_since_study: %s → no edited banner', async (v) => {

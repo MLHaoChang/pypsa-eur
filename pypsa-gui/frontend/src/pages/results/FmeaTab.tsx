@@ -41,6 +41,7 @@ import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
 import LeftOutLine from './LeftOutLine'
 import { useOutOfDateReasons } from '../../components/ResultsOutOfDate'
+import { CORRECTED_REASON, studyCorrected } from '../../utils/correctedStudy'
 import { coptLimits, ScopeStatements } from './adequacy'
 import { openVollField } from '../../layout/flowNavigation'
 
@@ -281,7 +282,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
 
       {studyRowsOutOfDate(modesPayload) && (
         <div data-testid="fmea-study-stale">
-          <ResultState state="stale" reason={modesPayload?.out_of_date_note || why.reason} />
+          <ResultState state="stale" reason={modesPayload?.out_of_date_note || (studyCorrected(modesPayload) ? CORRECTED_REASON : why.reason)} />
         </div>
       )}
       {sweepRowsOutOfDate(modesPayload) && (

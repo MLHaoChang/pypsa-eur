@@ -4,7 +4,9 @@
 """E8-36: an adequacy result is the same share at every size. Four equal units, the first out 30 % of the time, the
 others 10 %, under a load that scales with them; the reference enumerates every outage state."""
 
+import hashlib
 import itertools
+import json
 from dataclasses import replace
 
 import numpy as np
@@ -206,6 +208,80 @@ def test_a_fleet_too_large_for_an_exact_table_says_how_far_off_it_can_be(monkeyp
     assert f"{rough['lole_hours'][1]:.4g} h" in out["fidelity_note"]
 
 
+def _every_state(units, load):
+    """(expected hours short, expected MWh short) over every state of every unit: a plant's levels, and a profiled
+    unit at its hourly output."""
+    hours = energy = 0.0
+    hourly = [
+        u.capacity_mw * (1.0 if u.profile is None else np.asarray(u.profile))
+        for u in units
+    ]
+    for state in itertools.product(*(C.unit_levels(u) for u in units)):
+        p = np.prod([chance for _up, chance in state])
+        short = load - sum(up * mw for (up, _c), mw in zip(state, hourly))
+        hours += p * np.count_nonzero(short > 1e-9)
+        energy += p * np.maximum(short, 0.0).sum()
+    return hours, energy
+
+
+def _odd_site():
+    """Odd sizes, a plant of four units and a unit with an hourly output."""
+    plant = C.CoptUnit(name="plant", capacity_mw=3.7654321, q=0.04, mttr_hours=20.0, shares=(0.25,) * 4, joint="mean")  # fmt: skip
+    sun = C.CoptUnit(name="sun", capacity_mw=1.9876543, q=0.02, mttr_hours=6.0, profile=np.clip(np.sin(np.arange(168) * np.pi / 24), 0.0, None))  # fmt: skip
+    return (*_many(6), plant, sun)
+
+
+def test_a_plant_and_an_hourly_output_of_odd_sizes_are_exact():
+    units = _odd_site()
+    load = 0.55 * sum(u.capacity_mw for u in units) * PROFILE / PROFILE.mean()
+    out, (hours, energy) = _screen(units, load), _every_state(units, load)
+    assert "rough_table" not in out["metrics"]
+    assert out["metrics"]["lole_hours"] == pytest.approx(hours, rel=1e-9)
+    assert out["metrics"]["eue_mwh"] == pytest.approx(energy, rel=1e-9)
+
+
+@pytest.mark.parametrize("steps", [40, 400, 4000])
+def test_both_ends_of_a_rough_table_hold_the_exact_figure(monkeypatch, steps):
+    """With a plant and an hourly output, at a coarse and at a fine step: neither end is an estimate."""
+    units = _odd_site()
+    load = 0.55 * sum(u.capacity_mw for u in units) * PROFILE / PROFILE.mean()
+    hours, energy = _every_state(units, load)
+    monkeypatch.setattr(C, "MAX_CELLS", 10)
+    monkeypatch.setattr(C, "MAX_TABLE_STEPS", steps)
+    out = _screen(units, load)
+    rough = out["metrics"]["rough_table"]
+    assert rough["lole_hours"][0] <= hours <= rough["lole_hours"][1]
+    assert rough["eue_mwh"][0] <= energy <= rough["eue_mwh"][1]
+    assert rough["lole_hours"][0] < rough["lole_hours"][1]
+    # The figure shown lies between its own ends.
+    assert rough["eue_mwh"][0] <= out["metrics"]["eue_mwh"] <= rough["eue_mwh"][1]
+
+
+def _whole_mw_fleets():
+    four = [replace(u, capacity_mw=50.0) for u in _units(1.0)]
+    twelve = [
+        C.CoptUnit(name=f"g{i}", capacity_mw=float(c), q=0.02 + 0.01 * (i % 5), basis="FOR", mttr_hours=6.0)  # fmt: skip
+        for i, c in enumerate((5, 20, 50, 100) * 3)
+    ]
+    return {
+        "fd8e522fc817c7029e52f378d4df2449eceffef99fad8e923f4994df837ed601": (four, 50.0 * PROFILE),  # fmt: skip
+        "7a94427880158b8fa25d2f3c05cfa0b43189db34a8ec90b213e2a1a6ce9309b2": (twelve, 0.7 * 525.0 * PROFILE / PROFILE.max()),  # fmt: skip
+    }
+
+
+@pytest.mark.parametrize("before", list(_whole_mw_fleets()))
+def test_a_fleet_of_whole_mw_reads_as_before_the_correction(before):
+    """What the engine revision's rule spares: the hash is of the figures the table gave before E4-44 (computed
+    on the commit before it, to 12 digits): hours, energy, the highest chance and every unit's part."""
+    units, load = _whole_mw_fleets()[before]
+    out = _screen(units, load)
+    m = out["metrics"]
+    rows = sorted(out["rows"], key=lambda r: r["name"])
+    kept = [m["lole_hours"], m["eue_mwh"], m["lolp_max"], *(r["delta_eue_mwh"] for r in rows)]  # fmt: skip
+    text = json.dumps([f"{x:.12g}" for x in kept]).encode()
+    assert hashlib.sha256(text).hexdigest() == before
+
+
 def _odd_fleet(count, sizes=(1.23456, 2.34567), rates=(0.05,)):
     return [
         C.CoptUnit(
@@ -341,6 +417,30 @@ def test_the_exact_import_does_not_depend_on_the_size(size):
     hours, energy = _exact(units, load)
     assert out["lole_hours"] == pytest.approx(hours, rel=1e-9)
     assert out["eue_mwh"] == pytest.approx(energy, rel=1e-9)
+
+
+def test_an_import_between_two_steps_is_rounded_down_and_says_by_how_much():
+    """By hand: the Link's size fits no step, so less of it is counted. The shortfall lies between the true one
+    and that of a Link smaller by the step named, never below the true one."""
+    from services.adequacy import mc_zonal as Z
+
+    units = tuple(replace(u, capacity_mw=c) for u, c in zip(_units(1.0), (0.1234567, 0.2, 0.2, 0.2)))  # fmt: skip
+    load = 0.31 * PROFILE / PROFILE.mean()
+    area = Z.GridArea(
+        grid=None,
+        import_idx=(0,),
+        firm_import_mw=np.zeros(len(load)),
+        delivery_ratio=np.ones(len(load)),
+    )
+    out = Z.exact_import_metrics(
+        Z.ZonalInputs(hub=_inputs(load, units=units), areas=(area,))
+    )
+    step = out["rounded_mw"]
+    assert step == Z._import_step_mw([0.1234567]) and step <= 0.1234567 / 64
+    less = (replace(units[0], capacity_mw=0.1234567 - step), *units[1:])
+    for key, true, bad in zip(("lole_hours", "eue_mwh"), _exact(units, load), _exact(less, load)):  # fmt: skip
+        assert true - 1e-12 <= out[key] <= bad + 1e-12, key
+    assert _exact(units, load)[1] < out["eue_mwh"]
 
 
 @pytest.mark.parametrize(

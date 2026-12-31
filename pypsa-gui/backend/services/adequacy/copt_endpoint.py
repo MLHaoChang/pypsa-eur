@@ -269,6 +269,7 @@ def build_fmea_modes_payload(
     study_finished_at: float | None = None,
     study_edited_since: bool | None = None,
     study_out_of_date_note: str | None = None,
+    study_corrected: dict | None = None,
     study_maintenance_note: str | None = None,
     study_rows_missing: str | None = None,
     sweep_other_solve: bool = False,
@@ -309,7 +310,8 @@ def build_fmea_modes_payload(
     if sweep_other_solve:
         sweep_record = None
     study = _study_fmea_modes(study_fmea_top, study_finished_at, sweep_record,
-                              study_edited_since, study_out_of_date_note, study_batteries)
+                              study_edited_since, study_out_of_date_note, study_batteries,
+                              study_corrected)
     if study is not None:
         return {**study, **set_aside, **mw_note_field(study_maintenance_note)}
     out = _live_fmea_modes(n, cfg, sweep_record, get_lock, project_dir)
@@ -468,6 +470,7 @@ def _study_fmea_modes(
     edited_since: bool | None = None,
     out_of_date_note: str | None = None,
     batteries: dict | None = None,
+    corrected: dict | None = None,
 ) -> dict | None:
     """The ``/fmea_modes`` body from the study's ``fmea_top`` rows, or None
     when the live path answers (no rows, or a sweep finished after it).
@@ -498,7 +501,8 @@ def _study_fmea_modes(
             **({"scope": counted} if (counted := (payload.get("class_a") or {}).get("scope")) else {}),
             "study_finished_at": finished_at,
             "edited_since_study": edited_since,
-            **({"out_of_date_note": out_of_date_note} if out_of_date_note else {})}
+            **({"out_of_date_note": out_of_date_note} if out_of_date_note else {}),
+            **(corrected or {})}
 
 
 #: The finished statuses whose record can hold the report it stored.
@@ -512,7 +516,7 @@ def study_fmea_args(state: dict) -> dict:
     runs, when the record did not write the stored report, or when that
     report has no such section (template-e2e 24)."""
     from services.adequacy.eh_report import load_eh_report
-    from services.study_state import edited_since, out_of_date_note
+    from services.study_state import corrected_since_field, edited_since, out_of_date_note
 
     # GK M1 (#2092): the stored report is the record's only when that study
     # wrote it. ``run_eh_study`` clears the store when it starts and stores
@@ -536,5 +540,6 @@ def study_fmea_args(state: dict) -> dict:
             "study_finished_at": record.get("finished_at"),
             "study_edited_since": edited_since(record),
             "study_out_of_date_note": out_of_date_note(record),
+            "study_corrected": corrected_since_field(record),
             "study_maintenance_note": recorded_maintenance_note(
                 getattr(report, "notes", None))}

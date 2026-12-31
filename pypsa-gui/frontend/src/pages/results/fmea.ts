@@ -34,6 +34,8 @@ export interface ModesPayload {
   edited_since_study?: boolean | null
   /** The server's reason when it is out of date with no edit; absent otherwise. */
   out_of_date_note?: string | null
+  /** An app update corrected the calculation after that study (`utils/correctedStudy.ts`). */
+  corrected_since_study?: boolean
   /** template-e2e 59 (2): whether the project changed after the last finished
    *  sweep started (it runs on a copy, so edits are allowed during it);
    *  null: no finished sweep, or cannot tell. */
