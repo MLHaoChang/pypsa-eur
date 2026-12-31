@@ -595,3 +595,36 @@ def test_the_tool_says_that_the_energy_is_of_the_modelled_hours():
         and "modelled_hours" in text
         and "energy a year" not in text
     )
+
+
+def test_many_energy_types_are_grouped_once_and_stay_right():
+    """2,000 loads of 1,000 energy types: each total is the sum of its own two loads, and the read stays quick."""
+    import time
+
+    n, _ = _staged()
+    kinds = [f"type{k // 2}" for k in range(2000)]
+    n.add(
+        "Load",
+        [f"m{k}" for k in range(2000)],
+        bus="b",
+        carrier=kinds,
+        p_set=[float(k % 7 + 1) for k in range(2000)],
+    )
+    started = time.perf_counter()
+    shape = Y.of(
+        n, _Settings(multi_investment_periods=True, load_scalers={"2035": 2.0})
+    )
+    assert time.perf_counter() - started < 20
+    assert shape.cannot_be_read == () and shape.left_out > 0
+    first = {(t.energy, t.year): t for t in shape.totals}
+    assert (first[("type0", 2030)].mwh_modelled, first[("type0", 2030)].loads) == (
+        (1.0 + 2.0) * 4,
+        2,
+    )
+    assert (first[("type1", 2030)].mwh_modelled, first[("type1", 2030)].highest_mw) == (
+        (3.0 + 4.0) * 4,
+        7.0,
+    )
+    assert (
+        len(shape.totals) == Y.MOST_GROWTH
+    )  # the rest is counted in left_out, not shown

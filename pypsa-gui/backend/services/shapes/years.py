@@ -241,13 +241,19 @@ def _loads(
         x: common.name(_canonical_load_carrier_key(network.loads.at[x, "carrier"]))
         for x in names
     }
-    types = sorted(set(energy_of.values()))
     scaled = demand.load_scale_factors(network, config)
     factor = {(_year(period), load): float(f) for period, load, _energy, f in scaled}
     hours = network.snapshot_weightings["objective"]
     staged = hours.index.nlevels > 1
     varying = [x for x in names if x in series.columns]
     fixed = network.loads.loc[[x for x in names if x not in series.columns], "p_set"]
+    by_type: dict[
+        str, tuple[list, list, list]
+    ] = {}  # per energy type: its loads, those with a series, those without
+    for x in names:
+        own = by_type.setdefault(energy_of[x], ([], [], []))
+        own[0].append(x)
+        own[1 if x in series.columns else 2].append(x)
     totals, parts = [], []
     for year in years:
         if staged and year not in hours.index.get_level_values(0):
@@ -258,15 +264,14 @@ def _loads(
         mwh = {**power.mul(weight, axis=0).sum(skipna=False), **(fixed * span)}
         top = {**power.max(skipna=False), **fixed}
         low = {**power.min(skipna=False), **fixed}
-        for energy in types:
-            own = [x for x in names if energy_of[x] == energy]
+        for energy in sorted(by_type):
+            own, with_series, without = by_type[energy]
             f = factor.get((year, own[0]), 1.0)
             each = [_finite(mwh[x] * f) for x in own]
             total = _finite(sum(each))
-            together = power[[x for x in own if x in power.columns]].sum(
-                axis=1, skipna=False
-            )
-            together = together + sum(fixed[x] for x in own if x in fixed.index)
+            together = power[with_series].sum(axis=1, skipna=False) + fixed[
+                without
+            ].sum(skipna=False)
             highest = max(
                 together.max(skipna=False) * f, together.min(skipna=False) * f
             )
