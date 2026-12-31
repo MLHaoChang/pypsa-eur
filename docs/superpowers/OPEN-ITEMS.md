@@ -127,10 +127,9 @@ NOT reused or compacted — other findings and assessments cite these numbers.
   (still pending, no decision recorded, owner can still spend it).
 * **4** — `/api/changelog/` is unscoped for a caller with no OrgMembership.
   Closed by `6f5e170`, which made the predicate `is_super_admin` rather than
-  "has no membership", and kept read and destroy at different privileges: a
-  super-admin still reads across tenants, and nobody clears across them through
-  this route. Tripwire: `tests/test_changelog_scoping.py`, six tests including
-  both halves of the super-admin distinction.
+  "has no membership". The history now shows the edits of the project you are
+  working on. Tripwires: `tests/test_changelog_scoping.py`,
+  `tests/test_change_history_project.py`.
 * **16** — `PUT /{name}/asset_health` ignores a foreign edit lock. Opened and
   closed on 2026-09-30: recorded first as a defect outside items 2-4, then fixed
   by `4eca8d2` on a separate instruction. The fourth instance of item 2's defect

@@ -13,6 +13,9 @@ from services.pypsa_service import PyPSAService
 
 router = APIRouter()
 
+# Used to select the entries; no reader of the answer needs them.
+_STORED_ONLY = frozenset({"project_id", "user_id"})
+
 
 def _scope(db: DBSession, user: User) -> tuple[str | None, str | None]:
     """The open project, or the caller's own draft when none is open. Both
@@ -33,7 +36,8 @@ def get_changelog(
     db: DBSession = Depends(get_db),
 ) -> list[dict]:
     """The change history of the open project, newest first."""
-    return change_log_service.entries_for(*_scope(db, user))
+    entries = change_log_service.entries_for(*_scope(db, user))
+    return [{k: v for k, v in e.items() if k not in _STORED_ONLY} for e in entries]
 
 
 @router.delete("/", status_code=204)

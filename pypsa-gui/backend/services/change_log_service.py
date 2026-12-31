@@ -65,6 +65,11 @@ _OWNER: ContextVar[tuple[str | None, str | None] | None] = ContextVar(
 )
 # The signed-in user of the request, bound by `main`'s session middleware.
 _AUTHOR: ContextVar[str | None] = ContextVar("change_log_author", default=None)
+# The author of what the server writes on its own account, over the other two:
+# `(user id,)`, or `(None,)` for nobody.
+_WRITTEN_BY: ContextVar[tuple[str | None] | None] = ContextVar(
+    "change_log_written_by", default=None
+)
 
 
 @contextmanager
@@ -75,6 +80,17 @@ def owning_project(org_id, project_id):
         yield
     finally:
         _OWNER.reset(token)
+
+
+@contextmanager
+def written_by(user_id):
+    """Entries written inside have this author (None: nobody), whoever's request
+    or turn is running: a queued job's requester, nobody for an eviction."""
+    token = _WRITTEN_BY.set((_text(user_id),))
+    try:
+        yield
+    finally:
+        _WRITTEN_BY.reset(token)
 
 
 def owner_bound() -> bool:
@@ -108,7 +124,11 @@ def _default_owner(ctx) -> tuple[str | None, str | None]:
 
 
 def _author() -> str | None:
-    """The person an assistant turn acts for, else the request's user."""
+    """The author bound by `written_by`, else the person an assistant turn acts
+    for, else the request's user."""
+    bound = _WRITTEN_BY.get()
+    if bound is not None:
+        return bound[0]
     try:
         from services.chat_tools import acting_user_id
 

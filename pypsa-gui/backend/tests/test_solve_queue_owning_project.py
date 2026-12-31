@@ -5,7 +5,7 @@ The dispatcher thread has no request, so `PyPSAService.get_active_context()`
 there resolves the process foreground, which may be another project. SH-07b's
 trajectory evaluation (#1282) caught two reads that used it: the sizing
 record's revision (`solver_service._revision_or_none`) and the org of the
-change-log "save" entry the queue's write-back leaves (`_active_org_id`). Both
+change-log "save" entry the queue's write-back leaves. Both
 must come from the solving project, and fail closed when it has none.
 """
 
@@ -226,6 +226,8 @@ def test_local_mode_still_logs_the_queued_save_under_its_one_org(
                 == 200
             )
             change_log_service.clear()
+            rows = local_client.get("/api/projects/").json()
+            project_id = next(p["id"] for p in rows if p["name"] == "SQL")
             r = local_client.post("/api/simulation/queue", json={"project_id": "SQL"})
             assert r.status_code == 200, r.text
             assert _wait_for_terminal(r.json()["id"])["status"] == "completed"
@@ -241,6 +243,8 @@ def test_local_mode_still_logs_the_queued_save_under_its_one_org(
                     "name": "SQL",
                     "description": saves[0]["description"] if saves else None,
                     "org_id": str(local_mode.LOCAL_ORG_ID),
+                    "project_id": project_id,
+                    "user_id": str(local_mode.LOCAL_USER_ID),
                 }
             ], saves
             assert saves[0]["description"].startswith("Saved project 'SQL' (")

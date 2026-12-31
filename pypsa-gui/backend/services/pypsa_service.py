@@ -1381,6 +1381,7 @@ class PyPSAService:
             import pathlib
 
             from routers.projects import _save_context
+            from services import change_log_service
             from services.project_context import may_rewrite_user_ts
             # Save under the ctx's own NAME and its own org-scoped storage
             # directory — NOT under `victim_id`, which since Step 0a is the
@@ -1388,18 +1389,20 @@ class PyPSAService:
             # removes the last name→path derivation on this path: re-deriving
             # it from the display name would resolve to the wrong org's folder
             # the moment two tenants share a project name.
-            _save_context(
-                victim_ctx,
-                victim_ctx.loaded_project,
-                expect=victim_ctx.loaded_project,
-                # The victim's own series; see `may_rewrite_user_ts`.
-                persist_user_ts=may_rewrite_user_ts(victim_ctx),
-                storage_dir=(
-                    pathlib.Path(victim_ctx.storage_dir)
-                    if victim_ctx.storage_dir
-                    else None
-                ),
-            )
+            # Nobody's edit: the request that needed the room is not its author.
+            with change_log_service.written_by(None):
+                _save_context(
+                    victim_ctx,
+                    victim_ctx.loaded_project,
+                    expect=victim_ctx.loaded_project,
+                    # The victim's own series; see `may_rewrite_user_ts`.
+                    persist_user_ts=may_rewrite_user_ts(victim_ctx),
+                    storage_dir=(
+                        pathlib.Path(victim_ctx.storage_dir)
+                        if victim_ctx.storage_dir
+                        else None
+                    ),
+                )
             # Chat history flush. Phase 0: no-op (append_turn writes
             # synchronously, no in-memory buffer). Phase 1+ may add a buffered
             # flush. Kept here so the call site is stable across phases — and

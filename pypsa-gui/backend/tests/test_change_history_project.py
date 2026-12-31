@@ -286,6 +286,13 @@ def _snapshot(c, w):
     assert c.delete(f"/api/projects/HistB/snapshots/{sid}").status_code == 204
 
 
+def _restore(c, w):
+    r = c.post("/api/projects/HistB/snapshots", json={"label": "s"})
+    assert r.status_code in (200, 201), r.text
+    r = c.post(f"/api/projects/HistB/snapshots/{r.json()['id']}/restore")
+    assert r.status_code == 200, r.text
+
+
 def _copy(c, w):
     r = c.post("/api/projects/HistB", params={"force": True})
     assert r.status_code == 200, r.text
@@ -293,7 +300,10 @@ def _copy(c, w):
 
 @pytest.mark.parametrize(
     "act",
-    [_scenario, _describe, _settings, _rename, _delete, _bundle, _workbook, _snapshot, _copy],
+    [
+        _scenario, _describe, _settings, _rename, _delete, _bundle, _workbook,
+        _snapshot, _restore, _copy,
+    ],
 )
 def test_an_entry_belongs_to_the_project_it_is_about(world, act):
     _open(world.admin, "HistA")
@@ -346,7 +356,28 @@ def test_opening_a_project_logs_what_it_read_under_that_project(world, _auth_db)
 def test_a_queued_solve_logs_under_the_project_it_solves():
     from services.solve_queue import _owning_org
 
-    with _owning_org("org-a:1234"):
+    history.set_author("someone")
+    with _owning_org("org-a:1234", "person-1"):
         history.log("save", "Project", "P1", "bound")
     entry = _stored("P1")
     assert (entry["org_id"], entry["project_id"]) == ("org-a", "1234")
+    assert entry["user_id"] == "person-1"
+
+
+def test_a_save_the_server_makes_has_no_author(world):
+    _open(world.admin, "HistA")
+    ctx = PyPSAService.get_context(f"{world.org}:{world.ids['HistA']}")
+    assert ctx is not None
+    history.clear()
+    history.set_author("someone")
+    assert PyPSAService._save_evicted_ctx(ctx.registry_key, ctx)
+    (entry,) = history.get_all()
+    assert (entry["project_id"], entry["user_id"]) == (world.ids["HistA"], None)
+
+
+def test_the_answer_keeps_its_fields(world):
+    _open(world.admin, "HistA")
+    _bus(world.admin, "bus_in_a")
+    assert set(world.admin.get(URL).json()[0]) == {
+        "id", "timestamp", "action", "component_type", "name", "description", "org_id",
+    }
