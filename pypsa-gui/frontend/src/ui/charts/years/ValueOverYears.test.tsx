@@ -52,7 +52,7 @@ describe('ValueOverYears', () => {
   ])('pulls 27 upwards and commits $expected once', ({ step, limits, expected }) => {
     const { onMove, onMoving } = renderYears({ step, limits })
     const handle = screen.getByRole('slider', { name: /2025/ })
-    const box = screen.getByRole('spinbutton', { name: /2025/ })
+    const box = screen.getByRole('textbox', { name: /2025/ })
     startDrag(handle)
     fireEvent.pointerMove(handle, { pointerId: 9, clientY: 173 })
     expect(onMoving).not.toHaveBeenCalled()
@@ -77,13 +77,13 @@ describe('ValueOverYears', () => {
     expect(onMove).not.toHaveBeenCalled()
     expect(onMoving).toHaveBeenLastCalledWith(2025, 60)
     expect(handle.getAttribute('aria-valuenow')).toBe('60')
-    expect((screen.getByRole('spinbutton') as HTMLInputElement).value).toBe('60')
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('60')
   })
 
   it('previews keyboard arrows and number edits, supports Escape, then commits each accepted edit', () => {
     const { onMove } = renderYears({ step: 2 })
     const handle = screen.getByRole('slider', { name: /2025/ })
-    const box = screen.getByRole('spinbutton') as HTMLInputElement
+    const box = screen.getByRole('textbox') as HTMLInputElement
     expect(handle.getAttribute('tabindex')).toBe('0')
     fireEvent.keyDown(handle, { key: 'ArrowUp' })
     fireEvent.keyDown(handle, { key: 'ArrowDown', shiftKey: true })
@@ -101,6 +101,66 @@ describe('ValueOverYears', () => {
     expect(onMove.mock.calls).toEqual([[2025, 80], [2025, 74]])
   })
 
+  it('commits decimal-comma text as the same number shown by the chart', () => {
+    const { container, onMove } = renderYears()
+    const box = container.querySelector('input')!
+    fireEvent.change(box, { target: { value: '0,28' } })
+    expect(screen.getByRole('slider', { name: /2025/ }).getAttribute('aria-valuenow')).toBe('0.28')
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(onMove.mock.calls).toEqual([[2025, 0.28]])
+  })
+
+  it('refuses a comma that could be either a thousands separator or a decimal mark', () => {
+    const { container, onMove } = renderYears()
+    const box = container.querySelector('input')!
+    fireEvent.change(box, { target: { value: '1,234' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(box.value).toBe('1,234')
+    expect(screen.getByRole('alert').textContent).toMatch(/1234.*1\.234/)
+    expect(onMove).not.toHaveBeenCalled()
+  })
+
+  it('keeps a value beyond the limit and its reason after leaving the box', () => {
+    const { container, onMove } = renderYears({ limits: { max: 250 } })
+    const box = container.querySelector('input')!
+    fireEvent.change(box, { target: { value: '300' } })
+    fireEvent.blur(box)
+    expect(box.value).toBe('300')
+    const reason = screen.getByRole('alert')
+    expect(reason.textContent).toContain('At most 250 €/unit.')
+    expect(box.getAttribute('aria-describedby')).toBe(reason.id)
+    expect(box.getAttribute('aria-invalid')).toBe('true')
+    expect(onMove).not.toHaveBeenCalled()
+    fireEvent.keyDown(box, { key: 'Escape' })
+    expect(box.value).toBe('60')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('uses a text control so a mouse wheel over a focused box cannot increment or save it', () => {
+    const { container, onMove, onMoving } = renderYears()
+    const box = container.querySelector('input')!
+    box.focus()
+    fireEvent.wheel(box, { deltaY: 75 })
+    expect(box.type).toBe('text')
+    expect(box.inputMode).toBe('decimal')
+    expect(box.value).toBe('60')
+    fireEvent.blur(box)
+    expect(onMove).not.toHaveBeenCalled()
+    expect(onMoving).not.toHaveBeenCalled()
+  })
+
+  it('derives a default drag step from the axis and preserves fractional values', () => {
+    const { onMove } = renderYears({
+      points: [{ year: 2025, value: 0.3, kind: 'published', low: 0, high: 0.8 }],
+    })
+    const handle = screen.getByRole('slider', { name: /2025/ })
+    startDrag(handle)
+    // 25 of the 250 drawing units is a tenth of the 0.8 value span, or 0.08.
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 185 })
+    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 185 })
+    expect(onMove.mock.calls).toEqual([[2025, 0.38]])
+  })
+
   it('discards a draft when a refresh replaces the edited point with a missing value', () => {
     const onMove = vi.fn()
     const onMoving = vi.fn()
@@ -114,7 +174,7 @@ describe('ValueOverYears', () => {
       point.year === 2025 ? { ...point, value: null } : point
     )} />)
     expect(screen.queryByRole('slider', { name: /2025/ })).toBeNull()
-    expect(screen.queryByRole('spinbutton', { name: /2025/ })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /2025/ })).toBeNull()
     fireEvent.pointerUp(handle, { pointerId: 1, clientY: 183 })
     expect(onMove).not.toHaveBeenCalled()
     expect(onMoving.mock.calls).toEqual([[2025, 87]])
@@ -122,7 +182,7 @@ describe('ValueOverYears', () => {
 
   it('keeps an out-of-range prefix editable until the number is complete', () => {
     const { onMove, onMoving } = renderYears({ limits: { min: 40 } })
-    const box = screen.getByRole('spinbutton') as HTMLInputElement
+    const box = screen.getByRole('textbox') as HTMLInputElement
     const handle = screen.getByRole('slider', { name: /2025/ })
     fireEvent.change(box, { target: { value: '1' } })
     expect(box.value).toBe('1')
@@ -186,7 +246,7 @@ describe('ValueOverYears', () => {
     expect(container.querySelector('[data-year="2020"]')).toBeNull()
     expect(screen.getByText('Example is locked')).toBeTruthy()
     expect(screen.queryByRole('slider')).toBeNull()
-    expect(screen.queryByRole('spinbutton')).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
   })
 
   it('shows a retryable read error with retained data and names stale figures and their reason', () => {

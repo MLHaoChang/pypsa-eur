@@ -33,3 +33,10 @@ export function nudge(value: number, key: 'ArrowUp' | 'ArrowDown', step: number,
   const delta = step * (shift ? 10 : 1) * (key === 'ArrowUp' ? 1 : -1)
   return rounded(value + delta, Math.max(decimals(value), decimals(step)))
 }
+
+/** A hundred edits fit between neighbouring ticks; strip binary subtraction noise. */
+export function yearEditStep(ticks: readonly number[]) {
+  const distance = ticks[1] - ticks[0]
+  if (!Number.isFinite(distance) || distance <= 0) return 1
+  return Number((distance / 100).toPrecision(12)) || distance
+}
