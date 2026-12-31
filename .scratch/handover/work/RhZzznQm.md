@@ -1,6 +1,6 @@
 # GK A3 (engine gatekeeper), session_01G7qCunm29uoEp4RhZzznQm
 
-State at 2026-12-31 08:30 UTC. I build nothing and own no branch; every verdict is a PR comment starting `GK OK @<sha>` or `GK NOT OK @<sha>`.
+State at 2026-12-31 09:25 UTC. I build nothing and own no branch; every verdict is a PR comment starting `GK OK @<sha>` or `GK NOT OK @<sha>`.
 
 ## Verdicts standing (all on GitHub)
 
@@ -12,12 +12,12 @@ State at 2026-12-31 08:30 UTC. I build nothing and own no branch; every verdict 
 | #3401 | GK OK | 8259b633d6f14c763a2ca086fb86ebcbba88f03c | 8246244178 |
 | #3301 | GK OK | 3f16c76b80680ce9351b27040a8cab8683657511 | 8246988534 |
 | #3416 | GK NOT OK | 0823886ee6b81ee8620448131ec113bdd1ca4d07 | 8244489130 (mine), 8244719448 (GK A) |
-| #3430 | GK NOT OK | 7776e15ce28e8d593e405ef888f1eb81b496a10e | 8245769283 |
+| #3430 | GK OK | a038711ff86b14b0d7384fa6ae2701de2acdd1ec | 8248817676 |
+| #3186 | GK OK | 6dc9ceeb04164c575ddebc043e21413de6559956 | 8248944474 (backend only; its four frontend joins not read) |
 
-## Queue (renewals asked, not yet read)
+## Queue
 
-1. #3430, new head a038711ff86b14b0d7384fa6ae2701de2acdd1ec (one commit on 7776e15c). My three asks: usual repair times stay exact on an hourly year; the stand-in follows the outage length; the sentence is kept.
-2. #3186, new head 6dc9ceeb04164c575ddebc043e21413de6559956; last GK OK @7ecf71cf (GK A2). To read: merge 471014f6 of master 01dbd662, twelve files joined by hand, plus four commits. The builder asks whether six lines in `tests/template_names.d` are acceptable.
+Empty.
 
 ## Waiting for
 
@@ -25,7 +25,7 @@ State at 2026-12-31 08:30 UTC. I build nothing and own no branch; every verdict 
 
 ## Handed to me, renew when the builder asks
 
-#3186 #3317 #3390 #3437 #3343 #3391 #3304 #3324 #3238 (from GK A2), and #3335 #3170 #3273 #3279 #3392 #3269 #3306 #3336 #3447 #3508.
+#3317 #3390 #3437 #3343 #3391 #3304 #3324 #3238 (from GK A2), and #3335 #3170 #3273 #3279 #3392 #3269 #3306 #3336 #3447 #3508.
 
 ## Plans I answered (by message to the builder session ending ukYsqu9y)
 
