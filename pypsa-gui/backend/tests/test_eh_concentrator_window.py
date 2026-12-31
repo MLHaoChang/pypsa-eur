@@ -159,14 +159,16 @@ def test_the_window_holds_two_vessels_at_the_years_rate(window):
 def test_the_year_option_builds_todays_network(year):
     assert "time_base" not in year.meta
     assert PU.is_year_base(year)
+    from tests._outage_data_before import with_former_outage_data
     from tests.test_energy_hub_template_staged import (
         _without_technology,
         at_the_nominal_rate,
     )
 
     # DC 21 M1: without the `eh_technology` label, today's digests; REAL-RATE-1: with the batteries at 7 %.
+    # OUTAGE-DATA-1: with the failure data it had then.
     # Integrated design, issue 28: the mills' start method is the only other value changed since, "dol" to "vfd".
-    n = at_the_nominal_rate(_without_technology(year).copy())
+    n = at_the_nominal_rate(_without_technology(with_former_outage_data(year)).copy())
     mills = list(_module()["MILLS"])
     assert set(n.links.loc[mills, "start_method"]) == {"vfd"}
     n.links.loc[mills, "start_method"] = "dol"

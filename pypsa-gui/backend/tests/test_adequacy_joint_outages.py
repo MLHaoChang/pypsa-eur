@@ -891,3 +891,23 @@ def test_a_small_estimate_does_not_pass_below_the_figure():
     assert got["verdict"] == "not_confident"
     assert lole_verdict(0.1, [0.0, 0.95], 0.5, 0.2, 200, 1000, [])["verdict"] == "pass"
     assert math.isclose(got["event_h"], 0.2)
+
+
+def test_what_the_draws_say_nothing_about_is_worked_out_once(monkeypatch):
+    """Each look and each stage asks again; the figures without the draws are the same ones."""
+    made = []
+    period = J._Period
+    monkeypatch.setattr(J, "_Period", lambda *a: made.append(1) or period(*a))
+    site = _site([_unit("a", 10.0), _unit("b", 10.0)], hours=168, weight=52.0)
+    names: set = set()
+    first = J.figures(site, counts=[0], years=500, roughly=names)
+    again = J.figures(site, counts=[0], years=500, roughly=(same := set()))
+    assert np.array_equal(first, again) and names == same
+    assert made == [1]
+    # More years of the same count allow less, from the same work.
+    more = J.figures(site, counts=[0], years=500_000)
+    assert more[0][0] < first[0][0] and made == [1]
+    # Without counts there is no worst start to work out; another site is its own.
+    J.figures(site)
+    J.figures(replace(site), counts=[0], years=500)
+    assert made == [1] * 3
