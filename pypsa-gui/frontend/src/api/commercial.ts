@@ -176,6 +176,8 @@ export interface BillingPayload {
                               quantity_mwh: number | null; amount: number | null;
                               flags: string[] }>
                flags: string[]; retail: Record<string, [string, string] | null> }
+  /** What the bill's monthly demand charge leaves out that the plan's cost has; absent when nothing. */
+  demand_charge_note?: string
   gap_summary: { gates: string[]; periods: Record<string, Record<string, {
     lp: number | null; billed: number | null; unattributed_pct: number | null }>> }
   per_period: Record<string, Record<string, unknown> | null>
