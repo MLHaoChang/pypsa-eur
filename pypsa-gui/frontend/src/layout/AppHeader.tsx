@@ -2,10 +2,8 @@ import { Search, Loader, PanelRightClose, PanelRightOpen, Undo2, Save, Check, Co
 import { useOpenProjectIsStudy, useOpenProjectKindPending } from '../hooks/useOpenProjectKind'
 import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { appLog } from '../store/simulationStore'
 import { networkApi } from '../api/network'
 import { projectsApi } from '../api/projects'
-import { downloadProjectBundle, type BundleSaveResult } from '../utils/projectActions'
 import { RunsIndicator } from '../components/runStatus/RunsIndicator'
 import { nk } from '../utils/queryKeys'
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
@@ -13,15 +11,14 @@ import { useUIStore, type UiMode } from '../store/uiStore'
 import ShareButton from './ShareButton'
 import { useRunControls } from './RunControls'
 import { UI_MODE_TITLES, uiModeToast } from '../utils/uiMode'
-import { StoredResultsDialog, type StoredResultsQuestion } from '../components/StoredResultsDialog'
-import { mismatchSentence } from '../utils/projectMismatch'
+import { StoredResultsDialog } from '../components/StoredResultsDialog'
 import { evaluateMutation, readOnlyMessage, READ_ONLY_MUTATION_MESSAGE } from '../utils/mutationGuard'
 import { useAuthMode } from '../auth/AuthModeProvider'
 import UserMenu from './UserMenu'
 import SettingsButton from './SettingsButton'
 import type { Bus, Generator, Line, Link, Load, StorageUnit } from '../api/types'
 import toast from 'react-hot-toast'
-import { persistProject, raiseOtherProject, readSaveRefusal } from '../utils/saveProject'
+import { useSave } from '../frame/useSave'
 import DecisionRunWatcher from '../pages/decision/DecisionRunWatcher'
 import { componentLabel } from '../utils/componentLabels'
 
@@ -114,7 +111,7 @@ export default function AppHeader() {
     rightPanelOpen, toggleRightPanel, openRightPanel,
     setSelectedComponent, setHighlightedComponent,
     requestBottomTab,
-    currentProject, setCurrentProject, addTab, markProjectSaved,
+    currentProject,
     renameProject: renameProjectInStore,
     setPaletteMode,
     readOnly,
@@ -356,158 +353,7 @@ export default function AppHeader() {
     undoMut.mutate()
   }, [undoDepth, undoMut, readOnly])
 
-  // ── Save shortcut ──────────────────────────────────────────────────────────
-  // Save = persist current network to the backend project folder AND download
-  // the bundle (.pypsaproj.zip) via the OS save-file picker. The backend save
-  // clears the undo stack on success (clear_undo defaults to true), making the
-  // saved state the new baseline. Mirrors the Sidebar's Save behaviour so
-  // Ctrl+S, the header button, and the menu item are all equivalent.
-  const [savedFlash, setSavedFlash] = useState(false)
-  // Track the savedFlash timer so we can clear it on unmount — otherwise
-  // a save that completes just before navigation triggers a 1.5s state-update
-  // on an unmounted AppHeader and React 18 logs a warning. The ref persists
-  // across re-renders; the cleanup effect catches both unmount and re-saves
-  // that override an in-flight flash.
-  const savedFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => {
-    if (savedFlashTimerRef.current) clearTimeout(savedFlashTimerRef.current)
-  }, [])
-  const [resultsQuestion, setResultsQuestion] = useState<StoredResultsQuestion | null>(null)
-  const saveMut = useMutation({
-    mutationFn: async ({ name, replaceResults = false }: { name: string; replaceResults?: boolean }) => {
-      // rebind=true because onSuccess promotes the saved name to the active
-      // project (first save / Save As): the backend must follow, so that later
-      // saves don't 409 on a stale bind.
-      const { result, layoutHint } = await persistProject(name, expect => (replaceResults
-        ? projectsApi.save(name, false, true, expect, true, false, true)
-        : projectsApi.save(name, false, true, expect, true)), currentProject)
-      // Bundle download happens immediately after the backend write so a
-      // hardware/network failure during download still leaves a valid project
-      // on the server — the user can re-export from Project → Export later.
-      // No options → use cache-first behaviour: prompt only on the first save
-      // for this project, write directly to the chosen file thereafter.
-      let downloadMode: BundleSaveResult = 'cancelled'
-      try {
-        downloadMode = await downloadProjectBundle(result.saved)
-      } catch (e) {
-        appLog('WARN', `Bundle download failed (server save still succeeded): ${String((e as Error)?.message ?? e)}`)
-      }
-      return { ...result, downloadMode, layoutHint }
-    },
-    onSuccess: (result) => {
-      const tsCols = result.ts_columns_saved ?? 0
-      appLog('INFO', `Save '${result.saved}': ${result.bus_count} buses, ${tsCols} ts columns`)
-      const suffix = result.downloadMode === 'cancelled'
-        ? ' (server only)'
-        : result.downloadMode === 'download' ? ' — downloaded'
-        : result.downloadMode === 'reused' ? ' — updated saved file'
-        : '' // 'picker' — first save / location chosen
-      if (!result.side_files_warning) toast.success(`Saved · ${result.saved}${suffix}${result.layoutHint}`)
-      setSavedFlash(true)
-      // Cancel any in-flight flash timer before scheduling a new one so
-      // back-to-back saves don't queue multiple deferred resets.
-      if (savedFlashTimerRef.current) clearTimeout(savedFlashTimerRef.current)
-      savedFlashTimerRef.current = setTimeout(() => {
-        setSavedFlash(false)
-        savedFlashTimerRef.current = null
-      }, 1500)
-      // Promote the just-saved project to the active project / open tab when
-      // this was the first save (no currentProject yet). Without this, the
-      // next Ctrl+S would prompt for a name again instead of overwriting.
-      if (currentProject !== result.saved) {
-        setCurrentProject(result.saved)
-        setProjectName(result.saved)
-        addTab(result.saved)
-      }
-      // Stamp the save time so StatusBar / ProjectSection can render
-      // "Saved Xm ago" without polling the backend.
-      markProjectSaved(result.saved)
-      // Depth counter polls every 3s; force-refresh so the badge clears now.
-      // Scope to the just-saved project (which becomes the active project on a
-      // first save) so a background project's depth badge isn't disturbed.
-      queryClient.invalidateQueries({ queryKey: nk(result.saved, 'undoInfo') })
-      queryClient.invalidateQueries({ queryKey: ['projects'] })
-      // The compare view caches per-project state keyed ['compare-state', name].
-      // A save changes the saved-state the compare endpoint reads from disk —
-      // invalidate so an open Compare panel reflects the new numbers instead
-      // of waiting out its staleTime.
-      queryClient.invalidateQueries({ queryKey: ['compare-state', result.saved] })
-    },
-    onError: (e: unknown, { name }) => {
-      const refusal = readSaveRefusal(e, name)
-      raiseOtherProject(refusal)
-      if (refusal.kind === 'results') {
-        setResultsQuestion(refusal.question)
-        return
-      }
-      if (refusal.kind === 'otherProject') {
-        toast.error(`Can't save “${refusal.tab ?? 'the project'}”: the backend is on a different project. Reload it to resync.`)
-        return
-      }
-      if (refusal.kind === 'refused') {
-        // The backend's own sentence (a study in flight, another user's lock).
-        toast.error(refusal.sentence)
-        return
-      }
-      if (refusal.kind === 'empty') {
-        toast.error('Cannot save: network is empty. Load the project first.')
-        return
-      }
-      toast.error('Save failed')
-      appLog('ERROR', `Save failed: ${String((e as Error)?.message ?? e)}`)
-    },
-  })
-
-  const handleQuickSave = useCallback(() => {
-    // A2: while this tab and the backend disagree about the open project, a
-    // save would write the backend's network under this tab's name.
-    const mismatch = useUIStore.getState().projectMismatch
-    if (mismatch) {
-      toast.error(mismatchSentence(mismatch))
-      return
-    }
-    // Read-only guard — the keyboard shortcut (Ctrl+S) bypasses the disabled
-    // button, so block here too while another user holds the edit lock, or a
-    // queue job is solving this project. Routed through evaluateMutation (not
-    // a hand-rolled check) so the message names the real reason.
-    const verdict = evaluateMutation(readOnly, readOnlyReason)
-    if (!verdict.allowed) {
-      toast.error(verdict.blockedMessage!)
-      return
-    }
-    // No active project yet ⇒ prompt for a name and save under that. Avoids
-    // dead-ending the user with a "create a project first" instruction —
-    // they already have a network in memory and just want to save it.
-    let name = currentProject
-    if (!name) {
-      // Default name comes from the header's editable project name (which
-      // the user may have already changed) — slugify-light so the path is
-      // safe. Empty input cancels the save.
-      const suggestion = (projectName || 'untitled').trim().replace(/\s+/g, '_')
-      const answer = window.prompt('Name this project to save it:', suggestion)
-      if (answer === null) return  // user clicked Cancel
-      name = answer.trim()
-      if (!name) {
-        toast.error('Save cancelled — name is required.')
-        return
-      }
-    }
-    saveMut.mutate({ name })
-  }, [currentProject, projectName, saveMut, readOnly, readOnlyReason])
-
-  // Global Ctrl+S / Cmd+S shortcut for save
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 's' && !e.shiftKey) {
-        const tag = (e.target as HTMLElement)?.tagName
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable) return
-        e.preventDefault()
-        handleQuickSave()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [handleQuickSave])
+  const { saveNow, saving, justSaved, removesResults } = useSave()
 
   // Global Ctrl+Z / Cmd+Z shortcut
   useEffect(() => {
@@ -533,12 +379,14 @@ export default function AppHeader() {
       {/* S8: when a watched decision-study run ends, open its verdict and toast
           the class. Renders nothing; polls the run status route only. */}
       <DecisionRunWatcher />
-      <StoredResultsDialog
-        question={resultsQuestion}
-        onConfirm={name => { setResultsQuestion(null); saveMut.mutate({ name, replaceResults: true }) }}
-        onCancel={() => setResultsQuestion(null)}
-        onSaveAs={name => { setResultsQuestion(null); saveMut.mutate({ name }) }}
-      />
+      {removesResults && (
+        <StoredResultsDialog
+          question={removesResults.question}
+          onConfirm={removesResults.onSaveAnyway}
+          onCancel={removesResults.onCancel}
+          onSaveAs={removesResults.onSaveAs}
+        />
+      )}
 
       {/* Breadcrumb back to the workspace. The workbench used to be a dead end
           — the only route out was the browser Back button — which is why
@@ -682,8 +530,8 @@ export default function AppHeader() {
           prompts for a name on click instead of being disabled — same path
           Ctrl+S already takes. Only disable for in-flight save / running solve. */}
       <button aria-label="Save project"
-        onClick={handleQuickSave}
-        disabled={saveMut.isPending || busy || readOnly}
+        onClick={saveNow}
+        disabled={saving || busy || readOnly}
         title={readOnly
           ? (readOnlyMessage(readOnlyReason) ?? READ_ONLY_MUTATION_MESSAGE)
           : currentProject
@@ -691,9 +539,9 @@ export default function AppHeader() {
           : 'Save (Ctrl+S) — you will be prompted to name the project'}
         className="flex items-center gap-1 px-2 py-1.5 rounded text-[11px] font-medium border border-border text-text hover:bg-border/30 transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
       >
-        {saveMut.isPending
+        {saving
           ? <Loader size={12} className="animate-spin" />
-          : savedFlash
+          : justSaved
             ? <Check size={12} className="text-success" />
             : <Save size={12} />}
       </button>

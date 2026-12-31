@@ -1,0 +1,1 @@
+* Refactor(pypsa-gui): Every save of the open project from the header, the sidebar, the autosave and before a project is left goes through one function, and the header knows whether the work is saved, why a save was refused, or that no answer came. The new page frame shows it; nothing changes for users yet.
