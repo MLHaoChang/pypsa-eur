@@ -91,3 +91,25 @@ def test_loading_another_resident_project_keeps_its_unsaved_edit(client, api_pro
     _drop_resident(a)
     assert client.post(f"/api/projects/{a}/activate").status_code == 200
     assert _xs(client) == edited, "memory and disk disagree after the load"
+
+
+def test_loading_another_resident_project_keeps_an_undo_after_an_autosave(client, api_project):
+    """The undo takes the last step off, so the undo depth says nothing; the
+    file still holds the undone edit, and the load must not bring it back."""
+    a = api_project("reload-undone-a")
+    b = api_project("reload-undone-b")
+    assert client.post(f"/api/projects/{a}/activate").status_code == 200
+    before = _xs(client)
+    _move(client, 1.0)
+    assert client.post(f"/api/projects/{a}", params={"clear_undo": False}).status_code < 300
+    assert client.post("/api/network/undo").status_code == 200
+    assert _xs(client) == before
+    assert client.get("/api/network/undo/info").json()["depth"] == 0
+    assert client.post(f"/api/projects/{b}/activate").status_code == 200
+
+    assert client.get(f"/api/projects/{a}").status_code == 200
+    assert _xs(client) == before, "the load brought the undone edit back"
+
+    _drop_resident(a)
+    assert client.post(f"/api/projects/{a}/activate").status_code == 200
+    assert _xs(client) == before, "memory and disk disagree after the load"
