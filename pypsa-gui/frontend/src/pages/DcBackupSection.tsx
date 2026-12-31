@@ -68,8 +68,13 @@ const inputValue = (v: unknown, unit?: string) =>
 const minute = (t: string) => t.slice(0, 16).replace('T', ' ')
 
 /** A window's start; every investment period repeats the same hours, so its period is named. */
-const windowStart = (first: string, period?: number | 'ALL') =>
-  period == null || period === 'ALL' ? minute(first) : `${minute(first)} in ${period}`
+const windowStart = (first: string, period?: number | 'ALL') => {
+  if (period == null || period === 'ALL') return minute(first)
+  const [, month, day, time] = /^\d{4}-(\d\d)-(\d\d)[T ](\d\d:\d\d)/.exec(first) ?? []
+  // The timestamps carry the base year in every period, so only the period names one.
+  return month ? `${Number(day)} ${MONTHS[Number(month) - 1]} ${time} (period ${period})` : `${minute(first)} (period ${period})`
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const WINDOW_WORD: Record<DcBackupProof['verdict'], string> = { pass: 'passes', fail: 'fails', not_shown: 'not shown' }
 
 const num = (v: number | null | undefined, digits = 3) =>
@@ -235,6 +240,11 @@ function Assessment({ result, stale, stored }: { result: DcBackupAssessment; sta
               {p.other_windows.map(o => `${windowStart(o.window_first, o.period)} ${WINDOW_WORD[o.verdict]}`).join('; ')}.
             </p>
           )
+        })}
+        {legs.map(m => {
+          const p = result.proofs[m]
+          if (!p?.not_tried_note || p.reason === p.not_tried_note) return null
+          return <p key={m} className="text-[11px] text-muted">{MODE_LABEL[m]}: {p.not_tried_note}</p>
         })}
         <div data-testid="dc-backup-gensets-out">
           {spares.length === 2 && spares[0].words === spares[1].words

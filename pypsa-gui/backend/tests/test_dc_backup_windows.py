@@ -56,3 +56,25 @@ def test_the_window_with_most_energy_above_what_runs_is_tried_as_well():
         load, np.ones(load.size), 4.0, np.zeros(load.size), {0: 10.0}
     )
     assert [w["start"] for w in windows] == [0, 8]
+
+
+@pytest.mark.live_solve
+def test_a_period_too_short_for_the_outage_is_named_and_blocks_a_pass():
+    from project_templates import eh_templates as t
+
+    n, island = _two_periods()
+    # 2030 models 3 hours, under the 4 h outage: its failing site is never tried.
+    n.snapshot_weightings.loc[2030, :] = 3.0 / 24.0
+    out = dc_backup.assess(
+        n,
+        island,
+        _dc("genset"),
+        years=10,
+        prices=dc_backup.pack_prices(t.TEMPLATE_PACK_VERSION),
+        **_run(),
+    )
+    proof = out["proofs"]["genset"]
+    note = "Not tried: period 2030, because it has fewer modelled hours than the outage."
+    assert proof["not_tried_note"] == note
+    assert (proof["verdict"], proof["reason"]) == ("not_shown", note)
+    assert out["verdict"] == "not_shown"

@@ -1393,7 +1393,9 @@ def _proof_in_every_period(
     """``_proof`` on ``headline`` (the leg's window over all periods) and each
     of ``period_windows``; the worst is the result (a fail, then one that is
     not shown; the most unserved; then ``headline``, then the earliest), with
-    its ``window`` and ``period``, and the rest under ``other_windows``."""
+    its ``window`` and ``period``, and the rest under ``other_windows``. A
+    period too short for the outage is tried in no window: it is named in
+    ``not_tried_note``, and the leg is not ``pass``."""
     periods = _periods(n)
     fleet = _with_fleet(n, candidate_mw)
     in_service = {}
@@ -1432,8 +1434,24 @@ def _proof_in_every_period(
         proofs,
         key=lambda r: (rank[r["verdict"]], r.get("window_unserved_mwh") or 0.0),
     )
+    hours = n.snapshot_weightings["stores"].to_numpy(dtype=float)
+    short = [
+        str(_period_of(n, int(np.flatnonzero(periods == p)[0])))
+        for p in dict.fromkeys(periods.tolist())
+        if hours[periods == p].sum() < backup.autonomy_h - 1e-9
+    ]
+    result = dict(worst)
+    if short:
+        note = (
+            f"Not tried: period{'s' if len(short) > 1 else ''} {', '.join(short)}, "
+            f"because {'they have' if len(short) > 1 else 'it has'} fewer modelled "
+            "hours than the outage."
+        )
+        result["not_tried_note"] = note
+        if result["verdict"] == "pass":
+            result["verdict"], result["reason"] = "not_shown", note
     return {
-        **worst,
+        **result,
         "other_windows": [
             {
                 k: r.get(k)

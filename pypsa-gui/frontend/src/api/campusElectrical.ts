@@ -1620,6 +1620,8 @@ export interface DcBackupProof {
   gensets_out_notes?: string[]
   /** The window this verdict is for: the worst of those tried. */
   window?: DcBackupWindow
+  /** Names the investment periods too short for the outage, in which nothing was tried. */
+  not_tried_note?: string
   /** The other windows tried, one or two in each investment period. */
   other_windows?: {
     period: number | 'ALL'
