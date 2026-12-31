@@ -75,6 +75,7 @@ from services.finance.irr_note import early_income_irr
 from services.finance.irr_note import note as irr_note
 from services.finance.irr_note import notes as irr_notes
 from services.finance.metrics import npv
+from services.finance.money_year import in_money_of
 from services.finance.report import _fallback_hash
 from services.finance.timeline import Timeline, build_timeline
 
@@ -533,11 +534,7 @@ def _depreciation_class(ln: LineItem) -> str:
 def _to_base(v: float | None, money_year: int, base: int, r_capex: float | None):
     """Capex in another money year, in base-year money at the capex rate (GK B Q1). A
     missing rate is not established, never 0 %."""
-    if v is None or money_year == base:
-        return v
-    if r_capex is None:
-        return None
-    return v * (1.0 + r_capex) ** (base - money_year)
+    return in_money_of(v, money_year, base, r_capex)
 
 
 def _operating_line(
@@ -1267,6 +1264,9 @@ def _missing(result, sections: tuple[str, ...]) -> str:
     for s in sections:
         if result.sections.get(s) != "ok":
             why = result.reasons.get(s) or []
+            # Its end value alone is missing (END-VALUE-1).
+            if s == "operating" and not why:
+                why = result.op.reasons.get("terminal") or []
             return f"{s}_not_established" + (f": {', '.join(why)}" if why else "")
     return "not_established"
 
@@ -1282,6 +1282,7 @@ def _ratio(num: float, den: float, unit=None) -> Kpi:
 #: `pnl.kpi_row`; a test pins its keys to `kpis()` and its rows to `PnL.rows`.
 KPI_ROW: dict[str, str] = {
     "project_npv": "project_post_tax",
+    "project_npv_without_end_value": "project_post_tax",
     "project_irr": "project_post_tax",
     "equity_npv": "equity_post_tax",
     "equity_irr": "equity_post_tax",
@@ -1378,6 +1379,20 @@ def kpis(
             else:
                 out[f"revenue_per_capacity_{k}"] = _ok(v / len(ops) / cap, unit, basis)
     m = result.metrics
+    # The project NPV without any end value, always beside it (END-VALUE-1).
+    bare = "project_npv_without_end_value"
+    if result.case.inputs.terminal_value.method == "none":
+        out[bare] = Kpi(None, "n/a", "no_end_value", ccy)
+    elif (without := m.get("project_post_tax_npv_without_end_value")) is not None:
+        out[bare] = _ok(without, ccy)
+    else:
+        no_cash = result.cash.get("project_post_tax") is None
+        why = (
+            _missing(result, ("operating", "incentives", "tax"))
+            if no_cash
+            else "wacc_nominal_missing"
+        )
+        out[bare] = Kpi(None, "not_established", why, ccy)
     marked = irr_notes(result.flags, m)
     for name, series, sections in (
         ("project", "project_post_tax", ("operating", "incentives", "tax")),

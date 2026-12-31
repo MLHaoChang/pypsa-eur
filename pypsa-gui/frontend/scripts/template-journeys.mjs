@@ -13,7 +13,7 @@
  *
  * short: the PR-CI journey, one per template, default study budget (the pack's
  *        eh_study profile: 2 solves, or the template's own budget_solves),
- *        budget under SHORT_BUDGET_S.
+ *        budget under SHORT_BUDGET_S (or the template's own short_budget_s).
  * full:  the scheduled journey: adds the goal decision and its hand-off into a
  *        second run, and the Expert switch (ten section blocks, goal still saved
  *        in Guided afterwards). The gap predicates also edit in Guided and read
@@ -42,11 +42,14 @@ const args = process.argv.slice(2)
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback }
 const mode = opt('mode', 'short')
 assert(['short', 'full'].includes(mode), '--mode must be short or full')
-const SHORT_BUDGET_S = 300
+// A study draws until its goal is decided (E4-32), up to 256,000 draws: the longest template takes 211 s on a fast CI
+// runner and over 300 s on a slow one. Accuracy goes before speed here (ACCURACY-FIRST-1).
+const SHORT_BUDGET_S = 900
 // A wait on a UI condition (an element appears, enables, opens). It returns the moment the condition holds, so a
 // generous bound costs nothing on a fast run and stops a loaded CI runner failing a step on timing.
 const UI_WAIT_MS = 30000
-const RUN_TIMEOUT_MS = (mode === 'short' ? SHORT_BUDGET_S : 3000) * 1000
+const shortBudget = t => t.short_budget_s ?? SHORT_BUDGET_S
+const runTimeoutMs = t => (mode === 'short' ? shortBudget(t) : 3000) * 1000
 
 const siteForm = async page => {
   await page.getByTestId('site-type-hospital').click()
@@ -56,7 +59,9 @@ const siteForm = async page => {
 }
 const dcForm = async page => { await page.getByTestId('dc-form-create').click() }
 
-/** id, card name in the wizard, optional form, goal: the template asks for a reliability goal. */
+/** id, card name in the wizard, optional form, goal: the template asks for a reliability goal.
+ *  short_budget_s: the staged concentrator's study draws 256,000 years, all needed for each period's own answer (E4-32).
+ *  Measured 272 s, about 305 s expected on a CI runner, plus a margin of more than half. */
 const TEMPLATES = [
   { id: 'eh_datacenter', card: 'Data Center Energy Hub', form: dcForm, goal: true, dc: true },
   { id: 'eh_datacenter_staged', card: 'Data Center Energy Hub (staged growth)', form: dcForm, goal: true, dc: true },
@@ -66,7 +71,7 @@ const TEMPLATES = [
   { id: 'eh_h2_hub', card: 'Industrial Hydrogen Hub', goal: true, processes: true },
   { id: 'eh_h2_hub_staged', card: 'Industrial Hydrogen Hub (staged growth)', goal: true, processes: true },
   { id: 'eh_ammonia_staged', card: 'Green Ammonia Hub (staged growth)', goal: true, processes: true },
-  { id: 'eh_concentrator_staged', card: 'Mining Concentrator (staged growth)', goal: true, processes: true },
+  { id: 'eh_concentrator_staged', card: 'Mining Concentrator (staged growth)', goal: true, processes: true, short_budget_s: 480 },
   { id: 'eh_ipp_hybrid', card: 'Renewables IPP with battery', goal: false, run: false },
 ]
 const only = opt('template') ? opt('template').split(',') : null
@@ -92,15 +97,15 @@ const panelText = async ctx => (await ctx.page.getByTestId('hub-design-panel').i
 // template-e2e 11: the H2 hub, ammonia and IPP templates have no verdict; the same place says so.
 const verdictOf = page => page.getByTestId('hub-results-verdict').or(page.getByTestId('hub-results-no-verdict'))
 
-async function runStudy(ctx, label) {
+async function runStudy(ctx, t, label) {
   await L.step(ctx, `${label}: run the study from section 9`, async () => {
     await L.goSection(ctx, 'Readiness and run')
-    await ctx.page.getByRole('button', { name: /^(Run study|Run again)/ }).first().click()
+    await ctx.page.getByTestId('hub-run-start').click()
   })
   const started = Date.now()
   await L.step(ctx, `${label}: wait for the verdict`, async () => {
     try {
-      await verdictOf(ctx.page).waitFor({ timeout: RUN_TIMEOUT_MS })
+      await verdictOf(ctx.page).waitFor({ timeout: runTimeoutMs(t) })
     } catch (error) {
       const seconds = Math.round((Date.now() - started) / 1000)
       ctx.runSeconds ??= seconds
@@ -546,18 +551,20 @@ async function journey(t) {
       await page.getByRole('button', { name: 'Abort' }).click()
     })
     await L.resetOverlays(ctx)
-    const seconds = await runStudy(ctx, 'first run')
+    const seconds = await runStudy(ctx, t, 'first run')
     ctx.runSeconds = seconds
     await L.step(ctx, 'results: verdict with hours per year, a cost in euro and a biggest risk with its cost', async () => {
       const verdict = await verdictOf(page).innerText()
       // The H2 hub template has no goal yet (gap 06): its verdict then says so instead of giving hours per year.
       // The microgrids' solar and wind have no failure data: the verdict names them instead of deciding (#3264).
-      assert.match(verdict, /\d+(\.\d+)? h\/yr|No reliability goal is set|No reliability verdict for this site type|^Not decided\. The goal is reached if “.+ never fail/, `verdict is neither a goal result nor a known notice: ${verdict.slice(0, 80)}`)
+      // The data centres' figure rests on a range (how often several gensets fail together), so its sentence gives "h a year";
+      // what the study assumes about a unit's size stands right after the verdict (#3377).
+      assert.match(verdict, /\d+(\.\d+)? h\/yr|Shortfall: \d+(\.\d+)? h a year|No reliability goal set|No reliability verdict for this site type|^Reliability goal not decided(, if .+ \(assumed\))?\. The goal is reached if “.+ never fail/, `verdict is neither a goal result nor a known notice: ${verdict.slice(0, 80)}`)
       const text = await panelText(ctx)
       assert.match(text, /(Yearly cost|Cost over the plan)[\s\S]{0,120}€\s*\d/, 'no cost in euro')
       const riskProblem = biggestRiskProblem(t.id, text)
       assert.ok(!riskProblem, riskProblem)
-      if (mode === 'short') assert.ok(seconds <= SHORT_BUDGET_S, `study took ${seconds}s, over the ${SHORT_BUDGET_S}s short budget`)
+      if (mode === 'short') assert.ok(seconds <= shortBudget(t), `study took ${seconds}s, over the ${shortBudget(t)}s short budget`)
     })
     await L.step(ctx, 'section 10 (Results & reports) shows the same verdict the run page handed over', async () => {
       const verdict = await verdictOf(page).innerText()
@@ -608,7 +615,8 @@ async function journey(t) {
         const xml = (await Promise.all(['xl/sharedStrings.xml', 'xl/worksheets/sheet1.xml']
           .map(name => zip.file(name)?.async('string') ?? ''))).join('')
         const strings = [...xml.matchAll(/<t[^>]*>([^<]*)<\/t>/g)]
-          .map(m => m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'))
+          .map(m => m[1].replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code))).replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'))
         assert.ok(strings.includes('Verdict'), 'About has no Verdict row')
         const lead = strings.find(t => t.length > 8 && ctx.guidedVerdict.startsWith(t))
         assert.ok(lead, `no About string opens the Guided verdict ${JSON.stringify(ctx.guidedVerdict.slice(0, 80))}`)
@@ -654,9 +662,9 @@ async function journey(t) {
           await page.getByTestId('hub-goal-save').click()
           await page.getByTestId('hub-design-panel').getByText('Saved.', { exact: true }).waitFor()
         })
-        await runStudy(ctx, 'second run')
+        await runStudy(ctx, t, 'second run')
         await L.step(ctx, 'hand-off: the new verdict reflects the saved goal', async () => {
-          await page.getByText(/(^|[^\d.])2 h\/yr/).first().waitFor({ timeout: RUN_TIMEOUT_MS })
+          await page.getByText(/(^|[^\d.])2 h\/yr/).first().waitFor({ timeout: runTimeoutMs(t) })
         })
       }
       await L.step(ctx, 'Expert: the same project opens with its ten section blocks', async () => {

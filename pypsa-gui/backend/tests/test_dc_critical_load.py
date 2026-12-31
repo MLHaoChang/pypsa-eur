@@ -972,3 +972,39 @@ def test_clearing_the_share_in_the_card_says_by_how_much_the_bus_moved(client, p
     r = _put(client, name, critical_share=None)
     assert r.status_code == 200, r.text
     assert r.json()["critical_bus"]["short_mw"] > 1.0
+
+
+def test_a_verdict_the_plan_brings_itself_is_held_back_too():
+    """A plan drawn until it was decided brings its own verdict, which no `lole_verdict` call sees (joined with
+    master's E4-32)."""
+    from services.adequacy import critical_load_gate
+
+    own = {"verdict": "pass", "confident": True, "settle_draws": None, "settle_reason": None}
+    assert critical_load_gate.held_back(own, None) is own
+    assert critical_load_gate.held_back(None, "Too small.") is None
+    held = critical_load_gate.held_back(own, "Too small.")
+    assert (held["verdict"], held["confident"], held["withheld"]) == ("not_confident", False, "Too small.")
+    miss = critical_load_gate.held_back({**own, "verdict": "miss"}, "Too small.")
+    assert miss["verdict"] == "miss" and "withheld" not in miss
+
+
+def test_a_loop_whose_plan_brings_a_pass_never_reports_met_on_a_withheld_project(monkeypatch):
+    from services.adequacy import coupling
+    from tests.test_adequacy_coupling import Fake, _run
+
+    script = [{"hash": "A", "lole": 1.0, "cost_eur": 1000.0, "ens_mwh": 400.0, "cap_mwh": 1000.0, "binding": "voll"}]
+    own = {"verdict": "pass", "confident": True, "settle_draws": None, "settle_reason": None, "event_h": 0.1}
+    seen = []
+    monkeypatch.setattr(coupling, "lole_verdict", lambda *a, **k: seen.append(1) or dict(own))
+    fake = Fake(script)
+    plain = fake.evaluate
+
+    def with_its_own_goal(*a, **k):
+        plan, metrics = plain(*a, **k)
+        return plan, {**metrics, "goal": dict(own)}
+
+    fake.evaluate = with_its_own_goal
+    res = _run(fake, target=3.0, max_solves=1, withheld="Too small.")
+    assert not seen  # the plan's own verdict was the one read
+    assert res["status"] == "not_confident" and res["final"] is None
+    assert res["nearest"]["mc"]["goal"]["withheld"] == "Too small."

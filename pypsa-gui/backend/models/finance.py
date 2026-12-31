@@ -222,7 +222,7 @@ class TerminalValueRule(BaseModel):
     `fixed` an amount (SAM's salvage), `multiple_of_ebitda` a multiple,
     `book_value` the remaining tax basis, or `remaining_life_annuity` (IC S0b
     plan S6, decision D10) — each part's purchase still alive at the horizon
-    valued on an annuity at the LP's stated discount rate (GS's salvage); `value` is then
+    valued on an annuity at the LP's discount rate made real, in the last year's prices (END-VALUE-1); `value` is then
     unused and must be None."""
     model_config = ConfigDict(extra="forbid")   # a typo is refused, not dropped (review B3)
 
@@ -261,6 +261,9 @@ class FinanceInputs(BaseModel):
     # in base-year money, held flat to the base year, then escalated from it at the
     # case's rates (case.py, cashflow.py). So the pack's 2020 price data, in a case
     # with base year 2027, are used as real 2027 money; reports say so.
+    # Costs whose own record states another year than `currency_year` are converted to
+    # `currency_year` first, at the `capex` escalation, when the case is built
+    # (owner, MONEY-YEAR-2 and -3: `services.results.case_money`).
     currency_year: int | None = Field(default=None, ge=1900, le=2200)
     price_basis: Literal["nominal", "real"] = "nominal"
     financial_close: date

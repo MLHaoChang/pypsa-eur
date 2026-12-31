@@ -3,7 +3,7 @@
 
 # 30 Dynamics step views
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#2835, #2851), checked 2026-12-30; left: Case files can be downloaded and some grid results uploaded and judged, but the dynamics step does not show the design changes made, the case-to-change table, or a 'not run yet' limitation in the report.
 Model: claude-sonnet-5-5
 Model tier: sonnet
 Review: UX

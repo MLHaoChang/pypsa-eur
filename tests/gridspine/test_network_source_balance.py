@@ -249,8 +249,10 @@ def test_the_balance_tolerance_holds_on_both_sides(grid, plain):
 
 @pytest.mark.parametrize("mw, refused", [(0.099, False), (0.101, True), (-0.101, True)])
 def test_the_element_tolerance_holds_on_both_sides(mw, refused, grid, solve):
+    # Empty and unable to charge: an idle battery may otherwise charge at no cost, and then the plan doesn't balance
+    # once its output is written over.
     n = load_solved_network(
-        solve(lambda n: n.add("StorageUnit", "BESS", bus=BUS, p_nom=5))
+        solve(lambda n: n.add("StorageUnit", "BESS", bus=BUS, p_nom=5, p_min_pu=0.0))
     )
     n.storage_units_t.p["BESS"] = [0.0, mw, 0.0]
     if refused:
@@ -680,6 +682,18 @@ def test_growth_is_noted_and_the_solved_demand_is_studied(grid, grown):
     )
     by_hour = loads.groupby("hour").p_mw.sum().to_numpy()
     assert by_hour[HOURS:] == pytest.approx(1.2 * by_hour[:HOURS])
+
+
+def test_units_without_a_build_year_are_studied_as_solved(grid, grown):
+    """The solve had them in both periods; the file keeps the year as entered."""
+    want = to_dispatch_table(grown)
+    assert (want["p_mw"] > 0).any()
+    grown.generators["build_year"], grown.generators["lifetime"] = 0, 25.0
+    pd.testing.assert_frame_equal(to_dispatch_table(grown), want)
+    tables_from_network(grown, *grid)
+    grown.generators["lifetime"] = 5.0
+    later = to_dispatch_table(grown).query("hour >= @HOURS")
+    assert not later[["p_mw", "status"]].any(axis=None)
 
 
 @pytest.mark.parametrize(

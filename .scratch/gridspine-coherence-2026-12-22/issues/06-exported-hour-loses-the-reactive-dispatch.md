@@ -3,7 +3,7 @@
 
 # 06 PSS/E and PowerFactory hour cases lose the study's reactive dispatch
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3386), checked 2026-12-30; left: A STATCOM is still written to the PSS/E file with its full rating as the Q limits and a 1.0 pu voltage setpoint, so PSS/E moves its Q away from the study's figure for that hour.
 Size: M
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555

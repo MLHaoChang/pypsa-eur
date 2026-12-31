@@ -144,7 +144,7 @@ def network_emissions(emissions, n) -> tuple[list[dict], dict[str, str]]:
         from gridspine.static import harmonics as hm
     except ImportError as exc:  # packaging test: gridspine is optional at runtime
         raise pq_check.PqCheckError(
-            "the power-quality screens need gridspine, which this build does not have"
+            "the power-quality screens need the grid study engine, which this build does not have"
         ) from exc
 
     out, unreadable = [], {}

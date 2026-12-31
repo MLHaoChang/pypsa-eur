@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { verdictWord } from '../hubDesign/verdictWords'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Gauge, ShieldCheck, Square } from 'lucide-react'
 import { MAX_LOOP_SOLVES, resultsApi } from '../../api/simulation'
@@ -16,13 +17,16 @@ import { BatteryNote } from './BatteryNote'
 import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, trim } from './McPanel'
+import { LOOP_ABORT_TITLE, LoopDrawing } from './LoopDrawing'
 import { StepClockNote } from './StepClockNote'
 import {
-  compact, entryHorizonYears, eur, leverSpelling, loleCell, restoreSentence,
+  compact, entryHorizonYears, eur, leverSpelling, loleCell, loleRangeHead, DECIDING_RANGE_HINT, restoreSentence,
   notHeldWord,
   restoredWord,
   targetEcho, type LeverCopy,
 } from './LoopPanel'
+import { LoopNotStarted, notStartedReason, refusedStart, type NotStarted } from './LoopNotStarted'
+import { CostReasons } from './CostReasons'
 
 // ── The margin-driven planning loop (Phase 9, margin-loop spec §3) ──────────
 //
@@ -141,7 +145,7 @@ export function ceilingLabel(fleet: number | null,
 const STATUS_CLASS: Record<string, string> = {
   running: 'bg-panel border border-border text-muted',
   met: 'bg-accent/10 text-accent',
-  // Adequacy loops 04: at or below the goal but not confidently; never met.
+  // Adequacy loops 04, E4-27: not decided against the goal; never met.
   not_confident: 'bg-warn/10 text-warn',
   unreachable: 'bg-warn/10 text-warn',
   budget_exhausted: 'bg-warn/10 text-warn',
@@ -159,6 +163,7 @@ export function MarginLoopPanel() {
   const { target: goalTarget } = useReliabilityGoal()
   const [restore, setRestore] = useState<'base' | 'final'>('base')
   const [blocked, setBlocked] = useState<string | null>(null)
+  const [notStarted, setNotStarted] = useState<NotStarted | null>(null)
 
   const { data } = useQuery({
     queryKey: nk(currentProject, 'results', 'margin_loop'),
@@ -169,8 +174,11 @@ export function MarginLoopPanel() {
       (q.state.data as MarginLoopPayload | null)?.status === 'running'
         ? 2000 : false,
   })
-  const payload = (data ?? null) as MarginLoopPayload | null
-  useStudyFinishedInvalidation(data === undefined ? undefined : payload?.status ?? null)
+  const stored = (data ?? null) as MarginLoopPayload | null
+  useStudyFinishedInvalidation(data === undefined ? undefined : stored?.status ?? null)
+  const refused = refusedStart(notStarted, currentProject, stored)
+  // An earlier verdict is not this start's.
+  const payload = refused ? null : stored
   const running = payload?.status === 'running'
 
   // The same query keys the rest of the tab uses, so this reads the cache the
@@ -211,6 +219,7 @@ export function MarginLoopPanel() {
     },
     onSuccess: () => {
       setBlocked(null)
+      setNotStarted(null)
       void qc.invalidateQueries({
         queryKey: nk(currentProject, 'results', 'margin_loop') })
     },
@@ -218,7 +227,12 @@ export function MarginLoopPanel() {
     // members holds the surface, and the 422 detail explains a refusal the
     // user can act on — the unreachable margin ceiling and the unpriceable
     // assets both say which they are.
-    onError: (e: unknown) => setBlocked(blockerMessage(e)),
+    onError: (e: unknown) => {
+      const reason = notStartedReason(e)
+      setNotStarted(reason === null ? null
+        : { project: currentProject, reason, earlier: stored?.started_at ?? null })
+      setBlocked(reason === null ? blockerMessage(e) : null)
+    },
   })
 
   const abort = useMutation({
@@ -228,6 +242,9 @@ export function MarginLoopPanel() {
   })
 
   const rows: MarginIteration[] = payload?.iterations ?? []
+  // E4-27: drawn up to the limit without a decision; the estimate may lie above the goal, and the verdict says it all.
+  const decides = payload?.draws_limit != null
+  const undecided = payload?.status === 'not_confident' && decides
   const floor = payload?.resolution_floor_h ?? null
 
   return (
@@ -250,7 +267,9 @@ export function MarginLoopPanel() {
             <strong>planning reserve margin</strong> instead of an energy cap:
             solve the plan at a margin, run the sequential MC on the plan that
             solve produced, raise the margin and re-solve — until the plan
-            meets your target on the <strong>MC's own LOLE</strong>. Your ENS
+            meets your target on the <strong>MC's own LOLE</strong>. Outages
+            are drawn until the plan is clearly below or above the target,
+            starting with the goal's draws at the first look. Your ENS
             cap, if you set one, is left in force for every iterate and is
             never rewritten. One probing solve measures where the search should
             start; it is reported separately from the solve budget.
@@ -275,11 +294,12 @@ export function MarginLoopPanel() {
                 onClick={() => abort.mutate()}
                 data-testid="margin-loop-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops between iterates — the iterate already in flight finishes. Your network is not touched."
+                title={LOOP_ABORT_TITLE}
               >
                 <Square size={9} /> Abort
               </button>
             )}
+            {running && <LoopDrawing drawing={payload?.drawing} testId="margin-loop-drawing" />}
             {blocked && (
               <span className="text-[10px] text-warn" data-testid="margin-loop-blocked">
                 Blocked: {blocked}
@@ -315,7 +335,7 @@ export function MarginLoopPanel() {
                 checked={restore === 'final'}
                 onChange={e => setRestore(e.target.checked ? 'final' : 'base')}
               />
-              Leave me holding the certified plan (restore at m*)
+              Leave me holding the loop's plan (restore at m*)
             </label>
             <div
               className="flex flex-col gap-0.5 text-[10px]"
@@ -334,7 +354,8 @@ export function MarginLoopPanel() {
 
           {/* 204 before any run. "Not run" is a different statement from a
               result of zero, so it is said rather than implied. */}
-          {!payload && (
+          {refused && <LoopNotStarted reason={refused} testId="margin-loop-not-started" />}
+          {!payload && !refused && (
             <p className="text-[10px] text-muted" data-testid="margin-loop-not-run">
               No reserve-margin loop has been run in this session. Nothing below
               is a result of zero: there is no result. A run costs one probing
@@ -354,7 +375,7 @@ export function MarginLoopPanel() {
                   data-testid="margin-loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
+                  {payload.not_decided ? verdictWord('inconclusive') : loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
                 </span>
                 <span
                   className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
@@ -366,7 +387,7 @@ export function MarginLoopPanel() {
                   <span
                     className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
                     data-testid="margin-loop-lever-star"
-                    title="The certified planning reserve margin — a fraction of peak demand, shown as a percentage."
+                    title="The planning reserve margin the loop found — a fraction of peak demand, shown as a percentage."
                   >
                     m* {leverPct(payload.lever_star, leverUnit)}
                   </span>
@@ -387,7 +408,7 @@ export function MarginLoopPanel() {
                   <span
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-accent/10 text-accent text-[10px]"
                     data-testid="margin-loop-confident"
-                    title="The 95% CI upper bound also clears the target, not just the mean — the verdict survives the sampling error at these draws."
+                    title="The upper end of the range also meets the target, not only the estimate."
                   >
                     <ShieldCheck size={10} /> confident
                   </span>
@@ -404,7 +425,7 @@ export function MarginLoopPanel() {
                   {' + '}{payload.probe_solves} probe solve
                   {payload.probe_solves === 1 ? '' : 's'}
                 </span>
-                <span
+                {!running && <span
                   className={'text-[10px] font-mono '
                     + (payload.base_restored ? 'text-muted' : 'text-danger')}
                   data-testid="margin-loop-restored"
@@ -412,11 +433,11 @@ export function MarginLoopPanel() {
                   {payload.base_restored
                     ? restoredWord(payload)
                     : notHeldWord(payload)}
-                </span>
+                </span>}
               </div>
               <BatteryNote batteries={payload.batteries} unit="h" />
               <SiteAssumedNote rows={payload.site_assumed} settled={payload.sites_marked} />
-              {payload.status === 'not_confident' && (
+              {payload.status === 'not_confident' && !undecided && !payload.not_decided && (
                 <p className="text-[10px] text-warn" data-testid="margin-loop-not-confident-key">
                   {NOT_CONFIDENT_KEY}
                 </p>
@@ -446,7 +467,7 @@ export function MarginLoopPanel() {
                 <span className="text-[10px] text-muted font-mono">
                   final MC-LOLE{' '}
                   <span data-testid="margin-loop-final-lole">
-                    {loleCell(payload.final.mc, unit, floor)}
+                    {loleCell(payload.final.mc, unit, floor, decides)}
                   </span>
                 </span>
               )}
@@ -479,7 +500,7 @@ export function MarginLoopPanel() {
                     <th className="text-left  font-medium py-1 pr-3">Solve</th>
                     <th className="text-left  font-medium py-1 pr-3">Bound by</th>
                     <th className="text-right font-medium py-1 pr-3">Cost</th>
-                    <th className="text-left  font-medium py-1 pr-3">MC-LOLE (95% CI)</th>
+                    <th className="text-left  font-medium py-1 pr-3" title={decides ? DECIDING_RANGE_HINT : undefined}>MC-LOLE {loleRangeHead(decides)}</th>
                     <th className="text-left  font-medium py-1">Note</th>
                   </tr>
                 </thead>
@@ -505,7 +526,7 @@ export function MarginLoopPanel() {
                         {r.cost_eur != null ? eur(r.cost_eur) : '—'}
                       </td>
                       <td className="py-0.5 pr-3" data-testid={`margin-loop-iter-${i}-lole`}>
-                        {loleCell(r.mc, unit, floor)}
+                        {loleCell(r.mc, unit, floor, decides)}
                       </td>
                       <td className="py-0.5 font-sans text-muted">
                         {r.plateau ? 'plateau (metrics reused)' : ''}
@@ -514,6 +535,7 @@ export function MarginLoopPanel() {
                   ))}
                 </tbody>
               </table>
+              <CostReasons rows={rows} testId="margin-loop-cost-reason" />
             </div>
           )}
         </div>

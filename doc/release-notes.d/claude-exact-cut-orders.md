@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The failure table now finds the exact lowest cut-set order of every element, however many units stand side by side. Before, the search stopped at 20,000 combinations: the elements in such a block read "Not established", and an element beside it could wrongly read "More than 3". Diagrams that were searched in full keep their figures.

@@ -1,1 +1,5 @@
+_NO_SETUP = "not possible yet: the load profile is made from the data-centre load's set-up, and this project has none"
+R.ABSENT: "The project has no data-centre load.",
+R.UNDECIDED: "The app can't tell whether this project has a data-centre load, so this step stays open. If it has "
+R.UNREAD: "The app can't check now whether this project has a data-centre load.",
 copies = SCENARIO_COPY in by and site_facts.ships_data_centre(

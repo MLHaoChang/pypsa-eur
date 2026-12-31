@@ -57,6 +57,7 @@ vi.mock('../../components/gridReadiness/GridReadinessScorecard', async (orig) =>
   } }
 })
 
+import { networkApi } from '../../api/network'
 import SummaryTab from './SummaryTab'
 import { displayedResultsApi } from '../../api/displayedResults'
 
@@ -234,6 +235,12 @@ describe('the Summary tab (M3)', () => {
     await waitFor(() => expect(screen.getByTestId('summary-cost').textContent).toContain('of which new build'))
   })
 
+  it('says what is loading while the figures are still being read (UX-EASIER-1)', async () => {
+    for (const f of [api.getCostBreakdown, api.getEmissions, api.getStatistics, api.getLostLoad]) f.mockImplementation(() => new Promise(() => {}))
+    renderTab()
+    expect((await screen.findByTestId('summary-loading')).textContent).toContain('Loading the costs')
+  })
+
   it('before any solve it says there is nothing yet', async () => {
     for (const f of [api.getCostBreakdown, api.getEmissions, api.getStatistics, api.getLostLoad]) f.mockResolvedValue(null)
     renderTab()
@@ -304,6 +311,60 @@ describe('the Summary binds the figures it shows (A5.2 S6a)', () => {
   })
 })
 
+describe('what stands inside and beside the total cost (CO2-TOTAL-1)', () => {
+  it('names the CO₂ price inside it and the unserved penalty outside', async () => {
+    api.getCostBreakdown.mockResolvedValue({ ...COST, co2_cost: 1000 })
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('of which CO₂ price'))
+    expect(cost.textContent).toContain('Penalty for unserved energy, not in the total')
+    // Each "of which" stands under its own cost.
+    const at = ['Capital cost', 'of which new build', 'Operating cost', 'of which CO₂ price', 'Penalty for'].map(w => cost.textContent!.indexOf(w))
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+    expect(Math.min(...at)).toBeGreaterThanOrEqual(0)
+  })
+  it('links to Lost load for the penalty when one period is chosen', async () => {
+    api.getCostBreakdown.mockResolvedValue({ ...COST, by_period: [{ period: 2030, capex: 1, opex: 1, total: 2, by_component: [] }] })
+    const open = renderTab(vi.fn(), 2030)
+    fireEvent.click(await screen.findByRole('button', { name: 'Penalty for unserved energy, not in the total: see Lost load' }))
+    expect(open).toHaveBeenCalledWith('lostload')
+  })
+  it('shows a penalty the solve did not record as such', async () => {
+    api.getLostLoad.mockResolvedValue({ total_mwh: 12, total_cost_eur: null, voll_eur_per_mwh: null, shed_hours: { total: 4, by_period: {} } })
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('Penalty for unserved energy, not in the total—'))
+  })
+  it('says that the cost of a CO₂ price it cannot read is missing', async () => {
+    api.getCostBreakdown.mockResolvedValue({ ...COST, co2_cost: null })
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('its cost is missing from the total'))
+    expect(cost.textContent).not.toContain('of which CO₂ price')
+  })
+  it('says that the removal credit is missing too when it cannot be read', async () => {
+    api.getCostBreakdown.mockResolvedValue({ ...COST, co2_cost: null, co2_removal_credit: null })
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('what it costs, and what it pays for removed CO₂, is missing from the total'))
+    expect(cost.textContent).not.toContain('of which CO₂ removal credit')
+  })
+  it('names what is paid for removed CO₂ on a line of its own (CO2-REMOVAL-1)', async () => {
+    api.getCostBreakdown.mockResolvedValue({ ...COST, co2_cost: 1000, co2_removal_credit: -400 })
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('of which CO₂ removal credit'))
+    expect(cost.textContent).toContain('of which CO₂ price')
+  })
+  it('leaves both lines out when there is neither', async () => {
+    api.getLostLoad.mockResolvedValue({ total_mwh: 0, total_cost_eur: 0, voll_eur_per_mwh: 3000, shed_hours: { total: 0, by_period: {} } })
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('Operating cost'))
+    expect(cost.textContent).not.toMatch(/CO₂ price|CO₂ removal|Penalty/)
+  })
+})
+
 describe('the Summary under the headline strip (ui-modern 03)', () => {
   const STRIP = { kind: 'energy_hub', cards: [
     { id: 'system_cost', value: 1e7, unit: 'currency/yr', state: 'ready', reason: null, formula_id: null, detail: null },
@@ -336,6 +397,30 @@ describe('the Summary under the headline strip (ui-modern 03)', () => {
     renderTab(vi.fn(), 2030)
     await screen.findByTestId('headline-system_cost')
     expect(screen.getByTestId('summary-cost').querySelector('[data-kpi-value]')?.getAttribute('data-kpi-value')).toBe('€4.50 M')
+  })
+
+  it('capital cost over several periods is named as their sum, never per year', async () => {
+    const period = (p: number) => ({ period: p, capex: 4e6, opex: 5e5, total: 4.5e6 })
+    api.getCostBreakdown.mockResolvedValue({ ...COST, by_period: [period(2030), period(2040)] })
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('Capital cost, all periods'))
+    expect(cost.textContent).not.toContain('Capital cost per year')
+  })
+
+  it.each([
+    ['one period of 18 years', [2030], 18, null, 'Capital cost, whole period'],
+    ['one period picked of two', [2030, 2040], 10, 2030, 'Capital cost, whole period'],
+    ['a period of one year', [2030], 1, null, 'Capital cost per year'],
+    ['several periods, none picked', [2030, 2040], 10, null, 'Capital cost, all periods'],
+  ])('capital cost with %s is named for what it sums', async (_, years, length, picked, label) => {
+    api.getCostBreakdown.mockResolvedValue({ ...COST,
+      by_period: years.map(period => ({ period, capex: 4e6, opex: 5e5, total: 4.5e6 })) })
+    vi.spyOn(networkApi, 'getInvestmentPeriods').mockResolvedValue(
+      { periods: years, weightings: years.map(period => ({ period, years: length })) })
+    renderTab(vi.fn(), picked)
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain(label))
   })
 
   it('says "solved" on the status line, never the solver term', async () => {
@@ -421,7 +506,7 @@ describe('the Summary card rows (W10 R1)', () => {
     return text
   }
 
-  it.each([['fail', 'Not certified'], ['pass', 'Certified'], ['inconclusive', 'Not decided']])(
+  it.each([['fail', 'Reliability goal not reached'], ['pass', 'Reliability goal reached'], ['inconclusive', 'Reliability goal not decided']])(
     'a %s verdict leads the reliability row, before the solve\'s unserved energy', async (verdict, word) => {
       const text = await row(verdict)
       expect(text()).toMatch(new RegExp(`${word}: expected shortfall 44\\.4 h/yr, goal 3 h/yr, from the study · In the dispatch solve: .* unserved of .* allowed`))
@@ -438,6 +523,19 @@ describe('the Summary card rows (W10 R1)', () => {
     expect(text()).toContain('from the study')
     expect(text()).not.toMatch(/null|solve:|·/)
   })
+
+  it.each([['failed', () => Promise.reject(new Error('boom')), "The study's verdict could not be read"],
+    ['pending', () => new Promise(() => {}), "Reading the study's verdict…"]])(
+    'while the review read is %s the row says so before the solve\'s unserved energy', async (_, read, words) => {
+      flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
+      api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'off_grid', report: null, edited_since_study: false })
+      api.getEhReview.mockImplementation(read)
+      api.getAdequacy.mockResolvedValue(CAP)
+      renderTab()
+      const rows = await screen.findByTestId('summary-card-rows')
+      await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
+        .toMatch(new RegExp(`${words} · .*unserved of`)))
+    })
 
   it('names the study\'s solve when that is the one that answered', async () => {
     const text = await row('fail', { served: { served_from: 'study' } })
@@ -539,7 +637,7 @@ describe('SummaryTab source run (control-strategy 06)', () => {
     useUIStore.setState({ requestDispatchSolve: run })
     renderTab()
     const verdict = await screen.findByTestId('summary-study-verdict')
-    expect(verdict.textContent).toMatch(/^Certified/)
+    expect(verdict.textContent).toMatch(/^Reliability goal reached/)
     expect(screen.getByTestId('summary-source-from').textContent).toMatch(/^From the reliability study, 2026-11-1[78] \d\d:\d\d$/)
     expect(screen.getByTestId('summary-source-missing').textContent).toBe('The dispatch solve has not run·Run the solve')
     expect(screen.queryByTestId('summary-empty')).toBeNull()
@@ -719,6 +817,16 @@ describe('SummaryTab from the study solve (template-e2e 58)', () => {
     api.getObjectiveDecomposition.mockResolvedValue({ n_objective: 7.7e6, lp_total: 7.7e6, cost_breakdown_total: 1e7,
       cost_before_shortfall_eur: STUDY_COST, served_from: 'study' })
   }
+
+  it('says why the study has no cost in the figure\'s place', async () => {
+    studyDone()
+    api.getObjectiveDecomposition.mockResolvedValue({ n_objective: 7.7e6, lp_total: 7.7e6, cost_breakdown_total: 1e7,
+      cost_before_shortfall_eur: null, cost_before_shortfall_reason: 'solved one period at a time', served_from: 'study' })
+    renderTab()
+    expect((await screen.findByTestId('summary-study-cost-reason')).textContent)
+      .toBe('Study cost not established: solved one period at a time.')
+    expect(screen.queryByTestId('summary-study-cost')).toBeNull()
+  })
 
   it('names the study\'s solve and shows Guided\'s cost tile, word for word and the same number', async () => {
     studyDone()

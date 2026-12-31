@@ -1,6 +1,6 @@
 # Expert Results: the study verdict, expected shortfall and "Why this number" (slice 02c)
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done, checked 2026-12-30; left: Expert now shows the study verdict and shortfall, but has no Why this number, and chat cannot explain those figures.
 Type: task
 Spec: `.scratch/guided-results/spec.md` §1.4; issue 02 (owner decision WHY-FULL-1, "the same component goes on
 Expert's Results headline"); EXPERT-GUIDED-1.

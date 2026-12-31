@@ -3,7 +3,7 @@
 
 # 03 — Finance figures depend on the host CPU (numpy's AVX-512 `**`)
 
-Status: ready-for-agent
+Status: done (#2376); merged 2026-12-04, checked against master 2026-12-30
 Found by: the AA36 flake (`test_a_record_stored_by_masters_code_replays_with_its_own_text`, red in CI on #2341 shard 2, #2363 shard 4 and #2368 shard 8, green locally and on rerun). Diagnosis accepted by GK B (83), plan A.
 
 ## Symptom

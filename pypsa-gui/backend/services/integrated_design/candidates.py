@@ -54,6 +54,16 @@ def round_size(mw: float) -> float:
     return min(steps, key=lambda s: abs(math.log(mw / s)))
 
 
+#: The columns with which a row says what it costs.
+PRICE_FIELDS = (
+    "overnight_cost",
+    "fom_cost",
+    "lifetime",
+    "discount_rate",
+    "capital_cost",
+)
+
+
 def upfront_per_mw(row: Mapping, resolved: float | None) -> float | None:
     """EUR per MW paid up front. A battery priced in a power and an energy part is their sum: PyPSA's own figure
     would work back from the yearly cost with one lifetime for both parts, which gives another number."""
@@ -74,18 +84,18 @@ def offer(
     """The offer for network ``n`` (left untouched). ``island``: the project's island settings, for a genset's unit
     size; ``library``: the campus asset library; ``transformer``: the outage data of a site transformer, a
     ``BopDefault`` (the shipped one when None)."""
+    from services.adequacy.unit_sizes import UnitSizeError, named_sizes, unit_sizes
     from services.solver.periodized_costs import (
         fom_horizon_factor,
         periodized_capital_costs,
     )
 
     big = n.copy()
-    units_of = (island or {}).get("units") or {}
     demand = _demand(n, cfg)
     peak = float(demand.sum(axis=1).max()) if len(demand.columns) else 0.0
     costs = periodized_capital_costs(n, cfg)
     years = fom_horizon_factor(n)
-    found, members, left = [], {}, []
+    found, members, left, refused = [], {}, [], []
     for df, component, kind in (
         ("generators", "Generator", "generator"),
         ("storage_units", "StorageUnit", "storage"),
@@ -108,7 +118,14 @@ def offer(
                     _left(name, f"the project fixes it at its limit of {least:g} MW")
                 )
                 continue
-            size, source = _unit_size(n, df, row, units_of.get(name) or {}, peak, limit)
+            # Two entered sizes that differ are refused, whatever the capacity.
+            try:
+                unit_sizes(n, component, [name], {name: 0.0}, cfg, island)
+                named = named_sizes(n, component, name, cfg, island)
+            except UnitSizeError as exc:
+                refused.append(("Unit size", str(exc)))
+                continue
+            size, source = _unit_size(n, df, row, named, peak, limit)
             if size is None:
                 left.append(_left(name, source))
                 continue
@@ -130,6 +147,11 @@ def offer(
             # A price of 0 is one nobody has set. The unit is offered without one, and its sets say so.
             priced = bool(capex)
             q, mttr, outage_source = _outage(n, df, name)
+            yearly = float(fact["fixed_cost"]) / years if priced else 0.0
+            bad = _unusable(name, mttr, capex if priced else 0.0, yearly)
+            if bad:
+                refused += bad
+                continue
             found.append(
                 C.Candidate(
                     id=str(name),
@@ -140,9 +162,7 @@ def offer(
                     unit="MW",
                     max_units=count,
                     capex_eur=capex * size if priced else None,
-                    annual_cost_eur=float(fact["fixed_cost"]) / years * size
-                    if priced
-                    else None,
+                    annual_cost_eur=yearly * size if priced else None,
                     unavailability=q,
                     repair_h=mttr,
                     stage=stage,
@@ -171,9 +191,31 @@ def offer(
             names = tuple(f"{name} (unit {k + 1})" for k in range(count))
             _add(big, component, df, name, names, size)
             members[str(name)] = names
-    _second_transformers(n, big, demand, library, transformer, found, members, left)
+    if refused:
+        # All of them at once, so that nobody corrects one to hear of the next.
+        raise Unusable(tuple(dict.fromkeys(refused)))
+    _second_transformers(
+        n, cfg, big, demand, library, transformer, found, members, left
+    )
     _settle(n, big, {c.id for c in found}, {x.id for x in left}, left)
     return Offered(tuple(found), big, members, tuple(left))
+
+
+class Unusable(ValueError):
+    """Values of units on offer that cannot be used. ``reasons``: what each is about, and why."""
+
+    def __init__(self, reasons: tuple[tuple[str, str], ...]):
+        self.reasons = reasons
+        super().__init__(" ".join(why for _, why in reasons))
+
+
+def _unusable(name, repair_h, capex, yearly) -> list[tuple[str, str]]:
+    out = []
+    if repair_h is not None and not 0 <= repair_h < math.inf:
+        out.append(("Failure data", f"The repair time of “{name}” is {repair_h:g} h. It must be at least 0. Correct it or clear it."))  # fmt: skip
+    if not (0 <= capex < math.inf and 0 <= yearly < math.inf):
+        out.append(("Investment cost", f"The investment cost or the yearly cost of “{name}” is negative or not a number. Enter at least 0."))  # fmt: skip
+    return out
 
 
 def _demand(n, cfg):
@@ -191,14 +233,12 @@ def _demand(n, cfg):
     return out[electrical_columns(n, on)].fillna(0.0)
 
 
-def _unit_size(n, df: str, row, unit: Mapping, peak: float, limit: float):
-    """``(size, source)`` of one unit, or ``(None, reason)``. An assumed size never goes beyond the project's limit."""
-    size = _finite((unit.get("unit_mw") or {}).get("value"))
-    if size:
-        return size, C.Source(C.ASSUMED, "unit size in the project's island settings")
-    size = _finite(row.get("p_nom_mod"))
-    if size:
-        return size, C.Source("user", "module size set in the project")
+def _unit_size(n, df: str, row, named: list, peak: float, limit: float):
+    """``(size, source)`` of one unit, or ``(None, reason)``. ``named``: the sizes the project names
+    (``unit_sizes.named_sizes``), of which an entered one goes first. An assumed size never goes beyond the project's limit."""
+    if named:
+        place, size, assumed = min(named, key=lambda x: x[2])
+        return size, C.Source(C.ASSUMED if assumed else "user", f"unit size from {place}")  # fmt: skip
     if df == "generators" and row.name not in n.generators_t.p_max_pu.columns:
         # A row of a wind or solar park or a battery is a whole plant, one of an engine or a turbine is a machine.
         g = n.generators
@@ -256,7 +296,7 @@ def _settle(n, big, offered: set, named: set, left: list) -> None:
         frame, now = getattr(n, df), getattr(big, df)
         for name in frame.index[frame[f"{nom}_extendable"].astype(bool)]:
             least = float(frame.at[name, f"{nom}_min"])
-            if least <= 0 and df in ("generators", "storage_units"):
+            if least <= 0:  # a fixed size of 0 would be refused before each solve
                 big.remove(component, name)
             else:
                 now.at[name, nom] = least
@@ -273,13 +313,19 @@ def _settle(n, big, offered: set, named: set, left: list) -> None:
         now[f"{nom}_opt"] = now[nom]
 
 
-def _left(name: str, why: str) -> C.LeftOut:
+def _left(name: str, why: str, text: str = "") -> C.LeftOut:
+    """``text``: what a reader calls it, where that is not its name in the project."""
     return C.LeftOut(
         f"not_offered:{name}",
-        f"{name} is not offered: {why}.",
+        f"{text or f'“{name}”'} is not offered: {why}.",
         # The figures stay as they are; the cheapest upgrade could be cheaper with it.
         C.BETTER,
     )
+
+
+def _no_second(beside: str, why: str) -> C.LeftOut:
+    text = f"A second transformer beside “{beside}”"
+    return _left(f"a second transformer beside {beside}", why, text)
 
 
 def _not_offered(n, df: str, name: str, kind: str, row) -> str | None:
@@ -352,10 +398,12 @@ def _copy_profiles(big, df: str, source: str, names) -> None:
 
 
 def _second_transformers(
-    n, big, demand, library, transformer, found, members, left
+    n, cfg, big, demand, library, transformer, found, members, left
 ) -> None:
     from services.adequacy.bop import BOP_LIBRARY, unavailability
     from services.adequacy.link_supply import loop_scope
+    from services.integrated_design.reliability import named
+    from services.solver.periodized_costs import rates_in_force
 
     try:
         from gridspine.templates.campus_assets import (
@@ -369,18 +417,22 @@ def _second_transformers(
                 _left(
                     "a second transformer",
                     "this build of the app has no asset library to size it from",
+                    "A second transformer",
                 )
             )
         return
     library = library or load_asset_library()
+    # The library's own rate is a stand-in: the units beside the transformer are annualised at the project's.
+    real = rates_in_force(cfg).real()
+    own = {**library, "discount_rate": {"value": real}}
     rating = n.get_switchable_as_dense("Link", "p_max_pu")
     efficiency = n.get_switchable_as_dense("Link", "efficiency")
     default = transformer or BOP_LIBRARY["step_up_transformer"]
     for name in n.transformers.index:
         left.append(
-            _left(
-                f"a second transformer beside {name}",
-                f"{name} is a Transformer component, which the reliability run does not let fail",
+            _no_second(
+                name,
+                f"“{name}” is a Transformer component, which the reliability run does not let fail",
             )
         )
     for r in loop_scope(n).critical_feeders:
@@ -388,17 +440,16 @@ def _second_transformers(
         if len(r["feeders"]) != 1 or name not in n.links.index:
             continue
         link = n.links.loc[name]
-        what = f"a second transformer beside {name}"
         if bool(link.p_nom_extendable):
-            left.append(_left(what, f"the size of {name} is not decided yet"))
+            left.append(_no_second(name, f"the size of “{name}” is not decided yet"))
             continue
         kv = [float(n.buses.at[link[b], "v_nom"]) for b in ("bus0", "bus1")]
         hv, lv = max(kv), min(kv)
         if hv == lv:
             left.append(
-                _left(
-                    what,
-                    f"{name} has {hv:g} kV on both sides, so it is no transformer; a second cable is not offered yet",
+                _no_second(
+                    name,
+                    f"“{name}” has {hv:g} kV on both sides, so it is no transformer; a second cable is not offered yet",
                 )
             )
             continue
@@ -413,15 +464,15 @@ def _second_transformers(
         ]
         if others:
             left.append(
-                _left(
-                    what,
-                    f"{', '.join(others)} converts power behind it, so what it has to carry is not known",
+                _no_second(
+                    name,
+                    f"{named(others)} converts power behind it, so what it has to carry is not known",
                 )
             )
             continue
         stage, why = _stage(n, link.build_year)
         if why is not None:
-            left.append(_left(what, why))
+            left.append(_no_second(name, why))
             continue
         need = demand[[x for x in demand.columns if n.loads.at[x, "bus"] in inside]]
         need = need.sum(axis=1)
@@ -429,8 +480,8 @@ def _second_transformers(
         if (able < need).any():
             at = (able - need).idxmin()
             left.append(
-                _left(
-                    what,
+                _no_second(
+                    name,
                     f"one of the two carries {able[at]:.0f} MW of the {need[at]:.0f} MW behind it",
                 )
             )
@@ -443,8 +494,8 @@ def _second_transformers(
         ]
         if not rows:
             left.append(
-                _left(
-                    what,
+                _no_second(
+                    name,
                     f"the asset library has none for {hv:g}/{lv:g} kV",
                 )
             )
@@ -454,11 +505,12 @@ def _second_transformers(
         # Above the library's largest: its cost per MVA. Never a cheaper guess.
         scale = max(1.0, mw / value(pick["s_mva"]))
         text = f"campus asset library, {pick['id']}, at power factor 1"
-        rate = value(library["discount_rate"])
         if scale > 1:
             text += f", scaled by size: it stops at {value(pick['s_mva']):g} MVA"
         cost = C.Source(C.ASSUMED, text)
-        yearly = C.Source(C.ASSUMED, f"{text}; at the library's {rate:.3g} a year")
+        yearly = C.Source(
+            C.ASSUMED, f"{text}; at the project's rate of {real:.3g} a year"
+        )
         q, mttr, rate = _outage(n, "links", name)
         outage = {"unavailability": q, "repair_h": mttr}
         if q is None:
@@ -478,7 +530,7 @@ def _second_transformers(
                 unit="MW",
                 max_units=1,
                 capex_eur=value(pick["capex_eur"]) * scale,
-                annual_cost_eur=annualised_cost(pick, library) * scale,
+                annual_cost_eur=annualised_cost(pick, own) * scale,
                 stage=stage,
                 **outage,
                 sources={
@@ -489,7 +541,19 @@ def _second_transformers(
                 },
             )
         )
-        row = link.to_dict() | {"p_nom_extendable": False}
+        row = link.to_dict() | {
+            "p_nom_extendable": False,
+            # Its own price: the one of the first is what the project paid for that, often nothing.
+            "overnight_cost": value(pick["capex_eur"]) * scale / mw,
+            "fom_cost": value(pick["capex_eur"])
+            * scale
+            * value(pick["opex_frac"])
+            / mw,
+            "lifetime": value(pick["lifetime_a"]),
+            # As it is entered: what reads the row takes the inflation out itself.
+            "discount_rate": rates_in_force(cfg).nominal,
+            "capital_cost": 0.0,
+        }
         if q is None:
             row |= {
                 "outage_rate_value": unavailability(

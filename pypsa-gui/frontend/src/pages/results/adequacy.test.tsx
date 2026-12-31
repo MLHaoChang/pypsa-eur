@@ -101,7 +101,6 @@ describe('CoptChips — the screening row', () => {
       { id: 'link_counted', text: 'The grid counts only through “grid_import”, up to 12 MW.', names: ['grid_import'] },
       { id: 'link_more', text: 'And 2 more links.', names: [] },
       { id: 'storage', text: 'Batteries and other storage are not counted.', names: [] },
-      { id: 'mc_differs', text: 'The Monte Carlo run on this tab differs.', names: [] },
       { id: 'ranking', text: 'The failure modes are ranked.', names: [] },
     ]
     useUIStore.setState({ uiMode: 'expert' })
@@ -112,13 +111,13 @@ describe('CoptChips — the screening row', () => {
       [p.className, ([...(p.children.length ? p.children : [p])]).map(x => x.textContent).join(' ')])
     const said = (list: ScopeStatement[]) => list.map(s => s.text).join(' ')
     expect(paragraphs(line)).toEqual([
-      ['text-warn', said(statements.slice(0, 3))], ['text-muted', said(statements.slice(3, 7))]])
+      ['text-warn', said(statements.slice(0, 3))], ['text-muted', said(statements.slice(3, 6))]])
     expect(screen.getByText('screening, no storage').title).toContain('no line or link limits inside the site.')
     // The failure modes' own tab says how they are ranked too.
     render(<ScopeStatements lines={statements} testId="fmea-scope" ranking />)
     expect(paragraphs(screen.getByTestId('fmea-scope'))).toEqual([
       ['text-warn', said(statements.slice(0, 3))],
-      ['text-muted', said(statements.slice(3).filter(s => s.id !== 'mc_differs'))]])
+      ['text-muted', said(statements.slice(3))]])
     render(<ScopeStatements lines={statements.slice(0, 1)} testId="only-warning" />)
     expect(paragraphs(screen.getByTestId('only-warning'))).toEqual([['text-warn', statements[0].text]])
     render(<ScopeStatements lines={statements.slice(5, 6)} testId="no-warning" />)
@@ -367,9 +366,9 @@ describe('CoptChips — P7 RAM provenance', () => {
     })} proxyEnsMwh={null} />)
     const chip = screen.getByTestId('copt-ram-note')
     expect(chip.textContent).toBe('1 library · 1 asset')
-    expect(chip.getAttribute('title')).toMatch(/lib_gas: carrier_default/)
+    expect(chip.getAttribute('title')).toMatch(/lib_gas: from the library \(NERC/)
     expect(chip.getAttribute('title')).toMatch(/NERC/)
-    expect(chip.getAttribute('title')).toMatch(/typed_gas: asset/)
+    expect(chip.getAttribute('title')).toMatch(/typed_gas: from the asset/)
     expect(chip.getAttribute('title')).toMatch(/not full RAM\/CMMS/)
   })
 
@@ -393,6 +392,19 @@ describe('ramChipText / ramChipTitle', () => {
     expect(ramChipText(p)).toBe('1 library · storage 1 library · 1 asset')
     expect(ramChipTitle(p, 'not full RAM/CMMS')).toMatch(/Storage rate provenance/)
     expect(ramChipTitle(p, 'not full RAM/CMMS')).toMatch(/not full RAM\/CMMS/)
+  })
+
+  it('says when the repair time beside a library rate is your own', () => {
+    const p = { units_provenance: [
+      { name: 'g', rate_source: 'carrier_default', library_citation: 'NERC', mttr_source: 'asset' },
+      { name: 'h', rate_source: 'carrier_default' },
+      { name: 'i', rate_source: 'asset' },
+      { name: 'j', rate_source: 'missing' },
+      { name: 'k', rate_source: 'assumed_range' },
+    ] }
+    expect(ramChipTitle(p)).toBe(
+      'Outage-rate provenance: g: rate from the library (NERC), repair time from the asset; '
+      + 'h: from the library; i: from the asset; j: no outage rate; k: from the assumed range')
   })
 
   it('is empty without provenance lists', () => {

@@ -3,7 +3,7 @@
 
 # 02 The hub report's cost per served MWh counts hydrogen and tonnes as electricity
 
-Status: needs-triage
+Status: done (#3249); merged 2026-12-24, checked against master 2026-12-30
 Size: S
 Review: GK A2
 

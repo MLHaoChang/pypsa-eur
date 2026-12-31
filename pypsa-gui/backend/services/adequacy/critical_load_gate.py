@@ -104,16 +104,13 @@ def withheld(cert: dict | None, note: str | None) -> dict | None:
     return {**cert, **changed} if changed else cert
 
 
-def withheld_goal(goal: dict | None, said: dict | None, note: str | None):
-    """``(goal, said)`` of the reliability check by the same rule: a pass, or a
-    verdict more draws would settle, is not confident for ``note``. ``said``:
-    what its assumed failure data says."""
-    if not note or not goal:
-        return goal, said
+def held_back(goal: dict, why: str | None) -> dict:
+    """``goal`` by the rule of `withheld_goal`, for ``why`` that already names its next step: also for a verdict that a
+    plan brings with it (drawn until decided), which no `lole_verdict` call sees."""
+    if not why or not goal:
+        return goal
     goal = {**goal, **_stages(goal, "not_confident")}
-    reached = goal["verdict"] == "pass"
-    if reached or goal.get("settle_draws") is not None:
-        why = with_next(note)
+    if goal["verdict"] == "pass" or goal.get("settle_draws") is not None:
         goal |= {
             "verdict": "not_confident",
             "confident": False,
@@ -121,6 +118,17 @@ def withheld_goal(goal: dict | None, said: dict | None, note: str | None):
             "settle_reason": why,
             "withheld": why,
         }
+    return goal
+
+
+def withheld_goal(goal: dict | None, said: dict | None, note: str | None):
+    """``(goal, said)`` of the reliability check by the same rule: a pass, or a
+    verdict more draws would settle, is not confident for ``note``. ``said``:
+    what its assumed failure data says."""
+    if not note or not goal:
+        return goal, said
+    reached = goal["verdict"] == "pass"
+    goal = held_back(goal, with_next(note))
     return goal, _ranges(said) if reached and said else said
 
 

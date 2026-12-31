@@ -3,7 +3,7 @@
 
 # 59 Template common-cause groups from topology
 
-Status: needs-triage
+Status: needs-triage; partly done (#2760), checked 2026-12-30; left: The app reads shared-failure groups a project already has, but it still does not propose any from how the site is wired.
 Model tier: opus
 Review: GK A
 Blocked by: 15

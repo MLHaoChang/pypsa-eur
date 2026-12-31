@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ProjectTabs from './ProjectTabs'
 import { useUIStore } from '../store/uiStore'
 import { projectsApi } from '../api/projects'
-import { switchToProject } from '../utils/projectActions'
+import { resetBackendNetwork, saveBeforeLeaving, switchToProject } from '../utils/projectActions'
 
 vi.mock('../api/projects')
 vi.mock('../hooks/useSolveQueue', () => ({
@@ -22,7 +22,7 @@ vi.mock('../hooks/useSolveQueue', () => ({
 vi.mock('../utils/projectActions', async (orig) => ({
   ...(await orig<typeof import('../utils/projectActions')>()),
   switchToProject: vi.fn(),
-  saveProjectQuietly: vi.fn().mockResolvedValue(true),
+  saveBeforeLeaving: vi.fn().mockResolvedValue(true),
   abortRunningSim: vi.fn().mockResolvedValue(true),
   resetBackendNetwork: vi.fn().mockResolvedValue(undefined),
   invalidateNetworkQueries: vi.fn(),
@@ -69,6 +69,33 @@ describe('QA repro: G4 on the "+" tab create path', () => {
     await userEvent.type(input, 'delta{Enter}')
     await waitFor(() => expect(useUIStore.getState().currentProject).toBe('delta'))
     expect(useUIStore.getState().uiMode).toBe('guided')
+  })
+})
+
+describe('a refused save the user does not want to lose', () => {
+  it('"+" creates nothing and leaves the open network alone', async () => {
+    vi.mocked(saveBeforeLeaving).mockResolvedValueOnce(false)
+    renderTabs()
+    const dlg = await openDialog()
+    await userEvent.click(within(dlg).getByRole('tab', { name: 'New project' }))
+    const input = within(dlg).getByPlaceholderText('my_project')
+    await userEvent.clear(input)
+    await userEvent.type(input, 'delta{Enter}')
+    await waitFor(() => expect(saveBeforeLeaving).toHaveBeenCalledWith('alpha'))
+    expect(resetBackendNetwork).not.toHaveBeenCalled()
+    expect(projectsApi.save).not.toHaveBeenCalled()
+    expect(useUIStore.getState().currentProject).toBe('alpha')
+  })
+
+  it.each([[false, ['alpha', 'beta']], [true, ['beta']], ['saved-as' as const, ['beta']]])('closing the open tab, going on = %s', async (goOn, left) => {
+    useUIStore.setState({ openTabs: [{ name: 'alpha', lastInteractedAt: 1 }, { name: 'beta', lastInteractedAt: 2 }] })
+    vi.mocked(saveBeforeLeaving).mockResolvedValueOnce(goOn)
+    renderTabs()
+    await userEvent.click(screen.getByRole('button', { name: 'Close alpha' }))
+    await waitFor(() => expect(saveBeforeLeaving).toHaveBeenCalledWith('alpha'))
+    await waitFor(() => expect(useUIStore.getState().openTabs.map(t => t.name)).toEqual(left))
+    if (goOn) await waitFor(() => expect(switchToProject).toHaveBeenCalledWith('beta', expect.anything(), { leaveUnsaved: goOn }))
+    else expect(switchToProject).not.toHaveBeenCalled()
   })
 })
 

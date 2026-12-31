@@ -787,3 +787,32 @@ def test_a_copy_then_edit_reads_stale(ran):
     gs.update_config(row, {"screen": False})
     st = gs.get_stage_status(row)
     assert (st["freshness"], st["stale_inputs"]) == ("stale", ["config"])
+
+
+@pytest.mark.parametrize(
+    ("kind", "status", "blocks"),
+    [("solve", "queued", True), ("gridspine", "running", True),
+     ("integrated_design", "queued", False), ("integrated_design", "running", False)],
+)
+def test_only_a_job_that_holds_the_project_blocks_the_settings(monkeypatch, kind, status, blocks):
+    from types import SimpleNamespace
+
+    from services import solve_queue
+
+    jobs = [{"id": "j", "project_id": "A", "status": status, "kind": kind}]
+    monkeypatch.setattr(solve_queue.solve_queue, "list_jobs", lambda: jobs)
+    assert (gs._active_job_for(SimpleNamespace(name="A")) is not None) is blocks
+
+
+def test_the_bundle_of_a_study_out_of_date_says_so(ran, monkeypatch):
+    import zipfile
+
+    from services import out_of_date
+
+    _db, row = ran
+    hour = gs.get_stage_status(row)["selected_hours"][0]
+    note = f"bundle_h{hour}/{out_of_date.NOTE_FILE}"
+    assert note not in zipfile.ZipFile(gs.export_handoff_bundle(row, hour)).namelist()
+    monkeypatch.setattr(gs, "stage_status_for_dir", lambda d: {"freshness": "stale"})
+    said = zipfile.ZipFile(gs.export_handoff_bundle(row, hour)).read(note).decode()
+    assert said == out_of_date.note("dynamics study")

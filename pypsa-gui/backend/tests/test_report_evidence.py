@@ -213,12 +213,12 @@ def test_no_inputs_disclosures_say_nothing_was_measured():
 def test_skeleton_eh_report_states_every_section_with_title():
     skeleton = _skeleton()
     skeleton["sections"]["certification"]["status"] = "skipped"
-    skeleton["sections"]["certification"]["note"] = "MC certification not requested"
+    skeleton["sections"]["certification"]["note"] = "MC reliability check not requested"
     skeleton["completeness"]["certification"] = "skipped"
     ev = collect_evidence(study_report=None, eh_report=skeleton, worksheet=None)
     assert ev.sections["certification"].status == "skipped"
-    line = next(x for x in ev.not_established if "Certification" in x)
-    assert "MC certification not requested" in line
+    line = next(x for x in ev.not_established if "Reliability check" in x)
+    assert "MC reliability check not requested" in line
     assert ev.sections["target"].status == "not_established"
     assert "fmea_top" not in ev.tables and "frontier" not in ev.tables
     # A headline that is all None still has a table, with no zeros in it.
@@ -627,3 +627,23 @@ def test_shed_hours_are_per_year_only_in_a_study_of_one_period():
     assert labels("single_period") == labels(None) == ("Achieved shed hours (h/yr)", "Shed hours (h/yr)")
     many = "h, sum over all years of the horizon"
     assert labels("npv_multi_period") == (f"Achieved shed hours ({many})", f"Shed hours ({many})")
+
+
+def test_a_stored_report_of_a_missed_staged_goal_keeps_its_hash():
+    """The row's words changed; a report stored before them must still export."""
+    def stage(period, hours, interval, verdict):
+        return {"period": period, "years": 10, "lole_h_per_year": hours,
+                "lole_ci_h_per_year": interval, "verdict": verdict}
+
+    payload = {"target_lole_h": 3.0, "verdict": "fail", "mc_lole_h": 2.92,
+               "stages": [stage("2030", 1.46, [1.0, 2.0], "pass"),
+                          stage("2035", 4.38, [3.5, None], "fail")],
+               "worst_stage": {"period": "2035"}}
+    ev = collect_evidence(
+        study_report=None, worksheet=None,
+        eh_report={"sections": {"certification": {"status": "ok", "payload": payload}}})
+    rows = dict(ev.tables["certification"].rows)
+    assert rows["Period 2035 (worst, gives the verdict)"].endswith(": goal not reached")
+    # Taken from master before the words changed.
+    assert evidence_hash(ev) == (
+        "6458808ba5d15332b7e989c86370bf45baad62fad5326bfe9e120875e9a245b0")

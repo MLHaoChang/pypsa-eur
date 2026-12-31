@@ -287,14 +287,12 @@ def test_a_control_that_never_fails_gives_the_figure_with_help(states):
 
 @pytest.mark.parametrize("gives", [1.0, 0.5])
 @pytest.mark.parametrize("step", [None, 3.0])
-@pytest.mark.parametrize("free, controlled, lost", [
-    # The fuller battery takes the 10 MW that are planned; then the controlled one gives what power it has left.
-    (4000.0, 2000.0, 70.0 - 10.0 - 20.0),
-    (2000.0, 4000.0, 70.0 - 20.0),
-])  # fmt: skip
-def test_all_batteries_shave_then_only_the_controlled_one_helps(
-    states, step, free, controlled, lost, gives
+@pytest.mark.parametrize("free, controlled", [(4000.0, 2000.0), (2000.0, 4000.0)])
+def test_the_free_battery_shaves_and_only_the_controlled_one_helps(
+    states, step, free, controlled, gives
 ):
+    """The free battery takes the 10 MW that are planned, whichever is fuller (E4-60); the controlled one gives 20."""
+    lost = 70.0 - 10.0 - 20.0
     states(a=range(4))
     load = np.where(np.arange(H) < 4, 130.0, 80.0)
     dt = 1.0 if step is None else step
@@ -353,6 +351,22 @@ def test_a_period_starts_new(states):
     # One draw per period: an overload that carried over would lose 0 h or 8 h in half of the draws each.
     for value, share in ((0.0, 0.25), (4.0, 0.5), (8.0, 0.25)):
         assert _share(lole, value) == pytest.approx(share, abs=0.032)
+
+
+@pytest.mark.parametrize("grid_area", [False, True])
+@pytest.mark.parametrize("first, control, hours", [
+    (False, None, 5.0), (False, _control(), 3.0),  # built after the first stage
+    (True, None, 5.0), (True, _control(), 2.0),  # gone before the last one
+])  # fmt: skip
+def test_a_stage_without_a_battery(states, first, control, hours, grid_area):
+    """20 MW short for 3 h in the first stage and for 2 h in the second. One has no battery: it ended the study with an
+    error."""
+    states(a=[1, 2, 3, 14, 15])
+    there = np.where((np.arange(H) < 12) == first, 20.0, 0.0)
+    bat = dataclasses.replace(_bat(control=control), capacity_series=there)
+    inp = _inputs(TWO, 80.0, [bat], periods=(("2030", 0, 12), ("2035", 12, H)))
+    got = _zonal(inp, _area(inp, None)) if grid_area else _run(inp)
+    _is(got, hours, 20.0 * hours)
 
 
 def test_a_second_control_leaves_the_first_ones_starts_alone(states):
