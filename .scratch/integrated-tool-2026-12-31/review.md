@@ -14,3 +14,15 @@ Six independent readers, none told the coordinator's opinion. Their findings are
 **Corrected against a reader:** weekly steps already weigh their real hours with #3579 (batch 83); averaging is the second package of its builder (STEP-AVERAGE-1). GridSpine-coherence 03 is done (#3167).
 
 **Not checked by anyone:** that every engine marked "unchanged" really is; the code of the open PRs; reports' contents; dark theme, keyboard and screen reader; the assistant with a live model.
+
+## Verdicts
+
+| Reader | Round 1 | Round 2 (9fe4bf6304) | Round 3 (668c60b7dc) |
+|---|---|---|---|
+| Inputs to results | 7 must-fix | 1 must-fix | APPROVED |
+| Completeness | 7 must-fix | 3 must-fix | APPROVED |
+| User's path | 10 must-fix | 3 must-fix | APPROVED |
+| Design | 5 main weaknesses | 4 must-fix | APPROVED |
+| Assistant | 6 must-fix | APPROVED | APPROVED |
+
+After round 3 only wording that the readers proposed themselves as "not blocking" was added. The approval covers the plan and the rules, not the old pictures and the prototype, which are redrawn to these rules, and no code.

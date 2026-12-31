@@ -44,7 +44,7 @@ It should feel familiar to people who use network calculation programs.
 
 ## Both modes
 
-One project, one set of data, the same steps, words, colours and pictures. Switching keeps the place and changes no value. If the network was changed in Expert beyond what Guided can show, Guided says so and lists it, and calculates with it.
+One project, one set of data, the same steps, words, colours and pictures; Expert adds the technical term in brackets (EXPERT-TERMS-1). Switching keeps the place and changes no value. If the network was changed in Expert beyond what Guided can show, Guided says so and lists it, and calculates with it.
 
 ## Look
 
@@ -57,7 +57,7 @@ One project, one set of data, the same steps, words, colours and pictures. Switc
 
 ## How it gets into the code
 
-1. Shared parts first, one PR: page frame with steps and mode switch, heading, closed row, choice cards, figure row, list with values, table, bars, chart frame, status word, buttons, fields. Values live as tokens in `index.css`; a page brings no colours or sizes of its own, and a test checks that.
+1. Shared parts first, one PR: page frame with the step list at the side (PROGRESS-1) and the mode switch, heading, closed row, choice cards, figure row, list with values, table, bars, chart frame, status word, buttons, fields. Values live as tokens in `index.css`; a page brings no colours or sizes of its own, and a test checks that.
 2. Then page by page, each PR replacing the old page, never beside it: start and projects; site and growth; goal; calculate; result; the Expert workbench area by area; reports, assistant, sign-in, settings.
 3. Each PR shows Guided and Expert pictures and counts words and controls in view before and after. The UX reviewer rejects a Guided page that breaks "simple first" and any page that leaves out an input that influences the result, also when everything works.
 4. Before the first page, list every existing function and where it goes. Nothing is dropped silently.
@@ -95,6 +95,6 @@ Where this section differs from an older part of this file or from the template 
 
 - EXPERT-TERMS-1: Expert shows the plain word with the technical term in brackets, "Hours without supply (LOLE)", "Loss of one unit (N-1)"; Guided only the plain word.
 - PHONE-1: on a phone, projects, site, results and the assistant can be read and used; setting up and editing needs a tablet or computer.
-- PROGRESS-1: Guided shows progress once: the list of steps at the side, finished groups folded. No steps at the top, no "Step 3 of 14".
+- PROGRESS-1: Guided shows progress once: the list of steps at the side, finished groups folded. No steps at the top, no "Step 3 of 14". Where the list does not fit, it folds into one button with the name of the current step.
 - GOAL-CURVE-1: after a first run, a button beside the goal calculates what a stricter or looser goal costs. Only calculated points, never a guess.
 - LANGUAGE-1: English; all texts in one place so that a language can be added.
