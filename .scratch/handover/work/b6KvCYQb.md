@@ -1,6 +1,6 @@
 # GK GridSpine (12): grid gatekeeper
 
-Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 19:55Z.
+Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 21:15Z.
 
 **Where the verdicts are:** as a comment on each PR, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line `b6KvCYQb`. An OK holds for that head, and over clean merges of master and commits in `.scratch/` only.
 
@@ -8,7 +8,7 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 | PR | Head | State |
 |---|---|---|
 | #3635 issue 49, frequency off the grid | 70105d206bf4f4bd51ab3f90324f61a76f237650 | OK posted |
-| #3617 harmonic scan, switches | 670f69e4ad9bb278c55d572b1621aeda5b92e9dc | OK posted; holds #3606, #3224, #3256 |
+| #3617 harmonic scan, switches | 2006a220b74020c928905af1807ed65b11916a49 | OK posted; holds #3606, #3224, #3256 |
 | #3383 build years of branches | 8f5de15e12f98b5e13002d7215b08f2042deeba4 | OK posted; OKs on PRs that hold 74738c12 carry over its clean merge |
 | #3224 bays, joined with #3383 | 2158d0e3bcc7b7af15647fcb9b94e7b27d2cdc34 | OK posted |
 | #3256 bay prices | ae9cd374cb6da2b2487572d0f40653b04c0eda4a | OK posted; only with #3224 or after it |
@@ -16,13 +16,14 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 | #3604 EU grid code sources | 3864ede78b75f57205b957855986a68ab50a8bc7 | OK posted; holds #3256 |
 | #3615 results per investment period | 34b60ecac0c2b054541ac11fcb529ecf1070d2be | OK posted; one batch with #3601 and #3632 |
 | #3632 its readers outside the results routes | 1d506119091fcd8c021681e09b9bf8c957cd07f1 | OK posted; one batch with #3601 and #3615 |
-| #3272 what the study does not cost | 19abce53a90f4e9c36ab09e8f76ea61bb63a40de | OK posted; holds #3617, #3606, #3224, #3256 |
+| #3272 what the study does not cost | b6cb6a35ff269e86572f1b582a9d2d0bec46f640 | OK posted; holds #3617, #3606, #3224, #3256 |
 | #3238 fault currents with motors, on master | 47a9c2ccbd2ba957b313322912072558b3d0e5af | OK posted; joins with #3224/#3256, #3383, #3239 to me |
 | #3655 gaps in a measured record | 2a5184d58e09d832b5e8fd1bc3fa7ecf1a963fdf | OK posted |
 | #3296 hours without a load flow | 0098d7d6fd0457c177c811b03d6c3638434a4132 | OK posted; with #3635 and #3383 or after them |
 | #3681 shipped files read once | dd798aa1e722f549a6cb245b257ca71e8c2c4347 | OK posted |
 | #3269 generating plants | fae7f4f722087e0aecdddff4ac6174064fee041b | OK posted; conflict with its base, joined head to me |
-| #3392 assumed fault level | 43721bc508cb5a23bd800f8c323b20a3ed27b91b | OK posted; on master c0985aa5 |
+| #3740 board not built yet | 1d7ff970c1638b57933ce048138155d8d0debeb0 | OK posted |
+| #3392 assumed fault level | 5e44267e31c02e9c5a6e99d35c7c6e8f3a708fff | OK posted; on master c0985aa5 |
 
 ## Plan answers not on GitHub (sent by message)
 **Switches 5a, purchases** (plan d815930e923769a835d99f7e0f63904c0a952d6f): GO. No supply in the intact case ends the purchases as need "supply"; other needs stay, result not sound. Bays: tie one per bus, coupler one in all, transfer switch one per source bus, marked as assumption. Start after #3224, #3383, #3606, #3239, #3336. Main conditions:
