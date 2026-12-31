@@ -1,5 +1,5 @@
 {
- "written": "31 December 2026, 12:16 UTC",
+ "written": "31 December 2026, 12:17 UTC",
  "master": "11a351138116580265388b1fa4ebd81fef2e6556",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -2419,9 +2419,9 @@
     "pypsa-gui/frontend/src/utils/projectMismatch.test.ts",
     "doc/release-notes.d/codex-cx-083-date-and-layout-address.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T12:16Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T12:17:32Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -2435,7 +2435,8 @@
    ],
    "not_allowed": "everything else, in particular `api/client.ts`, `api/projects.ts` and every page that shows a window. ",
    "validation": "the lists above as tables, in the two test files of CX-045, red first. Mutants: \"day not checked\", \"leap year by 4 only\" (2100-02-29), \"slash rule without the project's name\", \"any number of slashes\". Run with `TZ=UTC`, `TZ=Asia/Shanghai` and `TZ=America/Los_Angeles`. Then the tests of `CheckedChart`, `CheckedEvidenceCard` and `api/client`, and the type check.",
-   "reviewers": "GK app (reads the second rule word by word: a mistake there saves into the wrong project). The coordinator calls it."
+   "reviewers": "GK app (reads the second rule word by word: a mistake there saves into the wrong project). The coordinator calls it.",
+   "offer": "posted"
   },
   {
    "id": "CX-085-r1",
@@ -2502,9 +2503,9 @@
     "pypsa-gui/backend/tests/test_fuel_tank_cycle.py",
     "doc/release-notes.d/codex-cx-085-fuel-tank-runs-empty.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T12:16Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T12:17:27Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -2518,7 +2519,8 @@
    ],
    "not_allowed": "everything else, in particular `engine_revision.py`, templates, `models/schemas.py`, the fields of the tank and every recorded figure. ",
    "validation": "the above, red first; the 152 files not run and those of the files you touch, listed with results. Mutants: \"empty tank not counted as an interruption\", \"every draw starts full\", \"the mixing moves an outage\", \"units on the tank charge behind a shut connection\".",
-   "reviewers": "GK A2 (the condition and the new rule), second pass, Security, UX (renamed places). The coordinator calls them."
+   "reviewers": "GK A2 (the condition and the new rule), second pass, Security, UX (renamed places). The coordinator calls them.",
+   "offer": "posted"
   },
   {
    "id": "CX-086-r1",
@@ -2557,9 +2559,9 @@
     "pypsa-gui/backend/tests/test_energy_hub_zonal_areas.py",
     "doc/release-notes.d/codex-cx-086-one-stream-per-machine.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T12:16Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T12:17:29Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -2574,7 +2576,8 @@
    ],
    "not_allowed": "everything else, in particular `engine_revision.py`, templates, library values, `product_reliability.py` and `battery_relief.py`. A further test file whose recorded value moves: STATUS with its name, then you get it. ",
    "validation": "the above, red first, then every test file that imports a touched module, listed with results. Mutants: \"name without class\", \"number left out for equal names\", \"place used in one of the places\", \"seed's own key dropped\".",
-   "reviewers": "GK A2, second pass, Security (first reading). The owner sees the table before it lands. `ENGINE_REVISION`: the merge lead gives the number; name it as open in the PR."
+   "reviewers": "GK A2, second pass, Security (first reading). The owner sees the table before it lands. `ENGINE_REVISION`: the merge lead gives the number; name it as open in the PR.",
+   "offer": "posted"
   }
  ],
  "task_counts": {
@@ -10273,7 +10276,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T12:03:48Z",
+   "last_update": "2026-12-31T12:17:26Z",
    "assigned_to": "session_01G7qCuj9invhnxEKrcsCAq3",
    "branch": "claude/frequency-hours-without-flow",
    "sha": "0098d7d6fd0457c177c811b03d6c3638434a4132",
@@ -10395,7 +10398,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T12:09:07Z",
+   "last_update": "2026-12-31T12:17:25Z",
    "assigned_to": "session_01G7qCuo5UfndinHuPvJ9Jvz",
    "branch": "claude/campus-not-costed",
    "sha": "19abce53a90f4e9c36ab09e8f76ea61bb63a40de",

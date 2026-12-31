@@ -30,8 +30,8 @@ In work: 4. Waiting in the queue: 20.
 | CX-070-r1 | Cooling that stops in a transfer: the gap, by hand and with sources | 86 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-071-r1 | Fuel on site: days without a delivery, shortest month, one long outage by hand | 82 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-072-r1 | The sizing loop solves a site in stages, with the cost of every stage | 97 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-085-r1 | The reliability simulation can follow a fuel tank that runs empty: #3324 finished | 82 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-086-r1 | Each machine draws its outages by its own name: #3279 written anew on today's engine | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-085-r1 | The reliability simulation can follow a fuel tank that runs empty: #3324 finished | 82 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-086-r1 | Each machine draws its outages by its own name: #3279 written anew on today's engine | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
@@ -65,7 +65,7 @@ In work: 0. Waiting in the queue: 27.
 | CX-079-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-080-r1 | The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new | 6 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-081-r1 | Tests for five front-end files that decide what the user sees and have none of their own | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-083-r1 | A date that cannot exist is shown as recorded, and the layout of the open project can be saved with a slash at the end | - | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-083-r1 | A date that cannot exist is shown as recorded, and the layout of the open project can be saved with a slash at the end | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
