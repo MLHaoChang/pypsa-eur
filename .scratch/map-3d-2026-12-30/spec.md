@@ -57,3 +57,15 @@ Blender: "Export for Blender" is live and needs no Blender. The .blend worker ex
 **A click shows and changes the unit's values** (`sample-realistic`): a short card first, then "Change values" with the groups General, Technical, Failures, Cost. Each value shows where it comes from; a changed one reads "Yours, undo". A typed size sets "fixed" instead of "calculated", the drawn number of units follows, and results read "Changed since the calculation". The app shows the same fields and rules as the Expert properties, never a second set.
 
 **Site plan** = the same models straight from above, same moves, same undo. **Map** = the wide view with units away from the site; the site appears there with its site-plan picture instead of plain rectangles.
+
+### One site, four views (owner, 31 December 2026: the views must be coherent)
+
+Diagram, map, site plan and 3D show the same model; none has its own copy of a unit or a value. Acceptance for every map package:
+
+- one switch in the same place, in the same order, in Guided and Expert: Diagram, Map, Site plan, 3D. It replaces Blank, Satellite, Hybrid and Site 3D; map or satellite is a choice inside the views that show ground;
+- what stays when the view changes: the selected unit, its open card, the year or stage, today or result, names and load, undo;
+- the same unit has the same name, colour, symbol, card and values everywhere; load and "added by the calculation" look the same;
+- adding or deleting a unit in one view does it in all. A new unit without a place is listed as "not placed yet" in map, plan and 3D, never hidden;
+- moving in map, plan or 3D moves the unit in all three. In the diagram, moving only tidies the drawing and changes no place;
+- connections are made in the diagram; the cable's route is drawn on the map or the plan. A route changes length and cost only after the user confirms;
+- a test changes one unit in each view and reads the same result in the other three.
