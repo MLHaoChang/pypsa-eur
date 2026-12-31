@@ -9,8 +9,10 @@ compares the two.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import hashlib
 import json
+import typing
 
 import pandas as pd
 
@@ -39,8 +41,6 @@ _FILES = {
 
 #: Written by PyPSA while it solves, so no input of the user's: the slack role, and a typed branch's figures.
 _WRITTEN_BY_A_SOLVE = ("control",)
-#: The app's own yes/no columns, which PyPSA has no default for: a form adds False, a save brings it back as 0.0.
-_OWN_FLAGS = ("p_max_pu_includes_outages",)
 _FROM_THE_TYPE = {
     "lines": ("r", "x", "g", "b"),
     "transformers": ("r", "x", "g", "b", "s_nom", "phase_shift", "tap_ratio"),
@@ -82,24 +82,39 @@ def _series(column: pd.Series) -> str:
     return _digest(values.to_numpy().tobytes())
 
 
+@functools.cache
+def _own_flags() -> frozenset:
+    """The app's yes/no columns, which PyPSA has no default for: a row without one reads False, and a save brings
+    that False back as 0.0."""
+    from models import schemas
+    from services.adequacy.critical_load import COLUMN
+
+    declared = {
+        key
+        for model in vars(schemas).values()
+        for key, field in getattr(model, "model_fields", {}).items()
+        if field.annotation is bool or bool in typing.get_args(field.annotation)
+    }
+    # The two bus flags are written by the Energy Hub setup, which has no schema for them.
+    return frozenset(declared | {COLUMN, "eh_poc"})
+
+
 def _default(component, attribute: str):
     defaults = component.defaults
     if attribute in defaults.index:
         value = defaults.at[attribute, "default"]
         return value.item() if hasattr(value, "item") else value
-    return False if attribute in _OWN_FLAGS else None
+    return False if attribute in _own_flags() else None
 
 
-def _says_nothing_new(column: pd.Series, *values) -> bool:
-    """A series that only repeats the row's fixed value or the default: a save leaves it out."""
+def _says_nothing_new(column: pd.Series, value) -> bool:
+    """A series that only repeats what the row reads without it: a save can leave it out."""
     try:
         data = column.astype("float64")
     except (TypeError, ValueError):
         return False
-    data = data[data.notna()]
-    return any(
-        (out := number(v)) is not None and bool((data == out).all()) for v in values
-    )
+    out = number(value)
+    return out is not None and bool((data[data.notna()] == out).all())
 
 
 def _component(component) -> dict:
@@ -128,7 +143,7 @@ def _component(component) -> dict:
             if str(row) not in rows:
                 continue
             fixed = rows[str(row)].get(str(attribute))
-            if not _says_nothing_new(frame[row], fixed, default):
+            if not _says_nothing_new(frame[row], default if fixed is None else fixed):
                 rows[str(row)][f"{attribute} (series)"] = _series(frame[row])
     return rows
 
@@ -242,11 +257,14 @@ def _shown(value):
 def _difference(attribute: str, here, there) -> dict:
     if attribute.endswith(" (series)"):
         return {"attribute": name(attribute), "series": "differs"}
-    return {
+    out = {
         "attribute": name(attribute),
         "branch": _shown(here),
         "parent": _shown(there),
     }
+    if out["branch"] == out["parent"]:
+        out["note"] = "differs further on"
+    return out
 
 
 def cannot_compare(reason: str) -> dict:

@@ -761,6 +761,8 @@ def test_a_save_or_a_solve_alone_is_no_difference(template, tmp_path):
 
 
 def test_blanks_a_default_series_and_a_typed_line_are_no_difference(tmp_path):
+    import pypsa
+
     from services.shapes import branch
 
     n = eh_templates.BUILDERS["eh_microgrid"]()
@@ -769,7 +771,32 @@ def test_blanks_a_default_series_and_a_typed_line_are_no_difference(tmp_path):
     n.generators["p_max_pu_includes_outages"] = 0.0
     g = n.generators.index[0]
     n.generators_t.marginal_cost[g] = float(n.generators.at[g, "marginal_cost"])
+    b = n.buses.index[0]
+    n.add("Bus", "zz")
+    n.add("Load", "zz", bus=b)
+    n.add("Link", "zz", bus0=b, bus1="zz")
+    n.export_to_netcdf(str(tmp_path / "added.nc"))
+    saved = branch.table(_source(pypsa.Network(str(tmp_path / "added.nc"))), tmp_path)
+    added = branch.compare(saved, before)
+    assert [r["change"] for r in added["rows"]] == ["only in this branch"] * 3
+    for component, row in (("Link", "zz"), ("Load", "zz"), ("Bus", "zz")):
+        n.remove(component, row)
     assert branch.compare(before, branch.table(_source(n), tmp_path))["total"] == 0
+    # A series that moves a fixed value of its own is a difference, even at the default.
+    n.generators.loc[g, "p_max_pu"] = 0.5
+    halved = branch.table(_source(n), tmp_path)
+    n.generators_t.p_max_pu[g] = 1.0
+    got = branch.compare(branch.table(_source(n), tmp_path), halved)
+    assert got["total"] == 1
+    del n.generators_t.p_max_pu[g]
+    n.generators.loc[g, "p_max_pu"] = 1.0
+    n.generators.loc[g, "p_max_pu_includes_outages"] = 0.0
+    n.generators["note"] = "x" * 200
+    long = branch.table(_source(n), tmp_path)
+    n.generators["note"] = "x" * 199 + "y"
+    got = branch.compare(branch.table(_source(n), tmp_path), long)["rows"]
+    assert got[0]["differs"][0]["note"] == "differs further on"
+    del n.generators["note"]
     n.generators.loc[g, "active"] = False
     got = branch.compare(branch.table(_source(n), tmp_path), before)["rows"]
     assert got[0]["differs"] == [
