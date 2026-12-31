@@ -284,6 +284,7 @@ def _grid_code(run, project) -> ViewData | None:
         d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
     if res.get("not_calculated"):
         d.notes.append(res["not_calculated"])
+    d.notes += [f"{run.name}: {note}" for note in res.get("branch_years") or ()]
     comp = res.get("compliance") or []
     # a verdict on an assumed value keeps its status in the counts; say so beside them (E6-24)
     for said in sorted({str(r[k]) for r in [*comp, *((res.get("compliance_invested") or []) if invested else [])]
@@ -341,6 +342,7 @@ def _electrical_design(run, project) -> ViewData | None:
         d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
     if res.get("not_calculated"):
         d.notes.append(res["not_calculated"])
+    d.notes += [f"{run.name}: {note}" for note in res.get("branch_years") or ()]
     cost = res.get("cost") or []
     if cost:
         d.notes += [f"{run.name}: {m}" for m in campus_cost.marks(

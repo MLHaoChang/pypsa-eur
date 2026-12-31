@@ -24,6 +24,7 @@ import math
 import pandas as pd
 
 from gridspine.schema.sources import is_stated
+from gridspine.static.branch_years import at_period
 from gridspine.static.campus_ratings import SwitchgearAssumptions, switchgear_duty
 from gridspine.static.campus_sc import campus_fault_levels, judge, position_fault_levels
 
@@ -95,8 +96,11 @@ class _Levels:
             at = dataclasses.replace(self.campus, net=net)
             out: dict = {}
             try:
-                for _, units in sorted(self.installed.items()):
-                    for kind, table in zip(("bus", "switch"), fault_tables(at, units)):
+                for period, units in sorted(self.installed.items()):
+                    here = at_period(at, int(period))
+                    for kind, table in zip(
+                        ("bus", "switch"), fault_tables(here, units)
+                    ):
                         for r in [] if table is None else table.itertuples(index=False):
                             duty = (float(r.ikss_max_ka), float(r.ip_max_ka))
                             if all(

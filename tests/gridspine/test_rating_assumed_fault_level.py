@@ -10,6 +10,7 @@ import pytest
 
 from gridspine.ingest.campus import build_campus
 from gridspine.static import fault_level_assumed as fla
+from gridspine.static.branch_years import at_period
 from gridspine.static.campus_ratings import SwitchgearAssumptions, choose_switchgear
 from gridspine.static.campus_sc import campus_fault_levels
 from tests.gridspine.test_campus import campus_spec, t
@@ -116,6 +117,67 @@ def test_the_weakest_period_decides():
     assert _declared(campus, both, "MV1").holds_to_mva.iloc[0] == pytest.approx(
         _declared(campus, ALL, "MV1").holds_to_mva, rel=1e-3
     )
+
+
+def _from_2040(rated, second="built in 2040"):
+    """``_campus`` rated at MV1, its second transformer built in 2040, there from the start, or left out."""
+    spec = campus_spec()
+    c = spec["campus"]
+    c["pcc"].update(sk_max_mva=t(3000.0, "assumed"), rx_max=t(0.1))
+    c["buses"]["MV1"]["ik_rated_ka"] = t(rated, "datasheet")
+    if second == "built in 2040":
+        c["transformers"]["TR2"]["build_year"] = t(2040)
+    elif second == "left out":
+        del c["transformers"]["TR2"]
+    return spec
+
+
+@pytest.mark.parametrize(
+    ("rated", "periods", "same_as"),
+    [(10.5, (2030,), "left out"), (20.0, (2030, 2040), "there")],
+)
+def test_each_period_is_calculated_with_the_branches_that_stand_in_it(
+    rated, periods, same_as
+):
+    installed = {p: set() for p in periods}
+    campus = build_campus(_from_2040(rated))
+    table = pd.concat(
+        [
+            campus_fault_levels(at_period(campus, p), set()).assign(period=p)
+            for p in periods
+        ],
+        ignore_index=True,
+    )
+    row = fla.annotate_short_circuit(campus, installed, table).set_index("bus")
+    want = _declared(build_campus(_from_2040(rated, same_as)), NONE, "MV1")
+    assert math.isfinite(want.holds_to_mva)
+    assert set(row.loc[["MV1"], "holds_to_mva"]) == {want.holds_to_mva}
+    assert set(row.loc[["MV1"], "on_assumed"]) == {want.on_assumed}
+
+
+def test_the_invested_scorecard_takes_each_period_with_its_branches():
+    from gridspine.drivers import campus_study as cs
+
+    def row(second):
+        spec = _from_2040(10.5, second)
+        hourly = pd.DataFrame({"period": [2030], "status": [0], "unit_id": ["GEN1"]})
+        table = pd.DataFrame(
+            [
+                {
+                    "check": "switchgear",
+                    "status_as_is": "pass",
+                    "detail": "",
+                    "status_with_measures": "pass",
+                    "detail_with_measures": "",
+                }
+            ]
+        )
+        return cs._mark_invested(hourly, spec, spec, table).iloc[0]
+
+    got, want = row("built in 2040"), row("left out")
+    assert "holds up to" in want.on_assumed
+    assert got.on_assumed == want.on_assumed
+    assert got.on_assumed_with_measures == want.on_assumed_with_measures
 
 
 def test_a_copy_of_the_lowest_level_is_named_as_one():
