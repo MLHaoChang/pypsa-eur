@@ -9,6 +9,7 @@ import { nk } from '../../utils/queryKeys'
 import { Seg } from '../PageKit'
 import { DAY_MONTH, windowDates } from './SeriesKit'
 import { openSiteConnection } from '../../pages/economics/SiteConnectionLink'
+import ExampleSiteNotice from '../ExampleSiteNotice'
 
 const YEAR_WORDS = {
   saved: 'your choice',
@@ -63,6 +64,7 @@ export function WeatherBar({ project }: { project: string }) {
         </label>
         <span className="text-muted" data-testid="weather-year-source">{YEAR_WORDS[w.year_source]}</span>
       </div>
+      <ExampleSiteNotice />
       <p className="text-muted" data-testid="weather-time-basis">
         Snapshots are read as {w.time_basis.value}
         {w.time_basis.assumed ? ': no site time is set' : ''}.{' '}
