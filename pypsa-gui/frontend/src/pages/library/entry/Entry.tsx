@@ -218,9 +218,10 @@ function LibraryEntry({ id, scope, projectId, unitId, from, parts, targets, usag
   return <section className="mx-auto grid max-w-ui-page gap-4 p-ui-card text-ui text-text">
     {targets?.onBack && <TextLink label={w.back[origin]} onClick={() => targets.onBack?.(origin)} />}
     {missing && (parts?.Empty ? <parts.Empty text={w.unavailable} /> : <p role="status">{w.unavailable}</p>)}
-    {!missing && error && (parts?.Failed ? <parts.Failed title={w.readFailed} cause={w.readFailed} others={[retry]} /> :
+    {!missing && error && (parts?.Loading ? <parts.Loading state="unreadable" what={w.unreadableSubject} onRetry={retry.onClick} /> :
+      parts?.Failed ? <parts.Failed title={w.unreadableSubject} cause={w.unreadableCause} others={[retry]} /> :
       <div role="alert"><p>{w.readFailed}</p><Button {...retry} /></div>)}
-    {!missing && !error && pending && (parts?.Loading ? <parts.Loading state="loading" what={w.loading} /> : <p role="status">{w.loading}</p>)}
+    {!missing && !error && pending && (parts?.Loading ? <parts.Loading state="loading" what={w.loadingSubject} /> : <p role="status">{w.loading}</p>)}
     {!missing && !error && !pending && item && (
       <>
         <div className="flex items-center gap-3">

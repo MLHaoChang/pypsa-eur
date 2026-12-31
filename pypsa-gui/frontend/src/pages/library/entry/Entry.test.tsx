@@ -109,6 +109,23 @@ describe('entry reads', () => {
     expect(libraryReferencesApi.apply).not.toHaveBeenCalled()
   })
 
+  it('passes an item name to the shared read states and retries without exposing details', async () => {
+    let reject!: (error: unknown) => void
+    vi.mocked(readReference).mockImplementationOnce(() => new Promise((_, failRead) => { reject = failRead }))
+    mount({ parts: { Loading: props => props.state === 'loading'
+      ? <p>Loading {props.what}</p>
+      : props.state === 'unreadable' ? <div><p>{props.what}</p><p>This could not be read.</p>
+        <button onClick={props.onRetry}>Try again</button></div> : null } })
+    await screen.findByText('Loading the library entry')
+    await waitFor(() => expect(reject).toBeTypeOf('function'))
+    reject(fail(503, 'example_unavailable', 'Example private detail'))
+    await screen.findByText('The library entry')
+    expect(screen.getByText('This could not be read.')).toBeTruthy()
+    expect(screen.queryByText('Example private detail')).toBeNull()
+    click('Try again')
+    await screen.findByRole('heading', { name: entry.name })
+  })
+
   it.each([403, 404])('uses the same unavailable wording and hides the detail for %s', async status => {
     vi.mocked(readReference).mockRejectedValue(fail(status, 'refused', 'Example private identifier'))
     mount({ id, from: 'javascript:alert(1)' })

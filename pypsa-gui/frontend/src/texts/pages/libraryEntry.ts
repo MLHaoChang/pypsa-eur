@@ -2,6 +2,9 @@
 export const libraryEntryText = {
   library: 'Library',
   loading: 'Reading the library entry…',
+  loadingSubject: 'the library entry',
+  unreadableSubject: 'The library entry',
+  unreadableCause: 'This could not be read.',
   unavailable: 'This library entry is unavailable.',
   readFailed: 'Could not read the library entry.',
   retry: 'Try again',
