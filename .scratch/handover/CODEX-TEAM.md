@@ -128,3 +128,4 @@ The same figures for four Claude packages of the same size and weeks stand besid
 ## Fragment files need no release (31 December, all three teams)
 
 A package may add a new file named after its branch in a folder that ends in `.d` (`doc/release-notes.d/`, `pypsa-gui/tool-error-kinds.d/`, `pypsa-gui/backend/services/not_via_chat.d/`), with entries only for what the package itself adds. Existing fragments, the lists they feed and every cap stay reserved. Name the file in the handoff, so the reviewer reads it.
+The row that `pypsa-gui/backend/tests/test_not_via_chat.py` expects for such an entry comes with it; its strict comparison stays.
