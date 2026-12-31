@@ -21,5 +21,7 @@ _URL = "PYPSA_GUI_TEST_DATABASE_URL"
 @pytest.fixture
 def db_engine(request, tmp_path, monkeypatch):
     # A database named from outside (for example Postgres) still wins.
-    monkeypatch.setenv(_URL, os.environ.get(_URL, f"sqlite+pysqlite:///{tmp_path / 'own.db'}"))
+    monkeypatch.setenv(
+        _URL, os.environ.get(_URL, f"sqlite+pysqlite:///{tmp_path / 'own.db'}")
+    )
     return request.getfixturevalue("db_engine")  # conftest's, which reads the variable
