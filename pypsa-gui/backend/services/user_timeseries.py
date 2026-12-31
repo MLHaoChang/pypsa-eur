@@ -961,8 +961,8 @@ def averages_a_series(n) -> bool:
 
 def _averages_a_series(n) -> bool:
     """Whether an uploaded series of the project this thread works on (a queued
-    solve's own, else the open one) is finer than the steps of its axis, which
-    so its means stand on the network."""
+    solve's own, else the open one) is finer than the steps of its axis, so
+    its means stand on the network."""
     ctx = PyPSAService.solve_target_context()
     if ctx is None or n is not ctx.network or not len(n.snapshots):
         return False
@@ -1030,7 +1030,7 @@ def _averaged_load_peaks(n) -> tuple[float, float] | None:
             loads[col] = series
     if not loads:
         return None
-    uploaded = pd.concat(loads, axis=1).sum(axis=1).max()
+    uploaded = _uploaded_peak(n, loads)
     averaged = n.loads_t.p_set[list(loads)].sum(axis=1).max()
     if not uploaded > averaged * (1 + 1e-9):
         return None
@@ -1150,6 +1150,19 @@ def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> _np.ndarray
     A step runs up to the next label; the last one for the hours it weighs. A
     step the series has no value in stays NaN.
     """
+    rows = _step_rows(series, axis, hours)
+    if rows is None:
+        return None
+    step_of, inside = rows
+    out = _np.full(len(axis), _np.nan, dtype=float)
+    means = pd.Series(series.to_numpy(dtype=float)[inside]).groupby(step_of[inside]).mean()
+    out[means.index.to_numpy()] = means.to_numpy()
+    return out
+
+
+def _step_rows(series: pd.Series, axis: pd.DatetimeIndex, hours):
+    """``(step of each label, whether the axis has that hour)``; None where the
+    series is not averaged onto this axis."""
     try:
         src = pd.DatetimeIndex(series.index)
         if len(src) < 2 or len(axis) == 0 or not axis.is_monotonic_increasing:
@@ -1180,10 +1193,51 @@ def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> _np.ndarray
             inside &= _np.asarray(src - axis[_np.maximum(step_of, 0)] < axis_step)
     except (TypeError, ValueError):  # not a time axis, or tz-aware vs naive
         return None
-    out = _np.full(len(axis), _np.nan, dtype=float)
-    means = pd.Series(series.to_numpy(dtype=float)[inside]).groupby(step_of[inside]).mean()
-    out[means.index.to_numpy()] = means.to_numpy()
-    return out
+    return step_of, inside
+
+
+def _uploaded_peak(n, loads: dict) -> float:
+    """The highest total of the stored series over the hours the axis has. Each
+    value holds until its series' next label (not over a gap), so a slower
+    upload counts beside the hours of a finer one."""
+    sns = n.snapshots
+    weights = objective_weights(n).to_numpy(dtype=float)
+    multi = isinstance(sns, pd.MultiIndex)
+    periods = sns.get_level_values(0) if multi else _np.zeros(len(sns))
+    peak = 0.0
+    for period in pd.unique(periods):
+        at = _np.flatnonzero(periods == period)
+        axis = pd.DatetimeIndex(sns.get_level_values(-1)[at] if multi else sns)
+        held = []
+        for series in loads.values():
+            if isinstance(series.index, pd.MultiIndex):
+                if period not in series.index.get_level_values(0):
+                    continue
+                series = series.xs(period, level=0)
+            series = series.sort_index()
+            rows = _step_rows(series, axis, weights[at])
+            if rows is None:  # as coarse as the axis: its value on each step
+                pos = _hold_positions(series.index, axis)
+                own = pd.Series(series.to_numpy(dtype=float)[pos[pos >= 0]], index=axis[pos >= 0])
+            else:
+                own = series[rows[1]].astype(float)
+            if len(own):
+                held.append(own)
+        if not held:
+            continue
+        union = held[0].index
+        for own in held[1:]:
+            union = union.union(own.index)
+        total = _np.zeros(len(union))
+        for own in held:
+            gaps = own.index[1:] - own.index[:-1]
+            step = gaps.to_series().median() if len(gaps) else pd.Timedelta(1, "ns")
+            pos = own.index.searchsorted(union, side="right") - 1
+            last = own.index[_np.maximum(pos, 0)]
+            value = own.to_numpy()[_np.maximum(pos, 0)]
+            total += _np.where((pos >= 0) & (union - last < step), _np.nan_to_num(value), 0.0)
+        peak = max(peak, float(total.max()))
+    return peak
 
 
 def _sub_hourly(series: pd.Series) -> bool:

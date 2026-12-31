@@ -297,3 +297,36 @@ def test_dates_centuries_apart_weigh_one_hour_each():
     far = pd.DatetimeIndex([pd.Timestamp("1700-01-01"), pd.Timestamp("2200-01-01")])
     far = far.as_unit("ns")
     assert _step_hours(far).tolist() == [1.0, 1.0]
+
+
+def test_an_hour_the_axis_does_not_have_is_no_hidden_peak(reset_network):
+    n = _axis("3h", 16)
+    idx = pd.date_range("2025-01-01", periods=8760, freq="h")
+    values = np.full(8760, 100.0)
+    values[idx.get_loc("2025-07-15 12:00")] = 500.0
+    uts._user_ts[("loads", "p_set", "d")] = pd.Series(values, index=idx)
+    uts._reapply_user_ts_to_network(n)
+    assert uts.averaged_load_peaks(n) is None
+
+
+def test_a_slower_upload_counts_beside_a_finer_one(reset_network):
+    n = _axis("3h", 2)
+    n.add("Load", "e", bus="b")
+    hours = pd.date_range("2025-01-01", periods=6, freq="h")
+    quarters = pd.date_range("2025-01-01", periods=24, freq="15min")
+    fine = np.full(24, 100.0)
+    fine[6] = 180.0
+    uts._user_ts[("loads", "p_set", "d")] = pd.Series(100.0, index=hours)
+    uts._user_ts[("loads", "p_set", "e")] = pd.Series(fine, index=quarters)
+    uts._reapply_user_ts_to_network(n)
+    assert uts.averaged_load_peaks(n)[1] == 280.0
+
+
+def test_the_run_check_names_weights_that_cover_other_hours(reset_network):
+    n = _axis("h", 48)
+    n.snapshot_weightings.iloc[::3] = 3.0
+    codes = [i.code for i in validation_service.validate_for_run(n, SolverConfig())]
+    assert "time_step_weights_miscounted" in codes
+    plain = _axis("h", 48)
+    codes = [i.code for i in validation_service.validate_for_run(plain, SolverConfig())]
+    assert "time_step_weights_miscounted" not in codes
