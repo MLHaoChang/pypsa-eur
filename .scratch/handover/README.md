@@ -2,6 +2,8 @@
 
 With this folder another tool (Codex, say) or a person can go on with the work from this repository alone. The repository is public: nothing secret is in here.
 
+**You are Codex and work as part of the team?** Read `CODEX-TEAM.md`, then `TASK-REGISTER.md`, `VALIDATION.md` and `REVIEW-AND-MERGE.md`. The rest of this page is for a full takeover, which has not been decided.
+
 **Nothing changes hands before the owner confirms it.** Until the owner has told you in writing that you drive (line 1 of `MASTER-STATUS.md` then names you), read as much as you like, but don't merge, don't give out tasks, don't stop or change anything.
 
 ## 1. What GridSpine is for
@@ -79,7 +81,7 @@ Read a file without switching: `git show origin/claude/merge-batches-list:.scrat
 6. Prove that tests run: `pixi run -e test python -m pytest tests/test_investment_case_tripwires.py -q` in `pypsa-gui/backend`.
 7. Tell the owner what you found unclear or missing. Stop here until the owner confirms the switch.
 
-While Claude drives, Codex may still take a single task that is listed with a written brief in `docs/agents/outsourced.md` on master, on a branch `outsource/<slug>`.
+While Claude drives, Codex works as an additional engineering team (owner decision HYBRID-TEAM-1): it builds only what an OFFER in the private channel gives it. The rules are in `CODEX-TEAM.md`; read that file first if you are Codex. The older way through `docs/agents/outsourced.md` and `outsource/<slug>` branches is closed.
 
 ## 7. The switch
 
