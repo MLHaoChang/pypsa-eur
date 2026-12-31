@@ -271,7 +271,8 @@ def test_the_loops_own_result_names_the_open_limit(tmp_path):
     )
     assert out["fallback"] is None
     assert [u["need"] for u in out["unresolved"]] == ["reactive"]
-    assert out["investment"].iloc[-1]["status"] == "unresolved"
+    inv = out["investment"]  # the rows of what the study does not cost come after it
+    assert inv.loc[inv["need"] == "reactive", "status"].tolist() == ["unresolved"]
     assert out["scope"]["band_distance"][0]["band_mvar"] == pytest.approx(0.05)
     assert list(out["history"].columns)[:3] == ["iteration", "need", "from"]
     assert out["short_circuit"] is not None and len(out["short_circuit"])
@@ -311,7 +312,8 @@ def test_a_joint_purchase_that_wins_still_names_its_open_limit(tmp_path):
     out = _joint_of(tmp_path, {**PROFILE, "q_capability_pq": tight})
     assert out["fallback"] is None and not out["summary"]["finished"]
     assert [u["need"] for u in out["unresolved"]] == ["reactive"]
-    assert out["investment"].iloc[-1]["status"] == "unresolved"
+    inv = out["investment"]  # the rows of what the study does not cost come after it
+    assert inv.loc[inv["need"] == "reactive", "status"].tolist() == ["unresolved"]
 
 
 def test_a_cheaper_joint_purchase_that_opens_a_limit_does_not_replace_the_least_cost_one(
