@@ -7,8 +7,8 @@ import { SourceMark, SOURCE_WORDS } from '../../../ui/SourceMark'
 import { StatusWord } from '../../../ui/StatusWord'
 import { ValueOverYears } from '../../../ui/charts/years/ValueOverYears'
 import { libraryCompareWords as w } from '../../../texts/pages/libraryCompare'
-import { libraryKeys, type Entry, type Figure, type ShelfId } from '../api'
-import { readLibraryEntries, shelfForEntryId } from '../entryReader'
+import { libraryKeys, type Entry, type Figure } from '../api'
+import { readLibraryEntries } from '../entryReader'
 import { useLibraryStore } from '../libraryStore'
 import { yearsApi, yearsKey, type YearSeries } from '../years/api'
 import { compareRows, comparableYears, crossover, hasSplitInvestment } from './comparison'
@@ -145,11 +145,8 @@ export function Compare({ scope, ids, onOpenEntry, onBack, readYears = yearsApi.
   const [removed, setRemoved] = useState<{ scope: string; ids: readonly string[] }>({ scope, ids: [] })
   const remaining = [...new Set(ids)].filter(id => removed.scope !== scope || !removed.ids.includes(id))
   const visible = remaining.slice(0, 4)
-  const neededShelves = [...new Set(visible.map(shelfForEntryId)
-    .filter((shelf): shelf is ShelfId => shelf !== null))]
   const catalogue = useQuery({
-    queryKey: [...libraryKeys.shelves(scope), 'selected entries',
-      ...neededShelves.map(shelf => libraryKeys.shelves(scope, shelf)), visible],
+    queryKey: [...libraryKeys.shelves(scope), 'selected entries', visible],
     queryFn: ({ signal }) => readLibraryEntries(visible, signal),
     enabled: visible.length >= 2,
     retry: false,
