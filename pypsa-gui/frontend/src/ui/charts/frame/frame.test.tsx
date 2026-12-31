@@ -24,6 +24,13 @@ describe('axis ticks', () => {
     expect(axisTicks(-0.45, 0.45, 5)).toEqual([-0.5, -0.25, 0, 0.25, 0.5])
   })
 
+  it('keeps zero when no finite round step fits the range', () => {
+    expect(axisTicks(-Number.MIN_VALUE, 2 * Number.MIN_VALUE, 10))
+      .toEqual([-Number.MIN_VALUE, 0, 2 * Number.MIN_VALUE])
+    expect(axisTicks(-Number.MAX_VALUE, Number.MAX_VALUE, 2))
+      .toEqual([-Number.MAX_VALUE, 0, Number.MAX_VALUE])
+  })
+
   it('handles equal endpoints, rejects nonfinite endpoints and covers extreme finite domains', () => {
     expect(axisTicks(7, 7, 5)).toContain(7)
     expect(axisTicks(0, 0, 5)).toContain(0)
@@ -80,6 +87,17 @@ describe('goal bar', () => {
     rerender(<GoalBar {...goal} before={undefined} after={{ ...goal.after, range: [1, 6] }} />)
     expect(container.querySelector('[data-conflict]')).toBeTruthy()
     expect(container.querySelector('[data-goal-pass], [data-goal-tick]')).toBeNull()
+  })
+
+  it('draws a real zero separately from a missing estimate', () => {
+    const { container } = render(<GoalBar {...goal}
+      before={{ ...goal.before!, value: null, shown: shown('0'), verdict: 'notDecided' }}
+      after={{ ...goal.after, value: 0, shown: shown('0.0') }} />)
+    expect(screen.getByText('Not calculated')).toBeTruthy()
+    expect(screen.getByText('0 h/yr')).toBeTruthy()
+    const values = container.querySelectorAll<HTMLElement>('[data-goal-value]')
+    expect(values).toHaveLength(1)
+    expect(values[0].style.width).toBe('0%')
   })
 
   it('names stale figures and removes the pass treatment', () => {
@@ -152,6 +170,16 @@ describe('chart frame', () => {
     await userEvent.keyboard(' ')
     expect(within(figure).queryByRole('table')).toBeNull()
     expect(document.activeElement).toBe(button)
+  })
+
+  it('aligns ticks and keeps clipped source values in the table', async () => {
+    const { container } = render(<ChartFrame {...frame} x={{ ...frame.x, min: 2031, max: 2041 }} />)
+    const tick = screen.getByText('2035') as HTMLElement
+    // 2035 sits four years into the ten-year plotting window.
+    expect(tick.style.left).toBe('40%')
+    expect(container.querySelector('[data-series-path]')?.getAttribute('d')).toMatch(/^M-10,/)
+    await userEvent.click(screen.getByRole('button', { name: 'Show data table' }))
+    expect(screen.getByRole('row', { name: 'Example forecast 2030 12.75' })).toBeTruthy()
   })
 
   it('supports a replacement drawing, controls, a delegated table, and stale status', async () => {
