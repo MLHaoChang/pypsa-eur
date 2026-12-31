@@ -2,7 +2,7 @@ Closes # (if applicable).
 
 ## Changes proposed in this Pull Request
 
-> **Not ready for review.** The head shown here (b7ff320f) holds an older way of counting that must not land. The current work is `claude/gensets-fail-to-start-wip2`, which this branch can be moved to without a force push. It holds master 68114034, #3331 @d4ade06c, #3301 @eea40d94 and #3677 @1f63443c, which gets one more head first. No verdict given on an older head stands for it. Missing: that head, the rest of the tests, `prepush.sh`, and a fresh OK of all four reviewers. State: `.scratch/handover/work/hvoffYqe.md` on `claude/merge-batches-list`.
+> **Not ready for review.** The head shown here (b7ff320f) holds an older way of counting that must not land. The current work is `claude/gensets-fail-to-start-wip2`, which this branch can be moved to without a force push. It holds master 68114034, #3331 @d4ade06c, #3301 @eea40d94 and #3677 @c38a0868. No verdict given on an older head stands for it. Missing: the rest of the tests, `prepush.sh`, and a fresh OK of all four reviewers. State: `.scratch/handover/work/hvoffYqe.md` on `claude/merge-batches-list`.
 
 The outage simulation knows that a generator set has to start before it can help (finding E4-40, a false pass). It builds on #3656 (assumed failure ranges) and #3331 (count of interruptions).
 
@@ -40,12 +40,16 @@ The outage simulation knows that a generator set has to start before it can help
 - For the staged templates a bad end is that of the period the verdict is about.
 - Starts a year: microgrid 261 to 366 per set, staged microgrid 289 to 395, data centre 0 to 38, staged data centre 0 to 111, generic site 1 to 4.
 
-**How long a study takes**, before and after, with other work on the machine: microgrid 34 and 38 s, staged microgrid 220 and 146 s, data centre 30 and 47 s, staged data centre 74 and 119 s, generic site 212 and 541 s. Every case is simulated again at 1.88 %.
+**How long a study takes**, before and after, with other work on the machine: microgrid 34 and 38 s, staged microgrid 220 and 146 s, data centre 30 and 47 s, staged data centre 74 and 119 s, generic site 212 and 541 s. Every case is simulated again at 1.88 %. The longest study found, the staged data centre under the pack for weak grids, takes about 23 minutes instead of 5: its generators run in most hours, and each pass has about 50,900 steps. Hours in which no generator is called take a shorter way, with the same figures to the last bit.
+
+**Next step, not in this PR: more simulated years while the goal lies inside the range.** A study already adds years in steps and stops as soon as the goal is decided; the cap for each case is 64,000. With 256,000 the microgrid's good end goes from "1.97, to 3.65" to "2.00, to 2.32" h a year, so it reaches the goal of 3 h again and the hospital feeder is named as what decides: 426 s instead of 94 s. The staged microgrid gets there with 128,000 ("1.95, to 2.02"), in 58 minutes instead of 4, since the study then also looks for the unit that decides. The verdicts stay "not decided". A higher cap changes figures and run times of all templates, so it gets a PR of its own.
 
 **What the draws can't show** has a fixed share of the error, set before the run: 2.5 % for the average, 2.5 % for everything the draws don't show, half of that for outages of several units and half for rare failed starts. Each run uses its own random numbers.
 
+**Cases with fewer draws** (`range_certificate.case_limits`) are as on master: only the cases that say which unit decides, after the bad end missed and the good end reached the goal, stop at 4,000. A new test checks that whatever they find, the answer stays open.
+
 **Limits**
-- Where a feeder's outages make up most of the good case, the result names it and says how many hours come from it ("Of the 1.97 h a year in the good case, 1.95 h come from outages of “hospital_feeder” alone"). A staged plan doesn't have this sentence: those hours are only worked out over all periods together, and the figure beside them is one period's.
+- Where a feeder's outages make up most of the good case, the result names it and says how many hours come from it ("Of the 1.97 h a year in the good case, 1.95 h come from outages of “hospital_feeder” alone"). A staged plan names the feeder without hours ("Over all periods together, most of the hours short in the good case come from outages of ..."), because the figure beside it is one period's.
 - The outage rate counts while a set stands still too. That is on the safe side for a pass, but can make the hours too high. Failures per running hour (1,100 h between failures) and a choice "poorly maintained" (1.65 %) follow in a second, small PR.
 - The bad end of the assumed range for diesels (NERC, 12.3 % out when needed) partly holds hours after failed starts, so these count partly twice there. Only the bad end is affected, so it can't cause a false "missed"; a sentence beside the range says so.
 - Open until #3404, which lands after this: what a cut-off section has left counts against the site's need, so too few sets may be asked to start in those hours. That errs towards too few hours. #3404 corrects it.
@@ -63,7 +67,7 @@ The standing note under every simulation no longer says that all outages are ind
 **Tests.** The 37 backend test files this branch changes pass (on 6c11d1f8, before #3677 was joined), and after that join the three files about the engine revision, the electric buses and the failed starts. `test_energy_hub_critical_feeder.py`, once left red on purpose, follows the new wording. **Not run on this state:** the full backend and frontend suites and `prepush.sh`. `test_adequacy_maintenance_share` asks for fewer draws than before (`cov_target` 1.0, as its sister test); it checks notes and the number of runs, not figures.
 
 **For a reviewer: three changes to the calculation that keep a study short.**
-1. `range_certificate.case_limits`: cases that can't change the verdict get 4,000 draws also where one end is "not decided", not only where one passes and the other misses.
+1. `starts.Run._none_called`: the shorter way above. A test compares each figure of each hour with the long way.
 2. `enough_draws._sharpen_last`: where only the allowance for rare failed starts holds back a pass at the last look, it is worked out again for the kinds that are still too rare at that number of draws.
 3. `starts.Run._struck_before`: shared failures while running begin as in the long run, so the run-up covers only the repair after a failed start. A test compares it with a simulation step by step.
 
