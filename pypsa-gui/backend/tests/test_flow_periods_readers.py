@@ -201,8 +201,12 @@ def test_an_assets_own_loading_is_of_the_hours_in_which_it_stands(staged):
     assert compute.br_utilisation(new) == pytest.approx(0.334, abs=2e-4)
     old = compute.build_ctx(staged, "Line", "old", source="ac_pf", sns=staged.snapshots)
     assert compute.br_mean_loading(old) == pytest.approx((66.91 + 33.4) / 2, abs=0.02)
-    gone = compute.build_ctx(staged, "Line", "no such line", source="ac_pf", sns=staged.snapshots)
-    assert compute.br_mean_loading(gone) is None and compute.br_utilisation(gone) is None
+    gone = compute.build_ctx(
+        staged, "Line", "no such line", source="ac_pf", sns=staged.snapshots
+    )
+    assert (
+        compute.br_mean_loading(gone) is None and compute.br_utilisation(gone) is None
+    )
     # a flow that did not run per period: 0 % in 2030, as before
     staged.meta[pf_stages.BY_PERIOD] = 0
     assert compute.br_loading(new).loc[2030].iloc[0] == 0.0

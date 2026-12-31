@@ -13,7 +13,7 @@ from __future__ import annotations
 import pandas as pd
 
 from services.adequacy.activity import active_mask
-from services.period_utils import has_stages, is_multi_period
+from services.solver import pf_stages
 from services.solver.pf_stages import BY_PERIOD
 
 #: What a part reads in a period in which it does not stand.
@@ -22,7 +22,7 @@ NOT_IN_SERVICE = "not in service"
 
 def by_period(n) -> bool:
     """Whether the flow stored with ``n`` ran once per investment period."""
-    return bool(n.meta.get(BY_PERIOD)) and is_multi_period(n) and has_stages(n)
+    return bool(n.meta.get(BY_PERIOD)) and pf_stages.periods(n) is not None
 
 
 def _periods(index) -> list:

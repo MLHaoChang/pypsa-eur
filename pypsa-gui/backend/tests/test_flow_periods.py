@@ -6,6 +6,8 @@ which periods have no result, and the notes that are stored with the flow."""
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
+import pypsa
 import pytest
 
 from services.results import flow_periods, stored_flow
@@ -47,8 +49,47 @@ def test_a_line_whose_life_has_ended_does_not_stand():
 
 def test_a_flow_that_did_not_run_per_period_has_every_part_standing():
     n = two_lines()  # no flow yet: nothing says it ran per period
+    n.add("Bus", "later", v_nom=33.0, carrier="AC")
+    n.add(
+        "Line",
+        "to_later",
+        bus0="a",
+        bus1="later",
+        r=0.1,
+        x=1.0,
+        s_nom=60.0,
+        build_year=2040,
+        lifetime=40,
+    )
     assert flow_periods.standing(n, "Line").to_numpy().all()
     assert flow_periods.buses_standing(n).to_numpy().all()
+
+
+def test_the_mark_of_a_per_period_flow_counts_only_on_a_project_built_in_stages():
+    from services.solver.pf_stages import BY_PERIOD
+
+    flat = pypsa.Network()  # hours only, and a line that comes later
+    flat.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+    flat.add("Bus", ["a", "b"], v_nom=33.0)
+    flat.add(
+        "Line",
+        "new",
+        bus0="a",
+        bus1="b",
+        r=0.1,
+        x=1.0,
+        s_nom=60.0,
+        build_year=2040,
+        lifetime=40,
+    )
+    flat.meta[BY_PERIOD] = 1
+    assert not flow_periods.by_period(flat)
+    assert flow_periods.standing(flat, "Line").to_numpy().all()
+    even = two_lines(periods=[2040])  # one period in which everything stands
+    even.meta[BY_PERIOD] = 1
+    assert (
+        not flow_periods.by_period(even) and flow_periods.out_of_service(even) is None
+    )
 
 
 def test_a_bus_stands_where_the_flow_gave_it_a_voltage():
