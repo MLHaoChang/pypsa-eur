@@ -23,3 +23,23 @@ Keys as in docs/agents/owner-decisions.md: LIBRARY-PRICE-PATH-1, LIBRARY-BATTERY
 - **LIBRARY-FAILURES-1:** breaker 100 to 150 kV 0.0029 faults a year, cable 0.33 per 100 km a year; hospital backup within 15 s (0.5 s where life is at risk) and 200 h of fuel, hospitals only. Transformer stays at one fault in 65 years.
 - Every change shows old value, new value, source and effect on the ten templates to the owner before it goes live.
 - Never beside the engine price a second time: the 890 holds the connections, so a template must not add them again.
+
+## Truck depot and port: checked starting values (31 December 2026)
+
+LIBRARY-CITE-1 (owner): single figures from public reports without printed reuse terms may be shown with source and year; never tables, pictures or text; an express ban (CSIRO, ENTSO-E site terms) keeps a report out.
+
+| Template | Value | Default | Low | High | Source | Sure? |
+|---|---|---|---|---|---|---|
+| Truck depot | charger 50 kW, installed, EUR/kW | 985 | 700 | 1,300 | ICCT 2022, raised with consumer prices | unsure, public chargers |
+| | charger 150 kW | 675 | 500 | 900 | same | unsure |
+| | charger 350 kW | 730 | 550 | 1,000 | same | unsure |
+| | megawatt charger | 680 | 430 | 1,200 | same | unsure |
+| | whole site with grid and works, check only | 1,000 | | | Milence, 2025 | unsure |
+| | upkeep, share of hardware a year | 2 % | 1.2 % | 3 % | ICCT | unsure |
+| Port | shore power per MW, about 2022 money | 1.05 million | 0.5 million | 2.0 million | Dutch state report | one port |
+| | plus per connection point | 0.55 million | | | same | one port |
+| | running cost a year, grid fees charged by the template itself | 2.5 % | 2 % | | same (5.25 % with grid fees) | unsure |
+| | power price, Netherlands 2030 / 2035 / 2040, EUR/MWh | 70 / 72 / 78 | 53 / 49 / 47 | 90 / 101 / 115 | Dutch outlook | sure |
+| | e-methanol synthesis per MW of methanol, 2025 money | 1.65 million | half | one and a half | Danish catalogue, 69 MW | unsure |
+
+Charger price holds a share of the grid connection: a template must not add that share twice. Switchgear prices rose 13 to 14 % since 2022, transformers 7.5 to 9 %.
