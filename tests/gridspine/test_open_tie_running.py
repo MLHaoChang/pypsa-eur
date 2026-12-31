@@ -320,9 +320,9 @@ def test_the_source_that_loses_most_in_one_trip_is_chosen_not_the_largest_total(
 
 def e3(st):
     """The genset's trip, one of those E3 tries (``unit_trips``), and the whole genset's."""
-    trips = st.unit_trips.set_index("unit")
-    assert base(st).at["E3", "unit"] in trips.index
-    return trips.loc["GEN1"], st.whole_genset
+    trips = st.unit_trips
+    assert base(st).at["E3", "unit"] in set(trips["unit"])
+    return trips[trips["unit"] == "GEN1"].iloc[0], st.whole_genset
 
 
 def test_the_study_trips_one_unit_and_shows_the_whole_genset_beside_it():
@@ -590,9 +590,9 @@ def _q8_reruns_fail(monkeypatch):
     real = F._start_events
 
     def failing(*a, **k):
-        base_, reruns, traces = real(*a, **k)
+        base_, reruns, traces, trips = real(*a, **k)
         assert reruns or a[-1] == ()  # the advice asks for none
-        return base_, [{**r, "ok": False} for r in reruns], traces
+        return base_, [{**r, "ok": False} for r in reruns], traces, trips
 
     monkeypatch.setattr(F, "_start_events", failing)
 

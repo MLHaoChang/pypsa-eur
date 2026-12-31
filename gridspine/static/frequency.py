@@ -3195,9 +3195,9 @@ def every_trip(campus, hourly, iu, events, ctx, tie_open=frozenset()):
     one row for the trip of every other source of its hour (``unit_trips``):
     the stored row is the worst of them only at the settings it ran with. The
     added rows carry the event, the source and the loss, and no result."""
+    refuse_built(campus)
     import pandas as pd
 
-    refuse_built(campus)
     out = []
     for r in events.to_dict("records"):
         out.append(r)
