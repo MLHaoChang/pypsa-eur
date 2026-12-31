@@ -75,14 +75,14 @@ In work: 0. Waiting in the queue: 37.
 | CX-083-r1 | A date that cannot exist is shown as recorded, and the layout of the open project can be saved with a slash at the end | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-088-r1 | The props the chart, table and state parts were waiting for | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-087-r1 | The app builds on a Mac again: no two source files whose names differ only in upper and lower case | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-096-r1 | Project pages 2: calculations that run, wait, ended or failed | 43 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-097-r1 | Project pages 3: scenarios as a tree: add, rename, describe, delete with children | 43 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-098-r1 | Project pages 4: the scenario table: rows are what differs, columns the scenarios | 110 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-099-r1 | Project pages 5: all scenarios calculated together: one check, progress and stop per scenario | 107 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-100-r1 | Project pages 6: compare scenarios: one table and one chart, with the difference to the base | 43 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-101-r1 | Guided 7: how reliable must it be? The goal, set once | 50 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-102-r1 | Guided 8a: what can fail: failures a year and repair time per kind, with source and range | 50 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-103-r1 | Guided 8b: when is it serviced, and what fails together | 50 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-096-r1 | Project pages 2: calculations that run, wait, ended or failed | 43 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-097-r1 | Project pages 3: scenarios as a tree: add, rename, describe, delete with children | 43 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-098-r1 | Project pages 4: the scenario table: rows are what differs, columns the scenarios | 110 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-099-r1 | Project pages 5: all scenarios calculated together: one check, progress and stop per scenario | 107 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-100-r1 | Project pages 6: compare scenarios: one table and one chart, with the difference to the base | 43 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-101-r1 | Guided 7: how reliable must it be? The goal, set once | 50 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-102-r1 | Guided 8a: what can fail: failures a year and repair time per kind, with source and range | 50 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-103-r1 | Guided 8b: when is it serviced, and what fails together | 50 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 

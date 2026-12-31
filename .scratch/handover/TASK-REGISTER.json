@@ -1,5 +1,5 @@
 {
- "written": "31 December 2026, 17:37 UTC",
+ "written": "31 December 2026, 17:39 UTC",
  "master": "6811403487fa5f2070b373b5ed1d0807d6333775",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -3077,9 +3077,9 @@
     "pypsa-gui/frontend/src/texts/pages/projectCalculations.ts",
     "doc/release-notes.d/codex-cx-096-project-calculations.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:37Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:38:26Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3093,7 +3093,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "each state once; each action sends its one request; the odd inputs above. Plant: \"interrupted shown as stopped by you\", \"viewer sees Stop\", \"duration from `enqueued_at`\".",
-   "reviewers": "GK app, second pass, UX."
+   "reviewers": "GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-097-r1",
@@ -3109,9 +3110,9 @@
     "pypsa-gui/frontend/src/texts/pages/projectScenarios.ts",
     "doc/release-notes.d/codex-cx-097-project-scenarios-tree.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:37Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:38:31Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3125,7 +3126,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "each rule and odd input once. Plant: \"children deleted without naming them\", \"branch without saving the parent\", \"viewer sees delete\".",
-   "reviewers": "Security (deleting), GK app, second pass, UX."
+   "reviewers": "Security (deleting), GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-098-r1",
@@ -3141,9 +3143,9 @@
     "pypsa-gui/frontend/src/texts/pages/projectScenarioTable.ts",
     "doc/release-notes.d/codex-cx-098-project-scenarios-table.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:37Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:38:37Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3157,7 +3159,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "the figures above; each odd input; paste with one bad cell. Plant: \"percent taken from the base\", \"refused text passed to `onCell`\", \"missing cell shown as 0\".",
-   "reviewers": "GK app, second pass, UX."
+   "reviewers": "GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-099-r1",
@@ -3173,9 +3176,9 @@
     "pypsa-gui/frontend/src/texts/pages/projectScenariosRunning.ts",
     "doc/release-notes.d/codex-cx-099-project-scenarios-running.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:37Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:38:42Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3189,7 +3192,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "each state; the criteria. Plant: \"blocked scenario disables Calculate\", \"Stop all stops another project's job\", \"vanished job shown as finished\".",
-   "reviewers": "GK app, second pass, UX."
+   "reviewers": "GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-100-r1",
@@ -3205,9 +3209,9 @@
     "pypsa-gui/frontend/src/texts/pages/projectCompare.ts",
     "doc/release-notes.d/codex-cx-100-project-compare.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:37Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:38:47Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3221,7 +3225,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "the criteria; each odd input. Plant: \"difference computed in the page\", \"missing value drawn as 0\", \"out-of-date column shows the difference\".",
-   "reviewers": "GK app, second pass, UX, Finance (money rows)."
+   "reviewers": "GK app, second pass, UX, Finance (money rows).",
+   "offer": "posted"
   },
   {
    "id": "CX-101-r1",
@@ -3238,9 +3243,9 @@
     "pypsa-gui/frontend/src/texts/fields/reliability.ts",
     "doc/release-notes.d/codex-cx-101-guided-reliability.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:37Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:38:52Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3253,7 +3258,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "the criteria; each odd input. Plant: \"older check answer overwrites a newer one\", \"empty value sent as 0\", \"assumed mark gone after a re-read\".",
-   "reviewers": "GK A2 (the words and what is sent), GK app, second pass, UX."
+   "reviewers": "GK A2 (the words and what is sent), GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-102-r1",
@@ -3270,9 +3276,9 @@
     "pypsa-gui/frontend/src/texts/fields/outages.ts",
     "doc/release-notes.d/codex-cx-102-guided-outages.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:37Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:38:57Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3285,7 +3291,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "the formula with the example; each odd input. Plant: \"share from 8,784 hours\", \"null shown as 0\", \"outside the range refused\".",
-   "reviewers": "GK A2 (formula and words), GK app, second pass, UX."
+   "reviewers": "GK A2 (formula and words), GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-103-r1",
@@ -3301,9 +3308,9 @@
     "pypsa-gui/frontend/src/texts/pages/guidedOutagesPlanned.ts",
     "doc/release-notes.d/codex-cx-103-guided-maintenance.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:37Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:39:02Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3317,7 +3324,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "the rules; each odd input. Plant: \"window saved with the old version after a 409\", \"beta stored as percent\", \"overlap accepted\".",
-   "reviewers": "GK A2 (what is sent), GK app, second pass, UX."
+   "reviewers": "GK A2 (what is sent), GK app, second pass, UX.",
+   "offer": "posted"
   }
  ],
  "task_counts": {
@@ -8264,10 +8272,10 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-048-r1",
-   "last_update": "2026-12-31T17:29:01Z",
+   "last_update": "2026-12-31T17:38:52Z",
    "assigned_to": "",
    "branch": "codex/cx-048-data-table",
-   "sha": "12d9feebbdd4954a39679c1e6418535b50087da5",
+   "sha": "3277ce6d76e49c9610b7ac7ec70d3af7d3312c5c",
    "base": "claude/design-table-props",
    "draft": true,
    "batch": "",
@@ -8277,7 +8285,7 @@
    "next_step": "see what is missing",
    "overlap": "",
    "landing_place": 1000,
-   "files_changed": 11,
+   "files_changed": 12,
    "codex": "CONTINUE",
    "codex_why": "Codex's own assignment",
    "if_handed_on": "continue from its branch, never write it again"

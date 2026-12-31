@@ -61,6 +61,7 @@ pr	file
 #3710	pypsa-gui/frontend/src/ui/table/DataTable.tsx
 #3710	pypsa-gui/frontend/src/ui/table/tableClipboard.ts
 #3710	pypsa-gui/frontend/src/ui/table/useTableEditing.ts
+#3710	pypsa-gui/frontend/src/utils/parseEnteredNumber.ts
 #3709	.scratch/cx-049/expert-dark.small.png
 #3709	.scratch/cx-049/expert-light.small.png
 #3709	.scratch/cx-049/guided-dark.small.png
