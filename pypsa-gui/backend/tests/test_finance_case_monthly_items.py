@@ -280,10 +280,11 @@ def test_the_key_names_the_rule_only_for_such_a_case():
     assert new != key and marked["case_rules"] == {**parts["case_rules"], "demand_months": 1}
     empty = pypsa.Network()
     assert network_rules(empty) == {}
-    assert network_rules(empty, {"import_tariff": 3}, {}) == {"demand_months": 0}  # unreadable: never as it was
+    # Unreadable: never as it was (`site_boundary` reads the same settings, so it says 0 beside it).
+    assert network_rules(empty, {"import_tariff": 3}, {}) == {"site_boundary": 0, "demand_months": 0}
     # A network that cannot be read is each rule's own version 0 (#3131's `running_costs` beside it).
     assert network_rules(None, {"import_tariff": 3}, {}) == {
-            "switched_off_beside": 0, "running_costs": 0, "demand_months": 0}
+            "switched_off_beside": 0, "site_boundary": 0, "running_costs": 0, "demand_months": 0}
 
 
 def test_a_bill_counts_its_months_and_only_those_of_the_named_items():
