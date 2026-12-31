@@ -73,6 +73,10 @@ def test_every_regional_value_matches_the_native_pack(packs):
                     "low",
                     "high",
                     "why",
+                    "assumed",
+                    "range_kind",
+                    "source_technology",
+                    "includes_grid_connection",
                 }
                 try:
                     native = pack.value(key)
@@ -96,6 +100,17 @@ def test_every_regional_value_matches_the_native_pack(packs):
                 assert cell["projection_year"] == native.projection_year
                 assert cell["source"] == native.source
                 assert cell["source_year"] == native.source_year
+                assert cell["assumed"] is native.illustrative
+                assert cell["source_technology"] == native.source_technology
+                assert (
+                    cell["includes_grid_connection"] == native.includes_grid_connection
+                )
+                range_kind = None
+                if native.range:
+                    range_kind = (
+                        "assumed" if native.range.source == "assumed" else "published"
+                    )
+                assert cell["range_kind"] == range_kind
                 assert (cell["low"], cell["high"]) == (
                     native.range.low if native.range else None,
                     native.range.high if native.range else None,
@@ -129,6 +144,34 @@ def test_wind_uses_the_four_declared_money_bases_and_battery_is_unpriced(packs):
         battery[region]["value"] is None
         for region in ("uk", "us_federal", "ca_federal")
     )
+
+
+@pytest.mark.parametrize("technology", ["sofc", "pemfc"])
+def test_fuel_cell_splits_are_assumptions_even_when_a_study_is_cited(technology, packs):
+    cells = cells_by_key(by_region(technology))
+    for part in ("stack", "bop"):
+        key = f"{technology}.{part}.overnight"
+        native = packs["eu"].value(key)
+        cell = cells[key]["eu"]
+        assert cell["value"] == native.value
+        assert (
+            cell["source"] == native.source and "Danish Energy Agency" in cell["source"]
+        )
+        assert cell["assumed"] is True
+        assert cell["range_kind"] == "assumed"
+
+
+def test_gas_investments_show_each_machine_and_grid_connection(packs):
+    key = "gas-genset.investment.overnight"
+    cells = cells_by_key(by_region("gas-genset"))[key]
+    assert len({cell["source_technology"] for cell in cells.values()}) == 4
+    for region, cell in cells.items():
+        row = packs[region].value(key)
+        assert cell["source_technology"] == row.source_technology
+        assert cell["includes_grid_connection"] == row.includes_grid_connection
+    assert cells["uk"]["includes_grid_connection"] is False
+    assert cells["ca_federal"]["includes_grid_connection"] is False
+    assert cells["eu"]["range_kind"] == "published"
 
 
 @pytest.mark.parametrize(

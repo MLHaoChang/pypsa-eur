@@ -13,4 +13,8 @@ export const regionWords = {
   empty: 'This equipment has no regional values.',
   moneyYear: libraryWords.priceYear,
   projectionYear: libraryWords.projectionYear,
+  publishedRange: 'Published range',
+  gridIncluded: 'Grid connection included',
+  gridExcluded: 'Grid connection not included',
+  gridUnknown: 'Grid connection not known',
 } as const

@@ -3,6 +3,7 @@ import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '../../../ui/Button'
 import { Heading } from '../../../ui/Heading'
+import { SourceMark } from '../../../ui/SourceMark'
 import { StatusWord } from '../../../ui/StatusWord'
 import { regionWords as w } from '../../../texts/pages/libraryRegion'
 import { regionApi, type RegionalValue, type RegionRead } from './api'
@@ -13,7 +14,7 @@ function showValue(value: number, unit: string | null) {
   return [number.format(value), unit].filter(Boolean).join(' ')
 }
 
-function ValueCell({ cell }: { cell?: RegionalValue }) {
+function ValueCell({ cell, label, investment }: { cell?: RegionalValue; label: string; investment: boolean }) {
   const source = [cell?.source, cell?.source_year].filter(part => part != null).join(' · ')
   if (!cell || cell.basis === 'none' || cell.value == null) {
     return <>
@@ -23,14 +24,25 @@ function ValueCell({ cell }: { cell?: RegionalValue }) {
     </>
   }
 
+  const gridConnection = cell.includes_grid_connection === true ? w.gridIncluded
+    : cell.includes_grid_connection === false ? w.gridExcluded : w.gridUnknown
   return <div className="space-y-1">
-    <p className="whitespace-nowrap font-semibold tabular-nums">{showValue(cell.value, cell.unit)}</p>
+    <div className="flex flex-wrap items-baseline gap-x-2">
+      <p className="whitespace-nowrap font-semibold tabular-nums">{showValue(cell.value, cell.unit)}</p>
+      {cell.assumed && <SourceMark kind="assumed" of={label} />}
+    </div>
     {cell.basis === 'european' && <StatusWord word={w.european} kind="neutral" />}
     <div className="text-ui-small text-ink-600">
+      {cell.source_technology && <p>{cell.source_technology}</p>}
+      {investment && <p>{gridConnection}</p>}
       {cell.money_year != null && <p>{w.moneyYear(cell.money_year)}</p>}
       {cell.projection_year != null && <p>{w.projectionYear(cell.projection_year)}</p>}
       {cell.low != null && cell.high != null &&
-        <p className="tabular-nums">{number.format(cell.low)}–{showValue(cell.high, cell.unit)}</p>}
+        <p className="flex flex-wrap items-baseline gap-x-2">
+          <span className="tabular-nums">{cell.range_kind === 'published' && `${w.publishedRange} · `}
+            {number.format(cell.low)}–{showValue(cell.high, cell.unit)}</span>
+          {cell.range_kind === 'assumed' && <SourceMark kind="assumed" of={label} />}
+        </p>}
       {source && <p>{source}</p>}
       {cell.why && <p>{cell.why}</p>}
     </div>
@@ -76,7 +88,8 @@ export function RegionValues({ technology, siteRegion, read = regionApi.read }: 
               return <tr key={row.key} className="border-b border-line align-top">
                 <th scope="row" className="px-3 py-3 font-semibold">{row.label}</th>
                 {comparison.data.regions.map(region => <td key={region.id} className="px-3 py-3">
-                  <ValueCell cell={values.get(region.id)} />
+                  <ValueCell cell={values.get(region.id)} label={row.label}
+                    investment={row.key.endsWith('.overnight')} />
                 </td>)}
               </tr>
             })}

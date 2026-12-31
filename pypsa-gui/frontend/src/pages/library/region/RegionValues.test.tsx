@@ -6,10 +6,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import client from '../../../api/client'
 import { regionApi, type RegionAnswer, type RegionRead, type RegionalValue } from './api'
 import { RegionValues } from './RegionValues'
+import nativeAnswers from './native-regional-values.fixture.json'
 
 const cell = (region: string, overrides: Partial<RegionalValue> = {}): RegionalValue => ({
   region, basis: 'own', value: 25, unit: 'EUR/MW', money_year: 2025, projection_year: 2030,
-  source: 'Example wind catalogue', source_year: 2024, low: 20, high: 30, why: null, ...overrides,
+  source: 'Example wind catalogue', source_year: 2024, low: 20, high: 30, why: null,
+  assumed: false, range_kind: null, source_technology: null, includes_grid_connection: null, ...overrides,
 })
 const answer: RegionAnswer = {
   technology: 'onwind',
@@ -27,15 +29,15 @@ const answer: RegionAnswer = {
     ] },
     { key: 'life', label: 'Life', values: [
       cell('eu', { value: 29, unit: 'years', money_year: null, low: null, high: null }),
-      cell('ca_federal', { value: 26, unit: 'years', money_year: null, basis: 'european', source: 'Example earlier catalogue', source_year: 2018, why: 'European pack eu-earlier.', low: null, high: null }),
+      cell('ca_federal', { value: 26, unit: 'years', money_year: null, basis: 'european', assumed: true, source: 'Example earlier catalogue', source_year: 2018, why: 'European pack eu-earlier.', low: null, high: null }),
       cell('uk', { value: null, basis: 'none', source: 'Example older European catalogue', source_year: 2017, why: 'Value not known in European pack eu-older.' }),
     ] },
   ],
 }
 
-function mount(read: RegionRead, siteRegion?: string) {
+function mount(read: RegionRead, siteRegion?: string, technology = 'onwind') {
   const query = new QueryClient()
-  return render(<QueryClientProvider client={query}><RegionValues technology="onwind" siteRegion={siteRegion} read={read} /></QueryClientProvider>)
+  return render(<QueryClientProvider client={query}><RegionValues technology={technology} siteRegion={siteRegion} read={read} /></QueryClientProvider>)
 }
 
 afterEach(() => {
@@ -64,6 +66,7 @@ it('preserves units, money years, reasons and cell-level source provenance', asy
   expect(us.textContent).toBe('Not knownThis pack has no local price.')
   const [, fallback, unknownFallback] = within(life).getAllByRole('cell')
   expect(fallback.textContent).toContain('European value')
+  expect(within(fallback).getByText('Assumed')).toBeTruthy()
   expect(fallback.textContent).toContain('26 years')
   expect(fallback.textContent).toContain('European pack eu-earlier.')
   expect(fallback.textContent).toContain('Example earlier catalogue · 2018')
@@ -72,6 +75,35 @@ it('preserves units, money years, reasons and cell-level source provenance', asy
   expect(unknownFallback.textContent).toContain('Example older European catalogue · 2017')
   expect(unknownFallback.textContent).not.toContain('European value')
   expect(read).toHaveBeenCalledWith('onwind', expect.any(AbortSignal))
+})
+
+it.each(['sofc', 'pemfc'] as const)('marks the native %s split and its range as Assumed', async technology => {
+  const native = nativeAnswers[technology] as RegionAnswer
+  mount(async () => native, undefined, technology)
+  const table = await screen.findByRole('table')
+  const values = within(table).getAllByRole('cell')
+  expect(values).toHaveLength(2)
+  for (const value of values) {
+    expect(within(value).getAllByText('Assumed')).toHaveLength(2)
+    expect(within(value).getByText(/Danish Energy Agency/)).toBeTruthy()
+  }
+})
+
+it('displays the native gas benchmark equipment, grid scopes and published range', async () => {
+  const native = nativeAnswers['gas-genset'] as RegionAnswer
+  mount(async () => native, undefined, 'gas-genset')
+  const table = await screen.findByRole('table')
+  const [eu, ca, uk, us] = within(table).getAllByRole('cell')
+  expect(within(eu).getByText('gas engine plant', { exact: true })).toBeTruthy()
+  expect(within(ca).getByText('Natural Gas Simple Cycle', { exact: true })).toBeTruthy()
+  expect(within(uk).getByText('Gas OCGT 300MW 30% Load Factor', { exact: true })).toBeTruthy()
+  expect(within(us).getByText(/CTs - Simple Cycle, 1 x H-Class, 419 MW/)).toBeTruthy()
+  expect(within(ca).getByText('Grid connection not included')).toBeTruthy()
+  expect(within(uk).getByText('Grid connection not included')).toBeTruthy()
+  expect(within(eu).getByText('Grid connection not known')).toBeTruthy()
+  expect(within(us).getByText('Grid connection not known')).toBeTruthy()
+  expect(within(eu).getByText(/Published range/)).toBeTruthy()
+  expect(within(eu).queryByText('Assumed')).toBeNull()
 })
 
 it('provides retry when the service cannot read the comparison', async () => {
