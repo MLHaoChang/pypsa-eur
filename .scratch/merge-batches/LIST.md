@@ -78,8 +78,9 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 88 | #3686 | 1235a841 | #3614 #3623 #3618 #3630 #3602 #3619 #3637 #3607 #3625 #3638 #3651 | LIVE 15:12Z 31 Dec, master 05fac5e4 |
 | 89 | #3684 | 47e478bd | #3600 | **closed**: built on #3676 |
 | 89 | #3687 | d4767d86 | #3600 (holds #3656 @82082a04) | LIVE 15:35Z 31 Dec, master 68114034 |
-| 90 | #3697 | 82efc205 | #3383 #3685 #3675 #3639 #3631 | testing |
-| 91 | #3698 | 2be04b15 | #3224 #3256 | testing, on batch 90 |
+| 90 | #3697 | 82efc205 | #3383 #3685 #3675 #3639 #3631 | LIVE 17:45Z 31 Dec, master c0985aa5 |
+| 91 | #3698 | 2be04b15 | #3224 #3256 | **closed**: #3224 fails tests of master |
+| 92 | #3718 | 645292c7 | #3704 #3660 #3662 #3664 #3666 #3679 #3681 #3688 | testing |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |
