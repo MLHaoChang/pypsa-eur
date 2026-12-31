@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/PyPSA/pypsa-eur>
 // SPDX-License-Identifier: MIT
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, renderHook, screen } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { PropsWithChildren } from 'react'
 import toast from 'react-hot-toast'
@@ -99,7 +99,9 @@ it('posts the reserved blank operation with the typed name and no body before op
   const actual = await vi.importActual<typeof import('../../../api/projects')>('../../../api/projects')
   vi.mocked(projectsApi.createFromTemplate).mockImplementationOnce(actual.projectsApi.createFromTemplate)
   const post = vi.spyOn(client, 'post').mockResolvedValueOnce({ data: result })
-  vi.mocked(projectsApi.list).mockResolvedValueOnce([{ id: 'blank-id', name }])
+  vi.mocked(projectsApi.list).mockResolvedValueOnce([{
+    id: 'blank-id', name, created_at: '', has_solver_config: false, bus_count: 0, snapshot_count: 0, objective: null,
+  }])
   const onOpened = vi.fn()
   render(<StartNew projects={[]} onOpened={onOpened} Failed={Failed} Loading={Loading} blankAvailable />, { wrapper: wrap })
   const user = userEvent.setup()
@@ -113,6 +115,6 @@ it('posts the reserved blank operation with the typed name and no body before op
   })
   expect(networkApi.resetNetwork).not.toHaveBeenCalled()
   expect(projectsApi.save).not.toHaveBeenCalled()
-  expect(onOpened).toHaveBeenCalledExactlyOnceWith('blank-id')
+  await waitFor(() => expect(onOpened).toHaveBeenCalledExactlyOnceWith('blank-id'))
   expect(useUIStore.getState()).toMatchObject({ currentProject: name, lastProjectId: 'blank-id' })
 })
