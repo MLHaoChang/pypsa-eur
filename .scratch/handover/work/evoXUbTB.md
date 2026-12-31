@@ -8,8 +8,8 @@
 | PR | Branch | Head | State |
 |---|---|---|---|
 | #3601, first PR (the flow per period) | `claude/ac-pf-per-stage` | `4bc584b40634bf455374c1c64585e117851365a9` | GK OK (GK GridSpine), SECOND PASS OK (comment 8245890593), SECURITY renewal (comment 8245736691), all on this head. Waits for #3615. |
-| #3615, second PR, slice a (readers) | `claude/ac-pf-per-stage-readers` | `86dd9409921ee39abfb3c56b445dffd08be311b1` | (SECOND PASS NOT OK on `e6794b4a`, one ask: two callers that only ask which run is shown; fixed in `86dd94099`. Verdicts asked on this head 09:02Z.) (GK NOT OK on `c5b48524`, one ask: a request resolved its run twice; fixed in `e6794b4a9`.) GK, SECOND PASS and SECURITY were NOT OK on `285bdfcc`, SECOND PASS again on `a9300e0c` (one point); all asks are answered in the four commits after `285bdfcc`. New verdicts asked from all three on `e6794b4a9` at 08:47Z. Full prepush on it running. |
-| #3632, second PR, slice "outside" (readers outside the results routes) | `claude/ac-pf-per-stage-outside` | `522e0cac6275cec9f0512f3b7ef8d7103910c2d6` | Sits on #3615 (merged its `86dd94099`, `routers/results.py` by hand); GK GridSpine's two points before review are in (a kept copy refused; the campus asks `_held_run`). Opened 08:15Z, no review asked yet (prepush running). Same batch as #3601 and #3615 (GK GridSpine's condition). |
+| #3615, second PR, slice a (readers) | `claude/ac-pf-per-stage-readers` | `6a3adc086a0a3402deb4b7d17378366b793bc640` | (After `86dd94099`: one test line, `test_integrated_design_inputs.py:110`. Verdicts asked on this head 09:27Z.) (SECOND PASS NOT OK on `e6794b4a`, one ask: two callers that only ask which run is shown; fixed in `86dd94099`. Verdicts asked on this head 09:02Z.) (GK NOT OK on `c5b48524`, one ask: a request resolved its run twice; fixed in `e6794b4a9`.) GK, SECOND PASS and SECURITY were NOT OK on `285bdfcc`, SECOND PASS again on `a9300e0c` (one point); all asks are answered in the four commits after `285bdfcc`. New verdicts asked from all three on `e6794b4a9` at 08:47Z. Full prepush on it running. |
+| #3632, second PR, slice "outside" (readers outside the results routes) | `claude/ac-pf-per-stage-outside` | `2eec021eb74dc6d88d04be1e2b4c857ae86a253f` | Sits on #3615 (merged its `6a3adc086`, `routers/results.py` by hand); GK GridSpine's two points before review are in (a kept copy refused; the campus asks `_held_run`). Opened 08:15Z, no review asked yet (prepush running). Same batch as #3601 and #3615 (GK GridSpine's condition). |
 
 ## Done
 
@@ -46,3 +46,7 @@
 ## Files only I should change at the moment
 
 `pypsa-gui/backend/services/results/flow_periods.py`, `services/solver/pf_stages.py`, `services/solver/inactive_parts.py`, `tests/test_flow_periods*.py`, `tests/test_ac_pf_stages.py`, `tests/test_ac_pf_no_stages.py`; the per-period parts of `services/loadflow_summary.py`, `services/results/losses.py`, `services/run_grid_pf.py`, `services/asset_results/compute.py`, and `_whole_periods` in `routers/results.py`.
+
+## Found outside this work (told the coordinator 09:27Z)
+
+`tests/test_integrated_design_inputs.py::test_a_build_without_the_campus_study_has_rules_too` depends on test order: it passes alone and serially, and fails with `-n 4` on that file (also on #3601's head, without the readers' change), because `inputs.rules` is cached and can be filled under the test's monkeypatch.
