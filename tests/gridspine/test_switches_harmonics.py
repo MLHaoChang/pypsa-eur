@@ -832,3 +832,15 @@ def test_one_state_or_no_switches_is_unchanged(monkeypatch):
     for name in ("scan", "envelope", "resonance"):
         assert_frame_equal(getattr(got, name), getattr(want, name))
     assert got.notes == want.notes
+
+
+def test_the_notes_of_several_states_are_capped_once_and_counted_right(monkeypatch):
+    campus, found = states_of(staged())
+    bus = int(campus.net.ext_grid["bus"].iloc[0])
+    given = [f"note {i}" for i in range(20)]
+    full = hs.states_scan(found, bus, CASES, notes=given).notes
+    assert len(full) >= 20
+    monkeypatch.setattr(hs, "MAX_NOTES", 5)
+    kept = hs.states_scan(found, bus, CASES, notes=given).notes
+    assert len(kept) == 5 and kept[:4] == full[:4]
+    assert kept[-1] == f"{len(full) - 4} more notes of this kind are left out"

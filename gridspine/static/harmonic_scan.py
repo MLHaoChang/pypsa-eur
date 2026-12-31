@@ -591,7 +591,8 @@ def _capped(notes: list, keep) -> list:
     return [*first, *keep, f"{left:,} more notes of this kind are left out"]
 
 
-def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), should_stop=None, most=None, **kw) -> ScanStudy:
+def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), should_stop=None, most=None, cap=True,
+                **kw) -> ScanStudy:
     """``impedance_scan`` of a built campus. Without switches it is that scan of its net.
 
     With switches every position the interlocks allow is scanned, also those they allow only while
@@ -603,7 +604,7 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), should_stop=None
     positions, the reason and what to do. A flag stays whatever is left out. At most ``MAX_NOTES``
     notes are kept, and the envelope carries them on its first row only. ``should_stop()`` is asked
     before each position (``parallel.Stopped``, no result). ``most`` is the limit in place of
-    ``MAX_SCANS``, for a caller that scans several states of the network and shares the limit among them."""
+    ``MAX_SCANS``, for a caller that scans several states of the network and shares the limit among them; such a caller caps the notes itself, once (``cap`` False)."""
     if not campus.switches:
         return impedance_scan(campus.net, poc_bus, cases, notes=notes, **kw)
     most = max(1, MAX_SCANS if most is None else most)
@@ -645,7 +646,8 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), should_stop=None
     if not placed and not open_question:
         open_question = "Not scanned: no switch position has anything of the site connected to the PoC."
         all_notes.append(open_question)
-    all_notes = _capped(all_notes, open_question)
+    if cap:
+        all_notes = _capped(all_notes, open_question)
     scan = pd.concat([st.scan.assign(**{POSITION: label}) for label, st in studies] or
                      [pd.DataFrame(columns=[POSITION, *SCAN_COLUMNS])], ignore_index=True)
     res = pd.concat([st.resonance.assign(**{POSITION: label}) for label, st in studies] or
@@ -686,7 +688,7 @@ def states_scan(states: list, poc_bus: int, cases: dict, *, notes=(), should_sto
     studies, left_out = [], [state for state, _ in states[MAX_SCANS:]]
     for state, here in states[:MAX_SCANS]:
         studies.append((state, campus_scan(here, poc_bus, cases, notes=notes, should_stop=should_stop,
-                                           most=most, **kw)))
+                                           most=most, cap=False, **kw)))
 
     def said(state, text):
         return f"{state[0].upper()}{state[1:]}: {text}"
