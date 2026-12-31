@@ -168,8 +168,10 @@ def compare_intents(
             network, config, inputs = prepare(spec)
             multi = getattr(config, "multi_investment_periods", None)
             # A runner without solved metadata cannot confirm transient promotions or discount weights.
-            if not multi or not (getattr(config, "investment_periods", None)
-                                or getattr(config, "auto_discount_periods", False)):
+            if not multi or not (
+                getattr(config, "investment_periods", None)
+                or getattr(config, "auto_discount_periods", False)
+            ):
                 basis = cost_basis(network, multi=multi)
             link = getattr(inputs, "link", None)
             result = runner(network, config, inputs, stop_event=stop_event)
