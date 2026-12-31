@@ -749,9 +749,11 @@ def _inner_uc(n, uc_kwargs: dict, relaxed: bool) -> tuple[dict, str]:
     return uc_kwargs, UC_LINEARISED if uc_kwargs.get("linearized_unit_commitment") else UC_BINARY
 
 
-def _solve_real_starts(n, cfg, solver_options, kw: dict, solver_name: str, info: dict) -> tuple[str, str]:
+def _solve_real_starts(n, cfg, solver_options, kw: dict, solver_name: str, info: dict,
+                       relaxed_why: str | None = None) -> tuple[str, str]:
     """A round with process units: planned with real starts and stops, as the project's own solve is
-    (`real_starts.solve_plan_of`; E1-30, part 2). How it was made goes on `info`."""
+    (`real_starts.solve_plan_of`; E1-30, part 2). How it was made goes on `info`. With ``relaxed_why`` the relaxed
+    plan alone: a search in a ring found no plan with real starts, for that reason."""
     from services import solver_service as ss
     from services.solver import real_starts
 
@@ -762,7 +764,10 @@ def _solve_real_starts(n, cfg, solver_options, kw: dict, solver_name: str, info:
         with ss.full_solve_uc(n, cfg, process_kwargs) as uc_kwargs:
             return (*n.optimize(solver_name=solver_name, solver_options=options, **kw, **uc_kwargs, **extra), uc_kwargs)
 
-    plan = real_starts.solve_plan_of(n, cfg, solve, options=opts, phase=logger.info, solver_name=solver_name)
+    if relaxed_why is not None:
+        plan = real_starts.relaxed_plan_of(n, cfg, solve, options=opts, why=relaxed_why, solver_name=solver_name)
+    else:
+        plan = real_starts.solve_plan_of(n, cfg, solve, options=opts, phase=logger.info, solver_name=solver_name)
     info["uc"] = UC_LINEARISED if plan.uc_kwargs.get("linearized_unit_commitment") else (
         UC_NONE if plan.mode == "plain" else UC_BINARY)
     gap = plan.gap.relative if plan.gap else None
@@ -888,7 +893,19 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
                 rounding=built_rings.rounding(n, cfg, solver_options or {}))
 
         if process_uc.planning_uc_mode(n, cfg) == "binary" and not speed:
-            status, condition = size(lambda: _solve_real_starts(n, cfg, solver_options, kw, solver_name, info))
+            from services.solver import real_starts
+
+            # As in `run_simulation`: the search compares its solves by cost, so none of them falls back by itself.
+            in_ring = bool(built_rings.candidates(n, n.snapshots))
+            real_only = real_starts.searches_for_real_starts_only(n, cfg) if in_ring else None
+            status, condition = size(
+                lambda: _solve_real_starts(n, real_only or cfg, solver_options, kw, solver_name, info))
+            if real_only is not None and status not in ("ok", "optimal", "aborted"):
+                logger.info("sizing loop: no size of the lines in the ring has a plan with real starts (%s); "
+                            "searching once more without them", condition)
+                why = str((info.get("plan") or {}).get("why") or condition)
+                status, condition = size(
+                    lambda: _solve_real_starts(n, cfg, solver_options, kw, solver_name, info, relaxed_why=why))
         else:
             with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                           relaxed=speed) as (uc_kw, info["uc"]):

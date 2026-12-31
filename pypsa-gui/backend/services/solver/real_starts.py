@@ -370,14 +370,9 @@ def _relaxed_bound(n, mode: str) -> float | None:
     return float(n.model.objective.value)
 
 
-def solve_plan_of(n, cfg, solve, *, options: dict, phase, solver_name=None) -> Plan:
-    """`solve_plan` with a project's settings. ``solve(process_uc_kwargs, options)`` runs one solve of ``n`` and
-    returns ``(status, condition, uc_kwargs)``; the relaxed one is built with its own rows, and has a time limit only
-    where it still chooses in whole numbers (modules, for example)."""
-    solver_name = solver_name or cfg.solver_name
-    may = process_uc.may_fall_back(n, cfg)
-    _gap_key, time_key = _MIP_KEYS_BY_SOLVER.get(solver_name.lower(), (None, None))
-    lp = {k: v for k, v in options.items() if k != time_key}
+def _attempt_of(n, cfg, solve, options: dict, lp: dict):
+    """``attempt(mode)`` of `solve_plan` from a project's ``solve(process_uc_kwargs, options)``: the relaxed model is
+    built with its own rows, and has a time limit only where it still chooses in whole numbers (modules, for example)."""
 
     def attempt(mode):
         limited = mode == "binary" or whole_numbers.sizes_in_modules(n)
@@ -391,9 +386,23 @@ def solve_plan_of(n, cfg, solve, *, options: dict, phase, solver_name=None) -> P
             finally:
                 undo()
 
+    return attempt
+
+
+def _without_time(options: dict, solver_name: str) -> dict:
+    _gap_key, time_key = _MIP_KEYS_BY_SOLVER.get(solver_name.lower(), (None, None))
+    return {k: v for k, v in options.items() if k != time_key}
+
+
+def solve_plan_of(n, cfg, solve, *, options: dict, phase, solver_name=None) -> Plan:
+    """`solve_plan` with a project's settings. ``solve(process_uc_kwargs, options)`` runs one solve of ``n`` and
+    returns ``(status, condition, uc_kwargs)``."""
+    solver_name = solver_name or cfg.solver_name
+    may = process_uc.may_fall_back(n, cfg)
+    lp = _without_time(options, solver_name)
     return solve_plan(
         n,
-        attempt,
+        _attempt_of(n, cfg, solve, options, lp),
         relaxed_mode=process_uc.relaxed_uc_mode(n) if may else None,
         relaxed_is_a_plan=getattr(cfg, "process_uc", "auto")
         not in (process_uc.REAL_ONLY, process_uc.RANKED),
@@ -402,6 +411,26 @@ def solve_plan_of(n, cfg, solve, *, options: dict, phase, solver_name=None) -> P
         lp_options=lp,
         phase=phase,
     )
+
+
+def searches_for_real_starts_only(n, cfg):
+    """The settings for each solve of a search that compares its solves by cost (lines sized in a ring): a relaxed
+    plan looks cheaper than any with real starts, so no single solve may fall back to it. None where ``cfg`` allows
+    no relaxed plan anyway; then the search runs as it is."""
+    if getattr(cfg, "process_uc", "auto") != "auto" or not process_uc.may_fall_back(n, cfg):  # fmt: skip
+        return None
+    out = copy.copy(cfg)
+    out.process_uc = process_uc.REAL_ONLY
+    return out
+
+
+def relaxed_plan_of(n, cfg, solve, *, options: dict, why: str | None, solver_name=None) -> Plan:  # fmt: skip
+    """One solve of the relaxed plan alone, for a search of which no solve found a plan with real starts (``why``).
+    ``solve`` as in `solve_plan_of`."""
+    lp = _without_time(options, solver_name or cfg.solver_name)
+    mode = process_uc.relaxed_uc_mode(n)
+    status, condition, kwargs = _attempt_of(n, cfg, solve, options, lp)(mode)
+    return Plan(status, condition, RELAXED, mode, kwargs, None, None, why)
 
 
 def solve_plan(

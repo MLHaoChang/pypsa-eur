@@ -494,3 +494,49 @@ def test_a_unit_of_several_modules_without_a_plan_in_time_says_so(
 def test_without_real_starts_a_unit_of_several_modules_is_still_refused(reset_backend):
     _, (status, cond), _, _ = _run(_three_modules(False), process_uc=PU.RELAXED)
     assert status == "error" and cond.startswith("linearised_modular_refused:") and "Link:hb" in cond
+
+
+# ── lines sized in a ring: the search compares plans with real starts only (GK A on #3416, ask 1) ──
+
+
+def _ring(n):
+    """Two lines of 3 MVA in a row to the unit, and a line beside them that the solve may build."""
+    n.add("Bus", ["a", "c"], v_nom=110.0, carrier="AC")
+    n.buses.loc["el", "v_nom"] = 110.0
+    n.generators.loc["grid", "bus"] = "a"
+    n.add("Line", ["ac", "cel"], bus0=["a", "c"], bus1=["c", "el"], x=10.0, s_nom=3.0)
+    size = {"s_nom": 2.0, "s_nom_max": 50.0, "capital_cost": 20.0}
+    n.add("Line", "new", bus0="a", bus1="el", x=10.0, s_nom_extendable=True, **size)
+    return n
+
+
+@pytest.mark.live_solve
+def test_in_a_ring_a_plan_without_real_starts_does_not_win_over_one_with_them(
+    reset_backend,
+):
+    """Without the line the unit can't reach its minimum load of 4 MW: that trial has no plan with real starts, and
+    its relaxed plan, which looks cheaper, is no rival of the trial that builds the line."""
+    n = _ring(_process_net(load=1.0))
+    n.remove("Generator", "__lost_NH3")
+    n, (status, condition), _, lines = _run(n)
+    rec = _record(n)
+    assert (status, condition) == ("ok", "optimal"), lines[-5:]
+    assert rec["process_uc_mode"] == "binary"
+    assert rec["plan_method"] in (RS.REAL, RS.RELAXED_SIZES) and rec.get("plan_why") is None
+    assert n.objective == pytest.approx(960.05, abs=0.01)  # 960.04 without real starts, the line smaller
+    flow = n.links_t.p0["hb"]
+    assert not flow.between(1e-3, 4.0 - 1e-3).any()  # off, or at its minimum load
+    assert n.lines.s_nom_opt["new"] == pytest.approx(3.0, abs=1e-3)  # built for the minimum load
+
+
+@pytest.mark.live_solve
+def test_in_a_ring_the_search_as_a_whole_falls_back_when_no_trial_has_real_starts(
+    reset_backend,
+):
+    n = _ring(_process_net(load=1.5, store=False))  # below the minimum product at any size of the line
+    n.remove("Generator", "__lost_NH3")
+    n, (status, _), _, lines = _run(n)
+    rec = _record(n)
+    assert status == "ok", lines[-5:]
+    assert rec["plan_method"] == RS.RELAXED and rec["plan_why"]
+    assert any("searching once more without" in ln for ln in lines)

@@ -1,5 +1,6 @@
 import contextlib
 import dataclasses
+import functools
 import logging
 import logging.handlers
 import math
@@ -1673,17 +1674,35 @@ def run_simulation(
                                         got = _ramp_limits.broken_is_a_failure(network, *got, phase)
                                     return *got, uc_kwargs
 
-                            def _plan() -> tuple[str, str]:
+                            def _plan(cfg) -> tuple[str, str]:
                                 nonlocal _real_plan
                                 _real_plan = _real_starts.solve_plan_of(
-                                    network, config, _attempt, options=merged_solver_options, phase=phase)
+                                    network, cfg, _attempt, options=merged_solver_options, phase=phase)
                                 # The search in a ring takes "optimal" as proven to the solver's own gap.
                                 if _in_ring and _real_plan.status == "ok" and _real_plan.why:
                                     return "ok", "time_limit"
                                 return _real_plan.status, _real_plan.condition
 
+                            def _relaxed_plan(why) -> tuple[str, str]:
+                                nonlocal _real_plan
+                                _real_plan = _real_starts.relaxed_plan_of(
+                                    network, config, _attempt, options=merged_solver_options, why=why)
+                                return _real_plan.status, _real_plan.condition
+
+                            def _search() -> tuple[str, str]:
+                                # The search compares its solves by cost, and a plan without real starts looks
+                                # cheaper: only a search that finds none with them runs again, as a whole, without.
+                                real_only = _real_starts.searches_for_real_starts_only(network, config) if _in_ring else None
+                                got = _size(functools.partial(_plan, real_only or config))
+                                if real_only is None or got[0] in ("ok", "optimal", "aborted"):
+                                    return got
+                                phase("Process units: no size of the lines in the ring has a plan with real starts "
+                                      f"({got[1]}); searching once more without them")
+                                why = str(_real_plan.why or got[1]) if _real_plan is not None else str(got[1])
+                                return _size(functools.partial(_relaxed_plan, why))
+
                             def _solve_plan() -> tuple[str, str]:
-                                got = _size(_plan)
+                                got = _search()
                                 if _real_plan.relaxed:
                                     return got
                                 return _ramp_limits.broken_is_a_failure(network, *got, phase)
