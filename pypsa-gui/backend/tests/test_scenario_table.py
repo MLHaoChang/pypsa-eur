@@ -81,18 +81,45 @@ def test_fill_and_cartesian_product(size):
     assert list(json.loads(cross.model_dump_json())["rows"]) == ["size", "price"]
 
 
-@pytest.mark.parametrize("reverse", [True, False])
-def test_specific_unit_wins_over_kind_without_silence(size, reverse):
+def test_combine_rejects_the_same_row_twice(size):
+    t = s.Table().add_row("size", size)
+    with pytest.raises(ValueError, match="Choose two different known rows"):
+        t.combine("pair", "size", [None], "size", [s.Cell("value", 2)])
+
+
+@pytest.mark.parametrize("reverse_rows", [True, False])
+@pytest.mark.parametrize("reverse_cells", [True, False])
+def test_specific_unit_wins_over_kind_without_silence(
+    size, reverse_rows, reverse_cells
+):
     other = s.Row(component="generators", unit="B", attribute="p_nom")
     kind = s.Row(component="generators", attribute="p_nom")
+    cost = size.model_copy(update={"attribute": "capital_cost"})
+    link = size.model_copy(update={"component": "links"})
+    third = size.model_copy(update={"unit": "C"})
     rows = [("own", size), ("group", kind)]
     t = s.Table()
-    for key, row in rows[:: (-1 if reverse else 1)]:
+    for key, row in rows[::-1] if reverse_rows else rows:
         t = t.add_row(key, row)
-    result = t.add(
-        "x", {"own": s.Cell("amount", 2), "group": s.Cell("percent", 50)}
-    ).resolve("x", {size: 10, other: 20})
-    assert result.values == {size: 12, other: 30}
+    cells = [("own", s.Cell("amount", 2)), ("group", s.Cell("percent", 50))]
+    result = t.add("x", dict(cells[::-1] if reverse_cells else cells)).resolve(
+        "x", {size: 10, other: 20, third: 6, cost: 12, link: 8}
+    )
+    assert result.values == {size: 12, other: 30, third: 9, cost: 12, link: 8}
+    assert result.notices == ["generators A p_nom: own overrides group in x"]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("old_size", [90, None])
+def test_overridden_group_cell_is_neither_applied_nor_checked(size, reverse, old_size):
+    kind = size.model_copy(update={"unit": None})
+    other = size.model_copy(update={"unit": "B"})
+    t = s.Table().add_row("group", kind).add_row("own", size)
+    cells = [("group", s.Cell("percent", 50)), ("own", s.Cell("value", 95))]
+    result = t.add("x", dict(cells[::-1] if reverse else cells)).resolve(
+        "x", {size: old_size, other: 20}, bounds={size: (0, 100)}
+    )
+    assert result.values == {size: 95, other: 30}
     assert result.notices == ["generators A p_nom: own overrides group in x"]
 
 
@@ -117,8 +144,37 @@ def test_multi_year_series_name_scale_shift_and_alignment():
         t.resolve("ai", inputs)
     with pytest.raises(ValueError, match="shape"):
         t.resolve("ai", inputs, series={"training": {"2027": [1]}})
+    with pytest.raises(ValueError, match="shape"):
+        t.resolve("ai", inputs, series={"training": {"2027": [1, 2], "2031": [3, 4]}})
     with pytest.raises(ValueError, match="flatten"):
         t.add("bad", {"load": s.Cell("value", 1)}).resolve("bad", inputs)
+
+
+def test_bound_is_checked_for_each_series_value():
+    row = s.Row(component="loads", unit="IT", attribute="p_set (series)")
+    table = s.Table().add_row("load", row).add("x", {"load": s.Cell("scale", 2)})
+    with pytest.raises(ValueError, match="loads IT p_set.*outside"):
+        table.resolve("x", {row: {"2030": [2, 4, 3]}}, bounds={row: (0, 7)})
+
+
+def test_hard_upper_bound_is_inclusive():
+    row = s.Row(component="stores", unit="A", attribute="standing_loss")
+    table = s.Table().add_row("loss", row).add("full", {"loss": s.Cell("value", 1)})
+    assert table.resolve("full", {row: 0.5}).values[row] == 1
+    bad = table.add("bad", {"loss": s.Cell("value", 1.1)})
+    with pytest.raises(ValueError, match="stores A standing_loss outside upper bound"):
+        bad.resolve("bad", {row: 0.5})
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [(1, "2", "finite number"), ("label", 2, "Wrong type"), (False, 1, "Wrong type")],
+)
+def test_value_edit_preserves_the_parent_type(old, new, message):
+    row = s.Row(component="site", attribute="custom")
+    t = s.Table().add_row("custom", row).add("x", {"custom": s.Cell("value", new)})
+    with pytest.raises(ValueError, match=message):
+        t.resolve("x", {row: old})
 
 
 def test_missing_unknown_range_and_invalid_structure(size):
@@ -139,6 +195,13 @@ def test_missing_unknown_range_and_invalid_structure(size):
     wire["columns"]["x"]["parent"] = "y"
     with pytest.raises(ValueError, match="loop"):
         s.Table.model_validate(wire)
+
+
+def test_unrecognized_json_field_is_refused(size):
+    wire = s.Table().add_row("size", size).model_dump()
+    wire["columns"]["base"]["unknown_field"] = 17
+    with pytest.raises(ValueError, match="unknown_field.*\n.*Extra inputs"):
+        s.Table.model_validate_json(json.dumps(wire))
 
 
 @pytest.mark.parametrize("bad", [True, "1", float("nan"), float("inf")])
@@ -214,6 +277,51 @@ def test_voltage_bound_edits_use_the_resulting_column():
             t.add("bad", edits).resolve("bad", base)
 
 
+@pytest.mark.parametrize(
+    ("component", "lower", "upper", "limit"),
+    [
+        ("generators", "p_nom_min", "p_nom_max", 10),
+        ("lines", "s_nom_min", "s_nom_max", 10),
+        ("stores", "e_nom_min", "e_nom_max", 10),
+        ("links", "p_min_pu", "p_max_pu", 0.5),
+    ],
+)
+def test_bound_edits_compare_lower_and_upper_after_all_cells(
+    component, lower, upper, limit
+):
+    lo = s.Row(component=component, unit="A", attribute=lower)
+    hi = lo.model_copy(update={"attribute": upper})
+    base = {lo: 0, hi: limit}
+    t = s.Table().add_row("lo", lo).add_row("hi", hi)
+    increased = s.Cell("value", 2 * limit)
+    valid = t.add("both", {"lo": increased, "hi": increased})
+    assert valid.resolve("both", base).values == {lo: 2 * limit, hi: 2 * limit}
+    bad = t.add("bad", {"lo": increased})
+    with pytest.raises(ValueError, match=rf"{component} A.*{lower}.*{upper}"):
+        bad.resolve("bad", base)
+    upper_only = s.Table().add_row("max", hi).add("bad", {"max": s.Cell("value", 0)})
+    with pytest.raises(ValueError, match=rf"{component} A.*{lower}.*{upper}"):
+        upper_only.resolve("bad", {lo: limit, hi: limit})
+
+
+@pytest.mark.parametrize("maximum_is_series", [False, True])
+def test_dispatch_bounds_compare_each_effective_hour(maximum_is_series):
+    lo = s.Row(component="generators", unit="A", attribute="p_min_pu (series)")
+    hi = lo.model_copy(
+        update={"attribute": "p_max_pu (series)" if maximum_is_series else "p_max_pu"}
+    )
+    base = {
+        lo: {"2030": [0.2, 0.5]},
+        hi: {"2030": [0.3, 0.8]} if maximum_is_series else 0.8,
+    }
+    t = s.Table().add_row("lower", lo)
+    safe = t.add("ok", {"lower": s.Cell("scale", 1.25)})
+    assert safe.resolve("ok", base).values[lo] == {"2030": [0.25, 0.625]}
+    bad = t.add("bad", {"lower": s.Cell("scale", 2)})
+    with pytest.raises(ValueError, match=r"generators A.*p_min_pu.*p_max_pu"):
+        bad.resolve("bad", base)
+
+
 def test_unbounded_input_preserves_numeric_type():
     import pypsa
 
@@ -245,7 +353,8 @@ def test_fuel_price_percent_at_inclusive_lower_bound():
         t.add("bad", {"price": s.Cell("percent", -90.01)}).resolve("bad", base)
 
 
-def test_stored_three_futures_round_trip_including_run_record():
+@pytest.fixture
+def stored_bundle():
     members = ["best", "average", "worst"]
     overrides = [{"stress_member": m} for m in members]
     overrides[1].update(fuel_price=1.3, load_growth=1.2, availability_target=0.99)
@@ -259,6 +368,11 @@ def test_stored_three_futures_round_trip_including_run_record():
             for i, v in enumerate(overrides, 1)
         ],
     }
+    return index, members
+
+
+def test_stored_three_futures_round_trip_including_run_record(stored_bundle):
+    index, members = stored_bundle
     original = deepcopy(index)
     t = s.from_bundle(index, members)
     assert list(t.rows) == [
@@ -278,6 +392,87 @@ def test_stored_three_futures_round_trip_including_run_record():
         s.to_bundle(t.fill("fuel_price", {"case1": s.Cell("value", 2)}), members)
     with pytest.raises(ValueError, match="member"):
         s.from_bundle(index, ["best", "worst"])
+
+
+@pytest.mark.parametrize("edit", ["value", "operation", "column"])
+def test_edited_bundle_cannot_export_with_retained_legacy_metadata(stored_bundle, edit):
+    index, members = stored_bundle
+    wire = s.from_bundle(index, members).model_dump()
+    cell = wire["columns"]["case2"]["cells"]["fuel_price"]
+    if edit == "value":
+        cell["value"] = 1.4
+    elif edit == "operation":
+        cell["op"] = "scale"
+    else:
+        wire["columns"]["extra"] = {"parent": "base", "cells": {}}
+    with pytest.raises(ValueError, match="Cannot export a changed bundle"):
+        s.to_bundle(s.Table.model_validate_json(json.dumps(wire)), members)
+
+
+@pytest.mark.parametrize(
+    "legacy",
+    [
+        {},
+        {"index": None},
+        {"index": {}, "original": "x"},
+        {"index": {"forks": [{"name": []}]}, "original": "x"},
+        {"index": {"forks": [{"name": "zz"}]}, "original": "x"},
+    ],
+)
+def test_malformed_legacy_metadata_raises_value_error(legacy):
+    with pytest.raises(ValueError, match="legacy bundle metadata"):
+        s.to_bundle(s.Table.model_validate_json(json.dumps({"legacy": legacy})), None)
+
+
+@pytest.fixture
+def hourly_loads():
+    import pypsa
+
+    net = pypsa.Network()
+    net.set_snapshots(range(3))
+    net.add("Bus", "AC")
+    net.add("Load", "static", bus="AC", p_set=4)
+    net.add("Load", "IT", bus="AC", p_set=[1, 2, 3])
+    return net
+
+
+@pytest.mark.parametrize("unit", ["IT", None])
+def test_network_refuses_static_input_shadowed_by_hourly_series(hourly_loads, unit):
+    row = s.Row(component="loads", attribute="p_set", unit=unit)
+    with pytest.raises(
+        ValueError, match=r"loads IT p_set.*hourly series.*p_set \(series\)"
+    ):
+        s.network_inputs(hourly_loads, [row])
+
+
+def test_network_returns_actual_series_and_allows_a_static_peer(hourly_loads):
+    row = s.Row(component="loads", attribute="p_set (series)", unit="IT")
+    static = s.Row(component="loads", attribute="p_set", unit="static")
+    assert s.network_inputs(hourly_loads, [row, static]) == {row: [1, 2, 3], static: 4}
+
+
+@pytest.mark.parametrize(
+    ("component", "attribute"),
+    [
+        ("generators", "bus"),
+        ("links", "bus0"),
+        ("links", "bus1"),
+        ("links", "bus12"),
+        ("generators", "carrier"),
+        ("transformers", "type"),
+    ],
+)
+def test_unverified_network_reference_edits_are_refused(component, attribute):
+    row = s.Row(component=component, unit="A", attribute=attribute)
+    t = (
+        s.Table()
+        .add_row("reference", row)
+        .add("x", {"reference": s.Cell("value", "NOPE")})
+    )
+    with pytest.raises(
+        ValueError, match=rf"{component} A {attribute}.*requires network validation"
+    ):
+        t.resolve("x", {row: "existing"})
 
 
 def test_real_template_equals_manual_edit_without_solving(tmp_path):
@@ -343,16 +538,17 @@ def test_fill_empty_cell_reverts_to_parent(size):
         t.fill("mw", {"base": s.Cell("value", 2)})
 
 
-def test_named_profile_enum_and_invalid_kind_even_when_overridden(size):
+def test_named_profile_enum_and_invalid_kind_for_an_uncovered_unit(size):
     kind = s.Row(component="generators", attribute="p_nom")
+    other = size.model_copy(update={"unit": "B"})
     t = (
         s.Table()
         .add_row("own", size)
         .add_row("all", kind)
         .add("bad", {"own": s.Cell("value", 2), "all": s.Cell("value", -1)})
     )
-    with pytest.raises(ValueError, match="outside"):
-        t.resolve("bad", {size: 5}, bounds={size: (0, 10)})
+    with pytest.raises(ValueError, match="generators B p_nom outside"):
+        t.resolve("bad", {size: 5, other: 5}, bounds={size: (0, 10), other: (0, 10)})
     with pytest.raises(ValueError, match="member"):
         s.Table().add_row(
             "choice", s.Row(component="site", attribute="stress_member")

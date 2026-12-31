@@ -10,9 +10,9 @@ unset inputs), optional per-input limits, and named series on the same grid.
 from __future__ import annotations
 
 import json
-from hashlib import sha256
 from copy import deepcopy
 from dataclasses import dataclass
+from hashlib import sha256
 from itertools import product
 from sys import float_info
 from typing import Annotated, Literal
@@ -131,6 +131,15 @@ def _describe(row, old, new):
 def _check(row, value, limits):
     attr = row.attribute.removesuffix(" (series)")
     component = attribute_catalog_class(row.component)
+    if component and (
+        attr in ("bus", "carrier")
+        or attr.startswith("bus")
+        and attr[3:].isdigit()
+        or (component, attr) == ("Transformer", "type")
+    ):
+        raise ValueError(
+            f"{row.label} requires network validation before it can be edited"
+        )
     hard = ranges.HARD.get((component, attr))
     numeric = component is not None and any(
         field.key == attr and field.kind in ranges.NUMERIC_KINDS
@@ -164,6 +173,66 @@ def _check(row, value, limits):
     check(value)
 
 
+def _bound_samples(lower, upper):
+    lower_series = isinstance(lower, (list, dict))
+    upper_series = isinstance(upper, (list, dict))
+    if not lower_series and not upper_series:
+        yield lower, upper
+        return
+    if (
+        lower_series
+        and upper_series
+        and (
+            type(lower) is not type(upper)
+            or len(lower) != len(upper)
+            or isinstance(lower, dict)
+            and lower.keys() != upper.keys()
+        )
+    ):
+        raise ValueError("Bound series shape differs")
+    grid = lower if lower_series else upper
+    for key in grid if isinstance(grid, dict) else range(len(grid)):
+        yield from _bound_samples(
+            lower[key] if lower_series else lower, upper[key] if upper_series else upper
+        )
+
+
+def _check_bound_order(target, values):
+    def bound(attr):
+        return values.get(target.model_copy(update={"attribute": attr}))
+
+    if target.component == "buses" and target.attribute in _VOLTAGE_BOUNDS:
+        band = {attr: bound(attr) for attr in _VOLTAGE_BOUNDS}
+        if message := ranges._extra_problem(
+            "Bus", target.attribute, values[target], band
+        ):
+            raise ValueError(f"{target.label} outside catalogue rules. {message}")
+
+    attr = target.attribute.removesuffix(" (series)")
+    component = attribute_catalog_class(target.component)
+    for lower, upper in ranges._PAIRS.get(component, ()):
+        if attr not in (lower, upper) or not (
+            lower.endswith("_nom_min") or lower == "p_min_pu"
+        ):
+            continue
+        lo = bound(f"{lower} (series)") if lower == "p_min_pu" else None
+        hi = bound(f"{upper} (series)") if upper == "p_max_pu" else None
+        if lo is None:
+            lo = bound(lower)
+        if hi is None:
+            hi = bound(upper)
+        for lval, uval in _bound_samples(lo, hi):
+            if (
+                type(lval) in (int, float)
+                and type(uval) in (int, float)
+                and lval > uval
+            ):
+                raise ValueError(
+                    f"{target.label}: {lower} ({_display(lval)}) must not exceed "
+                    f"{upper} ({_display(uval)})"
+                )
+
+
 def attribute_catalog_class(component):
     return next(
         (k for k, v in attribute_catalog._CATALOG_ATTRS.items() if v == component), None
@@ -181,12 +250,18 @@ def network_inputs(network, rows):
         ):
             raise ValueError(f"Unknown input {row.label}")
         data = network.components[row.component]
+        hourly = data.dynamic.get(attr)
         units = data.static.index if row.unit is None else [row.unit]
         for unit in units:
             try:
                 if row.attribute != attr:
                     value = data.dynamic[attr][unit].tolist()
                 else:
+                    if hourly is not None and unit in hourly.columns:
+                        raise ValueError(
+                            f"{row.component} {unit} {attr} has an hourly series; "
+                            f"use {attr} (series)"
+                        )
                     value = clean_scalar(
                         attribute_catalog._py(data.static.at[unit, attr])
                     )
@@ -323,20 +398,11 @@ class Table(BaseModel):
                 raise ValueError(f"Unknown input {row.label}")
         for column in self._path(name):
             chosen = {}
-            for key, cell in self.columns[column].cells.items():
+            cells = self.columns[column].cells
+            for key in cells:
                 for target in targets[key]:
-                    new = _apply(cell, values[target], series or {})
-                    _check(target, new, (bounds or {}).get(target))
-                    if (
-                        target.component == "site"
-                        and target.attribute in bundle.OVERRIDE_KEYS
-                    ):
-                        if target.attribute in bundle.BOUNDS:
-                            _check(target, new, bundle.BOUNDS[target.attribute])
-                        else:
-                            bundle.validate_overrides({target.attribute: new}, members)
                     if target in chosen:
-                        previous, prior_value = chosen[target]
+                        previous = chosen[target]
                         own, group = (
                             (key, previous)
                             if self.rows[key].unit is not None
@@ -345,28 +411,24 @@ class Table(BaseModel):
                         notices.append(
                             f"{target.label}: {own} overrides {group} in {column}"
                         )
-                        chosen[target] = (own, new if own == key else prior_value)
+                        chosen[target] = own
                     else:
-                        chosen[target] = (key, new)
-            for target, (_, new) in chosen.items():
+                        chosen[target] = key
+            for target, key in chosen.items():
+                new = _apply(cells[key], values[target], series or {})
+                _check(target, new, (bounds or {}).get(target))
+                if (
+                    target.component == "site"
+                    and target.attribute in bundle.OVERRIDE_KEYS
+                ):
+                    if target.attribute in bundle.BOUNDS:
+                        _check(target, new, bundle.BOUNDS[target.attribute])
+                    else:
+                        bundle.validate_overrides({target.attribute: new}, members)
                 values[target] = new
             # Compare the effective bounds after every edit in this column.
             for target in chosen:
-                if (
-                    target.component != "buses"
-                    or target.attribute not in _VOLTAGE_BOUNDS
-                ):
-                    continue
-                band = {
-                    attr: values.get(target.model_copy(update={"attribute": attr}))
-                    for attr in _VOLTAGE_BOUNDS
-                }
-                if message := ranges._extra_problem(
-                    "Bus", target.attribute, values[target], band
-                ):
-                    raise ValueError(
-                        f"{target.label} outside catalogue rules. {message}"
-                    )
+                _check_bound_order(target, values)
         changes = [_describe(r, base[r], v) for r, v in values.items() if base[r] != v]
         return Resolution(values, changes, notices)
 
@@ -404,14 +466,16 @@ def to_bundle(table, members):
     """Rebuild overrides only for an unchanged legacy table. No persistence."""
     if table.legacy is None:
         raise ValueError("A changed scenario cannot reuse a stored bundle's metadata")
-    result = deepcopy(table.legacy["index"])
-    for fork in result["forks"]:
-        fork["overrides"] = {
-            k: c.value for k, c in table.columns[fork["name"]].cells.items()
-        }
-    if (
-        _digest(result) != table.legacy["original"]
-        or from_bundle(result, members) != table
-    ):
+    try:
+        result = deepcopy(table.legacy["index"])
+        for fork in result["forks"]:
+            fork["overrides"] = {
+                k: c.value for k, c in table.columns[fork["name"]].cells.items()
+            }
+        restored = from_bundle(result, members)
+    except (KeyError, TypeError) as e:
+        raise ValueError("Invalid legacy bundle metadata") from e
+    # The reconstructed legacy digest also has to match the stored original.
+    if restored != table:
         raise ValueError("Cannot export a changed bundle")
     return result
