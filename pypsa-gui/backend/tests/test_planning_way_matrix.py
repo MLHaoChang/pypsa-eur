@@ -276,7 +276,7 @@ def test_way_contract():
     n.set_investment_periods([2030])
     assert not plan.applies(n)
     assert plan.applies(site())
-    with pytest.raises(ValueError, match="Unknown solve strategy"):
+    with pytest.raises(ValueError, match="^Unknown solve strategy unknown$"):
         plan.way_of(solver.SolverConfig(solve_strategy="unknown"))
 
 

@@ -32,7 +32,7 @@ def way_of(config: _PlanningSettings) -> Way | None:
         return Way.TOGETHER
     if config.solve_strategy == "myopic":
         return Way.LOOK_AHEAD if config.lf_aggregate_future else Way.STAGES
-    raise ValueError(f"Unknown solve strategy {config.solve_strategy!r}")
+    raise ValueError(f"Unknown solve strategy {config.solve_strategy}")
 
 
 def settings_for(way: Way | str) -> dict[str, str | bool]:
