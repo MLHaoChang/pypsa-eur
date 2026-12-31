@@ -161,7 +161,7 @@ def _evaluate(result: dict, checks: list[dict]) -> dict:
             raise ValueError(f"check {c.get('name')}: lever {c.get('lever')!r} is not one of {LEVERS}")
     filter_cost = sum(float(c.get("filter_cost_eur") or 0.0) for c in checks if _lever(c) == "filter_cost")
     failing = [c for c in checks if not c.get("ok") and _lever(c) != "filter_cost"]
-    return {
+    fields = {
         "checks": checks,
         "failing": [c["name"] for c in failing],
         "unresolved": [c["name"] for c in failing if _lever(c) == "none"],
@@ -169,6 +169,11 @@ def _evaluate(result: dict, checks: list[dict]) -> dict:
         "filter_cost_eur": filter_cost,
         "total_cost_eur": float(result["cost_eur"]) + filter_cost,
     }
+    # Read the solved copy while its temporary periods and objective weights still apply.
+    network = result.get("network")
+    if network is not None:
+        fields["cost_basis"] = cost_basis(network, multi=getattr(network, "_multi_invest", None))
+    return fields
 
 
 def _cut_sources(proposed: list[dict], cuts: dict, changed: set) -> dict:
@@ -219,6 +224,29 @@ def _flag_cost(row: dict, unfrozen: dict) -> None:
     names = " and ".join([first, *(m.replace(" was set", "", 1) for m in more)])
     row["library_in_cost"] = False
     row["cost_note"] = f"Not the cost of the final sizes: the last round was solved before {names}."
+
+
+def cost_basis(network, *, multi) -> str | None:
+    """Only label weighted stages or a single year when the LP's units are known."""
+    periods = getattr(network, "investment_periods", None)
+    if isinstance(periods, (str, bytes)):
+        return None
+    try:
+        count = len(periods)
+    except TypeError:
+        return None
+    if not multi:
+        return "annual" if count == 0 or (count == 1 and multi is not None) else None
+    if count > 1:
+        return "staged"
+    if count == 1:
+        try:
+            weight = float(network.investment_period_weightings.at[periods[0], "objective"])
+        except (AttributeError, KeyError, TypeError, ValueError, IndexError):
+            return None
+        if weight == 1.0:
+            return "annual"
+    return None
 
 
 def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_after: int = FREEZE_AFTER,
@@ -290,8 +318,10 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
         # The LP cost alone: a filter cost may fall for its own reasons. Rounds with other frozen sizes are other plans.
         if prev is not None and row["frozen"] == prev["frozen"] and row["cost_eur"] < prev["cost_eur"] * (1 - 1e-9) - 1e-9:
             before, after = two_figures(prev["cost_eur"], row["cost_eur"])
-            warnings.append(f"The cost fell from {before} to {after} EUR a year in round {k}, which should not happen: a "
-                            "limit may have been lost. Don't rely on this row.")
+            basis = row.get("cost_basis", "annual")  # Legacy solves without a network report annual costs.
+            unit = {"staged": "EUR over all stages", "annual": "EUR a year"}.get(basis, "EUR")
+            warnings.append(f"The cost fell from {before} to {after} {unit} in round {k}, which should not happen: "
+                            "a limit may have been lost. Don't rely on this row.")
         _round_up(library, checks)
         # Freeze the library assets, once, at the end of round `freeze_after`, at their latest rounded-up size.
         if k == freeze_after:
