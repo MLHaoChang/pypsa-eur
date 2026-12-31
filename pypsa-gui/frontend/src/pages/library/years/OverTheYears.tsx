@@ -147,7 +147,9 @@ function View({ data, stageYears, today, onUse, viewOnly, draftFor, saveDraft }:
   const own = active === 'own'
   const points = own ? ownProjection(central, years, draft.changes)
     : active === 'constant' && held ? held.points
-    : active === 'low' || active === 'high' ? central.map(p => ({ ...p, value: p[active] ?? null }))
+    : active === 'low' || active === 'high' ? central.map(p => ({
+      ...p, value: p[active] ?? null, kind: p.range_kind ?? p.kind,
+    }))
     : central
   const compared = sources.filter(s => s.id !== main.id && checked.includes(s.id) && !axisRefusal(main, s))
   const overlays = compared.map(chartSource)

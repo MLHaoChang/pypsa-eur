@@ -4,7 +4,7 @@ import { parseEnteredNumber } from '../../../utils/parseEnteredNumber'
 import { libraryYearsText as w } from '../../../texts/pages/libraryYears'
 import type { YearSeries } from './api'
 
-export const ordered = (points: readonly YearPoint[]) => [...points].sort((a, b) => a.year - b.year)
+export const ordered = <Point extends YearPoint>(points: readonly Point[]) => [...points].sort((a, b) => a.year - b.year)
 export const distinctYears = (years: readonly number[]) => [...new Set(years)].sort((a, b) => a - b)
 export const usesMoney = (series: YearSeries) =>
   series.money_year != null || series.quantity === 'price' || series.quantity === 'investment' ||

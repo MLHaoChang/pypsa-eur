@@ -132,7 +132,7 @@ describe('Library values over the years', () => {
     })
     const { user } = mount({ read: async () => ({ ...data, series: [estimate] }) })
     const chart = await screen.findByRole('group', { name: 'Example assumption' })
-    expect(chart.querySelector('[data-year="2030"] title')?.textContent).toContain('Assumed')
+    expect(chart.querySelector('path[data-year="2030"][data-kind="assumed"] title')?.textContent).toContain('Assumed')
     expect(screen.queryByText('One published year.')).toBeNull()
     await user.click(screen.getByRole('button', { name: /table|show values/i }))
     expect(within(screen.getByRole('table')).getByText('Assumed')).toBeTruthy()

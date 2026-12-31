@@ -6,7 +6,7 @@ import { libraryKeys } from '../api'
 export type Quantity = 'investment' | 'efficiency' | 'upkeep' | 'life' | 'price'
 export type SourceGroup = 'measured' | 'studies' | 'country' | 'operators' | 'estimates'
 export type LibraryYearPoint = YearPoint & {
-  kind: 'measured' | 'published' | 'between'
+  kind: 'measured' | 'published' | 'assumed' | 'between'
   range_kind?: 'assumed' | 'published' | null
 }
 
