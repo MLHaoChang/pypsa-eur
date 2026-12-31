@@ -26,12 +26,17 @@ In work: 4. Waiting in the queue: 11.
 
 ## CODEX-B (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 2.
+In work: 0. Waiting in the queue: 7.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
 | CX-040-r1 | Series views for charts: fewer points with the peaks kept, average day, week, duration curve | 47 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
 | CX-041-r1 | Scenario table in the browser: reading a typed cell, filling a row, pasting a block | 110 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-042-r1 | Guided steps: what has been looked at, what is missing, what may be calculated | 14 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-043-r1 | Find a project: search, filters and order as one pure module | 42 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-044-r1 | Which hours were calculated: one sentence for every result | 85 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-045-r1 | Tests for front-end rules that have no test | - | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-046-r1 | The same data asked for twice: an audit script and its list | 14 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
@@ -511,3 +516,86 @@ In work: 0. Waiting in the queue: 13.
 - **Depends on:** nothing
 - **Tests and mutants:** the planted faults of this offer are the tests; every one that no test noticed is listed.
 - **Reviewers outside Codex:** GK GridSpine, second pass.
+
+### CX-042-r1: Guided steps: what has been looked at, what is missing, what may be calculated
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** `.scratch/integrated-tool-2026-12-31/issues/14-*.md`, `issues/52-*.md`, and the sections "Guided: one path, no step missed" and "Guided: simple first" of `.scratch/one-template-2026-12-30/design-rules.md`, on branch `claude/merge-batches-list`
+- **Accepted when:**
+  - A step with one missing input and three assumed values is `missing`; fixing the input makes it `seenWithAssumed` or `unseen`, never `done`.
+  - Items with `in_scope: false` or `acknowledged: true` never count.
+  - The total of `assumed` over all steps equals the number given in, for any split of sections over steps; an item whose section belongs to no step is returned in `unplaced`, never dropped.
+  - A section given to two steps is refused with both names.
+  - A figure checked by hand: 14 steps, 9 seen, items missing in steps 3 and 11 give `canCalculate.ok = false`, `blockedBy` of length 2, and `nextStep` from step 4 is step 11.
+  - No function changes its arguments.
+- **Allowed files:** `pypsa-gui/frontend/src/utils/guidedProgress.ts`, `pypsa-gui/frontend/src/utils/guidedProgress.test.ts`, `doc/release-notes.d/codex-cx-042-guided-progress.md`
+- **Not allowed:** everything else. No component, no page, no style, no store: nothing under `components/`, `pages/`, `layout/`, `store/`, and none of `package.json`, `index.css`, `api/types.ts`, `routes.tsx`. Don't change `api/flow.ts`, `utils/flowItems.ts`, `pages/hubDesign/StepRail.tsx`; read them.
+- **Branch and base:** `codex/cx-042-guided-progress` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above; an empty list; all steps optional. Mutants: "an unseen step blocks Calculate", "acknowledged warnings counted", "nextStep ignores the current step". Commands: `VALIDATION.md` (`npx vitest run src/utils/guidedProgress.test.ts`).
+- **Reviewers outside Codex:** GK app, second pass.
+
+### CX-043-r1: Find a project: search, filters and order as one pure module
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** `.scratch/integrated-tool-2026-12-31/issues/42-*.md` and `issues/43-*.md`, on branch `claude/merge-batches-list`
+- **Accepted when:**
+  - "port 2030" finds "Port of X, stage 2030"; "PORT" finds "port"; "sao" finds "São Paulo site".
+  - The marked ranges, cut out of the original text, equal the matched text in every test.
+  - 2,000 projects with a three-word query in under 30 ms on average (the test allows 300 ms).
+  - Characters such as `(`, `*`, `\` in the query are plain text.
+  - A project with `missing: true` is kept unless `hideMissing` is set.
+- **Allowed files:** `pypsa-gui/frontend/src/utils/projectSearch.ts`, `pypsa-gui/frontend/src/utils/projectSearch.test.ts`, `doc/release-notes.d/codex-cx-043-project-search.md`
+- **Not allowed:** everything else. No component, no page, no style, no store: nothing under `components/`, `pages/`, `layout/`, `store/`, and none of `package.json`, `index.css`, `api/types.ts`, `routes.tsx`. Don't change `components/ProjectPicker.tsx` or `pages/ScenariosPanel.tsx`.
+- **Branch and base:** `codex/cx-043-project-search` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above; a scenario of a scenario. Mutants: "any word instead of every word", "ranges in the lowered text", "ties left to the input order". Commands: `VALIDATION.md` (`npx vitest run src/utils/projectSearch.test.ts`).
+- **Reviewers outside Codex:** GK app, second pass.
+
+### CX-044-r1: Which hours were calculated: one sentence for every result
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** `.scratch/integrated-tool-2026-12-31/issues/85-*.md` (section "What": "the result always says which hours were calculated"; "a preview can't read reached"), on branch `claude/merge-batches-list`
+- **Accepted when:**
+  - A leap year of 8,784 hourly steps is a full year; 8,760 steps of 2028 with one day missing is a window, and the words say so.
+  - 52 weekly steps that cover the year are a full year (the step length doesn't matter).
+  - A figure checked by hand: 168 hourly steps from 1 Jul 2030 00:00, each standing for 52.142857 hours, give calculated 168, represented 8,760 (within 0.01), share 1.9 %.
+  - Every sentence above is produced word for word by a test.
+- **Allowed files:** `pypsa-gui/frontend/src/utils/hoursCalculated.ts`, `pypsa-gui/frontend/src/utils/hoursCalculated.test.ts`, `doc/release-notes.d/codex-cx-044-hours-calculated.md`
+- **Not allowed:** everything else. No component, no page, no style, no store: nothing under `components/`, `pages/`, `layout/`, `store/`, and none of `package.json`, `index.css`, `api/types.ts`, `routes.tsx`. Don't change `utils/readableTime.ts`; call it.
+- **Branch and base:** `codex/cx-044-hours-calculated` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above; an empty list. Mutants: "8,760 steps always a full year", "share from the represented hours", "preview shows the bare Reached". Commands: `VALIDATION.md` (`npx vitest run src/utils/hoursCalculated.test.ts`).
+- **Reviewers outside Codex:** GK app, second pass; GK A2 reads the rules for "full year".
+
+### CX-045-r1: Tests for front-end rules that have no test
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** none; the files themselves are the specification (each has a comment that says what it must do)
+- **Accepted when:**
+  - Each exported function of the four files is called by at least one test.
+  - For each file, two mutants made by hand in the source are killed (name them and their results in the HANDOFF, then restore the source; the PR contains tests only).
+  - A behaviour that looks wrong is NOT fixed and NOT pinned as right: write the test as `it.fails` with one line of reason and report it in the HANDOFF. We decide.
+  - The four files run together in under 10 seconds.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/results/carrierAliases.test.ts`, `pypsa-gui/frontend/src/utils/projectMismatch.test.ts`, `pypsa-gui/frontend/src/components/timeBase/timeBaseWords.test.ts`, `pypsa-gui/frontend/src/utils/readableTime.test.ts`
+- **Not allowed:** everything else. Everything else, and above all the four files under test: `pages/results/carrierAliases.ts`, `utils/projectMismatch.ts`, `components/timeBase/timeBaseWords.ts`, `utils/readableTime.ts`. This package changes no product file. No release note (tests only); if the repository's check asks for one, say so in STATUS.
+- **Branch and base:** `codex/cx-045-tests-for-deciding-files` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** these are the tests. Mutants as above. Commands: `VALIDATION.md` (`npx vitest run src/pages/results/carrierAliases.test.ts src/utils/projectMismatch.test.ts src/components/timeBase/timeBaseWords.test.ts src/utils/readableTime.test.ts`).
+- **Reviewers outside Codex:** GK app, second pass; Security reads the `projectMismatch` table.
+
+### CX-046-r1: The same data asked for twice: an audit script and its list
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** none; this offer is the specification. Background: `.scratch/performance-2026-12-22/README.md` ("Users reading the project being solved")
+- **Accepted when:**
+  - The script exits 0, changes no file, and gives the same output twice.
+  - A self-check (`--self-test`): on a small made-up source folder inside the script's own temp directory, with one planted case per finding, it reports exactly those five.
+  - Every reported place opens at the named line on master (the HANDOFF quotes three checked by hand per finding).
+  - The counts in the note equal the script's output for the base SHA named in the note.
+- **Allowed files:** `pypsa-gui/frontend/scripts/query-key-audit.mjs`, `.scratch/integrated-tool-2026-12-31/research/front-end-requests.md`
+- **Not allowed:** everything else. Everything else: no file under `pypsa-gui/frontend/src/`, not `package.json` (run the script with `node`, add no npm script and no package). Don't change `scripts/api-bindings.mjs`; import from it or copy its approach with a note.
+- **Branch and base:** `codex/cx-046-request-audit` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the self-check; no Vitest file, no mutants.
+- **Reviewers outside Codex:** GK app, second pass.
