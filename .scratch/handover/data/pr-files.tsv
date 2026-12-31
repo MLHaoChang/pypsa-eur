@@ -906,6 +906,7 @@ pr	file
 #3668	pypsa-gui/backend/routers/changelog.py
 #3668	pypsa-gui/backend/routers/deps.py
 #3668	pypsa-gui/backend/routers/model_import.py
+#3668	pypsa-gui/backend/routers/network.py
 #3668	pypsa-gui/backend/routers/projects.py
 #3668	pypsa-gui/backend/routers/snapshots.py
 #3668	pypsa-gui/backend/routers/workbook.py

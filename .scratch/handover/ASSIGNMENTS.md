@@ -63,7 +63,7 @@ In work: 0. Waiting in the queue: 23.
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 21.
+In work: 0. Waiting in the queue: 22.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -88,6 +88,7 @@ In work: 0. Waiting in the queue: 21.
 | CX-064-r1 | Fill from a file 1: the list of found values with the choice what to use | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-066-r1 | Shipped template files (grid codes and others) are parsed once per process | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-074-r1 | A person who may only view a project asks to edit it; who manages the people answers | 14 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-082-r1 | Saving the people of a project keeps the roles you did not change | 14 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1162,3 +1163,15 @@ In work: 0. Waiting in the queue: 21.
 - **Depends on:** nothing
 - **Tests and mutants:** `idleAppCount.test.ts` for the pure part: two intervals mixed, ids in addresses, equal and different answers, an empty minute. Mutants: "counts the first answer as unchanged", "ids not replaced". No password, key or project name in the output or the note.
 - **Reviewers outside Codex:** GK app, second pass. The coordinator calls them.
+
+### CX-082-r1: Saving the people of a project keeps the roles you did not change
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/news/to-file/member-list-compare.md`; this offer is complete and wins where they differ
+- **Accepted when:**
+- **Allowed files:** `pypsa-gui/backend/services/project_registry.py`, `pypsa-gui/backend/routers/projects.py`, `pypsa-gui/backend/tests/test_viewer_role_members.py`, `pypsa-gui/backend/tests/test_members_save_rules.py`, `doc/release-notes.d/codex-cx-082-members-save-rules.md`
+- **Not allowed:** everything else, in particular `services/project_acl.py`, `services/project_write_gate.py`, `services/not_via_chat.py`, `db/models.py`, the route inventories and the front end. 
+- **Branch and base:** `codex/cx-082-members-save-rules` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the new test file, written first. In `test_viewer_role_members.py` change only what the new rules really contradict, and name it in the HANDOFF; we expect nothing. Mutants: "fixed row deleted when left out", "fixed row takes the role sent", "fixed row added", "fixed asked on the scenario instead of the root", "fixed people compared too", "empty `read_roles` treated as missing", "409 after the first write", "stored empty role compared as editor". Commands, from `pypsa-gui/backend/`: `$PY -m pytest tests/test_members_save_rules.py tests/test_viewer_role_members.py tests/test_viewer_role_gate.py tests/test_projects_tenancy.py tests/test_project_acl.py tests/test_project_locks.py tests/test_project_route_acl_policy.py -q` (`handover/VALIDATION.md`).
+- **Reviewers outside Codex:** Security, GK app, second pass. The coordinator calls them.
