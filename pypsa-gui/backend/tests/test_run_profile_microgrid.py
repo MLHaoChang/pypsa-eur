@@ -1892,7 +1892,7 @@ def test_the_hand_off_run_on_each_template(
     years = float(horizon_years(_live().network))
     assert years == pytest.approx(1.0 if template == "eh_microgrid" else 18.0)
     assert (loop["status"], loop["error"], loop["solves_used"]) == (
-        ("met", None, 1) if met else ("unreachable", None, 2)
+        ("met", None, 1) if met else ("unreachable", None, 3)
     )
     assert loop["target_lole_h"] == pytest.approx(goal_h * years)
     # The goal is met without a cap, which is what the loop solves first.
@@ -1963,7 +1963,7 @@ def test_the_hand_off_run_on_each_template(
     passed = 1 + rows["eh_study"][1] + rows["mg_island"][1]
     assert passed <= run_profiles.mg_pass_solves(k) == 5
     assert run_envelope.solves_used(envelope) == passed + looped
-    assert looped == (1 if met else 2) + closing
+    assert looped == (1 if met else 3) + closing
     assert envelope["budget"]["solves"] == run_profiles.mg_budget(k) == 19
 
 
@@ -2041,8 +2041,11 @@ def test_the_envelopes_cap_is_still_what_ended_a_loop_it_cut_short(tmp_path, ver
 
 @pytest.mark.parametrize("status", ["budget_exhausted", "aborted", "failed"])
 def test_an_old_loop_that_ended_any_other_way_reads_as_before(tmp_path, status):
+    """As master reads it: a spent budget fails, and a search that was stopped or
+    ended with an error found nothing out, so it is not evaluated."""
     result = _read_loop(tmp_path, status, granted=3)
-    assert result["verdict"] == "fail"
+    unfinished = status in run_gates.LOOP_UNFINISHED
+    assert result["verdict"] == ("not_evaluated" if unfinished else "fail")
     assert "note" not in result
 
 

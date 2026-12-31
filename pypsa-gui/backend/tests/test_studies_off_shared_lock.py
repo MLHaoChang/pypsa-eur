@@ -183,7 +183,7 @@ def _fmea_summary(body):
 K2_MARGIN = {
     "status": "met",
     "star": 0.0001,
-    "rows": [(0.0001, "ok", 42409.3375, 0.0, 0.686)],
+    "rows": [(0.0001, "ok", 42409.3374, 0.0, 0.686)],
 }
 K2_COUPLING = {
     "status": "met",

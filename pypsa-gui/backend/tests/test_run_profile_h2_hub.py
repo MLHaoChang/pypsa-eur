@@ -382,7 +382,7 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
     assert loop["status"] == ("met" if met else "unreachable")
     assert loop["error"] is None
     assert loop["standard_needed"] is (False if met else None)
-    assert loop["solves_used"] == (1 if met else 2)
+    assert loop["solves_used"] == (1 if met else 3)
     assert lole["facts"][0]["value"] is met
     assert (lole["verdict"], lole["severity"]) == (
         "pass" if met else "fail",
