@@ -4,6 +4,8 @@
 
 from types import SimpleNamespace
 
+import pandas as pd
+import pypsa
 import pytest
 
 from services import flow_engine_checks as checks
@@ -74,6 +76,37 @@ def test_truncation_cannot_hide_the_only_blocking_reason():
 
 def test_no_reasons_or_overflow_means_no_findings():
     assert checks.design_items({"ready": True, "reasons": [], "more": 0}) == []
+
+
+def test_unsaved_design_matches_start_refusal(monkeypatch, tmp_path):
+    from services.study_chain import feedback_run
+
+    monkeypatch.setattr(run, "missing", lambda *_: (object(), []))
+    monkeypatch.setattr(feedback_run, "_fingerprint", lambda _: ("saved", None))
+    monkeypatch.setattr(
+        feedback_run,
+        "_probe",
+        lambda *_: SimpleNamespace(fingerprint="live", matching=lambda _: "live"),
+    )
+    monkeypatch.setattr(run.study_chain, "_resident", lambda *_: None)
+    with pytest.raises(run.StartError) as exc:
+        run.start(
+            SimpleNamespace(name="Example"), project_dir=tmp_path, project_key="unsaved"
+        )
+    assert exc.value.kind == run.UNSAVED
+    (finding,) = checks.design_check_items(
+        "Example", project_dir=tmp_path, project_key="unsaved"
+    )
+    assert finding["message"] == str(exc.value)
+    assert finding["blocking"]
+
+
+def test_unknown_saved_state_is_advisory_if_other_checks_do_not_block():
+    (finding,) = checks.design_items(
+        {"ready": True, "saved": None, "reasons": [], "more": 0}
+    )
+    assert finding["message"] == "Could not check whether the project is saved."
+    assert not finding["blocking"]
 
 
 def test_an_existing_section_mapping_wins_and_items_use_the_flow_builder(monkeypatch):
@@ -164,26 +197,72 @@ def test_sizing_basis_receives_supplied_network_by_identity(monkeypatch):
     assert finding["message"] == "Example network basis."
 
 
-@pytest.mark.parametrize(
-    ("strategy", "sclopf", "years"),
-    [
-        ("full", False, []),
-        ("full", False, [2030]),
-        ("full", False, [2030, 2040]),
-        ("myopic", False, [2030, 2040]),
-        ("rolling", False, []),
-        ("full", True, []),
-    ],
-)
-def test_island_returns_only_the_applicable_native_refusals(strategy, sclopf, years):
-    reason = island.strategy_refusal(solve_strategy=strategy, sclopf=sclopf)
-    messages = ([island.multi_period_reason(years)] if years else []) + (
-        [reason] if reason else []
+def test_sizing_stages_keep_the_native_comparison_refusal():
+    network = pypsa.Network()
+    network.set_snapshots(pd.MultiIndex.from_tuples([(2030, 0), (2040, 0)]))
+    config = SimpleNamespace()
+    with pytest.raises(sizing_loop_runner.SizingLoopRefusal) as exc:
+        sizing_loop_runner.reduce_year(network, config)
+    (finding,) = [
+        item for item in checks.sizing_loop_items(config, network) if item["blocking"]
+    ]
+    assert finding["message"] == str(exc.value)
+    assert finding["run_kind"] == "sizing_loop"
+
+
+@pytest.mark.parametrize("years", [[], [2030], [2030, 2040]])
+def test_island_study_only_refuses_staged_networks(years):
+    items = checks.island_items(years=iter(years))
+    assert [x["message"] for x in items] == (
+        [island.multi_period_reason(years)] if years else []
     )
-    items = checks.island_items(solve_strategy=strategy, sclopf=sclopf, years=years)
-    assert [x["message"] for x in items] == messages
     assert all(x["severity"] == "error" and x["blocking"] for x in items)
     assert all(x["run_kind"] == "control_checks" for x in items)
+
+
+@pytest.mark.parametrize(
+    ("mode", "enabled", "staged", "sclopf", "branch", "refuses"),
+    [
+        ("lopf", False, False, False, False, False),
+        ("pf", True, False, False, False, False),
+        ("lopf", True, False, False, False, True),
+        ("lopf", True, True, False, False, False),
+        ("lopf", True, True, True, False, False),
+        ("lopf", True, True, True, True, True),
+    ],
+)
+def test_island_constraints_use_the_effective_optimisation_path(
+    monkeypatch,
+    mode,
+    enabled,
+    staged,
+    sclopf,
+    branch,
+    refuses,
+):
+    from services.solver import assumptions
+
+    monkeypatch.setattr(
+        assumptions, "resolve_branch_outages", lambda *_: ["line"] if branch else []
+    )
+    config = SimpleNamespace(
+        mode=mode,
+        island_constraints=enabled,
+        solve_strategy="rolling",
+        sclopf=sclopf,
+        multi_investment_periods=staged,
+    )
+    network = SimpleNamespace(meta={})
+    items = checks.island_optimisation_items(network, config)
+    if refuses:
+        with pytest.raises(island.IslandRefusal) as exc:
+            island._wrap_with_island(network, None, config, island=None)
+        (finding,) = items
+        assert finding["message"] == str(exc.value)
+        assert finding["run_kind"] == "optimisation"
+        assert finding["blocking"]
+    else:
+        assert items == []
 
 
 def test_engine_entries_use_their_adapters():
@@ -191,6 +270,7 @@ def test_engine_entries_use_their_adapters():
         ("integrated_design", checks.design_check_items),
         ("sizing_loop", checks.sizing_loop_items),
         ("control_checks", checks.island_items),
+        ("optimisation", checks.island_optimisation_items),
     )
 
 
