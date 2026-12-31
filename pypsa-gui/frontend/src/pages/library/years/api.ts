@@ -5,15 +5,19 @@ import { libraryKeys } from '../api'
 
 export type Quantity = 'investment' | 'efficiency' | 'upkeep' | 'life' | 'price'
 export type SourceGroup = 'measured' | 'studies' | 'country' | 'operators' | 'estimates'
-export type LibraryYearPoint = YearPoint & { kind: 'measured' | 'published' | 'between' }
+export type LibraryYearPoint = YearPoint & {
+  kind: 'measured' | 'published' | 'between'
+  range_kind?: 'assumed' | 'published' | null
+}
 
 export interface YearSeries {
   id: string
   quantity: Quantity
   label: string
   unit: string
+  capacity_basis?: string | null
   money_year: number | null
-  source: string
+  source: string | null
   source_year: number | null
   country: string | null
   group: SourceGroup

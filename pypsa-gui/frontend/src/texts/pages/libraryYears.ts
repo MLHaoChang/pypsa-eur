@@ -1,4 +1,13 @@
 // SPDX-License-Identifier: MIT
+const capacityBasisNames: Readonly<Record<string, string>> = {
+  input_electric: 'per MW of electrical input',
+  output_electric: 'per MW of electrical output',
+  output_electric_ac: 'per MW of AC electrical output',
+  output_electric_dc: 'per MW of DC electrical output',
+  output_product: 'per MW of product output',
+  storage_energy: 'per MWh of storage energy',
+}
+
 export const libraryYearsText = {
   title: 'Values over the years',
   quantity: 'Quantity',
@@ -14,6 +23,9 @@ export const libraryYearsText = {
   failed: 'Could not read values over the years.',
   retry: 'Try again',
   onePublished: 'One published year.',
+  capacityBasis: (basis: string) => `Capacity basis: ${capacityBasisNames[basis] ?? basis}.`,
+  assumedRange: (years: string) => `Assumed range: ${years}.`,
+  publishedRange: (years: string) => `Published range: ${years}.`,
   between: 'Between-year values are estimates.',
   betweenLegend: 'Between published years',
   withBetween: (label: string) => `${label} · Includes values between published years`,

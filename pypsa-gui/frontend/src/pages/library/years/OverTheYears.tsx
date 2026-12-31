@@ -79,6 +79,11 @@ function Plot({ series, points, overlays, mode, today, stageYears, heldYear, sho
     points.some(point => point.kind === 'published' && point.value != null)
   const hasPublished = points.some(point => point.kind === 'published' && point.value != null)
   const heldWords = heldYear === undefined ? undefined : w.held(heldYear)
+  const rangeYears = (kind: 'assumed' | 'published') => mode === 'own' || mode === 'constant' ? ''
+    : distinctYears(series.points.filter(p => p.range_kind === kind && (p.low != null || p.high != null))
+      .map(p => p.year)).join(', ')
+  const assumedRanges = rangeYears('assumed')
+  const publishedRanges = rangeYears('published')
   return <div className="grid min-w-0 gap-ui-field-x">
     <ValueOverYears label={label} unit={series.unit} points={points} others={overlays}
       stageYears={stageYears} today={today}
@@ -88,9 +93,12 @@ function Plot({ series, points, overlays, mode, today, stageYears, heldYear, sho
     <p>
       {[series.source, series.source_year, sourceBasis(series)].filter(part => part != null && part !== '').join(' · ')}
     </p>
+    {series.capacity_basis && series.capacity_basis !== 'not_applicable' && <p>{w.capacityBasis(series.capacity_basis)}</p>}
     {series.licence && <p className="text-ui-small text-ink-600">{w.licence} · {series.licence}</p>}
     {onePublished && <p>{w.onePublished}</p>}
     {showBetween && <p>{w.between}</p>}
+    {assumedRanges && <p>{w.assumedRange(assumedRanges)}</p>}
+    {publishedRanges && <p>{w.publishedRange(publishedRanges)}</p>}
     {heldWords && !hasPublished && <p>{heldWords}</p>}
     {series.notes.map((note, i) => <p key={i} className="text-ui-small text-ink-600">{note}</p>)}
   </div>
