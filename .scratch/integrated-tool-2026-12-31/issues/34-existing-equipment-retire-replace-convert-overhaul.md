@@ -17,7 +17,7 @@ A diesel that retires inside a stage is missing from that year in every engine.
 
 LEGACY-1
 
-## Functions (8, `../../one-template-2026-12-30/functions.tsv`)
+## Functions (9, `../../one-template-2026-12-30/functions.tsv`)
 
 - A18: Edit a generator's properties
 - A19: Edit storage (unit or store) properties
@@ -27,3 +27,4 @@ LEGACY-1
 - E34: Set commissioning dates, capex phasing, contingency and replacements
 - E35: Set price escalation and asset degradation
 - N06: Existing unit: year built, condition, end of life; replace, convert, overhaul, switch off
+- N21: A unit with an upfront cost and no lifetime: the assumed years and its last year are named, and the real lifetime is asked for

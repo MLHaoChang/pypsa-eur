@@ -17,7 +17,7 @@ The two hours without supply before and after agree with a run by hand; a longer
 
 issues 37 02 04 30 34 49 47 51
 
-## Functions (25, `../../one-template-2026-12-30/functions.tsv`)
+## Functions (30, `../../one-template-2026-12-30/functions.tsv`)
 
 - A26: Set unit size for reliability studies
 - B27: Set maintenance windows as availability (generator or link)
@@ -44,3 +44,8 @@ issues 37 02 04 30 34 49 47 51
 - N05: Draw a line or cable route; use the drawn length for impedance, cost and failures
 - N09: Room on the grid import for the loss of one unit
 - N11: "Not decided" with its range, and how far the draws went
+- N17: A reliability loop that cannot start: feeders alone take more hours than the goal; which feeders, how many hours, what helps
+- N18: Progress of the outage draws with the time left; Abort also during the draws
+- N19: Result names what the study left out or refused: a load that nothing connects, a supply behind a shut connection, loads apart ("not decided")
+- N22: Rare outages: "several units at once" in the list, and the range where few years were short
+- N23: Result says when the storage level does not settle or a repair time is too long for the simulation, and names the unit

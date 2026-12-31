@@ -17,7 +17,7 @@ Every study of today can be started and read.
 
 #3399's leftovers
 
-## Functions (39, `../../one-template-2026-12-30/functions.tsv`)
+## Functions (41, `../../one-template-2026-12-30/functions.tsv`)
 
 - A33: Check out-of-range and min-above-max values
 - A79: Download a data request list for open assumptions
@@ -58,3 +58,5 @@ Every study of today can be started and read.
 - F56: See the project workflow checklist and next steps
 - F57: Accept assumed defaults in the checklist
 - H52: Follow and control a multi-stage study run
+- N16: Study steps "Load and load-side BESS" and "Reliability (RAM)": done, does not apply with its reason, out of date
+- N18: Progress of the outage draws with the time left; Abort also during the draws

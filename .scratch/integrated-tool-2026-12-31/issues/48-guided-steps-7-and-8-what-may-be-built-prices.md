@@ -13,7 +13,7 @@ Units on offer, connection, area for new equipment with its margin; prices and c
 
 The area text (fits, within the margin, above it) follows each change.
 
-## Functions (57, `../../one-template-2026-12-30/functions.tsv`)
+## Functions (58, `../../one-template-2026-12-30/functions.tsv`)
 
 - A04: Add a gas or thermal generator
 - A05: Add renewable generator (wind/solar)
@@ -72,3 +72,4 @@ The area text (fits, within the margin, above it) follows each change.
 - H70: Set what a Library series means
 - H74: Edit the project electrical equipment library
 - N08: Technology cost falling over the years, per kind of equipment
+- N21: A unit with an upfront cost and no lifetime: the assumed years and its last year are named, and the real lifetime is asked for
