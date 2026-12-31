@@ -1,16 +1,16 @@
 # Active sessions
 
-State: 2026-12-31 08:26Z. Written from the sessions' own notes in [`work/`](work/) and their records. **All sessions keep working; nobody has been stopped or handed over.** Session ids start with `session_01G7qC`; "waiting for a machine" means the platform refused to start it (about 32 run at once). Heads in the notes are newer than those in this table.
+State: 2026-12-31 08:27Z. Written from the sessions' own notes in [`work/`](work/) and their records. **All sessions keep working; nobody has been stopped or handed over.** Session ids start with `session_01G7qC`; "waiting for a machine" means the platform refused to start it (about 32 run at once). Heads in the notes are newer than those in this table.
 
 | | Count |
 |---|---|
 | Sessions with unfinished work or a role | 61 |
-| running | 31 |
-| waiting for a machine | 29 |
-| resting on purpose | 1 |
+| running | 33 |
+| waiting for a machine | 26 |
+| resting on purpose | 2 |
 | with a state note in Git | 28 |
-| **assignments with something not in Git, or not confirmed** | **23** |
-| of these, content unknown or at risk | 20 |
+| **assignments with something not in Git, or not confirmed** | **22** |
+| of these, content unknown or at risk | 18 |
 | helpers inside the coordinator's own session | 4 |
 
 "Marked as holding unpushed work" comes from the session record and can also mean a leftover worktree: every branch head those sessions are known to have made is on GitHub. Their own notes will settle it.
@@ -31,7 +31,7 @@ Before you take over an assignment: read its note, check the PR's newest head, a
 | Session | Role | Task | Completed | Not in Git | State | Codex at the cutover | Conflicts | Note |
 |---|---|---|---|---|---|---|---|---|
 | uk8xvhhwBkrQwSDUeG | Builder | Studies that read a campus with switches: #3617; then 5b-1b, 5b-2, part 3, 5c to 5f, 5a | See note | Nothing | running | Continue #3617, then the parts in order | 5a waits for #3336 #3224 #3383 #3606 #3239 | [note](work/rQwSDUeG.md) |
-| uo9ocqTVCTQhez9caU | Tester | Paid tests of the assistant, round one | Cost limit tool and scenarios | Not known until its note is in | running | Leave with Claude until the round ends | Needs a credential; spending is the owner's decision | [note](work/Qhez9caU.md) |
+| uo9ocqTVCTQhez9caU | Tester | Paid tests of the assistant, round one | Round one done: claude/assistant-live-tests @af455421e, eight issues to triage | Transcripts of round one and the spend file, only on its machine; findings are in Git | running | Leave with Claude until the round ends | Needs a credential; spending is the owner's decision | [note](work/Qhez9caU.md) |
 | unAkt2LNqFUiSoSBt6 | Builder | Task 92, sites in the United States: #3620, then 1b, 2a, 2b, 3 | See note | Mutant results, running | running | Continue | 2a, 2b wait for task 77; 3 waits for 45 | [note](work/UiSoSBt6.md) |
 | uibU4YyiN1DEjDwVqP | Builder | Task 87: #3622 and #3626 | Both PRs open | Nothing | running | Continue: reviews to landing | #3622 lands first | [note](work/DEjDwVqP.md) |
 | un31ocX4yUg7cgycg6 | Builder | Task 85 full year as default, with task 94 (three ways to plan years) | Measuring runs | Not known until its note is in | running | Continue the measurements | Needs about 11 of 15 GB memory; tasks 93, 95 depend on it | none yet |
@@ -63,7 +63,7 @@ Before you take over an assignment: read its note, check the PR's newest head, a
 | umu8HVeYLgwxhyGRNU | Builder | #3314 #3328 #3331 | Named branch heads are on GitHub | Marked as holding unpushed work; not known what | waiting for a machine | Continue after #3295 | Landing order of services/adequacy | none yet |
 | ujCivZVhezLxTxntsGc | Builder | #3295 failure data; transformer follow-up | See note once in | Not known until its note is in | running | Continue | First in the services/adequacy order | none yet |
 | umqqr8hJTzdcBeeKtV | Builder | #3612 (batch); then a settings PR | #3612 settled | Yes: work on the settings PR, not pushed | waiting for a machine | Leave with Claude until pushed | Settings PR after #3612 | none yet |
-| um1zGFAQA3HZmjbogh | Builder | #3276 one connection drawn as two; issue 43 | @428cd7cf on GitHub | Marked as holding unpushed work; not known what | waiting for a machine | Continue #3276 after #3497 | Needs an engine revision number | none yet |
+| um1zGFAQA3HZmjbogh | Builder | #3276 one connection drawn as two; issue 43 | @428cd7cf on GitHub | Marked as holding unpushed work; not known what | running | Continue #3276 after #3497 | Needs an engine revision number | none yet |
 | unu65TwcJf3FSH2pXE | Builder | #3231 what finance reads; tests for window_state.py | @2cea86f8 on GitHub | Marked as holding unpushed work; not known what | waiting for a machine | Continue #3231 | Task 100 waits for it | none yet |
 | ujKhJyNruVNoRFeUQT | Builder | Load models per kind; #3273 | #3445 #3449 #3489 #3591 live; #3269 handed over | Marked as holding unpushed work; not known what | waiting for a machine | #3273 after #3269 | - | none yet |
 | ukpB6eZD4YcgFCnWjQ | Builder | Reliability engine; #3430 handed over; E4-23 step 1 plan | Named branch head on GitHub | Marked as holding unpushed work; not known what | waiting for a machine | E4-23 is part of task 29 | - | none yet |
@@ -72,7 +72,7 @@ Before you take over an assignment: read its note, check the PR's newest head, a
 | umJauB8SHUCiqkYBko | Builder | End value; #3416 handed over | Live | Marked as holding unpushed work; not known what | waiting for a machine | Nothing left | - | none yet |
 | uj9ozngtj74JpwBhQU | Builder | #3468 live; rest of GridSpine 02 | #3468 live with batch 85 | Marked as holding unpushed work; not known what | waiting for a machine | GridSpine 02 may be taken over | - | none yet |
 | uk7z95TmMCjNFNnQgm | Builder | #3157; issue 47 PR 1 | @e33da1f0 on GitHub | Marked as holding unpushed work; not known what | waiting for a machine | Continue | Issue 47 PR 1 after issue 49 | none yet |
-| um9vVyksz32ue6J6NF | Builder | #3186 #3448 handed over | Live or handed over | Marked as holding unpushed work; not known what | waiting for a machine | Nothing left | - | [note](work/2ue6J6NF.md) |
+| um9vVyksz32ue6J6NF | Builder | #3186 #3448 handed over | Live or handed over | Nothing | resting | Nothing left | - | [note](work/2ue6J6NF.md) |
 | unx2hNyejGpc4bR1LY | Builder | Integrated design pages; switchgear figures page | #3564 live | Nothing in Git; the figures page is an online page, unfinished | waiting for a machine | The figures page may be taken over | - | none yet |
 
 ## Reviewers
@@ -81,8 +81,8 @@ Before you take over an assignment: read its note, check the PR's newest head, a
 |---|---|---|---|---|---|---|---|---|
 | ukHXsgV2UEkGxhWdJd | Reviewer | GK A2, engine | See note | Nothing | running | Role is replaced | - | [note](work/kGxhWdJd.md) |
 | unXEBnmJim1LoLxGZJ | Reviewer | GK A | - | Note pending | waiting for a machine | Role is replaced | - | none yet |
-| unm29uoEp4RhZzznQm | Reviewer | GK A3, engine | - | Note pending | waiting for a machine | Role is replaced | - | [note](work/RhZzznQm.md) |
-| unYJvhGRMABTaQyFGh | Reviewer | GK app | - | Note pending | running | Role is replaced | - | [note](work/BTaQyFGh.md) |
+| unm29uoEp4RhZzznQm | Reviewer | GK A3, engine | - | Nothing | running | Role is replaced | - | [note](work/RhZzznQm.md) |
+| unYJvhGRMABTaQyFGh | Reviewer | GK app | - | Nothing | running | Role is replaced | - | [note](work/BTaQyFGh.md) |
 | unpPJbfzHXKStW8CGd | Reviewer | GK app 2 | - | Note pending | waiting for a machine | Role is replaced | - | none yet |
 | ujzn3gxLA6b6KvCYQb | Reviewer | GK GridSpine | See note | Nothing | running | Role is replaced | - | [note](work/b6KvCYQb.md) |
 | ukRYaBRnYDkBFeoGDB | Reviewer | GK finance | - | Note pending | waiting for a machine | Role is replaced | #3620 #3628 #3605 #3627 wait for it | none yet |
