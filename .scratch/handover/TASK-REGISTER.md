@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 11:05 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
+Written by `tools/register.py` on 31 December 2026, 11:16 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
 
-**112 tasks**, and 100 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 101 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -69,6 +69,7 @@ Written by `tools/register.py` on 31 December 2026, 11:05 UTC; don't edit by han
 | CX-069-r1 | 8 the whole shape | `codex/cx-069-shape-time-step` | `pypsa-gui/backend/services/shapes/time_step.py`, `pypsa-gui/backend/harness/catalogue_tools/shapes.py`, `pypsa-gui/backend/tests/test_shape_time_step.py`, `doc/release-notes.d/codex-cx-069-shape-time-step.md` | OFFERED |
 | CX-070-r1 | 86 part 1: the gap in cooling, as a pure rule with sourced times | `codex/cx-070-cooling-gap` | `gridspine/static/cooling_gap.py`, `tests/gridspine/test_cooling_gap.py`, `doc/release-notes.d/codex-cx-070-cooling-gap.md` | OFFERED |
 | CX-071-r1 | 82 part 1: how long the fuel lasts, and in which month it is shortest | `codex/cx-071-fuel-days` | `pypsa-gui/backend/services/fuel_days.py`, `pypsa-gui/backend/tests/test_fuel_days.py`, `doc/release-notes.d/codex-cx-071-fuel-days.md` | OFFERED |
+| CX-072-r1 | 97 a fault repaired ahead of it | `codex/cx-072-sizing-loop-stages` | `pypsa-gui/backend/services/adequacy/sizing_loop_runner.py`, `pypsa-gui/backend/tests/test_sizing_loop_stages.py`, `doc/release-notes.d/codex-cx-072-sizing-loop-stages.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -79,7 +80,7 @@ Written by `tools/register.py` on 31 December 2026, 11:05 UTC; don't edit by han
 | Status | Tasks | Meaning |
 |---|---|---|
 | UNASSIGNED_READY | 0 | nobody has it, can start |
-| RESERVED_CODEX | 29 | given to Codex, not acknowledged yet |
+| RESERVED_CODEX | 30 | given to Codex, not acknowledged yet |
 | ASSIGNED_WAITING | 6 | given to someone, not started |
 | IN_DEVELOPMENT | 10 | being built |
 | UNPUBLISHED_WORK | 0 | being built, code not on GitHub yet |
@@ -90,10 +91,10 @@ Written by `tools/register.py` on 31 December 2026, 11:05 UTC; don't edit by han
 | AWAITING_CI | 1 | tests are running |
 | AWAITING_MERGE | 1 | approved and planned for the next batch |
 | MERGED | 1 | live on master |
-| BLOCKED | 54 | waits for other work, nobody has started |
+| BLOCKED | 53 | waits for other work, nobody has started |
 | OWNER_DECISION | 0 | waits for the owner |
 
-## RESERVED_CODEX (29)
+## RESERVED_CODEX (30)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -119,6 +120,7 @@ Written by `tools/register.py` on 31 December 2026, 11:05 UTC; don't edit by han
 | [88](../../.scratch/integrated-tool-2026-12-31/issues/88-groups-of-loads-with-an-order.md) | Groups of loads, each with its own rule, switched off in order | codex CX-023-r1 | - | - | 10, 25, 29 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-023-r1 (groups of loads, switched off in an order, with a limit for each break) reserved for CODEX-A | - |
 | [90](../../.scratch/integrated-tool-2026-12-31/issues/90-electrolyser-and-synthesis-as-real-machines.md) | Electrolyser and synthesis as real machines | codex CX-024-r1 | - | - | 25, 76 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-024-r1 (an electrolyser with smallest load, standby, part load and stack change) reserved for CODEX-A | - |
 | [91](../../.scratch/integrated-tool-2026-12-31/issues/91-wind-and-solar-with-battery-as-a-lender-reads-it.md) | Wind and solar with battery, as a lender reads it | codex CX-020-r1 | - | - | 25 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-020-r1 (a poor year's yield (P90) and the debt it carries) reserved for CODEX-A | - |
+| [97](../../.scratch/integrated-tool-2026-12-31/issues/97-the-reliability-loop-and-the-sizing-loop-follow-the-way.md) | The reliability loop and the sizing loop follow the way | codex CX-072-r1 | - | - | 95, 29 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-072-r1 (The sizing loop solves a site in stages, with the cost of every stage) reserved for CODEX-A | - |
 | [101](../../.scratch/integrated-tool-2026-12-31/issues/101-one-check-before-a-run-every-engine-in-the-one-list.md) | One check before a run: every engine in the one list | codex CX-010-r1 | - | - | - | part 1: new files; part 2 after the open PRs in flow_service.py | RESERVED: CX-010-r1 (Engine checks as items of the one list) reserved for CODEX-C | part 1: later candidate for Codex, by OFFER only |
 | [102](../../.scratch/integrated-tool-2026-12-31/issues/102-an-unusual-value-is-confirmed-before-the-run.md) | An unusual value is confirmed before the run | codex CX-011-r1 | - | - | 101 | everything; the owner has decided: one button confirms all | RESERVED: CX-011-r1 (Kinds of findings and the confirmation rule) reserved for CODEX-C | after 101 |
 | [103](../../.scratch/integrated-tool-2026-12-31/issues/103-the-page-calculation-settings-directly-before-calculate.md) | The page "Calculation settings", directly before Calculate | codex CX-065-r1 | - | - | 14, 16, 93, 94 | everything; also after 14, 16, 93, 94 | RESERVED: CX-065-r1 (Calculation settings: how the years are planned, which hours, what the run contains) reserved for CODEX-A | after the yes and its blockers |
@@ -196,7 +198,7 @@ Written by `tools/register.py` on 31 December 2026, 11:05 UTC; don't edit by han
 |---|---|---|---|---|---|---|---|---|
 | [01](../../.scratch/integrated-tool-2026-12-31/issues/01-plan-specs-function-list-and-owner-decisions-on-master.md) | Plan, specs, function list and owner decisions on master | claude | `EycvVWxS` | [#3597](https://github.com/MLHaoChang/pypsa-eur/pull/3597) | - | - | WAIT: finished | nothing to do |
 
-## BLOCKED (54)
+## BLOCKED (53)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -248,7 +250,6 @@ Written by `tools/register.py` on 31 December 2026, 11:05 UTC; don't edit by han
 | [81](../../.scratch/integrated-tool-2026-12-31/issues/81-search-grid-checks-strategy-and-one-result-for-every-site.md) | Search: grid checks, strategy and one result for every site | none | - | - | 30, 80 | everything | WAIT: waits for 30, 80 | free to take when they are live |
 | [95](../../.scratch/integrated-tool-2026-12-31/issues/95-stage-by-stage-every-yearly-limit-and-goal-works.md) | Stage by stage: every yearly limit and goal works | none | - | - | 93, 03, 25 | everything | WAIT: waits for 93, 03, 25 | free to take when they are live |
 | [96](../../.scratch/integrated-tool-2026-12-31/issues/96-with-a-look-ahead-limits-n-1-and-running-without-the-grid.md) | With a look ahead: limits, N-1 and running without the grid | none | - | - | 95 | everything | WAIT: waits for 95 | free to take when they are live |
-| [97](../../.scratch/integrated-tool-2026-12-31/issues/97-the-reliability-loop-and-the-sizing-loop-follow-the-way.md) | The reliability loop and the sizing loop follow the way | none | - | - | 95, 29 | everything | WAIT: waits for 95, 29 | free to take when they are live |
 | [98](../../.scratch/integrated-tool-2026-12-31/issues/98-load-flow-after-a-stage-by-stage-plan.md) | Load flow after a stage-by-stage plan | none | - | - | 26 | everything | WAIT: waits for 26 | free to take when they are live |
 | [99](../../.scratch/integrated-tool-2026-12-31/issues/99-the-integrated-design-plans-in-each-of-the-three-ways.md) | The integrated design plans in each of the three ways | none | - | - | 30, 97 | everything | WAIT: waits for 30, 97 | free to take when they are live |
 | [100](../../.scratch/integrated-tool-2026-12-31/issues/100-the-result-says-how-the-years-were-planned.md) | The result says how the years were planned, and no figure is missing | none | - | - | 93 | everything | WAIT: waits for 93 | free to take when they are live |

@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A (`gridspine-pilot-root`)
 
-In work: 4. Waiting in the queue: 17.
+In work: 4. Waiting in the queue: 18.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -29,6 +29,7 @@ In work: 4. Waiting in the queue: 17.
 | CX-069-r1 | Shape: the time step, and which study reads the original hours | 8 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-070-r1 | Cooling that stops in a transfer: the gap, by hand and with sources | 86 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-071-r1 | Fuel on site: days without a delivery, shortest month, one long outage by hand | 82 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-072-r1 | The sizing loop solves a site in stages, with the cost of every stage | 97 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
@@ -1047,3 +1048,20 @@ In work: 0. Waiting in the queue: 20.
 - **Depends on:** nothing
 - **Tests and mutants:** written first; the above, also with steps of 3 h. Mutants (`scripts/coord/mutants.py`): "delivery ordered when the tank is empty", "delivery never arrives", "electricity taken for fuel", "outage stops at the end of the year", "assumed time shown as entered". Command: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_fuel_days.py -q` (`handover/VALIDATION.md`).
 - **Reviewers outside Codex:** GK A2, GK GridSpine, SP18, UX for the words. The coordinator calls them.
+
+### CX-072-r1: The sizing loop solves a site in stages, with the cost of every stage
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/issues/97-*.md` (the larger task that follows; this offer is complete and wins where they differ)
+- **Accepted when:**
+  - A small site with two stages of different load and different weights: `solve_once` gives the same cost and sizes as the direct solve of the same site (within 1e-6 relative), and the cost equals the sum worked out by hand in the test (yearly cost in each stage in which the unit stands, times the weight of the stage, plus energy).
+  - A unit that starts in the second stage is paid from then on only.
+  - `run_sizing` with `reduce=False` runs through on that site; the project's own network keeps its bytes and its index name.
+  - With one stage or none, cost and sizes stay bit for bit; the existing tests of the loop stay green unchanged.
+  - On a reduced year the loop still refuses a site in stages, with today's sentence (`:503`). Stage-by-stage planning is still not followed, and the line under the result still says so.
+- **Allowed files:** `pypsa-gui/backend/services/adequacy/sizing_loop_runner.py`, `pypsa-gui/backend/tests/test_sizing_loop_stages.py`, `doc/release-notes.d/codex-cx-072-sizing-loop-stages.md`
+- **Not allowed:** everything else. In particular `sizing_loop.py`, `solver_service.py`, `services/solver/**` (except the one row named below), every template and every existing test. No stored field, no migration. 
+- **Branch and base:** `codex/cx-072-sizing-loop-stages` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above. Mutants (`scripts/coord/mutants.py`): "index name not set", "`multi_investment_periods` left out", "always True, also without stages", "name set on the project's own network". Each half must have a test that fails without it.
+- **Reviewers outside Codex:** GK A2, SP18. The coordinator calls them.
