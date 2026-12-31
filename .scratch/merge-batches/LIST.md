@@ -72,9 +72,10 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 86 | #3610 | b73309a2 | #3598 #3560 | closed: #3560 makes the sensitivity analysis several times slower, its test hit the 300 s limit |
 | 87 | ~~#3624~~ | 16d6562b | with #3607 | closed: #3607's tool missing in the family manifest |
 | 88 | ~~#3641~~, ~~#3645~~ | d888a25c, e8016a24 | with #3600, #3608 | closed: #3600's journey scripts; built on #3624 |
-| 87 | #3646 | 56ee9ee1 | #3598 #3306 #3556 #3603 #3609 #3611 #3612 | on master 20b89ef8; full test since 09:36Z 31 Dec |
+| 87 | #3646 | 56ee9ee1 | #3598 #3306 #3556 #3603 #3609 #3611 #3612 | LIVE 11:59Z 31 Dec, master 11a35113 |
 | 88 (old) | #3647 | 8943df7c | #3315 #3327 #3301 #3614 #3623 #3618 | CLOSED: #3327 @ac702d04 fails test_battery_fade.py (many random sites) |
 | 88 | #3676 | 8b2c2d61 | #3301 #3614 #3623 #3618 #3635 #3383 | on batch 87; full test since 11:31Z 31 Dec |
+| 89 | #3684 | 47e478bd | #3600 (holds #3656 @82082a04) | on batch 88; full test since 12:06Z 31 Dec |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |
