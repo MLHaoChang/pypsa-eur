@@ -15,6 +15,7 @@ import yaml
 
 from gridspine.drivers import campus_study as D
 from gridspine.ingest.campus import build_campus
+from gridspine.schema.island import ISLAND_HOURLY_CSV
 from gridspine.static import frequency as F
 from tests.gridspine.test_every_hour_judged import GOOD, closed_run, rows_
 from tests.gridspine.test_frequency_events import ups_campus_spec, ups_rows
@@ -266,11 +267,27 @@ def test_equal_hours_share_the_answer_and_another_hour_keeps_its_own(
 ):
     """The flow is part of the hour's own check, on the rows that say which hours are alike."""
     without_flow(monkeypatch)
-    ran, real = [], F._study_hour
-    monkeypatch.setattr(F, "_study_hour", lambda c, h: ran.append(h) or real(c, h))
+    shared, real = [], F.judge_hours
+    monkeypatch.setattr(
+        F,
+        "judge_hours",
+        lambda hours, *a, alike=None, **k: (
+            shared.append(dict(alike)) or real(hours, *a, alike=alike, **k)
+        ),
+    )
     run = closed_run(tmp_path / "run", [GOOD, OTHER, OTHER])
+    # The island's own table is part of what makes hours alike, and the fixture gives its last hour another
+    # step: here hour 2 has the step of hour 1.
+    path = run / ISLAND_HOURLY_CSV
+    island = pd.read_csv(path)
+    island.assign(dp_up_mw=island["dp_up_mw"].iloc[1]).to_csv(path, index=False)
     s = D.island_frequency_campus(run)
-    assert set(ran) == {(2030, 0), (2030, 1)}  # hour 2 is hour 1 again
+    # the first pass over the hours (a second one runs the worst hours again): hour 2 is hour 1 again
+    assert shared[0] == {
+        (2030, 0): (2030, 0),
+        (2030, 1): (2030, 1),
+        (2030, 2): (2030, 1),
+    }
     e1 = studied(run)
     e1 = e1[e1["event"] == "E1"]
     assert e1["ok"].map(F.passed).tolist() == [True, False, False]
