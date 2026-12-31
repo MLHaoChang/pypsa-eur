@@ -84,3 +84,14 @@ it('uses a dedicated limit dash and keeps the number in the keyboard-reachable l
   expect(limit.querySelector('path')?.getAttribute('stroke-dasharray'))
     .not.toBe(second.querySelector('path')?.getAttribute('stroke-dasharray'))
 })
+
+it('navigates locally with an initial week or with an optional observer callback', async () => {
+  const onFrom = vi.fn()
+  const { rerender } = render(<SeriesOverTime {...props} view="week" from="2024-01-01" />)
+  await userEvent.click(screen.getByRole('button', { name: 'Next week' }))
+  expect(screen.getByText('2024-01-08 – 2024-01-14')).toBeTruthy()
+  rerender(<SeriesOverTime {...props} view="week" onFrom={onFrom} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Previous week' }))
+  expect(onFrom).toHaveBeenCalledExactlyOnceWith('2023-12-25')
+  expect(screen.getByText('2023-12-25 – 2023-12-31')).toBeTruthy()
+})
