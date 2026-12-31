@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 
-from services import shapes
+from services import shapes, template_marker
 from services.dispatch_status import dispatch_status, edit_kept
 from services.solver import partial_dispatch
 
@@ -45,6 +45,7 @@ class Source:
     solved: bool
     out_of_date: bool
     problems: dict = field(default_factory=dict)
+    marker: dict | None = None
 
 
 def kinds() -> dict:
@@ -138,7 +139,8 @@ def _source(n, config, directory: Path, state: str, problems: dict, ctx=None) ->
             type(exc).__name__,
         )
         problems["results"] = True
-    return Source(n, config, island, state, solved, out_of_date, problems)
+    marker = template_marker.read_marker(directory)
+    return Source(n, config, island, state, solved, out_of_date, problems, marker)
 
 
 def _is_out_of_date(n, status: str, ctx) -> bool:

@@ -307,6 +307,17 @@ def read(config: Mapping, template: Mapping | None, offer: Offer) -> Read:
     return Read(goal, tuple(left_out))
 
 
+def per_need(read: Read) -> dict[tuple[str, str | None], tuple[C.Target, ...]]:
+    """The targets of ``read`` by what they are about: ``(subject, None)`` for a load, ``(product, its id)`` for a
+    product, and ``(site, None)`` for what is about the whole site, export with it."""
+    out: dict[tuple[str, str | None], list[C.Target]] = {}
+    for t in read.goal.targets:
+        own = t.subject in (C.ALL_LOAD, C.CRITICAL_LOAD, C.HEAT, C.PRODUCT)
+        key = (t.subject, t.product) if own else (C.WHOLE_SITE, None)
+        out.setdefault(key, []).append(t)
+    return {k: tuple(v) for k, v in out.items()}
+
+
 def is_own(source: C.Source | None, confirmed: bool | None) -> bool:
     """Whether the user stands behind a value: it is their own, or they confirmed it."""
     return bool(confirmed) or source is not None and source.kind != C.ASSUMED

@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): A second shared shape, "need": for every energy type the loads, the highest load before growth, what happens when supply is short, which loads must stay on and by which mark, the goal's targets, and the products the site delivers. The assistant reads it (`get_project_shape`); no result changes.
