@@ -49,12 +49,29 @@ The shares of the minimum bill are inputs; no Virginia value is stored anywhere.
 
 One window over all hours only (months may be named), cost on import, per kW and month; other items are refused by name. A demand item has no kVA unit, so there is no power-factor case. An unknown peak stays unknown. More used or more connection planned than contracted is a note beside the bill (`contracted_demand_exceeded`, with its sentence in the study's table; the figures stand in the bill lines, the code carries none because the vocabulary check takes plain codes only). One contracted figure holds for all stages and the LP says so when there are several (`minimum_demand_one_contract_for_all_stages`). The LP row and the record name the floor (`ic_minimum_demand_*`, `minimum_mw`), not a ratchet. The words for these codes on screen come with the UI PR.
 
+### Mutants (`scripts/coord/mutants.py`, run on 0ebb8051)
+
+Killed of made: incentives 40/55, tariff_engine 18/23, lp_bindings 11/19, hub_allocation 11/35, models/commercial 26/29, fuel_basis 27/29. Every real gap among the survivors has a test since this head: the note for several stages (LP), a ratchet above the minimum and a month without import (hub split), two windows and a yearly unit (model), a grant on the fuel cell and the phase-out share beside other assets (credits), an unbounded planned connection (bill), a heating-value ratio of 1.
+
+Survivors left, each with the same result either way:
+- tolerance edges (`>` against `>=`, `1e-9` factors) in the hub split and the contract note;
+- `isfinite(billed)` before the floor in the bill: `max(nan, x)` stays unknown;
+- `r["key"] in out` in the LP record: every key of the spec is in the record;
+- `isfinite` on the heating-value ratio: the range check refuses the same values;
+- the "rule not in the pack" paths of the two credits: the US pack always holds the rows;
+- a floor without a ratchet and without a minimum in the hub split (cannot occur: nothing else raises the billed demand above the peak).
+
+### Second pass
+
+`services/library/live_parse_sandbox.py::_rules_match` refuses a tariff read from a document that carries a minimum bill, as it refuses a ratchet (tested).
+
 ### Not in this PR
 
 - The input fields (minimum bill in the tariff builder, unit and heating value at the fuel price): a small UI PR with the UX reviewer.
 - Valuing the hydrogen credit: a case holds no hydrogen in kg (only generators have energy) and no lifecycle emissions rate.
 - The app's own templates model a fuel cell as a generator with carrier `gas` or `H2` (`project_templates/eh_templates.py`), which the pack can't tell from a turbine: such an asset gets the 30 % only once its carrier says fuel cell.
 - A production credit on a fuel cell: not established (no rule read).
+- For the PR with the input fields (finance): the minimum bill also binds the "today" side of a case; an investment credit on an electrolyser (§48(a)(15) election) should read "not valued", not "technology".
 
 ### Merge danger
 

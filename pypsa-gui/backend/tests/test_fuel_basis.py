@@ -54,3 +54,8 @@ def test_refusals(kwargs):
         fuel_price(5.0, **kwargs)
     with pytest.raises(ValueError):
         fuel_price(float("inf"), unit="per_mwh", basis="lhv")
+
+
+def test_a_fuel_with_one_heating_value_is_accepted():
+    p = fuel_price(10.0, unit="per_mwh", basis="hhv", lhv_per_hhv=1.0)
+    assert p.per_mwh_lhv == p.per_mwh_hhv == 10.0

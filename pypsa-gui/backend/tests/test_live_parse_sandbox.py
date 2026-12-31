@@ -619,6 +619,9 @@ def _tariff():
     [
         lambda t: t.model_copy(update={"tiers": [object()]}),
         lambda t: t.model_copy(update={"ratchet": object()}),
+        lambda t: t.model_copy(
+            update={"minimum_demand": S.M.MinimumDemand(share=1.0, contracted_kw=1e6)}
+        ),
         lambda t: t.model_copy(update={"settlement": "h"}),
         lambda t: t.model_copy(update={"unit": "per_month"}),
     ],

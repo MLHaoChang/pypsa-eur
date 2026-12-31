@@ -488,8 +488,132 @@ def test_one_contracted_figure_for_all_stages_is_said():
     n = _site()
     applied = L.materialise_poc_prices(n, _commercial(tariff=_tariff()))
     assert "minimum_demand_one_contract_for_all_stages" not in applied.facts["notes"]
+    staged = _site()
+    staged.set_investment_periods([2030, 2040])
+    many = L.materialise_poc_prices(staged, _commercial(tariff=_tariff()))
+    assert many.facts["notes"].count("minimum_demand_one_contract_for_all_stages") == 1
+    floors = getattr(staged, L.DEMAND_SPEC_ATTR)["ratchets"]
+    assert {r["key"].split("|")[2] for r in floors} == {
+        "2030",
+        "2040",
+    }  # the same 100 MW in both
+    assert {r["floor_mw"] for r in floors} == {100.0}
+    many.undo()
+    one = _site()
+    one.set_investment_periods([2030])
+    single = L.materialise_poc_prices(one, _commercial(tariff=_tariff()))
+    assert "minimum_demand_one_contract_for_all_stages" not in single.facts["notes"]
+    single.undo()
     assert all(
         r["kind"] == "minimum_demand"
         for r in getattr(n, L.DEMAND_SPEC_ATTR)["ratchets"]
     )
     applied.undo()
+
+
+# ── gaps the mutant runs found ───────────────────────────────────────────────
+
+
+def test_two_windows_are_refused_even_when_the_first_has_no_hours():
+    two = {
+        "periods": [
+            {"name": "summer", "rate": 9.0, "months": [6, 7, 8]},
+            {"name": "rest", "rate": 3.0},
+        ]
+    }
+    with pytest.raises(ValidationError, match="one window over all hours"):
+        TariffItem.model_validate(_item("grid", GRID, 0.85) | two)
+
+
+def test_a_yearly_demand_unit_is_refused():
+    with pytest.raises(ValidationError, match="per_kw_month"):
+        TariffItem.model_validate(_item("grid", GRID, 0.85) | {"unit": "per_kw_year"})
+
+
+def test_an_unbounded_planned_connection_adds_no_note():
+    res = rate(
+        _dispatch({"2030-01": 40.0}),
+        _tariff(),
+        step_hours=1.0,
+        timezone=None,
+        capacity_kw=float("inf"),
+    )
+    assert "contracted_demand_exceeded" not in res.notes.get("grid", [])
+
+
+def _hub(a, b, tariff, history=None, month="2029-02"):
+    import numpy as np
+
+    from services.commercial import hub_allocation as HA
+
+    idx = pd.date_range(f"{month}-01", periods=96, freq="15min")
+    group = rate(
+        pd.DataFrame({"import_mw": a + b, "export_mw": np.zeros(96)}, index=idx),
+        tariff,
+        step_hours=0.25,
+        timezone=None,
+        meter_history=history,
+    )
+    hp = HA.period_hub(
+        idx,
+        {"a": a, "b": b},
+        np.zeros(96),
+        np.full(96, 0.25),
+        tariff,
+        step_hours=0.25,
+        timezone=None,
+        billing_period=None,
+        represents_hours=None,
+        group=group,
+    )
+    return group, hp
+
+
+def _grid_only(**extra):
+    return Tariff.model_validate(
+        {
+            "id": "t",
+            "name": "t",
+            "jurisdiction": "US",
+            "valid_from": "2029-01-01",
+            "items": [_item("grid", GRID, 0.85, **extra)],
+        }
+    )
+
+
+def test_a_peak_above_the_minimum_is_split_without_the_minimum_flag():
+    import numpy as np
+
+    group, hp = _hub(np.full(96, 60.0), np.full(96, 30.0), _grid_only())  # 90 MW used
+    assert group.demand_lines["billed_kw"].iloc[0] == pytest.approx(90_000.0)
+    assert hp.flags == []
+    assert hp.peak["grid"] == pytest.approx(
+        {"a": GRID * 60_000.0, "b": GRID * 30_000.0}
+    )
+
+
+def test_a_ratchet_above_the_minimum_keeps_the_ratchets_own_rule():
+    import numpy as np
+
+    # 0.9 × 120 MW metered last month = 108 MW beats the 85 MW minimum: the floor comes from
+    # meter history, which has no split, and the minimum's rule is not used for it.
+    tariff = _grid_only(ratchet={"lookback_months": 1, "share": 0.9})
+    group, hp = _hub(
+        np.full(96, 30.0), np.full(96, 10.0), tariff, {"2029-01": 120_000.0}
+    )
+    assert group.demand_lines["billed_kw"].iloc[0] == pytest.approx(108_000.0)
+    assert hp.peak["grid"] is None
+    assert hp.flags == [
+        "allocation_not_established:grid:ratchet_floor_from_meter_history"
+    ]
+
+
+def test_a_minimum_in_a_month_without_any_import_has_no_split():
+    import numpy as np
+
+    group, hp = _hub(np.zeros(96), np.zeros(96), _grid_only())
+    assert group.demand_lines["billed_kw"].iloc[0] == pytest.approx(85_000.0)
+    assert hp.peak["grid"] is None
+    assert hp.flags == [
+        "allocation_not_established:grid:minimum_demand_month_without_peak"
+    ]

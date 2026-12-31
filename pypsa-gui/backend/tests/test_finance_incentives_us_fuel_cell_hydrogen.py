@@ -54,12 +54,15 @@ def test_a_fuel_cell_takes_30_percent_whatever_the_wage_rules(carrier, pwa):
     )
     assert "fuel_cell_cap_of_section_48_not_confirmed_not_applied" in inc.flags
     assert "itc_bonus_adders_not_modelled" not in inc.flags
+    assert inc.lines[0].rate == 0.30
+    assert "clean_hydrogen_credit" not in inc.sources
 
 
 def test_a_fuel_cell_begun_by_31_december_2025_is_not_established():
     inc, _ = _one("itc", "fuel cell", start=date(2025, 12, 31), feoc=None)
     assert not inc.established() and inc.itc_amount == 0
     assert "fuel_cell_itc_construction_not_after_2025-12-31:0:itc:x" in inc.reasons
+    assert not any(f.startswith("incentive_no_eligible_asset") for f in inc.flags)
 
 
 def test_a_stated_rate_on_a_fuel_cell_is_kept_and_the_phase_out_and_feoc_apply():
@@ -98,6 +101,52 @@ def test_a_fuel_cell_beside_a_battery_keeps_each_rate():
     assert inc.established(), inc.reasons
     assert inc.itc_amount == pytest.approx(0.30 * BASIS + 0.06 * 2 * BASIS)
     assert inc.lines[0].rate is None  # two rates in one line: none to show
+    assert "fuel_cell_itc" in inc.sources
+    late = date(2034, 2, 1)  # the phase-out share 0.75 on both groups
+    inc, _ = _run(
+        _case(
+            [Incentive(kind="itc", feoc_flag=False)],
+            start=late,
+            close=late,
+            cod=date(2035, 6, 1),
+            pwa=False,
+            assets=(fc, bess),
+            energy={"x": 1000.0, "bess": 0.0},
+        )
+    )
+    assert inc.itc_amount == pytest.approx(0.75 * (0.30 * BASIS + 0.06 * 2 * BASIS))
+    solar, _ = _run(_case([Incentive(kind="itc")]))
+    assert "fuel_cell_itc" not in solar.sources
+
+
+def test_a_grant_on_the_fuel_cell_lowers_only_the_fuel_cells_credit():
+    from models.finance import EligibilityRule
+
+    fc = AssetFinance("x", "Link", 1_000_000.0, 40.0, carrier="fuel cell")
+    bess = AssetFinance("bess", "StorageUnit", 2_000_000.0, 40.0, carrier="battery")
+    start = date(2026, 3, 1)
+    grant = Incentive(
+        kind="grant",
+        rate=0.10,
+        grant_tax_treatment="reduces_basis",
+        eligibility=EligibilityRule(asset_classes=["fuel cell"]),
+    )
+    inc, _ = _run(
+        _case(
+            [Incentive(kind="itc", feoc_flag=False), grant],
+            start=start,
+            close=start,
+            cod=date(2027, 6, 1),
+            pwa=False,
+            assets=(fc, bess),
+            energy={"x": 1000.0, "bess": 0.0},
+        )
+    )
+    assert inc.established(), inc.reasons
+    paid = 0.10 * BASIS  # the grant on the fuel cell
+    assert inc.grant.sum() == pytest.approx(paid)
+    # 30 % of the fuel cell's basis less its grant; 6 % of the battery's, untouched.
+    assert inc.itc_amount == pytest.approx(0.30 * (BASIS - paid) + 0.06 * 2 * BASIS)
 
 
 # ── clean hydrogen (§45V) ────────────────────────────────────────────────────
