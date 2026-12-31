@@ -55,7 +55,7 @@ def test_every_template_is_covered():
 def test_a_template_reads_as_the_calculation_reads_it(template):
     n, cfg = _build(template), _config(template)
     loads, stored = n.loads_t.p_set.copy(), cfg.model_dump_json()
-    shape = Y.read(n, cfg)
+    shape = Y.of(n, cfg)
     periods = load_growth.effective_periods(cfg, n)
     assert [s.year for s in shape.stages] == (periods or [n.snapshots[0].year])
     assert all(
@@ -104,7 +104,7 @@ def test_typed_factors_by_hand_and_the_order_of_the_calculation():
         load_scalers={"2035": 1.5, "2040": 2.0},
         load_scalers_by_carrier={"electrical": {"2040": 3.0}},
     )
-    rows = _rows(Y.read(n, cfg))
+    rows = _rows(Y.of(n, cfg))
     assert (
         rows[("electrical", 2035)].factor == 1.5
         and rows[("electrical", 2035)].set_for == Y.OF_ALL_TYPES
@@ -133,7 +133,7 @@ def test_a_rate_is_a_rate_and_a_typed_factor_stays_typed():
         cfg.model_dump(), cfg, [2030, 2035, 2040], {"electrical", "heat"}
     )
     by_rate = SolverConfigSchema(**{**cfg.model_dump(), **after})
-    rows = _rows(Y.read(n, by_rate))
+    rows = _rows(Y.of(n, by_rate))
     row = rows[("electrical", 2035)]
     assert (row.way, row.rate_pct, row.from_year, row.set_for) == (
         Y.RATE,
@@ -145,8 +145,8 @@ def test_a_rate_is_a_rate_and_a_typed_factor_stays_typed():
     assert ("heat", 2035) not in rows
     # The same value without the mark of the rate is typed: `load_scalers_derived` decides.
     typed = by_rate.model_copy(update={"load_scalers_derived": {}})
-    assert _rows(Y.read(n, typed))[("electrical", 2035)].way == Y.STAYS
-    assert _rows(Y.read(n, typed))[("electrical", 2035)].factor == row.factor
+    assert _rows(Y.of(n, typed))[("electrical", 2035)].way == Y.STAYS
+    assert _rows(Y.of(n, typed))[("electrical", 2035)].factor == row.factor
 
 
 def test_a_typed_factor_beside_a_rate_is_shown_and_the_rate_named():
@@ -161,7 +161,7 @@ def test_a_typed_factor_beside_a_rate_is_shown_and_the_rate_named():
             **load_growth.apply(cfg.model_dump(), cfg, [2030, 2035, 2040]),
         }
     )
-    rows = _rows(Y.read(n, stored))
+    rows = _rows(Y.of(n, stored))
     typed, by_rate = rows[("electrical", 2035)], rows[("electrical", 2040)]
     assert (typed.factor, typed.way, typed.rate_pct, typed.rate_not_used_pct) == (
         1.7,
@@ -187,7 +187,7 @@ def test_one_period_is_one_stage():
         )
     )
     n.investment_periods = [2032]
-    shape = Y.read(
+    shape = Y.of(
         n, SolverConfigSchema(multi_investment_periods=True, load_scalers={"2032": 2.0})
     )
     assert shape.stages == (Y.Stage(2032, (2032,)),) and shape.cannot_be_read == ()
@@ -196,7 +196,7 @@ def test_one_period_is_one_stage():
 def test_no_periods_is_one_stage_with_one_judged_year():
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2031-01-01", periods=3, freq="h"))
-    shape = Y.read(n, SolverConfigSchema())
+    shape = Y.of(n, SolverConfigSchema())
     assert shape.stages == (Y.Stage(2031, (2031,)),) and shape.growth == ()
     assert "not judged" in shape.inside_stage_judged
 
@@ -205,7 +205,7 @@ def test_a_stored_year_with_a_fraction_reads_as_the_calculation_reads_it():
     n, _ = _staged()
     cfg = _Settings(investment_periods=[2030.5, 2035])
     assert (
-        [s.year for s in Y.read(n, cfg).stages]
+        [s.year for s in Y.of(n, cfg).stages]
         == load_growth.effective_periods(cfg, n)
         == [2030, 2035]
     )
@@ -231,7 +231,7 @@ for _ in range(5000):
 )
 def test_damaged_years_cannot_be_read(periods):
     n, _ = _staged()
-    shape = Y.read(n, _Settings(investment_periods=periods))
+    shape = Y.of(n, _Settings(investment_periods=periods))
     assert shape.stages == () and shape.growth == () and shape.cannot_be_read == Y.PARTS
 
 
@@ -250,7 +250,7 @@ def test_damaged_years_cannot_be_read(periods):
 )
 def test_damaged_growth_gives_no_factor_and_no_error(fields):
     n, _ = _staged()
-    shape = Y.read(n, _Settings(**fields))
+    shape = Y.of(n, _Settings(**fields))
     assert [s.year for s in shape.stages] == [2030, 2035, 2040]
     assert shape.growth == () or shape.cannot_be_read == (Y.GROWTH,)
     assert all(g.factor != 1.0 for g in shape.growth)
@@ -265,13 +265,13 @@ def test_a_huge_stored_rate_is_no_rate():
         load_growth_pct_per_year={"AC": 10**400},
         load_growth_base_year=2030,
     )
-    row = _rows(Y.read(n, cfg))[("electrical", 2035)]
+    row = _rows(Y.of(n, cfg))[("electrical", 2035)]
     assert (row.factor, row.way, row.rate_pct) == (4.0, Y.STAYS, None)
 
 
 def test_more_stages_than_the_limit_are_counted_not_shown():
     n, _ = _staged()
-    shape = Y.read(n, _Settings(investment_periods=list(range(1990, 2060))))
+    shape = Y.of(n, _Settings(investment_periods=list(range(1990, 2060))))
     assert len(shape.stages) == Y.MOST_STAGES and shape.left_out == 70 - Y.MOST_STAGES
 
 
@@ -279,7 +279,7 @@ def test_a_long_name_of_an_energy_type_is_cut():
     n, _ = _staged()
     name = "steam\x00" + "x" * 500
     n.loads.loc["warmth", "carrier"] = name
-    shape = Y.read(n, _Settings(load_scalers={"2035": 2.0}))
+    shape = Y.of(n, _Settings(load_scalers={"2035": 2.0}))
     assert max(len(g.energy) for g in shape.growth) <= 100 and "\x00" not in "".join(
         g.energy for g in shape.growth
     )
@@ -288,14 +288,14 @@ def test_a_long_name_of_an_energy_type_is_cut():
 def test_reading_leaves_the_settings_as_they_are():
     n, cfg = _staged(load_scalers={"2035": 1.5})
     before = copy.deepcopy(cfg.model_dump())
-    Y.read(n, cfg)
+    Y.of(n, cfg)
     assert cfg.model_dump() == before
 
 
 def test_a_value_by_year_has_its_place_beside_growth():
     """LIBRARY-YEARS-1: nothing stores one yet, and task 33 needs no second shape."""
     n, cfg = _staged()
-    assert Y.read(n, cfg).by_year == ()
+    assert Y.of(n, cfg).by_year == ()
     price = Y.ByYear(
         "capital cost", 2035, 310.0, "EUR/kW", Y.PROJECTIONS[1], asset="battery"
     )
@@ -312,14 +312,106 @@ def test_a_value_by_year_has_its_place_beside_growth():
     ]
 
 
-def test_no_engine_reads_a_shape():
-    """A1 brings the shapes; the engines switch to them in B1 to B5, each with its own before and after."""
-    readers = []
-    for folder in ("services", "project_templates"):
-        for path in (BACKEND / folder).rglob("*.py"):
-            if "shapes" in path.parts or path.parent.name == "chat_dispatchers":
-                continue
-            text = path.read_text(encoding="utf-8")
-            if "services.shapes" in text or "from services import shapes" in text:
-                readers.append(path.relative_to(BACKEND).as_posix())
-    assert readers == []
+def test_a_start_year_that_is_no_year_gives_no_rate():
+    n, _ = _staged()
+    for start in (True, 1500, "2030", 2030.0, 10**400, None):
+        cfg = _Settings(
+            load_scalers_by_carrier={"electrical": {"2035": 4.0}},
+            load_scalers_derived={"electrical": ["2035"]},
+            load_growth_pct_per_year={"AC": 2.0},
+            load_growth_base_year=start,
+        )
+        row = _rows(Y.of(n, cfg))[("electrical", 2035)]
+        assert (row.way, row.rate_pct, row.from_year, row.rate_not_used_pct) == (
+            Y.STAYS,
+            None,
+            None,
+            None,
+        ), start
+
+
+def test_a_rate_given_as_a_flag_is_no_rate():
+    n, _ = _staged()
+    cfg = _Settings(
+        load_scalers_by_carrier={"electrical": {"2035": 4.0}},
+        load_scalers_derived={"electrical": ["2035"]},
+        load_growth_pct_per_year={"AC": True},
+        load_growth_base_year=2030,
+    )
+    assert _rows(Y.of(n, cfg))[("electrical", 2035)].way == Y.STAYS
+
+
+def test_a_marked_factor_that_cannot_be_read_is_not_from_the_rate():
+    """The calculation then takes the factor typed for all energy types, and the shape says that one."""
+    n, _ = _staged()
+    cfg = _Settings(
+        load_scalers={"2035": 1.5},
+        load_scalers_by_carrier={"electrical": {"2035": float("nan")}},
+        load_scalers_derived={"electrical": ["2035"]},
+        load_growth_pct_per_year={"AC": 2.0},
+        load_growth_base_year=2030,
+    )
+    row = _rows(Y.of(n, cfg))[("electrical", 2035)]
+    assert (row.factor, row.way, row.set_for, row.rate_not_used_pct) == (
+        1.5,
+        Y.STAYS,
+        Y.OF_ALL_TYPES,
+        2.0,
+    )
+
+
+def test_growth_is_shown_for_the_stages_of_the_calculation_only():
+    n, _ = _staged()
+    cfg = _Settings(
+        investment_periods=[2030, 2035], load_scalers={"2035": 1.5, "2040": 2.0}
+    )
+    shape = Y.of(n, cfg)
+    assert [s.year for s in shape.stages] == [2030, 2035] and {
+        g.year for g in shape.growth
+    } == {2035}
+
+
+def _source(n, cfg, **problems):
+    from services.shapes.source import Source
+
+    return Source(n, cfg, None, "the open project", False, False, dict(problems))
+
+
+def test_the_read_of_the_tool_gives_pages_and_filters_by_energy_type():
+    n, cfg = _staged(load_scalers={"2035": 1.5, "2040": 2.0})
+    out = Y.read(_source(n, cfg))
+    assert [s["year"] for s in out["stages"]] == [2030, 2035, 2040]
+    assert (out["total"], out["offset"], out["left_out"]) == (4, 0, 0)
+    heat = Y.read(_source(n, cfg), only="heat")
+    assert {g["energy"] for g in heat["growth"]} == {"heat"} and heat["total"] == 2
+    rest = Y.read(_source(n, cfg), offset=3)
+    assert (
+        len(rest["growth"]) == 1
+        and rest["left_out"] == 0
+        and Y.read(_source(n, cfg), offset=-5)["offset"] == 0
+    )
+    json.dumps(out, allow_nan=False)
+
+
+def test_a_page_holds_fifty_rows_and_counts_the_rest():
+    n, _ = _staged()
+    for k in range(60):
+        n.add("Bus", f"b{k}", carrier=f"type{k}")
+        n.add("Load", f"l{k}", bus=f"b{k}", carrier=f"type{k}", p_set=1.0)
+    out = Y.read(_source(n, _Settings(load_scalers={"2035": 1.5})))
+    assert (len(out["growth"]), out["total"], out["left_out"]) == (50, 62, 12)
+
+
+def test_settings_that_could_not_be_opened_are_not_read_as_no_growth():
+    n, _ = _staged()
+    out = Y.read(_source(n, None, **{"solver settings": True}))
+    assert out["growth"] == [] and out["cannot_be_read"] == [Y.GROWTH]
+    assert [s["year"] for s in out["stages"]] == [2030, 2035, 2040]
+
+
+def test_the_shape_is_offered_by_the_one_tool():
+    from harness.catalogue_tools import shapes as schema
+    from services.shapes.source import kinds
+
+    assert Y.KIND in schema.SHAPE_ENUM and kinds()[Y.KIND] is Y
+    assert "shape 'years'" in json.dumps(schema.TOOLS[0])

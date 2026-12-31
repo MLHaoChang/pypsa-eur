@@ -28,9 +28,10 @@ No engine reads this module in A1. Pure at import: no pypsa, no route, no file.
 
 from __future__ import annotations
 
-import math
 from dataclasses import asdict, dataclass
 from typing import Any
+
+from services.shapes import common
 
 KIND = "years"
 
@@ -118,7 +119,7 @@ class Years:
 
 def _year(raw: Any) -> int:
     year = int(raw)
-    if isinstance(raw, bool) or year != raw or year not in _YEARS:
+    if year not in _YEARS:
         raise ValueError("not a year")
     return year
 
@@ -131,16 +132,6 @@ def _stages(network, config) -> tuple[list[int], int]:
         first = network.snapshots[0]
         years = [_year((first[-1] if isinstance(first, tuple) else first).year)]
     return years[:MOST_STAGES], max(0, len(years) - MOST_STAGES)
-
-
-def _number(raw: Any) -> float | None:
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        return None
-    try:
-        value = float(raw)
-    except OverflowError:
-        return None
-    return value if math.isfinite(value) else None
 
 
 def _mapping(raw: Any) -> dict:
@@ -160,11 +151,7 @@ def _growth(network, config, years: list[int]) -> tuple[list[Growth], int]:
         _mapping(getattr(config, "load_growth_pct_per_year", None))
     )
     start = getattr(config, "load_growth_base_year", None)
-    start = (
-        start
-        if isinstance(start, int) and not isinstance(start, bool) and start in _YEARS
-        else None
-    )
+    start = start if type(start) is int and start in _YEARS else None
     found: dict[tuple[int, str], float] = {}
     for period, _load, energy, factor in demand.load_scale_factors(network, config):
         found[(_year(period), str(energy))] = float(factor)
@@ -172,8 +159,8 @@ def _growth(network, config, years: list[int]) -> tuple[list[Growth], int]:
     for (year, energy), factor in sorted(found.items()):
         if year not in years:
             continue
-        own = _number(_mapping(by_type.get(energy)).get(str(year)))
-        rate = _number(rates.get(energy)) if start is not None else None
+        own = common.number(_mapping(by_type.get(energy)).get(str(year)))
+        rate = common.number(rates.get(energy)) if start is not None else None
         name = _clean(energy)
         if rate is not None and own == factor and str(year) in marks.get(energy, ()):
             row = Growth(name, year, factor, RATE, rate_pct=rate, from_year=start)
@@ -184,8 +171,8 @@ def _growth(network, config, years: list[int]) -> tuple[list[Growth], int]:
     return rows[:MOST_GROWTH], max(0, len(rows) - MOST_GROWTH)
 
 
-def read(network, config, project_dir=None) -> Years:
-    """The shape of the project as it is. ``project_dir`` is not read: nothing of this shape is in a file of its own."""
+def of(network, config) -> Years:
+    """The shape of a network with its settings, as they are."""
     try:
         years, more_stages = _stages(network, config)
     except _DAMAGED:
@@ -196,3 +183,18 @@ def read(network, config, project_dir=None) -> Years:
     except _DAMAGED:
         return Years(stages, (), cannot_be_read=(GROWTH,), left_out=more_stages)
     return Years(stages, tuple(rows), left_out=more_stages + more_rows)
+
+
+def read(source, *, offset: int = 0, only: str | None = None) -> dict:
+    """The shape for the one read route and tool: every stage, and a page of the growth rows from ``offset``;
+    ``only`` keeps the rows of that energy type. Settings that could not be opened are no settings without growth."""
+    shape = of(source.network, source.config)
+    out = shape.to_dict()
+    if source.problems.get("solver settings") and GROWTH not in shape.cannot_be_read:
+        out["growth"], out["cannot_be_read"] = [], [*shape.cannot_be_read, GROWTH]
+    start = max(offset, 0)
+    rows = [g for g in out["growth"] if only is None or g["energy"] == only]
+    out["growth"] = rows[start : start + common.LIST_ITEMS]
+    out["total"], out["offset"] = len(rows), start
+    out["left_out"] = shape.left_out + max(len(rows) - start - len(out["growth"]), 0)
+    return out
