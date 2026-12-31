@@ -179,6 +179,19 @@ def _sizes(n) -> dict:
     return out
 
 
+def _total_cost(n, cfg) -> float | None:
+    """
+    The app's own cost over the whole horizon (``services.cost_totals``): capital and running cost of every
+    year. Unlike the solver's objective it is comparable between the ways to plan the years.
+    """
+    from services import cost_totals
+
+    try:
+        return cost_totals.horizon_system_cost(n, cfg)
+    except Exception as exc:  # noqa: BLE001 - a figure the table lacks, never a lost run
+        return f"{type(exc).__name__}: {exc}"[:200]
+
+
 def _plain(x):
     if dataclasses.is_dataclass(x) and not isinstance(x, type):
         return {f.name: _plain(getattr(x, f.name)) for f in dataclasses.fields(x)}
@@ -316,6 +329,7 @@ def test_measure(client, tmp_projects_dir, bound_ctx):
         if status in ("ok", "optimal"):
             rec["plan"].update(
                 objective=float(n.objective),
+                cost=_total_cost(n, cfg),
                 sizes=_sizes(n),
                 lost_load_mwh=(state.get("last_lost_load") or {}).get(
                     "lost_load_total_mwh"

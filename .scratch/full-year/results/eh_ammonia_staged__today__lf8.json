@@ -1,0 +1,412 @@
+{
+ "tid": "eh_ammonia_staged",
+ "mode": "today",
+ "uc": "template",
+ "cfg": "solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=8",
+ "mip_limit": "",
+ "mip_gap": "template",
+ "check_weeks": "default",
+ "cores": 4,
+ "steps": [
+  "plan"
+ ],
+ "build_s": 2.7,
+ "hours": 504,
+ "periods": 3,
+ "weight": 52.142857142857146,
+ "committable": [
+  "haber_bosch"
+ ],
+ "uc_mode": "linearised",
+ "uc_setting": "auto",
+ "solver": "highs",
+ "solver_options": "{}",
+ "peak_gb_sampled": 2.23,
+ "plan": {
+  "status": "ok",
+  "condition": "optimal",
+  "total_s": 88.7,
+  "check_s": null,
+  "phases": [
+   [
+    21.2,
+    "[COST-DECOMP] Period 2030 \u2014 no extendable assets had a non-zero p_nom_max dual (every cap had headroom; LP didn't want more)."
+   ],
+   [
+    21.2,
+    "Period 2030: recovered 2 Generator p_nom_opt value(s) from linopy solution (multi-port Link safeguard)."
+   ],
+   [
+    21.3,
+    "Period 2030: recovered 1 StorageUnit p_nom_opt value(s) from linopy solution (multi-port Link safeguard)."
+   ],
+   [
+    21.3,
+    "Period 2030: froze 4 extendable asset(s) at p_nom_opt."
+   ],
+   [
+    21.3,
+    "Normalised 1 stale dynamic index(es) before solve."
+   ],
+   [
+    21.3,
+    "Myopic [3/3] period 2035: normalised 1 stale dynamic index/indexes pre-LP."
+   ],
+   [
+    21.3,
+    "Myopic [3/3] period 2035: solving 168 snapshot(s) (168 hourly + 0 aggregated future)."
+   ],
+   [
+    29.9,
+    "[STORAGE-POST] Period 2035 \u2014 storage build + utilization:"
+   ],
+   [
+    29.9,
+    "[STORAGE-POST] site_battery: p_nom_opt=20.0 MW | max_hours=2.0 h | energy_cap=0.04 GWh | throughput=184.5 GWh | equiv_cycles=2306.0 | mean_SoC=26.3%"
+   ],
+   [
+    29.9,
+    "[CORRIDOR] Period 2035 \u2014 corridor-level capacity vs. flow:"
+   ],
+   [
+    29.9,
+    "[CAP-SUM] Period 2035 \u2014 total active capacity by carrier:"
+   ],
+   [
+    29.9,
+    "[CAP-SUM] Generator (MW) \u2014 grid: 1000.0, load_shedding: 759.4, wind: 210.0, solar: 151.4, NH3 shortfall: 32.3, NH3 import: 32.3"
+   ],
+   [
+    29.9,
+    "[CAP-SUM] StorageUnit (MW (\u00d7max_hours = MWh energy)) \u2014 battery: 20.0"
+   ],
+   [
+    29.9,
+    "[CAP-SUM] Store (MWh) \u2014 NH3: 624.1, H2: 5.0"
+   ],
+   [
+    29.9,
+    "[BUS-BAL] Period 2035 \u2014 per-bus energy balance (GWh):"
+   ],
+   [
+    29.9,
+    "[BUS-BAL] grid: load=0.0 | gen=156.1 | net_export=+156.1"
+   ],
+   [
+    29.9,
+    "[BUS-BAL] hub: load=2379.4 | gen=5278.2 | net_export=+2898.8"
+   ],
+   [
+    29.9,
+    "[BUS-BAL] h2: load=0.0 | gen=-0.0 | net_export=-0.0"
+   ],
+   [
+    29.9,
+    "[BUS-BAL] nh3: load=1928.7 | gen=350.3 | net_export=-1578.4"
+   ],
+   [
+    30.5,
+    "[COST-DECOMP] Period 2035 \u2014 investment-vs-OPEX breakdown:"
+   ],
+   [
+    30.5,
+    "[COST-DECOMP] 2035: new_CAPEX=0.32M\u20ac | OPEX(mc)=49.83M\u20ac | CO2_surcharge=0.00M\u20ac (80.1 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: wind=5973.1 GWh, solar=1781.0 GWh, nh3 import=5"
+   ],
+   [
+    30.5,
+    "[COST-DECOMP] Period 2035 \u2014 no extendable assets had a non-zero p_nom_max dual (every cap had headroom; LP didn't want more)."
+   ],
+   [
+    30.6,
+    "Period 2035: recovered 1 Generator p_nom_opt value(s) from linopy solution (multi-port Link safeguard)."
+   ],
+   [
+    30.6,
+    "Period 2035: recovered 1 StorageUnit p_nom_opt value(s) from linopy solution (multi-port Link safeguard)."
+   ],
+   [
+    30.6,
+    "Period 2035: froze 4 extendable asset(s) at p_nom_opt."
+   ],
+   [
+    30.6,
+    "Myopic foresight complete: 3 period(s) solved."
+   ],
+   [
+    30.7,
+    "Binary operational check: 1 committable process unit(s), one window per period, capacities fixed, up to 3 at once"
+   ],
+   [
+    30.9,
+    "\u23f3 Optimising\u2026 0:30 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    46.1,
+    "\u23f3 Optimising\u2026 0:45 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    61.2,
+    "\u23f3 Optimising\u2026 1:00 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    76.3,
+    "\u23f3 Optimising\u2026 1:15 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    87.6,
+    "Binary check 2027: binary \u2212 linearised 0 (+0.00%); extra shortfall nh3 0 MWh"
+   ],
+   [
+    87.6,
+    "Binary check 2030: binary \u2212 linearised 1,888,493 (+331.27%); extra shortfall nh3 0 MWh; FLAGGED: linearised UC understates restarts"
+   ],
+   [
+    87.6,
+    "Binary check 2035: binary \u2212 linearised 588,741 (+0.95%); extra shortfall nh3 0 MWh"
+   ],
+   [
+    87.6,
+    "WARN: linearised UC understates restarts: binary UC costs more than 2% more or sheds more in 2030; worst window: first 168 snapshots of period 2030 (binary \u2212 linearised 1,888,493 (+331.27%); extra sho"
+   ],
+   [
+    87.7,
+    "Lost load captured: 0.0 MWh (cost 0 EUR)"
+   ],
+   [
+    87.7,
+    "Solve complete (status=ok, condition=optimal, 87.38 s)"
+   ],
+   [
+    87.7,
+    "Storing results..."
+   ],
+   [
+    87.7,
+    "Stored: generators_t.p: (504, 11), storage SoC: (504, 4), prices: (504, 4)"
+   ],
+   [
+    88.3,
+    "Summary \u2014 objective=\u20ac200,603,250.82 (myopic horizon total; final-period LP=65,139,804.96), wall_time=87.79 s"
+   ]
+  ],
+  "rss_gb": 0.69,
+  "objective": 65139804.96136213,
+  "sizes": {
+   "Generator:solar_new_2035": 11.363,
+   "Link:electrolyser_new_2027": 24.319,
+   "Link:electrolyser_new_2030": 3.994,
+   "Store:h2_storage": 5.012,
+   "Store:nh3_tank": 365.788
+  },
+  "lost_load_mwh": 0.0,
+  "lost_load_eur": 0.0,
+  "check": {
+   "status": "ok",
+   "flagged": true,
+   "message": "linearised UC understates restarts: binary UC costs more than 2% more or sheds more in 2030; worst window: first 168 snapshots of period 2030 (binary \u2212 linearised 1,888,493 (+331.27%); extra shortfall nh3 0 MWh; FLAGGED: linearised UC understates restarts)",
+   "workers": 3,
+   "worst": {
+    "period": 2030,
+    "window": "first 168 snapshots of period 2030",
+    "delta": 1888492.8625824559,
+    "pct": 3.3126590309747876,
+    "extra_shortfall": {
+     "nh3": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "unit": "MWh",
+      "t": 0.0,
+      "above_tolerance": false
+     }
+    }
+   },
+   "process_units": [
+    "haber_bosch"
+   ],
+   "threshold": {
+    "pct": 0.02,
+    "extra_shortfall_rel": 1e-06,
+    "extra_shortfall_abs": 1e-06
+   },
+   "cost_basis": "operating cost of the window, capacities fixed (capex excluded)",
+   "ledger": [
+    {
+     "item": "method",
+     "value": "binary operational check: each period re-solved on its own with every capacity fixed at the plan, once with linearised UC and once with binary UC; the plan's linearised result is not re-used"
+    },
+    {
+     "item": "cost basis",
+     "value": "operating cost of the window (capacities fixed, so capex is excluded), objective-weighted; pct = (binary \u2212 linearised) / linearised"
+    },
+    {
+     "item": "MIP settings",
+     "value": "gap 0.01, no time limit"
+    },
+    {
+     "item": "flag",
+     "value": "> 2% cost, or any extra shortfall: \"linearised UC understates restarts\""
+    },
+    {
+     "item": "shortfall basis",
+     "value": "shortfall Generator dispatch (process_role 'shortfall') weighted by snapshot_weightings.generators, in the product bus unit (t where the bus gives a factor); 'any' means above 1e-06 \u00d7 the weighted delivery (floor 1e-06)"
+    },
+    {
+     "item": "caveat",
+     "value": "extra_functionality not applied (island rows, commercial terms, reserve and adequacy rows); island gensets keep their own committable flag"
+    },
+    {
+     "item": "worst window",
+     "value": "first 168 snapshots of period 2030: binary \u2212 linearised 1,888,493 (+331.27%); extra shortfall nh3 0 MWh; FLAGGED: linearised UC understates restarts"
+    },
+    {
+     "item": "period 2027: window",
+     "value": "first 168 snapshots of period 2027"
+    },
+    {
+     "item": "period 2027: result",
+     "value": "binary \u2212 linearised 0 (+0.00%); extra shortfall nh3 0 MWh"
+    },
+    {
+     "item": "period 2030: window",
+     "value": "first 168 snapshots of period 2030"
+    },
+    {
+     "item": "period 2030: result",
+     "value": "binary \u2212 linearised 1,888,493 (+331.27%); extra shortfall nh3 0 MWh; FLAGGED: linearised UC understates restarts"
+    },
+    {
+     "item": "period 2035: window",
+     "value": "first 168 snapshots of period 2035"
+    },
+    {
+     "item": "period 2035: result",
+     "value": "binary \u2212 linearised 588,741 (+0.95%); extra shortfall nh3 0 MWh"
+    }
+   ],
+   "wall_time_s": 56.95055877699997
+  },
+  "check_periods": [
+   {
+    "period": 2027,
+    "window": "first 168 snapshots of period 2027",
+    "snapshots": 168,
+    "status": "ok",
+    "reason": null,
+    "cost_lin": 389840.59319528064,
+    "cost_bin": 389840.59319528064,
+    "delta": 0.0,
+    "pct": 0.0,
+    "shortfall_lin": {
+     "nh3": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "delivered": 94279.50000000001,
+      "unit": "MWh",
+      "t": 0.0
+     }
+    },
+    "shortfall_bin": {
+     "nh3": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "delivered": 94279.50000000001,
+      "unit": "MWh",
+      "t": 0.0
+     }
+    },
+    "extra_shortfall": {
+     "nh3": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "unit": "MWh",
+      "t": 0.0,
+      "above_tolerance": false
+     }
+    },
+    "flagged": false,
+    "non_finite": []
+   },
+   {
+    "period": 2030,
+    "window": "first 168 snapshots of period 2030",
+    "snapshots": 168,
+    "status": "ok",
+    "reason": null,
+    "cost_lin": 570083.6835074889,
+    "cost_bin": 2458576.546089945,
+    "delta": 1888492.8625824559,
+    "pct": 3.3126590309747876,
+    "shortfall_lin": {
+     "nh3": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "delivered": 188559.00000000003,
+      "unit": "MWh",
+      "t": 0.0
+     }
+    },
+    "shortfall_bin": {
+     "nh3": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "delivered": 188559.00000000003,
+      "unit": "MWh",
+      "t": 0.0
+     }
+    },
+    "extra_shortfall": {
+     "nh3": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "unit": "MWh",
+      "t": 0.0,
+      "above_tolerance": false
+     }
+    },
+    "flagged": true,
+    "non_finite": []
+   },
+   {
+    "period": 2035,
+    "window": "first 168 snapshots of period 2035",
+    "snapshots": 168,
+    "status": "ok",
+    "reason": null,
+    "cost_lin": 62064745.9618569,
+    "cost_bin": 62653487.23126834,
+    "delta": 588741.2694114372,
+    "pct": 0.009485920876454721,
+    "shortfall_lin": {
+     "nh3": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "delivered": 282838.50000000006,
+      "unit": "MWh",
+      "t": 0.0
+     }
+    },
+    "shortfall_bin": {
+     "nh3": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "delivered": 282838.50000000006,
+      "unit": "MWh",
+      "t": 0.0
+     }
+    },
+    "extra_shortfall": {
+     "nh3": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "unit": "MWh",
+      "t": 0.0,
+      "above_tolerance": false
+     }
+    },
+    "flagged": false,
+    "non_finite": []
+   }
+  ]
+ },
+ "rss_gb": 0.69
+}

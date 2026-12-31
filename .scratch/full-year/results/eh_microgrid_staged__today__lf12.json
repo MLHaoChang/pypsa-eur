@@ -1,0 +1,41 @@
+{
+ "tid": "eh_microgrid_staged",
+ "mode": "today",
+ "uc": "template",
+ "cfg": "solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=12",
+ "mip_limit": "",
+ "mip_gap": "template",
+ "check_weeks": "default",
+ "cores": 4,
+ "steps": [
+  "plan"
+ ],
+ "build_s": 2.9,
+ "hours": 504,
+ "periods": 3,
+ "weight": 52.142857142857146,
+ "committable": [],
+ "uc_mode": null,
+ "uc_setting": "auto",
+ "solver": "highs",
+ "solver_options": "{}",
+ "peak_gb_sampled": 0.47,
+ "plan": {
+  "status": "error",
+  "condition": "island_refused: island constraints run on the plain solve only; myopic foresight mixes representative future snapshots into the period",
+  "total_s": 0.2,
+  "check_s": null,
+  "phases": [
+   [
+    0.0,
+    "Refused: island constraints run on the plain solve only; myopic foresight mixes representative future snapshots into the period"
+   ],
+   [
+    0.2,
+    "There are no results yet."
+   ]
+  ],
+  "rss_gb": 0.52
+ },
+ "rss_gb": 0.52
+}

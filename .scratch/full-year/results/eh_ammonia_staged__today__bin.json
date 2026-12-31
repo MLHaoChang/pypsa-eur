@@ -1,0 +1,25 @@
+{
+ "tid": "eh_ammonia_staged",
+ "mode": "today",
+ "uc": "binary",
+ "cfg": "",
+ "mip_limit": "3600",
+ "mip_gap": "0.0001",
+ "check_weeks": "default",
+ "cores": 4,
+ "steps": [
+  "plan"
+ ],
+ "build_s": 3.0,
+ "hours": 504,
+ "periods": 3,
+ "weight": 52.142857142857146,
+ "committable": [
+  "haber_bosch"
+ ],
+ "uc_mode": "binary",
+ "uc_setting": "binary",
+ "solver": "highs",
+ "solver_options": "{}",
+ "peak_gb_sampled": 0.47
+}

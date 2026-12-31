@@ -1,0 +1,168 @@
+{
+ "tid": "eh_h2_hub",
+ "mode": "year_tiled",
+ "uc": "template",
+ "cfg": "",
+ "mip_limit": "",
+ "mip_gap": "template",
+ "check_weeks": "default",
+ "cores": 4,
+ "steps": [
+  "plan"
+ ],
+ "build_s": 2.1,
+ "to_year_s": 0.4,
+ "hours": 8760,
+ "periods": 1,
+ "weight": 1.0,
+ "committable": [],
+ "uc_mode": null,
+ "uc_setting": "auto",
+ "solver": "highs",
+ "solver_options": "{}",
+ "peak_gb_sampled": 0.98,
+ "plan": {
+  "status": "ok",
+  "condition": "optimal",
+  "total_s": 66.5,
+  "check_s": null,
+  "phases": [
+   [
+    0.2,
+    "Loading network state \u2014 3 buses, 8760 snapshots, mode=lopf, solver=highs"
+   ],
+   [
+    0.2,
+    "Running pre-flight validation..."
+   ],
+   [
+    0.3,
+    "Validation passed (0 warnings)."
+   ],
+   [
+    0.3,
+    "Re-applied user-uploaded time series to network (_t tables aligned to current snapshots)."
+   ],
+   [
+    0.3,
+    "Optimising via highs (LOPF)..."
+   ],
+   [
+    0.3,
+    "Added 2 VOLL slack generator(s) at 5000 EUR/MWh (one per Load; each sized to 10\u00d7 that Load's peak)."
+   ],
+   [
+    0.3,
+    "Presolve: on (solver=highs)"
+   ],
+   [
+    15.9,
+    "\u23f3 Optimising\u2026 0:15 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    30.9,
+    "\u23f3 Optimising\u2026 0:30 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    45.9,
+    "\u23f3 Optimising\u2026 0:45 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    61.0,
+    "\u23f3 Optimising\u2026 1:00 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    65.7,
+    "Captured p_nom_opt for 4 extendable asset(s) into freeze store (1 recovered from linopy solution \u2014 multi-port Link safeguard)."
+   ],
+   [
+    65.7,
+    "[STORAGE-POST] Period ALL \u2014 storage build + utilization:"
+   ],
+   [
+    65.7,
+    "[STORAGE-POST] site_battery: p_nom_opt=20.0 MW | max_hours=2.0 h | energy_cap=0.04 GWh | throughput=31.3 GWh | equiv_cycles=391.7 | mean_SoC=24.9%"
+   ],
+   [
+    65.7,
+    "[CORRIDOR] Period ALL \u2014 corridor-level capacity vs. flow:"
+   ],
+   [
+    65.7,
+    "[CAP-SUM] Period ALL \u2014 total active capacity by carrier:"
+   ],
+   [
+    65.7,
+    "[CAP-SUM] Generator (MW) \u2014 grid: 1000.0, load_shedding: 686.5, wind: 156.4, solar: 120.9"
+   ],
+   [
+    65.7,
+    "[CAP-SUM] StorageUnit (MW (\u00d7max_hours = MWh energy)) \u2014 battery: 20.0"
+   ],
+   [
+    65.7,
+    "[CAP-SUM] Store (MWh) \u2014 H2: 2000.0"
+   ],
+   [
+    65.7,
+    "[BUS-BAL] Period ALL \u2014 per-bus energy balance (GWh):"
+   ],
+   [
+    65.7,
+    "[BUS-BAL] grid: load=0.0 | gen=12.4 | net_export=+12.4"
+   ],
+   [
+    65.7,
+    "[BUS-BAL] hub: load=348.9 | gen=658.6 | net_export=+309.7"
+   ],
+   [
+    65.7,
+    "[BUS-BAL] h2: load=219.0 | gen=-0.0 | net_export=-219.0"
+   ],
+   [
+    65.9,
+    "[COST-DECOMP] Period ALL \u2014 investment-vs-OPEX breakdown:"
+   ],
+   [
+    65.9,
+    "[COST-DECOMP] ALL: new_CAPEX=0.00M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (4.3 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: wind=429.7 GWh, solar=230.5 GWh, grid=12.4 GWh, lo"
+   ],
+   [
+    65.9,
+    "[COST-DECOMP] Period ALL \u2014 no extendable assets had a non-zero p_nom_max dual (every cap had headroom; LP didn't want more)."
+   ],
+   [
+    66.0,
+    "Lost load captured: 0.0 MWh (cost 0 EUR)"
+   ],
+   [
+    66.0,
+    "Solve complete (status=ok, condition=optimal, 65.76 s)"
+   ],
+   [
+    66.0,
+    "Storing results..."
+   ],
+   [
+    66.0,
+    "Stored: generators_t.p: (8760, 5), storage SoC: (8760, 2), prices: (8760, 3)"
+   ],
+   [
+    66.0,
+    "Summary \u2014 objective=\u20ac7,747,195.76 (solver=6,432,915.20 + constant=1,314,280.56), wall_time=65.98 s"
+   ]
+  ],
+  "rss_gb": 1.09,
+  "objective": 6432915.196011612,
+  "sizes": {
+   "Generator:wind_new": 36.43,
+   "Generator:solar_new": 40.86,
+   "Link:fuel_cell": 10.0
+  },
+  "lost_load_mwh": 0.0,
+  "lost_load_eur": 0.0,
+  "check": {},
+  "check_periods": null
+ },
+ "rss_gb": 1.09
+}

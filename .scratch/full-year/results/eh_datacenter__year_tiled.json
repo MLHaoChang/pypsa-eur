@@ -137,5 +137,4994 @@
   "lost_load_eur": 0.0,
   "check": {},
   "check_periods": null
- }
+ },
+ "design": {
+  "ended": "completed",
+  "total_s": 5644.8,
+  "rss_gb": 5.78,
+  "told": [
+   [
+    0.0,
+    "Progress(step='baseline', done=None, of=None, storing=False)"
+   ],
+   [
+    64.0,
+    "Progress(step='upgrade', done=None, of=None, storing=False)"
+   ],
+   [
+    814.2,
+    "Progress(step='upgrade', done=1, of=16, storing=False)"
+   ],
+   [
+    893.7,
+    "Progress(step='upgrade', done=2, of=16, storing=False)"
+   ],
+   [
+    1061.2,
+    "Progress(step='upgrade', done=3, of=16, storing=False)"
+   ],
+   [
+    1138.4,
+    "Progress(step='upgrade', done=4, of=16, storing=False)"
+   ],
+   [
+    1289.2,
+    "Progress(step='upgrade', done=5, of=16, storing=False)"
+   ],
+   [
+    1372.4,
+    "Progress(step='upgrade', done=6, of=16, storing=False)"
+   ],
+   [
+    1551.5,
+    "Progress(step='upgrade', done=7, of=16, storing=False)"
+   ],
+   [
+    1674.7,
+    "Progress(step='upgrade', done=8, of=16, storing=False)"
+   ],
+   [
+    1824.4,
+    "Progress(step='upgrade', done=9, of=16, storing=False)"
+   ],
+   [
+    1890.6,
+    "Progress(step='upgrade', done=10, of=16, storing=False)"
+   ],
+   [
+    2010.5,
+    "Progress(step='upgrade', done=11, of=16, storing=False)"
+   ],
+   [
+    2219.3,
+    "Progress(step='upgrade', done=12, of=16, storing=False)"
+   ],
+   [
+    2293.8,
+    "Progress(step='upgrade', done=13, of=16, storing=False)"
+   ],
+   [
+    2472.7,
+    "Progress(step='upgrade', done=14, of=16, storing=False)"
+   ],
+   [
+    2676.9,
+    "Progress(step='upgrade', done=15, of=16, storing=False)"
+   ],
+   [
+    2831.3,
+    "Progress(step='upgrade', done=16, of=16, storing=False)"
+   ],
+   [
+    3740.9,
+    "Progress(step='compliance', done=None, of=None, storing=False)"
+   ],
+   [
+    5644.7,
+    "Progress(step='compliance', done=None, of=None, storing=True)"
+   ]
+  ],
+  "attempts": {},
+  "state": "current",
+  "steps": [
+   {
+    "name": "baseline",
+    "status": "done",
+    "engine": "integrated design",
+    "version": "1",
+    "seconds": 61.216206679999914,
+    "contributed": "the site without upgrades",
+    "reason": null
+   },
+   {
+    "name": "upgrade",
+    "status": "done",
+    "engine": "integrated design",
+    "version": "1",
+    "seconds": 3676.9114789779996,
+    "contributed": "16 of 70 sets simulated",
+    "reason": null
+   },
+   {
+    "name": "outage_load_flow",
+    "status": "not_run",
+    "engine": "load flow",
+    "version": "1",
+    "seconds": 0.0,
+    "contributed": "",
+    "reason": "this version makes no load flow of the outage states"
+   },
+   {
+    "name": "compliance",
+    "status": "done",
+    "engine": "campus study",
+    "version": "1",
+    "seconds": 1903.7846492669996,
+    "contributed": "7 checks",
+    "reason": null
+   }
+  ],
+  "verdict": {
+   "state": "not_validated",
+   "reasons": [
+    "No load flow of the outage states was made",
+    "At least one grid check fails"
+   ]
+  },
+  "upgrade": {
+   "chosen": 5,
+   "simulated": [
+    {
+     "design": {
+      "id": "f46fc280692ad8dbc770456c8256abd39fab204d360a6cb8997ee1552e12de3c",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {}
+      },
+      "unit_sizes": {}
+     },
+     "capex_eur": 0.0,
+     "annual_cost_eur": 0.0,
+     "annual_parts": {
+      "capital": 0.0,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 36.12405,
+       "low": 29.694864593980462,
+       "high": 47.8096906641607,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [],
+       "battery_matters": false,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 12 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+         "adds": 6.4685538461538465,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 11 branches",
+         "adds": 0.0528,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 802.0550693924785,
+       "low": 614.2833837957928,
+       "high": 1205.3901917340606,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [],
+       "battery_matters": false,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 12 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+         "adds": 208.23217014262215,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 11 branches",
+         "adds": 2.5101560395701563,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_reached"
+     ],
+     "goal_state": "not_reached",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "Without the grid, the units that can hold the voltage are too small for the critical load (6.24 MVA short). Add a generator or a battery. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      }
+     ]
+    },
+    {
+     "design": {
+      "id": "08186d347fb31387e6aee06f41ff46a44e45026c7da15e2703d90a2036e602a5",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {
+        "site_transformer (2)": 1
+       }
+      },
+      "unit_sizes": {
+       "site_transformer (2)": {
+        "value": 80.0,
+        "unit": "MW"
+       }
+      }
+     },
+     "capex_eur": 2069000.0,
+     "annual_cost_eur": 149998.12517019382,
+     "annual_parts": {
+      "capital": 149998.12517019382,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 17.7638,
+       "low": 14.557503713085856,
+       "high": 24.19554830239208,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d; \u201csite_transformer\u201d and \u201csite_transformer (2)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [],
+       "battery_matters": false,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 14 breakers on 2 boards, and 4 that alone feed a load. This holds for repair around the clock",
+         "adds": 5.146646153846154,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 12 branches",
+         "adds": 0.0576,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 139.5978880370481,
+       "low": 109.08208992328305,
+       "high": 346.1206260510801,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d; \u201csite_transformer\u201d and \u201csite_transformer (2)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [],
+       "battery_matters": false,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 14 breakers on 2 boards, and 4 that alone feed a load. This holds for repair around the clock",
+         "adds": 162.20726616916716,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 12 branches",
+         "adds": 2.7383520431674433,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_reached"
+     ],
+     "goal_state": "not_reached",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "Without the grid, the units that can hold the voltage are too small for the critical load (6.24 MVA short). Add a generator or a battery. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      }
+     ]
+    },
+    {
+     "design": {
+      "id": "e3ade549a1b2249f1335f4633b173daf0b984698233b67e541f7ec524f26c15f",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {
+        "bess_new": 1
+       }
+      },
+      "unit_sizes": {
+       "bess_new": {
+        "value": 5.0,
+        "unit": "MW"
+       }
+      }
+     },
+     "capex_eur": 4866859.5,
+     "annual_cost_eur": 408255.32085316785,
+     "annual_parts": {
+      "capital": 408255.32085316785,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 36.12405,
+       "low": 28.877400608190854,
+       "high": 47.95353681800685,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 35.2292,
+         "low": 31.38847892194658,
+         "high": 39.92666259588535,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 13 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+         "adds": 6.607600000000001,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 12 branches",
+         "adds": 0.0576,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 802.0550693924785,
+       "low": 591.6561784262076,
+       "high": 1210.6279453222248,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 777.1702228725723,
+         "low": 643.1045417676169,
+         "high": 947.7342626963856,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 13 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+         "adds": 213.24172772718907,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 12 branches",
+         "adds": 2.7383520431674433,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_reached"
+     ],
+     "goal_state": "not_reached",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "Without the grid, the units that can hold the voltage are too small for the critical load (0.981 MVA short). Add a generator or a battery. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      },
+      {
+       "battery": "bess_new",
+       "use": "held",
+       "code": "no_control_stated",
+       "reason": "The project does not say that it starts by itself when something fails, so its help is not counted. The range reaches to what it could do at the best"
+      }
+     ]
+    },
+    {
+     "design": {
+      "id": "c270700af5164b8a017e57129db9632e96e032a9cf85f99c1796960531efdb51",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {
+        "genset_new": 1
+       }
+      },
+      "unit_sizes": {
+       "genset_new": {
+        "value": 10.0,
+        "unit": "MW"
+       }
+      }
+     },
+     "capex_eur": 6331707.0,
+     "annual_cost_eur": 528335.8580144704,
+     "annual_parts": {
+      "capital": 528335.8580144704,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 21.0497,
+       "low": 15.946937150545999,
+       "high": 32.920917777943345,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [],
+       "battery_matters": false,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 13 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+         "adds": 6.607600000000001,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 12 branches",
+         "adds": 0.0576,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 685.001209879854,
+       "low": 507.85582702723315,
+       "high": 1096.220768479255,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [],
+       "battery_matters": false,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 13 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+         "adds": 214.84254027246922,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 12 branches",
+         "adds": 2.7383520431674433,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_reached"
+     ],
+     "goal_state": "not_reached",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "When the largest block of load is switched on, the frequency changes too fast: the generators have too little inertia (50 MWs short). Add a generator, or switch the load on in smaller blocks. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      }
+     ]
+    },
+    {
+     "design": {
+      "id": "2bef884992dce84be3a0f6d498467e1f49891a9ff94561684e238a1db9d9979c",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {
+        "bess_new": 1,
+        "site_transformer (2)": 1
+       }
+      },
+      "unit_sizes": {
+       "bess_new": {
+        "value": 5.0,
+        "unit": "MW"
+       },
+       "site_transformer (2)": {
+        "value": 80.0,
+        "unit": "MW"
+       }
+      }
+     },
+     "capex_eur": 6935859.5,
+     "annual_cost_eur": 558253.4460233616,
+     "annual_parts": {
+      "capital": 558253.4460233616,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 17.7638,
+       "low": 13.811836280119014,
+       "high": 24.33939445623823,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d; \u201csite_transformer\u201d and \u201csite_transformer (2)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 16.86735,
+         "low": 16.318332088987493,
+         "high": 17.614178322815267,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 15 breakers on 2 boards, and 4 that alone feed a load. This holds for repair around the clock",
+         "adds": 5.285692307692308,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 13 branches",
+         "adds": 0.0624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 139.5978880370481,
+       "low": 88.41641605915747,
+       "high": 351.3583796392443,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d; \u201csite_transformer\u201d and \u201csite_transformer (2)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 114.96947156744596,
+         "low": 104.46173920032781,
+         "high": 134.31125054260056,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 15 breakers on 2 boards, and 4 that alone feed a load. This holds for repair around the clock",
+         "adds": 167.21682375373408,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 13 branches",
+         "adds": 2.9665480467647303,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_reached"
+     ],
+     "goal_state": "not_reached",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "Without the grid, the units that can hold the voltage are too small for the critical load (0.981 MVA short). Add a generator or a battery. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      },
+      {
+       "battery": "bess_new",
+       "use": "held",
+       "code": "no_control_stated",
+       "reason": "The project does not say that it starts by itself when something fails, so its help is not counted. The range reaches to what it could do at the best"
+      }
+     ]
+    },
+    {
+     "design": {
+      "id": "8cd79731bc432ae032da33c0c9c2f710ef38bad889dc2d28e539bb7980ab1616",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {
+        "genset_new": 1,
+        "site_transformer (2)": 1
+       }
+      },
+      "unit_sizes": {
+       "genset_new": {
+        "value": 10.0,
+        "unit": "MW"
+       },
+       "site_transformer (2)": {
+        "value": 80.0,
+        "unit": "MW"
+       }
+      }
+     },
+     "capex_eur": 8400707.0,
+     "annual_cost_eur": 678333.9831846643,
+     "annual_parts": {
+      "capital": 678333.9831846643,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 2.51188,
+       "low": 2.0541063942466753,
+       "high": 8.452308434863589,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 100000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d; \u201csite_transformer\u201d and \u201csite_transformer (2)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [],
+       "battery_matters": false,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 15 breakers on 2 boards, and 4 that alone feed a load. This holds for repair around the clock",
+         "adds": 5.285692307692308,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 13 branches",
+         "adds": 0.0624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 18.937797655962886,
+       "low": 14.065446666036294,
+       "high": 216.9836935671093,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 100000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d; \u201csite_transformer\u201d and \u201csite_transformer (2)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [],
+       "battery_matters": false,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 15 breakers on 2 boards, and 4 that alone feed a load. This holds for repair around the clock",
+         "adds": 168.8176362990142,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 13 branches",
+         "adds": 2.9665480467647303,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_decided"
+     ],
+     "goal_state": "not_decided",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "When the largest block of load is switched on, the frequency changes too fast: the generators have too little inertia (50 MWs short). Add a generator, or switch the load on in smaller blocks. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      }
+     ]
+    },
+    {
+     "design": {
+      "id": "241f0605511ae59d0046ce60429c21a66d334c7b8d0a59cdde0e9bb49f1eb0e0",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {
+        "bess_new": 2
+       }
+      },
+      "unit_sizes": {
+       "bess_new": {
+        "value": 5.0,
+        "unit": "MW"
+       }
+      }
+     },
+     "capex_eur": 9733719.0,
+     "annual_cost_eur": 816510.6417063357,
+     "annual_parts": {
+      "capital": 816510.6417063357,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 36.12405,
+       "low": 24.32197364436897,
+       "high": 48.09738297185301,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 30.24135,
+         "low": 26.436927874314097,
+         "high": 34.94347947772779,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 14 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+         "adds": 6.746646153846154,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 13 branches",
+         "adds": 0.0624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 802.0550693924785,
+       "low": 572.4150463843528,
+       "high": 1215.865698910389,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 755.995118116212,
+         "low": 622.190267809079,
+         "high": 926.7007932831044,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 14 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+         "adds": 218.251285311756,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 13 branches",
+         "adds": 2.9665480467647303,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_reached"
+     ],
+     "goal_state": "not_reached",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "When the largest block of load is switched on, the frequency changes too fast: the generators have too little inertia (68.8 MWs short). Add a generator, or switch the load on in smaller blocks. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      },
+      {
+       "battery": "bess_new",
+       "use": "held",
+       "code": "no_control_stated",
+       "reason": "The project does not say that it starts by itself when something fails, so its help is not counted. The range reaches to what it could do at the best"
+      }
+     ]
+    },
+    {
+     "design": {
+      "id": "ca60f64832ede90cb1452c2b996694b405cb65d2eaec9371303b2af4ae00b65a",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {
+        "bess_new": 1,
+        "genset_new": 1
+       }
+      },
+      "unit_sizes": {
+       "genset_new": {
+        "value": 10.0,
+        "unit": "MW"
+       },
+       "bess_new": {
+        "value": 5.0,
+        "unit": "MW"
+       }
+      }
+     },
+     "capex_eur": 11198566.5,
+     "annual_cost_eur": 936591.1788676383,
+     "annual_parts": {
+      "capital": 936591.1788676383,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 21.0497,
+       "low": 15.789235281982956,
+       "high": 33.0647639317895,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 20.8763,
+         "low": 17.16221226302495,
+         "high": 25.617114421047056,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 14 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+         "adds": 6.746646153846154,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 13 branches",
+         "adds": 0.0624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 685.001209879854,
+       "low": 503.2695564386304,
+       "high": 1101.4585220674192,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 679.9238734178341,
+         "low": 547.0321265637286,
+         "high": 851.4011022876787,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 14 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+         "adds": 219.85209785703614,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 13 branches",
+         "adds": 2.9665480467647303,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_reached"
+     ],
+     "goal_state": "not_reached",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "When the largest block of load is switched on, the frequency changes too fast: the generators have too little inertia (50 MWs short). Add a generator, or switch the load on in smaller blocks. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      },
+      {
+       "battery": "bess_new",
+       "use": "held",
+       "code": "no_control_stated",
+       "reason": "The project does not say that it starts by itself when something fails, so its help is not counted. The range reaches to what it could do at the best"
+      }
+     ]
+    },
+    {
+     "design": {
+      "id": "82cc5d9582871bf09b89aedc0593a8930ef1ebbe4ff9977022f0c5c9ed02dbee",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {
+        "bess_new": 2,
+        "site_transformer (2)": 1
+       }
+      },
+      "unit_sizes": {
+       "bess_new": {
+        "value": 5.0,
+        "unit": "MW"
+       },
+       "site_transformer (2)": {
+        "value": 80.0,
+        "unit": "MW"
+       }
+      }
+     },
+     "capex_eur": 11802719.0,
+     "annual_cost_eur": 966508.7668765296,
+     "annual_parts": {
+      "capital": 966508.7668765296,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 17.7638,
+       "low": 9.652246194240284,
+       "high": 24.483240610084387,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d; \u201csite_transformer\u201d and \u201csite_transformer (2)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 11.86885,
+         "low": 11.403882554631714,
+         "high": 12.542469282177684,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 16 breakers on 2 boards, and 4 that alone feed a load. This holds for repair around the clock",
+         "adds": 5.424738461538462,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 14 branches",
+         "adds": 0.06720000000000001,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 139.5978880370481,
+       "low": 70.87215741045767,
+       "high": 356.59613322740853,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d; \u201csite_transformer\u201d and \u201csite_transformer (2)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 94.05657095037378,
+         "low": 83.73364533371652,
+         "high": 113.40007042052653,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 16 breakers on 2 boards, and 4 that alone feed a load. This holds for repair around the clock",
+         "adds": 172.226381338301,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 14 branches",
+         "adds": 3.1947440503620177,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_reached"
+     ],
+     "goal_state": "not_reached",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "When the largest block of load is switched on, the frequency changes too fast: the generators have too little inertia (68.8 MWs short). Add a generator, or switch the load on in smaller blocks. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      },
+      {
+       "battery": "bess_new",
+       "use": "held",
+       "code": "no_control_stated",
+       "reason": "The project does not say that it starts by itself when something fails, so its help is not counted. The range reaches to what it could do at the best"
+      }
+     ]
+    },
+    {
+     "design": {
+      "id": "b8a22dcb2a85d7eeb5bdb618e46df377e1c2ea9dd698bbfc106cd206e7544982",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {
+        "genset_new": 2
+       }
+      },
+      "unit_sizes": {
+       "genset_new": {
+        "value": 10.0,
+        "unit": "MW"
+       }
+      }
+     },
+     "capex_eur": 12663414.0,
+     "annual_cost_eur": 1056671.7160289409,
+     "annual_parts": {
+      "capital": 1056671.7160289409,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 18.7518,
+       "low": 13.858828017589584,
+       "high": 29.98957097041685,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d, \u201cgenset_new (unit 1)\u201d and 1 more. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d, \u201cgenset_new (unit 1)\u201d and 1 more: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [],
+       "battery_matters": false,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 14 breakers on 2 boards, and 5 that alone feed a load. This holds for repair around the clock",
+         "adds": 5.946646153846154,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 13 branches",
+         "adds": 0.0624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 668.6490830190655,
+       "low": 493.00751283179966,
+       "high": 1048.8685550065065,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d, \u201cgenset_new (unit 1)\u201d and 1 more. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d, \u201cgenset_new (unit 1)\u201d and 1 more: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [],
+       "battery_matters": false,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 14 breakers on 2 boards, and 5 that alone feed a load. This holds for repair around the clock",
+         "adds": 183.42024313610176,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 13 branches",
+         "adds": 2.9665480467647303,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_reached"
+     ],
+     "goal_state": "not_reached",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "When the largest block of load is switched on, the frequency changes too fast: the generators have too little inertia (31.2 MWs short). Add a generator, or switch the load on in smaller blocks. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      }
+     ]
+    },
+    {
+     "design": {
+      "id": "8a79bf075f9559466aa03274eace3eef424a477ae191b125aae443cbe1fbb9bd",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {
+        "bess_new": 1,
+        "genset_new": 1,
+        "site_transformer (2)": 1
+       }
+      },
+      "unit_sizes": {
+       "genset_new": {
+        "value": 10.0,
+        "unit": "MW"
+       },
+       "bess_new": {
+        "value": 5.0,
+        "unit": "MW"
+       },
+       "site_transformer (2)": {
+        "value": 80.0,
+        "unit": "MW"
+       }
+      }
+     },
+     "capex_eur": 13267566.5,
+     "annual_cost_eur": 1086589.3040378322,
+     "annual_parts": {
+      "capital": 1086589.3040378322,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 2.51188,
+       "low": 1.9018832264154204,
+       "high": 8.59615458870974,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 100000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d; \u201csite_transformer\u201d and \u201csite_transformer (2)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 2.33046,
+         "low": 2.2470264962375004,
+         "high": 2.454904886817114,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 16 breakers on 2 boards, and 4 that alone feed a load. This holds for repair around the clock",
+         "adds": 5.424738461538461,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 14 branches",
+         "adds": 0.06720000000000001,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 18.937797655962886,
+       "low": 10.108491324140234,
+       "high": 222.22144715527352,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 100000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d; \u201csite_transformer\u201d and \u201csite_transformer (2)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 14.224347332167456,
+         "low": 11.942924532301788,
+         "high": 18.33508897661044,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 16 breakers on 2 boards, and 4 that alone feed a load. This holds for repair around the clock",
+         "adds": 173.82719388358112,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 14 branches",
+         "adds": 3.1947440503620177,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_decided"
+     ],
+     "goal_state": "not_decided",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "When the largest block of load is switched on, the frequency changes too fast: the generators have too little inertia (50 MWs short). Add a generator, or switch the load on in smaller blocks. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      },
+      {
+       "battery": "bess_new",
+       "use": "held",
+       "code": "no_control_stated",
+       "reason": "The project does not say that it starts by itself when something fails, so its help is not counted. The range reaches to what it could do at the best"
+      }
+     ]
+    },
+    {
+     "design": {
+      "id": "0c54c78b9d9992a6e4cb0a50e74671cab26e6d8ad032bb3e40604ffa05bdd5ef",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {
+        "bess_new": 3
+       }
+      },
+      "unit_sizes": {
+       "bess_new": {
+        "value": 5.0,
+        "unit": "MW"
+       }
+      }
+     },
+     "capex_eur": 14600578.5,
+     "annual_cost_eur": 1224765.9625595035,
+     "annual_parts": {
+      "capital": 1224765.9625595035,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 36.12405,
+       "low": 22.34217458389139,
+       "high": 48.241229125699164,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 28.0719,
+         "low": 24.284972373794986,
+         "high": 32.77885211163654,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 15 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+         "adds": 6.885692307692308,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 14 branches",
+         "adds": 0.06720000000000001,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 802.0550693924785,
+       "low": 557.3134604946098,
+       "high": 1221.1034524985532,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 739.3618484308164,
+         "low": 605.7755005376193,
+         "high": 910.1796204123385,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 15 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+         "adds": 223.2608428963229,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 14 branches",
+         "adds": 3.1947440503620177,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_reached"
+     ],
+     "goal_state": "not_reached",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "When the largest block of load is switched on, the frequency changes too fast: the generators have too little inertia (68.8 MWs short). Add a generator, or switch the load on in smaller blocks. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      },
+      {
+       "battery": "bess_new",
+       "use": "held",
+       "code": "no_control_stated",
+       "reason": "The project does not say that it starts by itself when something fails, so its help is not counted. The range reaches to what it could do at the best"
+      }
+     ]
+    },
+    {
+     "design": {
+      "id": "1cf472d7f8740a11072fe526b0fe97ae35a180680a184e757664a848fbe48ebb",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {
+        "genset_new": 2,
+        "site_transformer (2)": 1
+       }
+      },
+      "unit_sizes": {
+       "genset_new": {
+        "value": 10.0,
+        "unit": "MW"
+       },
+       "site_transformer (2)": {
+        "value": 80.0,
+        "unit": "MW"
+       }
+      }
+     },
+     "capex_eur": 14732414.0,
+     "annual_cost_eur": 1206669.8411991347,
+     "annual_parts": {
+      "capital": 1206669.8411991347,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 0.25703,
+       "low": 0.1649395881286444,
+       "high": 5.532844519400958,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 100000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d, \u201cgenset_new (unit 1)\u201d and 1 more; \u201csite_transformer\u201d and \u201csite_transformer (2)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d, \u201cgenset_new (unit 1)\u201d and 1 more: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [],
+       "battery_matters": false,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 16 breakers on 2 boards, and 3 that alone feed a load. This holds for repair around the clock",
+         "adds": 4.6247384615384615,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 14 branches",
+         "adds": 0.06720000000000001,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 3.0232647039006255,
+       "low": 0.9931222526083798,
+       "high": 170.42196026319914,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 100000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d, \u201cgenset_new (unit 1)\u201d and 1 more; \u201csite_transformer\u201d and \u201csite_transformer (2)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d, \u201cgenset_new (unit 1)\u201d and 1 more: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [],
+       "battery_matters": false,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 16 breakers on 2 boards, and 3 that alone feed a load. This holds for repair around the clock",
+         "adds": 137.39533916264676,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 14 branches",
+         "adds": 3.1947440503620177,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_decided"
+     ],
+     "goal_state": "not_decided",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "When the largest block of load is switched on, the frequency changes too fast: the generators have too little inertia (31.2 MWs short). Add a generator, or switch the load on in smaller blocks. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      }
+     ]
+    },
+    {
+     "design": {
+      "id": "f09aec688f9472769f4d802dabc730e5e9794fb3a3cb6ba6aa5fd1eca9e898bc",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {
+        "bess_new": 2,
+        "genset_new": 1
+       }
+      },
+      "unit_sizes": {
+       "genset_new": {
+        "value": 10.0,
+        "unit": "MW"
+       },
+       "bess_new": {
+        "value": 5.0,
+        "unit": "MW"
+       }
+      }
+     },
+     "capex_eur": 16065426.0,
+     "annual_cost_eur": 1344846.4997208063,
+     "annual_parts": {
+      "capital": 1344846.4997208063,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 21.0497,
+       "low": 14.86797361077278,
+       "high": 33.208610085635655,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 19.8629,
+         "low": 16.16084088127476,
+         "high": 24.613056035975283,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 15 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+         "adds": 6.885692307692308,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 14 branches",
+         "adds": 0.06720000000000001,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 685.001209879854,
+       "low": 499.64790585502857,
+       "high": 1106.6962756555833,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d and \u201cgenset_new (unit 1)\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 675.9082924000705,
+         "low": 543.0955498424223,
+         "high": 847.3983668140631,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 15 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+         "adds": 224.86165544160306,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 14 branches",
+         "adds": 3.1947440503620177,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_reached"
+     ],
+     "goal_state": "not_reached",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "When the largest block of load is switched on, the frequency changes too fast: the generators have too little inertia (50 MWs short). Add a generator, or switch the load on in smaller blocks. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      },
+      {
+       "battery": "bess_new",
+       "use": "held",
+       "code": "no_control_stated",
+       "reason": "The project does not say that it starts by itself when something fails, so its help is not counted. The range reaches to what it could do at the best"
+      }
+     ]
+    },
+    {
+     "design": {
+      "id": "8da782e23afcada67074af40e0792fec564238cf94fb4bf2fab7fe45bcc35cdd",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {
+        "bess_new": 3,
+        "site_transformer (2)": 1
+       }
+      },
+      "unit_sizes": {
+       "bess_new": {
+        "value": 5.0,
+        "unit": "MW"
+       },
+       "site_transformer (2)": {
+        "value": 80.0,
+        "unit": "MW"
+       }
+      }
+     },
+     "capex_eur": 16669578.5,
+     "annual_cost_eur": 1374764.0877296973,
+     "annual_parts": {
+      "capital": 1374764.0877296973,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 17.7638,
+       "low": 7.842632891371528,
+       "high": 24.627086763930542,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d; \u201csite_transformer\u201d and \u201csite_transformer (2)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 9.69455,
+         "low": 9.265870618350103,
+         "high": 10.337784701291293,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 17 breakers on 2 boards, and 4 that alone feed a load. This holds for repair around the clock",
+         "adds": 5.563784615384615,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 15 branches",
+         "adds": 0.072,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 139.5978880370481,
+       "low": 57.159299925112265,
+       "high": 361.8338868155727,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d; \u201csite_transformer\u201d and \u201csite_transformer (2)\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 77.69419928429528,
+         "low": 67.53225416483018,
+         "high": 97.07838507976763,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 17 breakers on 2 boards, and 4 that alone feed a load. This holds for repair around the clock",
+         "adds": 177.23593892286792,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 15 branches",
+         "adds": 3.422940053959304,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_reached"
+     ],
+     "goal_state": "not_reached",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "When the largest block of load is switched on, the frequency changes too fast: the generators have too little inertia (68.8 MWs short). Add a generator, or switch the load on in smaller blocks. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      },
+      {
+       "battery": "bess_new",
+       "use": "held",
+       "code": "no_control_stated",
+       "reason": "The project does not say that it starts by itself when something fails, so its help is not counted. The range reaches to what it could do at the best"
+      }
+     ]
+    },
+    {
+     "design": {
+      "id": "d2e4bd0bf92a59a336e8d43d3364bc088cda2ed90c2618aa7ff876f545011cab",
+      "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+      "baseline": "as_is",
+      "sizes": "none",
+      "units": {
+       "counts": {
+        "bess_new": 1,
+        "genset_new": 2
+       }
+      },
+      "unit_sizes": {
+       "genset_new": {
+        "value": 10.0,
+        "unit": "MW"
+       },
+       "bess_new": {
+        "value": 5.0,
+        "unit": "MW"
+       }
+      }
+     },
+     "capex_eur": 17530273.5,
+     "annual_cost_eur": 1464927.0368821088,
+     "annual_parts": {
+      "capital": 1464927.0368821088,
+      "operation": 0.0,
+      "cell_wear": 0.0
+     },
+     "indices": [
+      {
+       "index": "lole",
+       "subject": "all_load",
+       "unit": "h/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 18.7518,
+       "low": 13.839854350356777,
+       "high": 30.133417124263,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d, \u201cgenset_new (unit 1)\u201d and 1 more. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d, \u201cgenset_new (unit 1)\u201d and 1 more: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": null,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 18.7309,
+         "low": 15.043319946039974,
+         "high": 23.493203110668667,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 15 breakers on 2 boards, and 5 that alone feed a load. This holds for repair around the clock",
+         "adds": 6.085692307692308,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 0.26666666666666666,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 14 branches",
+         "adds": 0.06720000000000001,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 0.2,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      },
+      {
+       "index": "eens",
+       "subject": "all_load",
+       "unit": "MWh/yr",
+       "source": {
+        "kind": "calculated",
+        "text": "simulation of random outages"
+       },
+       "value": 668.6490830190655,
+       "low": 492.26484856566856,
+       "high": 1054.1063085946707,
+       "period": "all",
+       "product": null,
+       "duration": "any",
+       "share_of": null,
+       "state": "judged",
+       "reason": null,
+       "draws": {
+        "count": 20000,
+        "seed": 0,
+        "confidence": 0.95,
+        "looks": 5
+       },
+       "proof": null,
+       "counted": [
+        "unit",
+        "grid",
+        "feeder"
+       ],
+       "causes": [],
+       "covered": null,
+       "unjudged": [],
+       "held_back": [
+        {
+         "id": "rooftop_pv",
+         "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+         "effect": "worse"
+        },
+        {
+         "id": "alike",
+         "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d, \u201cgenset_new (unit 1)\u201d and 1 more. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+         "effect": "worse"
+        },
+        {
+         "id": "starts",
+         "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d, \u201cgenset_4\u201d, \u201cgenset_new (unit 1)\u201d and 1 more: taken as starting whenever needed. A failure to start is not counted yet",
+         "effect": "worse"
+        }
+       ],
+       "assumed": [],
+       "reference": null,
+       "worst": 416457.70656504866,
+       "beside": [
+        {
+         "id": "battery_help",
+         "text": "With the full help of every battery",
+         "value": 667.8038760574317,
+         "low": 535.0704875713789,
+         "high": 839.4267417237629,
+         "reason": null
+        }
+       ],
+       "battery_matters": true,
+       "sized": [
+        {
+         "id": "switchgear_faults",
+         "text": "Faults of the switchboards that the units share: 15 breakers on 2 boards, and 5 that alone feed a load. This holds for repair around the clock",
+         "adds": 188.42980072066868,
+         "source": {
+          "kind": "assumed",
+          "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+         }
+        },
+        {
+         "id": "protection_trip",
+         "text": "Protection that switches a board off without a fault",
+         "adds": 12.677555755404828,
+         "source": {
+          "kind": "assumed",
+          "text": "once in 15 years for each board with a source on it, 4 h"
+         }
+        },
+        {
+         "id": "fault_not_cleared",
+         "text": "A fault that its breaker does not clear, on 14 branches",
+         "adds": 3.1947440503620177,
+         "source": {
+          "kind": "assumed",
+          "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+         }
+        },
+        {
+         "id": "cooling",
+         "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+         "adds": 9.508166816553624,
+         "source": {
+          "kind": "assumed",
+          "text": "0.2 h a year where two of three cooling units are needed"
+         }
+        }
+       ],
+       "assumed_range": null
+      }
+     ],
+     "target_states": [
+      "not_reached"
+     ],
+     "goal_state": "not_reached",
+     "lifetime_cost_eur": null,
+     "dispatch": "served",
+     "dispatch_reason": null,
+     "limits": [
+      {
+       "limit": "without_grid",
+       "state": "broken",
+       "reason": "When the largest block of load is switched on, the frequency changes too fast: the generators have too little inertia (31.2 MWs short). Add a generator, or switch the load on in smaller blocks. The running cost of this set leaves the reserve for running without the grid out",
+       "value": null,
+       "needed": null,
+       "unit": null
+      }
+     ],
+     "unpriced": [],
+     "controls": [],
+     "annual_of": "difference",
+     "lifetime_cost_low": null,
+     "lifetime_cost_high": null,
+     "outage_cost": null,
+     "batteries": [
+      {
+       "battery": "ups_battery",
+       "use": "not_counted",
+       "code": "ups",
+       "reason": "It bridges seconds to minutes and serves no hours"
+      },
+      {
+       "battery": "bess_new",
+       "use": "held",
+       "code": "no_control_stated",
+       "reason": "The project does not say that it starts by itself when something fails, so its help is not counted. The range reaches to what it could do at the best"
+      }
+     ]
+    }
+   ],
+   "curves": [
+    [
+     0,
+     1,
+     5,
+     12
+    ]
+   ],
+   "outcome": "undecided",
+   "of": 70,
+   "confirmed": null,
+   "without_limits": null,
+   "limit": {
+    "sets": 16,
+    "reason": "the largest set takes up to 1790 s, and a run takes at most 8 hours and 5,000 sets"
+   },
+   "cut": null
+  },
+  "compliance": {
+   "design": {
+    "id": "8cd79731bc432ae032da33c0c9c2f710ef38bad889dc2d28e539bb7980ab1616",
+    "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+    "baseline": "as_is",
+    "sizes": "none",
+    "units": {
+     "counts": {
+      "genset_new": 1,
+      "site_transformer (2)": 1
+     }
+    },
+    "unit_sizes": {
+     "genset_new": {
+      "value": 10.0,
+      "unit": "MW"
+     },
+     "site_transformer (2)": {
+      "value": 80.0,
+      "unit": "MW"
+     }
+    }
+   },
+   "status": "fail",
+   "checks": [
+    {
+     "id": "pcc_reactive",
+     "label": "Reactive power at the grid connection",
+     "status": "pass",
+     "detail": "inverters supply up to 0.0 Mvar; compensation recommended: 0 Mvar capacitive, 0 Mvar inductive",
+     "engine": "campus study",
+     "source": {
+      "kind": "calculated",
+      "text": "campus study of this design"
+     },
+     "value": 17.74097804681236,
+     "low_limit": null,
+     "high_limit": 19.2,
+     "unit": "Mvar",
+     "period": "all",
+     "remedy": null,
+     "assumed": [
+      "data of the grid connection",
+      "electrical data of grid_import",
+      "electrical data of site_transformer",
+      "electrical data of site_transformer (2)",
+      "electrical data of it_load",
+      "electrical data of cooling",
+      "electrical data of offices"
+     ]
+    },
+    {
+     "id": "pcc_voltage",
+     "label": "Voltage at the grid connection",
+     "status": "pass",
+     "detail": "worst at GRID (intact); code band at the connection point; band 0.9-1.118 pu",
+     "engine": "campus study",
+     "source": {
+      "kind": "calculated",
+      "text": "campus study of this design"
+     },
+     "value": 1.0,
+     "low_limit": 0.9,
+     "high_limit": 1.118,
+     "unit": "pu",
+     "period": "all",
+     "remedy": null,
+     "assumed": [
+      "data of the grid connection",
+      "electrical data of grid_import",
+      "electrical data of site_transformer",
+      "electrical data of site_transformer (2)",
+      "electrical data of it_load",
+      "electrical data of cooling",
+      "electrical data of offices"
+     ]
+    },
+    {
+     "id": "campus_voltage",
+     "label": "Voltages inside the site",
+     "status": "pass",
+     "detail": "worst at IT_BUS (N-1:SITE_TRANSFO); design limit inside the campus, the code band applied as one; band 0.9-1.1 pu",
+     "engine": "campus study",
+     "source": {
+      "kind": "calculated",
+      "text": "campus study of this design"
+     },
+     "value": 0.9466168295243262,
+     "low_limit": 0.9,
+     "high_limit": 1.1,
+     "unit": "pu",
+     "period": "all",
+     "remedy": null,
+     "assumed": [
+      "data of the grid connection",
+      "electrical data of grid_import",
+      "electrical data of site_transformer",
+      "electrical data of site_transformer (2)",
+      "electrical data of it_load",
+      "electrical data of cooling",
+      "electrical data of offices"
+     ]
+    },
+    {
+     "id": "transformer_loading",
+     "label": "Transformer loading",
+     "status": "pass",
+     "detail": "GRID_IMPORT: 1 x 63 MVA recommended (now 50 MVA)",
+     "engine": "campus study",
+     "source": {
+      "kind": "calculated",
+      "text": "campus study of this design"
+     },
+     "value": 88.02615111471894,
+     "low_limit": null,
+     "high_limit": 100.0,
+     "unit": "%",
+     "period": "all",
+     "remedy": null,
+     "assumed": [
+      "data of the grid connection",
+      "electrical data of grid_import",
+      "electrical data of site_transformer",
+      "electrical data of site_transformer (2)",
+      "electrical data of it_load",
+      "electrical data of cooling",
+      "electrical data of offices"
+     ]
+    },
+    {
+     "id": "switchgear",
+     "label": "Short circuit at the switchgear",
+     "status": "unknown",
+     "detail": "No rating is entered for the switchgear at \u201cGRID\u201d, \u201cDC_MV\u201d and \u201cIT_BUS\u201d",
+     "engine": "campus study",
+     "source": {
+      "kind": "calculated",
+      "text": "campus study of this design"
+     },
+     "value": 24.468452649890885,
+     "low_limit": null,
+     "high_limit": null,
+     "unit": "kA",
+     "period": "all",
+     "remedy": null,
+     "assumed": [
+      "data of the grid connection",
+      "electrical data of grid_import",
+      "electrical data of site_transformer",
+      "electrical data of site_transformer (2)",
+      "electrical data of genset_1",
+      "electrical data of genset_2",
+      "electrical data of genset_3",
+      "electrical data of genset_4",
+      "electrical data of rooftop_pv",
+      "electrical data of genset_new (unit 1)",
+      "electrical data of ups_battery"
+     ]
+    },
+    {
+     "id": "island",
+     "label": "Frequency and voltage without the grid",
+     "status": "fail",
+     "detail": "When the largest block of load is switched on, the frequency changes too fast: the generators have too little inertia (50 MWs short). Add a generator, or switch the load on in smaller blocks. So the project's rule for running without the grid is not kept, and the hours judged here are without its reserve. Fails in 8760 hours. No new cut is proposed for: start from a dead bus (E4), the units left do not carry the critical load at hours 0, 1, 2, 3, 4 of 2030 and 8755 more. Operation as an island was not judged at hours 158, 326, 494, 662, 830 of 2030 and 47 more, because the island load flow does not hold (every unit that can form the island is at its limit)",
+     "engine": "campus study",
+     "source": {
+      "kind": "calculated",
+      "text": "campus study of this design"
+     },
+     "value": null,
+     "low_limit": null,
+     "high_limit": null,
+     "unit": null,
+     "period": "all",
+     "remedy": null,
+     "assumed": [
+      "electrical data of grid_import",
+      "electrical data of site_transformer",
+      "electrical data of site_transformer (2)",
+      "electrical data of genset_1",
+      "electrical data of genset_2",
+      "electrical data of genset_3",
+      "electrical data of genset_4",
+      "electrical data of rooftop_pv",
+      "electrical data of genset_new (unit 1)",
+      "electrical data of ups_battery",
+      "electrical data of it_load",
+      "electrical data of cooling",
+      "electrical data of offices"
+     ]
+    },
+    {
+     "id": "n_1",
+     "label": "Loss of one unit or branch",
+     "status": "pass",
+     "detail": "",
+     "engine": "campus study",
+     "source": {
+      "kind": "calculated",
+      "text": "campus study of this design"
+     },
+     "value": null,
+     "low_limit": null,
+     "high_limit": null,
+     "unit": null,
+     "period": "all",
+     "remedy": null,
+     "assumed": [
+      "data of the grid connection",
+      "electrical data of grid_import",
+      "electrical data of site_transformer",
+      "electrical data of site_transformer (2)",
+      "electrical data of it_load",
+      "electrical data of cooling",
+      "electrical data of offices"
+     ]
+    }
+   ],
+   "grid_code": {
+    "name": "eu_rfg_dcc_ce",
+    "fingerprint": "0c85c376987be8af7ec66df261c22352ec3082d2d8fe684d05a7c29da7955599"
+   },
+   "strategy": {
+    "name": "the settings of the campus study",
+    "fingerprint": "4a6c2c102d5f53550df5238fae254104cb197b9fb7ce949af9be0ba3a9f8250d"
+   },
+   "reason": "The electrical model is drafted from this design. The equipment in the project's own campus file is not used. Its frequency, and the values of the grid connection and the power factors with a stated source are. No limit in the grid code eu_rfg_dcc_ce: Reactive power band at the grid connection, Power factor at the grid connection, Reactive power of the inverters. No check that passes fails with another power factor of the loads, judged in chosen hours only. Failed: Frequency and voltage without the grid. Not decided: Short circuit at the switchgear. Passed: Reactive power at the grid connection, Voltage at the grid connection, Voltages inside the site, Transformer loading, Loss of one unit or branch. 6 screens do not count here; 1 of them shows a problem: torsional interaction with converters",
+   "cause": null
+  },
+  "baseline": {
+   "kind": "as_is",
+   "note": "The site as it is today serves every load when nothing fails",
+   "result": {
+    "design": {
+     "id": "f46fc280692ad8dbc770456c8256abd39fab204d360a6cb8997ee1552e12de3c",
+     "site_id": "39a1a4902d1b9d7cb83b703523f3403e7cfd805036dfa95b7b89f0f58fe875a8",
+     "baseline": "as_is",
+     "sizes": "none",
+     "units": {
+      "counts": {}
+     },
+     "unit_sizes": {}
+    },
+    "capex_eur": 0.0,
+    "annual_cost_eur": 0.0,
+    "annual_parts": {
+     "capital": 0.0,
+     "operation": 0.0,
+     "cell_wear": 0.0
+    },
+    "indices": [
+     {
+      "index": "lole",
+      "subject": "all_load",
+      "unit": "h/yr",
+      "source": {
+       "kind": "calculated",
+       "text": "simulation of random outages"
+      },
+      "value": 36.12405,
+      "low": 29.694864593980462,
+      "high": 47.8096906641607,
+      "period": "all",
+      "product": null,
+      "duration": "any",
+      "share_of": null,
+      "state": "judged",
+      "reason": null,
+      "draws": {
+       "count": 20000,
+       "seed": 0,
+       "confidence": 0.95,
+       "looks": 5
+      },
+      "proof": null,
+      "counted": [
+       "unit",
+       "grid",
+       "feeder"
+      ],
+      "causes": [],
+      "covered": null,
+      "unjudged": [],
+      "held_back": [
+       {
+        "id": "rooftop_pv",
+        "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+        "effect": "worse"
+       },
+       {
+        "id": "alike",
+        "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+        "effect": "worse"
+       },
+       {
+        "id": "starts",
+        "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+        "effect": "worse"
+       }
+      ],
+      "assumed": [],
+      "reference": null,
+      "worst": null,
+      "beside": [],
+      "battery_matters": false,
+      "sized": [
+       {
+        "id": "switchgear_faults",
+        "text": "Faults of the switchboards that the units share: 12 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+        "adds": 6.4685538461538465,
+        "source": {
+         "kind": "assumed",
+         "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+        }
+       },
+       {
+        "id": "protection_trip",
+        "text": "Protection that switches a board off without a fault",
+        "adds": 0.26666666666666666,
+        "source": {
+         "kind": "assumed",
+         "text": "once in 15 years for each board with a source on it, 4 h"
+        }
+       },
+       {
+        "id": "fault_not_cleared",
+        "text": "A fault that its breaker does not clear, on 11 branches",
+        "adds": 0.0528,
+        "source": {
+         "kind": "assumed",
+         "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+        }
+       },
+       {
+        "id": "cooling",
+        "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+        "adds": 0.2,
+        "source": {
+         "kind": "assumed",
+         "text": "0.2 h a year where two of three cooling units are needed"
+        }
+       }
+      ],
+      "assumed_range": null
+     },
+     {
+      "index": "eens",
+      "subject": "all_load",
+      "unit": "MWh/yr",
+      "source": {
+       "kind": "calculated",
+       "text": "simulation of random outages"
+      },
+      "value": 802.0550693924785,
+      "low": 614.2833837957928,
+      "high": 1205.3901917340606,
+      "period": "all",
+      "product": null,
+      "duration": "any",
+      "share_of": null,
+      "state": "judged",
+      "reason": null,
+      "draws": {
+       "count": 20000,
+       "seed": 0,
+       "confidence": 0.95,
+       "looks": 5
+      },
+      "proof": null,
+      "counted": [
+       "unit",
+       "grid",
+       "feeder"
+      ],
+      "causes": [],
+      "covered": null,
+      "unjudged": [],
+      "held_back": [
+       {
+        "id": "rooftop_pv",
+        "text": "\u201crooftop_pv\u201d has no failure data and is taken as never failing. Enter its failure rate and repair time",
+        "effect": "worse"
+       },
+       {
+        "id": "alike",
+        "text": "Machines of one kind can fail together, which is not counted yet: \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it",
+        "effect": "worse"
+       },
+       {
+        "id": "starts",
+        "text": "\u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_3\u201d and \u201cgenset_4\u201d: taken as starting whenever needed. A failure to start is not counted yet",
+        "effect": "worse"
+       }
+      ],
+      "assumed": [],
+      "reference": null,
+      "worst": 416457.70656504866,
+      "beside": [],
+      "battery_matters": false,
+      "sized": [
+       {
+        "id": "switchgear_faults",
+        "text": "Faults of the switchboards that the units share: 12 breakers on 2 boards, and 6 that alone feed a load. This holds for repair around the clock",
+        "adds": 208.23217014262215,
+        "source": {
+         "kind": "assumed",
+         "text": "one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 years of a breaker that alone feeds a load, 168 h to repair"
+        }
+       },
+       {
+        "id": "protection_trip",
+        "text": "Protection that switches a board off without a fault",
+        "adds": 12.677555755404828,
+        "source": {
+         "kind": "assumed",
+         "text": "once in 15 years for each board with a source on it, 4 h"
+        }
+       },
+       {
+        "id": "fault_not_cleared",
+        "text": "A fault that its breaker does not clear, on 11 branches",
+        "adds": 2.5101560395701563,
+        "source": {
+         "kind": "assumed",
+         "text": "0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board"
+        }
+       },
+       {
+        "id": "cooling",
+        "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found",
+        "adds": 9.508166816553624,
+        "source": {
+         "kind": "assumed",
+         "text": "0.2 h a year where two of three cooling units are needed"
+        }
+       }
+      ],
+      "assumed_range": null
+     }
+    ],
+    "target_states": [
+     "not_reached"
+    ],
+    "goal_state": "not_reached",
+    "lifetime_cost_eur": null,
+    "dispatch": "served",
+    "dispatch_reason": null,
+    "limits": [
+     {
+      "limit": "without_grid",
+      "state": "broken",
+      "reason": "Without the grid, the units that can hold the voltage are too small for the critical load (6.24 MVA short). Add a generator or a battery. The running cost of this set leaves the reserve for running without the grid out",
+      "value": null,
+      "needed": null,
+      "unit": null
+     }
+    ],
+    "unpriced": [],
+    "controls": [],
+    "annual_of": "difference",
+    "lifetime_cost_low": null,
+    "lifetime_cost_high": null,
+    "outage_cost": null,
+    "batteries": [
+     {
+      "battery": "ups_battery",
+      "use": "not_counted",
+      "code": "ups",
+      "reason": "It bridges seconds to minutes and serves no hours"
+     }
+    ]
+   },
+   "batteries": [
+    "ups_battery"
+   ],
+   "no_outage_data": [
+    "rooftop_pv"
+   ],
+   "dimensioned": [],
+   "reason": null
+  },
+  "time": {
+   "hours": 8760,
+   "scaled_to_year": false,
+   "repeated_series": [
+    "Generator rooftop_pv, p_max_pu",
+    "Generator grid_supply, marginal_cost",
+    "Load it_load, p_set",
+    "Load cooling, p_set",
+    "Load offices, p_set"
+   ],
+   "same_all_year": false,
+   "reason": null
+  },
+  "goal": {
+   "minimise": "capex",
+   "targets": [
+    {
+     "index": "lole",
+     "subject": "all_load",
+     "rule": "<=",
+     "limit": 3.0,
+     "unit": "h/yr",
+     "source": {
+      "kind": "assumed",
+      "text": "site type default"
+     },
+     "product": null,
+     "duration": "any",
+     "share_of": null,
+     "make_up": null
+    }
+   ],
+   "products": []
+  },
+  "left_out": [
+   {
+    "id": "outage_load_flow",
+    "text": "No load flow of the outage states was made",
+    "effect": "worse"
+   },
+   {
+    "id": "covered_share",
+    "text": "Which share of the outage states the site can serve by its network is not worked out",
+    "effect": "either"
+   },
+   {
+    "id": "grid_behind",
+    "text": "The grid connection fails as one unit. What fails in the grid behind it is not simulated on its own",
+    "effect": "either"
+   },
+   {
+    "id": "not_offered:bess_smoothing_new",
+    "text": "\u201cbess_smoothing_new\u201d is not offered: it only smooths the load within the hour.",
+    "effect": "better"
+   },
+   {
+    "id": "equal_transformers:site_transformer",
+    "text": "The second transformer is taken as equal to site_transformer, in size and in impedance. One that differs is not on offer: how two unequal ones share the power is not calculated yet.",
+    "effect": "worse"
+   },
+   {
+    "id": "full_stores",
+    "text": "Every modelled period starts with full batteries, so their help at its start is too good",
+    "effect": "worse"
+   },
+   {
+    "id": "unit_sizes",
+    "text": "The result holds if the 10 MW of \u201cgenset_1\u201d, the 10 MW of \u201cgenset_2\u201d and 2 more are one unit each (assumed)",
+    "effect": "either"
+   },
+   {
+    "id": "reserve_cost",
+    "text": "The site as it is today does not keep the project\u2019s rule for running without the grid, so its running cost leaves that reserve out. What upgrades that keep it add a year includes the cost of keeping it",
+    "effect": "either"
+   },
+   {
+    "id": "screen:0",
+    "text": "Voltage stability is only screened and does not count here: the screen shows no problem. A dynamic study decides it",
+    "effect": "worse"
+   },
+   {
+    "id": "screen:1",
+    "text": "Torsional interaction with converters is only screened and does not count here: the screen shows a problem. A dynamic study decides it",
+    "effect": "worse"
+   },
+   {
+    "id": "screen:2",
+    "text": "System strength is only screened and does not count here: the screen shows no problem. A dynamic study decides it",
+    "effect": "worse"
+   },
+   {
+    "id": "screen:3",
+    "text": "Harmonics is only screened and does not count here: the screen gave no answer. A dynamic study decides it",
+    "effect": "worse"
+   },
+   {
+    "id": "screen:4",
+    "text": "Voltage dips is only screened and does not count here: the screen gave no answer. A dynamic study decides it",
+    "effect": "worse"
+   },
+   {
+    "id": "screen:5",
+    "text": "Restart is only screened and does not count here: the screen gave no answer. A dynamic study decides it",
+    "effect": "worse"
+   },
+   {
+    "id": "grid_loss",
+    "text": "The moment in which the grid is lost is judged by a frequency model of the whole site only, without voltages",
+    "effect": "worse"
+   },
+   {
+    "id": "import_after_loss",
+    "text": "If one unit fails, the site at first draws up to 45.7 MW from the grid plus the site's losses, above the 39.8 MW import capacity in the project. Ask the grid operator whether this is allowed for a short time",
+    "effect": "either"
+   }
+  ]
+ },
+ "rss_gb": 5.78
 }

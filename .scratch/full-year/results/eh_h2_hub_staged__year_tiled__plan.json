@@ -1,0 +1,24 @@
+{
+ "tid": "eh_h2_hub_staged",
+ "mode": "year_tiled",
+ "uc": "template",
+ "cfg": "",
+ "mip_limit": "",
+ "mip_gap": "template",
+ "check_weeks": "default",
+ "cores": 4,
+ "steps": [
+  "plan"
+ ],
+ "build_s": 2.8,
+ "to_year_s": 0.5,
+ "hours": 26280,
+ "periods": 3,
+ "weight": 1.0,
+ "committable": [],
+ "uc_mode": null,
+ "uc_setting": "auto",
+ "solver": "highs",
+ "solver_options": "{}",
+ "peak_gb_sampled": 0.47
+}

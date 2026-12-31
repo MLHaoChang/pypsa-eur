@@ -2,11 +2,15 @@
  "tid": "eh_site",
  "mode": "today",
  "uc": "template",
+ "cfg": "",
+ "mip_limit": "",
+ "mip_gap": "template",
+ "check_weeks": "default",
  "cores": 4,
  "steps": [
   "plan"
  ],
- "build_s": 2.5,
+ "build_s": 3.1,
  "hours": 504,
  "periods": 3,
  "weight": 52.142857142857146,
@@ -15,34 +19,35 @@
  "uc_setting": "auto",
  "solver": "highs",
  "solver_options": "{}",
+ "peak_gb_sampled": 0.47,
  "plan": {
   "status": "ok",
   "condition": "optimal",
-  "total_s": 12.1,
+  "total_s": 12.3,
   "check_s": null,
   "phases": [
    [
-    0.3,
+    0.1,
     "Loading network state \u2014 3 buses, 504 snapshots, mode=lopf, solver=highs"
    ],
    [
-    0.3,
+    0.1,
     "Running pre-flight validation..."
    ],
    [
-    0.5,
+    0.4,
     "Validation passed (0 warnings)."
    ],
    [
-    0.5,
+    0.4,
     "Re-applied user-uploaded time series to network (_t tables aligned to current snapshots)."
    ],
    [
-    0.5,
+    0.4,
     "Optimising via highs (LOPF)..."
    ],
    [
-    0.5,
+    0.4,
     "Auto-discount: ipw.objective set to PV \u00d7 years for 3 period(s) at discount_rate=0.070, inflation_rate=0.020, real=0.049: 2027:3.000, 2030:4.331, 2035:6.819"
    ],
    [
@@ -54,88 +59,88 @@
     "Presolve: on (solver=highs)"
    ],
    [
-    10.9,
+    10.8,
     "Captured p_nom_opt for 9 extendable asset(s) into freeze store (3 recovered from linopy solution \u2014 multi-port Link safeguard)."
    ],
    [
-    10.9,
+    10.8,
     "[STORAGE-POST] Period ALL \u2014 storage build + utilization:"
    ],
    [
-    10.9,
+    10.8,
     "[STORAGE-POST] ups_battery: p_nom_opt=6.6 MW | max_hours=0.2 h | energy_cap=0.00 GWh | throughput=17.9 GWh | equiv_cycles=5426.8 | mean_SoC=68.5%"
    ],
    [
-    10.9,
+    10.8,
     "[CORRIDOR] Period ALL \u2014 corridor-level capacity vs. flow:"
    ],
    [
-    10.9,
+    10.8,
     "[CAP-SUM] Period ALL \u2014 total active capacity by carrier:"
    ],
    [
-    10.9,
+    10.8,
     "[CAP-SUM] Generator (MW) \u2014 grid: 200.0, load_shedding: 150.0, solar: 16.0, gas: 8.0"
    ],
    [
-    10.9,
+    10.8,
     "[CAP-SUM] StorageUnit (MW (\u00d7max_hours = MWh energy)) \u2014 battery: 6.6"
    ],
    [
-    10.9,
+    10.8,
     "[BUS-BAL] Period ALL \u2014 per-bus energy balance (GWh):"
    ],
    [
-    10.9,
+    10.8,
     "[BUS-BAL] grid: load=0.0 | gen=668.5 | net_export=+668.5"
    ],
    [
-    10.9,
+    10.8,
     "[BUS-BAL] site_mv: load=629.1 | gen=380.9 | net_export=-248.2"
    ],
    [
-    10.9,
+    10.8,
     "[BUS-BAL] critical: load=419.4 | gen=-0.9 | net_export=-420.3"
    ],
    [
-    11.2,
+    11.1,
     "[COST-DECOMP] Period ALL \u2014 investment-vs-OPEX breakdown:"
    ],
    [
-    11.2,
+    11.1,
     "[COST-DECOMP] 2027: new_CAPEX=0.31M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (35.1 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: grid=100.2 GWh, solar=41.1 GWh, gas=0.0 GWh, loa"
    ],
    [
-    11.2,
+    11.1,
     "[COST-DECOMP] 2030: new_CAPEX=0.33M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (81.2 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: grid=231.9 GWh, solar=121.3 GWh, gas=0.0 GWh, lo"
    ],
    [
-    11.2,
+    11.1,
     "[COST-DECOMP] 2035: new_CAPEX=0.31M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (188.6 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: grid=538.7 GWh, solar=344.2 GWh, gas=0.0 GWh, l"
    ],
    [
-    11.2,
+    11.1,
     "[COST-DECOMP] Period ALL \u2014 no extendable assets had a non-zero p_nom_max dual (every cap had headroom; LP didn't want more)."
    ],
    [
-    11.3,
+    11.4,
     "Lost load captured: 0.0 MWh (cost 0 EUR)"
    ],
    [
-    11.3,
-    "Solve complete (status=ok, condition=optimal, 10.85 s)"
+    11.4,
+    "Solve complete (status=ok, condition=optimal, 10.96 s)"
    ],
    [
-    11.3,
+    11.4,
     "Storing results..."
    ],
    [
-    11.3,
+    11.4,
     "Stored: generators_t.p: (504, 10), storage SoC: (504, 4), prices: (504, 3)"
    ],
    [
-    11.3,
-    "Summary \u2014 objective=\u20ac84,026,617.72 (solver=84,026,617.72 + constant=0.00), wall_time=11.29 s"
+    11.4,
+    "Summary \u2014 objective=\u20ac84,026,617.72 (solver=84,026,617.72 + constant=0.00), wall_time=11.32 s"
    ]
   ],
   "rss_gb": 0.61,

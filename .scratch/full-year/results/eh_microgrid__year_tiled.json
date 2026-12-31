@@ -2,6 +2,10 @@
  "tid": "eh_microgrid",
  "mode": "year_tiled",
  "uc": "template",
+ "cfg": "",
+ "mip_limit": "",
+ "mip_gap": "template",
+ "check_weeks": "default",
  "cores": 4,
  "steps": [
   "plan",
@@ -17,18 +21,19 @@
  "uc_setting": "auto",
  "solver": "highs",
  "solver_options": "{}",
+ "peak_gb_sampled": 1.16,
  "plan": {
   "status": "ok",
   "condition": "optimal",
-  "total_s": 81.1,
+  "total_s": 91.4,
   "check_s": null,
   "phases": [
    [
-    0.0,
+    0.1,
     "Loading network state \u2014 3 buses, 8760 snapshots, mode=lopf, solver=highs"
    ],
    [
-    0.0,
+    0.1,
     "Running pre-flight validation..."
    ],
    [
@@ -40,119 +45,119 @@
     "Re-applied user-uploaded time series to network (_t tables aligned to current snapshots)."
    ],
    [
-    0.1,
+    0.2,
     "Optimising via highs (LOPF)..."
    ],
    [
-    0.1,
+    0.2,
     "Added 2 VOLL slack generator(s) at 5000 EUR/MWh (one per Load; each sized to 10\u00d7 that Load's peak)."
    ],
    [
-    0.1,
+    0.2,
     "Presolve: on (solver=highs)"
    ],
    [
-    15.5,
+    15.9,
     "\u23f3 Optimising\u2026 0:15 elapsed \u2014 click Abort to cancel."
    ],
    [
-    30.5,
+    31.0,
     "\u23f3 Optimising\u2026 0:30 elapsed \u2014 click Abort to cancel."
    ],
    [
-    45.5,
+    46.0,
     "\u23f3 Optimising\u2026 0:45 elapsed \u2014 click Abort to cancel."
    ],
    [
-    60.5,
+    61.0,
     "\u23f3 Optimising\u2026 1:00 elapsed \u2014 click Abort to cancel."
    ],
    [
-    75.6,
+    76.0,
     "\u23f3 Optimising\u2026 1:15 elapsed \u2014 click Abort to cancel."
    ],
    [
-    80.3,
+    90.8,
     "Captured p_nom_opt for 2 extendable asset(s) into freeze store (1 recovered from linopy solution \u2014 multi-port Link safeguard)."
    ],
    [
-    80.3,
+    90.8,
     "[STORAGE-POST] Period ALL \u2014 storage build + utilization:"
    ],
    [
-    80.3,
+    90.8,
     "[STORAGE-POST] island_battery: p_nom_opt=6.0 MW | max_hours=4.0 h | energy_cap=0.02 GWh | throughput=13.7 GWh | equiv_cycles=285.4 | mean_SoC=40.2%"
    ],
    [
-    80.3,
+    90.8,
     "[STORAGE-POST] bess_new: p_nom_opt=6.0 MW | max_hours=4.0 h | energy_cap=0.02 GWh | throughput=6.4 GWh | equiv_cycles=133.5 | mean_SoC=13.9%"
    ],
    [
-    80.3,
+    90.8,
     "[CORRIDOR] Period ALL \u2014 corridor-level capacity vs. flow:"
    ],
    [
-    80.3,
+    90.8,
     "[CAP-SUM] Period ALL \u2014 total active capacity by carrier:"
    ],
    [
-    80.3,
+    90.8,
     "[CAP-SUM] Generator (MW) \u2014 grid: 100.0, load_shedding: 92.0, solar: 12.0, diesel: 9.0, wind: 6.0"
    ],
    [
-    80.3,
+    90.8,
     "[CAP-SUM] StorageUnit (MW (\u00d7max_hours = MWh energy)) \u2014 battery: 12.0"
    ],
    [
-    80.3,
+    90.8,
     "[BUS-BAL] Period ALL \u2014 per-bus energy balance (GWh):"
    ],
    [
-    80.3,
+    90.8,
     "[BUS-BAL] mainland: load=0.0 | gen=0.0 | net_export=+0.0"
    ],
    [
-    80.3,
+    90.8,
     "[BUS-BAL] island: load=42.2 | gen=55.6 | net_export=+13.4"
    ],
    [
-    80.3,
+    90.8,
     "[BUS-BAL] hospital: load=13.1 | gen=0.0 | net_export=-13.1"
    ],
    [
-    80.5,
+    91.0,
     "[COST-DECOMP] Period ALL \u2014 investment-vs-OPEX breakdown:"
    ],
    [
-    80.5,
+    91.0,
     "[COST-DECOMP] ALL: new_CAPEX=0.00M\u20ac | OPEX(mc)=3.07M\u20ac | CO2_surcharge=0.00M\u20ac (9.1 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: solar=28.3 GWh, wind=16.7 GWh, diesel=11.8 GWh, gr"
    ],
    [
-    80.5,
+    91.0,
     "[COST-DECOMP] Period ALL \u2014 no extendable assets had a non-zero p_nom_max dual (every cap had headroom; LP didn't want more)."
    ],
    [
-    80.6,
+    91.0,
     "Lost load captured: 0.0 MWh (cost 0 EUR)"
    ],
    [
-    80.6,
-    "Solve complete (status=ok, condition=optimal, 80.52 s)"
+    91.0,
+    "Solve complete (status=ok, condition=optimal, 90.89 s)"
    ],
    [
-    80.6,
+    91.0,
     "Storing results..."
    ],
    [
-    80.6,
+    91.0,
     "Stored: generators_t.p: (8760, 7), storage SoC: (8760, 2), prices: (8760, 3)"
    ],
    [
-    80.6,
-    "Summary \u2014 objective=\u20ac3,633,353.06 (solver=3,633,353.06 + constant=0.00), wall_time=80.66 s"
+    91.0,
+    "Summary \u2014 objective=\u20ac3,633,353.06 (solver=3,633,353.06 + constant=0.00), wall_time=91.03 s"
    ]
   ],
-  "rss_gb": 1.48,
+  "rss_gb": 1.47,
   "objective": 3633353.0592523552,
   "sizes": {
    "StorageUnit:bess_new": 6.0

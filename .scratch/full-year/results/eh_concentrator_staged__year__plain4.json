@@ -24,5 +24,827 @@
  "uc_setting": "auto",
  "solver": "highs",
  "solver_options": "{'solver': 'ipm'}",
- "peak_gb_sampled": 0.47
+ "peak_gb_sampled": 4.46,
+ "plan": {
+  "status": "ok",
+  "condition": "optimal",
+  "total_s": 2937.5,
+  "check_s": null,
+  "phases": [
+   [
+    2761.5,
+    "[BUS-BAL] ore_rom: load=0.0 | gen=130649.3 | net_export=+130649.3"
+   ],
+   [
+    2761.5,
+    "[BUS-BAL] ore_fine: load=0.0 | gen=0.0 | net_export=+0.0"
+   ],
+   [
+    2761.5,
+    "[BUS-BAL] slurry: load=0.0 | gen=0.0 | net_export=+0.0"
+   ],
+   [
+    2761.5,
+    "[BUS-BAL] concentrate: load=2463.7 | gen=0.0 | net_export=-2463.7"
+   ],
+   [
+    2762.0,
+    "[COST-DECOMP] Period ALL \u2014 investment-vs-OPEX breakdown:"
+   ],
+   [
+    2762.0,
+    "[COST-DECOMP] 2027: new_CAPEX=1.11M\u20ac | OPEX(mc)=-0.00M\u20ac | CO2_surcharge=0.00M\u20ac (104.6 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: ore=21024.0 GWh, grid=298.7 GWh, solar=175.4 G"
+   ],
+   [
+    2762.0,
+    "[COST-DECOMP] 2030: new_CAPEX=1.45M\u20ac | OPEX(mc)=-0.00M\u20ac | CO2_surcharge=0.00M\u20ac (181.3 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: ore=43800.0 GWh, grid=518.0 GWh, solar=440.2 G"
+   ],
+   [
+    2762.0,
+    "[COST-DECOMP] 2035: new_CAPEX=0.72M\u20ac | OPEX(mc)=-0.00M\u20ac | CO2_surcharge=0.00M\u20ac (365.4 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: ore=105120.0 GWh, solar=1201.4 GWh, grid=1044."
+   ],
+   [
+    2762.0,
+    "[COST-DECOMP] Period ALL \u2014 no extendable assets had a non-zero p_nom_max dual (every cap had headroom; LP didn't want more)."
+   ],
+   [
+    2762.1,
+    "Binary operational check: 5 committable process unit(s), one week per season of each period, capacities fixed, up to 3 at once"
+   ],
+   [
+    2768.3,
+    "\u23f3 Optimising\u2026 46:07 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    2783.5,
+    "\u23f3 Optimising\u2026 46:23 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    2798.7,
+    "\u23f3 Optimising\u2026 46:38 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    2813.9,
+    "\u23f3 Optimising\u2026 46:53 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    2828.9,
+    "\u23f3 Optimising\u2026 47:08 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    2844.0,
+    "\u23f3 Optimising\u2026 47:23 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    2859.1,
+    "\u23f3 Optimising\u2026 47:38 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    2874.2,
+    "\u23f3 Optimising\u2026 47:53 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    2889.4,
+    "\u23f3 Optimising\u2026 48:08 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    2904.5,
+    "\u23f3 Optimising\u2026 48:24 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    2919.7,
+    "\u23f3 Optimising\u2026 48:39 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    2934.7,
+    "\u23f3 Optimising\u2026 48:54 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    2935.1,
+    "Binary check 2027: binary \u2212 linearised 64,870 (+9.82%); extra shortfall concentrate 1.92e-11 t; FLAGGED: linearised UC understates restarts"
+   ],
+   [
+    2935.1,
+    "Binary check 2027: binary \u2212 linearised 3,728 (+0.75%); extra shortfall concentrate -1.066e-13 t"
+   ],
+   [
+    2935.1,
+    "Binary check 2027: binary \u2212 linearised 3,309 (+0.81%); extra shortfall concentrate -1.066e-13 t"
+   ],
+   [
+    2935.1,
+    "Binary check 2027: binary \u2212 linearised 3,394 (+0.58%); extra shortfall concentrate 5.833e-10 t"
+   ],
+   [
+    2935.1,
+    "Binary check 2030: binary \u2212 linearised 12,495 (+1.21%); extra shortfall concentrate -1.819e-12 t"
+   ],
+   [
+    2935.1,
+    "Binary check 2030: binary \u2212 linearised 12,202 (+1.57%); extra shortfall concentrate -1.066e-13 t"
+   ],
+   [
+    2935.1,
+    "Binary check 2030: binary \u2212 linearised 10,947 (+1.63%); extra shortfall concentrate -1.066e-13 t"
+   ],
+   [
+    2935.1,
+    "Binary check 2030: binary \u2212 linearised 14,942 (+1.75%); extra shortfall concentrate -5.23e-12 t"
+   ],
+   [
+    2935.1,
+    "Binary check 2035: binary \u2212 linearised 8,275 (+0.52%); extra shortfall concentrate 1.066e-14 t"
+   ],
+   [
+    2935.1,
+    "Binary check 2035: binary \u2212 linearised 10,531 (+0.94%); extra shortfall concentrate -9.095e-13 t"
+   ],
+   [
+    2935.1,
+    "Binary check 2035: binary \u2212 linearised 21 (+0.00%); extra shortfall concentrate -1.819e-12 t"
+   ],
+   [
+    2935.1,
+    "Binary check 2035: binary \u2212 linearised 2,973 (+0.23%); extra shortfall concentrate 3.762e-12 t"
+   ],
+   [
+    2935.1,
+    "WARN: plan solved as LP; unit commitment checked in 4 sampled weeks per period. the LP plan understates restarts: binary UC costs more than 2% more or sheds more in 2027; worst window: 168 snapshots f"
+   ],
+   [
+    2935.4,
+    "Lost load captured: 0.0 MWh (cost 0 EUR)"
+   ],
+   [
+    2935.4,
+    "Solve complete (status=ok, condition=optimal, 2935.07 s)"
+   ],
+   [
+    2935.4,
+    "Storing results..."
+   ],
+   [
+    2935.4,
+    "Stored: generators_t.p: (26280, 6), storage SoC: (26280, 3), prices: (26280, 6)"
+   ],
+   [
+    2935.4,
+    "Summary \u2014 objective=\u20ac191,328,311.00 (solver=191,328,311.00 + constant=0.00), wall_time=2935.38 s"
+   ]
+  ],
+  "rss_gb": 2.79,
+  "objective": 191328311.00479028,
+  "sizes": {
+   "Generator:pv_new_2027": 40.0,
+   "Generator:pv_new_2030": 37.131,
+   "Generator:pv_new_2035": 25.898,
+   "StorageUnit:bess_new_2030": 5.224
+  },
+  "lost_load_mwh": 0.0,
+  "lost_load_eur": 0.0,
+  "check": {
+   "status": "ok",
+   "flagged": true,
+   "message": "plan solved as LP; unit commitment checked in 4 sampled weeks per period. the LP plan understates restarts: binary UC costs more than 2% more or sheds more in 2027; worst window: 168 snapshots from hour 336 (15 Jan) of period 2027 (binary \u2212 linearised 64,870 (+9.82%); extra shortfall concentrate 1.92e-11 t; FLAGGED: linearised UC understates restarts)",
+   "workers": 3,
+   "worst": {
+    "period": 2027,
+    "window": "168 snapshots from hour 336 (15 Jan) of period 2027",
+    "delta": 64869.83144513646,
+    "pct": 0.09822651144406318,
+    "extra_shortfall": {
+     "concentrate": {
+      "value": 1.9200641077077307e-11,
+      "value_window": 1.9200641077077307e-11,
+      "unit": "t",
+      "t": 1.9200641077077307e-11,
+      "above_tolerance": false
+     }
+    }
+   },
+   "process_units": [
+    "mill_1",
+    "mill_2",
+    "mill_3",
+    "flotation",
+    "flotation_2035"
+   ],
+   "threshold": {
+    "pct": 0.02,
+    "extra_shortfall_rel": 1e-06,
+    "extra_shortfall_abs": 1e-06
+   },
+   "cost_basis": "operating cost of the window, capacities fixed (capex excluded)",
+   "ledger": [
+    {
+     "item": "method",
+     "value": "plan solved as LP; unit commitment checked in 4 sampled weeks per period: each sampled week re-solved with every capacity fixed at the plan and starting from the plan's store levels and unit states, once as the plan's plain LP and once with binary UC; each store ends no lower than the plan, any shortfall is lost production at its value"
+    },
+    {
+     "item": "cost basis",
+     "value": "operating cost of the window (capacities fixed, so capex is excluded), objective-weighted; pct = (binary \u2212 linearised) / linearised"
+    },
+    {
+     "item": "MIP settings",
+     "value": "gap 0.01, no time limit"
+    },
+    {
+     "item": "flag",
+     "value": "> 2% cost, or any extra shortfall: \"linearised UC understates restarts\""
+    },
+    {
+     "item": "shortfall basis",
+     "value": "shortfall Generator dispatch (process_role 'shortfall') weighted by snapshot_weightings.generators, in the product bus unit (t where the bus gives a factor); 'any' means above 1e-06 \u00d7 the weighted delivery (floor 1e-06)"
+    },
+    {
+     "item": "caveat",
+     "value": "extra_functionality not applied (island rows, commercial terms, reserve and adequacy rows); island gensets keep their own committable flag"
+    },
+    {
+     "item": "worst window",
+     "value": "168 snapshots from hour 336 (15 Jan) of period 2027: binary \u2212 linearised 64,870 (+9.82%); extra shortfall concentrate 1.92e-11 t; FLAGGED: linearised UC understates restarts"
+    },
+    {
+     "item": "period 2027, week 1: window",
+     "value": "168 snapshots from hour 336 (15 Jan) of period 2027"
+    },
+    {
+     "item": "period 2027, week 1: result",
+     "value": "binary \u2212 linearised 64,870 (+9.82%); extra shortfall concentrate 1.92e-11 t; FLAGGED: linearised UC understates restarts"
+    },
+    {
+     "item": "period 2027, week 2: window",
+     "value": "168 snapshots from hour 2520 (16 Apr) of period 2027"
+    },
+    {
+     "item": "period 2027, week 2: result",
+     "value": "binary \u2212 linearised 3,728 (+0.75%); extra shortfall concentrate -1.066e-13 t"
+    },
+    {
+     "item": "period 2027, week 3: window",
+     "value": "168 snapshots from hour 4704 (16 Jul) of period 2027"
+    },
+    {
+     "item": "period 2027, week 3: result",
+     "value": "binary \u2212 linearised 3,309 (+0.81%); extra shortfall concentrate -1.066e-13 t"
+    },
+    {
+     "item": "period 2027, week 4: window",
+     "value": "168 snapshots from hour 6888 (15 Oct) of period 2027"
+    },
+    {
+     "item": "period 2027, week 4: result",
+     "value": "binary \u2212 linearised 3,394 (+0.58%); extra shortfall concentrate 5.833e-10 t"
+    },
+    {
+     "item": "period 2030, week 1: window",
+     "value": "168 snapshots from hour 336 (15 Jan) of period 2030"
+    },
+    {
+     "item": "period 2030, week 1: result",
+     "value": "binary \u2212 linearised 12,495 (+1.21%); extra shortfall concentrate -1.819e-12 t"
+    },
+    {
+     "item": "period 2030, week 2: window",
+     "value": "168 snapshots from hour 2520 (16 Apr) of period 2030"
+    },
+    {
+     "item": "period 2030, week 2: result",
+     "value": "binary \u2212 linearised 12,202 (+1.57%); extra shortfall concentrate -1.066e-13 t"
+    },
+    {
+     "item": "period 2030, week 3: window",
+     "value": "168 snapshots from hour 4704 (16 Jul) of period 2030"
+    },
+    {
+     "item": "period 2030, week 3: result",
+     "value": "binary \u2212 linearised 10,947 (+1.63%); extra shortfall concentrate -1.066e-13 t"
+    },
+    {
+     "item": "period 2030, week 4: window",
+     "value": "168 snapshots from hour 6888 (15 Oct) of period 2030"
+    },
+    {
+     "item": "period 2030, week 4: result",
+     "value": "binary \u2212 linearised 14,942 (+1.75%); extra shortfall concentrate -5.23e-12 t"
+    },
+    {
+     "item": "period 2035, week 1: window",
+     "value": "168 snapshots from hour 336 (15 Jan) of period 2035"
+    },
+    {
+     "item": "period 2035, week 1: result",
+     "value": "binary \u2212 linearised 8,275 (+0.52%); extra shortfall concentrate 1.066e-14 t"
+    },
+    {
+     "item": "period 2035, week 2: window",
+     "value": "168 snapshots from hour 2520 (16 Apr) of period 2035"
+    },
+    {
+     "item": "period 2035, week 2: result",
+     "value": "binary \u2212 linearised 10,531 (+0.94%); extra shortfall concentrate -9.095e-13 t"
+    },
+    {
+     "item": "period 2035, week 3: window",
+     "value": "168 snapshots from hour 4704 (16 Jul) of period 2035"
+    },
+    {
+     "item": "period 2035, week 3: result",
+     "value": "binary \u2212 linearised 21 (+0.00%); extra shortfall concentrate -1.819e-12 t"
+    },
+    {
+     "item": "period 2035, week 4: window",
+     "value": "168 snapshots from hour 6888 (15 Oct) of period 2035"
+    },
+    {
+     "item": "period 2035, week 4: result",
+     "value": "binary \u2212 linearised 2,973 (+0.23%); extra shortfall concentrate 3.762e-12 t"
+    }
+   ],
+   "wall_time_s": 173.01835026699973
+  },
+  "check_periods": [
+   {
+    "period": 2027,
+    "window": "168 snapshots from hour 336 (15 Jan) of period 2027",
+    "snapshots": 168,
+    "status": "ok",
+    "reason": null,
+    "cost_lin": 660410.6212412697,
+    "cost_bin": 725280.4526864062,
+    "delta": 64869.83144513646,
+    "pct": 0.09822651144406318,
+    "shortfall_lin": {
+     "concentrate": {
+      "value": 3.5349501104064984e-13,
+      "value_window": 3.5349501104064984e-13,
+      "delivered": 7773.579831932773,
+      "unit": "t",
+      "t": 3.5349501104064984e-13
+     }
+    },
+    "shortfall_bin": {
+     "concentrate": {
+      "value": 1.9554136088117957e-11,
+      "value_window": 1.9554136088117957e-11,
+      "delivered": 7773.579831932773,
+      "unit": "t",
+      "t": 1.9554136088117957e-11
+     }
+    },
+    "extra_shortfall": {
+     "concentrate": {
+      "value": 1.9200641077077307e-11,
+      "value_window": 1.9200641077077307e-11,
+      "unit": "t",
+      "t": 1.9200641077077307e-11,
+      "above_tolerance": false
+     }
+    },
+    "flagged": true,
+    "non_finite": []
+   },
+   {
+    "period": 2027,
+    "window": "168 snapshots from hour 2520 (16 Apr) of period 2027",
+    "snapshots": 168,
+    "status": "ok",
+    "reason": null,
+    "cost_lin": 500040.5178233739,
+    "cost_bin": 503768.11574493605,
+    "delta": 3727.5979215621483,
+    "pct": 0.007454591755460152,
+    "shortfall_lin": {
+     "concentrate": {
+      "value": 1.0658141036401503e-13,
+      "value_window": 1.0658141036401503e-13,
+      "delivered": 0.0,
+      "unit": "t",
+      "t": 1.0658141036401503e-13
+     }
+    },
+    "shortfall_bin": {
+     "concentrate": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "delivered": 0.0,
+      "unit": "t",
+      "t": 0.0
+     }
+    },
+    "extra_shortfall": {
+     "concentrate": {
+      "value": -1.0658141036401503e-13,
+      "value_window": -1.0658141036401503e-13,
+      "unit": "t",
+      "t": -1.0658141036401503e-13,
+      "above_tolerance": false
+     }
+    },
+    "flagged": false,
+    "non_finite": []
+   },
+   {
+    "period": 2027,
+    "window": "168 snapshots from hour 4704 (16 Jul) of period 2027",
+    "snapshots": 168,
+    "status": "ok",
+    "reason": null,
+    "cost_lin": 410565.42001038895,
+    "cost_bin": 413874.21028850414,
+    "delta": 3308.7902781151934,
+    "pct": 0.008059106093327264,
+    "shortfall_lin": {
+     "concentrate": {
+      "value": 1.0658141036401503e-13,
+      "value_window": 1.0658141036401503e-13,
+      "delivered": 0.0,
+      "unit": "t",
+      "t": 1.0658141036401503e-13
+     }
+    },
+    "shortfall_bin": {
+     "concentrate": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "delivered": 0.0,
+      "unit": "t",
+      "t": 0.0
+     }
+    },
+    "extra_shortfall": {
+     "concentrate": {
+      "value": -1.0658141036401503e-13,
+      "value_window": -1.0658141036401503e-13,
+      "unit": "t",
+      "t": -1.0658141036401503e-13,
+      "above_tolerance": false
+     }
+    },
+    "flagged": false,
+    "non_finite": []
+   },
+   {
+    "period": 2027,
+    "window": "168 snapshots from hour 6888 (15 Oct) of period 2027",
+    "snapshots": 168,
+    "status": "ok",
+    "reason": null,
+    "cost_lin": 583270.1793984746,
+    "cost_bin": 586664.204274625,
+    "delta": 3394.024876150419,
+    "pct": 0.005818958342171153,
+    "shortfall_lin": {
+     "concentrate": {
+      "value": -5.83270320930751e-10,
+      "value_window": -5.83270320930751e-10,
+      "delivered": 7773.579831932773,
+      "unit": "t",
+      "t": -5.83270320930751e-10
+     }
+    },
+    "shortfall_bin": {
+     "concentrate": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "delivered": 7773.579831932773,
+      "unit": "t",
+      "t": 0.0
+     }
+    },
+    "extra_shortfall": {
+     "concentrate": {
+      "value": 5.83270320930751e-10,
+      "value_window": 5.83270320930751e-10,
+      "unit": "t",
+      "t": 5.83270320930751e-10,
+      "above_tolerance": false
+     }
+    },
+    "flagged": false,
+    "non_finite": []
+   },
+   {
+    "period": 2030,
+    "window": "168 snapshots from hour 336 (15 Jan) of period 2030",
+    "snapshots": 168,
+    "status": "ok",
+    "reason": null,
+    "cost_lin": 1034351.6591444268,
+    "cost_bin": 1046846.5885754176,
+    "delta": 12494.92943099083,
+    "pct": 0.012079962670844576,
+    "shortfall_lin": {
+     "concentrate": {
+      "value": 5.6203930398623925e-12,
+      "value_window": 5.6203930398623925e-12,
+      "delivered": 9716.974789915965,
+      "unit": "t",
+      "t": 5.6203930398623925e-12
+     }
+    },
+    "shortfall_bin": {
+     "concentrate": {
+      "value": 3.801403636316536e-12,
+      "value_window": 3.801403636316536e-12,
+      "delivered": 9716.974789915965,
+      "unit": "t",
+      "t": 3.801403636316536e-12
+     }
+    },
+    "extra_shortfall": {
+     "concentrate": {
+      "value": -1.8189894035458565e-12,
+      "value_window": -1.8189894035458565e-12,
+      "unit": "t",
+      "t": -1.8189894035458565e-12,
+      "above_tolerance": false
+     }
+    },
+    "flagged": false,
+    "non_finite": []
+   },
+   {
+    "period": 2030,
+    "window": "168 snapshots from hour 2520 (16 Apr) of period 2030",
+    "snapshots": 168,
+    "status": "ok",
+    "reason": null,
+    "cost_lin": 779151.741067937,
+    "cost_bin": 791353.8199009814,
+    "delta": 12202.07883304439,
+    "pct": 0.015660722026135405,
+    "shortfall_lin": {
+     "concentrate": {
+      "value": 1.0658141036401503e-13,
+      "value_window": 1.0658141036401503e-13,
+      "delivered": 0.0,
+      "unit": "t",
+      "t": 1.0658141036401503e-13
+     }
+    },
+    "shortfall_bin": {
+     "concentrate": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "delivered": 0.0,
+      "unit": "t",
+      "t": 0.0
+     }
+    },
+    "extra_shortfall": {
+     "concentrate": {
+      "value": -1.0658141036401503e-13,
+      "value_window": -1.0658141036401503e-13,
+      "unit": "t",
+      "t": -1.0658141036401503e-13,
+      "above_tolerance": false
+     }
+    },
+    "flagged": false,
+    "non_finite": []
+   },
+   {
+    "period": 2030,
+    "window": "168 snapshots from hour 4704 (16 Jul) of period 2030",
+    "snapshots": 168,
+    "status": "ok",
+    "reason": null,
+    "cost_lin": 673362.341747363,
+    "cost_bin": 684309.0995354343,
+    "delta": 10946.757788071292,
+    "pct": 0.01625686069652285,
+    "shortfall_lin": {
+     "concentrate": {
+      "value": 1.0658141036401503e-13,
+      "value_window": 1.0658141036401503e-13,
+      "delivered": 0.0,
+      "unit": "t",
+      "t": 1.0658141036401503e-13
+     }
+    },
+    "shortfall_bin": {
+     "concentrate": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "delivered": 0.0,
+      "unit": "t",
+      "t": 0.0
+     }
+    },
+    "extra_shortfall": {
+     "concentrate": {
+      "value": -1.0658141036401503e-13,
+      "value_window": -1.0658141036401503e-13,
+      "unit": "t",
+      "t": -1.0658141036401503e-13,
+      "above_tolerance": false
+     }
+    },
+    "flagged": false,
+    "non_finite": []
+   },
+   {
+    "period": 2030,
+    "window": "168 snapshots from hour 6888 (15 Oct) of period 2030",
+    "snapshots": 168,
+    "status": "ok",
+    "reason": null,
+    "cost_lin": 854166.4134839961,
+    "cost_bin": 869108.0518371601,
+    "delta": 14941.638353164075,
+    "pct": 0.017492654964294058,
+    "shortfall_lin": {
+     "concentrate": {
+      "value": -6.394884621840902e-14,
+      "value_window": -6.394884621840902e-14,
+      "delivered": 9716.974789915965,
+      "unit": "t",
+      "t": -6.394884621840902e-14
+     }
+    },
+    "shortfall_bin": {
+     "concentrate": {
+      "value": -5.293543381412746e-12,
+      "value_window": -5.293543381412746e-12,
+      "delivered": 9716.974789915965,
+      "unit": "t",
+      "t": -5.293543381412746e-12
+     }
+    },
+    "extra_shortfall": {
+     "concentrate": {
+      "value": -5.229594535194337e-12,
+      "value_window": -5.229594535194337e-12,
+      "unit": "t",
+      "t": -5.229594535194337e-12,
+      "above_tolerance": false
+     }
+    },
+    "flagged": false,
+    "non_finite": []
+   },
+   {
+    "period": 2035,
+    "window": "168 snapshots from hour 336 (15 Jan) of period 2035",
+    "snapshots": 168,
+    "status": "ok",
+    "reason": null,
+    "cost_lin": 1600488.9863751703,
+    "cost_bin": 1608763.6288627486,
+    "delta": 8274.642487578327,
+    "pct": 0.005170071495661433,
+    "shortfall_lin": {
+     "concentrate": {
+      "value": -1.0658141036401503e-14,
+      "value_window": -1.0658141036401503e-14,
+      "delivered": 11660.369747899156,
+      "unit": "t",
+      "t": -1.0658141036401503e-14
+     }
+    },
+    "shortfall_bin": {
+     "concentrate": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "delivered": 11660.369747899156,
+      "unit": "t",
+      "t": 0.0
+     }
+    },
+    "extra_shortfall": {
+     "concentrate": {
+      "value": 1.0658141036401503e-14,
+      "value_window": 1.0658141036401503e-14,
+      "unit": "t",
+      "t": 1.0658141036401503e-14,
+      "above_tolerance": false
+     }
+    },
+    "flagged": false,
+    "non_finite": []
+   },
+   {
+    "period": 2035,
+    "window": "168 snapshots from hour 2520 (16 Apr) of period 2035",
+    "snapshots": 168,
+    "status": "ok",
+    "reason": null,
+    "cost_lin": 1121776.9779092951,
+    "cost_bin": 1132308.128505435,
+    "delta": 10531.150596139953,
+    "pct": 0.009387918279235253,
+    "shortfall_lin": {
+     "concentrate": {
+      "value": -9.094947017729282e-13,
+      "value_window": -9.094947017729282e-13,
+      "delivered": 0.0,
+      "unit": "t",
+      "t": -9.094947017729282e-13
+     }
+    },
+    "shortfall_bin": {
+     "concentrate": {
+      "value": -1.8189894035458565e-12,
+      "value_window": -1.8189894035458565e-12,
+      "delivered": 0.0,
+      "unit": "t",
+      "t": -1.8189894035458565e-12
+     }
+    },
+    "extra_shortfall": {
+     "concentrate": {
+      "value": -9.094947017729282e-13,
+      "value_window": -9.094947017729282e-13,
+      "unit": "t",
+      "t": -9.094947017729282e-13,
+      "above_tolerance": false
+     }
+    },
+    "flagged": false,
+    "non_finite": []
+   },
+   {
+    "period": 2035,
+    "window": "168 snapshots from hour 4704 (16 Jul) of period 2035",
+    "snapshots": 168,
+    "status": "ok",
+    "reason": null,
+    "cost_lin": 991650.1790152037,
+    "cost_bin": 991671.3858685411,
+    "delta": 21.206853337353095,
+    "pct": 2.138541774722753e-05,
+    "shortfall_lin": {
+     "concentrate": {
+      "value": 1.8189894035458565e-12,
+      "value_window": 1.8189894035458565e-12,
+      "delivered": 0.0,
+      "unit": "t",
+      "t": 1.8189894035458565e-12
+     }
+    },
+    "shortfall_bin": {
+     "concentrate": {
+      "value": 0.0,
+      "value_window": 0.0,
+      "delivered": 0.0,
+      "unit": "t",
+      "t": 0.0
+     }
+    },
+    "extra_shortfall": {
+     "concentrate": {
+      "value": -1.8189894035458565e-12,
+      "value_window": -1.8189894035458565e-12,
+      "unit": "t",
+      "t": -1.8189894035458565e-12,
+      "above_tolerance": false
+     }
+    },
+    "flagged": false,
+    "non_finite": []
+   },
+   {
+    "period": 2035,
+    "window": "168 snapshots from hour 6888 (15 Oct) of period 2035",
+    "snapshots": 168,
+    "status": "ok",
+    "reason": null,
+    "cost_lin": 1300177.334144027,
+    "cost_bin": 1303150.7721503724,
+    "delta": 2973.4380063454155,
+    "pct": 0.0022869480402863515,
+    "shortfall_lin": {
+     "concentrate": {
+      "value": -1.2434497875801753e-13,
+      "value_window": -1.2434497875801753e-13,
+      "delivered": 11660.369747899156,
+      "unit": "t",
+      "t": -1.2434497875801753e-13
+     }
+    },
+    "shortfall_bin": {
+     "concentrate": {
+      "value": 3.637978807091713e-12,
+      "value_window": 3.637978807091713e-12,
+      "delivered": 11660.369747899156,
+      "unit": "t",
+      "t": 3.637978807091713e-12
+     }
+    },
+    "extra_shortfall": {
+     "concentrate": {
+      "value": 3.7623237858497305e-12,
+      "value_window": 3.7623237858497305e-12,
+      "unit": "t",
+      "t": 3.7623237858497305e-12,
+      "above_tolerance": false
+     }
+    },
+    "flagged": false,
+    "non_finite": []
+   }
+  ]
+ },
+ "rss_gb": 2.79
 }

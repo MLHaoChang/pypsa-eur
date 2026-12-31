@@ -1,0 +1,134 @@
+{
+ "tid": "eh_ipp_hybrid",
+ "mode": "today",
+ "uc": "template",
+ "cfg": "",
+ "mip_limit": "",
+ "mip_gap": "template",
+ "check_weeks": "default",
+ "cores": 4,
+ "steps": [
+  "plan"
+ ],
+ "build_s": 3.3,
+ "hours": 8760,
+ "periods": 1,
+ "weight": 1.0,
+ "committable": [],
+ "uc_mode": null,
+ "uc_setting": "auto",
+ "solver": "highs",
+ "solver_options": "{}",
+ "peak_gb_sampled": 0.47,
+ "plan": {
+  "status": "ok",
+  "condition": "optimal",
+  "total_s": 8.5,
+  "check_s": null,
+  "phases": [
+   [
+    0.1,
+    "Loading network state \u2014 2 buses, 8760 snapshots, mode=lopf, solver=highs"
+   ],
+   [
+    0.1,
+    "Running pre-flight validation..."
+   ],
+   [
+    0.3,
+    "Validation passed (1 warning)."
+   ],
+   [
+    0.3,
+    "Re-applied user-uploaded time series to network (_t tables aligned to current snapshots)."
+   ],
+   [
+    0.3,
+    "Optimising via highs (LOPF)..."
+   ],
+   [
+    0.3,
+    "Presolve: on (solver=highs)"
+   ],
+   [
+    8.1,
+    "Captured p_nom_opt for 3 extendable asset(s) into freeze store (1 recovered from linopy solution \u2014 multi-port Link safeguard)."
+   ],
+   [
+    8.1,
+    "[STORAGE-POST] Period ALL: no storage built (all p_nom_opt < 0.01 MW). LP found storage uneconomic."
+   ],
+   [
+    8.1,
+    "[CORRIDOR] Period ALL \u2014 corridor-level capacity vs. flow:"
+   ],
+   [
+    8.1,
+    "[CAP-SUM] Period ALL \u2014 total active capacity by carrier:"
+   ],
+   [
+    8.1,
+    "[CAP-SUM] Generator (MW) \u2014 grid: 500.0, wind: 60.0, solar: 41.7"
+   ],
+   [
+    8.1,
+    "[BUS-BAL] Period ALL \u2014 per-bus energy balance (GWh):"
+   ],
+   [
+    8.1,
+    "[BUS-BAL] poi: load=0.0 | gen=223.1 | net_export=+223.1"
+   ],
+   [
+    8.1,
+    "[BUS-BAL] grid: load=0.0 | gen=-223.1 | net_export=-223.1"
+   ],
+   [
+    8.1,
+    "[COST-DECOMP] Period ALL \u2014 investment-vs-OPEX breakdown:"
+   ],
+   [
+    8.1,
+    "[COST-DECOMP] ALL: new_CAPEX=0.00M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (0.0 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: grid=-223.1 GWh, wind=158.7 GWh, solar=64.4 GWh | "
+   ],
+   [
+    8.1,
+    "[COST-DECOMP] Period ALL \u2014 marginal capacity value (LP dual on p_nom_max):"
+   ],
+   [
+    8.1,
+    "[COST-DECOMP]   Generator 'wind_farm' @ p_nom_opt=60.0 MW: \u03bc(p_nom_max)=-79128.11 \u20ac/MW \u2014 cap inactive"
+   ],
+   [
+    8.1,
+    "[COST-DECOMP]   Generator 'pv_plant' @ p_nom_opt=41.7 MW: \u03bc(p_nom_max)=-31704.78 \u20ac/MW \u2014 cap inactive"
+   ],
+   [
+    8.2,
+    "Solve complete (status=ok, condition=optimal, 7.90 s)"
+   ],
+   [
+    8.2,
+    "Storing results..."
+   ],
+   [
+    8.2,
+    "Stored: generators_t.p: (8760, 3), storage SoC: (8760, 1), prices: (8760, 2)"
+   ],
+   [
+    8.2,
+    "Summary \u2014 objective=\u20ac-6,069,371.93 (solver=-14,071,778.50 + constant=8,002,406.57), wall_time=8.17 s"
+   ]
+  ],
+  "rss_gb": 0.84,
+  "objective": -14071778.499860521,
+  "sizes": {
+   "Generator:wind_farm": 60.0,
+   "Generator:pv_plant": 41.667
+  },
+  "lost_load_mwh": null,
+  "lost_load_eur": null,
+  "check": {},
+  "check_periods": null
+ },
+ "rss_gb": 0.84
+}

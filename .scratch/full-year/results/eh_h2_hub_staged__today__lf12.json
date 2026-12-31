@@ -1,0 +1,208 @@
+{
+ "tid": "eh_h2_hub_staged",
+ "mode": "today",
+ "uc": "template",
+ "cfg": "solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=12",
+ "mip_limit": "",
+ "mip_gap": "template",
+ "check_weeks": "default",
+ "cores": 4,
+ "steps": [
+  "plan"
+ ],
+ "build_s": 3.5,
+ "hours": 504,
+ "periods": 3,
+ "weight": 52.142857142857146,
+ "committable": [],
+ "uc_mode": null,
+ "uc_setting": "auto",
+ "solver": "highs",
+ "solver_options": "{}",
+ "peak_gb_sampled": 0.62,
+ "plan": {
+  "status": "ok",
+  "condition": "optimal",
+  "total_s": 26.1,
+  "check_s": null,
+  "phases": [
+   [
+    16.8,
+    "[CAP-SUM] Period 2030 \u2014 total active capacity by carrier:"
+   ],
+   [
+    16.8,
+    "[CAP-SUM] Generator (MW) \u2014 grid: 1000.0, load_shedding: 686.5, wind: 138.3, solar: 103.1"
+   ],
+   [
+    16.8,
+    "[CAP-SUM] StorageUnit (MW (\u00d7max_hours = MWh energy)) \u2014 battery: 20.0"
+   ],
+   [
+    16.8,
+    "[CAP-SUM] Store (MWh) \u2014 H2: 2000.0"
+   ],
+   [
+    16.8,
+    "[BUS-BAL] Period 2030 \u2014 per-bus energy balance (GWh):"
+   ],
+   [
+    16.8,
+    "[BUS-BAL] grid: load=0.0 | gen=805.2 | net_export=+805.2"
+   ],
+   [
+    16.8,
+    "[BUS-BAL] hub: load=3890.7 | gen=6292.0 | net_export=+2401.2"
+   ],
+   [
+    16.8,
+    "[BUS-BAL] h2: load=2176.4 | gen=-0.0 | net_export=-2176.4"
+   ],
+   [
+    17.0,
+    "[COST-DECOMP] Period 2030 \u2014 investment-vs-OPEX breakdown:"
+   ],
+   [
+    17.0,
+    "[COST-DECOMP] 2030: new_CAPEX=0.21M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (31.6 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: wind=1789.5 GWh, solar=1039.2 GWh, grid=90.3 GWh"
+   ],
+   [
+    17.0,
+    "[COST-DECOMP] 2035: new_CAPEX=0.00M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (373.1 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: wind=3544.8 GWh, solar=2112.6 GWh, grid=1066.0 "
+   ],
+   [
+    17.0,
+    "[COST-DECOMP] Period 2030 \u2014 no extendable assets had a non-zero p_nom_max dual (every cap had headroom; LP didn't want more)."
+   ],
+   [
+    17.0,
+    "Period 2030: recovered 1 Generator p_nom_opt value(s) from linopy solution (multi-port Link safeguard)."
+   ],
+   [
+    17.0,
+    "Period 2030: recovered 1 StorageUnit p_nom_opt value(s) from linopy solution (multi-port Link safeguard)."
+   ],
+   [
+    17.0,
+    "Period 2030: froze 4 extendable asset(s) at p_nom_opt."
+   ],
+   [
+    17.0,
+    "Normalised 1 stale dynamic index(es) before solve."
+   ],
+   [
+    17.0,
+    "Myopic [3/3] period 2035: normalised 1 stale dynamic index/indexes pre-LP."
+   ],
+   [
+    17.0,
+    "Myopic [3/3] period 2035: solving 168 snapshot(s) (168 hourly + 0 aggregated future)."
+   ],
+   [
+    23.9,
+    "[STORAGE-POST] Period 2035 \u2014 storage build + utilization:"
+   ],
+   [
+    23.9,
+    "[STORAGE-POST] site_battery: p_nom_opt=20.0 MW | max_hours=2.0 h | energy_cap=0.04 GWh | throughput=242.6 GWh | equiv_cycles=3032.2 | mean_SoC=28.9%"
+   ],
+   [
+    23.9,
+    "[CORRIDOR] Period 2035 \u2014 corridor-level capacity vs. flow:"
+   ],
+   [
+    23.9,
+    "[CAP-SUM] Period 2035 \u2014 total active capacity by carrier:"
+   ],
+   [
+    23.9,
+    "[CAP-SUM] Generator (MW) \u2014 grid: 1000.0, load_shedding: 686.5, wind: 166.2, solar: 119.7"
+   ],
+   [
+    23.9,
+    "[CAP-SUM] StorageUnit (MW (\u00d7max_hours = MWh energy)) \u2014 battery: 20.0"
+   ],
+   [
+    23.9,
+    "[CAP-SUM] Store (MWh) \u2014 H2: 2000.0"
+   ],
+   [
+    23.9,
+    "[BUS-BAL] Period 2035 \u2014 per-bus energy balance (GWh):"
+   ],
+   [
+    23.9,
+    "[BUS-BAL] grid: load=0.0 | gen=67.0 | net_export=+67.0"
+   ],
+   [
+    23.9,
+    "[BUS-BAL] hub: load=2379.4 | gen=4508.6 | net_export=+2129.2"
+   ],
+   [
+    23.9,
+    "[BUS-BAL] h2: load=1493.4 | gen=-0.0 | net_export=-1493.4"
+   ],
+   [
+    24.2,
+    "[COST-DECOMP] Period 2035 \u2014 investment-vs-OPEX breakdown:"
+   ],
+   [
+    24.2,
+    "[COST-DECOMP] 2035: new_CAPEX=4.65M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (34.4 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: wind=4338.1 GWh, solar=2291.8 GWh, grid=98.2 GWh"
+   ],
+   [
+    24.2,
+    "[COST-DECOMP] Period 2035 \u2014 no extendable assets had a non-zero p_nom_max dual (every cap had headroom; LP didn't want more)."
+   ],
+   [
+    24.3,
+    "Period 2035: recovered 1 StorageUnit p_nom_opt value(s) from linopy solution (multi-port Link safeguard)."
+   ],
+   [
+    24.3,
+    "Period 2035: froze 4 extendable asset(s) at p_nom_opt."
+   ],
+   [
+    24.3,
+    "Myopic foresight complete: 3 period(s) solved."
+   ],
+   [
+    24.6,
+    "Lost load captured: 0.0 MWh (cost 0 EUR)"
+   ],
+   [
+    24.6,
+    "Solve complete (status=ok, condition=optimal, 24.06 s)"
+   ],
+   [
+    24.6,
+    "Storing results..."
+   ],
+   [
+    24.6,
+    "Stored: generators_t.p: (504, 9), storage SoC: (504, 4), prices: (504, 3)"
+   ],
+   [
+    25.6,
+    "Summary \u2014 objective=\u20ac184,691,753.42 (myopic horizon total; final-period LP=48,006,915.46), wall_time=24.51 s"
+   ]
+  ],
+  "rss_gb": 0.62,
+  "objective": 48006915.45636458,
+  "sizes": {
+   "Generator:wind_new_2027": 16.707,
+   "Generator:solar_new_2027": 23.069,
+   "Generator:wind_new_2030": 1.579,
+   "Generator:wind_new_2035": 27.95,
+   "Generator:solar_new_2035": 16.659,
+   "Link:electrolyser_new_2027": 12.32,
+   "Link:electrolyser_new_2030": 0.495,
+   "Link:electrolyser_new_2035": 12.809
+  },
+  "lost_load_mwh": 0.0,
+  "lost_load_eur": 0.0,
+  "check": {},
+  "check_periods": null
+ },
+ "rss_gb": 0.62
+}
