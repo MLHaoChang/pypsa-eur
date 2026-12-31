@@ -40,7 +40,7 @@ Terms: the *investment* is the campus study's own purchase table (`campus_invest
 **Traps**
 
 - #3272 writes "nothing to buy" for a cable whose loading is enough. For a cable stated as new that is wrong: it is a purchase.
-- An overloaded cable without a mark is bought today. The rule read strictly would stop charging it. Decide this before coding, as an owner question: keep charging it with a note, or "not costed" until stated.
+- An overloaded cable without a mark is bought today. The rule read strictly would stop charging it. Decided (CABLE-NEW-2, owner, 31 December): keep charging it, with the line "new or existing not stated".
 - `stands_for` names the network elements a cable was drawn from. "Never one whose cost the line carries" must match component and name, because a Link and a Line may share a name (`_drawn_from` in `finance_case.py`).
 - CASE-EXISTING-1 asks per asset whether it is there or bought. The user should not answer the same question twice for one cable.
 - Stored studies must read out of date once, with the reason.
