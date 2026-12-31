@@ -100,9 +100,7 @@ def get_undo_info():
     """
     from services import dirty_state, undo_service
     in_file = dirty_state.in_file()
-    # An undo after an autosave can empty the stack while the file still holds the
-    # undone edit: `in_file is False` is unsaved work too.
-    unsaved = dirty_state.is_dirty() or undo_service.depth() > 0 or in_file is False
+    unsaved = dirty_state.unsaved()
     return {
         "depth": undo_service.depth(),
         # NOT `depth > 0`. Undo depth answers "how many undoable edits since the

@@ -689,13 +689,13 @@ def _save_unsaved_live_state(project: AuthorizedProject, db, user) -> int | None
     this BEFORE the restore's own `with get_lock()` block, never inside it (the
     lock is not re-entrant).
     """
-    from services import dirty_state, undo_service
+    from services import dirty_state
     from routers.projects import _save_context
 
     ctx = _bound_active_context(project)
     if ctx is None:
         return None
-    if dirty_state.is_dirty(ctx) or undo_service.depth() > 0:
+    if dirty_state.unsaved(ctx):
         _save_context(
             ctx, project.name, expect=project.name,
             storage_dir=project.directory, db=db, user=user,

@@ -51,6 +51,24 @@ def test_the_safety_snapshot_keeps_an_unsaved_edit(client, api_project, project_
         "the before-restore Saved snapshot did not keep the unsaved edit")
 
 
+def test_the_safety_snapshot_keeps_an_undo_after_an_autosave(client, api_project, project_storage_dir):
+    """The undo leaves no step, so the undo depth says nothing, while the file
+    still holds the undone edit."""
+    name = api_project("restore-undone")
+    sid = _snapshot(client, name)
+    original = {b["name"]: b["x"] for b in client.get("/api/network/buses").json()}
+    bus, _ = _edit_first_bus_x(client)
+    assert client.post(f"/api/projects/{name}", params={"clear_undo": False}).status_code < 300
+    assert client.post("/api/network/undo").status_code == 200
+    assert client.get("/api/network/undo/info").json()["depth"] == 0
+
+    _restore(client, name, sid)
+
+    captured = _safety_network(client, name, project_storage_dir)
+    assert float(captured.buses.loc[bus, "x"]) == original[bus], (
+        "the before-restore Saved snapshot holds the edit that was undone")
+
+
 def test_restore_still_brings_back_the_snapshot_state(client, api_project):
     """Saving first must not leak the edit into the restored state."""
     name = api_project("restore-unsaved-result")

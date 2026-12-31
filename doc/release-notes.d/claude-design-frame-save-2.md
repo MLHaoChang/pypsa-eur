@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Restoring a saved version right after an undo that followed an autosave keeps the state you see in the "before-restore" version, not the edit that was undone. The investment case says in the same situation that the campus study's network is not saved.
