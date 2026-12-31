@@ -1,0 +1,37 @@
+# Hand-over: claude/e6-04-critical-bus-carries-the-it-load (PR #3186)
+
+## Goal
+
+E6-04: a data-centre project whose critical bus carries less than the IT load gets no pass on reliability or on the island checks; the result says why and where to correct it.
+
+## Done
+
+- The change itself was approved on 7ecf71cf by all four reviewers (gatekeeper, second pass, UX, security).
+- 31 December: master 01dbd662 merged in (merge commit 471014f6), the PR's base set to master. Twelve files joined by hand, both sides kept: `adequacy/coupling.py`, `coupling_loop_runner.py`, `eh_review.py`, `grid_readiness.py`, `lole_verdict.py`, `margin_loop_runner.py`, `mc_loop_runner.py`, `range_certificate.py`, and in the frontend `api/simulation.ts`, `ResultsCard.tsx`, `EhReferenceDesignPanel.tsx`, `McPanel.tsx`.
+- New with the merge: `critical_load_gate.held_back`, used in `coupling.py` before `lole_verdict`, so that a verdict a plan brings with it (master's "drawn until decided") is withheld too. The module is on the integrated design's list of pinned code (`integrated_design/inputs.ALSO_PINNED`), so stored design results read out of date once.
+- A withheld verdict reads "Reliability goal not decided: ..." (master's words) where the PR said "Not confident: ...".
+- Tests that master's newer rules had overtaken now follow them (fuel rule of the island study, outages a run can't simulate, the verdict words). No app behaviour was changed for them.
+
+## Next step
+
+1. Renewals from the gatekeeper, the second pass, UX and security on the pushed head (APPROVAL-CARRY-1: hand-merged files).
+2. `scripts/coord/premerge.sh 3186`, then "ready for batch <head>" to the merge lead.
+3. The five false-pass fixes of another session join this PR's batch later (coordinator's decision).
+
+## Open questions
+
+None.
+
+## How to test
+
+From `pypsa-gui/backend`, with the test environment's Python:
+
+- `pytest tests/test_dc_critical_load.py tests/test_critical_load_gate.py tests/test_integrated_design_inputs.py`
+- every test file that names `critical_load`, `withheld`, `lole_verdict` or `not_confident_copy` (138 files, about an hour on four cores)
+- `python smoke/template_parity_fixture.py`, `pytest tests/test_investment_case_tripwires.py tests/test_template_names_in_engines.py`, `python tests/run_qa_drivers.py`
+
+From `pypsa-gui/frontend`: `npx vitest run src/pages/results/McPanel.test.tsx src/pages/CompareView.study.test.tsx src/pages/hubDesign/headline.test.ts`.
+
+## Half done
+
+Nothing.
