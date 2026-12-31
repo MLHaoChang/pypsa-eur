@@ -869,6 +869,23 @@ def count_peaks(kind: str, params: Mapping[str, Any], year: int,
                          "peak_within_hour_mw": out.peak_mw * factor}, index=idx)
 
 
+#: Inputs that are rows (stored beside the series; shortened in an answer).
+_ROW_PARAMS = ("log",)
+
+
+def answer_record(record: Mapping[str, Any]) -> Mapping[str, Any]:
+    """``record`` as an answer may carry it: a count kind's rows (a gate log
+    can have 100,000) are given as their number and the first few. The stored
+    record keeps them all; the series is made again from that one."""
+    params = record.get("params")
+    if record.get("archetype") not in COUNT_KINDS or not isinstance(params, Mapping):
+        return record
+    cut = {key: {"rows": len(rows), "first": list(rows[:_ROWS_SHOWN])}
+           for key in _ROW_PARAMS
+           if isinstance(rows := params.get(key), (list, tuple)) and len(rows) > _ROWS_SHOWN}
+    return {**record, "params": {**params, **cut}} if cut else record
+
+
 def _count_frame(ids: list[str], kind: str, params: Mapping[str, Any],
                  year: int) -> tuple[pd.DataFrame, dict[str, Any]]:
     if len(ids) != 1:
