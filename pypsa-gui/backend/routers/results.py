@@ -141,9 +141,13 @@ def _whole_periods(request: Request) -> None:
     if request.method != "GET":
         return
     try:
-        n = PyPSAService.get_network()
+        run = _results_run()
     except Exception:  # noqa: BLE001 - no open project: the route answers as it always did
         return
+    if run is None:
+        # nothing calculated is held (a new time axis, an edit that dropped the results): the route says so itself
+        return
+    n = run.network
     gaps = flow_periods.partial(n)
     if gaps is None or request.url.path.rsplit("/results", 1)[-1] in _PERIOD_READERS:
         return

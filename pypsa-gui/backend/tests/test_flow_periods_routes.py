@@ -263,3 +263,35 @@ def test_a_long_reason_is_cut(client, install_network, session_ctx):
     got = client.get("/api/results/carrier_kpis")
     assert got.status_code == 409 and len(got.content) < 5_000
     assert got.json()["detail"]["periods"]["without"] == "without 2030"
+
+
+@pytest.mark.parametrize(
+    "alone", [False, True], ids=["after a plan", "after a flow alone"]
+)
+def test_a_new_time_axis_is_not_taken_for_a_missing_period(
+    client, install_network, session_ctx, alone
+):
+    """Other hours make the record one of other periods. Nothing calculated is held then, and the routes say that
+    themselves; "run the power flow again" would be the wrong advice for a plan."""
+    ctx = flow_alone(client, install_network, session_ctx, two_lines())
+    ctx.network.meta[BY_PERIOD]["alone"] = alone
+    axis = {
+        "periods": [2030, 2040],
+        "start": "2030-01-01 00:00",
+        "end": "2030-01-01 05:00",
+        "freq": "h",
+    }
+    put = client.post("/api/network/snapshots/multi_period", json=axis)
+    assert put.status_code == 200, put.text[:300]
+    assert refusing(client)[0] == []
+    assert client.get("/api/results/carrier_kpis").status_code == 204
+
+
+def test_a_plan_whose_record_no_longer_fits_keeps_its_results(
+    client, install_network, session_ctx
+):
+    ctx = flow_alone(client, install_network, session_ctx, site_fed_by_a_link())
+    record = ctx.network.meta[BY_PERIOD]
+    record["alone"] = False
+    record["periods"] = record["periods"][:1]  # not of the network's periods any more
+    assert refusing(client)[0] == []

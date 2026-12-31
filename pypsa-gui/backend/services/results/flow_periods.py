@@ -306,6 +306,11 @@ def partial(n) -> dict | None:
     # No mark of a flow per period: a flow stored before that, which is not shown at all (`counted_every_period`).
     if not by_period(n):
         return None
+    raw = n.meta[BY_PERIOD]
+    if isinstance(raw, dict) and raw.get("alone") is False:
+        # read by itself, before the rest of the record: after a solve the tables are the plan's, whatever has
+        # since become of the record (a new time axis makes it one of other periods)
+        return None
     stored = record(n)
     if stored is not None and not stored["alone"]:
         return None
