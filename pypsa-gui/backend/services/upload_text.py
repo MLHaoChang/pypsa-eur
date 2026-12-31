@@ -35,6 +35,7 @@ _MAX_XML_NAMES = 32_768
 _MAX_LINES = 250_000
 _MAX_PARTS = 2_000_000
 _MAX_LINE_CHARS = 2_000_000
+_MAX_WORD_GRID_COUNT = 1_000
 # Even escaped as surrogate pairs (12 bytes each), plus 2,000 line records,
 # a page fits under one million bytes. Search returns at most 100 x 600.
 _PAGE_CHARS = 60_000
@@ -274,6 +275,7 @@ def _body(events, notes):
     body = False
     hidden = struck = superscript = False
     cell_span = 1
+    grid_padding = 0
     path = []  # Logical ancestry without transparent Word wrappers.
     where = None
 
@@ -283,6 +285,13 @@ def _body(events, notes):
         # One final paragraph or cell separator can still be removed.
         _limit(chars > _MAX_LINE_CHARS + 1)
         parts.append(text)
+
+    def append_grid_padding(count):
+        nonlocal grid_padding
+        grid_padding += count
+        _limit(grid_padding > _MAX_LINE_CHARS or chars + count > _MAX_LINE_CHARS)
+        if count:
+            append("\t" * count)
 
     for event, node in events:
         tag = node.tag
@@ -361,9 +370,7 @@ def _body(events, notes):
                 and tag == _W + "gridBefore"
                 and path[-3:-1] == [_W + "tr", _W + "trPr"]
             ):
-                count = _grid_count(node, 0)
-                _limit(chars + count > _MAX_LINE_CHARS)
-                append("\t" * count)
+                append_grid_padding(_grid_count(node, 0))
             elif (
                 depth == 7
                 and tag == _W + "gridSpan"
@@ -404,9 +411,7 @@ def _body(events, notes):
                 if parts and parts[-1] == "\n":
                     parts.pop()
                     chars -= 1
-                _limit(chars + cell_span - 1 > _MAX_LINE_CHARS)
-                if cell_span > 1:
-                    append("\t" * (cell_span - 1))
+                append_grid_padding(cell_span - 1)
                 append("\t")
             elif (depth == 3 and tag == _W + "p") or (depth == 4 and tag == _W + "tr"):
                 if depth == 4 and parts and parts[-1] == "\t":
@@ -426,7 +431,7 @@ def _body(events, notes):
 
 def _grid_count(node, minimum):
     count = int(node.attrib[_W + "val"])
-    _limit(count > _MAX_LINE_CHARS)
+    _limit(count > _MAX_WORD_GRID_COUNT)
     if count < minimum:
         raise UploadTextError("damaged_word")
     return count

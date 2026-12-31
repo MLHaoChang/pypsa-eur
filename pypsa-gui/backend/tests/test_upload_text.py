@@ -453,6 +453,46 @@ def test_word_grid_spans_and_missing_leading_cells_keep_columns():
     ]
 
 
+@pytest.mark.parametrize("property_name", ["gridBefore", "gridSpan"])
+def test_word_grid_property_limit(monkeypatch, property_name):
+    monkeypatch.setattr(u, "_MAX_WORD_GRID_COUNT", 3, raising=False)
+
+    def read(count):
+        grid = f"<w:{property_name} w:val='{count}'/>"
+        row = (
+            f"<w:trPr>{grid}</w:trPr><w:tc>{_p('A')}</w:tc>"
+            if property_name == "gridBefore"
+            else f"<w:tc><w:tcPr>{grid}</w:tcPr>{_p('A')}</w:tc>"
+        )
+        document = _zip(_body(f"<w:tbl><w:tr>{row}</w:tr></w:tbl>"))
+        return u.read_text(document, "table.docx")["lines"][0]["text"]
+
+    assert read(3) == ("\t\t\tA" if property_name == "gridBefore" else "A\t\t")
+    with pytest.raises(u.UploadTextError) as caught:
+        read(4)
+    assert caught.value.kind == "too_large"
+
+
+@pytest.mark.parametrize("operation", ["read", "find"])
+def test_word_grid_padding_budget_is_shared_across_tables(monkeypatch, operation):
+    monkeypatch.setattr(u, "_MAX_LINE_CHARS", 16)
+    row = (
+        "<w:tr><w:trPr><w:gridBefore w:val='1'/></w:trPr>"
+        f"<w:tc><w:tcPr><w:gridSpan w:val='2'/></w:tcPr>{_p('A')}</w:tc></w:tr>"
+    )
+
+    def read(extra_row):
+        document = _zip(_body(f"<w:tbl>{row * 5}</w:tbl><w:tbl>{row * 3}{extra_row}</w:tbl>"))
+        if operation == "find":
+            return u.find(document, "table.docx", "A")["hits"]
+        return u.read_text(document, "table.docx", max_chars=4)["lines"]
+
+    assert read("")
+    with pytest.raises(u.UploadTextError) as caught:
+        read(row)
+    assert caught.value.kind == "too_large"
+
+
 @pytest.mark.parametrize(
     ("part", "reference", "notice"),
     [
