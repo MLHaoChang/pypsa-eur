@@ -201,11 +201,11 @@ def test_a_line_entered_with_size_0_is_named_with_its_entered_impedance(
 PERIODS = [2030, 2040]
 
 
-def _staged() -> pypsa.Network:
-    """Limits per period on a unit, a line and a transformer that grow, and a unit only for 2040."""
+def _staged(periods=PERIODS) -> pypsa.Network:
+    """Limits per period on a unit, a line and a transformer that grow, and a unit only for the second period."""
     n = pypsa.Network()
-    n.set_snapshots(pd.MultiIndex.from_product([PERIODS, range(2)], names=["period", "timestep"]))  # fmt: skip
-    n.investment_periods = PERIODS
+    n.set_snapshots(pd.MultiIndex.from_product([periods, range(2)], names=["period", "timestep"]))  # fmt: skip
+    n.investment_periods = periods
     n.snapshot_weightings.loc[:, :] = 4380.0
     n.add("Carrier", "AC")
     n.add("Bus", ["a", "b"], v_nom=20.0, carrier="AC")
@@ -225,7 +225,7 @@ def _staged() -> pypsa.Network:
         ("Line", "ab", 100.0, 100.0),
         ("Transformer", "t", 100.0, 100.0),
     ):
-        steps = {"2030": {"p_nom_max": first}, "2040": {"p_nom_max": then}}
+        steps = {str(periods[0]): {"p_nom_max": first}, str(periods[1]): {"p_nom_max": then}}  # fmt: skip
         set_bounds_for_asset(n, cls, name, steps)
     return n
 
@@ -276,6 +276,26 @@ def test_a_unit_whose_first_step_has_retired_is_on_with_its_later_step(
     text, _hour, built = _case(client, period=2040)
     assert bool(built.generators.at["gen_1", "active"])
     assert built.generators.at["gen_1", "p_nom"] == pytest.approx(35.0, abs=1e-2)
+    assert holds(built, text) is True
+
+
+def test_a_step_without_a_lifetime_is_on_in_its_own_period(
+    client, site, holds  # noqa: F811
+):  # fmt: skip
+    """An upfront cost and no lifetime: the solve assumes 25 years (E1-49), for each step from its own year."""
+    periods = [2030, 2060]
+    n = _staged(periods)
+    for table in (n.generators, n.lines, n.transformers):
+        table["lifetime"] = float("inf")
+    n.generators.loc[["g", "late"], ["capital_cost", "overnight_cost"]] = [0.0, 1e4]
+    site(n, name="steps")
+    config = client.get("/api/simulation/solver_config").json()
+    config |= {"multi_investment_periods": True, "investment_periods": periods}
+    assert client.put("/api/simulation/solver_config", json=config).status_code == 200
+    _run(client)
+    text, _hour, built = _case(client, period=2060)
+    assert built.generators.loc[["gen_1", "gen_2"], "active"].astype(bool).all()
+    assert built.generators.at["gen_2", "p_nom"] == pytest.approx(5.0, abs=1e-2)
     assert holds(built, text) is True
 
 

@@ -102,6 +102,7 @@ _SYNONYMS: dict[str, str] = {
     "adequacy": "target",
     "verfügbarkeitsziel": "target",
     "certification": "certification",
+    "reliability check": "certification",
     "monte carlo": "certification",
     "zertifizierung": "certification",
     "cost": "cost",

@@ -684,6 +684,18 @@ def test_growth_is_noted_and_the_solved_demand_is_studied(grid, grown):
     assert by_hour[HOURS:] == pytest.approx(1.2 * by_hour[:HOURS])
 
 
+def test_units_without_a_build_year_are_studied_as_solved(grid, grown):
+    """The solve had them in both periods; the file keeps the year as entered."""
+    want = to_dispatch_table(grown)
+    assert (want["p_mw"] > 0).any()
+    grown.generators["build_year"], grown.generators["lifetime"] = 0, 25.0
+    pd.testing.assert_frame_equal(to_dispatch_table(grown), want)
+    tables_from_network(grown, *grid)
+    grown.generators["lifetime"] = 5.0
+    later = to_dispatch_table(grown).query("hour >= @HOURS")
+    assert not later[["p_mw", "status"]].any(axis=None)
+
+
 @pytest.mark.parametrize(
     "groups, more",
     [(6, "1 more group of loads was solved with another multiple of its"),

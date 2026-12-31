@@ -94,7 +94,7 @@ CAVEAT = (
 )
 LOOP_CAVEAT = (
     "this view does not sample the feeders of must-stay-on buses inside the "
-    "hub ({names}); the reliability study's certification does"
+    "hub ({names}); the reliability study's check does"
 )
 
 
@@ -1466,7 +1466,7 @@ def bounded_verdict(
     if chained:
         parts.append(
             f"{', '.join(chained)} feeds a must-stay-on bus through another "
-            "bus with no supply of its own, which this certification cannot "
+            "bus with no supply of its own, which this reliability check cannot "
             "bound. A feeder straight from a bus with supply would settle it"
         )
     if not parts and not unbounded:
