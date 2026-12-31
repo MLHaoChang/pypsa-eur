@@ -162,3 +162,6 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 ### Before the page for reading a report is switched on (#3738, CX-111; UX, 31 December)
 - The note that pictures can be newer than the version stands under each picture of an older version and beside the Word and PDF buttons (wording in the UX comment). Better later: pictures kept per version.
 - The version comparison (`diff_versions`, server) says "Unchanged" when only the words of a table were revised; repair with a test before the page is switched on (second pass on #3738).
+
+### Before the Library pages are switched on: the assistant reads the library (31 December)
+- One read tool for list, search and "fits this site" (issue `.scratch/library-pages/issues/01-the-assistant-reads-the-library.md`, comes with #3733). Package for CODEX-C, `harness/` one builder at a time.
