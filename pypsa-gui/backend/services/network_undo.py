@@ -176,9 +176,9 @@ def apply_undo():
         with PyPSAService.get_lock():
             # First, so that what follows takes the project as it is after the read.
             n = PyPSAService.read_network_file(tmp)
-            from routers.simulation import _solver_in_flight
-
-            if _solver_in_flight():  # started during the read: its results belong to the network as it is
+            with PyPSAService.get_solver_state_lock():
+                solve = PyPSAService.get_solver_state().get("thread")
+            if solve is not None and solve.is_alive():  # started during the read: its results belong to the network as it is
                 raise HTTPException(409, "A solve is running on this project, so nothing was undone. "
                                          "Undo again when it has finished.")
             # Undo is an in-place edit of the CURRENT project (not a project
