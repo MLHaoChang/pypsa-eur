@@ -578,7 +578,9 @@ def test_the_staged_data_centre_samples_its_site_transformer():
     import eh_templates as T
     from models.energy_hub import default_weak_flexible_pack
 
-    report = _run(T.build_eh_datacenter_staged(), default_weak_flexible_pack())
+    n = T.build_eh_datacenter_staged()
+    n.generators["start_failure_rate"] = 0.0  # the transformer alone (E4-40)
+    report = _run(n, default_weak_flexible_pack())
     pay = report.sections["certification"].payload
     assert pay["engine"] == "mc_zonal"
     rows = {r["name"]: r for r in pay["critical_feeders"]}
