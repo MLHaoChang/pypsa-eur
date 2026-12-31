@@ -127,7 +127,7 @@ describe('Compare: Guided study headline', () => {
 
   it('a pass withheld for a critical load that is too small reads not decided, with the reason (E6-04)', async () => {
     renderWith(study(), study({ certified: false, verdict: 'inconclusive', critical_load_note: 'The critical bus carries less than the IT load.' }))
-    expect(await screen.findByText('Not decided')).toBeTruthy()
+    expect(await screen.findByText('Reliability goal not decided')).toBeTruthy()
     expect(screen.queryByText('Fail')).toBeNull()
     expect(screen.getAllByTestId('compare-study-critical-load').map(p => p.textContent)).toEqual([
       '“What if”: The critical bus carries less than the IT load. Correct it in the Data centre card, then run the study again.'])
