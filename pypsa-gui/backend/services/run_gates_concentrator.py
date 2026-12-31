@@ -317,7 +317,7 @@ def motor_start_of(inp):
             except ImportError as exc:  # pragma: no cover - build-shape branch
                 return G.NoEvidence(
                     "motor_start_unknown",
-                    f"the motor-start screen needs gridspine ({exc})",
+                    f"the motor-start screen needs the grid study engine ({exc})",
                 )
 
             values = [f"{name} {percent_text(du, lim)}" for name, du, lim in computed]
@@ -344,7 +344,7 @@ def restart_of(inp):
         from gridspine.static import ride_through as rt
     except ImportError as exc:  # pragma: no cover - build-shape branch
         return G.NoEvidence(
-            "restart_unknown", f"the restart screen needs gridspine ({exc})"
+            "restart_unknown", f"the restart screen needs the grid study engine ({exc})"
         )
 
     from services.adequacy import grid_readiness as gr

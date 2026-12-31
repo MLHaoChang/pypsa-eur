@@ -34,6 +34,10 @@ The attribution rules (stated, not tuned):
      (non-cyclic start, or a storage that never turns over) is "Stored before
      the period"; energy the pool cannot cover is "Unattributed stored energy".
      Both are shown as sources, never dropped.
+  4. **Both ways in one hour.** A storage may charge and discharge in the same
+     hour. What it gives beyond the stock it began the hour with comes straight
+     from that hour's charging: it passes through, is not "via" the storage and
+     not in its discharge; what it loses on the way is "Losses" of the bus.
 
 MWh are `snapshot_weightings.generators` × MW, per modelled year (not scaled by
 the period's years). Storage pools run in physical hours (the `stores`
@@ -67,7 +71,7 @@ try:
 except ImportError:  # a build without gridspine: the one pinned fallback, not a new copy
     from services.solver.process_uc import _fallback_truthy as _truthy
 from services.adequacy.slack import slack_generator_mask
-from services.period_utils import is_multi_period
+from services.period_utils import in_the_run, is_multi_period
 from services.process_products import shortfalls
 
 _log = logging.getLogger(__name__)
@@ -166,8 +170,9 @@ def _before(df: pd.DataFrame, name: str, rows: np.ndarray, fallback: float) -> f
 
 
 def _storages(n, result_df, rows, bus_ix, dt) -> list[_Storage]:
+    # A switched-off unit has no level to follow: it would seem to lose its starting one.
     out: list[_Storage] = []
-    su = n.storage_units
+    su = in_the_run(n.storage_units)
     if len(su):
         p_dis = _frame(n, result_df, "storage_units_t", "p_dispatch")
         p_sto = _frame(n, result_df, "storage_units_t", "p_store")
@@ -190,7 +195,7 @@ def _storages(n, result_df, rows, bus_ix, dt) -> list[_Storage]:
             st.cyclic = bool(su.at[nm, "cyclic_state_of_charge"])
             st.soc0 = _before(soc, nm, rows, float(su.at[nm, "state_of_charge_initial"]))
             out.append(st)
-    sto = n.stores
+    sto = in_the_run(n.stores)
     if len(sto):
         names = list(sto.index)
         p = _cols(_frame(n, result_df, "stores_t", "p"), names, "store dispatch", rows)
@@ -387,6 +392,17 @@ def period_mask(n, period) -> np.ndarray:
     return np.ones(len(n.snapshots), dtype=bool)
 
 
+def _pass_through(st: _Storage, dt: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(charge, discharge) MW per snapshot that pass through the storage within the hour: the discharge its stock at
+    the start of the hour does not cover, as far as the hour's own charging does (rule 4)."""
+    if not (st.eta_s > 0 and st.eta_d > 0):
+        return np.zeros(len(dt)), np.zeros(len(dt))
+    before = np.concatenate(([st.soc[-1] if st.cyclic else max(st.soc0, 0.0)], st.soc[:-1]))
+    short = st.d * dt / st.eta_d - before * (1.0 - st.sl) ** dt
+    stock = np.where(short > _EPS, np.minimum(short, st.x * dt * st.eta_s), 0.0)     # MWh, inside the storage
+    return stock / st.eta_s / dt, stock * st.eta_d / dt
+
+
 def _attribute(n, mask: np.ndarray, result_df, capture) -> dict[str, Any]:
     """The whole-period attribution: per-snapshot MW by (source, via, dest)."""
     R = _read(n, mask, result_df, capture)
@@ -424,9 +440,14 @@ def _attribute(n, mask: np.ndarray, result_df, capture) -> dict[str, Any]:
         drain[:, b] += np.maximum(-gp[:, j], 0.0)
     for j, b in enumerate(l_bus):
         drain[:, b] += served[:, j]
+    passed_loss = np.zeros((T, nb))
     for st in storages:
+        taken, given = _pass_through(st, dt)
+        st.x, st.d = st.x - taken, st.d - given
+        passed_loss[:, st.bus] += taken - given
         inj[:, st.bus] += st.d
         drain[:, st.bus] += st.x
+    drain += passed_loss
     for _, pl in elems:
         for b, p in pl:
             inj_elem[:, b] += np.maximum(-p, 0.0)
@@ -583,6 +604,8 @@ def _attribute(n, mask: np.ndarray, result_df, capture) -> dict[str, Any]:
                 D[:, :, d_ix[plabel[nm_e]]] += F[:, b_i, :] * (x / I[:, b_i])[:, None]
     for lab, y in proc_export:
         D[:, s_ix[lab] * nv, d_ix[EXPORT]] += y
+    for b in np.flatnonzero(passed_loss.any(axis=0)):
+        D[:, :, d_ix[LOSSES]] += F[:, b, :] * (passed_loss[:, b] / I[:, b])[:, None]
     for k in range(nst):
         for s in range(ns):
             D[:, s * nv + 1 + k, d_ix[LOSSES]] += loss_pool[:, k, s]

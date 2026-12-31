@@ -1,0 +1,3 @@
+(re.compile(r"data.?(hall|cent)|(^|_)it(_|$)|server|rack"), "data_centre", "a data-hall name"),
+if archetype is None or (dc_owned and archetype == "data_centre"):
+"a data-centre load here belongs to the dc_load spec"})

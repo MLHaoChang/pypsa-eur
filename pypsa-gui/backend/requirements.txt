@@ -10,7 +10,9 @@ python-multipart>=0.0.12
 # Optional at runtime: when not installed (or ANTHROPIC_API_KEY missing) the
 # /api/chat/stream endpoint emits a 503 / error frame so the panel renders
 # disabled rather than crashing the whole backend on boot.
-anthropic>=0.40
+# Below 1: that is the series pixi.lock and gui-requirements.txt carry and CI
+# tests. 2.x sends the key in another header and uses a newer API version.
+anthropic>=0.117.0,<1
 
 # Chatbot uploads — Phase A. MIME sniff (python-magic) + .docx parsing
 # (python-docx) + PDF page counting / truncation (pypdf). The pixi env carries

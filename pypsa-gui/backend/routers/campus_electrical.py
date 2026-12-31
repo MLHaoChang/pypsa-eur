@@ -24,7 +24,8 @@ bought as the extra owner assets of the investment case, with the study's
 ``source_hash``, a ``stale`` flag and the run's ``study_method`` (the joint
 optimisation when it is fresh with a choice of its own, else least cost; owner
 decision 2026-10-12), and the needs that run could not meet (owner decision
-2026-10-13): ``{assets, source_hash, stale, study_method, unresolved}``. Read only.
+2026-10-13): ``{assets, source_hash, stale, study_method, unresolved,
+preliminary}``. Read only.
 
 ``GET /{name}/grid-readiness?profile=`` (DC grid readiness 02) is the
 advisory grid-readiness scorecard (``services/adequacy/grid_readiness.py``).
@@ -135,6 +136,8 @@ class RunSettings(BaseModel):
     #: Who moves the PCC transformer's on-load taps (plan C15): the campus, or
     #: the grid operator (they then stay at the campus file's position).
     pcc_tap_control: Literal["campus", "grid_operator"] = "campus"
+    #: The share of its rated current a library cable may carry as laid, in the investment and the schedule.
+    cable_derating: float = Field(ce.DEFAULTS["cable_derating"], gt=0, le=1)
 
 
 class ExtractRequest(BaseModel):
@@ -252,7 +255,7 @@ def cancel_milp(
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
 ):
-    """Ask the running job to stop; it keeps the best point found so far."""
+    """Ask the running job to stop; it keeps the least-cost choice."""
     _check_lock(proj, db, user)
     return ce.cancel_milp_job(_row(proj, db))
 
@@ -450,6 +453,7 @@ def save_dc_load(
     changed unit's generators, ledger rows and finance settings together, in
     one undo step. 422 ``dc_load_invalid`` names the field; 409
     ``project_not_open`` / ``study_running`` / ``dc_load_busy`` /
+    ``dc_range_shortened`` (the snapshots leave out steps of the stored load) /
     ``dc_candidate_pack``; 500 ``dc_load_write_failed`` after a full rollback."""
     from services import dirty_state, project_registry
     from services.dc_candidates import KEYS as CANDIDATE_KEYS
@@ -521,7 +525,13 @@ def save_dc_load(
     except DcLoadUpdateError as exc:
         status = (
             409
-            if exc.kind in ("project_not_open", "dc_series_edited", "dc_candidate_pack")
+            if exc.kind
+            in (
+                "project_not_open",
+                "dc_series_edited",
+                "dc_range_shortened",
+                "dc_candidate_pack",
+            )
             else 422
         )
         raise HTTPException(
@@ -594,7 +604,7 @@ def get_dc_cooling_plant(proj: AuthorizedProject = ProjectAccessDep):
             },
         )
     with PyPSAService.get_lock():
-        return dc_cooling_plant.view(ctx.network)
+        return dc_cooling_plant.view(ctx.network, ctx)
 
 
 @router.post("/{name}/dc-backup/assess")
@@ -990,7 +1000,7 @@ def recommend_gfm_settings(
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
 ):
-    """Recommend GFM settings from the last campus run's island hours, as a
+    """Recommend GFM settings for every hour of the last campus run, as a
     campus job of the solve queue; follow it on the campus state's run job."""
     from services import campus_island_tuning as cit
     _check_lock(proj, db, user)
@@ -1050,7 +1060,8 @@ def get_control_strategy(proj: AuthorizedProject = ProjectAccessDep, db: DBSessi
     """The proposed GFM/GFL control per converter from the last campus run's grid strength
     (screening; confirm in EMT/RMS): ``{state: not_run|unknown|stale|not_evaluated|incomplete|ready,
     reason, cause, label, rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed,
-    cut_off}``."""
+    cut_off, loss, applied}``. ``loss``: what the run's island check found for the outages in
+    ``cut_off``; ``applied``: the values from before an apply whose study then failed."""
     from services import control_strategy as cst
     return cst.proposal(_row(proj, db))
 
@@ -1302,26 +1313,18 @@ def _smoothing_ctx(proj: AuthorizedProject):
 
 
 def _quiet_read(ctx, read):
-    """``read(network, timezone)`` under the context's write epoch (``study_chain._quiet``), never under the
-    mutation lock a solve holds: a write in flight, or one that lands during the read, is retried once, then
-    a 409 ``network_busy`` (GK B (98) 5)."""
+    """``read(network, timezone)`` under the context's write epoch (``study_chain.quiet_read``), never under
+    the mutation lock a solve holds: a write in flight, or one that lands during the read, is retried for up to
+    ``QUIET_WAIT_S`` (another read holds the lock too), then a 409 ``network_busy`` (GK B (98) 5)."""
     from services import study_chain
     from services.profile_gen.apply import commercial_timezone
 
-    for _ in range(2):
-        epoch = study_chain._quiet(ctx)
-        if epoch is None:
-            continue
-        try:
-            out = read(ctx.network, commercial_timezone(ctx))
-        except Exception:
-            if study_chain._quiet(ctx) == epoch:
-                raise  # the network held still: the refusal is the read's own
-            continue  # a write landed mid-read: what was raised may be a half-changed network's
-        if study_chain._quiet(ctx) == epoch:
-            return out
-    raise HTTPException(409, detail={"error_kind": "network_busy",
-                                     "message": "The network is being changed; try again.", "field": None})
+    try:
+        return study_chain.quiet_read(ctx, lambda: read(ctx.network, commercial_timezone(ctx)))
+    except study_chain.NetworkBusy:
+        raise HTTPException(409, detail={"error_kind": "network_busy",
+                                         "message": "The network is being changed; try again.",
+                                         "field": None}) from None
 
 
 def _smoothing_call(name, proj: AuthorizedProject, db: DBSession, *args):
@@ -1331,17 +1334,23 @@ def _smoothing_call(name, proj: AuthorizedProject, db: DBSession, *args):
     from services.solver import load_smoothing_view as v
 
     ctx = _smoothing_ctx(proj)
-    problem = None
+
+    def read(n, tz):
+        # The ramp is read with the network, so a wait never pairs an old one with a newer network.
+        try:
+            ramp, problem = connection_ramp(_row(proj, db)), None
+        except RampUnreadable as err:
+            if name != "state_view":
+                raise
+            # DC 40c R3: the state reads as it does with no ramp, and says why the ramp cannot be read.
+            ramp, problem = None, str(err)
+        return getattr(v, name)(proj.directory, n, *args, ramp, timezone=tz), problem
+
     try:
-        ramp = connection_ramp(_row(proj, db))
-    except RampUnreadable as err:
-        if name != "state_view":
-            _hires_refuse(409, {"error_kind": "ramp_limit_unreadable", "message": str(err)})
-        # DC 40c R3: the state reads as it does with no ramp, and says why the ramp cannot be read.
-        ramp, problem = None, str(err)
-    try:
-        out = _quiet_read(ctx, lambda n, tz: getattr(v, name)(proj.directory, n, *args, ramp, timezone=tz))
+        out, problem = _quiet_read(ctx, read)
         return {**out, "ramp_problem": problem} if problem is not None else out
+    except RampUnreadable as err:
+        _hires_refuse(409, {"error_kind": "ramp_limit_unreadable", "message": str(err)})
     except v.RunNotCurrent as err:
         if err.state == "stale":
             detail = {"error_kind": "smoothing_run_stale", "message": v.STALE_WORDS, "field": None}
@@ -1484,7 +1493,8 @@ def run_dc_hires(
     ``digest`` and ``view`` (the ``state_view``, or null when it cannot be read just now). It writes no
     settings: with none stored it runs with the seed-1 defaults (assumed), so a sensitivity case never leaves
     its base's marker.
-    Every input is read once, before anything is written. Refusals, in order, each writing nothing: 423 locked;
+    Every input is read once, before anything is written. A stored run marks the load stage of the study chain, and one
+    that fails after it began marks it as failed (`load_record`). The earlier refusals, in order, write nothing: 423 locked;
     409 ``study_running``, ``project_not_open``, ``smoothing_ramp_unknown``, ``smoothing_no_scheduled_bess``,
     ``dc_load_spec_missing``, ``load_profile_run_in_progress``, ``network_busy``,
     ``dc_hires_settings_stored_invalid`` (a stored block that no longer validates is kept, never defaulted);
@@ -1497,22 +1507,24 @@ def run_dc_hires(
     from services.solver import load_smoothing_run as R
     from services.solver import load_smoothing_store as S
     from services.solver import load_smoothing_view as v
+    from services import study_chain
+    from services.study_chain import load_record
 
     _check_lock(proj, db, user)
     PyPSAService.refuse_if_study_running("generate the load profile")
     ctx = _smoothing_ctx(proj)
-    try:
+
+    def take(n, tz):
         ramp = connection_ramp(_row(proj, db))
+        unit = v.run_unit(n)
+        return (ramp, unit, S._unit_params(n, unit) if unit is not None else None, tz)
+
+    try:
+        ramp, unit, params, timezone = _quiet_read(ctx, take)
     except RampUnreadable as err:
         _hires_refuse(409, {"error_kind": "ramp_limit_unreadable", "message": str(err)})
     if ramp is None:
         _hires_refuse(409, {"error_kind": "smoothing_ramp_unknown", "message": "Set the connection ramp limit in Connection, then generate the load profile."})
-
-    def take(n, tz):
-        unit = v.run_unit(n)
-        return (unit, S._unit_params(n, unit) if unit is not None else None, tz)
-
-    unit, params, timezone = _quiet_read(ctx, take)
     if unit is None:
         _hires_refuse(409, {"error_kind": "smoothing_no_scheduled_bess", "message": "Add a load-side battery to smooth the load, then generate the load profile."})
     spec = v.project_spec(proj.directory)
@@ -1521,16 +1533,26 @@ def run_dc_hires(
     try:
         with R.single_flight(proj.directory):
             try:
-                load, smoothing, _ = dc_hires_settings.for_run(proj.directory)
+                limits = study_chain.stage_limits(proj.directory, load_record.STAGE)
+            except Exception:  # noqa: BLE001 - said by `load_record.write`; the run needs the ramp alone
+                limits = None
+            try:
+                load, smoothing, assumed = dc_hires_settings.for_run(proj.directory)
             except dc_hires_settings.StoredSettingsInvalid as err:
                 _hires_refuse(409, {"error_kind": "dc_hires_settings_stored_invalid", "message": f"The stored load profile settings are no longer valid ({err}). Change them in Expert, then generate again.", "field": err.field})
             try:
                 digest = R.generate_and_store(proj.directory, spec, load, smoothing,
                                               ramp_mw_per_min=ramp, timezone=timezone, unit=params)
             except R.Unbuildable:
+                load_record.failed(proj.directory, load_record.NOT_BUILT)
                 _hires_refuse(422, {"error_kind": "load_profile_unbuildable", "message": "The load profile cannot be made from these settings. Change them in Expert, then generate again."})
             except OSError:
+                load_record.failed(proj.directory, load_record.NOT_STORED)
                 _hires_refuse(500, {"error_kind": "load_profile_store_failed", "message": "The load profile could not be saved. Try again."})
+            except Exception:
+                load_record.failed(proj.directory, load_record.NOT_FINISHED)
+                raise
+            load_record.write(proj.directory, digest, limits, defaults=assumed)
     except R.RunInProgress:
         _hires_refuse(409, {"error_kind": "load_profile_run_in_progress", "message": "The load profile is already being generated. Wait for it to finish."})
     # The run is stored: a read that cannot be made now (a write in flight, the project closed, a newer run)

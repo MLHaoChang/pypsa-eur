@@ -39,6 +39,8 @@ from typing import Any
 from openpyxl.utils import get_column_letter
 
 from services.finance.investment_case_runner import changed_words
+from services.finance.irr_note import note_of
+from services.finance.without_owner import without_owner_words
 from services.results_workbook import charts
 from services.results_workbook.cells import formula, heading, put, width
 
@@ -136,6 +138,18 @@ def _energy_served(n, lost_load: dict | None, result_df,
     return float(weighted.sum()), _per_period_groupby(weighted, sns, is_multi)
 
 
+#: (key, label, `cost_breakdown` component) of the costs that are part of the total beside Capex and Opex.
+APART = (("contract_terms", "Tariff and contract terms (not in Capex or Opex above)", "Commercial"),
+         ("converter_terms", "Converter oversize and STATCOM (not in Capex above)", "PCS/STATCOM"))
+
+
+def _component_meur(block: dict, name: str) -> float | None:
+    """Capex and opex of one component of a cost breakdown (or of one of its periods), M EUR."""
+    rows = [r for r in block.get("by_component") or [] if r.get("component") == name]
+    return sum((_finite(r.get("capex")) or 0.0) + (_finite(r.get("opex")) or 0.0) for r in rows) / 1e6 if rows \
+        else (0.0 if block.get("by_component") is not None else None)
+
+
 def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
                      price_limit: str | None = None,
                      settings_known: bool = True) -> OverviewFigures:
@@ -203,7 +217,8 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
         econ_line("capex_annualised", "Capex, annualised (incl. fixed O&M)", "capex_meur"),
         econ_line("opex", "Opex", "opex_meur",
                   "variable + storage charging + curtailment + lost load"),
-        econ_line("opex_variable", "  of which variable opex (marginal cost)", "gen_cost_meur"),
+        econ_line("opex_variable", "  of which variable opex (marginal cost)", "gen_cost_meur",
+                  "output at its marginal cost, plus stand-by, start and stop costs"),
         econ_line("opex_storage_charging", "  of which storage charging", "storage_charge_cost_meur"),
         econ_line("opex_curtailment", "  of which curtailment", "curtailment_cost_meur"),
         econ_line("opex_lost_load", "  of which lost load", "lost_load_cost_meur"),
@@ -211,7 +226,17 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
         Line("fuel", "Fuel", "M EUR", None, {p: None for p in periods}, "not separable",
              "PyPSA's marginal cost does not separate fuel from variable O&M"),
         cb_line("system_cost", "Total system cost", "total",
-                "annualised capex + opex as the LP objective counts them"),
+                "annualised capex + opex with the cost of a CO2 price; the penalty for unserved energy "
+                "is not in it"),
+        *([cb_line("co2_cost", "  of which CO2 price", "co2_cost",
+                   None if cb["co2_cost"] else
+                   "the price of the solve can't be read; its cost is missing from the total"
+                   if cb["co2_removal_credit"] is not None else
+                   "the price of the solve can't be read; what it costs, and what it pays for removed CO2, "
+                   "is missing from the total")]
+          if cb and cb["co2_cost"] != 0 else []),
+        *([cb_line("co2_removal_credit", "  of which CO2 removal credit", "co2_removal_credit", None)]
+          if cb and cb["co2_removal_credit"] else []),
         Line("energy_served", "Energy served", "GWh",
              None if energy_mwh is None else energy_mwh / 1e3,
              {p: (energy_pp[p] / 1e3 if p in energy_pp else None) for p in periods},
@@ -221,12 +246,22 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
         Line("system_lcoe", "System LCOE", "EUR/MWh", None, {p: None for p in periods},
              "total system cost / energy served (live formula)"),
     ]
+    # Costs the solve charged that belong to no component of the network, so no carrier's Opex or Capex holds them.
+    apart = [Line(key, label, "M EUR", _component_meur(cb, name),
+                  {p: _component_meur(cb_pp.get(p) or {}, name) for p in periods}, f"cost_breakdown, {name}")
+             for key, label, name in APART
+             if _component_meur(cb, name)]
+    at = next(i for i, ln in enumerate(lines) if ln.key == "fuel")
+    lines[at:at] = apart
     lcoe: dict[str, tuple[float | None, dict[str, float | None]]] = {}
     for carrier in sorted(by_carrier):
-        cell = by_carrier[carrier].get("lcoe_eur_per_mwh") or {}
-        disp = _finite((by_carrier[carrier].get("dispatch_gwh") or {}).get("total"))
-        if not disp:
-            continue  # a carrier that served no energy has no LCOE row
+        cell = by_carrier[carrier].get("lcoe_eur_per_mwh") or {}  # None without output, or withheld
+        row = by_carrier[carrier]
+        # A carrier that cost nothing and served no energy has no row; one that was paid for has a row
+        # without a figure (E5-14).
+        if not any(_finite((row.get(k) or {}).get("total"))
+                   for k in ("dispatch_gwh", "capex_meur", "gen_cost_meur")):
+            continue
         lcoe[carrier] = (_finite(cell.get("total")),
                          {p: _finite((cell.get("by_period") or {}).get(p)) for p in periods})
     return OverviewFigures(periods, lines, lcoe, notes)
@@ -239,19 +274,34 @@ def _payload(report, section: str) -> dict:
     return (st.payload or {}) if st is not None else {}
 
 
+def _without_end_value(report, key: str):
+    """The NPV without any end value (END-VALUE-1): the NPV itself when the case counts none."""
+    p = _payload(report, "project")
+    none = (p.get("terminal_value") or {}).get("method") == "none"
+    return p.get(f"{key}_without_end_value", p.get(key) if none else None)
+
+
+#: The rows whose note `irr_notes` may hold, by its key there.
+IRR_ROWS = {"irr_project_pre_tax": "project_pre_tax", "irr_project_post_tax": "project_post_tax",
+            "irr_equity_pre_tax": "equity_pre_tax", "irr_equity_post_tax": "equity_post_tax"}
+
 #: (key, label, unit, reader(report) -> value)
 CASE_ROWS: tuple[tuple[str, str, str, Any], ...] = (
     ("npv_project_post_tax", "NPV, project post-tax at the WACC", "EUR",
      lambda r: r.npv_at_wacc),
     ("npv_project_pre_tax", "NPV, project pre-tax at the WACC", "EUR",
      lambda r: _payload(r, "project").get("project_pre_tax_npv")),
+    ("npv_project_post_tax_no_end_value", "NPV, project post-tax, without end value", "EUR",
+     lambda r: _without_end_value(r, "project_post_tax_npv")),
+    ("npv_project_pre_tax_no_end_value", "NPV, project pre-tax, without end value", "EUR",
+     lambda r: _without_end_value(r, "project_pre_tax_npv")),
     ("irr_project_pre_tax", "IRR, project pre-tax", "per unit", lambda r: r.project_irr_pre_tax),
     ("irr_project_post_tax", "IRR, project post-tax", "per unit", lambda r: r.project_irr_post_tax),
     ("irr_equity_pre_tax", "IRR, equity pre-tax", "per unit",
      lambda r: _payload(r, "project").get("equity_pre_tax_irr")),
     ("irr_equity_post_tax", "IRR, equity post-tax", "per unit",
      lambda r: _payload(r, "project").get("equity_post_tax_irr")),
-    ("payback_years", "Payback (equity post-tax cash)", "years",
+    ("payback_years", "Payback from financial close (equity, after tax)", "years",
      lambda r: _payload(r, "project").get("payback_years")),
     ("min_dscr", "DSCR, minimum", "ratio", lambda r: r.min_dscr),
     ("avg_dscr", "DSCR, average", "ratio", lambda r: r.avg_dscr),
@@ -351,13 +401,15 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
     rec = r
     rows["reconciliation"] = rec
     cap, op = rows["capex_annualised"], rows["opex"]
-    put(ws, rec, 1, "Reconciliation: total system cost − (annualised capex + opex)")
+    parts = [cap, op, *(rows[key] for key, _, _ in APART if key in rows)]
+    put(ws, rec, 1, "Reconciliation: total system cost − (annualised capex + opex"
+                    f"{' + the terms not in them' if len(parts) > 2 else ''})")
     put(ws, rec, unit_col, "M EUR")
     put(ws, rec, src_col, "residual between cost_breakdown.total (n.statistics, the LP's "
-                          "costs) and economics_by_carrier's capex + opex: opex there also "
-                          "counts storage charging at bus prices, the curtailment penalty and "
+                          "costs) and economics_by_carrier's capex + opex: opex there leaves out "
+                          "the CO2 price and also counts storage charging at bus prices, the curtailment penalty and "
                           "lost load at VOLL; a non-zero residual is these, not a lost cost")
-    live(rec, lambda c: f"={c}{cost}-({c}{cap}+{c}{op})", (cost, cap, op),
+    live(rec, lambda c: f"={c}{cost}-({'+'.join(f'{c}{i}' for i in parts)})", (cost, *parts),
          "an input row is not established")
     r += 1
     for note in figs.notes:
@@ -407,7 +459,11 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
             continue
         value = _finite(read(report))
         _num(ws, r, 2, value)
-        put(ws, r, 4, src if value is not None
+        why = _payload(report, "project").get("lcoe_not_established") if key == "lcoe_financial" else None
+        if irr_note := note_of(_payload(report, "project"), IRR_ROWS.get(key)):
+            put(ws, r, 4, f"{src}. {irr_note}")
+            continue
+        put(ws, r, 4, src if value is not None else f"{src}: no LCOE, because {why}" if why
             else f"{src}: not_established by the case (see Case About)")
 
     cash: dict[str, Any] = {}
@@ -451,6 +507,11 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
         put(ws, r, 1, "NPV in the stored report")
         _num(ws, r, 2, _finite(report.npv_at_wacc))
         put(ws, r, 3, "static: does not move when the rate or a cash flow is edited")
+        if left_out := without_owner_words(((report.sections["project"].payload or {}).get("flags"))
+                                           if "project" in report.sections else None):
+            r += 1
+            put(ws, r, 1, "Caveat")
+            put(ws, r, 2, left_out)
         formula(ws, case_rows["npv_project_post_tax"], 2, f"=B{npv_row}")
         put(ws, case_rows["npv_project_post_tax"], 4,
             f"{src}: live formula over the cash flow below")

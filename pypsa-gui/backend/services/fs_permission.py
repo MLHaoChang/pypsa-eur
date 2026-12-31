@@ -150,14 +150,14 @@ def require_file_access(timeout: float = DEFAULT_WAIT_SECONDS) -> None:
             "message": (
                 "macOS is blocking access to your projects folder. Open System "
                 "Settings → Privacy & Security → Files and Folders and allow "
-                "PyPSA Studio access to your Documents folder, then try again."
+                "GridSpine access to your Documents folder, then try again."
             ),
         }
     else:
         detail = {
             "error": "awaiting_file_permission",
             "message": (
-                "macOS is asking whether PyPSA Studio may open files in your "
+                "macOS is asking whether GridSpine may open files in your "
                 "Documents folder. Click Allow on that dialog and this will "
                 "work immediately — no restart needed."
             ),

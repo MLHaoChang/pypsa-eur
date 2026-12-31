@@ -1,6 +1,7 @@
 """Issue 11 — detached solver progress after foreground handoff."""
 from __future__ import annotations
 
+import threading
 import time
 
 import pytest
@@ -24,18 +25,18 @@ def test_handoff_starts_detached_monitor_without_awaiting_bridge(
     monkeypatch.setattr(
         harness_confirm, 'AUTO_APPROVE_TIERS', frozenset({'execution'}),
     )
+    release = threading.Event()
     ctx, worker, done = _hold_solver_running(
-        install_network, monkeypatch, hold_seconds=2.0,
+        install_network, monkeypatch, release=release,
     )
     session = chat_service.ChatSession()
     collector: list = []
-    t0 = time.monotonic()
     frames = list(chat_service._dispatch_real_tool_call(
         session,
         {'id': 'tu-sim', 'name': 'run_simulation', 'input': {}},
         collector,
     ))
-    assert time.monotonic() - t0 < 1.0
+    assert not done.is_set(), 'the turn waited on the solver'
     result = next(p['result'] for ev, p in frames if ev == 'tool_result')
     assert result['status'] == 'started'
     assert result.get('detached_progress') is True
@@ -44,7 +45,8 @@ def test_handoff_starts_detached_monitor_without_awaiting_bridge(
     while time.monotonic() < deadline and not session.detached_monitor_active('tu-sim'):
         time.sleep(0.02)
     assert session.detached_monitor_active('tu-sim')
-    worker.join(timeout=4)
+    release.set()
+    worker.join(timeout=60)
     assert done.is_set()
 
 

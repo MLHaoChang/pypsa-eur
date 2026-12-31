@@ -121,9 +121,10 @@ def test_the_grid_import_of_the_zonal_engine_does_not_depend_on_the_size(size):
     "sizes, step",
     [
         ((50.0, 5.0), 1.0),  # whole MW: the table as it was
-        ((50.0, 2.5), 0.1),
-        ((0.15, 0.1), 0.01),
-        ((30_000.0, 0.5), None),  # would need more states than MAX_CELLS
+        ((50.0, 2.5), 0.5),
+        ((0.15, 0.1), 0.05),
+        ((30_000.0, 0.5), 0.5),
+        ((3_000_000.0, 0.5), None),  # would need more steps than MAX_TABLE_STEPS
         ((0.1234567,), None),
         ((), 1.0),
     ],
@@ -193,6 +194,7 @@ def test_a_fleet_too_large_for_an_exact_table_says_how_far_off_it_can_be(monkeyp
     load = 0.42 * sum(u.capacity_mw for u in units) * PROFILE
     hours, energy = _exact(units, load)
     monkeypatch.setattr(C, "MAX_CELLS", 400)
+    monkeypatch.setattr(C, "MAX_TABLE_STEPS", 400)
     out = _screen(units, load)
     rough = out["metrics"]["rough_table"]
     assert len(out["dist"].probs) <= 400 + 2 * len(units) + 1
@@ -264,6 +266,7 @@ def test_too_much_work_for_exact_tables_takes_the_rough_step(monkeypatch):
     rates = tuple(0.01 + 0.001 * i for i in range(200))
     units = _odd_fleet(200, rates=rates)
     states = 101 * 101
+    monkeypatch.setattr(C, "MAX_WORK", 100_000_000)
     assert states <= C.MAX_CELLS and C._exact_work(units, states) > C.MAX_WORK
     built = _exact_tables_built(monkeypatch)
     out = _screen(units, 0.8 * sum(u.capacity_mw for u in units) * np.ones(48))

@@ -294,14 +294,53 @@ def test_an_unsourced_failure_rate_is_an_evidence_gap():
     health = {"counts": {"unsourced": 3, "drifted": 0}}
     gaps = R.build_study_report(_network(), _empty_read, health=health)["evidence_gaps"]
     gap = next(g for g in gaps if g["code"] == "outage_rate_unsourced")
-    assert "3 asset(s)" in gap["subject"]
+    assert gap["subject"] == "3 assets"
     assert "every reliability number here rests on them" in gap["detail"]
+
+
+def test_an_unsourced_value_no_engine_reads_carries_no_number():
+    from services.adequacy.asset_health import provenance_report
+
+    n = _network()
+    n.generators["outage_rate_basis"] = "FOR"  # no outage rate beside it
+    health = provenance_report(n, [])
+    count = health["counts"]["unsourced"]
+    assert count == len(n.generators)
+
+    def said():
+        gaps = R.build_study_report(n, _empty_read, health=health)["evidence_gaps"]
+        return {g["code"]: g["subject"] for g in gaps if g["kind"] == "provenance"}
+
+    assert said() == {"outage_data_not_used": f"{count} asset{'s' * (count > 1)}"}
+    health["unsourced"][0]["used"] = True
+    health["counts"]["unsourced"] = count = count + 1
+    health["unsourced"].append({**health["unsourced"][0], "used": False})
+    assert said() == {"outage_rate_unsourced": "1 asset",
+                      "outage_data_not_used": f"{count - 1} asset{'s' * (count > 2)}"}
 
 
 def test_drifted_provenance_is_an_evidence_gap():
     health = {"counts": {"unsourced": 0, "drifted": 2}}
     gaps = R.build_study_report(_network(), _empty_read, health=health)["evidence_gaps"]
     assert any(g["code"] == "outage_rate_drifted" for g in gaps)
+
+
+@pytest.mark.parametrize("count", [1, 3])
+def test_the_outage_data_gaps_read_as_sentences(count):
+    rows = [{"used": True}] * count + [{"used": False}] * count
+    health = {"counts": {"unsourced": 2 * count, "drifted": count}, "unsourced": rows}
+    gaps = R.build_study_report(_network(), _empty_read, health=health)["evidence_gaps"]
+    said = [f"{g['subject']} {g['detail']}" for g in gaps if g["kind"] == "provenance"]
+    who, own = ("1 asset has", "its") if count == 1 else ("3 assets have", "their")
+    assert said == [
+        f"{who} an outage rate, rate basis or repair time of {own} own with no recorded "
+        "source: every reliability number here rests on them",
+        f"{who} a rate basis or a repair time of {own} own that {'is' if count == 1 else 'are'} not "
+        f"used. To use {'it' if count == 1 else 'them'}, enter an outage rate too, and a repair time "
+        "above 0 h. The studies never use the repair time of a storage.",
+        f"{who} a recorded outage rate, rate basis or repair time that is not the value "
+        "the study uses",
+    ]
 
 
 def test_a_clean_network_with_no_ledger_has_no_gaps():
@@ -374,3 +413,24 @@ def test_the_system_prompt_routes_write_ups_here():
     assert "build_study_report" in prompt
     assert "evidence_gaps BEFORE the numbers" in prompt
     assert "not_established" in prompt
+
+
+@pytest.mark.parametrize("section, payload, why", [
+    ("mc", {"status": "done", "result": None, "not_decided": "Not decided: a reason."}, "Not decided: a reason."),
+    ("margin_loop", {"status": "not_confident", "not_decided": "Not decided: a reason."}, "Not decided: a reason."),
+    ("coupling_loop", {"status": "failed", "error": "no solver"}, "The run failed. Run it again."),
+])  # fmt: skip
+def test_a_run_without_an_answer_is_listed_as_not_established(section, payload, why):
+    """E4-60: it ran, so it is not "never run", and its question stays open with the run's own reason."""
+    report = R.build_study_report(_network(), _read_with(**{section: payload}))
+    row = next(s for s in report["sections"] if s["id"] == section)
+    assert row["status"] == "not_established" and row["reason"] == why
+    [line] = [x for x in report["not_established"] if section in x]
+    assert line.endswith(why) and "never run" not in line
+    assert report["counts"]["sections_established"] == 0
+
+
+def test_a_search_without_a_confident_plan_is_still_an_answer():
+    read = _read_with(margin_loop={"status": "not_confident", "not_decided": None})
+    rows = {s["id"]: s for s in R.build_study_report(_network(), read)["sections"]}
+    assert rows["margin_loop"]["status"] == "ok"

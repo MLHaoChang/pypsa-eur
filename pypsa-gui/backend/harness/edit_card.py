@@ -1109,10 +1109,11 @@ _SOLVER_WORDS: dict[str, tuple[str, str, dict | None]] = {
     "inflation_rate": ("Inflation rate", "", None),
     "default_lifetime": ("Default lifetime", "yr", None),
     "auto_discount_periods": ("Discount periods automatically", "", None),
+    "co2_price_pays_removal": ("Pay for removed CO\u2082 at this price", "", None),
     "voll": ("Price of undelivered energy", "EUR/MWh", None),
     "target_lole_h": ("Allowed shortfall", "h/yr", None),
     "ens_cap_permyriad": ("Energy strictness", "\u2031 of demand", None),
-    "mc_draws": ("Simulation runs per check", "", None),
+    "mc_draws": ("Draws at the first look", "", None),
     "site_archetype": ("Site type", "", {
         "strong_grid": "Strong \u2014 import whenever needed", "weak_flexible": "Weak or limited",
         "off_grid": "None \u2014 the site runs as an island"}),
@@ -1244,6 +1245,32 @@ def _scaler_at(scalers: dict, field: str):
     return ((scalers or {}).get(carrier) or {}).get(period)
 
 
+_DESIGN_GOAL = "design_goal"
+
+
+def _goal_rows(old: dict | None, new: dict | None) -> list[dict]:
+    """One row for each value of the integrated design's goal that a change moves. No text is cut: the list of targets
+    is long, and the user must see a change at its end too."""
+    from services.integrated_design import goal_card
+
+    before, after = goal_card.cells(old), goal_card.cells(new)
+    rows = []
+    for key in dict.fromkeys([*before, *after]):
+        was, now = before.get(key), after.get(key)
+        if was and now and was.value == now.value:
+            continue
+        cell = now or was
+        row = _solver_row(f"{_DESIGN_GOAL}.{key}", was and was.value, now and now.value)
+        text = isinstance(cell.shown, str)
+        row.update(old=was and (was.shown if text else was.value), new=now and (now.shown if text else now.value),
+                   unit=cell.unit,
+                   label=f"Integrated design goal \u00b7 {cell.label}")
+        if not text and cell.shown != cell.value:
+            row["display"] = {"old": was and was.shown, "new": now and now.shown, "unit": cell.unit}
+        rows.append(row)
+    return rows
+
+
 def _solver_preview(args: dict) -> list[dict]:
     from pydantic import ValidationError
 
@@ -1283,6 +1310,9 @@ def _solver_preview(args: dict) -> list[dict]:
         if key == _SCALERS:
             rows += _scaler_rows(old or {}, new or {})
             continue
+        if key == _DESIGN_GOAL:
+            rows += _goal_rows(old, new)
+            continue
         if isinstance(old, dict) or isinstance(new, dict):
             old, new = old or {}, new or {}
             subs = [k for k in dict.fromkeys([*old, *new])
@@ -1311,6 +1341,19 @@ def _solver_readback(args: dict, rows: list[dict]) -> list[Any]:
         value = current.get(key)
         if key == _SCALERS:
             out.append(_setting(_scaler_at(value, row["field"])))
+            continue
+        if key == _DESIGN_GOAL:
+            from services.integrated_design import goal, goal_card
+
+            # As the schema stores it: the argument may leave out what is optional.
+            wanted = args["partial"][key]
+            asked = goal_card.cells(None if wanted is None else goal.validate(wanted)).get(sub)
+            cell = goal_card.cells(value).get(sub)
+            shown = cell and (cell.shown if isinstance(cell.shown, str) else cell.value)
+            # Compared as it is stored: the card can show two texts alike.
+            if cell and asked and cell.value != asked.value and shown == row["new"]:
+                shown = cell.value
+            out.append(shown)
             continue
         out.append(_setting((value or {}).get(sub) if sub else value))
     return out
@@ -1910,7 +1953,7 @@ def _stored_project_settings(args: dict) -> dict:
         project_dir = project_registry.project_dir(project)
     try:
         meta = json.loads((project_dir / "metadata.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         _refuse("project_unsaved", f"Save '{project.name}' before changing its settings.", 409)
     table = meta.get(project_settings.SETTINGS_KEY) if isinstance(meta, dict) else None
     return table if isinstance(table, dict) else {}

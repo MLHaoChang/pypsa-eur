@@ -97,6 +97,8 @@ CLAUDE.md
 !.claude/hooks/test-block-dangerous-git.sh
 !.claude/hooks/context-guard.sh
 !.claude/hooks/test-context-guard.sh
+!.claude/hooks/coordinator-now.sh
+!.claude/hooks/test-coordinator-now.sh
 # ...and the vendored agent skills (see .claude/skills/MATTPOCOCK-SKILLS.md)
 !.claude/skills/
 !.claude/CLAUDE.md

@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import toast from 'react-hot-toast'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 import {
@@ -55,7 +56,7 @@ function payload(over: Partial<LLMSettingsPayload> = {}): LLMSettingsPayload {
         tools: true, vision: true, auth: 'bearer', fallback_model: null, max_output_tokens: null,
         key_env: 'ANTHROPIC_API_KEY',
         key_required: true, key_present: true, key_hint: '…wxyz',
-        key_redactable: true,
+        key_redactable: true, input_price_eur: null, output_price_eur: null, price_known: true,
       },
       {
         id: 'ollama-local', label: 'Local Ollama', preset: 'custom',
@@ -63,7 +64,7 @@ function payload(over: Partial<LLMSettingsPayload> = {}): LLMSettingsPayload {
         tools: false, vision: false, auth: 'none', fallback_model: null, max_output_tokens: null,
         key_env: null,
         key_required: false, key_present: false, key_hint: null,
-        key_redactable: null,
+        key_redactable: null, input_price_eur: null, output_price_eur: null, price_known: true,
       },
     ],
     presets: [
@@ -238,7 +239,7 @@ describe('AssistantModelSettings', () => {
           fallback_model: null, max_output_tokens: null,
           key_env: 'ANTHROPIC_API_KEY',
           key_required: true, key_present: true, key_hint: '…wxyz',
-          key_redactable: true,
+          key_redactable: true, input_price_eur: null, output_price_eur: null, price_known: true,
         },
       ],
     }))
@@ -261,7 +262,7 @@ describe('AssistantModelSettings', () => {
         fallback_model: null, max_output_tokens: null,
         key_env: 'PYPSA_GUI_LLM_KEY__OWN_SLOT',
         key_required: true, key_present: true, key_hint: '…wxyz',
-        key_redactable: true,
+        key_redactable: true, input_price_eur: null, output_price_eur: null, price_known: true,
       }],
     }))
     renderSection()
@@ -285,7 +286,7 @@ describe('AssistantModelSettings', () => {
           tools: false, vision: false, auth: 'none',
           fallback_model: null, max_output_tokens: null,
           key_env: null, key_required: false, key_present: false,
-          key_hint: null, key_redactable: null,
+          key_hint: null, key_redactable: null, input_price_eur: null, output_price_eur: null, price_known: true,
         },
         {
           id: 'k2', label: 'Keyless Two', preset: 'ollama', wire: 'openai',
@@ -293,7 +294,7 @@ describe('AssistantModelSettings', () => {
           tools: false, vision: false, auth: 'none',
           fallback_model: null, max_output_tokens: null,
           key_env: null, key_required: false, key_present: false,
-          key_hint: null, key_redactable: null,
+          key_hint: null, key_redactable: null, input_price_eur: null, output_price_eur: null, price_known: true,
         },
       ],
     }))
@@ -362,6 +363,31 @@ describe('AssistantModelSettings', () => {
     await waitFor(() => expect(deleteLLMProfile).toHaveBeenCalledWith('ollama-local'))
   })
 
+  it('says before deleting the model chosen for all chats that none is chosen then', async () => {
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ active_profile_id: 'ollama-local' }))
+    renderSection()
+    const user = userEvent.setup()
+    const says = 'Chats without their own model get no answer, and no past chats are reviewed, until you choose another one.'
+
+    await user.click(await screen.findByTestId('assistant-model-delete-ollama-local'))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.textContent).toContain(says)
+    await user.click(within(dialog).getByRole('button', { name: /cancel/i }))
+    await user.click(screen.getByTestId('assistant-model-delete-anthropic-sonnet'))
+    expect((await screen.findByRole('dialog')).textContent).not.toContain(says)
+  })
+
+  it('leaves the reviews out of that when they have a model of their own', async () => {
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({
+      active_profile_id: 'ollama-local', roles: { memory_analyzer: 'anthropic-sonnet' },
+    }))
+    renderSection()
+    await userEvent.setup().click(await screen.findByTestId('assistant-model-delete-ollama-local'))
+    const text = (await screen.findByRole('dialog')).textContent
+    expect(text).toContain('Chats without their own model get no answer until you choose another one.')
+    expect(text).not.toContain('past chats')
+  })
+
   it('adds a custom profile from the form with an id derived from the label', async () => {
     vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload())
     vi.mocked(putLLMProfile).mockResolvedValue({
@@ -370,7 +396,7 @@ describe('AssistantModelSettings', () => {
       auth: 'none', fallback_model: null, max_output_tokens: null,
       key_env: null,
       key_required: false, key_present: false, key_hint: null,
-      key_redactable: null,
+      key_redactable: null, input_price_eur: null, output_price_eur: null, price_known: true,
     })
     renderSection()
     const user = userEvent.setup()
@@ -387,6 +413,134 @@ describe('AssistantModelSettings', () => {
     expect(body.label).toBe('My Endpoint')
     expect(body.model).toBe('llama3')
     expect(body).not.toHaveProperty('key_env')
+  })
+
+  it('says when a custom model has no price, and saves 0 for a local one', async () => {
+    const [builtIn, local] = payload().profiles
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ profiles: [builtIn, { ...local, price_known: false }] }))
+    vi.mocked(putLLMProfile).mockResolvedValue(local)
+    renderSection()
+    const user = userEvent.setup()
+
+    expect((await screen.findByTestId('assistant-model-price-ollama-local')).textContent).toContain('No price: background runs can’t use this model')
+    expect(screen.queryByTestId('assistant-model-price-anthropic-sonnet')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Set price' }))
+    await user.type(screen.getByTestId('assistant-model-ollama-local-price-input'), '0')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save price' }).disabled).toBe(true) // both or neither
+    screen.getByText('Give both prices as numbers, or leave both blank.')
+    await user.type(screen.getByTestId('assistant-model-ollama-local-price-output'), '0')
+    expect(screen.queryByText('Give both prices as numbers, or leave both blank.')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Save price' }))
+
+    await waitFor(() => expect(putLLMProfile).toHaveBeenCalled())
+    const [id, body] = vi.mocked(putLLMProfile).mock.calls[0]
+    expect(id).toBe('ollama-local')
+    expect(body).toEqual({
+      label: local.label, preset: local.preset, wire: local.wire, base_url: local.base_url, model: local.model,
+      tools: local.tools, vision: local.vision, auth: local.auth, fallback_model: null, max_output_tokens: null,
+      input_price_eur: 0, output_price_eur: 0,
+    })
+  })
+
+  /** The price editor of a custom model with `price`, opened; `type` fills both fields. */
+  async function editPrice(price: Partial<ReturnType<typeof payload>['profiles'][number]>) {
+    const [builtIn, local] = payload().profiles
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ profiles: [builtIn, { ...local, ...price }] }))
+    renderSection()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /^(Set|Change) price$/ }))
+    const fields = ['input', 'output'].map(w => screen.getByTestId<HTMLInputElement>(`assistant-model-ollama-local-price-${w}`))
+    const type = async (...values: string[]) => {
+      for (const [n, field] of fields.entries()) {
+        await user.clear(field)
+        if (values[n]) await user.type(field, values[n])
+      }
+    }
+    return { user, fields, type, save: screen.getByRole<HTMLButtonElement>('button', { name: 'Save price' }) }
+  }
+
+  it.each([
+    ['1,500', '3', 'Write 1500 or 1.5, without a thousands separator.'],
+    ['3', '1.500', 'Write 1500 or 1.5, without a thousands separator.'],
+    ['1,500.50', '3', 'Write 1500 or 1.5, without a thousands separator.'],
+    ['1000001', '3', 'Prices go up to \u20ac1,000,000 per million tokens.'],
+    ['-1', '3', 'Give both prices as numbers, or leave both blank.'],
+    ['1e3', '3', 'Give both prices as numbers, or leave both blank.'],
+    ['', '3', 'Give both prices as numbers, or leave both blank.'],
+  ])('refuses the prices "%s" and "%s" and says why', async (input, output, why) => {
+    const { type, save } = await editPrice({})
+    await type(input, output)
+    screen.getByText(why)
+    expect(save.disabled).toBe(true)
+  })
+
+  it.each([['1,5', 1.5], ['1.5', 1.5], ['1500', 1500], ['0,125', 0.125], ['.5', 0.5], ['1000000', 1000000]])(
+    'reads the price "%s" as %d', async (typed, value) => {
+      vi.mocked(putLLMProfile).mockResolvedValue(payload().profiles[1])
+      const { user, type, save } = await editPrice({})
+      await type(typed, typed)
+      await user.click(save)
+      await waitFor(() => expect(putLLMProfile).toHaveBeenCalled())
+      expect(vi.mocked(putLLMProfile).mock.calls[0][1]).toMatchObject({ input_price_eur: value, output_price_eur: value })
+    })
+
+  it('keeps the price form and what was typed when the save fails, and closes it when it works', async () => {
+    vi.mocked(putLLMProfile).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(payload().profiles[1])
+    const { user, fields, type, save } = await editPrice({})
+    await type('3', '15')
+    await user.click(save)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not save this price.'))
+    expect(fields.map(f => f.value)).toEqual(['3', '15'])
+    await waitFor(() => expect(save.disabled).toBe(false))
+    await user.click(save)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save price' })).toBeNull())
+    expect(toast.success).toHaveBeenCalledWith('Price saved.')
+  })
+
+  it('saves a price into the model as it is stored now, not as the page loaded it', async () => {
+    vi.mocked(putLLMProfile).mockResolvedValue(payload().profiles[1])
+    const { user, type, save } = await editPrice({})
+    const [builtIn, local] = payload().profiles
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(
+      payload({ profiles: [builtIn, { ...local, base_url: 'https://new.example/v1' }] }))
+    await type('3', '15')
+    await user.click(save)
+    await waitFor(() => expect(putLLMProfile).toHaveBeenCalled())
+    expect(vi.mocked(putLLMProfile).mock.calls[0][1]).toMatchObject({ base_url: 'https://new.example/v1', input_price_eur: 3 })
+  })
+
+  it.each([['deleted', false], ['given another model name', true]])('saves no price when the model was %s meanwhile', async (_what, kept) => {
+    const { user, type, save } = await editPrice({})
+    const [builtIn, local] = payload().profiles
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ profiles: kept ? [builtIn, { ...local, model: 'other' }] : [builtIn] }))
+    await type('3', '15')
+    await user.click(save)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      'Price not saved: the model was changed or deleted in the meantime. Check it below, then save the price again.'))
+    expect(putLLMProfile).not.toHaveBeenCalled()
+  })
+
+  it('removes a price that is cleared, and says so', async () => {
+    vi.mocked(putLLMProfile).mockResolvedValue(payload().profiles[1])
+    const { user, fields, type, save } = await editPrice({ input_price_eur: 1.125, output_price_eur: 15 })
+    expect(fields.map(f => f.value)).toEqual(['1.1250', '15']) // as the form takes it back
+    expect(save.disabled).toBe(false)
+    await type('', '')
+    await user.click(save)
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Price removed.'))
+    expect(vi.mocked(putLLMProfile).mock.calls[0][1]).toMatchObject({ input_price_eur: null, output_price_eur: null })
+  })
+
+  it.each([
+    [{ input_price_eur: 0, output_price_eur: 0 }, 'Free: \u20ac0 per million tokens Change price'],
+    [{ input_price_eur: 3, output_price_eur: 15 }, '\u20ac3 input, \u20ac15 output per million tokens Change price'],
+    [{ input_price_eur: 3, output_price_eur: 15, price_known: false }, '\u20ac3 input, \u20ac15 output per million tokens. '
+      + 'Background runs can\u2019t use this model: the model it switches to when overloaded has no price. Change price'],
+  ])('says the price in the card: %o', async (price, words) => {
+    const [builtIn, local] = payload().profiles
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ profiles: [builtIn, { ...local, ...price }] }))
+    renderSection()
+    expect((await screen.findByTestId('assistant-model-price-ollama-local')).textContent).toBe(words)
   })
 
   it('scrolls into view and clears the section request when it matches assistant-model', async () => {
@@ -436,7 +590,7 @@ describe('C-7 / W-4 — key status follows key_present', () => {
         fallback_model: null, max_output_tokens: null,
         key_env: 'ANTHROPIC_API_KEY',
         key_required: true, key_present: false, key_hint: null,
-        key_redactable: null,
+        key_redactable: null, input_price_eur: null, output_price_eur: null, price_known: true,
       }],
       presets: [],
     })
@@ -456,7 +610,7 @@ describe('C-7 / W-4 — key status follows key_present', () => {
         fallback_model: null, max_output_tokens: null,
         key_env: 'PYPSA_GUI_LLM_KEY__CUSTOM_ONE',
         key_required: true, key_present: true, key_hint: null,
-        key_redactable: true,
+        key_redactable: true, input_price_eur: null, output_price_eur: null, price_known: true,
       }],
       presets: [],
     })
@@ -483,7 +637,7 @@ describe('A8 — unredactable key disclosure', () => {
         fallback_model: null, max_output_tokens: null,
         key_env: 'PYPSA_GUI_LLM_KEY__SHORT_KEY',
         key_required: true, key_present: true, key_hint: null,
-        key_redactable: false,
+        key_redactable: false, input_price_eur: null, output_price_eur: null, price_known: true,
       }],
     }))
     renderSection()
@@ -500,7 +654,7 @@ describe('A8 — unredactable key disclosure', () => {
         fallback_model: null, max_output_tokens: null,
         key_env: 'PYPSA_GUI_LLM_KEY__LONG_KEY',
         key_required: true, key_present: true, key_hint: '…wxyz',
-        key_redactable: true,
+        key_redactable: true, input_price_eur: null, output_price_eur: null, price_known: true,
       }],
     }))
     renderSection()
@@ -519,7 +673,7 @@ describe('A8 — unredactable key disclosure', () => {
         fallback_model: null, max_output_tokens: null,
         key_env: 'PYPSA_GUI_LLM_KEY__NO_KEY',
         key_required: true, key_present: false, key_hint: null,
-        key_redactable: null,
+        key_redactable: null, input_price_eur: null, output_price_eur: null, price_known: true,
       }],
     }))
     renderSection()
@@ -534,13 +688,39 @@ describe('A8 — unredactable key disclosure', () => {
     const select = await screen.findByLabelText('Model for memory reviews') as HTMLSelectElement
     expect(select.value).toBe('')
     const active = payload().profiles.find(p => p.id === payload().active_profile_id)!
-    expect(select.options[0].textContent).toBe(`The active model (${active.label})`)
+    expect(select.options[0].textContent).toBe(`The model for all chats (${active.label})`)
     const other = payload().profiles[payload().profiles.length - 1].id
     fireEvent.change(select, { target: { value: other } })
     await waitFor(() => expect(postLLMRole).toHaveBeenCalledWith('memory_analyzer', other))
     vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ roles: { memory_analyzer: other } }))
     fireEvent.change(select, { target: { value: '' } })
     await waitFor(() => expect(postLLMRole).toHaveBeenLastCalledWith('memory_analyzer', null))
+  })
+
+  it('says that no past chats are reviewed after their model was deleted, and lets the user choose', async () => {
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ roles: { memory_analyzer: '' } }))
+    vi.mocked(postLLMRole).mockResolvedValue({ roles: {} })
+    renderSection()
+    expect((await screen.findByTestId('assistant-model-memory-none')).textContent).toContain('No past chats are reviewed until you choose one below.')
+    const select = screen.getByLabelText<HTMLSelectElement>('Model for memory reviews')
+    expect(select.selectedOptions[0].textContent).toBe('None chosen')
+    fireEvent.change(select, { target: { value: '' } }) // the active model is a choice too
+    await waitFor(() => expect(postLLMRole).toHaveBeenCalledWith('memory_analyzer', null))
+  })
+
+  it('says before deleting the model for memory reviews that they stop', async () => {
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ roles: { memory_analyzer: 'ollama-local' } }))
+    renderSection()
+    const user = userEvent.setup()
+    const says = 'No past chats are reviewed until you choose another model for them.'
+    await user.click(await screen.findByTestId('assistant-model-delete-ollama-local'))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.textContent).toContain(says)
+    expect(dialog.textContent).not.toContain('It is the model for all chats.')
+    expect(screen.queryByTestId('assistant-model-memory-none')).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: /cancel/i }))
+    await user.click(screen.getByTestId('assistant-model-delete-anthropic-sonnet'))
+    expect((await screen.findByRole('dialog')).textContent).not.toContain(says)
   })
 })
 
@@ -594,5 +774,21 @@ describe('custom endpoint form', () => {
     await waitFor(() => expect(putLLMProfile).toHaveBeenCalledWith('my-server', expect.objectContaining({
       preset: 'custom', wire: 'anthropic', base_url: 'https://models.example.com',
     })))
+  })
+})
+
+describe('a chosen model that cannot be read', () => {
+  it('says why and marks no model as active', async () => {
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({
+      active_profile_id: null,
+      active_profile_problem: 'The chosen model profile “My server” can\'t be used: its saved settings are damaged',
+    }))
+    renderSection()
+    const line = await screen.findByTestId('assistant-model-active-problem')
+    expect(line.textContent).toBe('The chosen model profile “My server” can\'t be used: its saved settings are damaged. '
+      + 'Chats without their own model get no answer, and no past chats are reviewed, until you choose another one below.')
+    for (const radio of screen.getAllByRole('radio')) {
+      expect((radio as HTMLInputElement).checked).toBe(false)
+    }
   })
 })

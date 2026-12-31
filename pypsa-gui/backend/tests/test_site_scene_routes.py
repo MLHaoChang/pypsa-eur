@@ -16,6 +16,7 @@ import pypsa
 import pytest
 
 from services import site_service
+from services.request_text import MESSAGE
 
 ANCHOR = {"lat": 48.14, "lng": 11.58, "source": "manual", "confirmed": True}
 SITE = {"id": "campus", "name": "Campus", "buses": [], "origin": {"lng": 11.58, "lat": 48.14},
@@ -212,6 +213,24 @@ def test_generate_preview_then_apply_writes_no_network(client, geo):
     assert client.get("/api/projects/geo/sites/campus/scene").json()["revision"] == 2
 
 
+@pytest.mark.parametrize("where", ["value", "key"])
+def test_an_invalid_character_is_refused_and_nothing_is_written(client, geo, where):
+    _adopted(client, geo)
+    bad = json.loads('"\\ud800"')
+    box = {**BOX, "name": bad} if where == "value" else {**BOX, bad: 1}
+    before = {f: f.read_bytes() for f in geo.rglob("*") if f.is_file()}
+    base = "/api/projects/geo/sites/campus/scene"
+    for method, url in (("PUT", "/api/projects/geo/site-anchor"), ("POST", f"{base}/adopt"),
+                        ("POST", f"{base}/proposals"), ("POST", f"{base}/proposals/p/apply"),
+                        ("POST", f"{base}/exports")):
+        r = client.request(method, url, content=json.dumps({"inputs": {"greenfield": [box]}}))
+        assert r.status_code == 422, (url, r.text)
+        assert _kind(r) == "invalid_input"
+        assert r.json()["detail"]["message"] == (
+            f"inputs.greenfield.0{'.name' if where == 'value' else ''}: {MESSAGE}")
+    assert {f: f.read_bytes() for f in geo.rglob("*") if f.is_file()} == before
+
+
 def test_a_stale_proposal_is_refused_and_keeps_the_scene(client, geo):
     _adopted(client, geo)
     first, second = _propose(client, 1).json(), _propose(client, 1, [{**BOX, "id": "shed"}]).json()
@@ -335,6 +354,29 @@ def test_an_unchanged_legacy_put_still_saves_other_sites(client, geo):
     r = client.put("/api/projects/geo/sites", json=doc)
     assert r.status_code == 200, r.text
     assert (geo / "sites" / "campus" / "scene" / "current.json").exists()
+
+
+def _adopted_empty(client, project):
+    _put_site(client, {**copy.deepcopy(SITE), "buses": []})
+    r = client.post("/api/projects/geo/sites/campus/scene/adopt", json={"expected_digest": _digest(project)})
+    assert r.status_code == 200, r.text
+    return client.get("/api/projects/geo/sites").json()["sites"][0]
+
+
+def test_a_put_may_give_an_empty_enabled_site_its_first_buses(client, geo):
+    site = _adopted_empty(client, geo)
+    _put_site(client, {**site, "buses": ["B1"]})
+    assert client.get("/api/projects/geo/sites").json()["sites"][0]["buses"] == ["B1"]
+    again = client.put("/api/projects/geo/sites", json={"version": 1, "sites": [{**site, "buses": ["B2"]}]})
+    assert (again.status_code, _kind(again)) == (409, "scene_managed_site")
+
+
+def test_filling_an_empty_enabled_site_cannot_change_anything_else(client, geo):
+    site = _adopted_empty(client, geo)
+    for change in ({"buses": ["B1"], "name": "Renamed"}, {"buses": ["B1"], "origin": {"lng": 1.0, "lat": 2.0}}):
+        r = client.put("/api/projects/geo/sites", json={"version": 1, "sites": [{**site, **change}]})
+        assert (r.status_code, _kind(r)) == (409, "scene_managed_site")
+    assert client.get("/api/projects/geo/sites").json()["sites"][0]["buses"] == []
 
 
 # ── GK B conditions: ACL and lock on every route (1) ────────────────────────

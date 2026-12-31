@@ -9,7 +9,7 @@ export type ResultsTab =
   | 'economics' | 'curtailment' | 'lostload' | 'adequacy' | 'storage'
   | 'asset' | 'fmea' | 'investment' | 'flows' | 'loadshape' | 'grid_code' | 'electrical_design'
   | 'island' | 'grid_forming' | 'grid_risk' | 'products' | 'bill' | 'contracts_revenue'
-  | 'reports' | 'exports' | 'equipment_schedule' | 'specialist_packet'
+  | 'integrated_design' | 'reports' | 'exports' | 'equipment_schedule' | 'specialist_packet'
 
 export type ResultsGroup = 'summary' | 'investment' | 'grid_plan' | 'reliability' | 'operation'
 
@@ -26,7 +26,7 @@ export const RESULT_GROUPS: ReadonlyArray<{
   { id: 'grid_plan', label: 'Grid plan', question: 'Whether the network and the connection carry it',
     tabs: ['loadflow', 'grid_code', 'electrical_design'] },
   { id: 'reliability', label: 'Reliability', question: 'Whether the critical load stays on',
-    tabs: ['adequacy', 'lostload', 'fmea', 'grid_risk'] },
+    tabs: ['integrated_design', 'adequacy', 'lostload', 'fmea', 'grid_risk'] },
   { id: 'operation', label: 'Operation', question: 'How it runs hour by hour',
     tabs: ['dispatch', 'flows', 'loadshape', 'storage', 'curtailment', 'emissions', 'products'] },
 ]
@@ -86,6 +86,8 @@ export const CARD_GROUPS: readonly CardGroup[] = [
     ] },
   { id: 'reliability', label: 'Reliability', question: 'Whether the critical load stays on',
     tabs: [
+      // Never opens by itself without a result (`pickGroup` in Results).
+      { id: 'integrated_design', label: 'Integrated design', views: ['integrated_design'] },
       { id: 'adequacy', label: 'Adequacy', views: ['adequacy'] },
       { id: 'stress_fmea', label: 'Stress & FMEA', views: ['fmea'] },
       // G2P-13: shown only on a network with process units (`processOnly` in Results' TABS).

@@ -87,14 +87,16 @@ def test_goal_free_config_drops_only_the_inert_fields():
                                 "reserve_fast_share", "reserve_fast_response_s", "reserve_fast_duration_min",
                                 "reserve_spinning_response_min", "reserve_spinning_duration_min",
                                 "firm_power_k", "firm_power_availability_target",
-                                "firm_power_bess_duration_h", "firm_power_unit_mw"}
+                                "firm_power_bess_duration_h", "firm_power_unit_mw",
+                                "co2_price_pays_removal"}
     # ...and a config field no solve reads (business case 08a, GK B C1), the
     # load-growth inputs, which reach the LP only through the multipliers they
     # derive into the hashed `load_scalers_by_carrier` (homer-parity 04a), and
-    # the template's assumed-value record (WALK-IMPROVE-1 b, GK B2 D2).
+    # the template's assumed-value record (WALK-IMPROVE-1 b, GK B2 D2), and the
+    # goal of the integrated design, which only its run reads.
     assert G.NOT_LP_FIELDS == {"business_case", "finance_assumed",
                                "load_growth_pct_per_year", "load_growth_base_year",
-                               "load_scalers_derived"}
+                               "load_scalers_derived", "design_goal"}
     # ...and the CO2 limit while None: its 0 is a limit (DC review 02).
     assert G.OFF_WHEN_NONE == {"co2_limit_t_per_yr"}
     # ...and the linked-day time base while it is the clustered default (DC-CHAIN-D5).

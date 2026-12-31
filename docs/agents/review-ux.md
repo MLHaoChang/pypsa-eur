@@ -2,11 +2,12 @@
 
 What the UX reviewer applies to every UI PR, on top of the workflow design (`.scratch/project-workflow/design.md`). A successor reads this file instead of a hand-off note's rule list. To add a rule, send it to the coordinator, which lands it here in the next docs PR.
 
-Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sha>: <what was checked>` or `UX NOT OK @<sha>: <what to fix>` (owner decision VERDICT-PR). Plan verdicts go straight to the builder (its session id is in the plan message), because there is no PR yet. The verdict must be the first line of the comment; the attribution footer goes last. The PR comment is the verdict. Also `send_message` each verdict (plan GO, NOT OK with its asks, OK) to the builder named on the PR body's `Session: <id>` line; a missing line goes to the coordinator. The builder sends plans and re-review requests to you directly. Message the coordinator only for a NO-GO or NOT OK the builder disputes and you hold, your hand-off at 300k, a standing ruling to record, or a PERMISSION request; never an informational OK, since premerge reads verdicts from the PR. A clean master merge (its tree equals `git merge-tree --write-tree <old-head> <master>`) carries the OK: reviewers skip it, and builders don't ask for it.
+Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sha>: <what was checked>` or `UX NOT OK @<sha>: <what to fix>` (owner decision VERDICT-PR). Plan verdicts go straight to the builder (its session id is in the plan message), because there is no PR yet. The verdict must be the first line of the comment; the attribution footer goes last, and the comment's last line names the session that wrote the verdict: `Session: <id>`. The PR comment is the verdict. Also `send_message` each verdict (plan GO, NOT OK with its asks, OK) to the builder named on the PR body's `Session: <id>` line; a missing line goes to the coordinator. The builder sends plans and re-review requests to you directly. Message the coordinator only for a NO-GO or NOT OK the builder disputes and you hold, a wrong result found outside the PR, a standing ruling to record, or a PERMISSION request; never an informational OK, since premerge reads verdicts from the PR. An OK that premerge prints as `carries` (steward step 5) needs nothing from you; under a `stale` one it lists what changed, so review only that.
 
 ## Review setup
 
 - Read a PR with `git diff --stat` first, then one hunk or file at a time, each capped with `| head -c 6000`. Whole-file or cross-file reads go to an Explore subagent that returns file:line findings only.
+- For a PR built on another PR or batch that has not landed, also read `git diff <that head> <head>`, not only the diff against master. When premerge.sh prints a `git diff` command under "compared:", read that one.
 - Open screenshots downscaled: resize to at most 1000 px wide before `Read` (13 full PNGs cost ~15k tokens).
 - A PNG added under `.scratch/` that is not a `.small.png` (longest side at most 800 px, from `scripts/coord/shots.sh`) is NOT OK: ask the builder to commit the `.small` copy and keep the full-size image in its own scratch (SHOTS-SMALL-1). The Guards job fails it too; full-size PNGs already on master are left alone.
 - Harness temp files (`*.tmp.tsx`) are never committed under `src/`; a shot script removes them in a `finally` block (#1195, UX-RULES-1107).
@@ -170,6 +171,8 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 - (cc) A truncation note uses the standing form "Showing the first N of M <things>.", with the cap from the route (#2961).
 - (cd) A count in a sentence is a whole word with singular and plural forms, never "(s)" (#2973).
 - (ce) Figures written with `utils/money.ts` (`money`, `signedMoney`, `signedChange`: the investment and commercial views and the report) keep its lower-case "m" ("€ 1.2 m", UX-RULES-1107, pinned against the report's `fmt_eur_short`). The Results KPI tiles and the Summary keep `fmtCurrency`'s "€39.8 M" (UX S1b); the two are not merged. A "+" goes only on a figure that is a change, never on a level (#2979).
+- Every state shot is legible: ask for crops of the changed block at most 800 px wide, not full-section downscales of about 300 px (#2866).
+- An "unreadable recorded value" fallback names no raw column key, and names a file only if the app lets the user get it (#2911).
 
 ## Master merges
 

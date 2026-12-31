@@ -21,8 +21,15 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from services import figure_words as FW
+from services.adequacy.lole_verdict import finite
+from services.finance import money_text as MT
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
+from services.finance.campus_cost import cost_marks
+from services.finance.irr_note import note_of, stored_notes
+from services.finance.without_owner import without_owner_words
 from services.reports import formatting as F
+from services.study_chain import marking
+from services.study_chain.record import NEW_ROW, waits_on
 
 INVESTMENT = "investment_case"
 ISLAND = "island"
@@ -86,9 +93,7 @@ NO_ISLAND = ("no island check and no grid-forming recommendation for this projec
 
 
 def _num(v: Any) -> float | None:
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
-        return None
-    return float(v)
+    return finite(v)
 
 
 def _pct(v: Any) -> float | None:
@@ -114,6 +119,8 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
     be = p.get("island_breakeven") if isinstance(p.get("island_breakeven"), dict) else {}
     irr_pre = report.get("project_irr_pre_tax", p.get("project_pre_tax_irr"))
     irr_post = report.get("project_irr_post_tax", p.get("project_post_tax_irr"))
+    money = MT.stored_block(p)
+    warning = MT.other_currency(money, every=True) if money else None
     return {
         "currency": p.get("currency"),
         "owner": p.get("owner"),
@@ -121,20 +128,43 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "analysis_years": p.get("analysis_years"),
         "npv_at_wacc_eur": _num(report.get("npv_at_wacc")),
         "project_pre_tax_npv_eur": _num(p.get("project_pre_tax_npv")),
+        # Only where the case counts an end value (END-VALUE-1): other reports keep their content.
+        **{out: _num(p[key]) for out, key in (("npv_without_end_value_eur", "project_post_tax_npv_without_end_value"),
+                                              ("pre_tax_npv_without_end_value_eur", "project_pre_tax_npv_without_end_value"))
+           if key in p},
         "project_irr_pre_tax_pct": _pct(irr_pre),
         "project_irr_post_tax_pct": _pct(irr_post),
         "payback_years": _num(p.get("payback_years")),
         "lcoe_eur_per_mwh": _num(report.get("lcoe_finance_consistent_eur_per_mwh")),
+        # Only when there is a reason, so a report stored without one keeps its evidence hash.
+        **({"lcoe_not_established": why} if (why := p.get("lcoe_not_established")) else {}),
+        **({"irr_notes": marked} if (marked := stored_notes(p)) else {}),
+        **({"without_owner": left_out} if (left_out := without_owner_words(p.get("flags"))) else {}),
         "min_dscr": _num(report.get("min_dscr")),
         "basis_statement": p.get("basis_statement"),
+        # Costs in another currency than the case's, all named (MONEY-YEAR-2). The key is there only with a
+        # warning: the evidence hash covers this payload, and stored reports have none.
+        **({"currency_warning": warning} if warning else {}),
         "compared_with": cf.get("basis") if cf.get("present", True) else None,
         "no_counterfactual": cf.get("basis") if cf and not cf.get("present", True) else None,
         "counterfactual_notes": [str(n) for n in cf.get("notes") or []],
         "island_breakeven_eur_per_year": _num(be.get("eur_per_year")),
         "island_breakeven_text": be.get("text"),
         "completeness": dict(report.get("completeness") or {}),
+        # only when there are any: the evidence of every other report keeps its hash
+        **({"campus_cost_marks": marks} if (marks := cost_marks(p)) else {}),
         "stale": stale,
     }
+
+
+_PAYBACK_COLLECTED = "Payback (years)"
+
+
+def investment_table_for_display(table):
+    """The investment table with the payback named as on the pages: from the financial close."""
+    name = f"{FW.name('payback_years')} (years)"
+    return table.model_copy(update={"rows": [[name, *r[1:]] if r[0] == _PAYBACK_COLLECTED else r
+                                             for r in table.rows]})
 
 
 def investment_table(payload: dict, source_path: str):
@@ -144,10 +174,17 @@ def investment_table(payload: dict, source_path: str):
     cur = FW.unit("project_npv", payload.get("currency"))
     rows = [
         (FW.name("project_npv"), F.fmt_number(payload.get("npv_at_wacc_eur"), unit=cur)),
+        *([(FW.name("project_npv_no_end_value"), F.fmt_number(payload["npv_without_end_value_eur"], unit=cur))]
+          if "npv_without_end_value_eur" in payload else []),
         (FW.name("project_npv_pre_tax"), F.fmt_number(payload.get("project_pre_tax_npv_eur"), unit=cur)),
+        *([(FW.name("project_npv_pre_tax_no_end_value"),
+            F.fmt_number(payload["pre_tax_npv_without_end_value_eur"], unit=cur))]
+          if "pre_tax_npv_without_end_value_eur" in payload else []),
         ("Project IRR before tax", F.fmt_number(payload.get("project_irr_pre_tax_pct"), unit="%", digits=1)),
         ("Project IRR after tax", F.fmt_number(payload.get("project_irr_post_tax_pct"), unit="%", digits=1)),
-        ("Payback (years)", F.fmt_number(payload.get("payback_years"), digits=1)),
+        # As collected: the evidence hash of every stored report holds this label. The reader's words
+        # (`FW.name("payback_years")`) are put in at assembly (`investment_table_for_display`).
+        (_PAYBACK_COLLECTED, F.fmt_number(payload.get("payback_years"), digits=1)),
         # `lcoe_eur_per_mwh` is the finance-consistent NOMINAL figure (`_investment_payload`).
         (FW.name("lcoe_nominal"),
          F.fmt_number(payload.get("lcoe_eur_per_mwh"),
@@ -158,6 +195,8 @@ def investment_table(payload: dict, source_path: str):
          else F.fmt_text(None)),
         ("Price basis", F.fmt_text(payload.get("basis_statement"))),
     ]
+    if payload.get("currency_warning"):
+        rows.append(("Costs in another currency", F.fmt_text(payload["currency_warning"])))
     cod, years = payload.get("cod_year"), _num(payload.get("analysis_years"))
     if isinstance(cod, int) and years is not None and years > 0:
         # Issue 28 (owner option A): the valuation runs from commissioning for the analysis years, which can
@@ -174,10 +213,18 @@ def investment_disclosures(payload: dict) -> list[str]:
     if payload.get("stale"):
         out.append("Investment case — out of date: its inputs or the app's calculation changed since "
                    "the case ran. Its figures are the last run's. Run the investment case again.")
+    out += [f"Investment case: {m}" for m in payload.get("campus_cost_marks") or []]
+    if payload.get("without_owner"):
+        out.append(f"Investment case: {payload['without_owner']}")
     if payload.get("compared_with"):
         out.append(f"Investment case — the incremental figures are {payload['compared_with']}.")
     elif payload.get("no_counterfactual"):
         out.append(f"Investment case — {payload['no_counterfactual']}.")
+    if payload.get("lcoe_not_established"):
+        out.append(f"Investment case: no LCOE, because {payload['lcoe_not_established']}.")
+    for series, when in (("project_pre_tax", "before"), ("project_post_tax", "after")):
+        if text := note_of(payload, series):
+            out.append(f"Investment case, project IRR {when} tax: {text}")
     out += [f"Investment case — {n}" for n in payload.get("counterfactual_notes") or []]
     if payload.get("island_breakeven_text"):
         out.append(f"Investment case: the {ISLAND_BREAKEVEN_LABEL.lower()} is a threshold the island "
@@ -196,7 +243,8 @@ def island_payload(source: dict | None) -> dict | None:
     report = source.get("report") if isinstance(source.get("report"), dict) else None
     gfm = source.get("gfm") if isinstance(source.get("gfm"), dict) else None
     tables = {t["id"]: {"title": t.get("title"), "model": t.get("model"), "columns": list(t.get("columns") or []),
-                        "rows": [list(r) for r in t.get("rows") or []]}
+                        "rows": [list(r) for r in t.get("rows") or []],
+                        **({"hours_note": t["hours_note"]} if t.get("hours_note") else {})}
               for t in (report or {}).get("tables") or [] if t.get("id") in ISLAND_TABLES}
     rec = (gfm or {}).get("recommendation") if gfm else None
     # the last apply's record outlives the run's recommendation (#310 review)
@@ -208,6 +256,7 @@ def island_payload(source: dict | None) -> dict | None:
     if rec:
         out["gfm"] = {
             "state": gfm.get("state"), "status": rec.get("status"), "label": rec.get("label"),
+            **{key: rec[key] for key in ("hours_limit", "left_out") if rec.get(key)},
             "simulations": rec.get("simulations"), "max_simulations": rec.get("max_simulations"),
             "margin_pct": _pct(rec.get("margin")),
             "settings": rec.get("settings") or {}, "capacity": list(rec.get("capacity") or []),
@@ -228,10 +277,13 @@ def island_tables(payload: dict, source_path: str) -> dict:
         t = payload["tables"].get(tid)
         if not t:
             continue
-        rows = [[_g(v) if _num(v) is not None else F.fmt_text(v) for v in r] for r in t["rows"]]
+        # The costs table says in its status and reason why a cell is empty, so it stays empty.
+        rows = [["" if v is None and tid == "costs" else _g(v) if _num(v) is not None else F.fmt_text(v)
+                 for v in r] for r in t["rows"]]
         out[f"island_{tid}"] = EvidenceTable(
             table_id=f"island_{tid}", columns=t["columns"], rows=rows,
-            caption=f"{t['title']} ({t['model']})" if t.get("model") else t["title"],
+            caption=(f"{t['title']} ({t['model']})" if t.get("model") else t["title"])
+            + (f". {t['hours_note']}" if t.get("hours_note") else ""),
             source_path=f"{source_path}/tables/{tid}")
     gfm = payload.get("gfm") or {}
     rows = []
@@ -262,10 +314,11 @@ def island_tables(payload: dict, source_path: str) -> dict:
 
 
 _GFM_STATUS = {
-    "recommended": "grid-forming settings within the bounds make every case pass with margin",
-    "unchanged": "the current grid-forming settings already pass with margin",
+    "recommended": "grid-forming settings within the bounds make every event this search covers pass with margin",
+    "unchanged": "the current grid-forming settings pass with margin in every event this search covers",
     "not_achievable": "no grid-forming setting within the bounds passes: capacity is needed",
     "incomplete": "the grid-forming search stopped at its simulation cap before it could decide",
+    "nothing_checked": "nothing was checked, because the run has no event that grid-forming settings can change",
 }
 
 
@@ -278,9 +331,11 @@ def island_disclosures(payload: dict) -> list[str]:
     gfm = payload.get("gfm") or {}
     if gfm.get("status"):
         line = f"Islanding and control — {gfm.get('label') or 'heuristic screening'}: {_GFM_STATUS.get(gfm['status'], gfm['status'])}"
+        if gfm.get("hours_limit"):
+            line += f" {gfm['hours_limit']}"
         if gfm.get("state") == "stale":
             line += " (the campus run changed since; the settings are the last recommendation's)"
-        out.append(line + ".")
+        out.append(line + "." + (f" {gfm['left_out']}" if gfm.get("left_out") else ""))
     elif gfm.get("reason"):
         out.append(f"Islanding and control — grid-forming settings: {gfm['reason']}.")
     applied = gfm.get("applied")
@@ -604,7 +659,8 @@ def template_ledger_disclosures(payload: dict) -> list[str]:
 
 _NBSP = " "
 GRID_RISK_PLACE_WORDS = {"campus_run": "campus study run", "site_transformer": "Site transformer",
-                         "grid_import": "Grid connection", "run": "Run"}
+                         "grid_import": "Grid connection", "run": "Run",
+                         "campus_closed": "dips and restart, which do not support switches yet"}
 GRID_RISK_FLAG_WORDS = {
     "no_inventory_credit": "no inventory credit, so it is conservative",
     "lower_bound": "some units are not known, so this is a lower bound",
@@ -854,8 +910,18 @@ def grid_risk_disclosures(payload: dict) -> list[str]:
 # the route.
 
 STAGE_STATUS_WORDS = {"done": "Done", "skipped": "Skipped", "failed": "Failed", "running": "Running",
-                      "not_run": "Not run yet", "out_of_date": "Out of date",
+                      "not_run": "Not run yet", "out_of_date": "Out of date", "not_applicable": "Does not apply",
                       "unreadable": "Not available for this run"}
+
+
+#: The setting a study read, as its page names it (``SETTING_WORDS`` of ``stageChain.tsx``).
+_SETTING_WORDS = {
+    "study_settings:island": "the island settings have changed",
+    "study_settings:frequency_cuts": "the frequency cuts have changed",
+    "study_settings:frequency": "the site's grid frequency has changed",
+    "study_settings:connection_limits": "the connection limits have changed",
+    "study_settings:site": "the project's site data has changed",
+}
 
 
 def _because_words(code: str, label: dict[str, str]) -> str:
@@ -864,36 +930,75 @@ def _because_words(code: str, label: dict[str, str]) -> str:
 
     if code == "network":
         return "the network changed since it ran"
+    if code == "solve_rules":
+        return "the app now solves this project more accurately"
     if code.startswith("ledger:"):
         return "an assumption it read has changed"
     if code.startswith("basis:"):
         return "a study-basis criterion it judged has changed"
+    if code == "load_run":
+        return "the load, its settings, the ramp limit or the battery has changed"
+    if code == "load_run_gone":
+        return "the load profile is not in this copy of the project"
+    if code == "sizes":
+        return "the unit sizes differ from the ones the study used"
+    if code.startswith("study_settings"):
+        return _SETTING_WORDS.get(code, "a reliability setting has changed")
+    if code == "study_rules":
+        return "an app update changed the reliability calculation"
+    if code == "all_periods":
+        return "its availability was not worked out for each investment period"
+    if code == "connection_schedule":
+        return ("an app update corrected the availability, which left out the connection schedule. "
+                "Run the RAM stage again")
+    if code == "branch_limits":
+        return ("an app update corrected how the reliability diagram counts a limited connection or feeder. "
+                "Run the RAM stage again")
     m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
     if m:
         name = label.get(m.group(1), m.group(1))
+        if m.group(2) == "not_applicable":
+            return f"it ran before the app could tell that “{name}” does not apply here"
         return f"{name} ran again" if m.group(2) == "changed" else f"{name} is not up to date"
     return "an input it read has changed"
+
+
+def _status_words(st: dict) -> str:
+    """A stage's state as the page words it."""
+    return st.get("state") or STAGE_STATUS_WORDS.get(st["status"], "Not available for this run")
+
+
+def _added_words(names: list[str]) -> list[str]:
+    """The assumptions added since the stage ran, as the stepper names them (``addedWords``)."""
+    if len(names) < 2:
+        return [f"the assumption “{n}” was added after it ran" for n in names]
+    shown, more = [f"“{n}”" for n in names[:3]], len(names) - 3
+    listed = f"{', '.join(shown)} and {more} more" if more > 0 else f"{', '.join(shown[:-1])} and {shown[-1]}"
+    return [f"these assumptions were added after it ran: {listed}"]
 
 
 def _stage_note(row: dict, label: dict[str, str]) -> str:
     status = row.get("status")
     if status == "out_of_date":
+        added = [c.removeprefix(NEW_ROW) for c in row.get("stale_because") or [] if c.startswith(NEW_ROW)]
         causes = list(dict.fromkeys(_because_words(c, label) for c in row.get("stale_because") or []
-                                    if not (c.startswith("upstream:") and not c.endswith(":changed"))))
-        waiting = list(dict.fromkeys(label.get(c.split(":")[1], c.split(":")[1]) for c in row.get("stale_because") or []
-                                     if c.startswith("upstream:") and not c.endswith(":changed")))
+                                    if not waits_on(c)
+                                    and not c.startswith(NEW_ROW))) + _added_words(added)
+        waiting = list(dict.fromkeys(label.get(s, s) for s in map(waits_on, row.get("stale_because") or []) if s))
         text = f"Out of date: {causes[0]}." if causes else "Out of date."
         text += "".join(f" {c[0].upper()}{c[1:]}." for c in causes[1:])
-        return text + (f" Waiting on: {', '.join(waiting)}." if waiting else "")
+        text += f" Waiting on: {', '.join(waiting)}." if waiting else ""
+        return text + (f" {asked}" if (asked := (row.get("next_run") or {}).get("text")) else "")
     if status == "skipped":
         reason = ((row.get("record") or {}).get("reason") or "").strip()
         return f"Skipped: {reason}" if reason else "Skipped."
-    if status == "failed":
+    if status == "failed" and not marking.covers(row):
         reason = ((row.get("attempt") or {}).get("reason") or "").strip()
         return f"Failed: {reason}" if reason else "Failed: the run did not finish."
     if status == "unreadable":
         return "Its stored result could not be read."
-    return ""
+    said = marking.covers(row) or (row.get("marking") or {}).get("line") or ""
+    return " ".join(said.splitlines())
 
 
 def study_stages_payload(chain: dict | None) -> dict | None:
@@ -908,7 +1013,7 @@ def study_stages_payload(chain: dict | None) -> dict | None:
         record = row.get("record") if isinstance(row.get("record"), dict) else {}
         stages.append({
             "stage": row["stage"], "label": row.get("label") or row["stage"],
-            "status": row.get("status"), "freshness": row.get("freshness"),
+            "status": row.get("status"), "state": row.get("state"), "again": (row.get("next_run") or {}).get("text"), "freshness": row.get("freshness"),
             "ran_at": record.get("ran_at"), "note": _stage_note(row, label),
             "assumed": [{"item": a.get("item"), "value": a.get("value"), "unit": a.get("unit"),
                          "moves_result": bool(a.get("moves_result"))}
@@ -925,7 +1030,7 @@ def study_method_table(payload: dict, source_path: str):
 
     rows = []
     for st in payload["stages"]:
-        status = STAGE_STATUS_WORDS.get(st["status"], "Not available for this run")
+        status = _status_words(st)
         ran = str(st["ran_at"])[:10] if st.get("ran_at") else ""
         rows.append([st["label"], status, ran, st["note"]])
     return EvidenceTable(table_id=STUDY_METHOD, columns=["Stage", "Status", "Ran", "Note"], rows=rows,
@@ -937,6 +1042,9 @@ def study_method_disclosures(payload: dict) -> list[str]:
     out = []
     if not payload["started"]:
         out.append("No study stage has run for this project yet.")
+    if any(st.get("state") == marking.UNTRACKED for st in payload["stages"]):
+        out.append(f"The app does not track the stages marked “{marking.UNTRACKED}”, so they stay open here even when "
+                   "they were run on their own pages.")
     out += [f"Study chain: {p}" for p in payload["problems"]]
     return out
 
@@ -947,8 +1055,8 @@ def study_limitations_payload(chain_payload: dict | None, run_assumed: list[dict
     freshness could not be compared (the network not open or busy); ``problems`` says the chain reported one."""
     if chain_payload is None:
         return None
-    gaps = [{"stage": st["label"], "status": STAGE_STATUS_WORDS.get(st["status"], "Not available for this run"),
-             "note": st["note"]} for st in chain_payload["stages"] if st["status"] != "done"]
+    gaps = [{"stage": st["label"], "status": _status_words(st),
+             "note": st["note"]} for st in chain_payload["stages"] if st["status"] not in marking.NEEDS_NO_MARK]
     assumed = [{"stage": st["label"], **a} for st in chain_payload["stages"] for a in st["assumed"]]
     assumed += [{"stage": "Study run", "item": r.get("label"), "value": r.get("shown"), "unit": None,
                  "moves_result": None} for r in run_assumed or [] if isinstance(r, dict) and r.get("label")]
@@ -1190,6 +1298,8 @@ def _record_value(value: Any) -> str:
 def ram_record_lines(src: dict | None) -> list[str]:
     """The study-chain RAM stage record (``scenario_bundle_ram.json``) as stored: run, artefact, target, floor,
     check. None (no file) adds nothing; a file that could not be read says so."""
+    from services.study_chain.record import LIMITS_KEY, SCHEDULE_KEY, lists_periods
+
     if not isinstance(src, dict):
         return []
     rec = src.get("record")
@@ -1197,6 +1307,25 @@ def ram_record_lines(src: dict | None) -> list[str]:
         return ["The study-chain RAM stage record (scenario_bundle_ram.json) could not be read."]
     out = [f"Study-chain RAM stage record, run {_stored(rec.get('run_id'))}, artefact "
            f"{_stored(rec.get('artefact_id'))}, as stored: not covered by the report's staleness check."]
+    per = rec.get("by_period")
+    listed = lists_periods(per)
+    counted = bool(rec.get(SCHEDULE_KEY))
+    if not listed and not counted and "staged" in src and src["staged"] is None:
+        out.append("Not checked: the project is not open or its study chain could not be read, so the report cannot "
+                   "tell whether it has investment periods or a connection schedule. If it has either, run the RAM "
+                   "stage again.")
+    elif not listed and src.get("staged"):
+        out.append("Out of date: its availability was not worked out for each investment period. Run the RAM "
+                   "stage again.")
+    elif src.get("scheduled") and not counted:
+        out.append("Out of date: an app update corrected the availability, which left out the connection schedule. "
+                   "Run the RAM stage again.")
+    elif src.get("limited") and not rec.get(LIMITS_KEY):
+        out.append("Out of date: an app update corrected how the reliability diagram counts a limited connection or "
+                   "feeder. Run the RAM stage again.")
+    elif listed and per.get("not_derated"):
+        names = ", ".join(_stored(g) for g in _items(per["not_derated"]))
+        out.append(f"No derate, because in service only in periods without critical load: {names}.")
     for key, label in _RAM_RECORD_KEYS:
         v = rec.get(key)
         form = "" if key == "target_availability" or v is None or isinstance(v, dict) \
@@ -1331,7 +1460,22 @@ _RAM_FMECA_KEYS = ("critical_bus", "critical_peak_mw", "voll_eur_per_mwh", "syst
 
 
 def _ram_identity(src: dict) -> dict:
-    return {"network_revision": src.get("network_revision"), "inputs_digests": dict(src.get("digests") or {})}
+    out = {"network_revision": src.get("network_revision"), "inputs_digests": dict(src.get("digests") or {})}
+    figs = src["figures"]
+    if figs.get("solve_source"):
+        out["solve_source"] = figs["solve_source"]
+    if figs.get("left_out"):  # what an out-of-date study sized and the figures leave out (dc-expert 02)
+        out["left_out_text"] = figs["left_out"]["text"]
+    return out
+
+
+def _ram_stages(figs: dict) -> dict:
+    """A plan built in stages: which stage the chapter's figures are for, and every stage's own (E4-55)."""
+    from services.adequacy.fmea_sweep_runner import STAGE_KEYS
+
+    if not figs.get("stages"):
+        return {}
+    return {"stage": figs["stage"], "stages": [{k: s[k] for k in STAGE_KEYS if k in s} for s in figs["stages"]]}
 
 
 def _ram_rows(figs: dict, key: str, kind: str) -> list[dict] | None:
@@ -1353,7 +1497,7 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
         nc = figs.get("not_credited")
         if rows is None or not isinstance(nc, list):
             return None
-        return {**ident, "rows": rows, "not_credited": nc,
+        return {**ident, "rows": rows, "not_credited": nc, **_ram_stages(figs),
                 **({"stage_record_lines": lines} if (lines := ram_record_lines(record)) else {})}
     if kind == STUDY_RAM_FMECA:
         rows = _ram_rows(figs, "rows", kind)
@@ -1365,7 +1509,12 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
             for r_out, r_in in zip(out["rows"], figs["rows"]):
                 r_out["sweep_criticality_eur_per_year"] = r_in.get("sweep_criticality_eur_per_year")
                 r_out["sweep_criticality_basis"] = r_in.get("sweep_criticality_basis")
-        for k in ("maintenance", "maintenance_note"):
+        out.update(_ram_stages(figs))
+        if figs.get("damage_by_stage"):
+            from services.adequacy.fmea_sweep_runner import damage_cells
+
+            out["damage_by_stage"] = [{**m, "cells": damage_cells(figs, m)} for m in figs["damage_by_stage"]]
+        for k in ("maintenance", "maintenance_note", "damage_text"):
             if k in figs:
                 out[k] = figs[k]
         return out
@@ -1375,7 +1524,7 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
             or not all(isinstance(r, dict) for r in rows):
         return None
     flagged = [{k: r.get(k) for k in _RAM_ROW_KEYS[kind]} for r in rows if r.get("spof")]
-    return {**ident, "spofs": spofs, "rows": flagged}
+    return {**ident, "spofs": spofs, "rows": flagged, **_ram_stages(figs)}
 
 
 def study_ram_reason(kind: str, src: dict | None) -> str:
@@ -1437,6 +1586,20 @@ def study_ram_fmeca_table(payload: dict, source_path: str):
             "Recommendation"]
     if swept:
         cols += ["Sweep criticality", "Sweep basis"]
+    if payload.get("damage_by_stage"):
+        cols += [*(f"Criticality in {s['stage']}" for s in payload["stages"]), "Criticality over the plan"]
+        damage = {m["mode_id"]: m for m in payload["damage_by_stage"]}
+        own = {r["mode_id"] for r in payload["rows"]}
+
+        def cells(m):
+            return [*(e if isinstance(e, str) else _stored(e, "EUR/year") for e in m["cells"]),
+                    _stored(m["total_eur"], "EUR")]
+
+        rows = [row + cells(damage[r["mode_id"]]) for row, r in zip(rows, payload["rows"])]
+        # An element that stands only in other stages than the one shown.
+        blank = [""] * (len(cols) - 4 - len(payload["stages"]))
+        rows += [[F.fmt_text(m["name"]), "", F.fmt_text(m["failure_mode"]), *blank, *cells(m)]
+                 for m in payload["damage_by_stage"] if m["mode_id"] not in own]
     head = [["Critical bus", F.fmt_text(payload["critical_bus"])],
             ["Critical peak", _stored(payload["critical_peak_mw"], "MW")],
             ["Value of lost load", _stored(payload["voll_eur_per_mwh"], "EUR/MWh")],
@@ -1462,12 +1625,21 @@ def study_ram_spofs_table(payload: dict, source_path: str):
 
 
 def study_ram_disclosures(payload: dict) -> list[str]:
+    from services.adequacy.fmea_sweep_runner import stage_lines
+
     d = payload["inputs_digests"]
     files = "; ".join(f"{name}: {digest if digest else 'no file'}" for name, digest in d.items())
-    out = [f"Read live from the project's open network (network revision {F.fmt_text(payload['network_revision'])}, "
+    read = ("Read from the solve of the project's last reliability study, which is up to date with its open network"
+            if payload.get("solve_source") == "study" else "Read live from the project's open network")
+    out = [f"{read} (network revision {F.fmt_text(payload['network_revision'])}, "
            f"saved reliability inputs {files}; none changed during the read) when this report was made, as the "
            "worksheet view returns it: not a stored run, not recomputed here, and not covered by the report's "
            "staleness check. Figures are shown as stored, not combined across the three RAM chapters."]
+    if payload.get("left_out_text"):
+        out.append(F.fmt_text(payload["left_out_text"]))
+    out += [f"{k}: {v}." for k, v in stage_lines(payload)]
+    if payload.get("damage_text"):
+        out.append(payload["damage_text"])
     if "criticality_basis_text" in payload:
         out.append(F.fmt_text(payload["criticality_basis_text"]))
         out.append(f"Sweep cross-check: {F.fmt_text(_ram_sweep_words(payload))}")
@@ -1582,19 +1754,22 @@ def study_recommendations_payload(stages: dict | None, limits: dict | None, ram_
     if stages is None or limits is None:
         return None
     findings: list[str] = []
-    done = [st["label"] for st in stages["stages"] if st["status"] == "done"]
+    done = [st["label"] + (f" ({said})" if (said := str(st.get("state") or "").removeprefix("Done, ")) else "")
+            for st in stages["stages"] if st["status"] == "done"]
     if done:
         findings.append("Recorded as done: " + ", ".join(done) + ".")
     for st in stages["stages"]:
         if st["status"] != "done":
-            findings.append(f"{st['label']}: {STAGE_STATUS_WORDS.get(st['status'], 'not available for this run')}"
-                            + (f" ({st['note']})" if st.get("note") else "") + ".")
-    ranked = sorted((st for st in stages["stages"] if st["status"] != "done"),
+            findings.append(f"{st['label']}: {_status_words(st)}"
+                            + (f". {st['note'].removesuffix('.')}" if st.get("note") else "") + ".")
+    ranked = sorted((st for st in stages["stages"]
+                     if st["status"] not in marking.NEEDS_NO_MARK and st.get("state") not in (marking.UNTRACKED, marking.UNREAD_NOW)),
                     key=lambda st: _ACTION_RANK.get(st["status"], len(_ACTION_RANK)))
-    actions = [f"{_ACTION_WORDS.get(st['status'], 'Check')} {st['label']}." for st in ranked]
+    actions = [st["again"] if st.get("again") else
+               f"{_ACTION_WORDS.get(st['status'], 'Check')} {st['label']}." for st in ranked]
     actions += [f"Replace the assumed value of {F.fmt_text(a.get('item'))} ({a['stage']}) with a measured or "
                 "entered one." for a in limits["assumed"] if a.get("moves_result")]
-    open_items = [f"{g['stage']}: {g['note'] or 'not established'}." for g in limits["gaps"]]
+    open_items = [f"{g['stage']}: {(g['note'] or 'not established').removesuffix('.')}." for g in limits["gaps"]]
     open_items += [f"{n}: not established." for n in ram_missing]
     if limits.get("uncompared"):
         open_items.append("Freshness could not be compared for: " + ", ".join(limits["uncompared"]) + ".")

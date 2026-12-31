@@ -100,6 +100,65 @@ def test_an_unreadable_setting_file_is_named_never_read_as_none_stored(hub, text
     assert json.loads(path.read_text()) == {"profile": "generic_assumed"}
 
 
+DEEP = '{"profile": ' + "[" * 100_000 + "]" * 100_000 + "}"
+ODD_FILES = {
+    "very-deep": DEEP.encode(),
+    "not-utf-8": b'{"profile": "\xff\xfe"}',
+    "long-number": b'{"profile": ' + b"9" * 5_000 + b"}",
+    "half-a-pair": b'{"profile": "\\ud800"}',
+    "a-list": b'{"profile": ["eu_rfg_dcc_ce"]}',
+    "an-object": b'{"profile": {"id": "eu_rfg_dcc_ce"}}',
+}
+
+
+def _readers(project):
+    """What the study chain and the basis answer, as a route would send it."""
+    from services import study_chain
+
+    pdir = project_registry.project_dir(project)
+    out = [
+        gcs.resolve_dir(pdir),
+        study_chain.chain_state(pdir),
+        study_chain.study_basis(pdir),
+    ]
+    for answer in out:
+        json.dumps(answer, ensure_ascii=False, default=str).encode()
+    return out[0]
+
+
+@pytest.mark.parametrize("raw", ODD_FILES.values(), ids=ODD_FILES)
+def test_an_odd_setting_file_is_named_and_every_reader_answers(hub, raw):  # noqa: F811
+    ce.campus_dir(hub)
+    _setting_file(hub).write_bytes(raw)
+    code = _readers(hub)
+    assert (code["id"], code["source"], code["missing"]) == (None, "set", True)
+    assert "cannot be read" in code["unreadable"]
+
+
+@pytest.mark.parametrize("raw", ODD_FILES.values(), ids=ODD_FILES)
+def test_an_odd_last_run_file_names_no_code(hub, raw):  # noqa: F811
+    (ce.campus_dir(hub) / ce.SETTINGS_FILE).write_bytes(raw)
+    code = _readers(hub)
+    assert (code["id"], code["source"]) == (ce.DEFAULTS["profile"], "default")
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        ("a: " + "[" * 5_000 + "]" * 5_000).encode(),
+        b"title: \xff\xfe",
+        b"title: x\nk: " + b"9" * 5_000,
+    ],
+    ids=["very-deep", "not-utf-8", "long-number"],
+)
+def test_an_odd_profile_file_set_as_the_code_is_missing(hub, raw):  # noqa: F811
+    _publish(hub, "own_code")
+    gcs.put(hub, "own_code")
+    (ce.grid_codes_dir(hub) / "own_code.yaml").write_bytes(raw)
+    code = _readers(hub)
+    assert (code["id"], code["source"], code["missing"]) == ("own_code", "set", True)
+
+
 def test_a_published_profile_resolves_with_its_title_and_process(hub):  # noqa: F811
     _publish(hub, "ksa", title="SAGC test profile", process="trgc")
     code = gcs.put(hub, "ksa")
@@ -312,7 +371,7 @@ def test_the_basis_names_a_build_without_the_engine(hub, monkeypatch):  # noqa: 
     monkeypatch.setattr(ce, "CAMPUS_AVAILABLE", False)
     got = study_chain.study_basis(pdir)
     assert got["basis"] is None
-    assert "the grid-code profiles need gridspine" in got["problem"]
+    assert "the grid-code profiles need the grid study engine" in got["problem"]
 
 
 def test_the_basis_names_a_set_code_that_no_longer_loads(hub):  # noqa: F811

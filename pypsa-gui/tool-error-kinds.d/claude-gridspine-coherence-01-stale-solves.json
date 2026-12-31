@@ -1,0 +1,4 @@
+{"kinds": {
+  "saved_solve_out_of_date": {"surface": "inline", "why": "A planning or campus study (source, draft, queue or run) reads a project's saved solve, and that solve no longer matches the project's inputs, or could not be checked (services/saved_solve.py). Nothing ran. The message names the reason; the assistant says to solve the project again and save it, then starts the study."},
+  "saved_solve_moved": {"surface": "inline", "why": "The project was saved while a planning or campus study was reading its solve (services/saved_solve.py). Nothing ran; the assistant starts the study again."}
+}}

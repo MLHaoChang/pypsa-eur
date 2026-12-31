@@ -191,12 +191,15 @@ def solve_matches_inputs(ctx, after_pf=False):
     `ac_pf_ok`) reads not current to an LP-only reader: it fails closed.
     `after_pf` (study harness 15) also asks that a flow there ran on the
     current edit counter and succeeded (a PF result, never an LP one)."""
+    from services import load_reactive
+
     state = ctx.solver_state
     flowed = state.get("ac_pf_results") is not None
     condition = state.get("condition")
     if after_pf and flowed and (
         state.get("ac_pf_network_revision") != int(getattr(ctx, "network_revision", 0) or 0)
         or condition != "lopf+ac_pf_ok"
+        or load_reactive.outdated(ctx, state) is not None
     ):
         return False
     from services.run_grid_pf import AC_PF_FAILED

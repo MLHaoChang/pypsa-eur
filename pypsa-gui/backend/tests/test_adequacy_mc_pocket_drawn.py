@@ -82,7 +82,8 @@ def test_a_pocket_needs_every_feeder_out_to_count():
 
 
 def test_a_result_without_pockets_has_no_new_key():
-    # GK A C4: a pocket-free result has exactly master's keys.
+    # GK A C4: a pocket-free result has exactly master's keys, and since E4-39
+    # the number of draws with a shortfall where they are few, as here.
     assert sorted(mc_adequacy(_inputs(), draws=DRAWS, seed=4)) == [
         "by_period",
         "converged",
@@ -94,6 +95,7 @@ def test_a_result_without_pockets_has_no_new_key():
         "lole_hours",
         "n_samples",
         "resolution_floor_h",
+        "short_draws",
         "time_basis",
         "warning",
     ]

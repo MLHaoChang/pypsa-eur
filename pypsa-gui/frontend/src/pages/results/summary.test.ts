@@ -3,22 +3,22 @@
 // selected period) and the unnamed PyPSA 1.1 statistics index columns.
 import { describe, expect, it } from 'vitest'
 import type { CostBreakdown } from '../../api/simulation'
-import { capacityRows, costView, hasGridSupply, emissionsView, reserveMarginVerdict, vollOf, type EmissionsPayload } from './summary'
+import { capacityRows, costView, hasGridSupply, emissionsView, reserveMarginVerdict, vollOf, type EmissionsPayload, type ReserveMarginSummary } from './summary'
 
 const COST = {
-  capex: 900, capex_expansion: 300, opex: 100, total: 1000,
+  capex: 900, capex_expansion: 300, opex: 100, total: 1000, co2_cost: 25,
   by_period: [
     { period: 2030, capex: 400, opex: 60, total: 460, by_component: [] },
-    { period: 2040, capex: 500, opex: 40, total: 540, by_component: [] },
+    { period: 2040, capex: 500, opex: 40, total: 540, co2_cost: 5, co2_removal_credit: -3, by_component: [] },
   ],
 } as unknown as CostBreakdown
 
 describe('costView', () => {
   it('reads the horizon totals, with the new-build capital', () => {
-    expect(costView(COST, null)).toEqual({ total: 1000, capital: 900, operating: 100, newBuild: 300, period: null })
+    expect(costView(COST, null)).toEqual({ total: 1000, capital: 900, operating: 100, co2: 25, co2Removal: 0, newBuild: 300, period: null })
   })
   it('reads the selected period, where new build is not split per period', () => {
-    expect(costView(COST, '2040')).toEqual({ total: 540, capital: 500, operating: 40, newBuild: null, period: 2040 })
+    expect(costView(COST, '2040')).toEqual({ total: 540, capital: 500, operating: 40, co2: 5, co2Removal: -3, newBuild: null, period: 2040 })
   })
   it('a failed expansion compute is a null new build on the horizon, not a zero', () => {
     // ui-modern 06: `capex_expansion` is null when the expansion compute raised.
@@ -101,6 +101,15 @@ describe('reserveMarginVerdict', () => {
     expect(reserveMarginVerdict({ margin: 0.15, by_period: [
       { period: 2030, met: true, binding: false }, { period: 2040, met: false, binding: true },
     ] })).toEqual({ met: false, text: 'not met in 1 of 2 periods' })
+  })
+  it('leaves a period that asks for no margin out of the count', () => {
+    const none = { period: 2027, met: false, binding: false, peak_mw: 20, required_mw: 0 }
+    const row = (period: number, met: boolean) => ({ period, met, binding: true, peak_mw: 100, required_mw: 150 })
+    const said = (...by_period: ReserveMarginSummary['by_period']) =>
+      reserveMarginVerdict({ margin: 0.5, by_period })
+    expect(said(none, row(2030, true), row(2035, true))).toEqual({ met: true, text: 'met in all 2 periods, none asked for in 2027' })
+    expect(said(none, row(2030, true), row(2035, false))).toEqual({ met: false, text: 'not met in 1 of 2 periods, none asked for in 2027' })
+    expect(said(none, row(2030, true))).toEqual({ met: true, text: 'met in 2030, none asked for in 2027' })
   })
   it('no margin set, no verdict', () => {
     expect(reserveMarginVerdict(null)).toBeNull()
