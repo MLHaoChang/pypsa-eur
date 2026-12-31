@@ -17,8 +17,8 @@ import { ProjectsPage } from './ProjectsPage'
 const mode = vi.hoisted(() => ({ authEnabled: false }))
 vi.mock('../../../auth/AuthModeProvider', () => ({ useAuthMode: () => mode }))
 vi.mock('../../../layout/NewProjectWizard', () => ({
-  default: ({ initialCloneSource }: { initialCloneSource: string }) => (
-    <div role="dialog" aria-label="Example copy form">{initialCloneSource}</div>
+  default: ({ fixedCloneProject }: { fixedCloneProject: ProjectInfo }) => (
+    <div role="dialog" aria-label="Example copy form">{fixedCloneProject.id}</div>
   ),
 }))
 
