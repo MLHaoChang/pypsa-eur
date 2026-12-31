@@ -15,6 +15,8 @@ def _ups_names(island) -> set:
 why = "the UPS walk-in time is not known" if many else "its walk-in time is not known"
 from models.flex_archetypes import DataCentreLoadSpec
 spec = DataCentreLoadSpec.model_validate(raw)
+note=f"Not decided. {short} Correct it in the Data centre card, "
+why += (f"; {load_note} Correct it in the Data centre card, "
 + after["ups_ramp_mw_per_min"] + frac * before) if before is not None else None
 if after["covered_ups_mw"] > 0:
 parts.append(f"the UPS walks {after['covered_ups_mw']:.3g} MW in over {after['ups_walk_in_s']:g} s "
