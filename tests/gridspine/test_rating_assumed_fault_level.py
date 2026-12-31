@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 
 from gridspine.ingest.campus import build_campus
+from gridspine.static import campus_sc
 from gridspine.static import fault_level_assumed as fla
 from gridspine.static.branch_years import at_period
 from gridspine.static.campus_ratings import SwitchgearAssumptions, choose_switchgear
@@ -200,49 +201,73 @@ def test_no_figure_when_the_calculation_does_not_settle(monkeypatch):
     monkeypatch.setattr(fla, "campus_fault_levels", broken)
     row = fla.annotate_short_circuit(campus, NONE, sc).set_index("bus").loc["PCC"]
     assert math.isnan(row.holds_to_mva) and "did not settle" in row.on_assumed
-    assert bool(row[fla.UNSETTLED_COLUMN])
+    assert row[fla.UNSETTLED_COLUMN] == fla.NOT_SETTLED
     held = fla.annotate_short_circuit(campus, NONE, sc.assign(rated_ka=None))
-    assert not held[fla.UNSETTLED_COLUMN].any()  # nothing declared: nothing to settle
+    assert (
+        held[fla.UNSETTLED_COLUMN] == ""
+    ).all()  # nothing declared: nothing to settle
 
 
 SAID = "The highest grid fault level is assumed."
 
 
-def _two(kind, a, b):
-    """Two declared ratings A and B: ``(figure, settled)`` each; an empty figure with ``settled`` is "any level"."""
+def _rows(kind, ratings):
+    """Declared ratings ``{name: figure or reason}``; an infinite figure is "any level"."""
     return pd.DataFrame(
         [
             {
                 kind: name,
-                "on_assumed": f"{SAID} {fla.UNSETTLED if not ok else fla._holds(level)}",
-                "holds_to_mva": fla._shown(level),
-                fla.UNSETTLED_COLUMN: not ok,
+                "on_assumed": f"{SAID} {fla._no_figure(v) if isinstance(v, str) else fla._holds(v)}",
+                "holds_to_mva": math.nan if isinstance(v, str) else fla._shown(v),
+                fla.UNSETTLED_COLUMN: v if isinstance(v, str) else "",
             }
-            for name, (level, ok) in (("A", a), ("B", b))
+            for name, v in ratings.items()
         ]
     )
 
 
 @pytest.mark.parametrize("kind", ["bus", "switch"])
-@pytest.mark.parametrize("a", [(5000.0, True), (math.inf, True)])
-def test_a_rating_that_did_not_settle_comes_before_every_other_one(kind, a):
+@pytest.mark.parametrize("a", [5000.0, math.inf])
+def test_a_rating_that_did_not_settle_comes_before_every_other_one(kind, a, tmp_path):
     """A holds up to 5000 MVA, or at any level; B did not settle, so nobody knows that B holds as much."""
-    said = fla.condition_of(_two(kind, a, (math.nan, False)), kind)
-    assert said == f"{SAID} {fla.UNSETTLED} (No figure for: B.)"
-    assert "holds" not in said.replace("how high it holds", "")
-    # as a file gives it back: the mark is text, the figure empty
-    back = _two(kind, a, (math.nan, False)).astype({fla.UNSETTLED_COLUMN: str})
-    assert fla.condition_of(back, kind) == said
+    table = _rows(kind, {"A": a, "B": fla.NOT_SETTLED})
+    said = fla.condition_of(table, kind)
+    assert (
+        said
+        == f"{SAID} No figure for how high “B” holds: the short-circuit calculation did not settle."
+    )
+    # as a file gives it back: the empty reason is NaN
+    table.to_csv(tmp_path / "t.csv", index=False)
+    assert fla.condition_of(pd.read_csv(tmp_path / "t.csv"), kind) == said
+
+
+def test_ratings_without_a_figure_are_named_five_at_most_and_by_reason():
+    def said(n):
+        return fla.condition_of(_rows("bus", {f"B{i}": "why" for i in range(n)}))
+
+    assert said(2) == f"{SAID} No figure for how high “B0” and “B1” hold: why."
+    assert (
+        said(5)
+        == f"{SAID} No figure for how high “B0”, “B1”, “B2”, “B3” and “B4” hold: why."
+    )
+    assert (
+        said(7)
+        == f"{SAID} No figure for how high “B0”, “B1”, “B2”, “B3”, “B4” and 2 more hold: why."
+    )
+    both = fla.condition_of(_rows("bus", {"A": "one", "B": 5000.0, "C": "two"}))
+    assert both == (
+        f"{SAID} No figure for how high “A” holds: one. No figure for how high “C” holds: two."
+    )
 
 
 @pytest.mark.parametrize("kind", ["bus", "switch"])
 def test_settled_ratings_keep_the_lowest_figure_and_any_level(kind):
-    lowest = fla.condition_of(_two(kind, (5000.0, True), (math.inf, True)), kind)
+    lowest = fla.condition_of(_rows(kind, {"A": 5000.0, "B": math.inf}), kind)
     assert (
         lowest
         == f"{SAID} This rating holds up to 5000 MVA. (Lowest figure of the declared ratings: A.)"
     )
-    both = fla.condition_of(_two(kind, (math.inf, True), (math.inf, True)), kind)
+    both = fla.condition_of(_rows(kind, {"A": math.inf, "B": math.inf}), kind)
     assert both.startswith(f"{SAID} This rating {fla.ANY_LEVEL}.")
 
 
@@ -292,8 +317,9 @@ def test_a_fail_stays_a_fail_and_names_the_assumed_level_and_the_field():
     assert fla.assumption(_campus("datasheet")) is None
 
 
-def _study(tmp_path, source=None):
-    """A drafted hub run through sizing, rating and the purchase; ``source`` states its highest level."""
+def _study(tmp_path, source=None, rated=None):
+    """A drafted hub run through sizing, rating and the purchase; ``source`` states its highest level,
+    ``rated`` the switchgear at the PCC."""
     import json
 
     from gridspine.drivers import campus_study as cs
@@ -309,6 +335,8 @@ def _study(tmp_path, source=None):
         spec["campus"]["pcc"]["sk_max_mva"]["source"] = source
     else:
         assert spec["campus"]["pcc"]["sk_max_mva"]["source"] == "assumed"
+    if rated:
+        spec["campus"]["pcc"]["ik_rated_ka"] = t(rated)
     path, run = tmp_path / "network.nc", tmp_path / "run"
     n.export_to_netcdf(str(path))
     cs.prepare_campus(run, spec, path)
@@ -427,3 +455,163 @@ def test_the_scorecard_keeps_its_input_and_marks_only_the_side_asked():
     assert "on_assumed_with_measures" not in out
     nothing = fla.mark_compliance(table, buses.drop(columns="on_assumed"))
     pd.testing.assert_frame_equal(nothing, before)
+
+
+# -- how many calculations one search takes, and its stop --
+
+BOARDS = {"PCC": 40.0, "MV1": 25.0, "MV2": 31.5}
+
+
+def _many(ratings=BOARDS):
+    spec = campus_spec()
+    c = spec["campus"]
+    c["pcc"].update(sk_max_mva=t(3000.0, "assumed"), rx_max=t(0.1))
+    for bus, ka in ratings.items():
+        (c["pcc"] if bus == "PCC" else c["buses"][bus])["ik_rated_ka"] = t(
+            ka, "datasheet"
+        )
+    return build_campus(spec)
+
+
+@pytest.fixture
+def calculated(monkeypatch):
+    """The grid levels the fault calculation was asked for, one entry per calculation."""
+    asked, real = [], fla.campus_fault_levels
+
+    def counted(campus, installed, **k):
+        asked.append(float(campus.net.ext_grid["s_sc_max_mva"].iloc[0]))
+        return real(campus, installed, **k)
+
+    monkeypatch.setattr(fla, "campus_fault_levels", counted)
+    return asked
+
+
+def test_ratings_of_different_size_share_their_levels(calculated):
+    campus = _many()
+    out = fla.annotate_short_circuit(campus, ALL, _levels(campus, ALL))
+    holds = out.set_index("bus")["holds_to_mva"][list(BOARDS)]
+    assert (
+        len(calculated) == len(set(calculated)) <= 2 + 17 * holds.notna().sum()
+    )  # no level twice
+
+
+def test_busbars_and_switches_share_one_search(monkeypatch):
+    """The switches of a campus are judged from the levels its busbars were already calculated at."""
+    from tests.gridspine.test_switches_study import mill, rated
+
+    spec = rated(mill("A"))
+    spec["campus"]["pcc"]["sk_max_mva"]["source"] = "assumed"
+    campus = build_campus(spec, reader="gridspine.static.switches")
+    asked, real = [], fla.position_fault_levels
+
+    def counted(c, installed):
+        asked.append(float(c.net.ext_grid["s_sc_max_mva"].iloc[0]))
+        return real(c, installed)
+
+    monkeypatch.setattr(fla, "position_fault_levels", counted)
+    units = {2030: set()}
+    inner, one = [], campus_sc.campus_fault_levels
+    with monkeypatch.context() as m:
+        m.setattr(
+            campus_sc,
+            "campus_fault_levels",
+            lambda *a, **k: inner.append(1) or one(*a, **k),
+        )
+        buses, switches, calculations = fla.fault_tables(campus, units[2030])
+    assert calculations == len(inner) > 1  # every position counts, once
+    asked.clear()
+    together = fla.annotate_faults(campus, units, buses, switches)
+    assert len(asked) == len(set(asked))
+    alone = (
+        fla.annotate_short_circuit(campus, units, buses),
+        fla.annotate_short_circuit(campus, units, switches, "switch"),
+    )
+    assert alone[1]["on_assumed"].notna().any()
+    for got, want in zip(together, alone):
+        pd.testing.assert_frame_equal(got, want)
+
+
+def test_a_site_that_needs_too_many_calculations_gets_its_reason_and_no_figure(
+    calculated, monkeypatch
+):
+    campus = _many()
+    sc = _levels(campus, ALL)
+    calculated.clear()
+    monkeypatch.setattr(fla, "MAX_CALCULATIONS", 5)
+    out = fla.annotate_short_circuit(campus, ALL, sc).set_index("bus")
+    assert len(calculated) == 5
+    row = out.loc["PCC"]
+    assert math.isnan(row.holds_to_mva) and row[fla.UNSETTLED_COLUMN] == fla.TOO_MANY
+    assert row.on_assumed.endswith(f"No figure for how high it holds: {fla.TOO_MANY}.")
+    assert fla.TOO_MANY in fla.condition_of(out.reset_index())
+
+
+def test_the_limit_counts_every_period_and_is_not_passed(calculated, monkeypatch):
+    campus = _many()
+    units = {2030: set(), 2035: set()}
+    sc = _levels(campus, units)
+    calculated.clear()
+    monkeypatch.setattr(fla, "MAX_CALCULATIONS", 5)
+    fla.annotate_short_circuit(campus, units, sc)
+    assert len(calculated) == 4  # a third level would be six
+
+
+def test_a_chosen_rating_keeps_its_figure_when_only_the_margin_has_none(monkeypatch):
+    campus = _campus()
+    sg = choose_switchgear(_levels(campus, NONE), None, 50, 0.2)
+    sg = sg[sg["bus"] == "PCC"]
+    full = fla.annotate_ratings(campus, NONE, sg, 0.0).iloc[0]
+    levels = fla._Levels(campus, NONE)
+    levels.highest(("bus", "PCC"), 3000.0, lambda ik, ip: ik <= 19.67)
+    monkeypatch.setattr(fla, "MAX_CALCULATIONS", levels.spent + 1)
+    row = fla.annotate_ratings(campus, NONE, sg, 0.2).iloc[0]
+    assert row.holds_to_mva == full.holds_to_mva and math.isnan(row.chosen_to_mva)
+    assert row.on_assumed == (
+        f"{full.on_assumed} No figure for how high it is chosen with the 20 % margin: {fla.TOO_MANY}."
+    )
+
+
+@pytest.mark.parametrize("stage", ["declared", "chosen"])
+def test_a_stop_ends_the_search_between_two_levels(calculated, stage):
+    from gridspine.static.parallel import Stopped
+
+    campus = _many()
+    sc = _levels(campus, NONE)
+    sg = choose_switchgear(sc, None, 50, 0.2)
+    calculated.clear()
+
+    def stop():
+        return len(calculated) == 3
+
+    with pytest.raises(Stopped):
+        if stage == "declared":
+            fla.annotate_faults(campus, NONE, sc, should_stop=stop)
+        else:
+            fla.annotate_ratings(campus, NONE, sg, 0.2, should_stop=stop)
+    assert len(calculated) == 3
+
+
+def test_the_stages_hand_their_stop_to_the_search(tmp_path, monkeypatch):
+    """A stop first asked for inside the search ends sizing, rating and purchase."""
+    from gridspine.static.parallel import Stopped
+
+    cs, run, _, _ = _study(tmp_path, rated=60.0)
+    inside, real = [], fla._Levels.__call__
+
+    def entered(self, mva):
+        inside.append(mva)
+        return real(self, mva)
+
+    monkeypatch.setattr(fla._Levels, "__call__", entered)
+    for stage, written in (
+        (cs.size_campus, cs.COMPLIANCE_CSV),
+        (cs.rate_campus, cs.SWITCHGEAR_RATING_CSV),
+        (cs.invest_campus, cs.COMPLIANCE_INVESTED_CSV),
+    ):
+        inside.clear()
+        (run / written).unlink()
+        with pytest.raises(Stopped):
+            stage(run, should_stop=lambda: bool(inside))
+        assert len(inside) == 1 and not (run / written).exists()
+        if stage is not cs.invest_campus:
+            stage(run)

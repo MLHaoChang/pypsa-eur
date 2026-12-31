@@ -63,6 +63,7 @@ KNOWS = {
     },
     # with switches, each level is calculated over every position
     "static/fault_level_assumed.py": {
+        "annotate_faults",
         "annotate_ratings",
         "annotate_short_circuit",
         "assumed_sk_max",

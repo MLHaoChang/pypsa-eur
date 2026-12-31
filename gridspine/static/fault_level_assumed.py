@@ -9,8 +9,9 @@ typical for the voltage, and marks it assumed. A rating that passes there passes
 rating keeps its pass and carries the condition in words (owner decision INPUT-ASSUMED-1), with the level up to
 which its own check still passes: ``campus_fault_levels`` is run again with only that level raised, every period
 must pass, and the level where the check turns to fail is bisected. A campus with switches is taken over every
-position (``position_fault_levels``), for its buses and for its switches' own ratings. Stated levels leave every
-table as it was.
+position (``position_fault_levels``), for its buses and for its switches' own ratings. One search takes at most
+``MAX_CALCULATIONS`` short-circuit calculations and can be stopped between two of its levels. Stated levels leave
+every table as it was.
 
 Allowed to import pandapower (``static/``).
 """
@@ -27,6 +28,7 @@ from gridspine.schema.sources import is_stated
 from gridspine.static.branch_years import at_period
 from gridspine.static.campus_ratings import SwitchgearAssumptions, switchgear_duty
 from gridspine.static.campus_sc import campus_fault_levels, judge, position_fault_levels
+from gridspine.static.parallel import Stopped
 
 #: The rule a campus run records when its highest level was assumed; a run without it reads out of date.
 ASSUMED_FAULT_RULE = "assumed-fault-level-1"
@@ -37,11 +39,15 @@ RTOL = 2e-4
 
 ENTER = "Enter your grid operator's figure in “Maximum short-circuit power (MVA)”."
 ANY_LEVEL = "holds at any grid fault level"
-#: The column that marks a rating whose calculation did not settle.
+#: The most short-circuit calculations (periods x switch positions x grid levels) one search may take. It is
+#: checked before each level but the first, which costs what the study's own fault table did.
+MAX_CALCULATIONS = 400
+#: The column with the reason why a passing rating has no figure; empty for every other one.
 UNSETTLED_COLUMN = "unsettled"
-UNSETTLED = (
-    "No figure for how high it holds: the short-circuit calculation did not settle."
-)
+NOT_SETTLED = "the short-circuit calculation did not settle"
+TOO_MANY = "this site needs too many short-circuit calculations to find it"
+#: The most ratings one sentence names.
+MAX_NAMES = 5
 
 
 def assumed_sk_max(campus) -> dict | None:
@@ -72,35 +78,51 @@ def assumption(campus) -> str | None:
 
 
 class _Unsettled(Exception):
-    pass
+    """No figure; the argument is the reason."""
+
+
+def _no_figure(reason: str) -> str:
+    return f"No figure for how high it holds: {reason}."
 
 
 def fault_tables(campus, installed) -> tuple:
-    """``(buses, switches)`` of one period as the study judges them; ``switches`` is None without switches."""
+    """``(buses, switches, calculations)`` of one period as the study judges them; ``switches`` is None without
+    switches."""
     if not campus.switches:
-        return campus_fault_levels(campus, installed), None
+        return campus_fault_levels(campus, installed), None, 1
     found = position_fault_levels(campus, installed)
-    return found.buses, found.switches
+    calculated = found.positions[["moved", "out"]].drop_duplicates()
+    return found.buses, found.switches, len(calculated)
 
 
 class _Levels:
-    """``{(kind, name): [(ikss, ip) per period]}`` at a highest grid level, each level calculated once."""
+    """``{(kind, name): [(ikss, ip) per period]}`` at a highest grid level, each level calculated once. A True
+    ``should_stop()`` between two calculations ends the search (``parallel.Stopped``)."""
 
-    def __init__(self, campus, installed: dict):
+    def __init__(self, campus, installed: dict, should_stop=None):
         self.campus, self.installed, self.seen = campus, installed, {}
+        self.should_stop, self.spent, self.last = should_stop, 0, 0
+
+    def _ask(self) -> None:
+        if self.should_stop is not None and self.should_stop():
+            raise Stopped("the search for the level a rating holds up to was stopped")
 
     def __call__(self, mva: float) -> dict:
         if mva not in self.seen:
+            if self.spent + self.last > MAX_CALCULATIONS:
+                raise _Unsettled(TOO_MANY)
+            before = self.spent
             net = copy.deepcopy(self.campus.net)
             net.ext_grid["s_sc_max_mva"] = mva
             at = dataclasses.replace(self.campus, net=net)
             out: dict = {}
             try:
                 for period, units in sorted(self.installed.items()):
+                    self._ask()
                     here = at_period(at, int(period))
-                    for kind, table in zip(
-                        ("bus", "switch"), fault_tables(here, units)
-                    ):
+                    buses, switches, calculations = fault_tables(here, units)
+                    self.spent += calculations
+                    for kind, table in (("bus", buses), ("switch", switches)):
                         for r in [] if table is None else table.itertuples(index=False):
                             duty = (float(r.ikss_max_ka), float(r.ip_max_ka))
                             if all(
@@ -109,9 +131,11 @@ class _Levels:
                                 out.setdefault(
                                     (kind, str(getattr(r, kind))), []
                                 ).append(duty)
+            except Stopped:
+                raise
             except Exception as e:  # any solver failure: no figure, never a guessed one
-                raise _Unsettled from e
-            self.seen[mva] = out
+                raise _Unsettled(NOT_SETTLED) from e
+            self.seen[mva], self.last = out, self.spent - before
         return self.seen[mva]
 
     def highest(self, key: tuple, start: float, passes) -> float:
@@ -120,13 +144,13 @@ class _Levels:
         def ok(mva):
             duties = self(mva).get(key)
             if not duties:
-                raise _Unsettled
+                raise _Unsettled(NOT_SETTLED)
             return all(passes(ik, ip) for ik, ip in duties)
 
         if ok(IDEAL_MVA):
             return math.inf
         if not ok(start):
-            raise _Unsettled
+            raise _Unsettled(NOT_SETTLED)
         lo, hi = start, IDEAL_MVA
         while hi / lo > 1 + RTOL:
             mid = math.sqrt(lo * hi)
@@ -147,8 +171,29 @@ def _shown(level: float) -> float:
     return float(math.floor(level)) if math.isfinite(level) else math.nan
 
 
+def annotate_faults(
+    campus,
+    installed: dict,
+    buses: pd.DataFrame,
+    switches: pd.DataFrame | None = None,
+    should_stop=None,
+) -> tuple:
+    """Both fault tables through :func:`annotate_short_circuit`, on the same levels: each gives both tables."""
+    levels = _Levels(campus, installed, should_stop)
+    return (
+        annotate_short_circuit(campus, installed, buses, levels=levels),
+        None
+        if switches is None
+        else annotate_short_circuit(campus, installed, switches, "switch", levels),
+    )
+
+
 def annotate_short_circuit(
-    campus, installed: dict, short_circuit: pd.DataFrame, kind: str = "bus"
+    campus,
+    installed: dict,
+    short_circuit: pd.DataFrame,
+    kind: str = "bus",
+    levels: _Levels | None = None,
 ) -> pd.DataFrame:
     """
     The fault table (``kind`` "bus" or "switch") with ``on_assumed`` (the sentence) and ``holds_to_mva`` on
@@ -165,7 +210,7 @@ def annotate_short_circuit(
     failing = set(
         short_circuit.loc[short_circuit["adequate"].astype(str) == "False", kind]
     )
-    levels, said = _Levels(campus, installed), {}
+    levels, said = levels or _Levels(campus, installed), {}
     for r in short_circuit[passing].itertuples(index=False):
         name = getattr(r, kind)
         if (
@@ -178,18 +223,16 @@ def annotate_short_circuit(
                 a["mva"],
                 lambda ik, ip: judge(ik, ip, r.rated_ka, f_hz)[0],
             )
-            said[name] = (f"{_assumption(a)} {_holds(level)}", _shown(level), False)
-        except _Unsettled:
-            said[name] = (f"{_assumption(a)} {UNSETTLED}", math.nan, True)
+            said[name] = (f"{_assumption(a)} {_holds(level)}", _shown(level), "")
+        except _Unsettled as e:
+            said[name] = (f"{_assumption(a)} {_no_figure(e)}", math.nan, str(e))
     out = short_circuit.copy()
     out["on_assumed"] = out[kind].map(lambda n: said.get(n, (None, None))[0])
     out["holds_to_mva"] = (
         out[kind].map(lambda n: said.get(n, (None, math.nan))[1]).astype(float)
     )
     # an empty figure alone would read as "any level": the column says which it is
-    out[UNSETTLED_COLUMN] = out[kind].map(
-        lambda n: len(said.get(n, ())) == 3 and said[n][2]
-    )
+    out[UNSETTLED_COLUMN] = out[kind].map(lambda n: said.get(n, ("", 0, ""))[2])
     return out
 
 
@@ -199,6 +242,7 @@ def annotate_ratings(
     switchgear: pd.DataFrame,
     margin: float,
     sa: SwitchgearAssumptions = SwitchgearAssumptions(),
+    should_stop=None,
 ) -> pd.DataFrame:
     """
     ``choose_switchgear`` rows with ``on_assumed``, ``holds_to_mva`` (the chosen rating's own check, no margin)
@@ -208,7 +252,7 @@ def annotate_ratings(
     if a is None:
         return switchgear
     f_hz = int(round(float(campus.net.f_hz)))
-    levels = _Levels(campus, installed)
+    levels = _Levels(campus, installed, should_stop)
     said, holds, chosen = [], [], []
     for r in switchgear.itertuples(index=False):
         text, level, with_margin = None, math.nan, math.nan
@@ -232,19 +276,33 @@ def annotate_ratings(
                     )
                     if math.isfinite(with_margin):
                         text += f" It is chosen with the {margin * 100:.0f} % margin up to {math.floor(with_margin)} MVA."
-            except _Unsettled:
-                text = f"{_assumption(a)} {UNSETTLED}"
+            except _Unsettled as e:
+                text = (
+                    f"{_assumption(a)} {_no_figure(e)}"
+                    if text is None
+                    else f"{text} No figure for how high it is chosen with the {margin * 100:.0f} % margin: {e}."
+                )
         said.append(text)
         holds.append(_shown(level))
         chosen.append(_shown(with_margin))
     return switchgear.assign(on_assumed=said, holds_to_mva=holds, chosen_to_mva=chosen)
 
 
+def _none_for(names: list, reason: str) -> str:
+    """The sentence naming the ratings without a figure, ``MAX_NAMES`` at most."""
+    said = [f"“{n}”" for n in names[:MAX_NAMES]]
+    if len(names) > MAX_NAMES:
+        said.append(f"{len(names) - MAX_NAMES} more")
+    listed = " and ".join([", ".join(said[:-1]), said[-1]] if said[1:] else said)
+    return (
+        f"No figure for how high {listed} {'hold' if said[1:] else 'holds'}: {reason}."
+    )
+
+
 def condition_of(table: pd.DataFrame, kind: str = "bus") -> str | None:
     """
     The one sentence a scorecard row over every declared rating carries: that of the one that holds least. A
-    rating whose calculation did not settle may hold less than any figure, so it comes before every other one,
-    named, with its own sentence.
+    rating without a figure may hold less than any other one, so it comes before them, named, with its reason.
     """
     if "on_assumed" not in table:
         return None
@@ -252,12 +310,17 @@ def condition_of(table: pd.DataFrame, kind: str = "bus") -> str | None:
     if rows.empty:
         return None
     if UNSETTLED_COLUMN in rows:
-        open_ = rows[
-            rows[UNSETTLED_COLUMN].astype(str) == "True"
-        ]  # read back from a file, it is text
-        if len(open_):
-            names = ", ".join(str(n) for n in open_[kind])
-            return f"{open_['on_assumed'].iloc[0]} (No figure for: {names}.)"
+        # read back from a file, an empty reason is NaN
+        why = rows[UNSETTLED_COLUMN].fillna("")
+        reasons = [str(w) for w in why[why != ""].unique()]
+        if reasons:
+            first = rows.loc[why == reasons[0], "on_assumed"].iloc[0]
+            return " ".join(
+                [
+                    first.removesuffix(f" {_no_figure(reasons[0])}"),
+                    *(_none_for(list(rows.loc[why == w, kind]), w) for w in reasons),
+                ]
+            )
     worst = rows.loc[rows["holds_to_mva"].fillna(math.inf).idxmin()]
     return (
         f"{worst['on_assumed']} (Lowest figure of the declared ratings: {worst[kind]}.)"

@@ -258,8 +258,8 @@ from gridspine.static.planning_hours import FAIL, INTACT_UNSOLVED, LOAD_LOST_TOL
 from gridspine.static.switches import SWITCH_COLUMNS
 from gridspine.static.fault_level_assumed import (  # noqa: F401  (ASSUMED_FAULT_RULE: the backend's seam)
     ASSUMED_FAULT_RULE,
+    annotate_faults,
     annotate_ratings,
-    annotate_short_circuit,
     assumed_sk_max,
     assumption,
     fault_tables,
@@ -1599,9 +1599,8 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     if said:
         requirement["assumed_fault_rule"] = ASSUMED_FAULT_RULE
         requirement["assumed_fault_said"] = said
-        short_circuit = annotate_short_circuit(campus, _installed(hourly), short_circuit)
-        if switch_faults is not None:
-            switch_faults = annotate_short_circuit(campus, _installed(hourly), switch_faults, "switch")
+        short_circuit, switch_faults = annotate_faults(campus, _installed(hourly), short_circuit, switch_faults,
+                                                       should_stop)
     if campus.tie_normally_open:
         requirement["tie_open"] = True
     net = campus.net
@@ -1705,7 +1704,7 @@ def _installed(hourly) -> dict:
 
 def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria(),
                 switchgear: SwitchgearAssumptions = SwitchgearAssumptions(),
-                cables: CableAssumptions = CableAssumptions()) -> dict:
+                cables: CableAssumptions = CableAssumptions(), should_stop=None) -> dict:
     """Choose a switchgear rating per bus and a cable per run from a sized
     run (DC review 09, ``static/campus_ratings``): reads the short-circuit
     table and the per-case cable currents ``size_campus`` wrote, writes
@@ -1713,7 +1712,8 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     assumptions, and returns ``{"switchgear", "cables", "assumptions"}``.
     The campus file is not changed: a declared rating stays, flagged when
     below the chosen one. ``library`` is a path, or None for the shipped
-    library; ``criteria.margin`` is the same margin the transformers get."""
+    library; ``criteria.margin`` is the same margin the transformers get.
+    A True ``should_stop()`` ends it (``parallel.Stopped``, nothing written)."""
     run_dir = Path(run_dir)
     lib = load_asset_library(library)
     campus = load_run_campus(run_dir, rate_campus)
@@ -1722,7 +1722,8 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV), dtype={"bus": str})  # a name may be digits only
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
     if assumed_sk_max(campus):
-        sg = annotate_ratings(campus, _installed(campus_tables(run_dir)[0]), sg, criteria.margin, switchgear)
+        sg = annotate_ratings(campus, _installed(campus_tables(run_dir)[0]), sg, criteria.margin, switchgear,
+                              should_stop)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
     ith = bus_thermal_currents(short_circuit, f_hz, cables.t_clear_s, switchgear.n)
     names = net.bus["name"].astype(str)
@@ -1865,7 +1866,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
     demands = _load_demands(run_dir)
     out["compliance"] = _mark_invested(hourly, spec, out["spec"], withhold(withhold_leading(out["compliance"], demands),
-                                                                           branch_differences(run_dir)))
+                                                                           branch_differences(run_dir)), should_stop)
     if left := leading_left_out(demands):
         # Beside ``band_distance``: it was measured without these loads' reactive power.
         out["scope"]["leading_left_out"] = left
@@ -1880,7 +1881,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     return out
 
 
-def _mark_invested(hourly, spec, bought_spec, table) -> pd.DataFrame:
+def _mark_invested(hourly, spec, bought_spec, table, should_stop=None) -> pd.DataFrame:
     """The invest step's scorecard with each side's switchgear passes carrying their condition (E6-24): the file as
     described, and the invested file with its own ratings."""
     described = build_campus(spec)
@@ -1893,12 +1894,10 @@ def _mark_invested(hourly, spec, bought_spec, table) -> pd.DataFrame:
         statcoms = {str(n) for n, c in campus.compensation.iterrows() if c["kind"] == "statcom"}
         units = {p: u | statcoms for p, u in installed.items()}
         found = {p: fault_tables(at_period(campus, int(p)), u) for p, u in units.items()}
-        buses = pd.concat([b.assign(period=p) for p, (b, _) in found.items()], ignore_index=True)
-        switches = pd.concat([s for _, s in found.values()], ignore_index=True) if campus.switches else None
-        table = mark_compliance(
-            table, annotate_short_circuit(campus, units, buses),
-            None if switches is None else annotate_short_circuit(campus, units, switches, "switch"), *columns,
-            assumed=assumption(campus))
+        buses = pd.concat([b.assign(period=p) for p, (b, *_) in found.items()], ignore_index=True)
+        switches = pd.concat([s for _, s, _ in found.values()], ignore_index=True) if campus.switches else None
+        table = mark_compliance(table, *annotate_faults(campus, units, buses, switches, should_stop), *columns,
+                                assumed=assumption(campus))
     return table
 
 
