@@ -22,7 +22,7 @@ import yaml
 
 from gridspine.ingest.campus import build_campus, load_campus
 from gridspine.static.campus_flow import SizingCriteria
-from gridspine.static.campus_invest import INVEST_CHECKS, ParallelRules, parallel_check, select_assets
+from gridspine.static.campus_invest import INVEST_CHECKS, ParallelRules, drawn_as, parallel_check, select_assets
 from gridspine.static.campus_reactive import ReactiveRequirement
 from gridspine.templates.campus_assets import load_asset_library
 from gridspine.templates.grid_codes import load_grid_code
@@ -60,7 +60,7 @@ def tr(i, s, capex, vk=12.0, life=40, opex=0.01, vector_group=None, tap=None):
 
 
 def cable(i, max_i, per_km, r=0.1, x=0.1, c=300.0):
-    return {"id": i, "vn_kv": t(20.0), "cross_section_mm2": t(100.0), "r_ohm_per_km": t(r),
+    return {"id": i, "vn_kv": t(20.0), "cross_section_mm2": t(400.0), "r_ohm_per_km": t(r),
             "x_ohm_per_km": t(x), "c_nf_per_km": t(c), "max_i_ka": t(max_i), "capex_eur_per_km": t(per_km),
             "opex_frac": t(0.005), "lifetime_a": t(40)}
 
@@ -186,6 +186,7 @@ def test_the_chosen_transformers_are_the_cheapest_combination_that_passes_an_ind
     assert set(_judged(comp)["status_with_measures"]) <= {"pass", "not_rated"}
     assert "not_rechecked" not in set(comp["status_with_measures"])
     assert out["history"].empty and out["unresolved"] == []
+    assert out["state"].feasible and out["state"].else_feasible
 
 
 def test_the_invested_campus_file_builds_and_round_trips_through_yaml(tmp_path):
@@ -283,6 +284,7 @@ def test_a_need_that_runs_out_of_candidates_is_reported_unresolved_not_passed(tm
     comp_ = out["compliance"].set_index("check")
     assert comp_.at["pcc_reactive", "status_with_measures"] == "fail"           # the re-solve, not a pass
     assert out["cost"]["annualised_eur_per_a"].sum() == 0.0                        # unresolved is not counted
+    assert not out["state"].feasible and not out["state"].else_feasible
 
 
 def test_a_library_with_no_adequate_candidate_gives_an_unresolved_need_with_a_reason(tmp_path):
@@ -296,6 +298,7 @@ def test_a_library_with_no_adequate_candidate_gives_an_unresolved_need_with_a_re
     # the campus keeps its own 40 MVA unit, which the re-solve finds overloaded
     assert comp.at["transformer_loading", "status_with_measures"] == "fail"
     assert out["spec"]["campus"]["transformers"]["TR1"]["sn_mva"]["value"] == 40.0
+    assert not out["state"].feasible and not out["state"].else_feasible
 
 
 # --------------------------------------------------------------------------
@@ -306,13 +309,13 @@ def test_an_overloaded_cable_gets_the_cheapest_section_or_parallel_runs_that_car
     spec = campus_spec()                                  # CB1: 1.2 kA, loaded about 110 % at H7
     i_worst = float(solve_direct(H7, [(40.0, 12.0)] * 2, lv_kv=21.0, cable_max_i=1.2).res_line.at[0, "i_ka"])
     lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)],
-                  cables=[cable("C240", 0.6, 100e3), cable("C400", 0.8, 150e3), cable("C630", 1.0, 200e3)])
+                  cables=[cable("C240", 0.6, 100e3), cable("C400", 0.8, 150e3), cable("C630", 1.05, 200e3)])
     table, sel = hourly((2030, 7, H7, {}))
     out = select_assets(spec, table, sel, lib, WIDE, PROFILE, SizingCriteria(margin=0.2))
-    # by hand: runs x max_i >= i_worst x 1.2, cheapest per km x 2 km x runs
+    # by hand: runs x max_i x 0.8 (as laid) >= i_worst x 1.2, cheapest per km x 2 km x runs
     options = [(n * per_km, i, n) for i, (imax, per_km) in {"C240": (0.6, 100e3), "C400": (0.8, 150e3),
-                                                             "C630": (1.0, 200e3)}.items()
-               for n in (1, 2, 3) if n * imax >= i_worst * 1.2]
+                                                             "C630": (1.05, 200e3)}.items()
+               for n in (1, 2, 3) if n * imax * 0.8 >= i_worst * 1.2]
     _, best_id, best_n = min(options)
     got = row(out, "cable CB1")
     assert (got["library_id"], got["units"], got["length_km"]) == (best_id, best_n, 2.0)
@@ -320,7 +323,7 @@ def test_an_overloaded_cable_gets_the_cheapest_section_or_parallel_runs_that_car
     assert got["capex_eur"] == pytest.approx(capex)
     assert got["annualised_eur_per_a"] == pytest.approx(capex * (crf(RATE, 40) + 0.005))
     cb = out["spec"]["campus"]["cables"]["CB1"]
-    assert cb["parallel"] == best_n and cb["max_i_ka"]["value"] == dict(C240=0.6, C400=0.8, C630=1.0)[best_id]
+    assert cb["parallel"] == best_n and cb["max_i_ka"]["value"] == 0.8 * dict(C240=0.6, C400=0.8, C630=1.05)[best_id]
     comp = out["compliance"].set_index("check")
     assert comp.at["cable_loading", "status_as_is"] == "fail"
     assert comp.at["cable_loading", "status_with_measures"] == "pass"
@@ -396,9 +399,10 @@ def test_a_rated_bus_whose_rating_holds_is_not_a_need(tmp_path):
 def test_an_existing_adequate_transformer_is_kept_at_zero_and_compensation_is_bought_when_first_needed(tmp_path):
     """Three periods. Every inverter is off, the load is at pf 0.85; the PCC
     draws 13.5 Mvar at 20 MW (2030, 2050) and 17.3 Mvar at 25 MW (2040),
-    against a 15 Mvar band. A 3 Mvar bank is needed in 2040 only. The 2.3
-    Mvar gap is 2.8 Mvar with the 20 % margin, so the cheaper 2.5 Mvar bank
-    is not a candidate.
+    against a 15 Mvar band. A bank is needed in 2040 only. The gap is 2.3
+    Mvar, and the operator's band decides without a design margin
+    (CAP-RESERVE-1), so the 2.5 Mvar bank is enough; with the earlier 20 %
+    margin (2.8 Mvar) it had to be the 3 Mvar one.
 
     Plan C14 changed this test's cost on purpose: before it, the bank's
     5-year life ended in 2045 and 2050 cost nothing. Now the bank is bought
@@ -417,21 +421,21 @@ def test_an_existing_adequate_transformer_is_kept_at_zero_and_compensation_is_bo
     assert kept["status"] == "kept" and bool(kept["existing"]) and kept["annualised_eur_per_a"] == 0.0
     assert out["spec"]["campus"]["transformers"] == spec["campus"]["transformers"]
     cap = row(out, "reactive")
-    assert (cap["library_id"], cap["kind"], cap["units"], cap["invest_period"]) == ("CAP3", "capacitor_bank", 1, 2040)
-    annual = 120e3 * (crf(RATE, 5) + 0.02)
-    assert cap["capex_eur"] == pytest.approx(120e3) and cap["opex_eur_per_a"] == pytest.approx(2400.0)
+    assert (cap["library_id"], cap["kind"], cap["units"], cap["invest_period"]) == ("CAP2p5", "capacitor_bank", 1, 2040)
+    annual = 100e3 * (crf(RATE, 5) + 0.02)
+    assert cap["capex_eur"] == pytest.approx(100e3) and cap["opex_eur_per_a"] == pytest.approx(2000.0)
     assert cap["annualised_eur_per_a"] == pytest.approx(annual)
     cost = out["cost"].set_index("period")
     assert list(cost["annualised_eur_per_a"]) == pytest.approx([0.0, annual, annual])
-    assert list(cost["capex_eur"]) == pytest.approx([0.0, 240e3, 240e3])
+    assert list(cost["capex_eur"]) == pytest.approx([0.0, 200e3, 200e3])
     assert list(out["investment"].loc[out["investment"]["need"] == "reactive", "build_year"]) == [
         2040, 2045, 2050, 2055]
     d = out["dispatch"]
     steps = d[d["kind"] == "capacitor_bank"].sort_values("period")
     assert list(steps["element"]) == ["CAP_1"] * 3 and list(steps["steps"]) == [0, 1, 0]
     assert out["spec"]["campus"]["compensation"] == [
-        {"name": "CAP_1", "bus": "MV1", "kind": "capacitor_bank", "q_mvar": {"value": 3.0, "source": "assumed"},
-         "library_id": "CAP3", "steps": 1}]
+        {"name": "CAP_1", "bus": "MV1", "kind": "capacitor_bank", "q_mvar": {"value": 2.5, "source": "assumed"},
+         "library_id": "CAP2p5", "steps": 1}]
     comp_ = out["compliance"].set_index("check")
     assert comp_.at["pcc_reactive", "status_as_is"] == "fail"
     assert comp_.at["pcc_reactive", "status_with_measures"] == "pass"
@@ -439,7 +443,9 @@ def test_an_existing_adequate_transformer_is_kept_at_zero_and_compensation_is_bo
     # every case is solved with that dispatch in place: the flow's PCC Q is the dispatch's
     pcc = out["pcc"].set_index(["period", "case"])
     assert pcc.at[(2040, "intact"), "q_mvar"] == pytest.approx(comp_.at["pcc_reactive", "value_with_measures"], abs=1e-6)
-    assert pcc.at[(2040, "N-1:TR1"), "q_mvar"] < 15.0 + 1.0                    # the bank stays in under N-1
+    # the bank stays in under N-1: 18.9 Mvar without it. The outage is outside the band, which is judged with
+    # everything in service (CAP-RESERVE-1; the 3 Mvar bank of the earlier margin left 15.6)
+    assert 15.0 < pcc.at[(2040, "N-1:TR1"), "q_mvar"] < 16.5
 
 
 def test_a_campus_without_needs_beyond_its_transformers_reports_reactive_as_not_needed(tmp_path):
@@ -469,6 +475,10 @@ def test_a_voltage_compensation_cannot_lift_is_unresolved_with_the_tap_change_na
     got = row(out, "reactive")
     assert got["status"] == "unresolved" and "TR1 has no on-load tap data" in got["reason"]
     assert "MV2" in got["reason"] and "out of scope" not in got["reason"]
+    assert (
+        "the study switches compensation on for the reactive power at the connection point only"
+        in got["reason"]
+    )
     assert row(out, "transformer TR1")["library_id"] == "T60"
     comp_ = out["compliance"].set_index("check")
     assert comp_.at["campus_voltage", "status_with_measures"] == "fail"
@@ -570,11 +580,11 @@ def test_pcc_switchgear_owned_by_the_grid_operator_is_not_bought(tmp_path):
     assert "ik_rated_ka" not in out["spec"]["campus"]["pcc"]
     horizon = {"period_years": {2030: 1}, "source": {2030: "single period: one year"}, "horizon_end": 2031}
     assert {k: v for k, v in out["scope"]["horizon"].items() if k != "notes"} == horizon      # plan C14
-    assert {k: v for k, v in out["scope"].items() if k != "horizon"} == {
+    assert {k: v for k, v in out["scope"].items() if k not in ("horizon", "band_distance", "band_hours_outside")} == {
         "pcc_switchgear": "grid_operator", "parallel": ParallelRules().scope(), "pcc_tap_control": "campus"}
     assert out["compliance"].set_index("check").at["switchgear", "status_with_measures"] == "not_rated"
     assert {k: v for k, v in select_assets(wide_cable_spec(), table, sel, lib, WIDE, PROFILE)["scope"].items()
-            if k != "horizon"} == {"pcc_switchgear": "campus", "parallel": ParallelRules().scope(),
+            if k not in ("horizon", "band_distance", "band_hours_outside")} == {"pcc_switchgear": "campus", "parallel": ParallelRules().scope(),
                                    "pcc_tap_control": "campus"}
 
 
@@ -1422,3 +1432,20 @@ def test_the_horizon_notes_speak_plain_words():
     """The ranking note reaches the panel: no plan step names in it."""
     from gridspine.static.campus_invest import RANKING_NOTE
     assert "plan C" not in RANKING_NOTE and RANKING_NOTE.startswith("Replacements are reported, not ranked")
+
+
+def test_a_need_names_the_project_elements_it_was_drawn_from():
+    """E6-13: transformers in parallel are one need, whichever way round they are drawn."""
+    campus = {
+        "transformers": {
+            "T2": {"hv_bus": "PCC", "lv_bus": "MV", "pypsa_name": "link b"},
+            "T1": {"hv_bus": "PCC", "lv_bus": "MV", "pypsa_name": "link a"},
+            "T3": {"hv_bus": "MV", "lv_bus": "LV"},
+        },
+        "cables": {"C1": {"from_bus": "MV", "to_bus": "MV2", "pypsa_name": "line 1"}},
+    }
+    assert drawn_as({"campus": campus}) == {
+        "transformer T1+T2": ["link a", "link b"],
+        "transformer T3": [],
+        "cable C1": ["line 1"],
+    }

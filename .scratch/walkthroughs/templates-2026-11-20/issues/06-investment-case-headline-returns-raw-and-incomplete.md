@@ -3,7 +3,7 @@
 
 # 06 — Investment case: raw number without unit, and NPV and post-tax returns 'not established' after a normal run
 
-Status: needs-triage
+Status: needs-triage; partly done (#2662), checked 2026-12-30; left: Headline money now has a currency and a reason beside missing figures; other tables are still raw numbers and nothing links to the missing input.
 Impact: medium
 Templates: H2
 Found by: template walk, 2026-11-20 (master 1f6905e3)

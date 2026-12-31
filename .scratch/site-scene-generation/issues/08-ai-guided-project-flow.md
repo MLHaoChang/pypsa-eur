@@ -3,7 +3,7 @@
 
 # SC-07 — integrated AI guidance and project-flow continuity
 
-Status: ready-for-agent; S1-S7 merged (#1222, #1226, #1238, #1263, #1275, #1295, #1674, #1701, #1702; journey shots in sc-07/record.md), issues 11 (#2990) and 12 (#2981) done; adopt stays in Site 3D (SC07-ADOPT-1); left: V61, V63, V66, V67, V68, V70, V72, V91, V94 partial with their reasons in the record, and the separately authorised real-provider evaluation
+Status: ready-for-agent; S1-S7 merged (#1222, #1226, #1238, #1263, #1275, #1295, #1674, #1701, #1702; journey shots in sc-07/record.md), issues 11 (#2990) and 12 (#2981) done; adopt stays in Site 3D (SC07-ADOPT-1); left: V61, V63, V66, V67, V68, V70, V72, V91, V94 partial with their reasons in the record, and the separately authorised real-provider evaluation; partly done (#1222, #1226, #1238, #1263, #1275, #1295, #1674, #1701, #1702, #2970, #2981, #2990), checked 2026-12-30; left: The guided 3D-site help is built; several acceptance checks are only partly proven and the trial with a real AI provider is not done.
 Model: Opus
 Type: task
 Dependencies: accepted SC-00 N contracts; develop native adapters with SC-01–SC-03, optional adapters only when their respective engine gates pass

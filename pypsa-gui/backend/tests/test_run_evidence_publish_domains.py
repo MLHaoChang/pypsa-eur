@@ -125,7 +125,41 @@ def test_unreachable_study_publishes_instead_of_staying_running(evidence_root, m
         raise AssertionError(re_.list_project_runs())
     detail = re_.get_run_evidence(run_id)
     assert detail['status'] == 'failed'
-    assert 'unreachable' in detail['error']['message']
+    # Never that no plan can: the loop tries one lever.
+    assert 'none of the plans it tried meets the target' in detail['error']['message']
+
+
+def test_a_loop_undecided_at_its_draw_limit_says_so(evidence_root, monkeypatch):
+    """E4-27: the estimate may lie above the goal too, so no side is claimed."""
+    monkeypatch.setattr(re_, '_authority', lambda: (evidence_root, PROJECT, OWNER))
+    record = {'status': 'not_confident', 'error': None, 'draws_limit': 256_000}
+    re_.watch_study_run('coupling_loop', record)
+    run_id = record['_run_evidence']['run_id']
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        items = re_.list_project_runs()['items']
+        if items and items[0]['status'] == 'failed':
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError(re_.list_project_runs())
+    detail = re_.get_run_evidence(run_id)
+    assert detail['status'] == 'failed'
+    assert detail['error']['message'] == (
+        'The study finished without a decision: after 256,000 draws, the most for one plan, '
+        "it can't be said whether the nearest plan meets the goal.")
+
+
+@pytest.mark.parametrize('loop', ['coupling_loop', 'margin_loop'])
+def test_a_loop_the_app_cannot_judge_is_stored_with_its_own_reason(evidence_root, monkeypatch, loop):
+    """E4-60: there is no nearest estimate, so the stored run may not speak of one."""
+    monkeypatch.setattr(re_, '_authority', lambda: (evidence_root, PROJECT, OWNER))
+    record = {'status': 'running', 'error': None, 'not_decided': None}
+    re_.start_study_run(loop, record)
+    record.update(status='not_confident', not_decided='Not decided: a reason.')
+    re_.publish_study_run(loop, record)
+    detail = re_.get_run_evidence(record['_run_evidence']['run_id'])
+    assert detail['error']['message'] == 'Not decided: a reason.'
 
 
 def test_study_failed_publishes_failed_run(evidence_root, monkeypatch):

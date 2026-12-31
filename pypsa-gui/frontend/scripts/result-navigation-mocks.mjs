@@ -15,6 +15,9 @@ export const RUN_ID = 'fg-0a1b2c3d'
 const P = `/api/projects/${encodeURIComponent(PROJECT)}`
 const CE = `/api/campus-electrical/${encodeURIComponent(PROJECT)}`
 
+/** The integrated design's example answers, held by the backend's test (test_integrated_design_page_examples). */
+const DESIGNS = JSON.parse(fs.readFileSync(new URL('../src/pages/results/__fixtures__/integratedDesign.json', import.meta.url), 'utf8'))
+
 const RECORDED = JSON.parse(fs.readFileSync(new URL('./result-navigation-fixture.json', import.meta.url), 'utf8'))
 const GRID_RISK = { available: true, project_id: 'p', omitted: null, periods: ['_'], unit: 't/yr', currency: 'EUR',
   eur_inputs: [], overlap_rule: 'upper_bound', overlap_label: 'upper bound (lines may overlap)',
@@ -141,6 +144,19 @@ const HAND = {
     return [status, { ...body, binding: { ...body.binding,
       gfm_state: gfm.state === 'not_run' ? 'not_run' : 'shown', control_strategy_state: 'not_run' } }]
   },
+  // A5.2 S6d: Electrical design's bound view. The fixture's campus state has no results, so the view answers 204
+  // (the tab's "Not run yet" gate), as the backend's does; the schedule is read only beside results.
+  '/api/results/displayed/electrical_design': kind => {
+    const state = rec(kind, CE)
+    if (!state.results) return [204, null]
+    const schedule = answered(kind, `${CE}/equipment-schedule`)
+    const [status, body] = bound(kind, 'electrical_design', { state, equipment_schedule: schedule })
+    return [status, { ...body, binding: { ...body.binding, state_state: 'shown',
+      equipment_schedule_state: schedule ? 'shown' : 'unreadable' } }]
+  },
+  // The integrated design: a result, and no run under way.
+  [`${P}/integrated-design`]: () => [200, DESIGNS.not_reached],
+  [`${P}/integrated-design/run`]: () => [200, { state: 'idle', job_id: null, steps: [], sets_done: null, sets: null, reason: null }],
   // Contracts & revenue reads the CFE score too; the fixture's run has none (204), as billing does.
   '/api/results/cfe_score': () => [204, null],
   '/api/results/displayed/grid_risk': () => [200, { status: 'ok', data: GRID_RISK,
@@ -157,7 +173,7 @@ export const TAB_ROUTES = {
   loadflow: ['/api/results/loadflow-view', '/api/results/lines', '/api/results/transformers', '/api/results/prices',
     '/api/results/line_duals', '/api/results/losses', '/api/results/unit_commitment', '/api/results/carrier_kpis'],
   grid_code: [`/api/gridspine/${encodeURIComponent(PROJECT)}/status`, CE],
-  electrical_design: [`/api/gridspine/${encodeURIComponent(PROJECT)}/status`],
+  electrical_design: [`/api/gridspine/${encodeURIComponent(PROJECT)}/status`, '/api/results/displayed/electrical_design'],
   island: ['/api/results/displayed/island'],
   grid_forming: ['/api/results/displayed/grid_forming'],
   flows: ['/api/results/displayed/flows'],
@@ -172,6 +188,7 @@ export const TAB_ROUTES = {
   grid_risk: ['/api/results/displayed/grid_risk'],
   products: ['/api/results/displayed/products'],
   fmea: ['/api/results/displayed/fmea', `${P}/stress_scenarios`, '/api/results/fmeca', '/api/results/fmeca/common_cause', '/api/results/fmeca/maintenance'],
+  integrated_design: [`${P}/integrated-design`, `${P}/integrated-design/run`],
   bill: ['/api/results/billing'],
   contracts_revenue: ['/api/results/billing', '/api/results/cfe_score'],
   investment: ['/api/simulation/commercial/poc', '/api/results/billing', '/api/results/value_flows', '/api/results/investment_case'],
@@ -184,7 +201,7 @@ export const TAB_ROUTES = {
 export const TAB_ROOTS = {
   summary: 'results-summary', grid_code: 'grid-code-tab', electrical_design: 'electrical-design-tab',
   island: 'island-tab', grid_forming: 'grid-forming-tab', flows: 'ef-view', loadshape: 'ls-view',
-  products: 'products-tab', investment: 'investment-tab',
+  products: 'products-tab', investment: 'investment-tab', integrated_design: 'design-goal',
 }
 export const rootTestId = tab => TAB_ROOTS[tab] ?? `results-view-${tab}`
 

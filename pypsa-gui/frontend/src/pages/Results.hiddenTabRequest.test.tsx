@@ -97,8 +97,19 @@ describe('the temporary advanced tab in Guided', () => {
     fireEvent.click(screen.getByTestId('results-group-reliability'))
     fireEvent.click(screen.getByTestId('results-cardtab-stress_fmea'))
     expect(groupIds()).toEqual(['summary', 'capacity', 'reliability', 'commercial', 'handoff'])
-    expect(subTabIds()).toEqual(['adequacy', 'fmea'])
+    expect(subTabIds()).toEqual(['integrated_design', 'adequacy', 'fmea'])
     expect(screen.getByTestId('fmea-stub')).toBeTruthy()
+  })
+
+  it('a click on the advanced tab already open keeps it (e2e 2026-12-22 ipp 01)', async () => {
+    useUIStore.setState({ uiMode: 'guided' })
+    useUIStore.getState().requestResultsTab('investment')
+    await renderResults()
+    fireEvent.click(screen.getByTestId('results-cardtab-investment_case'))
+    expect(screen.getByTestId('investment-stub')).toBeTruthy()
+    fireEvent.click(screen.getByTestId('results-tab-investment'))
+    expect(screen.getByTestId('investment-stub')).toBeTruthy()
+    expect(screen.queryByTestId('adequacy-stub')).toBeNull()
   })
 
   it('asset detail in Guided shows the Asset Detail chip', async () => {
@@ -114,7 +125,7 @@ describe('the temporary advanced tab in Guided', () => {
     useUIStore.getState().requestResultsTab('fmea')
     await renderResults()
     expect(groupIds()).toEqual(['summary', 'capacity', 'reliability', 'commercial', 'handoff'])
-    expect(subTabIds()).toEqual(['adequacy', 'fmea'])
+    expect(subTabIds()).toEqual(['integrated_design', 'adequacy', 'fmea'])
     expect(screen.getByTestId('fmea-stub')).toBeTruthy()
   })
 
@@ -123,7 +134,7 @@ describe('the temporary advanced tab in Guided', () => {
     localStorage.setItem('results:active-tab', 'economics')
     await renderResults()
     expect(groupIds()).toEqual(['summary', 'capacity', 'reliability', 'commercial', 'handoff'])
-    expect(subTabIds()).toEqual(['adequacy', 'fmea'])
+    expect(subTabIds()).toEqual(['integrated_design', 'adequacy', 'fmea'])
     expect(screen.getByTestId('adequacy-stub')).toBeTruthy()
   })
 

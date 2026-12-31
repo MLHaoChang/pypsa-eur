@@ -31,7 +31,15 @@ import numpy as _np
 import pandas as pd
 from fastapi import HTTPException
 from services.pypsa_service import PyPSAService
-from services.snapshot_index import _build_period_multiindex
+from services.snapshot_index import (
+    _build_period_multiindex,
+    COARSE_STEP,
+    has_coarse_step,
+    has_unweighed_coarse_step,
+    index_step_hours,
+    is_coarse_axis,
+    objective_weights,
+)
 
 
 # ── User-uploaded time series store ───────────────────────────────────────────
@@ -217,7 +225,7 @@ def _meta_store_for(store: dict) -> dict | None:
     The pairing rule of `_serialize_user_ts` / `_restore_user_ts` is "store
     and meta store describe the same project" — the same rule the docstrings
     there state for `n`/`store` pairs. Rather than threading a second
-    parameter through every call site (save, hydrate, undo), the owner is
+    parameter through every call site (save, hydrate), the owner is
     found BY IDENTITY: the one resident context whose `user_ts` IS this dict
     instance. Candidates mirror `services/shutdown.resident_contexts` — the
     registry, the process-foreground bootstrap slot, and the request-scoped
@@ -617,7 +625,13 @@ _TS_COMPONENTS: list[str] = [
 ]
 
 
-def _backup_network_ts_to_user_ts(n=None, store: dict | None = None) -> None:
+#: Input attributes a solve writes on the network too: never taken for the user's.
+SOLVER_WRITTEN_INPUTS = frozenset({"marginal_cost"})
+
+
+def _backup_network_ts_to_user_ts(
+    n=None, store: dict | None = None, meta_store: dict | None = None
+) -> None:
     """
     Copy time series from the network's _t tables into a user time-series store.
 
@@ -626,6 +640,9 @@ def _backup_network_ts_to_user_ts(n=None, store: dict | None = None) -> None:
     is right for every route; a caller that passes a non-active ``n`` (a save of
     a background context) must pass that context's ``store`` with it, or it
     ingests one project's profiles into another project's store.
+
+    ``meta_store`` is given only with a ``store`` that no context owns, such as
+    the undo snapshot's own copy.
 
     Walks every non-empty (component, attribute) pair. Only copies a column when:
       - it is not already in _user_ts, OR
@@ -650,8 +667,9 @@ def _backup_network_ts_to_user_ts(n=None, store: dict | None = None) -> None:
     # The paired provenance channel (RP-14): a seeded column is the network's
     # own series, recorded as such so it is not read as a measured upload
     # (`defaults.is_measured`: an entry with no record is an upload).
-    meta_store = (_user_ts_meta if (store is None or store is _user_ts)
-                  else _meta_store_for(store))
+    if meta_store is None:
+        meta_store = (_user_ts_meta if (store is None or store is _user_ts)
+                      else _meta_store_for(store))
     if store is None:
         store = _user_ts
     for comp in _TS_COMPONENTS:
@@ -681,7 +699,7 @@ def _backup_network_ts_to_user_ts(n=None, store: dict | None = None) -> None:
             # rewrites the columns and the autosave-after re-ingests them.
             # Legitimate user uploads bypass this path (the upload endpoint
             # writes _user_ts directly) and persist via user_ts.json on save.
-            if attr == "marginal_cost":
+            if attr in SOLVER_WRITTEN_INPUTS:
                 continue
             df = ts_store.get(attr) if hasattr(ts_store, "get") else getattr(ts_store, attr, None)
             if df is None or not hasattr(df, "empty") or df.empty:
@@ -704,6 +722,88 @@ def _backup_network_ts_to_user_ts(n=None, store: dict | None = None) -> None:
                         store[key] = series.copy()
                         if meta_store is not None:
                             meta_store[key] = dict(NETWORK_NATIVE_META)
+
+
+def _stored_series_of(n) -> dict:
+    """The network's own column (a copy) for each series in the active context's
+    store, to compare after an edit with ``_refresh_rewritten``. Empty when ``n``
+    is not the active network: the store describes that one only."""
+    if n is None or n is not PyPSAService.get_network():
+        return {}
+    with _user_ts_lock:
+        keys = list(_user_ts)
+    out = {}
+    for comp, attr, col in keys:
+        frame = getattr(n, f"{comp}_t", {}).get(attr)
+        if frame is not None and col in frame.columns:
+            out[(comp, attr, col)] = frame[col].copy()
+    return out
+
+
+def carried_series(ctx, key: tuple[str, str, str]) -> tuple[pd.Series | None, dict | None]:
+    """The series a component carries and its record: the store's, or else the
+    network's own column, which the store takes in only at a save. (None, None)
+    for a component without one; prices a solve may have written do not count."""
+    stored = ctx.user_ts.get(key)
+    if stored is not None:
+        return stored, ctx.user_ts_meta.get(key)
+    comp, attr, col = key
+    frame = None if attr in SOLVER_WRITTEN_INPUTS else getattr(
+        ctx.network, f"{comp}_t", {}).get(attr)
+    if frame is None or col not in frame.columns or frame[col].isna().all():
+        return None, None
+    return frame[col], dict(NETWORK_NATIVE_META)
+
+
+def _on_the_axis(index, snapshots):
+    """Which rows of a stored series ``_reapply_user_ts_to_network`` puts on
+    ``snapshots``, as a boolean array."""
+    import numpy as np
+
+    if not isinstance(index, pd.MultiIndex) and isinstance(snapshots, pd.MultiIndex):
+        return index.isin(snapshots.get_level_values(1))
+    if isinstance(index, pd.MultiIndex) != isinstance(snapshots, pd.MultiIndex):
+        return np.zeros(len(index), dtype=bool)
+    return index.isin(snapshots)
+
+
+def stored_beyond_the_snapshots(n, names) -> pd.Index | None:
+    """The index of a stored series of one of ``names`` with steps that the
+    active network's snapshots leave out (a shorter range, a coarser step,
+    sampled weeks), or None. Writing the shorter series over it would leave
+    those steps empty once the time steps are set back. A series
+    with no hour in common is another year's, which a save leaves alone."""
+    if n is None or n is not PyPSAService.get_network():
+        return None
+    with _user_ts_lock:
+        stored = [s.index for (_, _, col), s in _user_ts.items() if col in names]
+    for index in stored:
+        on = _on_the_axis(index, n.snapshots)
+        if on.any() and not on.all():
+            return index
+    return None
+
+
+def _refresh_rewritten(n, before: dict) -> None:
+    """Bring the store in line with each series that an edit rewrote on the
+    network, put on it or removed from it since ``before``
+    (``_stored_series_of``).
+
+    Every save re-applies the store, so an edit that writes the network alone
+    would be put back by the next one. A rewritten series is the network's own
+    now: what was recorded about the old one no longer describes it. A stored
+    series with no hour on the snapshots stays: no save applies it."""
+    now = _stored_series_of(n)
+    with _user_ts_lock:
+        for key in before.keys() - now.keys():
+            _user_ts.pop(key, None)
+            _user_ts_meta.pop(key, None)
+        for key, new in now.items():
+            if key in before and new.equals(before[key]):
+                continue
+            if _on_the_axis(_user_ts[key].index, n.snapshots).any():
+                _user_ts[key] = new
+                _user_ts_meta[key] = dict(NETWORK_NATIVE_META)
 
 
 def _rebase_flat_user_ts(new_idx: pd.DatetimeIndex) -> int:
@@ -801,7 +901,9 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
             sorted(set(n.snapshots.get_level_values(1)))
         )
         no_overlap = len(per_period_idx.intersection(new_idx)) == 0
-        if len(new_idx) <= per_period_now and not no_overlap:
+        # A weekly or monthly axis keeps its steps: a finer series is averaged
+        # onto them (`_step_means`), not a reason to replace them.
+        if not no_overlap and (len(new_idx) <= per_period_now or _keeps_calendar_axis(n)):
             return False
         # Grow / realign the per-period operational range to the uploaded
         # series' extent, keeping the same periods. _t tables are MultiIndex →
@@ -813,7 +915,9 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
         # → silently dropped by _reapply). See _rebase_flat_user_ts.
         _rebase_flat_user_ts(new_idx)
         mi = _build_period_multiindex(periods, [new_idx] * len(periods))
+        coarse = has_coarse_step(n)
         n.set_snapshots(mi)
+        _weigh_adopted_axis(n, [new_idx] * len(periods), coarse)
         return True
 
     # Flat → flat.
@@ -823,7 +927,8 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
     # network's current snapshots; adopt the uploaded range so the data the
     # user gave actually drives the optimisation (see docstring).
     realign = len(cur.intersection(new_idx)) == 0
-    if not grew and not realign:
+    # As above: on a weekly or monthly axis only a range elsewhere replaces it.
+    if not realign and (not grew or _keeps_calendar_axis(n)):
         return False
     # Preserve network-side _t tables (e.g. from a freshly imported netcdf)
     # into _user_ts before set_snapshots reindexes them — otherwise rows that
@@ -835,11 +940,59 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
     # the non-uploaded columns stranded in the old year — which would reindex
     # to all-NaN and be silently dropped by _reapply. See _rebase_flat_user_ts.
     _rebase_flat_user_ts(new_idx)
+    coarse = has_coarse_step(n)
     n.set_snapshots(new_idx)
+    _weigh_adopted_axis(n, [new_idx], coarse)
     return True
 
 
-def _hold_positions(src_index, target) -> "_np.ndarray":
+def averages_a_series(n) -> bool:
+    """Whether an uploaded series of the project this thread works on (a queued
+    solve's own, else the open one) is finer than the weeks or months of its
+    axis, so its means stand on the network."""
+    ctx = PyPSAService.solve_target_context()
+    if ctx is None or n is not ctx.network or not has_coarse_step(n):
+        return False
+    with _user_ts_lock:
+        items = list(ctx.user_ts.items())
+    for (comp, attr, col), series in items:
+        frame = getattr(n, comp, None)
+        if attr in _POINT_IN_TIME_ATTRS or frame is None or col not in frame.index:
+            continue
+        idx = series.index
+        if isinstance(idx, pd.MultiIndex):
+            idx = idx.get_level_values(1)
+        idx = pd.DatetimeIndex(idx).unique().sort_values()
+        if len(idx) > 1 and (idx[1:] - idx[:-1]).to_series().median() < COARSE_STEP:
+            return True
+    return False
+
+
+def _keeps_calendar_axis(n) -> bool:
+    """Whether a finer series must leave the axis as it is: it is one of weeks
+    or months that weigh their real hours. One that still weighs an hour is from
+    before, and grows to the series' own steps as it always has."""
+    return has_coarse_step(n) and not has_unweighed_coarse_step(n)
+
+
+def _weigh_adopted_axis(n, blocks, was_coarse: bool) -> None:
+    """Weigh an axis taken from an uploaded series by its own steps, where it or
+    the axis it replaces has steps of a week or longer: `set_snapshots` keeps a
+    surviving row's weight and gives a new one 1.0, so a monthly upload weighed
+    one hour a month, and an hourly upload over a monthly axis kept 744 on the
+    first of each."""
+    coarse = is_coarse_axis(blocks[0], index_step_hours(blocks[0]))
+    if not (was_coarse or coarse):
+        return
+    if coarse:
+        hours = _np.concatenate([index_step_hours(blk) for blk in blocks])
+    else:  # a finer axis: its typical step, so a gap in the data weighs nothing
+        hours = float(_np.median(index_step_hours(blocks[0])))
+    for col in n.snapshot_weightings.columns:
+        n.snapshot_weightings[col] = hours
+
+
+def _hold_positions(src_index, target) -> _np.ndarray:
     """
     Positions of `target` timestamps in `src_index`, holding a COARSER source
     step across the finer target steps inside it.
@@ -877,6 +1030,90 @@ def _hold_positions(src_index, target) -> "_np.ndarray":
     within = _np.zeros(len(tgt), dtype=bool)
     within[ok] = (tgt[ok] - src[held[ok]]) < src_step
     return _np.where(pos >= 0, pos, _np.where(ok & within, held, -1))
+
+
+#: Inputs that are a value AT a step, not a mean over it: never averaged.
+_POINT_IN_TIME_ATTRS = frozenset({"state_of_charge_set", "e_set"})
+
+
+def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> _np.ndarray | None:
+    """`series` averaged over each step of a week or longer, so mean power × the
+    step's hours is the series' own energy. None where this does not apply (the
+    axis is finer, or the series is no finer than the axis): the caller then
+    aligns it label by label.
+
+    A step runs up to the next label; the last one for the hours it weighs. A
+    step the series has no value in stays NaN.
+    """
+    try:
+        src = pd.DatetimeIndex(series.index)
+        if len(src) < 2 or len(axis) == 0 or not axis.is_monotonic_increasing \
+                or not is_coarse_axis(axis, hours):
+            return None
+        src_step = (src.sort_values()[1:] - src.sort_values()[:-1]).to_series().median()
+        last_hours = float(hours[-1])
+        # A weight of zero or less, not finite, or longer than a leap year is no
+        # duration, and may not even be a time.
+        duration = 0 < last_hours <= 366 * 24
+        if len(axis) > 1:
+            axis_step = (axis[1:] - axis[:-1]).to_series().median()
+        else:
+            axis_step = (pd.Timedelta(hours=last_hours) if duration
+                         else pd.Timedelta(days=7))
+        if not src_step < axis_step:
+            return None
+        # An old project's 1.0 says nothing about where the last step ends.
+        usable = (duration and not (_np.asarray(hours) == 1.0).all()
+                  and src_step.total_seconds() / 3600 <= last_hours)
+        calendar_step = (axis[-1] + pd.offsets.MonthBegin() - axis[-1]
+                         if axis[-2:].is_month_start.all() else axis_step)
+        last_step = pd.Timedelta(hours=last_hours) if usable else calendar_step
+        stop = axis[-1] + last_step
+        step_of = axis.searchsorted(src, side="right") - 1
+        inside = (step_of >= 0) & (src < stop)
+    except (TypeError, ValueError):  # not a time axis, or tz-aware vs naive
+        return None
+    out = _np.full(len(axis), _np.nan, dtype=float)
+    means = pd.Series(series.to_numpy(dtype=float)[inside]).groupby(step_of[inside]).mean()
+    out[means.index.to_numpy()] = means.to_numpy()
+    return out
+
+
+def _average_onto(n, attr: str, series: pd.Series) -> pd.Series | None:
+    """`_step_means` of a stored series onto the network's snapshots, period by
+    period; None where it does not apply (`_reapply_user_ts_to_network` then
+    aligns label by label)."""
+    if attr in _POINT_IN_TIME_ATTRS or series.dtype.kind not in "fiu":
+        return None
+    sns = n.snapshots
+    weights = objective_weights(n).to_numpy(dtype=float)
+    series_is_multi = isinstance(series.index, pd.MultiIndex)
+    if not isinstance(sns, pd.MultiIndex):
+        if series_is_multi:
+            return None
+        means = _step_means(series, pd.DatetimeIndex(sns), weights)
+        return None if means is None else pd.Series(means, index=sns)
+    periods = sns.get_level_values(0)
+    steps = sns.get_level_values(1)
+    out = _np.full(len(sns), _np.nan, dtype=float)
+    averaged = False
+    for period in periods.unique():
+        rows = _np.flatnonzero(periods == period)
+        own = series
+        if series_is_multi:
+            if period not in series.index.get_level_values(0):
+                continue
+            own = series.xs(period, level=0)
+        means = _step_means(own, pd.DatetimeIndex(steps[rows]), weights[rows])
+        if means is not None:
+            averaged = True
+        else:  # this period is finer: align it label by label
+            pos = (own.index.get_indexer(steps[rows]) if series_is_multi
+                   else _hold_positions(own.index, steps[rows]))
+            means = _np.full(len(rows), _np.nan, dtype=float)
+            means[pos >= 0] = own.to_numpy()[pos[pos >= 0]]
+        out[rows] = means
+    return pd.Series(out, index=sns) if averaged else None
 
 
 def _reapply_user_ts_to_network(n=None, store: dict | None = None) -> None:
@@ -994,6 +1231,7 @@ def _reapply_user_ts_to_network(n=None, store: dict | None = None) -> None:
         return cached is None or attr_name in cached
 
     grouped: dict[tuple[str, str], dict[str, pd.Series]] = defaultdict(dict)
+    coarse_axis = has_coarse_step(n)  # once: a finer axis skips the averaging
     for (comp, attr, col), series in store.items():
         ts_store = getattr(n, f"{comp}_t", None)
         if ts_store is None:
@@ -1006,7 +1244,10 @@ def _reapply_user_ts_to_network(n=None, store: dict | None = None) -> None:
             _log.debug("_reapply: skipping %s/%s/%s — component not in network", comp, attr, col)
             continue
         series_is_multi = isinstance(series.index, pd.MultiIndex)
-        if series_is_multi and is_multi:
+        averaged = _average_onto(n, attr, series) if coarse_axis else None
+        if averaged is not None:
+            aligned = averaged
+        elif series_is_multi and is_multi:
             # Case 1 — both MultiIndex: direct tuple reindex.
             aligned = series.reindex(n.snapshots)
         elif series_is_multi and not is_multi:

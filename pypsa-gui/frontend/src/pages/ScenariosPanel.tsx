@@ -8,6 +8,7 @@ import {
 import { projectsApi } from '../api/projects'
 import { networkApi } from '../api/network'
 import { formatApiDetail } from '../api/client'
+import { useDesignGoalStore } from '../store/designGoalStore'
 import { useUIStore } from '../store/uiStore'
 import {
   deleteProjectStoppingItsRun, invalidateNetworkQueries, saveProjectQuietly, switchToProject,
@@ -27,6 +28,7 @@ import { PageBody, PageSection, RowGrid, StatCard, Btn, Tag } from '../component
 import { Dialog } from '../components/Dialog'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { signFirstEuro } from '../utils/format'
+import { detailsText } from '../utils/projectDetails'
 import ScenarioBundleManager from './scenarioBundle/ScenarioBundleManager'
 import { useHubTemplate } from './hubDesign/useHubData'
 import { hasStudyChain } from './scenarioBundle/bundleWords'
@@ -180,7 +182,7 @@ export interface ScenarioDelta {
 export function scenarioDelta(
   child: ProjectInfo, parent: ProjectInfo | null | undefined,
 ): ScenarioDelta | null {
-  if (!parent) return null
+  if (!parent || child.details_unreadable || parent.details_unreadable) return null
   const a = child.objective
   const b = parent.objective
   const bothSolved = a != null && b != null && Number.isFinite(a) && Number.isFinite(b)
@@ -507,6 +509,7 @@ export default function ScenariosPanel() {
     // window would write the new network under the old project's folder.
     setProjectSwitchInProgress(true)
     const tId = toast.loading(`Switching to “${name}”…`)
+    let leaveUnsaved = false // the user's answer below; the switch does not ask again
     try {
       // Auto-save the outgoing project so unsaved edits aren't lost, with this
       // panel's unique confirm-on-failure UX (the shared switchToProject saves
@@ -514,6 +517,7 @@ export default function ScenariosPanel() {
       // false on failure rather than throwing.
       if (currentProject && currentProject !== name) {
         const saved = await saveProjectQuietly(currentProject)
+        leaveUnsaved = !saved
         if (!saved) {
           toast.dismiss(tId)
           const proceed = window.confirm(
@@ -537,13 +541,14 @@ export default function ScenariosPanel() {
       // refetch (deliberately not invalidateNetworkQueries). Address the target
       // by its UUID when known so the auth-mode activate route resolves it
       // unambiguously (the backend returns the canonical name in `activated`).
-      const r = await switchToProject(apiIdFor(name), qc)
+      const r = await switchToProject(apiIdFor(name), qc, { leaveUnsaved })
       switch (r.status) {
         case 'switched':
           appLog('INFO', `Switched to scenario '${name}'`)
           toast.success(`Now on “${name}”`, { id: tId })
           break
         case 'noop':
+        case 'stayed':
           toast.dismiss(tId)
           break
         case 'abort-failed':
@@ -720,6 +725,7 @@ export default function ScenariosPanel() {
         invalidateNetworkQueries(qc, deletedActive)
         appLog('WARN', `Active project '${currentProject}' was deleted — network reset`)
       }
+      useDesignGoalStore.getState().drop(deleted)
       // Drop cached compare-state for every deleted project.
       for (const n of deleted) {
         qc.removeQueries({ queryKey: ['compare-state', n] })
@@ -1071,7 +1077,7 @@ function ScenarioNodeRow({
           )}
           <div className="text-[10px] text-muted font-mono mt-0.5 flex items-center gap-1.5 flex-wrap">
             <span>
-              {node.project.bus_count} buses · {node.project.snapshot_count} snapshots
+              {detailsText(node.project, `${node.project.bus_count} buses · ${node.project.snapshot_count} snapshots`)}
               {node.project.objective != null && ` · obj ${formatObjective(node.project.objective)}`}
             </span>
             <DeltaChips delta={delta} parentName={parentName} />
@@ -1426,8 +1432,11 @@ function CreateScenarioDialog({ base, baseId, baseIsActive, onClose, onCreated }
     },
     onSuccess: onCreated,
     onError: (err) => {
-      const e = err as { response?: { data?: { detail?: unknown } } }
-      toast.error(`Create failed: ${formatApiDetail(e.response?.data?.detail, (err as Error).message)}`)
+      const detail = (err as { response?: { data?: { detail?: unknown } } }).response?.data?.detail
+      const text = formatApiDetail(detail, (err as Error).message)
+      // This refusal says itself that nothing was created.
+      const whole = (detail as { error_kind?: string } | undefined)?.error_kind === 'grid_study_not_copied'
+      toast.error(whole ? text : `Create failed: ${text}`)
     },
   })
 

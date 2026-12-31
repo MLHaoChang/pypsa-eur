@@ -85,12 +85,41 @@ _AUTH_VALUES = frozenset(["bearer", "none"])
 _CREDENTIAL_QUERY_KEYS = frozenset(["key", "token", "api_key"])
 
 
+#: Stored as the active profile, or as the one of a role, when the chosen one was
+#: deleted: no profile can have this id, so none is chosen until somebody chooses.
+NONE_CHOSEN = ""
+
+
 class ProfileValidationError(ValueError):
     """A profile (or the set being saved) fails validation."""
 
 
 class ProfileNotConfiguredError(ProfileValidationError):
     """An explicitly-named profile id does not exist in the current store."""
+
+
+class ChoiceUnreadableError(ProfileValidationError):
+    """A save refused because the stored choice of profile can't be read."""
+
+
+class ActiveProfileUnusableError(ProfileNotConfiguredError):
+    """
+    The profile someone chose as active cannot be read. `label` is its name,
+    or None when that cannot be read either.
+
+    Nothing else may answer instead: the built-in profile is another provider,
+    so using it would send the conversation somewhere nobody chose.
+    """
+
+    def __init__(self, reason: str, label: str | None = None):
+        super().__init__(f"the active profile cannot be used: {reason}")
+        name = f" “{label}”" if label else ""
+        #: For a screen that says nothing else about it.
+        self.problem = f"The chosen model profile{name} can't be used: {reason}"
+        #: Under a title that says the first half already.
+        self.detail = (
+            f"“{label}”: {reason}" if label else reason[:1].upper() + reason[1:]
+        )
 
 
 @dataclass(frozen=True)
@@ -106,6 +135,10 @@ class LLMProfile:
     auth: str  # "bearer" | "none"
     fallback_model: str | None
     max_output_tokens: int | None
+    # EUR per million tokens, both or neither; 0 for a model that costs nothing.
+    # A background run counts its cost limit with them.
+    input_price_eur: float | None = None
+    output_price_eur: float | None = None
 
     @property
     def key_env(self) -> str | None:
@@ -340,6 +373,17 @@ def _validate_field_types(profile: LLMProfile) -> None:
             f"profile {profile.id!r}: max_output_tokens must be at least 1 "
             f"(or null for the default), got {profile.max_output_tokens}"
         )
+    prices = (profile.input_price_eur, profile.output_price_eur)
+    for name, price in zip(("input_price_eur", "output_price_eur"), prices):
+        _require(name, price, (int, float), "a number or null", optional=True)
+        if price is not None and not 0 <= price <= 1_000_000:  # also no NaN
+            raise ProfileValidationError(
+                f"{name} must be between 0 and 1,000,000"
+            )
+    if (prices[0] is None) != (prices[1] is None):
+        raise ProfileValidationError(
+            "give both prices, for input and for output, or neither"
+        )
 
 
 def _validate_profile(profile: LLMProfile) -> None:
@@ -494,6 +538,35 @@ def _validate_base_url(profile_id: str, base_url: str) -> None:
         )
 
 
+def endpoint_problem(profile: LLMProfile) -> str | None:
+    """
+    Why this profile's endpoint cannot be used, or None.
+
+    Checked when a profile is saved and when its client is built, not on load:
+    an entry that fails on load is skipped, which would move the chat to the
+    built-in profile unnoticed.
+    """
+    if profile.base_url is None:
+        if profile.wire == "anthropic" and profile.auth == "none":
+            return (
+                "enter a Base URL. A model without a key has no default endpoint"
+            )
+        return None
+    try:
+        parts = urlsplit(profile.base_url)
+        usable = bool(parts.hostname)
+        parts.port  # noqa: B018 — raises ValueError on an unusable port
+    except ValueError:
+        usable = False
+    if not usable:
+        return (
+            "the Base URL needs a server name, such as https://models.example.com"
+        )
+    if profile.wire == "anthropic" and (parts.query or parts.fragment):
+        return "remove the part of the Base URL from “?” or “#” on"
+    return None
+
+
 def _strict_bool(data: dict, key: str) -> bool:
     # `bool(data.get(key, False))` would coerce any truthy JSON value —
     # including the string "false" — to True. A capability field must be a
@@ -522,6 +595,8 @@ def _profile_from_dict(data: dict) -> LLMProfile:
         auth=data["auth"],
         fallback_model=data.get("fallback_model"),
         max_output_tokens=data.get("max_output_tokens"),
+        input_price_eur=data.get("input_price_eur"),
+        output_price_eur=data.get("output_price_eur"),
     )
 
 
@@ -538,6 +613,8 @@ def _profile_to_dict(profile: LLMProfile) -> dict:
         "auth": profile.auth,
         "fallback_model": profile.fallback_model,
         "max_output_tokens": profile.max_output_tokens,
+        "input_price_eur": profile.input_price_eur,
+        "output_price_eur": profile.output_price_eur,
     }
 
 
@@ -569,7 +646,7 @@ def _read_file() -> dict | None:
 
     try:
         data = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         logger.warning("llm profiles: %s is not valid JSON; ignoring it", path)
         return None
     if not isinstance(data, dict):
@@ -623,11 +700,54 @@ def load_profiles() -> tuple[list[LLMProfile], str]:
         profiles.append(profile)
         seen_ids.add(profile.id)
 
+    # Returned as stored, also when it names nothing in `profiles`: callers
+    # that need the profile itself use `resolve_active`, which refuses then.
     stored_active = data.get("active_profile_id")
-    if isinstance(stored_active, str) and stored_active in seen_ids:
+    if isinstance(stored_active, str):
         active_id = stored_active
 
     return profiles, active_id
+
+
+def _why_choice_is_unreadable() -> str | None:
+    """Why the file does not say which profile was chosen, or None when it
+    does, or when nobody chose one."""
+    data = _read_file()
+    if data is None:
+        exists = profiles_path().exists()
+        return "the saved model settings can't be read" if exists else None
+    if not isinstance(data.get("profiles"), list):
+        return "the saved model settings can't be read"
+    if not isinstance(data.get("active_profile_id"), str | None):
+        return "the saved choice can't be read"
+    return None
+
+
+def _why_active_is_unusable(active_id: str) -> str | None:
+    """Why the chosen profile does not load, or None when nobody chose one.
+    Called with an `active_id` that is among the loaded profiles, or not."""
+    reason = _why_choice_is_unreadable()
+    if reason is not None:
+        return reason
+    data = _read_file()
+    if data is None:
+        return None
+    if active_id in {p.id for p in load_profiles()[0]}:
+        return None
+    if any(isinstance(e, dict) and e.get("id") == active_id for e in data["profiles"]):
+        return "its saved settings are damaged or come from a newer version"
+    if active_id == NONE_CHOSEN:
+        return "it was deleted"
+    return "it is no longer in the saved model settings"
+
+
+def _label_of_unusable(active_id: str) -> str | None:
+    entries = (_read_file() or {}).get("profiles")
+    for entry in entries if isinstance(entries, list) else ():
+        if isinstance(entry, dict) and entry.get("id") == active_id:
+            label = entry.get("label")
+            return label.strip()[:80] or None if isinstance(label, str) else None
+    return None
 
 
 def _entries_a_load_would_skip(written_ids: set[str]) -> list:
@@ -682,8 +802,21 @@ def _entries_a_load_would_skip(written_ids: set[str]) -> list:
     return preserved
 
 
+def _keep_unreadable_file(path: Path) -> None:
+    """Keep the file that a choice is about to replace: one copy, owner only.
+    A second name for the same file, so it works where reading does not."""
+    kept = path.with_name(path.name + ".unreadable")
+    try:
+        kept.unlink(missing_ok=True)
+        os.link(path, kept)
+        kept.chmod(0o600)
+    except OSError:
+        logger.warning("llm profiles: %s could not be kept", path)
+
+
 def save_profiles(
-    profiles: list[LLMProfile], active_id: str, roles: dict[str, str] | None = None
+    profiles: list[LLMProfile], active_id: str, roles: dict[str, str] | None = None,
+    *, choosing: bool = False,
 ) -> None:
     """
     Validate every profile, then write `llm-profiles.json` at 0600.
@@ -699,6 +832,14 @@ def save_profiles(
     look like a built-in came from the file, which is exactly the ambiguity
     Task 1 promises callers cannot happen.
     """
+    # `load_profiles` gave the default id then, which nobody chose. Only
+    # `set_active` (`choosing`) may write one.
+    unreadable = _why_choice_is_unreadable()
+    if unreadable is not None and not choosing:
+        raise ChoiceUnreadableError(
+            f"Nothing was saved: {unreadable}. Choose a model first"
+        )
+
     seen_ids: set[str] = set()
     for profile in profiles:
         if profile.id in _BUILTIN_IDS:
@@ -710,13 +851,19 @@ def save_profiles(
         _validate_profile(profile)
         seen_ids.add(profile.id)
 
-    if active_id not in seen_ids and active_id not in _BUILTIN_IDS:
+    # A choice that does not load is kept, so that saving something else does
+    # not quietly replace it. Only choosing another profile does.
+    stored_active = (_read_file() or {}).get("active_profile_id")
+    if (
+        active_id not in seen_ids
+        and active_id not in _BUILTIN_IDS
+        and active_id not in (stored_active, NONE_CHOSEN)
+    ):
         raise ProfileValidationError(f"active_profile_id {active_id!r} is not a known profile")
 
-    # Profile roles (assistant-memory 04b) are kept across every save; a role
-    # whose profile is gone is dropped, so it falls back to the active one.
-    # A role on an entry this build cannot load but keeps on disk (C-14) is
-    # kept too; `resolve_role` falls back while that entry does not load.
+    # Profile roles (assistant-memory 04b) are kept across every save, also one
+    # on an entry this build cannot load but keeps on disk (C-14). A role whose
+    # profile is gone has none chosen (MEMORY-MODEL-1).
     if roles is not None:
         for role, pid in roles.items():
             if role not in PROFILE_ROLES:
@@ -729,9 +876,8 @@ def save_profiles(
         if isinstance(e, dict) and isinstance(e.get("id"), str)
     }
     roles = {
-        role: pid for role, pid in roles.items()
-        if role in PROFILE_ROLES
-        and (pid in seen_ids or pid in _BUILTIN_IDS or pid in kept_ids)
+        role: pid if pid in seen_ids | _BUILTIN_IDS | kept_ids else NONE_CHOSEN
+        for role, pid in roles.items() if role in PROFILE_ROLES
     }
 
     # C-14 — re-emit the entries this build cannot load, so a write does not
@@ -783,6 +929,8 @@ def save_profiles(
             json.dump(payload, handle, indent=2)
             handle.flush()
             os.fsync(handle.fileno())
+        if unreadable is not None:
+            _keep_unreadable_file(path)
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -807,7 +955,8 @@ def resolve_profile(profile_id: str | None) -> LLMProfile:
     `frontend/src/api/chat.ts` already stated the refusing contract as fact.
 
     `None` still means "the active profile", which is what the zero-config
-    path and `resolve_active()` rely on.
+    path and `resolve_active()` rely on. It raises `ActiveProfileUnusableError`
+    when somebody chose one that cannot be read.
 
     Legacy model strings (pre-profile chat sessions that stored a bare model
     name rather than a profile id) are NOT handled here — that translation is
@@ -822,11 +971,46 @@ def resolve_profile(profile_id: str | None) -> LLMProfile:
                 f"no configured profile {profile_id!r}"
             )
         return by_id[profile_id]
+    reason = _why_active_is_unusable(active_id)
+    if reason is not None:
+        raise ActiveProfileUnusableError(reason, _label_of_unusable(active_id))
     return by_id[active_id]
+
+
+def why_profile_is_unusable(profile_id: str) -> str:
+    """Why a named profile that did not resolve can't be used, without the
+    final stop."""
+    data = _read_file()
+    entries = (data or {}).get("profiles")
+    if data is None and not profiles_path().exists():
+        return "It was deleted"
+    if not isinstance(entries, list):
+        return "The saved model settings can't be read"
+    if any(isinstance(e, dict) and e.get("id") == profile_id for e in entries):
+        return "Its saved settings can't be read"
+    return "It was deleted"
+
+
+def unusable_profile_message(profile_id: str) -> str:
+    """What a chat says when its own profile can't be used."""
+    return (
+        f"{why_profile_is_unusable(profile_id)}. Your message was not sent. "
+        "Choose another model from the model menu and send it again."
+    )
 
 
 def resolve_active() -> LLMProfile:
     return resolve_profile(None)
+
+
+def active_problem() -> str | None:
+    """That the chosen profile cannot be used and why, for the screens that
+    list the profiles; None when it can."""
+    try:
+        resolve_active()
+    except ActiveProfileUnusableError as exc:
+        return exc.problem
+    return None
 
 
 def resolve_legacy_model(model: str | None) -> LLMProfile:
@@ -862,7 +1046,7 @@ def set_active(profile_id: str) -> None:
     if profile_id not in by_id:
         raise ProfileValidationError(f"unknown profile id {profile_id!r}")
     file_profiles = [p for p in profiles if p.id not in _BUILTIN_IDS]
-    save_profiles(file_profiles, profile_id)
+    save_profiles(file_profiles, profile_id, choosing=True)
 
 
 # Optional profile roles: a task that may run on a profile other than the
@@ -903,11 +1087,10 @@ def set_role(role: str, profile_id: str | None) -> dict[str, str]:
 
 def resolve_role(role: str) -> LLMProfile:
     """The profile marked for `role`, or the active profile when none is
-    marked or the marked one was deleted. A marked profile still on disk
-    that does not load raises `ProfileNotConfiguredError`: the task fails
-    by name rather than silently running on another provider (GK B T7)."""
-    profiles, active_id = load_profiles()
-    by_id = {p.id: p for p in profiles}
+    marked. A marked profile that was deleted (MEMORY-MODEL-1) or does not
+    load raises `ProfileNotConfiguredError`: the task fails by name rather
+    than silently running on another provider (GK B T7)."""
+    by_id = {p.id: p for p in load_profiles()[0]}
     data = _read_file() or {}
     if "roles" in data and not isinstance(data["roles"], dict):
         # A malformed roles map is not "no role set" (GK B T7d).
@@ -916,15 +1099,10 @@ def resolve_role(role: str) -> LLMProfile:
     if pid is not None and not isinstance(pid, str):
         raise ProfileNotConfiguredError(f"the profile marked for {role} is not a profile id ({type(pid).__name__})")
     if pid is None:
-        return by_id[active_id]
+        return resolve_active()
     if pid in by_id:
         return by_id[pid]
-    on_disk = data.get("profiles")
-    if isinstance(on_disk, list) and any(
-        isinstance(e, dict) and e.get("id") == pid for e in on_disk
-    ):
-        raise ProfileNotConfiguredError(f"the profile marked for {role} does not load: {pid}")
-    return by_id[active_id]
+    raise ProfileNotConfiguredError(f"the profile marked for {role} was deleted or does not load")
 
 
 def load_presets() -> list[dict]:

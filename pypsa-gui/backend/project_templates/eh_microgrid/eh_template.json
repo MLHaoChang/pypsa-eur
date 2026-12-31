@@ -53,9 +53,9 @@
     },
     {
       "item": "island unit data",
-      "note": "demo values copied from the staged microgrid, not from a datasheet or a grid code",
+      "note": "demo values as the staged microgrid's, except the batteries' droop (there 1.5 %) and tau_f (0.316 s); not from a datasheet or a grid code",
       "source": "assumed",
-      "value": "the staged microgrid's: diesel droop 4 %, H 1.5 s; batteries droop 2 %, tau_f 0.3 s, i_max 1.2 pu, k_gfm_min 1.0, pf 0.95; PV and wind Q(U), pf 0.95; sustained 24 h, bridge 600 s"
+      "value": "diesel droop 4 %, H 1.5 s; batteries droop 2 %, tau_f 0.3 s, i_max 1.2 pu, k_gfm_min 1.0, pf 0.95; PV and wind Q(U), pf 0.95; sustained 24 h, bridge 600 s; losses 0.025 MW, batteries last 60 s"
     },
     {
       "item": "transition RoCoF limit",
@@ -65,15 +65,21 @@
     },
     {
       "item": "island rows",
-      "note": "the plan is not sized for the island requirements; the island checks report what islanding would need. Turn them on to plan for it (owner: island data on, rows off, the user opts in)",
+      "note": "the site has no grid to fall back on, so the plan is sized for them (owner decision)",
       "source": "assumed",
-      "value": "off (island_constraints false)"
+      "value": "on, seamless: the island's own events (the largest load step, any one unit's trip, the PV lost), its losses and the energy in each battery"
     },
     {
       "item": "island-capability break-even",
-      "note": "the island rows are off, so the comparison is not relaxed for them and the case does not price an island capability",
+      "note": "the island as it stands today is then solved without them, and the investment case states what holding them would have to be worth",
       "source": "assumed",
-      "value": "not applicable"
+      "value": "shown where today's island cannot meet the island rows"
+    },
+    {
+      "item": "genset efficiency",
+      "note": "defaults pack 2026-12-25, diesel-genset: a new unit's figure, used for the units that already stand too. It sets their fuel use and CO2, not their running cost, which is given per MWh of electricity",
+      "source": "assumed",
+      "value": "35% of the fuel's energy"
     },
     {
       "item": "diesel running cost",
@@ -126,12 +132,38 @@
       "field": "target_lole_h",
       "item": "lole_goal",
       "label": "Reliability goal (LOLE)",
-      "note": "assumed: the recommended pack's target_lole_h (3 h/yr); the reliability study certifies the site against it",
+      "note": "assumed: the recommended pack's target_lole_h (3 h/yr); the reliability study checks the site against it",
       "panel": "simparams",
       "section": "scenarios",
       "source": "assumed",
       "unit": "h/yr",
       "value": 3.0
+    },
+    {
+      "component": "Link",
+      "entity": "hospital_feeder",
+      "field": "outage_rate_value",
+      "item": "hospital_feeder_outage_rate",
+      "label": "Hospital feeder outage rate (1 km of buried cable assumed)",
+      "note": "Assumed from survey averages: 1 km of buried cable (one failure in 49.4 years per km, 95.5 h each) and two terminations (one in 3,300 years each, 25 h), together 1.95 h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal of 3 h/yr is missed above about 1.5 km. The feeder's breakers are not counted; each would add about 0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.",
+      "panel": null,
+      "section": "assets",
+      "source": "assumed",
+      "unit": "p.u. (FOR)",
+      "value": 0.000222365
+    },
+    {
+      "component": "Link",
+      "entity": "hospital_feeder",
+      "field": "mttr_hours",
+      "item": "hospital_feeder_mttr",
+      "label": "Hospital feeder mean time to repair (1 km of buried cable assumed)",
+      "note": "Assumed from survey averages: 1 km of buried cable (one failure in 49.4 years per km, 95.5 h each) and two terminations (one in 3,300 years each, 25 h), together 1.95 h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal of 3 h/yr is missed above about 1.5 km. The feeder's breakers are not counted; each would add about 0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.",
+      "panel": null,
+      "section": "assets",
+      "source": "assumed",
+      "unit": "h",
+      "value": 93.4506
     },
     {
       "item": "tax",
@@ -144,12 +176,35 @@
   "pack_overrides": {},
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "off_grid",
+  "site": {
+    "goals": [
+      {
+        "index": "lole",
+        "limit": 3.0,
+        "subject": "critical_load",
+        "why": "3 hours a year for the critical load, the app's default"
+      }
+    ],
+    "loads": [
+      {
+        "component": "Load",
+        "kind": "residential",
+        "name": "residential"
+      },
+      {
+        "component": "Load",
+        "kind": "hospital",
+        "name": "hospital_load"
+      }
+    ],
+    "products": []
+  },
   "stages": null,
   "study_notes": [
     "The off_grid pack islands the subsea tie; the island must be adequate on its own resources.",
     "The subsea tie is normally open (p_max_pu = 0), so the FMEA worksheet sweeps the same islanded system; set it to 1 to study tie-connected operation.",
     "Class-C stress scenarios (dunkelflaute, heatwave) are preloaded for the FMEA sweep.",
-    "As shipped, this example currently fails its island frequency check in 56 of its 168 hours: the loss of a battery in 46 of them, the largest load step in 24 and the loss of the PV in 18 (23 hours fail more than one). The island rows are off, so the plan is not sized for these events. A battery counts only with the energy it has stored, and in 34 of these hours a battery is empty or full.",
+    "The island rows hold the largest load step, any one unit's trip and the PV lost in every hour, with 0.025 MW for the island's losses. Each battery can last 60 s at its rating; the check asks for 20 s. The example passes its island frequency check in all 168 hours. It passes narrowly: the frequency settles up to 0.996 Hz off, and 1 Hz is allowed. After a change of costs or inputs an hour can fail, so run the check again. The moment the tie to the grid opens is not judged, because the tie is open in every hour.",
     "After a solve the investment case compares the plan with the island as it stands today (the existing diesels, PV, wind and battery, no grid), re-solved without the candidates. The representative week stands for each of the 15 operating years (2030-2044)."
   ]
 }

@@ -28,8 +28,11 @@ def _unsolved(n):
 
 def _sink(n, literal: float) -> dict:
     """The side-results one solve publishes, every figure a distinct literal."""
+    lost = _capture(n, mw=literal, voll=literal * 10)
+    # As the objective holds it: discounted, so less than over the years.
+    lost["lost_load_objective_eur"] = 0.5 * lost["lost_load_cost_eur"]
     return {
-        "last_lost_load": _capture(n, mw=literal, voll=literal * 10),
+        "last_lost_load": lost,
         "adequacy_report": {"target": {"system": {"achieved_ens_mwh": literal}}},
         "last_solve_settings": {
             "voll_eur_per_mwh": literal * 10,
@@ -277,7 +280,7 @@ def test_about_carries_the_held_studys_verdict(client, after_study, monkeypatch)
     r = client.get(URL)
     assert r.status_code == 200
     assert _about(r.content)["Verdict"] == (
-        "Certified: about 0.4 h/yr of shortfall, under the 2 h/yr goal."
+        "Reliability goal reached: about 0.4 h/yr of shortfall, under the 2 h/yr goal."
     )
 
 

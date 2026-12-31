@@ -295,7 +295,7 @@ def card(frozen) -> dict:
 
 # ── the microgrid island check's record (study harness 12b) ─────────────────
 
-MG_VERSION = 1  # the mg record's and its step result's shape (GK B (46) C4)
+MG_VERSION = 2  # the mg record's and its step result's shape (GK B (46) C4)
 MG_EVENT = "mg_island"  # the envelope ledger row of the check's reservation
 # The check's solve stops here, well inside the runner's 90 s lease (C3, M5):
 # the step holds the runner's one worker thread while it solves.
@@ -455,12 +455,13 @@ SETTING_WORDS = {
     "margin": "Sizing margin",
     "pcc_switchgear_by_operator": "PCC switchgear owned by the operator",
     "pcc_tap_control": "PCC transformer taps moved by",
+    "cable_derating": "Usable cable current, of rated",
 }
 
 
 def _setting(key, value) -> str:
     if (
-        key == "margin"
+        key in ("margin", "cable_derating")
         and isinstance(value, (int, float))
         and not isinstance(value, bool)
     ):
@@ -1275,6 +1276,7 @@ MG_RESULT = {
     "scenarios": list,
     "periods": dict,
     "critical_loads": list,
+    "fuel": dict,
     "missing": dict,
     "skipped": list,
 }
@@ -1322,6 +1324,21 @@ def mg_skipped(project_dir) -> list:
     return [k for k in MG_SKIPPED if on.get(k)]
 
 
+def _mg_options(project_dir) -> dict:
+    """What the check's solve takes over from the project's saved solver settings: its line losses. Settings that
+    can't be read are named by `mg_skipped`."""
+    from routers.projects import _solver_config_from_dict
+    from services.campus_electrical_service import SOLVER_CONFIG_FILE
+    from services.solver import line_losses
+
+    path = Path(project_dir) / SOLVER_CONFIG_FILE
+    try:
+        raw = json.loads(path.read_text()) if path.is_file() else {}
+        return line_losses.solve_kwargs(_solver_config_from_dict(raw))
+    except Exception:  # noqa: BLE001 — as in `mg_skipped`
+        return {}
+
+
 def _locked(ctx, read):
     """`read()` under the bound context's mutation lock, the lock a network
     edit takes (C2); None when the lock is busy past the runner's wait."""
@@ -1336,8 +1353,9 @@ def _locked(ctx, read):
         lock.release()
 
 
-def _mg_solve(calls):
-    """The check's one solve (C1): plain HiGHS, held to MG_TIME_LIMIT_S.
+def _mg_solve(calls, options=None):
+    """The check's one solve (C1): plain HiGHS, held to MG_TIME_LIMIT_S,
+    with `_mg_options`.
     A second call raises, so the one reserved solve is the true count."""
     from services.adequacy import island_survival
 
@@ -1349,6 +1367,7 @@ def _mg_solve(calls):
             n,
             extra_functionality,
             solver_options={"time_limit": MG_TIME_LIMIT_S},
+            **(options or {}),
             **kw,
         )
 
@@ -1437,6 +1456,7 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
                 settings_digest(island),
                 copy_network(ctx.network),
                 mg_skipped(project_dir),
+                _mg_options(project_dir),
             )
 
         try:
@@ -1445,7 +1465,7 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
             return stop("mg_" + exc.state, str(exc))
         if inputs is None:
             return stop("mg_busy", "the project is busy; run the check again")
-        revision, island, settings, n, skipped = inputs
+        revision, island, settings, n, skipped, options = inputs
         if settings != frozen["settings_digest"]:
             return stop(
                 "mg_island_changed",
@@ -1453,7 +1473,9 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
             )
         try:
             with PyPSAService.solving_context(ProjectContext(network=n)):
-                out = island_survival.survival(n, island, solve=_mg_solve(calls))
+                out = island_survival.survival(
+                    n, island, solve=_mg_solve(calls, options)
+                )
         except Exception as exc:  # noqa: BLE001 — a check that broke fails the step, never strands it running
             logger.exception("the island check failed for run %s", path.stem)
             return stop("mg_check_failed", f"{type(exc).__name__}: {exc}"[:240])
@@ -1850,11 +1872,21 @@ def contingency(project, task, revision: int) -> dict:
             "state": "grid_code_changed",
             "reason": "the published campus run is not held to the run's grid-code profile",
         }
+    if ce.closed_now(run):
+        return {
+            "state": "no_invested_table",
+            "reason": "the purchases do not support switches yet, so there is no compliance table after the measures",
+        }
     if not (run / ce.cs.COMPLIANCE_INVESTED_CSV).is_file():
         # CT-2, E4: `invest` is frozen on, so no fallback to the as-is table.
         return {
             "state": "no_invested_table",
             "reason": "the campus run wrote no compliance table after the measures",
+        }
+    if not ce.invested_every_hour(run):
+        return {
+            "state": "out_of_date",
+            "reason": "the campus run judged its purchases at the critical hours only; run the campus study again",
         }
     files = result.get("run_files")
     if not files or run_files(run) != files:
@@ -1862,6 +1894,8 @@ def contingency(project, task, revision: int) -> dict:
             "state": "campus_rerun",
             "reason": "the published campus run is not the run's own campus study",
         }
+    if ce.unstated_not_recorded(run):
+        return {"state": "campus_rerun", "reason": ce.UNSTATED_NOT_RECORDED}
     recorded = result.get("network_revision")
     if (
         not isinstance(recorded, int)
@@ -1958,7 +1992,7 @@ def contingency(project, task, revision: int) -> dict:
             )
         detail = _text(row.get("detail")) or ""
         if row.get("status_as_is") != "pass" or "recommended" in detail:
-            measures.append({"check": check, "detail": detail})
+            measures.append({"check": check, "detail": _before_measures(detail)})
     if failing:
         return {"failing": failing, "measures": []}
     if waiting:
@@ -1969,6 +2003,16 @@ def contingency(project, task, revision: int) -> dict:
     return {"failing": [], "measures": measures}
 
 
+def _before_measures(detail: str) -> str:
+    """The as-is ``detail`` as what the measures changed: its cases without a
+    load flow solution are those before them."""
+    from services import campus_electrical_service as ce
+
+    return detail.replace(
+        f"{ce.UNSOLVED} in ", f"{ce.UNSOLVED} before the measures in "
+    )
+
+
 def _text(v):
     return v if isinstance(v, str) else None
 
@@ -1976,7 +2020,7 @@ def _text(v):
 def _num(v):
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return f if f == f else None
 
@@ -2082,7 +2126,8 @@ def mg_frequency(project, task, revision) -> dict:
     judges fail it, with `"tie_open_hours"`, the hours whose solved
     tie is open, where E1 and the bridge were not judged, and `"note"`, the
     summary's word when that is every hour (SH 40), with `"not_judged"`, a
-    sentence, where hours were not judged; else `{"state", "reason"}` for no evidence. Current as
+    sentence, where hours were not judged, and `"two_values"`, in words, when some
+    limits have two values and other limits fail; else `{"state", "reason"}` for no evidence. Current as
     the campus contingency read is (B6): the step completed, the published
     run is the one it settled on, and the network is at its revision."""
     from services import campus_electrical_service as ce
@@ -2114,6 +2159,11 @@ def mg_frequency(project, task, revision) -> dict:
         return {
             "state": "edited",
             "reason": "the network was edited since the run's campus study read it",
+        }
+    if ce.closed_now(run):
+        return {
+            "state": "not_judged",
+            "reason": "the campus has switches now, and the island checks do not support them yet",
         }
     if _island_newer(_project_dir(project), run / ce.cs.FREQ_SUMMARY_JSON):
         return {
@@ -2147,11 +2197,22 @@ def mg_frequency(project, task, revision) -> dict:
         tie_open = sorted(
             {(int(p), int(h)) for p, h in summary.get(MG_FREQUENCY_TIE_OPEN, [])}
         )
+        # The limits with two values, one in the island settings and one in the campus file.
+        two_values = [
+            str(text).removeprefix("not judged: ")
+            for text in summary.get("not_judged") or []
+        ]
         note = summary.get("e1_bridge_note")
         if note is not None and not isinstance(note, str):
             raise TypeError(note)
+        governor = summary.get("governor_notes", [])
+        if not isinstance(governor, list) or any(
+            not isinstance(x, str) for x in governor
+        ):
+            raise TypeError(governor)
         judged, total = int(summary["hours_judged"]), int(summary["hours_total"])
         short = [str(s["text"]) for s in summary["reserve_short"]]
+        scenarios = list(summary.get("scenarios") or ())
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return {
             "state": "unreadable",
@@ -2167,6 +2228,16 @@ def mg_frequency(project, task, revision) -> dict:
             if 0 < n <= total
             else "How many hours were judged cannot be read"
         }
+    if two_values:
+        unclear = "; ".join(two_values)
+        if not hours:
+            return {
+                "state": "not_judged",
+                "reason": ". ".join([*left.values(), unclear]),
+            }
+        # A known failure comes first: it holds whichever value is meant.
+        count = f"{len(hours)} hour{'s' if len(hours) > 1 else ''}"
+        left["two_values"] = f"Fails in {count} on other limits. Not judged: {unclear}"
     if left and not hours:  # what was judged passes, which is not a pass
         return {
             "state": "not_judged",
@@ -2174,9 +2245,21 @@ def mg_frequency(project, task, revision) -> dict:
             if 0 < n <= total
             else left["not_judged"],
         }
-    if short:  # the check counted losses, or a time, the plan never held
-        said = f"The plan reserves too little: {'; '.join(short)}"
+    from services.solver.held_reserves import time_unchecked
+
+    # the check counted losses, or a time, the plan never held
+    open_words = [f"The plan reserves too little: {'; '.join(short)}"] if short else []
+    if open_time := time_unchecked(run, scenarios):
+        open_words.append(f"{open_time[:1].upper()}{open_time[1:]}")
+    if open_words:
+        said = ". ".join(open_words)
         if not hours:
             return {"state": "not_judged", "reason": said}
         left["not_judged"] = ". ".join(filter(None, [left.get("not_judged"), said]))
-    return {"hours": hours, "tie_open_hours": tie_open, "note": note, **left}
+    return {
+        "hours": hours,
+        "tie_open_hours": tie_open,
+        "note": note,
+        "governor_notes": governor,
+        **left,
+    }

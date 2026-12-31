@@ -193,7 +193,7 @@ def _write_managed(values: dict[str, str]) -> None:
         if is_managed_key(name) and values.get(name)
     )
     header = (
-        "# PyPSA Studio — settings written by the app.\n"
+        "# GridSpine — settings written by the app.\n"
         "# Edit by hand only if you know what you are doing; the app rewrites\n"
         "# this file whenever a key is saved or cleared from Settings.\n"
     )

@@ -308,6 +308,33 @@ def build_headline(n, component_class: str, name: str, *, precond: dict,
     return out
 
 
+def _hours_note(n, component_class: str, source: str, state) -> list[str]:
+    """Says that the asset's AC figures leave hours out: the flow found no solution for them. An asset has such
+    figures under the AC source, and a class whose metrics always read the flow has them under either."""
+    from services.results import solved_hours
+
+    if state.get("ac_pf_results") is None or not (
+        source == "ac_pf" or any(m.source_override == "ac_pf" for c, _ in CATEGORIES for m in metrics_for(component_class, c))
+    ):
+        return []
+    hours = solved_hours.summary(state, n.snapshots)
+    left = hours["total"] - hours["solved"]
+    if not left:
+        return []
+    return [f"The AC power flow found no solution for {left} of {hours['total']} snapshots. "
+            "Its figures here leave those snapshots out."]
+
+
+def _life_note(n, component_class: str, name: str) -> list[str]:
+    """Says that this asset ends before the plan does only because no lifetime is entered (E1-49)."""
+    from services.period_utils import assumed_life_notes, ended_by_assumption, is_multi_period
+
+    if not is_multi_period(n):
+        return []
+    frame = n.components[component_class].list_name
+    return assumed_life_notes(n, [a for a in ended_by_assumption(n) if (a["frame"], a["name"]) == (frame, str(name))])
+
+
 def build_response(
     n, component_class: str, name: str, *, category: str,
     metric_ids: list[str], source: str, from_iso: str | None,
@@ -432,7 +459,8 @@ def build_response(
         # Same sentence, same classifier as the Economics tab and the chat
         # tool: the zero-profit-by-construction note for an interior optimum.
         "reading_notes": (
-            interior_optimum_notes(n, {component_class: [name]})
+            interior_optimum_notes(n, {component_class: [name]}) + _life_note(n, component_class, name)
+            + _hours_note(n, component_class, source, state)
             if category == "summary" else []
         ),
         **shaped,

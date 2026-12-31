@@ -22,6 +22,7 @@ import threading
 from typing import Any, Callable, Iterable
 
 from models.energy_hub import AvailabilityTarget, ImportOverlaySpec
+from services.adequacy.solve_basis import reason_text
 
 logger = logging.getLogger("pypsa_gui.redundancy")
 
@@ -128,14 +129,18 @@ def select_redundancy_option(table: dict[str, Any]) -> dict[str, Any]:
         raise RedundancyScenarioError(
             "cannot select from an aborted redundancy compare")
     options = list(table.get("options") or [])
-    feasible = [
+    meeting = [
         o for o in options
         if o.get("status") in ("ok", "optimal")
         and not o.get("not_applicable")
         and o.get("meets_target") is True
-        and o.get("cost_at_target_eur") is not None
     ]
+    feasible = [o for o in meeting if o.get("cost_at_target_eur") is not None]
     if not feasible:
+        why = next((w for o in meeting if (w := reason_text(o.get("cost_reason")))), None)
+        if why:
+            raise RedundancyScenarioError(
+                f"no option can be picked by cost. Cost not established: {why}")
         raise RedundancyScenarioError(
             "no feasible redundancy option meets the ENS target")
     selected = min(feasible, key=lambda o: float(o["cost_at_target_eur"]))
@@ -332,6 +337,11 @@ def apply_redundancy_scenario(n, scenario_id: str, *, cfg=None) -> tuple[Callabl
         return price_from_pack(n, component, name, technology,
                                version=REDUNDANCY_PACK_VERSION, project_rate=project_rate)
 
+    def _pack_efficiency() -> float:
+        from services.library.defaults_pack.loader import load_defaults_pack
+
+        return float(load_defaults_pack(REDUNDANCY_PACK_VERSION).value("gas-genset.investment.efficiency").value)
+
     if kind == "n1_generation":
         bus = _primary_load_bus(n)
         if "eh_spare_gen" not in n.generators.index:
@@ -339,6 +349,7 @@ def apply_redundancy_scenario(n, scenario_id: str, *, cfg=None) -> tuple[Callabl
                 "Generator", "eh_spare_gen", bus=bus, carrier="gas",
                 p_nom=0.0, p_nom_extendable=True,
                 p_nom_max=_PLACEHOLDER_HEADROOM_MW, marginal_cost=180.0,
+                efficiency=_pack_efficiency(),
             )
             pricing = _price("generators", "eh_spare_gen", "gas-genset")
             applied.append({
@@ -404,7 +415,7 @@ def apply_redundancy_scenario(n, scenario_id: str, *, cfg=None) -> tuple[Callabl
                 n.add(
                     "Generator", "eh_n1_conv_feeder", bus="eh_n1_conv_bus",
                     carrier="gas", p_nom=_PLACEHOLDER_HEADROOM_MW,
-                    marginal_cost=180.0,
+                    marginal_cost=180.0, efficiency=_pack_efficiency(),
                 )
             if n.links is None or "eh_spare_conversion" not in getattr(
                     n.links, "index", []):
@@ -551,6 +562,7 @@ def compare_redundancy_scenarios(
     ``max_solves`` is the caller's remaining LP budget (EH study ceiling):
     the loop stops before exceeding it and flags ``budget_exhausted``.
     """
+    from services.solver import held_reserves
     from services.solver_service import SolverConfig, run_simulation
 
     if scenarios is not None:
@@ -626,6 +638,7 @@ def compare_redundancy_scenarios(
             status, condition = run_simulation(
                 cfg_i, nn, lock, stop_event, log_queue,
                 state_update=lambda **kw: sink.update(kw),
+                uc_check=False,
             )
             rep = sink.get("adequacy_report") if isinstance(
                 sink.get("adequacy_report"), dict) else {}
@@ -643,7 +656,9 @@ def compare_redundancy_scenarios(
                 "scenario_id": sid,
                 "status": status,
                 "condition": condition,
+                "island_reserves": held_reserves.state(nn) if status in ("ok", "optimal") else None,
                 "cost_at_target_eur": cost.get("total_system_cost_eur"),
+                "cost_reason": reason_text(cost.get("total_system_cost_reason")),
                 "achieved_ens_mwh": achieved,
                 "cap_mwh": cap,
                 "binding": tgt.get("binding"),
@@ -679,6 +694,8 @@ def compare_redundancy_scenarios(
         "aborted": aborted,
         "budget_exhausted": budget_exhausted,
         "comparable_solved": len(solved),
+        "reserves_note": held_reserves.said_of_costs(
+            (o["scenario_id"], o["island_reserves"]) for o in solved),
         "effective_voll": effective_voll_used,
         "voll_defaulted": voll_was_defaulted,
         # P11 (plan R3): the pinned cadence says finalists are MC-certified,
@@ -687,7 +704,7 @@ def compare_redundancy_scenarios(
         "finalists_mc_certified": False,
         "finalists_mc_note": (
             "redundancy options are compared and selected on ENS only; MC "
-            "LOLE certification covers the ENS plan, not each finalist"),
+            "LOLE reliability check covers the ENS plan, not each finalist"),
     }
     if select and budget_exhausted:
         out["selection"] = None

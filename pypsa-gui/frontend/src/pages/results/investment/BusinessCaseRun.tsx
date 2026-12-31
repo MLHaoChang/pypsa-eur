@@ -17,6 +17,8 @@ import {
   refusedRunText, rowReason, series, staleText, stageText, streamGroups, yearReason,
 } from './businessCaseReport'
 import { pctText, VOLUME_LABEL } from './businessCaseModel'
+import { endValueCarries, writeOffLines } from './financeModel'
+import WithoutOwnerLine from './WithoutOwnerLine'
 import { fmtAmount } from './valueFlows'
 
 const words = (id: string) => id.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
@@ -142,6 +144,10 @@ function ReportView({ report, breakEvenLine, draftYears, onRemoveYears }: {
   return (
     <div className="space-y-3" data-testid="bc-report">
       {report.basis && <p className="text-muted" data-testid="bc-basis">Basis: {report.basis.label}{ccy && ` · ${ccy}`}</p>}
+      <WithoutOwnerLine flags={report.flags} section="business_case" testId="bc-without-owner" />
+      {writeOffLines(report.flags).map(line => (
+        <p key={line} className="text-muted" data-testid="bc-write-off">{line}</p>
+      ))}
       {report.pnl?.volume_factor && (
         <p data-testid="bc-kpi-volume-factor">
           <span className="rounded px-1 bg-warn/15 text-warn">With volume factor (lease-up)</span>{' '}
@@ -167,16 +173,21 @@ function ReportView({ report, breakEvenLine, draftYears, onRemoveYears }: {
 function KpiRow({ report }: { report: BusinessCaseReport }) {
   const k = report.kpis ?? {}
   const fix = firstFix(k, report.pnl)
+  const onlyEndValue = endValueCarries(k.project_npv?.value, k.project_npv_without_end_value?.value)
   return (
     <>
     <dl className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2" data-testid="bc-kpis">
       {KPI_ORDER.map(spec => {
         const kpi = k[spec.key]
+        // Nothing to compare where the case counts no end value, or was run before this figure existed.
+        if (spec.key === 'project_npv_without_end_value' && (!kpi || kpi.reason === 'no_end_value')) return null
         return (
           <div key={spec.key} className="border border-border rounded px-2 py-1"
                data-testid={`bc-kpi-${spec.key}`} data-status={kpi?.status ?? 'missing'}>
             <dt className="text-muted">{spec.label}</dt>
-            <dd className={kpi?.status === 'ok' ? 'font-semibold tabular-nums' : 'text-muted'}>{kpiText(kpi, spec.fmt, report.pnl, spec.key)}</dd>
+            <dd className={kpi?.status === 'ok' ? `${kpi.reason ? '' : 'font-semibold '}tabular-nums` : 'text-muted'}>{kpiText(kpi, spec.fmt, report.pnl, spec.key)}</dd>
+            {kpi?.status === 'ok' && kpi.reason && <dd className="text-muted" data-testid={`bc-kpi-note-${spec.key}`}>{kpi.reason}</dd>}
+            {spec.key === 'project_npv' && onlyEndValue && <dd className="text-muted" data-testid="bc-kpi-end-value-only">{onlyEndValue}</dd>}
           </div>
         )
       })}

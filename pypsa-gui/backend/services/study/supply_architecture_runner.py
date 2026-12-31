@@ -36,6 +36,7 @@ from typing import Any
 
 from services import dirty_state, project_write_gate
 from services.pypsa_service import PyPSAService
+from services.solver import solve_rules
 from services.study import findings as F
 from services.study import runner as R
 from services.study import store
@@ -50,16 +51,12 @@ SCHEMA_VERSION = 1
 
 
 def _saved_base(base_row, recorded=None):
-    """The base project's saved network, solver config and input fingerprint, matched against `recorded`
-    under every recipe (FP-OLD-1)."""
+    """The base project as saved, with its network and solver config, and its input fingerprint, matched against
+    `recorded` under every recipe (FP-OLD-1)."""
     from services.workflow_tools import _load_context, matching_input_fingerprint
 
     saved = _load_context(base_row)
-    return (
-        saved.network,
-        saved.solver_state["solver_config"],
-        matching_input_fingerprint(saved, recorded),
-    )
+    return saved, matching_input_fingerprint(saved, recorded)
 
 
 def _refuse_unsaved(resident) -> None:
@@ -100,7 +97,8 @@ def start(
     if resident is not None:
         R._refuse_busy(resident)
     _refuse_unsaved(resident)
-    network, cfg, fingerprint = _saved_base(base_row)
+    saved, fingerprint = _saved_base(base_row)
+    network, cfg = saved.network, saved.solver_state["solver_config"]
     R.refuse_unlocated(network, base_dir)
     try:
         archs = SA.select(network, architecture_ids)
@@ -148,6 +146,7 @@ def start(
         "network_revision": None,
         "base_project_id": str(base_row.id),
         "base_fingerprint": fingerprint,
+        "solve_rules": solve_rules.touching_in(saved),
     }
     dirty_state.capture(record, ctx)
     run_ctx = contextvars.copy_context()
@@ -357,6 +356,7 @@ def _save(base_dir, study_id, record, table, status, error, left) -> None:
         "finished_at": time.time(),
         "base_project_id": record.get("base_project_id"),
         "base_fingerprint": record.get("base_fingerprint"),
+        "solve_rules": record.get("solve_rules"),
         "architectures": record.get("architectures"),
         "solves_estimated": record.get("solves_estimated"),
         "solves_charged": record.get("solves_charged"),
@@ -375,14 +375,17 @@ def _save(base_dir, study_id, record, table, status, error, left) -> None:
 
 
 def _stale(saved: dict, base_row) -> bool:
-    """Gate G1: the base project's saved inputs changed since the comparison."""
+    """Gate G1: the base project's saved inputs changed since the comparison, or the app now solves it by a rule the
+    comparison's own solves did not have (`solve_rules`)."""
     if saved.get("base_project_id") != str(base_row.id):
         return True
     try:
-        _n, _cfg, now = _saved_base(base_row, saved.get("base_fingerprint"))
+        base, now = _saved_base(base_row, saved.get("base_fingerprint"))
     except Exception:  # noqa: BLE001 — an unreadable base is not the one compared
         return True
-    return now != saved.get("base_fingerprint")
+    return now != saved.get("base_fingerprint") or bool(
+        solve_rules.missing_in(saved.get("solve_rules"), base)
+    )
 
 
 def _load_saved(base_dir, study_id: str):

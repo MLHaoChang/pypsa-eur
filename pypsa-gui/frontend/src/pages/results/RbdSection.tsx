@@ -1,5 +1,6 @@
 // DC chain 18 (Expert, Step 4): the site's reliability-block diagram as a
 // read-only table. The blocks follow the network, so they are changed in Assets.
+import { noDiagramWords } from './diagramRefusal'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
@@ -12,6 +13,7 @@ import { nk } from '../../utils/queryKeys'
 import { ISLAND_SOURCE_WORDS } from '../islandWords'
 import { assetLabel, sentenceStart } from './investment/financeModel'
 import type { FmecaPayload } from './FmecaSection'
+import { atStage } from './RamStages'
 import { ccRefusal, ccFixAction } from './CommonCauseSection'
 import { failedReadState } from '../../components/ResultState'
 
@@ -80,7 +82,8 @@ export function summaryWords(d: RbdPayload | undefined): string {
   return `Reliability block diagram · ${blocks} blocks · ${d.not_credited.length} not credited`
 }
 
-export default function RbdSection() {
+/** `stage`: the stage whose diagram to show, on a plan built in stages. */
+export default function RbdSection({ stage }: { stage?: number | string }) {
   const currentProject = useUIStore(s => s.currentProject)
   const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)
@@ -91,8 +94,9 @@ export default function RbdSection() {
     retry: false,
   })
   const { error, isLoading } = q
-  const data: RbdPayload | undefined = q.data
-    ? { rows: q.data.rbd_rows ?? [], not_credited: q.data.not_credited ?? [] } : undefined
+  const at = q.data && atStage(q.data, stage ?? null)
+  const data: RbdPayload | undefined = at
+    ? { rows: at.rbd_rows ?? [], not_credited: at.not_credited ?? [] } : undefined
   const groupRefusal = ccRefusal(error)
   const refused = !groupRefusal && isAxiosError(error) && error.response?.status === 422
   const rows = data?.rows ?? []
@@ -106,7 +110,7 @@ export default function RbdSection() {
     body = <ResultState state="not_applicable" reason={groupRefusal.message} action={ccFixAction(groupRefusal)} />
   } else if (refused) {
     body = <ResultState state="not_applicable"
-      reason="The diagram needs exactly one bus marked as the critical load, and this network has none or several." />
+      reason={noDiagramWords(error)} />
   } else if (error) {
     body = <ResultState state={failedReadState(error)} reason="The diagram could not be read. Try again in a moment." />
   } else {
@@ -162,7 +166,7 @@ export default function RbdSection() {
       <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)}
         className="flex w-full items-center gap-1 text-left text-[10px] font-semibold text-muted uppercase tracking-wide focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]">
         <span aria-hidden="true">{open ? '▾' : '▸'}</span>
-        {summaryWords(data)}
+        {summaryWords(data)}{at?.stage != null && ` · ${at.stage}`}
       </button>
       {open && <div className="mt-1.5">{body}</div>}
     </section>

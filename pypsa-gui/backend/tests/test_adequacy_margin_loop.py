@@ -20,7 +20,6 @@ with.
 from __future__ import annotations
 
 import json
-import math
 import random
 import shutil
 import subprocess
@@ -32,6 +31,10 @@ import pandas as pd
 import pypsa
 import pytest
 
+from tests.loop_draws import answer_looks
+
+from services.adequacy.enough_draws import LOOP_STREAM, MAX_LOOP_DRAWS
+from services.adequacy.lole_verdict import MIN_LOOK
 from services.adequacy.coupling import MAX_LOOP_SOLVES
 from services.adequacy.lever_text import format_lever_value
 from services.adequacy.margin_lever import (
@@ -48,6 +51,15 @@ ABORT_URL = "/api/results/margin_loop/abort"
 VOLL = 3000.0
 DRAWS = 16
 SEED = 5
+
+
+def assert_ends_with_the_range(body):
+    """E4-27: a met verdict ends with the shortfall and the range that decided it."""
+    from services.adequacy.lole_verdict import met_range_text
+
+    sentence = met_range_text(body["final"], body["horizon_years"])
+    assert "almost surely" in sentence
+    assert body["verdict"].endswith(sentence), body["verdict"]
 
 
 # ══ §1 — the substitution ═════════════════════════════════════════════════
@@ -338,7 +350,9 @@ def _metrics(lole: float, *, floor: float = 1.0 / DRAWS,
         "eue_mwh": lole * 10.0,
         "eue_ci": (0.0, lole * 20.0),
         "by_period": by_period if by_period is not None
-        else {"ALL": {"lole_hours": lole, "eue_mwh": lole * 10.0}},
+        else {"ALL": {"lole_hours": lole, "eue_mwh": lole * 10.0,
+                      "lole_ci": (max(lole - 0.1, 0.0), lole + 0.1),
+                      "eue_ci": (0.0, lole * 20.0)}},
         "n_samples": DRAWS,
         "converged": True,
         "time_basis": "hours_per_horizon",
@@ -397,10 +411,15 @@ class _Stubs:
             ens_mwh=40.0, binding=binding, cap_mwh=self.cap_mwh,
             target_binding=self.target_binding)
 
+    event_h = 0.0  # what one more heavy draw is worth of the mean
+
     # the MC — the plan the last solve produced
     def mc_adequacy(self, inputs, **kw):
         self.mc_kwargs.append(dict(kw))
-        return _metrics(self.lole_fn(self.margins[-1]), by_period=self.by_period)
+        lole = self.lole_fn(self.margins[-1])
+        if kw.get("until") is not None:
+            answer_looks(kw["until"], lole, self.event_h)
+        return _metrics(lole, by_period=self.by_period)
 
     def run_simulation(self, cfg, n, lock, stop_event, log_queue, **kw):
         self.restore_cfgs.append(cfg)
@@ -411,6 +430,9 @@ def _install_stubs(monkeypatch, stubs: _Stubs) -> None:
     import services.adequacy.mc as mc_mod
     import services.adequacy.sweep as sweep_mod
     import services.solver_service as solver_mod
+
+    # Loaded before the stand-in: it takes ``mc_adequacy`` by name, and would keep it for every later test.
+    import services.adequacy.mc_zonal  # noqa: F401
 
     monkeypatch.setattr(sweep_mod, "_solve_once", stubs.solve_once)
     monkeypatch.setattr(mc_mod, "mc_adequacy", stubs.mc_adequacy)
@@ -456,9 +478,10 @@ _422_CASES = [
      {"target_lole_h": 1.0, "restore": "sideways"}, ["restore"]),
     ("strategy_rolling", _network, {"solve_strategy": "rolling"},
      {"target_lole_h": 1.0}, ["rolling"]),
-    # weights are 1.0, so the floor is exactly 1/draws = 0.05 h.
+    # weights are 1.0, so the floor is exactly 1/256,000 h.
     ("below_floor", _network, {},
-     {"target_lole_h": 0.001, "draws": 20}, ["20", "floor"]),
+     {"target_lole_h": 1e-6, "draws": 20},
+     ["256000", "floor", "Allow more shortfall"]),
     ("unreachable_ceiling", _tight_network, {}, {"target_lole_h": 1.0},
      ["margin"]),
     ("unpriceable", _unpriceable_network, {}, {"target_lole_h": 1.0},
@@ -873,8 +896,8 @@ def test_a_not_confident_iterate_at_the_ceiling_is_refused_without_another_solve
     """★ Adequacy loops 04, F2 (GK A (26)): the at-ceiling iterate that is
     only NOT CONFIDENT leaves nothing stricter to try, exactly like a miss.
 
-    0.95 h against a 1.0 h target with a 95% range of (0.85, 1.05) and no
-    ``event_h`` is not confident at every margin. The third solve clamps to
+    0.95 h against a 1.0 h target, with one more heavy draw worth 0.2 h, is
+    not confident at every margin. The third solve clamps to
     the fleet ceiling; the next request is refused with no solve, and its
     condition says the ceiling was not confirmed, not that it "missed".
 
@@ -884,6 +907,7 @@ def test_a_not_confident_iterate_at_the_ceiling_is_refused_without_another_solve
     import services.adequacy.margin_lever as lever_mod
 
     stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.95, fail_above=2.0)
+    stubs.event_h = 0.2
     _install_stubs(monkeypatch, stubs)
     # Lift the schema bound far above the request after the ceiling (~2004 %),
     # so the ceiling refusal, not the bound, is what stops the search.
@@ -926,7 +950,9 @@ def test_a_not_confident_margin_loop_restores_the_base_and_reports_the_nearest(
     plain = stubs.mc_adequacy
 
     def with_event(inputs, **kw):
-        return {**plain(inputs, **kw), "event_h": 0.2}
+        out = {**plain(inputs, **kw), "event_h": 0.2}
+        answer_looks(kw["until"], 0.95, 0.2)
+        return out
 
     # template-e2e 59 (2), GK A (53) 3: the `restore_ok=False` case (a
     # closing re-solve that fails) is gone with the closing re-solve; a
@@ -956,7 +982,7 @@ def test_a_not_confident_margin_loop_restores_the_base_and_reports_the_nearest(
     assert body["verdict"] == not_confident_copy(
         nearest["mc"], 1.0,
         f"a reserve margin of {nearest['lever_value']:.1%}",
-        base_restored=True)
+        base_restored=True, years=body["horizon_years"])
     assert "ran on a copy" in body["verdict"]
 
 
@@ -1019,6 +1045,41 @@ def test_the_search_stops_at_the_schemas_own_margin_bound(
 
 # ── ★ §2.6 — the payload ──────────────────────────────────────────────────
 
+def test_the_payload_names_steps_that_are_not_one_hour(
+        client, install_network, monkeypatch):
+    """E4-03: an hourly study says nothing, a 3 h one says how it counts."""
+    for freq, hours in (("h", 1.0), ("3h", 3.0)):
+        n = _network()
+        n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq=freq))
+        n.snapshot_weightings.loc[:, :] = hours
+        _install_stubs(monkeypatch, _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2))
+        _setup(client, install_network, n, reserve_margin=0.10)
+        _start(client, max_solves=2)
+        clock = _poll(client).get("clock")
+        assert (clock or {}).get("step_hours") == (None if hours == 1.0 else [3.0])
+
+
+@pytest.mark.parametrize("periods", [("2030",), ("2030", "2035")])
+def test_a_staged_plan_s_loop_is_marked_as_judged_on_the_average(
+    client, install_network, monkeypatch, periods
+):
+    """E4-11: a run gate's note rests on the mark."""
+    from services.adequacy.lole_verdict import LOOP_JUDGES_THE_AVERAGE
+
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+    row = {"lole_hours": 0.1, "eue_mwh": 1.0, "lole_ci": [0.1, 0.1], "years": 0.5}
+    stubs.by_period = {p: dict(row) for p in periods}
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network, reserve_margin=0.10)
+    _start(client, max_solves=2)
+    body = _poll(client)
+    staged = len(periods) > 1
+    assert (body["judges_the_average"], LOOP_JUDGES_THE_AVERAGE in body["warning"]) == (
+        staged,
+        staged,
+    )
+
+
 def test_no_payload_field_anywhere_carries_an_x_value(
         client, install_network, monkeypatch):
     """★ Bite (spec §2.6): store the controller's rows unchanged.
@@ -1038,6 +1099,7 @@ def test_no_payload_field_anywhere_carries_an_x_value(
     body = _poll(client)
 
     assert body["status"] == "met", body
+    assert_ends_with_the_range(body)
     assert body["study"] == "margin_loop"
     assert body["lever"] == "reserve_margin"
     assert body["lever_unit"] == "%"
@@ -1046,8 +1108,8 @@ def test_no_payload_field_anywhere_carries_an_x_value(
         stubs.m_tight * (1.0 + STEP_OVERSHOOT))
     assert body["final"]["lever_value"] == pytest.approx(body["lever_star"])
     assert set(body["iterations"][0]) == {
-        "lever_value", "solve_status", "condition", "cost_eur", "ens_mwh",
-        "cap_mwh", "binding", "plateau", "mc"}
+        "lever_value", "solve_status", "condition", "cost_eur", "cost_reason",
+        "ens_mwh", "cap_mwh", "binding", "plateau", "mc"}
 
     forbidden_keys = {"eps_permyriad", "eps_star", "eps0", "x", "x0",
                       "x_star", "ens_cap_permyriad"}
@@ -1073,16 +1135,13 @@ def test_no_payload_field_anywhere_carries_an_x_value(
     assert MC_WARNING_V1 in body["warning"]
     assert body["resolution_floor_h"] == pytest.approx(1.0 / DRAWS)
     assert body["basis"] == "hours_per_horizon"
-    # `stop_event=None` is passed EXPLICITLY since Phase 12e, and belongs in
-    # this contract rather than being tolerated by it: this call is a REPLAY of
-    # the baseline's batch sequence, which is what the loop's common random
-    # numbers rest on, so a live flag here would truncate the replay and return
-    # a wrong answer with `status="ok"`. The value is the default, so nothing
-    # about the call changed — but the explicitness is the point, and
-    # `test_F1j_no_replay_call_site_can_forward_the_stop_flag` enforces it
-    # statically over the source.
-    assert stubs.mc_kwargs == [{"draws": DRAWS, "seed": SEED,
-                                "max_draws": DRAWS, "stop_event": None}]
+    # E4-27: drawn until decided, on the loop's own random numbers. The stop
+    # reaches the draws, since a stopped plan is never judged (`BatchStopped`).
+    (kw,) = stubs.mc_kwargs
+    assert (kw["draws"], kw["max_draws"]) == (MIN_LOOK, MAX_LOOP_DRAWS)
+    assert (kw["seed"].entropy, kw["seed"].spawn_key) == (SEED, (LOOP_STREAM,))
+    assert kw["until"] is not None and not kw["stop_event"].is_set()
+    assert set(kw) == {"draws", "max_draws", "seed", "until", "batch", "stop_event"}
 
 
 # ── ★ restore ─────────────────────────────────────────────────────────────
@@ -1242,8 +1301,9 @@ def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
         time.sleep(0.1)
     assert st.get("condition") in ("ok", "optimal"), st
 
+    # 64 draws: 32 hold under ten outages of a unit, too few to call it met.
     # ── the target, derived from the incumbent plan's own MC ──
-    r = client.post("/api/results/mc", json={"draws": 32, "seed": SEED})
+    r = client.post("/api/results/mc", json={"draws": 64, "seed": SEED})
     assert r.status_code == 200, r.text
     deadline = time.time() + 300
     while time.time() < deadline:
@@ -1255,11 +1315,11 @@ def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
     base_lole = float(mc["result"]["metrics"]["lole_hours"])
     assert base_lole > 0, "the incumbent plan already loses no load — no study"
     target = base_lole / 4.0
-    assert target > 1.0 / 32, "the derived target is under the resolution floor"
+    assert target > 1.0 / 64, "the derived target is under the resolution floor"
 
     # ── the cap loop: unreachable ──
     r = client.post("/api/results/coupling_loop",
-                    json={"target_lole_h": target, "draws": 32, "seed": SEED,
+                    json={"target_lole_h": target, "draws": 64, "seed": SEED,
                           "max_solves": 3, "eps0": 100.0})
     assert r.status_code == 200, r.text
     deadline = time.time() + 900
@@ -1273,7 +1333,7 @@ def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
         "the cap DID bind on this fixture — it is not S17-shaped")
 
     # ── the margin loop: met ──
-    r = client.post(LOOP_URL, json={"target_lole_h": target, "draws": 32,
+    r = client.post(LOOP_URL, json={"target_lole_h": target, "draws": 64,
                                     "seed": SEED, "max_solves": 3})
     assert r.status_code == 200, r.text
     body = _poll(client, timeout=900.0)
@@ -1443,7 +1503,7 @@ class _NoCostStubs(_Stubs):
         rep = sink.get("adequacy_report")
         if rep is not None:
             rep["cost"].update(total_system_cost_eur=None,
-                               total_system_cost_reason="objective_not_finite")
+                               total_system_cost_reason="objective_covers_last_period_only")
 
 
 def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
@@ -1460,6 +1520,7 @@ def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
     assert len(rows) == 2, body
     assert all(r["solve_status"] == "ok" for r in rows), rows
     assert all(r["cost_eur"] is None for r in rows), rows
+    assert all("solved one period at a time" in r["cost_reason"] for r in rows)
     assert body["final"] is None, body
 
 
@@ -1534,3 +1595,164 @@ def test_a_mask_the_margin_cannot_read_mid_loop_ends_it_by_name(
     assert body["error"] == (
         "reserve margin: cannot read which generators are active in period ALL: stub")
     assert body.get("advice") is None and "max_solves" not in body["verdict"], body
+
+
+def test_stop_reaches_the_extra_runs_for_rare_outages(
+    client, install_network, monkeypatch
+):
+    """The draws and the extra runs that `draw_plan` adds both get the flag, so
+    Stop does not wait for all of them (Security (15))."""
+    from services.adequacy import enough_draws as runner
+
+    given = []
+    real = runner.draw_plan
+    monkeypatch.setattr(
+        runner,
+        "draw_plan",
+        lambda *a, **kw: given.append(kw["stop_event"]) or real(*a, **kw),
+    )
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network, reserve_margin=0.10)
+    _start(client, max_solves=2)
+    _poll(client)
+    assert given and all(isinstance(x, threading.Event) for x in given)
+
+
+def _undrawn_connection() -> pypsa.Network:
+    """100 MW behind one connection that is out for 5,000 h once in a very long time: 256,000 draws of a week hold no
+    such outage, so the simulation alone sees no shortfall, while the outage is worth 0.00002 h."""
+    n = _network()
+    n.remove("Generator", "firm")
+    n.set_snapshots(pd.date_range("2030-01-01", periods=168, freq="h"))
+    n.add(
+        "Generator",
+        "connection",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        outage_rate_value=1e-7,
+        outage_rate_basis="FOR",
+        mttr_hours=5000.0,
+    )
+    n.loads["p_set"] = 100.0
+    return n
+
+
+def test_an_outage_no_draw_holds_keeps_the_loop_from_saying_met(
+    client, install_network, monkeypatch
+):
+    """The real simulation on every plan: the line of the outage reaches the plan's range, its verdict and the text.
+    A merge that drops any of the three would say "met" again (second pass (18))."""
+    stubs = _Stubs(firm_base=130.0)
+    import services.adequacy.mc as mc
+
+    real = mc.mc_adequacy
+    _install_stubs(monkeypatch, stubs)
+    monkeypatch.setattr(mc, "mc_adequacy", real)
+    _setup(client, install_network, _undrawn_connection(), reserve_margin=0.10)
+    goal = {"target_lole_h": 1e-5, "draws": 200, "seed": SEED, "max_solves": 2}
+    r = client.post(LOOP_URL, json=goal)
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["nearest"], body
+    nearest = body["nearest"]["mc"]
+    assert nearest["lole_hours"] == 0.0  # no draw holds the outage
+    assert nearest["lole_ci"][1] > 1e-5
+    assert [r["name"] for r in nearest["rare_outages"]] == ["connection"]
+    assert nearest["goal"]["held_by"] == ["connection"]
+    assert body["status"] == "not_confident" and body["confident"] is False
+    assert "utages of “connection” are too rare to draw often enough" in body["verdict"]
+
+
+def test_the_loop_says_from_start_to_end_that_it_uses_the_bad_case(client, install_network, monkeypatch):
+    from routers import results
+
+    started, publish = [], results._publish_study
+
+    def record_start(key, record, *a, **kw):
+        started.append(record["warning"])
+        return publish(key, record, *a, **kw)
+
+    monkeypatch.setattr(results, "_publish_study", record_start)
+    n = _network()
+    n.generators["outage_range"] = ""
+    n.generators.loc["firm", "outage_rate_value"] = float("nan")
+    n.generators.loc["firm", "outage_range"] = "own"
+    for col, v in (
+        ("failures_per_year_good", 1.0),
+        ("repair_hours_good", 5.0),
+        ("failures_per_year_bad", 4.0),
+        ("repair_hours_bad", 9.0),
+    ):
+        n.generators.loc["firm", col] = v
+    _install_stubs(monkeypatch, _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2))
+    _setup(client, install_network, n, reserve_margin=0.10)
+    _start(client, max_solves=2)
+    body = _poll(client)
+    said = "The bad case of the assumed failure data of “firm” is used throughout"
+    assert body["status"] == "met"
+    assert said in started[0] and said in body["warning"]
+
+
+def test_a_met_target_that_rests_on_supply_without_failure_data_says_so(
+    client, install_network, monkeypatch
+):
+    """The loop still sizes the plan, but its verdict names the condition it holds under."""
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+    _install_stubs(monkeypatch, stubs)
+    n = _network()
+    n.add("Generator", "Solar 1", bus=n.buses.index[0], carrier="my source", p_nom=1.0)
+    n.generators_t.p_max_pu["Solar 1"] = 0.5
+    _setup(client, install_network, n)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "met", body
+    assert body["no_failure_data"]["names"] == ["Solar 1"]
+    assert "This holds only if “Solar 1” never fails" in body["verdict"]
+
+
+def test_a_machine_without_failure_data_that_the_loop_builds_is_named(
+    client, install_network, monkeypatch
+):
+    """Second pass: it starts at 0 MW, so a look before the first solve does not find it."""
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+
+    def solve_and_build(cfg, n, *a):
+        stubs.solve_once(cfg, n, *a)
+        n.generators.loc["new", "p_nom_opt"] = 10.0
+
+    _install_stubs(monkeypatch, stubs)
+    monkeypatch.setattr("services.adequacy.sweep._solve_once", solve_and_build)
+    n = _network()
+    n.add("Generator", "new", bus=n.buses.index[0], carrier="my source", p_nom_extendable=True)
+    n.generators_t.p_max_pu["new"] = 0.5  # the margin refuses one without data or profile
+    _setup(client, install_network, n)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "met", body
+    assert body["no_failure_data"]["names"] == ["new"]
+    assert "This holds only if “new” never fails" in body["verdict"]
+    assert "“new” has no failure data" in body["warning"]
+
+
+def test_a_margin_search_stops_with_the_reason_the_hours_cannot_be_told(
+        client, install_network, monkeypatch):
+    import services.adequacy.mc as mc_mod
+    from services.adequacy.battery_relief import BatteryOrderUnknown
+
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 9.0)
+    _install_stubs(monkeypatch, stubs)
+
+    def refuses(*_a, **_k):
+        raise BatteryOrderUnknown(["bess"])
+
+    monkeypatch.setattr(mc_mod, "mc_adequacy", refuses)
+    _setup(client, install_network, reserve_margin=0.10)
+    _start(client, max_solves=6)
+    body = _poll(client)
+    assert body["status"] == "not_confident" and body["solves_used"] == 1, body
+    assert body["verdict"] == body["not_decided"] == str(BatteryOrderUnknown(["bess"]))
+    assert body["nearest"] is None and body["lever_star"] is None and body["error"] is None

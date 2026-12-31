@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, Square, Trash2 } from 'lucide-react'
 import { campusApi, errorText, type AppliedCut, type IslandCuts, type ProposedCut, type RefreshedRating } from '../api/campusElectrical'
+import { errorKind } from '../api/memory'
 import type { ShownPart } from '../api/displayedResults'
 import { islandScenarioLabel } from '../plainNames'
 import { Btn, Tag } from '../components/PageKit'
@@ -36,7 +37,8 @@ const cost = (v: number | null) => (v === null ? '' : v.toLocaleString('en-US', 
 /** One line per refreshed rating or added unit (owner: each trial lists them). */
 const refreshedText = (r: RefreshedRating) =>
   'field' in r ? `${r.unit} ${r.field} ${num(r.from)} → ${num(r.to)}`
-    : r.added ? `${r.unit} added` : `${r.unit} not added: ${r.reason}`
+    : 'built' in r ? `“${r.unit}” is out of service in the study, because this solve does not build it`
+      : r.added ? `${r.unit} added` : `${r.unit} not added: ${r.reason}`
 /** Scenario ids in the user's words, as the island Scenarios checkboxes name them. */
 export const scenarioWords = islandScenarioLabel
 
@@ -104,11 +106,19 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
   const isRunning = state === 'running'
   const applicable = (data?.proposed ?? []).some(c => c.applicable)
 
+  const clearAll = act && (
+    <Btn onClick={() => { if (window.confirm('Take every cut back, and the trials with them?')) clear.mutate() }}
+         disabled={isRunning || clear.isPending}>
+      <Trash2 size={12} /> Clear all cuts
+    </Btn>
+  )
+
   return (
     <div className="mt-4" data-testid="cuts-section">
       {/* The Control tab's section title already says "Frequency cuts". */}
       {act && <h3 className="text-[13px] font-semibold mb-1">Frequency cuts</h3>}
       {cuts.isError && <p className="text-[12px] text-danger">{errorText(cuts.error)}</p>}
+      {cuts.isError && errorKind(cuts.error) === 'island_cuts_unreadable' && clearAll}
       {shown?.state === 'unreadable' && (
         <div data-testid="cuts-unreadable"><ResultState state="read_failed" reason="The cuts could not be read. Try again in a moment." /></div>
       )}
@@ -116,19 +126,20 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
       {refusal && <p className="text-[12px] text-danger mb-2" data-testid="cuts-refusal">{refusal}</p>}
 
       {data?.hours_note && <p className="text-[12px] text-warn mb-2" data-testid="cuts-hours-note">{data.hours_note}</p>}
-      {data && read && (
+      {data?.not_calculated && <p className="text-[12px] text-muted" data-testid="cuts-closed">{data.not_calculated}</p>}
+      {data && read && !data.not_calculated && (
         <>
           <ProposedTable rows={data.proposed} partial={!!data.hours_note} />
           <p className="text-[11px] text-muted italic mt-1" data-testid="cuts-estimate-note">
-            Each estimate is primal: the cheapest extendable unit that meets the cut, at its capital cost.
-            It is not a solve. Inertia and headroom cuts are heuristic: the units' response is held at
+            Each estimate takes the cheapest unit that can still grow, at its yearly cost (investment and
+            fixed O&M). It is not a solve. Inertia and headroom cuts are heuristic: the units' response is held at
             the current solution.
           </p>
         </>
       )}
       {data && act && (
         <>
-          {!read && <p className="text-[12px] text-muted" data-testid="cuts-where">
+          {!read && !data.not_calculated && <p className="text-[12px] text-muted" data-testid="cuts-where">
             {data.proposed.length} cut{data.proposed.length === 1 ? '' : 's'} proposed by the last campus run.
             Review them in Results › Control › Island & ride-through.
           </p>}
@@ -197,10 +208,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
             </tbody>
           </table>
           <More of={data.applied.length} what="The solve uses all of them." />
-          {act && <Btn onClick={() => { if (window.confirm('Take every cut back, and the trials with them?')) clear.mutate() }}
-               disabled={isRunning || clear.isPending}>
-            <Trash2 size={12} /> Clear all cuts
-          </Btn>}
+          {clearAll}
         </div>
       )}
     </div>
@@ -228,7 +236,7 @@ function ProposedTable({ rows, partial }: { rows: ProposedCut[]; partial: boolea
         <thead className="sticky top-0 bg-bg-2 z-10">
           <tr>
             {['Hour', 'Scenario', 'Event', 'Cut', 'Now', 'Needed', 'Limit reached', 'Cheapest unit', 'Added (MW)',
-              'Estimated cost'].map(h => <th key={h} className={TH}>{h}</th>)}
+              'Cost (EUR/year)'].map(h => <th key={h} className={TH}>{h}</th>)}
             <th />
           </tr>
         </thead>
@@ -244,9 +252,12 @@ function ProposedTable({ rows, partial }: { rows: ProposedCut[]; partial: boolea
               <td className={`${TD} max-w-[260px] truncate`} title={c.binding ?? ''}>{c.binding}</td>
               {c.applicable ? (
                 <>
-                  <td className={TD}>{c.candidate ?? '—'}</td>
+                  <td className={TD}>
+                    {c.candidate ?? '—'}
+                    {c.estimate_note && <div className="text-[10px] text-muted w-[230px] whitespace-normal leading-snug">{c.estimate_note}</div>}
+                  </td>
                   <td className={TD}>{num(c.added_mw)}</td>
-                  <td className={TD} title={c.label}>{cost(c.estimate)}</td>
+                  <td className={TD} title={c.label}>{c.candidate && c.estimate === null ? '—' : cost(c.estimate)}</td>
                 </>
               ) : (
                 <td className={`${TD} text-muted`} colSpan={3}>{c.reason}</td>

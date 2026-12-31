@@ -1175,7 +1175,7 @@ def test_a_run_with_no_provider_refuses_the_draft(made, monkeypatch):
     monkeypatch.setattr(wiring, "_provider_for_profile", lambda profile: (None, None))
     ask(path, root, comment)
     drive(harness_runner.Runner(BOOT), path)
-    assert rows(path)[0]["error"] == "no_provider"
+    assert rows(path)[0]["error"] == "model_unusable"
 
 
 # revisions: draftable, edit_kinds, preview, note_draft_refused

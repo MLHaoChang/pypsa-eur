@@ -159,6 +159,9 @@ class TaxLayer:
     rate: float | dict[int, float]                  # constant, or {from_year: rate} schedule
     depreciation: tuple[DepreciationClass, ...]
     deductible_in_later_layers: bool = True
+    # The class of a purchase after the first build, on the write-off open in its own year:
+    # (asset, calendar year, class), several per pair when the purchase is spread (E5-07).
+    later: tuple[tuple[str, int, DepreciationClass], ...] = ()
     loss: LossRule = field(default_factory=LossRule)
     # A share of interest added back to this layer's base above an allowance
     # (the German GewSt §8 Nr. 1: 25 % above €200k). None = no add-back.
@@ -254,7 +257,7 @@ def compute_tax(tl: Timeline, layers: tuple[TaxLayer, ...], *, ebitda: np.ndarra
     `other_deductions` (amortised fees) − the liabilities of earlier layers
     marked deductible; `losses` is `offset_other_income` or `carryforward`.
     `vintages` (axis index, basis[, asset]) depreciate from their year on the
-    asset's `asset:class` classes (shares renormalised), or on every class
+    layer's `later` classes for that asset and year, else on the asset's `asset:class` classes (shares renormalised), or on every class
     when no class names the asset (replacement capex, plan C6; WP4.5 review
     B5). `write_off_remaining` deducts each
     layer's undepreciated basis in the last year (disposal or abandonment —
@@ -274,9 +277,9 @@ def compute_tax(tl: Timeline, layers: tuple[TaxLayer, ...], *, ebitda: np.ndarra
                          itc_lag=layer.itc_basis_reduction_lag)
         for v in vintages:
             start, vb = v[0], v[1]
-            d = d + depreciation(tl, vb, _vintage_classes(layer, v), start=start)
+            d = d + depreciation(tl, vb, _vintage_classes(layer, v, int(tl.years[v[0]])), start=start)
         if write_off_remaining:
-            left = _depreciable(layer, basis, itc_amount, vintages) - d.sum()
+            left = _depreciable(layer, basis, itc_amount, tl, vintages) - d.sum()
             if left > 1e-6:
                 d[-1] += left
                 flags.append(f"remaining_basis_written_off:{layer.name}")
@@ -340,15 +343,18 @@ def compute_tax(tl: Timeline, layers: tuple[TaxLayer, ...], *, ebitda: np.ndarra
         if layer.deductible_in_later_layers:
             deductible_before = deductible_before + lb
     total = np.sum(list(liab.values()), axis=0) if liab else np.zeros(tl.n)
-    remaining = {layer.name: float(_depreciable(layer, basis, itc_amount, vintages)
+    remaining = {layer.name: float(_depreciable(layer, basis, itc_amount, tl, vintages)
                                    - dep[layer.name].sum()) for layer in layers}
     return TaxResult(depreciation=dep, taxable=taxable, liability=liab, loss_pool=pools,
                      total_liability=total, remaining_basis=remaining, flags=sorted(set(flags)))
 
 
-def _vintage_classes(layer: TaxLayer, v: tuple) -> tuple[DepreciationClass, ...]:
+def _vintage_classes(layer: TaxLayer, v: tuple, year: int | None = None) -> tuple[DepreciationClass, ...]:
     asset = v[2] if len(v) > 2 else None
     if asset is not None:
+        own = tuple(c for name, y, c in layer.later if name == asset and y == year)
+        if own:
+            return own
         # `<asset>:<class>`: the asset is everything before the LAST ':' (an asset
         # name may contain ':', a class never does — IC G2 gate r1 note 1).
         own = [c for c in layer.depreciation if ":" in c.name and c.name.rsplit(":", 1)[0] == asset]
@@ -364,14 +370,14 @@ def _vintage_classes(layer: TaxLayer, v: tuple) -> tuple[DepreciationClass, ...]
     return layer.depreciation
 
 
-def _depreciable(layer: TaxLayer, basis: float, itc_amount: float,
+def _depreciable(layer: TaxLayer, basis: float, itc_amount: float, tl: Timeline,
                  vintages: tuple[tuple, ...] = ()) -> float:
     """The layer's depreciable basis: its classes' share of the basis (and the
     vintages), less the ITC reduction where the layer and a class take it."""
     red = layer.itc_basis_reduction_share * itc_amount if layer.itc_basis_reduction else 0.0
     reducible = any(c.itc_reduces for c in layer.depreciation)
     shares = sum(c.share for c in layer.depreciation)
-    vint = sum(v[1] * sum(c.share for c in _vintage_classes(layer, v)) for v in vintages)
+    vint = sum(v[1] * sum(c.share for c in _vintage_classes(layer, v, int(tl.years[v[0]]))) for v in vintages)
     return basis * shares + vint - (red if reducible else 0.0)
 
 

@@ -87,7 +87,7 @@ describe('HeadlineStrip', () => {
     expect(links).toHaveLength(1)
     expect(links[0].textContent).toBe('Investment case ›')
     fireEvent.click(links[0])
-    expect(nav.showResultsTab).toHaveBeenCalledWith('investment', { from: 'Summary' })
+    expect(nav.showResultsTab).toHaveBeenCalledWith('investment', { section: 'case', from: 'Summary' })
   })
 
   it('says "Out of date" once, on the source line, and dims the figures', async () => {

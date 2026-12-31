@@ -62,7 +62,7 @@ def report_verdict(
     Order: the run record's own reasons, then no recorded hashes (nothing else compares), an earlier version, the
     ledger, the intake, then per fork (sorted by uuid) its network or else its engine inputs."""
     from services.provenance_graph.queries import Builder, staleness
-    from services.study import packs, run_hashes
+    from services.study import packs, questions, run_hashes
 
     sid = str(study.study_id)
     rep, run = report_id(sid), study_run_id(sid)
@@ -86,12 +86,26 @@ def report_verdict(
         )
     else:
         compiled = _field(hashes, "compiled_hash") or None
-        # Whether the run recorded its engine inputs: only a missing record breaks it.
+        appendix = report.sections.get("appendix")
+        forks = ((appendix.payload if appendix is not None else None) or {}).get(
+            "option_forks"
+        ) or {}
+        # Whether the run recorded its engine inputs and solved its options under today's rules: an earlier
+        # version of the app did not.
+        this_version = run_hashes.rules_current(
+            hashes,
+            questions.get_question(report.question_id),
+            [forks.get(u) for u in hashes.option_network_hashes],
+        )
         _pin(
             b,
             run,
             f"input:study:{sid}/engine_recorded",
-            pins.Pin("engine inputs recorded", compiled, lambda: compiled),
+            pins.Pin(
+                "engine inputs recorded",
+                compiled if this_version else None,
+                lambda: compiled,
+            ),
         )
         _pin(
             b,
@@ -113,10 +127,6 @@ def report_verdict(
                 lambda: run_hashes.intake_hash(study.intake),
             ),
         )
-        appendix = report.sections.get("appendix")
-        forks = ((appendix.payload if appendix is not None else None) or {}).get(
-            "option_forks"
-        ) or {}
         engines = _field(hashes, "option_compiled_hashes") or {}
         for fork_uuid, recorded in sorted(hashes.option_network_hashes.items()):
             fr = fork_run_id(fork_uuid)

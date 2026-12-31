@@ -742,6 +742,7 @@ PROXIES = {
         "_campus_check_lock",
         "_gridspine_project",
         "_gridspine_project_for_write",
+        "_project_for_edit",
         "island_tool_args",
     ],
     "adequacy_studies": [
@@ -1033,14 +1034,14 @@ def _fake_app_bundle(app, data_dir, skip=None):
 
 @pytest.mark.parametrize("data_dir", ["Frameworks", "Resources"])
 def test_the_bundle_check_passes_a_macos_app_with_every_fragment(tmp_path, data_dir):
-    app = _fake_app_bundle(tmp_path / "PyPSA Studio.app", data_dir)
+    app = _fake_app_bundle(tmp_path / "GridSpine.app", data_dir)
     assert _check_bundle().check_fragments(app) == []
 
 
 @pytest.mark.parametrize("data_dir", ["Frameworks", "Resources"])
 def test_the_bundle_check_refuses_a_macos_app_missing_a_fragment(tmp_path, data_dir):
     skip = "services/chat_dispatchers/report_templates.py"
-    app = _fake_app_bundle(tmp_path / "PyPSA Studio.app", data_dir, skip=skip)
+    app = _fake_app_bundle(tmp_path / "GridSpine.app", data_dir, skip=skip)
     problems = _check_bundle().check_fragments(app)
     assert len(problems) == 1 and skip in problems[0], problems
 

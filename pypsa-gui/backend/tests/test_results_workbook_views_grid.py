@@ -248,7 +248,7 @@ def _hub_state(scale: float = 1.0, results: bool = True) -> dict:
                   "annualised_eur_per_a": 21_000.0 * scale}],
         "compliance_invested": [{"check": "pcc_reactive", "status_as_is": "fail",
                                  "status_with_measures": "pass", "value_with_measures": 9.0}],
-        "history": [], "unresolved": [], "taps": None, "tap_hours_moved": None, "scope": None,
+        "history": [], "unresolved": [], "taps": None, "tap_positions": None, "tap_hours_moved": None, "scope": None,
         "cost_basis": None, "harmonic_scan": None, "voltage_stability": None,
     }
     return {"results": res if results else None, "stale": False, "grid_code_changed": False}
@@ -260,9 +260,9 @@ def _island_report(scale: float = 1.0) -> dict:
                 {"id": "requirements", "group": "inputs", "title": "Island requirements",
                  "columns": ["field", "value"], "rows": [["rocof_hz_s", 1.0]], "assumed_rows": []},
                 {"id": "costs", "group": "study", "title": "Cost of island capability",
-                 "columns": ["scenario", "status", "objective", "cost of island capability"],
-                 "rows": [["baseline (no island rows)", "ok", 1.0e6, 0.0],
-                          ["seamless", "ok", 1.0e6 + 5.0e4 * scale, 5.0e4 * scale]],
+                 "columns": ["scenario", "status", "objective", "cost of island capability", "reason"],
+                 "rows": [["baseline (no island rows)", "ok", 1.0e6, 0.0, None],
+                          ["seamless", "ok", 1.0e6 + 5.0e4 * scale, 5.0e4 * scale, None]],
                  "assumed_rows": [1]},
                 {"id": "island_hours", "group": "hours", "title": "Island critical hours",
                  "columns": ["period", "hour", "island reasons"],
@@ -404,6 +404,18 @@ def test_electrical_design_costs_per_period_with_the_second_period(net, projects
     tables = [r[1] for r in ws.iter_rows(values_only=True) if r[0] == "Base"]
     assert 2040 in tables  # the long tables carry the second period's rows
 
+
+
+@pytest.mark.parametrize("view", ["grid_code", "electrical_design"])
+@pytest.mark.parametrize("older", [True, False])
+def test_purchases_checked_at_the_selected_hours_only_read_out_of_date(net, projects, monkeypatch, view, older):
+    from services import campus_electrical_service as ce
+    state = _hub_state(1.0)
+    state["results"]["investment_out_of_date"] = older
+    monkeypatch.setattr(ce, "get_state", lambda p: state)
+    ws = _wb(_build(net, [view], project_for=projects.project_for))[TITLES[view]]
+    said = [c for row in ws.iter_rows(values_only=True) for c in row if "purchases, and the checks" in str(c)]
+    assert bool(said) is older
 
 
 def test_electrical_design_sums_only_whole_capex_and_never_annualised_cost(net, projects,

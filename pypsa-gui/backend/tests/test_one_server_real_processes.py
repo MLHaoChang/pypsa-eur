@@ -16,7 +16,7 @@ import pytest
 
 from tests._server_process import BACKEND, Server, environment
 
-IN_USE = "Another PyPSA Studio server"
+IN_USE = "Another GridSpine server"
 
 
 @pytest.fixture

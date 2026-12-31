@@ -16,6 +16,8 @@ import re
 from harness import answer_numbers
 from harness import profile_common as common
 from services import figure_words as FW
+from services.finance.irr_note import note_of, stored_notes
+from services.finance.money_text import stored_block
 
 PROFILE = "investment-case/1"
 LCOE_PROFILE = "investment-lcoe/1"
@@ -102,8 +104,9 @@ LCOE_METRICS_V2 = {
 LCOE_DISCLOSURE = (
     "The investment case's LCOE as its engine defines it (SAM, generalised): the present value of the "
     "investment's value less that of the post-tax equity cash, divided by the present value of its "
-    "generation, all at the cost of equity, rebuilt from the report's retained per-year series. The real "
-    "LCOE discounts the generation at (1 + r) / (1 + inflation) - 1. On a real price basis it equals the "
+    "electricity, all at the cost of equity (with a comparison site, of the electricity the investment "
+    "adds), rebuilt from the report's retained per-year series. The real "
+    "LCOE discounts the electricity at (1 + r) / (1 + inflation) - 1. On a real price basis it equals the "
     "nominal one."
 )
 DISCLOSURE = (
@@ -163,6 +166,9 @@ def source(ctx, entity, state, profile=PROFILE):
         "basis_statement": str(payload.get("basis_statement") or ""),
         "price_basis": str(payload.get("price_basis") or ""),
     }
+    warning = (stored_block(payload) or {}).get("warning")
+    if warning:                                  # absent: the source, and its digest, as before
+        raw["currency_warning"] = warning
     if profile in LCOE_PROFILES:
         inputs = payload.get("lcoe_inputs")  # absent from reports stored before S8b
 
@@ -176,8 +182,12 @@ def source(ctx, entity, state, profile=PROFILE):
                 "inflation": _number(inputs.get("inflation")),
             },
             lcoe_headlines={k: _number(payload.get(k)) for k in ("lcoe_nominal_per_mwh", "lcoe_real_per_mwh")},
+            # The report's own reason for having no LCOE (E5-02); absent from older reports.
+            lcoe_not_established=payload.get("lcoe_not_established"),
             has_counterfactual=bool(payload.get("has_counterfactual")),
         )
+    elif notes := stored_notes(payload):
+        raw["irr_notes"] = notes
     return raw
 
 
@@ -240,7 +250,9 @@ def _lcoe(raw, scope, currency):
     rate, equity = raw["rates"]["cost_of_equity"], raw["cash"].get("equity_post_tax")
     available, reasons = {}, {}
     n = len(raw["index"])
-    if inputs is None or inputs["energy_mwh"] is None or inputs["value"] is None:
+    if raw.get("lcoe_not_established"):
+        reasons = dict.fromkeys(LCOE_METRICS, "lcoe_not_established")
+    elif inputs is None or inputs["energy_mwh"] is None or inputs["value"] is None:
         reasons = dict.fromkeys(LCOE_METRICS, "lcoe_inputs_not_retained")
     elif rate is None or rate <= -1:
         reasons = dict.fromkeys(LCOE_METRICS, "npv_rate_not_recorded")
@@ -335,12 +347,16 @@ def notes(raw, label):
     # The report's own statement of its money basis (nominal cash is in each
     # year's money; costs may be real money of the base year).
     return [
-        "Money basis, as the report states it: " + label(raw["basis_statement"] or "not stated") + ".",
+        "Money basis, as the report states it: " + label(raw["basis_statement"] or "not stated").rstrip(".") + ".",
+        # Costs counted in the case's currency without conversion (MONEY-YEAR-2).
+        *([label(raw["currency_warning"])] if raw.get("currency_warning") else []),
         f"Cost of equity, for the equity: {pct(rates['cost_of_equity'])}. WACC, for the project: "
         f"{pct(rates['wacc_nominal'])}. Both as the report records them.",
         f"Discounting is end-of-year. {first}, the financial close, is undiscounted.",
     ] + ([
-        "The LCOE is on the incremental value against the counterfactual, as the engine computes it."
+        "The LCOE divides the cost the investment adds by the electricity it adds, against the comparison site."
     ] if raw["profile"] in LCOE_PROFILES and raw.get("has_counterfactual") else []) + ([] if raw["profile"] in LCOE_PROFILES else [
         "The LCOE is checked as a question of its own, from the series the report retains.",
-    ])
+    ]) + [f"{who} IRR: {text}"
+          for who, series in (("Equity", "equity_post_tax"), ("Project", "project_post_tax"))
+          if (text := note_of(raw, series)) and unique_irr(raw["cash"][series])[0] is not None]

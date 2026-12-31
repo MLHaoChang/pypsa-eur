@@ -53,11 +53,15 @@ import uuid
 from importlib import resources
 from pathlib import Path
 
+from services.stream_access import TurnAccess
+
 logger = logging.getLogger(__name__)
 
 LOOP = "L1"
 STAGE = "input_gate"
 REASON_CHARS = 240
+# A refusal names the cause and what to do (E4-13), and its end is what to do.
+REFUSAL_CHARS = 1200
 L2 = "L2"
 RESULT_STAGE = "result_gate"
 RESULT_STAGES = ("solve", RESULT_STAGE)  # the gates whose failure may start L2
@@ -533,7 +537,8 @@ def agent_turn(path, ctx, session, *, tools, message, provider=None, recheck, sc
     offered = []
     said = []  # the model's words before a call: the ledger row's reason
     try:
-        for kind, payload in loop.run_turn(session, message, provider=provider, ui_context={"ui_mode": "guided"}):
+        for kind, payload in loop.run_turn(session, message, provider=provider, ui_context={"ui_mode": "guided"},
+                                           access=TurnAccess.without_sign_in(session.owner_user_id)):
             tid = payload.get("tool_use_id") if isinstance(payload, dict) else None
             eventlog.record(session, "runner/frame", frame=kind, loop=(scope or {}).get("loop", LOOP),
                             **({"tool_use_id": tid} if tid else {}),
@@ -628,7 +633,7 @@ def run_round(path, ctx, session, *, provider=None, recheck):
                              provider=provider, recheck=recheck, scope=scope)
     except BaseException:
         # A round that errors still spent its tokens: they count (§6.5).
-        runner.charge(path, _spent(session, usage_before), model)
+        runner.charge(path, _spent(session, usage_before), model, getattr(session, "model", None))
         raise
     after = run_envelope._load(path) or {}
     sources = {a["call_id"]: a["source"] for a in after.get("audit", [])
@@ -653,7 +658,7 @@ def run_round(path, ctx, session, *, provider=None, recheck):
                                 source=sources.get(call["id"]), stage=stage, loop=kind,
                                 failing=due_now["failing"], rules=rules))
     changed = [call["id"] for call in outcome["calls"] if call["id"] in settled]
-    runner.charge(path, outcome["usage"], model)
+    runner.charge(path, outcome["usage"], model, getattr(session, "model", None))
 
     def change(t):
         r = t["run"]
@@ -784,7 +789,7 @@ def _engine_stop(path, step_id, reason, detail=None, status="failed"):
     def change(task):
         step = next(s for s in task["steps"] if s["id"] == step_id)
         step["status"] = status
-        step["error"] = (f"{reason}: {detail}" if detail else reason)[:REASON_CHARS * 2]
+        step["error"] = (f"{reason}: {detail}" if detail else reason)[:REFUSAL_CHARS]
         run = task["run"]
         stage = run["stages"][RESULT_STAGE]
         stage["status"], stage["reason"] = "failed", reason
@@ -879,7 +884,10 @@ def start_engine(path, ctx, step, *, instance):
         if carded:
             runner._update(path, lambda t: run_envelope.settle_carded(
                 t, next(s for s in t["steps"] if s["id"] == step["id"]), 0))
-        _engine_stop(path, step["id"], "engine_refused", str(exc.detail))
+        detail = exc.detail
+        if isinstance(detail, dict) and {"error_kind", "message"} <= detail.keys():
+            detail = f"{detail['error_kind']}: {detail['message']}"
+        _engine_stop(path, step["id"], "engine_refused", str(detail))
         _gate_on_refusal(path, ctx)
         return "engine_refused"
     except BaseException:
@@ -914,14 +922,16 @@ _HELD = {"run_margin_loop": ("reserve_margin", "lever_star"), "run_coupling_loop
 def engine_applied(path, ctx, step, loop):
     """H3 (under the project's mutation lock, at settle): False when an edit
     crossed the loop (the edit counter moved past the revision its record
-    captured or re-captured at its hold): its result is not the project's,
-    nothing joins the chain. True otherwise; a `restore="final"` hold then
+    captured or re-captured at its hold), a settings file it read was saved
+    since, or it ran before a rule that changes its figures (all of them
+    `study_state.edited_since`, on the loop's whole record): its result is not
+    the project's, nothing joins the chain. True otherwise; a `restore="final"` hold then
     becomes the chain's next link and a ledger row naming the engine rule
     (H6), since the held setting is in the inputs the chain fingerprints."""
     from harness import runner
     from services import dirty_state, run_envelope, study_state
     now = dirty_state.revision(ctx)
-    if study_state.edited_since(loop, revision=now) is not False:
+    if study_state.edited_since(loop, revision=now, ctx=ctx) is not False:
         return False
     tool = step["tool"]
     attr, star = _HELD[tool]

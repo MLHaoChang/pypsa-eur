@@ -26,10 +26,12 @@ plumbed":
 """
 from __future__ import annotations
 
+import dataclasses
 import threading
 
 import numpy as np
 import pandas as pd
+import pypsa
 import pytest
 
 from services.adequacy import elcc as E
@@ -143,21 +145,51 @@ def test_F1f2_a_stopped_bisection_never_reports_a_credit():
 def test_F1f3_the_baseline_batch_loop_honours_the_flag_and_stays_honest():
     """`mc_adequacy` itself: with the flag set after one batch the run stops
     there, and everything it reports is computed from what actually ran —
-    `n_samples` is the batch it completed, `converged` is False, and the
-    resolution floor follows the sample count. The check sits at the BOTTOM of
-    the loop; at the top it would leave the per-period lists empty and
-    `np.concatenate` would raise."""
+    `n_samples` is the batches it completed, `converged` is False, and the
+    resolution floor follows the sample count. The flag is read in each of the
+    48 steps and once at the BOTTOM of the loop, so one that fires there keeps
+    the batch that has just ended."""
     inp = _inputs()
-    ev = _CountingEvent(after=1)
+    ev = _CountingEvent(after=2 * 48 + 1)
     out = M.mc_adequacy(inp, draws=8, seed=0, cov_target=-1.0, batch=8,
                         max_draws=400, stop_event=ev)
-    # The check is at the BOTTOM of the loop, so the batch in flight when the
-    # flag fires still lands — that is the point: at the top the per-period
-    # lists would be empty and `np.concatenate` would raise.
     assert out["n_samples"] == 16
     assert out["converged"] is False
     assert out["resolution_floor_h"] == pytest.approx(1.0 / 16)
     assert out["lole_hours"] >= 0.0
+
+
+def _with_pocket(inp):
+    H = inp.residual.size
+    return dataclasses.replace(inp, pockets=(M.PocketSpec(
+        name="p", load=np.full(H, 5.0), feeders=(("f", 0.3, 10.0),),
+        units=(), stores=()),))
+
+
+@pytest.mark.parametrize("zonal", [False, True])
+def test_a_stop_inside_a_batch_drops_that_batch(zonal):
+    """The run then reports what a run of the finished batches alone reports,
+    the pockets' drawn hours included."""
+    from services.adequacy import mc_zonal as Z
+
+    inp = _with_pocket(_inputs())
+    if zonal:
+        def run(**kw):
+            return Z.zonal_mc_adequacy(Z.ZonalInputs(hub=inp, areas=()), **kw)
+    else:
+        def run(**kw):
+            return M.mc_adequacy(inp, **kw)
+    args = dict(draws=8, seed=0, cov_target=-1.0, batch=8)
+    ev = _CountingEvent(after=48 + 1 + 20)
+    stopped = run(max_draws=400, stop_event=ev, **args)
+    assert stopped == run(max_draws=8, **args)
+    assert stopped["pocket_cut_cells_drawn"]["p"] > 0
+    assert ev.checks == ev.after + 1  # no step ran after the stop
+
+
+def test_a_stop_in_the_first_batch_gives_no_figures():
+    with pytest.raises(M.BatchStopped, match="no result"):
+        M.mc_adequacy(_inputs(), draws=8, seed=0, stop_event=_CountingEvent(after=10))
 
 
 def test_F1f4_the_portfolio_stops_between_periods_and_says_it_was_truncated():
@@ -314,7 +346,7 @@ def test_F1_the_frontier_stops_between_points_and_keeps_what_it_swept(monkeypatc
     monkeypatch.setattr(SW, "_solve_once", fake_solve_once)
     monkeypatch.setattr(FR, "_restore_base", fake_restore)
     ev = _CountingEvent(after=2)
-    out = FR.run_frontier_sweep(object(), object(), _cfg(), [1.0, 2.0, 3.0, 4.0],
+    out = FR.run_frontier_sweep(pypsa.Network(), object(), _cfg(), [1.0, 2.0, 3.0, 4.0],
                                 stop_event=ev)
     assert out["aborted"] is True
     assert len(out["points"]) == 2, out["points"]
@@ -637,9 +669,10 @@ def test_F1j_no_replay_call_site_can_forward_the_stop_flag():
     Bites (verified): drop `stop_event=None` from `elcc.metrics_at`, from
     either portfolio call, or from either loop's `evaluate`.
 
-    P11: the Energy Hub study's `mc_certify` stage is the second baseline
-    that MAY carry the live flag (it is the study the user is aborting); it
-    is exempted by function in its own file, like `start_mc`.
+    P11, E4-13: `site_shortfall.draw`, the one simulation of the Energy Hub
+    study's `mc_certify` stage, the `/mc` run and both loops, is the second
+    baseline that MAY carry the live flag (it is the study the user is
+    aborting); it is exempted by function in its own file, like `start_mc`.
     """
     import ast
     import pathlib
@@ -649,7 +682,7 @@ def test_F1j_no_replay_call_site_can_forward_the_stop_flag():
     # ``start_mc`` after the MC study router lift.
     ALLOWED_BY_FILE = {
         "services/adequacy/mc_loop_runner.py": ("start_mc",),
-        "services/adequacy/eh_study.py": ("_stage_mc_certify",),
+        "services/adequacy/site_shortfall.py": ("draw",),
     }
 
     offenders: list[str] = []
@@ -679,7 +712,9 @@ def test_F1j_no_replay_call_site_can_forward_the_stop_flag():
 
     for rel in ("services/adequacy/elcc.py", "services/adequacy/portfolio.py",
                 "routers/results.py", "services/adequacy/mc_loop_runner.py",
-                "services/adequacy/eh_study.py"):
+                "services/adequacy/eh_study.py",
+                "services/adequacy/site_shortfall.py",
+                "services/adequacy/rare_outages.py"):
         src = pathlib.Path(rel).read_text()
         scan(rel, src, ast.parse(src), ())
     # Each exemption must still match a function that CALLS mc_adequacy, or a

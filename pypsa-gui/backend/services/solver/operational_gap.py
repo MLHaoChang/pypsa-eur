@@ -26,6 +26,12 @@ import hashlib
 
 import pandas as pd
 
+from services.solver import inactive_parts, open_branches
+from services.solver.process_uc import STARTS_WEIGHTED, counts_starts
+
+inactive_parts.install()
+open_branches.install()
+
 #: ``n.meta`` key of the last operational run's gap record.
 GAP_KEY = "operational_gap"
 VERSION = 1
@@ -49,7 +55,7 @@ EXCLUDED_TERMS = (
     "capital costs (the sizes are fixed and equal on both sides)",
     "the objective constant",
     "LP-only penalty and cost rows added by extra_functionality "
-    "(commercial bindings, connection fees, reserve and sizing-cut terms)",
+    "(commercial bindings, connection fees, reserve, sizing-cut and battery wear terms)",
 )
 CLAIM_LIMIT = (
     "The gap is what the lack of look-ahead past each window costs on these sizes, "
@@ -211,6 +217,7 @@ def record(
             "overlap": overlap,
             "weightings": weightings_digest(n),
             "reference_status": None if ref is None else ref["status"],
+            **({"start_costs": STARTS_WEIGHTED} if counts_starts(n) else {}),
         },
         "windows": {
             "total": total,
@@ -323,6 +330,7 @@ def _flag(n, cfg, rec: dict | None, live_fingerprint: str | None) -> str:
         or key.get("horizon") != h
         or key.get("overlap") != o
         or key.get("weightings") != weightings_digest(n)
+        or (counts_starts(n) and key.get("start_costs") != STARTS_WEIGHTED)
     ):
         return STALE
     if rec["windows"]["failed"]:

@@ -148,8 +148,9 @@ def test_a_search_without_a_case_is_no_pass_and_names_the_genset_start_that_fail
     left, ups = out["failing_left_out"]
     assert (left["event"], left["hours"], left["of"], left["first"]) == ("E4", 3, 3, [2030, 0])
     assert "49.17 Hz against 49.9 Hz" in left["why"]
-    # 1 MWh feeds the 20 MW of IT load for 180 s; the project asks for 600 s
-    assert ups == {"event": "bridge", "hours": 3, "of": 3, "first": [2030, 0], "why": "UPS1 lasts 180 s, 600 s are needed",
+    # 1 MWh in the UPS's batteries, 0.95 MWh of it after its discharge loss, feeds the 20 MW of IT load
+    # for 0.95 · 3600 / 20 = 171 s; the project asks for 600 s
+    assert ups == {"event": "bridge", "hours": 3, "of": 3, "first": [2030, 0], "why": "UPS1 lasts 171 s, 600 s are needed",
                    "judged": True}
 
 
@@ -201,6 +202,17 @@ def test_a_start_that_never_settles_and_a_ups_that_runs_empty_are_named_too():
     # a block that breaks a limit says more than that the pickup ended with it
     stored.loc[2, ["ok", "binding"]] = False, "nadir"
     assert D._failing_left_out(stored, _bridge(), {}, [], plan)[0]["why"] == "nadir"
+
+
+def test_a_ups_that_runs_empty_is_named_also_where_an_event_of_the_search_fails_in_the_same_hour():
+    """At hour 1 a battery runs empty in an E2 that the search has as a case; at hour 2 the UPS is short beside it."""
+    import pandas as pd
+
+    stored = pd.DataFrame([{"event": "E2", "period": 2030, "hour": h, "ok": False, "binding": "energy"} for h in (1, 2)])
+    ups = _bridge(("ups_bridged", 2, False, 9.0, 15.0, True))
+    plan = {(2030, h) for h in range(3)}
+    assert D._failing_left_out(stored, ups, {"bridge_failing_hours": [[2030, 1], [2030, 2]]}, [], plan) == [
+        {"event": "bridge", "hours": 1, "of": 3, "first": [2030, 2], "why": "UPS1 lasts 9 s, 15 s are needed", "judged": True}]
 
 
 def test_an_event_that_is_not_judged_is_named_as_that_and_not_as_a_failure():

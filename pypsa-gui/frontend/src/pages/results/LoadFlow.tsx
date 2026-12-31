@@ -7,7 +7,7 @@ import {
 } from 'recharts'
 import { Download } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { resultsApi, isPricesWithheld, type AcPfConvergenceRow } from '../../api/simulation'
+import { resultsApi, isPricesWithheld, type AcPfConvergenceRow, type AcPfNotes } from '../../api/simulation'
 import { networkApi } from '../../api/network'
 import { displayedResultsApi } from '../../api/displayedResults'
 import type { Bus } from '../../api/types'
@@ -24,9 +24,11 @@ import ResultState, { StatePill } from '../../components/ResultState'
 import { nk } from '../../utils/queryKeys'
 import { acPfConvergenceText } from '../../utils/acPfConvergence'
 import { openPanel } from './openPanel'
+import LoadPfNote from './LoadPfNote'
 import { withheldCell } from './sectionWords'
 import { resultsEvidenceApi } from '../../api/resultsEvidence'
 import { useHubTemplate } from '../hubDesign/useHubData'
+import { fmtPrice } from '../../utils/format'
 
 // Branch loading is the native, source-attested server projection used by
 // get_loadflow_summary. Bus/reactive/voltage/loss diagnostics retain their
@@ -45,7 +47,7 @@ const SHOW_RETIRED_SECTIONS = false as boolean
  *  A network with no lines or transformers has no load flow to switch on: the
  *  "Not applicable" statement below is then the only reason given, and an Energy
  *  Hub points to Grid study. */
-function RunAgain({ acPfAvailable, from, to, enabled }: { acPfAvailable: boolean, from: number, to: number, enabled: boolean }) {
+function RunAgain({ acPfAvailable, acPfFailed, from, to, enabled }: { acPfAvailable: boolean, acPfFailed: boolean, from: number, to: number, enabled: boolean }) {
   const requestRunSolve = useUIStore(s => s.requestRunSolve)
   const viewer = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
   const project = useUIStore(s => s.currentProject)
@@ -76,7 +78,7 @@ function RunAgain({ acPfAvailable, from, to, enabled }: { acPfAvailable: boolean
           Grid checks are in Grid study ›
         </button>
       )}
-      {!acPfAvailable && !noBranches && (
+      {!acPfAvailable && !acPfFailed && !noBranches && (
         <>
           <StatePill state="not_modelled" />
           <span className="text-muted">AC power flow was not part of this run.</span>
@@ -297,6 +299,16 @@ export default function LoadFlow() {
   // leaves v_mag_pu at its default (1.0) so showing it for source='lopf' would
   // be misleading; the parent query is `enabled: acPfAvailable` so this is
   // automatically gated.
+  const assumedBuses = useMemo(() => new Set(acPfStatus?.notes?.single_buses ?? []), [acPfStatus])
+  // A bus that the flow holds though its machines can't: its real voltage is on the other side of the shown one.
+  const notHeld = useMemo(() => {
+    const out = new Map<string, string>()
+    for (const r of acPfStatus?.notes?.reactive?.beyond ?? []) {
+      const side = r.side === 'max' ? 'lower' : 'higher'
+      out.set(r.bus, out.has(r.bus) && out.get(r.bus) !== side ? 'different' : side)
+    }
+    return out
+  }, [acPfStatus])
   const busVoltageStats = useMemo(() => {
     const stats = computeMinMaxAvg(voltagesTS as TSPayload | null, range)
     if (!stats) return null
@@ -305,9 +317,12 @@ export default function LoadFlow() {
       ...s,
       v_nom: byName.get(s.name)?.v_nom ?? 0,
       carrier: byName.get(s.name)?.carrier ?? '',
+      // Only links reach it: the flow sets its voltage and calculates nothing.
+      assumed: assumedBuses.has(s.name),
+      note: notHeld.has(s.name) ? `real voltage ${notHeld.get(s.name)}${notHeld.get(s.name) === 'different' ? '' : ' than shown'}` : '',
     }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [voltagesTS, buses, range.from, range.to])
+  }, [voltagesTS, buses, assumedBuses, notHeld, range.from, range.to])
 
   // Per-snapshot per-bus voltage rows for the chart. Same shape as topChart
   // (Recharts wants {snapshot, busA, busB, ...} rows). Caps at 8 buses to keep
@@ -317,7 +332,8 @@ export default function LoadFlow() {
     if (!tsV || !busVoltageStats) return null
     // Sort buses by largest deviation from 1.0 (|max-1| + |1-min|) so the most
     // interesting voltages render first.
-    const ranked = [...busVoltageStats].sort((a, b) => {
+    const calculated = busVoltageStats.filter(b => !b.assumed)
+    const ranked = [...calculated].sort((a, b) => {
       const da = Math.abs(a.max - 1) + Math.abs(1 - a.min)
       const db = Math.abs(b.max - 1) + Math.abs(1 - b.min)
       return db - da
@@ -341,7 +357,7 @@ export default function LoadFlow() {
       }
       rows.push(obj)
     }
-    return { cols, rows, busTotal: tsV.columns.length }
+    return { cols, rows, busTotal: calculated.length }
   }, [voltagesTS, busVoltageStats, range.from, range.to])
 
   // Per-bus stats: mean marginal price (LOPF), voltage angle (PF — populated
@@ -463,6 +479,19 @@ export default function LoadFlow() {
 
   return (
     <div data-testid="results-view-loadflow" className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm [&>*]:shrink-0">
+      {acPfStatus?.failed && (
+        <section>
+          <p className="text-[11px] text-danger">
+            {acPfStatus.failed_internally
+              ? 'The AC power flow stopped on an internal error, so there are no AC results. '
+              : `The AC power flow failed: ${acPfStatus.failed.replace(/\.$/, '')}. There are no AC results. `}
+            The optimisation&apos;s results are not affected.{' '}
+            {acPfStatus.failed_internally
+              ? 'Run it again; if it fails again, the solver log names the cause.'
+              : 'Correct the cause and run it again.'}
+          </p>
+        </section>
+      )}
 
       {/* ── Truncated-window banner (FIX 1 secondary, results-tabs-window
           final review) — a narrow-but-wide window can still hit the
@@ -478,7 +507,7 @@ export default function LoadFlow() {
       <section>
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-h3 font-semibold text-text">Network</h3>
-          <RunAgain acPfAvailable={acPfAvailable} from={win.from} to={win.to} enabled={winValid} />
+          <RunAgain acPfAvailable={acPfAvailable} acPfFailed={!!acPfStatus?.failed} from={win.from} to={win.to} enabled={winValid} />
           {/* Result-source toggle. Hidden when Stage 2 hasn't run yet — the
               backend would just return the same LOPF data either way, so
               giving the user a no-op pill would be misleading. Same store
@@ -502,7 +531,8 @@ export default function LoadFlow() {
             </div>
           )}
         </div>
-        <BranchLoading from={win.from} to={win.to} enabled={winValid} />
+        {resultSource === 'ac_pf' && acPfStatus?.available && <LoadPfNote status={acPfStatus} />}
+        <BranchLoading from={win.from} to={win.to} enabled={winValid} acPfFailed={!!acPfStatus?.failed} />
       </section>
 
       {/* ── Time-series view mode (weekly / monthly / full timeframe) ─────── */}
@@ -650,8 +680,8 @@ export default function LoadFlow() {
                     r.capacity_mw.toFixed(2),
                     r.energy_mwh.toFixed(2),
                     r.capacity_factor_pct.toFixed(2),
-                    r.curtailment_mwh.toFixed(2),
-                    r.curtailment_pct.toFixed(2),
+                    r.curtailment_mwh?.toFixed(2) ?? null,
+                    r.curtailment_pct?.toFixed(2) ?? null,
                     // A withheld figure (integer solve) is an empty cell, never 0.
                     r.market_value_eur_per_mwh?.toFixed(3) ?? null,
                     r.revenue_eur?.toFixed(2) ?? null,
@@ -671,7 +701,7 @@ export default function LoadFlow() {
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Optimal capacity (post-solve) or installed capacity (input).">Capacity (MW)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Energy dispatched (sum p × snapshot_weighting). PyPSA: n.statistics.supply.">Energy (MWh)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="energy / (capacity × hours_in_horizon). PyPSA: n.statistics.capacity_factor.">CF (%)</th>
-                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="(max-available − dispatched). Most meaningful for renewables; for storage it includes idle hours.">Curtailment (MWh)</th>
+                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Available but not dispatched, for renewable carriers. Storage and thermal plant have none.">Curtailment (MWh)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Curt %</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="revenue / energy. For storage this is the discharge capture price (matches Economics), not PyPSA's net market_value.">Market value (€/MWh)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Generators: Σ p × price × weight. Storage: gross discharge revenue (charge cost is booked separately on Economics / Dispatch — matches those tabs).">Revenue (€)</th>
@@ -685,8 +715,8 @@ export default function LoadFlow() {
                     <td className="px-2 py-1 font-mono text-[11px] text-right">{r.capacity_mw.toLocaleString(undefined, { maximumFractionDigits: 1 })}</td>
                     <td className="px-2 py-1 font-mono text-[11px] text-right">{r.energy_mwh.toLocaleString(undefined, { maximumFractionDigits: 1 })}</td>
                     <td className="px-2 py-1 font-mono text-[11px] text-right">{r.capacity_factor_pct.toFixed(1)}</td>
-                    <td className="px-2 py-1 font-mono text-[11px] text-right">{r.curtailment_mwh.toLocaleString(undefined, { maximumFractionDigits: 1 })}</td>
-                    <td className={`px-2 py-1 font-mono text-[11px] text-right ${r.curtailment_pct > 50 ? 'text-warn' : ''}`}>{r.curtailment_pct.toFixed(1)}</td>
+                    <td className="px-2 py-1 font-mono text-[11px] text-right">{r.curtailment_mwh?.toLocaleString(undefined, { maximumFractionDigits: 1 }) ?? '—'}</td>
+                    <td className={`px-2 py-1 font-mono text-[11px] text-right ${(r.curtailment_pct ?? 0) > 50 ? 'text-warn' : ''}`}>{r.curtailment_pct?.toFixed(1) ?? '—'}</td>
                     <td className="px-2 py-1 font-mono text-[11px] text-right">
                       {r.market_value_eur_per_mwh == null
                         ? <span className="text-muted">{withheldCell(carrierKpis.price_limit)}</span>
@@ -922,14 +952,15 @@ export default function LoadFlow() {
         ) : (
           <div className="grid grid-cols-3 gap-2">
             <KPI label="Total energy lost"
-              value={lossesData ? `${lossesData.total_mwh.toLocaleString(undefined, { maximumFractionDigits: 2 })} MWh` : '—'} />
+              value={lossesData?.total_mwh != null ? `${lossesData.total_mwh.toLocaleString(undefined, { maximumFractionDigits: 2 })} MWh` : '—'} />
             <KPI label="Peak loss"
-              value={lossesData ? `${lossesData.peak_mw.toLocaleString(undefined, { maximumFractionDigits: 2 })} MW` : '—'} />
+              value={lossesData?.peak_mw != null ? `${lossesData.peak_mw.toLocaleString(undefined, { maximumFractionDigits: 2 })} MW` : '—'} />
             <KPI label="% of demand"
-              value={lossesData ? `${lossesData.loss_pct_of_demand.toFixed(3)} %` : '—'} />
+              value={lossesData?.loss_pct_of_demand != null ? `${lossesData.loss_pct_of_demand.toFixed(3)} %` : '—'} />
           </div>
         )}
-        {lossesData && lossesData.by_branch.length > 0 && lossesData.total_mwh > 0 && (
+        {resultSource === 'ac_pf' && <LossHoursNote hours={lossesAcPf?.hours} />}
+        {lossesData && lossesData.by_branch.length > 0 && (lossesData.total_mwh ?? 0) > 0 && (
           <div className="mt-2 border border-border rounded overflow-auto max-h-48">
             <table className="w-full text-xs border-collapse">
               <thead className="sticky top-0 bg-bg-2 z-10">
@@ -969,10 +1000,10 @@ export default function LoadFlow() {
           <div className="grid grid-cols-2 gap-2">
             <div className="border border-border rounded p-2">
               <p className="text-[10px] text-muted uppercase tracking-wider mb-1">LOPF (LP approximation)</p>
-              {lossesLopf.enabled ? (
+              {lossesLopf.enabled && lossesLopf.total_mwh != null ? (
                 <>
                   <p className="text-base font-mono text-text">{lossesLopf.total_mwh.toLocaleString(undefined, { maximumFractionDigits: 3 })} MWh</p>
-                  <p className="text-[10px] text-muted">{lossesLopf.loss_pct_of_demand.toFixed(3)} % of demand · peak {lossesLopf.peak_mw.toFixed(3)} MW</p>
+                  <p className="text-[10px] text-muted">{(lossesLopf.loss_pct_of_demand ?? 0).toFixed(3)} % of demand · peak {(lossesLopf.peak_mw ?? 0).toFixed(3)} MW</p>
                 </>
               ) : (
                 <p className="text-[11px] text-muted italic">transmission_losses was off; LP modelled no losses.</p>
@@ -980,11 +1011,17 @@ export default function LoadFlow() {
             </div>
             <div className="border border-border rounded p-2">
               <p className="text-[10px] text-muted uppercase tracking-wider mb-1">AC PF (real losses)</p>
-              <p className="text-base font-mono text-text">{lossesAcPf.total_mwh.toLocaleString(undefined, { maximumFractionDigits: 3 })} MWh</p>
-              <p className="text-[10px] text-muted">{lossesAcPf.loss_pct_of_demand.toFixed(3)} % of demand · peak {lossesAcPf.peak_mw.toFixed(3)} MW</p>
+              {lossesAcPf.total_mwh != null ? (
+                <>
+                  <p className="text-base font-mono text-text">{lossesAcPf.total_mwh.toLocaleString(undefined, { maximumFractionDigits: 3 })} MWh</p>
+                  <p className="text-[10px] text-muted">{(lossesAcPf.loss_pct_of_demand ?? 0).toFixed(3)} % of demand · peak {(lossesAcPf.peak_mw ?? 0).toFixed(3)} MW</p>
+                </>
+              ) : <p className="text-base font-mono text-text">—</p>}
             </div>
           </div>
-          {lossesLopf.enabled && lossesAcPf.total_mwh > 0 && (
+          {resultSource !== 'ac_pf' && <LossHoursNote hours={lossesAcPf.hours} />}
+          {lossesLopf.enabled && lossesLopf.total_mwh != null && lossesAcPf.total_mwh != null && lossesAcPf.total_mwh > 0
+            && (lossesAcPf.hours == null || lossesAcPf.hours.solved === lossesAcPf.hours.total) && (
             <p className="text-[10px] text-muted mt-1.5">
               Approximation error:{' '}
               <span className="font-mono">
@@ -1012,6 +1049,7 @@ export default function LoadFlow() {
           {acPfText.note && (
             <p className="text-[11px] text-muted mt-2">{acPfText.note}</p>
           )}
+          <FlowNotes notes={acPfStatus.notes} lossesModelled={lossesLopf?.enabled === true} />
           {/* List of non-converged snapshots — clickable to jump the canvas's
               snapshot picker there so the user can inspect the LP fallback. */}
           {(() => {
@@ -1051,18 +1089,18 @@ export default function LoadFlow() {
                 </p>
                 <div className="flex flex-wrap gap-1">
                   {failedList.map((r, i) => {
-                    const key = keyForSnap(r.snapshot, r.period ?? null)
+                    const key = keyForSnap(r.snapshot ?? '', r.period ?? null)
                     const idx = snapIndexByKey.get(key) ?? -1
-                    const label = r.period != null
-                      ? `${r.period} · ${shortStamp(r.snapshot)}`
-                      : shortStamp(r.snapshot)
+                    // A stored row whose time can't be read has no jump.
+                    const stamp = r.snapshot == null ? 'unknown time' : shortStamp(r.snapshot)
+                    const label = r.period != null ? `${r.period} · ${stamp}` : stamp
                     return (
                       <button
                         key={`${key}-${i}`}
                         onClick={() => idx >= 0 && setResultsSnapshotIdx(idx)}
                         disabled={idx < 0}
                         className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-danger/40 text-danger hover:bg-danger/10 disabled:opacity-40"
-                        title={`Jump to snapshot ${r.snapshot}${r.period != null ? ` (period ${r.period})` : ''}`}
+                        title={`Jump to snapshot ${r.snapshot ?? '(unknown time)'}${r.period != null ? ` (period ${r.period})` : ''}`}
                       >
                         {label}
                       </button>
@@ -1087,8 +1125,9 @@ export default function LoadFlow() {
               onClick={() => {
                 if (!busVoltageStats) return
                 downloadCSV('results_bus_voltage.csv',
-                  ['name', 'carrier', 'v_nom_kV', 'min_pu', 'max_pu', 'mean_pu'],
-                  busVoltageStats.map(b => [b.name, b.carrier, b.v_nom, b.min.toFixed(5), b.max.toFixed(5), b.mean.toFixed(5)]),
+                  ['name', 'carrier', 'v_nom_kV', 'min_pu', 'max_pu', 'mean_pu', 'note'],
+                  busVoltageStats.map(b => [b.name, b.carrier, b.v_nom,
+                    ...(b.assumed ? ['', '', ''] : [b.min.toFixed(5), b.max.toFixed(5), b.mean.toFixed(5)]), b.note]),
                 )
                 toast.success(`Exported ${busVoltageStats.length} rows`)
               }}
@@ -1109,14 +1148,26 @@ export default function LoadFlow() {
               </thead>
               <tbody>
                 {busVoltageStats.map((b, i) => {
-                  const outOfBand = b.min < 0.95 || b.max > 1.05
-                  return (
+                  if (b.assumed) return (
                     <tr key={b.name} className={i % 2 === 0 ? 'bg-bg' : 'bg-panel'}>
                       <td className="px-2 py-1 font-mono text-[11px]">{b.name}</td>
                       <td className="px-2 py-1 text-[11px] text-muted">{b.carrier}</td>
                       <td className="px-2 py-1 font-mono text-[11px] text-right">{b.v_nom}</td>
-                      <td className={`px-2 py-1 font-mono text-[11px] text-right ${b.min < 0.95 ? 'text-danger font-semibold' : ''}`}>{b.min.toFixed(4)}</td>
-                      <td className={`px-2 py-1 font-mono text-[11px] text-right ${b.max > 1.05 ? 'text-danger font-semibold' : ''}`}>{b.max.toFixed(4)}</td>
+                      <td colSpan={3} className="px-2 py-1 font-mono text-[11px] text-right text-muted">
+                        {b.mean === 1 ? '1.0' : Number(b.mean.toFixed(4))} (assumed)
+                      </td>
+                    </tr>
+                  )
+                  const outOfBand = b.min < V_LOW || b.max > V_HIGH
+                  return (
+                    <tr key={b.name} className={i % 2 === 0 ? 'bg-bg' : 'bg-panel'}>
+                      <td className="px-2 py-1 font-mono text-[11px]">
+                        {b.name}{b.note && <span className="ml-1 font-sans text-[10px] text-danger">({b.note})</span>}
+                      </td>
+                      <td className="px-2 py-1 text-[11px] text-muted">{b.carrier}</td>
+                      <td className="px-2 py-1 font-mono text-[11px] text-right">{b.v_nom}</td>
+                      <td className={`px-2 py-1 font-mono text-[11px] text-right ${b.min < V_LOW ? 'text-danger font-semibold' : ''}`}>{b.min.toFixed(4)}</td>
+                      <td className={`px-2 py-1 font-mono text-[11px] text-right ${b.max > V_HIGH ? 'text-danger font-semibold' : ''}`}>{b.max.toFixed(4)}</td>
                       <td className={`px-2 py-1 font-mono text-[11px] text-right ${outOfBand ? 'text-warn' : ''}`}>{b.mean.toFixed(4)}</td>
                     </tr>
                   )
@@ -1343,7 +1394,7 @@ export default function LoadFlow() {
               <CartesianGrid {...CHART_GRID} />
               <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} {...timeAxis(thinRows(priceView === 'avg' ? priceChart.avgRows : priceChart.perBusRows).length)} />
               <YAxis {...CHART_AXIS} label={yAxisLabel('€/MWh')} />
-              <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => `${v.toFixed(2)} €/MWh`} />
+              <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => fmtPrice(v, 2)} />
               {priceView === 'per_bus' && priceChart.cols.length <= 8 && (
                 <Legend {...CHART_LEGEND} />
               )}
@@ -1392,7 +1443,7 @@ export default function LoadFlow() {
           </p>
           {!priceDrivers || priceDrivers.rows.length === 0 ? (
             <div className="border border-border rounded p-3 text-center text-[11px] text-muted">
-              No cells above {driverThreshold} €/MWh.
+              No cells above {fmtPrice(driverThreshold, 0)}.
             </div>
           ) : (
             <div className="border border-border rounded overflow-auto max-h-80">
@@ -1441,6 +1492,137 @@ export default function LoadFlow() {
         </section>
       )}
     </div>
+  )
+}
+
+type LossHours = NonNullable<Awaited<ReturnType<typeof resultsApi.getLosses>>>['hours']
+
+/** Names the snapshots that the AC loss figures leave out, because the flow found no solution for them. */
+function LossHoursNote({ hours }: { hours: LossHours }) {
+  if (hours == null || hours.solved === hours.total) return null
+  if (hours.solved === 0) {
+    return <p className="text-[11px] text-danger mt-1.5">No loss figures: the AC power flow found no solution for any of the {hours.total} snapshots. Check the resistance, reactance and rated voltage of the lines and transformers.</p>
+  }
+  const left = hours.total - hours.solved
+  const shown = hours.left_out.filter(h => h.snapshot != null).slice(0, 5)
+    .map(h => h.period != null ? `${h.period} · ${shortStamp(h.snapshot!)}` : shortStamp(h.snapshot!))
+  const more = left - shown.length
+  return (
+    <p className="text-[11px] text-danger mt-1.5">
+      The AC figures cover {hours.solved} of {hours.total} snapshots. No solution
+      for {shown.join(', ')}{shown.length === 0 ? `${left} snapshots` : more > 0 ? ` and ${more} more` : ''}.
+    </p>
+  )
+}
+
+const mw = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 })
+/** As `mw`, with a minus sign: a machine that takes reactive power in gives a negative amount. */
+const mvar = (v: number) => `${v < 0 ? '−' : ''}${mw(Math.abs(v))}`
+/** The voltage band this page judges by, p.u. */
+const V_LOW = 0.95, V_HIGH = 1.05
+/** `v` in per unit, to three digits, or to as many as tell it from `other`. */
+const pu = (v: number, other: number) => {
+  let digits = 3
+  while (digits < 6 && v.toFixed(digits) === other.toFixed(digits)) digits++
+  return String(Number(v.toFixed(digits)))
+}
+const snapshotsText = (k: number) => `${k} ${k === 1 ? 'snapshot' : 'snapshots'}`
+
+/** What the AC power flow did that the optimisation did not. */
+const LIST_FOLD = 5
+
+/** “A”, “B” and “C”; more than fit end in "and N more". */
+const nameList = (names: readonly string[]): string => {
+  const shown = names.slice(0, LIST_FOLD).map(quoted)
+  if (names.length > LIST_FOLD) return `${shown.join(', ')} and ${names.length - LIST_FOLD} more`
+  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown.join('')
+}
+
+const quoted = (name: string) => `“${name}”`
+
+function FlowNotes({ notes, lossesModelled }: { notes?: AcPfNotes | null; lossesModelled: boolean }) {
+  const [showAll, setShowAll] = useState(false)
+  // Stored notes that lack a list read as a flow from before the notes existed.
+  if (notes == null || ![notes.above_rating, notes.balancing, notes.without_generator, notes.single_buses].every(Array.isArray)) return null
+  // A generator above its limit is one line, with what it adds to the plan.
+  const above = new Set(notes.above_rating.map(g => g.generator))
+  const beyond = notes.reactive?.beyond ?? []
+  const outside = (v: number) => v < V_LOW || v > V_HIGH
+  // The voltages outside the band come first, so that the fold can't hide one.
+  const atLimit = [...(notes.reactive?.at_limit ?? [])].sort((a, b) => Number(outside(b.worst_pu)) - Number(outside(a.worst_pu)))
+  const unsettled = notes.reactive?.unsettled ?? 0
+  const sides = new Set([...beyond, ...atLimit].map(r => r.side))
+  const reactiveRemedy = sides.size === 0 ? null
+    : (unsettled > 0 ? `In ${snapshotsText(unsettled)} the app found no flow that keeps every machine within its reactive limits, so ${unsettled === 1 ? 'it is' : 'they are'} shown without the limits. ` : '')
+      + (beyond.some(r => r.balances) ? 'The bus that balances the grid always holds its voltage, whatever its limits. ' : '')
+      + (atLimit.length > 0 ? "If a voltage moves too far: correct the machine's limits if it can do more, or add equipment for reactive power there, "
+        : 'If a machine can do more, correct its limits. Otherwise add equipment for reactive power there: ')
+      + [...(sides.has('max') ? [`a capacitor where the voltage ${atLimit.length > 0 ? 'falls' : 'is too low'}`] : []),
+        ...(sides.has('min') ? [`a reactor where ${sides.has('max') ? 'it' : 'the voltage'} ${atLimit.length > 0 ? 'rises' : 'is too high'}`] : [])].join(', ') + '.'
+  const lines = [
+    ...notes.above_rating.map(g => {
+      const added = notes.balancing.find(b => b.generator === g.generator)?.max_mw ?? 0
+      return {
+        key: `above ${g.generator}`, tone: 'text-danger',
+        text: `${quoted(g.generator)} runs above its limit in ${snapshotsText(g.hours)}: ${mw(g.worst_mw)} MW, limit ${mw(g.limit_mw)} MW. `
+          + `It balances the network and also supplies the losses${added > 0 ? `, which add up to ${mw(added)} MW to the optimised plan` : ''}. `
+          + (lossesModelled ? 'Give it a higher limit.'
+            : 'Switch on transmission losses in the solver settings and solve again, or give it a higher limit.'),
+      }
+    }),
+    ...beyond.map(r => {
+      const most = r.side === 'max'
+      const one = r.generators.length === 1
+      return {
+        key: `reactive ${r.bus}`, tone: 'text-danger',
+        text: `The voltage at ${quoted(r.bus)} can't be held in ${snapshotsText(r.hours)}: ${nameList(r.generators)} would have to ${r.worst_mvar < 0 ? 'take in' : 'give'} ${mvar(Math.abs(r.worst_mvar))} Mvar${r.hours > 1 ? ' at worst' : ''}, and ${one ? 'its' : 'their'} ${most ? 'maximum' : 'minimum'} is ${mvar(r.limit_mvar)} Mvar, so the real voltage there is ${most ? 'lower' : 'higher'} than shown.`,
+      }
+    }),
+    ...atLimit.map(r => {
+      const most = r.side === 'max'
+      return {
+        key: `at limit ${r.bus} ${r.side}`, tone: outside(r.worst_pu) ? 'text-warn' : 'text-text',
+        text: `The voltage at ${quoted(r.bus)} ${most ? 'falls' : 'rises'} to ${pu(r.worst_pu, r.set_pu)} p.u.${r.hours > 1 ? ' at worst' : ''} instead of ${pu(r.set_pu, r.worst_pu)} in ${snapshotsText(r.hours)}: ${nameList(r.generators)} ${r.generators.length === 1 ? 'stands at its' : 'stand at their'} ${most ? 'maximum' : 'minimum'} of ${mvar(r.limit_mvar)} Mvar.${outside(r.worst_pu) ? ` This is outside ${V_LOW} to ${V_HIGH} p.u.` : ''}`,
+      }
+    }),
+    ...(reactiveRemedy ? [{ key: 'reactive remedy', tone: 'text-text', text: reactiveRemedy, always: true }] : []),
+    ...(notes.unserved ? [{
+      key: 'unserved', tone: 'text-muted',
+      text: `The optimisation left load unserved in ${snapshotsText(notes.unserved.hours)}, up to ${mw(notes.unserved.peak_mw)} MW. ${notes.unserved.carried_mw > 0
+        ? `The flow still carries up to ${mw(notes.unserved.carried_mw)} MW of it, because links take that power (an electrolyser, for example).`
+        : 'The flow carries only the load that was served.'}`,
+    }] : []),
+    ...(notes.no_balance ? [{
+      key: 'no balance', tone: 'text-muted',
+      text: `In ${snapshotsText(notes.no_balance)} the optimisation's record is incomplete, so the app can't tell how much load it left unserved. The flow carries the whole load there. Solve the network again.`,
+    }] : []),
+    ...notes.balancing.filter(g => !above.has(g.generator)).map(g => ({
+      key: `balancing ${g.generator}`, tone: 'text-muted',
+      text: `${quoted(g.generator)} balances the flow: ${g.max_mw > 0 ? '+' : '−'}${mw(Math.abs(g.max_mw))} MW against the optimisation at most.`,
+    })),
+    ...notes.without_generator.map(p => ({
+      key: `part ${p.bus}`, tone: 'text-muted',
+      text: `The ${p.buses} buses around ${quoted(p.bus)} have no generator of their own. The flow balances them at ${quoted(p.bus)}${p.max_mw == null ? '.' : `, with up to ${mw(p.max_mw)} MW that the optimisation did not plan.`}`,
+    })),
+    ...(notes.reactive?.not_stated.length ? [{
+      key: 'reactive limits', tone: 'text-muted',
+      text: `No full reactive limits are stated for ${nameList(notes.reactive.not_stated)}. The flow holds the voltage there with as much reactive power as that takes. Enter a minimum and a maximum reactive power to have it checked.`,
+    }] : []),
+    ...(notes.single_buses.length > 0 ? [{
+      key: 'single', tone: 'text-muted',
+      text: `Only links reach ${notes.single_buses.slice(0, LIST_FOLD).map(quoted).join(', ')}${notes.single_buses.length > LIST_FOLD ? ` and ${notes.single_buses.length - LIST_FOLD} more` : ''}. The flow assumes the voltage there (1.0 p.u. unless the bus has a set point), it does not calculate it.`,
+    }] : []),
+  ]
+  const shown = showAll ? lines : lines.filter((l, i) => i < LIST_FOLD || 'always' in l)
+  return (
+    <>
+      {shown.map(l => <p key={l.key} className={`text-[11px] mt-2 ${l.tone}`}>{l.text}</p>)}
+      {lines.length > shown.length && (
+        <button type="button" className="text-[11px] text-accent mt-2 hover:underline" onClick={() => setShowAll(true)}>
+          ({lines.length - shown.length} more) Show all
+        </button>
+      )}
+    </>
   )
 }
 

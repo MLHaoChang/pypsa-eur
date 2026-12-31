@@ -221,7 +221,7 @@ def services(architecture: str, storage: bool) -> dict[str, list[str]]:
     unknown = set(offer) - set(SERVICES)
     if SERVICES and unknown:
         raise _err(
-            f"Architecture services {', '.join(sorted(unknown))} are not gridspine services",
+            f"Architecture services {', '.join(sorted(unknown))} are not grid study engine services",
             "invalid",
             "architecture",
         )
@@ -870,6 +870,17 @@ def _peak(n, island, facility, critical, unset, peak_check) -> dict[str, Any]:
             "note": f"the peak check could not be read ({exc})",
             "rows": [],
         }
+    from services.adequacy.demand import off_words
+
+    if any(r["all_off"] for r in rows):
+        return {
+            "verdict": "unknown",
+            "note": (
+                f"not evaluated: every load is switched off ({off_words(rows[0]['loads_off'])}). "
+                "Switch one on to screen the cooling."
+            ),
+            "rows": [],
+        }
     heads = [r["headroom_mw"] for r in rows if r.get("headroom_mw") is not None]
     note = None
     if not heads:
@@ -928,6 +939,7 @@ def compare_project(
     from services.adequacy import dc_backup
     from services.adequacy.site_peak import unset_periods
     from services.pypsa_service import PyPSAService
+    from services.solver.earlier_results import drop_a_plan_with_gaps
 
     d = pathlib.Path(project_dir)
     try:
@@ -944,6 +956,7 @@ def compare_project(
     n = pypsa.Network()
     with PyPSAService.get_netcdf_io_lock():
         n.import_from_netcdf(str(nc))
+    drop_a_plan_with_gaps(n)  # its sizes are none either (E1-62)
     try:
         island = json.loads((d / "island_config.json").read_text())
     except (OSError, ValueError):

@@ -52,6 +52,7 @@ import { DispatchLimitsEditor, isDispatchLimitTarget } from './pages/hubDesign/c
 import CommandPalette from './components/CommandPalette'
 import ShortcutsHelp from './components/ShortcutsHelp'
 import RescaleDialogHost from './components/RescaleDialogHost'
+import { LeaveUnsavedHost } from './components/StoredResultsDialog'
 import { WorkbookImportHost } from './components/workbook/WorkbookImportDialog'
 import { ModelImportHost } from './components/workbook/ModelImportDialog'
 import { GuidedTourHost } from './components/GuidedTour'
@@ -72,7 +73,7 @@ import { networkApi } from './api/network'
 import { projectsApi } from './api/projects'
 import { useProjectDeepLink } from './hooks/useProjectDeepLink'
 import ProjectOpeningBanner from './components/ProjectOpeningBanner'
-import { simulationApi, createLogStream } from './api/simulation'
+import { simulationApi, createLogStream, LIVE_LOG_ENDED } from './api/simulation'
 import { acquireProjectLock, invalidateNetworkQueries, stopLockHeartbeat, switchToProject } from './utils/projectActions'
 import { nk } from './utils/queryKeys'
 import { appLog, useSimulationStore } from './store/simulationStore'
@@ -468,10 +469,15 @@ export default function App() {
             qc.invalidateQueries({ queryKey: nk(proj, 'results') })
             qc.invalidateQueries({ queryKey: nk(proj, 'simulationStatus') })
             qc.invalidateQueries({ queryKey: nk(proj, 'flow') })
+            qc.invalidateQueries({ queryKey: nk(proj, 'study-chain') })
           },
           (reason) => {
             useSimulationStore.getState().setStatus('failed')
             appLog('ERROR', `Reconnect: ${reason}`)
+          },
+          () => {
+            appLog('WARN', LIVE_LOG_ENDED)
+            useSimulationStore.getState().setStatus('idle')
           },
         )
       } catch {
@@ -851,6 +857,7 @@ export default function App() {
             asks about it. See store/rescaleStore.ts for why this moved out of
             MapCanvasInner. */}
         <RescaleDialogHost />
+        <LeaveUnsavedHost />
         {/* The Excel input workbook import (Start tile, wizard From file, Import redirect). */}
         <WorkbookImportHost />
         <ModelImportHost />

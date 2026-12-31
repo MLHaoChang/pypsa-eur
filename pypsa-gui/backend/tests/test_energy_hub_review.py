@@ -9,7 +9,9 @@ an accepted action unchanged.
 """
 from __future__ import annotations
 
+import json
 import copy
+import math
 import pathlib
 import sys
 import time
@@ -67,12 +69,27 @@ def test_a_failed_energy_limited_plan_is_high_with_a_tighter_replan():
     _validate_action(act)
 
 
-def test_inconclusive_offers_more_draws_and_no_target_offers_one():
+def test_the_certification_evidence_carries_the_horizon_its_interval_covers():
+    # The headline divides `lole_ci_per_horizon` by it to show h/yr.
+    cert = {"verdict": "fail", "target_lole_h": 3.0, "lole_ci": [62.25, 108.2],
+            "horizon_years": 18.0, "draws": 500, "converged": True}
+    out = review_report(_report(sections={"certification": {
+        "status": "ok", "note": None, "payload": cert}}), RECORD)
+    ev = _by_id(out, "certification_fail")["evidence"]
+    assert ev["lole_ci_per_horizon"] == [62.25, 108.2]
+    assert ev["horizon_years"] == 18.0
+
+
+#: E4-32: the study draws on by itself, so a study from before it is run again as it is.
+DRAWS_ON = "run the study again: it now draws outages until the goal is decided"
+
+
+def test_inconclusive_offers_another_run_and_no_target_offers_one():
     cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500}
     out = review_report(_report(sections={"certification": {
         "status": "ok", "payload": cert}}), RECORD)
     act = _by_id(out, "certification_inconclusive")["actions"][0]
-    assert act["args"]["mc"] == {"draws": 1000}
+    assert act["effect"] == DRAWS_ON and "mc" not in act["args"]
     _validate_action(act)
     out = review_report(_report(certified=None, mc_lole_h=4.2, sections={
         "certification": {"status": "ok", "payload": {"verdict": None,
@@ -310,7 +327,7 @@ def test_rerun_actions_keep_mc_dsr_and_dtc_config():
     rep = _report(sections={"certification": {"status": "ok", "payload": {
         "verdict": "inconclusive", "target_lole_h": 3.0, "draws": 300}}})
     act = _by_id(review_report(rep, record), "certification_inconclusive")["actions"][0]
-    assert act["args"]["mc"] == {"draws": 600, "seed": 3}
+    assert act["args"]["mc"] == {"draws": 300, "seed": 3}
     assert act["args"]["dsr_buses"] == ["dc_mv"]
     assert act["args"]["dtc_config"]["critical_bus_ids"] == ["it_bus"]
     _validate_action(act)
@@ -505,7 +522,7 @@ def test_an_inconclusive_held_by_a_feeder_bound_names_the_feeder_not_draws():
     assert "it_bus" in f["title"] and "site_transformer" in f["title"]
     assert "43.8" in f["title"] and "straddles" not in f["title"]
     assert "second feeder" in f["recommendation"]
-    assert "issue 09" in f["recommendation"]  # GK R6: the two-area treatment
+    assert "its own area settles it" in f["recommendation"]  # GK R6
     assert "Outage data" not in f["recommendation"]
     assert out["summary"]["feeder_bound"] == _BOUND
 
@@ -543,7 +560,7 @@ def _bound_review(verdict, fb):
 def test_a_chained_feeder_alone_cannot_be_bounded():
     f = _by_id(_bound_review("inconclusive", {"chained": ["mid_feeder"]}),
                "certification_inconclusive")
-    assert f["title"] == "Certification not decided. mid_feeder cannot be bounded."
+    assert f["title"] == "Reliability goal not decided. mid_feeder cannot be bounded."
     assert f["actions"] == []
 
 
@@ -551,7 +568,7 @@ def test_a_bound_with_missing_fields_still_reads():
     # Issue 21: a pocket with no recorded bound gives no number, never 0.
     f = _by_id(_bound_review("inconclusive", {"pockets": [{}]}),
                "certification_inconclusive")
-    assert f["title"] == ("Certification not decided. A must-stay-on bus could "
+    assert f["title"] == ("Reliability goal not decided. A must-stay-on bus could "
                           "add more hours while its feeder is out. The study "
                           "did not record a bound.")
     assert "up to 0" not in f["title"]
@@ -568,7 +585,7 @@ def _held_title(fb, mc_lole_h=10.49):
 def test_the_held_title_leads_with_the_expected_shortfall_then_the_unresolved_hours():
     # Issue 21: the Guided verdict's measure, not a single-outage cut-off.
     t = _held_title(_BOUND)
-    assert t == ("Certification not decided: about 10.5 h/yr of shortfall "
+    assert t == ("Reliability goal not decided: about 10.5 h/yr of shortfall "
                  "expected, under the 25 h/yr goal. it_bus could add up to "
                  "43.8 h/yr while site_transformer is out. The study did not "
                  "resolve these hours.")
@@ -586,7 +603,7 @@ def test_two_pockets_each_state_their_unresolved_hours():
                        "bound_h_per_year": 2.0}],
           "chained": [], "target_h_per_year": 25.0}
     t = _held_title(fb, mc_lole_h=30.0)
-    assert t.startswith("Certification not decided: about 30.0 h/yr of shortfall "
+    assert t.startswith("Reliability goal not decided: about 30.0 h/yr of shortfall "
                         "expected, over the 25 h/yr goal. ")
     assert t.endswith(
         "it_bus could add up to 43.8 h/yr while site_transformer is out. "
@@ -612,7 +629,7 @@ def test_a_pocket_without_a_bound_gives_no_number():
 
 def test_a_held_title_without_an_expected_value_names_only_the_pocket():
     t = _held_title(_BOUND, mc_lole_h=None)
-    assert t == ("Certification not decided. it_bus could add up to 43.8 h/yr "
+    assert t == ("Reliability goal not decided. it_bus could add up to 43.8 h/yr "
                  "while site_transformer is out. The study did not resolve "
                  "these hours.")
 
@@ -623,8 +640,7 @@ def test_a_feeder_bound_on_a_pass_adds_no_inconclusive_finding():
 
 
 # template-e2e 21: below the resolution floor, doubling the draws cannot
-# settle it; the finding names the floor and Improve offers the fewest draws
-# that resolve the goal.
+# settle it; the finding names the floor and Improve offers another run.
 def _floor_cert(**over):
     return {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 1,
             "n_samples": 1, "horizon_years": 1.0, "lole_ci": [0.0, 0.0],
@@ -632,40 +648,104 @@ def _floor_cert(**over):
             **over}
 
 
-def test_below_the_floor_offers_the_minimum_draws_not_double():
+def test_below_the_floor_offers_another_run_that_draws_on():
     out = review_report(_report(sections={"certification": {
         "status": "ok", "payload": _floor_cert()}}), RECORD)
     f = _by_id(out, "certification_inconclusive")
-    assert f["title"] == ("Certification inconclusive: with 1 draw the "
+    assert f["title"] == ("Reliability goal not decided: with 1 draw the "
                           "smallest shortfall it can show is 52.1 h/yr, more "
                           "than the 3 h/yr goal")
     assert "at least 18 draws" in f["recommendation"]
     assert "straddles" not in f["title"]
     act = f["actions"][0]
-    assert act["args"]["mc"] == {"draws": 18}
-    assert act["effect"] == "set simulation runs per check to 18 (was 1)"
+    assert act["effect"] == DRAWS_ON and "mc" not in act["args"]
     _validate_action(act)
 
 
-def test_below_the_floor_keeps_doubling_when_that_is_more():
+def test_an_outage_too_rare_for_the_draws_offers_another_run_to_an_older_study():
+    def finding(need, **more):
+        held = {"text": "So rare.", "names": ["grid_import"], "draws_needed": need}
+        out = review_report(_report(sections={"certification": {
+            "status": "ok", "payload": _floor_cert(
+                below_floor=False, draws=500, n_samples=500,
+                rare_outages_held=held, **more)}}), RECORD)
+        assert out["summary"]["rare_outages_held"] == held
+        return _by_id(out, "certification_inconclusive")
+
+    f = finding(3585)
+    assert f["title"] == ("Reliability goal not decided: the draws hold too few "
+                          "outages of “grid_import”")
+    assert f["recommendation"] == "Not a failure. So rare."
+    [act] = f["actions"]
+    assert act["effect"] == DRAWS_ON and "mc" not in act["args"]
+    _validate_action(act)
+    # E4-32: the study draws on by itself; only a stopped one is worth another run.
+    assert finding(1500, limit_draws=256000)["actions"] == []
+    [act] = finding(3585, limit_draws=256000, stopped=True)["actions"]
+    assert act["effect"] == "run the study again and let it finish"
+    assert "draws" not in (act["args"].get("mc") or {})
+    _validate_action(act)
+
+
+@pytest.mark.parametrize("held, names, need", [
+    ({"text": "So rare."}, "", None),
+    ({"text": "So rare.", "names": "abc", "draws_needed": "x"}, "", None),
+    ({"text": "So rare.", "names": [None, 3, "a", "\ud800"], "draws_needed": float("nan")}, " of “a”", None),
+    ({"text": "So rare.", "names": ["b" * 500], "draws_needed": float("inf")}, f" of “{'b' * 79}…”", None),
+    ({"text": "So rare.", "names": ["a"], "draws_needed": -4}, " of “a”", None),
+    ({"text": "So rare.", "names": ["a"], "draws_needed": 1500.0}, " of “a”", 1500),
+])
+def test_a_damaged_reason_of_a_stored_study_is_read_as_far_as_it_goes(held, names, need):
+    rows = [{"name": "a", "kind": "unit", "upper_h": float("nan"), "expected_draws": 0.5, "x": "\ud800"},
+            {"name": "\ud800"}, {"upper_h": 3.0}, None, 7]
     out = review_report(_report(sections={"certification": {
-        "status": "ok", "payload": _floor_cert(draws=300, n_samples=300,
-                                               min_draws=320)}}), RECORD)
-    act = _by_id(out, "certification_inconclusive")["actions"][0]
-    assert act["args"]["mc"] == {"draws": 600}
+        "status": "ok", "payload": _floor_cert(
+            below_floor=False, draws=500, n_samples=500, rare_outages_held=held, rare_outages=rows)}}), RECORD)
+    f = _by_id(out, "certification_inconclusive")
+    assert f["title"] == f"Reliability goal not decided: the draws hold too few outages{names}"
+    assert [a["effect"] for a in f["actions"]] == [DRAWS_ON]
+    assert out["summary"]["rare_outages_held"]["draws_needed"] == need
+    assert f["evidence"]["rare_outages"] == [{
+        "name": "a", "kind": "unit", "expected_draws": 0.5, "draws_needed": None,
+        "upper_h_per_year": None, "upper_h": None}]
+    json.dumps(out, allow_nan=False, ensure_ascii=False).encode("utf-8")
 
 
-def test_below_the_floor_clamps_the_offer_at_the_draw_cap():
-    """GK A ask 2: doubling 1500 would pass the cap; the offer is exactly 2000."""
+@pytest.mark.parametrize("held", [{}, {"names": ["a"], "draws_needed": 9}, {"text": 5}, {"text": "\ud800"},
+                                  {"text": " "}, "text", 3, None])
+def test_a_reason_without_its_sentence_leaves_the_verdict_not_decided(held):
     out = review_report(_report(sections={"certification": {
-        "status": "ok", "payload": _floor_cert(draws=1500, n_samples=1500,
-                                               min_draws=1600)}}), RECORD)
-    act = _by_id(out, "certification_inconclusive")["actions"][0]
-    assert act["args"]["mc"] == {"draws": 2000}
-    assert act["effect"] == "set simulation runs per check to 2000 (was 1500)"
+        "status": "ok", "payload": _floor_cert(
+            below_floor=False, draws=500, n_samples=500, rare_outages_held=held, rare_outages="x")}}), RECORD)
+    assert "rare_outages_held" not in out["summary"] and out["summary"]["verdict"] == "inconclusive"
+    assert "too few" not in _by_id(out, "certification_inconclusive")["title"]
 
 
-@pytest.mark.parametrize("min_draws", [2001, None])
+def test_below_the_floor_on_long_steps_names_a_full_step():
+    # E4-03: part of a 3 h step can count, so the floor is no longer the
+    # smallest shortfall; weighted 1 h steps keep the sentence.
+    def finding(hours, n=1):
+        clock = {"step_hours": hours, "stores_weight_hours": [3], "notes": []}
+        out = review_report(_report(sections={"certification": {
+            "status": "ok", "payload": _floor_cert(
+                clock=clock, draws=n, n_samples=n)}}), RECORD)
+        return _by_id(out, "certification_inconclusive")
+
+    f = finding([1.0, 3.0])
+    assert f["title"] == (
+        "Reliability goal not decided: with 1 draw, one full time step without "
+        "supply already counts as 52.1 h/yr, more than the 3 h/yr goal")
+    assert f["recommendation"].startswith(
+        "Not a failure: with 1 draw, one full time step without supply is more "
+        "than the goal. With at least 18 draws it is not.")
+    two = finding([3.0], n=2)
+    assert "with 2 draws, one full time step" in two["title"]
+    assert "with 2 draws, one full time step" in two["recommendation"]
+    assert "the smallest shortfall it can show" in finding([1.0])["title"]
+
+
+
+@pytest.mark.parametrize("min_draws", [256_001, None])
 def test_below_the_floor_beyond_the_draw_cap_offers_no_rerun(min_draws):
     out = review_report(_report(sections={"certification": {
         "status": "ok", "payload": _floor_cert(min_draws=min_draws,
@@ -684,14 +764,12 @@ def test_the_straddle_finding_is_unchanged_when_not_below_the_floor():
         f = _by_id(review_report(_report(sections={"certification": {
             "status": "ok", "payload": cert}}), RECORD),
             "certification_inconclusive")
-        assert f["title"] == ("Certification inconclusive: the LOLE interval "
+        assert f["title"] == ("Reliability goal not decided: the LOLE interval "
                               "straddles 3 h/yr")
         assert f["recommendation"] == (
             "Not a failure: the sample cannot yet tell pass from fail. More MC "
             "draws narrow the interval; a slightly tighter plan moves it clear.")
-        assert f["actions"][0]["effect"] == (
-            "re-run the MC with 1000 draws (was 500) to narrow the confidence "
-            "interval")
+        assert f["actions"][0]["effect"] == DRAWS_ON
 
 
 def test_below_the_floor_states_the_floor_per_year_on_a_longer_horizon():
@@ -718,7 +796,7 @@ def test_a_boolean_min_draws_is_not_a_draw_count():
 
 
 def test_below_the_floor_reads_the_draws_it_ran():
-    # The title counts the samples the MC drew; the action's "was" the draws asked.
+    # The title counts the samples the MC drew.
     def finding(**over):
         return _by_id(review_report(_report(sections={"certification": {
             "status": "ok", "payload": _floor_cert(**over)}}), RECORD),
@@ -726,22 +804,68 @@ def test_below_the_floor_reads_the_draws_it_ran():
     assert "with 3 draws the" in finding(n_samples=3)["title"]
     assert "with 1 draw the" in finding(n_samples=None)["title"]
     f = finding(draws=None, n_samples=500, min_draws=1200)
-    assert f["actions"][0]["effect"] == "set simulation runs per check to 1200 (was 500)"
     assert "with 500 draws" in f["title"]
 
 
 def test_below_the_floor_at_the_draw_cap_still_offers_it():
     act = _by_id(review_report(_report(sections={"certification": {
-        "status": "ok", "payload": _floor_cert(min_draws=2000)}}), RECORD),
+        "status": "ok", "payload": _floor_cert(min_draws=256_000)}}), RECORD),
         "certification_inconclusive")["actions"][0]
-    assert act["args"]["mc"] == {"draws": 2000}
+    assert act["effect"] == DRAWS_ON
+
+
+def test_a_verdict_undecided_by_the_connection_keeps_the_batteries_notes():
+    note = "The app can't tell which connection limits this site."
+    cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500, "undecided": "Reliability goal not decided: x.",
+            "undecided_by_battery": True, "batteries": {"notes": [note]}}
+
+    def said(**over):
+        out = review_report(_report(sections={"certification": {"status": "ok", "payload": {**cert, **over}}}), RECORD)
+        return _by_id(out, "certification_inconclusive")["recommendation"]
+
+    assert said() == f"Not a failure. Reliability goal not decided: x. {note}"
+    # Another cause: the notes stand elsewhere.
+    assert said(undecided_by_battery=False) == "Not a failure. Reliability goal not decided: x."
+
+
+_NOT_TEXT = [7, 7.5, True, ["a"], {"a": 1}, "\ud800", ""]
+
+
+@pytest.mark.parametrize("bad", _NOT_TEXT)
+def test_a_reason_that_cannot_be_read_does_not_end_the_review(bad):
+    cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500, "undecided": bad}
+    out = review_report(_report(sections={"certification": {"status": "ok", "payload": cert}}), RECORD)
+    f = _by_id(out, "certification_inconclusive")
+    assert f["title"].startswith("Reliability goal not decided")
+    json.dumps(out, allow_nan=False).encode("utf-8")
+
+
+@pytest.mark.parametrize("bad", [*_NOT_TEXT, math.inf, None, {"range_h": 3.0}, {"range_h": [1.0]}])
+def test_only_what_can_be_read_of_the_judgement_is_evidence(bad):
+    nothing = dict.fromkeys(("verdict", "range_h", "settle_draws", "settle_reason", "limit_draws"))
+
+    def of(goal, undecided="Reliability goal not decided: x."):
+        cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500, "undecided": undecided, "goal": goal}
+        out = review_report(_report(sections={"certification": {"status": "ok", "payload": cert}}), RECORD)
+        json.dumps(out, allow_nan=False, ensure_ascii=False).encode("utf-8")
+        return _by_id(out, "certification_inconclusive")
+
+    assert of(bad)["evidence"]["goal"] == nothing
+    each = {"verdict": bad, "settle_reason": bad, "settle_draws": math.inf, "limit_draws": "many", "range_h": [math.nan, bad]}
+    if not isinstance(bad, (int, float)):
+        assert of(each)["evidence"]["goal"] == {**nothing, "range_h": [None, None]}
+    good = {"verdict": "not_confident", "range_h": [1.0, 4.0], "settle_draws": 9000, "settle_reason": "x",
+            "limit_draws": 256000}
+    assert of({**good, "more": [1]})["evidence"]["goal"] == good
+    long = of({**good, "settle_reason": "x" * 5000}, "y" * 9000)
+    assert len(long["evidence"]["goal"]["settle_reason"]) == 200 and len(long["recommendation"]) < 2100
 
 
 def test_below_the_floor_without_a_floor_value_does_not_raise():
     f = _by_id(review_report(_report(sections={"certification": {
         "status": "ok", "payload": _floor_cert(resolution_floor_h=None)}}), RECORD),
         "certification_inconclusive")
-    assert f["title"].startswith("Certification inconclusive: with 1 draw")
+    assert f["title"].startswith("Reliability goal not decided: with 1 draw")
 
 
 def test_a_bound_without_its_own_goal_reads_the_certifications():
