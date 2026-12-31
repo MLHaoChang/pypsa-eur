@@ -111,7 +111,7 @@ def why(scans, named="switch position with “BC-20” closed"):
     return (
         f"Not scanned: {named}, because the scan stops at {scans} scans (switch positions x capacitor states x "
         "grid cases), so a resonance there is not known. Have it covered by a harmonic study, or forbid it with "
-        "an interlock"
+        "an interlock."
     )
 
 
@@ -298,14 +298,17 @@ def test_a_switch_closed_across_a_series_capacitor_leaves_that_position_unjudged
     }
     study = scanned(spec)
     assert set(study.scan[hs.POSITION]) == {hs.NORMAL}
-    said = [n for n in study.notes if n.startswith("with “BYP” closed: not scanned: ")]
     assert (
-        len(said) == 1 and "['SC1'] have a closed bus-bus switch across them" in said[0]
+        "With “BYP” closed: not scanned, because a closed switch bypasses the series capacitor “SC1”."
+        in study.notes
     )
+    assert not any(
+        "[" in n or "bus-bus" in n for n in study.notes
+    )  # no engine text on the page
     assert (
         "Not scanned: switch position with “BYP” closed, because the scan could not be made there (the notes "
         "say why), so a resonance there is not known. Have it covered by a harmonic study, or forbid it "
-        "with an interlock"
+        "with an interlock."
     ) in study.notes
     found = study.resonance[study.resonance[hs.POSITION] == hs.NORMAL]
     assert "clear" not in set(study.resonance["verdict"])
@@ -436,9 +439,12 @@ def test_every_position_failing_is_a_result_and_no_error(monkeypatch):
             f"Not scanned: switch positions {hs.NORMAL}; {CLOSED}, because the scan could not be made there"
         )
     )
+    # any other refusal gets a general sentence, never the engine's text
     assert (
-        f"{CLOSED}: not scanned: series capacitor SC1 is out of service" in study.notes
+        "With “BC-20” closed: not scanned, because the scan cannot be made in this switch position."
+        in study.notes
     )
+    assert not any("SC1 is out of service" in n for n in study.notes)
 
 
 def isolated(bank_bus):
@@ -614,3 +620,19 @@ def test_a_closed_switch_from_a_bus_that_is_out_of_service_joins_nothing_either(
     )
     assert set(pos) == {name["PCC"], name["MV3"]} and len(set(pos.values())) == 2
     assert all(name["MV1"] not in (a, b) for a, b, *_ in kept)
+
+
+def test_a_refusal_is_said_in_words(monkeypatch):
+    from tests.gridspine.test_campus_series_capacitors import cap_spec
+
+    net = build_campus(cap_spec()).net
+    net.impedance["in_service"] = False
+    assert hs._refusal(net) == "the series capacitor “SC1” is out of service"
+    monkeypatch.setattr(hs.SC, "out_of_service", lambda net: ["SC1", "SC2"])
+    assert hs._refusal(net) == "the series capacitors “SC1”, “SC2” are out of service"
+    monkeypatch.setattr(hs.SC, "out_of_service", lambda net: [])
+    monkeypatch.setattr(hs.SC, "switched_across", lambda net: ["SC1", "SC2"])
+    assert (
+        hs._refusal(net)
+        == "a closed switch bypasses the series capacitors “SC1”, “SC2”"
+    )

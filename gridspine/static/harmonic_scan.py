@@ -530,6 +530,19 @@ def _alone(net, poc_bus: int, filters=None) -> bool:
     return not (shunts or any(a in pos for a, *_ in series + caps) or any(int(b) in pos for b, _ in filters or ()))
 
 
+def _refusal(net) -> str:
+    """Why ``net`` cannot be scanned, in words for the page: the engine's own text names lists and functions."""
+    def caps(names):
+        return f"series capacitor{'s' if len(names) > 1 else ''} " + ", ".join(f"“{n}”" for n in names)
+
+    out, across = SC.out_of_service(net), SC.switched_across(net)
+    if out:
+        return f"the {caps(out)} {'are' if len(out) > 1 else 'is'} out of service"
+    if across:
+        return f"a closed switch bypasses the {caps(across)}"
+    return "the scan cannot be made in this switch position"
+
+
 #: How many positions that were not scanned are named; the rest is counted.
 NAMED = 5
 
@@ -554,7 +567,7 @@ def _not_scanned(labels, more, limit: bool) -> str:
            else "the scan could not be made there (the notes say why)")
     return (f"Not scanned: {names}, because {why}, so a resonance there is "
             f"not known. Have {'them' if many else 'it'} covered by a harmonic study, or forbid "
-            f"{'them' if many else 'it'} with an interlock")
+            f"{'them' if many else 'it'} with an interlock.")
 
 
 def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), **kw) -> ScanStudy:
@@ -578,8 +591,8 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), **kw) -> ScanStu
         net = in_position(campus, position, out).net
         try:
             need = _scans(net, poc_bus, cases)
-        except ContractError as exc:           # a closed switch across a series capacitor, in this position only
-            said.append(f"{label}: not scanned: {exc}")
+        except ContractError:                  # a closed switch across a series capacitor, in this position only
+            said.append(f"{label[0].upper()}{label[1:]}: not scanned, because {_refusal(net)}.")
             failed.append(label)
             continue
         if _alone(net, poc_bus, kw.get("filters")):
@@ -597,7 +610,7 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), **kw) -> ScanStu
         [n if n in common else f"{label}: {n}" for label, st in studies for n in st.notes] + said
         + ([open_question] if open_question else [])))
     if not placed and not open_question:
-        open_question = "Not scanned: no switch position has anything of the site connected to the PoC"
+        open_question = "Not scanned: no switch position has anything of the site connected to the PoC."
         all_notes.append(open_question)
     scan = pd.concat([st.scan.assign(**{POSITION: label}) for label, st in studies] or
                      [pd.DataFrame(columns=[POSITION, *SCAN_COLUMNS])], ignore_index=True)

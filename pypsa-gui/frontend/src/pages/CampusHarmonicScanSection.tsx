@@ -64,7 +64,7 @@ function ResonanceRow({ r }: { r: HarmonicResonance }) {
   if (!hasFigures(r)) {
     return (
       <tr data-testid="scan-unscanned" className="border-t border-border">
-        <td colSpan={4} className="py-1 pr-3 align-top">{r.note ?? 'Switch positions that were not scanned'}</td>
+        <td colSpan={4} className="py-1 pr-3 align-top">{r.note ?? 'Switch positions that were not scanned.'}</td>
         <td className="align-top"><VerdictChip verdict="unknown" word="Not judged" /></td>
       </tr>
     )
