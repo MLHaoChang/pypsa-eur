@@ -22,6 +22,7 @@ import pandas as pd
 
 from gridspine.ingest.campus import build_campus
 from gridspine.static import parallel
+from gridspine.static.campus_bays import worst_currents
 from gridspine.static.campus_flow import SizingCriteria, size_transformers
 from gridspine.static.campus_invest import (
     COST_TOL,
@@ -36,7 +37,6 @@ from gridspine.static.campus_invest import (
     _investment,
     _pcc_table,
     _study_hour,
-    ever_built,
     leave_open,
     ranked_annual,
     reactive_scope,
@@ -147,20 +147,16 @@ def _recheck(
     )
     study.sizing = size_transformers({h: ran[h][1] for h in hours}, campus, criteria)
     compliance = _compliance(study, req, state.profile, trial=True)
-    fails = [
-        f
-        for f in _failures(
-            study,
-            compliance,
-            needs,
-            req,
-            criteria,
-            state.not_judged,
-            state.lib_by_id,
-            state.cables,
-        )
-        if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in state.skip_buses
-    ]
+    fails = _failures(
+        study,
+        compliance,
+        needs,
+        req,
+        criteria,
+        state.not_judged,
+        state.lib_by_id,
+        state.cables,
+    )
     return _Candidate(needs, added, spec, study, compliance, fails, best is not None)
 
 
@@ -210,6 +206,38 @@ def _worst_hours(cand: _Candidate) -> list:
         elif check == "campus_voltage":
             r = cand.compliance.set_index("check").loc[check]
             out.append(((int(r["worst_period"]), int(r["worst_hour"])), check))
+    return out
+
+
+#: Why a search that ended by itself does not confirm its cost: it counted fewer bays than every hour needs.
+UNSEARCHED = (
+    "a feeder's largest current lies outside the hours the search used, so the switchgear bays cost more "
+    "than the search counted, and a cheaper purchase may exist"
+)
+
+
+def _bay_hours(full: dict, chosen: list) -> list:
+    """
+    The hours of a feeder's largest current, where the least-cost board has
+    more bays for it over every hour than over ``chosen`` (``campus_bays``).
+    The search prices the bays of its own hours, so it must have these.
+    """
+    state, campus = full["state"], full["spec"]["campus"]
+    flows = state.study.flows
+    here = worst_currents({h: flows[h] for h in chosen})
+    per_hour, out = {}, []
+    for need in state.needs:
+        if need.kind != "switchgear" or need.choice is None:
+            continue
+        bus = need.target["bus"]
+        ((_, lid, _),) = need.choice.items
+        entry = state.lib_by_id[lid]
+        every = state.bays.per_feeder(campus, bus, entry, state.study.currents)
+        some = state.bays.per_feeder(campus, bus, entry, here)
+        for feeder in (f for f in every if every[f] > some[f]):
+            if not per_hour:
+                per_hour.update((h, worst_currents({h: flows[h]})) for h in flows)
+            out.append(max(per_hour, key=lambda h: per_hour[h].get((bus, feeder), 0.0)))
     return out
 
 
@@ -329,6 +357,7 @@ def select_joint(
         ):
             chosen.append((int(p), int(h)))
     chosen = [h for h in dict.fromkeys(chosen) if h in state.rows_of]
+    chosen += [h for h in dict.fromkeys(_bay_hours(full, chosen)) if h not in chosen]
 
     t0 = time.monotonic()
 
@@ -340,6 +369,7 @@ def select_joint(
 
     capped = dataclasses.replace(run, should_stop=ends)
     history, why, stop, held, rounds, in_set = [], "", "", None, 0, len(chosen)
+    searched = None  # the last round's own cost, with the bays of its hours
     before = set()
     pcc = full["compliance"].set_index("check").loc["pcc_voltage"]
     if pcc["status_with_measures"] == "fail":
@@ -379,6 +409,7 @@ def select_joint(
             )
             history.append(out["milp_history"].assign(round=rounds, hours=in_set))
             stop = out["summary"]["stop"]
+            searched = out["summary"].get("milp_cost")
             if stop == "cancelled":
                 stop = "cancelled" if cancelled() else "limit"
                 break
@@ -403,7 +434,7 @@ def select_joint(
             f"the search limit ({limit.words()}) was reached before a purchase held "
             "at every hour"
         )
-    keep, aside, gap_aside = full, math.inf, math.inf
+    keep, aside, gap_aside, mine = full, math.inf, math.inf, None
     if held is not None:
         inv, costs, horizon = _investment(
             held.needs,
@@ -413,7 +444,7 @@ def select_joint(
             library,
             state.lib_by_id,
             state.periods,
-            ever_built(state.installed),
+            state.bays,
             *state.horizon,
         )
         mine = ranked_annual(inv)
@@ -458,35 +489,49 @@ def select_joint(
             }
             keep = leave_open(keep, left_open)
     needs = state.needs if held is None else held.needs
-    standing = cost if held is None else mine
-    set_aside = aside < standing - COST_TOL
-    gap_set_aside = (
-        gap_aside < standing - COST_TOL
-    )  # cheaper, but a cable of it was not judged
+    stands = cost if held is None else mine
+    set_aside = aside < stands - COST_TOL
+    gap_set_aside = gap_aside < stands - COST_TOL  # cheaper, but a cable of it was not judged
     if gap_set_aside and held is None:
         why = GAP_ASIDE
+    # a feeder's largest current may lie outside the search's hours: its bays then cost more at every hour
+    # than the search counted, and a purchase between the two costs was never looked for
+    unsearched = searched is not None and searched < stands - COST_TOL
+    # said only where that is the cause: the search's own purchase costs more at every hour than it counted
+    undercounted = (
+        unsearched
+        and stop in ("converged", "delta_floor")
+        and mine is not None
+        and searched < mine - COST_TOL
+    )
+    if undercounted and held is None:
+        why = f"{why}; {UNSEARCHED}"
+    not_confirmed = [
+        text
+        for text, applies in (
+            (SET_ASIDE, set_aside),
+            (GAP_ASIDE, gap_set_aside and held is not None),
+            (UNSEARCHED, undercounted and held is not None),
+        )
+        if applies
+    ]
     columns = [*HISTORY_COLUMNS, "round", "hours"]
     summary = {
         "method": "milp",
         "hours_rule": HOURS_RULE,
         "fallback": held is None,
-        "reason": GAP_ASIDE if gap_set_aside else why if held is None else "",
+        "reason": why if held is None else GAP_ASIDE if gap_set_aside else "",
         "stop": stop,
         # only a search that found nothing better, for a purchase with no open need, confirms the cost; else it
         # stays preliminary. A cheaper purchase set aside for a limit the search does not know is something better.
         "finished": stop in ("converged", "delta_floor")
         and not keep["unresolved"]
         and not set_aside
-        and not gap_set_aside,
-        **(
-            {"set_aside": SET_ASIDE}
-            if set_aside
-            else {"set_aside": GAP_ASIDE}
-            if gap_set_aside and held
-            else {}
-        ),
+        and not gap_set_aside
+        and not unsearched,
+        **({"set_aside": "; ".join(not_confirmed)} if not_confirmed else {}),
         "c8_cost": cost,
-        "milp_cost": cost if held is None else mine,
+        "milp_cost": stands,
         "c8_feasible": bool(state.feasible),
         "iterations": sum(int(h["iteration"].max()) for h in history if len(h)),
         "hours_total": len(hours),
