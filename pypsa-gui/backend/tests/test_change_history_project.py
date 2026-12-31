@@ -168,8 +168,13 @@ def test_an_entry_with_neither_project_nor_author_is_not_shown(world):
     with history._lock:
         history._entries.append(
             history.LogEntry(
-                id=0, timestamp="", action="update", component_type="Bus",
-                name="unowned", description="", org_id=world.org,
+                id=0,
+                timestamp="",
+                action="update",
+                component_type="Bus",
+                name="unowned",
+                description="",
+                org_id=world.org,
             )
         )
     _draft(world.admin)
@@ -257,7 +262,9 @@ def _describe(c, w):
 
 
 def _settings(c, w):
-    r = c.patch("/api/projects/HistB/settings", json={"derive_lengths_from_geometry": True})
+    r = c.patch(
+        "/api/projects/HistB/settings", json={"derive_lengths_from_geometry": True}
+    )
     assert r.status_code == 200, r.text
 
 
@@ -301,8 +308,16 @@ def _copy(c, w):
 @pytest.mark.parametrize(
     "act",
     [
-        _scenario, _describe, _settings, _rename, _delete, _bundle, _workbook,
-        _snapshot, _restore, _copy,
+        _scenario,
+        _describe,
+        _settings,
+        _rename,
+        _delete,
+        _bundle,
+        _workbook,
+        _snapshot,
+        _restore,
+        _copy,
     ],
 )
 def test_an_entry_belongs_to_the_project_it_is_about(world, act):
@@ -319,7 +334,9 @@ def test_a_background_read_logs_under_its_own_project(world, tmp_path):
 
     src = tmp_path / "p"
     src.mkdir()
-    PyPSAService.export_network_to_netcdf(PyPSAService.get_network(), src / "network.nc")
+    PyPSAService.export_network_to_netcdf(
+        PyPSAService.get_network(), src / "network.nc"
+    )
     (src / "user_ts.json").write_text("{")
     (src / "results_state.pkl").write_bytes(b"x")
     _open(world.admin, "HistA")
@@ -379,5 +396,11 @@ def test_the_answer_keeps_its_fields(world):
     _open(world.admin, "HistA")
     _bus(world.admin, "bus_in_a")
     assert set(world.admin.get(URL).json()[0]) == {
-        "id", "timestamp", "action", "component_type", "name", "description", "org_id",
+        "id",
+        "timestamp",
+        "action",
+        "component_type",
+        "name",
+        "description",
+        "org_id",
     }
