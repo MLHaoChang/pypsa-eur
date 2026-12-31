@@ -765,6 +765,15 @@
    "last_update": "2026-12-31T11:16Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
+  },
+  "tour step 8": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-073-r1 (Every step of the guided tours points at something that is on the page) reserved for CODEX-B",
+   "last_update": "2026-12-31T11:39Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
   }
  },
  "prs": {
@@ -3406,6 +3415,37 @@
    "validation": "written first; the points above. Mutants (`scripts/coord/mutants.py`): \"index name not set\", \"`multi_investment_periods` left out\", \"always True, also without stages\", \"name set on the project's own network\". Each half must have a test that fails without it.",
    "reviewers": "GK A2, SP18. The coordinator calls them.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-073-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": "tour step 8",
+   "part": "a small repair",
+   "title": "Every step of the guided tours points at something that is on the page",
+   "branch": "codex/cx-073-tour-targets",
+   "files": [
+    "pypsa-gui/backend/data/guides/eh_fmea_guide.json",
+    "pypsa-gui/backend/tests/test_guides.py",
+    "pypsa-gui/frontend/src/pages/hubDesign/HubDesignPanel.flow.test.tsx",
+    "pypsa-gui/frontend/src/pages/tourTargets.test.tsx",
+    "doc/release-notes.d/codex-cx-073-tour-targets.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T11:39Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "on `claude/merge-batches-list`: `.scratch/handover/work/xTxntsGc.md`, section \"Found on the way, not fixed\". It proposes another target; this offer is complete and wins",
+   "acceptance": [
+    "each step of each tour has its target in the rendered page in every state above; with the old target the new test fails and names step 8; the order, number and titles of the steps stay; no component changes."
+   ],
+   "not_allowed": "everything else: `GuidedTour.tsx`, `GoalCard.tsx`, `ReliabilityGoalEditor.tsx`, `frame/`, `ui/`, `App.tsx` and all other tests are read only. ",
+   "validation": "the above, written first. Mutants: \"step 8 points at `hub-goal-lole` again\", \"one step of each other tour with a wrong target\", \"a tour the test doesn't know\". Commands: from `pypsa-gui/frontend`: `npx vitest run src/pages/tourTargets.test.tsx src/pages/hubDesign/HubDesignPanel.flow.test.tsx src/components/GuidedTour.test.tsx` and the type check; from `pypsa-gui/backend/`: `$PY -m pytest tests/test_guides.py -q` (`handover/VALIDATION.md`).",
+   "reviewers": "UX (the sentence and where the frame sits), GK app. The coordinator calls them."
   }
  ]
 }

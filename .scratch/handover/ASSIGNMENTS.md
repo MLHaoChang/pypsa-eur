@@ -33,7 +33,7 @@ In work: 4. Waiting in the queue: 18.
 
 ## CODEX-B (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 18.
+In work: 0. Waiting in the queue: 19.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -55,6 +55,7 @@ In work: 0. Waiting in the queue: 18.
 | CX-060-r1 | Guided 2a: which years, and how much load: years, chart and table | 46 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-061-r1 | Guided 2b: one load in detail, what must never stop, all kinds of energy | 46 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-062-r1 | Project pages 1: the tab row, versions, people | 43 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-073-r1 | Every step of the guided tours points at something that is on the page | tour step 8 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
@@ -1065,3 +1066,16 @@ In work: 0. Waiting in the queue: 20.
 - **Depends on:** nothing
 - **Tests and mutants:** written first; the points above. Mutants (`scripts/coord/mutants.py`): "index name not set", "`multi_investment_periods` left out", "always True, also without stages", "name set on the project's own network". Each half must have a test that fails without it.
 - **Reviewers outside Codex:** GK A2, SP18. The coordinator calls them.
+
+### CX-073-r1: Every step of the guided tours points at something that is on the page
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/handover/work/xTxntsGc.md`, section "Found on the way, not fixed". It proposes another target; this offer is complete and wins
+- **Accepted when:**
+  - each step of each tour has its target in the rendered page in every state above; with the old target the new test fails and names step 8; the order, number and titles of the steps stay; no component changes.
+- **Allowed files:** `pypsa-gui/backend/data/guides/eh_fmea_guide.json`, `pypsa-gui/backend/tests/test_guides.py`, `pypsa-gui/frontend/src/pages/hubDesign/HubDesignPanel.flow.test.tsx`, `pypsa-gui/frontend/src/pages/tourTargets.test.tsx`, `doc/release-notes.d/codex-cx-073-tour-targets.md`
+- **Not allowed:** everything else: `GuidedTour.tsx`, `GoalCard.tsx`, `ReliabilityGoalEditor.tsx`, `frame/`, `ui/`, `App.tsx` and all other tests are read only. 
+- **Branch and base:** `codex/cx-073-tour-targets` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the above, written first. Mutants: "step 8 points at `hub-goal-lole` again", "one step of each other tour with a wrong target", "a tour the test doesn't know". Commands: from `pypsa-gui/frontend`: `npx vitest run src/pages/tourTargets.test.tsx src/pages/hubDesign/HubDesignPanel.flow.test.tsx src/components/GuidedTour.test.tsx` and the type check; from `pypsa-gui/backend/`: `$PY -m pytest tests/test_guides.py -q` (`handover/VALIDATION.md`).
+- **Reviewers outside Codex:** UX (the sentence and where the frame sits), GK app. The coordinator calls them.

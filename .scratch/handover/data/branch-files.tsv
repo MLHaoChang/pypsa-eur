@@ -683,6 +683,7 @@ claude/gensets-fail-to-start-wip	pypsa-gui/backend/tests/test_adequacy_hub_parts
 claude/gensets-fail-to-start-wip	pypsa-gui/backend/tests/test_adequacy_joint_outages.py
 claude/gensets-fail-to-start-wip	pypsa-gui/backend/tests/test_adequacy_lg13_reliability_evidence.py
 claude/gensets-fail-to-start-wip	pypsa-gui/backend/tests/test_adequacy_link_supply.py
+claude/gensets-fail-to-start-wip	pypsa-gui/backend/tests/test_adequacy_maintenance_share.py
 claude/gensets-fail-to-start-wip	pypsa-gui/backend/tests/test_adequacy_maintenance_store.py
 claude/gensets-fail-to-start-wip	pypsa-gui/backend/tests/test_adequacy_margin_loop.py
 claude/gensets-fail-to-start-wip	pypsa-gui/backend/tests/test_adequacy_mc_endpoint.py
@@ -830,7 +831,6 @@ claude/gensets-fail-to-start-wip	pypsa-gui/frontend/src/pages/results/investment
 claude/gensets-fail-to-start-wip	pypsa-gui/frontend/src/pages/results/investment/ageingWords.test.ts
 claude/gensets-fail-to-start-wip	pypsa-gui/frontend/src/pages/results/investment/ageingWords.ts
 claude/gensets-fail-to-start-wip	pypsa-gui/frontend/src/pages/results/investment/businessCaseReport.ts
-claude/gensets-fail-to-start-wip	pypsa-gui/frontend/src/pages/results/investment/businessCaseWords.test.ts
 claude/island-static-every-hour	doc/release-notes.d/island-static-every-hour.md
 claude/island-static-every-hour	gridspine/drivers/campus_study.py
 claude/island-static-every-hour	gridspine/ranking/campus.py
