@@ -2962,12 +2962,11 @@ def save_project(
         "error_kind": "project_exists",
         "message": "A project with this name already exists.",
     }
-    if create_only:
-        project = project_registry.find_project(db, user, name, name_only=True)
-        if project is not None:
-            raise HTTPException(status_code=409, detail=exists_detail)
-    else:
-        project = project_registry.find_project(db, user, name)
+    # The regular lookup finds both IDs and names. A new name must not
+    # shadow an ID that a later ordinary save would resolve first.
+    project = project_registry.find_project(db, user, name)
+    if create_only and project is not None:
+        raise HTTPException(status_code=409, detail=exists_detail)
     # By the project's own name, as `_save_context` compares it: `name` may
     # be the bound project's id.
     _refuse_copy_of_busy_reports(
@@ -2985,16 +2984,110 @@ def save_project(
             "message": f"The project {name} no longer exists: it was renamed or deleted. "
                        "Reopen it from the Projects page.",
         })
-    if project is None:
-        # First save of a new project — register a root row in the DB.
+    if create_only:
+        from routers.simulation import _solver_in_flight_ctx
+
+        with ctx.mutation_lock:
+            if _solver_in_flight_ctx(ctx):
+                raise HTTPException(409, {
+                    "error_kind": "solver_in_flight",
+                    "message": "Wait for the solver to finish before saving, then retry.",
+                })
+            loaded = ctx.loaded_project
+            if expect is not None and loaded is not None and expect != loaded:
+                raise HTTPException(
+                    409,
+                    f"The backend has project '{loaded}' open. Reopen '{expect}' and retry.",
+                )
         try:
             project = project_registry.create_root(
                 db, user, name, scenario_description=scenario_description_override
             )
         except HTTPException as exc:
-            if create_only and exc.status_code == 409:
+            if exc.status_code == 409:
                 raise HTTPException(status_code=409, detail=exists_detail) from exc
             raise
+
+        with ctx.mutation_lock:
+            was_unbound = ctx.loaded_project is None
+            created_id = str(project.id)
+            owned_dir_stat = None
+            try:
+                storage_dir = project_registry.project_dir(project)
+                # Never adopt a directory that appeared after allocation.
+                storage_dir.mkdir(parents=True)
+                owned_dir_stat = storage_dir.lstat()
+                _enforce_project_lock(db, project, user)
+                result = _save_context(
+                    ctx,
+                    project.name,
+                    project_row=project,
+                    objective=objective,
+                    force=force,
+                    expect=expect,
+                    rebind=rebind,
+                    replace_results=replace_results,
+                    save_wait=5,
+                    parent_project_override=parent_project_override,
+                    scenario_description_override=scenario_description_override,
+                    apply_overrides=apply_overrides,
+                    storage_dir=storage_dir,
+                    db=db,
+                    user=user,
+                )
+            except Exception as exc:
+                if ctx.project_uuid == created_id:
+                    # The draft was claimed after writing the network. Make
+                    # it reachable from the session for an ordinary retry.
+                    if session is not None:
+                        try:
+                            db.rollback()
+                            active_project.set_active_project(db, session, project)
+                        except Exception:
+                            logger.exception("Could not reopen the newly created project")
+                    created = {"created": True, "project_id": created_id}
+                    if isinstance(exc, HTTPException):
+                        detail = exc.detail if isinstance(exc.detail, dict) else {"message": exc.detail}
+                        raise HTTPException(
+                            exc.status_code, {**detail, **created}, headers=exc.headers
+                        ) from exc
+                    logger.exception("A newly created project could not finish saving")
+                    raise HTTPException(500, {
+                        "error_kind": "project_save_incomplete",
+                        "message": "The project was created, but saving did not finish. Retry with a regular save.",
+                        **created,
+                    }) from exc
+                # Keep the reservation until directory cleanup completes so
+                # a retry cannot claim the path while it is being removed.
+                if owned_dir_stat is not None:
+                    try:
+                        if os.path.samestat(owned_dir_stat, storage_dir.lstat()):
+                            shutil.rmtree(storage_dir)
+                    except FileNotFoundError:
+                        pass
+                    except OSError:
+                        logger.exception("Could not remove the failed project directory")
+                try:
+                    db.rollback()
+                    project_registry.delete_project_row(db, project)
+                except Exception:
+                    logger.exception("Could not release the failed project reservation")
+                raise
+
+        if session is not None and (rebind or was_unbound):
+            active_project.set_active_project(db, session, project)
+        if clear_undo:
+            from services import dirty_state, undo_service
+
+            undo_service.clear()
+            dirty_state.clear()
+        return result
+
+    if project is None:
+        # First save of a new project — register a root row in the DB.
+        project = project_registry.create_root(
+            db, user, name, scenario_description=scenario_description_override
+        )
     else:
         project_acl.ensure_project_access(db, user, project)
     storage_dir = project_registry.ensure_project_dir(project)

@@ -1,1 +1,1 @@
-A new project never lands on an existing one.
+The server can now refuse to create a project when its name is already taken.
