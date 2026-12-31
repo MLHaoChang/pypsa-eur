@@ -1024,3 +1024,18 @@ def test_the_rate_stage_counts_the_bays_and_says_what_was_not_checked(
     assert sg.at["PCC", "bays_note"] == unsolved
     assert sg.at[mv1, "bays_note"].startswith("“TR1” has 2 bays: 1,320 A with the 20 %")
     assert "no load flow gives the current of “CB1”" in sg.at[mv2, "bays_note"]
+
+
+def test_a_unit_that_the_solve_did_not_build_gets_no_bay_in_the_ratings(tmp_path):
+    """E6-10. The campus file lists GEN1, the solve never has it in service: nothing is connected, so no bay."""
+    from gridspine.drivers.campus_study import HOURLY_CSV, rate_campus
+
+    run = _run(tmp_path)
+    all_built = rate_campus(run)["switchgear"].set_index("bus")["bays"]
+    rows = [(2030, 7, u, int(u != "GEN1")) for u in ("DC_LOAD", "BESS1", "PV1", "GEN1")]
+    pd.DataFrame(rows, columns=["period", "hour", "unit_id", "status"]).to_csv(
+        run / HOURLY_CSV, index=False
+    )
+    bays = rate_campus(run)["switchgear"].set_index("bus")["bays"]
+    assert bays["MV2"] == all_built["MV2"] - 1  # GEN1's bay
+    assert bays.drop("MV2").equals(all_built.drop("MV2"))
