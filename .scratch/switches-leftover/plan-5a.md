@@ -58,3 +58,26 @@ Without switches: none may move (S10). Proof in the PR: for each of the nine cam
 
 ## Left out
 Issue 35 (the row reads "pass" on a site without a cable) moves figures without switches, so it stays its own PR. Buying or re-rating a switch. A picture of the schedule's two flags goes to UX with 5a-2.
+
+## Comments
+
+### GO of GK GridSpine, 31 December, on d815930e92 (read as a plan, no code run)
+
+Answers: (1) an hour without supply ends as the unresolved need "supply"; the other needs stay, the result is not sound, the cost is marked as without what the supply would need and is never compared as the cheaper one. (2) Bays: a tie has one bay at each of its two buses; a coupler one bay in all, counted at whichever of its two sections is priced, once if both are; a transfer switch one bay at each source bus and none at the load bus. The bay current is the switch's largest current over all hours and cases, with the design margin; a switch in a loop or never supplied reads "bay current not checked"; a coupler is not doubled in parallel bays, above the bay's rated current it is unresolved. BAY-1 speaks of feeders only, so schedule and PR mark this as an assumption; the coordinator lists it for the owner. (3) 5b first. The base is #3336 and also #3224, #3383, #3606 and #3239: start when they are on master, or name in the PR what is still open.
+
+Conditions:
+
+1. `switched_over`: a transformer that stands alone, whose board a switch can put on another one, has no N-1 case. Its group and the one that can take over read "not judged with <unit> out: the position after switching over is not calculated", unresolved, not sound, never "keep". Test: two boards, open coupler, each transformer at 70 %.
+2. A case in `cut`, N-1 included, keeps the campus voltage row a fail in the purchases' compliance; "not judged" is for the sizing of the group only.
+3. Above the budget a calculated position that exceeds the rating still gives the need; only a bus with no fail reads "not judged".
+4. The budget counts positions, never seconds; measured seconds only choose the number. The extra positions with one element out count too.
+5. Key of the stored table: transformers with impedances and vector group, cables with type, length and runs, STATCOMs, installed units per period, the grid's fault levels, f_hz. `adequate` is worked out anew from the stored currents and the present rating. Test: a rating bought in iteration 1 passes in iteration 2 without a new calculation.
+6. The cable's thermal limit reads the high end and the longest clearing time (#3239), over all positions, naming the governing position.
+7. After each purchase the switch loading is solved again; a switch that goes over its rating through a purchase is an unresolved line.
+8. An added unit goes between the buses of the group's first member; the row names the section it feeds.
+9. Joint: the chosen point's switchgear and cables are priced at the worst position before its cost is compared. If the full check refuses the point, `finished` is False.
+10. `cut` is decided per period (#3383): a switch or board that does not yet stand in a period is no lost supply.
+11. A dead section without load is no fail and no need; its row says it was never supplied.
+12. `switch_loading` or `switch_fault_level` without a rating or in a loop is unknown: unresolved.
+13. No stored purchases of a campus with switches exist, so no digest has to make old ones stale: say so in the PR and show the digest covers any new module that decides a verdict.
+14. Without switches: the table of hashes over the nine templates, plus one run with two investment periods.
