@@ -221,12 +221,19 @@ def test_the_invested_table_is_preferred_over_the_plain_one(run_dir):
     (run / cs.COMPLIANCE_INVESTED_CSV).write_text(
         "check,status_with_measures,detail\na,pass,\n"
     )
+    scope = run / cs.INVEST_SCOPE_JSON
+    scope.write_text(
+        '{"hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}'
+    )
     rows, stale, unreadable = G._campus_after_run("p")
     assert (
         [r["status_with_measures"] for r in rows] == ["pass"]
         and not stale
         and not unreadable
     )
+    # E9-01: purchases checked at the selected hours only are out of date
+    scope.write_text('{"pcc_switchgear": "campus"}')
+    assert G._campus_after_run("p")[1:] == (True, False)
 
 
 def test_the_plain_table_is_read_when_no_investment_ran(run_dir):
@@ -266,6 +273,19 @@ def test_a_missing_file_or_a_corrupt_manifest_is_unreadable_never_fresh(
     monkeypatch.setattr(
         "services.project_registry.project_dir", lambda project: tmp_path
     )
+    assert G._campus_after_run("p") == (None, False, True)
+
+
+@pytest.mark.parametrize("content", [b"campus: [", b"a: \xff"])
+def test_a_campus_file_that_cannot_be_read_is_unreadable_not_stale(
+    run_dir, monkeypatch, content
+):
+    from services import campus_electrical_service as ce
+
+    run, cs = run_dir
+    (run / cs.COMPLIANCE_CSV).write_text("check,status_with_measures,detail\na,pass,\n")
+    (run.parent / ce.CAMPUS_FILE).write_bytes(content)
+    monkeypatch.setattr(ce, "_stale", lambda project, d_: True)
     assert G._campus_after_run("p") == (None, False, True)
 
 

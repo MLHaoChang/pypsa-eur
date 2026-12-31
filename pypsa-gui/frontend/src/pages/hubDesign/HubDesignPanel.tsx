@@ -14,6 +14,7 @@ import { effectiveStep, flowState, initialStep, studyHasResults } from './flow'
 import { SECTION_STEP, STEP_SECTION, useHubDesignStore, type HubStep } from './hubDesignStore'
 import { GenericSectionCard, SectionView } from './SectionView'
 import type { FlowSectionId } from '../../api/flow'
+import { IntegratedGoalCard, IntegratedRunCard } from './IntegratedCards'
 import { StepRail } from './StepRail'
 import { AssistantSetupCard } from './shared/AssistantSetupCard'
 import { GoalCard } from './cards/GoalCard'
@@ -25,9 +26,10 @@ import { SiteThumbnailCard } from './cards/SiteThumbnailCard'
 import { StartCard } from './cards/StartCard'
 import { useHubReadiness, useHubReview, useHubStudy, useHubTemplate } from './useHubData'
 
-/** Section 8: the goal, then an island's requirements (control-strategy 03). */
+/** Section 8: the goal of the reliability study, that of the integrated design, then an island's requirements
+ *  (control-strategy 03). */
 function GoalSection() {
-  return <><GoalCard /><IslandRequirementsCard /></>
+  return <><GoalCard /><IntegratedGoalCard /><IslandRequirementsCard /></>
 }
 
 const CARDS: Record<HubStep, ComponentType> = {
@@ -167,6 +169,7 @@ export default function HubDesignPanel() {
         {settled ? (
           <SectionView id={viewSection} onNext={pickSection}>
             {Card ? <Card /> : <GenericSectionCard id={viewSection} />}
+            {viewSection === 'readiness' && <IntegratedRunCard />}
           </SectionView>
         ) : (
           <p className="text-[12px] text-muted">Loading the project…</p>

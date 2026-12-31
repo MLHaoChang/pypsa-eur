@@ -173,7 +173,7 @@ def test_belgium_and_ieee39_are_refused_with_a_reason_when_their_source_is_missi
 ):
     out = _setup(monkeypatch, template, exists=False, gridspine=False)
     assert out["verdict"] == "not_evaluated" and (
-        "not built" in out["reason"] or "gridspine" in out["reason"]
+        "not built" in out["reason"] or "grid study engine" in out["reason"]
     )
     # GK B (61) condition 8: the reason names this template, never the other one.
     names = {"belgium": "Belgium", "ieee39": "IEEE 39-bus"}
@@ -563,6 +563,18 @@ def test_a_pf_state_is_current_after_pf_and_to_an_lp_only_reader(
     assert _calc.solve_matches_inputs(ctx, after_pf=True) is True
     # Issue 50 (PF-SAVE-1): the live network keeps the LP's tables after the flow.
     assert _calc.solve_matches_inputs(ctx) is True
+
+
+def test_a_flow_out_of_date_for_its_loads_is_no_pf_evidence(fingerprints, monkeypatch):
+    """LOAD-PF-2: the LP solve stays current; the flow does not, and its reader says why."""
+    from services import load_reactive, run_grid_pf
+
+    ctx = _fresh_ctx(condition="lopf+ac_pf_ok")
+    fingerprints(ctx)
+    monkeypatch.setattr(load_reactive, "outdated", lambda ctx, state: "re-run it")
+    assert _calc.solve_matches_inputs(ctx, after_pf=True) is False
+    assert _calc.solve_matches_inputs(ctx) is True
+    assert run_grid_pf.read(ctx) == run_grid_pf.Missing("stale_ac_pf", "re-run it")
 
 
 @pytest.mark.parametrize(

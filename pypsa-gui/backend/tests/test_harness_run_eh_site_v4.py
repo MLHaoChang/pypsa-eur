@@ -120,7 +120,7 @@ def test_the_baseline_runs_at_most_the_reserved_solves(monkeypatch):
     plan = B.BaselinePlan(removed=(), kept=(("Generator", "genset_1"),), flags=())
     cfg = SimpleNamespace(island_constraints=True)
     try:
-        B.solve_baseline(SimpleNamespace(), cfg, plan, solve=solve)
+        B.solve_baseline(SimpleNamespace(loads=None), cfg, plan, solve=solve)
     except B.BaselineRefused:
         pass
     assert len(calls) == run_envelope.CASE_BASELINE_SOLVES == 2
@@ -1549,6 +1549,29 @@ def test_a_current_case_reads_its_stored_figures(monkeypatch):
     assert rows["ic_npv_at_wacc"]["source"] == (
         "services.ic_counterfactual.read_returns:project_post_tax_npv_at_wacc"
     )
+
+
+def test_an_irr_that_hangs_on_its_early_income_is_handed_over_with_its_note(
+    monkeypatch,
+):
+    returns, pre = _established()
+    returns["returns"]["irr_note"] = "after"
+    pre["irr_note"] = "before"
+    _readers(monkeypatch, returns, pre)
+    rows = _by_id(run_handoff.read_kpis(KPIS))
+    assert rows["ic_post_tax_irr"]["note"] == "after"
+    assert rows["ic_pre_tax_irr"]["note"] == "before"
+    assert "note" not in rows["ic_npv_at_wacc"]
+
+
+def test_the_npv_is_handed_over_with_the_one_without_end_value(monkeypatch):
+    """END-VALUE-1: the hand-off never shows the NPV alone when the case counts an end value."""
+    returns, pre = _established()
+    returns["returns"]["npv_without_end_value"] = -2.5e6
+    _readers(monkeypatch, returns, pre)
+    rows = _by_id(run_handoff.read_kpis(KPIS))
+    assert rows["ic_npv_at_wacc"]["note"] == "Without any end value: -2,500,000 EUR"
+    assert "note" not in rows["ic_post_tax_irr"]
 
 
 @pytest.mark.parametrize("reason", ["case_stale", "results_not_current"])

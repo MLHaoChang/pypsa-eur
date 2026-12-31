@@ -403,6 +403,9 @@ function candidatesFor(input: SiteInput, ctx: MatchContext, lib: readonly AssetT
   return out
 }
 
+/** The types drawn as a hall, whose roof takes rooftop PV: a data hall, and any other electrical load. */
+const hallTypesOf = (lib: readonly AssetType[]) => new Set(lib.filter(t => t.geometry.template === 'hall').map(t => t.id))
+
 /**
  * Rooftop PV onto the largest data hall of the site (after placements, so it
  * follows a moved hall), re-run on the roof; without a hall it keeps its
@@ -410,8 +413,8 @@ function candidatesFor(input: SiteInput, ctx: MatchContext, lib: readonly AssetT
  */
 function rooftopPass(objects: SiteObject[], candidates: Candidate[], lib: readonly AssetType[], sizing: SizingMode, footprints: Record<string, AssetFootprint>): void {
   const roofTypes = new Set(lib.filter(t => t.zone === 'roof').map(t => t.id))
-  const hallType = lib.find(t => t.geometry.template === 'hall')?.id
-  const halls = objects.filter(o => o.kind === hallType)
+  const hallTypes = hallTypesOf(lib)
+  const halls = objects.filter(o => hallTypes.has(o.kind))
   if (!halls.length) return
   const hall = halls.reduce((a, b) => (b.areaM2 > a.areaM2 ? b : a))
   // The hall's body is its first part: its top is the roof. The rooftop
@@ -439,6 +442,38 @@ function rooftopPass(objects: SiteObject[], candidates: Candidate[], lib: readon
   }
 }
 
+/** The room a yard keeps for its own equipment when two yards share a spot. */
+const YARD_SPREAD_M = 40
+
+/**
+ * Buses given one point (a confirmed site location puts every unplaced bus on
+ * it) would stack their yards: each later unplaced yard moves to the free spot
+ * beside a standing one that is nearest to its own, so the yards stay gathered
+ * about that point. A yard the user placed, and one already clear, stays put.
+ */
+function spreadYards(yards: SiteObject[], placed: ReadonlySet<string>): void {
+  const standing = yards.filter(y => placed.has(objectKey(y)))
+  for (const yard of yards) {
+    if (placed.has(objectKey(yard))) continue
+    const clear = ([x, y]: [number, number]) => standing.every(o =>
+      Math.abs(o.origin[0] - x) >= (o.footprint[0] + yard.footprint[0]) / 2
+      || Math.abs(o.origin[1] - y) >= (o.footprint[1] + yard.footprint[1]) / 2)
+    if (!clear(yard.origin)) {
+      const [x, y] = yard.origin
+      const spots = standing.flatMap(o => {
+        const dx = (o.footprint[0] + yard.footprint[0]) / 2 + YARD_SPREAD_M
+        const dy = (o.footprint[1] + yard.footprint[1]) / 2 + YARD_SPREAD_M
+        return [[o.origin[0] + dx, o.origin[1]], [o.origin[0] - dx, o.origin[1]],
+          [o.origin[0], o.origin[1] + dy], [o.origin[0], o.origin[1] - dy]] as [number, number][]
+      }).filter(clear)
+      const away = (p: [number, number]) => Math.hypot(p[0] - x, p[1] - y)
+      // The spot beyond the easternmost yard is always clear, so there is one.
+      yard.origin = spots.reduce((best, p) => away(p) < away(best) ? p : best)
+    }
+    standing.push(yard)
+  }
+}
+
 /**
  * Build the whole site: one yard per member bus at that bus's offset (or at
  * its placement, if the user moved the yard); every placed object at its
@@ -461,8 +496,8 @@ export function buildSiteLayout(input: SiteInput): SiteLayout {
   const ctx: MatchContext = { members, busCarrier: input.busCarrier ?? (() => undefined) }
   const candidates = candidatesFor(input, ctx, lib)
   const roofTypes = new Set(lib.filter(t => t.zone === 'roof').map(t => t.id))
-  const hallType = lib.find(t => t.geometry.template === 'hall')?.id
-  const roofAvailable = candidates.some(c => c.m.type.id === hallType)
+  const hallTypes = hallTypesOf(lib)
+  const roofAvailable = candidates.some(c => hallTypes.has(c.m.type.id))
   const zone = zoneFor(lib, roofAvailable)
   const ruleOf = ruleLookup(lib)
   const placed: string[] = []
@@ -475,6 +510,7 @@ export function buildSiteLayout(input: SiteInput): SiteLayout {
     if (p) { yard.heading = p.heading; placed.push(objectKey(yard)) }
     yards.set(bus.name, yard)
   }
+  spreadYards([...yards.values()], new Set(placed))
   const buildings = input.buildings ?? []
   const buildingById = new Map(buildings.map(b => [b.id, b]))
   const packer = new Packer(ruleOf, yards, buildings)

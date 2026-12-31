@@ -37,6 +37,11 @@ economic: the optimiser builds for a scenario only while π_s·Σw·voll exceeds
 cost, so a low voll leaves a scenario short on purpose. The per-mode cost split is emergency_s = π_s·Σ_t w_t·(...)
 read from the solved primal values, and normal = objective − Σ_s emergency_s.
 
+A supply takes part in a scenario only in the hours in which an open path leads from it to a critical load with
+demand, over the branches that survive the scenario and without the import Links (E4-38, ``reaching``); an import
+also needs a supply behind it. Elsewhere its p_max_pu above reads 0. A scenario may lose a Line or Transformer
+too. Critical loads that nothing open joins are refused: the copper plate would let one cover for the other.
+
 Scope (disclosed in ``result``): stage 2 is a copper plate (no network flows), has no ramping or unit
 commitment (the corrective dispatch is the post-event steady state), and dispatches Generators, StorageUnits
 and grid-import Links only, active and on an electrical bus; Stores and other Links are not modelled and not
@@ -60,8 +65,8 @@ import numpy as np
 import pandas as pd
 
 from services.adequacy.slack import slack_generator_mask
+from services.carrier_kind import electric_buses, electric_loads
 from services.solver.adequacy import _grid_imports
-from services.solver.assumptions import _canonical_load_carrier_key
 from services.solver.operating_reserve import _dense
 from services.solver.runtime import _safe_log
 
@@ -131,20 +136,57 @@ def _positive(x) -> bool:
     )
 
 
-def _elec_buses(n) -> set[str]:
-    """Electrical buses by the canonical classifier (a blank carrier counts as electrical); PyPSA always has
-    the ``carrier`` column."""
-    buses = n.buses
-    return {
-        str(b)
-        for b in buses.index
-        if _canonical_load_carrier_key(buses.at[b, "carrier"]) == "electrical"
-    }
-
-
 def imports(n) -> list[str]:
     """The grid-import Links (``adequacy._grid_imports``), sorted."""
-    return sorted(_grid_imports(n, _elec_buses(n)) or [])
+    return sorted(_grid_imports(n, electric_buses(n)) or [])
+
+
+#: What a scenario may lose besides the participants: a way, not a supply.
+WAYS = {"Line": "lines", "Transformer": "transformers"}
+
+
+def _without(n, s) -> list[tuple[str, str]]:
+    """The branches stage 2 of ``s`` has no path over: the import Links (counted as supply) and what ``s`` loses."""
+    lost = [(WAYS.get(c, "links"), x) for c, x in s.outaged if c in WAYS or c == "Link"]
+    return [("links", x) for x in imports(n)] + lost
+
+
+def reaching(n, sns, s, critical_loads) -> dict[str, pd.DataFrame]:
+    """Per participating component, 1.0 where the element can serve a critical load in ``s``, else 0.0."""
+    from services.adequacy.connected import critical_reach
+    from services.adequacy.supply_reach import fed_hours
+
+    without = _without(n, s)
+    gets_there, _parts = critical_reach(n, critical_loads, without)
+    never = np.zeros(len(n.snapshots), dtype=bool)
+    at = n.snapshots.get_indexer(pd.Index(sns))
+    out = {}
+    for comp, names in participants(n).items():
+        df = n.components[comp].static
+        cols = {}
+        for x in names:
+            bus = str(df.at[x, "bus1" if comp == "Link" else "bus"])
+            on = gets_there.get(bus, never)
+            if comp == "Link" and on.any():
+                grid = str(df.at[x, "bus0"])
+                on = on & fed_hours(n, grid, without=without, planning=True)
+            cols[x] = on[at].astype(float)
+        out[comp] = pd.DataFrame(cols, index=sns, columns=names)
+    return out
+
+
+def cut_off(n, scenarios, critical_loads) -> dict[str, dict[str, int]]:
+    """``{scenario: {supply: snapshots without an open path to a critical load that has demand}}``; empty when every
+    surviving supply always has one."""
+    demand = critical_demand(n, n.snapshots, critical_loads).to_numpy(dtype=float) > 0
+    out: dict[str, dict[str, int]] = {}
+    for s in scenarios:
+        for comp, on in reaching(n, n.snapshots, s, critical_loads).items():
+            for x in on.columns:
+                hours = int(((on[x].to_numpy() == 0) & demand).sum())
+                if hours and x not in s.lost(comp):
+                    out.setdefault(s.name, {})[str(x)] = hours
+    return out
 
 
 def issues(n, scenarios, critical_loads, voll) -> list[str]:
@@ -172,10 +214,8 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
     missing = sorted(x for x in loads if x not in n.loads.index and x not in gone)
     if missing:
         out.append(f"critical_loads: not in the network: {missing}")
-    elec = _elec_buses(n)
-    off = sorted(
-        x for x in loads if x in n.loads.index and str(n.loads.at[x, "bus"]) not in elec
-    )
+    electric = set(electric_loads(n))
+    off = sorted(x for x in loads if x in n.loads.index and str(x) not in electric)
     if off:
         out.append(f"critical_loads: not on an electrical bus: {off}")
     inactive = sorted(
@@ -184,6 +224,10 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
     if inactive:
         out.append(f"critical_loads: not active: {inactive}")
     allowed = {k: set(v) for k, v in participants(n).items()}
+    ways = {
+        c: {str(x) for x in df.index[df["active"].astype(bool)]}
+        for c, df in (("Line", n.lines), ("Transformer", n.transformers))
+    }
     units = n.storage_units
     for u in allowed["StorageUnit"]:
         eta = units.at[u, "efficiency_dispatch"]
@@ -212,10 +256,15 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
             comp, name = entry
             if name in gone and not any(name in v for v in allowed.values()):
                 continue  # not built in this mix: nothing to outage
-            if comp not in allowed:
+            if comp in ways:
+                if name not in ways[comp]:
+                    out.append(
+                        f"{label}.outaged: '{name}' is not an active {comp} of the network"
+                    )
+            elif comp not in allowed:
                 out.append(
                     f"{label}.outaged: {comp} '{name}' cannot be outaged "
-                    "(a Generator, StorageUnit or grid-import Link)"
+                    "(a Generator, StorageUnit, grid-import Link, Line or Transformer)"
                 )
             elif name not in allowed[comp]:
                 what = "grid-import Link" if comp == "Link" else f"participating {comp}"
@@ -231,6 +280,8 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
             out.append(
                 f"{label}.frequency_per_year × duration_h: must stay below a year ({f * d:g} h)"
             )
+    if not out:
+        out += _apart(n, scenarios, loads)
     # Σ π over the scenarios that are valid on their own (an invalid one is already named above).
     weights = [
         s.weight
@@ -249,6 +300,24 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
             f"scenarios: stage 2 would add {size:,} variables, above the cap of "
             f"{MAX_STAGE2_VARIABLES:,} (MAX_STAGE2_VARIABLES); use fewer scenarios or snapshots"
         )
+    return out
+
+
+def _apart(n, scenarios, loads) -> list[str]:
+    """A scenario whose critical loads nothing open joins, by name: added up, one part's surplus would cover the
+    other's shortfall."""
+    from services.adequacy.connected import critical_reach
+
+    out = []
+    here = [x for x in loads if x in n.loads.index]
+    for s in scenarios:
+        _reach, parts = critical_reach(n, here, _without(n, s))
+        if parts is not None:
+            out.append(
+                f"scenario '{s.name}': its critical loads lie apart, no open connection joins {parts.name} in "
+                f"{int(parts.hours.sum())} of {len(parts.hours)} time steps. The calculation adds up all supply, so "
+                "one part's surplus would cover the other's shortfall; join them, or study each part on its own"
+            )
     return out
 
 
@@ -278,7 +347,7 @@ def check(n, scenarios, critical_loads, voll) -> None:
 def participants(n) -> dict[str, list[str]]:
     """The elements that may serve the critical load in stage 2 (before a scenario's outages): active, and for
     Generators and StorageUnits on an electrical bus; slack Generators and the grid behind an import excluded."""
-    elec = _elec_buses(n)
+    elec = electric_buses(n)
 
     def on(df, name) -> bool:
         return bool(df.at[name, "active"]) and str(df.at[name, "bus"]) in elec
@@ -360,6 +429,8 @@ def add_rows(n, snapshots, scenarios, *, critical_loads, voll) -> int:
     """Add the stage-2 variables, rows and objective terms; returns the number of rows added."""
     import xarray as xr
 
+    from services.adequacy.energization import scheduled_groups
+
     if not scenarios:
         return 0
     m = n.model
@@ -410,12 +481,14 @@ def add_rows(n, snapshots, scenarios, *, critical_loads, voll) -> int:
 
     for s in scenarios:
         tag = f"{PREFIX}-{s.name}"
+        on = reaching(n, sns, s, critical_loads)
         supply = []
         terms = []
 
         gens = [g for g in base["Generator"] if g not in s.lost("Generator")]
         if gens:
-            pmax = frame(_dense(n, "Generator", "p_max_pu", sns, gens), gens)
+            pmax = _dense(n, "Generator", "p_max_pu", sns, gens) * on["Generator"][gens]
+            pmax = frame(pmax, gens)
             p = bounded(tag, "Generator", gens, pmax, "p")
             supply.append(p.sum("name"))
             terms.append(
@@ -426,7 +499,8 @@ def add_rows(n, snapshots, scenarios, *, critical_loads, voll) -> int:
 
         units = [u for u in base["StorageUnit"] if u not in s.lost("StorageUnit")]
         if units:
-            pmax = frame(_dense(n, "StorageUnit", "p_max_pu", sns, units), units)
+            pmax = _dense(n, "StorageUnit", "p_max_pu", sns, units)
+            pmax = frame(pmax * on["StorageUnit"][units], units)
             d = bounded(tag, "StorageUnit", units, pmax, "d")
             eff = frame(
                 _dense(n, "StorageUnit", "efficiency_dispatch", sns, units), units
@@ -449,7 +523,23 @@ def add_rows(n, snapshots, scenarios, *, critical_loads, voll) -> int:
             cap = _dense(n, "Link", "p_max_pu", sns, links) * _dense(
                 n, "Link", "efficiency", sns, links
             )
+            cap = cap * on["Link"][links]
             i = bounded(tag, "Link", links, frame(cap, links), "i")
+            # A connection schedule holds in the emergency too, in MW into the link (i is what comes out).
+            eta = _dense(n, "Link", "efficiency", sns, links)
+            for link, members, e in scheduled_groups(n, sns):
+                left = [x for x in members if x in links]
+                if left:
+                    m.add_constraints(
+                        (i.sel(name=left) / frame(eta, links).sel(name=left)).sum(
+                            "name"
+                        )
+                        <= frame(
+                            e.reindex(sns).fillna(np.inf).to_frame(link), [link]
+                        ).sel(name=link, drop=True),
+                        name=f"{tag}-i-{link}-schedule",
+                    )
+                    rows += len(sns)
             supply.append(i.sum("name"))
             terms.append((i * frame(_import_price(n, sns, links), links)).sum("name"))
 
@@ -509,6 +599,117 @@ def _solution(n, name) -> pd.DataFrame | None:
     return m.variables[name].solution.to_pandas()
 
 
+# ── Dispatch series (DC 27 PR1) ───────────────────────────────────────────────
+# Each event's stage-2 dispatch by carrier per snapshot, for the "normal day, bad day" charts. An event stores at
+# most `dispatch_budget(n_events)` values (series × snapshots): MAX_DISPATCH_POINTS, and MAX_DISPATCH_POINTS_RECORD
+# shared among the events. Above it the contiguous window with the most shed (then cost, then earliest) inside one
+# investment period is kept (a covered event's shed is solver noise, so its window goes by the supply cost alone), with the true snapshot count beside it (ruling #1353). When even one snapshot of
+# every series is over the budget, no snapshot is kept (shown 0): the bound is never broken.
+MAX_DISPATCH_POINTS = 5000
+MAX_DISPATCH_POINTS_RECORD = 100_000
+UNSPECIFIED_CARRIER = "unspecified"
+DISPATCH_KINDS = ("generator", "storage", "import", "shed")
+DISPATCH_NOTE = (
+    "Rows are the model's snapshots in order; with weighted or representative snapshots they are not "
+    "chronological hours. Import is the MW delivered at the site. A window never spans investment periods."
+)
+
+
+def dispatch_budget(n_events: int) -> int:
+    """The values one event may store."""
+    return min(MAX_DISPATCH_POINTS, MAX_DISPATCH_POINTS_RECORD // max(1, int(n_events)))
+
+
+def snapshot_labels(sns) -> list[str]:
+    """Snapshot labels as text: ISO timestamps, and ``<period>|<timestamp>`` for a multi-period index."""
+
+    def one(x) -> str:
+        return x.isoformat() if isinstance(x, pd.Timestamp) else str(x)
+
+    if isinstance(sns, pd.MultiIndex):
+        return ["|".join(one(v) for v in t) for t in sns]
+    return [one(x) for x in sns]
+
+
+def carrier_label(x) -> str:
+    """A unit's carrier as a series label: blank, None, NaN or anything but text reads ``unspecified``."""
+    return (
+        (x.strip() or UNSPECIFIED_CARRIER)
+        if isinstance(x, str)
+        else UNSPECIFIED_CARRIER
+    )
+
+
+def worst_window(shed, cost, k: int, groups=None) -> int:
+    """Start of the ``k`` contiguous snapshots with the most shed, then the most cost, the earliest on a tie.
+    Sums within ``COVERED_RTOL`` of the largest tie (rounding, solver noise), and an unknown value adds nothing.
+    With ``groups`` (the investment period of each snapshot) a window lies inside one group; 0 when none fits."""
+    k = max(1, min(int(k), len(shed)))
+    ones = np.ones(k)
+    best = np.arange(len(shed) - k + 1)
+    if groups is not None:
+        g = np.asarray(groups)
+        best = best[g[: len(best)] == g[k - 1 :]]
+    if not len(best):
+        return 0
+    for values in (shed, cost):
+        sums = np.convolve(np.nan_to_num(np.asarray(values, float)), ones, "valid")
+        sums = sums[best]
+        best = best[sums >= sums.max() - COVERED_RTOL * np.abs(sums).max()]
+    return int(best[0])
+
+
+def _by_carrier(n, comp: str, sol, sns) -> list[tuple[str, np.ndarray]]:
+    """A stage-2 solution summed by its units' carrier, carriers sorted. Only the solution's own columns count,
+    so a unit the event lost never appears. A unit's unknown value leaves its carrier unknown (NaN) there."""
+    if sol is None or not len(sol.columns):
+        return []
+    carriers = n.components[comp].static["carrier"]
+    labels = np.asarray([carrier_label(carriers.get(c)) for c in sol.columns])
+    mw = sol.reindex(sns).to_numpy(dtype=float)
+    return [(str(c), mw[:, labels == c].sum(axis=1)) for c in sorted(set(labels))]
+
+
+def _dispatch(
+    n, sns, w, cost, p, d, i, shed, budget: int, *, noise: bool = False
+) -> dict[str, Any]:
+    """One event's stored series. ``noise``: its shed is solver noise, stored as solved but not ranked on."""
+    series = [("generator", c, x) for c, x in _by_carrier(n, "Generator", p, sns)]
+    series += [("storage", c, x) for c, x in _by_carrier(n, "StorageUnit", d, sns)]
+    if i is not None and len(i.columns):
+        series.append(
+            ("import", "import", i.reindex(sns).to_numpy(dtype=float).sum(axis=1))
+        )
+    series.append(("shed", "shed", shed.to_numpy(dtype=float)))
+    total = len(sns)
+    rank = 0.0 * shed if noise else shed
+    periods = sns.get_level_values(0) if isinstance(sns, pd.MultiIndex) else None
+    k = min(total, budget // len(series))
+    start, period = 0, None
+    if 0 < k < total:
+        if periods is not None:
+            k = min(k, int(pd.Series(periods).value_counts().max()))
+        start = worst_window((w * rank).to_numpy(), (w * cost).to_numpy(), k, periods)
+        period = None if periods is None else str(periods[start])
+    cut = slice(start, start + k)
+    return {
+        "snapshots": snapshot_labels(sns)[cut],
+        "series": [
+            {
+                "kind": kind,
+                "carrier": c,
+                "mw": [None if np.isnan(v) else float(v) for v in x[cut]],
+            }
+            for kind, c, x in series
+        ],
+        "total": total,
+        "shown": k,
+        "truncated": k < total,
+        "period": period,
+        "note": DISPATCH_NOTE,
+    }
+
+
 def result(n, scenarios, *, critical_loads, voll) -> dict[str, Any]:
     """Per-mode cost, expected shortfall, coverage and availability of a solved network, with the scope."""
     sns = n.snapshots
@@ -517,6 +718,7 @@ def result(n, scenarios, *, critical_loads, voll) -> dict[str, Any]:
     annual_mwh = float((w * l_c).sum())
     objective = float(n.objective)
     per: dict[str, dict[str, Any]] = {}
+    budget = dispatch_budget(len(scenarios))
     for s in scenarios:
         tag = f"{PREFIX}-{s.name}"
         cost = pd.Series(0.0, index=sns)
@@ -534,15 +736,21 @@ def result(n, scenarios, *, critical_loads, voll) -> dict[str, Any]:
         if i is not None:
             cost += (i * _import_price(n, sns, list(i.columns))).sum(axis=1)
         shed = _solution(n, f"{tag}-shed").reindex(sns).astype(float)
-        cost += shed * float(voll)
+        supply_cost = cost
+        cost = cost + shed * float(voll)
         shed_mwh = float((w * shed).sum())
+        noise = covered(shed_mwh, annual_mwh)
+        rank_cost = supply_cost if noise else cost
         per[s.name] = {
             "kind": s.kind,
             "weight": s.weight,
             "cost": s.weight * float((w * cost).sum()),
             "expected_shortfall_mwh_per_yr": s.weight * shed_mwh,
-            "covered": covered(shed_mwh, annual_mwh),
+            "covered": noise,
             "served_share": (1.0 - shed_mwh / annual_mwh) if annual_mwh > 0 else 1.0,
+            "dispatch": _dispatch(
+                n, sns, w, rank_cost, p, d, i, shed, budget, noise=noise
+            ),
         }
     emergency = sum(v["cost"] for v in per.values())
     normal = objective - emergency
@@ -890,7 +1098,13 @@ def fingerprint_part(n, cfg, storage) -> str | None:
     except ContingencyDispatchError as exc:
         return json.dumps({"invalid": str(exc)})
     return json.dumps(
-        inputs_record(scenarios, critical, getattr(cfg, "voll", None), sources),
+        inputs_record(
+            scenarios,
+            critical,
+            getattr(cfg, "voll", None),
+            sources,
+            cut_off(n, scenarios, critical),
+        ),
         sort_keys=True,
     )
 
@@ -899,9 +1113,11 @@ def entries_of(cfg) -> list:
     return list(getattr(cfg, "contingency_scenarios", None) or [])
 
 
-def inputs_record(scenarios, critical, voll, sources=()) -> dict[str, Any]:
-    """The resolved inputs as plain JSON: what the fingerprint hashes and the stored record repeats."""
+def inputs_record(scenarios, critical, voll, sources=(), cut=None) -> dict[str, Any]:
+    """The resolved inputs as plain JSON: what the fingerprint hashes and the stored record repeats. ``cut``
+    (``cut_off``) only when something is: a result from before that rule then no longer matches, and no other."""
     return {
+        **({"cut_off": cut} if cut else {}),
         "scenarios": [
             {
                 "name": s.name,
@@ -957,7 +1173,17 @@ def _wrap_with_contingency_dispatch(
         voll=voll,
         log_queue=log_queue,
     )
-    network.__dict__[PENDING_ATTR] = inputs_record(scenarios, critical, voll, sources)
+    cut = cut_off(network, scenarios, critical)
+    for name, supplies in cut.items():
+        _safe_log(
+            log_queue,
+            f"{LABEL}: in scenario '{name}' no open connection leads to a critical load from "
+            + ", ".join(f"{x} ({h} time steps)" for x, h in supplies.items())
+            + "; not counted there.",
+        )
+    network.__dict__[PENDING_ATTR] = inputs_record(
+        scenarios, critical, voll, sources, cut
+    )
     return fn
 
 

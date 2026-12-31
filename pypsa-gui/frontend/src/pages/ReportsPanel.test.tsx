@@ -312,6 +312,22 @@ describe('ReportsPanel — generation (WP7b)', () => {
     expect(await screen.findByTestId('report-job-strip')).toBeTruthy()
   })
 
+  it('says why the summary is missing when the chosen model cannot be used', async () => {
+    api.listReports.mockResolvedValue([META_A])
+    api.generateReport.mockResolvedValue({
+      status: 'done', report_id: ID_B, mode: 'plain',
+      model_problem: 'The chosen model profile “My server” can\'t be used: its saved settings are damaged',
+    })
+    const user = userEvent.setup()
+    renderPanel()
+    await screen.findAllByTestId('report-row')
+    await user.click(screen.getByTestId('reports-generate'))
+    await user.click(within(await screen.findByRole('dialog')).getByTestId('generate-submit'))
+    await waitFor(() => expect(screen.getByTestId('reports-plain-note').textContent).toMatch(
+      /without a written summary\. The chosen model profile “My server” can't be used: its saved settings are damaged\. Choose/))
+    expect(screen.getByTestId('reports-plain-note').textContent).not.toMatch(/no LLM key needed/)
+  })
+
   it('says in a status region that a plain report was built when no LLM profile is set, with a way to add one', async () => {
     api.listReports.mockResolvedValue([META_A])
     api.generateReport.mockResolvedValue({ status: 'done', report_id: ID_B, mode: 'plain' })

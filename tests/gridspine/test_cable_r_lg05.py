@@ -33,6 +33,7 @@ from gridspine.static import island_sc_seq as SEQ
 from gridspine.static.campus_ratings import cable_checks
 from gridspine.static.campus_sc import campus_fault_levels
 from gridspine.templates.campus_assets import load_asset_library, value
+from tests.gridspine.fixed_cable_temperature import cables_at_80_degc  # noqa: F401
 from tests.gridspine.test_campus import campus_spec, t
 from tests.gridspine.test_campus_sc import ALL
 from tests.gridspine.test_island_sc_seq import earthed_campus, genset_island
@@ -543,7 +544,7 @@ def test_dgs_writes_the_20_degc_resistance_and_says_so(tmp_path):
             if basis is None
             else [
                 "cable R (CB1): TypLne rline is R at 20 °C DC (IEC 60228), no temperature or skin correction applied; PowerFactory uses rline "
-                "as written, while gridspine's load flow uses about 1.28-1.30 times "
+                "as written, while the grid study engine's load flow uses about 1.28-1.30 times "
                 "it (90 °C AC)"
             ]
         )
@@ -615,7 +616,7 @@ def test_the_handoff_bundle_names_each_packs_resistance_basis(tmp_path):
 
     raw_note = (
         "cable R (CB1): RAW branch R is the operating AC resistance at 90 °C (assumed, XLPE continuo"
-        "us) with skin effect, the R gridspine's load flow uses; the 20 °C DC value times"
+        "us) with skin effect, the R the grid study engine's load flow uses; the 20 °C DC value times"
         " 1 + 0.00403 x 70 (NBS Handbook 109) times 1 + ys; "
         "RAW R is the load-flow basis (90 °C operating, assumed), not the IEC 60909 max-Ik basis; .seq R0 and the EMT cable data are at 20 °C"
     )
@@ -698,6 +699,11 @@ def test_the_cable_rating_csv_names_the_basis_only_when_a_chosen_cable_has_one(
             ]
             assert "cable_r_basis" in names
         else:
+            # E9-01 changed one sentence: the design current is now the largest of every hour
+            assert data.count(b"Every hour of the study") == 1
+            data = data.replace(
+                b"Every hour of the study", b"The study's selected hours"
+            )
             assert hashlib.sha256(data).hexdigest() == MASTER_CABLE_RATING_SHA
             assert "vd_r_basis" not in out["cables"] and "cable_r_basis" not in names
 

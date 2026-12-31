@@ -140,6 +140,17 @@ def test_each_source_s_split_ratings_sum_to_the_lumped_load_s_peak():
         assert math.isclose(sum(u["pypsa_share"] for u in split), 1.0, abs_tol=1e-12)
 
 
+def test_the_split_ratings_follow_the_served_power_of_a_grown_load():
+    lumped, grown = du_hub(), du_hub()
+    grown.loads_t.p = grown.get_switchable_as_dense("Load", "p_set") * 1.5
+    total = lambda n: sum(  # noqa: E731
+        u["p_mw"]["value"]
+        for u in draft_campus(n, layout=layout()).spec["campus"]["units"].values()
+        if u["kind"] == "load"
+    )
+    assert total(grown) == pytest.approx(1.5 * total(lumped))
+
+
 def _solved(n):
     h = np.arange(HOURS)
     n.storage_units_t.p = pd.DataFrame(
@@ -200,7 +211,11 @@ def test_storage_is_split_over_every_compute_bus_and_its_totals_hold():
         assert math.isclose(sum(u["p_mw"]["value"] for u in split), p)
         assert math.isclose(sum(u["e_mwh"]["value"] for u in split), e)
         assert all(
-            u["kind"] == "bess" and "k_sc" in u and u["s_mva"]["source"] == "assumed"
+            u["kind"] == "bess"
+            and "k_sc" in u
+            and u["s_mva"]["source"] == "calculated"
+            # a share is the layout's own, so no part of a unit reads as the project's or the solve's
+            and u["p_mw"]["source"] == u["e_mwh"]["source"] == "calculated"
             for u in split
         )
     # bess_new was built at 0 MW: skipped, as in the lumped draft
@@ -579,10 +594,10 @@ def test_the_drafted_tree_tags_its_typical_values_assumed():
             "r_ohm_per_km",
             "x_ohm_per_km",
             "c_nf_per_km",
-            "max_i_ka",
             "length_km",
         )
     } == {"assumed"}
+    assert fdr["max_i_ka"]["source"] == "calculated"
     tr = spec["transformers"]["DU01_CMP1_T"]
     assert {
         tr[k]["source"] for k in ("vkr_percent", "pfe_kw", "i0_percent", "vk_percent")
@@ -893,6 +908,8 @@ def test_storage_and_loads_off_the_critical_bus_are_drafted_whole():
 def test_the_skipped_note_names_the_units_and_the_core():
     skipped = draft_campus(du_hub(), layout=layout()).skipped
     assert any("replaced by 3 unit(s) and the core" in s for s in skipped)
+    # the parts of one load are not two elements of one name
+    assert not any("cannot tell them apart" in s for s in skipped)
 
 
 def test_exactly_as_many_storage_units_as_id_tags_are_split():

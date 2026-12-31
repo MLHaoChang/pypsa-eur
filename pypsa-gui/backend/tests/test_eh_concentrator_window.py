@@ -165,8 +165,12 @@ def test_the_year_option_builds_todays_network(year):
     )
 
     # DC 21 M1: without the `eh_technology` label, today's digests; REAL-RATE-1: with the batteries at 7 %.
-    old = at_the_nominal_rate(_without_technology(year).copy())
-    assert _digests(old) == YEAR_DIGESTS
+    # Integrated design, issue 28: the mills' start method is the only other value changed since, "dol" to "vfd".
+    n = at_the_nominal_rate(_without_technology(year).copy())
+    mills = list(_module()["MILLS"])
+    assert set(n.links.loc[mills, "start_method"]) == {"vfd"}
+    n.links.loc[mills, "start_method"] = "dol"
+    assert _digests(n) == YEAR_DIGESTS
 
 
 def test_the_window_has_no_weighted_start_cost(window):

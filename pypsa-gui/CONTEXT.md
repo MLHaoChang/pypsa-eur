@@ -124,6 +124,10 @@ which one it means by carrying an explicit flag beside the value; a bare `0.0`
 asserts a real zero.
 _Avoid_: missing, empty, N/A, no data, zero
 
+**Room on the grid import**:
+What the integrated design leaves unused on the connection, so that it can take over the output of any one generating
+unit or battery behind it: import plus that unit's output stays within what the transformer carries.
+
 **Site**:
 A user-drawn boundary on the map around one or more member Buses, drawn in
 3D by the site view (`frontend/src/pages/SiteCanvas.tsx`). Sites and the
@@ -572,6 +576,13 @@ The "do nothing" Option of a Decision study, against which every headline
 figure is a delta.
 _Avoid_: reference case, counterfactual (that word is the engine's own,
 narrower: the bill the owner would pay without its assets)
+
+**Integrated design**:
+The least-cost equipment added to a site so that it reaches its reliability
+goal, with the grid compliance of exactly that design. It starts from a
+**design baseline**, the site before anything is added; always qualify that
+one, since "Baseline" alone is the Option above.
+_Avoid_: integrated study, optimal design
 
 **Option**:
 One candidate design in a Decision study, solved on its own fork of the

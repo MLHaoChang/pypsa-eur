@@ -227,3 +227,17 @@ export function saveFailedToast(sentence: string): void {
   toast.remove(sentence)
   toast.error(`Save failed: ${sentence}`, { id: 'save-failed', position: 'top-center' })
 }
+
+/** A saved copy that lacks part of its source project: stays until closed. */
+export function incompleteCopyToast(sentence: string): void {
+  toast.custom(t => (
+    <div role="alert"
+      className="flex max-w-sm flex-col gap-2 rounded border border-border bg-panel px-3 py-2 text-[12px] text-text shadow-lg">
+      <span><span aria-hidden="true">⚠️ </span>{sentence}</span>
+      <button type="button" onClick={() => toast.dismiss(t.id)}
+        className="self-start rounded border border-border px-2 py-1 text-muted hover:text-text">
+        Close
+      </button>
+    </div>
+  ), { duration: Infinity, id: sentence })
+}

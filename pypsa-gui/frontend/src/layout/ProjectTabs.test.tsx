@@ -22,7 +22,7 @@ vi.mock('../hooks/useSolveQueue', () => ({
 vi.mock('../utils/projectActions', async (orig) => ({
   ...(await orig<typeof import('../utils/projectActions')>()),
   switchToProject: vi.fn(),
-  saveProjectQuietly: vi.fn().mockResolvedValue(true),
+  saveBeforeLeaving: vi.fn().mockResolvedValue(true),
   abortRunningSim: vi.fn().mockResolvedValue(true),
   resetBackendNetwork: vi.fn().mockResolvedValue(undefined),
   invalidateNetworkQueries: vi.fn(),

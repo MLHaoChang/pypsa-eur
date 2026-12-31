@@ -29,12 +29,14 @@ from tests.test_finance_case_extra_assets import HASH, _ext, _hash_fixture, _par
 
 AMOUNT = 2_000.0                        # 2 units × 1,000 a unit, unescalated
 R_CAPEX = 0.02
+# integrated design 06: the 33/11 kV prices of 16 to 40 MVA and the header saying why; was dc75e938deb80e65 before them.
+# integrated design 27: the library gained the 110/33 kV units; was 6f769b8c50417906 before them.
 # LG-05 PR2: the cables gained r_basis (the library bytes moved again); was 4f68b5031398a630 before it.
 # campus-library-gaps 03: the 220/110 kV units took sourced losses, and the source hash covers the run's
 # copy of the library (campus_assets_used.yaml); was e31f2d5edfee0754 after campus-library-gaps 01 (the
 # 220/110 kV units), eb24d85ef773ee4b on master 8b4bae14 (03B library, 2025 EUR) and ddb1b7615306745c on
 # the placeholders (a27d8b67, before 04)
-PURCHASE_ROWS_HASH = "6f769b8c50417906"
+PURCHASE_ROWS_HASH = "728f2b1956a2028e"
 
 
 def _renewal(build_year, *, part="investment", amount=AMOUNT, name=None, service_to=None):
@@ -203,14 +205,21 @@ def _term(r, asset="trf", part="investment"):
 @pytest.mark.parametrize("lead", [1, 2])
 def test_the_terminal_value_takes_the_last_renewal(rule, lead):
     """b, GK point 4: start = the renewal's build year (its first service year);
-    base = its amount escalated to its cash year. Lead 2 moves the base, not the start."""
+    base = its amount in the last year's prices (END-VALUE-1), whatever the lead; at the real rate."""
     r = _run(_case(_trf(), replacement_rule=rule, stage_capex_lead_years=lead))
     t = _term(r)
     assert (t.start_year, t.remaining_years) == (2055, 7.5)
-    assert t.base == pytest.approx(_esc(2055 - lead))
-    crf = 0.07 / (1 - 1.07 ** -12.5)
-    apf = (1 - 1.07 ** -7.5) / 0.07
-    assert t.value == pytest.approx(_esc(2055 - lead) * crf * apf, rel=1e-12)
+    assert t.base == pytest.approx(_esc(2059))  # the axis ends in 2059
+    real = 1.07 / 1.02 - 1
+    crf = real / (1 - (1 + real) ** -12.5)
+    apf = (1 - (1 + real) ** -7.5) / real
+    assert t.value == pytest.approx(_esc(2059) * crf * apf, rel=1e-12)
+
+
+def test_the_terminal_value_takes_the_last_renewals_own_price():
+    """A renewal that costs something else than the first purchase leaves its own cost behind."""
+    e = _trf((_renewal(2043, service_to=2055), _renewal(2055, amount=3_000.0, service_to=2060)))
+    assert _term(_run(_case(e))).base == pytest.approx(3_000.0 * (1 + R_CAPEX) ** (2059 - 2030))
 
 
 def test_a_part_of_a_renewed_lineage_without_a_renewal_is_not_established():
@@ -272,7 +281,7 @@ def test_under_part_lifetimes_the_ic_rule_resumes_where_the_last_life_ends(lead)
     assert _items(r)[1][3] == pytest.approx(_esc(2056 - lead))
     t = _term(r)
     assert (t.start_year, t.remaining_years) == (2055.5, 8.0)
-    assert t.base == pytest.approx(_esc(2056 - lead))
+    assert t.base == pytest.approx(_esc(2059))
 
 
 def test_a_service_to_cut_by_the_study_horizon_is_not_the_end_of_life():
@@ -418,7 +427,8 @@ def test_the_route_folds_each_lineage_into_its_first_purchase(hub):  # noqa: F81
 
 def test_a_table_without_lineage_folds_nothing_and_keeps_its_digest(hub):  # noqa: F811
     """Issue test 1, e: a producer table from before C14 gives the same list
-    either way; the case and the digest are what they were."""
+    either way; the digest is what it was, but for the mark of a preliminary
+    cost (MILP-FRESH-2)."""
     import routers.results as R
     from services import campus_electrical_service as ce
     from tests.test_campus_electrical_service import fake_investment, purchase_rows
@@ -432,7 +442,8 @@ def test_a_table_without_lineage_folds_nothing_and_keeps_its_digest(hub):  # noq
     bare = [{k: v for k, v in a.items() if k != "meta"} for a in resp["assets"]]
     tags = R._ic_cost_tags(resp["assets"])
     summary = R._ic_campus_summary(resp, tags, [])
-    old = R._ic_campus_digest(resp["source_hash"], False, (), bare, [], summary)
+    assert src.flags == ("campus_cost_preliminary",)
+    old = R._ic_campus_digest(resp["source_hash"], False, src.flags, bare, [], summary)
     for a in resp["assets"]:            # a pre-C14 table states no lineage
         assert a["meta"]["lineage"] is None
     assert src.digest == old

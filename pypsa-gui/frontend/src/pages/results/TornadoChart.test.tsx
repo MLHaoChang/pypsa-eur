@@ -2,8 +2,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import TornadoChart, {
-  deltaMoney, niceTicks, rowEnds, signedMoney, tickText, tornadoDomain, wrapLabel, type TornadoBar,
+  niceTicks, rowEnds, tickText, tornadoDomain, wrapLabel, type TornadoBar,
 } from './TornadoChart'
+import { signedChange, signedMoney } from '../../utils/money'
 
 afterEach(cleanup)
 
@@ -23,9 +24,9 @@ const xOf = (el: Element) => Number(el.getAttribute('x'))
 describe('the tornado’s numbers (T1)', () => {
   it('writes money in the one notation, with the sign spelled out', () => {
     expect(signedMoney(4338981, 'EUR')).toBe('€ 4.3 m')
-    expect(signedMoney(-350000, 'EUR')).toBe('−€ 350 k')
-    expect(deltaMoney(4338981, 3531384, 'EUR')).toBe('+€ 808 k')
-    expect(deltaMoney(2934407, 3531384, 'EUR')).toBe('−€ 597 k')
+    expect(signedMoney(-350000, 'EUR')).toBe('-€ 350 k')
+    expect(signedChange(4338981 - 3531384, 'EUR')).toBe('+€ 808 k')
+    expect(signedChange(2934407 - 3531384, 'EUR')).toBe('-€ 597 k')
   })
 
   it('keeps neighbouring axis ticks apart and carries no currency on them', () => {
@@ -33,7 +34,7 @@ describe('the tornado’s numbers (T1)', () => {
     const labels = ticks.map(t => tickText(t, step, 3_560_000))
     expect(new Set(labels).size).toBe(labels.length)
     expect(labels.join(' ')).not.toMatch(/€|EUR/)
-    expect(tickText(-200_000, 100_000, 400_000)).toBe('−200 k')
+    expect(tickText(-200_000, 100_000, 400_000)).toBe('-200 k')
     expect(tickText(0, 100_000, 400_000)).toBe('0')
   })
 
@@ -52,7 +53,7 @@ describe('each bar end (T2)', () => {
     show([bar('a', 4338981, 2934407)], 3531384)
     // The lower result sits on the left, whichever input gave it.
     expect(values('a')).toEqual([
-      'High 9.1 %: € 2.9 m (−€ 597 k)',
+      'High 9.1 %: € 2.9 m (-€ 597 k)',
       'Low 4.9 %: € 4.3 m (+€ 808 k)',
     ])
     expect(sides('a')).toEqual(['below', 'above'])
@@ -100,14 +101,14 @@ describe('the base case and zero (T3)', () => {
     expect(screen.getByTestId('tornado-zero').querySelector('line')!.getAttribute('stroke-dasharray')).toBeTruthy()
     expect(base.textContent).toBe('Base case € 5 k')
     expect(Math.abs(Number(zero.getAttribute('y')) - Number(base.getAttribute('y')))).toBeGreaterThanOrEqual(60)
-    expect(values('a')[0]).toBe('Low 4.9 %: −€ 40 k (−€ 45 k)')
+    expect(values('a')[0]).toBe('Low 4.9 %: -€ 40 k (-€ 45 k)')
   })
 })
 
 describe('a case that is not established (T4)', () => {
   it('is said in words, draws one side only and never a bar at 0', () => {
     show([bar('full', 2e6, 5e6), bar('half', 2.5e6, null)], 3e6)
-    expect(values('half')).toEqual(['Low 4.9 %: € 2.5 m (−€ 500 k)', 'High case: not established'])
+    expect(values('half')).toEqual(['Low 4.9 %: € 2.5 m (-€ 500 k)', 'High case: not established'])
     expect(sides('half')).toEqual(['below'])
     expect(row('half').textContent).toContain('swing not established')
     expect(screen.getByTestId('tornado-missing-note').textContent).toMatch(/listed last/)

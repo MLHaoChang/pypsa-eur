@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { AxiosError, AxiosHeaders } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FmecaSection, { FMECA_HEADERS, FMECA_KEY, spofSentences, type FmecaRow } from './FmecaSection'
+import { groupLines } from './RamStages'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 
@@ -47,6 +48,21 @@ beforeEach(() => {
   vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(null as never)
 })
 afterEach(cleanup)
+
+describe('the critical load', () => {
+  const NOTE = "The electrical model counts “cooling” as critical, but the reliability figures don't."
+  it.each(['guided', 'expert'] as const)('names a differing electrical model in %s', async mode => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS, { critical_load_note: NOTE }) as never)
+    renderIt(mode)
+    expect((await screen.findByTestId('fmeca-critical-load-note')).textContent).toBe(NOTE)
+  })
+  it('says nothing when both agree', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
+    renderIt('guided')
+    await screen.findByTestId('fmeca-guided')
+    expect(screen.queryByTestId('fmeca-critical-load-note')).toBeNull()
+  })
+})
 
 describe('Expert FMECA table', () => {
   it('pins the headers in the xlsx order, with units in words', async () => {
@@ -138,7 +154,7 @@ describe('states', () => {
       { status: 422, data: {}, statusText: '', headers: {}, config: { headers: new AxiosHeaders() } })
     vi.mocked(resultsApi.getFmeca).mockRejectedValue(err)
     renderIt('expert')
-    expect(await screen.findByText(/needs one bus marked as the critical load/)).toBeTruthy()
+    expect(await screen.findByText(/^The FMECA needs the diagram. The diagram needs one bus marked as critical, and every other critical load/)).toBeTruthy()
   })
 
   it('reads a failed fetch as unavailable', async () => {
@@ -212,7 +228,15 @@ describe('Step 4 RAM view (DC chain 18)', () => {
     await screen.findByTestId('fmeca-guided')
     expect(screen.getByTestId('ram-summary-spof').textContent).toBe('No single points of failure')
     expect(screen.queryByTestId('fmeca-fix-link')).toBeNull()
+    expect((await screen.findByTestId('ram-summary-no-shortfall')).textContent).toBe('The last study has no expected shortfall figure.')
+    expect(screen.queryByText(/has not run/)).toBeNull()
+  })
+  it('says the study has not run only when none has', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
+    hub(null, { status: 'failed' })
+    renderIt('guided')
     expect(await screen.findByText(/has not run/)).toBeTruthy()
+    expect(screen.queryByTestId('ram-summary-no-shortfall')).toBeNull()
   })
   it('says the shortfall is out of date when the network changed', async () => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
@@ -222,5 +246,92 @@ describe('Step 4 RAM view (DC chain 18)', () => {
   })
   it('labels criticality as one shared label (POLISH-PW-2)', () => {
     expect(FMECA_HEADERS).toContain('Criticality €/yr')
+  })
+})
+
+describe('a plan built in stages (E4-55)', () => {
+  const one = [row({ name: 'site_transformer', spof: true, lowest_cut_order: 1 })]
+  const two = [...one, row({ name: 'grid_import', spof: true, lowest_cut_order: 1 })]
+  const stages = [
+    { stage: 2027, years: 3, critical_peak_mw: 17.04, downtime_h_per_year: 20.55, rows: one, spofs: ['site_transformer'], rbd_rows: [], not_credited: [], truncated: false },
+    { stage: 2030, years: 5, refused: 'The critical bus “it” has no load.' },
+    { stage: 2035, years: 10, critical_peak_mw: 51.13, downtime_h_per_year: 38.09, rows: two, spofs: ['site_transformer', 'grid_import'], rbd_rows: [], not_credited: [], truncated: false },
+  ]
+  const staged = payload(two, { stage: 2035, stages, damage_text: 'Added without discounting.',
+    damage_by_stage: [{ mode_id: 'rbd:grid_import', name: 'grid_import', failure_mode: 'forced outage in service', eur_per_year: [null, null, 4.5e6], total_eur: 4.5e7 },
+      { mode_id: 'rbd:gas', name: 'gas', failure_mode: 'forced outage in service', eur_per_year: [0.2, null, 30], total_eur: 300 }] })
+
+  it.each(['guided', 'expert'] as const)('%s: the worst stage leads, every stage is listed, a click shows its own', async mode => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(staged as never)
+    renderIt(mode)
+    const list = await screen.findByTestId('ram-stages')
+    expect(list.textContent).toContain('The figures below are for 2035, the period with the most downtime.')
+    expect(within(list).getAllByRole('row').slice(1).map(r => r.textContent)).toEqual([
+      '2027317.020.61', '20305No diagram. The critical bus “it” has no load.', '2035worst1051.138.12'])
+    expect(screen.getByTestId('ram-summary-spof').textContent).toBe('2 single points of failure in 2035')
+    fireEvent.click(within(list).getByRole('button', { name: '2027' }))
+    expect(screen.getByTestId('ram-summary-spof').textContent).toBe('1 single point of failure in 2027')
+    expect(screen.queryByText(/Grid import alone can cut supply/)).toBeNull()
+    expect(within(list).getByRole('button', { name: '2027' }).getAttribute('aria-pressed')).toBe('true')
+  })
+  it('expert: the damage of each stage and over the plan, with how it adds up', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(staged as never)
+    renderIt('expert')
+    const box = await screen.findByTestId('damage-by-stage')
+    expect(box.textContent).toContain('Not in this period')
+    expect(box.textContent).toContain('No diagram')
+    expect(box.textContent).toContain('under € 1')
+    expect(box.textContent).toContain('Added without discounting.')
+  })
+  describe('common-cause groups that a stage cuts', () => {
+    const cut = { common_cause_not_applied: ['Gas supply'], common_cause_partial: [{ group: 'Hall', not_in_diagram: ['genset_1', 'genset_2'] }] }
+    const text = 'Common-cause groups are not counted in full in 2027.'
+    const at2027 = { ...staged, common_cause_text: text, stages: [{ ...stages[0], ...cut }, stages[1], stages[2]] }
+
+    it.each(['guided', 'expert'] as const)('%s: the stage shown names them; another stage names the one that cuts', async mode => {
+      vi.mocked(resultsApi.getFmeca).mockResolvedValue(at2027 as never)
+      renderIt(mode)
+      const lines = () => [...screen.getByTestId('ram-groups-cut').children].map(p => p.textContent)
+      const list = await screen.findByTestId('ram-stages')
+      expect(lines()).toEqual([`${text} Choose a period to see which.`])
+      fireEvent.click(within(list).getByRole('button', { name: '2027' }))
+      expect(lines()).toEqual([
+        'Common-cause group not counted in 2027, because fewer than two members are in the period\'s reliability diagram: “Gas supply”.',
+        'In 2027, common-cause group “Hall” is counted without “Genset 1” and “Genset 2”, which are not in the period\'s reliability diagram.',
+      ])
+    })
+    it('the lead stage\'s own groups never read as another stage\'s', async () => {
+      // The payload repeats the lead stage's fields at the top, and `atStage` keeps them there.
+      vi.mocked(resultsApi.getFmeca).mockResolvedValue({ ...staged, ...cut, common_cause_text: 'In 2035 only.',
+        stages: [stages[0], stages[1], { ...stages[2], ...cut }] } as never)
+      renderIt('guided')
+      const list = await screen.findByTestId('ram-stages')
+      expect(screen.getByTestId('ram-groups-cut').textContent).not.toContain('In 2035 only.')
+      fireEvent.click(within(list).getByRole('button', { name: '2027' }))
+      expect(screen.getByTestId('ram-groups-cut').textContent).toBe('In 2035 only. Choose a period to see which.')
+    })
+    it('says nothing when no stage reports one', async () => {
+      vi.mocked(resultsApi.getFmeca).mockResolvedValue(staged as never)
+      renderIt('guided')
+      await screen.findByTestId('ram-stages')
+      expect(screen.queryByTestId('ram-groups-cut')).toBeNull()
+    })
+    it('folds after five names and five lines', () => {
+      const six = ['a', 'b', 'c', 'd', 'e', 'f']
+      const partial = (n: number) => six.concat('g').slice(0, n).map(group => ({ group, not_in_diagram: ['x'] }))
+      const at = (extra: object) => groupLines({ stage: 2027, years: 3, ...extra })
+      expect(at({ common_cause_not_applied: six })[0]).toMatch(/^Common-cause groups .*: “a”, “b”, “c”, “d”, “e” and 1 more\.$/)
+      expect(at({ common_cause_not_applied: six.slice(0, 5) })[0]).toMatch(/: “a”, “b”, “c”, “d” and “e”\.$/)
+      expect(at({ common_cause_partial: partial(5) })).toHaveLength(5)
+      expect(at({ common_cause_partial: partial(6) })[5]).toBe('1 more group is counted without some members.')
+      expect(at({ common_cause_partial: partial(7) })[5]).toBe('2 more groups are counted without some members.')
+    })
+  })
+  it('a plan with one stage has no list of stages', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(two) as never)
+    renderIt('expert')
+    expect((await screen.findByTestId('ram-summary-spof')).textContent).toBe('2 single points of failure')
+    expect(screen.queryByTestId('ram-stages')).toBeNull()
+    expect(screen.queryByTestId('damage-by-stage')).toBeNull()
   })
 })

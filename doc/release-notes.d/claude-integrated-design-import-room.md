@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The integrated design keeps room on the grid import for the loss of one generating unit or battery, and equal engines and grid-forming batteries share the work. Where the room cannot be kept, or where keeping it costs money, the result says so.

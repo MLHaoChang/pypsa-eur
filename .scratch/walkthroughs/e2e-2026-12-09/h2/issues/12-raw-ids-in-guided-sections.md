@@ -1,6 +1,6 @@
 # H2 hub walk 12: raw ids in guided sections
 
-Status: needs-triage
+Status: needs-triage; partly done, checked 2026-12-30; left: Most names now read in plain words, but the assumption rows still list internal ids such as electrolyser_new_2030.
 Severity: minor
 Area: h2 (WALK-E2E-1, WALK-FIX-1: file (known: template-e2e 05))
 

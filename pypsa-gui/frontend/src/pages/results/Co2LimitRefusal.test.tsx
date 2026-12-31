@@ -52,7 +52,7 @@ describe('Co2LimitRefusal', () => {
     expect(box.textContent).toContain(UNREACHABLE)
     await user.click(screen.getByRole('button', { name: RAISE_LIMIT.guided }))
     const ui = useUIStore.getState()
-    expect(ui.solverBlockRequest).toBe('goal')
+    expect(ui.solverBlockRequest).toBe('co2')
     expect(ui.activeSlidePanel).toBe('hubDesign')
     expect(ui.uiMode).toBe('guided')
     expect(ui.flowReturn).not.toBeNull()
@@ -65,7 +65,7 @@ describe('Co2LimitRefusal', () => {
     await screen.findByTestId('results-co2-refusal')
     await user.click(screen.getByRole('button', { name: RAISE_LIMIT.expert }))
     expect(useUIStore.getState().uiMode).toBe('expert')
-    expect(useUIStore.getState().solverBlockRequest).toBe('goal')
+    expect(useUIStore.getState().solverBlockRequest).toBe('co2')
   })
 
   it('no link when no design works without the limit either; "Change" for a limit that could not be read', async () => {

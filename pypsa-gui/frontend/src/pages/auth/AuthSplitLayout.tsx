@@ -41,10 +41,10 @@ export function AuthSplitLayout({
                 boxShadow: 'var(--brand-mark-glow)',
               }}
             >
-              P
+              G
             </span>
             <span>
-              <span className="text-[var(--brand-accent)]">PyPSA</span> Studio
+              <span className="text-[var(--brand-accent)]">Grid</span>Spine
             </span>
           </div>
 

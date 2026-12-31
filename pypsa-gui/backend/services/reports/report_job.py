@@ -44,7 +44,7 @@ from services.atomic_io import atomic_write_text
 from services import project_write_gate
 from services.reports import store
 from services.reports.assemble import (
-    CHARTS_SECTION_ID,
+    CODE_ONLY,
     DEFAULT_TITLE,
     EXECUTIVE_SUMMARY_ID,
     evidence_only_document,
@@ -92,7 +92,7 @@ def declare_summaries(document: ReportDocument,
         sections = [s.model_copy(update={"summarises": list(dict.fromkeys(summaries[s.section_id]))})
                     if s.section_id in summaries else s for s in document.sections]
         document = document.model_copy(update={"sections": sections})
-    known = {s.section_id for s in document.sections if s.section_id != CHARTS_SECTION_ID}
+    known = {s.section_id for s in document.sections if s.section_id not in CODE_ONLY}
     for sid in summaries or {}:
         if sid not in known:
             raise SummarySectionUnknown(sid)
@@ -159,6 +159,8 @@ def default_section_ids(document: ReportDocument, evidence: Evidence) -> list[st
     out: list[str] = []
     for section in document.sections:
         sid = section.section_id
+        if sid in CODE_ONLY:
+            continue
         if sid == EXECUTIVE_SUMMARY_ID:
             out.append(sid)
         elif sid in evidence.sections and evidence.sections[sid].status == "ok":
@@ -201,7 +203,7 @@ def prepare_report_job(*, project_name: str, project_dir: pathlib.Path,
         if template_file_id is not None:
             document = document.model_copy(update={"template_file_id": template_file_id})
     document = declare_summaries(document, summaries)
-    known = {s.section_id for s in document.sections if s.section_id != CHARTS_SECTION_ID}
+    known = {s.section_id for s in document.sections if s.section_id not in CODE_ONLY}
     if regenerate_section is not None:
         wanted = [regenerate_section]
     elif sections:
@@ -580,9 +582,10 @@ def _generate_all(job: ReportJob) -> tuple[ReportDocument, bool]:
 def _write_generation_meta(job: ReportJob, *, aborted: bool) -> None:
     """
     `meta.json` gains a `generation` object (repairs, prose failures, the
-    sections written). `ReportMeta` ignores unknown keys, so WP1's readers
-    are unaffected; a later `save_version` rewrites the meta from the model
-    and drops it, which is why the same facts also live in the job record.
+    sections written, the language, whether it was aborted). A later
+    `save_version` carries it over (`store._CARRIED_META_FIELDS`); the job
+    record holds the same facts. An unreadable `meta.json` raises
+    `ReportStoreError`.
     """
     path = store.report_dir(job.project_dir, job.report_id) / "meta.json"
     # Read-modify-write under the report's lock (study harness 07c R5), so a

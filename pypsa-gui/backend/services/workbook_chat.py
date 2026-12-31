@@ -23,7 +23,7 @@ from urllib.parse import quote
 from fastapi import HTTPException
 
 TEMPLATE_URL = "/api/workbook/template"
-TEMPLATE_FILENAME = "PyPSA Studio input workbook.xlsx"
+TEMPLATE_FILENAME = "GridSpine input workbook.xlsx"
 MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 #: Items of each report list the model sees; the card shows more.

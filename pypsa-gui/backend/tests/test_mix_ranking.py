@@ -98,6 +98,23 @@ def test_a_table_without_figures_reads_not_recorded_never_zero():
     assert row["meets_target"] is False and row["judged_availability"] is False
 
 
+def test_a_missed_goal_is_judged_though_a_period_has_no_availability():
+    """E4-62: one period misses the goal, another has no diagram."""
+    f, g = _fork("a"), _fork("b")
+    for x in (f, g):
+        x["result"]["figures"]["availability"] = {"value": None, "reason": "no diagram"}
+    f["result"]["figures"]["availability"] |= {
+        "reason": "missed, in 2030",
+        "meets_target": False,
+    }
+    out = _rank(f, g)
+    rows = {r["option_id"]: r for r in out["rows"]}
+    assert rows["a"]["judged_availability"] and not rows["a"]["meets_target"]
+    assert not rows["b"]["judged_availability"]
+    assert "Not meeting it: Mix a." in out["no_pick_reason"]
+    assert "Not judged: Mix b." in out["no_pick_reason"]
+
+
 def test_a_fork_without_cost_carries_the_cost_reason_on_every_figure():
     f = _fork("a")
     f["state"]["stages"][0]["status"] = "failed"
@@ -298,6 +315,11 @@ def test_no_mix_meets_so_none_is_recommended_and_every_mix_is_named():
     assert out["recommended"] is None
     for name in ("Gas heavy", "Fuel cell", "Free"):
         assert name in out["no_pick_reason"]
+    # A mix that is not judged is not said to miss the target.
+    assert out["no_pick_reason"] == (
+        "No mix is shown to meet the availability target, so none is recommended. "
+        "Not meeting it: Gas heavy, Fuel cell. Not judged: Free."
+    )
 
 
 def test_fewer_than_two_costed_is_refused_naming_the_left_out():

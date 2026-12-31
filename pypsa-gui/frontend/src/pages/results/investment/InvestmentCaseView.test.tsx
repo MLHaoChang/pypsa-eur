@@ -15,7 +15,7 @@ import { expectAllButtonsNamed } from '../../../test-utils/accessibleName'
 vi.mock('../../../api/finance', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/finance')>()
   return { ...actual, financeApi: { ...actual.financeApi, getInvestmentCase: vi.fn(),
-    startInvestmentCase: vi.fn(), abortInvestmentCase: vi.fn(), getReport: vi.fn() } }
+    startInvestmentCase: vi.fn(), abortInvestmentCase: vi.fn(), getReport: vi.fn(), getFinance: vi.fn() } }
 })
 // The Capture table (IPP ticket 05) reads the network's plants: none here.
 vi.mock('../../../api/network', async (importOriginal) => {
@@ -92,6 +92,7 @@ beforeEach(() => {
   getFlowScope.mockReturnValue(new Promise(() => {}))
   api.getInvestmentCase.mockResolvedValue(null)
   api.getReport.mockResolvedValue(null)
+  api.getFinance.mockResolvedValue({ finance: null, digest: '', status: 'not_set' })
   api.startInvestmentCase.mockResolvedValue({ status: 'running' })
   api.abortInvestmentCase.mockResolvedValue({ status: 'running', aborting: true })
 })
@@ -150,7 +151,7 @@ describe('InvestmentCaseView', () => {
     renderView()
     await screen.findByTestId('ic-report')
     expect(screen.getByTestId('ic-stale').textContent)
-      .toMatch(/a pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed/)
+      .toMatch(/the tax pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed/)
   })
 
   it('names the IC G3 staleness parts as the fallback text does', async () => {
@@ -161,6 +162,28 @@ describe('InvestmentCaseView', () => {
     await screen.findByTestId('ic-report')
     expect(screen.getByTestId('ic-stale').textContent)
       .toMatch(/Out of date: the grid checks' equipment, the owner assets' investment columns changed/)
+  })
+
+  it.each([
+    [['solve_rules'], 'Out of date: the app now solves this project more accurately. Run the solve again, then the investment case.'],
+    [['finance_inputs', 'solve_rules'], 'Out of date: finance inputs, how the app solves this project changed since this report was computed. Run the solve again, then the investment case.'],
+  ])('sends the user to the solve first when only the app changed: %j', async (changed, text) => {
+    api.getInvestmentCase.mockResolvedValue({ status: 'done',
+      report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed } })
+    api.getReport.mockResolvedValue(structuredClone(REPORT))
+    renderView()
+    await screen.findByTestId('ic-report')
+    expect(screen.getByTestId('ic-stale').textContent).toBe(text)
+  })
+
+  it('says in words that a case is out of date because the LCOE rule changed (E5-01)', async () => {
+    api.getInvestmentCase.mockResolvedValue({ status: 'done',
+      report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed: ['case_rules'] } })
+    api.getReport.mockResolvedValue(structuredClone(REPORT))
+    renderView()
+    await screen.findByTestId('ic-report')
+    expect(screen.getByTestId('ic-stale').textContent)
+      .toMatch(/Out of date: how the app works out this case changed/)
   })
 
   it('a comparison baseline that could not run is said beside the headlines (#283 review)', async () => {
@@ -241,7 +264,7 @@ describe('InvestmentCaseView', () => {
     api.getReport.mockResolvedValue(structuredClone(REPORT))
     const { container } = renderView()
     await screen.findByTestId('ic-report')
-    expect(screen.getByTestId('ic-stale').textContent).toMatch(/Out of date: finance, value flows changed/)
+    expect(screen.getByTestId('ic-stale').textContent).toMatch(/Out of date: the finance inputs, the value flows changed/)
 
     const h = (id: string) => screen.getByTestId(`ic-headline-${id}`).textContent ?? ''
     expect(h('project_irr_pre_tax')).toBe('8.50 %')
@@ -512,6 +535,88 @@ async function renderCampus(project: Record<string, unknown>, flags: string[] = 
   return view
 }
 
+describe('InvestmentCaseView: costs in another money year or currency (MONEY-YEAR-2, -3)', () => {
+  const row = (i: number, over = {}) => ({ asset: `wind_${i}`, item: 'investment', item_text: 'investment', period: null, amount: 1e6,
+    currency: 'EUR', money_year: 2025, converted: 1104080.8, year_from_investment: false, ...over })
+  const kept = (i: number) => ({ asset: `g${i}`, item: 'investment', text: `G${i}, investment: no money year is recorded` })
+  const block = (over = {}) => ({ money_conversion: { to_year: 2030, currency: 'EUR', title: 'Costs converted to 2030 EUR',
+    lead: 'At its capex escalation of 2 % a year.', lead_default_rate: 'At the default capex escalation of 2 % a year.',
+    warning: null, converted: [row(1), row(1, { item: 'fixed_om', item_text: 'yearly fixed O&M', amount: 2e4, converted: 22081.6, year_from_investment: true })],
+    kept: [], ...over } })
+
+  it('the converted costs: recorded, money year and converted, each with its unit', async () => {
+    await renderCampus(block())
+    expect(screen.getByTestId('ic-money-conversion').textContent).toContain('Costs converted to 2030 EUR')
+    expect(screen.getByTestId('ic-money-lead').textContent).toBe('At its capex escalation of 2 % a year.')
+    const [head, inv, fom] = within(screen.getByTestId('ic-money-converted')).getAllByRole('row').map(r =>
+      Array.from(r.children).map(c => c.textContent))
+    expect(head).toEqual(['Asset', 'Cost', 'Recorded', 'Money year', 'In 2030 EUR'])
+    expect(inv.slice(0, 2)).toEqual(['wind 1', 'investment'])
+    expect(inv[3]).toBe('2025')
+    expect([inv[2], inv[4]]).toEqual(['1,000,000 EUR', '1,104,081 EUR'])
+    expect(fom[1]).toBe('yearly fixed O&M')
+    expect(fom[3]).toBe('2025, taken from its investment cost Assumed')
+    expect(fom[2]).toMatch(/EUR per year$/)
+    expect(fom[4]).toMatch(/EUR per year$/)
+    expect(screen.queryByTestId('ic-currency-warning')).toBeNull()
+    expect(screen.queryByTestId('ic-money-kept')).toBeNull()
+  })
+
+  it('writes no cents, except below 100', async () => {
+    await renderCampus(block({ converted: [row(1, { amount: 1234.56, converted: 99.456 })] }))
+    const cells = within(screen.getByTestId('ic-money-converted')).getAllByRole('cell').map(c => c.textContent)
+    expect([cells[2], cells[4]]).toEqual(['1,235 EUR', '99.46 EUR'])
+  })
+
+  it("names the default escalation while a template's is untouched, and the case's own after an edit", async () => {
+    const assumed = (current: boolean) => ({ finance: null, digest: '', status: 'ok',
+      assumed: { escalation: { value: {}, source: 'ECB', current } } })
+    api.getFinance.mockResolvedValue(assumed(true))
+    await renderCampus(block())
+    await waitFor(() => expect(screen.getByTestId('ic-money-lead').textContent).toMatch(/^At the default/))
+    cleanup()
+    api.getFinance.mockResolvedValue(assumed(false))
+    await renderCampus(block())
+    await waitFor(() => expect(api.getFinance).toHaveBeenCalledTimes(2))
+    expect(screen.getByTestId('ic-money-lead').textContent).toMatch(/^At its/)
+  })
+
+  it('only unconverted costs: the title and the reasons, no lead and no table', async () => {
+    await renderCampus(block({ title: 'Costs used as recorded', lead: null, lead_default_rate: null, converted: [], kept: [kept(1)] }))
+    expect(screen.getByTestId('ic-money-conversion').textContent)
+      .toBe('Costs used as recordedG1, investment: no money year is recorded')
+  })
+
+  it('folds each list after five', async () => {
+    await renderCampus(block({ converted: [1, 2, 3, 4, 5, 6].map(i => row(i)), kept: [1, 2, 3, 4, 5].map(kept) }))
+    const table = screen.getByTestId('ic-money-converted')
+    expect(within(table).getAllByRole('row')).toHaveLength(6)
+    expect(within(screen.getByTestId('ic-money-kept')).getAllByRole('listitem')).toHaveLength(5)
+    const more = screen.getAllByRole('button', { name: /Show all/ })
+    expect(more.map(b => b.textContent)).toEqual(['(1 more) Show all'])
+    fireEvent.click(more[0])
+    expect(within(table).getAllByRole('row')).toHaveLength(7)
+    expect(screen.queryByRole('button', { name: /Show all/ })).toBeNull()
+  })
+
+  it('a cost in another currency is warned about under the headline figures', async () => {
+    const said = '“Genset 1” has its cost in GBP, but this case is in EUR.'
+    await renderCampus(block({ warning: said, kept: [kept(1)] }))
+    const warning = screen.getByTestId('ic-currency-warning')
+    expect(warning.textContent).toBe(said)
+    expect(warning.className).toContain('text-warn')
+    const follows = (a: string, b: string) =>
+      screen.getByTestId(a).compareDocumentPosition(screen.getByTestId(b)) & Node.DOCUMENT_POSITION_FOLLOWING
+    expect(follows('ic-headlines', 'ic-currency-warning')).toBeTruthy()
+    expect(follows('ic-currency-warning', 'ic-counterfactual')).toBeTruthy()
+  })
+
+  it('an older report, without the block, shows nothing', async () => {
+    await renderCampus({})
+    expect(screen.queryByTestId('ic-money-conversion')).toBeNull()
+  })
+})
+
 describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', () => {
   beforeEach(() => useUIStore.setState({ uiMode: 'expert' }))
 
@@ -546,6 +651,16 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
       const line = screen.getByTestId('ic-campus-method').textContent ?? ''
       expect(line).toContain(words)
       expect(line).not.toMatch(/MILP/)
+    })
+
+  it.each([[undefined, [], true, false], [true, [], true, false], [false, [], false, false],
+           [false, [{ need: 'reactive', reason: 'none' }], false, true]])(
+    'marks the equipment cost (preliminary %s, unmet %j)', async (preliminary, unresolved, isPreliminary, isIncomplete) => {
+      await renderCampus({ extra_assets: [campusAsset('campus:TR_132_33_40#1')],
+                           campus_study: { study_method: 'least_cost', preliminary, unresolved } })
+      const head = screen.getByRole('heading', { name: /^Campus electrical equipment/ }).textContent ?? ''
+      expect([/preliminary/.test(head), /incomplete/.test(head)]).toEqual([isPreliminary, isIncomplete])
+      expect(screen.getByTestId('ic-campus-method').textContent).not.toMatch(/The cost of/)   // the list says it once
     })
 
   it('tags assumed costs and says they are generic defaults', async () => {
@@ -595,11 +710,18 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     expect(within(screen.getByTestId('ic-campus')).queryByText(/stale|changed|since/i)).toBeNull()
   })
 
+  it('says that the purchases of a campus with switches are not in the case', async () => {
+    await renderCampus({ campus_study: null }, ['campus_study_purchases_not_calculated'])
+    const line = screen.getByTestId('ic-campus-refusal')
+    expect(line.textContent).toContain('The grid study does not calculate purchases for a campus with switches yet, so the case does not include their cost.')
+    expect(within(line).queryAllByRole('button')).toHaveLength(0)
+  })
+
   it('a stale grid study points to running it again in Grid study', async () => {
     // A summary in the report is not read by the line (GK condition 5).
     await renderCampus({ campus_study: { study_method: 'milp', unresolved: [] } }, ['campus_study_stale'])
     const line = screen.getByTestId('ic-campus-refusal')
-    expect(line.textContent).toMatch(/no longer matches/)
+    expect(line.textContent).toMatch(/no longer matches the campus file, the network, the asset library or the grid code/)
     expect(screen.queryByTestId('ic-campus')).toBeNull()
     fireEvent.click(within(line).getByRole('button', { name: 'Run the grid study again in Grid study ›' }))
     expect(openPanel).toHaveBeenCalledWith('scenarios', 'campusStudy')
@@ -615,7 +737,7 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     expect(line.textContent).not.toMatch(/in USD/)
     // Two places, each named for what it fixes (UX: not one path).
     expect(line.textContent).toBe("Fix the money: the asset library's costs in Grid connection › "
-                                  + "or the case's money year in Commercial & finance ›")
+                                  + "or the case's currency in Commercial & finance ›")
     fireEvent.click(within(line).getByRole('button', { name: 'Grid connection ›' }))
     expect(openPanel).toHaveBeenLastCalledWith('connection', 'campusElectrical')
     fireEvent.click(within(line).getByRole('button', { name: 'Commercial & finance ›' }))
@@ -645,16 +767,43 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     expect(useUIStore.getState().resultsTabRequest).toBe('electrical_design')
   })
 
-  it('a need sized for a limit the site does not have is no miss of the grid code, unless a voltage is in it', async () => {
+  it('a need sized for a limit the site does not have is no miss of the grid code, when the study says so itself', async () => {
     const sized = 'Sized for the limit of demand sites, which does not apply to this site.'
     await renderCampus({ extra_assets: [], campus_study: { study_method: 'least_cost',
-                                                          unresolved: [{ need: 'reactive', reason: `no combination. ${sized}` }] } })
+                                                          unresolved: [{ need: 'reactive', reason: `no combination. ${sized}`, demand_limit_only: true }] } })
     expect(screen.getByTestId('ic-campus-unresolved').textContent).toMatch(
       /^The grid study found no equipment for 1 need:reactive: no combination\. Sized for the limit of demand sites/)
     cleanup()
     await renderCampus({ extra_assets: [], campus_study: { study_method: 'least_cost',
                                                           unresolved: [{ need: 'reactive', reason: `campus_voltage: 0.88 pu at MV. ${sized}` }] } })
     expect(screen.getByTestId('ic-campus-unresolved').textContent).toContain('does not meet the grid-code profile:')
+  })
+
+  it.each([
+    [['reactive limit, not judged'], /^The grid study could not judge 1 need, so by this screening it is not shown that the design meets the grid-code profile:/],
+    [['reactive limit, not judged', 'reactive'], /^The grid study could not meet or judge 2 needs, so by this screening the design does not meet the grid-code profile:/],
+    [['transformer T1'], /^The grid study could not judge 1 need, so by this screening it is not shown that the design meets the grid-code profile:/, 'Not judged: two links may be one connection.'],
+    [['transformer T1', 'reactive limit, not judged'], /^The grid study could not judge 2 needs, so by this screening it is not shown that/, 'Not judged: two links may be one connection.'],
+    [['reactive'], /^The grid study found no equipment for 1 need, so by this screening the design does not meet the grid-code profile:/],
+  ])('does not call a limit that was not judged a miss: %j', async (names, text, reason = 'why') => {
+    await renderCampus({ extra_assets: [], campus_study: { study_method: 'least_cost',
+                                                          unresolved: names.map(need => ({ need, reason })) } })
+    expect(screen.getByTestId('ic-campus-unresolved').textContent).toMatch(text)
+  })
+
+  it('an hour without a load flow solution is said beside the unmet needs, not as one of them', async () => {
+    const lost = { need: 'load flow', reason: 'the re-solve did not converge at (period, hour) [(2030, 1)]' }
+    const says = /^The load flow found no solution in at least one studied hour, so the grid study does not confirm this equipment or its cost\. See the hours in the grid study results\./
+    await renderCampus({ campus_study: { study_method: 'least_cost', unresolved: [lost] } }, ['campus_needs_unresolved'])
+    const note = screen.getByTestId('ic-campus-load-flow')
+    expect(note.textContent).toMatch(says)
+    expect(within(note).getByRole('button', { name: 'See Electrical design ›' })).toBeTruthy()
+    expect(screen.queryByTestId('ic-campus-unresolved')).toBeNull()
+    cleanup()
+    await renderCampus({ campus_study: { study_method: 'least_cost',
+                                         unresolved: [lost, { need: 'reactive', reason: 'why' }] } }, ['campus_needs_unresolved'])
+    expect(screen.getByTestId('ic-campus-load-flow').textContent).toMatch(says)
+    expect(screen.getByTestId('ic-campus-unresolved').textContent).toMatch(/no equipment for 1 need,/)
   })
 
   it('in Guided, unmet needs point to Grid study and Guided stays Guided', async () => {

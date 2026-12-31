@@ -1,6 +1,6 @@
 # Participants table and chips show raw ids and engine words
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22 on f11b1555: parties now read as names; the chips still use engine words); partly done, checked 2026-12-30; left: Participant names now read as words, but the status chips still use engine words such as 'ok', 'skipped' and 'Template: custom'.
 Severity: minor
 Area: finance (e2e walkthrough 2026-12-09)
 

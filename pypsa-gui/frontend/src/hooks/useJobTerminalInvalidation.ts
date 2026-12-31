@@ -83,6 +83,8 @@ export function useJobTerminalInvalidation(): void {
       // this key, expanding a re-solved row served the PREVIOUS solve's
       // numbers with no spinner (2026-08-14 review).
       qc.invalidateQueries({ queryKey: nk(name, 'resultsBundle') })
+      // A finished optimisation marks a study step as done.
+      qc.invalidateQueries({ queryKey: nk(name, 'study-chain') })
     }
   }, [jobs, qc])
 }

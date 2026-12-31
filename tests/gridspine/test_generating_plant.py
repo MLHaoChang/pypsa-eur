@@ -249,6 +249,45 @@ def test_an_unresolved_compensation_need_says_it_too(tmp_path, plant):
         plant,
         plant,
     )
+    # no voltage fails here, so the study itself calls a plant's need one for the limit of demand sites only
+    (entry,) = [x for x in out["unresolved"] if x["need"] == "reactive"]
+    assert (bool(row["demand_limit_only"]), entry.get("demand_limit_only", False)) == (plant, plant)
+
+
+@pytest.mark.parametrize("band, only", [((0.90, 1.10), True), ((0.99, 1.10), False)])
+def test_a_failing_voltage_keeps_a_need_from_being_for_demand_sites_only(tmp_path, band, only):
+    """
+    The library has no combination at all, so the search ends before any re-check names a voltage in the
+    reason. The decision is read from the final compliance table, never from that sentence.
+    """
+    spec, table, sel, lib, req = joint_case(tmp_path)
+    lib = {**lib, "capacitor_banks": [], "statcoms": []}
+    spec["campus"]["pcc"]["generating_plant"] = True
+    own = {**PROFILE, "campus_voltage": {"v_min": band[0], "v_max": band[1], "source": "assumed", "clause": "own"}}
+    out = select_assets(spec, table, sel, lib, req, own)
+    voltage = out["compliance"].set_index("check").loc["campus_voltage", "status_with_measures"]
+    assert voltage == ("pass" if only else "fail")
+    row = out["investment"].set_index("need").loc["reactive"]
+    assert row["status"] == "unresolved" and SIZED_FOR_DEMAND in row["reason"]
+    (entry,) = [x for x in out["unresolved"] if x["need"] == "reactive"]
+    assert (bool(row["demand_limit_only"]), entry.get("demand_limit_only", False)) == (only, only)
+    # nothing else of the table carries the mark
+    assert not out["investment"].query("need != 'reactive'")["demand_limit_only"].any()
+
+
+@pytest.mark.parametrize("status, only", [("pass", True), ("fail", False), ("unknown", False)])
+@pytest.mark.parametrize("check", ["pcc_voltage", "campus_voltage"])
+def test_the_final_table_decides_it_whatever_the_reason_says(check, status, only):
+    """Both failures in one round: the search reports one of them, and the reason names no voltage."""
+    from gridspine.static import campus_invest as inv
+
+    need = inv.Need("reactive", "reactive", {"note": SIZED_FOR_DEMAND}, [], 2030,
+                    unresolved="no library combination at 20 kV covers 0.2 Mvar")
+    other = inv.Need("transformer T1", "transformer", {}, [], 2030, unresolved="no further candidate in the library")
+    final = pd.DataFrame({"check": ["pcc_reactive", "pcc_voltage", "campus_voltage"],
+                          "status_with_measures": ["fail", "pass", "pass"]})
+    final.loc[final["check"] == check, "status_with_measures"] = status
+    assert inv._demand_only([need, other], final) == ({"reactive"} if only else set())
 
 
 @pytest.mark.parametrize("mw, vk, low", [(40.0, 30.0, True), (25.0, 12.0, False)])
@@ -257,7 +296,7 @@ def test_a_need_without_any_candidate_names_the_campus_voltage_it_leaves_too_low
 ):
     """
     The voltage is the site's own limit, so the need is not only one for the limit of demand sites. The
-    investment page and the service tell the two apart by this text.
+    study says which it is (``demand_limit_only``); the text only tells the reader why.
     """
     spec = ci.single_spec()
     spec["campus"]["pcc"]["generating_plant"] = True
@@ -275,6 +314,7 @@ def test_a_need_without_any_candidate_names_the_campus_voltage_it_leaves_too_low
     assert reason.startswith("no library combination")
     assert reason.count("campus_voltage: ") == int(low)
     assert reason.endswith(SIZED_FOR_DEMAND)
+    assert bool(out["investment"].set_index("need").loc["reactive", "demand_limit_only"]) is (not low)
 
 
 def test_a_generating_plant_that_needs_no_compensation_gets_no_sentence(tmp_path):
@@ -315,6 +355,9 @@ def test_the_failure_that_makes_the_choice_larger_names_whose_limit_it_is(
                 [],
                 req,
                 SizingCriteria(),
+                set(),
+                {},
+                None,
             )
             if f[1] == "pcc_reactive"
         ]

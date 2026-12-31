@@ -3,7 +3,7 @@
 
 # P5: evidence navigation and honest process UI
 
-Status: ready-for-agent; slices S1–S5 merged by 2026-11-27 (#2027, #2029, #2032, #2035, #2045, #2046, #2050), S6a (#2987), S6b (#3004, Economics, Products) and S6c (Island, Grid-forming) since; the scope still open is named under "Close-out (2026-11-27)" and filed as issues 28–31
+Status: ready-for-agent; slices S1–S5 merged by 2026-11-27 (#2027, #2029, #2032, #2035, #2045, #2046, #2050), S6a (#2987), S6b (#3004, Economics, Products) and S6c (Island, Grid-forming) since; the scope still open is named under "Close-out (2026-11-27)" and filed as issues 28–31; partly done (#2027, #2029, #2032, #2035, #2045, #2046, #2050, #2987, #3004, #3021, #3037), checked 2026-12-30; left: Some tabs still check only what is on screen, and browser journeys and keyboard and screen-reader checks are missing.
 Progress: Evidence card, CSRF-bound /ui-ack and the Load flow join shipped; per-family displayed-data proof, browser journeys for every mapped view, the real stage trail and accessibility journeys remain
 Type: task
 Blocked by: 04 (only for the A5.4 failure/retry trail; 03 and 05 are done); live-voice issues 03/06 for exact historical UI
@@ -86,6 +86,23 @@ Global deployment remains disabled and this whole phase issue stays open.
 ### 2026-11-04 — displayed-data revision proof moved here from 02
 
 Owner decision AA02-SCOPE-1 moves the "displayed-data revision proof" from [02](02-evidence-identity-and-access.md) to this issue (A5.2), with live-copilot LC-03 building the per-family adapters. Today the v2 `/ui-ack` `source_binding` re-reads the load-flow view and records `verification: browser_displayed_data`. Every other result family ACKs as `browser_mounted_view`, which is not numerical proof of what was shown.
+
+### 2026-12-22 — S6d plan verdicts (Electrical design, then Grid code)
+
+S6d-1 is the Electrical design tab (`claude/aa06-s6d-electrical-design`). S6d-2 is the whole Grid code tab, both project kinds, while it stays under about 1,500 changed lines; past that it splits by project kind, and `grid_code` flips to `displayed_data` only in the second PR.
+
+GK B (112), plan GO, conditions E1–E9:
+- E1: the `gate` tuple keeps single-name callers byte-equal (S6a/S6b/S6c suites). An unreadable gate part is served with its states, never 204. A gate part that is not run gives 204 even with the other part shown. Each case has a killing test, with mutants on the tuple handling.
+- E2: every file each part reads is bound. The PR body lists them per part, with the call chain, for `ce.get_state` and `equipment_schedule.for_project`. A library outside the project is hashed too. Each file joins `_CAMPUS_FILES` (run-changed, same-mtime and removed cases). A folder that cannot be listed never gives a 500.
+- E3: the schedule's no-run answer is pinned by a case table. Its unreadable state has its own backend and frontend case.
+- E4: `run_job` / `run_in_progress` are held in memory "in this server session". A run that starts between display and ack makes the ack refuse with its stale kind.
+- E5: the parts are byte-equal (==) to the old `GET /campus-electrical/{p}` and `/equipment-schedule` responses.
+- E6: SwitchgearRatingTable with `shown` makes no fetch of its own. An unreadable schedule says "could not be read", never an empty table. The run-poll keeps polling the new route. An "unreadable" freshness never renders as a plain current run (vitest).
+- E7: `read_ref` on the state part resolves through the real `campus_get_study` tool, and a wrong-part mutant is killed. Binding-keys, route-parity and golden fragments are added, with the policy, manifest and smoke checks at the trial merge.
+- E8: mutants on `results_displayed` and `displayed_adapters`. Each survivor is listed, and one called equivalent gets a probe.
+- E9: the PR body's Skipped section names anything left unbound.
+
+UX (58), plan GO: per-part wording ("The electrical design could not be read. Try again in a moment." / "The equipment schedule could not be read. Try again in a moment."). A read failure never shows the "Not run yet" gate, and an unreadable part never hides the whole tab (tested). The banners keep their words. The schedule link keeps its › (U+203A). Light and dark .small shots of shown, whole-tab unreadable and schedule unreadable, plus Guided shots unless the tab is Expert-only.
 
 ## Audit (2026-11-25)
 

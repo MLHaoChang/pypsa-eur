@@ -28,7 +28,7 @@ from tests.test_campus_electrical_milp_job import (  # noqa: F401  (fixtures)
 from tests.test_campus_electrical_service import (  # noqa: F401  (fixtures)
     INVEST_COLUMNS, fake_investment, hash_by_the_contract, inv_row, purchase_rows, user_and_db)
 
-KEYS = ["assets", "source_hash", "stale", "study_method", "unresolved"]
+KEYS = ["assets", "source_hash", "stale", "study_method", "unresolved", "preliminary"]
 TAP = "campus_voltage: 0.88 pu at MV; a reactive escalation did not reduce the excursion. Needs a tap change"
 
 
@@ -74,7 +74,7 @@ def test_a_run_with_no_unresolved_need_gives_an_empty_list(hub):
 
 def test_no_investment_run_gives_an_empty_list(hub):
     assert ce.owner_assets_response(hub) == {"assets": [], "source_hash": None, "stale": False,
-                                             "study_method": None, "unresolved": []}
+                                             "study_method": None, "unresolved": [], "preliminary": None}
     ce.run(hub, {**SETTINGS, "invest": False})
     assert ce.owner_assets_response(hub)["unresolved"] == []
 
@@ -193,16 +193,20 @@ def test_the_state_counts_the_unresolved_needs_beside_the_owner_assets(hub):
     assert state["owner_assets_count"] == 2 and state["owner_assets_unresolved"] == 2
 
 
-@pytest.mark.parametrize("reason, only", [
-    ("no library combination at 110 kV covers 28.6 Mvar", 0),
-    (f"no library combination at 110 kV covers 28.6 Mvar. {ce.cs.SIZED_FOR_DEMAND}", 1),
-    (f"{TAP}. {ce.cs.SIZED_FOR_DEMAND}", 0),       # the voltage is the site's own limit
-    (f"pcc_voltage: 0.88 pu. {ce.cs.SIZED_FOR_DEMAND}", 0),
+@pytest.mark.parametrize("mark, only", [
+    (True, 1),
+    (False, 0),      # a voltage of the site fails: its own limit
+    (None, 0),       # a study from before the field, or one that does not decide it: never "demand sites only"
 ])
-def test_the_state_counts_the_needs_that_are_only_for_the_limit_of_demand_sites(hub, reason, only):
-    fake_investment(hub, [inv_row("reactive", None, "none", 0, status="unresolved", reason=reason)])
+def test_the_state_counts_the_needs_that_are_only_for_the_limit_of_demand_sites(hub, mark, only):
+    """The study decides it (``demand_limit_only``); the sentence in the reason decides nothing."""
+    reason = f"no library combination at 110 kV covers 28.6 Mvar. {ce.cs.SIZED_FOR_DEMAND}"
+    row = inv_row("reactive", None, "none", 0, status="unresolved", reason=reason)
+    fake_investment(hub, [row if mark is None else {**row, "demand_limit_only": mark}])
     state = ce.get_state(hub)
     assert (state["owner_assets_unresolved"], state["owner_assets_unresolved_demand"]) == (1, only)
+    (entry,) = ce._owner_unresolved(ce._owner_source(hub)[1])
+    assert entry.get("demand_limit_only", False) is (mark is True)
 
 
 def test_the_state_counts_the_run_actually_used(hub, monkeypatch):
