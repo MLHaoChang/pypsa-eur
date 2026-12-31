@@ -1246,7 +1246,7 @@ _ANTHROPIC_ELSEWHERE = {
 }
 _ADDRESS_REASON = (
     "this preset has no address but Anthropic's own. For another address, "
-    'choose no preset and the protocol "Anthropic-compatible"'
+    'choose "Custom endpoint" and the protocol "Anthropic-compatible"'
 )
 
 

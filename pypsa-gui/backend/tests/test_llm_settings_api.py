@@ -1160,7 +1160,7 @@ def test_the_anthropic_preset_refuses_another_address_on_save(super_admin_client
     assert resp.status_code == 422
     assert resp.json()["detail"] == (
         "The model was not saved: this preset has no address but Anthropic's own. "
-        'For another address, choose no preset and the protocol "Anthropic-compatible".'
+        'For another address, choose "Custom endpoint" and the protocol "Anthropic-compatible".'
     )
     settings = super_admin_client.get("/api/chat/settings/llm").json()
     assert "claude-elsewhere" not in [p["id"] for p in settings["profiles"]]

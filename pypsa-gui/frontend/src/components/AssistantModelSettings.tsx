@@ -536,7 +536,7 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
         <p className="text-xs text-muted" data-testid="assistant-model-add-address-locked">
           Address: Anthropic's own. This preset has no other.
           <br />
-          For another address, choose no preset and the protocol "Anthropic-compatible".
+          For another address, choose "Custom endpoint" and the protocol "Anthropic-compatible".
         </p>
       ) : (
         <input

@@ -789,7 +789,7 @@ describe('custom endpoint form', () => {
     expect(screen.queryByTestId('assistant-model-add-base-url')).toBeNull()
     const locked = screen.getByTestId('assistant-model-add-address-locked')
     expect(locked.textContent).toContain("Address: Anthropic's own. This preset has no other.")
-    expect(locked.textContent).toContain('For another address, choose no preset and the protocol "Anthropic-compatible".')
+    expect(locked.textContent).toContain('For another address, choose "Custom endpoint" and the protocol "Anthropic-compatible".')
   })
 
   it('a custom OpenAI-compatible endpoint says that the Base URL is needed', async () => {

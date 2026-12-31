@@ -546,7 +546,7 @@ ANTHROPIC_PRESET = "anthropic"
 # The two sentences the settings page shows for the Anthropic preset's address.
 ANTHROPIC_ADDRESS_LOCK = "Address: Anthropic's own. This preset has no other."
 ANTHROPIC_ADDRESS_ADVICE = (
-    'For another address, choose no preset and the protocol "Anthropic-compatible".'
+    'For another address, choose "Custom endpoint" and the protocol "Anthropic-compatible".'
 )
 
 
