@@ -164,6 +164,7 @@ def test_linearised_uc_counts_the_committed_inertia_in_rocof():
     to 4 − 1.8·u. So 188 + 22.5·u ≥ 200 − 90·u: u = 12/112.5 = 8/75."""
     n = _hub(load=4.0, gensets=[("g", 6.0)])
     n.storage_units.at["bess", "p_nom_max"] = 23.5
+    n.storage_units.at["bess", "marginal_cost"] = 1.0  # idle: else it may shift u between the hours at no cost
     n = _solve_uc(n, _uc(_units(bess=_VSM, gensets={"g": _committed_genset()}), rocof=1.0))
     assert _status(n).to_numpy() == pytest.approx([8 / 75] * 4, abs=TOL)
 
