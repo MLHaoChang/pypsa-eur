@@ -40,3 +40,6 @@ Everything is pushed; no work is only in this session. No new slice is started.
 
 - #3745 `claude/test-locks-own-db` @b503d7d7b1: `test_project_locks.py` on its own database file. Second thread, 20 runs: before 8 pass, after 20. Prepush PASS. Waits for GK app, then the merge lead.
 - Five sibling files have the same weakness and need more than one line each; not touched, the coordinator is asked.
+
+- #3745 has GK's OK and is reported ready to the merge lead.
+- Coordinator chose: repair the five siblings too. #3747 `claude/test-siblings-own-db`, prepush PASS, waits for GK app.
