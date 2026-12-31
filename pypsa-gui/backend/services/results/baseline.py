@@ -337,6 +337,34 @@ def _other_critical_loads(n, storage) -> tuple[str, ...]:
     return (f"critical_loads_differ:{critical_load.quoted(names)}",) if names else ()
 
 
+def project_storage() -> object:
+    """The storage folder of the project whose solve this is (its island sidecar)."""
+    from services.pypsa_service import PyPSAService
+
+    live = PyPSAService.solve_target_context()
+    return getattr(live, "storage_dir", None) if live is not None else None
+
+
+def solve_isolated(network, conf, storage, solve=None) -> tuple[dict, str, str]:
+    """`network` solved in place through `run_simulation` with `conf`, on a private
+    lock, stop event, log queue and state sink, inside a private solving context
+    that shares only the project's `storage` folder. `(state, status, condition)`."""
+    from services.pypsa_service import PyPSAService
+
+    if solve is None:
+        from services.solver_service import run_simulation as solve
+    ctx = PyPSAService.build_context()
+    ctx.network = network
+    ctx.storage_dir = storage
+    sink: dict = {}
+    with PyPSAService.solving_context(ctx):
+        status, condition = solve(conf, network, threading.Lock(), threading.Event(),
+                                  queue.SimpleQueue(),
+                                  state_update=lambda **kw: sink.update(kw),
+                                  uc_check=False)
+    return sink, status, condition
+
+
 def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     """The baseline solved: a copy of `n` (see `baseline_network`) through
     `run_simulation` with the same solver config, so energization, the
@@ -348,10 +376,7 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     when the baseline does not solve, or stops at a limit without a plan. The result's `solves` (and a refusal's)
     is the LPs this call ran: 0 on a cache hit. `solve` replaces
     `run_simulation` in tests."""
-    from services.pypsa_service import PyPSAService
-
-    live = PyPSAService.solve_target_context()
-    storage = getattr(live, "storage_dir", None) if live is not None else None
+    storage = project_storage()
     cfg = without_contracts(cfg, plan)
     supplies = reference_supplies(n, cfg)
     key = _key(n, cfg, plan, _island_sidecar(storage), supplies)
@@ -359,20 +384,10 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
         hit = _CACHE.get(key)
     if hit is not None:
         return hit
-    if solve is None:
-        from services.solver_service import run_simulation as solve
 
     def attempt(conf):
         base = baseline_network(n, plan, supplies)
-        ctx = PyPSAService.build_context()
-        ctx.network = base
-        ctx.storage_dir = storage
-        sink: dict = {}
-        with PyPSAService.solving_context(ctx):
-            status, condition = solve(conf, base, threading.Lock(), threading.Event(),
-                                      queue.SimpleQueue(),
-                                      state_update=lambda **kw: sink.update(kw),
-                                      uc_check=False)
+        sink, status, condition = solve_isolated(base, conf, storage, solve)
         return base, sink, status, condition
 
     base, sink, status, condition = attempt(copy.copy(cfg))
