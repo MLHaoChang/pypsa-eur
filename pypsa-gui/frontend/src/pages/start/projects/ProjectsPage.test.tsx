@@ -200,7 +200,7 @@ describe('ProjectsPage', () => {
     expect(download.mock.calls[0][0]).toBe('source-id')
     await user.click(opener)
     await user.click(screen.getByRole('menuitem', { name: 'Copy' }))
-    expect(screen.getByRole('dialog', { name: 'Example copy form' }).textContent).toBe('source-id')
+    expect((await screen.findByRole('dialog', { name: 'Example copy form' })).textContent).toBe('source-id')
   })
 
   it('folds stroke letters and sharp s and unifies overlapping highlighted ranges', async () => {
@@ -227,6 +227,7 @@ describe('ProjectsPage', () => {
     await user.click(await screen.findByRole('button', { name: /older projects/i }))
     expect(screen.getByText('Example legacy')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: /folder on this computer/i }))
+    await user.click(screen.getByRole('button', { name: 'Open folder' }))
     expect(folder).toHaveBeenCalledOnce()
   })
 })
