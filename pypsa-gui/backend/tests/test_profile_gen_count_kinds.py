@@ -976,3 +976,32 @@ def test_an_answer_shortens_only_long_rows_of_a_count_kind():
     other = {"archetype": "industrial", "params": {"log": list("abcdefg")}}
     assert answer(other) is other
     assert answer({"archetype": "vehicles"}) == {"archetype": "vehicles"}
+
+
+@pytest.mark.parametrize(
+    "stamp", ["now", "today", "06:00", "2023-03-01", "1 March 2023 18:00"]
+)
+def test_a_log_time_is_a_full_date_and_time(stamp):
+    # "today" would give another series on another day
+    text = _refused({**LOG, "km": 100, "log": [stamp]}, year=pd.Timestamp.now().year)
+    assert "log row 1 (1 in all) is not an arrival time" in text
+
+
+@pytest.mark.parametrize(
+    "stamp",
+    [
+        "2023-03-01 18:00",
+        "2023-03-01T18:00:30",
+        "2023-03-01T18:00Z",
+        "2023-03-01 18:00+0100",
+    ],
+)
+def test_the_usual_ways_to_write_a_log_time_are_taken(stamp):
+    assert (
+        _gen({**LOG, "km": 100, "log": [stamp]}).meta["counts"]["stops_per_year"] == 1
+    )
+
+
+def test_an_energy_too_small_to_hold_is_refused_not_divided_by():
+    text = _refused({**_without("km", "kwh_per_km"), "kwh_per_stop": 5e-320})
+    assert "these counts take no energy" in text

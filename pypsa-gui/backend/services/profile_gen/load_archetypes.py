@@ -510,6 +510,7 @@ COUNT_NOTES = (
 PLUG_NOTE = ("kWh per km is at the plug: the charging loss is included (the "
              "vehicle's own use per km is about a tenth lower).")
 
+_STAMP = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:?\d{2})?")
 _HHMM = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 
 
@@ -680,7 +681,9 @@ def _log_arrivals(p: Mapping[str, Any], timezone: str | None, year: int,
                     bad_km.append(k)
                     continue
         try:
-            ts = pd.Timestamp(raw) if isinstance(raw, str) and len(raw) <= 40 else pd.NaT
+            # A full date and time only: "today" or "06:00" would give
+            # another series on another day.
+            ts = pd.Timestamp(raw) if isinstance(raw, str) and _STAMP.fullmatch(raw) else pd.NaT
         except (ValueError, TypeError, OverflowError):
             ts = pd.NaT
         if ts is pd.NaT:
@@ -844,8 +847,8 @@ def _count_series(kind: str, params: Mapping[str, Any], year: int):
         raise InvalidArchetypeParamsError(f"{kind}: {exc.public}{rows}") from None
     if not seeded and seed is None:
         p["seed"] = None   # no draw was made: nothing to record
-    energy = float(out.hourly_mwh.sum())
-    if not energy > 0:
+    # the mean, not the sum: it is what the series is divided by
+    if not float(out.hourly_mwh.mean()) > 0:
         raise InvalidArchetypeParamsError(f"{kind}: these counts take no energy")
     notes = [*COUNT_NOTES, *counted.pop("notes", [])]
     counted = {**counted, "notes": notes, "energy_mwh": math.fsum(events.energy_mwh),
