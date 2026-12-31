@@ -137,7 +137,9 @@ def test_an_earlier_study_of_other_projects_stays(project):
     assert not ce.get_state(row)["stale"]
 
 
-def test_an_earlier_study_is_out_of_date_with_a_connection_that_grows(project, monkeypatch):
+def test_an_earlier_study_is_out_of_date_with_a_connection_that_grows(
+    project, monkeypatch
+):
     row = project(new=2030)
     without_years(row)
     ce.run(row, {"k": 1})
