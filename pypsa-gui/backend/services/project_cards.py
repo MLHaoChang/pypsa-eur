@@ -20,28 +20,6 @@ from services.integrated_design import store, words
 from services.site_scene import anchor
 from services.study_chain import record as R
 
-_TEMPLATE_KINDS = {
-    "3bus": "Grid model",
-    "belgium": "Grid model",
-    "ieee14": "Grid model",
-    "ieee39": "Grid model",
-    "eh_ammonia_staged": "Ammonia hub",
-    "eh_concentrator_staged": "Mining concentrator",
-    "eh_datacenter": "Data centre",
-    "eh_datacenter_staged": "Data centre",
-    "eh_h2_hub": "Hydrogen hub",
-    "eh_h2_hub_staged": "Hydrogen hub",
-    "eh_ipp_hybrid": "Wind and solar with battery",
-    "eh_microgrid": "Island microgrid",
-    "eh_microgrid_staged": "Island microgrid",
-    "eh_site": "Site",
-}
-_SITE_KINDS = {
-    "industrial": "Industrial plant",
-    "commercial": "Commercial site",
-    "hospital": "Hospital",
-    "campus": "Campus",
-}
 _RESULT_STATES = {
     store.NONE: "none",
     store.CURRENT: "current",
@@ -84,7 +62,8 @@ class Card:
 
 
 def _template(directory: Path) -> tuple[str | None, str | None, str | None]:
-    from services.template_display_names import recorded_template_id
+    from services.template_display_names import EXEMPT, recorded_template_id
+    from project_templates import eh_site, eh_templates
 
     meta = project_meta.meta_path(directory)
     tid = recorded_template_id(directory) if meta.is_file() else None
@@ -100,11 +79,13 @@ def _template(directory: Path) -> tuple[str | None, str | None, str | None]:
     native_id = marker.get("id") if marker else None
     if tid is None and isinstance(native_id, str):
         tid = native_id
-    kind = _TEMPLATE_KINDS.get(tid)
+    kind = (eh_templates.TEMPLATE_META.get(tid) or {}).get("name")
+    if kind is None and tid in EXEMPT:
+        kind = "Grid model"
     if tid == "eh_site" and native_id == tid:
         site_type = marker.get("site_type")
-        if isinstance(site_type, str):
-            kind = _SITE_KINDS.get(site_type, kind)
+        if isinstance(site_type, str) and site_type in eh_site.SITE_TYPE_TEXT:
+            kind = eh_site.SITE_TYPE_TEXT[site_type][0]
     clean_id = words._clean(tid, 80) if tid is not None else ""
     return clean_id or None, kind, problem
 

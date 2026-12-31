@@ -291,7 +291,13 @@ def test_kind_comes_from_recorded_template_not_project_or_network_name(project):
     assert result.place is None
     _json(project, "metadata.json", {"template_id": "eh_datacenter_staged"})
     result = cards.card(project)
-    assert (result.template_id, result.kind) == ("eh_datacenter_staged", "Data centre")
+    assert (result.template_id, result.kind) == ("eh_datacenter_staged", "Data Center Energy Hub (staged growth)")
+
+
+def test_classic_grid_kind_uses_template_exemption_catalogue(project):
+    _json(project, "metadata.json", {"template_id": "3bus"})
+    result = cards.card(project)
+    assert result.kind == "Grid model"
 
 
 def test_own_generic_site_marker_gives_the_kind_even_without_recorded_id(project):
@@ -457,5 +463,5 @@ def test_batch_keeps_projects_with_same_name_in_distinct_roots(project):
         _json(directory, "metadata.json", {"template_id": tid})
     result = cards.cards([first, second])
     assert list(result) == [first, second]
-    assert result[first].kind == "Data centre"
-    assert result[second].kind == "Island microgrid"
+    assert result[first].kind == "Data Center Energy Hub"
+    assert result[second].kind == "Island Microgrid"
