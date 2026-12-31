@@ -862,7 +862,9 @@ def put(ctx, project_dir, now: Callable[[], store.Now], seen: str, idle: Callabl
         if before is None or _state_of(ctx) != before:
             raise Refused(_CHANGED)
         old = _fields(ctx.solver_state["solver_config"])
-        note_id = uuid.uuid4().hex  # the in-memory step, the stored one and the project's note
+        note_id = (
+            uuid.uuid4().hex
+        )  # the in-memory step, the stored one and the project's note
         token = push_undo_snapshot(
             taken={
                 "new": plan.names,

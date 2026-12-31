@@ -347,4 +347,8 @@ def undo_the_taken_design(body: StoredUndoRequest) -> dict:
         units = taken.undo(ctx, ctx.storage_dir)
     except take.Refused as exc:
         raise _refused(run.REFUSED, str(exc)) from exc
-    return {"undone": True, "units": units, "note": "The solved results were cleared. Run again to have them."}
+    return {
+        "undone": True,
+        "units": units,
+        "note": "The solved results were cleared. Run again to have them.",
+    }
