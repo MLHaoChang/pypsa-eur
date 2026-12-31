@@ -26,6 +26,8 @@ import math
 
 import numpy as np
 
+from services.adequacy.starts import repair_hours
+
 __all__ = [
     "STARTS",
     "crude",
@@ -104,7 +106,7 @@ def events(inputs) -> list[Event]:
     hours = _hours(inputs)
     repair = np.array([float(inputs.units[i].mttr_hours) for i, _p in model.sets])
     # A set is out for one repair after each, so this many keep it out that long.
-    failed = np.outer(np.array(model.blocked) / repair, hours)
+    failed = np.outer(np.array(model.blocked) / repair_hours(inputs), hours)
     rate = np.array(model.running or [0.0] * len(repair))
     fails = rate / (1.0 - rate) / repair
     out, grouped = [], set()
@@ -139,7 +141,8 @@ def rare(found: list[Event], draws: int, least: float) -> list[Event]:
 
 def _repair(inputs) -> float:
     model = inputs.starts
-    return max(float(inputs.units[i].mttr_hours) for i, _p in model.sets)
+    own = max(float(inputs.units[i].mttr_hours) for i, _p in model.sets)
+    return max(own, float(repair_hours(inputs).max()))
 
 
 def raised(inputs, few: list[Event]):
@@ -264,7 +267,12 @@ def crude(inputs, few: list[Event], *, store: bool, draws: int, least: float):
     out = np.zeros(len(inputs.periods))
     for e in few:
         sets = [e.alone] if e.group is None else model.groups[e.group].members
-        repair = max(float(inputs.units[model.sets[k][0]].mttr_hours) for k in sets)
+        repair = max(
+            float(inputs.units[model.sets[k][0]].mttr_hours)
+            if e.running
+            else float(repair_hours(inputs)[k])
+            for k in sets
+        )
         lasts = repair * sum(1.0 / k for k in range(1, e.size + 1))
         n = np.array(e.per_draw)
         out += n if store else n * np.minimum(lasts / _hours(inputs), 1.0)

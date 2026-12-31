@@ -12,20 +12,20 @@ failures over the year; in truth they come when the load needs the set.
   units. Sets that run go on, then the next ones are started in the order of
   the fleet until the need is covered. Each start fails with the set's chance,
   and the next set is tried in the same step. Batteries give last.
-* A set that failed to start is out for a repair like after any outage. A set
+* A set that failed to start is out for a repair (``Starts.repair``). A set
   that is not needed stops, and has to start again.
-* The stated outage rate stays the total (``settled``): a first simulation
-  measures the share of the time failed starts take a set out, and its other
-  outages are lowered by that much.
+* The stated outage rate holds every outage except failed starts, which come on
+  top, as NREL counts them (GK A2). A first simulation (``settled``) measures
+  how long they keep each set away, which is where a run begins, and lowers the
+  set's own outages by those it shares while running.
 * Charging a battery is no call: any set that could run may do it, as before.
 * Sets of one ``Group`` can fail together, at a start and while running, for a
   cause they share. The chance goes by how many sets a cause takes
-  (``Group``), and is part of each set's own rate, not on top of it. A cause
+  (``Group``), and is part of what each set has by itself, not on top. A cause
   found at a start keeps the sets it takes from starting, called or not; one
   that comes while running takes them out. Each set has a repair of its own.
 * A row of the network that stands for several units (``CoptUnit.shares``) is as
-  many sets: each unit has to start by itself. They keep one rate: the row's
-  own outages are lowered by what its units lose to failed starts on average.
+  many sets: each unit has to start by itself.
 * The random numbers are the sets' own (``_KEY``): with a chance of 0 every
   draw is what it was, bit for bit.
 """
@@ -93,17 +93,26 @@ class Starts:
     """``sets``: ``((index in MCInputs.units, chance per start), ...)`` in the
     order they are called, a unit as often as it has sets; ``unit``: per set its
     place among the units of its row, () when each row is one unit. ``blocked``: per set the share of the time a failed
-    start takes it out, () before ``settled`` measured it."""
+    start takes it out, () before ``settled`` measured it. ``repair``: per set the hours a failed start takes it out,
+    () where they are its unit's."""
 
     sets: tuple = ()
     unit: tuple = ()
     blocked: tuple = ()
+    repair: tuple = ()
     groups: tuple = ()
     #: Per set the rate its shared causes while running go by, once ``settled``.
     running: tuple = ()
     #: The same sets at the worst values measured (``start_failures``), or None.
     high: object | None = None
     measured: dict = field(default_factory=dict, compare=False, repr=False)
+
+
+def repair_hours(inputs) -> np.ndarray:
+    """Per set the hours it is out after a failed start."""
+    model = inputs.starts
+    own = model.repair or [inputs.units[i].mttr_hours for i, _p in model.sets]
+    return np.array([float(x) for x in own])
 
 
 def _with_rate(unit, q: float):
@@ -148,8 +157,9 @@ def _lowered(inputs, q, blocked):
 
 
 def settled(inputs, run=None, *, key=(), stop_event=None):
-    """``inputs`` with the sets' own outages lowered so that these and the failed
-    starts together take each set out for its stated rate; ``inputs`` itself
+    """``inputs`` with the sets' own outages lowered so that these and the shared
+    ones while running take each set out for its stated rate, and with the time
+    its failed starts keep it away on top; ``inputs`` itself
     without sets. ``run(inputs, draws, seed, seen)`` simulates (default: this
     fleet alone) and adds what ``Run.count`` measures to ``seen``.
 
@@ -229,9 +239,9 @@ def _measure(inputs, run) -> tuple:
             )
             for k, v in part.items():
                 seen[k] = seen.get(k, 0.0) + share * v
-        # Of the time its other outages leave it.
+        # Of the time its own outages leave it.
         up = np.maximum(seen["up"], 1e-300)
-        away = _by_row(plain.starts, seen["held"] / up)
+        away = _by_row(plain.starts, seen["struck"] / up)
         blocked = np.maximum(seen["blocked"] / up, 1e-12)
         goal = np.clip(1.0 - (1.0 - stated) / (1.0 - away), 0.0, None)
         moved = way * (goal - q)
@@ -270,6 +280,7 @@ def without_stores(inputs) -> int:
         return 0
     shortest = min(run_up._hours(inputs, a, b) for *_, a, b in again)
     repair = max(float(inputs.units[i].mttr_hours) for i, _p in inputs.starts.sets)
+    repair = max(repair, float(repair_hours(inputs).max()))
     return max(math.ceil(run_up.REPAIRS * repair / shortest), 1)
 
 
@@ -285,43 +296,41 @@ def key(inputs) -> bytes:
         groups = [
             ([names[k] for k in g.members], g.starts, g.running) for g in m.groups
         ]
-        return repr((sets, groups))  # repr-ok: hash key material
+        hours = [float(x) for x in m.repair]
+        return repr((sets, groups, hours))  # repr-ok: hash key material
 
     both = [said(m) for m in (model, model.high) if m is not None]
-    return ("\x16" + "\x1f".join(both)).encode()
+    # On top of the stated rate, no longer a part of it.
+    return ("\x16on top\x1f" + "\x1f".join(both)).encode()
 
 
-def above_rate(inputs, key=()) -> list[str]:
-    """The sets whose failed starts alone are above their stated outage rate."""
-    model = inputs.starts
-    if model is None or key not in model.measured:
-        return []
-    _q, blocked = model.measured[key]
-    return list(
-        dict.fromkeys(
-            str(inputs.units[i].name)
-            for (i, _p), b in zip(model.sets, _by_row(model, blocked))
-            if b > float(inputs.units[i].q) * (1 + MEASURE_TOL) and b > 1e-9
-        )
-    )
+#: How many generators ``made`` names, those that start most often first.
+NAMED = 5
 
 
-def notes(inputs) -> list[str]:
-    """What a simulation of ``inputs`` has to say about its sets."""
-    model = inputs.starts
-    if model is None or not model.measured:
-        return []
-    names = above_rate(inputs, next(reversed(model.measured)))
-    if not names:
-        return []
+def made(inputs, seen: dict) -> dict | None:
+    """How often each generator starts in a year of a simulation that ``count`` was asked in, so that a user can hold
+    it against the log of the site; None where nothing was counted."""
     from services.adequacy.rare_outages import quoted
 
-    one = len(names) == 1
-    return [
-        f"Failed starts alone take {quoted(names)} out for longer than the stated "
-        f"outage {'rate' if one else 'rates'}. The simulation counts the failed "
-        "starts and no other outages, so it is above what was entered."
-    ]
+    model = inputs.starts
+    if model is None or "called" not in seen:
+        return None
+    often = _by_row(model, seen["called"]) / np.maximum(_by_row(model, seen["there"]), 1e-300)
+    per_year = {
+        str(inputs.units[i].name): 8760.0 * float(x)
+        for (i, _p), x in zip(model.sets, often)
+    }
+    order = sorted(per_year, key=per_year.get, reverse=True)
+    said = ", ".join(f"{quoted([x])} {per_year[x]:,.0f}" for x in order[:NAMED])
+    if len(order) > NAMED:
+        said += f" and {len(order) - NAMED} more, which start less often"
+    return {
+        "per_year": per_year,
+        "text": f"Starts a year in this simulation: {said}. A generator stops here as soon as it isn't needed. Compare "
+        "this with the log of your site: one that is kept running starts less often, so it fails to start less often "
+        "too. Failed starts come on top of the outage rate of the generator.",
+    }
 
 
 def _mw(unit, steps: int) -> np.ndarray:
@@ -398,6 +407,14 @@ class Run:
             for d in np.unique(length)
         }
         self.repair = [repair[float(d)] for d in length]
+        again = {
+            d: np.array(
+                [transition_probs(0.0, x, step_h=d).p_repair for x in repair_hours(inputs)]
+            )[:, None]
+            for d in repair
+        }
+        self.repair_start = [again[float(d)] for d in length]
+        self.length = length
         base = (
             seed
             if isinstance(seed, np.random.SeedSequence)
@@ -471,6 +488,7 @@ class Run:
         here = self.up[h] & self.here[:, None] & (mw > 0.0)
         need = deficit + (mw * here).sum(axis=0)
         now = np.zeros_like(here)
+        self.called = np.zeros(self.p.size)
         for k, mine in enumerate(self.of_pocket):
             if mine.size:
                 lacks = self.pockets.must_give(k, h) + (mw * here)[mine].sum(axis=0)
@@ -484,10 +502,10 @@ class Run:
                     self.pockets.own_t[k][h] -= lost[mine].sum(axis=0)
         self.running = now
         out = lost.sum(axis=0)
-        self.held = away & ~now & self.up[h]
+        self.hit = self.struck & ~now & self.up[h]
         self.own = self.blocked & self.up[h]
-        self.down = ~self.up[h] | self.held
-        self.blocked = self.blocked & (repaired >= self.repair[h])
+        self.down = ~self.up[h] | (away & ~now)
+        self.blocked = self.blocked & (repaired >= self.repair_start[h])
         if self.groups:
             self._shared_repairs(h)
         return deficit + out
@@ -518,6 +536,7 @@ class Run:
                 )
                 if starting:
                     take &= ~self.blocked[i]
+                    self.called[i] += np.count_nonzero(take)
                     fails = take & (call[i] < self.p[i])
                     if i in self.of_group and fails.any():
                         fails = self._shared_starts(i, fails, call[i])
@@ -544,15 +563,20 @@ class Run:
                 self.blocked[[i, *_partners(others, k - 1, v)], d] = True
         return fails
 
-    def count(self, seen: dict, weight: float) -> None:
-        """Add the last step to ``seen``: weight x draws in which each set was
-        down; held by a failed start or a shared cause; blocked by a failed
-        start of its own; not down for any other reason; and all of them."""
+    def count(self, h: int, seen: dict, weight: float) -> None:
+        """Add the last step ``h`` to ``seen``: weight x draws in which each set
+        was down; taken out by a cause shared while running; blocked by a failed
+        start, alone or with others; kept away by one (a set that runs goes on
+        until it stops); not out by itself; and all of them. And how often it was
+        started, over the weight x draws in which it is there."""
         for key, x in (
             ("down", self.down.sum(axis=1)),
-            ("held", self.held.sum(axis=1)),
+            ("struck", self.hit.sum(axis=1)),
             ("blocked", self.own.sum(axis=1)),
-            ("up", self.draws - (self.down & ~self.held).sum(axis=1)),
+            ("kept", (self.own & ~self.running).sum(axis=1)),
+            ("up", self.up[h].sum(axis=1)),
             ("hours", self.draws),
+            ("called", self.called / self.length[h]),
+            ("there", self.draws * (self.mw[:, h] > 0.0)),
         ):
             seen[key] = seen.get(key, 0.0) + weight * x

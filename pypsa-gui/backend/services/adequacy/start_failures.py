@@ -22,15 +22,20 @@ import math
 
 from services.adequacy.bop import GAS_CARRIERS, OIL_CARRIERS
 from services.adequacy.joint_unit_failures import joint_shares
+from services.adequacy.occurrence import RANGE_SOURCE, resolve_outage_params
 from services.adequacy.starts import Group, Starts
 
 __all__ = [
     "CARRIERS",
     "COLUMN",
+    "REPAIR_COL",
     "SOURCE",
+    "SOURCE_HIGH",
     "START_FAILURE",
     "START_FAILURE_HIGH",
+    "START_REPAIR_HOURS",
     "entered",
+    "repair_of",
     "sets_of",
     "with_starts",
     "without_groups_of",
@@ -38,14 +43,27 @@ __all__ = [
 
 COLUMN = "start_failure_rate"
 
-#: Chance per start that a standby diesel generator fails to: the average of the
-#: best kept fleet measured (239 sets in the USA), and the top of the range of
-#: the worst one (147 sets in Hong Kong, 1.65 % on average). S. Marqusee and
-#: D. Jenket, "Reliability of emergency and standby diesel generators", Applied
-#: Energy 268 (2020) 114918, table 3 (https://www.osti.gov/biblio/1659849).
-START_FAILURE = 0.0013
+#: Chance per start that a well kept standby diesel generator fails to start or
+#: to take the load, as NREL advises: NREL/TP-7A40-83132 (2023), p. 19, from the
+#: fleet of one US supplier. The 0.13 % of 2020 rest on 35 of 239 sets.
+START_FAILURE = 0.0094
+#: The top of the range of the worst kept fleet measured (147 sets in Hong Kong,
+#: 1.65 % on average). S. Marqusee and D. Jenket, "Reliability of emergency and
+#: standby diesel generators", Applied Energy 268 (2020) 114918, table 3
+#: (https://www.osti.gov/biblio/1659849).
 START_FAILURE_HIGH = 0.0188
-SOURCE = "Marqusee and Jenket 2020, table 3"
+SOURCE = "NREL 2023, TP-7A40-83132, p. 19"
+SOURCE_HIGH = "Marqusee and Jenket 2020, table 3"
+#: Hours a set is out after a failed start where its failure data are assumed,
+#: or its own repair time if that is shorter (GK A2): US Army data with the waits
+#: for parts, in NREL's report, table A-2, p. 20. They are for all failures of
+#: those sets; no figure for failed starts alone was found. The bad end of an
+#: assumed range has the longest repair of any survey (478 h), which doesn't fit
+#: a start that failed.
+START_REPAIR_HOURS = 37.3
+#: The same beside a case's typed rate, on the copy a case runs on only
+#: (``range_certificate.network_at``, as ``assumed_ranges.MACHINE_COL``).
+REPAIR_COL = "_start_repair_hours"
 
 #: What burns a fuel on the site and stands still until it is called.
 CARRIERS = GAS_CARRIERS | OIL_CARRIERS | {"biomass", "coal", "genset", "lignite"}
@@ -62,6 +80,26 @@ def entered(n, name: str) -> float | None:
     return p if math.isfinite(p) else None
 
 
+def repair_of(row, hours: float, source: str = "") -> float:
+    """Hours out after a failed start of the generator ``row`` whose outages last ``hours``, a figure from ``source``
+    (``mttr_source``): one the user entered, or gave as a range of their own, counts for both."""
+    from services.adequacy.assumed_ranges import CLASS_COL, OWN
+
+    own = source == RANGE_SOURCE and str(row.get(CLASS_COL)).strip() == OWN
+    return hours if source == "asset" or own else min(hours, START_REPAIR_HOURS)
+
+
+def _repairs(n, names: list[str]) -> dict[str, float]:
+    known, out = resolve_outage_params(n, "generators"), {}
+    for name in names:
+        hours, source = known.loc[name, ["mttr_hours", "mttr_source"]]
+        out[name] = repair_of(n.generators.loc[name], float(hours), source)
+        if REPAIR_COL in n.generators.columns:
+            case = float(n.generators.at[name, REPAIR_COL])
+            out[name] = case if math.isfinite(case) else out[name]
+    return out
+
+
 def _carrier(n, name: str) -> str:
     return str(n.generators.at[name, "carrier"]).strip().lower()
 
@@ -75,7 +113,7 @@ def _has_to_start(n, name: str) -> bool:
 
 def _sets(n, units) -> list[tuple[int, str]]:
     """``(place, name)`` of the units that have to start. One without a single
-    outage has no rate that failed starts could be a part of."""
+    outage never fails, and so starts too."""
     return [
         (i, u.name)
         for i, u in enumerate(units)
@@ -88,7 +126,6 @@ def _sets(n, units) -> list[tuple[int, str]]:
 def sets_of(n) -> list[str]:
     """The generators of ``n`` that have to start in a study."""
     from services.adequacy.copt import occurrence_units
-    from services.adequacy.occurrence import resolve_outage_params
 
     q = resolve_outage_params(n, "generators")["rate"]
     return [
@@ -165,6 +202,8 @@ def with_starts(n, inputs):
     if not own:
         return inputs
 
+    repairs = _repairs(n, list(dict.fromkeys(name for _i, name, _j in own)))
+
     def model(assumed: float) -> Starts:
         chance = {name: entered(n, name) for _i, name, _j in own}
         return Starts(
@@ -175,6 +214,7 @@ def with_starts(n, inputs):
             unit=tuple(j for _i, _name, j in own)
             if len({i for i, _name, _j in own}) < len(own)
             else (),
+            repair=tuple(repairs[name] for _i, name, _j in own),
         )
 
     of: dict[str, list[int]] = {}

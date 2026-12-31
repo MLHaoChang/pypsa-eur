@@ -19,6 +19,8 @@ import numpy as np
 from services.adequacy import assumed_ranges as ranges
 from services.adequacy import joint_ends, range_text
 from services.adequacy.joint_ends import PLANTS
+from services.adequacy.occurrence import RANGE_SOURCE
+from services.adequacy.start_failures import REPAIR_COL, repair_of
 from services.adequacy.lole_verdict import (
     CASE_MISSING,
     span,
@@ -117,6 +119,11 @@ def network_at(n, ends: dict[tuple[str, str], ranges.End | None]):
             ("mttr_hours", 1.0 if never else end.hours_to_repair),
             # What a typed rate would lose: that the asset is a park.
             (ranges.MACHINE_COL, float("nan") if machine_mw is None else machine_mw),
+            *(
+                [(REPAIR_COL, repair_of(df.loc[name], end.hours_to_repair, RANGE_SOURCE))]
+                if component == "generators" and not never
+                else []
+            ),
         ):
             if col not in df.columns:
                 df[col] = None if col == "outage_rate_basis" else float("nan")

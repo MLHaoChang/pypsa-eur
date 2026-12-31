@@ -495,7 +495,8 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                           pocket_drawn: dict | None = None,
                           battery_help: bool | None = None,
                           relief_seen: dict | None = None,
-                          stop_event=None, count=None) -> dict:
+                          stop_event=None, count=None,
+                          starts_seen: dict | None = None) -> dict:
     """
     Per-period per-draw ``(lole_h, eue_mwh)`` — ``_simulate_blocks``'s shape,
     for the hub, with each area's import bounded by that area's surplus.
@@ -533,6 +534,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
 
     kw |= {"draws": draws, "relief_seen": relief_seen, "stop_event": stop_event,
            "start": None if plan is None else plan.start, "trace": trace,
+           "starts_seen": starts_seen,
            "initial_soc_frac": 1.0 if initial_soc_frac is None else initial_soc_frac}
 
     def run(repeats, alone=0.0, **more):
@@ -763,7 +765,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
             if calls is not None:
                 deficit = calls.step(h, deficit)
                 if starts_seen is not None and is_counted[h]:
-                    calls.count(starts_seen, float(weights[h]))
+                    calls.count(h, starts_seen, float(weights[h]))
             if run is not None:
                 deficit = run.split(h, deficit)
             split = None

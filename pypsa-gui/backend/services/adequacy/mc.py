@@ -3154,7 +3154,7 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
             if calls is not None:
                 deficit = calls.step(h, deficit)
                 if starts_seen is not None and is_counted[h]:
-                    calls.count(starts_seen, float(weights[h]))
+                    calls.count(h, starts_seen, float(weights[h]))
             if run is not None:
                 deficit = run.split(h, deficit)
             split = None
@@ -3238,7 +3238,7 @@ def _same_streams(seed):
         if isinstance(seed, np.random.SeedSequence) else seed)
 
 
-def _mixed_blocks(runs, *, seed, pocket_drawn=None, count=None, once=None, **kw) -> dict:
+def _mixed_blocks(runs, *, seed, pocket_drawn=None, count=None, once=None, starts_seen=None, **kw) -> dict:
     """``_run_blocks`` (or ``once``, for a site of two areas) for ``planned_states`` (E4-10): one of ``runs``, ``(share
     of the year, inputs)``, per copy of the modelled hours the maintenance
     windows make, on the same outages, mixed draw by draw by share. The
@@ -3248,9 +3248,13 @@ def _mixed_blocks(runs, *, seed, pocket_drawn=None, count=None, once=None, **kw)
     for k, (share, inputs) in enumerate(runs):
         if count is not None:
             count.share = share
+        part: dict = {}
         run = (once or _run_blocks)(
             inputs, seed=_same_streams(seed), count=count,
+            starts_seen=None if starts_seen is None else part,
             pocket_drawn=pocket_drawn if k == 0 else None, **kw)
+        for name, x in part.items():
+            starts_seen[name] = starts_seen.get(name, 0.0) + share * x
         for label, (lole, eue) in run.items():
             a, b = out.get(label, (0.0, 0.0))
             out[label] = (a + share * lole, b + share * eue)
@@ -3311,11 +3315,9 @@ def fleet_disclosures(inputs: MCInputs) -> dict:
     there is nothing to say."""
     from services.adequacy.one_unit import one_unit
 
-    from services.adequacy.starts import notes as starts_notes
-
     out: dict = {}
-    if notes := [*inputs.fleet_notes, *starts_notes(inputs)]:
-        out["fleet_notes"] = notes
+    if inputs.fleet_notes:
+        out["fleet_notes"] = list(inputs.fleet_notes)
     if inputs.site_assumed:
         out["site_assumed"] = [dict(row) for row in inputs.site_assumed]
     if inputs.loads_off:
@@ -3513,7 +3515,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     batteries = battery_field(inputs).get("batteries")
     if stop_event is not None:
         sim_kwargs = {**sim_kwargs, "stop_event": stop_event}
-    first_kwargs, seen, batches = dict(sim_kwargs), {}, []
+    first_kwargs, seen, starts_seen, batches = dict(sim_kwargs), {}, {}, []
     while True:
         child = seq.spawn(1)[0]
         # A copy: the run spawns from its seed, which a replay must find new.
@@ -3521,6 +3523,9 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
                                               spawn_key=child.spawn_key))
         batch_drawn: dict = {}
         batch_seen: dict = {}
+        batch_starts: dict = {}
+        if takes and inputs.starts is not None:
+            first_kwargs["starts_seen"] = batch_starts
         if drawn is not None:
             first_kwargs["pocket_drawn"] = batch_drawn
         if batteries is not None and takes:
@@ -3537,6 +3542,8 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         batches.append(again)
         for name, cells in batch_drawn.items():
             drawn[name] = drawn.get(name, 0) + cells
+        for name, x in batch_starts.items():
+            starts_seen[name] = starts_seen.get(name, 0.0) + x
         if batch_seen.get("matters"):
             seen["matters"] = True
         batch_lole = np.zeros(size, dtype=np.float64)
@@ -3641,6 +3648,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     nyears = float(inputs.nyears)
     from services.adequacy.demand import with_loads_off
     from services.adequacy.rare_outages import FADED
+    from services.adequacy.starts import made as starts_made
 
     counts = [int(np.count_nonzero(np.concatenate(parts[lab][0]))) for lab in labels]
 
@@ -3678,5 +3686,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         **disclosure(plan, clock_field(inputs), figures),
         **({"batteries": batteries} if batteries is not None else {}),
         **({"storage_notes": list(inputs.storage_notes)} if inputs.storage_notes else {}),
+        # E4-40: how often each generator starts, for the log of the site.
+        **({"starts_made": said} if (said := starts_made(inputs, starts_seen)) else {}),
         **fleet_disclosures(inputs),
     }
