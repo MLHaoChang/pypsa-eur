@@ -279,6 +279,10 @@ def test_a_draw_gets_the_same_battery_power_alone_and_beside_others():
     soc = np.array([[30.0, 30.0, 5.0], [20.0, 20.0, 40.0]])
     held = gate(0, power, np.array([15.0, -15.0, 15.0]), soc)
     assert held.tolist() == [[10.0, 10.0, 2.0], [2.0, 10.0, 10.0]]
+    # One level for all draws still gives every draw its own answer, with a shortfall in none of them too.
+    held = gate(0, power, np.array([15.0, -15.0]), soc[:, :1])
+    assert held.tolist() == [[10.0, 10.0], [2.0, 10.0]]
+    assert gate(0, power, np.array([-1.0, -1.0]), soc[:, :1]).shape == (2, 2)
 
 
 def test_a_unit_whose_output_holds_its_outages_gets_none_and_is_not_named():

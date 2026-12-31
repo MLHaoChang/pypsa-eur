@@ -2551,19 +2551,19 @@ def store_gate(stores, start: int, end: int, *, any_series: bool,
         out, into = gives[:, h - start], takes[:, h - start]
         if out.all() and into.all() and not groups:
             return power
+        # Any of these can have one column for all draws; the answer has one for each.
+        wide = power if np.ndim(power) == 2 else power[:, None]
+        shape = np.broadcast_shapes(wide.shape, soc.shape, (1, np.size(need)),
+                                    (1, 1) if given is None else given.shape)
+        wide = np.broadcast_to(wide, shape)
+        held = np.where(into[:, None], wide, 0.0)
         # Shortfalls are rare, so what a store may give is worked out in their draws only.
-        short = np.flatnonzero(need > 0.0)
-        if into.all() and not len(short):
-            return power
-        power = power if np.ndim(power) == 2 else power[:, None]
-        held = np.where(into[:, None], power, 0.0)
+        short = np.flatnonzero(np.broadcast_to(need, shape[1:]) > 0.0)
         if not len(short):
             return held
-        if held.shape[1] != soc.shape[1]:
-            held = np.repeat(held, soc.shape[1], axis=1)
-        soc = soc[:, short]
-        given = None if given is None else given[:, short]
-        may = np.where(out[:, None], power if power.shape[1] == 1 else power[:, short], 0.0)
+        power, soc = (np.broadcast_to(x, shape)[:, short] for x in (wide, soc))
+        given = None if given is None else np.broadcast_to(given, shape)[:, short]
+        may = np.where(out[:, None], power, 0.0)
         for rows, most in groups:
             left = np.full(soc.shape[1], most[h - start])
             if given is not None:
@@ -2584,8 +2584,6 @@ def store_gate(stores, start: int, end: int, *, any_series: bool,
                 before = np.cumsum(can, axis=0) - can
                 now = np.empty(can.shape)
                 np.put_along_axis(now, by, np.clip(left - before, 0.0, can), axis=0)
-            if may.shape[1] == 1 and now.shape[1] > 1:
-                may = np.repeat(may, now.shape[1], axis=1)
             may[rows] = now
         held[:, short] = may
         return held
