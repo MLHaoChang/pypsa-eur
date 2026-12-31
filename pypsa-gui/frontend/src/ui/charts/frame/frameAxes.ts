@@ -23,14 +23,17 @@ export function chartClock(requested: string | undefined, dates: readonly number
   })
   const time = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   const offsetFormat = new Intl.DateTimeFormat('en-GB', { timeZone, timeZoneName: 'longOffset' })
+  const offsetName = (ms: number) => offsetFormat.formatToParts(ms).find(part => part.type === 'timeZoneName')?.value
   return {
     timeZone,
-    format(ms: number) {
-      return Number.isFinite(new Date(ms).getTime()) ? `${date.format(ms)} ${time.format(ms)}` : String(ms)
+    format(ms: number, withOffset = false) {
+      if (!Number.isFinite(new Date(ms).getTime())) return String(ms)
+      const label = `${date.format(ms)} ${time.format(ms)}`
+      return withOffset && timeZone !== 'UTC' ? `${label} ${offsetName(ms)}` : label
     },
     offset(ms: number) {
       if (timeZone === 'UTC') return 0
-      const zone = offsetFormat.formatToParts(ms).find(part => part.type === 'timeZoneName')?.value
+      const zone = offsetName(ms)
       const parsed = /^GMT([+-])(\d{2}):(\d{2})/.exec(zone ?? '')
       return parsed ? (parsed[1] === '-' ? -1 : 1) * (Number(parsed[2]) * 60 + Number(parsed[3])) * 60_000 : 0
     },
@@ -73,7 +76,8 @@ export function calendarTicks(min: number, max: number, clock: ReturnType<typeof
     let utc = wall - clock.offset(wall)
     if (!Number.isFinite(new Date(utc).getTime())) return []
     utc = wall - clock.offset(utc)
-    return utc >= min && utc <= max && utc + clock.offset(utc) === wall ? [utc] : []
+    // Leave the right edge to the data; an end-aligned label there can crowd the preceding tick.
+    return utc >= min && utc < max && utc + clock.offset(utc) === wall ? [utc] : []
   })
   return ticks.length ? [...new Set(ticks)].sort((a, b) => a - b) : [min]
 }

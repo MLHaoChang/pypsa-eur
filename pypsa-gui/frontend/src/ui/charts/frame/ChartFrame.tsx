@@ -28,7 +28,7 @@ export function ChartFrame(props: FrameChartProps) {
   }).sort((a, b) => a - b) : []
   const clock = x.type === 'time' ? chartClock(timeZone, timeBounds) : undefined
   const xHeading = axisLabel(clock ? { ...x, unit: clock.timeZone } : x)
-  const formatX = (value: number) => clock ? clock.format(value) : x.type === 'year' ? String(value) : chartNumber(value)
+  const formatX = (value: number) => clock ? clock.format(value, true) : x.type === 'year' ? String(value) : chartNumber(value)
 
   return (
     <figure className="grid min-w-0 gap-3 rounded-ui-card border border-line bg-bg p-ui-card text-ui text-text"

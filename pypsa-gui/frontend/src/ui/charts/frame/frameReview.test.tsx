@@ -49,7 +49,7 @@ it('uses calendar ticks and readable table timestamps in the named zone', async 
     series={[{ ...base.series[0], points: points('2030-01-01T00:15:00Z', '2030-01-01T17:15:00Z') }]} />)
   expect(screen.getAllByText('Time (Asia/Kolkata)')).toHaveLength(2)
   expect([...container.querySelectorAll('[data-x-tick]')].every(tick => /:00$/.test(tick.textContent ?? ''))).toBe(true)
-  expect(within(screen.getByRole('table')).getByRole('row', { name: /1 Jan 05:45 0/ })).toBeTruthy()
+  expect(within(screen.getByRole('table')).getByRole('row', { name: /1 Jan 05:45 GMT\+05:30 0/ })).toBeTruthy()
 })
 
 it('keeps off-chart marks in the legend and uses the plotted dash samples', () => {
@@ -166,4 +166,14 @@ it('includes an uncertainty bound beyond both estimates in the shared goal scale
   }
   const band = container.querySelector<HTMLElement>('[data-goal-range]')!
   expect(Number.parseFloat(band.style.left) + Number.parseFloat(band.style.width)).toBeCloseTo(100, 5)
+})
+
+
+it('distinguishes repeated local timestamps across a daylight-saving transition', async () => {
+  render(<ChartFrame {...base} timeZone="America/New_York" x={{ type: 'time', label: 'Time' }}
+    series={[{ ...base.series[0], points: points('2025-11-02T05:30:00Z', '2025-11-02T06:30:00Z') }]} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Show data table' }))
+  const table = within(screen.getByRole('table'))
+  expect(table.getByRole('row', { name: 'Example base 2 Nov 01:30 GMT-04:00 0' })).toBeTruthy()
+  expect(table.getByRole('row', { name: 'Example base 2 Nov 01:30 GMT-05:00 104' })).toBeTruthy()
 })
