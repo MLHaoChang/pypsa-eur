@@ -1,6 +1,7 @@
 # 2ue6J6NF: Build, server crash with network files; critical bus; PSS/E event cases
 
-State 31 Dec 2026, 08:30Z. Session `session_01G7qCum9vVyksz32ue6J6NF`. It has stopped, as the coordinator asked.
+State 31 Dec 2026, 10:50Z. Session `session_01G7qCum9vVyksz32ue6J6NF`. The session ends; **#3448 needs a new
+owner**.
 
 ## Tasks and PRs
 
@@ -10,7 +11,7 @@ State 31 Dec 2026, 08:30Z. Session `session_01G7qCum9vVyksz32ue6J6NF`. It has st
   `gridspine/handoff/campus_bundle.py`.
 - **#3186** (critical bus carries the IT load), branch `claude/e6-04-critical-bus-carries-the-it-load`. My last head is
   `7ecf71cfccf50c903a13447fbf99dcb6aa54c0d5`, with OK from GK A2, UX, Security and second pass. The merge with master and
-  the head `36ed2e8aae7fb607b09a7653270a81d4966f1c81` are another session's (`...N6b8zK`), and so is the PR now. I have not
+  the head `6dc9ceeb04164c575ddebc043e21413de6559956` (10:46Z) are another session's (`...N6b8zK`), and so is the PR now. I have not
   read or tested that head.
 
 ## Done
@@ -20,14 +21,15 @@ On master: #3122 #3128 #3149 #3214 #3373 #3379 #3421.
 ## Unpublished
 
 Nothing. Two small scripts are on `claude/dc47-psse-system-events-pr3-wip` at `02db7f35f3708a47f00d9ecf3b9d49bb05a13a7c`, under
-`.scratch/dc-template-study-chain/tools/`. Local branch `claude/test-server-leaves-a-trace` was an early form of #3379.
+`.scratch/dc-template-study-chain/tools/`. Every checkout was looked through at 10:46Z: what is left
+there are test merges, faults planted for tests and early forms of #3122 and #3379, all replaced by what is on master.
 
-## Next step for #3448
+## Next step for #3448, for its new owner
 
 The merge lead wants one join with master, late, when they name the PR. In that join:
 
-1. Solve the two conflicts. Not started.
-2. If #3383 is on master by then: `campus_bundle._dispatch_point` must put the campus into the dispatch point's period, as
+1. Solve the two conflicts (still these two against today's master). Not started.
+2. #3383 (open, 74738c125a) is not on master yet. If it is by then: `campus_bundle._dispatch_point` must put the campus into the dispatch point's period, as
    #3383 does for the other steps. Without it a RAW can hold a branch that is not built yet. If #3448 lands first, #3383
    needs this change. GK GridSpine (12) wants to see it.
 3. Add the four tests second pass (18) asked for (PR comment, 30 Dec):
