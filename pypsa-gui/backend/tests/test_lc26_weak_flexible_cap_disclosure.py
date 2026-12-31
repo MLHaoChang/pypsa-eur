@@ -32,8 +32,8 @@ def _json(out):
 
 def _two_link_net():
     """Two import Links rated 60 + 40 MW: the study's cap is their sum, the
-    network's connection limit (template-e2e 02c), split 50 / 50, so each
-    Link's rating is replaced and the run must say so."""
+    network's connection limit (template-e2e 02c), shared by size, so no
+    Link's rating is replaced and the run says nothing about one."""
     n = _weak_net()
     n.links.loc["import_poc", ["p_nom", "p_nom_max"]] = 60.0
     n.add("Link", "import_b", bus0="grid", bus1="crit", p_nom=40.0,
@@ -63,7 +63,6 @@ def _apply_note(report: dict) -> str:
 # template-e2e 10 (TE2E-10-ASK-1): the wording is plain, with no Link id or
 # attribute name; the values stay exact.
 LIMIT_50 = "set your grid connection limit to 50 MW (your project: 100 MW)"
-SHARED_100 = "your 100 MW grid connection limit evenly over its 2 connections (50 MW each)"
 
 
 def test_apply_warns_when_the_pack_cap_differs_from_the_link_rating():
@@ -104,7 +103,37 @@ def test_two_links_state_the_summed_limit_and_the_split():
     res = A.apply_archetype_pack_detailed(n, default_weak_flexible_pack())
     assert ("limit to 50 MW over its 2 connections (your project: 120 MW)"
             in res.warnings[0])
-    assert (n.links.at["import_poc", "p_nom"], n.links.at["import_b", "p_nom"]) == (25.0, 25.0)
+    # 50 MW in proportion to 100 and 20 MW.
+    assert n.links.at["import_poc", "p_nom"] == pytest.approx(50.0 * 100 / 120)
+    assert n.links.at["import_b", "p_nom"] == pytest.approx(50.0 * 20 / 120)
+
+
+def test_shares_follow_size_so_a_derated_link_keeps_its_part_of_the_limit():
+    """30 MW at half availability and 10 MW: 25 MW can arrive, not the 30 MW an
+    even 20 / 20 split of the 40 MW rating would allow."""
+    n = _weak_net()
+    n.links.loc["import_poc", ["p_nom", "p_nom_max", "p_max_pu"]] = 30.0, 30.0, 0.5
+    n.add("Link", "import_b", bus0="grid", bus1="crit", p_nom=10.0,
+          efficiency=1.0, carrier="AC")
+    n.links.at["import_b", "eh_role"] = "grid_import"
+    pack = default_weak_flexible_pack()
+    pack = pack.model_copy(update={"import_overlay": pack.import_overlay.model_copy(
+        update={"import_p_nom_mw": 40.0})})
+    A.apply_archetype_pack_detailed(n, pack)
+    links = n.links.loc[["import_poc", "import_b"]]
+    assert links.p_nom.tolist() == [30.0, 10.0]
+    assert float((links.p_nom * links.p_max_pu).sum()) == 25.0
+
+
+def test_connections_of_total_size_zero_are_refused_not_split():
+    n = _weak_net()
+    n.links.at["import_poc", "p_nom"] = 0.0
+    n.add("Link", "import_b", bus0="grid", bus1="crit", p_nom=0.0,
+          efficiency=1.0, carrier="AC")
+    n.links.at["import_b", "eh_role"] = "grid_import"
+    with pytest.raises(A.ArchetypePackError, match="total size of 0 MW"):
+        A.apply_archetype_pack_detailed(n, default_weak_flexible_pack())
+    assert n.links.loc[["import_poc", "import_b"], "p_nom"].tolist() == [0.0, 0.0]
 
 
 def test_apply_is_silent_when_the_cap_equals_the_link_rating():
@@ -119,13 +148,13 @@ def test_apply_is_silent_when_the_cap_equals_the_link_rating():
 def test_chat_run_reports_the_replaced_rating_in_the_apply_pack_note(
         install_network):
     note = _apply_note(_run_through_chat(install_network))
-    assert SHARED_100 in note
+    assert "grid connection limit" not in note
 
 
 @pytest.mark.live_solve
 def test_chat_run_report_notes_carry_the_warning(install_network):
     report = _run_through_chat(install_network)
-    assert any(SHARED_100 in x for x in report["notes"])
+    assert not any("set your grid connection limit" in x for x in report["notes"])
 
 
 def test_chat_run_refuses_a_cap_other_than_the_networks(install_network):
@@ -148,3 +177,33 @@ def test_run_eh_study_description_says_what_weak_flexible_sets():
     assert "connection limit" in desc
     assert "divided by the number of import Links" in desc
     assert "p_nom_max" in desc
+
+
+def _with_cap(cap):
+    pack = default_weak_flexible_pack()
+    return pack.model_copy(update={"import_overlay": pack.import_overlay.model_copy(
+        update={"import_p_nom_mw": cap})})
+
+
+def test_the_networks_own_total_is_not_reported_as_a_changed_limit():
+    """0.8 and 2.2 MW: sharing 3 MW by size would not come out to the same digits."""
+    n = _weak_net()
+    n.links.loc["import_poc", ["p_nom", "p_nom_max"]] = 0.8
+    n.add("Link", "import_b", bus0="grid", bus1="crit", p_nom=2.2,
+          efficiency=1.0, carrier="AC")
+    n.links.at["import_b", "eh_role"] = "grid_import"
+    res = A.apply_archetype_pack_detailed(n, _with_cap(0.8 + 2.2))
+    assert n.links.loc[["import_poc", "import_b"], "p_nom"].tolist() == [0.8, 2.2]
+    assert not any("connection limit" in w for w in res.warnings)
+
+
+def test_a_minimum_size_is_named_with_the_share_of_its_own_connection():
+    """Shares 15 and 5 MW; both minimum sizes are above their own share."""
+    n = _weak_net()
+    n.links.loc["import_poc", ["p_nom", "p_nom_max", "p_nom_min"]] = 30.0, 30.0, 20.0
+    n.links.at["import_poc", "p_nom_extendable"] = True
+    n.add("Link", "import_b", bus0="grid", bus1="crit", p_nom=10.0, p_nom_min=25.0,
+          p_nom_extendable=True, efficiency=1.0, carrier="AC")
+    n.links.at["import_b", "eh_role"] = "grid_import"
+    text = " | ".join(A.apply_archetype_pack_detailed(n, _with_cap(20.0)).warnings)
+    assert "minimum size of 25 MW, above the study's cap of 5 MW on that connection" in text

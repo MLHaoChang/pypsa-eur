@@ -89,7 +89,18 @@ failure covers the planned use first. An older study of a site with more than
 one battery, at least one of them with an automatic control, is marked: it has
 no hours, or hours from another order.
 
-Revision 17 (E4-40): a generator that burns a fuel has to start when it is
+Revision 17 (E4-50): a load named like a bus no longer decides whether that bus
+is electric. An older study with any figures is marked when its network has such
+a clash. The record holds neither names nor carriers, so without the network
+(a comparison of saved projects) this reason marks nothing: the clash is rare,
+and a mark on every study would hide the real cases.
+
+Revision 18: the weak-grid study shares its connection cap between import Links
+by their size, not evenly. An older weak-grid study with any figures is marked
+when its network has import Links of different size that also differ in
+availability, efficiency or site bus, or is not at hand.
+
+Revision 19 (E4-40): a generator that burns a fuel has to start when it is
 called, and may fail to, alone or with others. An older study is spared only
 when its network has none that can.
 """
@@ -99,8 +110,9 @@ from __future__ import annotations
 import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
+from services.adequacy.metrics import name_clash
 
-ENGINE_REVISION = 17
+ENGINE_REVISION = 19
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -127,16 +139,48 @@ _MC_STAGES = ("mc_certify", "front")
 
 
 def outdated(record, n=None, ctx=None) -> bool:
-    """Whether the energy-hub study ``record`` holds Monte Carlo figures that a
+    """Whether the energy-hub study ``record`` holds reliability figures that a
     later correction may change. ``n`` is the network the study read
     (``study_state.corrected_since`` checks that it still is); None when it is
-    not at hand, which proves nothing. ``ctx``: its project, whose settings can
-    name a unit size too."""
+    not at hand, which proves nothing (and shows no name clash). ``ctx``: its
+    project, whose settings can name a unit size too."""
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
+    # Beside `ENGINE_REVISION`, the one place that holds this correction's number.
+    if _made_with(record) < 17 and record.get("report") is not None and name_clash(n):
+        return True
+    if _made_with(record) < 18 and _cap_shared_evenly(record.get("report"), n):
+        return True
     if not _has_mc_figures(record.get("report")):
         return False
     return ends_changed(record) or _calculation_corrected(record, n, ctx)
+
+
+def _cap_shared_evenly(report, n) -> bool:
+    """Whether a weak-grid study's even split of the cap over several import Links let another amount reach the site
+    than the split by size does."""
+    if not isinstance(report, dict) or report.get("archetype") != "weak_flexible":
+        return False
+    if n is None:
+        return True
+    from models.energy_hub import default_weak_flexible_pack
+    from services.adequacy.archetypes import select_import_links
+
+    try:
+        links = select_import_links(n, default_weak_flexible_pack().import_overlay)
+        if len({float(n.links.at[lk, "p_nom"]) for lk in links}) < 2:
+            return False
+        traits = [
+            n.get_switchable_as_dense("Link", a) for a in ("p_max_pu", "efficiency")
+        ]
+        first = links[0]
+        return any(
+            n.links.at[lk, "bus1"] != n.links.at[first, "bus1"]
+            or any(not t[lk].equals(t[first]) for t in traits)
+            for lk in links[1:]
+        )
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
 
 
 def cause_text(record, n=None, ctx=None) -> str:
@@ -183,7 +227,7 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
         # The one place beside `ENGINE_REVISION` that holds this correction's number.
         or (made < 15 and _units_moved(report, n))
         or (made < 16 and n is not None and _battery_order_may_matter(n))
-        or (made < 17 and not _proved(_every_set_starts, n))
+        or (made < 19 and not _proved(_every_set_starts, n))
     )
 
 
@@ -449,8 +493,8 @@ def _grid_has_enough(n, caps: dict, grid_buses: set) -> bool:
     together (``caps``, MW at the site). A load there proves nothing: the study may have scaled it."""
     from services.adequacy.activity import ActivityContext, period_blocks
     from services.adequacy.eh_stages import _branch_edges, _components
-    from services.adequacy.metrics import electrical_columns
     from services.adequacy.slack import slack_generator_mask
+    from services.carrier_kind import demand_buses
 
     if set(n.loads["bus"].astype(str)) & grid_buses:
         return False
@@ -464,7 +508,7 @@ def _grid_has_enough(n, caps: dict, grid_buses: set) -> bool:
         )
     gens = n.generators
     gens = gens[~slack_generator_mask(gens) & ~gens["p_nom_extendable"].astype(bool)]
-    electric = set(electrical_columns(n, list(n.buses.index)))
+    electric = demand_buses(n)
     ctx = ActivityContext(n, "generators", period_blocks(n.snapshots))
     pu = n.get_switchable_as_dense("Generator", "p_max_pu")
     have = dict.fromkeys(need, 0.0)

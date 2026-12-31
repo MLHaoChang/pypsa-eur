@@ -128,6 +128,13 @@ def _electric_by_bus(n, cfg) -> bool:
     return reads_differently(n)
 
 
+def _bus_named_like_a_load(n, cfg) -> bool:
+    """E4-50: the adequacy report of a solve read a bus by the load of the same name."""
+    from services.adequacy.metrics import name_clash
+
+    return name_clash(n)
+
+
 def _constant_load_growth(n, cfg) -> bool:
     """E1-08: load growth scales a load typed as one number too; a solve from before left it out."""
     from services.adequacy.demand import scaled_constant_loads
@@ -324,6 +331,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "constant_load_growth": (1, _constant_load_growth),
     "schedule_on_sized_link": (1, _schedule_on_sized_link),
     "electric_by_bus": (1, _electric_by_bus),
+    "bus_named_like_a_load": (1, _bus_named_like_a_load),
     "converter_period_weights": (1, _converter_period_weights),
     "build_years": (1, _build_years),
     # A failed run in parts left a mix of its own results and earlier ones (E1-62).

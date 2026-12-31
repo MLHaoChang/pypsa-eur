@@ -304,7 +304,7 @@ def test_only_a_plan_that_reads_differently_is_out_of_date(
 
 def test_a_later_revision_does_not_mark_these_studies_again(monkeypatch):
     monkeypatch.setattr(E, "ENGINE_REVISION", 6)
-    # Revision 17 marks one whose sets were taken to start every time.
+    # Revision 19 marks one whose sets were taken to start every time.
     monkeypatch.setattr(E, "_proved", lambda rule, n: True)
     study = {"study": "eh_study", "report": {"mc_lole_h": 0.0}}
     assert [

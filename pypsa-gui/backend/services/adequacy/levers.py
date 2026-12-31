@@ -467,7 +467,8 @@ def compare_lever_scenarios(
         fixed = [l for l in links_now if not _sized(network, l)]
         largest = {l: float(network.links.at[l, "p_nom_max"]) for l in links_now if l not in fixed}
         if fixed:
-            rated = max(float(network.links.at[l, "p_nom"]) for l in fixed)
+            # A rung writes its value on each of them, so the sums are compared.
+            rated = sum(float(network.links.at[l, "p_nom"]) for l in fixed)
     options: list[dict[str, Any]] = []
     solves_attempted = 0
     aborted = False
@@ -532,11 +533,14 @@ def compare_lever_scenarios(
             exceeds_pack_cap = None
             autonomy_note = mutation.get("autonomy_note")
             if kind == "import_cap" and (fixed or largest):
-                exceeds_pack_cap = rated is not None and float(val) > rated + 1e-9
+                exceeds_pack_cap = rated is not None and float(val) * len(fixed) > rated + 1e-9
                 if exceeds_pack_cap:
-                    autonomy_note = (
+                    above = (
                         f"above the connection's current {rated:g} MW rating"
-                        ": the pack does not permit this plan")
+                        if len(fixed) == 1 else
+                        f"{float(val):g} MW on each of {len(fixed)} connections is above their "
+                        f"current {rated:g} MW rating together")
+                    autonomy_note = f"{above}: the pack does not permit this plan"
             if kind == "import_energy":
                 pack_cap = getattr(cfg, "import_energy_cap_mwh_per_year", None)
                 exceeds_pack_cap = (pack_cap is not None
