@@ -283,3 +283,15 @@ def test_limits_that_are_no_table_are_no_limits(tmp_path, limits):
     n = _site()
     n.meta["vintage_bounds"] = limits
     assert S.key(n, SolverConfig(), tmp_path)
+
+
+def test_a_time_series_of_the_apps_own_solves_again(tmp_path):
+    keys = []
+    for price in (None, 10.0, 20.0, 20.0):
+        n = _site()
+        if price:
+            n.generators_t["ic_import_price"] = pd.DataFrame(
+                {"old": price}, index=n.snapshots
+            )
+        keys.append(S.key(n, SolverConfig(), tmp_path))
+    assert None not in keys and len(set(keys)) == 3 and keys[2] == keys[3]
