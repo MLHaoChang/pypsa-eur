@@ -19,11 +19,11 @@ import { nk } from '../../../utils/queryKeys'
 import { RUN_NAME } from '../../../utils/runStatus'
 import { figureBasis, figureName } from '../../../utils/figureWords'
 import { guidedCostWords, netRevenueBasis } from '../../results/costBasis'
-import { endValueCarries, fmtHeadline, HEADLINES, headlines, costConversion, reportCurrency, studyStale } from '../../results/investment/financeModel'
+import { endValueCarries, fmtHeadline, HEADLINES, headlines, costConversion, reportCurrency, studyStale, withReportCurrency } from '../../results/investment/financeModel'
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
 import { useChapterTiles } from '../ChaptersSection'
-import { equityNpvBeside, npvWithoutEndValue, npvFigure, preTaxBasis, REPORT_CURRENCY, type ChapterInputs } from '../chapters'
+import { equityNpvBeside, npvWithoutEndValue, npvFigure, preTaxBasis, type ChapterInputs } from '../chapters'
 import { plainReason } from '../plainWords'
 
 const READINESS = SECTION_META.find(m => m.id === 'readiness')?.label ?? 'Readiness and run'
@@ -83,8 +83,9 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
   // The case values the solved dispatch: out of date with it, or on its own. Read from the report's own
   // verdict, as Expert does: after a failed re-run the tile says why it failed, not that the case is stale.
   const icOutOfDate = (outOfDate || studyStale(icStudy).stale) && !!icReport
-  // A case that records no currency reads "report currency", as the report chapters do, never a silent €.
-  const icCurrency = (icReport && reportCurrency(icReport)) ?? REPORT_CURRENCY
+  // Null when the case records none: the bare figure, and the basis line says so (`withReportCurrency`).
+  const icCurrency = icReport && reportCurrency(icReport)
+  const bareUnit = icCurrency ? undefined : ''  // else the tile reads "29 m" as a length
   const npv = icReport ? npvFigure(icReport) : null
   // FIN-10 (owner): the equity NPV beside the project NPV when the cost of equity differs from the WACC.
   // END-VALUE-1: also beside an NPV that only its missing end value keeps from being established.
@@ -120,15 +121,15 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
     // A blocker's reason stands in the run panel below, once (as the study headline does).
     return (<>
       <Kpi testId="hub-plant-npv" label={figureName(npv.id)}
-        value={npv.value != null ? signedMoney(npv.value, icCurrency) : '—'} state={npv.value != null ? 'ready' : 'unavailable'}
-        basis={npv.id === 'project_npv' ? figureBasis('project_npv') : preTaxBasis(icReport)}
+        value={npv.value != null ? signedMoney(npv.value, icCurrency) : '—'} unit={bareUnit} state={npv.value != null ? 'ready' : 'unavailable'}
+        basis={withReportCurrency(npv.id === 'project_npv' ? figureBasis('project_npv') : preTaxBasis(icReport), icReport)}
         caveat={endValueCarries(npv.value, bareNpv?.value)}
         reason={npv.value != null || icRun.blocker ? undefined
           : npvNote ? `Not established: ${plainReason(npvNote)}.` : 'Not established: the investment case says why in Expert.'}
         link={OPEN_CASE} />
       {bareNpv && (
         <Kpi testId="hub-plant-npv-no-end-value" label={figureName(bareNpv.id)}
-          value={signedMoney(bareNpv.value, icCurrency)} state="ready" basis={figureBasis(bareNpv.id)} link={OPEN_CASE} />
+          value={signedMoney(bareNpv.value, icCurrency)} unit={bareUnit} state="ready" basis={withReportCurrency(figureBasis(bareNpv.id), icReport)} link={OPEN_CASE} />
       )}
       <Kpi testId="hub-plant-irr" label={irr.label}
         value={irr.value != null ? fmtHeadline('pct', irr.value) : '—'} state={irr.value != null || irr.marked ? 'ready' : 'unavailable'}
@@ -137,7 +138,7 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
           : `Not established${irr.note ? `: ${plainReason(irr.note)}` : ''}.`} />
       {equityNpv != null && (
         <Kpi testId="hub-plant-equity-npv" label={figureName('equity_npv')}
-          value={signedMoney(equityNpv, icCurrency)} state="ready" basis={figureBasis('equity_npv')} link={OPEN_CASE} />
+          value={signedMoney(equityNpv, icCurrency)} unit={bareUnit} state="ready" basis={withReportCurrency(figureBasis('equity_npv'), icReport)} link={OPEN_CASE} />
       )}
     </>)
   }

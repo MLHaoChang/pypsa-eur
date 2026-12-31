@@ -233,7 +233,7 @@ from services.results import battery_fade as _fade
 from services.solver import battery_wear
 from services.solver.bess_roles import cells_wear
 from services.solver.periodized_costs import basis_in_force
-from services.results.case_money import extras_to_case_money, to_case_money, worth_naming
+from services.results.case_money import check_escalation, cost_in_case_money, extras_to_case_money, to_case_money, worth_naming
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
 COMMODITY_TOL = 0.01                    # plan C13: the ledger cross-check, a cent …
@@ -2437,8 +2437,9 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
     also without a build year or a lifetime (E1-47, E1-49). `running_costs` 1: the case counts start-up costs weighted
     like the objective (E5-06) and the opex sensitivity moves a generator's or a link's stand-by and fuel-curve costs
     (E5-05). `investment_year` 1 (E5-12): the first investment is paid at least a year before the first year of
-    operation (`investment_year_moved`). Never raises (what it cannot read is version 0); the caller holds the network
-    lock."""
+    operation (`investment_year_moved`). `battery_net_supply` 1: a worn battery moves a grid supply that also takes the
+    export by import less export (`battery_fade.beside_two_way_supply`). Never raises (what it cannot read is version
+    0); the caller holds the network lock."""
     from services.fuel_curve import running_costs
     from services.solver.process_uc import counts_starts
 
@@ -2453,7 +2454,8 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
     out: dict[str, int] = {}
     for rule, touches in (("switched_off_beside", off), ("years_in_service", lambda: reads_otherwise(n)),
                           ("running_costs", lambda: counts_starts(n) or running_costs(n)),
-                          ("investment_year", lambda: investment_year_moved(n, commercial, finance))):
+                          ("investment_year", lambda: investment_year_moved(n, commercial, finance)),
+                          ("battery_net_supply", lambda: _fade.beside_two_way_supply(n, commercial))):
         try:
             if touches():
                 out[rule] = 1
@@ -3020,13 +3022,13 @@ def _in_service(n, comp: str, name: str) -> bool:
 
 
 def _without_owner_flags(n, parsed, vf, fin, extras: tuple[ExtraOwnerAsset, ...],
-                         discount_rate: float | None, *, compared: bool) -> list[str]:
-    """A `without_owner_flag` per asset of `_built_without_owner`. An element a study's extra asset stands for is in
+                         discount_rate: float | None, base_year: int, *, compared: bool) -> list[str]:
+    """A `without_owner_flag` per asset of `_built_without_owner`, its cost in the case's money. An element a study's extra asset stands for is in
     the case under that asset."""
     counted = {el for e in extras for name in e.stands_for for el in _drawn_from(n, e.kind, name)}
     left_out = [key for key in _built_without_owner(n, parsed, vf) if key not in counted]
     assets, _rates, _flags = _assets(n, left_out, discount_rate=discount_rate)
-    return [without_owner_flag(a.name, fin.currency, a.overnight_cost, compared=compared)
+    return [without_owner_flag(a.name, fin.currency, cost_in_case_money(n, a, fin, base_year), compared=compared)
             for a in assets if a.overnight_cost != 0.0]
 
 
@@ -3257,6 +3259,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     from services.results.billing import market_premium_years
     from services.results.value_flows import value_flow_ledger
 
+    check_escalation(fin)
     try:
         got = value_flow_ledger(n, cfg, result_df=result_df, lost_load=lost_load)
     except P.ValueFlowsInvalid as exc:
@@ -3529,7 +3532,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     _stage_rules(n, periods, info[_key(periods[0])][0], invest_list, dates, extras,
                  extra_dates, cod)
     flags += asset_flags + cod_flags + extra_flags + extra_cod_flags
-    flags += _without_owner_flags(n, parsed, vf, fin, extras, lp_rate,
+    flags += _without_owner_flags(n, parsed, vf, fin, extras, lp_rate, base_year,
                                   compared=same_party(owner, inputs.site_party))
     # P5c: `asset_cod` names every invested asset only when they differ, so an
     # unstaged case keeps its hash. A later extra's fixed O&M starts in its period.

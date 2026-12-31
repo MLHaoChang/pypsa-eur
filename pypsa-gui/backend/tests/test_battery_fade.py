@@ -443,6 +443,70 @@ def test_the_site_without_the_battery_hour_by_hour():
     assert (got.frames["storage_units_t", "p_dispatch"]["bess"] == 0.0).all()
 
 
+@pytest.mark.parametrize(
+    "taker", ["supply", "supply beside a sink", "supply behind a line", "sink"]
+)
+def test_a_grid_supply_that_also_takes_the_export_moves_by_the_net_flow(taker):
+    # 1: gives 4, all of it exported.   2: stores 3 of the plant's.   3: stores 2 that are bought.
+    n, cfg = _small([0, 0, 2], [9, 5, 0], [0, 3, 2], [4, 0, 0])
+    n.links["efficiency"] = 0.5
+    n.links_t["p1"] = -n.links_t["p0"] * 0.5
+    if taker != "sink":
+        n.generators.loc["supply", "p_min_pu"] = -1.0
+        n.generators_t["p"]["supply"] = [-4.5, -2.5, 2.0]
+    if taker == "supply behind a line":
+        n.add("Bus", "far", carrier="AC")
+        n.add("Line", "line", bus0="far", bus1="grid", x=0.1, s_nom=100.0)
+        n.generators.loc["supply", "bus"] = "far"
+    if taker in (
+        "sink",
+        "supply beside a sink",
+    ):  # alone, it takes the export: the supply is the import alone
+        n.add("Generator", "sink", bus="grid", p_nom=50.0, p_min_pu=-1.0, p_max_pu=0.0)
+        n.generators_t["p"]["sink"] = [-4.5, -2.5, 0.0] if taker == "sink" else 0.0
+    got, imp, out = _alone(n, cfg)
+    p = got.frames["generators_t", "p"]["supply"]
+    bought = np.subtract(imp, [0, 0, 2])
+    arrived = np.multiply(np.subtract(out, [9, 5, 0]), 0.5)
+    assert (arrived != 0.0).any() and (bought != 0.0).any()
+    was = n.generators_t["p"]["supply"]
+    assert list(p - was) == pytest.approx(
+        list(bought if taker == "sink" else bought - arrived)
+    )
+
+
+@pytest.mark.parametrize(
+    "change, reached",
+    [
+        (lambda n, com: None, True),
+        (lambda n, com: n.generators.update({"p_min_pu": {"supply": 0.0}}), False),
+        (lambda n, com: n.generators.update({"marginal_cost": {"supply": 0.0}}), False),
+        (lambda n, com: com.pop("export_link"), False),
+        (lambda n, com: n.storage_units_t["state_of_charge"].drop(columns="bess", inplace=True), False),
+        (lambda n, com: com["value_flows"]["asset_owners"].clear(), False),
+        (lambda n, com: com.update(contracts="x"), False),
+    ],
+    ids=["reached", "import only", "free", "no export", "no cycles", "no owner", "unreadable"],
+)  # fmt: skip
+def test_only_a_case_the_net_flow_can_move_reads_out_of_date(change, reached):
+    from services.results.finance_case import network_rules
+
+    n, cfg = _small([0, 1], [2, 0], [0, 0], [2, 0])
+    n.generators.loc["supply", "p_min_pu"] = -1.0
+    n.storage_units_t["state_of_charge"] = pd.DataFrame(
+        {"bess": [1.0, 0.0]}, n.snapshots
+    )
+    com = cfg.model_dump(mode="json", exclude_unset=True)
+    com["value_flows"] = {
+        "participants": [{"id": "site", "name": "Site", "role": "site_owner"}],
+        "asset_owners": [
+            {"asset_id": "bess", "component": "StorageUnit", "owner": "site"}
+        ],
+    }
+    change(n, com)
+    assert network_rules(n, com, {}) == ({"battery_net_supply": 1} if reached else {})
+
+
 def test_the_surplus_given_back_stays_inside_the_connection_and_off_a_negative_price():
     n, cfg = _small([0, 0], [3, 3], [4, 4], [0, 0], limits=(10, 5), price=[5.0, -5.0])
     assert _alone(n, cfg)[1:] == ([0, 0], [5, 3])
@@ -689,6 +753,42 @@ def test_each_owner_sees_the_wear_of_its_own_battery_only(reset_backend):
     assert (wear == 0.0).all() and "battery_fade_other_owner:bess" in notes
     worn = _built(n, cfg, True, "dev")
     assert not any(ln.battery for ln in worn.templates[0].lines)
+    n.storage_units.loc["bess", "active"] = False
+    off = _built(n, cfg, True, "dev")
+    assert "switched_off:bess" not in off.flags  # the site's, not in this case
+    assert not any(f.startswith("battery_fade") for f in off.flags)
+
+
+@pytest.mark.live_solve
+def test_energy_sold_under_a_contract_may_miss_its_hour_on_the_flows_without_the_battery(
+    reset_backend,
+):
+    """All the panels' energy leaves while the battery serves the site: the contract is met. Without the
+    battery the panels serve the site first, which is no fault of the case."""
+    from tests.test_value_flow_reconciliation import PPA
+
+    noon, busy = np.isin(HOUR, [10, 11, 12, 13]), np.isin(HOUR, [11, 12])
+    price = np.where(busy, 100.0, np.where(noon, 99.0, 1.0))
+    n = _day(price, np.where(busy, 0.2, 0.0), panels=1.0, battery=0.25)
+    n.links_t["p_max_pu"] = pd.DataFrame(
+        {"import": np.where(noon, 0.0, 1.0)}, index=n.snapshots
+    )
+    com = _config(n)
+    com["value_flows"]["externals"].append("trader")
+    com["contracts"] = [
+        {
+            **PPA,
+            "seller": "site",
+            "buyer": "trader",
+            "changes_dispatch": False,
+            "asset_ids": ["pv"],
+        }
+    ]
+    n, cfg = M._solve(n, com)
+    export, sun = n.links_t.p0["export"], n.generators_t.p["pv"]
+    assert (export[noon] >= sun[noon] - 1e-6).all() and sun.sum() > 1.0
+    wear, _, _ = _checked(n, cfg)
+    assert wear.min() < 0.0
 
 
 @pytest.mark.live_solve

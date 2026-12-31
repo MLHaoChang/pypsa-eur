@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Iterable
+from decimal import Decimal
 
 from services.finance.irr_note import is_writable
 
@@ -21,6 +22,7 @@ YEARS = (1900, 2200)
 MAX_CURRENCY = 8
 MAX_NAME = 256
 MAX_ROWS = 2000
+MAX_RATE = 10**12
 _CONTROL = re.compile(r"[\x00-\x1f\x7f\ufffe\uffff]")
 
 #: The two fields the sentences name, as Commercial & finance labels them.
@@ -30,12 +32,19 @@ _ITEMS = {
     "fixed_om": "yearly fixed O&M",
     "power": "power part",
     "energy": "energy part",
+    "marginal_cost": "variable cost",
+    "start_up_cost": "start-up cost",
+    "shut_down_cost": "shut-down cost",
+    "stand_by_cost": "stand-by cost",
 }
 _KEPT = {
     "no_money_year": "no money year is recorded",
     "no_currency": "no currency is recorded, so it is not converted",
     "no_case_year": f"the case states no {CURRENCY_YEAR}, so it is not converted",
 }
+
+#: The other reasons, and the value their sentence names.
+_KEPT_NEEDS = {"other_currency": "currency", "variable_cost": "money_year"}
 
 TITLE_KEPT = "Costs used as recorded"
 
@@ -72,7 +81,11 @@ def years(of: Iterable[int]) -> str:
 
 
 def rate(r: float) -> str:
-    return f"{r * 100:g} %"
+    """A rate as "2.5 %", its digits written out ("100,000,000 %", never "1e+08 %")."""
+    v = r * 100
+    if v > MAX_RATE:
+        return f"more than {MAX_RATE:,} %"
+    return f"{Decimal(f'{v:g}'):,f} %"
 
 
 def title(block: dict) -> str:
@@ -97,6 +110,9 @@ def kept(row: dict, to_year: int | None = None) -> str:
     """Say why ("battery, power part: no money year is recorded") a cost was used as recorded. `to_year` is the
     case's money year: the sentence on another currency names it."""
     to = f" to {to_year} money" if to_year is not None else ""
+    if row["reason"] == "variable_cost":
+        why = f"recorded in {row['money_year']} money, and the case does not convert this cost"
+        return f"{asset(row['asset'])}, {item(row)}: {why}"
     why = (
         _KEPT.get(row["reason"])
         or f"priced in {row['currency']}, so it is not converted{to}"
@@ -250,9 +266,8 @@ def stored_block(payload) -> dict | None:
 
     def as_recorded(x, row):
         reason = short(x.get("reason"), MAX_NAME)
-        if reason not in _KEPT and (
-            reason != "other_currency" or row["currency"] is None
-        ):
+        needs = _KEPT_NEEDS.get(reason, None if reason in _KEPT else "reason")
+        if needs is not None and row.get(needs) is None:
             return None
         price, per = _amount(x.get("price")), _name(x.get("price_per"))
         if price is None or per is None:
@@ -304,6 +319,13 @@ def refuse_no_rate(due, to_year: int) -> str:
     return (
         f"Escalation capex: enter a rate, or 0 for none. The {costs} {_be(costs)} {money}, and the case "
         f"converts {_them(costs)} to its {to_year} money at this rate."
+    )
+
+
+def refuse_rate_too_low(cls: str) -> str:
+    return (
+        f"Escalation {cls}: enter a rate above -100 %. At -100 % a year or less, prices fall to nothing or "
+        "below, so the case has no usable amounts."
     )
 
 

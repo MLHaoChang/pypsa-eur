@@ -13,7 +13,7 @@ import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/gr
 import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
 import { signedMoney } from '../../utils/money'
 import { failureLine, runningLine } from '../campusRunProgress'
-import { endValueCarries, headlines, costConversion, payloadOf, reportCurrency, studyStale } from '../results/investment/financeModel'
+import { endValueCarries, headlines, costConversion, payloadOf, reportCurrency, studyStale, withReportCurrency } from '../results/investment/financeModel'
 import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
 import { figureBasis, figureHint, figureName, figureUnit } from '../../utils/figureWords'
 import { FROM_EARLIER_SOLVE } from './flow'
@@ -132,9 +132,6 @@ const ORDER: ChapterId[] = ['investment', 'grid_plan', 'reliability', 'operation
 const groupLabel = (id: ChapterId) => RESULT_GROUPS.find(g => g.id === id)?.label ?? id
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
-/** Stands for a currency the report does not record (`figureWords`, the backend's `figure_words.unit`). */
-export const REPORT_CURRENCY = 'report currency'
-
 /** The NPV the investment case established: after tax at the WACC, else (no tax pack) the pre-tax one,
  *  named by `id`; never the after-tax name over a pre-tax number (GK B (73)). */
 export function npvFigure(report: NonNullable<ChapterInputs['investment']['report']>):
@@ -172,7 +169,7 @@ export function npvWithoutEndValue(report: NonNullable<ChapterInputs['investment
 }
 
 /** "Equity NPV, after tax (at cost of equity): −11 m", the line beside the project NPV (FIN-10). */
-export const equityNpvLine = (value: number, currency: string): string =>
+export const equityNpvLine = (value: number, currency: string | null): string =>
   `${figureName('equity_npv')}: ${signedMoney(value, currency)}`
 
 function investment({ study, report }: ChapterInputs['investment']): Omit<ChapterTile, 'id' | 'group'> {
@@ -203,15 +200,15 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
   const stale = studyStale(study).stale
   const equity = id === 'project_npv' ? equityNpvBeside(report) : null
   const bare = npvWithoutEndValue(report)
-  const currency = reportCurrency(report) ?? REPORT_CURRENCY
+  const currency = reportCurrency(report)
   const npvBasis = id === 'project_npv' ? figureBasis('project_npv') : preTaxBasis(report)
   return {
     // Which figure, by which one is established: the after-tax NPV, else (no tax pack) the
     // pre-tax one under its own name (GK B (73)); never the after-tax name over a pre-tax number.
     lead, label: figureName(id),
-    value: signedMoney(figure, currency), state: stale ? 'stale' : 'ready', open,
-    basis: [npvBasis, bare && `${figureName(bare.id)}: ${signedMoney(bare.value, currency)}`, equity != null && equityNpvLine(equity, currency)]
-      .filter(Boolean).join(' · '),
+    value: signedMoney(figure, currency), unit: currency ? undefined : '', state: stale ? 'stale' : 'ready', open,
+    basis: withReportCurrency([npvBasis, bare && `${figureName(bare.id)}: ${signedMoney(bare.value, currency)}`, equity != null && equityNpvLine(equity, currency)]
+      .filter(Boolean).join(' · '), report),
     reason: stale ? 'The inputs or the app’s calculation changed since the case ran.' : undefined,
     warning: costConversion(report)?.warning ?? undefined,
     caveat: endValueCarries(figure, bare?.value),

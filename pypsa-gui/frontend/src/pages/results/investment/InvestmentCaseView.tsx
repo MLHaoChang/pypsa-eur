@@ -17,7 +17,7 @@ import { blockerMessage } from '../../../utils/blockerMessage'
 import { downloadCSV } from '../shared'
 import {
   AVOIDED_PREFIX, allNotJudged, basisStatement, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, notJudged, counterfactualStatement, fmtCell, fmtHeadline, gateLegs, inflationNotes,
-  baselineCaveats, counterfactualBasis, HEADLINE_KEYS, islandBreakeven, headlines, label, NOT_ESTABLISHED, perYearLists, progressFraction, progressText,
+  baselineCaveats, withReportCurrency, counterfactualBasis, HEADLINE_KEYS, islandBreakeven, headlines, label, NOT_ESTABLISHED, perYearLists, progressFraction, progressText,
   projectFlagLines, reportFlags, statedFlags, reportYears, sectionOf, stalePartLabel, studyProgress, studyStale, toTable,
   uncheckableReason, waccGate, campusEquipment, costConversion, campusRefusal, unmetNeedsLink,
   type CampusLink,
@@ -507,7 +507,7 @@ function Report({ report, sensitivities, cells }:
       <section className="space-y-1">
         <h3 className="text-[11px] font-semibold">Headline returns</h3>
         <p className={basisStatement(report) ? '' : 'text-muted'} data-testid="ic-basis">
-          Price basis: {basisStatement(report) ?? 'not stated'}</p>
+          Price basis: {withReportCurrency(basisStatement(report) ?? 'not stated', report)}</p>
         <Headlines report={report} />
         {costConversion(report)?.warning && (
           <p role="note" className="text-warn" data-testid="ic-currency-warning">{costConversion(report)?.warning}</p>

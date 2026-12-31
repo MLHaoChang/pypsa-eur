@@ -138,6 +138,12 @@ def test_numbers(v, said):
     assert T.number(v) == said
 
 
+@pytest.mark.parametrize("r,said", [(0.02, "2 %"), (0.025, "2.5 %"), (0.0, "0 %"), (-0.5, "-50 %"), (1e6, "100,000,000 %"),
+                                    (1e-7, "0.00001 %"), (1e300, "more than 1,000,000,000,000 %")])  # fmt: skip
+def test_a_rate_is_written_out(r, said):
+    assert T.rate(r) == said
+
+
 def test_the_workbook_rows():
     fom = {
         **WIND,

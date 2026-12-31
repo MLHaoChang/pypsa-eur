@@ -4,7 +4,7 @@ import type { InvestmentCaseReportPayload } from '../../../api/types'
 import PartyNpv, { partyNpvRows } from './PartyNpv'
 
 const report = (party_npv: unknown) => ({
-  sections: { participants: { state: 'ok', payload: { owner: 'site', party_npv } } },
+  sections: { project: { status: 'ok', payload: { currency: 'EUR' } }, participants: { state: 'ok', payload: { owner: 'site', party_npv } } },
   inputs: { currency: 'EUR' },
 }) as unknown as InvestmentCaseReportPayload
 

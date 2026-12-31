@@ -137,7 +137,8 @@ describe('the needs (F1)', () => {
     const said = 'Price basis: choose nominal, or enter the costs in 2030 money.'
     const refused = (error_code: string, detail = said) =>
       blockerOf(null, { status: 'refused', error_code, error: `${error_code}: ${detail}` } as never)
-    for (const code of ['escalation_missing:capex', 'money_year_real_basis', 'money_year_after_base_year:2031:2030', 'money_year_rate_too_high'])
+    for (const code of ['escalation_missing:capex', 'money_year_real_basis', 'money_year_after_base_year:2031:2030', 'money_year_rate_too_high',
+      'escalation_too_low:capex'])
       expect(refused(code)).toEqual({ kind: 'needs', needs: ['finance'], detail: said })
     // Another finance refusal keeps the general words: its text is not written for the page.
     expect(refused('tax_pack_not_found')).toEqual({ kind: 'needs', needs: ['finance'] })

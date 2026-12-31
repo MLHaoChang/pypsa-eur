@@ -241,6 +241,17 @@ describe('Guided Results on a plant with no load', () => {
     expect(screen.getByTestId('hub-plant-npv').textContent).not.toContain('Above 0 only')
   })
 
+  it('the NPV without end value of a report without a currency: the bare figure, never a euro', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT,
+      sections: { project: { status: 'ok', payload: { project_post_tax_npv_without_end_value: 23_400_000 } } } } as never)
+    mount()
+    const bare = await screen.findByTestId('hub-plant-npv-no-end-value')
+    expect(bare.textContent).toContain(signedMoney(23_400_000, null))
+    expect(bare.textContent).toContain("in the report's currency")
+    expect(bare.textContent).not.toContain('€')
+  })
+
   it('says when only the end value makes the NPV positive', async () => {
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
     vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT,
@@ -461,8 +472,11 @@ describe('Guided Results on a plant with no load', () => {
     vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, sections: { project: { status: 'ok', payload: {
       wacc_nominal: 0.07, cost_of_equity: 0.1, equity_post_tax_npv: -11_189_722 } } } } as never)
     mount()
-    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').textContent).toContain(signedMoney(29_333_318, 'report currency')))
-    expect(screen.getByTestId('hub-plant-equity-npv').textContent).toContain(signedMoney(-11_189_722, 'report currency'))
+    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').textContent).toContain('29\u00a0m'))
+    expect(screen.getByTestId('hub-plant-equity-npv').textContent).toContain('-11\u00a0m')
+    for (const id of ['hub-plant-npv', 'hub-plant-equity-npv']) {
+      expect(screen.getByTestId(id).textContent).toContain("in the report's currency")
+    }
     expect(screen.getByTestId('hub-plant-npv').textContent).not.toContain('€')
     expect(screen.getByTestId('hub-plant-equity-npv').textContent).not.toContain('€')
   })

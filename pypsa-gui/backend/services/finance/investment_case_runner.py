@@ -172,7 +172,9 @@ def case_rules(commercial: dict | None, finance: dict | None = None, *,
     `contract_first_year` 1 (E5-20): a contract's years count from its own plant's first year. Every
     contract with a length: a later stage, or an indexed price without a base year.
     `end_value` 1 (END-VALUE-1): the value left after the last study year is counted at the real rate,
-    in that year's prices. A case with the terminal value `remaining_life_annuity`."""
+    in that year's prices. A case with the terminal value `remaining_life_annuity`.
+    `escalation_limit` 1: an escalation of -100 % a year or less is refused (`case_money.check_escalation`). A case
+    that states one, for any class."""
     contracts = [c for c in (commercial or {}).get("contracts") or [] if isinstance(c, dict)]
     ppas = [c for c in contracts if contract_type(c) == "ppa"]
     rules = {"lcoe": 2} if commercial else {}
@@ -193,6 +195,8 @@ def case_rules(commercial: dict | None, finance: dict | None = None, *,
             for c in ppas),
         "contract_first_year": any(c.get("tenor_years") for c in contracts),
         "end_value": ((finance or {}).get("terminal_value") or {}).get("method") == "remaining_life_annuity",
+        "escalation_limit": any(isinstance(r, (int, float)) and not r > -1
+                                for r in ((finance or {}).get("escalation") or {}).values()),
     }
     return rules | {rule: 1 for rule, applies in reaches.items() if applies}
 

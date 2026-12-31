@@ -122,6 +122,41 @@ def test_a_conversion_beyond_every_number_is_refused_with_the_reason(ipp, stamps
     assert "Escalation capex: enter a lower rate." in str(refused.value)
 
 
+@pytest.mark.parametrize("cls", ["capex", "opex"])
+@pytest.mark.parametrize("rate", [-1.0, -1.5, float("-inf"), float("nan")])
+@pytest.mark.parametrize("year", [2025, 2030])
+def test_an_escalation_that_leaves_no_price_is_refused(ipp, cls, rate, year):  # noqa: F811
+    """With a conversion due (2025 prices in a 2030 case) and without one."""
+    n, cfg = ipp
+    rates = {**cfg.finance["escalation"], cls: rate}
+    with pytest.raises(FinanceRefused) as refused:
+        _case(n, cfg, _fin(cfg, escalation=rates, currency_year=year))
+    assert refused.value.code == f"escalation_too_low:{cls}"
+    assert f"Escalation {cls}: enter a rate above -100 %." in str(refused.value)
+
+
+def test_a_steep_fall_in_prices_above_that_still_gives_a_case(ipp):  # noqa: F811
+    n, cfg = ipp
+    rates = {**cfg.finance["escalation"], "capex": -0.99}
+    case, _ = _case(n, cfg, _fin(cfg, escalation=rates))
+    row = _records(case)["wind_farm", "investment"]
+    assert row.converted == pytest.approx(row.amount * 0.01**5)
+
+
+def test_a_plant_outside_the_case_never_refuses_it(ipp, stamps):  # noqa: F811
+    from models.finance import FinanceInputs
+    from services.results.case_money import cost_in_case_money
+
+    n, cfg = ipp
+    fin = FinanceInputs.model_validate(_fin(cfg))
+    case, _ = _case(n, cfg)
+    wind = next(a for a in case.assets if a.name == "wind_farm")
+    assert cost_in_case_money(n, wind, fin, case.base_year) is not None
+    stamps["Generator"]["wind_farm"]["overnight_cost"]["currency_year"] = 1900
+    high = fin.model_copy(update={"escalation": {**fin.escalation, "capex": 1e6}})
+    assert cost_in_case_money(n, wind, high, case.base_year) is None
+
+
 # ── the block of a stored report ─────────────────────────────────────────────
 
 
@@ -249,6 +284,15 @@ def test_a_cost_in_another_currency_needs_the_currency_and_shows_whole_prices_on
     block = MT.stored_block({"money_conversion": {**good, "kept": [row]}})
     assert (block["kept"][0]["price"], block["kept"][0]["price_per"]) == (None, None)
     row["currency"] = None
+    assert MT.stored_block({"money_conversion": {**good, "kept": [row]}})["kept"] == []
+
+
+def test_a_stored_variable_cost_is_kept_with_its_year(good):
+    row = {"asset": "wind_farm", "item": "marginal_cost", "period": None, "amount": 2.0,
+           "currency": "EUR", "money_year": 2025, "reason": "variable_cost", "price": None, "price_per": None}  # fmt: skip
+    (kept,) = MT.stored_block({"money_conversion": {**good, "kept": [row]}})["kept"]
+    assert kept["text"] == MT.kept(row, 2030) and "2025 money" in kept["text"]
+    row["money_year"] = None
     assert MT.stored_block({"money_conversion": {**good, "kept": [row]}})["kept"] == []
 
 
