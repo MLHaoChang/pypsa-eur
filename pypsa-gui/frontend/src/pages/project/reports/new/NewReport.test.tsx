@@ -180,6 +180,22 @@ describe('new project report', () => {
     expect(screen.getByRole('dialog')).toBeTruthy()
   })
 
+  it('replaces cached progress with a retry when a running report is interrupted', async () => {
+    vi.mocked(api.getGenerateStatus).mockResolvedValue(running)
+    const { client } = mount()
+    await screen.findByText('Writing the report')
+    vi.mocked(api.getGenerateStatus).mockRejectedValue(new api.ReportsError({
+      error_kind: 'report_interrupted', message: 'The running report was interrupted.',
+    }, 409))
+    await act(async () => { await client.refetchQueries({ queryKey: REPORT_JOB_KEY(project) }) })
+    await screen.findByText('The running report was interrupted.')
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
+    click('Try again')
+    await screen.findByRole('dialog')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the report' }).hasAttribute('aria-disabled')).toBe(false))
+  })
+
   it('shows the failure reason and retry without an Open action', async () => {
     vi.mocked(api.getGenerateStatus).mockResolvedValue({ ...running, status: 'failed', error: 'Example writing failure' })
     mount()
