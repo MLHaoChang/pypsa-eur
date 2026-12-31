@@ -1,6 +1,6 @@
 # GK GridSpine (12): grid gatekeeper
 
-Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 11:30Z.
+Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 12:00Z.
 
 **Where the verdicts are:** as a comment on each PR, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line `b6KvCYQb`. An OK holds for that head, and over clean merges of master and commits in `.scratch/` only.
 
@@ -17,6 +17,7 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 | #3632 its readers outside the results routes | 1d506119091fcd8c021681e09b9bf8c957cd07f1 | OK posted; one batch with #3601 and #3615 |
 | #3272 what the study does not cost | 667624dd45ccc6670f0ae8343e0099b0c14a997f | OK posted; holds #3617, #3606, #3224, #3256 |
 | #3238 fault currents with motors, on master | 47a9c2ccbd2ba957b313322912072558b3d0e5af | OK posted; joins with #3224/#3256, #3383, #3239 to me |
+| #3655 gaps in a measured record | 70618d9fc502e1124b63b2547259ad3ab8e83581 | NOT OK posted, one ask; short renewal |
 | #3269 generating plants | fae7f4f722087e0aecdddff4ac6174064fee041b | OK posted; conflict with its base, joined head to me |
 | #3392 | 94c65c29b85e6df9a7aa0d9841a53abd33c8c432 | NOT OK, posted earlier |
 
@@ -41,7 +42,7 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 
 **#3617 joined with #3606:** GO for states x positions with a shared limit. A position not scanned in one state keeps every state from reading clear. A branch that is not in service counts as already out for the interlocks, listed once. The same state has the same positions in every study, or the gap gets its own issue.
 **Track Checks, recording gap:** a time from a known event to the first sample inside passes without the gap added; a start read from samples adds its gap; a time over the limit by less than a coarse gap (a tenth of the limit or more) is unknown.
-**Issue 54** (a genset of several units off the grid, upward): plan to me first.
+**Issues 54 + 55** (off-grid plan after a loss, `claude/island-after-takeover`): GO, 12 conditions. Main ones: losses once; a unit at its limit counts negative room; with an export no more credit than the check gives; energy rows take the new steps; the loop stops on the shares; running units also in the inertia and MVA rows; narrow out-of-date mark. The rate of change in the first 500 ms gets its own issue next.
 
 ## Joins that come back to me
 - #3224 or #3256 with #3606 (`campus_invest.py`, `campus_milp.py`, `campus_joint.py`), and with #3238, #3239, #3188.
