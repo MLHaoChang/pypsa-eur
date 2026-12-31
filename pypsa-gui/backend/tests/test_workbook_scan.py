@@ -375,3 +375,62 @@ def test_a_unique_cost_proposal_needs_money_confirmation():
     assert proposal["field"] == "capital_cost" and proposal["money_confirmation"]
     assert "currency and money year" in proposal["why"]
     assert result["ready_for"]["kind"] is None
+
+
+def test_numeric_sheet_without_a_header_still_reports_its_columns():
+    result = first(workbook([[1, 2], [3, 4]]))
+    assert result["kind"] == "other" and result["header_row"] is None
+    assert result["rows"] == result["rows_looked_at"] == 2
+    assert [
+        (col["header"], col["numbers"], col["lowest"], col["highest"])
+        for col in result["columns"]
+    ] == [("", 2, 1, 3), ("", 2, 2, 4)]
+    assert result["columns"][0]["samples"][0] == {"cell": "A1", "value": 1}
+    assert result["ready_for"]["kind"] is None
+
+
+def test_ambiguous_cost_candidates_still_explain_the_money_confirmation():
+    fields = {
+        "Generator": SCHEMA["Generator"]
+        + [
+            {
+                "field": "replacement_cost",
+                "label": "Investment cost",
+                "units": ["EUR/kW"],
+                "currency": "EUR",
+            },
+        ]
+    }
+    result = first(
+        workbook([["Name", "Investment cost [EUR/kW]"], ["Example unit", 2]]),
+        fields=fields,
+    )
+    options = result["columns"][1]["candidates"]
+    assert len(options) == 2
+    assert all("currency and money year" in item["why"] for item in options)
+
+
+def test_calendar_endpoints_do_not_hide_most_of_a_year_missing():
+    blob = (
+        b"Time,Example load [MW]\n2025-01-01T00:00,1\n2025-01-01T01:00,1\n"
+        b"2025-12-31T22:00,1\n2025-12-31T23:00,1\n"
+    )
+    result = first(blob, "example.csv")
+    assert result["series"]["gaps"] == 8756
+    assert result["ready_for"]["kind"] is None
+    assert "coverage" in result["ready_for"]["why"]
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_full_hourly_series_requires_complete_readings_for_readiness(missing):
+    start = datetime(2025, 1, 1)
+    rows = ["Time;Example load [MW]"]
+    for h in range(8760):
+        value = "" if missing and h == 100 else "1,25"
+        rows.append(f"{start + timedelta(hours=h):%Y-%m-%d %H:%M};{value}")
+    ready = first("\n".join(rows).encode(), "example.csv")["ready_for"]
+    assert ready["kind"] == (None if missing else "load_upload")
+    if missing:
+        assert "complete" in ready["why"]
+    else:
+        assert ready["args"] == {"unit": None, "only": ["Example load"]}
