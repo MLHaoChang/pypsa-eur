@@ -38,7 +38,7 @@ describe('Search', () => {
     expect(screen.getAllByRole('group').map(g => g.getAttribute('aria-label'))).toEqual(['Commands', 'Pages', 'Values'])
     expect(screen.getByRole('status').textContent).toBe('')
     await userEvent.keyboard('a')
-    expect(screen.getByRole('status').textContent).toBe('2 found')
+    expect(screen.getByRole('status').textContent).toBe('2 shown')
   })
 
   it('says when these are only the best hits', () => {

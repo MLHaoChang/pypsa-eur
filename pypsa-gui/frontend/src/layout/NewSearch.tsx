@@ -53,10 +53,12 @@ function OpenSearch({ mode, onClose, onConfirm }: { mode: PaletteMode; onClose: 
   const steps = useStepCommands()
   const values = useParameterCommands(mode, text)
   // The steps apart: the filter keeps only so many hits, and they must not push out a part of the site.
-  const best = useMemo(() => fuzzyFilter(commands, text), [commands, text])
+  // One hit over the limit shows that there are more.
+  const best = useMemo(() => fuzzyFilter(commands, text, HIT_LIMIT + 1), [commands, text])
+  const more = !!text.trim() && best.length > HIT_LIMIT
   const found = useMemo(
-    () => [...(mode === 'all' ? fuzzyFilter(steps, text) : []), ...best, ...values],
-    [mode, steps, best, values, text],
+    () => [...(mode === 'all' ? fuzzyFilter(steps, text) : []), ...(more ? best.slice(0, HIT_LIMIT) : best), ...values],
+    [mode, steps, best, more, values, text],
   )
   const hits = found.map((c): SearchHit => ({
     id: c.id,
@@ -73,7 +75,7 @@ function OpenSearch({ mode, onClose, onConfirm }: { mode: PaletteMode; onClose: 
   return (
     <Search
       hits={hits}
-      more={best.length === HIT_LIMIT && commands.length > HIT_LIMIT}
+      more={more}
       onClose={onClose}
       onGuide={hit => { command(hit)?.guide?.(); onClose() }}
       onPick={hit => {

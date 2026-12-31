@@ -52,7 +52,7 @@ export function Search({ open, onClose, text, onText, hits, more, onPick, onGuid
   }
 
   const none = only === 'project' ? 'No project found.' : 'Nothing found. Try other words.'
-  const count = more ? `The best ${rows.length} are shown. Type more to narrow it down.` : `${rows.length} found`
+  const count = more ? `The best ${rows.length} are shown. Type more to narrow it down.` : `${rows.length} shown`
   const title = only === 'project' ? 'Switch project' : 'Search'
   return (
     <Dialog closeBeside onClose={onClose} open={open} title={title}>

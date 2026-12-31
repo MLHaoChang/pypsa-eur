@@ -90,8 +90,20 @@ describe('NewSearch', () => {
     expect(screen.getByRole('combobox')).toHaveProperty('value', '')
   })
 
+  const manyProjects = (length: number) =>
+    vi.mocked(projectsApi.list).mockResolvedValue(Array.from({ length }, (_, i) => ({ id: `outages ${i}`, name: `outages ${i}` })) as never)
+
+  it('does not speak of more when exactly as many hits fit as it keeps', async () => {
+    manyProjects(50)
+    useUIStore.setState({ paletteMode: 'projects' })
+    show(<NewSearch />)
+    await screen.findByText('outages 49')
+    await find('outages')
+    expect(screen.getByRole('status').textContent).toBe('50 shown')
+  })
+
   it('keeps the pages when the other hits are cut, and says that there are more', async () => {
-    vi.mocked(projectsApi.list).mockResolvedValue(Array.from({ length: 60 }, (_, i) => ({ id: `outages ${i}`, name: `outages ${i}` })) as never)
+    manyProjects(60)
     show(<NewSearch />)
     await screen.findByText('outages 59')
     await find('outages')

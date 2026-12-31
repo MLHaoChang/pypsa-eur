@@ -53,8 +53,8 @@ export function isKey(e: KeyboardEvent, id: KeyId): boolean {
   if (e.key?.toLowerCase() !== key.toLowerCase()) return false
   // With Shift the keys are the browser's own.
   if (ctrl) return (e.ctrlKey || e.metaKey) && !e.shiftKey
-  // Many keyboards have '[' on AltGr, which Windows reports as Ctrl and Alt.
-  if (key === '[' && e.getModifierState('AltGraph')) return true
+  // Many keyboards have '[' on AltGr, which Windows can report as Ctrl and Alt, or on Option on a Mac.
+  if (key === '[' && (e.getModifierState('AltGraph') || (isMacPlatform() && e.altKey && !e.ctrlKey && !e.metaKey))) return true
   return !((e.ctrlKey || e.metaKey || e.altKey) && /^[a-z[]$/.test(key))
 }
 
