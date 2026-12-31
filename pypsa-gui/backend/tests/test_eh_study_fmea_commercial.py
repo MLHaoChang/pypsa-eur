@@ -35,7 +35,7 @@ def _run(monkeypatch, closed, commercial):
 
     def contingencies(network):
         seen["contingencies"] = network
-        return ["L1"], []
+        return [{"meta": {"name": "L1", "in_metric_scope": True}}], []
 
     def sweep(network, lock, cfg, **kwargs):
         seen["network"] = network

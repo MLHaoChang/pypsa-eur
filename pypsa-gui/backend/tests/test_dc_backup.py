@@ -1507,9 +1507,12 @@ def test_a_genset_create_copies_the_example_sidecars_byte_for_byte(
     T.BUILDERS["eh_datacenter"](load_spec=spec).export_to_netcdf(
         str(tmp_path / "g6.nc")
     )
-    _same_network(
-        pypsa.Network(str(d / "network.nc")), pypsa.Network(str(tmp_path / "g6.nc"))
-    )
+    made = pypsa.Network(str(d / "network.nc"))
+    built = pypsa.Network(str(tmp_path / "g6.nc"))
+    # Only where the buses stand differs: the create adds the example site
+    # (SITE-EXAMPLE-1).
+    built.buses[["x", "y"]] = made.buses.loc[built.buses.index, ["x", "y"]]
+    _same_network(made, built)
     for f in (
         "island_config.json",
         "adequacy_stress_scenarios.json",
