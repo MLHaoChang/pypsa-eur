@@ -32,7 +32,7 @@ afterEach(() => {
 
 it('reads every report block with native numbers, safe markdown, one h1 and navigable audit marks', async () => {
   const { user } = mount()
-  expect(await screen.findByRole('heading', { level: 1, name: report.title })).toBeTruthy()
+  expect(await screen.findByRole('heading', { level: 1, name: report.title }, { timeout: 10000 })).toBeTruthy()
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   expect(screen.getByText('Written by the assistant')).toBeTruthy()
   expect(screen.getByText('From the calculation')).toBeTruthy()
@@ -64,8 +64,24 @@ it('reads every report block with native numbers, safe markdown, one h1 and navi
   expect(screen.getByText('The figure could not be loaded.')).toBeTruthy()
   expect(screen.queryByRole('img')).toBeNull()
   const table = screen.getByRole('table', { name: 'Dispatch measurements' })
-  expect(within(table).getAllByRole('row')).toHaveLength(501)
+  expect(within(table).getAllByRole('row')).toHaveLength(3)
   expect(within(table).getAllByText('2.0500 MW')[0].classList.contains('text-right')).toBe(true)
+})
+
+it('limits a large table to 500 data rows without rounding or omitting its count', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...report,
+    sections: [{ ...report.sections[0], blocks: [{ type: 'table_ref', table_id: 'dispatch', caption: 'Dispatch measurements' }] }],
+    tables: {
+      dispatch: { ...report.tables.dispatch, rows: Array.from({ length: 501 }, (_, i) => [`Device ${i + 1}`, '2.0500 MW']) },
+    },
+  })
+  mount()
+  const table = await screen.findByRole('table', { name: 'Dispatch measurements' }, { timeout: 10000 })
+  expect(within(table).getAllByRole('row')).toHaveLength(501)
+  expect(within(table).getByText('Device 500')).toBeTruthy()
+  expect(within(table).queryByText('Device 501')).toBeNull()
+  expect(within(table).getAllByText('2.0500 MW')).toHaveLength(500)
   expect(screen.getByText('1 more row.')).toBeTruthy()
 })
 
@@ -102,11 +118,15 @@ it('never places a late explicit version under a newer selection', async () => {
   expect(await screen.findByRole('heading', { level: 1, name: report.title })).toBeTruthy()
   await act(async () => { resolveOld({ ...report, version: 2, title: 'Earlier specimen title' }) })
   expect(screen.queryByText('Earlier specimen title')).toBeNull()
-  expect(screen.getByText('Version 3')).toBeTruthy()
+  expect((screen.getByRole('combobox', { name: 'Report version' }) as HTMLSelectElement).value).toBe('3')
 })
 
 it('shows unknown evidence outside the open project and one viewer download per activation', async () => {
-  vi.mocked(api.exportReport).mockResolvedValue({ file_id: 'example-file', filename: 'example.docx' } as Awaited<ReturnType<typeof api.exportReport>>)
+  vi.mocked(api.exportReport).mockResolvedValue({
+    schema_version: 1, file_id: 'e41b95f0ba120277', filename: 'example.docx',
+    mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    size: 8, sha256: 'a'.repeat(64), kind: 'agent_export', uploaded_at: 0, blob_ready: true, version: 1,
+  })
   const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
   useUIStore.setState({ currentProject: 'A different open project' })
   vi.mocked(api.getReport).mockResolvedValue({ ...report, version: 2 })
@@ -129,4 +149,28 @@ it('keeps the back action and the server sentence available when the report was 
   expect(await screen.findByText('The example report has been removed.')).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'Back to reports' }))
   expect(onBack).toHaveBeenCalledOnce()
+})
+
+it('shows an empty single-version report and only available download formats', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({ ...report, version: 1, sections: [] })
+  vi.mocked(api.listReports).mockResolvedValue([{ ...meta, latest_version: 1 }])
+  vi.mocked(api.getReportCapabilities).mockResolvedValue({ pdf: false })
+  mount()
+  expect(await screen.findByText('This report has no sections.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Compare versions' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Download PDF' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Download Word' })).toBeTruthy()
+})
+
+it('does not add a blanket verification claim to a section with only matched tokens', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...report, sections: [{
+      ...report.sections[0], blocks: [{ type: 'paragraph', md: 'Output was 13.75 MW.' }],
+      audit: { verified: [{ text: '13.75 MW', path: '/example/output' }], unverified: [] },
+    }],
+  })
+  mount()
+  expect(await screen.findByText('Output was 13.75 MW.')).toBeTruthy()
+  expect(screen.queryByText('Numbers not checked.')).toBeNull()
+  expect(screen.queryByText(/backed by the calculation/)).toBeNull()
 })

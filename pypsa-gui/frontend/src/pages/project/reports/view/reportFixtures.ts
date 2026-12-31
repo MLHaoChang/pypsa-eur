@@ -2,7 +2,7 @@
 import type { ReportDocument, ReportMeta } from '../../../../api/reports'
 
 export const projectId = 'Example site'
-export const reportId = 'example-report'
+export const reportId = 'a41b95f0ba120277'
 
 export const report: ReportDocument = {
   schema_version: 1, report_id: reportId, version: 3, title: 'Example commissioning report',
@@ -34,7 +34,7 @@ export const report: ReportDocument = {
   tables: {
     dispatch: {
       table_id: 'dispatch', columns: ['Asset', 'Load'],
-      rows: Array.from({ length: 501 }, (_, i) => [`Device ${i + 1}`, '2.0500 MW']),
+      rows: [['Device 1', '2.0500 MW'], ['Device 2', '2.0770 MW']],
       right_columns: [1],
     },
   },
@@ -44,4 +44,4 @@ export const report: ReportDocument = {
 export const meta: ReportMeta = {
   report_id: reportId, title: report.title, created_at: report.created_at, updated_at: report.created_at,
   latest_version: 3, mode: report.mode, evidence_hash: report.evidence_hash,
-} as ReportMeta
+}

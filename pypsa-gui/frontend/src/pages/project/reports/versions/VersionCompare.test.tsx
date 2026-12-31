@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { getVersionDiff, type VersionDiff } from '../../../../api/reports'
 import { projectId, reportId } from '../view/reportFixtures'
@@ -14,7 +13,6 @@ function mount(a: number, b: number) {
   render(<QueryClientProvider client={client}>
     <VersionCompare projectId={projectId} reportId={reportId} a={a} b={b} />
   </QueryClientProvider>)
-  return userEvent.setup()
 }
 
 afterEach(() => {
@@ -29,14 +27,17 @@ it('names each section change and does not send a diff for the same version twic
       source_a: 'code', source_b: 'user_edit', pending_instruction: null, comments: [],
     })),
   }))
-  const user = mount(1, 3)
+  mount(1, 3)
   const table = await screen.findByRole('table', { name: 'Section changes' })
   for (const status of ['Unchanged', 'Changed', 'Added', 'Removed']) expect(within(table).getByText(status)).toBeTruthy()
+  const changed = within(table).getByRole('row', { name: /Example changed section/ })
+  expect(within(changed).getByText('From the calculation')).toBeTruthy()
+  expect(within(changed).getByText('Edited by you')).toBeTruthy()
   expect(getVersionDiff).toHaveBeenCalledWith(projectId, reportId, 1, 3)
-  await user.selectOption(screen.getByLabelText('Compare from'), '3')
+  fireEvent.change(screen.getByLabelText('Compare from'), { target: { value: '3' } })
   expect(screen.getByText('Choose two different versions.')).toBeTruthy()
   expect(getVersionDiff).toHaveBeenCalledTimes(1)
-  await user.selectOption(screen.getByLabelText('Compare with'), '2')
+  fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: '2' } })
   expect(await screen.findByRole('table', { name: 'Section changes' })).toBeTruthy()
   expect(getVersionDiff).toHaveBeenLastCalledWith(projectId, reportId, 3, 2)
 })
