@@ -74,6 +74,7 @@ def test_the_issue_rows_are_declared():
         'dc_operational_gap': ('manual', 'results'), 'results_headline_strip': ('manual', 'results'),
         'library_uploads_and_tariff_edit': ('manual', 'library'),
         'library_shelves_read': ('unbuilt', None),
+        'library_years_and_regions': ('unbuilt', None),
         'power_trace_spectrum': ('unbuilt', None),
         'model_import': ('unbuilt', None),  # project-io 04; 05 S3 reads a preview (read_import_preview), never imports
         'parameter_catalogue': ('unbuilt', None),  # expert-catalogue 01a; the guide pages (find_parameter took the catalogue, 05)
