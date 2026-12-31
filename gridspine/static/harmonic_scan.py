@@ -577,7 +577,7 @@ def _not_scanned(labels, more, limit: bool, most: int = MAX_SCANS) -> str:
 
 
 #: How many notes a scan over switch positions carries; the rest is counted.
-MAX_NOTES = 50
+MAX_NOTES = 60
 
 
 def _capped(notes: list, keep) -> list:

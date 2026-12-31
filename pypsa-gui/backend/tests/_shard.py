@@ -20,7 +20,7 @@ file without a time is weighed by its test count, a time without a file is
 ignored, and with no usable times file the split is by test count. So stale
 times make shards uneven; they never decide whether a test runs.
 
-Each shard job also runs its share under pytest-xdist (`-n auto --dist loadfile
+Each shard job also runs its share under pytest-xdist (`-n 4 --dist loadfile
 --no-loadscope-reorder`), so a file stays in one worker process. A shard's
 longest files come first, so that its workers finish together; without
 `--no-loadscope-reorder` xdist would sort the files by test count again. Workers are separate processes, and the

@@ -104,7 +104,9 @@ export function skip(ctx, what, why) { ctx.skips.push({ what, why }) }
 export async function gap(ctx, id, what, fn) {
   ctx.at = `gap ${id}`
   let passed = false
-  try { await fn(); passed = true } catch { /* expected: the gap is still open */ }
+  try { await fn(); passed = true } catch (error) {
+    if (error instanceof ModeClickLost) throw error  // a fault of the app, not the gap this step expects
+  }
   if (passed) {
     ctx.unexpected.push({ id, what })
     ctx.steps.push({ name: `gap ${id}: ${what}`, ok: false, ms: 0, error: `gap ${id} is fixed; remove its expected-fail marker` })
@@ -129,7 +131,9 @@ export async function ensurePanel(ctx) {
   const panel = page.getByTestId('hub-design-panel')
   if (await panel.isVisible().catch(() => false)) return panel
   await chooseMode(ctx, 'Guided')
-  if (!await panel.isVisible().catch(() => false)) await page.getByTestId('sidebar-hub-design').click()
+  // Guided draws the panel a moment after the switch: wait for it before the sidebar click, which would close it again.
+  const shown = await panel.waitFor({ timeout: 5000 }).then(() => true, () => false)
+  if (!shown) await page.getByTestId('sidebar-hub-design').click()
   await panel.waitFor()
   return panel
 }
@@ -162,12 +166,17 @@ export async function createFromTemplate(ctx, cardName, { form } = {}) {
   return toast.match(/Created [“'](.+?)[”']/)[1]
 }
 
+/** The click on Guided or Expert did not switch the mode. gap() passes it on: no expected failure may hide it. */
+export class ModeClickLost extends Error {
+  constructor(message) { super(message); this.name = 'ModeClickLost' }
+}
+
 /** Switches Guided/Expert and stops at once when the app did not follow. No second click: a user's click that is lost is a fault too. */
 export async function chooseMode(ctx, mode) {
   const button = ctx.page.getByRole('group', { name: 'Interface mode' }).getByRole('button', { name: mode, exact: true })
   await button.click()
   const pressed = await button.and(ctx.page.locator('[aria-pressed="true"]')).waitFor({ timeout: 5000 }).then(() => true, () => false)
-  assert(pressed, `the click on "${mode}" did not switch the mode | ${await pageState(ctx)}`)
+  if (!pressed) throw new ModeClickLost(`the click on "${mode}" did not switch the mode | ${await pageState(ctx)}`)
 }
 
 export async function report(ctx) {

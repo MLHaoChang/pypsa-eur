@@ -10,6 +10,14 @@ const run = (id: string, amount: number, extra: Record<string, unknown> = {}): T
   runTemplate(entry(id).geometry, { amount, ...extra })
 
 describe('tankArray', () => {
+  it('a large H₂ farm folds into six rows at most, a small one keeps six per row', () => {
+    const big = run('h2store', 2000)   // 100 bullets
+    expect(new Set(big.parts.filter(p => p.shape === 'cylinder').map(p => p.pos[1])).size).toBe(6)
+    expect(big.footprint[1]).toBeLessThan(2 * big.footprint[0])
+    const small = run('h2store', 200)  // 10 bullets
+    expect(new Set(small.parts.filter(p => p.shape === 'cylinder').map(p => p.pos[0])).size).toBe(6)
+  })
+
   it('H₂ bullets: horizontal cylinders along north, one per unit, on the ground', () => {
     const out = run('h2store', 100)   // 100 MWh at 20 MWh per bullet = 5
     const tanks = out.parts.filter(p => p.shape === 'cylinder')

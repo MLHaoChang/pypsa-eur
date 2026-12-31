@@ -720,12 +720,13 @@ def test_a_site_that_needs_the_pipeline_is_solved_and_not_judged(tank, gensets):
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize("holds, status", [(True, "row"), (False, "pipeline")])
-@pytest.mark.parametrize("k, built", [(0, 10.0), (1, 15.0)])
-def test_a_genset_to_size_on_a_pipeline_gets_the_power_of_the_load(
+@pytest.mark.parametrize("k, built", [(0, 5.0), (1, 10.0)])
+def test_a_genset_to_size_on_a_pipeline_carries_what_the_battery_cannot(
     holds, status, k, built
 ):
-    """Only the fuel asks for it: the battery carries the hour until a genset has to run. Units of 5 MW."""
+    """120 MWh give 5 of the 10 MW for 24 h; the ride-through asks for 1 h only. Units of 5 MW."""
     n = _net(eta=(0.4, 0.4), supply=50.0)
+    n.storage_units.loc["bess", "max_hours"] = 2.0
     gensets = ["g0", "g1"]
     n.links.loc[gensets, ["p_nom", "p_nom_extendable", "capital_cost"]] = 0.0, True, 1.0
     island = _island(n, k=k, fuel_pipeline_holds=holds)
