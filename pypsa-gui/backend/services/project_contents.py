@@ -21,10 +21,13 @@ copy would hold duplicate or dangling plans (`test_bundle_provenance` pins it).
 from __future__ import annotations
 
 import os as _os
+import re as _re
 import stat as _stat
 import unicodedata as _unicodedata
 import zipfile as _zipfile
+import zlib as _zlib
 from dataclasses import dataclass, field
+from itertools import accumulate as _accumulate
 from pathlib import PurePosixPath as _Posix
 
 #: The operations a project's contents travel through.
@@ -394,6 +397,33 @@ def _folded(member: str) -> str:
     )
 
 
+#: How many levels a JSON file of a project may have; none of the app's own comes near it.
+MAX_JSON_DEPTH = 100
+_BRACKETS = {ord("["): 1, ord("{"): 1, ord("]"): -1, ord("}"): -1}
+_NOT_NESTING = bytes(set(range(256)) - set(b'[]{}"\\'))
+_JSON_TEXT = _re.compile(rb'"(?:[^"\\]|\\.)*"?', _re.DOTALL)
+
+
+def _nested(zf: _zipfile.ZipFile, info: _zipfile.ZipInfo) -> int:
+    """How many levels the JSON member ``info`` has, counted without parsing it."""
+    try:
+        with zf.open(info) as part:
+            marks = b"".join(
+                chunk.translate(None, _NOT_NESTING)
+                for chunk in iter(lambda: part.read(1 << 20), b"")
+            )
+    except (
+        _zipfile.BadZipFile,
+        _zlib.error,
+        EOFError,
+        NotImplementedError,
+        RuntimeError,
+    ):
+        return 0  # whoever unpacks it says what is wrong with the archive
+    marks = _JSON_TEXT.sub(b"", marks)
+    return max(_accumulate(map(_BRACKETS.__getitem__, marks)), default=0)
+
+
 def screen_members(
     zf: _zipfile.ZipFile, *, max_unpacked: int | None = None
 ) -> tuple[list[str], list[str]]:
@@ -460,6 +490,13 @@ def screen_members(
                     "error_kind": "bundle_too_large",
                     "message": f"The bundle's file '{name}' is larger than {MAX_YAML_BYTES // 10**6} MB. "
                     "Nothing was imported.",
+                }
+            )
+        if folded.endswith(".json") and _nested(zf, info) > MAX_JSON_DEPTH:
+            raise BundleRefused(
+                {
+                    "error_kind": "bundle_corrupt",
+                    "message": f"The bundle's file '{name}' cannot be read. Nothing was imported.",
                 }
             )
         if name != MANIFEST:

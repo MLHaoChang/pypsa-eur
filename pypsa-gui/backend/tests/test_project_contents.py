@@ -355,6 +355,7 @@ def test_an_imported_runs_solve_check_never_opens_the_path_it_names(
 ):
     """The check beside a planning run names a file on the machine it came from (GridSpine coherence 01)."""
     from db.models import Project
+    from routers import projects as projects_router
     from services import gridspine_service as gs
     from services import saved_solve
     from services.provenance_graph import runs
@@ -388,6 +389,13 @@ def test_an_imported_runs_solve_check_never_opens_the_path_it_names(
     if deep:
         (run / saved_solve.CHECK_FILE).write_text("[" * 200_000)
         assert saved_solve.read_check(run) is None
+        r = client.get(f"/api/projects/{name}/bundle")
+        r = _post(client, r.content, "pc_check_dst")
+        assert r.status_code == 400, r.text
+        assert r.json()["detail"]["error_kind"] == "bundle_corrupt"
+        projects_router._forget_solve_check(run.parent.parent)
+        assert str(outside) not in (run / saved_solve.CHECK_FILE).read_text()
+        return
     r = client.get(f"/api/projects/{name}/bundle")
     r = _post(client, r.content, "pc_check_dst")
     assert r.status_code in (200, 201), r.text

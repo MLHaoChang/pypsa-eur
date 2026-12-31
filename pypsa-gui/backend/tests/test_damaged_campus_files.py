@@ -5,6 +5,7 @@ import io
 import json
 import zipfile
 
+import pandas as pd
 import pytest
 import yaml
 from fastapi import HTTPException
@@ -23,7 +24,13 @@ from services import (
 )
 from services.solver import island
 from tests.test_campus_island_service import _config
-from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
+from tests.test_campus_electrical_service import (  # noqa: F401 - fixtures
+    C14_COLUMNS,
+    c14_rows,
+    fake_c14,
+    hub,
+    user_and_db,
+)
 
 ODD = {
     "deep list": "[" * 100_000,
@@ -270,3 +277,106 @@ def test_a_campus_file_too_large_for_the_app_is_not_imported(name):
         and name in said.value.detail["message"]
     )
     assert pc.MAX_YAML_BYTES > max(ce.MAX_CAMPUS_BYTES, ce.MAX_LIBRARY_BYTES)
+
+
+PURCHASE_TABLES = ["", "x", b"\xff\xfe\x00", "a,b\n1,2\n", "9" * 5_000]
+PURCHASE_CELLS = [
+    (column, value)
+    for column in (
+        "units",
+        "length_km",
+        "invest_period",
+        "build_year",
+        "purchase",
+        "service_to",
+    )
+    for value in ("text", "inf", "-inf", "1e300", "9" * 400)
+] + [("units", ""), ("invest_period", "")]
+
+
+UNREADABLE = (
+    "The purchase table of this campus run cannot be read. Run the campus study again."
+)
+
+
+def _purchase_table(case):
+    if not isinstance(case, tuple):
+        return case
+    rows = pd.DataFrame(c14_rows(), columns=C14_COLUMNS).astype(object)
+    rows.loc[rows["status"] == "chosen", case[0]] = case[1]
+    return rows.to_csv(index=False)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [*PURCHASE_TABLES, *PURCHASE_CELLS],
+    ids=map(str, range(len(PURCHASE_TABLES) + len(PURCHASE_CELLS))),
+)
+def test_a_purchase_table_that_cannot_be_read_is_refused(tmp_path, case):
+    table = tmp_path / ce.cs.INVESTMENT_CSV
+    _put(table, _purchase_table(("units", 2)))
+    assert len(ce._purchases(table)) == len(c14_rows())
+    _put(table, _purchase_table(case))
+    with pytest.raises(HTTPException) as refused:
+        ce._purchases(table)
+    assert (refused.value.status_code, refused.value.detail) == (422, UNREADABLE)
+
+
+def test_the_campus_page_says_that_the_purchase_table_cannot_be_read(hub):  # noqa: F811
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    table = fake_c14(hub, c14_rows()) / ce.cs.INVESTMENT_CSV
+    assert ce.get_state(hub)["owner_assets_count"] > 0
+    for case in ("", ("units", "text"), ("service_to", "inf")):
+        _put(table, _purchase_table(case))
+        state = ce.get_state(hub)
+        json.dumps(state, allow_nan=False, default=str)
+        assert state["results"]["purchases"] == {"error": UNREADABLE}
+        assert state["results"]["investment"] is None
+        assert state["owner_assets_count"] == state["owner_assets_unresolved"] == 0
+        with pytest.raises(HTTPException) as refused:
+            ce.owner_assets_response(hub)
+        assert refused.value.detail == UNREADABLE
+
+
+def _nested(levels, inside=""):
+    return "[" * levels + inside + "]" * levels
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "metadata.json",
+        "campus_electrical/run/campus_invest_scope.json",
+        "uploads/A.JSON",
+    ],
+)
+def test_a_bundle_file_with_too_many_levels_is_not_imported(name):
+    def bundle(content):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(name, content)
+        return zipfile.ZipFile(data)
+
+    most = pc.MAX_JSON_DEPTH
+    fine = [
+        _nested(most),
+        "[" + _nested(most - 1) + "," + _nested(most - 1) + "]",
+        json.dumps({"a": "[" * 500, "b": '\\"' + "{" * 500, "c": "\\"}),
+        "not json",
+        "",
+        "x" * (1 << 20) + _nested(3),
+    ]
+    for content in fine:
+        assert pc.screen_members(bundle(content)) == ([name], [])
+    for content in (
+        _nested(most + 1),
+        _nested(100_000),
+        '{"a":' * 5_000,
+        json.dumps({"a": "]" * 500}) + _nested(most + 1),
+        _nested(most + 1).encode("utf-16"),
+    ):
+        with pytest.raises(pc.BundleRefused) as said:
+            pc.screen_members(bundle(content))
+        assert said.value.detail["error_kind"] == "bundle_corrupt"
+        assert name in said.value.detail["message"]
