@@ -12,6 +12,7 @@ What the strength of a switchgear board rests on, in words: the two inputs that 
 """
 
 from gridspine.ingest.campus import STATCOM_K
+from gridspine.static.branch_years import at_period
 from gridspine.static.campus_sc import campus_fault_levels, judge
 from gridspine.templates.campus_assets import library_entries, value
 
@@ -34,8 +35,11 @@ class BoardNotes:
         key = tuple(changed.items())
         if key not in self._levels:
             out = {}
-            for units in self.study.installed.values():
-                sc = campus_fault_levels(self.study.campus, set(units), **changed)
+            for period, units in self.study.installed.items():
+                # each period with the transformers and cables in service in it (``static/branch_years``)
+                sc = campus_fault_levels(
+                    at_period(self.study.campus, period), set(units), **changed
+                )
                 for r in sc.itertuples(index=False):
                     ik, ip = out.get(str(r.bus), (0.0, 0.0))
                     out[str(r.bus)] = (
