@@ -74,13 +74,11 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
     estimateSize,
     rangeExtractor: range => {
       const items = defaultRangeExtractor(range)
+      if (!grid) return items
       // A focused or edited row must survive scrolling off screen, and an
       // arrow key must be able to focus the next row before scroll catches up.
-      if (grid && edit.activeRow >= 0 && !items.includes(edit.activeRow)) {
-        items.push(edit.activeRow)
-        items.sort((left, right) => left - right)
-      }
-      return items
+      const pinned = [edit.activeRow, edit.draftRow].filter(index => index >= 0)
+      return [...new Set([...items, ...pinned])].sort((left, right) => left - right)
     },
     // An unmeasured container still draws a small initial window. Hidden
     // containers get a real window on the first nonzero ResizeObserver report.
@@ -162,6 +160,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
               'aria-label': column.label,
               'aria-describedby': fault ? faultId : undefined,
               'aria-invalid': fault ? true : undefined,
+              'data-table-editor': '',
               autoFocus: true,
               className: `${EDITOR} ${fault ? 'border-failed' : 'border-control'}`,
               onBlur: () => edit.commit(row, column, index, columnIndex),

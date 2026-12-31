@@ -192,3 +192,87 @@ it('prompts with the cell count above 200, supports cancellation, and commits on
   expect(onEdit).toHaveBeenCalledTimes(1)
   expect(onEdit.mock.calls[0][0]).toHaveLength(202)
 })
+
+it('requires an explicit decimal or thousands value for an ambiguous typed comma', async () => {
+  const onEdit = vi.fn()
+  const user = userEvent.setup()
+  render(<DataTable {...defaults} onEdit={onEdit} />)
+  focus(cell('10'))
+  await user.keyboard('1,234{Enter}')
+  expect(onEdit).not.toHaveBeenCalled()
+  const input = screen.getByRole('textbox', { name: 'Size' }) as HTMLInputElement
+  expect(input.value).toBe('1,234')
+  expect(screen.getByRole('alert').textContent).toMatch(/1,234.*1234.*1\.234/)
+  await user.clear(input)
+  await user.type(input, '0,125{Enter}')
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 1', columnId: 'size', text: '0,125' }])
+})
+
+it('rejects an ambiguous comma in an entire pasted block but accepts an unambiguous decimal comma', () => {
+  const onEdit = vi.fn()
+  render(<DataTable {...defaults} onEdit={onEdit} />)
+  const start = cell('Example 1')
+  focus(start)
+  paste(start, 'Example pasted\t1,234')
+  expect(onEdit).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert').textContent).toMatch(/1,234.*1234.*1\.234/)
+  paste(start, 'Example pasted\t12,5')
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith([
+    { rowId: 'Example 1', columnId: 'name', text: 'Example pasted' },
+    { rowId: 'Example 1', columnId: 'size', text: '12,5' },
+  ])
+})
+
+it('refuses a paste when a checked row is beyond the table cap', () => {
+  const onEdit = vi.fn()
+  const onSelect = vi.fn()
+  const { rerender } = render(<DataTable {...defaults} onEdit={onEdit} cap={2}
+    select={{ ids: ['Example 5'], several: true, onSelect }} />)
+  focus(cell('10'))
+  paste(cell('10'), '99')
+  expect(onEdit).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert').textContent).toMatch(/selected rows.*shown/i)
+  rerender(<DataTable {...defaults} onEdit={onEdit} cap={2}
+    select={{ ids: ['Example 2'], several: true, onSelect }} />)
+  paste(cell('10'), '99')
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 2', columnId: 'size', text: '99' }])
+})
+
+it('saves a typed edit before moving to another cell after virtual scrolling', () => {
+  const onEdit = vi.fn()
+  const sample = Array.from({ length: 150 }, (_, i) => ({ name: `Example ${i + 1}`, size: i + 10 }))
+  render(<DataTable {...defaults} rows={sample} onEdit={onEdit} />)
+  const start = cell('11')
+  focus(start)
+  fireEvent.keyDown(start, { key: '7' })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Size' }), { target: { value: '777' } })
+  const scroll = screen.getByRole('grid').parentElement!
+  fireEvent.scroll(scroll, { target: { scrollTop: 90 } })
+  expect((screen.getByRole('textbox', { name: 'Size' }) as HTMLInputElement).value).toBe('777')
+  const next = cell('100')
+  fireEvent.mouseDown(next, { button: 0 })
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 2', columnId: 'size', text: '777' }])
+  expect(document.activeElement).toBe(next)
+  fireEvent.keyDown(next, { key: '6' })
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Size' }), { key: 'Enter' })
+  expect(onEdit).toHaveBeenNthCalledWith(2, [{ rowId: 'Example 91', columnId: 'size', text: '6' }])
+})
+
+it.each(['0x10', '0b10', '0o10'])('refuses pasted nondecimal notation %s', text => {
+  const onEdit = vi.fn()
+  render(<DataTable {...defaults} onEdit={onEdit} />)
+  const target = cell('10')
+  focus(target)
+  paste(target, text)
+  expect(onEdit).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert').textContent).toContain('Enter a valid number.')
+})
+
+it.each(['-1.25e2', '+0,125e1'])('keeps decimal scientific notation %s', text => {
+  const onEdit = vi.fn()
+  render(<DataTable {...defaults} onEdit={onEdit} />)
+  const target = cell('10')
+  focus(target)
+  paste(target, text)
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 1', columnId: 'size', text }])
+})

@@ -2,19 +2,9 @@
 // SPDX-License-Identifier: MIT
 import { tableText as words } from '../../texts/parts/table'
 import { guardCell } from '../../utils/clipboardTsv'
-import { validateAndCoerce, type GridEditContext } from '../../utils/gridEdit'
+import { parseInfinityToken } from '../../utils/gridEdit'
+import { parseEnteredNumber } from '../../utils/parseEnteredNumber'
 import type { Cell, FieldInput } from '../contracts'
-
-// The shared validator uses an asset catalog. Give it the generic number
-// input's type, without imposing any network asset-specific rules.
-const numberInput: GridEditContext = {
-  componentClass: 'Table',
-  busNames: new Set(),
-  catalog: new Map([['value', {
-    name: 'value', dtype: 'float64', status: '', varying: false,
-    type: 'float', unit: null, description: null, default: null, default_text: '',
-  }]]),
-}
 
 export const yesNoOptions = [
   { id: 'yes', label: words.yes }, { id: 'no', label: words.no },
@@ -27,8 +17,9 @@ export function editorText(value: Cell, input: FieldInput): string {
 
 export function validateCell(input: FieldInput, text: string): string | undefined {
   if (input.type === 'number') {
-    const result = validateAndCoerce('value', text.trim().replace(',', '.'), numberInput)
-    return result.ok ? undefined : words.invalidNumber
+    const number = parseEnteredNumber(text)
+    if (number.kind === 'ambiguous') return words.ambiguousNumber(number.text, number.whole, number.decimal)
+    if (number.kind === 'invalid' && !parseInfinityToken(text)) return words.invalidNumber
   }
   if (input.type === 'select' && text && !input.options.some(option => option.id === text && !option.disabled)) {
     return words.invalidOption

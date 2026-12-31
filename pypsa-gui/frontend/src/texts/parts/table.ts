@@ -10,6 +10,11 @@ export const tableText = {
   selection: 'Selection',
   readOnly: 'This cell is read only.',
   invalidNumber: 'Enter a valid number.',
+  ambiguousNumber: (text: string, whole: string, decimal: string) =>
+    `“${text}” can mean ${whole} or ${decimal}. Write it without the comma or with a point.`,
+  checkedRowsNotShown: 'Some selected rows are outside the rows shown. Deselect them before pasting.',
+  editUnavailable: 'This cell is no longer available.',
+  finishEdit: 'Finish editing the open cell before pasting.',
   invalidOption: 'Choose an available option.',
   invalidDate: 'Enter a valid date.',
   noLongerAvailable: 'The paste target is no longer available.',
