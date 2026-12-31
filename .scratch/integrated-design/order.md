@@ -43,6 +43,7 @@ The first answer will read "not decided" and "Not validated". For "reached": 37 
 | 1 | **50, the campus study checks that the site lasts the outage asked** | built on claude/issue50-outage-check, joined with #3352 next; no example fails on time or power, fuel reads open until a tank or pipeline is stated | #3352 |
 | beside, not urgent | 51, a campus study of a moved project reads as current | order written (30 December), small | #3374, a builder |
 | after the time-step PR and #3583 | **52, no "reached" on averaged time steps** | order written; small; first PR of B5 a's track | time-step PR, #3583 |
+| after #3317 | **53, the resize loops judge the goal in every stage** (STAGE-GOAL-1) | order written (31 December); a wrong plan can be kept, a sentence beside it says so | #3317, a builder |
 | PR 0 done (#3561, on master 31 December); PR 1 after 49 | **47, a failed grid check leads back into the search** (08, condition 12) | plan with GK A2 and GK GridSpine; both measurements done; PR 2 waits | PR 0: #3561 open, builder session_01G7qCunoftmTtM1dH9Vtz54; PR 1: PR 0 and 49 |
 | beside | **46, the start check names everything missing** | #3583 open, in review; touches the same files as #3561 and #3564, whichever lands second merges master | reviews |
 | done | 40, a test of the commercial terms in the run | #3577 on master (30 December): same cost as the project's own optimisation, to 1e-6 | - |
