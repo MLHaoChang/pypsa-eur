@@ -131,7 +131,7 @@ datas = [
     # reads `Path(__file__).with_name("reference_data")`, a data folder beside the module.
     (str(BACKEND / "services" / "library" / "reference_data"),
      "services/library/reference_data"),
-    # The price outlook (library review, task 76): `services/library/price_outlook/__init__.py`
+    # The price outlook (library review, task 76): `services/library/price_outlook/outlook.py`
     # reads the publishers' files and `rule.json` from its own folder.
     (str(BACKEND / "services" / "library" / "price_outlook"),
      "services/library/price_outlook"),

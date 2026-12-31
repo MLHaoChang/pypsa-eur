@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from services.library import price_outlook as O
+from services.library.price_outlook import outlook as O
 
 _DIR = Path(O.__file__).parent
 _FIXTURE = Path(__file__).parent / "fixtures" / "price_outlook_joined.json"
