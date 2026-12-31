@@ -12,6 +12,13 @@ import type { Entry as ShelfEntry, Shelves } from '../api'
 import { shelvesApi } from '../api'
 import { Entry } from './Entry'
 import { safeSource } from './entryApi'
+// Captured from the actual onshore wind preview route in test_library_reference_apply.py.
+// The example project identifier and digest are the only replacement fields.
+import nativeConfirmed from './wind-preview-confirmed.fixture.json'
+import nativeUnconfirmed from './wind-preview-unconfirmed.fixture.json'
+
+const windConfirmed = nativeConfirmed as ReferencePreview
+const windUnconfirmed = nativeUnconfirmed as ReferencePreview
 
 vi.mock('../api', { spy: true })
 vi.mock('../../../api/libraryReferences', { spy: true })
@@ -324,6 +331,39 @@ describe('project application', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Use these values' }).hasAttribute('aria-disabled')).toBe(false))
     click('Use these values')
     await waitFor(() => expect(libraryReferencesApi.apply).toHaveBeenLastCalledWith(expect.objectContaining({ digest: 'fresh' })))
+  })
+
+  it('shows native reference values and puts note rows below the changes table', async () => {
+    vi.mocked(libraryReferencesApi.preview).mockResolvedValueOnce(windUnconfirmed).mockResolvedValueOnce(windConfirmed)
+    mount({ unitId: 'Example A' })
+    click((await screen.findByRole('button', { name: 'Use in this project' })).textContent!)
+    fireEvent.click(await screen.findByLabelText(windUnconfirmed.needs[0].text))
+    const table = await screen.findByRole('table', { name: 'Changes to the project' })
+    expect(within(table).getAllByRole('row')).toHaveLength(4)
+    expect(within(table).getByRole('row', { name: /Overnight cost/ }).textContent).toContain('Money year: 2020')
+    for (const row of windConfirmed.card!.rows.filter(row => row.role === 'note')) {
+      expect(screen.getByText(row.note!)).toBeTruthy()
+      expect(within(table).queryByText(row.note!)).toBeNull()
+    }
+    expect(within(screen.getByRole('dialog')).getAllByText(/CC-BY-4\.0/)).toHaveLength(1)
+  })
+
+  it('clears the previous confirmation before requesting a new preview after refusal', async () => {
+    const changed = windUnconfirmed.needs[0].text.replace(/2025/g, '2035')
+    vi.mocked(libraryReferencesApi.preview).mockResolvedValueOnce(windUnconfirmed)
+      .mockResolvedValueOnce(windConfirmed)
+      .mockResolvedValueOnce({ ...windUnconfirmed, needs: [{ ...windUnconfirmed.needs[0], text: changed }] })
+    vi.mocked(libraryReferencesApi.apply).mockRejectedValueOnce(fail(409, 'edit_preview_stale', 'Example values changed'))
+    mount({ unitId: 'Example A' })
+    click((await screen.findByRole('button', { name: 'Use in this project' })).textContent!)
+    fireEvent.click(await screen.findByLabelText(windUnconfirmed.needs[0].text))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Use these values' }).hasAttribute('aria-disabled')).toBe(false))
+    click('Use these values')
+    const checkbox = await screen.findByRole('checkbox', { name: changed })
+    expect((checkbox as HTMLInputElement).checked).toBe(false)
+    expect(libraryReferencesApi.preview).toHaveBeenLastCalledWith(expect.objectContaining({ confirm: [] }))
+    expect(screen.getByRole('button', { name: 'Use these values' }).getAttribute('aria-disabled')).toBe('true')
+    expect(libraryReferencesApi.apply).toHaveBeenCalledTimes(1)
   })
 
   it('cannot submit the old preview during the handoff to another project', async () => {
