@@ -164,3 +164,17 @@ def test_a_study_says_of_a_stop_what_its_plan_will_say(ctx, tmp_path, weight):
     assert both.startswith("1 maintenance window stored, not modelled here")
     assert ("not in this plan" in both) is not placed
     assert "mill" not in n.links_t.p_max_pu.columns and S.NOT_PLACED_KEY not in n.meta
+
+
+def test_a_study_reads_out_of_date_when_a_stop_of_its_units_changes(tmp_path):
+    n = _site()
+    _save(tmp_path, ("mill", 100, 340))
+    read = S.read_now(n, tmp_path)
+    assert not S.moved(tmp_path, read)
+    assert not S.moved(None, read) and not S.moved(tmp_path, None)
+    _save(tmp_path, ("mill", 100, 340), ("genset", 0, 24))
+    assert not S.moved(tmp_path, read)
+    _save(tmp_path, ("mill", 100, 341))
+    assert S.moved(tmp_path, read)
+    (tmp_path / R.MW_FILE).write_text("{not json")
+    assert S.moved(tmp_path, read)
