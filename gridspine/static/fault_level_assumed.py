@@ -36,6 +36,8 @@ RTOL = 2e-4
 
 ENTER = "Enter your grid operator's figure in “Maximum short-circuit power (MVA)”."
 ANY_LEVEL = "holds at any grid fault level"
+#: The column that marks a rating whose calculation did not settle.
+UNSETTLED_COLUMN = "unsettled"
 UNSETTLED = (
     "No figure for how high it holds: the short-circuit calculation did not settle."
 )
@@ -172,13 +174,17 @@ def annotate_short_circuit(
                 a["mva"],
                 lambda ik, ip: judge(ik, ip, r.rated_ka, f_hz)[0],
             )
-            said[name] = (f"{_assumption(a)} {_holds(level)}", _shown(level))
+            said[name] = (f"{_assumption(a)} {_holds(level)}", _shown(level), False)
         except _Unsettled:
-            said[name] = (f"{_assumption(a)} {UNSETTLED}", math.nan)
+            said[name] = (f"{_assumption(a)} {UNSETTLED}", math.nan, True)
     out = short_circuit.copy()
     out["on_assumed"] = out[kind].map(lambda n: said.get(n, (None, None))[0])
     out["holds_to_mva"] = (
         out[kind].map(lambda n: said.get(n, (None, math.nan))[1]).astype(float)
+    )
+    # an empty figure alone would read as "any level": the column says which it is
+    out[UNSETTLED_COLUMN] = out[kind].map(
+        lambda n: len(said.get(n, ())) == 3 and said[n][2]
     )
     return out
 
@@ -231,12 +237,23 @@ def annotate_ratings(
 
 
 def condition_of(table: pd.DataFrame, kind: str = "bus") -> str | None:
-    """The one sentence a scorecard row over every declared rating carries: that of the one that holds least."""
+    """
+    The one sentence a scorecard row over every declared rating carries: that of the one that holds least. A
+    rating whose calculation did not settle may hold less than any figure, so it comes before every other one,
+    named, with its own sentence.
+    """
     if "on_assumed" not in table:
         return None
     rows = table[table["on_assumed"].notna()].drop_duplicates(kind)
     if rows.empty:
         return None
+    if UNSETTLED_COLUMN in rows:
+        open_ = rows[
+            rows[UNSETTLED_COLUMN].astype(str) == "True"
+        ]  # read back from a file, it is text
+        if len(open_):
+            names = ", ".join(str(n) for n in open_[kind])
+            return f"{open_['on_assumed'].iloc[0]} (No figure for: {names}.)"
     worst = rows.loc[rows["holds_to_mva"].fillna(math.inf).idxmin()]
     return (
         f"{worst['on_assumed']} (Lowest figure of the declared ratings: {worst[kind]}.)"

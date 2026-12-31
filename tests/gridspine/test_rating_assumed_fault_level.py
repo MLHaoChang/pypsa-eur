@@ -138,6 +138,50 @@ def test_no_figure_when_the_calculation_does_not_settle(monkeypatch):
     monkeypatch.setattr(fla, "campus_fault_levels", broken)
     row = fla.annotate_short_circuit(campus, NONE, sc).set_index("bus").loc["PCC"]
     assert math.isnan(row.holds_to_mva) and "did not settle" in row.on_assumed
+    assert bool(row[fla.UNSETTLED_COLUMN])
+    held = fla.annotate_short_circuit(campus, NONE, sc.assign(rated_ka=None))
+    assert not held[fla.UNSETTLED_COLUMN].any()  # nothing declared: nothing to settle
+
+
+SAID = "The highest grid fault level is assumed."
+
+
+def _two(kind, a, b):
+    """Two declared ratings A and B: ``(figure, settled)`` each; an empty figure with ``settled`` is "any level"."""
+    return pd.DataFrame(
+        [
+            {
+                kind: name,
+                "on_assumed": f"{SAID} {fla.UNSETTLED if not ok else fla._holds(level)}",
+                "holds_to_mva": fla._shown(level),
+                fla.UNSETTLED_COLUMN: not ok,
+            }
+            for name, (level, ok) in (("A", a), ("B", b))
+        ]
+    )
+
+
+@pytest.mark.parametrize("kind", ["bus", "switch"])
+@pytest.mark.parametrize("a", [(5000.0, True), (math.inf, True)])
+def test_a_rating_that_did_not_settle_comes_before_every_other_one(kind, a):
+    """A holds up to 5000 MVA, or at any level; B did not settle, so nobody knows that B holds as much."""
+    said = fla.condition_of(_two(kind, a, (math.nan, False)), kind)
+    assert said == f"{SAID} {fla.UNSETTLED} (No figure for: B.)"
+    assert "holds" not in said.replace("how high it holds", "")
+    # as a file gives it back: the mark is text, the figure empty
+    back = _two(kind, a, (math.nan, False)).astype({fla.UNSETTLED_COLUMN: str})
+    assert fla.condition_of(back, kind) == said
+
+
+@pytest.mark.parametrize("kind", ["bus", "switch"])
+def test_settled_ratings_keep_the_lowest_figure_and_any_level(kind):
+    lowest = fla.condition_of(_two(kind, (5000.0, True), (math.inf, True)), kind)
+    assert (
+        lowest
+        == f"{SAID} This rating holds up to 5000 MVA. (Lowest figure of the declared ratings: A.)"
+    )
+    both = fla.condition_of(_two(kind, (math.inf, True), (math.inf, True)), kind)
+    assert both.startswith(f"{SAID} This rating {fla.ANY_LEVEL}.")
 
 
 def _scorecard(status="pass"):
