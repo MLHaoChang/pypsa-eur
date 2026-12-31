@@ -4767,10 +4767,14 @@ def load_project(
         # the load is refused instead. The study check above reads the caller's
         # own context, not this one.
         PyPSAService.refuse_if_study_running("load a project", ctx=displaced)
+        from services import dirty_state
+
         # Before the save, so an edit during it counts as moved (`_moved_since`).
         kept_mark = _edit_mark(displaced)
         results_unsaved = displaced.results_unsaved
-        unsaved = results_unsaved or len(displaced.undo.stack) > 0
+        # `in_file`: an undo after an autosave leaves no step, but the file still has the undone edit.
+        unsaved = (results_unsaved or len(displaced.undo.stack) > 0
+                   or dirty_state.in_file(displaced) is False)
         if not unsaved and _solver_in_flight_ctx(displaced):
             raise HTTPException(409, {
                 "error_kind": "solver_in_flight",
