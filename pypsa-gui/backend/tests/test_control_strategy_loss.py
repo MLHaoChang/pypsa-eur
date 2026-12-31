@@ -74,7 +74,9 @@ def check(tmp_path, monkeypatch):
         monkeypatch.setattr(civ, "old_rule", lambda r: False)
         monkeypatch.setattr(ce.cs, "load_run_campus", lambda r: None)
         if lost is not None:
-            monkeypatch.setattr(csl, "separation", lambda campus, o: next(parts))
+            monkeypatch.setattr(
+                csl, "separations", lambda campus, o, periods: [next(parts)]
+            )
         out = csl.judge_loss(run, [f"T{i}" for i, _ in enumerate(lost or [T])])
         assert asked["only"] == (
             "seamless",
@@ -159,12 +161,33 @@ def test_a_pass_names_its_case_and_what_it_leaves_out(check, scenarios, words):
 def test_a_campus_that_cannot_be_read_keeps_a_fail_and_never_passes(
     check, monkeypatch, fails, cause
 ):
-    def refused(campus, outage):
+    def refused(campus, outage, periods):
         raise ce.ContractError("not this campus")
 
     check()  # writes the run
-    monkeypatch.setattr(csl, "separation", refused)
+    monkeypatch.setattr(csl, "separations", refused)
     assert check(found=_found(fails=fails), lost=None)["cause"] == cause
+
+
+@pytest.mark.parametrize(
+    ("each", "found", "cause"),
+    [
+        ([Separation((), ()), PART], PASS, "part"),
+        ([Separation((), ()), EARTH], PASS, "earthing"),
+        ([Separation((), ()), PART], _found(fails=FAIL), "fails"),
+        ([PART, PART], _found(fails=FAIL), "fails_part"),
+    ],
+)
+def test_a_loss_that_differs_between_the_periods_takes_the_wider_reason(
+    check, monkeypatch, each, found, cause
+):
+    asked = []
+    check()  # writes the run
+    monkeypatch.setattr(
+        csl, "separations", lambda campus, o, periods: asked.append(periods) or each
+    )
+    assert check(found=found, lost=None)["cause"] == cause
+    assert asked == [[1]]
 
 
 def test_a_check_of_an_older_rule_gives_no_verdict(tmp_path, monkeypatch):
@@ -189,7 +212,9 @@ def test_a_run_with_both_scenarios_never_takes_the_better_one(
     from tests.test_campus_island_cuts import _event
 
     monkeypatch.setattr(ce.cs, "load_run_campus", lambda r: None)
-    monkeypatch.setattr(csl, "separation", lambda campus, o: Separation((), ()))
+    monkeypatch.setattr(
+        csl, "separations", lambda campus, o, periods: [Separation((), ())]
+    )
 
     def events(*fail):
         return [
@@ -211,7 +236,9 @@ def test_a_planned_separation_that_fails_is_not_this_loss(hub, monkeypatch):
     from tests.test_campus_island_cuts import _event
 
     monkeypatch.setattr(ce.cs, "load_run_campus", lambda r: None)
-    monkeypatch.setattr(csl, "separation", lambda campus, o: Separation((), ()))
+    monkeypatch.setattr(
+        csl, "separations", lambda campus, o, periods: [Separation((), ())]
+    )
     run = _islands(
         hub, [_event("E1", ok=True)], planned=[{"hour": 0, "feasible": False}]
     )
@@ -548,7 +575,9 @@ def test_a_loss_that_passes_says_that_the_time_after_it_is_open(hub, monkeypatch
     from tests.test_campus_island_cuts import _event
 
     monkeypatch.setattr(ce.cs, "load_run_campus", lambda r: None)
-    monkeypatch.setattr(csl, "separation", lambda campus, o: Separation((), ()))
+    monkeypatch.setattr(
+        csl, "separations", lambda campus, o, periods: [Separation((), ())]
+    )
     run = _islands(hub, [_event("E1", ok=True)])
     assert "is not checked." not in csl.judge_loss(run, [T])["reason"]
     (run / held_reserves.RUN_FILE).write_text("null")

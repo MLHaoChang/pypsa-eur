@@ -1050,7 +1050,7 @@ def test_the_approval_card_names_what_the_step_is_held_to(hub):  # noqa: F811
         "Usable cable current, of rated: 80%",
         "Contingency depth (k): 3",
         "Sizing margin: 20%",
-        "PCC switchgear owned by the operator: no",
+        "Grid operator pays the bay of the grid connection: no",
         "PCC transformer taps moved by: campus",
         "Power factor: not set",
         "Saves the campus study results",

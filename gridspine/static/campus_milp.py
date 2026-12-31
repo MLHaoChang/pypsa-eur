@@ -173,14 +173,12 @@ cost, the first on a tie), never a linear prediction. **Fallback:** when no
 AC-feasible point is cheaper than C8's by more than ``COST_TOL``, C8's own
 result is returned, flagged, with the reason.
 
-**Feasible** means C8's own re-check finds nothing (``_failures``), with
-the PCC's switchgear left out when the study gives it to the grid operator
-(``pcc_switchgear=False``, as C8). A PCC voltage out of its band is the
+**Feasible** means C8's own re-check finds nothing (``_failures``). A PCC voltage out of its band is the
 grid's set-point: C8 reports it without an escalation and buys nothing for
 it (owner, 2026-10-13), and here no point buys for it either (the PCC
 voltage does not move with the campus's Q), but no point is feasible, so
-C8's result is returned. Then the PCC has no switchgear
-candidate and no ``ik``/``ip`` constraint either.
+C8's result is returned. ``pcc_switchgear=False`` leaves the bay of the grid
+connection to the grid operator, as C8.
 
 **Taps** (plan C15, owner's question 15): the on-load taps are set by C8's
 rule (``campus_taps``) inside every AC evaluation: the point's own
@@ -211,12 +209,13 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_compliance import Q_TOL
 from gridspine.static.campus_flow import SizingCriteria, size_transformers, solve_cases
 from gridspine.static.campus_invest import (
-    COST_TOL, NOT_JUDGED, ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, _pcc_table, ever_built,
+    COST_TOL, NOT_JUDGED, ParallelRules, _apply, _compliance, _dispatch_table, _failures, _investment, _pcc_table,
     leave_open, open_candidates, ranked_annual, reactive_scope,
     select_assets, study_from, study_open_limits, taps_dispatch, with_measures,
 )
 from gridspine.static.campus_ratings import CableAssumptions
 from gridspine.static.campus_reactive import _SUPPLIERS, ALWAYS_ON, ReactiveResult, compensation_bus
+from gridspine.static.branch_years import per_period
 from gridspine.static.campus_sc import PEAK_FACTOR, campus_fault_levels
 from gridspine.static.campus_taps import Taps, tap_table
 from gridspine.templates.campus_assets import value
@@ -455,14 +454,13 @@ class _Problem:
         self.spec0, self.library, self.req, self.criteria = campus_spec, library, req, criteria
         self.tap_control = pcc_tap_control
         self.st = state
-        self.built = ever_built(state.installed)
+        self.bays = state.bays
         self.lib_by_id = state.lib_by_id
         self.hours = state.hours
         self.profile = state.profile
         base = build_campus(campus_spec)
         self.f_hz = int(round(float(base.net.f_hz)))
-        self.comp_bus = compensation_bus(base)
-        self.skip = state.skip_buses
+        self.comp_bus = compensation_bus(base, sorted(state.installed))
         self.needs = [n for n in state.needs if n.kind in ("transformer", "reactive", "cable", "switchgear")]
         self.not_judged = state.not_judged
         self.cables = state.cables
@@ -562,13 +560,14 @@ class _Problem:
         sens, flows, reactive, taps = {}, {}, {}, []
         rows_of = self.st.rows_of
         tapper = Taps(campus, self.profile, self.tap_control)
+        at = per_period(campus, {p for p, _ in self.hours})
         for key in self.hours:
             def inspect(case, net, key=key):
                 if linearise:
                     sens[(key, case)] = sensitivities(net, self.ctrl_buses)
             log = {}
-            retap = tapper.hook(True, log) if tapper.data else None
-            flows[key] = solve_cases(campus, rows_of[key], setpoints=sp[key], inspect=inspect, retap=retap)
+            retap = tapper.of(key[0]).hook(True, log) if tapper.data else None
+            flows[key] = solve_cases(at[key[0]], rows_of[key], setpoints=sp[key], inspect=inspect, retap=retap)
             reactive[key] = self._reactive(campus, flows[key]["intact"], sp[key], point, key)
             reactive[key].taps = {m: p for m, p in log.get("intact", {}).items() if p != tapper.file_pos.get(m)}
             taps += tapper.rows(key, log)
@@ -583,12 +582,11 @@ class _Problem:
         if flows_only:
             return _Eval(point, spec, added, study, converged, g, {}, math.nan, None, False, [], ref_r)
         compliance = _compliance(study, self.req, self.profile) if converged else None
-        fails = ([f for f in _failures(study, compliance, needs, self.req, self.criteria, self.not_judged,
-                                         self.lib_by_id, self.cables)
-                  if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in self.skip] if converged
+        fails = (_failures(study, compliance, needs, self.req, self.criteria, self.not_judged, self.lib_by_id, self.cables)
+                 if converged
                  else [(None, "load_flow", "the re-solve did not converge", 0)])
         return _Eval(point, spec, added, study, converged, g, self._sens if linearise and converged else {},
-                     self.cost(point, spec), compliance, converged and not fails, fails, ref_r)
+                     self.cost(point, spec, study), compliance, converged and not fails, fails, ref_r)
 
     def reference(self, campus, hours=None):
         """C8's dispatch for these assets (``reactive_need(residual=False)``:
@@ -598,9 +596,11 @@ class _Problem:
         are set by C8's rule (plan C15, ``campus_invest.taps_dispatch``)."""
         flows, rs, ok = {}, {}, True
         tapper = Taps(campus, self.profile, self.tap_control)
-        for key in hours or self.hours:
+        hours = hours or self.hours
+        at = per_period(campus, {p for p, _ in hours})
+        for key in hours:
             rows = self.st.rows_of[key]
-            r, flows[key], _log, _hunted = taps_dispatch(campus, rows, self.req, tapper)
+            r, flows[key], _log, _hunted = taps_dispatch(at[key[0]], rows, self.req, tapper.of(key[0]))
             rs[key] = r
             ok &= r.converged and all(f.converged for f in flows[key].values())
         self._ref_r = rs
@@ -624,14 +624,19 @@ class _Problem:
         return ReactiveResult(bool(intact.converged), qf, qf, sum(unit_q.values()), 0.0, unit_q, False, dispatch,
                               sum(d["q_mvar"] for d in dispatch.values()))
 
-    def cost(self, point, spec):
+    def bays_of(self, k, spec, study):
+        """The bays of ``spec`` at the switchgear option ``k``'s bus, at the flows of ``study``."""
+        o = self.options[k]
+        (_, lid, _), = o.cand.items
+        return self.bays.count(spec["campus"], self.needs[o.need].target["bus"], self.lib_by_id[lid], study.currents)
+
+    def cost(self, point, spec, study):
         total = 0.0
-        c = spec["campus"]
         for k in point.choice:
             o = self.options[k]
             need = self.needs[o.need]
             if need.kind == "switchgear":
-                total += o.cand.annual * _bays(c, need.target["bus"], self.built)
+                total += o.cand.annual * self.bays_of(k, spec, study)
             else:
                 total += o.cand.annual
         return total
@@ -670,7 +675,8 @@ class _Problem:
         def vm_cb(hour, case):
             if (hour, case) not in vm2:
                 b = study.flows[hour][case].bus
-                vm2[(hour, case)] = float(b.loc[b["bus"] == self.comp_bus, "vm_pu"].iloc[0]) ** 2
+                at_bus = b.loc[b["bus"] == self.comp_bus, "vm_pu"]     # none: the bus has no supply in this period
+                vm2[(hour, case)] = float(at_bus.iloc[0]) ** 2 if len(at_bus) else 0.0
             return vm2[(hour, case)]
 
         def put(key, val, lim, hour=None, case=None, d=None, scale=None):
@@ -708,10 +714,12 @@ class _Problem:
                         if t in self.not_judged:
                             continue
                         gk, r = group_of[t], rating[t]
+                        if math.isnan(load):                    # without supply in this period: it carries nothing
+                            continue
                         put(("tl", key, cls, gk, 1), (float(load) / 100.0 - 1.0) * r, 0.0, key, case,
                             [(("trafo_load", t), 1.0)], 0.01 * smallest[gk])
                     for cb, ika in zip(f.line["cable"], f.line["i_ka"]):
-                        if cb in self.not_judged:
+                        if cb in self.not_judged or math.isnan(ika):
                             continue
                         put(("cl", key, cls, cb, 1), float(ika) - cap[cb], 0.0, key, case, [(("line_i", cb), 1.0)],
                             0.01 * cap[cb])
@@ -719,7 +727,7 @@ class _Problem:
         pf = PEAK_FACTOR[self.f_hz]
         sw_buses = {n.target["bus"] for n in self.needs if n.kind == "switchgear"}
         for r in study.short_circuit.itertuples(index=False):
-            if str(r.bus) in self.skip or (pd.isna(r.rated_ka) and str(r.bus) not in sw_buses):
+            if pd.isna(r.rated_ka) and str(r.bus) not in sw_buses:
                 continue
             rated = float(r.rated_ka)
             key = (int(r.period), None)
@@ -779,8 +787,9 @@ class _Problem:
         statcoms = {str(n) for n, c in campus.compensation.iterrows() if c["kind"] == "statcom"}
         pf = PEAK_FACTOR[self.f_hz]
         out = {}
+        at = per_period(campus, sorted(self.st.installed))
         for p in sorted(self.st.installed):
-            sc = campus_fault_levels(campus, self.st.installed[p] | statcoms)
+            sc = campus_fault_levels(at[p], self.st.installed[p] | statcoms)
             for r in sc.itertuples(index=False):
                 for chk, val, lim in (("ik", r.ikss_max_ka, r.rated_ka), ("ip", r.ip_max_ka, pf * r.rated_ka)):
                     key = (chk, (int(p), None), "sc", str(r.bus), 1)
@@ -800,7 +809,7 @@ class _Linear:
     D: np.ndarray                # constraints x options
     disabled: set
     sens: dict
-    bays: dict                   # switchgear bus -> (bays now, {option: change})
+    bays: dict                   # switchgear bus -> ({rating option: bays now}, {other option: change})
     fd_solves: int
 
 
@@ -871,7 +880,9 @@ def _linearise(prob, ev):
         if need.kind != "switchgear":
             continue
         bus = need.target["bus"]
-        now = _bays(ev.spec["campus"], bus, prob.built)
+        # a feeder a trial adds has no current yet and counts one bay; the trial's own re-solve counts exactly
+        now = {r: prob.bays_of(r, ev.spec, ev.study) for r in prob.by_need[j]}
+        mine = cur[j]
         change = {}
         for jj, idx in enumerate(prob.by_need):
             if prob.needs[jj].kind == "switchgear":
@@ -881,7 +892,7 @@ def _linearise(prob, ev):
                     continue
                 trial = dataclasses.replace(ev.point, choice=tuple(k if i == jj else c for i, c in enumerate(cur)))
                 _, spec, _ = prob.realise(trial)
-                d = _bays(spec["campus"], bus, prob.built) - now
+                d = prob.bays_of(mine, spec, ev.study) - now[mine]
                 if d:
                     change[k] = d
         bays[bus] = (now, change)
@@ -1031,8 +1042,8 @@ def _solve_milp(prob, lin, point, backoff, delta, penalty, cuts=(), free_switch=
         now, change = lin.bays[need.target["bus"]]
         rs = prob.by_need[j]
         a = np.zeros(K)
-        a[rs] = [prob.options[r].cand.annual for r in rs]
-        obj.append((xr.DataArray(a * now, dims=["k"]) * x).sum())
+        a[rs] = [prob.options[r].cand.annual * now[r] for r in rs]
+        obj.append((xr.DataArray(a, dims=["k"]) * x).sum())
         if not change:
             continue
         ks = sorted(change)
@@ -1108,7 +1119,7 @@ def _penalty(prob, campus_spec):
     bound = 0.0
     for j, idx in enumerate(prob.by_need):
         need, top = prob.needs[j], max(prob.options[k].cand.annual for k in idx)
-        bound += top * (_bays(campus_spec["campus"], need.target["bus"], prob.built) + 9 * others
+        bound += top * (max(prob.bays_of(k, campus_spec, prob.st.study) for k in idx) + 9 * others
                         if need.kind == "switchgear" else 1.0)
     return 10.0 * bound + 1.0
 
@@ -1352,7 +1363,7 @@ def _comparison(c8, prob, best):
             m_label, m_cost = c8_label, c8_cost
         else:
             m_label = o.cand.label
-            m_cost = o.cand.annual * (_bays(best.spec["campus"], need.target["bus"], prob.built) if need.kind == "switchgear" else 1)
+            m_cost = o.cand.annual * (prob.bays_of(best.point.choice[j], best.spec, best.study) if need.kind == "switchgear" else 1)
         rows.append({"need": need.key, "c8_choice": c8_label, "milp_choice": m_label,
                      "c8_annualised_eur_per_a": c8_cost, "milp_annualised_eur_per_a": m_cost})
     return pd.DataFrame(rows)
@@ -1378,7 +1389,7 @@ def _result(c8, prob, best, hist, c8_cost, stop, best_open):
     study = best.study
     open_ = [n for n in prob.st.needs if n.kind == NOT_JUDGED]
     investment, cost, horizon = _investment([*needs, *open_], added, spec, study, prob.library, prob.lib_by_id,
-                                            prob.st.periods, prob.built, *prob.st.horizon)
+                                            prob.st.periods, prob.bays, *prob.st.horizon)
     final = with_measures(prob.st.as_is, best.compliance)
     summary = {"method": "milp", "fallback": False, "reason": "", "stop": stop, "c8_cost": c8_cost,
                "milp_cost": best.cost, "c8_feasible": bool(prob.st.feasible),
