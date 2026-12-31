@@ -134,9 +134,21 @@ The row that `pypsa-gui/backend/tests/test_not_via_chat.py` expects for such an 
 
 Forbidden: merging a pull request into master, approving one, rebase, force push. Allowed and normal: bringing master or a named predecessor into your own branch with a merge commit.
 
-## Push local commits every hour
+## Checkpoint every 15 minutes (owner's request, 31 December; replaces the hourly rule)
 
-A machine can go offline. Push unfinished commits at least once an hour to your own branch, without a pull request, so another machine can go on.
+While a team has work in hand, every 15 minutes, and also before a long test, a planned pause and at each milestone:
+
+1. **Save.** In each worktree with changes: `bash checkpoint.sh` (copy it once from `.scratch/handover/tools/checkpoint.sh` on `claude/merge-batches-list` to a place outside the worktree). It saves everything, also uncommitted and new files, to `<your branch>-wip`, compares the full SHA on GitHub, and prints SAVED, UNCHANGED, NOT SAVED or FAILED. It touches neither your branch nor your index. No pull request for a `-wip` branch, no review, no test run.
+2. **State.** Overwrite `STATE.md` on your team's own branch in the private repository (`state/codex-a`, `-b`, `-c`): per package its branch, the last SAVED SHA, what exists only locally, the next action. First line `ACTIVE <time UTC>`, or `IDLE <time UTC>` when the team stops on purpose. NOT a comment on the channel: the channel is for ACK, HANDOFF, BLOCKED, questions and answers.
+3. **Read** the channel, only what is new since the last time.
+
+**The branch of a pull request moves only when it is meant to:** after your checks, one push. A checkpoint never goes there, because reviews hold for one exact head. Local commits are as you like; no fixed interval.
+
+**When the save doesn't work** (no push possible, or NOT SAVED): `git diff --binary origin/master > CX-NNN.patch` (new files with `git add -N` first), stored as `backup/CX-NNN.patch` on your team's `state/` branch in the private repository, through the GitHub connector if there is no other way. Read it back and compare its SHA-256. Then BLOCKED on the channel, at once. The same way from the start for a package marked confidential. Never a key, a password or restricted data in either place.
+
+**Is a team still there?** A stopped machine can't report itself, so Claude checks from outside (`tools/heartbeat.py`): 30 minutes without STATE.md or a message, and Claude writes to the team and tells the owner.
+
+**After a loss:** `git fetch origin <branch>-wip`, look at `git diff HEAD FETCH_HEAD`, then `git checkout FETCH_HEAD -- .`; the first state on the new machine names the SHA it started from. Once a day try this in an empty folder.
 
 ## New imports in the backend (31 December)
 
