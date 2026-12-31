@@ -148,14 +148,18 @@ def _read_number_text(table: pd.DataFrame, *, decimal_comma: bool) -> None:
     for column in table.select_dtypes(include=["object", "string"]).columns:
         cells = table[column].map(lambda value: value.strip() if isinstance(value, str) else None)
         ambiguous = cells.str.fullmatch(_AMBIGUOUS_DOT, na=False)
-        if ambiguous.any() and not cells.str.fullmatch(_CLEAR_DOT, na=False).any():
+        if ambiguous.any() and (
+            not cells.str.fullmatch(_CLEAR_DOT, na=False).any()
+            or cells.str.contains(r",|\..*\.", na=False).any()
+        ):
             row = int(ambiguous.to_numpy(dtype=bool).argmax())
             if first is None or row < first[0]:
                 first = row, column, cells.iloc[row]
         if decimal_comma:
             grouped = cells.str.fullmatch(_GROUPED_COMMA, na=False)
             cells = cells.mask(grouped, cells.str.replace(".", "", regex=False))
-            table[column] = cells.str.replace(",", ".", regex=False).astype(object)
+            normalized = cells.str.replace(",", ".", regex=False)
+            table[column] = normalized.where(cells.notna(), table[column]).astype(object)
     if first is not None:
         row, column, value = first
         instruction = (
