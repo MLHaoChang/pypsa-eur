@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LibraryItem } from '../../../api/commercial'
 import { libraryApi } from '../../../api/commercial'
@@ -66,7 +66,7 @@ function mount(overrides: Partial<Parameters<typeof Entry>[0]> = {}) {
   const view = render(node())
   return { ...view, update: (next: typeof overrides) => { props = { ...props, ...next }; view.rerender(node()) } }
 }
-function click(name: string) { fireEvent.click(screen.getByRole('button', { name, exact: true })) }
+function click(name: string) { fireEvent.click(screen.getByRole('button', { name })) }
 async function choose(unit = 'Example A') {
   fireEvent.change(await screen.findByLabelText('Unit'), { target: { value: unit } })
 }
@@ -77,7 +77,12 @@ function fail(status: number, kind: string, message: string) {
 beforeEach(() => {
   vi.resetAllMocks()
   useUIStore.setState({ currentProject: project, readOnlyReason: 'writable', readOnly: false, projectMismatch: null })
-  vi.mocked(shelvesApi.read).mockResolvedValue({ entries: [entry, itemEntry], unreadable: 0 } as Shelves)
+  const empty = { assumed: 0, sourced: 0, yours: 0, missing: 0, total: 0 }
+  const shelf: Shelves = {
+    entries: [entry, itemEntry], unreadable: 0,
+    counts: { equipment: empty, prices: { ...empty, assumed: 1, yours: 1, total: 2 }, series: empty, rules: empty },
+  }
+  vi.mocked(shelvesApi.read).mockResolvedValue(shelf)
   vi.mocked(readReference).mockResolvedValue(reference)
   vi.mocked(readItem).mockResolvedValue({ ref: { id: 'Example tariff', kind: 'tariff', version: 1, hash: 'example' },
     payload: { id: 'Example tariff', currency: 'EUR' }, meta: {} } as LibraryItem)
@@ -153,14 +158,46 @@ describe('entry reads', () => {
     expect(screen.queryByText('Example private detail')).toBeNull()
   })
 
+  it('keeps each figure’s provenance even when the entry includes an assumed figure', async () => {
+    vi.mocked(shelvesApi.read).mockImplementation(async () => {
+      const mixed = { ...entry, figures: [...entry.figures, { label: 'Example efficiency', value: 0.99, unit: 'per unit', source: 'Example publication' }] }
+      const empty = { assumed: 0, sourced: 0, yours: 0, missing: 0, total: 0 }
+      return { entries: [mixed], unreadable: 0, counts: {
+        equipment: empty, prices: { ...empty, assumed: 1, total: 1 }, series: empty, rules: empty,
+      } }
+    })
+    mount()
+    click((await screen.findByRole('button', { name: 'Example efficiency' })).textContent!)
+    const value = within(screen.getByRole('dialog', { name: 'Where this value comes from' }))
+    expect(value.getByText('Source')).toBeTruthy()
+    expect(value.queryByText('Assumed')).toBeNull()
+  })
+
+  it('preserves saved item licence and attribution as literal text', async () => {
+    vi.mocked(readItem).mockResolvedValue({
+      ref: { id: 'Example tariff', kind: 'tariff', version: 1, hash: 'example' },
+      payload: {}, meta: { licence: '<u>Example stored licence</u>', attribution: 'Example stored attribution',
+        source_url: 'javascript:alert(2)' },
+    })
+    mount({ id: itemEntry.id })
+    await screen.findByText('<u>Example stored licence</u>')
+    expect(screen.getByText('Example stored attribution')).toBeTruthy()
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(document.querySelector('u')).toBeNull()
+  })
+
   it('copies a supported saved kind only after explicit confirmation', async () => {
     vi.mocked(libraryApi.putItem).mockResolvedValue({ id: 'Example copy', kind: 'tariff', version: 1, hash: 'copy' })
+    vi.mocked(readItem).mockResolvedValue({
+      ref: { id: 'Example tariff', kind: 'tariff', version: 1, hash: 'example' },
+      payload: { id: 'Example tariff', currency: 'EUR' }, meta: { scope: 'common', licence: 'Example licence' },
+    })
     mount({ id: itemEntry.id })
     click((await screen.findByRole('button', { name: 'Copy and change' })).textContent!)
     fireEvent.change(await screen.findByLabelText('Name of copy'), { target: { value: 'Example copy' } })
     expect(libraryApi.putItem).not.toHaveBeenCalled()
     click('Save copy')
-    await waitFor(() => expect(libraryApi.putItem).toHaveBeenCalledWith('tariff', 'Example copy', { id: 'Example tariff', name: 'Example copy', currency: 'EUR' }, {}))
+    await waitFor(() => expect(libraryApi.putItem).toHaveBeenCalledWith('tariff', 'Example copy', { id: 'Example tariff', name: 'Example copy', currency: 'EUR' }, { scope: 'org', licence: 'Example licence' }))
   })
 })
 

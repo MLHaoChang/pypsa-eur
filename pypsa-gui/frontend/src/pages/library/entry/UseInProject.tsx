@@ -193,7 +193,7 @@ export function UseInProject({ projectId, unitId, reference, target, onApplied, 
             {units.isPending && <p role="status">{w.unitsLoading}</p>}
             {units.isError && <div role="alert"><p>{w.unitsUnavailable}</p><Button label={w.retry} onClick={() => { void units.refetch() }} /></div>}
             {units.isSuccess && (units.data.length ? (
-              <Field id="library-entry-unit" label={w.unit} value={selected || null} onChange={changeUnit}
+              <Field id="library-entry-unit" label={w.unit} value={selected} onChange={changeUnit}
                 readOnly={busy ? w.applyBusy : undefined}
                 input={{ type: 'select', options: [{ id: '', label: w.chooseUnit }, ...units.data.map(row => ({ id: row.name, label: row.name }))] }} />
             ) : <p>{w.noUnits}</p>)}

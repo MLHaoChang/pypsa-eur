@@ -41,11 +41,12 @@ export const libraryWords = {
   unknown: 'Not known',
   unavailable: 'This entry could not be read.',
   voltageUnit: 'kV',
+  projectionYear: (year: number) => `Expected for ${year}`,
   priceYear: (year: number) => `Prices of ${year}`,
   marks: { sourced: 'Sourced', assumed: 'Assumed', yours: 'Yours', missing: 'Not known' },
   columns: {
     name: 'Name', kind: 'Kind', voltage: 'Voltage', size: 'Size', price: 'Price (CAPEX)', value: 'Value',
-    priceYear: 'Prices of', failure: 'Failures a year', life: 'Life', source: 'Source',
+    projectionYear: 'Expected for', priceYear: 'Prices of', failure: 'Failures a year', life: 'Life', source: 'Source',
     mark: 'Mark', fit: 'In this project', sourceYear: 'Source year', country: 'Country',
   },
 } as const
