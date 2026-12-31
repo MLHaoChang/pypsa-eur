@@ -98,6 +98,15 @@ def test_only_a_ppa_that_changes_dispatch_is_keyed_on_its_price():
     assert A._lp_config(_cfg(50, True)) != A._lp_config(_cfg(60, True))
 
 
+def test_other_island_settings_and_another_contracts_price_solve_again():
+    n, cfg = _net(), _cfg(50, False)
+    assert A._key(n, cfg, [], {"bridge_s": 1}) != A._key(n, cfg, [], {"bridge_s": 2})
+    dear = _cfg(60, False)
+    for c in (cfg, dear):
+        c.commercial["contracts"][0]["type"] = "toll"
+    assert A._lp_config(cfg) != A._lp_config(dear)
+
+
 def test_the_goal_and_the_order_of_columns_keep_the_solve():
     from services.solver_service import SolverConfig
 
