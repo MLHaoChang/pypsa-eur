@@ -1,0 +1,1 @@
+S=/tmp/measure; W=$3; cd $W/pypsa-gui/backend; cp $S/zz_tab.py tests/test_zz_tab.py; M_OUT="$S/m/tab/$2.{tid}.json" M_TIDS=$1 PYTHONPATH=$PWD:$W timeout 6900 /root/.venv-pypsa-gui/bin/python -m pytest -q -W ignore -p no:cacheprovider --show-capture=no tests/test_zz_tab.py > $S/tab.$2.txt 2>&1; tail -4 $S/tab.$2.txt | cut -c1-300
