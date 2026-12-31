@@ -177,3 +177,33 @@ def test_run_eh_study_description_says_what_weak_flexible_sets():
     assert "connection limit" in desc
     assert "divided by the number of import Links" in desc
     assert "p_nom_max" in desc
+
+
+def _with_cap(cap):
+    pack = default_weak_flexible_pack()
+    return pack.model_copy(update={"import_overlay": pack.import_overlay.model_copy(
+        update={"import_p_nom_mw": cap})})
+
+
+def test_the_networks_own_total_is_not_reported_as_a_changed_limit():
+    """0.8 and 2.2 MW: sharing 3 MW by size would not come out to the same digits."""
+    n = _weak_net()
+    n.links.loc["import_poc", ["p_nom", "p_nom_max"]] = 0.8
+    n.add("Link", "import_b", bus0="grid", bus1="crit", p_nom=2.2,
+          efficiency=1.0, carrier="AC")
+    n.links.at["import_b", "eh_role"] = "grid_import"
+    res = A.apply_archetype_pack_detailed(n, _with_cap(0.8 + 2.2))
+    assert n.links.loc[["import_poc", "import_b"], "p_nom"].tolist() == [0.8, 2.2]
+    assert not any("connection limit" in w for w in res.warnings)
+
+
+def test_a_minimum_size_is_named_with_the_share_of_its_own_connection():
+    """Shares 15 and 5 MW; both minimum sizes are above their own share."""
+    n = _weak_net()
+    n.links.loc["import_poc", ["p_nom", "p_nom_max", "p_nom_min"]] = 30.0, 30.0, 20.0
+    n.links.at["import_poc", "p_nom_extendable"] = True
+    n.add("Link", "import_b", bus0="grid", bus1="crit", p_nom=10.0, p_nom_min=25.0,
+          p_nom_extendable=True, efficiency=1.0, carrier="AC")
+    n.links.at["import_b", "eh_role"] = "grid_import"
+    text = " | ".join(A.apply_archetype_pack_detailed(n, _with_cap(20.0)).warnings)
+    assert "minimum size of 25 MW, above the study's cap of 5 MW on that connection" in text
