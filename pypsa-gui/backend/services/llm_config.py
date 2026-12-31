@@ -578,7 +578,10 @@ def profiles_not_used() -> list[dict[str, str]]:
     loaded = {p.id for p in load_profiles()[0]}
     out = []
     for entry in entries if isinstance(entries, list) else ():
-        if not isinstance(entry, dict) or entry.get("id") in loaded:
+        # The id first: one that is no text cannot be looked up, nor listed.
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+            continue
+        if entry["id"] in loaded:
             continue
         try:
             profile = _profile_from_dict(entry)

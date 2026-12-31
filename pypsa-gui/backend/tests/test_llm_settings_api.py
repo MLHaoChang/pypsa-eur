@@ -1222,3 +1222,18 @@ def test_a_stored_custom_endpoint_without_a_base_url_says_why_it_is_not_used(
         next(p for p in llm_config.load_profiles()[0] if p.id == "old-one")
     )
     assert provider is None and kind is not None
+
+
+@pytest.mark.parametrize("bad_id", [["a"], {"a": 1}])
+def test_the_settings_load_with_a_stored_entry_whose_id_is_no_text(super_admin_client, bad_id):
+    from services import llm_config
+
+    llm_config.profiles_path().parent.mkdir(parents=True, exist_ok=True)
+    llm_config.profiles_path().write_text(json.dumps({
+        "version": 1, "active_profile_id": "anthropic-sonnet",
+        "profiles": [_custom_profile_body(id=bad_id, preset="anthropic", wire="anthropic",
+                                          base_url="https://proxy.example/v1")],
+    }), encoding="utf-8")
+    resp = super_admin_client.get("/api/chat/settings/llm")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["not_used"] == []

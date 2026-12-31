@@ -1336,3 +1336,12 @@ def test_what_is_listed_as_not_used_is_short_and_has_a_usual_id(appdata):
     assert len(entry["label"]) == 80 and len(entry["model"]) == 80
     json.dumps(entry).encode("utf-8")
     entry["model"].encode("utf-8")
+
+
+@pytest.mark.parametrize("bad_id", [["a"], {"a": 1}, None, 7])
+def test_an_entry_whose_id_is_no_text_breaks_neither_the_list_nor_the_choice(appdata, bad_id):
+    from services import llm_config
+    _store(llm_config, [{**_ANTHROPIC_ELSEWHERE, "id": bad_id}, _ANTHROPIC_ELSEWHERE],
+           active="claude-elsewhere")
+    assert [e["id"] for e in llm_config.profiles_not_used()] == ["claude-elsewhere"]
+    assert _ADDRESS_REASON in llm_config.active_problem()
