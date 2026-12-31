@@ -31,3 +31,5 @@ One runner for every kind of calculation: the existing queue (`services/solve_qu
 ## Not in it
 
 A second machine or a second app process (wrong data today, see the facts).
+
+- [ ] The campus study opens its own helpers (`gridspine/static/parallel.py`, up to 4 by default): they must be counted too. A run that starts alone keeps all helpers, so on 4 cores a second one waits; giving the first fewer is a later choice.
