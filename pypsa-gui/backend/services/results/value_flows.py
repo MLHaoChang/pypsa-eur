@@ -215,6 +215,8 @@ def _lp_commercial(n, commercial) -> dict[str, float | None]:
 
     out = {_key(p): 0.0 for p in _periods(n)}
     terms = commercial_cost_terms(n, commercial)
+    if "demand_record_unreadable" in terms["flags"]:
+        return dict.fromkeys(out)  # no sum rather than one without the demand charge
     for _label, p, cx, ox in terms["items"]:
         out[_key(p)] = out.get(_key(p), 0.0) + cx + ox
     return out

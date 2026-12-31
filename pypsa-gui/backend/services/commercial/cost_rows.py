@@ -121,6 +121,8 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
         block["demand_charge"] = None
         block["demand_charge_note"] = _lp.DEMAND_RECORD_UNREADABLE
         flags.append("demand_record_unreadable")
+        # A reader that sums the charge by item finds it unknown, not missing (`engine_adapter.demand_charge_eur`).
+        block.setdefault("by_item", {})["demand_charge"] = None
     elif peaks:
         for v in peaks.values():
             amount = _lp.demand_amount(v)

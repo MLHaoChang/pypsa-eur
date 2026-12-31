@@ -170,7 +170,7 @@ def test_a_damaged_record_states_no_demand_charge_and_asks_to_solve_again(site, 
     # The bill: it can be written, says the same sentence, and the gap states no figure of the solve.
     bill = compute_billing(n, cfg, state={}, result_df=R._result_df)
     json.dumps(bill, allow_nan=False).encode("utf-8")
-    assert bill["demand_charge_note"] == L.DEMAND_RECORD_UNREADABLE
+    assert bill["demand_charge_note"] == L.DEMAND_RECORD_UNREADABLE_BILL
     assert "demand_recipe_changed" in bill["flags"]
     (per,) = bill["gap"]["periods"].values()
     assert per["demand"]["lp"] is None
@@ -191,3 +191,49 @@ def test_none_and_all_twelve_months_are_numbers_of_months(site, months):
     assert readable and L.demand_amount(next(iter(peaks.values()))) == pytest.approx(
         months * ONE_MONTH
     )
+
+
+def test_no_total_stands_without_the_demand_charge(site):
+    """The solve queue, the status bar and the lifecycle cost have no place to say that a total is incomplete."""
+    from services.cost_totals import horizon_cost_cells, horizon_system_cost
+    from services.results.cost_breakdown import compute_cost_breakdown
+    from services.study_chain import lifecycle_cost
+
+    n, cfg = site
+    whole = horizon_system_cost(n, cfg)
+    breakdown = compute_cost_breakdown(n, cfg)
+    assert whole == pytest.approx(breakdown["total"])
+    assert sum(
+        ox
+        for label, _p, _cx, ox in commercial_cost_terms(n, cfg.commercial)["items"]
+        if label == "demand_charge"
+    ) == (pytest.approx(12 * ONE_MONTH))
+    assert lifecycle_cost.from_network(n, cfg) is not None
+
+    _first_peak(n)["months_factor"] = float("nan")
+    assert horizon_cost_cells(n, cfg) is None
+    assert horizon_system_cost(n, cfg) is None
+    assert lifecycle_cost.from_network(n, cfg) is None
+    # The cost breakdown keeps its total, as for a CO2 price that cannot be read, and says what it leaves out.
+    damaged = compute_cost_breakdown(n, cfg)
+    assert damaged["total"] == pytest.approx(whole - 12 * ONE_MONTH)
+    assert damaged["commercial"]["demand_charge"] is None
+    assert damaged["commercial"]["demand_charge_note"] == L.DEMAND_RECORD_UNREADABLE
+    assert "the total leave it out and are too low" in L.DEMAND_RECORD_UNREADABLE
+    assert "demand_record_unreadable" in damaged["commercial"]["flags"]
+
+
+def test_no_sum_of_the_commercial_terms_stands_without_it_either(site):
+    from services.results.value_flows import _lp_commercial
+
+    n, cfg = site
+    whole = _lp_commercial(n, cfg.commercial)
+    assert set(whole) == {"_"} and whole["_"] >= 12 * ONE_MONTH
+    assert (
+        "demand_charge" in commercial_cost_terms(n, cfg.commercial)["block"]["by_item"]
+    )
+    n.meta[L.META_DEMAND_INFO]["scaled_months"] = "2030-02"
+    assert _lp_commercial(n, cfg.commercial) == {"_": None}
+    # By item the charge is there and unknown: a reader that adds it up says "unknown", not 0.
+    by_item = commercial_cost_terms(n, cfg.commercial)["block"]["by_item"]
+    assert "demand_charge" in by_item and by_item["demand_charge"] is None
