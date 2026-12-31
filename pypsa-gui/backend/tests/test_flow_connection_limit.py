@@ -394,7 +394,7 @@ def test_a_line_on_the_site_side_is_not_the_connection():
     assert F._request_for(WEAK, None, n)["pack_overrides"]["import_p_nom_mw"] == 40.0
 
 
-def test_several_import_links_are_summed_then_split_evenly_by_the_pack():
+def test_several_import_links_are_summed_then_shared_by_size_by_the_pack():
     from services.adequacy import archetypes as arch
 
     n = build_eh_datacenter()
@@ -402,16 +402,11 @@ def test_several_import_links_are_summed_then_split_evenly_by_the_pack():
     n.links.loc["grid_import_b", "eh_role"] = "grid_import"
     body = F._request_for(WEAK, None, n)
     assert body["pack_overrides"]["import_p_nom_mw"] == 55.0
-    # The engine splits the cap evenly over the links (pinned here, not chosen here).
+    before = n.links.loc[["grid_import", "grid_import_b"], "p_nom"].tolist()
     result = arch.apply_archetype_pack_detailed(n, F._pack_for(body))
-    assert n.links.loc[["grid_import", "grid_import_b"], "p_nom"].tolist() == [
-        27.5,
-        27.5,
-    ]
-    assert any(
-        "55 MW grid connection limit evenly over its 2 connections" in w
-        for w in result.warnings
-    )
+    # Shared by size: the network's own sum leaves every rating as it was.
+    assert n.links.loc[["grid_import", "grid_import_b"], "p_nom"].tolist() == before
+    assert not any("set your grid connection limit" in w for w in result.warnings)
 
 
 def test_a_line_only_grid_connection_has_no_import_link():
