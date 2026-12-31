@@ -751,7 +751,9 @@ def _with_stops(
                 "is a process unit. Give them different names."
             )
             continue
-        order = (f"link:{name}", name) if both else (name, f"link:{name}")
+        # A process unit owns its name, also in a period in which it has no size yet (SP18).
+        mine = name in process or both
+        order = (f"link:{name}",) if mine else (name, f"link:{name}")
         machine = next((m for m in order if m in flows), None)
         if machine is None and name in absent:
             continue

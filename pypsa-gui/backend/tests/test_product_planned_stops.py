@@ -274,3 +274,13 @@ def test_a_name_that_a_generator_shares_means_the_process_unit(process):
     assert system.planned == (("link:mill", 240),) and system.not_counted == ()
     assert _zero(system) == list(range(*STOP)) and _zero(system, "mill") == []
     assert _missed(system).sum() == pytest.approx(24_000.0)
+
+
+def test_a_process_unit_without_size_keeps_its_name_from_a_generator():
+    """The mill comes later (0 MW now); a generator has its name. Nothing is stopped, and nothing is left to say."""
+    n = _mill()
+    n.add("Link", "kiln", bus0="site", bus1="concentrate", p_nom=0.0, efficiency=10.0, eh_process=True)  # fmt: skip
+    n.add("Generator", "kiln", bus="site", p_nom=50.0)
+    system = read_system(n, windows=[Window("kiln", *STOP)])
+    assert system.planned == () and system.not_counted == ()
+    assert _zero(system, "kiln") == []
