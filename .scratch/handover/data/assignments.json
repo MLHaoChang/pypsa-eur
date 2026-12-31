@@ -3957,9 +3957,9 @@
     "pypsa-gui/backend/tests/test_report_being_written.py",
     "doc/release-notes.d/codex-cx-084-report-being-written.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T12:19Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T12:20:13Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3976,7 +3976,8 @@
    ],
    "not_allowed": "everything else. `report_job.py`, `store.py`, `routers/reports.py`, `main.py`, the route lists and the frontend are read only. ",
    "validation": "the above, red first, with real sign-in and roles (see `world` in `test_viewer_role_gate.py` and the holding provider in `test_report_job_http.py`). Mutants: \"slot_is_busy instead of running_for\", \"project check left out\", \"report id added\", \"marker counts as running\". Then: `test_report_job_http.py`, `test_report_job.py`, `test_report_job_viewer_role.py`, `test_report_roundtrip_routes.py`, `test_assistant_route_parity.py`, and `assistant_route_parity.py --check`.",
-   "reviewers": "Security (what the answer tells), GK app. The coordinator calls them."
+   "reviewers": "Security (what the answer tells), GK app. The coordinator calls them.",
+   "offer": "posted"
   }
  ]
 }
