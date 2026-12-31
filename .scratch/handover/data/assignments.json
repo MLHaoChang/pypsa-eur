@@ -698,8 +698,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-058-r1 (Start page 2: eight kinds of site, how to begin, create the project) reserved for CODEX-B",
-   "last_update": "2026-12-31T09:46Z",
+   "why": "CX-066-r1 (Shipped template files (grid codes and others) are parsed once per process) reserved for CODEX-C",
+   "last_update": "2026-12-31T10:47Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -3161,6 +3161,41 @@
    "validation": "written first, most on `foundChoice.ts`; each state; the points above. Mutants: \"typed value ticked at the start\", \"filter hides a ticked row silently\", \"all ticks a conflict\", \"old ids kept\". Commands: `VALIDATION.md`, `npx vitest run src/imports/FoundValues/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\".  ## Demands of the security reviewer (part of this offer) **Text from the file:** React text only, no `dangerouslySetInnerHTML`, no links made from it. Show direction marks and other invisible characters as signs. Cut before drawing: 300 characters, then \"show all\" up to 5,000. **Contract for every caller, write it into the component's text:** `onApply` gets ids and chosen values; the server takes the values for ticked ids from its OWN list, not from the request, and refuses an id it does not know. Only own numbers (\"Yours\") come from the page. **Own numbers:** finite, at most 30 characters, inside the field's range, no unit guessed; \"1,234\" is asked back, not guessed. The server checks the same again. **Limits:** 2,000 rows, 200 characters per name, 600 per quote, 5,000 ids per click; more rows are counted and said. One row with a missing or odd field never breaks the list. **Faults to plant as well:** a value from the page wins over the server's list; a row with a missing field breaks the list.",
    "reviewers": "**Security (text first, then the PR at its exact head)**, GK app, second pass, UX.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-066-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 42,
+   "part": "speed: shipped template files are parsed once (before the HANDOFF of `CX-053`)",
+   "title": "Shipped template files (grid codes and others) are parsed once per process",
+   "branch": "codex/cx-066-shipped-yaml-once",
+   "files": [
+    "gridspine/templates/yaml_read.py",
+    "tests/gridspine/test_shipped_yaml_once.py",
+    "pypsa-gui/backend/tests/test_design_read_speed.py",
+    "doc/release-notes.d/codex-cx-066-shipped-yaml-once.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T10:47Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "none; this offer is the specification",
+   "acceptance": [
+    "`read_yaml` gives the same data for all four shipped files as before: equal and with the same `repr` (order and number types too), on the first and on later calls, with both loaders.",
+    "The stored designs of `test_integrated_design_store.py` read back the same bytes (`json.dumps` of the view) with and without the kept data.",
+    "What one caller changes, at any depth, no other caller sees.",
+    "A shipped file changed on disk, also with the same length and the same file time, is seen at the next call.",
+    "A project's own grid code changed between two calls is seen at once, also with the same length and time; two projects with the same code name get their own.",
+    "100 different project folders with a stored design are read in under 1 s on average on a normal machine, with both loaders; the test allows 5 s. It counts too: each shipped file is parsed once at most."
+   ],
+   "not_allowed": "everything else. In particular `grid_codes.py`, `templates/data/**`, `store.py`, everything under `services/`, and the existing tests: read only. No stored field, no value, no result changes. ",
+   "validation": "written first; the points above; eight threads at once. Mutants, each must turn a test red: \"the kept object is given out without a copy\", \"own files are kept too\", \"the text isn't compared, so a changed shipped file goes unnoticed\", \"the loader isn't part of the comparison\". Commands: `VALIDATION.md`; from the root `$PY -m pytest tests/gridspine/test_shipped_yaml.py tests/gridspine/test_shipped_yaml_once.py -q`; from `pypsa-gui/backend` `$PY -m pytest tests/test_design_read_speed.py tests/test_integrated_design_store.py tests/test_grid_code_byte_identity.py -q`. In the PR: ms per read before and after, both loaders.",
+   "reviewers": "GK app, GK GridSpine, second pass. The coordinator calls them."
   }
  ]
 }

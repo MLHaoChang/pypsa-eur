@@ -52,7 +52,7 @@ In work: 0. Waiting in the queue: 18.
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 19.
+In work: 0. Waiting in the queue: 20.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -75,6 +75,7 @@ In work: 0. Waiting in the queue: 19.
 | CX-055-r1 | Reports page 1: list, make a report, follow the job, download | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-063-r1 | Library pages 2: the page of one entry, and "Use in this project" | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-064-r1 | Fill from a file 1: the list of found values with the choice what to use | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-066-r1 | Shipped template files (grid codes and others) are parsed once per process | 42 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -946,3 +947,21 @@ In work: 0. Waiting in the queue: 19.
 - **Depends on:** nothing
 - **Tests and mutants:** written first, most on `foundChoice.ts`; each state; the points above. Mutants: "typed value ticked at the start", "filter hides a ticked row silently", "all ticks a conflict", "old ids kept". Commands: `VALIDATION.md`, `npx vitest run src/imports/FoundValues/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example".  ## Demands of the security reviewer (part of this offer) **Text from the file:** React text only, no `dangerouslySetInnerHTML`, no links made from it. Show direction marks and other invisible characters as signs. Cut before drawing: 300 characters, then "show all" up to 5,000. **Contract for every caller, write it into the component's text:** `onApply` gets ids and chosen values; the server takes the values for ticked ids from its OWN list, not from the request, and refuses an id it does not know. Only own numbers ("Yours") come from the page. **Own numbers:** finite, at most 30 characters, inside the field's range, no unit guessed; "1,234" is asked back, not guessed. The server checks the same again. **Limits:** 2,000 rows, 200 characters per name, 600 per quote, 5,000 ids per click; more rows are counted and said. One row with a missing or odd field never breaks the list. **Faults to plant as well:** a value from the page wins over the server's list; a row with a missing field breaks the list.
 - **Reviewers outside Codex:** **Security (text first, then the PR at its exact head)**, GK app, second pass, UX.
+
+### CX-066-r1: Shipped template files (grid codes and others) are parsed once per process
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** none; this offer is the specification
+- **Accepted when:**
+  - `read_yaml` gives the same data for all four shipped files as before: equal and with the same `repr` (order and number types too), on the first and on later calls, with both loaders.
+  - The stored designs of `test_integrated_design_store.py` read back the same bytes (`json.dumps` of the view) with and without the kept data.
+  - What one caller changes, at any depth, no other caller sees.
+  - A shipped file changed on disk, also with the same length and the same file time, is seen at the next call.
+  - A project's own grid code changed between two calls is seen at once, also with the same length and time; two projects with the same code name get their own.
+  - 100 different project folders with a stored design are read in under 1 s on average on a normal machine, with both loaders; the test allows 5 s. It counts too: each shipped file is parsed once at most.
+- **Allowed files:** `gridspine/templates/yaml_read.py`, `tests/gridspine/test_shipped_yaml_once.py`, `pypsa-gui/backend/tests/test_design_read_speed.py`, `doc/release-notes.d/codex-cx-066-shipped-yaml-once.md`
+- **Not allowed:** everything else. In particular `grid_codes.py`, `templates/data/**`, `store.py`, everything under `services/`, and the existing tests: read only. No stored field, no value, no result changes. 
+- **Branch and base:** `codex/cx-066-shipped-yaml-once` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above; eight threads at once. Mutants, each must turn a test red: "the kept object is given out without a copy", "own files are kept too", "the text isn't compared, so a changed shipped file goes unnoticed", "the loader isn't part of the comparison". Commands: `VALIDATION.md`; from the root `$PY -m pytest tests/gridspine/test_shipped_yaml.py tests/gridspine/test_shipped_yaml_once.py -q`; from `pypsa-gui/backend` `$PY -m pytest tests/test_design_read_speed.py tests/test_integrated_design_store.py tests/test_grid_code_byte_identity.py -q`. In the PR: ms per read before and after, both loaders.
+- **Reviewers outside Codex:** GK app, GK GridSpine, second pass. The coordinator calls them.

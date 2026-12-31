@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 10:25 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
+Written by `tools/register.py` on 31 December 2026, 10:47 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
 
-**112 tasks**, and 85 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 94 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -63,6 +63,7 @@ Written by `tools/register.py` on 31 December 2026, 10:25 UTC; don't edit by han
 | CX-062-r1 | 43 slices 1 and 2 in part: tab row, Versions, People | `codex/cx-062-project-tabs` | `pypsa-gui/frontend/src/pages/project/shell/**`, `pypsa-gui/frontend/src/pages/project/versions/**`, `pypsa-gui/frontend/src/pages/project/people/**`, `pypsa-gui/frontend/src/texts/pages/projectVersions.ts`, `pypsa-gui/frontend/src/texts/pages/projectPeople.ts`, `doc/release-notes.d/codex-cx-062-project-tabs.md` | OFFERED |
 | CX-063-r1 | 78 slice 2: one entry, and use it in this project | `codex/cx-063-library-entry` | `pypsa-gui/frontend/src/pages/library/entry/**`, `pypsa-gui/frontend/src/texts/pages/libraryEntry.ts`, `doc/release-notes.d/codex-cx-063-library-entry.md` | OFFERED |
 | CX-064-r1 | 49 slice 1: the list of found values | `codex/cx-064-found-values` | `pypsa-gui/frontend/src/imports/FoundValues/**`, `pypsa-gui/frontend/src/texts/parts/foundValues.ts`, `doc/release-notes.d/codex-cx-064-found-values.md` | OFFERED |
+| CX-066-r1 | 42 speed: shipped template files are parsed once (before the HANDOFF of `CX-053`) | `codex/cx-066-shipped-yaml-once` | `gridspine/templates/yaml_read.py`, `tests/gridspine/test_shipped_yaml_once.py`, `pypsa-gui/backend/tests/test_design_read_speed.py`, `doc/release-notes.d/codex-cx-066-shipped-yaml-once.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -97,7 +98,7 @@ Written by `tools/register.py` on 31 December 2026, 10:25 UTC; don't edit by han
 | [33](../../.scratch/integrated-tool-2026-12-31/issues/33-growth-and-the-hardest-year-of-each-stage.md) | Growth and the hardest year of each stage | codex CX-021-r1 | - | - | 25, 30 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-021-r1 (growth between the years, and which years of a stage must be judged) reserved for CODEX-A | - |
 | [34](../../.scratch/integrated-tool-2026-12-31/issues/34-existing-equipment-retire-replace-convert-overhaul.md) | Existing equipment: retire, replace, convert, overhaul | codex CX-022-r1 | - | - | 25 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-022-r1 (keep, overhaul, convert, replace or retire an existing unit: years and cost) reserved for CODEX-A | - |
 | [40](../../.scratch/integrated-tool-2026-12-31/issues/40-site-area-as-a-soft-limit-in-the-optimisation.md) | Site area as a soft limit in the optimisation | codex CX-025-r1 | - | - | 06, 25, 34 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-025-r1 (the site's area as a soft limit in the least-cost calculation) reserved for CODEX-A | - |
-| [42](../../.scratch/integrated-tool-2026-12-31/issues/42-start-page.md) | Start page | codex CX-043-r1 | - | - | 14 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-058-r1 (Start page 2: eight kinds of site, how to begin, create the project) reserved for CODEX-B | - |
+| [42](../../.scratch/integrated-tool-2026-12-31/issues/42-start-page.md) | Start page | codex CX-043-r1 | - | - | 14 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-066-r1 (Shipped template files (grid codes and others) are parsed once per process) reserved for CODEX-C | - |
 | [43](../../.scratch/integrated-tool-2026-12-31/issues/43-project-pages-scenarios-versions-calculations-files-people.md) | Project pages: scenarios, versions, calculations, files, people | codex CX-062-r1 | - | - | 14, 37 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-062-r1 (Project pages 1: the tab row, versions, people) reserved for CODEX-B | - |
 | [45](../../.scratch/integrated-tool-2026-12-31/issues/45-guided-steps-1-to-3-place-years-site-today.md) | Guided steps 1 to 3: place, years, site today | codex CX-059-r1 | - | - | 20, 25, 34 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-059-r1 (Guided 1: the shell of every step, and the place of the site) reserved for CODEX-B | - |
 | [46](../../.scratch/integrated-tool-2026-12-31/issues/46-guided-steps-4-and-5-needs-products-growth.md) | Guided steps 4 and 5: needs, products, growth | codex CX-060-r1 | - | - | 45, 33, 36 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-061-r1 (Guided 2b: one load in detail, what must never stop, all kinds of energy) reserved for CODEX-B | - |
