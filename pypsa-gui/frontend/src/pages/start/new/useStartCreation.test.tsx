@@ -193,9 +193,11 @@ it('cannot reset or save a blank project without the create-only adapter', async
   expect(result.current.error).toMatch(/unavailable/i)
 })
 
-it('keeps the active workspace bound when create-only blank is refused', async () => {
+it('keeps the active workspace bound on a failed blank save and retries through create-only', async () => {
   useUIStore.setState({ currentProject: 'Example active', lastProjectId: 'active-id', projectName: 'Example active' })
-  const createBlank = vi.fn().mockRejectedValue(new Error('Example save refused'))
+  const createBlank = vi.fn()
+    .mockRejectedValueOnce({ response: { status: 500, data: { detail: 'Example save refused' } } })
+    .mockResolvedValueOnce({ saved: request.name })
   const { result, onOpened } = fixture([], undefined, createBlank)
   await act(() => result.current.start({ name: request.name }))
   expect(mocks.reset).not.toHaveBeenCalled()
@@ -205,4 +207,9 @@ it('keeps the active workspace bound when create-only blank is refused', async (
     currentProject: 'Example active', lastProjectId: 'active-id', projectName: 'Example active',
   })
   expect(result.current.error).toContain('Example save refused')
+  await act(() => result.current.retry())
+  expect(createBlank.mock.calls).toEqual([[request.name], [request.name]])
+  expect(mocks.reset).not.toHaveBeenCalled()
+  expect(mocks.save).not.toHaveBeenCalled()
+  expect(onOpened).toHaveBeenCalledExactlyOnceWith('example-project-id')
 })
