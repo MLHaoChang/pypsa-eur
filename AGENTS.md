@@ -12,11 +12,11 @@ A coordinated session (one commissioned through the coordinator session, whose i
 
 ## Taking over the work
 
-Everything another tool needs to go on (state, tasks, reviews, next steps) is on the branch `claude/merge-batches-list`. Start with:
+Everything about the state of the work that may be public (state, tasks, reviews, next steps) is on the branch `claude/merge-batches-list`; ask the owner for the rest. Start with:
 
 `git fetch origin claude/merge-batches-list && git show origin/claude/merge-batches-list:.scratch/handover/README.md`
 
-Line 1 of `MASTER-STATUS.md` beside it names the one driver. Only the owner changes it; whoever is not named there doesn't merge and doesn't give out tasks (owner decisions HANDOVER-1 to HANDOVER-3).
+Line 1 of `MASTER-STATUS.md` beside it shows which tool drives. It changes only after the owner has said so in writing; the owner's word counts, not the line. A tool that is not named there doesn't merge and doesn't give out tasks (owner decisions HANDOVER-1 to HANDOVER-3).
 
 ## Change discipline
 
