@@ -6,9 +6,11 @@ Mounted under /api/projects before the ``/{name}`` catch-all. The project is res
 
 from __future__ import annotations
 
+import gc
 import threading
 import uuid
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session as DBSession
@@ -63,6 +65,14 @@ def _compared(shape, proj: AuthorizedProject, parent, *, offset, only):
 
     with open_or_saved(proj.registry_key, proj.directory) as source:
         mine = shape.table(source, proj.directory) if parent is not None else None
+    # Only what the answer's head reads is kept: the branch's network goes before the parent's is loaded.
+    source = SimpleNamespace(
+        state=source.state,
+        solved=source.solved,
+        out_of_date=source.out_of_date,
+        problems=source.problems,
+    )
+    gc.collect()  # a PyPSA network holds itself in cycles
     if parent is None:
         return source, shape.cannot_compare(shape.NO_PARENT)
     directory = project_registry.project_dir(parent)

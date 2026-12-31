@@ -345,21 +345,28 @@ def cannot_compare(reason: str) -> dict:
     return {"compared": False, "reason": reason}
 
 
+#: The most the rows of one page take; the rest follow from ``offset``.
+PAGE_BYTES = 600_000
+
+
 def compare(
     mine: dict, theirs: dict, *, offset: int = 0, only: str | None = None
 ) -> dict:
     """A page of the rows that differ, from ``offset``; ``only`` keeps the rows of that name."""
     offset = max(offset, 0)
-    page, total = [], 0
+    page, total, size, full = [], 0, 0, False
     for listed, row, change, differ in _rows(mine, theirs):
         if only is not None and row != only:
             continue
-        if offset <= total < offset + LIST_ITEMS:
+        if offset <= total < offset + LIST_ITEMS and not full:
             entry = {"component": name(listed), "name": name(row), "change": change}
             if differ:
                 entry["differs"] = [_difference(*d) for d in differ[:PER_ROW]]
                 entry["differs_left_out"] = max(len(differ) - PER_ROW, 0)
-            page.append(entry)
+            size += len(json.dumps(entry, ensure_ascii=False).encode())
+            full = bool(page) and size > PAGE_BYTES
+            if not full:
+                page.append(entry)
         total += 1
     unreadable = mine["problems"] | theirs["problems"]
     # Against the defaults that stand in for unreadable settings, every setting would look like a difference.

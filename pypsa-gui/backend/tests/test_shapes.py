@@ -3,6 +3,7 @@
 # ruff: noqa: F811  pytest fixtures shadow their imports
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
 import re
@@ -851,3 +852,50 @@ def test_unreadable_settings_list_no_setting_as_different(tmp_path):
     got = branch.compare(mine, theirs)
     assert got["settings_that_differ"] == []
     assert "solver settings" in got["not_compared"]
+
+
+def test_a_page_of_long_differences_stays_under_a_megabyte(tmp_path):
+    import json
+
+    import pypsa
+
+    from services.shapes import branch
+
+    def table(letter):
+        n = pypsa.Network()
+        buses = [f"{i:03d}" + "é" * 200 for i in range(60)]
+        n.add("Bus", buses)
+        for i in range(25):
+            n.buses[f"{i:02d}" + "é" * 200] = letter * 200
+        return branch.table(_source(n), tmp_path)
+
+    mine, theirs = table("é"), table("ü")
+    got = branch.compare(mine, theirs)
+    assert len(json.dumps(got, ensure_ascii=False).encode()) < 1_000_000
+    assert 0 < len(got["rows"]) < 50
+    assert got["left_out"] == got["total"] - len(got["rows"])
+    following = branch.compare(mine, theirs, offset=len(got["rows"]))
+    assert following["rows"][0]["name"] != got["rows"][-1]["name"]
+
+
+def test_the_branch_network_is_gone_before_the_parent_is_loaded(
+    world, client, monkeypatch
+):
+    import weakref
+
+    from routers import shapes as route
+
+    fork = _fork(client, world)
+    real, held, alive = route.open_or_saved, [], []
+
+    @contextlib.contextmanager
+    def watched(key, directory):
+        alive.extend(ref() is not None for ref in held)
+        with real(key, directory) as source:
+            if not source.state.startswith("open"):
+                held.append(weakref.ref(source.network))
+            yield source
+
+    monkeypatch.setattr(route, "open_or_saved", watched)
+    assert _branch_of(client, fork)["compared"] is True
+    assert held and alive == [False]
