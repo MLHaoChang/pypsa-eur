@@ -195,7 +195,7 @@ export function ProjectsPage({ onNew, cardOf, pictureOf, onFolder }: ProjectsPag
       {deleting && <RemoveProject project={deleting} projects={projects} onClose={finishDelete} />}
       {copy && (
         <Suspense fallback={<Loading state="loading" shape="form" what={words.copy} />}>
-          <NewProjectWizard existingProjects={[...projects]} initialTab="clone" initialCloneSource={copy.id ?? copy.name}
+          <NewProjectWizard existingProjects={[...projects]} fixedCloneProject={copy}
             isPending={false} onClose={closeCopy} onConfirm={() => { closeCopy(); onNew() }} />
         </Suspense>
       )}
