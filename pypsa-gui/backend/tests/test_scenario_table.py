@@ -322,6 +322,49 @@ def test_dispatch_bounds_compare_each_effective_hour(maximum_is_series):
         bad.resolve("bad", base)
 
 
+def test_network_inputs_read_each_units_opposite_nominal_bound():
+    import pypsa
+
+    network = pypsa.Network()
+    network.add("Bus", "AC")
+    network.add("Generator", "A", bus="AC", p_nom_max=10)
+    network.add("Generator", "B", bus="AC")
+    row = s.Row(component="generators", attribute="p_nom_min")
+    t = s.Table().add_row("minimum", row).add("bad", {"minimum": s.Cell("value", 50)})
+    base = s.network_inputs(network, [row])
+    with pytest.raises(
+        ValueError, match=r"generators A.*p_nom_min \(50\).*p_nom_max \(10\)"
+    ):
+        t.resolve("bad", base)
+
+    # The default maximum on B is unlimited, so the same isolated edit is valid.
+    only_b = row.model_copy(update={"unit": "B"})
+    max_b = only_b.model_copy(update={"attribute": "p_nom_max"})
+    t = s.Table().add_row("minimum", only_b).add("ok", {"minimum": s.Cell("value", 50)})
+    base = s.network_inputs(network, [only_b])
+    assert base[max_b] is None
+    assert t.resolve("ok", base).values == {only_b: 50, max_b: None}
+
+
+def test_network_inputs_use_hourly_opposite_bound_of_a_static_edit():
+    import pypsa
+
+    network = pypsa.Network()
+    network.set_snapshots(range(3))
+    network.add("Bus", "AC")
+    network.add("Generator", "W", bus="AC", p_max_pu=[0.8, 0.3, 0.9])
+    row = s.Row(component="generators", unit="W", attribute="p_min_pu")
+    maximum = row.model_copy(update={"attribute": "p_max_pu (series)"})
+    t = s.Table().add_row("minimum", row).add("bad", {"minimum": s.Cell("value", 0.5)})
+    base = s.network_inputs(network, [row])
+    with pytest.raises(
+        ValueError, match=r"generators W.*p_min_pu \(0.5\).*p_max_pu \(0.3\)"
+    ):
+        t.resolve("bad", base)
+    safe = t.add("ok", {"minimum": s.Cell("value", 0.3)})
+    assert safe.resolve("ok", base).values == {row: 0.3, maximum: [0.8, 0.3, 0.9]}
+
+
 def test_unbounded_input_preserves_numeric_type():
     import pypsa
 
@@ -330,7 +373,8 @@ def test_unbounded_input_preserves_numeric_type():
     network.add("Generator", "A", bus="AC")
     row = s.Row(component="generators", unit="A", attribute="p_nom_max")
     base = s.network_inputs(network, [row])
-    assert base == {row: None}
+    minimum = row.model_copy(update={"attribute": "p_nom_min"})
+    assert base == {row: None, minimum: 0}
     t = s.Table().add_row("limit", row)
     limited = t.add("finite", {"limit": s.Cell("value", 40)})
     assert limited.resolve("finite", base).values[row] == 40

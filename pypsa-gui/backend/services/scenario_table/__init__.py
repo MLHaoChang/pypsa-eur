@@ -197,40 +197,44 @@ def _bound_samples(lower, upper):
         )
 
 
+def _bound_pair(component, attr):
+    if component == "Bus" and attr in _VOLTAGE_BOUNDS:
+        return _VOLTAGE_BOUNDS
+    for lower, upper in ranges._PAIRS.get(component, ()):
+        if attr in (lower, upper) and (
+            lower.endswith("_nom_min") or lower == "p_min_pu"
+        ):
+            return lower, upper
+    return None
+
+
 def _check_bound_order(target, values):
     def bound(attr):
         return values.get(target.model_copy(update={"attribute": attr}))
 
-    if target.component == "buses" and target.attribute in _VOLTAGE_BOUNDS:
-        band = {attr: bound(attr) for attr in _VOLTAGE_BOUNDS}
-        if message := ranges._extra_problem(
-            "Bus", target.attribute, values[target], band
-        ):
-            raise ValueError(f"{target.label} outside catalogue rules. {message}")
-
     attr = target.attribute.removesuffix(" (series)")
     component = attribute_catalog_class(target.component)
-    for lower, upper in ranges._PAIRS.get(component, ()):
-        if attr not in (lower, upper) or not (
-            lower.endswith("_nom_min") or lower == "p_min_pu"
-        ):
-            continue
-        lo = bound(f"{lower} (series)") if lower == "p_min_pu" else None
-        hi = bound(f"{upper} (series)") if upper == "p_max_pu" else None
-        if lo is None:
-            lo = bound(lower)
-        if hi is None:
-            hi = bound(upper)
-        for lval, uval in _bound_samples(lo, hi):
-            if (
-                type(lval) in (int, float)
-                and type(uval) in (int, float)
-                and lval > uval
-            ):
-                raise ValueError(
-                    f"{target.label}: {lower} ({_display(lval)}) must not exceed "
-                    f"{upper} ({_display(uval)})"
-                )
+    pair = _bound_pair(component, attr)
+    if pair is None:
+        return
+    if pair == _VOLTAGE_BOUNDS:
+        band = {attr: bound(attr) for attr in _VOLTAGE_BOUNDS}
+        if message := ranges._extra_problem("Bus", attr, values[target], band):
+            raise ValueError(f"{target.label} outside catalogue rules. {message}")
+        return
+    lower, upper = pair
+    lo = bound(f"{lower} (series)") if lower == "p_min_pu" else None
+    hi = bound(f"{upper} (series)") if upper == "p_max_pu" else None
+    if lo is None:
+        lo = bound(lower)
+    if hi is None:
+        hi = bound(upper)
+    for lval, uval in _bound_samples(lo, hi):
+        if type(lval) in (int, float) and type(uval) in (int, float) and lval > uval:
+            raise ValueError(
+                f"{target.label}: {lower} ({_display(lval)}) must not exceed "
+                f"{upper} ({_display(uval)})"
+            )
 
 
 def attribute_catalog_class(component):
@@ -240,8 +244,9 @@ def attribute_catalog_class(component):
 
 
 def network_inputs(network, rows):
-    """Select a sparse base from actual network inputs using branch component list names."""
+    """Read requested network inputs and any bounds needed to check them."""
     base = {}
+    companions = {}
     for row in rows:
         component = attribute_catalog_class(row.component)
         attr = row.attribute.removesuffix(" (series)")
@@ -251,6 +256,11 @@ def network_inputs(network, rows):
             raise ValueError(f"Unknown input {row.label}")
         data = network.components[row.component]
         hourly = data.dynamic.get(attr)
+        opposite = opposite_hourly = None
+        if pair := _bound_pair(component, attr):
+            lower, upper = pair
+            opposite = upper if attr == lower else lower
+            opposite_hourly = data.dynamic.get(opposite)
         units = data.static.index if row.unit is None else [row.unit]
         for unit in units:
             try:
@@ -265,11 +275,24 @@ def network_inputs(network, rows):
                     value = clean_scalar(
                         attribute_catalog._py(data.static.at[unit, attr])
                     )
+                if opposite is not None:
+                    if opposite_hourly is not None and unit in opposite_hourly.columns:
+                        other_attr = f"{opposite} (series)"
+                        other_value = opposite_hourly[unit].tolist()
+                    else:
+                        other_attr = opposite
+                        other_value = clean_scalar(
+                            attribute_catalog._py(data.static.at[unit, opposite])
+                        )
+                    companions[
+                        Row(component=row.component, unit=unit, attribute=other_attr)
+                    ] = other_value
             except KeyError as e:
                 raise ValueError(f"Unknown input {row.label}") from e
             base[Row(component=row.component, unit=unit, attribute=row.attribute)] = (
                 value
             )
+    base.update(companions)
     return base
 
 
