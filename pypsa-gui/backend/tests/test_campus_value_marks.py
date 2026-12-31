@@ -85,9 +85,9 @@ def test_an_old_file_and_its_run_stay_as_they_are(hub):  # noqa: F811
 
 
 def _no_condition(rows):
-    """``rows`` without the words about an assumed highest fault level: the column beside a verdict, and the same
+    """``rows`` without what is said about an assumed highest fault level: the columns beside a verdict, and the same
     sentence first in its detail."""
-    keys = ("on_assumed", "holds_to_mva", "on_assumed_with_measures")
+    keys = ("on_assumed", "holds_to_mva", "unsettled", "on_assumed_with_measures")
     out = []
     for row in rows:
         row = dict(row)
