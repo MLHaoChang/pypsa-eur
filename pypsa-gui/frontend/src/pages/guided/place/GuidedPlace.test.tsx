@@ -34,7 +34,20 @@ vi.mock('../../../api/profiles', async original => {
   return { ...api, profilesApi: { ...api.profilesApi, weather: vi.fn(), saveWeather: vi.fn() } }
 })
 const weather = { source: 'synthetic', year: 2020, year_source: 'snapshots', time_basis: { value: 'Example', assumed: true } } as const
-const flow = (freshness: 'stale' | 'fresh') => ({ sections: [{ section: 'results', freshness, label: 'Results', state: null, required: false, items: [], summary: null }], deferred: false } satisfies Pick<ProjectFlow, 'sections' | 'deferred'> as ProjectFlow)
+const flow = (freshness: 'stale' | 'fresh'): ProjectFlow => ({
+  sections: [{ section: 'results', freshness, label: 'Results', state: null, required: false, items: [], summary: null }],
+  deferred: false,
+  deferred_reason: null,
+  run_ready: true,
+  run_blocker: null,
+  run_request: { optimisation: true, study: false, loadflow: false },
+  verdicts: { optimisation: { ready: true, blocker: null }, study: null },
+  notes: [],
+  scope: {
+    version: 1, groups: [], source: 'preset', preset_id: 'Example',
+    options: { capacity: [], grid: [], control: [], reliability: [], commercial: [], handoff: [] },
+  },
+})
 
 const exampleCode = { id: 'example', title: 'Example code', source: 'default', missing: false, unreadable: null, process: null, trgc: false } as const
 
