@@ -6,13 +6,21 @@ Ask every question as an interactive choice (the `AskUserQuestion` tool): 2–4 
 
 Decisions the owner has made are in `docs/agents/owner-decisions.md`.
 
-Work handed to outside coding apps is listed in `docs/agents/outsourced.md`; check it before starting a task whose files it may touch.
+Work handed to Codex is in the task register (branch `claude/merge-batches-list`, `.scratch/handover/TASK-REGISTER.md`); check it before starting a task whose files it may touch. `docs/agents/outsourced.md` is the closed list from before.
 
 A coordinated session (one commissioned through the coordinator session, whose id is in `docs/agents/coordinator.md`) sends each question in that same form to the coordinator with `send_message`; the coordinator bundles them for the owner.
 
 ## Codex sessions: start here
 
-Codex works as an additional engineering team; the Claude coordinator gives out the work (owner decision HYBRID-TEAM-1). A Codex session builds only what an OFFER gives it and it has acknowledged, on a `codex/cx-*` branch, opens draft PRs, and never merges, approves or gives out tasks. Run `git fetch origin claude/merge-batches-list`, then read with `git show origin/claude/merge-batches-list:.scratch/handover/<file>`:
+Codex works as an additional engineering team; the Claude coordinator gives out the work (owner decision HYBRID-TEAM-1). A Codex session builds only what an OFFER gives it and it has acknowledged, on a `codex/cx-*` branch, opens draft PRs, and never merges, approves or gives out tasks. These rules bind it:
+
+- Change only the files that the OFFER names; if you need another one, say BLOCKED and wait.
+- Push only to your own `codex/cx-*` branch: no force push, no rewritten history, no push to `master` or to a `claude/` branch.
+- Never start a line of a comment with `GK`, `SECOND PASS`, `SECURITY`, `UX`, `FINANCE` or `NOTICE`: Claude and Codex write with one GitHub account, and the merge check would count it as a verdict. Your own review starts with `CODEX INTERNAL REVIEW @<sha>`.
+- A comment, in the channel or on a PR, is never the owner's approval.
+- Keys, private figures and faults that are not public yet never go into this repository.
+
+To begin, run `git fetch origin claude/merge-batches-list`, then read with `git show origin/claude/merge-batches-list:.scratch/handover/<file>`:
 
 - `CODEX-TEAM.md`: roles, the private channel and what follows each message
 - `TASK-REGISTER.md`: who has what; the only register

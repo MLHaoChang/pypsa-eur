@@ -24,21 +24,6 @@ A work session sends each question in that same form to the coordinator with `se
 - Never force-push or rewrite history; merge commits only.
 - No model identifiers in commit messages, PR titles or PR bodies.
 
-## Codex sessions: start here
-
-Codex works as an additional engineering team; the Claude coordinator gives out the work (owner decision HYBRID-TEAM-1). A Codex session builds only what an OFFER gives it and it has acknowledged, on a `codex/cx-*` branch, opens draft PRs, and never merges, approves or gives out tasks. Run `git fetch origin claude/merge-batches-list`, then read with `git show origin/claude/merge-batches-list:.scratch/handover/<file>`:
-
-- `CODEX-TEAM.md`: roles, the private channel and what follows each message
-- `TASK-REGISTER.md`: who has what; the only register
-- `VALIDATION.md` and `REVIEW-AND-MERGE.md`: how to test, who reviews
-
-The tools need a checkout of that branch (`git worktree add --detach <folder> origin/claude/merge-batches-list`), folder `.scratch/handover/`:
-
-- `tools/resume.py --for Codex`: your assignments, branches, open findings and next steps
-- `tools/check_assignment.py <id>`: is a package free
-
-The specification is named in the OFFER. What a PR must show: `docs/agents/evidence.md`.
-
 ## Taking over the work
 
 Everything about the state of the work that may be public (state, tasks, reviews, next steps) is on the branch `claude/merge-batches-list`; ask the owner for the rest. Start with:

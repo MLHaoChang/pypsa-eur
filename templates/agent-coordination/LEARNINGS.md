@@ -572,4 +572,4 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 
 - **A new session of the other tool found the rules only when the owner pasted a prompt**, and builders showed their proof in different ways.
   - Fix: a start section for it in the agent instructions, one page for evidence and working rules for every builder, a tool that rebuilds each assignment's state from GitHub, and the rule that the first ACK holds a package.
-  - Lives in: `AGENTS.md`, "Codex sessions: start here"; `docs/agents/evidence.md`; the handover folder, `CODEX-TEAM.md`.
+  - Lives in: `docs/agents/evidence.md`; in the live repository also `AGENTS.md`, "Codex sessions: start here" (left out of the template: only a repository whose owner has decided to use a second tool needs it); the handover folder, `CODEX-TEAM.md`.

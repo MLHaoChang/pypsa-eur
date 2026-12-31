@@ -34,6 +34,9 @@ Copy this into the PR body under "Evidence". Leave out a line only with a reason
 - Long logs, tables and measurements go into a file in Git; the PR links to it.
 - What must not be public stays out: private figures, keys, faults that are not public yet.
 
+- This form is the "Evidence" part of the PR body and takes the place of the Before / After lines in the `pr` skill; the skill's other parts stay.
+- **Text only** (documents, notes, no code): the tested commit, the checks that ran, and open risks are enough.
+
 ## Working with few tokens and little code
 
 Correct results and the required reviews come before every saving.
