@@ -441,3 +441,10 @@ def test_a_value_edit_that_kept_the_results_makes_them_out_of_date(tmp_path):
     assert _is_out_of_date(n, "fresh", None) is False
     n.meta[EDIT_KEPT_KEY] = True
     assert _is_out_of_date(n, "fresh", None) is True
+
+
+def test_a_name_loses_its_control_characters_and_line_breaks():
+    from services.shapes.common import name
+
+    assert name("steam\x00\x1b[31m\nnow") == "steam[31m now"
+    assert len(name("y" * 500)) == 100

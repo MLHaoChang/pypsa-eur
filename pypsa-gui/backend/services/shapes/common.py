@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+from services.integrated_design.words import _clean
+
 NOT_SET = "not set"
 CANNOT_BE_READ = "cannot be read"
 NAME_CHARS, TEXT_CHARS, LIST_ITEMS = 100, 600, 50
@@ -27,13 +29,12 @@ def positive(value) -> float | None:
 
 
 def text(value, limit: int = TEXT_CHARS) -> str:
-    """``value`` as valid UTF-8 text of at most ``limit`` characters."""
+    """``value`` as valid UTF-8 text of at most ``limit`` characters, on one line and without control characters."""
     try:
         out = "" if value is None else str(value)
     except Exception:  # noqa: BLE001  a value too deeply nested or too large to print
         return CANNOT_BE_READ
-    out = out[: limit + 1].encode("utf-8", "replace").decode("utf-8")
-    return out if len(out) <= limit else out[: limit - 1] + "…"
+    return _clean(out, limit).encode("utf-8", "replace").decode("utf-8")
 
 
 def name(value) -> str:
