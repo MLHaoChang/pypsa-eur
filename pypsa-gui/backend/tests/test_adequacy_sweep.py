@@ -158,6 +158,21 @@ def test_class_b_contingencies_select_occurrence_bearing_links_only():
     assert cons[0]["meta"]["q"] == pytest.approx(LINK_Q)
 
 
+def test_a_stop_ends_the_lost_production_between_two_outages(monkeypatch):
+    """Each outage can take a minute (E4-16), so a stop must not wait for them all."""
+    from services.adequacy import process_loss
+    from services.solver import process_uc
+
+    stop = threading.Event()
+    monkeypatch.setattr(process_uc, "process_mask", lambda links: links.index == "tie")
+    monkeypatch.setattr(process_loss, "expected_outage_loss",
+                        lambda _n, name, _mttr, _q: {"name": name, **(stop.set() or {})})  # fmt: skip
+    outages = [{"id": x, "meta": {"name": x, "mttr_hours": 1.0, "q": 0.1}} for x in ("a", "b")]
+    assert set(S._process_losses(_network(), outages)) == {"a", "b"}
+    stop.clear()
+    assert set(S._process_losses(_network(), outages, stop)) == {"a"}
+
+
 def test_class_b_rows_price_outages_first_order():
     """criticality €/yr = q × ΔEUE_full × VoLL / horizon_years (the whole-
     horizon hold integrates over event timing; LC-30 scales the horizon to a

@@ -3,7 +3,7 @@
 // t/yr, then EUR/yr, per period. One tile group in both modes; Expert adds one table with the rows, the basis,
 // the flags in words and the source file with its stamp. A missing input reads "Missing: <form word> ›",
 // never 0; EUR without a lost-production value reads "Unavailable: no lost-production value ›". The total is
-// an upper bound: the lines may overlap. The per-unit breakdown stays in the campus results (12b-3).
+// an upper bound, since the lines may overlap, or an estimate where an N-1 figure leaves something out (E4-16b). The per-unit breakdown stays in the campus results (12b-3).
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { displayedResultsApi } from '../../api/displayedResults'
@@ -42,7 +42,7 @@ export function missingWord(word: string | null): string {
 export const SOURCE_WORDS: Record<GridRiskLineKey, string> = {
   ride_through: 'from the campus study',
   island: 'from the campus study',
-  n_1: 'from the N-1 screen',
+  n_1: 'from the N-1 screen. Assumed: some repairs take longer than the average, others less',
   connection: 'from the solve',
 }
 
@@ -52,8 +52,10 @@ const FLAG_WORDS: Record<string, string> = {
   stale: 'out of date',
   lost_production_value_missing: 'no lost-production value',
   several_shortfall_products: 'several products, so the EUR cannot be given one value',
-  outage_longer_than_period: 'the outage is longer than the period, so this is a lower bound',
   feedstock_inventory_not_credited: 'feedstock tanks are not credited',
+  tank_standing_loss_counted: 'the standing loss of the tank is counted in full, so the real loss can be a little lower',
+  outage_length_counted_in_full: 'the repair time is too long or too short against the modelled period to follow the tank, so every period an outage begins is counted in full and the real loss is lower',
+  tank_level_not_repeating: 'a tank ends the period at another level than it starts from, though the period is taken to repeat, so the figure can be too high or too low',
   mttr_missing: 'no mean time to repair',
   lost_production_capture_stale: 'the network changed since the solve',
   role_from_name: 'the shortfall is read from its name',
@@ -136,6 +138,7 @@ function LineTile({ line, period, eurTarget, mode }: {
 }) {
   const cell = line.by_period[period]
   const id = `grid-risk-${line.key}`
+  const after = line.status === 'missing' ? '' : afterRepairWords(cell as unknown as Record<string, unknown> | undefined)
   return (
     <div data-testid={id} className="flex flex-col gap-1 rounded-[8px] border border-border bg-bg px-3 py-2 min-w-[11rem]">
       <div className="flex items-center justify-between gap-2">
@@ -160,12 +163,18 @@ function LineTile({ line, period, eurTarget, mode }: {
           {line.status === 'partial' && (
             <span className="inline-flex flex-wrap items-baseline gap-1.5">
               <Tag tone="warn">lower bound</Tag>
-              <span className="text-[11px] text-muted">{boundReason(line.flags)}</span>
+              <span className="text-[11px] text-muted">some units are not known</span>
             </span>
           )}
         </>
       )}
       <span className="text-[11px] text-muted">{SOURCE_WORDS[line.key]}</span>
+      {line.status !== 'missing' && cell?.t_per_year_at_mean_length != null && (
+        <span data-testid={`${id}-at-mean`} className="text-[11px] text-muted">
+          If every repair took exactly the average time: {fmtTonnesYear(cell.t_per_year_at_mean_length)}.
+        </span>
+      )}
+      {after && <span data-testid={`${id}-after-repair`} className="text-[11px] text-muted max-w-[24rem]">{after}. The total holds the lower figure.</span>}
       {isDemo(line) && <span data-testid={`${id}-demo`}><Tag tone="warn">demo</Tag></span>}
       {/* One link per destination: a missing line's "Missing: campus study run ›" already goes there. */}
       {(line.key === 'ride_through' || line.key === 'island') && line.status !== 'missing' && (
@@ -181,6 +190,7 @@ function TotalTile({ data, period, eurTarget, mode }: {
   const total = data.total!
   const cell = total.by_period[period]
   const missing = (data.lines ?? []).filter(l => l.status === 'missing').length
+  const more = (data.lines ?? []).some(l => l.status !== 'missing' && afterRepairWords(l.by_period[period] as unknown as Record<string, unknown> | undefined))
   return (
     <div data-testid="grid-risk-total" className="flex flex-col gap-1 rounded-[8px] border border-border bg-bg-2 px-3 py-2 min-w-[11rem]">
       <span className="text-[11px] font-semibold text-text">Total</span>
@@ -189,8 +199,10 @@ function TotalTile({ data, period, eurTarget, mode }: {
       </span>
       <EurLine cell={cell} eurTarget={eurTarget} testId="grid-risk-total-eur" mode={mode} />
       <span data-testid="grid-risk-total-bound" className="inline-flex flex-wrap items-baseline gap-1.5">
-        <Tag tone="warn">upper bound</Tag>
-        <span className="text-[11px] text-muted">the lines may overlap</span>
+        <Tag tone="warn">{more ? 'estimate' : 'upper bound'}</Tag>
+        <span className="text-[11px] text-muted max-w-[16rem]">
+          {more ? "the lines may overlap, but more is missing if the plant can't refill its tank" : 'the lines may overlap'}
+        </span>
       </span>
       {(data.lines ?? []).some(l => l.status !== 'missing' && isDemo(l)) && (
         <span data-testid="grid-risk-total-demo" className="inline-flex flex-wrap items-baseline gap-1.5">
@@ -222,16 +234,22 @@ function stampWords(stamp: Record<string, string>): string {
   return parts.join(', ')
 }
 
-/** A line's or sub-row's flags, once each. A bound from an outage longer than the period is not one from unknown units, so
- *  the generic lower-bound words are left out beside it (the data keeps both). */
-export function subRowFlags(flags: string[]): string[] {
-  const out = [...new Set(flags)]
-  return out.includes('outage_longer_than_period') ? out.filter(f => f !== 'lower_bound') : out
+/** What stands beside an N-1 row's tonnes, in the report's words (`chapters.GRID_RISK_BESIDE_WORDS`). */
+export function besideWords(cell: Record<string, unknown> | undefined): string {
+  const after = afterRepairWords(cell)
+  const said = ([['gross_t_per_year', 'all output lost'],
+    ['t_per_year_at_mean_length', 'if every repair took exactly the average time']] as const)
+    .flatMap(([k, words]) => typeof cell?.[k] === 'number' ? [`${words}: ${fmtTonnesYear(cell[k])}`] : []).join(' · ')
+  return after ? `${said}; ${after[0].toLowerCase()}${after.slice(1)}` : said
 }
 
-/** Why a line is a lower bound, in the report's words (`chapters._bound_reason`). */
-export function boundReason(flags: string[]): string {
-  return flags.includes('outage_longer_than_period') ? 'the outage is longer than the period' : 'some units are not known'
+/** What an N-1 figure leaves out (E4-16b), in the report's words (`chapters.grid_risk_after_repair`): nothing where the
+ *  tank covered none of the output lost. */
+export function afterRepairWords(cell: Record<string, unknown> | undefined): string {
+  const [lost, every] = [cell?.t_per_year, cell?.gross_t_per_year]
+  if (typeof lost !== 'number' || typeof every !== 'number' || every - lost <= 1e-6 * every) return ''
+  return 'Counted until the units run again: if the plant has no spare capacity to refill its tank afterwards, '
+    + `up to ${fmtTonnesYear(every)} are missing`
 }
 
 function ExpertTable({ lines, period }: { lines: GridRiskLine[]; period: string }) {
@@ -239,14 +257,14 @@ function ExpertTable({ lines, period }: { lines: GridRiskLine[]; period: string 
   const td = 'px-2 py-1 align-top text-[11px] text-text'
   const rows: Array<{ key: string; line: GridRiskLine; label: string; cell: Partial<GridRiskCell> | undefined; flags: string[]; sub: boolean }> = []
   for (const line of lines) {
-    rows.push({ key: line.key, line, label: line.label, cell: line.by_period[period], flags: subRowFlags(line.flags), sub: false })
+    rows.push({ key: line.key, line, label: line.label, cell: line.by_period[period], flags: [...new Set(line.flags)], sub: false })
     // The island's two rows, and one row per N-1 site transformer, in the backend's order; never under a missing line.
     if ((line.key === 'island' || line.key === 'n_1') && line.status !== 'missing') {
       for (const r of line.rows) {
         const cell = r.by_period[period]
         const periodFlags = Array.isArray(cell?.flags) ? (cell.flags as string[]) : []
         rows.push({ key: `${line.key}-${r.key}`, line, label: r.label, cell: cell as Partial<GridRiskCell> | undefined,
-          flags: subRowFlags([...r.flags, ...periodFlags]), sub: true })
+          flags: [...new Set([...r.flags, ...periodFlags])], sub: true })
       }
     }
   }
@@ -269,7 +287,8 @@ function ExpertTable({ lines, period }: { lines: GridRiskLine[]; period: string 
                 <td className={`${td} tabular-nums whitespace-nowrap`}>{eur}</td>
                 <td className={td}>{sub ? '' : statusWords(line)}</td>
                 <td className={`${td} max-w-[22rem] text-muted`}>{sub ? '' : (line.basis || line.missing.join('; '))}</td>
-                <td className={`${td} text-muted`}>{flags.filter(f => f !== 'stale').map(flagWords).join('; ')}</td>
+                <td className={`${td} text-muted`}>{[sub ? besideWords(cell as Record<string, unknown> | undefined) : '',
+                  ...flags.filter(f => f !== 'stale').map(flagWords)].filter(Boolean).join('; ')}</td>
                 <td className={`${td} text-muted`}>
                   {sub ? '' : <>{line.source_files.join(', ')}{Object.keys(line.stamp).length > 0 &&
                     <span className="block">{stampWords(line.stamp)}</span>}</>}

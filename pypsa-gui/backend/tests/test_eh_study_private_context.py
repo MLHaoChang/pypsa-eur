@@ -330,6 +330,9 @@ _CAMPUS_READERS_ALLOWED = {
     # after-rows): they read the project, never a study's solve
     ("services/adequacy/grid_readiness.py", "_poc_sk_min"),
     ("services/adequacy/grid_readiness.py", "_campus_after_run"),
+    # the note on frequency cuts of an earlier site: it hashes the file after the solve, for the words beside a result;
+    # no row, size or figure depends on it
+    ("services/solver/cut_origin.py", "campus_digest"),
 }
 
 

@@ -223,6 +223,27 @@ def test_the_study_shows_the_average_and_both_ends():
     assert "_note" not in payload
 
 
+def test_the_study_shows_the_averages_hours_in_each_period():
+    """`_certify` puts the average's hours on every period; the bad end only decides (second pass of #3377)."""
+    from tests.test_adequacy_range_certificate import _certificate, _hub
+
+    n = _hub()
+    n.generators.loc["local0", ["outage_rate_value", "mttr_hours"]] = [0.1, 10.0]
+    n.generators.loc["local1", "p_nom"] = 40.0
+    n.generators["p_nom_mod"] = 0.0
+    n.generators.loc["local0", "p_nom_mod"] = n.generators.at["local0", "p_nom"] / 4
+    n.investment_periods = [2030, 2040]
+    n.investment_period_weightings["years"] = [10.0, 5.0]
+    payload = _certificate(n)
+    said, years = payload["assumed_ranges"], {"2030": 10.0, "2040": 5.0}
+    shown = {str(s["period"]): s["lole_h_per_year"] for s in payload["stages"]}
+    assert set(shown) == set(years)
+    total = sum(years[p] * h for p, h in shown.items())
+    week = 168.0 / H  # the horizon's hours are those of the modelled week
+    assert total * week == pytest.approx(payload["lole_h_per_horizon"], rel=1e-6)
+    assert total / 15.0 < 0.95 * said["bad_case"]["lole_h_per_year"]
+
+
 def test_more_units_than_the_survey_knows_are_said():
     big = [{"name": "plant", "units": 12, "good": "low", "bad": "high"}]
     assert "The survey ends at 8 units" in range_text.plant_note(big)

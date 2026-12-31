@@ -49,6 +49,8 @@ from datetime import UTC
 
 OVERLAP_RULE = "upper_bound"
 OVERLAP_LABEL = "upper bound (lines may overlap)"
+#: The total's label where a line leaves out what a tank that is never refilled misses later (E4-16b).
+ESTIMATE_LABEL = "estimate (lines may overlap, but more is missing if the plant can't refill its tank)"
 LINE_KEYS = ("ride_through", "island", "n_1", "connection")
 LABELS = {
     "ride_through": "Ride-through (voltage dips)",
@@ -551,6 +553,19 @@ def _fold(products) -> tuple:
     return t, eur if t is not None else None, ef
 
 
+def _beside(products) -> dict:
+    """What stands beside an N-1 row's tonnes: all the output lost, and the tonnes with every outage of exactly the
+    mean length (`process_loss.expected_outage_loss`), None when any product's is."""
+    out = {}
+    for key, source in (
+        ("gross_t_per_year", "gross_t_per_year"),
+        ("t_per_year_at_mean_length", "lost_t_per_year_at_mean_length"),
+    ):
+        parts = [p.get(source) for p in products]
+        out[key] = None if None in parts else sum(parts)
+    return out
+
+
 def _n_1(n, lost_load, periods) -> dict:
     src = [NETWORK_FILE]
     feeding, rows, flags, skipped, refused = [], [], [], [], []
@@ -583,12 +598,11 @@ def _n_1(n, lost_load, periods) -> dict:
                         "occurrence_per_year": v["occurrence_per_year"],
                         "outage_hours": v["outage_hours"],
                         "products": v["products"],
-                        "flags": [  # a copy: the screen's list is never changed
-                            *v["flags"],
-                            *([LOWER_BOUND] if v.get("bound") == "lower" else []),
-                        ],
-                        **({"bound": v["bound"]} if "bound" in v else {}),
+                        "flags": list(
+                            v["flags"]
+                        ),  # a copy: the screen's list is never changed
                         **_cell(*_fold(v["products"])),
+                        **_beside(v["products"]),
                     }
                     for k, v in res["by_period"].items()
                 },
@@ -617,14 +631,8 @@ def _n_1(n, lost_load, periods) -> dict:
         k = _key(p)
         cells = [r["by_period"].get(k) or {} for r in rows]
         # One fold over every product of every row, in row order: never the sum of the row sums (float order).
-        by_period[k] = _cell(*_fold(p for c in cells for p in c.get("products", [])))
-        # The screen bounds a cell only when the outage is longer than the period: the line names that reason.
-        flags += [
-            f
-            for c in cells
-            if c.get("bound") == "lower"
-            for f in (PL.OUTAGE_LONGER_THAN_PERIOD, LOWER_BOUND)
-        ]
+        products = [p for c in cells for p in c.get("products", [])]
+        by_period[k] = {**_cell(*_fold(products)), **_beside(products)}
     return _line(
         "n_1",
         source_files=src,
@@ -633,7 +641,10 @@ def _n_1(n, lost_load, periods) -> dict:
         rows=rows,
         basis="the process-loss screen's expected outage loss per site transformer: events per year = year "
         "hours × outage rate / repair time, each event the mean undelivered tonnes over every start "
-        "hour of the solved dispatch, with inventory credited"
+        "hour of the solved dispatch, with inventory credited. Assumed: the outages' lengths are spread around the "
+        "repair time, with the same chance of a repair in every hour, so most outages are shorter than the average "
+        "and a few much longer, and the solved weeks repeat. Counted until "
+        "the units run again"
         + (
             f". It covers only the transformers listed. Not counted: {', '.join(skipped)} (no outage rate, "
             "no repair time or no process unit behind it)"
@@ -743,6 +754,20 @@ def _solve_stamp(n) -> dict:
     return {k: rec[k] for k in ("solved_at", "revision") if rec.get(k) is not None}
 
 
+def more_may_be_missing(cell) -> bool:
+    """Whether the tank covered some of an N-1 figure's output lost: a plant without spare capacity never refills it, so
+    a later delivery is missed too, which is not counted (E4-16b)."""
+    lost, every = (cell or {}).get("t_per_year"), (cell or {}).get("gross_t_per_year")
+    return lost is not None and every is not None and every - lost > 1e-6 * every
+
+
+def _overlap(lines) -> dict:
+    """What the total is, for a reader of the payload alone."""
+    if any(more_may_be_missing(c) for ln in lines for c in ln["by_period"].values()):
+        return {"overlap_rule": "estimate", "overlap_label": ESTIMATE_LABEL}
+    return {"overlap_rule": OVERLAP_RULE, "overlap_label": OVERLAP_LABEL}
+
+
 def _total(lines, periods) -> dict:
     by_period = {}
     for p in periods:
@@ -759,9 +784,10 @@ def _total(lines, periods) -> dict:
             elif eur is not None:
                 eur += c["eur_per_year"]
         by_period[k] = _cell(t, eur, ef)
+    said = _overlap(lines)
     return {
-        "label": OVERLAP_LABEL,
-        "overlap_rule": OVERLAP_RULE,
+        "label": said["overlap_label"],
+        "overlap_rule": said["overlap_rule"],
         "incomplete": any(ln["status"] == "missing" for ln in lines),
         "lower_bound_lines": [ln["key"] for ln in lines if ln["status"] == "partial"],
         "by_period": by_period,
@@ -789,8 +815,7 @@ def grid_risk_production(
         "unit": "t/yr",
         "currency": "EUR",
         "eur_inputs": eur_inputs(n, lost_load),
-        "overlap_rule": OVERLAP_RULE,
-        "overlap_label": OVERLAP_LABEL,
+        **_overlap(lines),
         "lines": lines,
         "total": _total(lines, periods),
     }

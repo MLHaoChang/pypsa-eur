@@ -121,7 +121,7 @@ def _link_load(n):
 
 
 def _delivered(n):
-    from services.adequacy.process_loss import _delivered as read
+    from services.adequacy.process_loss import _demand as read
 
     n.loads_t.p = n.get_switchable_as_dense(
         "Load", "p_set"

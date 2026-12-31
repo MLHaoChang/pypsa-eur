@@ -433,7 +433,8 @@ def _restore_base_guarded(network, lock, cfg, log_queue, final_state_update):
 def run_contingency_sweep(network, lock, cfg, contingencies: list[dict], *,
                           log_queue=None,
                           final_state_update=None, stop_event=None,
-                          restore_base: bool = True) -> dict:
+                          restore_base: bool = True,
+                          on_base: Callable | None = None) -> dict:
     """
     ``contingencies``: ``[{id, mutate(n) -> undo(), meta}, ...]``. Returns
     ``{"base": {eue_mwh, status}, "contingencies": {id: {delta_eue_mwh,
@@ -445,6 +446,9 @@ def run_contingency_sweep(network, lock, cfg, contingencies: list[dict], *,
     ``restore_base=False`` skips the closing re-solve — ONLY for a caller
     that passes a disposable private copy (Energy Hub study, plan P12 / Q4).
     Every HTTP route keeps the default (pinned by a test).
+
+    ``on_base(network)`` is called once, on the base dispatch: after the
+    sweep's own base solve and before the first contingency writes its own.
     """
     if len(contingencies) > MAX_CONTINGENCIES:
         raise SweepBudgetError(
@@ -491,6 +495,8 @@ def run_contingency_sweep(network, lock, cfg, contingencies: list[dict], *,
                            .get("connection") or {})
             if _conn_facts.get("operational_design_mismatch"):
                 results["base"]["commercial_flags"] = ["operational_design_mismatch"]
+            if on_base is not None:
+                on_base(network)
             for c in contingencies:
                 # Phase 12e: checked BETWEEN contingencies and acted on with a
                 # `break`, never an exception — the closing re-solve below sits
@@ -727,29 +733,28 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
     return out, refused
 
 
-def _process_loss_rows(network, rows, *, restored) -> None:
-    """Grid-to-process ticket 08b: each solved row's lost production per year (`process_loss.expected_outage_loss`,
-    a feed-forward on the base dispatch: the units the outage cuts off, priced at the lost-production value), only on
-    a network with process units. Without the base dispatch (not restored) it is not established, never 0."""
+def _process_losses(network, contingencies, stop_event=None) -> dict[str, dict]:
+    """Grid-to-process ticket 08b: each contingency's lost production per year (`process_loss.expected_outage_loss`,
+    a feed-forward on the dispatch ``network`` holds, so the base one: the units the outage cuts off, priced at the
+    lost-production value), only on a network with process units."""
     from services.adequacy.process_loss import expected_outage_loss
     from services.solver.minimum_times import MinimumTime
     from services.solver.process_uc import process_mask
 
     links = getattr(network, "links", None)
     if links is None or links.empty or not process_mask(links).any():
-        return
-    for row in rows:
-        if row["failure_mode"] is None:
-            continue
-        if restored is False:
-            row["process_loss"] = {"status": "not_established", "reason": "base_not_restored"}
-            continue
-        meta = row["meta"]
+        return {}
+    out = {}
+    for c in contingencies:
+        if stop_event is not None and stop_event.is_set():
+            break
+        meta = c["meta"]
         try:
-            row["process_loss"] = {"status": "ok", **expected_outage_loss(
+            out[c["id"]] = {"status": "ok", **expected_outage_loss(
                 network, meta["name"], meta["mttr_hours"], meta["q"])}
         except MinimumTime as exc:
-            row["process_loss"] = {"status": "not_established", "reason": str(exc)}
+            out[c["id"]] = {"status": "not_established", "reason": str(exc)}
+    return out
 
 
 def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
@@ -796,10 +801,13 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
     nyears = horizon_years(network)
     scale, basis = criticality_scale(nyears)
     eue_basis = delta_eue_basis(nyears, annualised=basis == "annualised")
+    process_loss: dict[str, dict] = {}
     swept = run_contingency_sweep(
         network, lock, cfg, contingencies, stop_event=stop_event,
         log_queue=log_queue, final_state_update=final_state_update,
-        restore_base=restore_base)
+        restore_base=restore_base,
+        on_base=lambda n: process_loss.update(
+            _process_losses(n, contingencies, stop_event)))
     rows: list[dict] = []
     for c in contingencies:
         # Phase 12e: an ABORTED sweep carries only the contingencies it got
@@ -869,8 +877,9 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
                     voll=voll),
             },
             "meta": meta,
+            **({"process_loss": process_loss[c["id"]]}
+               if c["id"] in process_loss else {}),
         })
-    _process_loss_rows(network, rows, restored=swept.get("base_restored"))
     rows.sort(key=lambda r: (r["delta_eue_mwh"] or 0.0), reverse=True)
     # Phase 12e (shipped-code review, finding 1): the restore's outcome rides
     # OUT of the engine. It was computed and dropped here, so a sweep whose

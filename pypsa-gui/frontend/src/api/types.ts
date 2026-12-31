@@ -1201,6 +1201,8 @@ export interface ResultsSummary {
   unsolved_reason?: string | null
   /** The stored solve is from before a corrected solve rule that reaches this project. */
   solve_outdated?: boolean
+  /** What the stored solve says about the frequency cuts it rests on; null when they are this site's. */
+  frequency_cuts_note?: string | null
   capacity: CapacityComparison | null
   dispatch: DispatchComparison | null
   loading: LoadingComparison | null
@@ -1652,7 +1654,13 @@ export interface GridRiskTarget {
   section: string; panel: string | null; component: string | null; entity: string | null; field: string | null
 }
 /** One figure of one period: t/yr and EUR/yr; null is unknown, never 0. */
-export interface GridRiskCell { t_per_year: number | null; eur_per_year: number | null; eur_flag: string | null }
+export interface GridRiskCell {
+  t_per_year: number | null; eur_per_year: number | null; eur_flag: string | null
+  /** N-1 only: the tonnes if every outage lasted the repair time exactly. */
+  t_per_year_at_mean_length?: number | null
+  /** N-1 only: all the output lost, delivered from the tank or not. */
+  gross_t_per_year?: number | null
+}
 export interface GridRiskRow {
   key: string; label: string; units?: string[]; flags: string[]; by_period: Record<string, Partial<GridRiskCell> & Record<string, unknown>>
 }
