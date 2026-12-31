@@ -223,50 +223,53 @@ def _finite(value) -> float:
 def _loads(
     network, config, years: list[int]
 ) -> tuple[list[Total], list[LoadPart], int]:
+    """The loads as the calculation is given them: the stored series and single values, times the factor of
+    ``load_scale_factors``. Not through ``lp_demand_frame``, which copies every series and takes a minute for 2,000
+    loads; the tests hold the two equal."""
     from services.adequacy import demand
     from services.solver.assumptions import _canonical_load_carrier_key
 
-    frame = demand.with_constant_loads(network, demand.lp_demand_frame(network, config))
-    if frame is None:
+    series = getattr(getattr(network, "loads_t", None), "p_set", None)
+    if series is None:
         return [], [], 0
-    names = [x for x in demand.loads_in_service(network) if x in frame.columns]
+    names = list(demand.loads_in_service(network))
     energy_of = {
         x: common.name(_canonical_load_carrier_key(network.loads.at[x, "carrier"]))
         for x in names
     }
+    types = sorted(set(energy_of.values()))
+    scaled = demand.load_scale_factors(network, config)
+    factor = {(_year(period), load): float(f) for period, load, _energy, f in scaled}
     hours = network.snapshot_weightings["objective"]
-    staged = frame.index.nlevels > 1
+    staged = hours.index.nlevels > 1
+    varying = [x for x in names if x in series.columns]
+    fixed = network.loads.loc[[x for x in names if x not in series.columns], "p_set"]
     totals, parts = [], []
     for year in years:
-        if staged and year not in frame.index.get_level_values(0):
+        if staged and year not in hours.index.get_level_values(0):
             continue
-        power = frame.loc[year, names] if staged else frame[names]
-        mwh = power.mul(hours.loc[year] if staged else hours, axis=0).sum(skipna=False)
-        for energy in sorted(set(energy_of.values())):
+        weight = hours.loc[year] if staged else hours
+        power = series.loc[year, varying] if staged else series[varying]
+        mwh = {**power.mul(weight, axis=0).sum(skipna=False), **(fixed * weight.sum())}
+        top = {**power.max(skipna=False), **fixed}
+        low = {**power.min(skipna=False), **fixed}
+        for energy in types:
             own = [x for x in names if energy_of[x] == energy]
-            each = [_finite(mwh[x]) for x in own]
+            f = factor.get((year, own[0]), 1.0)
+            each = [_finite(mwh[x] * f) for x in own]
             total = _finite(sum(each))
-            totals.append(
-                Total(
-                    energy,
-                    year,
-                    total,
-                    _finite(power[own].sum(axis=1, skipna=False).max(skipna=False)),
-                    len(own),
-                )
+            together = power[[x for x in own if x in power.columns]].sum(
+                axis=1, skipna=False
             )
+            together = together + sum(fixed[x] for x in own if x in fixed.index)
+            highest = max(
+                together.max(skipna=False) * f, together.min(skipna=False) * f
+            )
+            totals.append(Total(energy, year, total, _finite(highest), len(own)))
             for x, value in zip(own, each):
                 share = value / total if total else None
-                parts.append(
-                    LoadPart(
-                        energy,
-                        year,
-                        common.name(x),
-                        value,
-                        share,
-                        _finite(power[x].max(skipna=False)),
-                    )
-                )
+                peak = _finite(max(top[x] * f, low[x] * f))
+                parts.append(LoadPart(energy, year, common.name(x), value, share, peak))
     more = max(0, len(totals) - MOST_GROWTH) + max(0, len(parts) - MOST_GROWTH)
     return totals[:MOST_GROWTH], parts[:MOST_GROWTH], more
 

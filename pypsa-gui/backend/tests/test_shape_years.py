@@ -545,3 +545,17 @@ def test_a_network_without_load_series_has_no_loads_and_is_not_unreadable():
     shape = Y.of(bare, SolverConfigSchema())
     assert [s.year for s in shape.stages] == [2030]
     assert shape.totals == () and shape.loads == () and shape.cannot_be_read == ()
+
+
+def test_a_factor_below_zero_turns_the_load_round_as_the_calculation_does():
+    n, cfg = _staged(load_scalers={"2035": -1.0})
+    shape = Y.of(n, cfg)
+    part = next(x for x in shape.loads if (x.load, x.year) == ("power", 2035))
+    total = next(t for t in shape.totals if (t.energy, t.year) == ("electrical", 2035))
+    lp = demand.lp_demand_frame(n, cfg).loc[2035, "power"]
+    assert (
+        (part.mwh_a_year, part.highest_mw)
+        == (float(lp.sum()), float(lp.max()))
+        == (-10.0, -1.0)
+    )
+    assert (total.mwh_a_year, total.highest_mw) == (-10.0, -1.0)
