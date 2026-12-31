@@ -21,13 +21,15 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from services import figure_words as FW
+from services.adequacy.lole_verdict import finite
 from services.finance import money_text as MT
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
+from services.finance.campus_cost import cost_marks
 from services.finance.irr_note import note_of, stored_notes
 from services.finance.without_owner import without_owner_words
 from services.reports import formatting as F
 from services.study_chain import marking
-from services.study_chain.record import NEW_ROW
+from services.study_chain.record import NEW_ROW, waits_on
 
 INVESTMENT = "investment_case"
 ISLAND = "island"
@@ -91,9 +93,7 @@ NO_ISLAND = ("no island check and no grid-forming recommendation for this projec
 
 
 def _num(v: Any) -> float | None:
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
-        return None
-    return float(v)
+    return finite(v)
 
 
 def _pct(v: Any) -> float | None:
@@ -119,7 +119,8 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
     be = p.get("island_breakeven") if isinstance(p.get("island_breakeven"), dict) else {}
     irr_pre = report.get("project_irr_pre_tax", p.get("project_pre_tax_irr"))
     irr_post = report.get("project_irr_post_tax", p.get("project_post_tax_irr"))
-    warning = MT.other_currency(p["money_conversion"], every=True) if p.get("money_conversion") else None
+    money = MT.stored_block(p)
+    warning = MT.other_currency(money, every=True) if money else None
     return {
         "currency": p.get("currency"),
         "owner": p.get("owner"),
@@ -127,6 +128,10 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "analysis_years": p.get("analysis_years"),
         "npv_at_wacc_eur": _num(report.get("npv_at_wacc")),
         "project_pre_tax_npv_eur": _num(p.get("project_pre_tax_npv")),
+        # Only where the case counts an end value (END-VALUE-1): other reports keep their content.
+        **{out: _num(p[key]) for out, key in (("npv_without_end_value_eur", "project_post_tax_npv_without_end_value"),
+                                              ("pre_tax_npv_without_end_value_eur", "project_pre_tax_npv_without_end_value"))
+           if key in p},
         "project_irr_pre_tax_pct": _pct(irr_pre),
         "project_irr_post_tax_pct": _pct(irr_post),
         "payback_years": _num(p.get("payback_years")),
@@ -146,6 +151,8 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "island_breakeven_eur_per_year": _num(be.get("eur_per_year")),
         "island_breakeven_text": be.get("text"),
         "completeness": dict(report.get("completeness") or {}),
+        # only when there are any: the evidence of every other report keeps its hash
+        **({"campus_cost_marks": marks} if (marks := cost_marks(p)) else {}),
         "stale": stale,
     }
 
@@ -167,7 +174,12 @@ def investment_table(payload: dict, source_path: str):
     cur = FW.unit("project_npv", payload.get("currency"))
     rows = [
         (FW.name("project_npv"), F.fmt_number(payload.get("npv_at_wacc_eur"), unit=cur)),
+        *([(FW.name("project_npv_no_end_value"), F.fmt_number(payload["npv_without_end_value_eur"], unit=cur))]
+          if "npv_without_end_value_eur" in payload else []),
         (FW.name("project_npv_pre_tax"), F.fmt_number(payload.get("project_pre_tax_npv_eur"), unit=cur)),
+        *([(FW.name("project_npv_pre_tax_no_end_value"),
+            F.fmt_number(payload["pre_tax_npv_without_end_value_eur"], unit=cur))]
+          if "pre_tax_npv_without_end_value_eur" in payload else []),
         ("Project IRR before tax", F.fmt_number(payload.get("project_irr_pre_tax_pct"), unit="%", digits=1)),
         ("Project IRR after tax", F.fmt_number(payload.get("project_irr_post_tax_pct"), unit="%", digits=1)),
         # As collected: the evidence hash of every stored report holds this label. The reader's words
@@ -201,6 +213,7 @@ def investment_disclosures(payload: dict) -> list[str]:
     if payload.get("stale"):
         out.append("Investment case — out of date: its inputs or the app's calculation changed since "
                    "the case ran. Its figures are the last run's. Run the investment case again.")
+    out += [f"Investment case: {m}" for m in payload.get("campus_cost_marks") or []]
     if payload.get("without_owner"):
         out.append(f"Investment case: {payload['without_owner']}")
     if payload.get("compared_with"):
@@ -897,8 +910,18 @@ def grid_risk_disclosures(payload: dict) -> list[str]:
 # the route.
 
 STAGE_STATUS_WORDS = {"done": "Done", "skipped": "Skipped", "failed": "Failed", "running": "Running",
-                      "not_run": "Not run yet", "out_of_date": "Out of date",
+                      "not_run": "Not run yet", "out_of_date": "Out of date", "not_applicable": "Does not apply",
                       "unreadable": "Not available for this run"}
+
+
+#: The setting a study read, as its page names it (``SETTING_WORDS`` of ``stageChain.tsx``).
+_SETTING_WORDS = {
+    "study_settings:island": "the island settings have changed",
+    "study_settings:frequency_cuts": "the frequency cuts have changed",
+    "study_settings:frequency": "the site's grid frequency has changed",
+    "study_settings:connection_limits": "the connection limits have changed",
+    "study_settings:site": "the project's site data has changed",
+}
 
 
 def _because_words(code: str, label: dict[str, str]) -> str:
@@ -913,14 +936,29 @@ def _because_words(code: str, label: dict[str, str]) -> str:
         return "an assumption it read has changed"
     if code.startswith("basis:"):
         return "a study-basis criterion it judged has changed"
+    if code == "load_run":
+        return "the load, its settings, the ramp limit or the battery has changed"
+    if code == "load_run_gone":
+        return "the load profile is not in this copy of the project"
+    if code == "sizes":
+        return "the unit sizes differ from the ones the study used"
+    if code.startswith("study_settings"):
+        return _SETTING_WORDS.get(code, "a reliability setting has changed")
+    if code == "study_rules":
+        return "an app update changed the reliability calculation"
     if code == "all_periods":
         return "its availability was not worked out for each investment period"
     if code == "connection_schedule":
         return ("an app update corrected the availability, which left out the connection schedule. "
                 "Run the RAM stage again")
+    if code == "branch_limits":
+        return ("an app update corrected how the reliability diagram counts a limited connection or feeder. "
+                "Run the RAM stage again")
     m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
     if m:
         name = label.get(m.group(1), m.group(1))
+        if m.group(2) == "not_applicable":
+            return f"it ran before the app could tell that “{name}” does not apply here"
         return f"{name} ran again" if m.group(2) == "changed" else f"{name} is not up to date"
     return "an input it read has changed"
 
@@ -944,23 +982,23 @@ def _stage_note(row: dict, label: dict[str, str]) -> str:
     if status == "out_of_date":
         added = [c.removeprefix(NEW_ROW) for c in row.get("stale_because") or [] if c.startswith(NEW_ROW)]
         causes = list(dict.fromkeys(_because_words(c, label) for c in row.get("stale_because") or []
-                                    if not (c.startswith("upstream:") and not c.endswith(":changed"))
+                                    if not waits_on(c)
                                     and not c.startswith(NEW_ROW))) + _added_words(added)
-        waiting = list(dict.fromkeys(label.get(c.split(":")[1], c.split(":")[1]) for c in row.get("stale_because") or []
-                                     if c.startswith("upstream:") and not c.endswith(":changed")))
+        waiting = list(dict.fromkeys(label.get(s, s) for s in map(waits_on, row.get("stale_because") or []) if s))
         text = f"Out of date: {causes[0]}." if causes else "Out of date."
         text += "".join(f" {c[0].upper()}{c[1:]}." for c in causes[1:])
         text += f" Waiting on: {', '.join(waiting)}." if waiting else ""
-        return text + (f" {marking.RUN_AGAIN}" if marking.needs_optimisation(row) else "")
+        return text + (f" {asked}" if (asked := (row.get("next_run") or {}).get("text")) else "")
     if status == "skipped":
         reason = ((row.get("record") or {}).get("reason") or "").strip()
         return f"Skipped: {reason}" if reason else "Skipped."
-    if status == "failed":
+    if status == "failed" and not marking.covers(row):
         reason = ((row.get("attempt") or {}).get("reason") or "").strip()
         return f"Failed: {reason}" if reason else "Failed: the run did not finish."
     if status == "unreadable":
         return "Its stored result could not be read."
-    return marking.covers(row) or (row.get("marking") or {}).get("line") or ""
+    said = marking.covers(row) or (row.get("marking") or {}).get("line") or ""
+    return " ".join(said.splitlines())
 
 
 def study_stages_payload(chain: dict | None) -> dict | None:
@@ -975,7 +1013,7 @@ def study_stages_payload(chain: dict | None) -> dict | None:
         record = row.get("record") if isinstance(row.get("record"), dict) else {}
         stages.append({
             "stage": row["stage"], "label": row.get("label") or row["stage"],
-            "status": row.get("status"), "state": row.get("state"), "optimise": marking.needs_optimisation(row), "freshness": row.get("freshness"),
+            "status": row.get("status"), "state": row.get("state"), "again": (row.get("next_run") or {}).get("text"), "freshness": row.get("freshness"),
             "ran_at": record.get("ran_at"), "note": _stage_note(row, label),
             "assumed": [{"item": a.get("item"), "value": a.get("value"), "unit": a.get("unit"),
                          "moves_result": bool(a.get("moves_result"))}
@@ -1018,7 +1056,7 @@ def study_limitations_payload(chain_payload: dict | None, run_assumed: list[dict
     if chain_payload is None:
         return None
     gaps = [{"stage": st["label"], "status": _status_words(st),
-             "note": st["note"]} for st in chain_payload["stages"] if st["status"] != "done"]
+             "note": st["note"]} for st in chain_payload["stages"] if st["status"] not in marking.NEEDS_NO_MARK]
     assumed = [{"stage": st["label"], **a} for st in chain_payload["stages"] for a in st["assumed"]]
     assumed += [{"stage": "Study run", "item": r.get("label"), "value": r.get("shown"), "unit": None,
                  "moves_result": None} for r in run_assumed or [] if isinstance(r, dict) and r.get("label")]
@@ -1260,7 +1298,7 @@ def _record_value(value: Any) -> str:
 def ram_record_lines(src: dict | None) -> list[str]:
     """The study-chain RAM stage record (``scenario_bundle_ram.json``) as stored: run, artefact, target, floor,
     check. None (no file) adds nothing; a file that could not be read says so."""
-    from services.study_chain.record import SCHEDULE_KEY, lists_periods
+    from services.study_chain.record import LIMITS_KEY, SCHEDULE_KEY, lists_periods
 
     if not isinstance(src, dict):
         return []
@@ -1282,6 +1320,9 @@ def ram_record_lines(src: dict | None) -> list[str]:
     elif src.get("scheduled") and not counted:
         out.append("Out of date: an app update corrected the availability, which left out the connection schedule. "
                    "Run the RAM stage again.")
+    elif src.get("limited") and not rec.get(LIMITS_KEY):
+        out.append("Out of date: an app update corrected how the reliability diagram counts a limited connection or "
+                   "feeder. Run the RAM stage again.")
     elif listed and per.get("not_derated"):
         names = ", ".join(_stored(g) for g in _items(per["not_derated"]))
         out.append(f"No derate, because in service only in periods without critical load: {names}.")
@@ -1713,16 +1754,18 @@ def study_recommendations_payload(stages: dict | None, limits: dict | None, ram_
     if stages is None or limits is None:
         return None
     findings: list[str] = []
-    done = [st["label"] for st in stages["stages"] if st["status"] == "done"]
+    done = [st["label"] + (f" ({said})" if (said := str(st.get("state") or "").removeprefix("Done, ")) else "")
+            for st in stages["stages"] if st["status"] == "done"]
     if done:
         findings.append("Recorded as done: " + ", ".join(done) + ".")
     for st in stages["stages"]:
         if st["status"] != "done":
             findings.append(f"{st['label']}: {_status_words(st)}"
                             + (f". {st['note'].removesuffix('.')}" if st.get("note") else "") + ".")
-    ranked = sorted((st for st in stages["stages"] if st["status"] != "done" and st.get("state") != marking.UNTRACKED),
+    ranked = sorted((st for st in stages["stages"]
+                     if st["status"] not in marking.NEEDS_NO_MARK and st.get("state") not in (marking.UNTRACKED, marking.UNREAD_NOW)),
                     key=lambda st: _ACTION_RANK.get(st["status"], len(_ACTION_RANK)))
-    actions = [marking.RUN_AGAIN if st.get("optimise") else
+    actions = [st["again"] if st.get("again") else
                f"{_ACTION_WORDS.get(st['status'], 'Check')} {st['label']}." for st in ranked]
     actions += [f"Replace the assumed value of {F.fmt_text(a.get('item'))} ({a['stage']}) with a measured or "
                 "entered one." for a in limits["assumed"] if a.get("moves_result")]

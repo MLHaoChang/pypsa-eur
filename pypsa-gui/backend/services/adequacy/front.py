@@ -580,6 +580,7 @@ def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
     ``(record, solved_copy_or_None)``."""
     from services.adequacy.solve_basis import reason_text
     from services.adequacy.sweep import _solve_once
+    from services.solver.held_reserves import state
 
     work = base.copy()
     names = apply_co2_cap(work, cap, cfg)
@@ -600,6 +601,7 @@ def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
     metrics = (rep or {}).get("metrics") or {}
     rec.update(
         status="ok",
+        island_reserves=state(work),
         point={
             "capex_eur_per_yr": capex,
             "opex_eur_per_yr": opex,
@@ -701,7 +703,7 @@ def _mc_point(
         return None, f"MC failed: {exc}"
     try:
         rec = _mc_record(res, cov_target)
-        from services.adequacy.rare_outages import left_out
+        from services.adequacy.rare_outages import joint_line, left_out
 
         zonal = frozen.zonal_inputs
         hub, areas = (
@@ -709,8 +711,13 @@ def _mc_point(
         )
         if left_out(
             hub, rec["n_samples"], areas=areas, states=res.get("pocket_states_drawn")
-        ):
+        ) or joint_line(res, hub, areas):
             rec["rare_outages_left_out"] = True
+        if any(
+            getattr(x, "hidden", None) is not None
+            for x in (hub, *(a.grid for a in areas))
+        ):
+            rec["loads_apart"] = True
         from services.adequacy.range_certificate import fleet_ranges
 
         ranged = {
@@ -1216,7 +1223,7 @@ def run_front_study(
             "pinned": True,
             "note": (
                 "every point is sampled with the same seed and the "
-                "same number of draws; certify the chosen point "
+                "same number of draws; check the chosen point "
                 "with the full MC"
             ),
             "unit_note": (
@@ -1346,7 +1353,9 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
         "whole front is ranked on the dispatch model's ENS instead."
     )
     undecided = [
-        e for p in ok if (e := p.get("mc_error") or "").startswith("Not decided: ")
+        e
+        for p in ok
+        if (e := p.get("mc_error") or "").startswith("Reliability goal not decided: ")
     ]
     if undecided:
         result["reliability_basis_note"] += " " + undecided[0]
@@ -1359,6 +1368,11 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
     if rare:
         notes.append(
             f"Rare outages are not in the simulated ranges of {', '.join(rare)}, so their upper ends can be too low."
+        )
+    apart = [f"#{p['index'] + 1}" for p in ok if (p.get("mc") or {}).get("loads_apart")]
+    if apart:
+        notes.append(
+            f"Some supply can't reach every load in {', '.join(apart)}, so their shortfall can be higher than shown."
         )
     from services.adequacy.range_text import front_note, front_note_without_data
 
@@ -1375,6 +1389,10 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
         notes.append(front_note_without_data(list(missing)))
     if notes:
         result["range_note"] = " ".join(notes)
+    from services.solver.held_reserves import said_of_costs
+
+    told = said_of_costs((f"#{p['index'] + 1}", p.get("island_reserves")) for p in ok)
+    result["warning"] = " ".join(filter(None, (result.get("warning"), told))) or None
     mark_dominance(points, basis)
     _flag_indistinct(points, basis)
     result["degenerate"] = degenerate_findings(

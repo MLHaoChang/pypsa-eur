@@ -43,13 +43,13 @@ describe('placementFindings', () => {
   })
 
   it('messages show an item name as stored, never capitalised', () => {
-    const base = objectsOf({ ...campus, generators: [...campus.generators, gen({ name: 'roof_pv', carrier: 'solar', p_nom: 2 })] })
+    const base = objectsOf({ ...campus, generators: [...campus.generators, gen({ name: 'yard_pv', carrier: 'solar', p_nom: 2 })] })
     const bess = obj(base, 'BESS')
-    const objects = base.map(o => o.name === 'roof_pv' ? { ...o, origin: bess.origin, heading: 0 } : o)
-    const f = placementFindings(objects, DEFAULT_LIBRARY, { outside: ['Generator:roof_pv'] })
-    const msgs = f.filter(x => x.key === 'Generator:roof_pv').map(x => x.message)
+    const objects = base.map(o => o.name === 'yard_pv' ? { ...o, origin: bess.origin, heading: 0 } : o)
+    const f = placementFindings(objects, DEFAULT_LIBRARY, { outside: ['Generator:yard_pv'] })
+    const msgs = f.filter(x => x.key === 'Generator:yard_pv').map(x => x.message)
     expect(msgs.length).toBeGreaterThan(1)
-    for (const m of msgs) { expect(m.startsWith('roof_pv ')).toBe(true); expect(m).not.toContain('Roof_pv') }
+    for (const m of msgs) { expect(m.startsWith('yard_pv ')).toBe(true); expect(m).not.toContain('Yard_pv') }
   })
 
   it('overlap: two objects on the same spot, reported once for the pair, naming both', () => {

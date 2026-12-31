@@ -342,7 +342,7 @@ def guard_legacy_put(project_dir: pathlib.Path, incoming: dict[str, Any]) -> Non
         state = read_scene(project_dir, site_id)
         mine = next(s for s in current["sites"] if s["id"] == site_id)
         theirs = {k: v for k, v in by_id.get(site_id, {}).items() if k != "scene_enabled"}
-        if theirs != mine:
+        if theirs != mine and not _fills_empty_site(mine, theirs):
             raise SceneError("scene_managed_site",
                              "This site’s boundary and equipment positions are managed by its 3D scene: correct buildings in Generate",
                              {"site_id": site_id})
@@ -351,6 +351,25 @@ def guard_legacy_put(project_dir: pathlib.Path, incoming: dict[str, Any]) -> Non
                 raise SceneError("scene_managed_site",
                                  "An equipment footprint here is managed by its site’s 3D scene: correct buildings in Generate",
                                  {"site_id": site_id, "key": key})
+
+
+def _fills_empty_site(mine: dict[str, Any], theirs: dict[str, Any]) -> bool:
+    """The one change a PUT may make to an enabled Site: give a Site with no bus its first ones."""
+    return mine.get("buses") == [] and bool(theirs.get("buses")) and {**theirs, "buses": []} == mine
+
+
+def fill_empty_sites(project_dir: pathlib.Path, incoming: dict[str, Any]) -> None:
+    """Commit a new generation for each enabled Site that `incoming` fills (guard_legacy_put first)."""
+    by_id = {s["id"]: s for s in incoming.get("sites", []) if isinstance(s, dict)}
+    with project_lock(project_dir):
+        for site_id in sorted(enabled_site_ids(project_dir) & set(by_id)):
+            pointer = _read_pointer(project_dir, site_id)
+            gen = copy.deepcopy(_read_generation(project_dir, site_id, pointer))
+            if not _fills_empty_site(gen["site"], {k: v for k, v in by_id[site_id].items() if k != "scene_enabled"}):
+                continue
+            gen["site"]["buses"] = list(by_id[site_id]["buses"])
+            gen.update(parent=pointer["generation"], receipt=None)
+            _commit(project_dir, site_id, gen, pointer["revision"] + 1, None, None)
 
 
 def rename_component(project_dir: pathlib.Path, component_class: str, old: str, new: str) -> list[str]:

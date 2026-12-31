@@ -462,8 +462,33 @@ def test_the_sentence_is_the_pages_own(case):
     assert without_owner_words(case["flags"]) == case["text"]
 
 
-def test_a_case_without_flags_says_nothing():
-    assert without_owner_words(None) is None
+@pytest.mark.parametrize("flags", [None, 5, "built_without_owner:x:EUR:5", {"a": 1}])
+def test_flags_that_are_no_list_say_nothing(flags):
+    assert without_owner_words(flags) is None
+
+
+def test_a_cost_without_a_finite_value_is_left_empty():
+    """Size times an entered cost can overflow; the case still names the asset."""
+    for cost in (float("inf"), float("nan")):
+        assert without_owner_flag("x", "EUR", cost) == "built_without_owner:x:EUR:"
+
+
+@pytest.mark.parametrize("flags", [5, *(c["flags"] for c in WORDS[-7:])])
+def test_damaged_flags_of_a_stored_report_stop_no_reader(flags):
+    """A stored report can come from an imported project."""
+    from docx import Document
+
+    from services.chat_tools import _ic_summary
+    from services.reports.chapters import investment_disclosures, investment_payload
+
+    said = without_owner_words(flags)
+    payload = investment_payload(_report(flags))
+    assert payload.get("without_owner") == said
+    for line in investment_disclosures(payload):
+        Document().add_paragraph(line)
+    if isinstance(flags, list):  # its own list of all flags reads nothing else
+        assert _ic_summary({}, _report(flags)).get("purchases_left_out") == said
+    (said or "").encode("utf-8")
 
 
 def test_the_flag_holds_a_name_with_a_colon_and_a_whole_amount():

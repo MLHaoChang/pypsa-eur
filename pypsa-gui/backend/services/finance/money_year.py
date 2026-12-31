@@ -20,6 +20,17 @@ def in_money_of(
     return v * (1.0 + rate) ** (to_year - money_year)
 
 
+def real_rate(nominal: float, inflation: float) -> float | None:
+    """The rate for amounts in constant money (Fisher), as the sizing's `Rates.real` gives it; None where the
+    inflation leaves none (below 0 an annuity has no meaning). Without inflation it is the nominal rate."""
+    if inflation == 0:
+        return float(nominal)
+    if not inflation > -1:
+        return None
+    rate = (1.0 + nominal) / (1.0 + inflation) - 1.0
+    return rate if 0 <= rate < float("inf") else None
+
+
 @dataclass(frozen=True)
 class MoneyConversion:
     """One recorded cost of the case and what became of it. ``converted`` None = used as recorded, and

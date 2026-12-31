@@ -197,6 +197,7 @@ def test_the_live_microgrid_case_keeps_the_island_and_evaluates_the_rules(
 
     from tests.test_investment_case_routes import STUDY_URL, _poll
 
+    from project_templates import eh_templates as T
     from services import run_gates, workflow_tools
     from services.flow_service import TEMPLATE_FILE
     from services.results import baseline as Bl
@@ -207,6 +208,9 @@ def test_the_live_microgrid_case_keeps_the_island_and_evaluates_the_rules(
     install_network(n)
     ctx = session_ctx(client)
     ctx.solver_state["solver_config"] = cfg
+    # The template plans with its island limits on, so the solve reads the island's settings file.
+    T.write_sidecars(tmp_path, "eh_microgrid")
+    ctx.storage_dir = str(tmp_path)
     state: dict = {}
 
     def solve():

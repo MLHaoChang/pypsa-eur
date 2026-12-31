@@ -51,6 +51,7 @@ const CARRIER_TOKEN: ReadonlyArray<readonly [string, string]> = [
   ['lignite', 'lignite'],
   ['coal', 'coal'],
   ['oil', 'oil'],
+  ['diesel', 'oil'],
   ['nuclear', 'nuclear'],
   ['biomass', 'biomass'],
   ['geothermal', 'geothermal'],

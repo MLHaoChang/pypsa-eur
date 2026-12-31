@@ -22,7 +22,8 @@ describe('the one source', () => {
   it('the frontend reads exactly these figures', () => {
     expect(Object.keys(source.figures).sort()).toEqual([
       'carrier_lcoe', 'cfe_score', 'equity_irr', 'equity_irr_pre_tax', 'equity_npv', 'expected_shortfall', 'lcoe_nominal',
-      'lcoe_real', 'payback_years', 'project_irr', 'project_irr_pre_tax', 'project_npv', 'project_npv_pre_tax',
+      'lcoe_real', 'payback_years', 'project_irr', 'project_irr_pre_tax', 'project_npv', 'project_npv_no_end_value',
+      'project_npv_pre_tax', 'project_npv_pre_tax_no_end_value',
       'screening_eue', 'screening_shortfall', 'study_cost_per_mwh', 'system_cost_per_mwh', 'target_equity_irr',
     ])
   })

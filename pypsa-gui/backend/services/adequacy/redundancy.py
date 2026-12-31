@@ -137,7 +137,7 @@ def select_redundancy_option(table: dict[str, Any]) -> dict[str, Any]:
     ]
     feasible = [o for o in meeting if o.get("cost_at_target_eur") is not None]
     if not feasible:
-        why = next((o["cost_reason"] for o in meeting if o.get("cost_reason")), None)
+        why = next((w for o in meeting if (w := reason_text(o.get("cost_reason")))), None)
         if why:
             raise RedundancyScenarioError(
                 f"no option can be picked by cost. Cost not established: {why}")
@@ -562,6 +562,7 @@ def compare_redundancy_scenarios(
     ``max_solves`` is the caller's remaining LP budget (EH study ceiling):
     the loop stops before exceeding it and flags ``budget_exhausted``.
     """
+    from services.solver import held_reserves
     from services.solver_service import SolverConfig, run_simulation
 
     if scenarios is not None:
@@ -655,6 +656,7 @@ def compare_redundancy_scenarios(
                 "scenario_id": sid,
                 "status": status,
                 "condition": condition,
+                "island_reserves": held_reserves.state(nn) if status in ("ok", "optimal") else None,
                 "cost_at_target_eur": cost.get("total_system_cost_eur"),
                 "cost_reason": reason_text(cost.get("total_system_cost_reason")),
                 "achieved_ens_mwh": achieved,
@@ -692,6 +694,8 @@ def compare_redundancy_scenarios(
         "aborted": aborted,
         "budget_exhausted": budget_exhausted,
         "comparable_solved": len(solved),
+        "reserves_note": held_reserves.said_of_costs(
+            (o["scenario_id"], o["island_reserves"]) for o in solved),
         "effective_voll": effective_voll_used,
         "voll_defaulted": voll_was_defaulted,
         # P11 (plan R3): the pinned cadence says finalists are MC-certified,
@@ -700,7 +704,7 @@ def compare_redundancy_scenarios(
         "finalists_mc_certified": False,
         "finalists_mc_note": (
             "redundancy options are compared and selected on ENS only; MC "
-            "LOLE certification covers the ENS plan, not each finalist"),
+            "LOLE reliability check covers the ENS plan, not each finalist"),
     }
     if select and budget_exhausted:
         out["selection"] = None

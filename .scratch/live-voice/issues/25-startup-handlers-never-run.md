@@ -3,7 +3,7 @@
 
 # The two `on_event("startup")` handlers in main.py never run
 
-Status: claimed
+Status: claimed; partly done (#3089), checked 2026-12-30; left: A server restarted within 90 seconds of a crash still leaves the dead server's speech session holding its reservation.
 Type: task
 
 ## What is wrong

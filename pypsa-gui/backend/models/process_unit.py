@@ -59,7 +59,9 @@ PROCESS_CUSTOM_COLUMNS: dict[str, dict[str, str]] = {
                   # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's external-grid strength.
                   "rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
                   "harmonic_spectrum": "harmonic_spectrum", "sk_max_mva": "float_nonneg",
-                  "sk_min_mva": "float_nonneg", "rx_max": "float_nonneg", "rx_min": "float_nonneg"},
+                  "sk_min_mva": "float_nonneg", "rx_max": "float_nonneg", "rx_min": "float_nonneg",
+                  # E2-21: what a machine that holds a voltage can give (+) and take (-).
+                  "q_max_mvar": "float_signed", "q_min_mvar": "float_signed"},
     # LOAD-PF-3: the power factor typed on a load (`gridspine.ingest.load_pf.CARD_PF`), not the billing one.
     "Load": {"load_pf": "power_factor", "rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
              "harmonic_spectrum": "harmonic_spectrum"},

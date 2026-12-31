@@ -27,12 +27,12 @@ def script_text() -> str:
 
 
 def test_launch_instruction_uses_an_absolute_path_not_the_app_name(script_text: str) -> None:
-    """`open -a 'PyPSA Studio'` starts the WRONG bundle after a build.
+    """`open -a 'GridSpine'` starts the WRONG bundle after a build.
 
     `-a` asks LaunchServices to resolve the name, and building registers the
     copy in `dist-app/`. The most recently registered bundle tends to win, so
     the documented "install then run" sequence has been measured starting
-    `.../pypsa-gui/dist-app/PyPSA Studio.app/Contents/MacOS/PyPSA Studio`
+    `.../pypsa-gui/dist-app/GridSpine.app/Contents/MacOS/GridSpine`
     immediately after a verified install into /Applications. Nothing looks
     wrong from the UI, so the tester believes they are exercising the installed
     build while running the build directory's copy.
@@ -53,7 +53,7 @@ def test_launch_instruction_uses_an_absolute_path_not_the_app_name(script_text: 
 
 def test_launch_instruction_names_the_installed_bundle(script_text: str) -> None:
     """The banner must point at /Applications, the bundle the install line wrote."""
-    assert 'open "/Applications/PyPSA Studio.app"' in script_text, (
+    assert 'open "/Applications/GridSpine.app"' in script_text, (
         "build-macos.sh should tell the user to launch the INSTALLED bundle by "
         "absolute path"
     )

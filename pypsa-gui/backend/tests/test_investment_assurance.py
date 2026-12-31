@@ -211,17 +211,23 @@ def test_the_money_basis_is_the_reports_own_and_a_free_text_currency_is_no_unit(
 def test_the_card_warns_about_costs_in_another_currency(project):
     from harness import investment_calculations
 
-    said = "“G1” has its cost in GBP, but this case is in EUR."
+    from services.finance import money_text
+    from tests.test_money_text import _block, _kept
+
+    other = _block([_kept("G1")])
+    said = money_text.other_currency(other)
+    assert said.startswith("“G1” has its cost in GBP, but this case is in EUR.")
+    unread = _block([_kept("G1", reason="no_currency", currency=None)])
     scope = {"version": 1, "profile": PROFILE, "entity_id": "network"}
 
     def raw(block):
         store(project, lambda p: p.update(money_conversion=block) if block else None)
         return investment_calculations.source(project, "network", investment_calculations.current(project), PROFILE)
 
-    warned, plain = raw({"warning": said}), raw(None)
+    warned, plain = raw(other), raw(None)
     assert said in investment_calculations.notes(warned, str)
     # A case without one keeps the source, and so the digest, it had before.
-    assert "currency_warning" not in plain and "currency_warning" not in raw({"warning": None})
+    assert "currency_warning" not in plain and "currency_warning" not in raw(unread)
     assert not any("GBP" in n for n in investment_calculations.notes(plain, str))
     assert investment_calculations.calculate(warned, scope) == investment_calculations.calculate(plain, scope)
 

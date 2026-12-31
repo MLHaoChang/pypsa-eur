@@ -134,14 +134,24 @@ export function vollOf(ll: LostLoadMeta | null | undefined): number | null {
 
 export interface ReserveMarginSummary {
   margin: number
-  by_period: Array<{ period: number | string; met: boolean; binding: boolean }>
+  by_period: Array<{ period: number | string; met: boolean; binding: boolean; peak_mw?: number | null; required_mw?: number | null }>
+}
+
+/** A plan built in stages: a period without critical load asks for no margin. */
+export function noMarginAsked(row: { peak_mw?: number | null; required_mw?: number | null }): boolean {
+  return row.required_mw === 0 && (row.peak_mw ?? 0) > 0
 }
 
 /** "met in every period" / "not met in 1 of 3 periods" for the reserve margin the solve enforced. */
 export function reserveMarginVerdict(rm: ReserveMarginSummary | null | undefined): { met: boolean; text: string } | null {
   if (!rm || !rm.by_period?.length) return null
-  const missed = rm.by_period.filter(p => !p.met).length
-  const n = rm.by_period.length
-  if (!missed) return { met: true, text: n === 1 ? 'met' : `met in all ${n} periods` }
-  return { met: false, text: n === 1 ? 'not met' : `not met in ${missed} of ${n} periods` }
+  const asked = rm.by_period.filter(p => p.met || !noMarginAsked(p))
+  const none = rm.by_period.filter(p => !asked.includes(p)).map(p => p.period)
+  const missed = asked.filter(p => !p.met)
+  const n = asked.length
+  if (!n) return { met: true, text: 'none asked for' }
+  const beside = none.length ? `, none asked for in ${none.join(', ')}` : ''
+  const where = none.length ? ` in ${asked[0].period}` : ''
+  if (!missed.length) return { met: true, text: (n === 1 ? `met${where}` : `met in all ${n} periods`) + beside }
+  return { met: false, text: (n === 1 ? `not met${where}` : `not met in ${missed.length} of ${n} periods`) + beside }
 }

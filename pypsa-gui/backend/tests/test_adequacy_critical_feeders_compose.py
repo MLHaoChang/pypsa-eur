@@ -13,6 +13,7 @@ from services.adequacy.critical_feeders import (
     bounded_verdict,
     compose,
 )
+from services.adequacy.lole_verdict import undecided_by_start
 
 
 def _res(lole, ci, eue, by_period=None):
@@ -95,6 +96,51 @@ def test_each_period_composes_on_its_own_weights():
     assert out["lole_hours"] == pytest.approx(62.0)
 
 
+@pytest.mark.parametrize("staged", [False, True])
+def test_the_hours_from_full_storage_count_the_pocket_too(staged):
+    """10 h from empty and 8 h from full storage, and a pocket cut off 5 h of the year: 10 + 5 - 10 * 5 / 8760 and
+    8 + 5 - 8 * 5 / 8760. A goal of 12.5 h is missed from either start. The second stage has 3 h and 1 h."""
+    row = {**_res(10.0, (6.0, 12.0), 1.0), "from_full": {"lole_hours": 8.0, "why": "x"}}
+    second = {
+        **_res(3.0, (0.5, 4.0), 1.0),
+        "from_full": {"lole_hours": 1.0, "why": "x"},
+    }
+    pocket = [Pocket(["h"], ["f"], 5 / 8760, np.ones(17520 if staged else 8760))]
+    res, periods = row, ()
+    if staged:
+        whole = {**_res(13.0, (6.5, 16.0), 2.0, {"a": row, "b": second}),
+                 "from_full": {"lole_hours": 9.0, "why": "x"}}  # fmt: skip
+        res, periods = whole, (("a", 0, 8760), ("b", 8760, 17520))
+    out = compose(res, pocket, weights=np.ones(len(pocket[0].load)), periods=periods)
+    first = out["by_period"]["a"] if staged else out
+    assert first["lole_hours"] == pytest.approx(15 - 50 / 8760)
+    assert first["from_full"] == {
+        "lole_hours": pytest.approx(13 - 40 / 8760),
+        "why": "x",
+    }
+    assert undecided_by_start(first["lole_hours"], first["from_full"], 12.5) is None
+    if staged:
+        assert out["by_period"]["b"]["from_full"]["lole_hours"] == pytest.approx(
+            6 - 5 / 8760
+        )
+        assert out["from_full"]["lole_hours"] == pytest.approx(19 - 45 / 8760)
+    assert res["from_full"]["lole_hours"] == (9.0 if staged else 8.0)
+
+
+def test_a_second_run_that_was_stopped_stays_unknown_with_a_pocket():
+    row = {
+        **_res(10.0, (0.0, 8760.0), 1.0),
+        "from_full": {"lole_hours": None, "why": "x"},
+    }
+    pocket = [Pocket(["h"], ["f"], 5 / 8760, np.ones(8760))]
+    for res, periods in (
+        (row, ()),
+        ({**row, "by_period": {"a": row}}, (("a", 0, 8760),)),
+    ):
+        out = compose(res, pocket, weights=np.ones(8760), periods=periods)
+        assert out["from_full"]["lole_hours"] is None
+
+
 def test_no_pocket_leaves_the_result_as_it_was():
     res = _res(1.0, (0.5, 1.5), 2.0)
     assert compose(res, [], weights=np.ones(3), periods=()) is res
@@ -150,8 +196,11 @@ def test_the_bound_plus_the_ci_upper_bound_decides_a_pass(hi, u, want):
                 "own_units": False,
             }
         ]
-        # R6: the two-area treatment (issue 09) is one way to clear it.
-        assert "issue 09" in note and "its own area" in note
+        # R6: the two-area treatment is one way to clear it.
+        assert (
+            "A second feeder or a lower outage rate on the feeder would settle it"
+            in note
+        )
 
 
 def test_a_bound_never_turns_a_verdict_into_a_pass_or_a_fail():
@@ -326,11 +375,11 @@ def test_a_chained_pocket_alone_withholds_the_pass_and_names_the_feeder():
     )
     assert v == "inconclusive"
     assert held == {"pockets": [], "chained": ["g"], "target_h_per_year": 2.0}
-    assert note.startswith("g feeds a must-stay-on bus") and "straight from" in note
+    assert note.startswith("“g” feeds a must-stay-on bus") and "straight from" in note
     # template-e2e 42 (GK A TE42-3): the whole sentence, pinned byte for byte.
     assert note == (
-        "g feeds a must-stay-on bus through another bus with no supply of its "
-        "own, which this certification cannot bound. A feeder straight from a "
+        "“g” feeds a must-stay-on bus through another bus with no supply of its "
+        "own, so its hours are not known here. A feeder straight from a "
         "bus with supply would settle it."
     )
 
@@ -400,7 +449,10 @@ def test_a_no_data_pockets_bound_names_the_data_that_would_clear_it():
     assert v == "inconclusive"
     assert held["pockets"][0]["no_data"] == ["g"]
     assert held["pockets"][0]["bound_h_per_year"] == pytest.approx(2.0)
-    assert "outage rate is not known" in note and "Outage data for g" in note
+    assert note == (
+        "“g” has no outage data, and “h”, which must stay on, depends on it. So it can't be shown that this plan "
+        "meets the goal of 1 h/yr. Enter the outage data of “g”, then run again."
+    )
     assert "never failing" not in note and "own units" not in note
 
 
@@ -487,8 +539,10 @@ def test_the_total_is_the_stages_sum_when_the_hub_is_short_in_one_stage():
     )
     assert [v["lole_hours"] for v in out["by_period"].values()] == [10.0, 5.0]
     assert out["lole_hours"] == pytest.approx(15.0)
-    # The interval is the sum of the stages' too: wider than the MC's own.
-    assert out["lole_ci"] == pytest.approx([12.0, 15.0])
+    # The interval is the MC's own over the horizon, moved by the same 5 h.
+    # The stages' ends summed to [12, 15], as if every stage were at its worst
+    # in the same runs.
+    assert out["lole_ci"] == pytest.approx([13.0, 15.0])
 
 
 def test_stages_reported_without_the_networks_periods_are_noted_not_refused():

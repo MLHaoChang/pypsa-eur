@@ -252,6 +252,7 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
     HTTP route keeps the default (pinned by a test).
     """
     from services.adequacy.sweep import _solve_once, preserve_bus_topology
+    from services.solver import held_reserves
 
     # P22.9 bug 3: the points AND the closing `_restore_base` solve the
     # network in place, so the topology columns PyPSA writes are put back
@@ -285,6 +286,7 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
                     points.append({"target_permyriad": e, "status": sink.get("_condition")
                                    or status or "failed", "point": None})
                     continue
+                reserves = held_reserves.state(network)
                 rep = sink.get("adequacy_report")
                 if not rep:
                     # A target was set and the solve succeeded, so the report is
@@ -298,6 +300,7 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
                     # Kept with its reason and what it did reach, never plotted at 0
                     # or fed to the knee.
                     points.append({"target_permyriad": e, "status": "cost_not_established",
+                                   "island_reserves": reserves,
                                    "point": {
                                        "cap_mwh": float(sysblk["cap_mwh"]),
                                        "achieved_ens_mwh": float(sysblk["achieved_ens_mwh"]),
@@ -313,6 +316,7 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
                 points.append({
                     "target_permyriad": e,
                     "status": "ok",
+                    "island_reserves": reserves,
                     "point": {
                         "cap_mwh": float(sysblk["cap_mwh"]),
                         "achieved_ens_mwh": float(sysblk["achieved_ens_mwh"]),
@@ -328,6 +332,11 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
                     "binding": rep["target"]["binding"],
                     "period_basis": rep["cost"]["period_basis"],
                 })
+            told = held_reserves.said_of_costs(
+                (f"ENS target {p['target_permyriad']:g}‱", p["island_reserves"])
+                for p in points if p["status"] == "ok")
+            result["reserves_note"] = told
+            result["warning"] = " ".join(filter(None, (warning, told))) or None
         except BaseException as exc:
             # The record rides along so the caller can report base_restored
             # truthfully; the `finally` below fills it in before this propagates.

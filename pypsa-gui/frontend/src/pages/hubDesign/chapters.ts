@@ -3,6 +3,7 @@
 // the whole picture at its own density, not only the reliability study. Each
 // tile is a figure when one was computed, else a state in words (ResultState),
 // and says where its detail lives. Pure: the hooks are in ChaptersSection.
+import { verdictWord } from './verdictWords'
 import type { EhStage } from '../../api/simulation'
 import { decidingCase, type AssumedCases } from '../results/assumedData'
 import type { ResultStateKind } from '../../components/ResultState'
@@ -12,7 +13,7 @@ import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/gr
 import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
 import { signedMoney } from '../../utils/money'
 import { failureLine, runningLine } from '../campusRunProgress'
-import { headlines, costConversion, payloadOf, reportCurrency, studyStale, withReportCurrency } from '../results/investment/financeModel'
+import { endValueCarries, headlines, costConversion, payloadOf, reportCurrency, studyStale, withReportCurrency } from '../results/investment/financeModel'
 import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
 import { figureBasis, figureHint, figureName, figureUnit } from '../../utils/figureWords'
 import { FROM_EARLIER_SOLVE } from './flow'
@@ -153,6 +154,20 @@ export function equityNpvBeside(report: NonNullable<ChapterInputs['investment'][
   return num(headlines(report).find(h => h.id === 'equity_npv_post_tax')?.value)
 }
 
+/** END-VALUE-1 (owner): the NPV without any end value, shown beside `npvFigure`'s, before or after tax as it is.
+ *  Null when the case counts no end value or was run before this figure existed. An NPV that is missing because its
+ *  end value is leaves this one standing. */
+export function npvWithoutEndValue(report: NonNullable<ChapterInputs['investment']['report']>):
+    { value: number; id: 'project_npv_no_end_value' | 'project_npv_pre_tax_no_end_value' } | null {
+  const payload = payloadOf(report, 'project')
+  const npv = npvFigure(report)
+  const [post, pre] = [num(payload.project_post_tax_npv_without_end_value), num(payload.project_pre_tax_npv_without_end_value)]
+  // Beside an NPV that lacks only its end value, the one the case did establish.
+  const after = npv.value != null ? npv.id === 'project_npv' : post != null
+  const value = after ? post : pre
+  return value == null ? null : { value, id: after ? 'project_npv_no_end_value' : 'project_npv_pre_tax_no_end_value' }
+}
+
 /** "Equity NPV, after tax (at cost of equity): −11 m", the line beside the project NPV (FIN-10). */
 export const equityNpvLine = (value: number, currency: string | null): string =>
   `${figureName('equity_npv')}: ${signedMoney(value, currency)}`
@@ -184,6 +199,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
   }
   const stale = studyStale(study).stale
   const equity = id === 'project_npv' ? equityNpvBeside(report) : null
+  const bare = npvWithoutEndValue(report)
   const currency = reportCurrency(report)
   const npvBasis = id === 'project_npv' ? figureBasis('project_npv') : preTaxBasis(report)
   return {
@@ -191,9 +207,11 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
     // pre-tax one under its own name (GK B (73)); never the after-tax name over a pre-tax number.
     lead, label: figureName(id),
     value: signedMoney(figure, currency), unit: currency ? undefined : '', state: stale ? 'stale' : 'ready', open,
-    basis: withReportCurrency(equity != null ? `${npvBasis} · ${equityNpvLine(equity, currency)}` : npvBasis, report),
+    basis: withReportCurrency([npvBasis, bare && `${figureName(bare.id)}: ${signedMoney(bare.value, currency)}`, equity != null && equityNpvLine(equity, currency)]
+      .filter(Boolean).join(' · '), report),
     reason: stale ? 'The inputs or the app’s calculation changed since the case ran.' : undefined,
     warning: costConversion(report)?.warning ?? undefined,
+    caveat: endValueCarries(figure, bare?.value),
   }
 }
 
@@ -255,7 +273,7 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
       reason: 'The reliability study has not run. Set a goal and run it.' }
   }
   const open: ChapterOpen = { panel: 'results', tab: 'adequacy' }
-  // No goal, so the study certified nothing: the cause is known and the fix is a step (UX review N13).
+  // No goal, so the study judged nothing: the cause is known and the fix is a step (UX review N13).
   if (r.lole == null && r.target == null) {
     return { label, value: '', state: 'not_modelled', open: { step: 'goal' },
       reason: 'No reliability goal is set, so the study gave no shortfall figure. Set an allowed shortfall in Goal and run it again.' }
@@ -264,11 +282,11 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
     return { label, value: '', state: 'unavailable', open,
       reason: 'The study ran, but its shortfall figure is not established.' }
   }
-  const verdict = r.verdict === 'pass' ? 'Certified' : r.verdict === 'fail' ? 'Not certified'
-    : r.verdict === 'inconclusive' ? 'Not decided' : null
+  const verdict = r.verdict === 'pass' || r.verdict === 'fail' || r.verdict === 'inconclusive'
+    ? verdictWord(r.verdict) : null
   // Both cases miss the goal in different periods: the figure is the good case's, so its period is too.
   const period = r.assumed?.missedIn?.[0] ?? r.period
-  const basis = r.target == null ? 'No goal set'
+  const basis = r.target == null ? 'No reliability goal set'
     : `${verdict ? `${verdict}: ` : ''}the goal is ${Number(r.target.toPrecision(6))} h/yr${period
       ? ` in every period. This is the ${period} period${r.verdict === 'pass' ? ', the highest' : ', the worst one'}` : ''}`
   // Which engine made the figure (UX review N10): Expert's other panels name theirs.

@@ -138,6 +138,12 @@ def test_numbers(v, said):
     assert T.number(v) == said
 
 
+@pytest.mark.parametrize("r,said", [(0.02, "2 %"), (0.025, "2.5 %"), (0.0, "0 %"), (-0.5, "-50 %"), (1e6, "100,000,000 %"),
+                                    (1e-7, "0.00001 %"), (1e300, "more than 1,000,000,000,000 %")])  # fmt: skip
+def test_a_rate_is_written_out(r, said):
+    assert T.rate(r) == said
+
+
 def test_the_workbook_rows():
     fom = {
         **WIND,
@@ -147,7 +153,7 @@ def test_the_workbook_rows():
         "year_from_investment": True,
     }
     rows = _money_conversion_rows(
-        _block([_kept(f"G{i}") for i in range(6)], [WIND, fom])
+        {"money_conversion": _block([_kept(f"G{i}") for i in range(6)], [WIND, fom])}
     )
     assert rows[0][0] == "Warning: currency" and "“G5”" in rows[0][1]
     assert rows[1] == ["Costs converted to 2030 EUR", T.lead(_block(converted=[WIND]))]
@@ -157,4 +163,4 @@ def test_the_workbook_rows():
                           "2030 money (2025, taken from its investment cost)")  # fmt: skip
     assert [r[0] for r in rows[4:]] == ["Cost used as recorded"] * 6
     assert rows[4][1].endswith("so it is not converted to 2030 money")
-    assert _money_conversion_rows(None) == []
+    assert _money_conversion_rows({}) == []

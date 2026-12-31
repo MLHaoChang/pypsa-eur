@@ -841,9 +841,18 @@ from tests.test_energy_hub_template_staged import _without_technology, before_th
 n = _without_technology(T.BUILDERS["eh_datacenter"]())
 def before(data):
     heads = _heads(data)
+    assert not any(heads["About"][1:])
+    heads["About"] = []  # the title line carries the tool's name (NAME-1), which is not what is pinned here
     heads["Links"].remove("Physical connection")  # which links are one connection: a column added since
+    for label in ("Maximum reactive power", "Minimum reactive power"):  # E2-21: two generator fields added since
+        heads["Generators"].remove(label)
     heads["Loads"].remove("Power factor of this load")  # LOAD-PF-3: a field added since
     return heads
+def payload():
+    p = schema_payload("Generator")
+    left = [{**g, "fields": [f for f in g["fields"] if f["key"] not in ("q_max_mvar", "q_min_mvar")]} for g in p["groups"]]
+    assert sum(len(g["fields"]) for g in left) == sum(len(g["fields"]) for g in p["groups"]) - 2
+    return {**p, "groups": left}
 before_the_smoothing_mark(n)
 blank = before(X.template_bytes())
 for sheet, mark in (("Stores", "Smoothing tier"), ("Stores", "Backup reserve"), ("Storage", "Smoothing tier")):
@@ -851,7 +860,7 @@ for sheet, mark in (("Stores", "Smoothing tier"), ("Stores", "Backup reserve"), 
 blank["Loads"].remove("Eh critical")  # E4-54: without the critical-load mark, master's sheet
 print(json.dumps([_h(blank),
                   _h(before(X._write(n, None, template=False))),
-                  _h(schema_payload("Generator"))]))
+                  _h(payload())]))
 """
 
 
@@ -878,8 +887,10 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
         # (the five relief columns of a storage unit and of a store), and by #3376, which gives those five
         # a name and a form field, so that an export carries them too. Moved again by claude/turbine-upkeep, the
         # O&M per MWh beside a fuel curve: without its column, and its words in two help texts, all three are the ones before.
-        "dd8bd5344b02e5e8",
-        "df79a918bd88bfc1",
+        # The first two taken again for NAME-1: the About sheet's title line is left out, so the tool's name
+        # cannot move them again (they are the same with the old name and with the new one).
+        "3449595e771feab3",
+        "13d9881f690a1992",
         "dc044008f9472c95",
     ]
 

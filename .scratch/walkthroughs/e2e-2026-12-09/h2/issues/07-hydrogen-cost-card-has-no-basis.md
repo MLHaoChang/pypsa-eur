@@ -1,6 +1,6 @@
 # H2 hub walk 07: hydrogen cost card has no basis
 
-Status: needs-triage
+Status: needs-triage; partly done (#2413), checked 2026-12-30; left: The headline now states its basis, but the separate "Cost of hydrogen" card still does not say the volume, period or costs included, nor why the staged figure differs.
 Severity: minor
 Area: h2 (WALK-E2E-1, WALK-FIX-1: file for GR 11)
 

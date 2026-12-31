@@ -518,7 +518,7 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
             422,
             {
                 "error_kind": "import_as_new_project",
-                "message": "This is a PyPSA Studio input workbook: import it as a new project, which shows what "
+                "message": "This is a GridSpine input workbook: import it as a new project, which shows what "
                 "it reads before anything is created. The open network is unchanged.",
             },
         )

@@ -23,6 +23,7 @@ from services.finance.irr_note import stored_notes
 from services.finance.added_energy import not_established_words, without_irr
 from services.finance.cashflow import STREAM_CLASS
 from services.finance.debt import CFADS_DEFINITION
+from services.finance.end_value_words import end_value_words
 from services.study_chain.lifecycle_cost import LifecycleCostRefused, from_finance_result
 
 logger = logging.getLogger(__name__)
@@ -379,6 +380,9 @@ def _project_payload(result, case) -> dict[str, Any]:
         "project_post_tax_irr": _num(m.get("project_post_tax_irr")),
         "project_pre_tax_npv": _num(m.get("project_pre_tax_npv")),
         "project_post_tax_npv": _num(m.get("project_post_tax_npv")),
+        # The same two without any end value (END-VALUE-1); absent when the case counts none.
+        **({k: _num(m[k]) for k in ("project_pre_tax_npv_without_end_value",
+                                    "project_post_tax_npv_without_end_value") if k in m}),
         # Equity returns at the cost of equity; SAM's "project" return is this one.
         "equity_pre_tax_irr": _num(m.get("equity_pre_tax_irr")),
         "equity_post_tax_irr": _num(m.get("equity_post_tax_irr")),
@@ -453,11 +457,11 @@ def _project_payload(result, case) -> dict[str, Any]:
 
 
 TERMINAL_RATE_BASIS = ("each part's remaining life is valued on an annuity at the asset's own discount "
-                       "rate (else the LP's), discounted at the LP's discount rate, both as stated, with "
-                       "no inflation taken off: the LP's rates, not the WACC")
-TERMINAL_BASE_BASIS = ("a part's base is what its last purchase cost: the part's overnight cost "
-                       "for the initial purchase (no contingency), a replacement's escalated "
-                       "(nominal) cost, annuitised at the asset's own discount rate, else the "
+                       "rate (else the LP's), discounted at the LP's discount rate, both with the inflation "
+                       "taken off, as the sizing does: the LP's rates, not the WACC")
+TERMINAL_BASE_BASIS = ("a part's base is what it costs in the money of the last operating year: the "
+                       "part's overnight cost, or a replacement's, raised once at the capex "
+                       "escalation (no contingency), annuitised at the asset's own discount rate, else the "
                        "LP's. Under replacement_rule fixed, a single-part asset's last "
                        "replacement_capex entry is valued as a full re-purchase, so a partial "
                        "overhaul replaces the initial purchase's remaining value")
@@ -559,16 +563,13 @@ def _money_conversion_block(case) -> dict[str, Any]:
                        "year_from_investment": c.note == "year_from_investment"} for c in converted],
         "kept": [kept(c) for c in case.money_conversions if c.converted is None],
     }
-    return {**block, "title": money_text.title(block), "lead": money_text.lead(block),
-            # The page's, when a template's untouched escalation is the rate.
-            "lead_default_rate": money_text.lead(block, default_rate=True),
-            "warning": money_text.other_currency(block)}
+    return money_text.with_sentences(block)
 
 
 def _campus_study_block(summary) -> dict[str, Any]:
     """The campus study's summary (campus-IC 02/05): its method and its unmet
     needs, as the route passed them (already cut; data, never interpreted)."""
-    return {"study_method": summary.study_method,
+    return {"study_method": summary.study_method, "preliminary": summary.preliminary,
             "unresolved": [{"need": n, "reason": r} for n, r in summary.unresolved]}
 
 
@@ -834,9 +835,14 @@ def _avoided_co2(result) -> list[float] | None:
 
 def _project_reasons(result) -> list[str]:
     op = result.op
+    by = getattr(op, "reasons", {}) or {}
+    # What the end value lacks: its sentence alone, one thing to fix at a time, as the business case names its first
+    # blocker (END-VALUE-1). The codes of the rest stay in the payload and on the result.
+    if words := end_value_words(by.get("terminal", [])):
+        return [words]
     out = []
     for key in ("operating", "capex", "terminal"):
-        out += [f"{key}:{r}" for r in (getattr(op, "reasons", {}) or {}).get(key, [])]
+        out += [f"{key}:{r}" for r in by.get(key, [])]
     out += [f"counterfactual:{r}" for r in result.reasons.get("counterfactual", [])]
     out += [f"incentives:{r}" for r in result.reasons.get("incentives", [])]
     return out

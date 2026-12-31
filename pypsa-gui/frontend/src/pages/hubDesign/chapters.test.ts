@@ -42,13 +42,13 @@ describe('chapterTiles', () => {
     const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 12.38,
                                              target: 3, verdict: 'fail', horizonYears: 1 } })
     expect(t.reliability).toMatchObject({ state: 'ready', value: '12.38', unit: 'h/yr',
-      basis: 'Not certified: the goal is 3 h/yr · Monte Carlo, 8 760 h', open: { panel: 'results', tab: 'adequacy' } })
+      basis: 'Reliability goal not reached: the goal is 3 h/yr · Monte Carlo, 8 760 h', open: { panel: 'results', tab: 'adequacy' } })
   })
 
   it.each([
-    ['pass', '41', 'In the bad case. Certified: the goal is 25 h/yr · Monte Carlo'],
-    ['fail', '3.2', 'Even in the good case. Not certified: the goal is 25 h/yr · Monte Carlo'],
-    ['inconclusive', '3.2–41.0', 'Good to bad case. Not decided: the goal is 25 h/yr · Monte Carlo'],
+    ['pass', '41', 'In the bad case. Reliability goal reached: the goal is 25 h/yr · Monte Carlo'],
+    ['fail', '3.2', 'Even in the good case. Reliability goal not reached: the goal is 25 h/yr · Monte Carlo'],
+    ['inconclusive', '3.2–41.0', 'Good to bad case. Reliability goal not decided: the goal is 25 h/yr · Monte Carlo'],
   ] as const)('reliability on assumed failure data, %s: the figure of the case that decides', (verdict, value, basis) => {
     const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 41, target: 25, verdict,
       assumed: { good: 3.2, bad: 41, verdict } } })
@@ -58,16 +58,16 @@ describe('chapterTiles', () => {
   it('reliability on assumed failure data without a bad case: the good case, named as the only one', () => {
     const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 3.2, target: 25, verdict: 'inconclusive',
       assumed: { good: 3.2, bad: null, verdict: 'inconclusive' } } })
-    expect(t.reliability).toMatchObject({ value: '3.2', basis: 'Good case only. Not decided: the goal is 25 h/yr · Monte Carlo' })
+    expect(t.reliability).toMatchObject({ value: '3.2', basis: 'Good case only. Reliability goal not decided: the goal is 25 h/yr · Monte Carlo' })
   })
 
   it('reliability: the basis names the hours the study modelled (N10)', () => {
     const basis = (horizonYears?: number | null) => byId({ ...NONE, reliability: {
       hasResults: true, running: false, lole: 1, target: 3, verdict: 'pass', horizonYears } }).reliability.basis
-    expect(basis(2)).toBe('Certified: the goal is 3 h/yr · Monte Carlo, 17 520 h')
-    expect(basis(0.5)).toBe('Certified: the goal is 3 h/yr · Monte Carlo, 4 380 h')
-    expect(basis(undefined)).toBe('Certified: the goal is 3 h/yr · Monte Carlo')
-    expect(basis(null)).toBe('Certified: the goal is 3 h/yr · Monte Carlo')
+    expect(basis(2)).toBe('Reliability goal reached: the goal is 3 h/yr · Monte Carlo, 17 520 h')
+    expect(basis(0.5)).toBe('Reliability goal reached: the goal is 3 h/yr · Monte Carlo, 4 380 h')
+    expect(basis(undefined)).toBe('Reliability goal reached: the goal is 3 h/yr · Monte Carlo')
+    expect(basis(null)).toBe('Reliability goal reached: the goal is 3 h/yr · Monte Carlo')
   })
 
   it('reliability: a stale study dims the figure and says why (UX review N4)', () => {
@@ -136,6 +136,23 @@ describe('chapterTiles', () => {
       sections: { project: { status: 'ok', payload: { currency: 'EUR', project_pre_tax_npv: 5e6, equity_post_tax_npv: -11.19e6,
         cost_of_equity: 0.12, wacc_nominal: 0.08 } } } } as never } })
     expect(t.investment.basis).toBe(NO_TAX_PACK_BASIS)
+  })
+
+  // END-VALUE-1 (owner): the NPV without any end value always stands beside the NPV.
+  it('investment: the NPV without end value beside the NPV, before or after tax as it is', () => {
+    const at = (npv: number | null, payload: object) => byId({ ...NONE, investment: { study: { status: 'done' } as never, report: {
+      npv_at_wacc: npv, sections: { project: { status: 'ok', payload } } } as never } }).investment.basis
+    const both = { currency: 'EUR', project_pre_tax_npv: 5e6, project_pre_tax_npv_without_end_value: 2e6, project_post_tax_npv_without_end_value: -1e6 }
+    expect(at(3e6, both)).toBe(`${figureBasis('project_npv')} · Project NPV after tax, without end value: ${signedMoney(-1e6, 'EUR')}`)
+    expect(at(null, both)).toBe(`${NO_TAX_PACK_BASIS} · Project NPV before tax, without end value: ${signedMoney(2e6, 'EUR')}`)
+    expect(at(3e6, { project_pre_tax_npv: 5e6 })).toBe(figureBasis('project_npv'))
+  })
+
+  it('investment: says when only the end value makes the NPV positive', () => {
+    const at = (bare: number) => byId({ ...NONE, investment: { study: { status: 'done' } as never, report: {
+      npv_at_wacc: 3e6, sections: { project: { status: 'ok', payload: { currency: 'EUR', project_post_tax_npv_without_end_value: bare } } } } as never } }).investment.caveat
+    expect(at(-17e6)).toBe('Above 0 only because equipment still has value after the last study year.')
+    expect(at(1e6)).toBeUndefined()
   })
 
   it('investment: the case\'s own currency; one it does not record is said, never EUR (GK I5)', () => {

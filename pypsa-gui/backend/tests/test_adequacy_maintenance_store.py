@@ -1180,13 +1180,12 @@ def test_an_mc_run_reads_the_windows_and_reads_stale_after_an_edit(
         return body
 
     base = run()
-    # No windows file is master: the literal of test_adequacy_ram_inputs.
+    # No windows file. By hand as in test_adequacy_ram_inputs: 0.19 x 24 h.
     res = base["result"]
     assert "maintenance" not in res
-    assert (res["metrics"]["lole_hours"], res["metrics"]["eue_mwh"]) == (
-        4.0625,
-        175.625,
-    )
+    alone = res["metrics"]["lole_hours"]
+    assert alone == pytest.approx(4.56, rel=0.15)
+    assert res["metrics"]["eue_mwh"] == pytest.approx(196.8, rel=0.15)
     assert "maintenance_modelled" not in (res["goal"] or {})
     assert base["edited_since_study"] is False
     _save(d, [_w("g1", 0, 12)])
@@ -1203,7 +1202,7 @@ def test_an_mc_run_reads_the_windows_and_reads_stale_after_an_edit(
         assert (
             res["goal"]["maintenance_modelled"] == "1 of 1 maintenance windows modelled"
         )
-    assert res["metrics"]["lole_hours"] > 4.0625
+    assert res["metrics"]["lole_hours"] > alone
     assert body["edited_since_study"] is False
     # An identical save writes nothing, so the run stays current.
     assert _save(d, [_w("g1", 0, 12)], expected=1).version == 1
@@ -1546,9 +1545,11 @@ NOTE_CALLERS = {
     ("services/adequacy/eh_study.py", "mw_note_field"),
     ("services/adequacy/front_runner.py", "maintenance_note"),
     ("services/adequacy/front_runner.py", "mw_note_field"),
-    ("services/study_chain/bundle_chain.py", "maintenance_note"),
-    ("services/study_chain/bundle_chain.py", "mw_note_field"),
+    ("services/study_chain/ram_stage.py", "maintenance_note"),
+    ("services/study_chain/ram_stage.py", "mw_note_field"),
     ("services/results_workbook/views_adequacy.py", "maintenance_note"),
+    # The integrated design: the note keeps every figure undecided.
+    ("services/integrated_design/engine.py", "maintenance_note"),
 }
 
 

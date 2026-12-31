@@ -3,3 +3,5 @@
 * Feat(pypsa-gui): The investment case warns, beside its figures, about costs in another currency than its own. The app does not convert currencies.
 
 * Fix(pypsa-gui): On a plant without load, the Guided results no longer repeat a refused investment case's reason on every figure.
+
+* Fix(pypsa-gui): A money year or currency in a project file that cannot be one counts as not recorded, and a report leaves out stored cost conversions it cannot read.

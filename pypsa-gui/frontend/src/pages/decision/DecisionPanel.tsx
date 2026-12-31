@@ -272,7 +272,7 @@ function StudyView({ at, pollMs }: { at: StudyRef; pollMs: number }) {
       ui.setUiMode('expert', { explicit: true })
       ui.setSlidePanel('results')
       ui.requestResultsTab('investment')
-    } else setExpertMsg(EXPERT_REFUSAL[res.status] ?? EXPERT_REFUSAL_FALLBACK)
+    } else if (res.status !== 'stayed') setExpertMsg(EXPERT_REFUSAL[res.status] ?? EXPERT_REFUSAL_FALLBACK)
   }
 
   if (studyErr) {

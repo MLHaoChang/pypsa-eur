@@ -2,6 +2,7 @@
 // Results shows the optimisation's net revenue, with the NPV and IRR of the investment
 // case; never "Go to Goal and run the study", and no reliability-against-cost front.
 import { runStamp } from '../../../components/SourceRunLine'
+import END_VALUE_REASONS from '../../results/investment/endValueReasons.json'
 import { signedMoney } from '../../../utils/money'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -224,6 +225,51 @@ describe('Guided Results on a plant with no load', () => {
     expect(eq.textContent).toContain(signedMoney(-11_189_722, 'EUR'))
     expect(eq.getAttribute('data-state')).toBe('ready')
     expect(screen.getByTestId('hub-plant-npv').textContent).toMatch(/€\s*29\s*m/)
+  })
+
+  it('the NPV without end value beside the project NPV (END-VALUE-1)', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT,
+      sections: { project: { status: 'ok', payload: { currency: 'EUR', project_post_tax_npv_without_end_value: 23_400_000 } } } } as never)
+    mount()
+    const bare = await screen.findByTestId('hub-plant-npv-no-end-value')
+    expect(bare.textContent).toContain('Project NPV after tax, without end value')
+    expect(bare.textContent).toContain(signedMoney(23_400_000, 'EUR'))
+    // Directly after the NPV, before the IRR (UX on #3559).
+    expect(bare.previousElementSibling).toBe(screen.getByTestId('hub-plant-npv'))
+    expect(bare.nextElementSibling).toBe(screen.getByTestId('hub-plant-irr'))
+    expect(screen.getByTestId('hub-plant-npv').textContent).not.toContain('Above 0 only')
+  })
+
+  it('the NPV without end value of a report without a currency: the bare figure, never a euro', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT,
+      sections: { project: { status: 'ok', payload: { project_post_tax_npv_without_end_value: 23_400_000 } } } } as never)
+    mount()
+    const bare = await screen.findByTestId('hub-plant-npv-no-end-value')
+    expect(bare.textContent).toContain(signedMoney(23_400_000, null))
+    expect(bare.textContent).toContain("in the report's currency")
+    expect(bare.textContent).not.toContain('€')
+  })
+
+  it('says when only the end value makes the NPV positive', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT,
+      sections: { project: { status: 'ok', payload: { currency: 'EUR', project_post_tax_npv_without_end_value: -17_000_000 } } } } as never)
+    mount()
+    await screen.findByTestId('hub-plant-npv-no-end-value')
+    expect(screen.getByTestId('hub-plant-npv').textContent).toContain('Above 0 only because equipment still has value after the last study year.')
+  })
+
+  it('without an inflation: which field to fill in, and the NPV without end value all the same', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, npv_at_wacc: null, project_irr_post_tax: null, project_irr_pre_tax: null,
+      sections: { project: { status: 'not_established', note: END_VALUE_REASONS.terminal_needs_inflation,
+        payload: { currency: 'EUR', project_post_tax_npv_without_end_value: 5_000_000 } } } } as never)
+    mount()
+    expect((await screen.findByTestId('hub-plant-npv-no-end-value')).textContent).toContain(signedMoney(5_000_000, 'EUR'))
+    expect(screen.getByTestId('hub-plant-npv').textContent).toContain('Not established: the end value needs an inflation rate. '
+      + 'Enter “Inflation for the investment case” in Finance inputs, then run again.')
   })
 
   it('a cost in another currency is warned about under the figures it changes (MONEY-YEAR-2)', async () => {

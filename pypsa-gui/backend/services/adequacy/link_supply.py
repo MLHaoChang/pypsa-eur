@@ -40,9 +40,10 @@ generator keeps its positional CRN substream. A network with no trusted
 import Link and no firm-backup candidate gets ``snapshot_inputs``' result
 unchanged (AL-5).
 
-``assemble_fleet`` is the one builder of units, residual and notes;
-``sampled_fleet`` (the loops) and ``eh_stages.freeze_fixed_plan`` both call
-it, each with its own ``hub_fleet_scope``.
+``assemble_fleet`` is the one builder of units, residual and notes. The loops,
+the Monte Carlo study and the hub study reach it through ``eh_stages.read_plan``,
+which adds the grid's own side and the feeders of loads that must stay on
+(E4-13). ``sampled_fleet`` is the site's own fleet alone.
 
 ``nothing_to_sample`` is the refusal every loop site shares (AL-7).
 """
@@ -95,8 +96,9 @@ def loop_scope(n, *, keep_zero_capacity: bool = False):
         sample_links=True,
         keep_zero_capacity=keep_zero_capacity,
     )
-    # GK A F8 (walkthrough 2026-11-17 issue 02): these views keep the copper
-    # plate, so they say which must-stay-on feeders only certification adds.
+    # GK A F8 (walkthrough 2026-11-17 issue 02): the screening keeps the copper
+    # plate, so it says which must-stay-on feeders it leaves out. ``read_plan``
+    # counts them and clears this.
     scope.loop_note = loop_note(scope.critical_feeders)
     return scope
 
@@ -109,6 +111,85 @@ def fleet_side(n, scope):
     from services.adequacy.eh_stages import _hub_side_copy
 
     return _hub_side_copy(n, scope.excluded_buses)
+
+
+def reach_matters(n) -> bool:
+    """Whether some supply of ``n`` has no open path to a load in some hour, or
+    loads lie apart, on either side of its import Links (E4-38): only then do a
+    study's figures from before that rule differ. Read without a copy of the
+    network, since the screens ask again and again."""
+    from services.adequacy.connected import _targets, electrical_demand, opened_ways
+    from services.adequacy.copt import must_take_generators, occurrence_units
+    from services.adequacy.supply_reach import reach_through
+    from services.carrier_kind import electric_buses
+    from services.solver.storage_inventory import list_storages
+
+    scope = loop_scope(n)
+    if scope.reach_notes or any(
+        m.model == "islanded" and m.reason for m in scope.link_models
+    ):
+        return True
+    split = scope.mode == "hub_side"
+    away = set(scope.excluded_buses) if split else set()
+    without = [("links", x) for x in scope.import_links] if split else []
+    loads = [
+        (load, str(n.loads.at[load, "bus"]), mw > 0)
+        for load, mw in electrical_demand(n)
+        if (mw > 0).any()
+    ]
+    # Only what the study counts: a purchase of hydrogen or ore is no supply.
+    gens = [
+        *must_take_generators(n),
+        *(name for name, _mw, _row in occurrence_units(n)),
+    ]
+    buses = electric_buses(n)
+    supplies = {str(n.generators.at[g, "bus"]) for g in gens}
+    supplies |= {str(e.bus) for e in list_storages(n)} & buses
+    firm = firm_backup_units(n)[2]
+    supplies |= {str(n.links.at[x, "bus1"]) for x in firm if x in n.links.index}
+    always = np.ones(len(n.snapshots), dtype=bool)
+    loads_here = [w for w in loads if w[1] not in away]
+    sides = [(loads_here, supplies - away)]
+    areas: dict = {}
+    for m in scope.link_models:
+        info = scope.link_grid.get(m.name)
+        if split and info is not None and m.model not in ("islanded", "excluded"):
+            areas.setdefault(info["comp"], []).append((m.name, info["bus"], always))
+    sides += [
+        (ports, supplies & set(map(str, scope.grid_components[c])))
+        for c, ports in areas.items()
+    ]
+    opened = opened_ways(n, without)
+    for wants, here in sides:
+        if not wants:
+            continue
+        reached = reach_through(n, opened, _targets(wants))
+        if not all(b in reached and reached[b].all() for b in here):
+            return True
+        stores = {str(e.bus) for e in list_storages(n)} & here
+        every = all(
+            when[x].all()
+            for b in sorted({w[1] for w in wants} | stores)
+            for when in [reach_through(n, opened, [b])]
+            for x in here
+        )
+        if every and not stores:
+            continue  # every supply reaches every load
+        if wants is not loads_here:
+            if every:
+                continue
+            return True
+        # Whether that hides anything, or a store counted for too much, only the sizes say.
+        try:
+            # Which store reaches what does not depend on the plants' unit sizes.
+            inputs = assemble_fleet(n, scope, island=None)
+        except ValueError:
+            return True  # the study refuses these inputs by itself
+        if inputs.hidden is not None or any(
+            s.chargeable is not None or s.limits for s in inputs.storage
+        ):
+            return True
+    return False
 
 
 _KIND_FRAMES = {
@@ -157,10 +238,9 @@ def sampled_fleet(
     vre_assets=(),
     island=None,
 ):
-    """``MCInputs`` for the loops and the MC study: ``snapshot_inputs`` plus
-    the supplying Links (module docstring). Call under the PyPSAService lock.
-    Joint failures of a plant's units are at their average: a loop puts them
-    at the bad case itself, once the lock is free (``joint_ends.at_bad_ends``)."""
+    """``MCInputs`` of the site's own fleet: ``snapshot_inputs`` plus the
+    supplying Links (module docstring), without the grid's side and the feeders
+    (``eh_stages.read_plan``). Call under the PyPSAService lock."""
     return assemble_fleet(
         n,
         loop_scope(n, keep_zero_capacity=keep_zero_capacity),
@@ -190,11 +270,13 @@ def assemble_fleet(
     ``vre_assets`` is ``snapshot_inputs``' (the must-take profiles kept for
     ELCC); ``side`` is ``fleet_side(n, scope)`` when the caller already has
     it, so the hub side is copied once."""
+    from services.adequacy.connected import connected
     from services.adequacy.eh_stages import SENDS_AWAY, site_assumed_note
     from services.adequacy.demand import loads_off, loads_off_note, refuse_no_load
     from services.adequacy.mc import snapshot_inputs
 
     notes: list[str] = []
+    imports_out: list[str] = []
     if getattr(scope, "loop_note", None):
         notes.append(scope.loop_note)
     candidates: list[str] = []
@@ -217,25 +299,45 @@ def assemble_fleet(
             elif m.model == "firm_block":
                 notes.append(_never_failing(m))
             elif m.model == "islanded":
-                notes.append(
-                    f"import Link {m.name}: no capacity in any hour; not counted"
-                )
+                if m.reason:
+                    imports_out.append(
+                        f"Import link “{m.name}” is not counted in any time step: {m.reason}."
+                    )
+                    notes.append(imports_out[-1])
+                else:
+                    notes.append(
+                        f"import Link {m.name}: no capacity in any hour; not counted"
+                    )
             elif m.model == "excluded":
                 notes.append(f"import Link {m.name}: not counted — {m.reason}")
+        notes += scope.reach_notes
+        imports_out += scope.reach_notes
     elif scope.import_links:
         # AL-6: a trusted Link that does not separate the sides is a
         # branch inside the copper plate, not supply.
         notes.append(scope.note)
+    seen = connected(side, cfg, demand_scaled_in_place=demand_scaled_in_place)
+    firm_units, firm_notes, firm_cands = firm_backup_units(
+        side,
+        keep_zero_capacity=keep_zero_capacity,
+        cfg=cfg,
+        island=island,
+        seen=seen,
+    )
     inputs = snapshot_inputs(
         side,
         vre_assets=vre_assets,
         keep_zero_capacity=keep_zero_capacity,
         cfg=cfg,
         demand_scaled_in_place=demand_scaled_in_place,
+        beside=_beside(n, scope, side, firm_units),
+        firm_aside={
+            m.name: mw
+            for m in scope.link_models
+            if m.model == "firm_block"
+            and (mw := scope.link_grid.get(m.name, {}).get("aside")) is not None
+        },
         island=island,
-    )
-    firm_units, firm_notes, firm_cands = firm_backup_units(
-        side, keep_zero_capacity=keep_zero_capacity, cfg=cfg, island=island
     )
     if firm is None and not candidates and not firm_cands and not notes:
         return _with_connections(n, scope, side, inputs)  # AL-5: byte-equal
@@ -246,7 +348,15 @@ def assemble_fleet(
         inputs,
         units=tuple(inputs.units) + tuple(import_units) + tuple(firm_units),
         residual=residual,
-        fleet_notes=tuple(notes + firm_notes),
+        fleet_notes=tuple(notes + firm_notes) + tuple(inputs.fleet_notes),
+        reach=tuple(
+            ("left_out", x)
+            for x in [
+                *imports_out,
+                *(x for x in firm_notes if x.startswith("Supply “")),
+            ]
+        )
+        + tuple(inputs.reach),
         supply_links=tuple(candidates + firm_cands),
         site_assumed=tuple(scope.site_assumed or ()),
         loads_off=off,
@@ -258,7 +368,7 @@ def _with_connections(n, scope, side, inputs):
     """``inputs`` with the site's grid connections, what hides one from the app
     and each battery's stated control (BATTERY-RELIEF-2); unchanged without a
     battery."""
-    from services.adequacy.grid_connection import battery_uses, unknown_causes
+    from services.adequacy.grid_connection import battery_uses, not_fed, unknown_causes
     from services.adequacy.mc import connection_names
 
     names = {u.name for u in scope.import_units}
@@ -283,9 +393,32 @@ def _with_connections(n, scope, side, inputs):
         if size > 0.0
     ]
     storage, uses = battery_uses(
-        n, side, inputs.storage, in_use, [str(x) for x in scope.import_links], unknown
+        n,
+        side,
+        inputs.storage,
+        in_use,
+        [str(x) for x in scope.import_links],
+        unknown,
+        not_fed(scope),
     )
     return dataclasses.replace(inputs, storage=storage, battery_uses=uses)
+
+
+def _beside(n, scope, side, firm_units) -> list[tuple]:
+    """``(name, bus, MW)`` of what ``snapshot_inputs`` doesn't see on ``side``:
+    the imports at the bus where they land, and the firm Links."""
+    out = []
+    if scope.mode == "hub_side":
+        for lk, info in scope.link_grid.items():
+            ends = [str(n.links.at[lk, c]) for c in ("bus0", "bus1")]
+            out.append(
+                (lk, next(b for b in ends if b != info["bus"]), info["delivered"])
+            )
+    for u in firm_units:
+        name = u.name.removeprefix("link:")
+        mw = u.capacity_mw if u.capacity_series is None else u.capacity_series
+        out.append((name, side.links.at[name, "bus1"], mw))
+    return out
 
 
 def _gen_series(n, name: str, attr: str, default: float) -> np.ndarray:
@@ -431,6 +564,15 @@ def _fuel_exclusions(
     return why, fuel
 
 
+def _fills_a_store(n, seen, bus, mw) -> bool:
+    from services.adequacy.supply_reach import reach_through
+    from services.solver.storage_inventory import list_storages
+
+    ways = [{way: m > 0 for way, m in b.items()} for _name, b in seen.ways]
+    paths = reach_through(n, ways, {str(e.bus) for e in list_storages(n)})
+    return bool((paths[str(bus)] & (mw > 0)).any())
+
+
 def firm_link_candidates(n) -> list[str]:
     """The Links that can supply an electrical bus in the firm-backup role, sorted; not yet whether each is credited."""
     from services.adequacy.eh_stages import _series
@@ -460,9 +602,14 @@ def firm_link_candidates(n) -> list[str]:
     return sorted(cands)
 
 
-def firm_backup_units(n, *, keep_zero_capacity: bool = False, cfg=None, island=None):
-    """``(units, notes, candidates)`` for the firm-backup role (AL-1, AL-3)."""
+def firm_backup_units(
+    n, *, keep_zero_capacity: bool = False, cfg=None, island=None, seen=None
+):
+    """``(units, notes, candidates)`` for the firm-backup role (AL-1, AL-3).
+    ``seen``: ``connected``'s answer; a Link counts in the hours in which the
+    bus it feeds reaches a load (E4-38)."""
     from services.adequacy.activity import ActivityContext, period_blocks
+    from services.adequacy.connected import supply_notes
     from services.adequacy.copt import CoptUnit, split_plants
     from services.adequacy.eh_stages import _series
     from services.adequacy.energization import capped_mw
@@ -544,8 +691,19 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False, cfg=None, island=N
         # Never below zero: a negative efficiency in some hour is no delivery
         # then, not a load the unit adds while it is up.
         delivered = np.clip(sending * eff, 0.0, None)
+        when = None if seen is None else seen.at(ldf.at[lk, "bus1"])
+        aside = None if when is None else np.where(when, 0.0, delivered)
+        if when is not None:
+            notes += supply_notes(
+                n,
+                seen,
+                [(lk, ldf.at[lk, "bus1"], float(delivered.max()) if H else 0.0)],
+            )
+            delivered = delivered * when
         c_max = float(delivered.max()) if H else 0.0
-        if c_max <= 0.0 and not keep_zero_capacity:
+        # One that only fills a store behind a shut connection stays (``aside``).
+        fills = aside is not None and _fills_a_store(n, seen, ldf.at[lk, "bus1"], aside)
+        if c_max <= 0.0 and not keep_zero_capacity and not fills:
             continue
         constant = c_max <= 0.0 or bool(np.all(delivered == delivered[0]))
         units.append(
@@ -558,6 +716,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False, cfg=None, island=N
                 source=src,
                 mttr_source=str(occ["mttr_source"]),
                 capacity_series=None if constant else delivered.copy(),
+                aside=aside,
                 # Its size over the periods is the only thing that changes.
                 builds_up=series is not None
                 and np.allclose(delivered * cap_max, c_max * series),
@@ -570,7 +729,8 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False, cfg=None, island=N
             f"outage rate outside [0, 1) on firm Link(s): {', '.join(bad)}. "
             "An outage rate is a probability-like unavailability; fix the "
             "value (or clear it) before running an adequacy engine on this "
-            "network."
+            "network.",
+            bad=bad,
         )
     return split_plants(units, n, "Link", rated, cfg, island), notes, cands
 

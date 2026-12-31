@@ -1,6 +1,6 @@
 # The frequency summary and the report do not count a UPS that runs empty
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3187), checked 2026-12-30; left: The island report still counts a UPS as failed when the rule says 'not judged, still on battery when the simulation ended', and never says which UPS runs empty in which event.
 
 `campus_freq_ups.csv` says for each UPS and event whether its battery held out (`autonomy_ok`). The cuts loop reads it (`services/campus_island_verdict.py`), but these do not:
 

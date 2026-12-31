@@ -167,6 +167,20 @@ def _diagnose_infeasibility(network, config, log_queue,
     except Exception:
         pass
 
+    # 2a) Assets whose own years put them in no investment period: the plan has to do without them (E1-47).
+    try:
+        from services.period_utils import assumed_life, left_out
+
+        out = left_out(n, years=assumed_life(n, config)) if getattr(config, "multi_investment_periods", False) else []
+        if out:
+            more = f" and {len(out) - 5} more" if len(out) > 5 else ""
+            emit(f"[INFEASIBLE]   • Not in service in any investment period, by their build year and lifetime: "
+                 f"{', '.join(a['name'] for a in out[:5])}{more}. If the plan needs one of them, change its build "
+                 "year or lifetime.")
+            hints += 1
+    except Exception:
+        pass
+
     # 2b) The firm-capacity standard, when one was enforced. Without this the
     #     user of a PRM-infeasible run gets "check binding capacity bounds,
     #     ramp limits, or a too-tight global constraint" — three wrong places
@@ -177,17 +191,18 @@ def _diagnose_infeasibility(network, config, log_queue,
         from services.solver.margin_batteries import not_counted_text
 
         periods = (margin_targets or {}).get("periods") or {}
-        margin = float((margin_targets or {}).get("margin", 0.0) or 0.0)
         for P, per in periods.items():
             required = float(per.get("required_mw", 0.0) or 0.0)
             reachable = float(per.get("max_achievable_mw", 0.0) or 0.0)
             if required <= 0:
                 continue
             where = "" if str(P) == "ALL" else f" in period {P}"
+            peak = float(per.get("peak_mw", 0.0) or 0.0)
+            above = f"{required / peak - 1.0:.1%} above" if peak > 0 else "above"
             emit(
                 f"[INFEASIBLE]   • The reserve margin requires "
                 f"{required:,.1f} MW of derated capacity{where} "
-                f"({margin:.1%} above a {float(per.get('peak_mw', 0.0)):,.1f} MW "
+                f"({above} a {peak:,.1f} MW "
                 f"peak); the maximum buildable derated capacity is "
                 f"{reachable:,.1f} MW."
             )

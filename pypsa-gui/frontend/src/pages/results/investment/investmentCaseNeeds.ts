@@ -33,7 +33,8 @@ export function needOf(code: string | null | undefined): Need | null {
 
 /** Finance refusals whose sentence opens with the field and says what to enter (MONEY-YEAR-2,
  *  backend: services/finance/money_text.py); it stands in place of the need's general words. */
-const NAMES_FIELD = new Set(['escalation_missing', 'money_year_real_basis', 'money_year_after_base_year'])
+const NAMES_FIELD = new Set(['escalation_missing', 'money_year_real_basis', 'money_year_after_base_year', 'money_year_rate_too_high',
+  'escalation_too_low'])
 
 /** What the case compares, before a run. */
 export const COMPARES = 'The investment case compares the site with this design against '

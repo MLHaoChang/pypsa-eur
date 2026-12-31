@@ -252,7 +252,7 @@ def loops(monkeypatch):
             t.join(5.0)
 
 
-def go_quickly(runner, path, task, timeout=30.0):
+def go_quickly(runner, path, task, timeout=30.0, done=stopped):
     """`go` with a bounded wait: a mutant that stalls the run fails fast."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -261,7 +261,7 @@ def go_quickly(runner, path, task, timeout=30.0):
         if flight is not None:
             flight[1].join(max(0.0, deadline - time.monotonic()))
         record = record_of(path)
-        if stopped(record):
+        if done(record):
             return record
         time.sleep(0.05)
     raise AssertionError(record_of(path)["run"])
@@ -928,6 +928,91 @@ def test_a_goal_less_target_is_a_typed_refusal_and_the_run_needs_the_user(
     )
 
 
+def _reading(record):
+    env = run_gates.Env(task=record, ctx=ctx(), project=None, project_dir=None)
+    return run_gates._loop_converged(env, {"id": "res.adequacy.margin"})
+
+
+@pytest.mark.parametrize("kind", ["goal_out_of_reach", "feeder_hours_unknown"])
+def test_a_search_that_its_feeders_stop_says_why_in_full(
+    granted, ok, loops, monkeypatch, kind
+):
+    """E4-13: a goal that no plan can reach is not met; unknown hours leave it open."""
+    with_rules(monkeypatch, engine_rule())
+    why = "The search did not start: " + "x" * 700 + " What to do."
+    loops.raise_on_start = HTTPException(422, {"error_kind": kind, "message": why})  # fmt: skip
+    task, path, _ = granted()
+    record = go(harness_runner.Runner("a", agent_provider=Never()), path, task)
+    got = _reading(record)
+    if kind == "goal_out_of_reach":
+        assert got == run_gates.Looped(False, {"status": "unreachable", "error": why})
+    else:
+        assert (got.value, got.reason) == (kind, why)
+
+
+def test_a_withheld_pass_says_what_is_not_simulated(monkeypatch):
+    loop = {"status": "not_confident", "feeder_text": "a second feeder would settle it."}  # fmt: skip
+    step = {"status": "succeeded", "result": {"loop": loop}}
+    monkeypatch.setattr(run_gates, "engine_step", lambda task, rule: step)
+    monkeypatch.setattr(run_gates, "_goal_problem", lambda env, loop: None)
+    got = _reading({})
+    assert got.value == "not_confident"
+    assert "never counts as met. A second feeder would settle it." in got.reason
+    assert ";" not in got.reason
+
+
+@pytest.mark.parametrize("status, kind, how", [
+    ("aborted", "search_stopped", "was stopped"), ("failed", "search_failed", "ended with an error"),
+])  # fmt: skip
+def test_an_unfinished_search_finds_nothing_about_a_plan(
+    monkeypatch, status, kind, how
+):
+    loop = {
+        "status": status,
+        "error": "Boom in /srv/x.py",
+        "feeders_share": "Outages of “f” take 2 h/yr.",
+    }
+    step = {"status": "succeeded", "result": {"loop": loop}}
+    monkeypatch.setattr(run_gates, "engine_step", lambda task, rule: step)
+    monkeypatch.setattr(run_gates, "_goal_problem", lambda env, loop: None)
+    env = run_gates.Env(task={}, ctx=None, project=None, project_dir=None)
+    [got] = run_gates.evaluate([engine_rule()], env)
+    assert (got["verdict"], got["facts"][0]["value"]) == ("not_evaluated", kind)
+    assert got["reason"] == (
+        f"The search {how} before it was finished, so it isn't known whether a plan meets the goal. Run it again."
+    )
+
+
+@pytest.mark.parametrize(
+    "loop, said",
+    [
+        (
+            {"status": "unreachable", "feeders_share": "Outages of “f” take 2 h/yr. Add a second supply path."},
+            "No plan that the search tried meets the goal. Outages of “f” take 2 h/yr. Add a second supply path.",
+        ),
+        (
+            {"status": "budget_exhausted", "feeders_share": None},
+            "The search used up its solves before a plan met the goal. More firm capacity would lower the shortfall: a "
+            "planning reserve margin or a spare unit.",
+        ),
+        ({"status": "unreachable", "error": "The search did not start: why."}, "The search did not start: why."),
+        ({"status": "met"}, None),
+    ],
+)  # fmt: skip
+def test_a_missed_goal_names_the_way_on(monkeypatch, loop, said):
+    monkeypatch.setitem(
+        run_gates.FACTS,
+        run_gates.LOOP_FACT,
+        dataclasses.replace(
+            run_gates.FACTS[run_gates.LOOP_FACT],
+            read=lambda env, rule: run_gates.Looped(loop["status"] == "met", loop),
+        ),
+    )
+    [got] = run_gates.evaluate([engine_rule()], None)
+    assert got["verdict"] == ("fail" if said else "pass")
+    assert got.get("reason") == said
+
+
 # ── Condition 6: the catch is the 422 set only (#1020) ──────────────────────
 
 
@@ -1058,7 +1143,7 @@ def test_a_loop_still_running_after_a_takeover_is_followed_to_its_end(
     second = _lease_to(path, "b")
     second.tick(path)
     loops.release_all(status="met", solves_used=1, probe_solves=1)
-    record = go(second, path, task)
+    record = go_quickly(second, path, task, timeout=120)
     assert len(loops.calls) == 1  # never re-started
     assert record["run"]["status"] == "completed"
 
@@ -1104,7 +1189,7 @@ def test_a_loop_lost_with_the_process_is_never_re_started(
     with PyPSAService.get_solver_state_lock():
         ctx().solver_state.pop("margin_loop", None)
     job_adapters._ACTIVITY_BINDINGS.clear()
-    record = go(second, path, task)
+    record = go_quickly(second, path, task, timeout=120)
     assert len(loops.calls) == 1
     step = engine_steps(record)[0]
     assert step["status"] == "uncertain" and step["job"]["outcome"] == "lost"

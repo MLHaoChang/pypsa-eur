@@ -167,7 +167,7 @@ def without(
         return "flow"
     earns = np.zeros(size)
     if export:
-        net = F._committed_price(n, export, n.meta.get(_lp.META_LINKS) or {})
+        net = F._committed_price(n, export, _lp.links_record(n) or {})
         if net is None:
             return "export_price"
         earns = -net

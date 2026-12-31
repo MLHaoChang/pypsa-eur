@@ -24,6 +24,8 @@ export interface EditCardRow {
   unit: string
   role: 'typed' | 'derived' | 'follows' | 'at_solve' | 'note'
   note?: string
+  /** A note in the warning colour: something known to fail. */
+  tone?: 'warn'
   display?: { old: number | null; new: number | null; unit: string }
   /** A setting's values in the Settings panel's words, which Guided shows ("Rolling horizon"). */
   words?: { old: Scalar; new: Scalar }
@@ -329,7 +331,7 @@ export function EditCardTable({ card, guided, labels }: { card: EditCard; guided
             if (r.role === 'note' && !r.component_class && !r.name) return null
             if (r.role === 'note') {
               return (
-                <tr key={i} className="text-muted" data-testid="chat-edit-row-note">
+                <tr key={i} className={r.tone === 'warn' ? 'text-warn' : 'text-muted'} data-testid="chat-edit-row-note">
                   <td className="p-1 border-b border-border break-words">{asset(r)}</td>
                   <td colSpan={4} className="p-1 border-b border-border break-words text-[11px]">{r.note}</td>
                 </tr>

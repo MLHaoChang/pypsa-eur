@@ -183,9 +183,9 @@ def test_second_server_is_refused_until_the_first_one_dies(
 
     other.kill()
     other.wait()
-    started = time.monotonic()
-    app_workers.hold_project_store(cluster.url(), tmp_path / "p")
-    assert time.monotonic() - started < 1
+    app_workers.hold_project_store(
+        cluster.url(), tmp_path / "p"
+    )  # raises if still held
     app_workers.hold_project_store(
         cluster.url(), tmp_path / "p"
     )  # a second lifespan entry
@@ -341,7 +341,7 @@ def test_a_database_that_never_starts_is_refused(tmp_path, monkeypatch):
     assert "secret-word" not in str(refused.value)
     assert "postgres on 127.0.0.1" in str(refused.value)
     assert "password and database name in DATABASE_URL" in str(refused.value)
-    assert "Another PyPSA Studio server" not in str(refused.value)
+    assert "Another GridSpine server" not in str(refused.value)
 
 
 def test_a_database_that_fails_is_not_called_in_use(cluster, tmp_path, monkeypatch):

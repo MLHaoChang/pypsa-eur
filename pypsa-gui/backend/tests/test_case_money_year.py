@@ -24,13 +24,14 @@ from tests.test_eh_ipp import TID, _case, _module_backend, _solve  # noqa: F401 
 F5 = 1.02**5
 #: The IPP case with its money years left as they were read before (nothing converted).
 UNCONVERTED = {
-    "project_post_tax_npv": 31079658.28,
-    "equity_post_tax_npv": 7149891.54,
+    "project_post_tax_npv": 33245613.50,
+    "equity_post_tax_npv": 8488146.14,
 }
-#: Hand-applied on the unconverted case: every part and the fixed O&M lines x 1.02^5.
+#: Hand-applied on the unconverted case: every part and the fixed O&M lines x 1.02^5. With END-VALUE-1 the end value,
+#: 7 367 350.56 after tax above, is x 1.02^5 as well: 8 134 150.33.
 CONVERTED = {
-    "project_post_tax_npv": 21027803.82,
-    "equity_post_tax_npv": -2911382.77,
+    "project_post_tax_npv": 23419193.40,
+    "equity_post_tax_npv": -1433841.55,
 }
 
 
@@ -109,7 +110,7 @@ def test_the_years_agree_and_every_figure_stays(ipp):
     assert case.money_conversions == ()
     for k, v in UNCONVERTED.items():
         assert res.metrics[k] == pytest.approx(v, abs=0.01)
-    assert res.metrics["project_post_tax_irr"] == pytest.approx(0.0974732, abs=1e-7)
+    assert res.metrics["project_post_tax_irr"] == pytest.approx(0.0986911, abs=1e-7)
     assert sum(a.overnight_cost for a in case.assets) == pytest.approx(
         103101624.83, abs=0.01
     )
@@ -609,9 +610,9 @@ def test_an_asset_without_an_upkeep_figure_shows_no_unit_price(ipp, monkeypatch)
     from services.results import case_money as C
 
     wind = (ipp[0], "Generator", "wind_farm", "fom_cost")
-    assert C._price(*wind) is not None
+    assert C._stated_price(*wind) is not None
     monkeypatch.setattr(C, "number", lambda _v: None)
-    assert C._price(*wind) is None
+    assert C._stated_price(*wind) is None
 
 
 @pytest.mark.parametrize(
@@ -624,7 +625,7 @@ def test_only_a_price_in_eur_per_something_is_shown(ipp, monkeypatch, unit, want
     row = {"overnight_cost": {"unit": unit, "scale": 0.001}}
     monkeypatch.setattr(C, "cost_units", lambda *_: row)
     monkeypatch.setattr(C, "number", lambda _v: 2000.0)
-    assert C._price(ipp[0], "Generator", "wind_farm", "overnight_cost") == want
+    assert C._stated_price(ipp[0], "Generator", "wind_farm", "overnight_cost") == want
 
 
 def test_an_asset_without_parts_keeps_its_cost(ipp):
