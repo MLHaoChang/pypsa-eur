@@ -1,15 +1,15 @@
 # Builder, session_01G7qCum1zGFAQA3HZmjbogh
 
-State at 2026-12-31 08:45Z. Role: builder of engine check E2 (load flow and fault levels) and its fixes. Issue 24 (#3120, #3158) is done.
+State at 2026-12-31 10:50Z. **This session ends here; everything below is free for a successor.** Role: builder of engine check E2 (load flow and fault levels) and its fixes. Issue 24 (#3120, #3158) is done.
 
 ## Tasks and PRs
 
 | PR / task | Branch | Head | State |
 |---|---|---|---|
-| #3276 relay judged on the side where it measures (E2-24); contains all of #3243 | claude/relay-side-of-transformer | 428cd7cf15bfcdc5d739bcb04bf1f6a7c460d181 | conflicts with master; waits for the merge lead |
+| #3276 relay judged on the side where it measures (E2-24); contains all of #3243 | claude/relay-side-of-transformer | 428cd7cf15bfcdc5d739bcb04bf1f6a7c460d181 | conflicts with master; needs one hand merge at its turn |
 | the same, with master 73d9cac8 joined by hand | claude/relay-side-of-transformer-wip | 3e802c4649ee04b5c0c0ee1e64e71e22de6ef78f | rehearsal, no PR, not reviewed |
-| #3243 loss of every grid connection (E4-15) | claude/grid-loss-every-connection | f76a5f5a8e2b7a525223e37b5fb567b991c57171 | lands inside #3276 (coordinator, 30 December); no push of its own |
-| #3306 outage screens keep reactive limits | claude/outage-screens-reactive-limits | 08db73d8da76139537e4eec12c7698e2b53dc796 | driven by session ...KrcsCAq3; I push nothing |
+| #3243 loss of every grid connection (E4-15) | claude/grid-loss-every-connection | f76a5f5a8e2b7a525223e37b5fb567b991c57171 | lands inside #3276 (coordinator, 30 December): #3276 contains every commit of it. Do not land or change it separately. Other lists here still show it as waiting for task 02: ask the coordinator which holds |
+| #3306 outage screens keep reactive limits | claude/outage-screens-reactive-limits | 08db73d8da76139537e4eec12c7698e2b53dc796 | open, driven by session ...KrcsCAq3 |
 | Engine check E2, report and findings | claude/engine-check-e2-loadflow | f65adcbdd0dc5cec33319917d09d5f557e812794 | no PR until the coordinator says so |
 | E2-15b rating assumptions as settings | claude/rating-assumptions-inputs | 058ed926fc20c9c39b32d63b7393978c57f6ff47 | WIP, no PR; next step in `.scratch/engine-check-2026-12-22/e2-15b-next-step.md` there |
 
@@ -19,11 +19,11 @@ Merged: #3115, #3120, #3158, #3187, #3239, #3372, #3393, #3411, #3418. E2-21 is 
 
 ## Unpublished
 
-Nothing.
+Nothing. Every local checkout was looked through: what is left there is on master, on the branches above, or a trial merge.
 
-## Next step for #3276, and what I wait for
+## Next step for #3276
 
-The merge lead names the master commit and the engine revision (19 at the last message, after #3497 with 18; the number has moved several times). Then, in this order:
+The merge lead names the master commit and the engine revision (20 at the last message, 31 December 08:59Z: after #3301 17, #3304 18, #3497 19; the number has moved several times, so ask before the push). Then, in this order:
 
 1. Merge that master commit into claude/relay-side-of-transformer once, using the -wip branch as the pattern for the conflicts. Take over the corrected figure in the release note (78.3 MWh), which only -wip has.
 2. Put the number in `_GRID_LOSS` in `services/adequacy/engine_revision.py` (12 there now). In `test_every_revision_has_its_rule` the set of revisions without a study of their own is `{3, 4, 6, 10, 11}`; correct it to what master then has. Keep every `made < n` line.
@@ -53,8 +53,8 @@ HiGHS 1.16.1 came from a separate folder first on PYTHONPATH, because this envir
 
 ## Findings and later work, not started
 
-All on the E2 branch under `.scratch/engine-check-2026-12-22/`: E2-15a (low-voltage tolerance, `e2-15a-low-voltage-tolerance.md`, with the gatekeeper's eight conditions), E2-19, E2-20, E2-25, E2-26 (new, found by reading, not measured). Also open: 28 settings that hold lists, the Excel input workbook and hourly values were not tried in the "typed values survive" check; remedial walk with redispatch, lambda, three-winding transformers and series capacitors were not recomputed. All of it waits until the coordinator lifts "nothing new".
+All on the E2 branch under `.scratch/engine-check-2026-12-22/`: E2-15a (low-voltage tolerance, `e2-15a-low-voltage-tolerance.md`, with the gatekeeper's eight conditions), E2-19, E2-20, E2-25, E2-26 (new, found by reading, not measured). Also open: 28 settings that hold lists, the Excel input workbook and hourly values were not tried in the "typed values survive" check; remedial walk with redispatch, lambda, three-winding transformers and series capacitors were not recomputed. All of it waited for the coordinator's go.
 
-## Files only I should change at the moment
+## Files
 
-Those of #3276 and #3243, on their branches: `gridspine/static/island_sc.py`, `island_sc_seq.py`, `island_hours.py`, `services/adequacy/dtc.py`, `engine_revision.py`. Session ...KrcsCAq3 also lists #3243 (waiting for task 02's fixes); one of us should push there, not both.
+#3276 and #3243 change `gridspine/static/island_sc.py`, `island_sc_seq.py`, `island_hours.py`, `services/adequacy/dtc.py`, `engine_revision.py`. I hold none of them any more.
