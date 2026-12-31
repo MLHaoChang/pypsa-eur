@@ -290,7 +290,7 @@ def test_period_provenance_groups_path_years_sources_assumptions_and_fallbacks()
     period = over_period(path, 2027, 4, "low")
     lines = sentences(period, "EUR/MWh", 2025)
     assert lines[2:] == [
-        "The requested case has no value for 2029 to 2030; the middle value is used.",
+        "The requested case has no value for 2027, 2029 to 2030; the middle value is used.",
         "projection for 2027; sources: alpha.",
         "Assumptions: same.",
         "projection for 2028; sources: alpha.",
