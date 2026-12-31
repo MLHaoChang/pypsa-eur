@@ -2,7 +2,7 @@
 the backend rule and the board (SCU04 K7b, GK B plan condition 1).
 
 `frontend/src/pages/commercial/offsitePpaCases.json` holds every case;
-`offsitePpas.test.ts` runs the same file through the board's `offsiteKind`.
+`offsitePpaCards.test.ts` runs the same file through the board's `offsiteKind`.
 Here each case is validated as the stored model and run through
 `contracts.is_offsite_ppa`.
 """
