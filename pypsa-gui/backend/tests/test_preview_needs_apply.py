@@ -131,6 +131,11 @@ def test_the_note_is_sent_once_and_changes_nothing(world):
     assert "tool_pending_confirmation" not in [e for e, _ in events]
     assert _costs() == [300.0, 300.0]
     assert [e for e, _ in events].count("turn_done") == 1
+    # One bubble holds both answers on the page: a blank line parts them.
+    text = "".join(p["delta"] for e, p in events if e == "token")
+    assert (
+        text == "Here is what would change.\n\nNothing was changed and no card is open."
+    )
 
 
 def test_no_note_when_the_preview_was_applied_or_refused(world):
@@ -201,3 +206,17 @@ def test_an_app_note_starts_no_turn_and_is_trimmed_with_its_turn():
     )
     assert history._drop_oldest_turn_group(messages) is True
     assert list(messages) == [{"role": "user", "content": "next"}]
+
+
+def test_a_later_checked_turn_does_not_read_the_note_as_the_users_words():
+    import types
+
+    from harness import assurance
+
+    note = {
+        "role": "user",
+        "content": f"{history.APP_NOTE_PREFIX} {edit_routing.PREVIEW_NOT_APPLIED}",
+    }
+    asked = {"role": "user", "content": "double it"}
+    seed = assurance.Turn.history_seed(types.SimpleNamespace(owner=None), [asked, note])
+    assert seed == [asked]

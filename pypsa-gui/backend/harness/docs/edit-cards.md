@@ -19,7 +19,7 @@ component (`frontend/src/components/EditCard.tsx`).
   stored a preview and `apply_project_changes` was never called, the loop
   writes one app note (`edit_routing.PREVIEW_NOT_APPLIED`, a user message with
   `history.APP_NOTE_PREFIX`) and runs one more round: the model applies, which
-  shows the card, or says that nothing changed. Once per turn; not in a
+  shows the card, or says that nothing changed (a blank line parts the two answers on the page). Once per turn; not in a
   checked-answer turn, and not when the apply tool is not offered. An app note
   starts no turn for rewind and trimming, as a tool result does not.
 - **Preview.** `preview(tool, args)` returns `{version, kind, tool, rows,

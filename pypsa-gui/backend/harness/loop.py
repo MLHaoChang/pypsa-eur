@@ -2776,6 +2776,9 @@ def _run_turn_body(
             messages.append(note)
             with session._lock:
                 session.append_history_message(note)
+            # No tool call stands between the two answers, so the panel adds
+            # the second to the first one's bubble: a blank line parts them.
+            yield "token", {"delta": "\n\n"}
             continue
 
         if not tool_uses:
