@@ -7,6 +7,7 @@ FY_OUT folder for <tid>__<mode>.json; FY_STEPS comma list of plan,design (defaul
 FY_UC auto | binary | plain | linearised (the project's unit-commitment setting; default: as the template has it);
 FY_MIP_LIMIT seconds and FY_MIP_GAP (relative) for a binary solve; FY_CHECK_WEEKS=all checks starts and stops in all 52 weeks of a year
 plan, not four; FY_CFG key=value,key=value merged into the project's solver settings (task 94: the ways to plan the years);
+FY_BUDGET_H hours for the search and the run in place of the app's 8 and 10;
 FY_TAG a suffix for the result file.
 """
 
@@ -36,6 +37,7 @@ TAG = os.environ.get("FY_TAG", "")
 MIP_LIMIT = os.environ.get("FY_MIP_LIMIT", "")
 MIP_GAP = os.environ.get("FY_MIP_GAP", "")
 CFG = os.environ.get("FY_CFG", "")
+BUDGET_H = os.environ.get("FY_BUDGET_H", "")
 CHECK_WEEKS = os.environ.get("FY_CHECK_WEEKS", "")
 YEAR_H = 8760
 
@@ -345,6 +347,10 @@ def test_measure(client, tmp_projects_dir, bound_ctx):
         save()
 
     if "design" in STEPS:
+        if BUDGET_H:
+            # The search without its own limits, to see what the uncut run takes.
+            engine.BUDGET_S = job.LONGEST_S = float(BUDGET_H) * 3600
+            rec["budget_h"] = float(BUDGET_H)
         if "plan" in STEPS and rec["plan"]["status"] in ("ok", "optimal"):
             n.export_to_netcdf(
                 str(d / "network.nc")

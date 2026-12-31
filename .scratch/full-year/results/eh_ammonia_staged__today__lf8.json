@@ -10,7 +10,7 @@
  "steps": [
   "plan"
  ],
- "build_s": 2.7,
+ "build_s": 3.3,
  "hours": 504,
  "periods": 3,
  "weight": 52.142857142857146,
@@ -21,176 +21,177 @@
  "uc_setting": "auto",
  "solver": "highs",
  "solver_options": "{}",
- "peak_gb_sampled": 2.23,
+ "peak_gb_sampled": 2.31,
  "plan": {
   "status": "ok",
   "condition": "optimal",
-  "total_s": 88.7,
+  "total_s": 130.8,
   "check_s": null,
   "phases": [
    [
-    21.2,
-    "[COST-DECOMP] Period 2030 \u2014 no extendable assets had a non-zero p_nom_max dual (every cap had headroom; LP didn't want more)."
-   ],
-   [
-    21.2,
-    "Period 2030: recovered 2 Generator p_nom_opt value(s) from linopy solution (multi-port Link safeguard)."
-   ],
-   [
-    21.3,
+    31.7,
     "Period 2030: recovered 1 StorageUnit p_nom_opt value(s) from linopy solution (multi-port Link safeguard)."
    ],
    [
-    21.3,
+    31.7,
     "Period 2030: froze 4 extendable asset(s) at p_nom_opt."
    ],
    [
-    21.3,
+    31.7,
     "Normalised 1 stale dynamic index(es) before solve."
    ],
    [
-    21.3,
+    31.7,
     "Myopic [3/3] period 2035: normalised 1 stale dynamic index/indexes pre-LP."
    ],
    [
-    21.3,
+    31.7,
     "Myopic [3/3] period 2035: solving 168 snapshot(s) (168 hourly + 0 aggregated future)."
    ],
    [
-    29.9,
+    43.7,
     "[STORAGE-POST] Period 2035 \u2014 storage build + utilization:"
    ],
    [
-    29.9,
+    43.7,
     "[STORAGE-POST] site_battery: p_nom_opt=20.0 MW | max_hours=2.0 h | energy_cap=0.04 GWh | throughput=184.5 GWh | equiv_cycles=2306.0 | mean_SoC=26.3%"
    ],
    [
-    29.9,
+    43.8,
     "[CORRIDOR] Period 2035 \u2014 corridor-level capacity vs. flow:"
    ],
    [
-    29.9,
+    43.8,
     "[CAP-SUM] Period 2035 \u2014 total active capacity by carrier:"
    ],
    [
-    29.9,
+    43.8,
     "[CAP-SUM] Generator (MW) \u2014 grid: 1000.0, load_shedding: 759.4, wind: 210.0, solar: 151.4, NH3 shortfall: 32.3, NH3 import: 32.3"
    ],
    [
-    29.9,
+    43.8,
     "[CAP-SUM] StorageUnit (MW (\u00d7max_hours = MWh energy)) \u2014 battery: 20.0"
    ],
    [
-    29.9,
+    43.8,
     "[CAP-SUM] Store (MWh) \u2014 NH3: 624.1, H2: 5.0"
    ],
    [
-    29.9,
+    43.8,
     "[BUS-BAL] Period 2035 \u2014 per-bus energy balance (GWh):"
    ],
    [
-    29.9,
+    43.8,
     "[BUS-BAL] grid: load=0.0 | gen=156.1 | net_export=+156.1"
    ],
    [
-    29.9,
+    43.8,
     "[BUS-BAL] hub: load=2379.4 | gen=5278.2 | net_export=+2898.8"
    ],
    [
-    29.9,
+    43.8,
     "[BUS-BAL] h2: load=0.0 | gen=-0.0 | net_export=-0.0"
    ],
    [
-    29.9,
+    43.8,
     "[BUS-BAL] nh3: load=1928.7 | gen=350.3 | net_export=-1578.4"
    ],
    [
-    30.5,
+    44.7,
     "[COST-DECOMP] Period 2035 \u2014 investment-vs-OPEX breakdown:"
    ],
    [
-    30.5,
+    44.7,
     "[COST-DECOMP] 2035: new_CAPEX=0.32M\u20ac | OPEX(mc)=49.83M\u20ac | CO2_surcharge=0.00M\u20ac (80.1 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: wind=5973.1 GWh, solar=1781.0 GWh, nh3 import=5"
    ],
    [
-    30.5,
+    44.7,
     "[COST-DECOMP] Period 2035 \u2014 no extendable assets had a non-zero p_nom_max dual (every cap had headroom; LP didn't want more)."
    ],
    [
-    30.6,
+    44.7,
     "Period 2035: recovered 1 Generator p_nom_opt value(s) from linopy solution (multi-port Link safeguard)."
    ],
    [
-    30.6,
+    44.8,
     "Period 2035: recovered 1 StorageUnit p_nom_opt value(s) from linopy solution (multi-port Link safeguard)."
    ],
    [
-    30.6,
+    44.8,
     "Period 2035: froze 4 extendable asset(s) at p_nom_opt."
    ],
    [
-    30.6,
+    44.8,
     "Myopic foresight complete: 3 period(s) solved."
    ],
    [
-    30.7,
+    44.9,
     "Binary operational check: 1 committable process unit(s), one window per period, capacities fixed, up to 3 at once"
    ],
    [
-    30.9,
-    "\u23f3 Optimising\u2026 0:30 elapsed \u2014 click Abort to cancel."
+    47.3,
+    "\u23f3 Optimising\u2026 0:46 elapsed \u2014 click Abort to cancel."
    ],
    [
-    46.1,
-    "\u23f3 Optimising\u2026 0:45 elapsed \u2014 click Abort to cancel."
+    62.4,
+    "\u23f3 Optimising\u2026 1:01 elapsed \u2014 click Abort to cancel."
    ],
    [
-    61.2,
-    "\u23f3 Optimising\u2026 1:00 elapsed \u2014 click Abort to cancel."
+    77.5,
+    "\u23f3 Optimising\u2026 1:16 elapsed \u2014 click Abort to cancel."
    ],
    [
-    76.3,
-    "\u23f3 Optimising\u2026 1:15 elapsed \u2014 click Abort to cancel."
+    92.6,
+    "\u23f3 Optimising\u2026 1:31 elapsed \u2014 click Abort to cancel."
    ],
    [
-    87.6,
+    107.7,
+    "\u23f3 Optimising\u2026 1:47 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    122.8,
+    "\u23f3 Optimising\u2026 2:02 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    129.2,
     "Binary check 2027: binary \u2212 linearised 0 (+0.00%); extra shortfall nh3 0 MWh"
    ],
    [
-    87.6,
+    129.2,
     "Binary check 2030: binary \u2212 linearised 1,888,493 (+331.27%); extra shortfall nh3 0 MWh; FLAGGED: linearised UC understates restarts"
    ],
    [
-    87.6,
+    129.2,
     "Binary check 2035: binary \u2212 linearised 588,741 (+0.95%); extra shortfall nh3 0 MWh"
    ],
    [
-    87.6,
+    129.2,
     "WARN: linearised UC understates restarts: binary UC costs more than 2% more or sheds more in 2030; worst window: first 168 snapshots of period 2030 (binary \u2212 linearised 1,888,493 (+331.27%); extra sho"
    ],
    [
-    87.7,
+    129.4,
     "Lost load captured: 0.0 MWh (cost 0 EUR)"
    ],
    [
-    87.7,
-    "Solve complete (status=ok, condition=optimal, 87.38 s)"
+    129.4,
+    "Solve complete (status=ok, condition=optimal, 128.97 s)"
    ],
    [
-    87.7,
+    129.4,
     "Storing results..."
    ],
    [
-    87.7,
+    129.4,
     "Stored: generators_t.p: (504, 11), storage SoC: (504, 4), prices: (504, 4)"
    ],
    [
-    88.3,
-    "Summary \u2014 objective=\u20ac200,603,250.82 (myopic horizon total; final-period LP=65,139,804.96), wall_time=87.79 s"
+    130.2,
+    "Summary \u2014 objective=\u20ac200,603,250.82 (myopic horizon total; final-period LP=65,139,804.96), wall_time=129.48 s"
    ]
   ],
-  "rss_gb": 0.69,
+  "rss_gb": 0.68,
   "objective": 65139804.96136213,
+  "cost": 200603250.82007048,
   "sizes": {
    "Generator:solar_new_2035": 11.363,
    "Link:electrolyser_new_2027": 24.319,
@@ -283,7 +284,7 @@
      "value": "binary \u2212 linearised 588,741 (+0.95%); extra shortfall nh3 0 MWh"
     }
    ],
-   "wall_time_s": 56.95055877699997
+   "wall_time_s": 84.24903517300118
   },
   "check_periods": [
    {
@@ -408,5 +409,5 @@
    }
   ]
  },
- "rss_gb": 0.69
+ "rss_gb": 0.68
 }

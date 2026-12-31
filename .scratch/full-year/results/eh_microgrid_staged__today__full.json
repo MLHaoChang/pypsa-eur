@@ -10,7 +10,7 @@
  "steps": [
   "plan"
  ],
- "build_s": 3.1,
+ "build_s": 3.5,
  "hours": 504,
  "periods": 3,
  "weight": 52.142857142857146,
@@ -23,144 +23,149 @@
  "plan": {
   "status": "ok",
   "condition": "optimal",
-  "total_s": 29.8,
+  "total_s": 33.6,
   "check_s": null,
   "phases": [
    [
-    0.1,
+    0.3,
     "Loading network state \u2014 3 buses, 504 snapshots, mode=lopf, solver=highs"
    ],
    [
-    0.1,
+    0.3,
     "Running pre-flight validation..."
    ],
    [
-    0.2,
+    0.6,
     "Validation passed (0 warnings)."
    ],
    [
-    0.2,
+    0.6,
     "Re-applied user-uploaded time series to network (_t tables aligned to current snapshots)."
    ],
    [
-    0.2,
+    0.6,
     "Optimising via highs (LOPF)..."
    ],
    [
-    0.2,
+    0.6,
     "Auto-discount: ipw.objective set to PV \u00d7 years for 3 period(s) at discount_rate=0.070, inflation_rate=0.020, real=0.049: 2027:3.000, 2030:4.331, 2035:6.819"
    ],
    [
-    0.2,
+    0.6,
     "Added 2 VOLL slack generator(s) at 5000 EUR/MWh (one per Load; each sized to 10\u00d7 that Load's peak)."
    ],
    [
-    0.3,
+    0.7,
     "Presolve: on (solver=highs)"
    ],
    [
-    16.0,
+    15.9,
     "\u23f3 Optimising\u2026 0:15 elapsed \u2014 click Abort to cancel."
    ],
    [
-    27.6,
+    31.2,
+    "\u23f3 Optimising\u2026 0:30 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    31.3,
     "Captured p_nom_opt for 12 extendable asset(s) into freeze store (4 recovered from linopy solution \u2014 multi-port Link safeguard)."
    ],
    [
-    27.6,
+    31.3,
     "[STORAGE-POST] Period ALL \u2014 storage build + utilization:"
    ],
    [
-    27.6,
+    31.3,
     "[STORAGE-POST] island_battery: p_nom_opt=6.0 MW | max_hours=4.0 h | energy_cap=0.02 GWh | throughput=235.9 GWh | equiv_cycles=4914.9 | mean_SoC=41.5%"
    ],
    [
-    27.6,
+    31.3,
     "[STORAGE-POST] bess_new_2027: p_nom_opt=6.0 MW | max_hours=4.0 h | energy_cap=0.02 GWh | throughput=135.3 GWh | equiv_cycles=2819.0 | mean_SoC=17.0%"
    ],
    [
-    27.6,
+    31.3,
     "[STORAGE-POST] bess_new_2030: p_nom_opt=5.0 MW | max_hours=4.0 h | energy_cap=0.02 GWh | throughput=66.9 GWh | equiv_cycles=1656.7 | mean_SoC=10.7%"
    ],
    [
-    27.6,
+    31.3,
     "[STORAGE-POST] bess_new_2035: p_nom_opt=2.1 MW | max_hours=4.0 h | energy_cap=0.01 GWh | throughput=18.1 GWh | equiv_cycles=1059.8 | mean_SoC=5.5%"
    ],
    [
-    27.6,
+    31.3,
     "[CORRIDOR] Period ALL \u2014 corridor-level capacity vs. flow:"
    ],
    [
-    27.6,
+    31.3,
     "[CAP-SUM] Period ALL \u2014 total active capacity by carrier:"
    ],
    [
-    27.6,
+    31.3,
     "[CAP-SUM] Generator (MW) \u2014 load_shedding: 125.4, grid: 100.0, solar: 41.1, wind: 11.0, diesel: 9.0"
    ],
    [
-    27.6,
+    31.3,
     "[CAP-SUM] StorageUnit (MW (\u00d7max_hours = MWh energy)) \u2014 battery: 19.2"
    ],
    [
-    27.6,
+    31.3,
     "[BUS-BAL] Period ALL \u2014 per-bus energy balance (GWh):"
    ],
    [
-    27.6,
+    31.3,
     "[BUS-BAL] mainland: load=0.0 | gen=0.0 | net_export=+0.0"
    ],
    [
-    27.6,
+    31.3,
     "[BUS-BAL] island: load=748.9 | gen=958.5 | net_export=+209.5"
    ],
    [
-    27.6,
+    31.3,
     "[BUS-BAL] hospital: load=209.5 | gen=0.0 | net_export=-209.5"
    ],
    [
-    29.2,
+    33.0,
     "[COST-DECOMP] Period ALL \u2014 investment-vs-OPEX breakdown:"
    ],
    [
-    29.2,
+    33.0,
     "[COST-DECOMP] 2027: new_CAPEX=1.10M\u20ac | OPEX(mc)=2.18M\u20ac | CO2_surcharge=0.00M\u20ac (6.5 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: solar=100.0 GWh, wind=61.5 GWh, diesel=8.4 GWh, g"
    ],
    [
-    29.2,
+    33.0,
     "[COST-DECOMP] 2030: new_CAPEX=0.69M\u20ac | OPEX(mc)=1.16M\u20ac | CO2_surcharge=0.00M\u20ac (3.4 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: solar=233.6 GWh, wind=97.3 GWh, diesel=4.4 GWh, g"
    ],
    [
-    29.2,
+    33.0,
     "[COST-DECOMP] 2035: new_CAPEX=0.54M\u20ac | OPEX(mc)=0.83M\u20ac | CO2_surcharge=0.00M\u20ac (2.5 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: solar=547.8 GWh, wind=220.8 GWh, diesel=3.2 GWh, "
    ],
    [
-    29.2,
+    33.0,
     "[COST-DECOMP] Period ALL \u2014 no extendable assets had a non-zero p_nom_max dual (every cap had headroom; LP didn't want more)."
    ],
    [
-    29.3,
+    33.2,
     "Lost load captured: 0.0 MWh (cost 0 EUR)"
    ],
    [
-    29.3,
-    "Solve complete (status=ok, condition=optimal, 29.08 s)"
+    33.2,
+    "Solve complete (status=ok, condition=optimal, 32.61 s)"
    ],
    [
-    29.3,
+    33.2,
     "Storing results..."
    ],
    [
-    29.3,
+    33.2,
     "Stored: generators_t.p: (504, 15), storage SoC: (504, 4), prices: (504, 3)"
    ],
    [
-    29.3,
-    "Summary \u2014 objective=\u20ac38,462,235.94 (solver=38,462,235.94 + constant=0.00), wall_time=29.29 s"
+    33.2,
+    "Summary \u2014 objective=\u20ac38,462,235.94 (solver=38,462,235.94 + constant=0.00), wall_time=33.11 s"
    ]
   ],
   "rss_gb": 0.66,
   "objective": 38462235.9421177,
+  "cost": 46127512.364539996,
   "sizes": {
    "Generator:pv_new_2027": 10.0,
    "Generator:wind_new_2027": 3.758,

@@ -1,0 +1,7 @@
+eh_h2_hub_staged year_tiled 14000 FY_STEPS=plan FY_CFG=solve_strategy=myopic FY_TAG=myopic
+eh_h2_hub_staged year_tiled 14000 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=8 FY_TAG=lf8
+eh_h2_hub_staged year_tiled 14000 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=4 FY_TAG=lf4
+eh_h2_hub_staged year_tiled 14000 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=12 FY_TAG=lf12
+eh_microgrid_staged year_tiled 14000 FY_STEPS=plan FY_TAG=plan
+eh_datacenter_staged year_tiled 14000 FY_STEPS=plan FY_TAG=plan
+eh_site year_tiled 14000 FY_STEPS=plan FY_TAG=plan
