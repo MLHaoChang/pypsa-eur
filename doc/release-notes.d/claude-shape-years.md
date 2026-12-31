@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): One description of a project's expansion years, the growth of each energy type's load between them and the years each stage is judged in (at first the stage's first year), read from what the project already stores. No figure changes.
