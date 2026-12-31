@@ -158,20 +158,17 @@ def test_private_states_and_invalid_ids(
     assert _stored(world)[0].state == "open"
 
 
-def test_root_creator_can_answer_without_org_admin_role(
-    world, mount, client, as_user, seeded_identity
-):
+def test_root_creator_can_answer_without_org_admin_role(world, mount, as_user):
+    creator = _member(world["session_local"], _org_of(world))
     with world["session_local"]() as db:
-        org = db.scalar(
-            select(OrgMembership).where(
-                OrgMembership.user_id == UUID(str(seeded_identity["user_id"]))
-            )
-        )
-        org.role = "member"
+        root = db.get(Project, UUID(world["project"]))
+        root.created_by = creator
         db.commit()
     assert as_user(world["viewer"]).post(mount).status_code == 200
+    manager = as_user(creator)
     assert (
-        _answer(client, mount, _request_id(client, mount), "refuse").status_code == 200
+        _answer(manager, mount, _request_id(manager, mount), "refuse").status_code
+        == 200
     )
 
 
