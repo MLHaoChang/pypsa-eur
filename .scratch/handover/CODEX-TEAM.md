@@ -137,3 +137,7 @@ Forbidden: merging a pull request into master, approving one, rebase, force push
 ## Push local commits every hour
 
 A machine can go offline. Push unfinished commits at least once an hour to your own branch, without a pull request, so another machine can go on.
+
+## New imports in the backend (31 December)
+
+When backend code gets a new import of `gridspine` or of a third-party package, guard it (`except ImportError`, as `services/campus_island_report.py:31` does) or import it where it is used, and run `tests/test_packaging_requirements.py`. The desktop build comes without `gridspine`; three pull requests failed on this in one day.
