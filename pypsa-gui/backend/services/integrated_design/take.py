@@ -53,7 +53,7 @@ _SIZED = (
     ("lines", "s_nom", "MVA"),
     ("transformers", "s_nom", "MVA"),
 )
-UNDO = "The app saves the project right after this. One undo takes all of it back until you save again or close the project. The app also keeps one stored undo of it, usable while nothing else has changed."  # fmt: skip
+UNDO = "The app saves the project right after this. One undo still takes all of it back, until you save again or close the project."  # fmt: skip
 NOTHING_OPEN = "After this, the project has no units left to size: a new run or optimisation cannot choose others."
 CAMPUS = "The campus study keeps its own list of units. Draft it again to have the new ones in it."
 #: Every unit has to be on the list the user agrees to: more kinds than this are refused.
