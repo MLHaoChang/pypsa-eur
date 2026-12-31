@@ -1,1 +1,1 @@
-* Add(pypsa-gui): `tools/count_offer_tokens.py` measures what one assistant request carries (tool declarations, system text) and models what a conversation pays in cached and uncached input. It changes no behaviour.
+* Add(pypsa-gui): `tools/count_offer_tokens.py` measures what one assistant request carries (tool declarations, system text), and `tools/model_offer_selection.py` compares offline tool-offer policies over conversations using a cache model. It changes no assistant behaviour.
