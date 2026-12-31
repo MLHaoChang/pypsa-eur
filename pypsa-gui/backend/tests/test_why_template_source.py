@@ -139,9 +139,7 @@ def _row(gen, field, **values):
     return {"component": "Generator", "entity": gen, "field": field, **values}
 
 
-@pytest.mark.parametrize(
-    "field, value", [("carrier", 5.0), ("marginal_cost", 10**400)]
-)
+@pytest.mark.parametrize("field, value", [("carrier", 5.0), ("marginal_cost", 10**400)])
 def test_values_that_cannot_be_compared_give_no_comparison(
     template_project, field, value
 ):
@@ -170,8 +168,15 @@ def test_the_fields_of_the_marker_are_given_only_as_short_text(template_project)
         name=long,
         provenance={"b": 1},
         ledger=[
-            _row(gen, "marginal_cost", label=long, unit=7, source=long, note=[long],
-                 value={"c": long})
+            _row(
+                gen,
+                "marginal_cost",
+                label=long,
+                unit=7,
+                source=long,
+                note=[long],
+                value={"c": long},
+            )
         ],
     )
 
