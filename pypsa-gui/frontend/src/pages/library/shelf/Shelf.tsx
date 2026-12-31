@@ -28,7 +28,7 @@ export interface LibraryPageProps {
   scope: string
   parts: LibraryParts
   project?: LibraryProject
-  read?: (signal?: AbortSignal) => Promise<Shelves>
+  read?: (signal?: AbortSignal, shelf?: ShelfId) => Promise<Shelves>
   viewOnly?: string
   onOpenEntry: (id: string) => void
   onCompare?: (ids: string[]) => void
@@ -208,8 +208,14 @@ function filterValues(entry: Entry, filter: Filter, project?: LibraryProject): s
   }
 }
 
-export function useShelves(scope: string, read: LibraryPageProps['read'] = shelvesApi.read, enabled = true) {
-  return useQuery({ queryKey: libraryKeys.shelves(scope), queryFn: ({ signal }) => read(signal), enabled })
+export function useShelves(
+  scope: string, read: LibraryPageProps['read'] = shelvesApi.read, enabled = true, shelf?: ShelfId,
+) {
+  return useQuery({
+    queryKey: libraryKeys.shelves(scope, shelf),
+    queryFn: ({ signal }) => shelf ? read(signal, shelf) : read(signal),
+    enabled,
+  })
 }
 
 interface ShelfProps extends LibraryPageProps {
@@ -230,7 +236,7 @@ export function Shelf({ shelf, unit, onNavigate, ...props }: ShelfProps) {
     setParams(next, { replace: true })
   }
   const { project, viewOnly, parts: { Loading, Empty } } = props
-  const read = useShelves(props.scope, props.read)
+  const read = useShelves(props.scope, props.read, true, shelf)
   const title = w.sections[shelf].title
   const entries = read.data?.entries.filter(entry => entry.shelf === shelf &&
     (!unit || !from || canonicalKind(entry, project) === unit.kind)) ?? []

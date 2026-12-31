@@ -48,15 +48,34 @@ export interface Shelves {
   unreadable: number
 }
 
+interface ShelfPage extends Shelves { left_out: number }
+
 export const libraryKeys = {
-  shelves: (scope: string) => ['library', scope, 'shelves'] as const,
+  shelves: (scope: string, shelf?: ShelfId) => shelf
+    ? ['library', scope, 'shelves', shelf] as const
+    : ['library', scope, 'shelves'] as const,
   search: (scope: string, text: string, project: string | null, fits: boolean) =>
     ['library', scope, 'shelves', 'search', text, project, fits] as const,
 }
 
 export const shelvesApi = {
-  read: (signal?: AbortSignal) =>
-    client.get<Shelves>('/library/shelves', { signal, skipErrorToast: true }).then(resp => resp.data),
+  async read(signal?: AbortSignal, shelf?: ShelfId): Promise<Shelves> {
+    const config = { signal, skipErrorToast: true }
+    const first = (await client.get<ShelfPage>('/library/shelves', shelf
+      ? { ...config, params: { shelf, page: 1 } }
+      : config)).data
+    if (!shelf || !first.left_out) return first
+
+    const entries = [...first.entries]
+    let leftOut = first.left_out
+    for (let page = 2; leftOut > 0; page += 1) {
+      signal?.throwIfAborted()
+      const next = (await client.get<ShelfPage>('/library/shelves', { ...config, params: { shelf, page } })).data
+      entries.push(...next.entries)
+      leftOut = next.left_out
+    }
+    return { counts: first.counts, unreadable: first.unreadable, entries }
+  },
   search: (text: string, signal?: AbortSignal) =>
     client.get<{ hits: Hit[] }>('/library/shelves/search', {
       signal, params: { q: text }, skipErrorToast: true,

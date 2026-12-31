@@ -314,6 +314,69 @@ it('uses the shipped client and does not add a fit parameter to the search route
   }
 })
 
+const manyEntries = Array.from({ length: 51 }, (_, index) => makeEntry(`part ${index + 1}`))
+const firstPage = {
+  ...data,
+  counts: { ...data.counts, equipment: { ...empty, total: 51, sourced: 51 } },
+  entries: manyEntries.slice(0, 50), page: 1, total: 51, left_out: 1,
+}
+
+it('shows full counts at Library home with only the first request', async () => {
+  const get = vi.spyOn(client, 'get').mockResolvedValueOnce({ data: firstPage })
+  try {
+    mount({ read: shelvesApi.read })
+    expect(await screen.findByText('51 entries · 51 sourced · 0 assumed · 0 yours')).toBeTruthy()
+    expect(get).toHaveBeenCalledExactlyOnceWith('/library/shelves', {
+      signal: expect.any(AbortSignal), skipErrorToast: true,
+    })
+  } finally {
+    get.mockRestore()
+  }
+})
+
+it('opens the shelf from home with all matching pages and one signal', async () => {
+  const get = vi.spyOn(client, 'get')
+    .mockResolvedValueOnce({ data: firstPage })
+    .mockResolvedValueOnce({ data: firstPage })
+    .mockResolvedValueOnce({ data: { ...firstPage, entries: manyEntries.slice(50), page: 2, left_out: 0 } })
+  try {
+    const { user } = mount({ read: shelvesApi.read })
+    await user.click(await screen.findByRole('button', { name: 'Equipment' }))
+    expect(await screen.findByRole('button', { name: 'Example part 51', exact: true })).toBeTruthy()
+    expect(guided().getByRole('button', { name: 'Example part 1', exact: true })).toBeTruthy()
+    const signal = get.mock.calls[1][1]?.signal
+    expect(signal).toBeInstanceOf(AbortSignal)
+    expect(get).toHaveBeenNthCalledWith(2, '/library/shelves', {
+      signal, params: { shelf: 'equipment', page: 1 }, skipErrorToast: true,
+    })
+    expect(get).toHaveBeenNthCalledWith(3, '/library/shelves', {
+      signal, params: { shelf: 'equipment', page: 2 }, skipErrorToast: true,
+    })
+    expect(get).toHaveBeenCalledTimes(3)
+  } finally {
+    get.mockRestore()
+  }
+})
+
+it('keeps the failure from a later page and shows a retry for the entire shelf', async () => {
+  const problem = new Error('Example network failure')
+  const get = vi.spyOn(client, 'get')
+    .mockResolvedValueOnce({ data: firstPage })
+    .mockRejectedValueOnce(problem)
+    .mockResolvedValueOnce({ data: firstPage })
+    .mockRejectedValueOnce(problem)
+  try {
+    const signal = new AbortController().signal
+    await expect(shelvesApi.read(signal, 'equipment')).rejects.toBe(problem)
+    mount({ initial: '/library/equipment', read: shelvesApi.read })
+    expect(await screen.findByText('The library could not be read.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Example part 1' })).toBeNull()
+  } finally {
+    get.mockRestore()
+  }
+})
+
 it('isolates library reads and comparison selections between authenticated scopes', async () => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const readFirst = vi.fn().mockResolvedValue(data)
