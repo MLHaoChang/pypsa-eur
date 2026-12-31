@@ -22,7 +22,7 @@ Stacked in this order, all labelled `lands-in-batch`:
 
 Everything is pushed; no work is only in this session. No new slice is started.
 
-- **Table and chart parts:** start from `claude/design-table-props`, PR 3703, head bd4994805. It is 3658 plus 3702 (Codex B) plus the four additions UX asked for, types only. GK app, UX and Security are OK; the second pass is open. 3702 must land before it.
+- **Table and chart parts:** start from `claude/design-table-props`, PR 3703, head bd4994805. It is 3658 plus 3702 (Codex B) plus the four additions UX asked for, types only. All four OKs; merge lead told ready. Codex B adds `timeZone` to `ChartFrameProps` in 3709, not here. 3702 must land before it.
 - **Pages in the new frame:** start from `claude/design-frame-search-3`, PR 3700, head 0585175a8: the whole frame stack without 3696, 3702 and 3703. 3703 merges into it without conflict (tried); 3696 too.
 - **Where things are:** props in `pypsa-gui/frontend/src/ui/contracts.ts`, parts in `src/ui/`, frame in `src/frame/`. These folders and `src/texts/` and `src/views/` never import from `pages/` or `layout/`; guards test that.
 - **Rules from GK app for the table and chart parts:** in the text of PR 3703.
