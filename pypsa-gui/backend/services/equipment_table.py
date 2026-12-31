@@ -17,7 +17,8 @@ Rules (server verdicts; the model proposes a mapping, never a value):
   (`formula_without_value`). Macros, links and other sheets are not read. Before openpyxl
   opens an XLSX, its zip is refused (`table_unsafe`) when it would inflate past
   `MAX_XLSX_INFLATED` or by more than `MAX_XLSX_RATIO`, or when an XML part declares a
-  DOCTYPE or entity (defusedxml is not installed, so openpyxl's parser is not hardened).
+  DOCTYPE or entity; one past the `MAX_XLSX_*` counts of cells, texts or elements refuses as
+  `table_too_large` (defusedxml is not installed, so openpyxl's parser is not hardened).
 - **Exact lineage.** Every cell names the upload id, the full sha256 of the bytes read,
   the sheet, the sheet row and column and its A1 reference, with the raw value and unit.
 - **Exact entities.** A row's name matches one asset of the class exactly, or the row is
@@ -56,6 +57,13 @@ MAX_LISTED_GAPS = 50
 
 MAX_XLSX_INFLATED = 100 * 1024 * 1024
 MAX_XLSX_RATIO = 100
+# What openpyxl may be given to parse, over the whole workbook (a row: in any sheet).
+MAX_XLSX_ROW_CELLS = 200
+MAX_XLSX_CELLS = 2_000_000
+MAX_XLSX_ELEMENTS = 5_000_000
+MAX_XLSX_TEXTS = 1_000_000
+MAX_XLSX_TEXT_BYTES = 20 * 1024 * 1024
+MAX_XLSX_SHEET_ROWS = 1_048_576  # Excel's own
 
 CSV_SHEET = "(csv)"
 CONFIRMATIONS = ("money_year",)
@@ -94,8 +102,8 @@ def _column_letter(index: int) -> str:
 
 def _check_size(rows: int, columns: int) -> None:
     if rows > MAX_ROWS or columns > MAX_COLUMNS:
-        _refuse("table_too_large", f"The table has {rows} data rows and {columns} columns; one mapping reads at "
-                f"most {MAX_ROWS} rows and {MAX_COLUMNS} columns. Split the file.",
+        _refuse("table_too_large", f"The table has at least {rows} data rows and {columns} columns; one mapping reads "
+                f"at most {MAX_ROWS} rows and {MAX_COLUMNS} columns. Split the file.",
                 limits={"rows": MAX_ROWS, "columns": MAX_COLUMNS})
 
 
@@ -129,11 +137,52 @@ _DECLARED = re.compile(rb"""<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']""", re.IG
 _WIDE = (b"\xff\xfe", b"\xfe\xff", b"\x00<", b"<\x00", b"\x00\x00", b"\x4c\x6f\xa7\x94")
 
 
+_COUNTED = re.compile(rb"<(?:[^\s<>/:]+:)?(row|c|sst|si)(?=[\s/>])")
+
+
+class _Counts:
+    """How many cells, texts and elements a workbook holds; refuses past the limits, while it is read."""
+
+    def __init__(self) -> None:
+        self.cells = self.texts = self.elements = 0
+
+    def part(self, size: int) -> None:
+        self.size, self.row = size, None  # None: outside rows, as in the calculation chain
+
+    def chunk(self, seen: int, data: bytes) -> None:
+        """``data``: ``seen`` bytes that were counted already, then the new ones."""
+        self.elements += data.count(b"<", seen) - data.count(b"</", max(seen - 1, 0))
+        for tag in _COUNTED.finditer(data):
+            if tag.end() < seen:
+                continue
+            kind = tag.group(1)
+            if kind == b"row":
+                self.row = 0
+            elif kind == b"c":
+                self.cells += 1
+                if self.row is not None:
+                    self.row += 1
+                    self._limit(self.row, MAX_XLSX_ROW_CELLS, "cells in one row", "row_cells")
+            elif kind == b"si":
+                self.texts += 1
+            else:
+                self._limit(self.size, MAX_XLSX_TEXT_BYTES, "bytes of text", "text_bytes")
+        self._limit(self.cells, MAX_XLSX_CELLS, "cells", "cells")
+        self._limit(self.texts, MAX_XLSX_TEXTS, "texts", "texts")
+        self._limit(self.elements, MAX_XLSX_ELEMENTS, "XML elements", "elements")
+
+    @staticmethod
+    def _limit(found: int, most: int, what: str, key: str) -> None:
+        if found > most:
+            _refuse("table_too_large", f"The workbook has more than {most:,} {what}; it is not read. "
+                    "Save the table alone in a new workbook.", limits={key: most})
+
+
 def _check_xlsx(blob: bytes) -> None:
     """Refuse a zip bomb, or a DOCTYPE/entity in ANY member, before openpyxl parses anything.
     Every member is scanned whatever its name (openpyxl follows the package's own part
     names), and a member in a wide or declared non-UTF-8 encoding refuses, because the
-    byte scan could not see a DOCTYPE in it."""
+    byte scan could not see a DOCTYPE in it. A workbook past the counts of `_Counts` refuses too."""
     try:
         archive = zipfile.ZipFile(io.BytesIO(blob))
         members = archive.infolist()
@@ -145,9 +194,11 @@ def _check_xlsx(blob: bytes) -> None:
         _refuse("table_unsafe", f"The workbook inflates to {inflated} bytes from {packed}; a table is read up to "
                 f"{MAX_XLSX_INFLATED} bytes and {MAX_XLSX_RATIO}x compression.",
                 limits={"inflated_bytes": MAX_XLSX_INFLATED, "ratio": MAX_XLSX_RATIO})
+    counts = _Counts()
     try:
         for m in members:
             tail, head = b"", True
+            counts.part(m.file_size)
             with archive.open(m) as part:
                 while chunk := part.read(1 << 16):
                     if head:
@@ -158,7 +209,8 @@ def _check_xlsx(blob: bytes) -> None:
                         head = False
                     if _DTD.search(tail + chunk):
                         _refuse("table_unsafe", f"{m.filename} declares a DOCTYPE or entity; the workbook is not read.")
-                    tail = chunk[-16:]
+                    counts.chunk(len(tail), tail + chunk)
+                    tail = (tail + chunk)[-16:]
     except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, OSError, NotImplementedError) as exc:
         _refuse("unreadable_table", f"The workbook could not be read as XLSX: {type(exc).__name__}.")
 
@@ -178,9 +230,22 @@ def _read_xlsx(blob: bytes, sheet: str | None) -> tuple[str, list[str], list[str
     if name not in sheets:
         _refuse("sheet_not_found", f"No sheet {name!r}; the workbook has {sheets}.", sheets=sheets)
     try:
-        # Read-only sheets parse lazily: a malformed sheet fails here, not at load.
-        vrows = [list(r) for r in values[name].iter_rows(values_only=True)]
-        frows = [list(r) for r in formulas[name].iter_rows(values_only=True)]
+        # Read-only sheets parse lazily: a malformed sheet fails here, not at load, and nothing past the limits
+        # is parsed. Blank rows at the end are not kept.
+        vrows, frows = [], []
+        for r, (v, f) in enumerate(zip(values[name].iter_rows(values_only=True),
+                                       formulas[name].iter_rows(values_only=True), strict=True)):
+            if r >= MAX_XLSX_SHEET_ROWS:
+                _refuse("table_too_large", f"Sheet {name!r} has more than {MAX_XLSX_SHEET_ROWS:,} rows.",
+                        limits={"sheet_rows": MAX_XLSX_SHEET_ROWS})
+            blank = all(c is None for c in v) and all(c is None for c in f)
+            if len(v) > MAX_COLUMNS or (r > MAX_ROWS and not blank):
+                _check_size(r, len(v))
+            if r <= MAX_ROWS:
+                vrows.append(list(v))
+                frows.append(list(f))
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001 — any parser failure is one refusal
         _refuse("unreadable_table", f"Sheet {name!r} could not be read: {type(exc).__name__}.")
     finally:
