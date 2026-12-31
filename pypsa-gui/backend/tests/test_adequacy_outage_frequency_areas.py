@@ -525,3 +525,107 @@ def test_a_maintenance_window_beside_random_outages_against_the_exact_chain():
     half = 1.96 * x.std(ddof=1) / x.size**0.5
     assert abs(x.mean() - exact) < 1.6 * half
     assert half < 0.05 * exact
+
+
+#: Four weeks a year: a window from the first one's hour 150 to the second one's hour 10.
+FOUR_WEEKS = (0, 1, 2, 2)
+
+
+def _window(unit):
+    late, early = np.arange(168) >= 150, np.arange(168) < 10
+    return {
+        "planned_states": (
+            (0.25, ((unit, late),)),
+            (0.25, ((unit, early),)),
+            (0.5, ()),
+        ),
+        "planned_year": FOUR_WEEKS,
+    }
+
+
+@pytest.mark.parametrize("window_on", ["link", "machine"])
+def test_a_maintenance_window_on_a_site_of_two_areas_against_the_exact_chain(window_on):
+    """The same chain as at a site of one area, with the plant behind the grid. The
+    load needs both the Link and the machine of the hub."""
+    q, mttr = 0.05, 30.0
+    hub, areas = _behind_a_grid(
+        [_unit("plant", 5.0, q, mttr)], hub_units=[_unit("machine", 5.0)], link=5.0
+    )
+    hub = replace(hub, **_window(["link", "machine"].index(window_on)))
+    out = np.zeros(4 * 168)
+    out[150:178] = 1.0
+    move, exact = _chain(q, mttr), 0.0
+    for h in range(out.size):
+        supplied = np.array([(1 - q) * (1 - out[h - 1]), 0.0])
+        exact += supplied @ move @ np.array([out[h], 1.0])
+    exact *= 8760 / out.size
+    mean, half = _drawn(hub, areas, 20_000, 7)
+    assert abs(mean - exact) < 1.6 * half
+    assert half < 0.05 * exact
+
+
+@pytest.mark.parametrize("where", ["none", "hub", "grid"])
+def test_a_maintenance_window_on_a_site_of_two_areas_by_hand(where):
+    """The Link is out for 28 h over the end of a week, once in four weeks: one
+    interruption, not two. A battery of 4 h at the hub carries the first four; one
+    behind the Link can't help."""
+    battery = [_battery(4)]
+    hub, areas = _behind_a_grid(
+        [_unit("plant", 20.0)],
+        battery if where == "grid" else (),
+        storage=battery if where == "hub" else (),
+    )
+    hub = replace(hub, **_window(0))
+    got = of.interruptions(hub, areas=areas, draws=3)
+    row = got["by_period"]["ALL"][of.ALL_LOAD]
+    times, hours = 8760 / 672, 24 if where == "hub" else 28
+    assert row["per_year"] == pytest.approx(times)
+    assert row["hours_per_year"] == pytest.approx(hours * times)
+    assert got["run"]["eue_mwh"] == pytest.approx(10.0 * hours * times)
+
+
+@pytest.mark.parametrize("stores", [False, True])
+def test_the_count_changes_no_figure_with_a_window_on_a_site_of_two_areas(stores):
+    battery = [_battery(4)] if stores else ()
+    hub, areas = _behind_a_grid(
+        [_unit("plant", 20.0, 0.05, 30.0)],
+        battery,
+        hub_units=[_unit("own", 5.0, 0.1, 20.0)],
+        storage=battery,
+        common_cause=(),
+    )
+    event = SharedEvent("both", 0.02, 25.0, (0, 1))
+    hub = replace(hub, common_cause=(event,), **_window(0))
+    z = mc_zonal.ZonalInputs(hub, areas)
+
+    def run(**kw):
+        seed = np.random.SeedSequence(5)
+        first = mc_zonal.simulate_zonal_blocks(z, draws=300, seed=seed, **kw)
+        # The next batch draws from the same stream with and without a count.
+        return first, mc_zonal.simulate_zonal_blocks(z, draws=300, seed=seed, **kw)
+
+    count = of.Count()
+    for plain, counted in zip(run(), run(count=count)):
+        for a, b in zip(plain["ALL"], counted["ALL"]):
+            assert np.array_equal(a, b)
+        assert plain["ALL"][0].any()
+    hours = count.draws("ALL", "hours")[of.ALL_LOAD]
+    assert hours == pytest.approx(np.concatenate([x["ALL"][0] for x in run()]))
+
+
+def test_an_event_shared_with_the_link_to_the_grid_is_one_interruption():
+    """The Link and the hub's machine, either of which carries the load, fail together:
+    the same outages, and so the same count, as at a site of one area."""
+    event = SharedEvent("both", 0.05, 20.0, (0, 1))
+    hub, areas = _behind_a_grid(
+        [_unit("plant", 1000.0)], hub_units=[_unit("machine", 12.0)]
+    )
+    hub = replace(hub, common_cause=(event,))
+    one = of.Count()
+    mc._simulate_blocks(hub, draws=2000, seed=4, count=one)
+    x = one.draws("ALL", "events")[of.ALL_LOAD]
+    mean, half = _drawn(hub, areas, 2000, 4)
+    assert mean == x.mean() > 0
+    # Both go at the start of an event: its rate times the time without one.
+    exact = 8760 * 0.95 * mc.transition_probs(0.05, 20.0).p_fail
+    assert abs(mean - exact) < 1.6 * half

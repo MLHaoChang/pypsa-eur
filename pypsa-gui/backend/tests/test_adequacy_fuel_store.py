@@ -208,12 +208,15 @@ def test_a_unit_with_its_outages_in_its_profile_goes_down_with_the_store():
     ) == {0.0, 9.0}
 
 
-def test_the_two_area_engine_refuses_a_fleet_with_a_store():
-    hub, _ = cc.with_fuel_store(_fleet(_unit("A"), hours=24), {"A": "diesel"})
-    with pytest.raises(ValueError, match="zonal adequacy does not model common-cause"):
-        mc_zonal.simulate_zonal_blocks(
-            mc_zonal.ZonalInputs(hub=hub, areas=()), draws=2, seed=0
-        )
+def test_the_two_area_engine_draws_a_store_as_the_one_area_engine():
+    hub, _ = cc.with_fuel_store(_fleet(_unit("A")), {"A": "diesel"})
+    two = mc_zonal.simulate_zonal_blocks(
+        mc_zonal.ZonalInputs(hub=hub, areas=()), draws=40, seed=0
+    )
+    one = mc._simulate_blocks(hub, draws=40, seed=0)
+    assert two.keys() == one.keys()
+    for label in one:
+        assert np.array_equal(two[label], one[label])
 
 
 def test_a_firm_credit_baseline_with_the_store_is_another_baseline():
