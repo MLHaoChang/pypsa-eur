@@ -592,6 +592,28 @@ def test_a_limit_the_campus_file_holds_differently_is_an_input_of_the_solve(tmp_
     assert inputs() == same
 
 
+def test_the_solve_reads_the_limits_of_the_campus_file(tmp_path, monkeypatch):
+    from services.pypsa_service import PyPSAService
+
+    ctx = SimpleNamespace(storage_dir=str(_project(tmp_path, qss_band_hz=0.2)))
+    monkeypatch.setattr(PyPSAService, "solve_target_context", lambda *_: ctx)
+    assert isl.load_project_island()["two_values"] == {"qss_band_hz": [1.0, 0.2]}
+
+
+def test_without_settings_or_a_campus_file_no_limit_has_two_values(tmp_path):
+    from services.adequacy.island_config import SIDECAR_NAME
+    from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
+
+    _project(tmp_path, qss_band_hz=0.2)
+    settings = (tmp_path / SIDECAR_NAME).read_text()
+    (tmp_path / SIDECAR_NAME).unlink()
+    assert isl.two_values_in(tmp_path) == {}
+    (tmp_path / SIDECAR_NAME).write_text(settings)
+    assert isl.two_values_in(tmp_path) == {"qss_band_hz": [1.0, 0.2]}
+    (tmp_path / SUBDIR / CAMPUS_FILE).unlink()
+    assert isl.two_values_in(tmp_path) == {}
+
+
 #: Who may ask for the site's frequency alone: what records an input, or reads the frequency itself, not a limit.
 F_HZ_ALONE = {
     ("services/adequacy/front_runner.py", "study_basis"),
