@@ -167,18 +167,113 @@ def losses(n) -> dict:
     )
 
 
-def test_the_losses_say_which_period_they_leave_out(staged):
+def test_the_losses_are_per_period_and_say_which_one_they_leave_out(staged):
     whole = losses(staged)
-    assert whole["periods"] == {"not_calculated": [], "without": None}
+    periods = whole["periods"]
+    assert (periods["not_calculated"], periods["without"], periods["peak_period"]) == (
+        [],
+        None,
+        2030,
+    )
+    # by hand: r x P² / V² = 0.1 x 40² / 33² = 0.147 MW on one line; two lines halve it
+    assert [one["period"] for one in periods["by_period"]] == [2030, 2040]
+    assert periods["by_period"][0]["peak_mw"] == pytest.approx(0.148, abs=1e-3)
+    assert periods["by_period"][1]["peak_mw"] == pytest.approx(0.074, abs=1e-3)
+    assert sum(one["loss_mwh"] for one in periods["by_period"]) == pytest.approx(
+        whole["total_mwh"]
+    )
     install(staged, refused=2030)
-    part = losses(staged)
-    assert part["periods"] == {
-        "not_calculated": [{"period": 2030, "reason": REFUSED}],
-        "without": "without 2030",
+    part = losses(staged)["periods"]
+    assert part["not_calculated"] == [{"period": 2030, "reason": REFUSED}]
+    assert (part["without"], part["peak_period"]) == ("without 2030", 2040)
+    assert [one["period"] for one in part["by_period"]] == [2040]
+    assert losses(staged)["total_mwh"] == pytest.approx(
+        periods["by_period"][1]["loss_mwh"]
+    )
+
+
+def test_notes_that_cannot_be_read_never_say_every_period_was_calculated(staged):
+    PyPSAService.get_solver_state()["ac_pf_notes"] = "?"
+    unknown = "the periods that were calculated are not recorded"
+    assert losses(staged)["periods"]["not_calculated"] is None
+    assert losses(staged)["periods"]["without"] == unknown
+    out = lf.get_loadflow_summary(source="ac_pf", limit=25)
+    assert out["ac_pf"]["periods"] == {
+        "worst": 2030,
+        "not_calculated": None,
+        "without": unknown,
     }
-    assert part["hours"]["solved"] == 1 and len(part["hours"]["left_out"]) == 1
-    # 2030 alone loses 0.148 MW on one line, 2040 0.037 MW on each of two: the total is 2040's, not both
-    assert 0 < part["total_mwh"] < whole["total_mwh"] / 2
+    assert out["missing_evidence"][0] == f"Investment periods: {unknown}."
+    assert network_chapters._load_flow(out)["without"] == unknown
+
+
+def test_a_bus_has_its_mean_voltage_over_the_hours_in_which_it_stands():
+    n = ring([2030, 2040])
+    n.add("Bus", "later", v_nom=110.0, carrier="AC")
+    n.add(
+        "Line",
+        "to_later",
+        bus0="a",
+        bus1="later",
+        r=1.0,
+        x=8.0,
+        s_nom=100.0,
+        build_year=2040,
+        lifetime=40,
+    )
+    assert run(n)[0] == ("ok", "ok")
+    install(n)
+    PyPSAService.get_solver_state()["ac_pf_results"]["buses_t.v_mag_pu"] = (
+        n.buses_t.v_mag_pu.copy()
+    )
+    later = compute.build_ctx(n, "Bus", "later", source="ac_pf", sns=n.snapshots)
+    v = float(n.buses_t.v_mag_pu.loc[2040, "later"].iloc[0])
+    assert (
+        compute.bus_v_mean(later)
+        == pytest.approx(v)
+        == pytest.approx(compute.bus_v_min(later))
+    )
+    n.meta[pf_stages.BY_PERIOD] = 0
+    assert compute.bus_v_mean(later) == pytest.approx(
+        v / 2
+    )  # as before, for a flow that did not run per period
+
+
+def _loading(n):
+    ok = np.ones(len(n.snapshots), dtype=bool)
+    frames = {
+        f"lines_t.{a}": getattr(n.lines_t, a).copy() for a in ("p0", "p1", "q0", "q1")
+    }
+    return run_grid_pf.loading(
+        SimpleNamespace(network=n), run_grid_pf.Evidence(ok, 0, 0, frames)
+    )
+
+
+def test_the_grid_check_judges_a_branch_only_where_it_stands():
+    n = two_lines()
+    n.add(
+        "Line",
+        "never",
+        bus0="a",
+        bus1="b",
+        r=0.1,
+        x=1.0,
+        s_nom=0.0,
+        build_year=2050,
+        lifetime=40,
+    )
+    assert run(n)[0] == ("ok", "ok")
+    peak, over = _loading(n)  # the line of 2050 has no rating, and none is asked for
+    assert peak == pytest.approx(66.96, abs=0.02) and over == []
+    n.lines.loc["new", "s_nom"] = 0.0  # stands in 2040: its rating is asked for
+    assert _loading(n).code == "branch_unrated"
+    n.lines.loc["new", "s_nom"] = 60.0
+    n.lines_t.p0.loc[2030, "new"] = n.lines_t.p1.loc[2030, "new"] = (
+        np.nan
+    )  # not in service there: not read
+    assert _loading(n)[0] == pytest.approx(66.96, abs=0.02)
+    n.lines_t.p0.loc[2040, "new"] = n.lines_t.p1.loc[2040, "new"] = np.nan
+    assert _loading(n).code == "flow_not_finite"
 
 
 def test_losses_of_a_flow_that_did_not_run_per_period_name_no_period(staged):
@@ -277,6 +372,13 @@ def test_a_bus_that_is_not_built_yet_is_no_voltage_fault():
     n.buses["v_mag_pu_min"], n.buses["v_mag_pu_max"] = 0.9, 1.1
     assert run(n)[0] == ("ok", "ok")
     assert _voltage(n) == (0, ["not judged: not in service never"])
+    banded = n.buses[["v_mag_pu_min", "v_mag_pu_max"]].copy()
+    n.buses.loc[n.buses.index != "never", ["v_mag_pu_min", "v_mag_pu_max"]] = [
+        0.0,
+        np.inf,
+    ]
+    assert _voltage(n).code == "not_in_service"  # nothing judged is no pass
+    n.buses[["v_mag_pu_min", "v_mag_pu_max"]] = banded
     # a voltage outside its band in the period in which the bus stands is still counted, once
     n.buses.loc["later", "v_mag_pu_min"] = 1.05
     assert _voltage(n) == (

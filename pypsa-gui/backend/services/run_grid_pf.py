@@ -230,7 +230,11 @@ def loading(ctx, ev) -> Any:
                 "no_reactive_flows",
                 f"the AC power flow left no {cls.lower()} P/Q flows to load against",
             )
+        # STAGED-AC-1: a branch is judged in the snapshots in which it stands; one that stands in none is not judged.
+        stands = flow_periods.standing(n, cls, index)
         for name in static.index:
+            if not stands[name].any():
+                continue
             row = static.loc[name]
             field = "s_nom_opt" if bool(row.get("s_nom_extendable", False)) else "s_nom"
             rating = pd.to_numeric(row.get(field), errors="coerce")
@@ -257,6 +261,8 @@ def loading(ctx, ev) -> Any:
                 and name in q1.columns
             ):
                 s = np.fmax(s, np.hypot(p1[name].to_numpy(), q1[name].to_numpy()))
+            s = s[stands[name].to_numpy()]
+            smax = smax if smax.shape == (1,) else smax[stands[name].to_numpy()]
             if not np.isfinite(s).all():
                 return Missing(
                     "flow_not_finite", f"{cls} {name}'s AC flow is not finite"
@@ -325,6 +331,11 @@ def voltage(ctx, ev) -> Any:
             )
     out, names = 0, []
     idle = [str(b) for b in banded if not stands[b].any()]
+    if len(idle) == len(banded):
+        return Missing(
+            "not_in_service",
+            "no bus with a voltage band is in service in a solved snapshot, so no voltage is judged",
+        )
     if idle:
         more = f" and {len(idle) - 5} more" if len(idle) > 5 else ""
         names.append(

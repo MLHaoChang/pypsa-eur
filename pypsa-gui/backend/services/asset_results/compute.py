@@ -1310,7 +1310,12 @@ def bus_v_max(ctx: Ctx):
 
 
 def bus_v_mean(ctx: Ctx):
-    return _wmean(ctx, series_for(ctx, "v_mag_pu"))
+    v = series_for(ctx, "v_mag_pu")
+    if v is None or _stands(ctx) is None:
+        return _wmean(ctx, v)
+    # a bus has no voltage in a period in which nothing on it stands: the mean is of the hours in which it stands
+    hours = _hours_standing(ctx)
+    return None if not hours else float((v.fillna(0.0) * ctx.weights).sum()) / hours
 
 
 # ── Bus: prices ─────────────────────────────────────────────────────────────
@@ -1380,7 +1385,10 @@ def _stands(ctx: Ctx):
 
     if ctx.source != "ac_pf" or not flow_periods.by_period(ctx.n):
         return None
-    stands = flow_periods.standing(ctx.n, ctx.component_class, ctx.sns)
+    if ctx.component_class == "Bus":
+        stands = flow_periods.buses_standing(ctx.n, ctx.sns)
+    else:
+        stands = flow_periods.standing(ctx.n, ctx.component_class, ctx.sns)
     return stands[ctx.name] if ctx.name in stands else None
 
 

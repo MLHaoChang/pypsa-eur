@@ -96,10 +96,16 @@ def out_of_service(n) -> dict | None:
     return out
 
 
-def missing(notes) -> list[dict]:
+#: Beside a total when the stored notes of a per-period flow cannot be read: nothing says every period is in it.
+UNKNOWN = "the periods that were calculated are not recorded"
+
+
+def missing(notes) -> list[dict] | None:
     """``{"period", "reason"}`` of each period that was not calculated, from the flow's checked notes
-    (`stored_flow.notes`)."""
-    periods = (notes or {}).get("periods") or []
+    (`stored_flow.notes`). None when the notes do not say: unreadable notes never read as "every period"."""
+    periods = (notes or {}).get("periods")
+    if periods is None:
+        return None
     return [
         {"period": one["period"], "reason": one["refused"]}
         for one in periods
@@ -115,13 +121,22 @@ def named(periods) -> str:
 
 def without(notes) -> str | None:
     """``without 2030``: what stands beside a total when a period has no result; None when every period has one."""
-    gone = [one["period"] for one in missing(notes)]
-    return f"without {named(gone)}" if gone else None
+    gone = missing(notes)
+    if gone is None:
+        return UNKNOWN
+    return f"without {named([one['period'] for one in gone])}" if gone else None
 
 
 def not_calculated(notes) -> list[str]:
     """One sentence per period that was not calculated, with the flow's reason."""
+    gone = missing(notes)
+    if gone is None:
+        return [f"Investment periods: {UNKNOWN}."]
     return [
-        f"Period {one['period']} was not calculated: {one['reason']}"
-        for one in missing(notes)
+        f"Period {one['period']} was not calculated: {one['reason']}" for one in gone
     ]
+
+
+def summary(notes) -> dict:
+    """What every reader of a per-period flow carries beside its figures."""
+    return {"not_calculated": missing(notes), "without": without(notes)}

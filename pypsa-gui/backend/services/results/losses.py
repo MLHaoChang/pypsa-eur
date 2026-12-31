@@ -215,7 +215,18 @@ def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df, hours=No
     nothing = hours is not None and not hours["solved"]
     periods = {}
     if source == "ac_pf" and has_ac_pf_snapshot and flow_periods.by_period(n):
-        periods = {"periods": {"not_calculated": flow_periods.missing(notes), "without": flow_periods.without(notes)}}
+        # Losses per period, and the period of the highest: no figure of a plan in stages without its period.
+        snap = sum(t for t in (line_snap, trafo_snap) if t is not None)
+        each = []
+        if hasattr(snap, "groupby"):
+            energy = snap.multiply(weights, axis=0) if weights is not None else snap
+            level = snap.index.get_level_values(0)
+            each = [{"period": int(p), "loss_mwh": float(energy[level == p].sum()),
+                     "peak_mw": float(snap[level == p].abs().max())} for p in dict.fromkeys(level)]
+            gone = {one["period"] for one in flow_periods.missing(notes) or []}
+            each = [one for one in each if one["period"] not in gone]
+        worst = max(each, key=lambda one: one["peak_mw"])["period"] if each and not nothing else None
+        periods = {"periods": {**flow_periods.summary(notes), "by_period": each, "peak_period": worst}}
     return {
         **periods,
         "enabled": bool(enabled),

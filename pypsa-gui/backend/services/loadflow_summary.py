@@ -638,8 +638,7 @@ def _loadflow(source: str, limit: int, window_from: int | None,
             notes = stored_flow.notes((PyPSAService.get_solver_state() if state is None else state).get("ac_pf_notes"))
             out["ac_pf"]["periods"] = {
                 "worst": rows[0]["peak_period"],
-                "not_calculated": flow_periods.missing(notes),
-                "without": flow_periods.without(notes),
+                **flow_periods.summary(notes),
             }
             out["missing_evidence"] = [m[:160] for m in (flow_periods.not_calculated(notes) + missing)[:5]]
     # Shed the weakest-ranked rows, then the skipped list, until the whole

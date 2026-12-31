@@ -135,8 +135,16 @@ def test_the_periods_without_a_result_are_named():
     assert flow_periods.not_calculated(notes) == [
         "Period 2030 was not calculated: Nothing delivers power."
     ]
-    assert flow_periods.without(stored_flow.notes(NOTES)) is None
-    assert flow_periods.without(None) is None
+    # notes that cannot be read do not say that every period was calculated
+    assert (
+        flow_periods.missing(None) is None
+        and flow_periods.missing(stored_flow.notes(NOTES)) is None
+    )
+    assert flow_periods.without(None) == flow_periods.UNKNOWN
+    assert flow_periods.summary({"periods": PERIODS[1:]}) == {
+        "not_calculated": [],
+        "without": None,
+    }
     assert flow_periods.named([2030, 2040]) == "2030 and 2040"
     assert flow_periods.named([2030, 2040, 2050]) == "2030, 2040 and 2050"
 
