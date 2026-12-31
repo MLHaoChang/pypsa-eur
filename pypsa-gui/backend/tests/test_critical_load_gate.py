@@ -9,7 +9,6 @@ load, the runs and the readers."""
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -122,11 +121,12 @@ def test_a_damaged_period_or_range_never_raises(odd):
 def _said(verdict):
     """Both cases of one unit on assumed failure data reach the goal."""
     from services.adequacy import range_certificate as RC
+    from services.adequacy.assumed_ranges import Bracket
 
     good, bad = (
         {"lole_h_per_year": h, "lole_ci_h_per_year": [h / 2, 2 * h]} for h in (0.1, 0.6)
     )
-    found = SimpleNamespace(cause=None, deciding=[], proven=True)
+    found = Bracket(result={}, good=good, verdict=verdict)  # the engine's own type, so its new fields come along
     return RC._said(found, {}, good, bad, verdict=verdict, shared=False)
 
 
