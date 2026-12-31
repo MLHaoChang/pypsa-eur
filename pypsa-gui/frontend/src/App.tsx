@@ -6,6 +6,8 @@ import AppHeader from './layout/AppHeader'
 import ProjectTabs from './layout/ProjectTabs'
 import Sidebar from './layout/Sidebar'
 import PropertiesPanel from './layout/PropertiesPanel'
+import { newFrame } from './frame/frameSwitch'
+import { NewFrame } from './layout/NewFrame'
 import RecipeCard from './layout/properties/RecipeCard'
 import { RECIPE_FIELD } from './pages/hubDesign/holdWords'
 import { SCENARIO_BUNDLE_FIELD } from './pages/scenarioBundle/bundleField'
@@ -661,20 +663,9 @@ export default function App() {
     return () => document.removeEventListener('mousedown', onPointerDown, true)
   }, [activeSlidePanel, setSlidePanel])
 
-  return (
-    <AuthMismatchGate>
-      <AppErrorBoundary>
-      <div className="flex flex-col h-screen overflow-hidden bg-bg">
-        {/* First Tab stop: jump past the header and sidebar to the work area. */}
-        <a
-          href="#main-content"
-          data-testid="skip-to-main"
-          onClick={e => { e.preventDefault(); document.getElementById('main-content')?.focus() }}
-          className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[100] focus:rounded focus:bg-panel focus:px-3 focus:py-1.5 focus:text-[11px] focus:text-text focus:outline focus:outline-2 focus:outline-accent"
-        >
-          Skip to main content
-        </a>
-        <ProjectMismatchWatcher isStudy={tabIsStudy} />
+  // The parts of the shell, the same in today's frame and in the new one (frame/frameSwitch.ts).
+  const header = (
+    <>
         {/* ── Crash recovery banner ──────────────────────────────────── */}
         {/* Renders only when a project has an orphaned `.tmp` sibling — a
             tell-tale of a save killed before the atomic rename. Hidden
@@ -707,17 +698,10 @@ export default function App() {
 
         {/* ── Project tab strip ──────────────────────────────────────── */}
         <ProjectTabs />
-
-        {/* ── Three-column body ──────────────────────────────────────── */}
-        <div className="relative flex flex-1 min-h-0 overflow-hidden">
-
-          {/* Zone 0 — Sectioned nav sidebar */}
-          <Sidebar />
-
-          {/* Zone 2 — Centre: the canvas (+ bottom panel). Most sidebar tabs
-              open alongside it as a HALF-WIDTH panel (the canvas stays visible,
-              shrunk to the other half); Results takes the whole area. */}
-          <main id="main-content" tabIndex={-1} className="flex flex-1 min-w-0 min-h-0 overflow-hidden outline-none">
+    </>
+  )
+  const page = (
+    <>
             {!activeSlidePanel && <h1 className="sr-only text-h2">{canvasView === 'site' ? '3D site' : canvasView === 'blank' ? 'Network canvas' : 'Map'}</h1>}
 
             {/* Canvas column — full width normally, the rest beside a tab panel,
@@ -793,8 +777,10 @@ export default function App() {
                 </ErrorBoundary>
               </div>
             )}
-          </main>
-
+    </>
+  )
+  const properties = (
+    <>
           {/* Zone 3 — Right properties panel. Only renders alongside the
               Topology Canvas — hidden while a tab panel occupies the right half. */}
           {/* Beside the Issues list too (J9): an item opens its field here and
@@ -806,17 +792,9 @@ export default function App() {
               <PropertiesPanel showFootprintEditor={!componentDrawer} />
             </div>
           )}
-
-          {/* Zone 5 — The assistant. Outside the panel container on purpose:
-              it must stay on screen while a full-screen tab owns the main
-              area, because it is what put that tab there. A direct flex child
-              of this row (not nested inside the `flex-1` zone above) so its
-              saved width can shrink to available space. On phones both the
-              dock and collapsed companion use this body as their positioned
-              container while the chat stays mounted. */}
-          <AssistantDock />
-          <GuideDrawer />
-          {uiMode === 'guided' && (
+    </>
+  )
+  const fieldPanel = uiMode === 'guided' && (
             <FieldDrawer>
               {t => t.field === SITE_ANCHOR_TARGET.field
                 // Site 3D rule 4: the coordinate field's Guided home.
@@ -842,11 +820,9 @@ export default function App() {
                 ? <PropertiesPanel />
                 : <FullPageTab panel={t.panel as SlidePanel} onClose={() => useUIStore.getState().setFieldDrawer(null)} />}
             </FieldDrawer>
-          )}
-        </div>
-
-        <FlowReturnButton />
-        <StatusBar />
+          )
+  const hosts = (
+    <>
         <CommandPalette />
         <ShortcutsHelp open={showShortcuts} onClose={() => setShowShortcuts(false)} />
         {/* Single app-wide instance of the impedance-rescale consent dialog
@@ -865,6 +841,73 @@ export default function App() {
             the Results panel its button lives in, so the button cannot host
             it). Renders nothing until such a tour starts. */}
         <GuidedTourHost />
+    </>
+  )
+
+  if (newFrame()) {
+    return (
+      <AuthMismatchGate>
+        <AppErrorBoundary>
+          <ProjectMismatchWatcher isStudy={tabIsStudy} />
+          <NewFrame assistant={<AssistantDock />} header={header} statusBar={<StatusBar />}>
+            {page}
+            {properties}
+            <GuideDrawer />
+            {fieldPanel}
+          </NewFrame>
+          <FlowReturnButton />
+          {hosts}
+        </AppErrorBoundary>
+      </AuthMismatchGate>
+    )
+  }
+
+  return (
+    <AuthMismatchGate>
+      <AppErrorBoundary>
+      <div className="flex flex-col h-screen overflow-hidden bg-bg">
+        {/* First Tab stop: jump past the header and sidebar to the work area. */}
+        <a
+          href="#main-content"
+          data-testid="skip-to-main"
+          onClick={e => { e.preventDefault(); document.getElementById('main-content')?.focus() }}
+          className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[100] focus:rounded focus:bg-panel focus:px-3 focus:py-1.5 focus:text-[11px] focus:text-text focus:outline focus:outline-2 focus:outline-accent"
+        >
+          Skip to main content
+        </a>
+        <ProjectMismatchWatcher isStudy={tabIsStudy} />
+        {header}
+
+        {/* ── Three-column body ──────────────────────────────────────── */}
+        <div className="relative flex flex-1 min-h-0 overflow-hidden">
+
+          {/* Zone 0 — Sectioned nav sidebar */}
+          <Sidebar />
+
+          {/* Zone 2 — Centre: the canvas (+ bottom panel). Most sidebar tabs
+              open alongside it as a HALF-WIDTH panel (the canvas stays visible,
+              shrunk to the other half); Results takes the whole area. */}
+          <main id="main-content" tabIndex={-1} className="flex flex-1 min-w-0 min-h-0 overflow-hidden outline-none">
+            {page}
+          </main>
+
+          {properties}
+
+          {/* Zone 5 — The assistant. Outside the panel container on purpose:
+              it must stay on screen while a full-screen tab owns the main
+              area, because it is what put that tab there. A direct flex child
+              of this row (not nested inside the `flex-1` zone above) so its
+              saved width can shrink to available space. On phones both the
+              dock and collapsed companion use this body as their positioned
+              container while the chat stays mounted. */}
+          <AssistantDock />
+          <GuideDrawer />
+          {fieldPanel}
+        </div>
+
+        <FlowReturnButton />
+        <StatusBar />
+        {hosts}
       </div>
       </AppErrorBoundary>
     </AuthMismatchGate>
