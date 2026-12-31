@@ -163,7 +163,9 @@ def _periods(value) -> list | None:
             return None
         for row, stored in zip(slacks, one["slacks"]):
             row["over_size"] = stored.get("over_size") is True
-        out.append({"period": period, "refused": refused and reason(refused), "slacks": slacks})
+        out.append(
+            {"period": period, "refused": refused and reason(refused), "slacks": slacks}
+        )
     return out
 
 

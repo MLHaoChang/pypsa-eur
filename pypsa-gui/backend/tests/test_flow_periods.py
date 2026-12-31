@@ -12,7 +12,13 @@ from services.results import flow_periods, stored_flow
 from tests.test_ac_pf_stages import ring, run, two_lines
 from tests.test_stored_flow_fields import NOTES
 
-SLACK = {"bus": "a", "generator": "g", "max_mw": 0.1, "max_mvar": 2.0, "over_size": False}
+SLACK = {
+    "bus": "a",
+    "generator": "g",
+    "max_mw": 0.1,
+    "max_mvar": 2.0,
+    "over_size": False,
+}
 PERIODS = [
     {"period": 2030, "refused": "Nothing delivers power.", "slacks": []},
     {"period": 2040, "refused": None, "slacks": [SLACK]},
@@ -25,13 +31,18 @@ def test_a_line_stands_only_from_its_build_year():
     stands = flow_periods.standing(n, "Line")
     assert stands.loc[2030].iloc[0].to_dict() == {"old": True, "new": False}
     assert stands.loc[2040].iloc[0].to_dict() == {"old": True, "new": True}
-    assert flow_periods.standing(n, "Line", n.snapshots[1:]).index.equals(n.snapshots[1:])
+    assert flow_periods.standing(n, "Line", n.snapshots[1:]).index.equals(
+        n.snapshots[1:]
+    )
 
 
 def test_a_line_whose_life_has_ended_does_not_stand():
     n = two_lines(old_lifetime=10.0)
     assert run(n)[0] == ("ok", "ok")
-    assert flow_periods.standing(n, "Line").loc[2040].iloc[0].to_dict() == {"old": False, "new": True}
+    assert flow_periods.standing(n, "Line").loc[2040].iloc[0].to_dict() == {
+        "old": False,
+        "new": True,
+    }
 
 
 def test_a_flow_that_did_not_run_per_period_has_every_part_standing():
@@ -43,11 +54,23 @@ def test_a_flow_that_did_not_run_per_period_has_every_part_standing():
 def test_a_bus_stands_where_the_flow_gave_it_a_voltage():
     n = ring([2030, 2040])
     n.add("Bus", "later", v_nom=110.0, carrier="AC")
-    n.add("Line", "to_later", bus0="a", bus1="later", r=1.0, x=8.0, s_nom=100.0, build_year=2040, lifetime=40)
+    n.add(
+        "Line",
+        "to_later",
+        bus0="a",
+        bus1="later",
+        r=1.0,
+        x=8.0,
+        s_nom=100.0,
+        build_year=2040,
+        lifetime=40,
+    )
     assert run(n)[0] == ("ok", "ok")
     stands = flow_periods.buses_standing(n)
     assert not stands.loc[2030, "later"].any() and stands.loc[2040, "later"].all()
-    assert (stands.to_numpy() == np.isfinite(n.buses_t.v_mag_pu[stands.columns].to_numpy())).all()
+    assert (
+        stands.to_numpy() == np.isfinite(n.buses_t.v_mag_pu[stands.columns].to_numpy())
+    ).all()
 
 
 def test_the_pages_are_told_what_does_not_stand_in_each_period():
@@ -64,9 +87,13 @@ def test_the_pages_are_told_what_does_not_stand_in_each_period():
 
 def test_the_periods_without_a_result_are_named():
     notes = stored_flow.notes({**NOTES, "periods": PERIODS})
-    assert flow_periods.missing(notes) == [{"period": 2030, "reason": "Nothing delivers power."}]
+    assert flow_periods.missing(notes) == [
+        {"period": 2030, "reason": "Nothing delivers power."}
+    ]
     assert flow_periods.without(notes) == "without 2030"
-    assert flow_periods.not_calculated(notes) == ["Period 2030 was not calculated: Nothing delivers power."]
+    assert flow_periods.not_calculated(notes) == [
+        "Period 2030 was not calculated: Nothing delivers power."
+    ]
     assert flow_periods.without(stored_flow.notes(NOTES)) is None
     assert flow_periods.without(None) is None
     assert flow_periods.named([2030, 2040]) == "2030 and 2040"

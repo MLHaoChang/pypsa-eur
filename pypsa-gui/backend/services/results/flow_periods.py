@@ -55,9 +55,17 @@ def buses_standing(n, index=None) -> pd.DataFrame:
         used: set = set()
         for c in n.components:
             static = c.static
-            if c.name in ("Bus", "SubNetwork") or static.empty or "active" not in static:
+            if (
+                c.name in ("Bus", "SubNetwork")
+                or static.empty
+                or "active" not in static
+            ):
                 continue
-            on = static[active_mask(n, c.name, int(period)).reindex(static.index, fill_value=False).to_numpy(bool)]
+            on = static[
+                active_mask(n, c.name, int(period))
+                .reindex(static.index, fill_value=False)
+                .to_numpy(bool)
+            ]
             for column in on.columns[on.columns.str.fullmatch(r"bus\d*")]:
                 used.update(on[column])
         out.loc[level == period, :] = n.buses.index.isin(list(used))
@@ -76,7 +84,11 @@ def out_of_service(n) -> dict | None:
     first = n.snapshots[~n.snapshots.get_level_values(0).duplicated()]
     out: dict = {}
     for component in (*SHOWN, "Bus"):
-        stands = buses_standing(n, first) if component == "Bus" else standing(n, component, first)
+        stands = (
+            buses_standing(n, first)
+            if component == "Bus"
+            else standing(n, component, first)
+        )
         for (period, _), row in stands.iterrows():
             names = [str(name) for name in row.index[~row.to_numpy(bool)]]
             if names:
@@ -88,7 +100,11 @@ def missing(notes) -> list[dict]:
     """``{"period", "reason"}`` of each period that was not calculated, from the flow's checked notes
     (`stored_flow.notes`)."""
     periods = (notes or {}).get("periods") or []
-    return [{"period": one["period"], "reason": one["refused"]} for one in periods if one.get("refused")]
+    return [
+        {"period": one["period"], "reason": one["refused"]}
+        for one in periods
+        if one.get("refused")
+    ]
 
 
 def named(periods) -> str:
@@ -105,4 +121,7 @@ def without(notes) -> str | None:
 
 def not_calculated(notes) -> list[str]:
     """One sentence per period that was not calculated, with the flow's reason."""
-    return [f"Period {one['period']} was not calculated: {one['reason']}" for one in missing(notes)]
+    return [
+        f"Period {one['period']} was not calculated: {one['reason']}"
+        for one in missing(notes)
+    ]

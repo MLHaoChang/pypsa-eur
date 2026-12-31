@@ -24,7 +24,14 @@ from services.solver import pf_stages
 from tests.test_ac_pf_stages import ring, run, two_lines
 from tests.test_loadflow_summary import OWNER, PROJECT, _install
 
-TABLES = ("lines_t.p0", "lines_t.p1", "lines_t.q0", "lines_t.q1", "buses_t.v_mag_pu", "generators_t.p")
+TABLES = (
+    "lines_t.p0",
+    "lines_t.p1",
+    "lines_t.q0",
+    "lines_t.q1",
+    "buses_t.v_mag_pu",
+    "generators_t.p",
+)
 REFUSED = "The part of the network around bus “b” needs up to 40 MW, and nothing delivers any."
 
 
@@ -39,8 +46,10 @@ def install(n, refused: int | None = None):
         frames[key] = getattr(getattr(n, accessor), attr).copy()
         if refused is not None:
             frames[key].loc[refused] = float("nan")
-    rows = [{"snapshot": str(hour), "period": int(period), "ok": good}
-            for (period, hour), good in zip(n.snapshots, ok)]
+    rows = [
+        {"snapshot": str(hour), "period": int(period), "ok": good}
+        for (period, hour), good in zip(n.snapshots, ok)
+    ]
     PyPSAService.get_solver_state().update(
         ac_pf_results=frames,
         ac_pf_convergence={row["snapshot"]: row["ok"] for row in rows},
@@ -49,10 +58,20 @@ def install(n, refused: int | None = None):
         ac_pf_unknown_count=0,
         ac_pf_total_snapshots=len(ok),
         ac_pf_notes={
-            "unserved": None, "no_balance": 0, "above_rating": [], "balancing": [], "without_generator": [],
+            "unserved": None,
+            "no_balance": 0,
+            "above_rating": [],
+            "balancing": [],
+            "without_generator": [],
             "single_buses": [],
-            "periods": [{"period": int(p), "refused": REFUSED if p == refused else None, "slacks": []}
-                        for p in dict.fromkeys(n.snapshots.get_level_values(0))],
+            "periods": [
+                {
+                    "period": int(p),
+                    "refused": REFUSED if p == refused else None,
+                    "slacks": [],
+                }
+                for p in dict.fromkeys(n.snapshots.get_level_values(0))
+            ],
         },
     )
     return n
@@ -80,18 +99,31 @@ def test_a_line_that_is_not_built_yet_has_no_loading_there(staged):
     out = lf.get_loadflow_summary(source="ac_pf", limit=25)
     assert out["status"] == "ok", out
     old, new = rows(out)["old"], rows(out)["new"]
-    assert (old["util_pct"], old["peak_period"]) == (pytest.approx(66.96, abs=0.02), 2030)
+    assert (old["util_pct"], old["peak_period"]) == (
+        pytest.approx(66.96, abs=0.02),
+        2030,
+    )
     assert "not_in_service" not in old
     # the mean of the hours in which it stands, not half of it with a 0 % of 2030
-    assert new["mean_util_pct"] == pytest.approx(new["util_pct"]) == pytest.approx(33.4, abs=0.02)
+    assert (
+        new["mean_util_pct"]
+        == pytest.approx(new["util_pct"])
+        == pytest.approx(33.4, abs=0.02)
+    )
     assert (new["peak_period"], new["not_in_service"]) == (2040, [2030])
-    assert out["ac_pf"]["periods"] == {"worst": 2030, "not_calculated": [], "without": None}
+    assert out["ac_pf"]["periods"] == {
+        "worst": 2030,
+        "not_calculated": [],
+        "without": None,
+    }
 
 
 def test_a_line_that_stands_in_no_period_of_the_window_is_not_ranked(staged):
     out = lf.get_loadflow_summary(source="ac_pf", limit=25, window_from=0, window_to=0)
     assert list(rows(out)) == ["old"]
-    assert out["skipped"] == [{"name": "new", "class": "Line", "reason": "not_in_service"}]
+    assert out["skipped"] == [
+        {"name": "new", "class": "Line", "reason": "not_in_service"}
+    ]
 
 
 def test_a_period_that_was_not_calculated_is_named_with_its_reason(staged):
@@ -102,7 +134,9 @@ def test_a_period_that_was_not_calculated_is_named_with_its_reason(staged):
         "not_calculated": [{"period": 2030, "reason": REFUSED}],
         "without": "without 2030",
     }
-    assert out["missing_evidence"][0] == f"Period 2030 was not calculated: {REFUSED}"[:160]
+    assert (
+        out["missing_evidence"][0] == f"Period 2030 was not calculated: {REFUSED}"[:160]
+    )
     assert rows(out)["old"]["util_pct"] == pytest.approx(33.4, abs=0.02)
 
 
@@ -124,8 +158,12 @@ def losses(n) -> dict:
 
     state = PyPSAService.get_solver_state()
     return compute_losses_summary(
-        n, "ac_pf", True, result_df=lambda *a: _result_df(*a, state=state),
-        hours=solved_hours.summary(state, n.snapshots), notes=stored_flow.notes(state["ac_pf_notes"]),
+        n,
+        "ac_pf",
+        True,
+        result_df=lambda *a: _result_df(*a, state=state),
+        hours=solved_hours.summary(state, n.snapshots),
+        notes=stored_flow.notes(state["ac_pf_notes"]),
     )
 
 
@@ -134,7 +172,10 @@ def test_the_losses_say_which_period_they_leave_out(staged):
     assert whole["periods"] == {"not_calculated": [], "without": None}
     install(staged, refused=2030)
     part = losses(staged)
-    assert part["periods"] == {"not_calculated": [{"period": 2030, "reason": REFUSED}], "without": "without 2030"}
+    assert part["periods"] == {
+        "not_calculated": [{"period": 2030, "reason": REFUSED}],
+        "without": "without 2030",
+    }
     assert part["hours"]["solved"] == 1 and len(part["hours"]["left_out"]) == 1
     # 2030 alone loses 0.148 MW on one line, 2040 0.037 MW on each of two: the total is 2040's, not both
     assert 0 < part["total_mwh"] < whole["total_mwh"] / 2
@@ -149,8 +190,14 @@ def test_losses_of_a_flow_that_did_not_run_per_period_name_no_period(staged):
 def test_an_assets_own_loading_is_of_the_hours_in_which_it_stands(staged):
     new = compute.build_ctx(staged, "Line", "new", source="ac_pf", sns=staged.snapshots)
     load = compute.br_loading(new)
-    assert np.isnan(load.loc[2030]).all() and load.loc[2040].iloc[0] == pytest.approx(33.4, abs=0.02)
-    assert compute.br_mean_loading(new) == pytest.approx(compute.br_max_loading(new)) == pytest.approx(33.4, abs=0.02)
+    assert np.isnan(load.loc[2030]).all() and load.loc[2040].iloc[0] == pytest.approx(
+        33.4, abs=0.02
+    )
+    assert (
+        compute.br_mean_loading(new)
+        == pytest.approx(compute.br_max_loading(new))
+        == pytest.approx(33.4, abs=0.02)
+    )
     assert compute.br_utilisation(new) == pytest.approx(0.334, abs=2e-4)
     old = compute.build_ctx(staged, "Line", "old", source="ac_pf", sns=staged.snapshots)
     assert compute.br_mean_loading(old) == pytest.approx((66.91 + 33.4) / 2, abs=0.02)
@@ -162,8 +209,13 @@ def test_an_assets_own_loading_is_of_the_hours_in_which_it_stands(staged):
 
 def test_the_report_names_the_period_of_each_loading_and_the_one_left_out(staged):
     install(staged, refused=2030)
-    chapter = network_chapters._load_flow(lf.get_loadflow_summary(source="ac_pf", limit=25))
-    assert [(row["name"], row["period"]) for row in chapter["top"]] == [("new", "2040"), ("old", "2040")]
+    chapter = network_chapters._load_flow(
+        lf.get_loadflow_summary(source="ac_pf", limit=25)
+    )
+    assert [(row["name"], row["period"]) for row in chapter["top"]] == [
+        ("new", "2040"),
+        ("old", "2040"),
+    ]
     assert chapter["without"] == "without 2030"
     assert chapter["missing_evidence"][0].startswith("Period 2030 was not calculated: ")
     assert network_chapters.disclosures({network_chapters.LOAD_FLOW: chapter}) == [
@@ -172,9 +224,17 @@ def test_the_report_names_the_period_of_each_loading_and_the_one_left_out(staged
     # the period is a label: it takes none of the chapter's figures
     assert network_chapters.limit_facts(chapter)["top"] == chapter["top"]
     install(staged)
-    whole = network_chapters._load_flow(lf.get_loadflow_summary(source="ac_pf", limit=25))
-    assert "without" not in whole and network_chapters.disclosures({network_chapters.LOAD_FLOW: whole}) == []
-    assert {row["name"]: row["period"] for row in whole["top"]} == {"old": "2030", "new": "2040"}
+    whole = network_chapters._load_flow(
+        lf.get_loadflow_summary(source="ac_pf", limit=25)
+    )
+    assert (
+        "without" not in whole
+        and network_chapters.disclosures({network_chapters.LOAD_FLOW: whole}) == []
+    )
+    assert {row["name"]: row["period"] for row in whole["top"]} == {
+        "old": "2030",
+        "new": "2040",
+    }
 
 
 def _voltage(n):
@@ -186,14 +246,37 @@ def _voltage(n):
 def test_a_bus_that_is_not_built_yet_is_no_voltage_fault():
     n = ring([2030, 2040])
     n.add("Bus", ["later", "never"], v_nom=110.0, carrier="AC")
-    n.add("Line", "to_later", bus0="a", bus1="later", r=1.0, x=8.0, s_nom=100.0, build_year=2040, lifetime=40)
-    n.add("Line", "to_never", bus0="a", bus1="never", r=1.0, x=8.0, s_nom=100.0, build_year=2050, lifetime=40)
+    n.add(
+        "Line",
+        "to_later",
+        bus0="a",
+        bus1="later",
+        r=1.0,
+        x=8.0,
+        s_nom=100.0,
+        build_year=2040,
+        lifetime=40,
+    )
+    n.add(
+        "Line",
+        "to_never",
+        bus0="a",
+        bus1="never",
+        r=1.0,
+        x=8.0,
+        s_nom=100.0,
+        build_year=2050,
+        lifetime=40,
+    )
     n.buses["v_mag_pu_min"], n.buses["v_mag_pu_max"] = 0.9, 1.1
     assert run(n)[0] == ("ok", "ok")
     assert _voltage(n) == (0, ["not judged: not in service never"])
     # a voltage outside its band in the period in which the bus stands is still counted, once
     n.buses.loc["later", "v_mag_pu_min"] = 1.05
-    assert _voltage(n) == (1, ["not judged: not in service never", "later (1 snapshot(s))"])
+    assert _voltage(n) == (
+        1,
+        ["not judged: not in service never", "later (1 snapshot(s))"],
+    )
     # and a bus that stands without a voltage is still no evidence
     n.buses_t.v_mag_pu.loc[2040, "b"] = np.nan
     assert _voltage(n).code == "voltage_not_finite"

@@ -327,7 +327,9 @@ def voltage(ctx, ev) -> Any:
     idle = [str(b) for b in banded if not stands[b].any()]
     if idle:
         more = f" and {len(idle) - 5} more" if len(idle) > 5 else ""
-        names.append(f"not judged: {flow_periods.NOT_IN_SERVICE} {', '.join(idle[:5])}{more}")
+        names.append(
+            f"not judged: {flow_periods.NOT_IN_SERVICE} {', '.join(idle[:5])}{more}"
+        )
     for b in banded:
         mine = v[b][stands[b]]
         bad = int(((mine < lo[b] - 1e-9) | (mine > hi[b] + 1e-9)).sum())

@@ -461,7 +461,8 @@ def _load_flow(read: dict | None) -> dict | None:
         ],
         **(
             {"without": periods["without"]}
-            if (periods := (read.get("ac_pf") or {}).get("periods")) and periods.get("without")
+            if (periods := (read.get("ac_pf") or {}).get("periods"))
+            and periods.get("without")
             else {}
         ),
         "missing_evidence": list(read.get("missing_evidence") or []),
@@ -539,5 +540,7 @@ def disclosures(payload_by_id: dict[str, dict | None]) -> list[str]:
     assumed = lf.get("load_power_factor")
     out = [f"Load flow: {assumed[0].lower()}{assumed[1:]}"] if assumed else []
     if lf.get("without"):
-        out.append(f"Load flow: the figures are {lf['without']}, which was not calculated.")
+        out.append(
+            f"Load flow: the figures are {lf['without']}, which was not calculated."
+        )
     return out
