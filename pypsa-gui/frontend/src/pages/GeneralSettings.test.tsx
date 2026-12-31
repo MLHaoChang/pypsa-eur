@@ -29,7 +29,7 @@ describe('GeneralSettings', () => {
     render(<GeneralSettings />)
     await userEvent.click(screen.getByRole('radio', { name: 'Dark' }))
     expect(useUIStore.getState().theme).toBe('dark')
-    await userEvent.click(screen.getByRole('button', { name: 'Find a function or a value' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }))
     expect(useUIStore.getState().paletteMode).toBe('all')
     await userEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }))
     expect(useUIStore.getState().shortcutsOpen).toBe(true)

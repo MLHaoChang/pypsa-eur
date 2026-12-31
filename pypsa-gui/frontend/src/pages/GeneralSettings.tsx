@@ -30,7 +30,7 @@ export function GeneralSettings() {
       )}
       <Heading level={2} text="Help" />
       <div className="flex flex-wrap gap-3">
-        <Button label="Find a function or a value" onClick={() => setPaletteMode('all')} />
+        <Button label="Search" onClick={() => setPaletteMode('all')} />
         <Button label="Keyboard shortcuts" onClick={() => setShortcutsOpen(true)} />
       </div>
     </section>

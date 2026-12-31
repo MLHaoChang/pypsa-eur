@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // The search and the list of keys of the new page frame, with today's commands behind them.
 import { useMemo, useState } from 'react'
-import { fuzzyFilter, useCommands, useParameterCommands, type Command, type CommandKind, type PaletteMode } from '../components/CommandPalette'
+import { HIT_LIMIT, fuzzyFilter, useCommands, useParameterCommands, type Command, type CommandKind, type PaletteMode } from '../components/CommandPalette'
 import { takePaletteSeed } from '../catalogue/openParameter'
 import { focusPage } from '../frame/Frame'
 import { shortcuts } from '../frame/keys'
@@ -52,10 +52,11 @@ function OpenSearch({ mode, onClose, onConfirm }: { mode: PaletteMode; onClose: 
   const commands = useCommands(mode)
   const steps = useStepCommands()
   const values = useParameterCommands(mode, text)
+  // The steps apart: the filter keeps only so many hits, and they must not push out a part of the site.
+  const best = useMemo(() => fuzzyFilter(commands, text), [commands, text])
   const found = useMemo(
-    // The steps apart: the filter keeps 50 hits, and they must not push out a part of the site.
-    () => [...(mode === 'all' ? fuzzyFilter(steps, text) : []), ...fuzzyFilter(commands, text), ...values],
-    [mode, steps, commands, values, text],
+    () => [...(mode === 'all' ? fuzzyFilter(steps, text) : []), ...best, ...values],
+    [mode, steps, best, values, text],
   )
   const hits = found.map((c): SearchHit => ({
     id: c.id,
@@ -72,6 +73,7 @@ function OpenSearch({ mode, onClose, onConfirm }: { mode: PaletteMode; onClose: 
   return (
     <Search
       hits={hits}
+      more={best.length === HIT_LIMIT && commands.length > HIT_LIMIT}
       onClose={onClose}
       onGuide={hit => { command(hit)?.guide?.(); onClose() }}
       onPick={hit => {

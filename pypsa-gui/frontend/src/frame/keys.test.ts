@@ -59,6 +59,17 @@ describe('the table of keys', () => {
     expect(pressed(hit('connect', document.body, { key: 'C' }), 'connect')).toBe(true)
   })
 
+  it('takes [ typed with AltGr, which Windows reports as Ctrl and Alt', () => {
+    const altGr = { ctrlKey: true, altKey: true, modifierAltGraph: true }
+    expect(pressed(hit('sidebar', document.body, altGr), 'sidebar')).toBe(true)
+    expect(pressed(hit('connect', document.body, altGr), 'connect')).toBe(false)
+  })
+
+  it('takes the event without a key that the browser sends when it fills in a form', () => {
+    const e = new Event('keydown') as KeyboardEvent
+    expect(IDS.filter(id => isKey(e, id))).toEqual([])
+  })
+
   it('shows every key once', () => {
     expect(shortcuts().map(s => s.keys.join(' + '))).toEqual(['Ctrl + K', 'Ctrl + P', 'Ctrl + J', 'Ctrl + S', 'Ctrl + Z', 'Esc', 'V', 'C', '[', 'Ctrl + \\', '?'])
     expect(shortcuts(false).map(s => s.keys.join(' + '))).toEqual(['Ctrl + K', 'Ctrl + P', 'Ctrl + J', 'Ctrl + S', 'Ctrl + Z', 'Esc', 'V', 'C', '?'])

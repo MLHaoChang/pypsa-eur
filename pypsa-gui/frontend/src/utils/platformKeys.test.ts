@@ -9,6 +9,6 @@ describe('platform shortcut labels', () => {
     expect(isMacPlatform()).toBe(true)
     expect(shiftEnterLabel()).toBe('⇧⏎')
     vi.stubGlobal('navigator', { platform: 'Win32' })
-    expect(shiftEnterLabel()).toBe('Shift+⏎')
+    expect(shiftEnterLabel()).toBe('Shift+Enter')
   })
 })

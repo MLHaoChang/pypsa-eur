@@ -154,6 +154,14 @@ describe('AssistantModelSettings', () => {
     expect(screen.getByText('Local Ollama')).toBeTruthy()
   })
 
+  it('has a heading of the size of its neighbours in the new page frame', async () => {
+    vi.stubEnv('VITE_NEW_FRAME', '1')
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload())
+    renderSection()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Assistant model' })).toBeTruthy()
+    vi.unstubAllEnvs()
+  })
+
   it('posts the clicked profile as active, and does not re-post the one already active', async () => {
     vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload())
     vi.mocked(postLLMActive).mockResolvedValue({ active_profile_id: 'ollama-local' })

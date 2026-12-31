@@ -9,6 +9,7 @@ import { networkApi } from '../api/network'
 import { projectsApi } from '../api/projects'
 import * as catalogueApi from '../catalogue/api'
 import { useGuideStore } from '../catalogue/guideStore'
+import { pickAssetFor } from '../catalogue/openParameter'
 import { entry } from '../catalogue/testEntries'
 import CommandPalette from '../components/CommandPalette'
 import { useDecisionStore } from '../pages/decision/decisionStore'
@@ -78,6 +79,26 @@ describe('NewSearch', () => {
     await find('Prices and contracts')
     await userEvent.keyboard('{Enter}')
     expect(useUIStore.getState().activeSlidePanel).toBe('economics')
+  })
+
+  it('opens with the text it was asked for, once', () => {
+    pickAssetFor({ plain_name: 'Emission limit' })
+    const { unmount } = show(<NewSearch />)
+    expect(screen.getByRole('combobox')).toHaveProperty('value', 'Emission limit')
+    unmount()
+    show(<NewSearch />)
+    expect(screen.getByRole('combobox')).toHaveProperty('value', '')
+  })
+
+  it('keeps the pages when the other hits are cut, and says that there are more', async () => {
+    vi.mocked(projectsApi.list).mockResolvedValue(Array.from({ length: 60 }, (_, i) => ({ id: `outages ${i}`, name: `outages ${i}` })) as never)
+    show(<NewSearch />)
+    await screen.findByText('outages 59')
+    await find('outages')
+    expect(pages()).toContain('Outages and maintenance')
+    const projects = screen.getByRole('group', { name: 'Projects' }).querySelectorAll('[role=option]')
+    expect(projects).toHaveLength(50)
+    expect(screen.getByRole('status').textContent).toBe(`The best ${options().length} are shown. Type more to narrow it down.`)
   })
 
   it('a page that is no step does not count as the step opened last', async () => {
