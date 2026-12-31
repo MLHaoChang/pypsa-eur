@@ -937,8 +937,12 @@ def _droop(case, profile):
 # more than a quarter of its window apart and at least MEAN_SAMPLES of them.
 
 MEAN_SAMPLES = 5
-#: The sample spacing in front of a measured time counts only from this share of
-#: its limit; finer sampling reads the time.
+#: A time or ramp is read at the first sample showing the state, so it is already
+#: the longest (lowest) possible one and a pass stands. For a fail, the sample
+#: spacing in front counts from this share of its limit: it can turn a fail into
+#: unknown, never into a pass. Every time here starts at t_event or t_clear; one
+#: starting at a moment read from samples would need the spacing in front of the
+#: start too.
 FRONT_SHARE = 0.1
 
 
@@ -1064,25 +1068,15 @@ def _gap_reason(case, profile, row, rows):
         if check == "settling_time" or (check.startswith("active_power") and t[-1] >= until):
             return ""  # the last samples show it
         return _hole(t, start, until, limit / 2)
-    k = int(np.searchsorted(t, at - 1e-12))
-    front = float(t[k] - t[k - 1]) if k > 0 else 0.0
-    if front < limit * FRONT_SHARE:
-        front = 0.0
-    late = f"the time is known only to within the {front:g} s before the sample at {at:g} s"
     if status == PASS:
         # settled and recovered mean held to the end of the record, so a hole behind the limit counts
         held = check == "settling_time" or check.startswith("active_power")
-        why = _hole(t, start, float(t[-1]) if held else until, limit / 2)
-        if why:
-            return why
-        if not front:
-            return ""
-        if check == "active_power_ramp":
-            took = at - start
-            return late if measured * took / (took + front) < row["limit"] else ""
-        return late if measured + front > limit * (1 + 1e-9) else ""
-    if not front:
+        return _hole(t, start, float(t[-1]) if held else until, limit / 2)
+    k = int(np.searchsorted(t, at - 1e-12))
+    front = float(t[k] - t[k - 1]) if k > 0 else 0.0
+    if front < limit * FRONT_SHARE:
         return ""
+    late = f"the time is known only to within the {front:g} s before the sample at {at:g} s"
     if check == "active_power_ramp":
         took = at - start
         return late if front >= took or measured * took / (took - front) >= row["limit"] else ""

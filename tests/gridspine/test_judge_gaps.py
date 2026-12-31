@@ -117,13 +117,17 @@ def test_a_hole_behind_the_limit_is_not_a_pass(check, kind):
     assert _why(check, kind=kind, at_s=0.4) == ""
 
 
-def test_a_time_passes_only_with_the_spacing_in_front_of_it():
-    row = {"measured": 0.055, "at_s": 0.255}
-    assert "known only to within the 0.01 s" in _why("rise_time", (0.245, 0.255), **row)
-    assert _why("rise_time", **row) == ""
+def test_a_coarse_record_passes_at_the_limit_and_fails_only_past_the_spacing():
+    """The first sample showing the state is the latest the time can be."""
+    limit = PROFILE["setpoint_step_response"]["rise_time_s"]
+    hole = (0.245, 0.255)
+    assert _why("rise_time", hole, measured=0.055, at_s=0.255) == ""
+    over = {"status": "fail", "at_s": 0.255}
+    assert "known only to within the 0.01 s" in _why("rise_time", hole, measured=limit + 0.005, **over)
+    assert _why("rise_time", hole, measured=limit + 0.011, **over) == ""
 
 
-@pytest.mark.parametrize("status, measured, limit, open_", [("pass", 10.0, 9.0, True), ("pass", 10.0, 7.0, False),
+@pytest.mark.parametrize("status, measured, limit, open_", [("pass", 10.0, 9.0, False), ("pass", 10.0, 7.0, False),
                                                             ("fail", 8.0, 9.0, True), ("fail", 8.0, 12.0, False)])
 def test_a_ramp_read_off_a_time_carries_its_spacing(status, measured, limit, open_):
     why = _why("active_power_ramp", (0.42, 0.45), kind="lvrt", status=status, measured=measured,
