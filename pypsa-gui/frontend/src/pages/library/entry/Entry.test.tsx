@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import client from '../../../api/client'
 import type { LibraryItem } from '../../../api/commercial'
 import { libraryApi } from '../../../api/commercial'
 import type { ReferenceApplied, ReferenceDetail, ReferencePreview } from '../../../api/libraryReferences'
@@ -100,6 +101,34 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('entry reads', () => {
+  it('opens an entry from the second page of its shelf without reading other shelves', async () => {
+    const api = await vi.importActual<typeof import('../api')>('../api')
+    vi.mocked(shelvesApi.read).mockImplementation(api.shelvesApi.read)
+    const counts = { assumed: 0, sourced: 0, yours: 0, missing: 0, total: 0 }
+    const data = { counts: { equipment: counts, prices: { ...counts, total: 51 }, series: counts, rules: counts }, unreadable: 0 }
+    const first = Array.from({ length: 50 }, (_, index) => ({ ...entry, id: `reference:other-${index}:example:2045` }))
+    const get = vi.spyOn(client, 'get')
+      .mockResolvedValueOnce({ data: { ...data, entries: first, page: 1, total: 51, left_out: 1 } })
+      .mockResolvedValueOnce({ data: { ...data, entries: [entry], page: 2, total: 51, left_out: 0 } })
+    try {
+      mount()
+      expect(await screen.findByRole('heading', { name: entry.name })).toBeTruthy()
+      const signal = get.mock.calls[0][1]?.signal
+      expect(signal).toBeInstanceOf(AbortSignal)
+      expect(shelvesApi.read).toHaveBeenCalledTimes(1)
+      expect(shelvesApi.read).toHaveBeenCalledWith(signal, 'prices')
+      expect(get).toHaveBeenNthCalledWith(1, '/library/shelves', {
+        signal, params: { shelf: 'prices', page: 1 }, skipErrorToast: true,
+      })
+      expect(get).toHaveBeenNthCalledWith(2, '/library/shelves', {
+        signal, params: { shelf: 'prices', page: 2 }, skipErrorToast: true,
+      })
+      expect(get).toHaveBeenCalledTimes(2)
+    } finally {
+      get.mockRestore()
+    }
+  })
+
   it('displays exact, assumed and unknown figures as text with source and attribution', async () => {
     mount()
     await screen.findByRole('heading', { name: entry.name })
