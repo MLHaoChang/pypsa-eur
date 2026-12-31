@@ -1,17 +1,22 @@
 # GK GridSpine (12): grid gatekeeper
 
-Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 08:15Z.
+Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 09:25Z.
 
 **Where the verdicts are:** as a comment on each PR, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line `b6KvCYQb`. An OK holds for that head, and over clean merges of master and commits in `.scratch/` only.
 
 ## Queue
 | PR | Head | State |
 |---|---|---|
-| #3617 harmonic scan, switches | ea6c7530747a982b1d0903c38f3aabc08bd14a85 | read, no ask; OK follows when the last backend tests end (259 gridspine tests and the page test pass). OK on f79e783c22b48c40c905a15917dabb172d23276b is posted |
+| #3635 issue 49, frequency off the grid | 021f1872b25890483a8220dceb982fdd98557b10 | OK posted; a tests-only commit may follow |
+| #3617 harmonic scan, switches | ea6c7530747a982b1d0903c38f3aabc08bd14a85 | OK posted; its join with #3606 comes to me |
 | #3224 bays, joined with #3383 | d82df88950985aa3f9e49b067be529c923ae0859 | OK posted |
 | #3256 bay prices | c40c06d6c93ce115b544417f19d97cb66ec8d894 | OK posted; only with #3224 or after it |
-| #3269 generating plants | fae7f4f722087e0aecdddff4ac6174064fee041b | asks 1, 2, 4 met, 369 gridspine tests and two backend files pass. For the OK five of the nine template comparisons are missing; four show no changed result |
-| #3615 results per investment period | c5b48524606803a72ddba60a50588c27ea29282c | NOT OK posted, one ask: the guard looks up the run a second time (`test_headline_kpis_resolve_one_run` fails) |
+| #3606 cables without a loading | b89ff885ec19156843d18e7db4b4a0268b030ed6 | OK posted; holds #3256 |
+| #3604 EU grid code sources | 5c980eb3be48e03f11727978d1c73ed0dfd70525 | OK posted |
+| #3615 results per investment period | 6a3adc086a0a3402deb4b7d17378366b793bc640 | OK posted; one batch with #3601 and #3632 |
+| #3632 its readers outside the results routes | 2eec021eb74dc6d88d04be1e2b4c857ae86a253f | read, no ask; OK follows when the tests end |
+| #3272 what the study does not cost | cbcac7aabdce3dd16784ca9f88d4f60be4ad0949 | NOT OK posted, three asks |
+| #3269 generating plants | fae7f4f722087e0aecdddff4ac6174064fee041b | code asks met; five of the nine template comparisons are missing, four show no changed result |
 | #3392 | 94c65c29b85e6df9a7aa0d9841a53abd33c8c432 | NOT OK, posted earlier |
 
 ## Plan answers not on GitHub (sent by message)
@@ -33,6 +38,9 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 **Track Checks, task 02:** PR A is #3606. B (recording gap) and C (every source trip) GO; C brings its before/after table first.
 **Not in a PR yet, plan to me first:** CAP-RESERVE-2, E6-27.
 
+**#3617 joined with #3606:** GO for states x positions with a shared limit. A position not scanned in one state keeps every state from reading clear. A branch that is not in service counts as already out for the interlocks, listed once. The same state has the same positions in every study, or the gap gets its own issue.
+**Issue 54** (a genset of several units off the grid, upward): plan to me first.
+
 ## Joins that come back to me
 - #3224 or #3256 with #3606 (`campus_invest.py`, `campus_milp.py`, `campus_joint.py`), and with #3238, #3239, #3188.
 - #3606 with #3269: a row for an unjudged cable must not carry `demand_limit_only`.
@@ -48,6 +56,6 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 - Verdict and marks come from the stored table, never from the words of a sentence.
 
 ## Next step and waits
-Post #3617 when its backend tests end. Waiting for: templates of #3269, new head of #3615, later slices named above.
+Post #3632 when its tests end. Waiting for: new head of #3272, templates of #3269, the joins and slices named above.
 
 Unpublished: nothing else. Files only I should change: none. Tests: `python -m pytest -q <files>` with HiGHS 1.16.1, gridspine from the root, backend from `pypsa-gui/backend`.
