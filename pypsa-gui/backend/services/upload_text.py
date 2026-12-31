@@ -46,7 +46,10 @@ _M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 _WRAPPERS = (_W + "sdt", _W + "sdtContent", _W + "customXml")
 _EQUATIONS = (_M + "oMath", _M + "oMathPara")
 _RUN_BREAKS = {
-    _W + "br": "\n", _W + "cr": "\n", _W + "tab": "\t", _W + "ptab": "\t",
+    _W + "br": "\n",
+    _W + "cr": "\n",
+    _W + "tab": "\t",
+    _W + "ptab": "\t",
 }
 _OMITTED_PARTS = {
     "footnotes": "Footnotes are not read.",
@@ -76,7 +79,7 @@ _SPACE = re.compile(r"\s+")
 _WORD = re.compile(r"\S+")
 _XML_TAG_NAME = re.compile(rb"[^ \t\r\n/>?!]+")
 _XML_ATTRIBUTE = re.compile(
-    rb"""[ \t\r\n]+([^ \t\r\n=]+)[ \t\r\n]*=[ \t\r\n]*(?:"([^"]*)"|'([^']*)')"""
+    rb"""[ \t\r\n]([^ \t\r\n=]++)[ \t\r\n]*+=[ \t\r\n]*+(?:"([^"]*+)"|'([^']*+)')"""
 )
 
 
@@ -255,7 +258,9 @@ def _word(blob, notes):
         members = _check_archive(archive)
         notes.add("Text hidden by styles, colour or size may be included.")
         for prefix, notice in _OMITTED_PARTS.items():
-            if any(m.startswith(f"word/{prefix}") and m.endswith(".xml") for m in members):
+            if any(
+                m.startswith(f"word/{prefix}") and m.endswith(".xml") for m in members
+            ):
                 notes.add(notice)
         with archive.open(_MAIN) as stream:
             events = iterparse(stream, events=("start", "end"), forbid_dtd=True)
@@ -275,7 +280,8 @@ def _body(events, notes):
     def append(text):
         nonlocal chars
         chars += len(text)
-        _limit(chars > _MAX_LINE_CHARS)
+        # One final paragraph or cell separator can still be removed.
+        _limit(chars > _MAX_LINE_CHARS + 1)
         parts.append(text)
 
     for event, node in events:
@@ -326,7 +332,11 @@ def _body(events, notes):
             elif depth >= 3 and path[-2] == _W + "rPr" and path[-3] == _W + "r":
                 value = node.get(_W + "val")
                 if value not in ("0", "false", "off"):
-                    hidden |= tag in (_W + "vanish", _W + "webHidden", _W + "specVanish")
+                    hidden |= tag in (
+                        _W + "vanish",
+                        _W + "webHidden",
+                        _W + "specVanish",
+                    )
                     struck |= tag in (_W + "strike", _W + "dstrike")
                     superscript |= tag == _W + "vertAlign" and value == "superscript"
             elif tag == _W + "fldChar" and path[-2] == _W + "r":
@@ -346,11 +356,19 @@ def _body(events, notes):
                 where = f"table {tables}, row {row}"
             elif depth == 5 and tag == _W + "tc" and path[-2] == _W + "tr":
                 cell_span = 1
-            elif depth == 6 and tag == _W + "gridBefore" and path[-3:-1] == [_W + "tr", _W + "trPr"]:
+            elif (
+                depth == 6
+                and tag == _W + "gridBefore"
+                and path[-3:-1] == [_W + "tr", _W + "trPr"]
+            ):
                 count = _grid_count(node, 0)
                 _limit(chars + count > _MAX_LINE_CHARS)
                 append("\t" * count)
-            elif depth == 7 and tag == _W + "gridSpan" and path[-3:-1] == [_W + "tc", _W + "tcPr"]:
+            elif (
+                depth == 7
+                and tag == _W + "gridSpan"
+                and path[-3:-1] == [_W + "tc", _W + "tcPr"]
+            ):
                 cell_span = _grid_count(node, 1)
             continue
 
@@ -386,7 +404,7 @@ def _body(events, notes):
                 if parts and parts[-1] == "\n":
                     parts.pop()
                     chars -= 1
-                _limit(chars + cell_span > _MAX_LINE_CHARS)
+                _limit(chars + cell_span - 1 > _MAX_LINE_CHARS)
                 if cell_span > 1:
                     append("\t" * (cell_span - 1))
                 append("\t")
@@ -421,6 +439,35 @@ def _positive(*values):
 
 def _normalize(text):
     return _SPACE.sub(" ", text.casefold()).strip()
+
+
+def _source_index(text, offset):
+    """Map a character in a normalized match back to the original line."""
+    for word in _WORD.finditer(text):
+        source = word[0]
+        length = len(source.casefold())
+        if offset < length:
+            if length == len(source):
+                return word.start() + offset
+            for index, char in enumerate(source, word.start()):
+                offset -= len(char.casefold())
+                if offset < 0:
+                    return index
+        offset -= length + 1  # Each whitespace run becomes one space.
+    return len(text)
+
+
+def _preview(text, match, wanted):
+    if len(text) <= _PREVIEW_CHARS:
+        return text
+    start = _source_index(text, match)
+    end = _source_index(text, match + len(wanted) - 1) + 1
+    spare = _PREVIEW_CHARS - (end - start)
+    if spare < 0:
+        # Here the matched phrase only fits once its whitespace is collapsed.
+        return _SPACE.sub(" ", text[start:end])
+    left = max(0, min(start - spare // 2, len(text) - _PREVIEW_CHARS))
+    return text[left : left + _PREVIEW_CHARS]
 
 
 def _read(blob, filename, start, part, budget, wanted=None, hits=0):
@@ -472,11 +519,13 @@ def _collect(rows, start, part, budget, wanted, hits, notes, check_controls):
             text, count = _CONTROLS.subn("�", text)
             controls += count
         if wanted is not None:
-            if wanted in _normalize(text):
+            match = _normalize(text).find(wanted)
+            if match != -1:
                 if len(lines) < hits:
-                    lines.append(dict(n=n, where=where or f"line {n}", text=text[:600]))
-                    if len(text) > 600:
-                        lines[-1]["omitted_chars"] = len(text) - 600
+                    preview = _preview(text, match, wanted)
+                    lines.append(dict(n=n, where=where or f"line {n}", text=preview))
+                    if len(text) > len(preview):
+                        lines[-1]["omitted_chars"] = len(text) - len(preview)
                 else:
                     omitted += 1
             continue
@@ -506,7 +555,7 @@ def _collect(rows, start, part, budget, wanted, hits, notes, check_controls):
     if n == 0:
         raise UploadTextError("empty")
     if controls:
-        notes.append(f"{controls} control characters replaced.")
+        notes.append(f"{controls} control or invisible formatting characters replaced.")
     if wanted is not None:
         return dict(hits=lines, total_lines=n, omitted=omitted)
     if not lines:
@@ -542,7 +591,7 @@ def read_text(
 def find(blob: bytes, filename: str, wanted: str, *, max_hits: int = 20) -> dict:
     """Search whole lines for a phrase. Return numbered previews and an omitted count."""
     _positive(max_hits)
-    if type(wanted) is not str or len(wanted) > 600 or not wanted.strip():
+    if type(wanted) is not str or len(wanted) > _PREVIEW_CHARS or not wanted.strip():
         raise UploadTextError("invalid_input")
     try:
         wanted.encode()

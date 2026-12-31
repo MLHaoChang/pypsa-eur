@@ -217,7 +217,6 @@ def test_json_bounded():
 
 def test_at_unpacked_limit():
     from random import Random
-    import tracemalloc
 
     # Deterministic, compressible enough for upload but below the 100x cap.
     doc = _body(_p("OK")).encode()
@@ -391,31 +390,37 @@ def test_word_visible_run_content(xml, expected):
 @pytest.mark.parametrize(
     ("xml", "marker", "note"),
     [
-        ("<w:r><w:sym w:font='Symbol' w:char='F0A3'/></w:r>", "[symbol]", "Symbols"),
+        (
+            "<w:r><w:sym w:font='Symbol' w:char='F0A3'/></w:r>",
+            "[symbol]",
+            "Symbols were omitted.",
+        ),
         (
             "<m:oMath xmlns:m='http://schemas.openxmlformats.org/officeDocument/2006/math'>"
             "<m:r><m:t>12.5</m:t></m:r></m:oMath>",
             "[equation]",
-            "Equations",
+            "Equations were omitted.",
         ),
         (
             "<w:r><w:rPr><w:strike/></w:rPr><w:t>80 MW</w:t></w:r>",
             "[struck text]",
-            "Struck-through text",
+            "Struck-through text was omitted.",
         ),
         (
             "<w:r><w:rPr><w:dstrike/></w:rPr><w:t>80 MW</w:t></w:r>",
             "[struck text]",
-            "Struck-through text",
+            "Struck-through text was omitted.",
         ),
     ],
     ids=["symbol", "equation", "strike", "double-strike"],
 )
 def test_word_omission_has_a_marker(xml, marker, note):
-    document = _body(f"<w:p><w:r><w:t>Peak </w:t></w:r>{xml}<w:r><w:t> 95 MW</w:t></w:r></w:p>")
+    document = _body(
+        f"<w:p><w:r><w:t>Peak </w:t></w:r>{xml}<w:r><w:t> 95 MW</w:t></w:r></w:p>"
+    )
     page = u.read_text(_zip(document), "a.docx")
     assert page["lines"][0]["text"] == f"Peak {marker} 95 MW"
-    assert f"{note} were omitted." in page["notes"] or f"{note} was omitted." in page["notes"]
+    assert note in page["notes"]
 
 
 def test_word_custom_xml_wraps_paragraph_and_table():
@@ -423,12 +428,11 @@ def test_word_custom_xml_wraps_paragraph_and_table():
         "<w:customXml><w:customXmlPr/>"
         + _p("Start")
         + f"<w:tbl><w:tr><w:tc>{_p('Peak')}</w:tc></w:tr></w:tbl>"
-        "</w:customXml>"
-        + _p("End")
+        "</w:customXml>" + _p("End")
     )
-    assert [line["text"] for line in u.read_text(_zip(document), "a.docx")["lines"]] == [
-        "Start", "Peak", "End"
-    ]
+    assert [
+        line["text"] for line in u.read_text(_zip(document), "a.docx")["lines"]
+    ] == ["Start", "Peak", "End"]
 
 
 def test_word_grid_spans_and_missing_leading_cells_keep_columns():
@@ -443,7 +447,9 @@ def test_word_grid_spans_and_missing_leading_cells_keep_columns():
     )
     page = u.read_text(_zip(document), "a.docx")
     assert [line["text"] for line in page["lines"]] == [
-        "Item\tSummer\tWinter", "x\t\t120", "\t\t240",
+        "Item\tSummer\tWinter",
+        "x\t\t120",
+        "\t\t240",
     ]
 
 
@@ -489,7 +495,9 @@ def test_repetitive_word_table_under_unpacked_floor_is_read():
         assert member.file_size > 100 * member.compress_size
     page = u.read_text(blob, "a.docx", start_line=3_000)
     assert page["total_lines"] == 3_000
-    assert page["lines"] == [{"n": 3_000, "text": "120.00", "where": "table 1, row 3000"}]
+    assert page["lines"] == [
+        {"n": 3_000, "text": "120.00", "where": "table 1, row 3000"}
+    ]
 
 
 @pytest.mark.parametrize("suffix", ["txt", "docx"])
@@ -498,7 +506,10 @@ def test_invisible_formatting_is_replaced(suffix):
     blob = text.encode() if suffix == "txt" else _zip(_body(_p(text)))
     page = u.read_text(blob, f"a.{suffix}")
     assert page["lines"][0]["text"] == "10���20 MW"
-    assert any("3 control or invisible formatting characters replaced" in n for n in page["notes"])
+    assert any(
+        "3 control or invisible formatting characters replaced" in n
+        for n in page["notes"]
+    )
     if suffix == "docx":
         assert any("colour or size" in note for note in page["notes"])
 
