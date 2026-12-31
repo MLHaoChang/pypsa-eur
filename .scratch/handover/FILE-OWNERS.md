@@ -1,6 +1,6 @@
 # Who may change which file
 
-The tables are written by `tools/register.py` on 31 December 2026, 11:42 UTC. 3385 files are touched by more than one open pull request, 1093 of them code. All of them: `data/file-owners.tsv`.
+The tables are written by `tools/register.py` on 31 December 2026, 11:57 UTC. 3385 files are touched by more than one open pull request, 1093 of them code. All of them: `data/file-owners.tsv`.
 
 ## The rule
 
@@ -49,16 +49,16 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/backend/services/adequacy/eh_stages.py` | 30 | #3301 | #3301 #3600 #3602 #3314 #3328 #3331 #3473 #3497 #3276 #3304 #3390 #3437 #3343 #3391 #3508 #3279 #3560 #3401 #3447 #3547 #3269 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3392 #3676 |
 | `pypsa-gui/backend/services/adequacy/link_supply.py` | 30 | #3301 | #3301 #3600 #3602 #3314 #3328 #3331 #3473 #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3279 #3560 #3401 #3447 #3547 #3269 #3439 #3455 #3243 #3385 #3404 #3231 #3157 #3335 #3392 |
 | `pypsa-gui/backend/services/adequacy/margin_loop_runner.py` | 30 | #3301 | #3301 #3600 #3314 #3328 #3331 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3560 #3401 #3447 #3269 #3439 #3455 #3243 #3385 #3404 #3231 #3157 #3186 #3335 #3392 #3656 |
+| `pypsa-gui/backend/services/campus_island_report.py` | 30 | #3600 | #3600 #3383 #3606 #3604 #3602 #3224 #3256 #3272 #3336 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3296 #3617 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3392 #3680 #3676 |
 | `pypsa-gui/backend/harness/catalogue_tools/campus_electrical.py` | 29 | #3600 | #3600 #3383 #3606 #3604 #3602 #3224 #3256 #3272 #3336 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3296 #3617 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3186 #3392 #3676 |
 | `pypsa-gui/backend/services/adequacy/eh_review.py` | 29 | #3301 | #3301 #3600 #3314 #3328 #3331 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3560 #3401 #3447 #3269 #3416 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3335 #3392 #3656 |
-| `pypsa-gui/backend/services/campus_island_report.py` | 29 | #3600 | #3600 #3383 #3606 #3604 #3602 #3224 #3256 #3272 #3336 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3296 #3617 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3392 #3676 |
 | `pypsa-gui/backend/services/integrated_design/inputs.py` | 29 | #3600 | #3600 #3602 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3335 #3392 #3656 |
 | `pypsa-gui/backend/services/solver_service.py` | 29 | #3600 | #3600 #3383 #3602 #3314 #3328 #3331 #3276 #3170 #3560 #3401 #3447 #3547 #3430 #3269 #3416 #3601 #3615 #3632 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3335 #3392 #3667 |
 | `pypsa-gui/backend/services/validation_service.py` | 29 | #3301 | #3301 #3600 #3383 #3602 #3314 #3328 #3331 #3473 #3276 #3317 #3390 #3437 #3560 #3401 #3447 #3547 #3269 #3601 #3615 #3632 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3392 #3656 |
 | `pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsCard.tsx` | 29 | #3600 | #3600 #3602 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3157 #3186 #3335 #3392 #3656 |
 | `pypsa-gui/backend/services/solver/solve_rules.py` | 28 | #3315 | #3315 #3327 #3301 #3383 #3602 #3314 #3328 #3331 #3276 #3560 #3401 #3447 #3547 #3269 #3416 #3408 #3601 #3615 #3632 #3594 #3439 #3455 #3243 #3231 #3335 #3392 #3676 #3635 |
+| `gridspine/drivers/campus_study.py` | 27 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3269 #3296 #3617 #3594 #3439 #3448 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3680 #3676 |
 | `pypsa-gui/backend/services/adequacy/engine_revision.py` | 27 | #3301 | #3301 #3600 #3383 #3602 #3314 #3328 #3331 #3497 #3276 #3304 #3317 #3390 #3437 #3343 #3391 #3508 #3560 #3547 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3392 #3676 |
-| `gridspine/drivers/campus_study.py` | 26 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3269 #3296 #3617 #3594 #3439 #3448 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3676 |
 | `pypsa-gui/backend/models/schemas.py` | 26 | #3600 | #3600 #3602 #3276 #3317 #3390 #3437 #3560 #3401 #3447 #3547 #3430 #3269 #3416 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3335 #3392 #3629 #3656 #3650 |
 | `pypsa-gui/backend/services/adequacy/mc_zonal.py` | 26 | #3301 | #3301 #3600 #3602 #3314 #3328 #3331 #3473 #3497 #3304 #3324 #3390 #3437 #3343 #3391 #3508 #3279 #3560 #3401 #3447 #3547 #3269 #3439 #3455 #3385 #3404 #3231 |
 | `pypsa-gui/backend/services/adequacy/range_certificate.py` | 26 | #3301 | #3301 #3600 #3314 #3328 #3331 #3497 #3276 #3324 #3317 #3390 #3437 #3508 #3560 #3401 #3447 #3269 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3335 #3392 #3656 |
@@ -78,17 +78,17 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/frontend/src/api/types.ts` | 24 | #3301 | #3301 #3600 #3602 #3276 #3317 #3390 #3437 #3560 #3401 #3447 #3547 #3430 #3269 #3416 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3335 #3392 |
 | `pypsa-gui/backend/harness/edit_card_campus.py` | 23 | #3600 | #3600 #3606 #3604 #3602 #3224 #3256 #3272 #3336 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3617 #3594 #3439 #3455 #3243 #3385 #3404 #3186 |
 | `pypsa-gui/backend/services/solver/island.py` | 23 | #3600 | #3600 #3602 #3276 #3170 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3676 #3667 #3637 #3635 |
+| `pypsa-gui/frontend/src/pages/CampusIslandSection.tsx` | 23 | #3600 | #3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3186 #3392 #3680 #3676 #3635 |
 | `pypsa-gui/frontend/src/pages/results/EhReferenceDesignPanel.tsx` | 23 | #3600 | #3600 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3416 #3439 #3455 #3243 #3385 #3404 #3231 #3157 #3186 #3335 #3392 #3656 |
 | `gridspine/producers/campus.py` | 22 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3617 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3676 |
 | `pypsa-gui/backend/project_templates/eh_staged_hubs.py` | 22 | #3600 | #3600 #3602 #3276 #3317 #3390 #3437 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3335 #3656 |
 | `pypsa-gui/backend/routers/compare.py` | 22 | #3600 | #3600 #3602 #3276 #3317 #3390 #3437 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3335 #3392 |
 | `pypsa-gui/backend/services/adequacy/copt.py` | 22 | #3301 | #3301 #3600 #3602 #3473 #3276 #3304 #3317 #3390 #3437 #3343 #3391 #3279 #3547 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3392 #3656 |
+| `pypsa-gui/backend/services/campus_island_cuts.py` | 22 | #3600 | #3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3296 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3392 #3676 #3635 |
+| `pypsa-gui/backend/services/solver/diagnostics.py` | 22 | #3600 | #3600 #3383 #3602 #3314 #3328 #3331 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3594 #3439 #3455 #3243 #3231 #3186 #3676 #3635 |
 | `pypsa-gui/frontend/src/pages/results/McPanel.tsx` | 22 | #3600 | #3600 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3439 #3455 #3243 #3385 #3404 #3231 #3157 #3186 #3335 #3392 #3656 |
 | `pypsa-gui/frontend/src/pages/results/investment/financeModel.ts` | 22 | #3315 | #3315 #3327 #3605 #3272 #3336 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3416 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3392 #3628 |
-| `pypsa-gui/backend/services/campus_island_cuts.py` | 21 | #3600 | #3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3296 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3392 #3676 #3635 |
-| `pypsa-gui/backend/services/solver/diagnostics.py` | 21 | #3600 | #3600 #3383 #3602 #3314 #3328 #3331 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3243 #3231 #3186 #3676 #3635 |
 | `pypsa-gui/frontend/src/pages/CampusElectricalPanel.tsx` | 21 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3390 #3437 #3269 #3617 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3676 |
-| `pypsa-gui/frontend/src/pages/CampusIslandSection.tsx` | 21 | #3600 | #3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3186 #3392 #3676 #3635 |
 | `pypsa-gui/backend/harness/docs/durable-tasks.md` | 20 | #3600 | #3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3594 #3439 #3455 #3243 #3385 #3404 #3186 #3335 #3676 #3635 |
 | `pypsa-gui/backend/routers/projects.py` | 20 | #3600 | #3600 #3497 #3276 #3508 #3560 #3401 #3601 #3615 #3632 #3439 #3455 #3243 #3231 #3186 #3335 #3392 #3678 #3671 #3668 #3663 |
 | `pypsa-gui/backend/services/adequacy/rare_outages.py` | 20 | #3600 | #3600 #3473 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3392 #3656 |
@@ -101,25 +101,25 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/backend/services/adequacy/front.py` | 19 | #3497 | #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3416 #3439 #3455 #3243 #3385 #3404 #3231 #3157 #3335 #3392 |
 | `pypsa-gui/backend/services/adequacy/rbd.py` | 19 | #3383 | #3383 #3314 #3328 #3331 #3473 #3276 #3317 #3390 #3437 #3343 #3391 #3279 #3560 #3439 #3455 #3243 #3231 #3335 #3392 |
 | `pypsa-gui/backend/services/adequacy/sizing_loop_runner.py` | 19 | #3276 | #3276 #3317 #3390 #3437 #3343 #3391 #3170 #3560 #3401 #3416 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3392 #3667 |
+| `pypsa-gui/backend/services/campus_island_verdict.py` | 19 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3408 #3296 #3617 #3594 #3439 #3455 #3243 #3385 #3404 #3676 #3635 |
 | `pypsa-gui/frontend/scripts/template-journeys.mjs` | 19 | #3600 | #3600 #3497 #3276 #3317 #3390 #3437 #3508 #3401 #3416 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3392 #3675 #3656 |
 | `pypsa-gui/frontend/src/pages/CampusIslandCutsSection.tsx` | 19 | #3600 | #3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3296 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3392 |
 | `pypsa-gui/frontend/src/pages/CompareView.tsx` | 19 | #3600 | #3600 #3602 #3276 #3317 #3390 #3437 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3243 #3231 #3186 #3335 #3392 |
 | `pypsa-gui/frontend/src/pages/hubDesign/headline.ts` | 19 | #3497 | #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3335 #3392 |
 | `gridspine/static/campus_sc.py` | 18 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3617 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3676 |
+| `gridspine/static/frequency.py` | 18 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3296 #3617 #3594 #3439 #3455 #3243 #3385 #3404 #3680 #3676 |
 | `gridspine/static/island_hours.py` | 18 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3617 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3676 |
 | `gridspine/static/island_sc.py` | 18 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3617 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3676 |
 | `pypsa-gui/backend/harness/edit_card.py` | 18 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3497 #3276 #3343 #3391 #3508 #3617 #3243 #3385 #3404 #3231 #3392 #3648 |
 | `pypsa-gui/backend/routers/campus_electrical.py` | 18 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3401 #3617 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3335 #3392 |
 | `pypsa-gui/backend/services/adequacy/copt_endpoint.py` | 18 | #3473 | #3473 #3276 #3304 #3324 #3317 #3390 #3437 #3343 #3391 #3439 #3455 #3243 #3385 #3404 #3231 #3157 #3335 #3392 |
 | `pypsa-gui/backend/services/adequacy/study_report.py` | 18 | #3301 | #3301 #3600 #3602 #3314 #3328 #3331 #3473 #3497 #3343 #3391 #3508 #3547 #3439 #3455 #3385 #3404 #3231 #3157 |
-| `pypsa-gui/backend/services/campus_island_verdict.py` | 18 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3296 #3617 #3594 #3439 #3455 #3243 #3385 #3404 #3676 #3635 |
 | `pypsa-gui/backend/services/reports/network_chapters.py` | 18 | #3315 | #3315 #3327 #3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3615 #3632 #3594 #3243 #3231 #3186 #3335 |
 | `pypsa-gui/backend/services/workflow_tools.py` | 18 | #3600 | #3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3667 |
 | `pypsa-gui/frontend/src/pages/CampusFileForm.tsx` | 18 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3269 #3617 #3439 #3455 #3243 #3385 #3404 #3231 #3392 #3676 |
 | `pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsHeadline.tsx` | 18 | #3497 | #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3439 #3455 #3243 #3385 #3404 #3231 #3186 #3335 #3392 |
 | `pypsa-gui/frontend/src/pages/hubDesign/chapters.ts` | 18 | #3276 | #3276 #3324 #3317 #3390 #3437 #3401 #3296 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3186 #3335 #3392 #3628 |
 | `gridspine/static/campus_compliance.py` | 17 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3269 #3617 #3455 #3238 #3243 #3231 #3273 #3392 #3676 |
-| `gridspine/static/frequency.py` | 17 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3296 #3617 #3594 #3439 #3455 #3243 #3385 #3404 #3676 |
 | `pypsa-gui/backend/harness/catalogue.py` | 17 | #3276 | #3276 #3317 #3390 #3437 #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3243 #3231 #3335 #3392 #3629 #3668 |
 | `pypsa-gui/backend/services/adequacy/coupling.py` | 17 | #3600 | #3600 #3497 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3439 #3455 #3385 #3404 #3231 #3186 #3335 #3656 |
 | `pypsa-gui/backend/services/adequacy/eh_report.py` | 17 | #3276 | #3276 #3317 #3390 #3437 #3343 #3391 #3416 #3439 #3455 #3243 #3385 #3404 #3231 #3157 #3186 #3335 #3392 |
@@ -144,6 +144,7 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/backend/services/adequacy/fmea_sweep_runner.py` | 16 | #3301 | #3301 #3276 #3317 #3390 #3437 #3343 #3391 #3455 #3243 #3231 #3157 #3335 #3392 #3625 #3676 #3667 |
 | `pypsa-gui/backend/services/adequacy/site_peak.py` | 16 | #3383 | #3383 #3314 #3328 #3331 #3276 #3317 #3390 #3437 #3343 #3391 #3560 #3455 #3243 #3231 #3335 #3392 |
 | `pypsa-gui/backend/services/library/defaults_pack/README.md` | 16 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3617 #3439 #3455 #3243 #3385 #3404 #3231 #3392 #3627 |
+| `pypsa-gui/backend/services/results/baseline.py` | 16 | #3560 | #3560 #3401 #3447 #3547 #3430 #3269 #3416 #3408 #3439 #3455 #3385 #3404 #3231 #3335 #3676 #3635 |
 | `pypsa-gui/backend/services/results_workbook/views_network.py` | 16 | #3315 | #3315 #3327 #3383 #3314 #3328 #3331 #3276 #3560 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3392 |
 | `pypsa-gui/frontend/src/components/activityWords.ts` | 16 | #3497 | #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3401 #3243 #3385 #3404 #3231 #3335 #3392 |
 | `pypsa-gui/frontend/src/pages/islandWords.ts` | 16 | #3600 | #3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3243 #3385 #3404 #3186 |
@@ -162,7 +163,6 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/backend/services/finance/case.py` | 15 | #3272 | #3272 #3336 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3455 #3243 #3385 #3404 #3231 |
 | `pypsa-gui/backend/services/finance/report.py` | 15 | #3605 | #3605 #3272 #3336 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3416 #3455 #3243 #3231 #3335 |
 | `pypsa-gui/backend/services/project_contents.py` | 15 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3401 #3617 #3455 #3243 #3676 #3665 #3663 |
-| `pypsa-gui/backend/services/results/baseline.py` | 15 | #3560 | #3560 #3401 #3447 #3547 #3430 #3269 #3416 #3439 #3455 #3385 #3404 #3231 #3335 #3676 #3635 |
 | `pypsa-gui/backend/services/run_evidence.py` | 15 | #3497 | #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3455 #3243 #3385 #3404 #3231 #3157 #3335 |
 | `pypsa-gui/backend/smoke/check_bundle.py` | 15 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3617 #3439 #3455 #3243 #3385 #3404 #3231 #3392 |
 | `pypsa-gui/backend/smoke/qa_e2e.py` | 15 | #3497 | #3497 #3304 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3439 #3455 #3385 #3404 #3231 #3335 |
@@ -208,6 +208,7 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/backend/services/gridspine_service.py` | 13 | #3383 | #3383 #3314 #3328 #3331 #3276 #3560 #3401 #3439 #3455 #3243 #3385 #3404 #3231 |
 | `pypsa-gui/backend/services/results/asset_economics.py` | 13 | #3383 | #3383 #3314 #3328 #3331 #3276 #3560 #3439 #3455 #3243 #3231 #3335 #3392 #3667 |
 | `pypsa-gui/backend/services/solver/assumptions.py` | 13 | #3383 | #3383 #3314 #3328 #3331 #3276 #3170 #3560 #3439 #3455 #3243 #3385 #3404 #3231 |
+| `pypsa-gui/backend/services/solver/cut_origin.py` | 13 | #3600 | #3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3594 #3186 #3676 #3635 |
 | `pypsa-gui/backend/services/solver/pcs_statcom.py` | 13 | #3383 | #3383 #3314 #3328 #3331 #3276 #3560 #3439 #3455 #3243 #3385 #3404 #3231 #3392 |
 | `pypsa-gui/backend/services/study_state.py` | 13 | #3276 | #3276 #3317 #3390 #3437 #3401 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3392 |
 | `pypsa-gui/frontend/src/pages/CampusInvestmentSection.tsx` | 13 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3269 #3617 #3439 #3455 #3243 #3231 |
@@ -229,7 +230,6 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/backend/services/network_crud.py` | 12 | #3276 | #3276 #3317 #3390 #3437 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3392 |
 | `pypsa-gui/backend/services/results_workbook/__init__.py` | 12 | #3600 | #3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3243 #3186 |
 | `pypsa-gui/backend/services/solver/adequacy.py` | 12 | #3276 | #3276 #3317 #3390 #3437 #3343 #3391 #3439 #3455 #3243 #3231 #3335 #3392 |
-| `pypsa-gui/backend/services/solver/cut_origin.py` | 12 | #3600 | #3600 #3602 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3186 #3676 #3635 |
 | `pypsa-gui/backend/services/solver/firm_power.py` | 12 | #3276 | #3276 #3317 #3390 #3437 #3343 #3391 #3439 #3455 #3243 #3231 #3335 #3392 |
 | `pypsa-gui/frontend/src/pages/hubDesign/cards/PlantResult.tsx` | 12 | #3276 | #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3455 #3243 #3385 #3404 #3628 |
 | `pypsa-gui/frontend/src/pages/results/AssumedDataLines.tsx` | 12 | #3600 | #3600 #3497 #3276 #3317 #3390 #3437 #3508 #3243 #3231 #3335 #3392 #3656 |
@@ -264,6 +264,7 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/backend/services/adequacy/ram_inputs.py` | 10 | #3497 | #3497 #3343 #3391 #3508 #3455 #3385 #3404 #3335 #3625 #3667 |
 | `pypsa-gui/backend/services/adequacy/stress.py` | 10 | #3600 | #3600 #3276 #3317 #3390 #3437 #3243 #3231 #3335 #3392 #3656 |
 | `pypsa-gui/backend/services/adequacy/stress_bundle.py` | 10 | #3276 | #3276 #3317 #3390 #3437 #3343 #3391 #3243 #3231 #3335 #3392 |
+| `pypsa-gui/backend/services/campus_island_tuning.py` | 10 | #3276 | #3276 #3408 #3296 #3439 #3455 #3243 #3385 #3404 #3676 #3635 |
 | `pypsa-gui/backend/services/commercial/cost_rows.py` | 10 | #3315 | #3315 #3327 #3276 #3439 #3455 #3243 #3385 #3404 #3231 #3392 |
 | `pypsa-gui/backend/services/control_strategy_loss.py` | 10 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3617 #3594 #3676 |
 | `pypsa-gui/backend/services/dc_energization_timeline.py` | 10 | #3383 | #3383 #3314 #3328 #3331 #3276 #3560 #3455 #3243 #3231 #3392 |
@@ -298,7 +299,6 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/backend/services/adequacy/hub_parts.py` | 9 | #3497 | #3497 #3343 #3391 #3508 #3439 #3455 #3385 #3404 #3231 |
 | `pypsa-gui/backend/services/adequacy/island_survival.py` | 9 | #3276 | #3276 #3408 #3439 #3455 #3243 #3385 #3404 #3231 #3667 |
 | `pypsa-gui/backend/services/adequacy/joint_outages.py` | 9 | #3600 | #3600 #3497 #3324 #3343 #3391 #3508 #3385 #3404 #3656 |
-| `pypsa-gui/backend/services/campus_island_tuning.py` | 9 | #3276 | #3276 #3296 #3439 #3455 #3243 #3385 #3404 #3676 #3635 |
 | `pypsa-gui/backend/services/figure_words.json` | 9 | #3276 | #3276 #3401 #3439 #3455 #3243 #3385 #3404 #3231 #3392 |
 | `pypsa-gui/backend/services/finance/added_energy.py` | 9 | #3276 | #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3243 #3231 |
 | `pypsa-gui/backend/services/ic_sensitivity.py` | 9 | #3276 | #3276 #3416 #3439 #3455 #3243 #3385 #3404 #3231 #3335 |
@@ -325,6 +325,7 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/backend/routers/study_chain.py` | 8 | #3276 | #3276 #3401 #3439 #3455 #3243 #3385 #3404 #3231 |
 | `pypsa-gui/backend/services/adequacy/common_cause.py` | 8 | #3473 | #3473 #3276 #3390 #3437 #3391 #3279 #3243 #3231 |
 | `pypsa-gui/backend/services/adequacy/eh_columns.py` | 8 | #3276 | #3276 #3439 #3455 #3243 #3385 #3404 #3231 #3392 |
+| `pypsa-gui/backend/services/adequacy/front_runner.py` | 8 | #3170 | #3170 #3401 #3408 #3439 #3231 #3676 #3637 #3635 |
 | `pypsa-gui/backend/services/adequacy/product_system.py` | 8 | #3439 | #3439 #3455 #3385 #3404 #3631 #3231 #3625 #3667 |
 | `pypsa-gui/backend/services/adequacy/report.py` | 8 | #3301 | #3301 #3276 #3439 #3455 #3243 #3231 #3392 #3676 |
 | `pypsa-gui/backend/services/asset_results/service.py` | 8 | #3383 | #3383 #3314 #3328 #3331 #3276 #3560 #3455 #3243 |

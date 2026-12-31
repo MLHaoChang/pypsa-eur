@@ -33,7 +33,7 @@ In work: 4. Waiting in the queue: 18.
 
 ## CODEX-B (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 19.
+In work: 0. Waiting in the queue: 20.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -56,10 +56,11 @@ In work: 0. Waiting in the queue: 19.
 | CX-061-r1 | Guided 2b: one load in detail, what must never stop, all kinds of energy | 46 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-062-r1 | Project pages 1: the tab row, versions, people | 43 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-073-r1 | Every step of the guided tours points at something that is on the page | 44 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-075-r1 | Ask for permission: the button in the header and the open requests in People | 14 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 20.
+In work: 0. Waiting in the queue: 21.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -83,6 +84,7 @@ In work: 0. Waiting in the queue: 20.
 | CX-063-r1 | Library pages 2: the page of one entry, and "Use in this project" | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-064-r1 | Fill from a file 1: the list of found values with the choice what to use | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-066-r1 | Shipped template files (grid codes and others) are parsed once per process | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-074-r1 | A person who may only view a project asks to edit it; who manages the people answers | 14 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1079,3 +1081,33 @@ In work: 0. Waiting in the queue: 20.
 - **Depends on:** nothing
 - **Tests and mutants:** the above, written first. Mutants: "step 8 points at `hub-goal-lole` again", "one step of each other tour with a wrong target", "a tour the test doesn't know". Commands: from `pypsa-gui/frontend`: `npx vitest run src/pages/tourTargets.test.tsx src/pages/hubDesign/HubDesignPanel.flow.test.tsx src/components/GuidedTour.test.tsx` and the type check; from `pypsa-gui/backend/`: `$PY -m pytest tests/test_guides.py -q` (`handover/VALIDATION.md`).
 - **Reviewers outside Codex:** UX (the sentence and where the frame sits), GK app. The coordinator calls them.
+
+### CX-074-r1: A person who may only view a project asks to edit it; who manages the people answers
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/design-approved-2026-12-31/pages/Main.dc.html`, search "Ask for permission"; `.scratch/integrated-tool-2026-12-31/issues/14-*.md`. This offer is complete and wins where they differ
+- **Accepted when:**
+  - the table above, each cell with a test at the route; local mode without accounts answers as the members route does; after an accept the person's next write passes and everyone else's role is unchanged; the migration goes up, down and up again with data in the other tables.
+- **Allowed files:** `pypsa-gui/backend/services/project_edit_requests.py`, `pypsa-gui/backend/routers/project_edit_requests.py`, `pypsa-gui/backend/db/models.py`, `pypsa-gui/backend/alembic/versions/0020_project_edit_requests.py`, `pypsa-gui/backend/services/project_registry.py`, `pypsa-gui/backend/tests/test_project_edit_requests.py`, `doc/release-notes.d/codex-cx-074-edit-requests.md`
+- **Not allowed:** everything else. In particular `main.py`, `services/project_acl.py`, `services/project_write_gate.py`, `services/_project_write_rules.py`, `services/not_via_chat.py`, `routers/projects.py`, the route inventories and the existing tests: read only. 
+- **Branch and base:** `codex/cx-074-edit-requests` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the above; two asks at once give one row (unique constraint hit, no 500); two answers at once give one change; the 24 hours with a row read in a FRESH session; a role sent again unchanged keeps the request; project and person deleted; a scenario addressed by name. The app under test mounts your router and the gate `check_project_write` (model: `tests/test_viewer_role_members.py` and its fixtures). Mutants: "editor may answer", "accept without the check for `open`", "removed person added again", "person removed between the check and the write" (the test deletes the member row after the request row changed), "answer without rollback", "list shown to a viewer", "role given on the scenario instead of the root", "refusal has no waiting time".
+- **Reviewers outside Codex:** Security, GK app, second pass. The coordinator calls them.
+
+### CX-075-r1: Ask for permission: the button in the header and the open requests in People
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/design-approved-2026-12-31/README.md`, `.scratch/integrated-tool-2026-12-31/page-orders.md`, and the offer CX-074
+- **Accepted when:**
+  - Every refusal of the server (401, 403, 404, 409, 423) is shown as its sentence and changes nothing on the page. A second click while the first runs sends nothing.
+  - A viewer never sees the list, the number or the answers; an editor without the right to manage sees neither.
+  - Someone answered elsewhere: "already answered", and the list is read again.
+  - A change of project AND a change of the signed-in person drop every cached answer (tests for both).
+  - All of it works with the keyboard; the state change is read out once (`role="status"`); focus stays sensible when a row goes away.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/project/editRequests/**`, `pypsa-gui/frontend/src/api/editRequests.ts`, `pypsa-gui/frontend/src/texts/pages/editRequests.ts`, `doc/release-notes.d/codex-cx-075-ask-permission-page.md`
+- **Not allowed:** everything else. In particular `ui/`, `frame/`, `App.tsx`, `routes.tsx`, `pages/project/people/**`, `pages/project/shell/**`, `layout/AssignMembersDialog.tsx`, `layout/ShareButton.tsx`: read only. 
+- **Branch and base:** `codex/cx-075-ask-permission-page` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; each state; the points above; the three reasons of the band. Mutants: "button also shown when someone else is editing", "list shown to a viewer", "own copy shown after a refused answer", "no question before letting someone edit", "address put into the link", "cached list shown to the next person who signs in". Commands: `VALIDATION.md`, `npx vitest run src/pages/project/editRequests/<file>`, type check.
+- **Reviewers outside Codex:** Security, GK app, second pass, UX (look and sentences). The coordinator calls them.
