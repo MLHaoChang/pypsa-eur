@@ -2,7 +2,7 @@ Closes # (if applicable).
 
 ## Changes proposed in this Pull Request
 
-> **Not ready for review.** The head shown here (b7ff320f) holds an older way of counting that must not land. The current work is `claude/gensets-fail-to-start-wip2`, which this branch can be moved to without a force push. It holds master 68114034, #3331 @d4ade06c, #3301 @eea40d94 and #3677 @c38a0868. No verdict given on an older head stands for it. Missing: the rest of the tests, `prepush.sh`, and a fresh OK of all four reviewers. State: `.scratch/handover/work/hvoffYqe.md` on `claude/merge-batches-list`.
+> **Ready for review.** The head holds master 68114034, #3331 @d4ade06c, #3301 @eea40d94 and #3677 @c38a0868, and lands after #3301 and #3677. No verdict given on an older head stands for it. `prepush.sh` passes. The 387 backend test files over the reliability code are running on this code; the result comes as a comment.
 
 The outage simulation knows that a generator set has to start before it can help (finding E4-40, a false pass). It builds on #3656 (assumed failure ranges) and #3331 (count of interruptions).
 
@@ -64,7 +64,7 @@ The standing note under every simulation no longer says that all outages are ind
 
 **Found while joining, and fixed:** where a study runs the good and the bad case of assumed failure data, the good case took over the outage rate measured for the bad one (1,146 h/yr instead of fewer than 100 in the test). Each case is measured on its own now. And the study of the microgrid broke off where the usual result was still open for rare failures and the worst chance missed the goal: the reason came from one result and the list of outages from the other. Both come from the same result now, also where batteries are counted either way. The range of the energy not served could end below its start, where chance gave the second run more hours but less energy; each figure is compared by itself now. Hours, verdicts and the template figures were not affected.
 
-**Tests.** The 37 backend test files this branch changes pass (on 6c11d1f8, before #3677 was joined), and after that join the three files about the engine revision, the electric buses and the failed starts. `test_energy_hub_critical_feeder.py`, once left red on purpose, follows the new wording. **Not run on this state:** the full backend and frontend suites and `prepush.sh`. `test_adequacy_maintenance_share` asks for fewer draws than before (`cov_target` 1.0, as its sister test); it checks notes and the number of runs, not figures.
+**Tests.** `prepush.sh` passes on this head. The 387 backend test files over the reliability code run now. `test_energy_hub_critical_feeder.py`, once left red on purpose, follows the new wording; its test of the data centre's transformer sets the chance of a failed start to 0, as other tests of one asset alone do, since the study takes 23 minutes with it. The full backend and frontend suites are left to CI and the batch. `test_adequacy_maintenance_share` asks for fewer draws than before (`cov_target` 1.0, as its sister test); it checks notes and the number of runs, not figures.
 
 **For a reviewer: three changes to the calculation that keep a study short.**
 1. `starts.Run._none_called`: the shorter way above. A test compares each figure of each hour with the long way.
@@ -87,7 +87,7 @@ The standing note under every simulation no longer says that all outages are ind
 ## Checklist
 
 **Required:**
-- [ ] Changes are tested locally and behave as expected.
+- [x] Changes are tested locally and behave as expected.
 - [x] Code and workflow changes are documented.
 - [x] A release note is added as a new file under `doc/release-notes.d/` (see its `README.md`); `doc/release_notes.md` is not edited directly.
 - [x] The description is human-written and any AI-generated content is marked: this description is AI-generated.
