@@ -1,4 +1,13 @@
-"""How a project plans several years. Descriptive only, never a solve gate."""
+"""Describe how a project plans several years.
+
+Limits
+------
+The reliability and margin loop tests reach the first fleet read. They leave
+loop rounds and convergence unverified.
+
+The sizing row records the expected capability. CX-072 tracks the staged
+solve failure and annual cost weights. Task 97 tracks using the chosen way.
+"""
 
 from __future__ import annotations
 
@@ -116,13 +125,20 @@ MATRIX = {
     ),
     "flow_after": _row(_FLOW),
     "flow_alone": _row(_FLOW),
-    "reliability_loop": _full_only("the reliability loop"),
+    "reliability_loop": _row(
+        Cell("works", "The reliability loop can start with all years together."),
+        Cell("refuses", "To include the reliability loop, plan all years together."),
+    ),
     "ens": _full_only("a limit on energy not supplied"),
     "sizing": _row(
         Cell(
-            "refuses",
-            "The sizing loop cannot build this staged model. It also ignores stage-by-stage planning.",
-        )
+            "works",
+            "The sizing loop accepts staged sites. A known error stops its solve.",
+        ),
+        Cell(
+            "works",
+            "The sizing loop uses all years together. A known error stops its solve on staged sites.",
+        ),
     ),
     "linked_days": _row(
         Cell("refuses", "Linked sample days in the sizing loop need a single stage."),
@@ -132,7 +148,7 @@ MATRIX = {
         Cell("refuses", "Reducing the year in the sizing loop requires a single stage.")
     ),
     "margin_loop": _row(
-        Cell("works", "The margin loop can adjust the reserve margin.")
+        Cell("works", "The margin loop can start with this planning method.")
     ),
     "reserve_margin": _row(
         Cell("works", "The plan checks and reports the reserve margin in every stage."),

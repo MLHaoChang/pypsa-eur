@@ -1,8 +1,10 @@
 """Exercise the native gates and results of a three-stage site."""
 
+import json
 import queue
 import threading
 from datetime import date
+from inspect import signature
 from unittest.mock import patch
 
 import pandas as pd
@@ -219,8 +221,9 @@ def tag_connection(n):
     )
 
 
-@pytest.mark.parametrize("way", WAYS)
-def test_sizing(way, request):
+@pytest.fixture(scope="module", params=WAYS)
+def sizing_round(request):
+    way = request.param
     n = site()
     grid(n)
     tag_connection(n)
@@ -237,14 +240,30 @@ def test_sizing(way, request):
         result = sizing.solve_once(
             n, cfg, inp, {"cuts": {}, "frozen": {}}, reduce=False
         )
-    if result["status"] == "error":
-        assert "conflicting MultiIndex" in result["condition"], result
-        matches("sizing", way, "refuses")
-    else:
-        assert result["status"] == "ok", result
-        matches("sizing", way, "works")
+    return way, n, cfg, result, binding.call_args.kwargs["solve_strategy"]
 
-    strategy = binding.call_args.kwargs["solve_strategy"]
+
+class SizingCopyIndexError(AssertionError):
+    pass
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=SizingCopyIndexError,
+    reason="CX-072: the sizing copy loses the staged snapshot index name",
+)
+def test_sizing(sizing_round):
+    way, _, _, result, _ = sizing_round
+    matches("sizing", way, "works")
+    if result["status"] == "error" and result["condition"] == (
+        "ValueError: conflicting MultiIndex level / variable name(s):\nperiod\ntimestep"
+    ):
+        raise SizingCopyIndexError(result["condition"])
+    assert result["status"] == "ok", result
+
+
+def test_sizing_follows_the_way(sizing_round, request):
+    way, n, cfg, _, strategy = sizing_round
     if way != "together":
         assert any(
             "full-horizon" in reason for reason in sizing.basis_lines(cfg, n)
@@ -527,6 +546,7 @@ def test_loop_entry_points(way, monkeypatch):
             )
         except ReadingFleet:
             matches(row, way, "works")
+            assert "can start" in plan.MATRIX[row][way].message
         except HTTPException as exc:
             assert exc.status_code == 422 and "myopic" in str(exc.detail)
             matches(row, way, "refuses")
@@ -534,40 +554,80 @@ def test_loop_entry_points(way, monkeypatch):
             pytest.fail("The loop bypassed the fleet read")
 
 
-@pytest.mark.parametrize("way", WAYS)
-def test_design_checks(way, tmp_path):
-    from gridspine.drivers import campus_study
-    from gridspine.static.campus_sc import campus_fault_levels
-    from services.adequacy import grid_readiness, mc
-    from tests.test_campus_electrical_service import hub_network
+def test_reliability_checks_the_same_design_in_every_way():
+    from services.adequacy import mc
 
     n = site()
     n.add(
         "Generator",
         "local",
         bus="site",
-        carrier="gas",
-        p_nom=20,
+        p_nom=9,
         outage_rate_value=0.1,
         outage_rate_basis="EFORd",
         mttr_hours=4,
     )
-    inputs = mc.snapshot_inputs(n, cfg=config(way))
-    lost, energy = mc.simulate(inputs, draws=2, seed=4)
-    assert len(lost) == len(energy) == 2
-    matches("reliability", way, "not needed")
+    results = {}
+    for way in WAYS:
+        inputs = mc.snapshot_inputs(n, cfg=config(way))
+        lost, energy = mc.simulate(inputs, draws=2, seed=4)
+        assert len(lost) == len(energy) == 2
+        assert (energy > 0).all()
+        matches("reliability", way, "not needed")
+        results[way] = lost.tolist(), energy.tolist()
+    for way in WAYS:
+        assert results[way] == results["together"], way
+
+
+def test_grid_code_checks_the_same_saved_design_in_every_way(tmp_path):
+    from services.adequacy import grid_readiness
+    from tests.test_campus_electrical_service import hub_network
+
     hub = hub_network()
     hub.set_investment_periods(YEARS)
-    card = grid_readiness.grid_readiness(tmp_path, hub, "eu_rfg_dcc_ce")
-    assert not card["profile"]["error"] and card["rows"]
-    matches("grid_code", way, "not needed")
+    cards = {}
+    settings = tmp_path / "solver_config.json"
+    for way in WAYS:
+        settings.write_text(json.dumps(plan.settings_for(way)), encoding="utf-8")
+        card = grid_readiness.grid_readiness(tmp_path, hub, "eu_rfg_dcc_ce")
+        assert not card["profile"]["error"] and card["rows"]
+        matches("grid_code", way, "not needed")
+        cards[way] = card
+    for way in WAYS:
+        assert cards[way] == cards["together"], way
+
+
+def test_campus_and_short_circuit_take_only_design_inputs():
+    from gridspine.drivers import campus_study
+    from gridspine.static.campus_sc import campus_fault_levels
+    from tests.test_campus_electrical_service import hub_network
+
+    assert tuple(signature(campus_study.draft_campus).parameters) == (
+        "n",
+        "island",
+        "f_hz",
+        "layout",
+    )
+    assert tuple(signature(campus_study.check_campus).parameters) == ("spec",)
+    assert tuple(signature(campus_study.build_campus).parameters) == ("spec", "reader")
+    assert tuple(signature(campus_fault_levels).parameters) == (
+        "campus",
+        "installed",
+        "island",
+        "minimum",
+        "end_of_fault",
+    )
+
+    hub = hub_network()
+    hub.set_investment_periods(YEARS)
     spec = campus_study.draft_campus(hub).spec
     campus_study.check_campus(spec)
-    matches("campus", way, "not needed")
     campus = campus_study.build_campus(spec)
     levels = campus_fault_levels(campus, installed=set())
     assert (levels.ikss_max_ka > 0).all()
-    matches("short_circuit", way, "not needed")
+    for way in WAYS:
+        matches("campus", way, "not needed")
+        matches("short_circuit", way, "not needed")
 
 
 def test_complete_table():
