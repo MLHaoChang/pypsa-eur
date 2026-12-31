@@ -23,7 +23,7 @@ from services import campus_island_tuning as cit
 from services import gridspine_service as gs
 from services import solve_queue as sq
 from tests.test_campus_run_queue import _clean_queue, _job, _wait, fake_run, hub  # noqa: F401
-from tests.test_campus_island_tuning import REC, fake_recommend  # noqa: F401
+from tests.test_campus_island_tuning import REC, _frequency_checked, fake_recommend  # noqa: F401
 
 TOOLS = {
     "campus_run_study",
@@ -121,9 +121,7 @@ def test_a_study_whose_row_has_another_kind_is_not_completed(hub, monkeypatch):
 def test_a_recommendation_job_is_read_by_its_action_and_flag(hub, monkeypatch):
     _db, user, project = hub
     (ce.campus_dir(project) / "run").mkdir(exist_ok=True)
-    (ce.campus_dir(project) / "run" / ce.cs.FREQ_EVENTS_CSV).write_text(
-        "period,hour,event\n"
-    )
+    _frequency_checked(project)
     monkeypatch.setattr(cit, "recommend", fake_recommend([]))
     note = _note("campus_recommend_gfm_settings", allow_i_max=True)
     cit.enqueue_settings(project, user, allow_i_max=True)
@@ -133,9 +131,7 @@ def test_a_recommendation_job_is_read_by_its_action_and_flag(hub, monkeypatch):
 def test_a_recommendation_with_the_other_flag_is_not_completed(hub, monkeypatch):
     _db, user, project = hub
     (ce.campus_dir(project) / "run").mkdir(exist_ok=True)
-    (ce.campus_dir(project) / "run" / ce.cs.FREQ_EVENTS_CSV).write_text(
-        "period,hour,event\n"
-    )
+    _frequency_checked(project)
     monkeypatch.setattr(cit, "recommend", fake_recommend([]))
     note = _note("campus_recommend_gfm_settings", allow_i_max=False)
     cit.enqueue_settings(project, user, allow_i_max=True)
