@@ -28,7 +28,10 @@ The row for the loss of the PV (`Island-e5-up`) credits 5 MW of the battery and 
 
 1. In these hours a genset of several units counts with the units that run: their room, load step and droop gain. The number of running units is a whole number, and the plan is linear. A bound from the genset's output, as issue 49 has it for a surplus, holds downward. Upward it needs a choice, with its cost measured on both microgrid examples.
 2. Until then the plan says that it counts the whole genset.
+3. With the running units known, a surplus can count their whole rating too. Issue 49's bound from the output is safe but stricter than the check by up to one unit's gain. Example (review of #3635): 50 Hz, 1 Hz allowed, a 10 MW battery at 4 % droop, a genset of 4 × 2.5 MW at 8 % droop giving 2 MW from one unit. The plan allows 5.000 + 0.500 = 5.500 MW of lost export, the check 5.000 + 0.625 = 5.625 MW, so a fixed export of 5.56 MW has no plan though it passes. A running unit counted too many would be unsafe here, so this side takes the units that carry the output, never `output + unit`.
 
 ## Tests
 
 The example above, against `campus_frequency_study` with the connection open: the plan may not run the hour with four units.
+
+The export of 5.56 MW in point 3: the plan finds it, and refuses 5.63 MW.
