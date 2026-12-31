@@ -162,6 +162,8 @@ def test_a_member_with_no_project_open_reads_their_own_draft(world):
     assert "draft_of_one" in seen
     assert "draft_of_two" not in seen and "bus_in_a" not in seen
     assert "draft_of_one" not in _seen(world.admin)
+    _draft(world.admin)
+    assert "bus_in_a" not in _seen(world.admin)
 
 
 def test_an_entry_with_neither_project_nor_author_is_not_shown(world):
