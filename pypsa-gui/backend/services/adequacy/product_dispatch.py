@@ -18,7 +18,8 @@ that its caller gives it.
   with no later one gives no more than the losses ask for. The deadlines inside the window are rows of the plan.
 * **The store nearest to the delivery fills first.** Where product stores stand one behind the other, the content of
   an earlier one moves on to the later one (``_steps_to_the_last``), and it may become a late delivery on the way:
-  only a store with no later one is held at what the losses ask for.
+  only a store with no later one is held at what the losses ask for. A later store that can fail itself is filled
+  first all the same: a simplification, and its own outages stay in the draws.
 * **A reserve is kept for the whole window.** A store that leaks therefore stops a little above its lowest level.
 * **Prices play no part.** Stores fill whenever they can, as in ``mc.py``. A plant run for cost can hold less.
 * **One plan for one state.** Every plan starts cold, so it depends on its inputs alone, never on the draws

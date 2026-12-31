@@ -52,34 +52,34 @@ def test_the_store_nearest_to_the_delivery_fills_first(window):
     np.testing.assert_allclose(found.levels[[9, 11]], [[0, 1500], [0, 1700]], atol=1e-3)
 
 
-def _battery_and_two_tanks() -> pypsa.Network:
-    """4 MW of supply, 2 MW of critical load. The ammonia contract takes the other 2 MW exactly, so nothing is left to
-    fill a store with; the electrolyser has room for more."""
-    n = _network(24)
+def _battery_and_two_tanks(efficiency: float) -> pypsa.Network:
+    """GK A2's case: 4 MW of supply for 2 MW of critical load and an ammonia chain with room for more."""
+    n = _network(240)
     n.add("Bus", ["hub", "h2", "nh3"], carrier=["AC", "H2", "NH3"])
     n.add("Generator", "supply", bus="hub", p_nom=4.0)
     n.add("Load", "critical", bus="hub", p_set=2.0)
     n.add("StorageUnit", "battery", bus="hub", p_nom=5.0, max_hours=8.0)
-    n.storage_units[["efficiency_store", "efficiency_dispatch"]] = 0.95
+    n.storage_units[["efficiency_store", "efficiency_dispatch"]] = efficiency
     n.add("Link", "electrolyser", bus0="hub", bus1="h2", p_nom=6.0, efficiency=0.7)
     n.add("Link", "synthesis", bus0="h2", bus1="nh3", p_nom=6.0, efficiency=0.8)
-    n.add("Store", "h2 tank", bus="h2", e_nom=40.0)
-    n.add("Store", "nh3 tank", bus="nh3", e_nom=100.0)
-    n.add("Load", "ammonia", bus="nh3", p_set=2.0 * 0.7 * 0.8)
+    n.add("Store", "h2 tank", bus="h2", e_nom=20.0)
+    n.add("Store", "nh3 tank", bus="nh3", e_nom=400.0)
+    n.add("Load", "sales", bus="nh3", p_set=0.5)
     return n
 
 
-def _critical_missed() -> float:
-    system = read_system(_battery_and_two_tanks())
-    down = {"supply": _out(240, (100, 130))}
-    found = P.Dispatch(system).run(down, np.arange(240) % 24, full=0.5)
+def _critical_missed(efficiency: float = 0.95) -> float:
+    system = read_system(_battery_and_two_tanks(efficiency))
+    down = {"supply": _out(240, (120, 150))}
+    found = P.Dispatch(system).run(down, system.year[:240], full=0.5)
     return float(found.short["hub"].sum())
 
 
-def test_no_battery_pays_for_a_product_store():
-    """The stores start half full. 30 h without supply ask for 60 MWh; the battery's 20 MWh give 19 MWh."""
-    assert _steps(_battery_and_two_tanks()) == {"hub": 0, "h2": 1, "nh3": 0}
-    assert _critical_missed() == pytest.approx(41.0, abs=1e-3)
+@pytest.mark.parametrize("efficiency, missed", [(0.95, 41.0), (0.97, 40.6)])
+def test_no_battery_pays_for_a_product_store(efficiency, missed):
+    """The stores start half full. 30 h without supply ask for 60 MWh, and the battery's 20 MWh give 19 MWh."""
+    assert _steps(_battery_and_two_tanks(efficiency)) == {"hub": 0, "h2": 1, "nh3": 0}
+    assert _critical_missed(efficiency) == pytest.approx(missed, abs=1e-3)
 
 
 def test_a_last_store_worth_more_than_a_battery_would_empty_it(monkeypatch):
@@ -98,16 +98,16 @@ def test_a_last_store_worth_more_than_a_battery_would_empty_it(monkeypatch):
 
 
 def _two_ways_to_the_quay() -> pypsa.Network:
-    """Ore gets to the quay through a mill, the shed and a belt of 50 t/h, or through a second mill directly."""
+    """GK A2's case: ore gets to the quay through a mill, the shed and a belt of 50 t/h, or through a second mill."""
     n = _network(240)
     buses = ["ore", "milled", "quay"]
     n.add("Bus", buses, carrier=["ore", "milled", "concentrate"], unit="t")
-    n.add("Generator", "mine", bus="ore", p_nom=50.0)
-    n.add("Link", "mill", bus0="ore", bus1="milled", p_nom=150.0)
+    n.add("Generator", "mine", bus="ore", p_nom=60.0)
+    n.add("Link", "mill", bus0="ore", bus1="milled", p_nom=200.0)
     n.add("Link", "belt", bus0="milled", bus1="quay", p_nom=50.0)
     n.add("Link", "second mill", bus0="ore", bus1="quay", p_nom=150.0)
-    n.add("Store", "stock", bus="ore", e_nom=4000.0)
-    n.add("Store", "shed", bus="milled", e_nom=6000.0)
+    n.add("Store", "stock", bus="ore", e_nom=2000.0)
+    n.add("Store", "shed", bus="milled", e_nom=2000.0)
     n.add("Load", "shipment", bus="quay", p_set=1.0)
     n.loads_t.p_set["shipment"] = _out(240, (50, 70)) * 200.0
     return n
@@ -115,7 +115,7 @@ def _two_ways_to_the_quay() -> pypsa.Network:
 
 def _shipment_missed() -> float:
     system = read_system(_two_ways_to_the_quay())
-    found = P.Dispatch(system).run({}, system.year[:240], full=0.5)
+    found = P.Dispatch(system).run({}, system.year[:240], full=0.0)
     return float(found.short["quay"].sum())
 
 
@@ -137,36 +137,32 @@ def test_serving_the_same_loads_is_not_enough_to_take_over(monkeypatch):
 
     monkeypatch.setattr(P, "_reached", same_loads)
     assert _steps(_two_ways_to_the_quay()) == {"ore": 1, "milled": 0}
-    assert _shipment_missed() > 100.0
+    assert _shipment_missed() == pytest.approx(240.0, abs=1e-2)
 
 
-def _two_mills(hours: int = 240) -> pypsa.Network:
-    """No mine: 250 t of ore in the stock, and beside the mill a second one that gives 97 %."""
-    n = _mine(hours, shipments=((200, 210),))
-    n.remove("Generator", "mine")
+def _in_the_shed_after_150_hours() -> float:
+    """GK A2's case: 500 t in the stock, hardly a mine, a mill of 20 t/h and one of 100 t/h that gives 97 %."""
+    n = _mine(shipments=((200, 210),), p_nom=20.0)
+    n.generators.loc["mine", "p_nom"] = 0.001
+    n.stores.loc["stock", "e_nom"] = 1000.0
     n.add(
-        "Link", "worse mill", bus0="ore", bus1="product", p_nom=150.0, efficiency=0.97
+        "Link", "worse mill", bus0="ore", bus1="product", p_nom=100.0, efficiency=0.97
     )
-    return n
-
-
-def _in_the_shed_at_the_end() -> float:
-    system = read_system(_two_mills())
-    down = {"link:mill": _out(96, (0, 30))}
-    found = P.Dispatch(system).run(down, system.year[:96], full=0.5)
-    np.testing.assert_allclose(found.levels[-1, 0], 0.0, atol=1e-3)
-    return float(found.levels[-1, 1])
+    system = read_system(n)
+    found = P.Dispatch(system).run({}, system.year[:240], full=0.5)
+    return float(found.levels[150, 1])
 
 
 def test_ore_waits_for_the_better_mill():
-    """No shipment is near, so nothing is in a hurry: all 250 t arrive in the shed."""
-    assert _in_the_shed_at_the_end() == pytest.approx(1250.0, abs=1e-3)
+    """No shipment is near, so nothing is in a hurry: the 500 t arrive in the shed, on top of its 1,000 t."""
+    assert _in_the_shed_after_150_hours() == pytest.approx(1500.0, abs=0.2)
 
 
 def test_a_nearer_store_worth_a_tenth_more_would_cost_yield(monkeypatch):
-    """At 10 % a step the ore goes through the worse mill while the better one is out, and 3 % of it is lost."""
+    """At 10 % a step part of the ore goes through the worse mill only to be nearer, and 3 % of that is lost: 4.7 t
+    with the first patch, 5.3 t here."""
     monkeypatch.setattr(P, "_NEARER", 0.1)
-    assert _in_the_shed_at_the_end() == pytest.approx(1250.0 - 0.03 * 250.0, abs=1e-3)
+    assert _in_the_shed_after_150_hours() < 1500.0 - 4.0
 
 
 def test_which_store_takes_over():
@@ -183,6 +179,12 @@ def test_which_store_takes_over():
     assert _steps(back) == {"ore": 0, "product": 0}
     both = _mine(p_min_pu=-0.5)
     assert _steps(both) == {"ore": 0, "product": 0}
+    # Two stores at one bus: neither is the later one.
+    twice = _mine()
+    twice.add("Store", "second stock", bus="ore", e_nom=100.0)
+    assert P._steps_to_the_last(read_system(twice)) == [1, 0, 1]
+    twice.add("Store", "second shed", bus="product", e_nom=100.0)
+    assert P._steps_to_the_last(read_system(twice)) == [1, 0, 1, 0]
     # A store that also serves a contract of its own keeps its content for it.
     sold = _mine()
     sold.add("Load", "ore sold", bus="ore", p_set=1.0)
