@@ -1,0 +1,200 @@
+"""One default per parameter (task 89): `services/asset_schema/new_unit_defaults.py` is the one place that holds what a
+new unit gets when nothing is entered. These tests fail on a second copy (the request schema, the creation form, the
+quick add, the connect dialog), on a new disagreement between two ways of adding, and when the same new battery made by
+form, assistant, quick add and file differs in more than the listed columns."""
+from __future__ import annotations
+
+import ast
+import io
+import pathlib
+import re
+
+import openpyxl
+import pytest
+
+from models import schemas
+from services.asset_schema import new_unit_defaults as N
+from smoke import assistant_control_matrix as matrix
+
+BACKEND = pathlib.Path(__file__).resolve().parents[1]
+FRONTEND = BACKEND.parent / "frontend" / "src"
+MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+#: The columns two ways of adding still fill differently, checked on master 01dbd662 (the list with every value:
+#: `.scratch/defaults-disagree/list.md`). The owner chooses the value of each; a column leaves this set with the
+#: change that makes its ways agree, and nothing may join it.
+KNOWN_DISAGREEMENTS = {
+    ("Line", "length"), ("Line", "r"), ("Line", "s_nom"), ("Line", "x"),
+    ("Link", "committable"), ("Link", "efficiency"), ("Link", "min_down_time"), ("Link", "min_up_time"),
+    ("Link", "p_min_pu"), ("Link", "p_nom"),
+    ("StorageUnit", "efficiency_dispatch"), ("StorageUnit", "efficiency_store"), ("StorageUnit", "max_hours"),
+    ("Store", "e_cyclic"), ("Store", "e_nom"),
+    ("Transformer", "s_nom"),
+}
+
+#: The same new battery by the four ways: the columns in which a way still differs from the assistant's battery.
+BATTERY_KNOWN_DIFFERENCES = {
+    "form": {"max_hours", "efficiency_store", "efficiency_dispatch"},
+    "quick add": set(),
+    "file": {"max_hours", "efficiency_store", "efficiency_dispatch", "cyclic_state_of_charge",
+             "state_of_charge_initial"},
+}
+
+
+def test_no_new_disagreement_between_two_ways_of_adding():
+    assert set(N.disagreements()) == KNOWN_DISAGREEMENTS
+
+
+def test_every_value_held_differs_from_the_engine_s_or_from_the_class_s():
+    """A row that repeats the engine's default, or a way's row that repeats the class's, is a second copy."""
+    eng = N.engine_defaults()
+    for cls, row in N.CLASS.items():
+        for col, v in row.items():
+            assert not N.same(v, eng[(cls, col)]), f"{cls}.{col} repeats the engine's default"
+    for way, by_cls in N.WAYS.items():
+        for cls, row in by_cls.items():
+            for col, v in row.items():
+                assert (cls, col) in eng, f"{way}: {cls}.{col} is not a column"
+                if col in N.CLASS.get(cls, {}):
+                    assert not N.same(v, N.CLASS[cls][col]), f"{way}: {cls}.{col} repeats the class's default"
+    for item, row in N.FORM.items():
+        for key, v in row.items():
+            own = N.CLASS.get(N.FORM_CLASS[item], {})
+            assert key not in own or not N.same(v, own[key]), f"form {item}.{key} repeats the class's default"
+
+
+def _create_classes():
+    return {cls: getattr(schemas, f"{cls}Create") for cls in N.CLASS_ATTR}
+
+
+def test_the_request_schema_holds_no_default_of_its_own():
+    """A default in `models/schemas.py` is the engine's, unset, or read from the one place by `_new(...)`."""
+    eng = N.engine_defaults()
+    tree = ast.parse((BACKEND / "models" / "schemas.py").read_text())
+    by_new: set[tuple[str, str]] = set()
+    for node in tree.body:
+        if not (isinstance(node, ast.ClassDef) and node.name.endswith("Create")):
+            continue
+        cls = node.name.removesuffix("Create")
+        for stmt in node.body:
+            if (isinstance(stmt, ast.AnnAssign) and isinstance(stmt.value, ast.Call)
+                    and getattr(stmt.value.func, "id", "") == "_new"):
+                assert [a.value for a in stmt.value.args] == [cls, stmt.target.id], ast.unparse(stmt)
+                by_new.add((cls, stmt.target.id))
+    assert by_new == {(cls, col) for cls, row in N.CLASS.items() for col in row}
+    for cls, model in _create_classes().items():
+        for col, field in model.model_fields.items():
+            if (cls, col) not in eng or field.is_required() or (cls, col) in by_new:
+                continue
+            default = field.get_default(call_default_factory=True)
+            assert default is None or N.same(default, eng[(cls, col)]), (
+                f"{cls}.{col} = {default!r} is neither the engine's default nor read from new_unit_defaults")
+
+
+def _form_fields() -> dict[str, list[dict]]:
+    return matrix._parse_field_map(matrix.CREATION_FORM.read_text())
+
+
+def test_the_palette_items_are_the_form_s():
+    palette = (FRONTEND / "layout" / "paletteData.ts").read_text()
+    block = palette[palette.index("PALETTE_COMPONENT_TYPE"):]
+    assert dict(re.findall(r"(\w+):\s*'(\w+)'", block[:block.index("}")])) == N.FORM_CLASS
+    assert set(_form_fields()) == set(N.FORM_CLASS)
+    assert set(N.FORM) <= set(N.FORM_CLASS)
+
+
+def test_the_creation_form_holds_no_default_of_its_own():
+    """A literal starting value in `FIELD_MAP` is a text (a carrier, a type), zero for an input that is not a column,
+    or the engine's default. Every other one is read from the asset schema's `new_unit` block."""
+    eng = N.engine_defaults()
+    for item, fields in _form_fields().items():
+        cls = N.FORM_CLASS[item]
+        keys = {f["key"] for f in fields}
+        assert set(N.FORM.get(item, {})) <= keys, f"{item}: new_unit_defaults holds a key the form has not"
+        for f in fields:
+            literal = f["default"]
+            if literal is None or f["parameter_type"] not in ("number", "checkbox"):
+                continue
+            key = f["key"]
+            assert key not in N.FORM.get(item, {}) and key not in N.CLASS.get(cls, {}), (
+                f"{item}.{key}: '{literal}' in CreationForm.tsx beside the value in new_unit_defaults")
+            value = literal == "true" if f["parameter_type"] == "checkbox" else float(literal)
+            want = eng.get((cls, key), 0.0)
+            assert N.same(value, want), (
+                f"{item}.{key}: '{literal}' in CreationForm.tsx is a default of its own; hold it in new_unit_defaults")
+
+
+_OWN_FALLBACK = re.compile(r"\|\|\s*(?!0\b(?!\.))\d|useState\('(?!0'\))\d")
+
+
+@pytest.mark.parametrize("path, start, end", [
+    ("layout/PropertiesPanel.tsx", "function AddForm", "\nfunction "),
+    ("components/MapConnectDialog.tsx", "function MapConnectDialogBody", None),
+    ("pages/TopologyCanvas.tsx", "function NewConnectionDialogBody", "\nfunction "),
+])
+def test_quick_add_and_connect_dialogs_hold_no_default_of_their_own(path, start, end):
+    """Neither falls back to a number of its own (`|| 6`, `useState('100')`): both read the `new_unit` block."""
+    src = (FRONTEND / path).read_text()
+    body = src[src.index(start):]
+    if end:
+        body = body[:body.index(end, len(start))]
+    found = [m.group(0) for m in _OWN_FALLBACK.finditer(body)]
+    assert not found, f"{path}: {found}"
+
+
+def test_the_asset_schema_carries_what_a_new_unit_starts_from(client):
+    body = client.get("/api/network/asset_schema/StorageUnit").json()
+    assert body["new_unit"] == N.payload("StorageUnit")
+    assert body["new_unit"]["defaults"]["max_hours"] == N.class_default("StorageUnit", "max_hours")
+    assert set(body["new_unit"]["form"]) == {"battery", "psh", "hydrogen", "caes", "flywheel"}
+    line = client.get("/api/network/asset_schema/Line").json()["new_unit"]
+    assert set(line["ways"]) == {"quick_add", "connect"}
+
+
+def _workbook_with_a_blank_battery() -> bytes:
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    for sheet, rows in {
+        "buses": [["name", "v_nom", "carrier"], ["B1", 110.0, "AC"]],
+        "storage_units": [
+            ["name", "bus", "carrier", "p_nom", "max_hours", "efficiency_store", "efficiency_dispatch",
+             "cyclic_state_of_charge", "state_of_charge_initial"],
+            ["file", "B1", "battery", 0.0, None, None, None, None, None],
+        ],
+    }.items():
+        ws = wb.create_sheet(sheet)
+        for row in rows:
+            ws.append(row)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_the_same_new_battery_by_form_assistant_quick_add_and_file(client, session_ctx):
+    """Every column this file knows of a StorageUnit, over the four ways a battery is added with nothing entered."""
+    from services import chat_tools
+    from services.pypsa_service import PyPSAService
+
+    r = client.post("/api/io/import/excel", files={"file": ("x.xlsx", _workbook_with_a_blank_battery(), MIME)})
+    assert r.status_code == 200, r.text
+    base = {"bus": "B1", "carrier": "battery", "p_nom": 0.0}
+    # The form sends every input it shows; these are the ones it starts from a value of this file.
+    form = {k: v for k, v in N.written("form:battery", "StorageUnit").items()
+            if k in {f["key"] for f in _form_fields()["battery"]}}
+    assert client.post("/api/network/storage_units", json={"name": "form", **base, **form}).status_code == 201
+    binding = PyPSAService.bind_request_context(session_ctx(client))
+    try:
+        chat_tools.create_component("StorageUnit", "assistant", dict(base))
+    finally:
+        PyPSAService.reset_request_context(binding)
+    # The quick add sends name, bus, carrier and size, and the duration only when one is typed.
+    assert client.post("/api/network/storage_units", json={"name": "quick add", **base}).status_code == 201
+
+    rows = {u["name"]: u for u in client.get("/api/network/storage_units").json()}
+    columns = sorted({c for (cls, c) in N.disagreements() if cls == "StorageUnit"} | set(N.CLASS["StorageUnit"]))
+    assert len(columns) == 5
+    for col in N.CLASS["StorageUnit"]:
+        assert N.same(rows["assistant"][col], N.class_default("StorageUnit", col)), col
+    differs = {way: {c for c in columns if not N.same(rows[way][c], rows["assistant"][c])}
+               for way in ("form", "quick add", "file")}
+    assert differs == BATTERY_KNOWN_DIFFERENCES

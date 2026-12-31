@@ -883,7 +883,11 @@ def schema_payload(component: str) -> dict[str, Any]:
         rows = [f.as_dict() for f in specs if f.group == gid]
         if rows:
             groups.append({"id": gid, "label": GROUP_LABELS[gid], "fields": rows})
-    return {"component": component, "groups": groups}
+    from services.asset_schema import new_unit_defaults
+
+    # What a new unit starts from, by the way it is added: the form, the quick add and the connect dialog read it
+    # here and hold no value of their own.
+    return {"component": component, "groups": groups, "new_unit": new_unit_defaults.payload(component)}
 
 
 #: The bus each class's size is counted on (a Link's size is its input side, bus0).
