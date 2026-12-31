@@ -56,7 +56,8 @@ SETTINGS_EDITS = frozenset({
     "apply_generated_profile", "apply_generated_profiles", "apply_default_series",
     "update_project_layout", "set_project_sites",
     "gridspine_update_config", "gridspine_edit_template_param", "gridspine_set_dispatch_source",
-    "campus_set_island_config", "campus_set_library", "campus_apply_gfm_settings", "campus_draft_campus",
+    "campus_set_island_config", "campus_set_library", "campus_set_switchgear_bays",
+    "campus_apply_gfm_settings", "campus_draft_campus",
     # DC 12 slice 12b: the proposed GFM/GFL controls into the same island data.
     "campus_apply_control_strategy",
     "set_report_mapping", "set_report_template", "import_edited_report",

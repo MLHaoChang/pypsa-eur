@@ -178,6 +178,19 @@ def test_none_reads_not_established_never_zero(solved, store):
     assert all(v is not None for v in h.values())
 
 
+def test_the_summary_says_how_many_campus_items_the_case_leaves_out(solved, store):
+    def study(**block):
+        return lambda rep: rep["sections"]["project"]["payload"].update(campus_study=block)
+
+    for block, said in (({"not_costed": 3}, 3), ({"not_costed": None}, _NE), ({}, _NE)):
+        store(_report(mutate=study(study_method="least_cost", **block)))
+        assert _tool("get_investment_case")["campus_items_not_costed"] == said
+    store(_report(mutate=study(not_costed=0)))
+    assert "campus_items_not_costed" not in _tool("get_investment_case")
+    store(_report())                                                        # no campus study
+    assert "campus_items_not_costed" not in _tool("get_investment_case")
+
+
 def test_the_summary_says_what_the_case_is_compared_with(solved, store):
     """Owner decision 2026-10-15: the assistant states the counterfactual's
     basis and its notes, and the island capability's break-even beside the

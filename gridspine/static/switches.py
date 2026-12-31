@@ -8,9 +8,17 @@ import math
 import pandapower.topology as top
 import pandas as pd
 
+from gridspine.schema.campus import P_TOL_MW
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.switches import CLOSED, OPEN, contacts, interlocks_hold
+from gridspine.schema.switches import (
+    CLOSED,
+    OPEN,
+    contacts,
+    interlocks_hold,
+    positions_with_one_out,
+)
 from gridspine.static import series_caps as SC
+from gridspine.static.branch_years import named, years_text
 
 
 def joined(net) -> dict:
@@ -47,14 +55,6 @@ def dead_buses(net) -> set:
     return {int(b) for b in top.unsupplied_buses(net)}
 
 
-def named(names, most=5) -> str:
-    """``“A”, “B” and “C”``; beyond ``most`` names, how many more there are."""
-    shown = [f"“{n}”" for n in names[:most]]
-    if len(names) > most:
-        return f"{', '.join(shown)} and {len(names) - most} more"
-    return " and ".join(filter(None, (", ".join(shown[:-1]), shown[-1])))
-
-
 def never_supplied(kind, names) -> str:
     """
     Why the ``names`` (each a ``kind``: bus or transformer) are not judged:
@@ -64,6 +64,15 @@ def never_supplied(kind, names) -> str:
     ending = ("es" if kind == "bus" else "s") if many else ""
     have = "have" if many else "has"
     return f"Not judged: {kind}{ending} {named(names)} {have} no supply in any hour."
+
+
+def nothing_drawn(period, buses) -> str:
+    """What a period says of its ``buses`` without supply, where no unit draws or feeds in."""
+    many = len(buses) > 1
+    return (
+        f"in {period} nothing to judge at bus{'es' if many else ''} {named(buses)}: "
+        "no supply, and nothing draws there"
+    )
 
 
 def hours_without_result(count, total, first, why) -> str:
@@ -78,17 +87,31 @@ def hours_without_result(count, total, first, why) -> str:
     )
 
 
+def _absent_beside(net, dead, absent) -> list:
+    """The branches among ``absent`` with an end on a ``dead`` bus, each with its years."""
+    ends = (("trafo", "hv_bus", "lv_bus"), ("line", "from_bus", "to_bus"))
+    beside = {
+        str(name)
+        for table, a, b in ends
+        for name, x, y in zip(net[table]["name"], net[table][a], net[table][b])
+        if str(name) in absent and {int(x), int(y)} & dead
+    }
+    return [f"{b} ({years_text(absent[b])})" for b in sorted(beside)]
+
+
 def short_reason(why) -> str:
     """The first sentence of :func:`hours_without_result`; anything else as it is."""
     return why.split(" First one: ")[0]
 
 
-def no_supply(net, tol_mw) -> tuple[str, tuple]:
+def no_supply(net, tol_mw, absent=None) -> tuple[str, tuple]:
     """
     Why the hour on ``net`` has no result, or "": units with power (above
     ``tol_mw``) stand on buses without supply. Names the buses, the units and
     the open switches beside them; the buses again on their own. A load that
-    draws nothing in this hour has no power in this hour only.
+    draws nothing in this hour has no power in this hour only. ``absent``
+    (``branch_years.not_there``) are the branches the period leaves out; those
+    beside the buses are named.
     """
     dead = dead_buses(net)
     if not dead:
@@ -113,7 +136,28 @@ def no_supply(net, tol_mw) -> tuple[str, tuple]:
         f"{'have' if len(units) > 1 else 'has'} no way to the grid connection "
         "through closed switches."
     )
-    return (f"{text} Open: {named(opened)}." if opened else text), tuple(buses)
+    if opened:
+        text = f"{text} Open: {named(opened)}."
+    missing = _absent_beside(net, dead, absent or {})
+    if missing:
+        text = f"{text} Not in service in this period: {named(missing)}."
+    return text, tuple(buses)
+
+
+def standing(campus, rows):
+    """
+    ``rows`` (``unit_id``, ``p_mw``, ``status``) with the idle units on a bus
+    that the campus's period leaves without supply out of service: they are
+    not joined to the others. One with power stays, so that the calculation
+    says it has no supply.
+    """
+    if campus.period is None:
+        return rows
+    bus = campus.net.bus["name"].astype(str)
+    dead = set(bus[bus.index.isin(dead_buses(campus.net))])
+    apart = set(campus.units.index[campus.units["bus"].isin(dead)])
+    idle = rows["unit_id"].isin(apart) & (rows["p_mw"].abs() <= P_TOL_MW)
+    return rows.assign(status=rows["status"].where(~idle, 0)) if idle.any() else rows
 
 
 #: Every pandapower table whose power a bus of a campus net can carry:
@@ -268,6 +312,36 @@ def with_position(campus, position, out=()):
     for contact, state in closed.items():
         new.net.switch.loc[names == contact, "closed"] = state
     return new
+
+
+def in_position(campus, position, out=None, absent=()):
+    """
+    :func:`with_position`, and the transformer or cable ``out`` taken out of service. ``absent``: the
+    branches that are not there in the campus's period, out for the interlocks already.
+    """
+    placed = with_position(campus, position, out=[*absent, *([out] if out else [])])
+    for table in ("trafo", "line"):
+        placed.net[table].loc[placed.net[table]["name"] == out, "in_service"] = False
+    return placed
+
+
+def study_positions(campus, most, absent=()) -> tuple:
+    """
+    ``([(position, out)], total)``: the positions a study calculates, the
+    normal one first, with the transformer or cable that is out (None: nothing
+    is). Up to ``most`` these are all the interlocks allow
+    (``positions_with_one_out``); above it the normal one and those with one
+    operation, cut at ``most``. ``total`` is None when there are too many to
+    list. ``absent``: ``positions_with_one_out``'s.
+    """
+    try:
+        full, total = positions_with_one_out(campus, most, absent=absent)
+    except ContractError:  # more combinations than are tried
+        full, total = [], None
+    if full:
+        return full, total
+    some, _ = positions_with_one_out(campus, math.inf, max_operations=1, absent=absent)
+    return some[:most], total
 
 
 def position_text(moved, out=None) -> str:

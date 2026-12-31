@@ -255,6 +255,11 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
         rows.append(["Extra asset", f"{e.get('name')}: {e.get('kind')}, {e.get('quantity')} "
                      f"{e.get('basis')}, overnight {e.get('overnight_cost')}, built "
                      f"{e.get('build_year')}, source {e.get('source')} ({e.get('source_hash')})"])
+    # What the campus study left out of its costs, and so out of this case; "not recorded" for an older study.
+    campus = project_payload.get("campus_study")
+    if campus:
+        n = campus.get("not_costed")
+        rows.append(["Campus items without a cost", "not recorded" if n is None else n])
     rows += _money_conversion_rows(project_payload)
     for jur, h in sorted(report.packs.items()):
         rows.append([f"Pack {jur}", h])

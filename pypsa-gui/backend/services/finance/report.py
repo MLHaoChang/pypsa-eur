@@ -568,9 +568,11 @@ def _money_conversion_block(case) -> dict[str, Any]:
 
 def _campus_study_block(summary) -> dict[str, Any]:
     """The campus study's summary (campus-IC 02/05): its method and its unmet
-    needs, as the route passed them (already cut; data, never interpreted)."""
+    needs, as the route passed them (already cut; data, never interpreted), and
+    how many items it left out of its costs (None: the study does not say)."""
     return {"study_method": summary.study_method, "preliminary": summary.preliminary,
-            "unresolved": [{"need": n, "reason": r} for n, r in summary.unresolved]}
+            "unresolved": [{"need": n, "reason": r} for n, r in summary.unresolved],
+            "not_costed": summary.not_costed}
 
 
 def _terminal_block(result, case) -> dict[str, Any]:

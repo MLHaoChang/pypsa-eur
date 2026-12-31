@@ -834,15 +834,27 @@ def test_the_pcc_switchgear_is_costed_to_the_campus_unless_the_operator_owns_it(
         assert res["results"]["scope"]["band_distance"] and res["results"]["scope"]["band_hours_outside"] == 0
         return {k: v for k, v in res["results"]["scope"].items()
                 if k not in ("horizon", "band_distance", "band_hours_outside")}
-    assert scope(mine) == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus", **hours}
+    assert scope(mine) == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus", "not_costed": 0,
+                           **hours}
     assert mine["settings"]["pcc_switchgear_by_operator"] is False
-    assert [r["status"] for r in pcc_switchgear_rows(mine["results"])] == ["chosen"]
+    assert [(r["status"], r["units"]) for r in pcc_switchgear_rows(mine["results"])] == [("chosen", 2)]
     theirs = ce.run(hub, {"k": 1, "pf": 0.95, "pcc_switchgear_by_operator": True})
     assert scope(theirs) == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus",
-                             **hours}
+                             "not_costed": 0, **hours}
     assert theirs["settings"]["pcc_switchgear_by_operator"] is True
-    assert not [r for r in pcc_switchgear_rows(theirs["results"]) if r["status"] == "chosen"]
+    # the grid operator pays its own bay, never the site's transformer's
+    assert [(r["status"], r["units"]) for r in pcc_switchgear_rows(theirs["results"])] == [("chosen", 1)]
     assert theirs["results"]["cost"][0]["capex_eur"] < mine["results"]["cost"][0]["capex_eur"]
+
+
+def test_a_study_from_before_the_bay_rule_reads_out_of_date(hub):
+    """Its bays were counted by the old rules, so its switchgear is priced wrongly (E6-10)."""
+    ce.draft(hub)
+    ce.run(hub, {"k": 1, "pf": 0.95})
+    assert ce.get_state(hub)["stale"] is False
+    rated = ce.campus_dir(hub) / "run" / ce.cs.SWITCHGEAR_RATING_CSV
+    pd.read_csv(rated).drop(columns="bays_note").to_csv(rated, index=False)
+    assert ce.get_state(hub)["stale"] is True
 
 
 def test_the_engine_is_told_who_buys_the_pcc_switchgear(hub, monkeypatch):
@@ -1137,7 +1149,7 @@ def test_the_investment_summary_for_the_copilot_carries_the_caveats_with_the_num
     assert {k: v for k, v in out["scope"].items()
             if k not in ("horizon", "band_distance", "band_hours_outside")} == {
         "pcc_switchgear": "campus", "parallel": ParallelRules().scope(), "pcc_tap_control": "campus",
-        "hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}
+        "hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12, "not_costed": 0}
     # plan C14: the hub is one period, so the horizon is one year, said with the run
     h = out["scope"]["horizon"]
     assert h["period_years"] == {"2030": 1} and h["source"] == {"2030": "single period: one year"}
@@ -1825,14 +1837,14 @@ def test_a_cable_whose_library_entry_has_no_per_km_cost_is_refused(hub):
     fake_investment(hub, [inv_row("cable CBL_1", "TR_132_33_63", "cable", 1, length_km=1.0)])
     with pytest.raises(HTTPException) as exc:
         ce.extra_owner_assets(hub)
-    assert exc.value.status_code == 422 and "capex_eur_per_km" in exc.value.detail
+    assert exc.value.status_code == 422 and "has no price per km" in exc.value.detail
 
 
 def test_a_cable_row_without_a_length_is_refused(hub):
     fake_investment(hub, [inv_row("cable CBL_1", "CB_33_AL240", "cable", 1)])
     with pytest.raises(HTTPException) as exc:
         ce.extra_owner_assets(hub)
-    assert exc.value.status_code == 422 and "length_km" in exc.value.detail
+    assert exc.value.status_code == 422 and "no length" in exc.value.detail
 
 
 def test_the_cost_tag_of_the_library_is_the_provenance_and_assumed_alone_is_illustrative(hub):
@@ -1916,13 +1928,14 @@ def test_a_real_run_gives_owner_assets_that_add_up_to_its_cost_table(hub):
                                            "switchgear"}
 
 
-def test_the_pcc_switchgear_the_operator_owns_is_not_an_owner_asset(hub):
+def test_the_bay_the_grid_operator_pays_is_not_an_owner_asset(hub):
     ce.draft(hub)
     mine = ce.run(hub, {"k": 1, "pf": 0.95})
-    assert "switchgear GRID" in [a["meta"]["need"] for a in ce.extra_owner_assets(hub)]
+    bays = lambda: [a["quantity"] for a in ce.extra_owner_assets(hub) if a["meta"]["need"] == "switchgear GRID"]
+    assert bays() == [2.0]
     theirs = ce.run(hub, {"k": 1, "pf": 0.95, "pcc_switchgear_by_operator": True})
-    assert not [a for a in ce.extra_owner_assets(hub) if a["meta"]["need"] == "switchgear GRID"]
-    assert theirs["owner_assets_count"] == mine["owner_assets_count"] - 1
+    assert bays() == [1.0]
+    assert theirs["owner_assets_count"] == mine["owner_assets_count"]
 
 
 def test_the_state_counts_the_owner_assets(hub):
@@ -2000,7 +2013,8 @@ def test_the_source_hash_changes_when_the_run_changes(hub):
 def test_the_response_is_the_assets_the_hash_and_the_stale_flag(hub):
     fake_investment(hub, purchase_rows())
     out = ce.owner_assets_response(hub)
-    assert list(out) == ["assets", "source_hash", "stale", "study_method", "unresolved", "preliminary"]
+    assert list(out) == ["assets", "source_hash", "stale", "study_method", "unresolved", "preliminary",
+                         "not_costed"]
     assert out["preliminary"] is True                 # no joint optimisation confirms the cost (MILP-FRESH-2)
     assert out["assets"] == ce.extra_owner_assets(hub) and out["source_hash"] == ce.campus_study_hash(hub)
     assert out["stale"] is False and out["study_method"] == "least_cost"
@@ -2008,7 +2022,8 @@ def test_the_response_is_the_assets_the_hash_and_the_stale_flag(hub):
 
 def test_an_empty_run_answers_no_assets_no_hash_and_not_stale(hub):
     assert ce.owner_assets_response(hub) == {"assets": [], "source_hash": None, "stale": False, "study_method": None,
-                                             "unresolved": [], "preliminary": None}
+                                             "unresolved": [], "preliminary": None,
+                                             "not_costed": None}
 
 
 def test_the_response_is_stale_after_the_discount_rate_changes_and_fresh_after_a_rerun(hub):

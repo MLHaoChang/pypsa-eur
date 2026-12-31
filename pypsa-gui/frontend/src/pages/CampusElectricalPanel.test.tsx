@@ -335,7 +335,7 @@ describe('CampusElectricalPanel', () => {
     api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
     api.run.mockResolvedValue(sized())
     renderPanel()
-    const box = (await screen.findByLabelText('PCC switchgear owned by the grid operator (not costed)')) as HTMLInputElement
+    const box = (await screen.findByLabelText('Grid operator pays the bay of the grid connection (not costed)')) as HTMLInputElement
     expect(box.checked).toBe(false)
     await userEvent.click(box)
     await userEvent.click(screen.getByRole('button', { name: 'Run study' }))
@@ -382,7 +382,7 @@ describe('CampusElectricalPanel', () => {
     })
     const first = renderPanel()
     expect(((await screen.findByLabelText('Buy assets from the library (least cost, AC-checked)')) as HTMLInputElement).checked).toBe(false)
-    expect((screen.getByLabelText('PCC switchgear owned by the grid operator (not costed)') as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByLabelText('Grid operator pays the bay of the grid connection (not costed)') as HTMLInputElement).checked).toBe(true)
     first.unmount()
     useCampusSettingsDraft.setState({ drafts: {} })
     api.state.mockResolvedValue({
@@ -391,7 +391,7 @@ describe('CampusElectricalPanel', () => {
     })
     renderPanel()
     expect(((await screen.findByLabelText('Buy assets from the library (least cost, AC-checked)')) as HTMLInputElement).checked).toBe(true)
-    expect((screen.getByLabelText('PCC switchgear owned by the grid operator (not costed)') as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByLabelText('Grid operator pays the bay of the grid connection (not costed)') as HTMLInputElement).checked).toBe(false)
   })
 
   it('shows the library section between the grid codes and the settings', async () => {
@@ -910,6 +910,21 @@ describe('CampusElectricalPanel', () => {
     expect(screen.getAllByText(/Grid code changed since/)).toHaveLength(1)
   })
 
+  it('says which transformers and cables the campus file and the project have in different years', async () => {
+    const note = 'In service in other periods in the campus file than in the project: “NEW” (from 2030 until 2080 in the campus file, from 2040 until 2090 in the project). The study follows the campus file.'
+    const run = sized()
+    api.state.mockResolvedValue({ ...run, results: { ...run.results!, branch_years: [note] } })
+    renderPanel()
+    expect((await screen.findByTestId('campus-branch-years')).textContent).toBe(note)
+  })
+
+  it('says nothing about years when the campus file and the project agree', async () => {
+    api.state.mockResolvedValue(sized())
+    renderPanel()
+    await screen.findByTestId('compliance-pcc_reactive')
+    expect(screen.queryByTestId('campus-branch-years')).toBeNull()
+  })
+
   it('shows the harmonic scan after the PCC compliance, and an empty state for a run without one', async () => {
     api.state.mockResolvedValue(sized())
     renderPanel()
@@ -1253,7 +1268,7 @@ describe('the study split over three panels (3 → 8 → 10)', () => {
     renderPanel(OnePart)
     expect(await screen.findByLabelText('Grid code')).toBeTruthy()
     expect(screen.getByLabelText('Connection-agreement power factor')).toBeTruthy()
-    expect(screen.getByLabelText('PCC switchgear owned by the grid operator (not costed)')).toBeTruthy()
+    expect(screen.getByLabelText('Grid operator pays the bay of the grid connection (not costed)')).toBeTruthy()
     expect(screen.queryByLabelText('Hours per criterion')).toBeNull()
     expect(screen.queryByRole('button', { name: /Run study/ })).toBeNull()
   })

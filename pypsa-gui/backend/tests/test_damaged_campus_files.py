@@ -335,7 +335,9 @@ def test_the_campus_page_says_that_the_purchase_table_cannot_be_read(hub):  # no
         json.dumps(state, allow_nan=False, default=str)
         assert state["results"]["purchases"] == {"error": UNREADABLE}
         assert state["results"]["investment"] is None
-        assert state["owner_assets_count"] == state["owner_assets_unresolved"] == 0
+        assert state["owner_assets_unresolved"] == 0
+        assert state["owner_assets_count"] is None
+        assert state["owner_assets_error"] == UNREADABLE.split(".")[0]
         with pytest.raises(HTTPException) as refused:
             ce.owner_assets_response(hub)
         assert refused.value.detail == UNREADABLE
