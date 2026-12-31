@@ -32,7 +32,7 @@ def _periods(index) -> list:
 def standing(n, component: str, index=None) -> pd.DataFrame:
     """Per snapshot of ``index`` and part of ``component``: whether the part stands in that snapshot's period.
     All true when the flow did not run per period."""
-    pass
+    index = n.snapshots if index is None else index
     names = n.c[component].static.index
     out = pd.DataFrame(True, index=index, columns=names)
     if not by_period(n) or not len(names):
