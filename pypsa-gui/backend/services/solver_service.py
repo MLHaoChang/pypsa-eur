@@ -2131,6 +2131,7 @@ def run_simulation(
                     network.meta.pop("assistant_solve_input_fingerprint", None)
                     network.meta.pop("assistant_solve_exact_input_fingerprint", None)
                     network.meta.pop(cut_origin.META_KEY, None)
+                    network.meta.pop(cut_origin.HOURS_KEY, None)
                     _seal_applied(network, None)
                     phase(f"Result input provenance unavailable: {type(exc).__name__}")
     except KeyboardInterrupt:

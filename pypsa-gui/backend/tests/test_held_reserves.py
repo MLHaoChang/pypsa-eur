@@ -191,14 +191,18 @@ def test_load_that_is_cut_either_way_blames_no_reserve(solved):
 def test_a_second_solve_that_helps_nothing_leaves_the_record_of_the_first():
     n = site()
     n.meta[rows.RESERVE_META], n._island_facts = {"seconds": 5.0}, {"n_plus_k": 1}
+    used = {"given": 2, "not_applied": 0, "found_for": None, "held": True}
+    setattr(n, rows.CUTS_USED_ATTR, used)
 
     def attempt():
         n.meta.pop(rows.RESERVE_META)
+        setattr(n, rows.CUTS_USED_ATTR, None)
         n._island_facts = {"skipped": "x"}
         return "ok", "optimal"
 
     assert H._serves_more_without(n, attempt, shed=0.0) is None
     assert (n.meta[rows.RESERVE_META], n._island_facts) == ({"seconds": 5.0}, {"n_plus_k": 1})  # fmt: skip
+    assert getattr(n, rows.CUTS_USED_ATTR) == used
 
 
 def test_limits_for_another_frequency_name_the_settings(solved):

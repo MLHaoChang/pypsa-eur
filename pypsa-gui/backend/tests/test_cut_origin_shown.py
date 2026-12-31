@@ -211,7 +211,7 @@ def test_a_solve_without_a_plan_names_the_cuts_as_a_possible_cause(used, said):
     if said is None:
         assert "earlier search" not in text and hints == []
     else:
-        assert said in text and "clear the cuts in Grid study › Frequency cuts" in text
+        assert said in text and "clear the cuts in Grid study > Frequency cuts" in text
         assert len(hints) == 1 and hints[0].startswith(said)
 
 
@@ -265,6 +265,20 @@ def test_a_guided_studys_solve_is_held_against_the_project(
     monkeypatch.setattr(study_solve, "fallback", lambda _ctx=None: {"network": study})
     note = co.note(ctx)
     assert note is None if said is None else said in note
+
+
+def test_a_guided_studys_hours_are_held_against_the_project_too(tmp_path, monkeypatch):
+    from services import study_solve
+
+    ctx = PyPSAService.build_context()
+    ctx.network, ctx.storage_dir = pypsa.Network(), str(tmp_path)
+    cut = {"period": 2030, "hour": 0, "scenario": "seamless", "kind": "inertia", "required": 9.0}  # fmt: skip
+    (tmp_path / isl.CUTS_FILE).write_text(json.dumps({"cuts": [cut]}))
+    study = pypsa.Network()
+    study.meta = {co.HOURS_KEY: {**OLD, "applied": 1}}
+    monkeypatch.setattr(study_solve, "fallback", lambda _ctx=None: {"network": study})
+    note = co.note(ctx)
+    assert note.startswith("This hourly plan was solved with 1 frequency cut, and it is not known")  # fmt: skip
 
 
 def test_the_page_and_the_workbook_explain_a_cut_alike():
