@@ -17,7 +17,6 @@ exception, because one bad hour must not lose the year; it is reported.
 import copy
 
 import numpy as np
-import pandapower as pp
 import pandas as pd
 import pytest
 
@@ -31,6 +30,7 @@ from gridspine.static.contingency import (
     screen_n1,
 )
 from gridspine.static.contingency_set import branch_contingencies, unit_contingencies
+from gridspine.static import q_limits as QL
 from gridspine.static.loadflow import apply_snapshot
 
 from tests.gridspine.test_shortcircuit import _hour_tables
@@ -56,6 +56,8 @@ def _year_tables(net, reg, cases=CASES, scale_extra=None):
 @pytest.fixture(scope="module")
 def fixture():
     net = load_case39_res()
+    # in the light hour the slack would have to give 564 Mvar and can give 300; these tests are about which units are on
+    net.ext_grid["max_q_mvar"], net.ext_grid["min_q_mvar"] = 1000.0, -1000.0
     reg = registry_from_net(net)
     dispatch, loads = _year_tables(net, reg)
     cset = pd.concat([branch_contingencies(net), unit_contingencies(reg)], ignore_index=True)
@@ -132,9 +134,7 @@ def test_every_unit_outage_matches_pandapower_at_the_light_decommitted_hour(fixt
             uid = table.at[i, "name"]
             w = copy.deepcopy(net)
             getattr(w, kind).at[i, "in_service"] = False
-            try:
-                pp.runpp(w)
-            except pp.LoadflowNotConverged:
+            if QL.solve(w) is None:             # pandapower, with every machine within its limits
                 assert not rows.at[uid, "converged"] and not rows.at[uid, "islanded"], uid
                 continue
             row = rows.loc[uid]

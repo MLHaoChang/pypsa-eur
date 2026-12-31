@@ -243,22 +243,12 @@ def sizing_round(request):
     return way, n, cfg, result, binding.call_args.kwargs["solve_strategy"]
 
 
-class SizingCopyIndexError(AssertionError):
-    pass
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=SizingCopyIndexError,
-    reason="CX-072: the sizing copy loses the staged snapshot index name",
-)
 def test_sizing(sizing_round):
     way, _, _, result, _ = sizing_round
     matches("sizing", way, "works")
-    if result["status"] == "error" and result["condition"] == (
-        "ValueError: conflicting MultiIndex level / variable name(s):\nperiod\ntimestep"
-    ):
-        raise SizingCopyIndexError(result["condition"])
+    message = plan.MATRIX["sizing"][way].message
+    assert "all years together" in message and "error" not in message
+    assert result["condition"] == "optimal", result
     assert result["status"] == "ok", result
 
 

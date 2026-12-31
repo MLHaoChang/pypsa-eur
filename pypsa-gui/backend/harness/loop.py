@@ -86,6 +86,7 @@ from harness.history import (  # noqa: E402, F401 — moved (issue 08); re-expor
     rewind_session,
     _drop_oldest_turn_group,
     TURN_SUMMARY_PREFIX,
+    APP_NOTE_PREFIX,
     TURN_SUMMARY_MAX_CHARS,
     _SUMMARY_LINE_CHARS,
     _SUMMARY_MAX_LINES,
@@ -463,6 +464,16 @@ class _StreamOutcome:
     model_fallback_used: bool = False
 
 
+def rejected_key_message(profile: Any) -> str:
+    """What the chat says when the endpoint refuses the key. It names the
+    model the user chose, never a variable or a company the user did not."""
+    label = getattr(profile, "label", None)
+    whose = f' of "{label}"' if isinstance(label, str) and label.strip() else ""
+    return (
+        f"The endpoint rejected the key{whose}. Check it in Settings, Assistant model."
+    )
+
+
 def _stream_assistant_message(
     session: ChatSession,
     provider: Any,
@@ -591,6 +602,8 @@ def _stream_assistant_message(
                 error_kind, msg = exc.kind, exc.message
             else:
                 error_kind, msg = "internal_error", _redact_for_log(exc)
+            if error_kind == "unauthorized":
+                msg = rejected_key_message(profile)
             retriable = (
                 error_kind in harness_budget._RETRYABLE_SDK_KINDS
                 and not emitted_this_attempt
@@ -2535,6 +2548,11 @@ def _run_turn_body(
     )
     # W10 H2a — provider calls this turn, against the task cap's rounds.
     task_rounds = 0
+    # ALT-01: a preview stored this turn that no apply call followed, and
+    # whether the model was already told.
+    from harness import edit_routing
+
+    preview_waits = preview_noted = False
 
     while True:
         if session.abort_event.is_set():
@@ -2750,6 +2768,30 @@ def _run_turn_body(
                 session.append_history_message(history_msg)
 
         tool_uses = [b for b in assistant_blocks if b.get("type") == "tool_use"]
+
+        if (
+            not tool_uses
+            and preview_waits
+            and not preview_noted
+            and assistant_msg is not None
+            and session.assurance_turn is None
+            and edit_routing.APPLY in offered_tool_names
+        ):
+            # ALT-01: the answer would end the turn on a preview nobody can
+            # confirm. One note, one more round; the model applies (the card
+            # appears) or says that nothing changed.
+            preview_noted = True
+            note = {
+                "role": "user",
+                "content": f"{APP_NOTE_PREFIX} {edit_routing.PREVIEW_NOT_APPLIED}",
+            }
+            messages.append(note)
+            with session._lock:
+                session.append_history_message(note)
+            # No tool call stands between the two answers, so the panel adds
+            # the second to the first one's bubble: a blank line parts them.
+            yield "token", {"delta": "\n\n"}
+            continue
 
         if not tool_uses:
             # No further tools requested — turn is complete.
@@ -3034,6 +3076,9 @@ def _run_turn_body(
                 yield from _end_obsolete()
             return
         switched_mid_turn = dispatch.switched_mid_turn
+        preview_waits = edit_routing.preview_waits(
+            preview_waits, tool_uses, tool_results_for_next_turn
+        )
         messages.append({"role": "user", "content": tool_results_for_next_turn})
         with session._lock:
             session.append_history_message(

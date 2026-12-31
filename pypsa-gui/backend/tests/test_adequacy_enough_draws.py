@@ -772,6 +772,22 @@ def test_a_missed_stage_does_not_end_the_drawing_for_the_others():
     assert late["lole_h_per_year"] == pytest.approx(EITHER, rel=0.1)
 
 
+def test_a_missed_plan_may_have_a_lower_limit():
+    """The plan is missed then whatever the other stages do, and a stage left open says so."""
+    goal = 1.15 * BOTH
+    got = _draw(_staged(5.0, 11.0), 15 * goal, every_stage=True, miss_limit=2000)
+    early, late = got["goal"]["stages"]
+    assert (early["verdict"], late["verdict"]) == ("not_confident", "miss")
+    assert got["goal"]["verdict"] == "miss" and got["goal"]["worst_stage"] == late
+    assert got["n_samples"] == 2000 and "stopped" not in got["goal"]
+    # Without a miss it still has to draw until every stage is decided.
+    reached = [
+        _draw(_staged(5.0, 5.0), 15 * 1.3 * BOTH, every_stage=True, miss_limit=x)
+        for x in (None, 500)
+    ]
+    assert reached[0]["n_samples"] > 500 and reached[0]["goal"] == reached[1]["goal"]
+
+
 def test_every_stage_reaches_the_goal():
     got = _draw(_staged(5.0, 5.0), 15 * 1.3 * BOTH, every_stage=True)
     assert [s["verdict"] for s in got["goal"]["stages"]] == ["pass", "pass"]

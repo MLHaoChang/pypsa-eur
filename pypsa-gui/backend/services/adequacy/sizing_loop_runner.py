@@ -676,7 +676,10 @@ def _prepare(n, cfg, undo: list) -> dict:
     # before the transforms, as `run_simulation` does: the chain reads the network as the solve starts, and a CO2
     # price's cost series is not a user's. Every other wrap reads the network inside its callback.
     fuel_curve.apply(n, stamp=False)
-    kw = {"extra_functionality": ss.build_lp_chain(n, cfg, None)}
+    kw = {
+        "extra_functionality": ss.build_lp_chain(n, cfg, None),
+        "multi_investment_periods": cfg.multi_investment_periods,
+    }
     # AS-20: the commercial layer for this solve, as `run_simulation` applies it (before energization and the
     # assumptions, so its undo runs after theirs); never committed. One full-horizon LP: strategy "full".
     undo.append(connection.apply_commercial_for_solve(
@@ -828,6 +831,8 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     from services.solver.link_ports import ensure_link_port_frames
 
     ensure_link_port_frames(n)  # the private copy; study harness #42
+    if isinstance(n.snapshots, pd.MultiIndex):
+        n.snapshots.name = "snapshot"  # PyPSA's copy drops the MultiIndex name.
     cuts, frozen = state["cuts"], state["frozen"]
     mx = _envelope_max(inp.envelope)
     lp = {k: v for k, v in cuts.items() if k in sc.CUT_COLUMNS}

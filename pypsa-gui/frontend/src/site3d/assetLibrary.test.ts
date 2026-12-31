@@ -43,9 +43,10 @@ describe('DEFAULT_LIBRARY', () => {
 
 describe('hero models', () => {
   it('the types that look like a hero model name it, and only known models', () => {
+    // Wind has none: the stretched model read as a toy, so its plain shapes are drawn.
     const heroOf = Object.fromEntries(DEFAULT_LIBRARY.filter(t => t.hero).map(t => [t.id, t.hero]))
     expect(heroOf).toEqual({
-      pvRoof: 'pvTable', pv: 'pvTable', wind: 'turbine', thermal: 'container', h2store: 'tank', bess: 'container',
+      pvRoof: 'pvTable', pv: 'pvTable', thermal: 'container', h2store: 'tank', bess: 'container',
       electrolyser: 'container', fuelCell: 'container', heatPump: 'container', dataHall: 'hall',
     })
   })

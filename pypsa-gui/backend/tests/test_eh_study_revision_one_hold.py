@@ -293,4 +293,4 @@ def test_a_study_keeps_the_ends_its_network_used(make, via, client, session_stat
     s = make(via, n)
     assert s.start(stages=STAGES["stages"]) is None
     kept = session_state(client)["eh_study"][RECORD_KEY]
-    assert set(kept) == {"battery"} and kept == ends_used(n)
+    assert set(kept) == {"battery", "grid_connection"} and kept == ends_used(n)
