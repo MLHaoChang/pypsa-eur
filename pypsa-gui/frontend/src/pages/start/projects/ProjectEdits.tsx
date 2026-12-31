@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import client, { formatApiDetail } from '../../../api/client'
 import { networkApi } from '../../../api/network'
+import { projectsApi } from '../../../api/projects'
 import type { ProjectInfo } from '../../../api/types'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
 import { useDesignGoalStore } from '../../../store/designGoalStore'
@@ -24,18 +25,21 @@ function activeProject(projects: readonly ProjectInfo[]) {
       ? matching[0] : undefined)
 }
 
-type CascadeScope = { text: string; descendants?: readonly string[] }
+type CascadeScope = { text: string; descendants?: readonly string[]; verifiedActive?: ProjectInfo }
+
+function activeInScope(projects: readonly ProjectInfo[], scope?: CascadeScope) {
+  const verified = scope?.verifiedActive
+  const { lastProjectId, currentProject } = useUIStore.getState()
+  return verified?.id && verified.id === lastProjectId && verified.name === currentProject
+    ? verified : activeProject(projects)
+}
 
 function takesActive(project: ProjectInfo, active: ProjectInfo, projects: readonly ProjectInfo[], scope?: CascadeScope) {
   if (cardKey(project) === cardKey(active)) return true
-  const owner = ownerKey(project)
-  if (!scope || owner !== ownerKey(active)) return false
+  if (!scope) return false
+  if (scope.verifiedActive?.id && scope.verifiedActive.id === active.id) return true
+  if (ownerKey(project) !== ownerKey(active)) return false
   if (scope.descendants && !scope.descendants.includes(active.name)) return false
-  // The server knows the current descendant graph but sends names only.
-  // Use the tree-root owner and the stable active ID to corroborate a stale edge.
-  if (scope.descendants && owner && active.id && active.id === useUIStore.getState().lastProjectId) {
-    return true
-  }
   const seen = new Set<string>()
   let parent = active.parent_project
   while (parent && !seen.has(parent)) {
@@ -122,20 +126,20 @@ export function RemoveProject({ project, projects, onClose }: {
   const [error, setError] = useState<string>()
   const pending = useRef(false)
   const cascade = scope !== undefined
-  const active = activeProject(projects)
+  const active = activeInScope(projects, scope)
   const closesActive = !!active && takesActive(project, active, projects, scope)
   const remove = useMutation({
     mutationFn: (withChildren: boolean) => {
-      const now = activeProject(projects)
+      const now = activeInScope(projects, withChildren ? scope : undefined)
       return deleteProjectStoppingItsRun(project.id ?? project.name, withChildren,
         !!now && takesActive(project, now, projects, withChildren ? scope : undefined))
     },
     onSuccess: async ({ deleted, failed }, withChildren) => {
       void qc.invalidateQueries({ queryKey: ['projects'] })
-      const open = activeProject(projects)
+      const open = activeInScope(projects, withChildren ? scope : undefined)
       if (open && deleted.includes(open.name) && takesActive(project, open, projects, withChildren ? scope : undefined)) {
         try { await networkApi.resetNetwork() } catch { /* Clear the binding even if the network was already removed. */ }
-        const current = activeProject(projects)
+        const current = activeInScope(projects, withChildren ? scope : undefined)
         if (current && cardKey(current) === cardKey(open)) {
           const store = useUIStore.getState()
           store.setCurrentProject(null)
@@ -150,13 +154,31 @@ export function RemoveProject({ project, projects, onClose }: {
       if (failed.length) toast.error(words.deletePartial(failed))
       onClose()
     },
-    onError: (failure, withChildren) => {
+    onError: async (failure, withChildren) => {
       const response = (failure as { response?: { status?: number; data?: { detail?: unknown } } }).response
       if (!withChildren && response?.status === 409 && isDescendantsRefusal(response.data?.detail)) {
         const detail = response.data?.detail as { descendants?: unknown }
         const descendants = Array.isArray(detail.descendants)
           ? detail.descendants.filter((name): name is string => typeof name === 'string') : undefined
-        setScope({ text: describeDescendants(detail, project.name), descendants })
+        const prompt: CascadeScope = { text: describeDescendants(detail, project.name), descendants }
+        const { currentProject, lastProjectId } = useUIStore.getState()
+        if (project.id && lastProjectId && currentProject && descendants?.includes(currentProject)
+          && !(active && takesActive(project, active, projects, prompt))) {
+          // The refusal gives names only. Revalidate both stable IDs and their tree owner
+          // before attributing the server's named descendant to the active workspace.
+          try {
+            const fresh = await projectsApi.list()
+            const selected = fresh.find(row => row.id === project.id)
+            const candidate = fresh.find(row => row.id === lastProjectId && row.name === currentProject)
+            if (selected && candidate && ownerKey(selected) && ownerKey(selected) === ownerKey(candidate)) {
+              prompt.verifiedActive = candidate
+            }
+          } catch (error) {
+            setError(apiError(error, words.deleteFailed))
+            return
+          }
+        }
+        setScope(prompt)
       } else {
         setError(apiError(failure, words.deleteFailed))
       }
