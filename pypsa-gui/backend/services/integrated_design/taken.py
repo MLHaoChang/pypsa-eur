@@ -113,11 +113,18 @@ def fingerprint(ctx, directory) -> str | None:
         _without_solve_records(table)
         table["others"].pop(f"{network_table._RECORD}: {take.NOTE}", None)
         island = take._island_bytes(directory)
+        # The comparison of branches leaves ``control`` out, but the user can set it and the undo puts it back.
+        controls = {
+            c.list_name: {str(k): str(v) for k, v in c.static["control"].items()}
+            for c in ctx.network.components
+            if "control" in c.static.columns
+        }
         cutouts = weather_prefs.snapshot_cutouts(directory)
         said = json.dumps(
             [
                 table,
                 series,
+                controls,
                 cutouts,
                 None if island is None else hashlib.sha256(island).hexdigest(),
                 inputs.files(directory),

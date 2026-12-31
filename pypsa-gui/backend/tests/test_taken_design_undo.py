@@ -120,8 +120,10 @@ def test_after_a_later_change_nothing_is_undone(client, opened):
         lambda ctx: (pathlib.Path(ctx.storage_dir) / "island_config.json").write_text(
             "{}"
         ),
+        lambda ctx: ctx.network.generators.__setitem__("control", "Slack"),
+        lambda ctx: ctx.network.buses.__setitem__("control", "PV"),
     ],
-    ids=["position", "record", "value", "island file"],
+    ids=["position", "record", "value", "island file", "unit control", "bus control"],
 )
 def test_what_undo_would_put_back_counts_as_a_change(client, opened, change):
     name, _ = take_it(client, opened, *ONE)
