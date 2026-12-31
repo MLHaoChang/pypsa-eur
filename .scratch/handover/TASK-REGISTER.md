@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 10:24 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
+Written by `tools/register.py` on 31 December 2026, 10:25 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
 
 **112 tasks**, and 85 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -60,9 +60,9 @@ Written by `tools/register.py` on 31 December 2026, 10:24 UTC; don't edit by han
 | CX-060-r1 | 46 part 1 of step 2: the years, the chart and the table | `codex/cx-060-guided-years` | `pypsa-gui/frontend/src/pages/guided/years/**`, `pypsa-gui/frontend/src/texts/pages/guidedYears.ts`, `pypsa-gui/frontend/src/texts/fields/years.ts`, `doc/release-notes.d/codex-cx-060-guided-years.md` | OFFERED |
 | CX-061-r1 | 46 part 2 of step 2: one load opened, and what must never stop | `codex/cx-061-guided-load` | `pypsa-gui/frontend/src/pages/guided/load/**`, `pypsa-gui/frontend/src/texts/pages/guidedLoad.ts`, `pypsa-gui/frontend/src/texts/fields/load.ts`, `doc/release-notes.d/codex-cx-061-guided-load.md` | OFFERED |
 | CX-065-r1 | 103 slice 1: the page "Calculation settings" for Guided and Expert | `codex/cx-065-calculation-settings` | `pypsa-gui/frontend/src/pages/settings-calculation/**`, `pypsa-gui/frontend/src/texts/pages/calculationSettings.ts`, `pypsa-gui/frontend/src/texts/fields/calculation.ts`, `doc/release-notes.d/codex-cx-065-calculation-settings.md` | OFFERED |
-| CX-062-r1 | 43 slices 1 and 2 in part: tab row, Versions, People | `codex/cx-062-project-tabs` | `pypsa-gui/frontend/src/pages/project/shell/**`, `pypsa-gui/frontend/src/pages/project/versions/**`, `pypsa-gui/frontend/src/pages/project/people/**`, `pypsa-gui/frontend/src/texts/pages/projectVersions.ts`, `pypsa-gui/frontend/src/texts/pages/projectPeople.ts`, `doc/release-notes.d/codex-cx-062-project-tabs.md` | RESERVED_CODEX |
-| CX-063-r1 | 78 slice 2: one entry, and use it in this project | `codex/cx-063-library-entry` | `pypsa-gui/frontend/src/pages/library/entry/**`, `pypsa-gui/frontend/src/texts/pages/libraryEntry.ts`, `doc/release-notes.d/codex-cx-063-library-entry.md` | RESERVED_CODEX |
-| CX-064-r1 | 49 slice 1: the list of found values | `codex/cx-064-found-values` | `pypsa-gui/frontend/src/imports/FoundValues/**`, `pypsa-gui/frontend/src/texts/parts/foundValues.ts`, `doc/release-notes.d/codex-cx-064-found-values.md` | RESERVED_CODEX |
+| CX-062-r1 | 43 slices 1 and 2 in part: tab row, Versions, People | `codex/cx-062-project-tabs` | `pypsa-gui/frontend/src/pages/project/shell/**`, `pypsa-gui/frontend/src/pages/project/versions/**`, `pypsa-gui/frontend/src/pages/project/people/**`, `pypsa-gui/frontend/src/texts/pages/projectVersions.ts`, `pypsa-gui/frontend/src/texts/pages/projectPeople.ts`, `doc/release-notes.d/codex-cx-062-project-tabs.md` | OFFERED |
+| CX-063-r1 | 78 slice 2: one entry, and use it in this project | `codex/cx-063-library-entry` | `pypsa-gui/frontend/src/pages/library/entry/**`, `pypsa-gui/frontend/src/texts/pages/libraryEntry.ts`, `doc/release-notes.d/codex-cx-063-library-entry.md` | OFFERED |
+| CX-064-r1 | 49 slice 1: the list of found values | `codex/cx-064-found-values` | `pypsa-gui/frontend/src/imports/FoundValues/**`, `pypsa-gui/frontend/src/texts/parts/foundValues.ts`, `doc/release-notes.d/codex-cx-064-found-values.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

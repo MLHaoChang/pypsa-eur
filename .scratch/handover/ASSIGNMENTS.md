@@ -48,7 +48,7 @@ In work: 0. Waiting in the queue: 18.
 | CX-059-r1 | Guided 1: the shell of every step, and the place of the site | 45 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-060-r1 | Guided 2a: which years, and how much load: years, chart and table | 46 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-061-r1 | Guided 2b: one load in detail, what must never stop, all kinds of energy | 46 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-062-r1 | Project pages 1: the tab row, versions, people | 43 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-062-r1 | Project pages 1: the tab row, versions, people | 43 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
@@ -73,8 +73,8 @@ In work: 0. Waiting in the queue: 19.
 | CX-053-r1 | What a project card may say: kind, place, goal, and since when | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-054-r1 | Library pages 1: home, search in plain words, shelf as cards and as table | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-055-r1 | Reports page 1: list, make a report, follow the job, download | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-063-r1 | Library pages 2: the page of one entry, and "Use in this project" | 78 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-064-r1 | Fill from a file 1: the list of found values with the choice what to use | 49 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-063-r1 | Library pages 2: the page of one entry, and "Use in this project" | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-064-r1 | Fill from a file 1: the list of found values with the choice what to use | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 

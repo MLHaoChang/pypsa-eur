@@ -3069,9 +3069,9 @@
     "pypsa-gui/frontend/src/texts/pages/projectPeople.ts",
     "doc/release-notes.d/codex-cx-062-project-tabs.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T10:24Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T10:24:52Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3087,7 +3087,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first; each state; the points above; the server's refusals each once. Mutants: \"restore without a question\", \"viewer sees remove\", \"list sent from old data\", \"refused change shown as done\". Commands: `VALIDATION.md`, `npx vitest run src/pages/project/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or \"next package\".  Functions here: H80, G70, H25. ## Demands of the security reviewer (part of this offer) **Saving the member list:** the request replaces the whole list. Read it again right before AND after saving, and show what is stored, never the page's own copy. (A server check that refuses a changed list with 409 comes as a separate task; treat 409 as \"someone else changed it; here is the new list\".) **Who may do what:** the server decides. The page shows the server's refusal and hides nothing on a guess. Nobody changes their own role. **People of the workspace:** load that list only when \"Add a person\" is opened; don't store it in the browser; never put an address into a link, a log or an error text. **Role:** always send the role that is on screen for each person; a person sent without a role would be able to change. **Versions:** names and notes are text only; ids go into the address encoded. After going back, drop every cached answer of the project. **Faults to plant as well:** the role is left out when adding; the page shows its own list after a refused save.",
-   "reviewers": "**Security (text first, then the PR at its exact head)**, GK app, second pass, UX."
+   "reviewers": "**Security (text first, then the PR at its exact head)**, GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-063-r1",
@@ -3103,9 +3104,9 @@
     "pypsa-gui/frontend/src/texts/pages/libraryEntry.ts",
     "doc/release-notes.d/codex-cx-063-library-entry.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T10:24Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T10:24:55Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3122,7 +3123,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first; each state; the points above. Mutants: \"apply without preview\", \"old digest sent\", \"wrong unit after a switch\", \"assumed becomes sourced\", \"`javascript:` link opens\". Commands: `VALIDATION.md`, `npx vitest run src/pages/library/entry/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or \"next package\".  Functions here: A72, E21 and F12 in part. ## Demands of the security reviewer (part of this offer) **Preview:** clear it when the open project changes; never send an old digest again by itself. A preview writes nothing. **Rights:** a viewer's write is refused by the server; show that sentence. **Entry that can't be opened:** the same sentence and the same look for 403 and 404, without the id and without the server's detail. **Source links:** parse with `new URL`; protocol exactly `https:`; no user name or password in it; `rel=\"noopener noreferrer\"`; show the host name beside the link. Test `javascript:`, `data:`, `//host`, `https:\\\\host`, an address with a user name, a leading blank. **Values from the address bar** (`from` and others): only from a fixed list, never used as a link target.",
-   "reviewers": "**Security (text first, then the PR at its exact head)**, GK app, second pass, UX."
+   "reviewers": "**Security (text first, then the PR at its exact head)**, GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-064-r1",
@@ -3138,9 +3140,9 @@
     "pypsa-gui/frontend/src/texts/parts/foundValues.ts",
     "doc/release-notes.d/codex-cx-064-found-values.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T10:24Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T10:24:58Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3157,7 +3159,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first, most on `foundChoice.ts`; each state; the points above. Mutants: \"typed value ticked at the start\", \"filter hides a ticked row silently\", \"all ticks a conflict\", \"old ids kept\". Commands: `VALIDATION.md`, `npx vitest run src/imports/FoundValues/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\".  ## Demands of the security reviewer (part of this offer) **Text from the file:** React text only, no `dangerouslySetInnerHTML`, no links made from it. Show direction marks and other invisible characters as signs. Cut before drawing: 300 characters, then \"show all\" up to 5,000. **Contract for every caller, write it into the component's text:** `onApply` gets ids and chosen values; the server takes the values for ticked ids from its OWN list, not from the request, and refuses an id it does not know. Only own numbers (\"Yours\") come from the page. **Own numbers:** finite, at most 30 characters, inside the field's range, no unit guessed; \"1,234\" is asked back, not guessed. The server checks the same again. **Limits:** 2,000 rows, 200 characters per name, 600 per quote, 5,000 ids per click; more rows are counted and said. One row with a missing or odd field never breaks the list. **Faults to plant as well:** a value from the page wins over the server's list; a row with a missing field breaks the list.",
-   "reviewers": "**Security (text first, then the PR at its exact head)**, GK app, second pass, UX."
+   "reviewers": "**Security (text first, then the PR at its exact head)**, GK app, second pass, UX.",
+   "offer": "posted"
   }
  ]
 }
