@@ -451,3 +451,25 @@ it('matches all global fit pages to shelf IDs and leaves unreported answers unkn
     get.mockRestore()
   }
 })
+
+it('announces an outstanding fit read and explains when it fails', async () => {
+  let rejectFit!: (reason: Error) => void
+  const fit = vi.spyOn(shelvesApi, 'fit').mockImplementationOnce(() => new Promise((_resolve, reject) => {
+    rejectFit = reject
+  }))
+  try {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const read = vi.fn().mockResolvedValue(data)
+    render(<QueryClientProvider client={queryClient}><MemoryRouter>
+      <Shelf scope="example" parts={parts} shelf="equipment" project={{ id: 'example-project' }}
+        read={read} onNavigate={vi.fn()} onOpenEntry={vi.fn()} />
+    </MemoryRouter></QueryClientProvider>)
+    expect(await screen.findByText('Reading which entries fit this site…')).toBeTruthy()
+    rejectFit(new Error('Example fit failure'))
+    expect(await screen.findByText('Could not read which entries fit this site.')).toBeTruthy()
+    expect(screen.queryByText('Reading which entries fit this site…')).toBeNull()
+    expect(guided().getAllByText('Fit not known')).toHaveLength(3)
+  } finally {
+    fit.mockRestore()
+  }
+})

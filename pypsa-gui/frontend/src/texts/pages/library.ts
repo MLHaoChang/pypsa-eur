@@ -5,6 +5,8 @@ export const libraryWords = {
   search: 'Search the library',
   searchHint: 'Equipment, prices, time series or rules',
   fits: 'Fits this project',
+  readingFit: 'Reading which entries fit this site…',
+  fitReadError: 'Could not read which entries fit this site.',
   noProject: 'Open a project first to see what fits.',
   noFitSearch: 'Project fit is unavailable for search.',
   fit: { yes: 'Fits this project', no: 'Does not fit this project', unknown: 'Fit not known' },
