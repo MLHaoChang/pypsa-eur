@@ -155,7 +155,7 @@ export function useTableEditing<Row>(
     for (const edit of edits) {
       const row = byId.get(edit.rowId)
       const column = columns.find(candidate => candidate.id === edit.columnId)
-      if (row === undefined || !column) {
+      if (row === undefined || !column || !indices.has(edit.rowId)) {
         setNotice(words.noLongerAvailable)
         return
       }
