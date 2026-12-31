@@ -20,7 +20,7 @@ vi.mock('../api/campusElectrical', async () => {
 })
 const proj = vi.hoisted(() => ({ list: vi.fn(), updateSettings: vi.fn() }))
 vi.mock('../api/projects', () => ({ projectsApi: proj }))
-const net = vi.hoisted(() => ({ getBuses: vi.fn(), getLoads: vi.fn(), getLinks: vi.fn() }))
+const net = vi.hoisted(() => ({ getInvestmentPeriods: vi.fn(), getBuses: vi.fn(), getLoads: vi.fn(), getLinks: vi.fn() }))
 vi.mock('../api/network', () => ({ networkApi: net }))
 const ui = vi.hoisted(() => ({ setSlidePanel: vi.fn(), requestGridCodeScroll: vi.fn() }))
 vi.mock('../store/uiStore', () => ({ useUIStore: (sel: (s: typeof ui) => unknown) => sel(ui) }))
@@ -87,6 +87,7 @@ async function runWith(user: ReturnType<typeof userEvent.setup>, rows: IntentRow
 afterEach(() => { cleanup(); Object.values(api).forEach(m => m.mockReset()); Object.values(proj).forEach(m => m.mockReset())
   Object.values(net).forEach(m => m.mockReset()); })
 beforeEach(() => {
+  net.getInvestmentPeriods.mockResolvedValue({ periods: [], weightings: [] })
   net.getBuses.mockResolvedValue([]); net.getLoads.mockResolvedValue([])
   net.getLinks.mockResolvedValue([{ name: 'poc', bus0: 'grid', bus1: 'hub', p_min_pu: 0 }])
   api.defaults.mockResolvedValue(HELD_NONE)
@@ -102,6 +103,16 @@ describe('IntentComparisonSection', () => {
     expect(api.start.mock.calls[0][1].grid_code).toBe('eu_rfg_dcc_ce')
     expect(screen.getByTestId('intent-row-C')).toBeTruthy()
     expect(screen.getByTestId('intent-basis').textContent).toContain('UC/MIP')
+  })
+
+  it('labels the total cost over all stages with the costs covered in the tooltip', async () => {
+    stored()
+    net.getInvestmentPeriods.mockResolvedValue({ periods: [2030, 2040], weightings: [] })
+    api.get.mockResolvedValue(job([row('A'), row('B')]))
+    renderIt()
+    const heading = await screen.findByText('Total cost over all stages (€)')
+    expect(heading.title).toContain('capital and operating costs weighted across all stages')
+    expect(screen.getByTestId('intent-basis').textContent).not.toContain('yearly opex')
   })
 
   it('disables Compare with a visible reason under two intents', async () => {

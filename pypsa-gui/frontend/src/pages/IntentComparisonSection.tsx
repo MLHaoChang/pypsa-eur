@@ -385,6 +385,14 @@ function Progress({ progress }: { progress: Record<string, string> }) {
 function ResultTable({ rows, name, jobId }: { rows: IntentRow[]; name: string; jobId: string | undefined }) {
   const sheet = useControlSettings(name)
   const pick = useChooseRow(name)
+  const periods = useQuery({
+    queryKey: nk(name, 'investmentPeriods'), queryFn: networkApi.getInvestmentPeriods,
+    enabled: rows.some(r => r.cost_eur != null), staleTime: 30_000, retry: false,
+  })
+  const count = periods.isSuccess ? periods.data.periods.length : undefined
+  const costLabel = count == null ? 'Total cost (€)' : count > 1 ? 'Total cost over all stages (€)' : 'Total cost (€ per year)'
+  const costBasis = count == null ? 'capital and operating costs'
+    : count > 1 ? 'capital and operating costs weighted across all stages' : 'capex plus yearly opex'
   return (
     <div className="space-y-2" data-testid="intent-table">
       {byIntent(rows, r => r.intent).filter(r => gridWarnings(r).length > 0).map(r => (
@@ -396,7 +404,7 @@ function ResultTable({ rows, name, jobId }: { rows: IntentRow[]; name: string; j
         <table className="w-full text-[11px]">
           <thead><tr className="text-left text-muted">
             <th className="pr-2">Intent</th><th className="pr-2">Loop status</th>
-            <th className="pr-2" title="LP total: capex plus yearly opex, not capex alone">Total cost (€ per year)</th>
+            <th className="pr-2" title={`LP total: ${costBasis}, not capex alone`}>{costLabel}</th>
             <th className="pr-2">Assets (MW, MWh, Mvar)</th><th className="pr-2">Transformer (MVA)</th>
             <th className="pr-2">STATCOM (Mvar)</th><th>Checks</th>
           </tr></thead>
@@ -450,7 +458,7 @@ function ResultTable({ rows, name, jobId }: { rows: IntentRow[]; name: string; j
       {pick.error ? <RefusalLine text={pickRefusal(pick.error)} /> : <PickLine sheet={sheet.data} jobId={jobId} />}
       {rows[0]?.basis_note && (
         <p className="text-[11px] text-muted" data-testid="intent-basis">
-          Basis: {rows[0].basis_note}. Total cost is the LP total (capex plus yearly opex), not capex alone. Assumed values
+          Basis: {rows[0].basis_note}. Total cost is the LP total ({costBasis}), not capex alone. Assumed values
           are marked as such in the note.
         </p>)}
     </div>
