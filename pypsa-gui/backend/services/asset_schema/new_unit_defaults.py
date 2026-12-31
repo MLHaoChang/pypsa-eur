@@ -24,6 +24,8 @@ item's carrier, a transformer's type) is not held here.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
@@ -39,13 +41,27 @@ CLASS_ATTR = {
     "Transformer": "transformers",
 }
 
+
+@dataclass(frozen=True)
+class FromLibrary:
+    """A default that is not a number of this file: read from the library's latest defaults pack when asked for, so
+    a changed library value is the new default with no edit here. `one_way` takes the root of a round-trip row."""
+
+    key: str
+    one_way: bool = False
+
+
+#: A new storage unit is a battery (owner decision LIBRARY-BATTERY-3): 4 h, the library's price is for 4 h, and the
+#: library's round-trip efficiency, split evenly over charging and discharging as the study packs do.
+_BATTERY_EFFICIENCY = FromLibrary("battery.round_trip_efficiency", one_way=True)
+
 CLASS: dict[str, dict[str, Any]] = {
     "Bus": {"unit": "MW"},
     "Line": {"length": 1.0, "x": 0.01, "carrier": "AC"},
     "StorageUnit": {
-        "max_hours": 6.0,
-        "efficiency_store": 0.9,
-        "efficiency_dispatch": 0.9,
+        "max_hours": 4.0,
+        "efficiency_store": _BATTERY_EFFICIENCY,
+        "efficiency_dispatch": _BATTERY_EFFICIENCY,
         "cyclic_state_of_charge": True,
         "state_of_charge_initial": 0.5,
     },
@@ -92,8 +108,8 @@ FORM: dict[str, dict[str, Any]] = {
         "min_down_time": 8,
     },
     "fuel_cell": {"p_nom": 50.0, "efficiency": 0.55},
-    "battery": {"max_hours": 4.0, **_FORM_STORAGE_EFFICIENCY},
-    "psh": {**_FORM_STORAGE_EFFICIENCY},
+    # A battery is the class's default: no row. The other storage types keep their own duration and efficiency.
+    "psh": {"max_hours": 6.0, **_FORM_STORAGE_EFFICIENCY},
     "hydrogen": {"max_hours": 24.0, **_FORM_STORAGE_EFFICIENCY},
     "caes": {"max_hours": 12.0, **_FORM_STORAGE_EFFICIENCY},
     "flywheel": {"max_hours": 0.25, **_FORM_STORAGE_EFFICIENCY},
@@ -132,14 +148,38 @@ def engine_defaults() -> dict[tuple[str, str], Any]:
     return out
 
 
+@lru_cache(maxsize=4)
+def _library_value(version: str, key: str) -> float:
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    return float(load_defaults_pack(version).value(key).value)
+
+
+def from_library(ref: FromLibrary) -> float:
+    """The library's value for `ref` now: the latest vendored defaults pack, read once per version."""
+    from services.library.defaults_pack.loader import available_versions
+
+    value = _library_value(available_versions()[-1], ref.key)
+    return math.sqrt(value) if ref.one_way else value
+
+
+def _resolved(
+    row: dict[str, Any], library: Callable[[FromLibrary], float]
+) -> dict[str, Any]:
+    return {k: library(v) if isinstance(v, FromLibrary) else v for k, v in row.items()}
+
+
 def class_default(cls: str, column: str) -> Any:
     """The value a new unit of `cls` gets for `column` when the request leaves it out. KeyError when this file holds
     none: the engine's default applies and the caller must not invent one."""
-    return CLASS[cls][column]
+    v = CLASS[cls][column]
+    return from_library(v) if isinstance(v, FromLibrary) else v
 
 
-def class_defaults(cls: str) -> dict[str, Any]:
-    return dict(CLASS.get(cls, {}))
+def class_defaults(
+    cls: str, library: Callable[[FromLibrary], float] = from_library
+) -> dict[str, Any]:
+    return _resolved(CLASS.get(cls, {}), library)
 
 
 def same(a: Any, b: Any) -> bool:
@@ -199,16 +239,21 @@ def disagreements() -> dict[tuple[str, str], dict[str, Any]]:
     return out
 
 
-def payloads() -> dict[str, dict[str, Any]]:
-    """The body of `GET /api/network/new_unit_defaults`: `payload` of every class."""
-    return {cls: payload(cls) for cls in CLASS_ATTR}
+def payloads(
+    library: Callable[[FromLibrary], float] = from_library,
+) -> dict[str, dict[str, Any]]:
+    """The body of `GET /api/network/new_unit_defaults`: `payload` of every class. `library` stands in for the
+    library read where a copy must not hold a library value (the frontend's test fixture)."""
+    return {cls: payload(cls, library) for cls in CLASS_ATTR}
 
 
-def payload(cls: str) -> dict[str, Any]:
+def payload(
+    cls: str, library: Callable[[FromLibrary], float] = from_library
+) -> dict[str, Any]:
     """What the form, the quick add and the connect dialogs start a new unit of the class from. `form` and `ways`
     hold only what differs from `defaults`."""
     return {
-        "defaults": class_defaults(cls),
+        "defaults": class_defaults(cls, library),
         "form": {
             item: dict(FORM.get(item, {})) for item, c in FORM_CLASS.items() if c == cls
         },

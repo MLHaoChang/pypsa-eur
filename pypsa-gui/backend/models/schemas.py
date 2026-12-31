@@ -529,8 +529,9 @@ class StorageUnitCreate(_AssumedRange):
     p_nom_max: _NoneToPosInf = Field(default=float("inf"))
     # What a new unit gets when nothing is entered is held in one place (`_new`); never a literal here.
     max_hours: Finite = _new("StorageUnit", "max_hours")
-    efficiency_store: Finite = _new("StorageUnit", "efficiency_store")
-    efficiency_dispatch: Finite = _new("StorageUnit", "efficiency_dispatch")
+    # The efficiency is the library's, read when the request arrives, never at import.
+    efficiency_store: Finite = Field(default_factory=lambda: _new("StorageUnit", "efficiency_store"))
+    efficiency_dispatch: Finite = Field(default_factory=lambda: _new("StorageUnit", "efficiency_dispatch"))
     standing_loss: Finite = 0.0
     cyclic_state_of_charge: bool = _new("StorageUnit", "cyclic_state_of_charge")
     state_of_charge_initial: Finite = _new("StorageUnit", "state_of_charge_initial")

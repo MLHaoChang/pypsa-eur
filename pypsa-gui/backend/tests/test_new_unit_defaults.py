@@ -58,30 +58,10 @@ KNOWN_DISAGREEMENTS = {
             "form:chp": 100.0,
         },
     ),
-    ("StorageUnit", "efficiency_dispatch"): (
-        0.9,
-        {
-            "form:battery": 0.95,
-            "form:psh": 0.95,
-            "form:hydrogen": 0.95,
-            "form:caes": 0.95,
-            "form:flywheel": 0.95,
-        },
-    ),
-    ("StorageUnit", "efficiency_store"): (
-        0.9,
-        {
-            "form:battery": 0.95,
-            "form:psh": 0.95,
-            "form:hydrogen": 0.95,
-            "form:caes": 0.95,
-            "form:flywheel": 0.95,
-        },
-    ),
     ("StorageUnit", "max_hours"): (
-        6.0,
+        4.0,
         {
-            "form:battery": 4.0,
+            "form:psh": 6.0,
             "form:hydrogen": 24.0,
             "form:caes": 12.0,
             "form:flywheel": 0.25,
@@ -92,9 +72,28 @@ KNOWN_DISAGREEMENTS = {
     ("Transformer", "s_nom"): (0.0, {"connect": 100.0, "form:transformer": 100.0}),
 }
 
+#: The other storage types of the form keep their own efficiency; a battery's is the library's and is never written
+#: in a test. They are listed as differing for as long as the library's value is not theirs.
+_OTHER_STORAGE = ("psh", "hydrogen", "caes", "flywheel")
+
+
+def _known_disagreements() -> dict:
+    known = dict(KNOWN_DISAGREEMENTS)
+    for col in ("efficiency_dispatch", "efficiency_store"):
+        library = N.class_default("StorageUnit", col)
+        differing = {
+            f"form:{i}": N.FORM[i][col]
+            for i in _OTHER_STORAGE
+            if not N.same(N.FORM[i][col], library)
+        }
+        if differing:
+            known[("StorageUnit", col)] = (library, differing)
+    return known
+
+
 #: The same new battery by the four ways: the columns in which a way still differs from the assistant's battery.
 BATTERY_KNOWN_DIFFERENCES = {
-    "form": {"max_hours", "efficiency_store", "efficiency_dispatch"},
+    "form": set(),
     "quick add": set(),
     "file": {
         "max_hours",
@@ -112,7 +111,7 @@ def test_no_disagreement_between_two_ways_of_adding_appears_or_moves():
     for key, row in N.disagreements().items():
         base = row["schema"]
         found[key] = (base, {way: v for way, v in row.items() if not N.same(v, base)})
-    assert found == KNOWN_DISAGREEMENTS
+    assert found == _known_disagreements()
 
 
 def test_a_way_that_alone_differs_is_listed(monkeypatch):
@@ -129,6 +128,8 @@ def test_every_value_held_differs_from_the_engine_s_or_from_the_class_s():
     eng = N.engine_defaults()
     for cls, row in N.CLASS.items():
         for col, v in row.items():
+            if isinstance(v, N.FromLibrary):
+                continue  # the library's value, whatever it is
             assert not N.same(v, eng[(cls, col)]), (
                 f"{cls}.{col} repeats the engine's default"
             )
@@ -142,7 +143,11 @@ def test_every_value_held_differs_from_the_engine_s_or_from_the_class_s():
                     )
     for item, row in N.FORM.items():
         for key, v in row.items():
-            own = N.CLASS.get(N.FORM_CLASS[item], {})
+            own = {
+                k: c
+                for k, c in N.CLASS.get(N.FORM_CLASS[item], {}).items()
+                if not isinstance(c, N.FromLibrary)
+            }
             assert key not in own or not N.same(v, own[key]), (
                 f"form {item}.{key} repeats the class's default"
             )
@@ -150,6 +155,51 @@ def test_every_value_held_differs_from_the_engine_s_or_from_the_class_s():
 
 def _create_classes():
     return {cls: getattr(schemas, f"{cls}Create") for cls in N.CLASS_ATTR}
+
+
+def _new_call(value: ast.Call) -> ast.Call | None:
+    """`_new(...)`, or `Field(default_factory=lambda: _new(...))` for a value read when the request arrives."""
+    if getattr(value.func, "id", "") == "_new":
+        return value
+    if getattr(value.func, "id", "") == "Field":
+        for kw in value.keywords:
+            if kw.arg == "default_factory" and isinstance(kw.value, ast.Lambda):
+                inner = kw.value.body
+                if (
+                    isinstance(inner, ast.Call)
+                    and getattr(inner.func, "id", "") == "_new"
+                ):
+                    return inner
+    return None
+
+
+def test_a_new_battery_s_efficiency_is_the_library_s_when_the_request_arrives(
+    monkeypatch,
+):
+    """Not a number of this file or of the schema: a changed library row is the new default, with no edit."""
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    row = load_defaults_pack().value("battery.round_trip_efficiency").value
+    unit = schemas.StorageUnitCreate(name="a", bus="b")
+    assert unit.efficiency_store == unit.efficiency_dispatch == pytest.approx(row**0.5)
+    assert unit.efficiency_store * unit.efficiency_dispatch == pytest.approx(row)
+    assert unit.max_hours == 4.0
+
+    monkeypatch.setattr(
+        N,
+        "_library_value",
+        lambda version, key: {"battery.round_trip_efficiency": 0.64}[key],
+    )
+    assert schemas.StorageUnitCreate(
+        name="a", bus="b"
+    ).efficiency_store == pytest.approx(0.8)
+    assert N.payload("StorageUnit")["defaults"]["efficiency_dispatch"] == pytest.approx(
+        0.8
+    )
+    assert (
+        "efficiency_store"
+        not in schemas.StorageUnitCreate(name="a", bus="b").model_fields_set
+    )
 
 
 def test_the_request_schema_holds_no_default_of_its_own():
@@ -165,9 +215,9 @@ def test_the_request_schema_holds_no_default_of_its_own():
             if (
                 isinstance(stmt, ast.AnnAssign)
                 and isinstance(stmt.value, ast.Call)
-                and getattr(stmt.value.func, "id", "") == "_new"
+                and (call := _new_call(stmt.value)) is not None
             ):
-                assert [a.value for a in stmt.value.args] == [cls, stmt.target.id], (
+                assert [a.value for a in call.args] == [cls, stmt.target.id], (
                     ast.unparse(stmt)
                 )
                 by_new.add((cls, stmt.target.id))
@@ -306,12 +356,21 @@ def test_the_route_carries_what_a_new_unit_starts_from(client):
     assert set(body["Line"]["ways"]) == {"quick_add", "connect"}
 
 
+#: What the fixture shows where the route reads the library: plainly not a real efficiency.
+LIBRARY_STAND_IN = 0.5
+
+
+def fixture_payloads() -> dict:
+    return N.payloads(library=lambda ref: LIBRARY_STAND_IN)
+
+
 def test_the_frontend_fixture_is_the_route_s_body():
-    """The frontend's tests read `newUnitDefaults.json` in place of the route. Regenerate it, from pypsa-gui/backend:
+    """The frontend's tests read `newUnitDefaults.json` in place of the route, with a stand-in where the route reads
+    the library (no copy holds a library value). Regenerate it, from pypsa-gui/backend:
     `python -c "import json,tests.test_new_unit_defaults as t;
-    t.FRONTEND_FIXTURE.write_text(json.dumps(t.N.payloads(), indent=1) + chr(10))"`"""
+    t.FRONTEND_FIXTURE.write_text(json.dumps(t.fixture_payloads(), indent=1) + chr(10))"`"""
     assert json.loads(FRONTEND_FIXTURE.read_text(encoding="utf-8")) == json.loads(
-        json.dumps(N.payloads())
+        json.dumps(fixture_payloads())
     )
 
 
