@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A (`gridspine-pilot-root`)
 
-In work: 4. Waiting in the queue: 25.
+In work: 4. Waiting in the queue: 26.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -37,6 +37,7 @@ In work: 4. Waiting in the queue: 25.
 | CX-089-r1 | The joint optimisation of a campus judges its steps rightly, buys nothing in vain and no longer stops at one missing product | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-090-r1 | A test holds the search loops, the Reliability tab and the study to one answer for a site with inner feeders | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-091-r1 | The optimisation of normal and emergency operation lets no supply reach a load against a one-way connection | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-094-r1 | Runs that go side by side share their helper processes instead of opening one set each | 106 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
@@ -1423,3 +1424,20 @@ In work: 0. Waiting in the queue: 23.
 - **Depends on:** nothing
 - **Tests and mutants:** red first. The data centre case (14 MW missing, not 11.54; battery full), and the same with the battery in front of the transformer (it then serves both sides). A transformer too small for what must pass; an efficiency of 0.97; a way open only in some hours; two one-way ways in a row; a way that is itself being sized; a way that the emergency takes away. A random comparison with a separate flow calculation written in the test, at least 500 sites with losses and size limits, no difference. One zone: variables, rows and cost as on master. Then all `test_contingency_*` files; an old expectation that changes is named in the PR.
 - **Reviewers outside Codex:** GK A2, second pass, UX (the zone's name and the scope text). The coordinator calls them.
+
+### CX-094-r1: Runs that go side by side share their helper processes instead of opening one set each
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/issues/106-*.md` and the end of `.scratch/integrated-tool-2026-12-31/issues/104-*.md`
+- **Accepted when:**
+  - Without `given`, everything is as today: the same number for 1, 2, 4, 8 and unknown cores; `run_slots` with default values gives the answers of CX-002's tests, unchanged.
+  - By hand, 4 cores, 12 GB free, 4 GB kept: runs of 1 GB with 3 helpers need 2.2 GB: memory allows 3, cores 1, so one starts. With 1 helper each: memory 8, cores 3, so three start. With 3 helpers and 6 GB free: one (memory).
+  - `split`: 4 cores, 1, 2, 3 runs: (3), (2, 1), (1, 1, 1); 8 cores, 3 runs: (3, 2, 2); 2 cores, 1 run: (1). For all cores 1 to 64 and all runs allowed: the sum keeps the limit.
+  - Two threads at once with different numbers don't see each other's; after an error or a stop inside the block the earlier number is back.
+  - **The figures don't depend on the number.** Ammonia template: `binary_check` with 1, 2 and 3 helpers gives the same payload to the last digit, except `workers` and `wall_time_s`. We tried this on master with HiGHS 1.14.0: equal in all three. If 1.16.1 differs, send STATUS with the figures; don't add a tolerance.
+- **Allowed files:** `pypsa-gui/backend/services/run_slots.py`, `pypsa-gui/backend/tests/test_run_slots.py`, `pypsa-gui/backend/services/helper_share.py`, `pypsa-gui/backend/services/solver/process_uc.py`, `pypsa-gui/backend/services/adequacy/product_workers.py`, `pypsa-gui/backend/tests/test_helper_share.py`, `pypsa-gui/backend/tests/test_helpers_same_figures.py`, `doc/release-notes.d/codex-cx-094-shared-helpers.md`
+- **Not allowed:** everything else, in particular `solve_queue.py`, `solver_service.py`, `product_reliability.py`, `gridspine/`. 
+- **Branch and base:** `codex/cx-094-shared-helpers` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the lists above, red first; four `Crew`s in four threads with `split(9, 4, 8)`, that is (2, 2, 2, 2), core count set to 9 in the test and tasks that only wait: 8 processes in all, never more (32 on master); the product simulation with 1 and 2 helpers given, same result; then `test_process_uc_year_base.py`, `test_process_uc_solve_path.py`, `test_product_workers.py`, `test_product_reliability.py`. Mutants: "helpers left out of memory", "left out of cores", "one helper counted as a process", "threads and helpers added", "inner block raises the number", "number not put back".
+- **Reviewers outside Codex:** GK app (sharing), GK A2 (figures), second pass. The coordinator calls them.

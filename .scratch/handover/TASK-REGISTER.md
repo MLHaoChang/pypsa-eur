@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 13:20 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `11a351138116`.
+Written by `tools/register.py` on 31 December 2026, 16:25 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `6811403487fa`.
 
-**112 tasks**, and 106 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 105 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -91,6 +91,7 @@ Written by `tools/register.py` on 31 December 2026, 13:20 UTC; don't edit by han
 | CX-089-r1 | 0 campus: the overall optimisation chooses the equipment (E8-21, E8-22, E8-27), part 1 of 2 | `codex/cx-089-campus-joint-decides` | `.scratch/campus-joint-decides/shots/joint-choice-dark.small.png`, `.scratch/campus-joint-decides/shots/joint-choice-light.small.png`, `doc/release-notes.d/claude-campus-joint-decides.md`, `gridspine/drivers/campus_study.py`, `gridspine/static/campus_invest.py`, `gridspine/static/campus_joint.py`, `gridspine/static/campus_milp.py`, `gridspine/static/campus_reactive.py`, `pypsa-gui/backend/harness/catalogue_tools/campus_electrical.py`, `pypsa-gui/backend/services/campus_electrical_service.py`, `pypsa-gui/backend/tests/test_provenance_graph_pins.py`, `pypsa-gui/frontend/src/api/campusElectrical.ts`, `pypsa-gui/frontend/src/pages/CampusInvestmentSection.test.tsx`, `pypsa-gui/frontend/src/pages/CampusInvestmentSection.tsx`, `tests/gridspine/test_campus_invest.py`, `tests/gridspine/test_campus_invest_every_hour.py`, `tests/gridspine/test_campus_milp.py`, `tests/gridspine/test_campus_reactive.py`, `tests/gridspine/test_campus_run_pin.py`, `tests/gridspine/test_campus_taps.py`, `doc/release-notes.d/codex-cx-089-campus-joint-decides.md` | OFFERED |
 | CX-090-r1 | 0 E4-59, `e4-59-search-loops-leave-out-site-feeder-outages.md` | `codex/cx-090-loops-and-study-agree` | `pypsa-gui/backend/tests/test_loops_and_study_agree.py`, `doc/release-notes.d/codex-cx-090-loops-and-study-agree.md` | OFFERED |
 | CX-091-r1 | 0 E4-53, `e4-53-joint-optimisation-one-way-connections.md` (another issue has the same number) | `codex/cx-091-one-way-connections` | `pypsa-gui/backend/services/solver/contingency_dispatch.py`, `pypsa-gui/backend/services/solver/contingency_dispatch_view.py`, `pypsa-gui/backend/services/solver/contingency_zones.py`, `pypsa-gui/backend/tests/test_contingency_one_way.py`, `doc/release-notes.d/codex-cx-091-one-way-connections.md` | OFFERED |
+| CX-094-r1 | 106 runs side by side share their helper processes | `codex/cx-094-shared-helpers` | `pypsa-gui/backend/services/run_slots.py`, `pypsa-gui/backend/tests/test_run_slots.py`, `pypsa-gui/backend/services/helper_share.py`, `pypsa-gui/backend/services/solver/process_uc.py`, `pypsa-gui/backend/services/adequacy/product_workers.py`, `pypsa-gui/backend/tests/test_helper_share.py`, `pypsa-gui/backend/tests/test_helpers_same_figures.py`, `doc/release-notes.d/codex-cx-094-shared-helpers.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -189,10 +190,10 @@ Written by `tools/register.py` on 31 December 2026, 13:20 UTC; don't edit by han
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
 | [02](../../.scratch/integrated-tool-2026-12-31/issues/02-the-five-faults-that-can-show-a-false-pass.md) | The five faults that can show a false pass | claude | `gJeq1hCR` | [#3606](https://github.com/MLHaoChang/pypsa-eur/pull/3606) | - | faults 2, 3, 4 (weak loads by size, backup proof per period, recording gap); finish fault 5 | WAIT: two builders of this team are on it | finish #3606 first, then fault 5 from its branch, then 2 to 4 |
-| [17](../../.scratch/integrated-tool-2026-12-31/issues/17-realistic-models-and-example-sites-filled.md) | Realistic models and example sites filled | claude | `RbYATLge` | [#3600](https://github.com/MLHaoChang/pypsa-eur/pull/3600) | 06 | realistic models; the parts that are pages | WAIT: #3600 is planned for batch 88; the rest waits for the owner | after the yes: rest of the task, with 06 |
+| [17](../../.scratch/integrated-tool-2026-12-31/issues/17-realistic-models-and-example-sites-filled.md) | Realistic models and example sites filled | claude | `RbYATLge` | [#3600](https://github.com/MLHaoChang/pypsa-eur/pull/3600), `claude/site3d-examples` | 06 | realistic models; the parts that are pages | WAIT: #3600 is planned for batch 88; the rest waits for the owner | after the yes: rest of the task, with 06 |
 | [26](../../.scratch/integrated-tool-2026-12-31/issues/26-load-flow-for-every-stage.md) | Load flow for every stage | claude | `oXUbTB8R` | [#3601](https://github.com/MLHaoChang/pypsa-eur/pull/3601), [#3615](https://github.com/MLHaoChang/pypsa-eur/pull/3615), [#3632](https://github.com/MLHaoChang/pypsa-eur/pull/3632) | 25 | reviews of #3615 and #3632; all three land in one batch; then exports and the load flow page | WAIT: builder at work | drive #3615, then the next slice |
 | [76](../../.scratch/integrated-tool-2026-12-31/issues/76-library-wrong-and-outdated-values-corrected.md) | Library: wrong and outdated values corrected | claude | `xZdT9vfc` | [#3604](https://github.com/MLHaoChang/pypsa-eur/pull/3604), [#3605](https://github.com/MLHaoChang/pypsa-eur/pull/3605), [#3627](https://github.com/MLHaoChang/pypsa-eur/pull/3627) | - | the new values themselves: old and new table with the effect on ten templates, then the owner | WAIT: builder at work | drive the three PRs; the values need the private repository |
-| [83](../../.scratch/integrated-tool-2026-12-31/issues/83-planned-stops-and-restarts-of-process-units-count.md) | Planned stops and restarts of process units count | claude | `JjYn3nW2` | [#3625](https://github.com/MLHaoChang/pypsa-eur/pull/3625) | - | part 1b: planned stops in the plan; part 2: restart time after a failure | WAIT: builder at work; "waits for a machine" is out of date | drive #3625, then 1b and 2 |
+| [83](../../.scratch/integrated-tool-2026-12-31/issues/83-planned-stops-and-restarts-of-process-units-count.md) | Planned stops and restarts of process units count | claude | `JjYn3nW2` | [#3625](https://github.com/MLHaoChang/pypsa-eur/pull/3625), `claude/process-planned-stops` | - | part 1b: planned stops in the plan; part 2: restart time after a failure | WAIT: builder at work; "waits for a machine" is out of date | drive #3625, then 1b and 2 |
 | [87](../../.scratch/integrated-tool-2026-12-31/issues/87-needs-from-arrivals-and-calls.md) | Needs made from arrivals, calls and counts | claude | `DEjDwVqP` | [#3622](https://github.com/MLHaoChang/pypsa-eur/pull/3622), [#3626](https://github.com/MLHaoChang/pypsa-eur/pull/3626) | - | reviews | WAIT: builder at work | drive both PRs, #3622 first |
 
 ## APPROVED (1)
@@ -205,7 +206,7 @@ Written by `tools/register.py` on 31 December 2026, 13:20 UTC; don't edit by han
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
-| [04](../../.scratch/integrated-tool-2026-12-31/issues/04-shape-unit.md) | Shape: unit | claude | `dZnKQeaV` | [#3607](https://github.com/MLHaoChang/pypsa-eur/pull/3607) | - | - | WAIT: in batch 87, nobody pushes to it | nothing, if the batch lands |
+| [04](../../.scratch/integrated-tool-2026-12-31/issues/04-shape-unit.md) | Shape: unit | claude | `dZnKQeaV` | [#3607](https://github.com/MLHaoChang/pypsa-eur/pull/3607), `claude/shape-unit` | - | - | WAIT: in batch 87, nobody pushes to it | nothing, if the batch lands |
 
 ## AWAITING_MERGE (1)
 
