@@ -88,7 +88,7 @@ So that this works, before Codex stops: push everything to the package's branch 
 
 - **Pages:** the new design is not approved, so no page work is given out. The first page package comes right after the owner's yes.
 - **Engine figures:** compare only with the pinned solver (HiGHS 1.16.1, see `VALIDATION.md`); an older one gives other results where several plans cost the same.
-- `test/test_coord_brief.py` has failures on unchanged master (known; #3630 doesn't touch the cause). Name any other failure you see on master in the channel.
+- Known failures on unchanged master are listed in `VALIDATION.md`, section 6; among them two in `tests/test_coord_brief.py` (not `test/test_coord_brief.py`, which passes). Name any other failure you see on master in the channel.
 
 ## How we grow
 

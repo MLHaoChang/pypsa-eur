@@ -505,13 +505,13 @@
    "last_update": "2026-12-31T08:20Z"
   },
   "104": {
-   "status": "RESERVED_CODEX",
+   "status": "IN_DEVELOPMENT",
    "remaining": "everything, new files only",
    "codex": "ACKNOWLEDGE",
-   "why": "reserve: offered to Codex; starts when fewer than two Codex packages are in work",
+   "why": "acknowledged by Codex 08:50Z, in work",
    "if_handed_on": "-",
    "platform": "codex",
-   "last_update": "2026-12-31T08:42Z"
+   "last_update": "2026-12-31T08:50Z"
   },
   "105": {
    "status": "IN_DEVELOPMENT",
@@ -542,13 +542,13 @@
    "last_update": "2026-12-31T08:20Z"
   },
   "93": {
-   "status": "RESERVED_CODEX",
+   "status": "IN_DEVELOPMENT",
    "remaining": "everything, new files only",
    "codex": "ACKNOWLEDGE",
-   "why": "reserve: offered to Codex; starts when fewer than two Codex packages are in work",
+   "why": "acknowledged by Codex 08:50Z, in work",
    "if_handed_on": "-",
    "platform": "codex",
-   "last_update": "2026-12-31T08:42Z"
+   "last_update": "2026-12-31T08:50Z"
   }
  },
  "prs": {
@@ -1225,7 +1225,7 @@
    "task": 93,
    "part": "all",
    "title": "The three ways to plan years in one place, with a test of every engine",
-   "state": "RESERVED_CODEX",
+   "state": "IN_DEVELOPMENT",
    "branch": "codex/cx-003-planning-way",
    "pr": null,
    "depends": [],
@@ -1234,8 +1234,9 @@
     "pypsa-gui/backend/tests/test_planning_way_matrix.py",
     "doc/release-notes.d/codex-cx-003-planning-way.md"
    ],
-   "last_update": "2026-12-31T08:42Z",
-   "start": "reserve: when fewer than two Codex packages are in work"
+   "last_update": "2026-12-31T08:50Z",
+   "start": "reserve: when fewer than two Codex packages are in work",
+   "acknowledged": "2026-12-31T08:50Z"
   },
   {
    "id": "CX-004-r1",
@@ -1243,7 +1244,7 @@
    "task": 104,
    "part": "all",
    "title": "Measure a run's memory; side by side gives the same figures",
-   "state": "RESERVED_CODEX",
+   "state": "IN_DEVELOPMENT",
    "branch": "codex/cx-004-run-memory",
    "pr": null,
    "depends": [],
@@ -1252,8 +1253,9 @@
     "pypsa-gui/backend/smoke/memory_per_run.py",
     ".scratch/integrated-tool-2026-12-31/research/memory-per-run.md"
    ],
-   "last_update": "2026-12-31T08:42Z",
-   "start": "reserve: when fewer than two Codex packages are in work"
+   "last_update": "2026-12-31T08:50Z",
+   "start": "reserve: when fewer than two Codex packages are in work",
+   "acknowledged": "2026-12-31T08:50Z"
   }
  ]
 }

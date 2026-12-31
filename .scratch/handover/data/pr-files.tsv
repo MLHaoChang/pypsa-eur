@@ -328,8 +328,10 @@ pr	file
 #3632	pypsa-gui/backend/routers/projects.py
 #3632	pypsa-gui/backend/routers/results.py
 #3632	pypsa-gui/backend/routers/simulation.py
+#3632	pypsa-gui/backend/routers/vintage.py
 #3632	pypsa-gui/backend/services/ac_pf_service.py
 #3632	pypsa-gui/backend/services/asset_results/compute.py
+#3632	pypsa-gui/backend/services/campus_electrical_service.py
 #3632	pypsa-gui/backend/services/chat_tools.py
 #3632	pypsa-gui/backend/services/flow_sections.py
 #3632	pypsa-gui/backend/services/issue_titles.py
@@ -354,6 +356,7 @@ pr	file
 #3632	pypsa-gui/backend/tests/test_flow_periods_readers.py
 #3632	pypsa-gui/backend/tests/test_flow_periods_routes.py
 #3632	pypsa-gui/backend/tests/test_pf_seed.py
+#3632	pypsa-gui/backend/tests/test_study_solve_file.py
 #3632	pypsa-gui/tool-error-kinds.d/claude-ac-pf-per-stage-readers.json
 #3632	pypsa-gui/tool-error-kinds.json
 #3631	.scratch/handover/work/claude-nearest-store-first.md
@@ -594,8 +597,10 @@ pr	file
 #3615	pypsa-gui/backend/routers/projects.py
 #3615	pypsa-gui/backend/routers/results.py
 #3615	pypsa-gui/backend/routers/simulation.py
+#3615	pypsa-gui/backend/routers/vintage.py
 #3615	pypsa-gui/backend/services/ac_pf_service.py
 #3615	pypsa-gui/backend/services/asset_results/compute.py
+#3615	pypsa-gui/backend/services/campus_electrical_service.py
 #3615	pypsa-gui/backend/services/flow_sections.py
 #3615	pypsa-gui/backend/services/issue_titles.py
 #3615	pypsa-gui/backend/services/loadflow_summary.py
@@ -618,6 +623,7 @@ pr	file
 #3615	pypsa-gui/backend/tests/test_flow_periods_readers.py
 #3615	pypsa-gui/backend/tests/test_flow_periods_routes.py
 #3615	pypsa-gui/backend/tests/test_pf_seed.py
+#3615	pypsa-gui/backend/tests/test_study_solve_file.py
 #3615	pypsa-gui/tool-error-kinds.d/claude-ac-pf-per-stage-readers.json
 #3615	pypsa-gui/tool-error-kinds.json
 #3614	doc/release-notes.d/claude-solve-queue-two-workers.md

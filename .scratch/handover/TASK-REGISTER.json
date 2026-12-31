@@ -1,5 +1,5 @@
 {
- "written": "31 December 2026, 08:39 UTC",
+ "written": "31 December 2026, 08:51 UTC",
  "master": "20b89ef806e219aab608e0b5f63d857996340b6e",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -72,7 +72,7 @@
    "task": 93,
    "part": "all",
    "title": "The three ways to plan years in one place, with a test of every engine",
-   "state": "RESERVED_CODEX",
+   "state": "IN_DEVELOPMENT",
    "branch": "codex/cx-003-planning-way",
    "pr": null,
    "depends": [],
@@ -81,8 +81,9 @@
     "pypsa-gui/backend/tests/test_planning_way_matrix.py",
     "doc/release-notes.d/codex-cx-003-planning-way.md"
    ],
-   "last_update": "2026-12-31T08:42Z",
-   "start": "reserve: when fewer than two Codex packages are in work"
+   "last_update": "2026-12-31T08:50Z",
+   "start": "reserve: when fewer than two Codex packages are in work",
+   "acknowledged": "2026-12-31T08:50Z"
   },
   {
    "id": "CX-004-r1",
@@ -90,7 +91,7 @@
    "task": 104,
    "part": "all",
    "title": "Measure a run's memory; side by side gives the same figures",
-   "state": "RESERVED_CODEX",
+   "state": "IN_DEVELOPMENT",
    "branch": "codex/cx-004-run-memory",
    "pr": null,
    "depends": [],
@@ -99,22 +100,22 @@
     "pypsa-gui/backend/smoke/memory_per_run.py",
     ".scratch/integrated-tool-2026-12-31/research/memory-per-run.md"
    ],
-   "last_update": "2026-12-31T08:42Z",
-   "start": "reserve: when fewer than two Codex packages are in work"
+   "last_update": "2026-12-31T08:50Z",
+   "start": "reserve: when fewer than two Codex packages are in work",
+   "acknowledged": "2026-12-31T08:50Z"
   }
  ],
  "task_counts": {
   "MERGED": 1,
   "IN_REVIEW": 6,
-  "IN_DEVELOPMENT": 7,
+  "IN_DEVELOPMENT": 9,
   "AWAITING_CI": 1,
   "AWAITING_MERGE": 1,
   "ASSIGNED_WAITING": 6,
   "APPROVED": 1,
   "BLOCKED": 81,
   "OWNER_DECISION": 3,
-  "PR_SUBMITTED": 3,
-  "RESERVED_CODEX": 2
+  "PR_SUBMITTED": 3
  },
  "batch": {
   "pr": 3624,
@@ -190,7 +191,7 @@
    "status": "IN_REVIEW",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:20Z",
+   "last_update": "2026-12-31T08:45:25Z",
    "assigned_to": "session_01G7qCuk8EXhVb4GgJeq1hCR",
    "session_started": true,
    "branches": [
@@ -1166,7 +1167,7 @@
    "status": "IN_REVIEW",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:34:39Z",
+   "last_update": "2026-12-31T08:51:05Z",
    "assigned_to": "session_01G7qCunZf3A2sevoXUbTB8R",
    "session_started": true,
    "branches": [
@@ -1176,11 +1177,11 @@
     },
     {
      "name": "claude/ac-pf-per-stage-readers",
-     "sha": "e6794b4a9ab8c31fc755a4e7a5b00289d4b26562"
+     "sha": "86dd9409921ee39abfb3c56b445dffd08be311b1"
     },
     {
      "name": "claude/ac-pf-per-stage-outside",
-     "sha": "8115e3abf23da8cc9b7279d3483009eabbc96bbf"
+     "sha": "522e0cac6275cec9f0512f3b7ef8d7103910c2d6"
     }
    ],
    "prs": [
@@ -1199,14 +1200,14 @@
     },
     {
      "number": 3615,
-     "sha": "e6794b4a9ab8c31fc755a4e7a5b00289d4b26562",
+     "sha": "86dd9409921ee39abfb3c56b445dffd08be311b1",
      "status": "PR_SUBMITTED",
      "verdicts": {},
      "missing": "reviews of this version not read yet"
     },
     {
      "number": 3632,
-     "sha": "8115e3abf23da8cc9b7279d3483009eabbc96bbf",
+     "sha": "522e0cac6275cec9f0512f3b7ef8d7103910c2d6",
      "status": "PR_SUBMITTED",
      "verdicts": {},
      "missing": "reviews of this version not read yet"
@@ -3071,7 +3072,7 @@
    "status": "IN_REVIEW",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:37:44Z",
+   "last_update": "2026-12-31T08:48:23Z",
    "assigned_to": "session_01G7qCummeaVkKLjxZdT9vfc",
    "session_started": true,
    "branches": [
@@ -3772,7 +3773,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:20Z",
+   "last_update": "2026-12-31T08:48:21Z",
    "assigned_to": "session_01G7qCunAkt2LNqFUiSoSBt6",
    "session_started": true,
    "branches": [
@@ -3819,10 +3820,10 @@
    "spec": ".scratch/integrated-tool-2026-12-31/issues/93-the-three-ways-in-one-place-and-a-test-of-every-engine.md",
    "step": 3,
    "track": "Years and energy",
-   "status": "RESERVED_CODEX",
+   "status": "IN_DEVELOPMENT",
    "platform": "codex",
    "assignment_id": "CX-003-r1",
-   "last_update": "2026-12-31T08:42Z",
+   "last_update": "2026-12-31T08:50Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3848,7 +3849,7 @@
    "findings": "",
    "owner_decision": "",
    "codex": "ACKNOWLEDGE",
-   "codex_why": "reserve: offered to Codex; starts when fewer than two Codex packages are in work",
+   "codex_why": "acknowledged by Codex 08:50Z, in work",
    "if_handed_on": "-"
   },
   {
@@ -4223,10 +4224,10 @@
    "spec": ".scratch/integrated-tool-2026-12-31/issues/104-measure-a-runs-memory-and-prove-side-by-side.md",
    "step": 1,
    "track": "Scenarios",
-   "status": "RESERVED_CODEX",
+   "status": "IN_DEVELOPMENT",
    "platform": "codex",
    "assignment_id": "CX-004-r1",
-   "last_update": "2026-12-31T08:42Z",
+   "last_update": "2026-12-31T08:50Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -4250,7 +4251,7 @@
    "findings": "",
    "owner_decision": "",
    "codex": "ACKNOWLEDGE",
-   "codex_why": "reserve: offered to Codex; starts when fewer than two Codex packages are in work",
+   "codex_why": "acknowledged by Codex 08:50Z, in work",
    "if_handed_on": "-"
   },
   {
@@ -4671,7 +4672,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:35:22Z",
+   "last_update": "2026-12-31T08:41:42Z",
    "assigned_to": "",
    "branch": "claude/assumed-range-values-2",
    "sha": "75d02ed1773715daa277ac65c3a63da084cbf47b",
@@ -4777,10 +4778,10 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:28:06Z",
+   "last_update": "2026-12-31T08:51:05Z",
    "assigned_to": "session_01G7qCunZf3A2sevoXUbTB8R",
    "branch": "claude/ac-pf-per-stage-outside",
-   "sha": "8115e3abf23da8cc9b7279d3483009eabbc96bbf",
+   "sha": "522e0cac6275cec9f0512f3b7ef8d7103910c2d6",
    "base": "master",
    "draft": false,
    "batch": "",
@@ -4790,7 +4791,7 @@
    "next_step": "first reviews; lands in one batch with #3601 and #3615",
    "overlap": "built on #3615, which is built on #3601",
    "landing_place": 56,
-   "files_changed": 37,
+   "files_changed": 40,
    "codex": "WAIT",
    "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
    "if_handed_on": "continue from its branch, never write it again"
@@ -4837,7 +4838,7 @@
    "status": "OWNER_DECISION",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:35:31Z",
+   "last_update": "2026-12-31T08:50:16Z",
    "assigned_to": "session_01G7qCume5QucSBEEycvVWxS",
    "branch": "claude/coordinator-v100-1797821935",
    "sha": "09556f2a799faed76875c5c73294e791148e3389",
@@ -4891,7 +4892,7 @@
    "status": "IN_REVIEW",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:02:45Z",
+   "last_update": "2026-12-31T08:43:50Z",
    "assigned_to": "session_01G7qCuj7yNRsgpdjcyBPvaQ",
    "branch": "claude/finance-follow-ups",
    "sha": "f29bd74846aee090ca80a1862c475878387d6ec3",
@@ -4925,7 +4926,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:19:41Z",
+   "last_update": "2026-12-31T08:48:23Z",
    "assigned_to": "session_01G7qCummeaVkKLjxZdT9vfc",
    "branch": "claude/library-region-field",
    "sha": "be4ec76cc5f37dfba0ceb5814e16a55459ab9549",
@@ -5125,7 +5126,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T07:56:46Z",
+   "last_update": "2026-12-31T08:48:21Z",
    "assigned_to": "session_01G7qCunAkt2LNqFUiSoSBt6",
    "branch": "claude/us-sites-money",
    "sha": "88292fed1860351a8f469f3630dbb3e3739cef6b",
@@ -5255,10 +5256,10 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:34:39Z",
+   "last_update": "2026-12-31T08:51:04Z",
    "assigned_to": "session_01G7qCunZf3A2sevoXUbTB8R",
    "branch": "claude/ac-pf-per-stage-readers",
-   "sha": "e6794b4a9ab8c31fc755a4e7a5b00289d4b26562",
+   "sha": "86dd9409921ee39abfb3c56b445dffd08be311b1",
    "base": "master",
    "draft": false,
    "batch": "",
@@ -5268,7 +5269,7 @@
    "next_step": "new verdicts on the new version; lands together with #3601",
    "overlap": "",
    "landing_place": 55,
-   "files_changed": 33,
+   "files_changed": 36,
    "codex": "WAIT",
    "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
    "if_handed_on": "continue from its branch, never write it again"
@@ -5513,7 +5514,7 @@
    "status": "IN_REVIEW",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:01:24Z",
+   "last_update": "2026-12-31T08:45:25Z",
    "assigned_to": "session_01G7qCuk8EXhVb4GgJeq1hCR",
    "branch": "claude/checks-cable-loading",
    "sha": "d72399c1c25c82711a45a33d1c9e90467730b812",
@@ -5547,7 +5548,7 @@
    "status": "IN_REVIEW",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:19:38Z",
+   "last_update": "2026-12-31T08:48:22Z",
    "assigned_to": "session_01G7qCummeaVkKLjxZdT9vfc",
    "branch": "claude/library-money-labels",
    "sha": "1010b0a4968e9e8116b48399751dc0bd3fb0d390",
@@ -5639,21 +5640,15 @@
    "status": "CHANGES_REQUESTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T05:50:28Z",
+   "last_update": "2026-12-31T08:47:42Z",
    "assigned_to": "session_01G7qCumVcRs33J6ryNkGXpM",
    "branch": "claude/fine-step-weights",
-   "sha": "6034c8c8ca15df5e4a568679ea8e10f08040af84",
+   "sha": "27a8644308c35ae3582f1fc689992d98e1d38cfa",
    "base": "master",
    "draft": false,
    "batch": "",
-   "verdicts": {
-    "FINANCE": "-",
-    "GK": "ok",
-    "SECOND PASS": "ok",
-    "SECURITY": "ok",
-    "UX": "ok"
-   },
-   "missing": "CI failed: GUI backend (affected tests only), GUI backend affected tests 3/4, GUI backend affected tests 4/4",
+   "verdicts": {},
+   "missing": "reviews of this version not read yet",
    "waits_for": "",
    "next_step": "one fix: the finance package may not load the solver (tests/test_investment_case_tripwires.py)",
    "overlap": "",
@@ -7013,7 +7008,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:33:04Z",
+   "last_update": "2026-12-31T08:42:00Z",
    "assigned_to": "session_01G7qCuo5UfndinHuPvJ9Jvz",
    "branch": "claude/campus-not-costed",
    "sha": "cbcac7aabdce3dd16784ca9f88d4f60be4ad0949",
@@ -7231,7 +7226,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:33:29Z",
+   "last_update": "2026-12-31T08:40:30Z",
    "assigned_to": "session_01G7qCumW1EjKMH9VUN6b8zK",
    "branch": "claude/e6-04-critical-bus-carries-the-it-load",
    "sha": "6dc9ceeb04164c575ddebc043e21413de6559956",
