@@ -2,7 +2,7 @@
 check_shards.py — fail unless the CI shards ran every test file exactly once.
 
     python3 tools/check_shards.py <dir with the downloaded shard artifacts> [<files.txt>]
-        [--tests <folder>]
+        [--tests <folder>] [--passed-for <commit>]
 
 The "GUI backend" job in .github/workflows/test.yaml runs this after all shards
 passed. With files.txt, the list from affected-tests.py, it checks that those files
@@ -20,6 +20,11 @@ reported.
 It also prints each shard's test time, and a warning when the split has become
 uneven, which is the sign to run tools/refresh_shard_times.py. That warning
 never fails the job.
+
+With `--passed-for`, it also fails unless every shard's report shows no failed
+test and no error, and the shard ran on that commit (`commit.txt` beside the
+report). build-macos.sh uses this to accept a test gate that ran on other
+machines.
 
 Standard library only: the job has no pixi environment.
 """
@@ -112,6 +117,22 @@ def not_reported(artifacts: Path) -> list[str]:
     return out
 
 
+def not_passed(artifacts: Path, commit: str) -> list[str]:
+    """Why these reports do not prove that every shard passed on `commit`."""
+    out = []
+    for record in sorted(artifacts.glob("*/shard-record.json")):
+        name = record.parent.name
+        sha = record.with_name("commit.txt")
+        ran_on = sha.read_text().strip() if sha.is_file() else None
+        if ran_on != commit:
+            out.append(f"{name} ran on commit {ran_on}, not {commit}")
+        suite = _suite_attributes(record.with_name("junit.xml"))
+        bad = {k: suite.get(k, "") for k in ("failures", "errors")}
+        if any(v != "0" for v in bad.values()):
+            out.append(f"{name} did not pass: its report says {bad}")
+    return out
+
+
 def shard_minutes(artifacts: Path) -> dict[str, float]:
     """Each shard's wall time in its tests, from the head of its JUnit report."""
     out = {}
@@ -122,13 +143,18 @@ def shard_minutes(artifacts: Path) -> dict[str, float]:
 
 
 def main(
-    artifacts: Path, selection: Path | None = None, tests: Path | None = None
+    artifacts: Path,
+    selection: Path | None = None,
+    tests: Path | None = None,
+    commit: str | None = None,
 ) -> int:
     records = [
         json.loads(p.read_text()) for p in sorted(artifacts.glob("*/shard-record.json"))
     ]
     files = set(selection.read_text().split()) if selection else test_files(tests)
     found = problems(records, files) + not_reported(artifacts)
+    if commit is not None:
+        found += not_passed(artifacts, commit)
     if not files:  # a folder name with a typo would leave nothing to miss
         found.append(f"no test files to check in {selection or tests}")
     for line in found:
@@ -160,5 +186,6 @@ if __name__ == "__main__":
     parser.add_argument("artifacts", type=Path)
     parser.add_argument("files", nargs="?", type=Path)
     parser.add_argument("--tests", type=Path)
+    parser.add_argument("--passed-for", metavar="COMMIT")
     args = parser.parse_args()
-    sys.exit(main(args.artifacts, args.files, args.tests))
+    sys.exit(main(args.artifacts, args.files, args.tests, args.passed_for))
