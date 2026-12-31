@@ -830,7 +830,7 @@ def test_a_load_behind_two_ways_of_other_losses_is_refused_too():
     n.add("Link", ["w1", "w2"], bus0="site", bus1="m", p_nom=5.0, efficiency=[0.9, 0.8])
     n.add("Link", "feeder", bus0="m", bus1="hall", p_nom=5.0, efficiency=1.0)
     parsed, load = lp._parse(_f6_com()), {"hall": np.ones(len(n.snapshots))}
-    with pytest.raises(FinanceRefused, match="'hall' depends on the way"):
+    with pytest.raises(FinanceRefused, match=" hall depends on the way"):
         _efficiency_from_meter(n, parsed, set(), load)
     n.add("Link", "clean", bus0="site", bus1="hall", p_nom=5.0, efficiency=1.0)
     assert _efficiency_from_meter(n, parsed, set(), load) == {}
