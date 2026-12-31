@@ -91,7 +91,7 @@ Owner: the views show the realistic size of each asset, how much of the campus i
 
 Owner: when the campus is short of space, the area is a constraint of the optimisation. The user sets which part of the campus may be used for expansion. The limit has a margin: going over it never makes the calculation infeasible, the result says by how much it is exceeded.
 
-1. **Inputs:** campus area (from the boundary, or typed); area for new equipment (typed in hectares or percent, or drawn; several areas possible); margin in percent (default 10 %, marked assumed, changeable). Active as soon as an area for new equipment is set; without one the space is shown only and no figure changes.
+1. **Inputs:** campus area (always measured from the boundary; typed only while no boundary is drawn, see AREA-FOLLOWS-1); area for new equipment (typed in hectares or percent, or drawn; several areas possible); margin in percent (default 10 %, marked assumed, changeable). Active as soon as an area for new equipment is set; without one the space is shown only and no figure changes.
 2. **What counts:** new units on the site, each with unit + free space per MW, MWh or unit, from the same table as the views. Units away from the site do not count, so the calculation can choose a place outside where the user allows one. Roof solar counts against the roof, not the ground. A retired unit gives its space back from that year on, if the user lets it be used again. The limit holds in every year.
 3. **Soft limit, three results:**
    - inside the area: "Fits, 82 % used";
@@ -107,3 +107,27 @@ Owner: when the campus is short of space, the area is a constraint of the optimi
 Acceptance, by hand-checked small cases: a campus with room gives the same result as without the limit; a tight one moves solar outside or picks the denser unit; one that cannot fit finishes and names the area missing; margin 0, 10 and 20 % give the three texts; reported cost never contains the steering prices; the reliability search does not exceed the limit unnoticed; a retired diesel frees its space in the right year.
 
 Acceptance for the space itself: doubling a battery doubles its units and its space in map, plan and 3D; a changed container size changes all three; going back restores the default.
+
+### Area follows the boundary (AREA-FOLLOWS-1, owner, 31 December 2026)
+
+One boundary, one area. Changing the boundary in the map, the site plan or 3D changes the campus area at once in every view, in the inputs, in the area limit and in the result; undo brings both back.
+
+- Area for new equipment in percent: follows. Typed in hectares: stays; if it is now larger than the campus, it is capped for the calculation and says so. Drawn: cut at the new boundary.
+- Used, set aside and free space are counted again. Units now outside are named, never moved or deleted.
+- An area typed before a boundary existed is replaced by the measured one, and the page shows both figures once.
+- The result is marked out of date if the area limit is active; a boundary that changes no input of the calculation leaves it valid.
+
+Acceptance: drag a corner in each of the three views; area, percent, limit and verdict text change in all of them, and undo restores the exact figures.
+
+### Time series from every view (SERIES-FROM-VIEWS-1, owner, 31 December 2026)
+
+The card of a unit, need, product, price or grid connection lists its time series beside its other values, in diagram, map, site plan and 3D, both modes.
+
+- **Has a series** (uploaded, generated, market data, library): name, small chart, lowest, average and highest value with unit, year, origin ("Your file", "Generated", ...). A click enlarges it to year, week, average day and all hours, without leaving the view. "Change" opens the full editor (TIME-SERIES-1).
+- **Has none, or a flat value:** the row says so ("Same value all year: 30 MW") and leads straight to that series' place in the inputs, with this unit selected.
+- **Back** returns to the same view, zoom, year and selected unit.
+- **After a calculation** the card also shows the calculated series (output, charge level, load on a line or transformer), marked "Calculated" and apart from the inputs. It follows the chosen year.
+- The list comes from the inputs the engines read, not from a list of its own: a battery without an input series shows only calculated ones; solar shows weather, a load its profile, vehicles their arrivals, any unit its outages and maintenance where set.
+- Same stored data everywhere; no copy for the views. Long series are thinned for the small chart, keeping the highest and lowest values.
+
+Acceptance: upload a load profile, open the load in each view, read the same values; change it in the editor and see it in all views and the result marked out of date; a unit without a series leads to the right input and back.
