@@ -449,8 +449,10 @@ def test_the_loop_prefers_the_point_that_keeps_more_limits(monkeypatch):
 def test_an_operators_limit_left_open_is_never_for_the_limit_of_demand_sites_only(
     tmp_path, plant, profile, limit, rows
 ):
-    """GK on #3269: the row added for an open limit had no value in ``demand_limit_only``, which read as true.
-    Both ways a limit is left open: on the idle row (the curve) and on a row of its own (beside the bank)."""
+    """
+    GK on #3269: the row added for an open limit had no value in ``demand_limit_only``, which read as true.
+    Both ways a limit is left open: on the idle row (the curve) and on a row of its own (beside the bank).
+    """
     spec, table, sel, lib, profile = _site(tmp_path, **profile)
     spec["campus"]["pcc"]["generating_plant"] = plant
     out = select_assets(spec, table, sel, lib, _band(limit=limit), profile)
