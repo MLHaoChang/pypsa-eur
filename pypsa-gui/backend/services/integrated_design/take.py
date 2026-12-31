@@ -27,6 +27,7 @@ import hashlib
 import json
 import math
 import pathlib
+import uuid
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
@@ -52,7 +53,7 @@ _SIZED = (
     ("lines", "s_nom", "MVA"),
     ("transformers", "s_nom", "MVA"),
 )
-UNDO = "The app saves the project right after this. One undo still takes all of it back, until you save again or close the project."  # fmt: skip
+UNDO = "The app saves the project right after this. One undo takes all of it back until you save again or close the project. The app also keeps one stored undo of it, usable while nothing else has changed."  # fmt: skip
 NOTHING_OPEN = "After this, the project has no units left to size: a new run or optimisation cannot choose others."
 CAMPUS = "The campus study keeps its own list of units. Draft it again to have the new ones in it."
 #: Every unit has to be on the list the user agrees to: more kinds than this are refused.
@@ -850,6 +851,8 @@ def put(ctx, project_dir, now: Callable[[], store.Now], seen: str, idle: Callabl
     from services.network_undo import push_undo_snapshot
     from services.pypsa_service import PyPSAService
 
+    from services.integrated_design import taken
+
     plan, before, files = _planned(ctx, project_dir, now)
     if plan.told["seen"] != seen:
         raise Refused(_CHANGED)
@@ -859,10 +862,12 @@ def put(ctx, project_dir, now: Callable[[], store.Now], seen: str, idle: Callabl
         if before is None or _state_of(ctx) != before:
             raise Refused(_CHANGED)
         old = _fields(ctx.solver_state["solver_config"])
+        note_id = uuid.uuid4().hex  # the in-memory step, the stored one and the project's note
         token = push_undo_snapshot(
             taken={
                 "new": plan.names,
                 "gone": sorted(plan.leaves),
+                "id": note_id,
                 "config": {k: copy.deepcopy(old[k]) for k in plan.config},
                 "island": _island_bytes(project_dir),
             }
@@ -871,14 +876,16 @@ def put(ctx, project_dir, now: Callable[[], store.Now], seen: str, idle: Callabl
             raise Refused(
                 "The app could not keep the state for an undo, so nothing was changed. Try again."
             )
+        plan.note.update(id=note_id, units=list(plan.names), left=sorted(plan.leaves), settings=sorted(plan.config))  # fmt: skip
         try:
             _exchange(ctx, project_dir, plan, files)
         except BaseException:
             undo_service.discard(token)
             raise
+        kept = taken.write(ctx, project_dir, token, plan.note["stored_at"])
     for name in plan.names:
         change_log_service.log("add", "Network", name, f"Added '{name}' from the integrated design")  # fmt: skip
-    return {"taken": True, "units": plan.names}
+    return {"taken": True, "units": plan.names, "stored_undo": kept}
 
 
 def _exchange(ctx, project_dir, plan: Plan, files: Mapping[str, str | None]) -> None:
