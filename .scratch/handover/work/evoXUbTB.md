@@ -1,0 +1,47 @@
+# Builder, task 26 (load flow for every stage)
+
+- Role: builder. Session `session_01G7qCunZf3A2sevoXUbTB8R`. Written 2026-12-31 about 07:58Z.
+- Order: integrated-design issue 43 (`.scratch/integrated-design/issues/43-*.md` on `claude/reliability-network-spec`), STAGED-AC-1. Both PRs land in one batch (issue point 8).
+
+## Tasks and PRs
+
+| PR | Branch | Head | State |
+|---|---|---|---|
+| #3601, first PR (the flow per period) | `claude/ac-pf-per-stage` | `4bc584b40634bf455374c1c64585e117851365a9` | GK OK (GK GridSpine), SECOND PASS OK (comment 8245890593), SECURITY renewal (comment 8245736691), all on this head. Waits for #3615. |
+| #3615, second PR, slice a (readers) | `claude/ac-pf-per-stage-readers` | `a9300e0c1dab3f4aac17977f54dc5f57aebc2adc` | GK, SECOND PASS and SECURITY were NOT OK on `285bdfcc`; all their asks are answered in the three commits after it. New verdicts not asked yet (prepush on the new head still running). |
+
+## Done
+
+- #3601: master merged once (`cf449f89f`), review fixes, prepush rc=0, CI green.
+- #3615: the flow's record in `n.meta["ac_pf_by_period"]` (`pf_stages._record`: `alone`, per period refused / snapshots / unconverged / slacks, and what was out); `services/results/flow_periods.py` as the one place readers ask; readers: loading summary, losses, grid check (voltage, loading), per-asset results, report chapter, `/results/ac_pf/status`; one guard on every router under `/api/results` (409 `flow_period_missing` after a flow alone with a period missing).
+- After the three verdicts on `285bdfcc`: commits `ae79c4b22` (guard follows the run, not the settings; a solve without a flow clears the record; losses and load-flow view refuse after a flow alone; no 0 MWh for an unsolved period; report sentence), `8635e2ce4` (record must be of the network's own periods; `peak_total_mw`; idle branches named), `a9300e0c1` (record values and size checked; `standing` for one name).
+
+## Unpublished
+
+- Nothing in code. The updated PR text for #3615 is only in this session's scratchpad (it adds three "After the … verdict" sections that repeat the commit messages above); it goes onto the PR after the prepush.
+
+## Next step, and what I wait for
+
+1. Prepush on `a9300e0c1` (running). Then update the PR text, and ask SECOND PASS (SP18 `session_01G7qCuo2Nt1LAKgWndJ6jns`), GK GridSpine (`session_01G7qCujzn3gxLA6b6KvCYQb`) and Security (`session_01G7qCujAQDSLirD9kF13t6G`, wants the full SHA of the fix: `a9300e0c1…`) for new verdicts.
+2. Mutants on `flow_periods.py` (`python scripts/coord/mutants.py <src> <one test file>`; never `git add -A` while it runs). GK's named mutants: an unconverged hour counted, a refused period summed as 0, the record of a flow alone left out, the status order changed, the first period's mask used for all.
+3. Next slice, same batch as #3601 and #3615 (GK GridSpine's condition): readers outside `/api/results` refuse with `flow_periods.refusal(n)` or carry the summary. Found so far: `routers/projects.py` `get_results_bundle` with `source=ac_pf` (unguarded, reads the stored flow); chat tool `get_loadflow_summary` (`services/chat_tools.py`), `services/retained_results.py` to the reports, `harness/navigation.py`, `harness/displayed_adapters.py`, `harness/losses_calculations.py` (these go through the period-aware helpers, but not through the guard). `harness/ac_branch_calculations.py` already refuses investment periods. Workbook, Compare and the MATPOWER / PSS/E / PowerFactory exports read no AC flow table (survey by a helper, only the first two entries checked by me).
+4. Slice b: the N-1 screen and the exports state the period or refuse; plus GK GridSpine's condition (by message, in no file): "A stored flow that is dropped on load must not leave its loading, voltages or losses in the report, the workbook, the maps or the grid readiness card. One test per reader."
+5. Slice c: the Load flow page, only a wrong figure or a false pass (coordinator's decision, option 1): "not in service" and "not calculated" as words, not only a colour. The rest of the UX verdict is in #3615's text as acceptance points for task 56.
+6. When all are approved: `scripts/coord/premerge.sh <pr>` and `ready for batch <full sha>` to the merge lead for the PRs together.
+
+## Findings not on GitHub yet
+
+- After a flow alone, `/api/results/ac_pf/status` answers `{"available": false}` (no stored flow beside the plan), so it names no period; it shows no figure either.
+- To file: the optimisation's own loading (source `lopf`) reads 0 % for a link or line that is not built yet; the report chapter reads `max_loading_pct`, which the summary's rows do not have (`util_pct`), as on master; a generator's empty `p_set` stays empty in a flow without stages.
+
+## Measurements and local tests
+
+- #3601 `4bc584b4`: `PREPUSH_MAPPED_CAP=1500 bash scripts/coord/prepush.sh` rc=0 (mapped tests PASS, random order cut with no failure).
+- #3615 `285bdfcc`: prepush rc=0 (mapped and random order cut at 1500 s, no failure); the 51 unfinished mapped test files run by hand with `-n 4`: rc=0.
+- #3615 `a9300e0c1`: `pytest tests/test_flow_periods.py tests/test_flow_periods_readers.py tests/test_flow_periods_routes.py tests/test_ac_pf_no_stages.py tests/test_ac_pf_stages.py tests/test_stored_flow_fields.py tests/test_loadflow_summary.py tests/test_run_profile_grid_only.py tests/test_losses_validity.py tests/test_ac_pf_honest_hours.py tests/test_pf_seed.py -n 4 -p no:randomly` (in `pypsa-gui/backend`, venv python): rc=0. Full prepush: running.
+- Hand figures in the tests: two 33 kV lines, the second from 2040: 66.96 % in 2030, 33.4 % in 2040; losses 0.148 MW and 0.074 MW.
+- Mutants on the first `flow_periods.py` (before the record): 32 killed, 4 survived and closed but one equivalent. Not rerun on the present file.
+
+## Files only I should change at the moment
+
+`pypsa-gui/backend/services/results/flow_periods.py`, `services/solver/pf_stages.py`, `services/solver/inactive_parts.py`, `tests/test_flow_periods*.py`, `tests/test_ac_pf_stages.py`, `tests/test_ac_pf_no_stages.py`; the per-period parts of `services/loadflow_summary.py`, `services/results/losses.py`, `services/run_grid_pf.py`, `services/asset_results/compute.py`, and `_whole_periods` in `routers/results.py`.
