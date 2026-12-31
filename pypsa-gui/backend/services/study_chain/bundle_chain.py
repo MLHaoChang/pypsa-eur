@@ -74,8 +74,8 @@ NO_RUNNER = "no runner yet"
 
 class StepRefused(Exception):
     def __init__(self, reason: str):
-        super().__init__(reason)
-        self.reason = reason
+        self.reason = R.carried(str(reason))
+        super().__init__(self.reason)
 
 
 class StepAborted(Exception):
