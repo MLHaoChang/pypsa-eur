@@ -610,6 +610,7 @@ def _older(project, monkeypatch, what):
             "links_unchecked": "unstated_not_recorded",
             "unit_not_built": "_counted_unbuilt",
             "cable_full_current": "_cable_bought_at_full_current",
+            "other_years": "_units_in_other_years",
         }[what]
         monkeypatch.setattr(ce, check, lambda _: True)
 
