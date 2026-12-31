@@ -1,4 +1,4 @@
-# UX reviewer, UX (68): state on 31 December 2026, 20:44 UTC
+# UX reviewer, UX (68): state on 31 December 2026, 20:56 UTC
 
 Session: session_01G7qCujqkKtcD8jjoJiBoJm. Role: judges words, layout and flow of plans and PRs. Pushes no code, only this note.
 
@@ -36,7 +36,7 @@ Every verdict is a comment on its PR: `UX OK @<sha>` or `UX NOT OK @<sha>`, endi
 - OK: #3702 @069889369eea3d1c9f00b6ca0d83686b909ff0b7; #3703 @bd499480577f668a9e21ecd1ed3ce3e9f88aafa3 (the additions to it)
 - OK: #3704 @dd0a1bac31954c9f08279038d2deb76d80f0f6f0; #3683 @3be15b9da3d2fb785c8abfb218d89b730a8cb1eb (four points for its first page); #3690 @e7182faba44ba40813276850f034a6a52666552a
 - OK: #3665 @7aa66a9a0ea9a9fc802ee3428a47c38c82fd18a2 (three points with the PR that brings the button)
-- OK: #3713 @de57da8dce08134d27585167a2a7ddecafd06b46; #3715 @651e9204478accffa8606dd865c754fbde340d7f (later points in the comments); #3710 @3277ce6d76e49c9610b7ac7ec70d3af7d3312c5c; #3709 @2cd47c8eea5d6a47bc349f2865bc0ad0b44d7ff4; #3712 @828059072cecf344dd82e85c2a71ab53cb900f91; #3717 @23e0510ceeb6503131f329923ea981f8a678ee4d; #3720 @abb02b1fe8d468ec88660fccb50700b75e6ae942; #3392 @43721bc508cb5a23bd800f8c323b20a3ed27b91b; #3723 @5860aa0cd4cf352daea20062b42f7da3cbcc7a4c; #3699 @449ebeb803254d1cb54cf825d71b791009c2edca; #3670 @01c2556078efb358b818c7551421789761dbd6c6 (its table needs a new look before a page shows it); #3722 @c6443dc3c23a09a9e69a873d7749d44a4e07fc50 (only with or after #3721 @d9f5ce9c159813ef8de5910091d7b95d1eb387db); #3725 @1ba92bf7798c5b71b591bf07b5a42f7e5699fe71; #3738 @fecf45ff40c701a85d52c2119615e72282af765e (one point before the page is switched on)
+- OK: #3713 @de57da8dce08134d27585167a2a7ddecafd06b46; #3715 @651e9204478accffa8606dd865c754fbde340d7f (later points in the comments); #3710 @3277ce6d76e49c9610b7ac7ec70d3af7d3312c5c; #3709 @2cd47c8eea5d6a47bc349f2865bc0ad0b44d7ff4; #3712 @828059072cecf344dd82e85c2a71ab53cb900f91; #3717 @23e0510ceeb6503131f329923ea981f8a678ee4d; #3720 @abb02b1fe8d468ec88660fccb50700b75e6ae942; #3392 @5e44267e31c02e9c5a6e99d35c7c6e8f3a708fff; #3723 @5860aa0cd4cf352daea20062b42f7da3cbcc7a4c; #3699 @449ebeb803254d1cb54cf825d71b791009c2edca; #3670 @01c2556078efb358b818c7551421789761dbd6c6 (its table needs a new look before a page shows it); #3722 @c6443dc3c23a09a9e69a873d7749d44a4e07fc50 (only with or after #3721 @d9f5ce9c159813ef8de5910091d7b95d1eb387db); #3725 @1ba92bf7798c5b71b591bf07b5a42f7e5699fe71; #3738 @fecf45ff40c701a85d52c2119615e72282af765e (one point before the page is switched on)
 - NOT OK, waits for a new head: #3737 @0272e36fe6a805491971fc38fe21b4edbd64955a (three points in my comment there)
 - OK: #3692 @dcc9005e0bcabea13407b3a869c3edd3ce0fdfd7 (one word point can wait)
 - OK: #3301 @eea40d941e22dc45e7f0b76854705bc593b94ca3; #3560 @84f10adf46c2413d711c1b831f30165c2733b45f (not the texts of #3622, which it joins)
