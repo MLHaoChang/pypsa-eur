@@ -216,13 +216,17 @@ def _meta_from_doc(doc: ReportDocument, *, latest_version: int,
 def _read_meta(path: pathlib.Path) -> ReportMeta | None:
     """None (with one warning) for a missing, unparsable or invalid meta.json."""
     try:
-        meta = ReportMeta.model_validate_json(path.read_text(encoding="utf-8"))
+        return ReportMeta.model_validate_json(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, ValidationError) as exc:
         logger.warning("reports: unreadable meta.json at %s — skipping: %s", path, exc)
         return None
-    mark = read_mark(meta.settings_unrecorded, meta.latest_version)
-    return meta if mark == meta.settings_unrecorded else meta.model_copy(
-        update={"settings_unrecorded": mark})
+
+
+def _meta_at_version(meta: ReportMeta, latest: int) -> ReportMeta:
+    mark = read_mark(meta.settings_unrecorded, latest)
+    if latest == meta.latest_version and mark == meta.settings_unrecorded:
+        return meta
+    return meta.model_copy(update={"latest_version": latest, "settings_unrecorded": mark})
 
 
 def _write_meta(rdir: pathlib.Path, meta: ReportMeta) -> None:
@@ -234,7 +238,10 @@ def load_meta(project_dir: pathlib.Path, report_id: str) -> ReportMeta:
     meta = _read_meta(rdir / "meta.json")
     if meta is None:
         raise ReportNotFound(f"report {report_id} has an unreadable meta.json")
-    return meta
+    versions = _version_numbers(rdir)
+    if not versions:
+        raise ReportNotFound(f"report {report_id} has no versions")
+    return _meta_at_version(meta, versions[-1])
 
 
 def update_meta(project_dir: pathlib.Path, report_id: str, **fields: object) -> ReportMeta:
@@ -265,13 +272,13 @@ def update_meta(project_dir: pathlib.Path, report_id: str, **fields: object) -> 
 def _version_numbers(rdir: pathlib.Path) -> list[int]:
     out: list[int] = []
     try:
-        entries = list(rdir.iterdir())
+        with os.scandir(rdir) as entries:
+            for entry in entries:
+                match = _VERSION_FILE.fullmatch(entry.name)
+                if match and (version := int(match[1])) > 0 and entry.is_file():
+                    out.append(version)
     except OSError:
-        return out
-    for p in entries:
-        m = _VERSION_FILE.fullmatch(p.name)
-        if m and p.is_file():
-            out.append(int(m.group(1)))
+        return []
     return sorted(out)
 
 
@@ -711,8 +718,8 @@ def save_version(project_dir: pathlib.Path, doc: ReportDocument, *,
     Write the next version of an existing report and return its number.
 
     The caller does not choose the number: whatever `doc.version` carries, the
-    file written is `v<latest+1>.json`, where `latest` is the highest of the
-    meta's `latest_version` and the version files actually on disk.
+    file written is `v<latest+1>.json`, where `latest` is the highest version
+    file on disk.
 
     `expected_base` is the version the caller read and edited. When it is
     given and `latest` is not it, another writer saved in between: nothing is
@@ -730,8 +737,7 @@ def save_version(project_dir: pathlib.Path, doc: ReportDocument, *,
     rdir = _existing_report_dir(project_dir, doc.report_id)
     with report_lock(project_dir, doc.report_id):
         meta = load_meta(project_dir, doc.report_id)
-        on_disk = _version_numbers(rdir)
-        latest = max([meta.latest_version, *on_disk])
+        latest = meta.latest_version
         if expected_base is not None and latest != expected_base:
             raise ReportVersionConflict(
                 f"report {doc.report_id} is at version {latest}, "
@@ -797,13 +803,14 @@ def list_reports(project_dir: pathlib.Path) -> list[ReportMeta]:
     if not root.is_dir():
         return []
     out: list[ReportMeta] = []
-    for sub in root.iterdir():
-        if not sub.is_dir() or not _REPORT_ID.fullmatch(sub.name):
-            continue
-        meta = _read_meta(sub / "meta.json")
-        if meta is None:
-            continue
-        out.append(meta)
+    with os.scandir(root) as entries:
+        for entry in entries:
+            if not _REPORT_ID.fullmatch(entry.name) or not entry.is_dir():
+                continue
+            rdir = pathlib.Path(entry.path)
+            meta = _read_meta(rdir / "meta.json")
+            if meta is not None and (versions := _version_numbers(rdir)):
+                out.append(_meta_at_version(meta, versions[-1]))
     out.sort(key=lambda m: (m.created_at, m.report_id), reverse=True)
     return out
 

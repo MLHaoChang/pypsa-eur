@@ -337,3 +337,53 @@ def test_roundtrip_file_id_survives_save_version(project_dir):
     assert store.save_version(project_dir, _doc()) == 2
     assert store.load_meta(project_dir, "0123456789abcdef").roundtrip_file_id == "fedcba9876543210"
     assert store.list_reports(project_dir)[0].roundtrip_file_id == "fedcba9876543210"
+
+
+@pytest.mark.parametrize("claimed", [0, -1, 2, 10_000_000_000])
+def test_report_version_comes_from_files_even_with_a_gap(project_dir, claimed):
+    doc = _doc()
+    store.create_report(project_dir, doc)
+    rdir = store.report_dir(project_dir, doc.report_id)
+    (rdir / "v3.json").write_text(doc.model_copy(update={"version": 3}).model_dump_json())
+    (rdir / "v9.json").mkdir()
+
+    path = rdir / "meta.json"
+    meta = json.loads(path.read_text())
+    path.write_text(json.dumps({**meta, "latest_version": claimed}))
+    assert store.load_meta(project_dir, doc.report_id).latest_version == 3
+    assert store.list_reports(project_dir)[0].latest_version == 3
+    assert store.load_report(project_dir, doc.report_id).version == 3
+    with pytest.raises(store.ReportVersionConflict):
+        store.save_version(project_dir, doc, expected_base=1)
+    assert store.save_version(project_dir, doc, expected_base=3) == 4
+    assert {file.name for file in rdir.glob("v*.json") if file.is_file()} == {"v1.json", "v3.json", "v4.json"}
+
+
+@pytest.mark.parametrize("meta_text", [None, "{not JSON"])
+def test_version_files_do_not_make_unreadable_metadata_valid(project_dir, meta_text):
+    doc = _doc()
+    store.create_report(project_dir, doc)
+    path = store.report_dir(project_dir, doc.report_id) / "meta.json"
+    if meta_text is None:
+        path.unlink()
+    else:
+        path.write_text(meta_text)
+    assert store.list_reports(project_dir) == []
+    with pytest.raises(store.ReportNotFound):
+        store.load_meta(project_dir, doc.report_id)
+    with pytest.raises(store.ReportNotFound):
+        store.save_version(project_dir, doc)
+
+
+def test_missing_version_file_still_refuses_latest_report(project_dir):
+    doc = _doc()
+    store.create_report(project_dir, doc)
+    rdir = store.report_dir(project_dir, doc.report_id)
+    (rdir / "v1.json").rename(rdir / "v0.json")
+    assert store.list_reports(project_dir) == []
+    with pytest.raises(store.ReportNotFound):
+        store.load_meta(project_dir, doc.report_id)
+    with pytest.raises(store.ReportNotFound):
+        store.save_version(project_dir, doc)
+    with pytest.raises(store.ReportNotFound):
+        store.load_report(project_dir, doc.report_id)
