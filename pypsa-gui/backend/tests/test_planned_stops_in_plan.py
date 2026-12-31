@@ -297,3 +297,15 @@ def test_a_solve_records_the_stops_it_read_and_whole_steps_holds_nothing_back(tm
     assert S.fingerprint_part(n, tmp_path) != before
     n.meta[S.NOT_PLACED_KEY] = [S.WHOLE_STEPS]
     assert stops_not_in_plan(n) == []
+
+
+def test_a_site_without_process_units_has_no_stops_even_where_the_file_was_unreadable():
+    n = _site()
+    n.links["eh_process"] = False
+    n.meta[S._CARRIED_KEY] = "cannot be read"
+    assert S.stops_of(n) == {}
+
+
+def test_without_a_folder_or_carried_windows_there_are_no_stops(monkeypatch):
+    monkeypatch.setattr(S, "_folder", lambda: None)
+    assert S.stops_of(_site()) == {}
