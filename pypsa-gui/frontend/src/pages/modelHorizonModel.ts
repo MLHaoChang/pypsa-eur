@@ -100,6 +100,21 @@ export const FREQ_OPTIONS: Array<{ value: string; label: string }> = [
 ]
 
 /**
+ * The Resolution choice that matches a network's own steps, or null when none
+ * does. A week reads as "W-SUN", and an axis too short to name its calendar
+ * reads as its hours ("168h", "744h").
+ */
+export function resolutionOption(freq: string | null | undefined): string | null {
+  if (!freq) return null
+  if (freq === 'MS' || /^W(-[A-Z]{3})?$/.test(freq)) return freq === 'MS' ? 'MS' : 'W'
+  const hours = stepHoursForFreq(freq)
+  if (hours === null) return null
+  if (hours === 168) return 'W'
+  if (hours >= 672 && hours <= 744) return 'MS'
+  return FREQ_OPTIONS.find(o => stepHoursForFreq(o.value) === hours)?.value ?? null
+}
+
+/**
  * Length of one snapshot step in HOURS for a fixed frequency — what the
  * backend now writes as the default snapshot weighting (15min → 0.25, h → 1,
  * 3h → 3, D → 24). `null` for calendar frequencies (W, MS) and unknown input.
