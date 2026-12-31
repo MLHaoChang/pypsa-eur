@@ -967,7 +967,7 @@ def _not_judged(run: Path, spec: dict, rows: list) -> list:
             r["bays_as_drawn"] = True  # JSON only
             _say_links(
                 r,
-                f"{r['governing']} The normal current of a bay is not checked. ",
+                f"{r['governing']} ",
                 cs.SPLIT_BAYS_NOTE,
                 unstated,
             )

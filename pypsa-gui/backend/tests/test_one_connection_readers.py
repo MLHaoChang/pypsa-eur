@@ -226,8 +226,12 @@ def test_the_bays_at_two_halves_are_marked_as_drawn(open_run):
         ends & bought
         and {r["need"] for r in rows if r.get("bays_as_drawn")} == ends & bought
     )
+    # E6-10: at one of the two ends a link has two bays, and why stands behind the note.
     assert {r["bays_as_drawn"] for r in rows if r.get("bays_as_drawn")} == {
-        "Bays are counted for the links as drawn; there can be fewer once this is stated."
+        "Bays are counted for the links as drawn; there can be fewer once this is stated.",
+        "Bays are counted for the links as drawn; there can be fewer once this is stated; “GRID_IMPORT” has 2 bays: "
+        "1,667 A with the 20 % margin, above the 1,250 A of one bay. Bays side by side share the current only when "
+        "each has its own cable.",
     }
     said = [r for r in es.for_project(project)["rows"] if r["kind"] == "switchgear"]
     marked = [r for r in said if r.get("bays_as_drawn")]
@@ -242,11 +246,12 @@ def test_the_bays_at_two_halves_are_marked_as_drawn(open_run):
     )
     assert all(
         r["links_note"].endswith(
-            "The normal current of a bay is not checked. Bays are counted for the links as "
-            "drawn; there can be fewer once this is stated."
+            " Bays are counted for the links as drawn; there can be fewer once this is stated."
         )
         for r in marked
     )
+    # The bays follow their current since E6-10; the schedule no longer says that nothing checks it.
+    assert not any("not checked" in r["governing"] for r in said)
     assert not any(
         ce.cs.SPLIT_BAYS_NOTE in r["governing"] for r in said if r not in marked
     )
