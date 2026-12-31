@@ -330,6 +330,16 @@ def test_generic_site_id_without_kind_uses_catalogue_fallback(project):
     assert cards.card(project).kind == "Other site"
 
 
+def test_generic_site_kind_requires_matching_marker_id(project):
+    _json(project, "metadata.json", {"template_id": "eh_site"})
+    _json(
+        project,
+        "eh_template.json",
+        {"id": "eh_h2_hub", "site_type": "industrial"},
+    )
+    assert cards.card(project).kind == "Other site"
+
+
 def test_anchor_gives_coordinates_only_even_with_a_project_name(project):
     _json(project, "metadata.json", {"name": "Port, Hamburg"})
     anchor = {"lat": 53.55, "lng": 9.99, "source": "manual", "confirmed": False}
