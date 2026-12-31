@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+from urllib.parse import unquote
 
 from fastapi import HTTPException
 
 _PAGE = 50
 _TEXT_LIMIT = 100
 _SOURCE_LIMIT = 120
+_ENTRY_LIMIT = 200
+_ENTRY_REF_PREFIX = "library-id:"
 
 
 def _invalid(message="action-specific arguments or values are invalid"):
@@ -33,12 +36,20 @@ def _number_or_text(value):
     return _clean_text(value, 30) if isinstance(value, str) else None
 
 
+def _entry_ref(identifier: str) -> str:
+    """Keep IDs usable when the tool-result fence removes literal delimiters."""
+    if "<" not in identifier:
+        return identifier
+    escaped = identifier.replace("%", "%25").replace("<", "%3C")
+    return _ENTRY_REF_PREFIX + escaped
+
+
 def _row(entry):
     source = entry.get("source")
     clipped_source = _clean_text(source, _SOURCE_LIMIT) if source else None
     source_cut = isinstance(source, str) and clipped_source != source
     return {
-        "id": entry["id"],
+        "id": _entry_ref(entry["id"]),
         "name": _clean_text(entry.get("name")),
         "kind": _clean_text(entry.get("kind")),
         "shelf": entry.get("shelf"),
@@ -76,6 +87,7 @@ def _figure(value):
         "value": figure_value,
         "unit": _clean_text(value.get("unit")),
         "money_year": value.get("money_year"),
+        "source_year": value.get("source_year"),
         "range": [value.get("low"), value.get("high")]
         if value.get("low") is not None or value.get("high") is not None
         else None,
@@ -134,7 +146,13 @@ def read_library_shelves(
             and shelf not in ("equipment", "prices", "series", "rules")
         )
         or (text is not None and (not isinstance(text, str) or len(text) > 200))
-        or (entry is not None and (not isinstance(entry, str) or len(entry) > 200))
+        or (
+            entry is not None
+            and (
+                not isinstance(entry, str)
+                or len(entry) > len(_ENTRY_REF_PREFIX) + 3 * _ENTRY_LIMIT
+            )
+        )
     ):
         _invalid("action, shelf, text, entry or offset is invalid")
     if (
@@ -145,6 +163,11 @@ def read_library_shelves(
         _invalid("an argument does not belong to this action")
     if action == "search" and (not text or not text.strip()):
         _invalid("search text must not be empty")
+    if entry is not None:
+        if entry.startswith(_ENTRY_REF_PREFIX):
+            entry = unquote(entry.removeprefix(_ENTRY_REF_PREFIX))
+        if len(entry) > _ENTRY_LIMIT:
+            _invalid("entry id is too long")
     if action == "list" and entry is None:
         page_no = offset // _PAGE
         response = _route(_list, page=page_no + 1, shelf=shelf)
@@ -190,7 +213,7 @@ def read_library_shelves(
             return {
                 "items": [
                     {
-                        "id": entry,
+                        "id": _entry_ref(entry),
                         "name": _clean_text(name),
                         "fit": fit if fit in ("yes", "no") else "unknown",
                         "reason": _clean_text(response.get("why", {}).get(entry), 300),
@@ -207,7 +230,7 @@ def read_library_shelves(
             _invalid("offset is past the end")
         rows = [
             {
-                "id": k,
+                "id": _entry_ref(k),
                 "name": _clean_text(response.get("names", {}).get(k, "")),
                 "fit": (v if v in ("yes", "no") else "unknown"),
                 "reason": _clean_text(response.get("why", {}).get(k, ""), 300),
@@ -237,7 +260,7 @@ def read_library_shelves(
     if offset > len(figures):
         _invalid("offset is past the end")
     result = _envelope(figures[offset:], offset, len(figures), scope="own")
-    result["id"] = wanted
+    result["id"] = _entry_ref(wanted)
     result["name"] = _clean_text(found.get("name"))
     result["figures"] = result.pop("items")
     return result
