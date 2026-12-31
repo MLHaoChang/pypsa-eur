@@ -61,7 +61,7 @@ def test_a_fuel_cell_takes_30_percent_whatever_the_wage_rules(carrier, pwa):
 def test_a_fuel_cell_begun_by_31_december_2025_is_not_established():
     inc, _ = _one("itc", "fuel cell", start=date(2025, 12, 31), feoc=None)
     assert not inc.established() and inc.itc_amount == 0
-    assert "fuel_cell_itc_construction_not_after_2025-12-31:0:itc:x" in inc.reasons
+    assert "fuel_cell_itc_construction_not_after:x:2025-12-31:0:itc" in inc.reasons
     assert not any(f.startswith("incentive_no_eligible_asset") for f in inc.flags)
 
 
@@ -80,7 +80,7 @@ def test_a_stated_rate_on_a_fuel_cell_is_kept_and_the_phase_out_and_feoc_apply()
 def test_a_production_credit_on_a_fuel_cell_is_not_established():
     inc, _ = _one("ptc", "fuel cell", start=date(2026, 3, 1))
     assert not inc.established() and inc.ptc.sum() == 0
-    assert "fuel_cell_ptc_not_established:0:ptc:x" in inc.reasons
+    assert "fuel_cell_ptc_not_established:x:0:ptc" in inc.reasons
 
 
 def test_a_fuel_cell_beside_a_battery_keeps_each_rate():

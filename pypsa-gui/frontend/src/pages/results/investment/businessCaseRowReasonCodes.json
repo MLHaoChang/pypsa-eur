@@ -10,6 +10,8 @@
   "degradation_missing",
   "escalation_missing",
   "feoc_flag_missing",
+  "fuel_cell_itc_construction_not_after",
+  "fuel_cell_ptc_not_established",
   "generation_missing",
   "grace_not_inside_tenor",
   "grace_with_sculpting",

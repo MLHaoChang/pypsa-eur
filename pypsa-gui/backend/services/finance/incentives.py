@@ -236,12 +236,12 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
                 if cr in tech["fuel_cell"]:
                     if inc.kind == "ptc":
                         # §45Y was not changed for fuel cells: no rule read, none assumed.
-                        reasons.append(f"fuel_cell_ptc_not_established:{tag}:{a.name}")
+                        reasons.append(f"fuel_cell_ptc_not_established:{a.name}:{tag}")
                         refused = True
                     elif cs <= date.fromisoformat(fc_rule["construction_begins_after"]):
                         # Earlier construction falls under §48, which the pack does not hold.
-                        reasons.append("fuel_cell_itc_construction_not_after_"
-                                       f"{fc_rule['construction_begins_after']}:{tag}:{a.name}")
+                        reasons.append(f"fuel_cell_itc_construction_not_after:{a.name}:"
+                                       f"{fc_rule['construction_begins_after']}:{tag}")
                         refused = True
                     else:
                         keep.append(a)

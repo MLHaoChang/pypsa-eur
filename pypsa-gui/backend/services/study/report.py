@@ -390,8 +390,9 @@ HELP: dict[str, str] = {
         "The demand charge looks back at peaks from months before the modelled period, "
         "which are not known, so the bill could be higher and its total is not shown."),
     "contracted_demand_exceeded": (
-        "More is used, or more grid connection is planned, than the contracted demand "
-        "the minimum bill is based on; check the contracted figure."),
+        "The site uses more than the contracted demand of its minimum bill, or plans a "
+        "larger grid connection, so the minimum bill may be too low. Check the contracted "
+        "demand."),
     "tiers_on_represented_volume": (
         "The tiered prices are applied to the volume each modelled week stands for, not "
         "to a month's metered volume."),
