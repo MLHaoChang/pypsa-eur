@@ -5,6 +5,8 @@ Blocked by: 60, 52
 
 Package C5 of `../plan.md`, step 5 of its order. Builder track: **Expert**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check, GridSpine.
 
+Build order (files, slices, tests): `../orders/63-expert-studies-and-calculate.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Single studies and the whole chain, solver settings, uploads of outside results.

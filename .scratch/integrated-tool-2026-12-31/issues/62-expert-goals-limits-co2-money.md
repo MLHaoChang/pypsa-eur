@@ -5,6 +5,8 @@ Blocked by: 60, 51
 
 Package C5 of `../plan.md`, step 5 of its order. Builder track: **Expert**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check, Finance.
 
+Build order (files, slices, tests): `../orders/62-expert-goals-limits-co2-money.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 The Expert side of steps 9 and 11 to 13.

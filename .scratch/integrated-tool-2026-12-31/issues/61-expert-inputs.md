@@ -5,6 +5,8 @@ Blocked by: 60, 47
 
 Package C5 of `../plan.md`, step 5 of its order. Builder track: **Expert**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check.
 
+Build order (files, slices, tests): `../orders/61-expert-inputs.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Years, demand, time series, prices, failures; the same fields and editor as Guided.

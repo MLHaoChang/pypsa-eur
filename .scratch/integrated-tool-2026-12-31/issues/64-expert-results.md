@@ -5,6 +5,8 @@ Blocked by: 60, 53
 
 Package C5 of `../plan.md`, step 5 of its order. Builder track: **Expert**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check.
 
+Build order (files, slices, tests): `../orders/64-expert-results.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 The result groups in the workbench, loadings on the lines, filters, export of one unit.
