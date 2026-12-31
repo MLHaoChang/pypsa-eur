@@ -100,8 +100,8 @@ def money_year_correction(reference_id: str, hash16: str, technology: str) -> tu
 
 def money_year_corrected_text(labelled: int, right: int) -> str:
     """The one sentence for a cost applied before a money-year correction, wherever that cost is shown."""
-    return (f"The reference this price came from labelled it {labelled} money; its source says {right}. "
-            f"The price is the same. Apply the reference again to correct the year.")
+    return (f"The reference labelled this price {labelled} money, but its source says {right}. The price is the "
+            "same, but the investment case converts it from the wrong year. Apply it again to correct the year.")
 
 
 def available_europe_technology_references() -> tuple[tuple[str, int], ...]:

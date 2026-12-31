@@ -563,11 +563,11 @@ describe('InvestmentCaseView: costs in another money year or currency (MONEY-YEA
   })
 
   it('a price applied from a reference whose money-year label was since corrected says so (library review T4)', async () => {
-    await renderCampus(block({ converted: [row(1, { money_year: 2020, reference_year_corrected: true }), row(2)] }))
+    await renderCampus(block({ converted: [row(1, { money_year: 2020, reference_year_corrected: true, reference_right_year: 2025 }), row(2)] }))
     const [, old, fresh] = within(screen.getByTestId('ic-money-converted')).getAllByRole('row').map(r =>
       Array.from(r.children).map(c => c.textContent?.replace(/\s+/g, ' ')))
-    expect(old[3]).toBe('2020. The reference labelled this price 2020 money by mistake: apply the reference again, '
-      + 'and it is no longer converted')
+    expect(old[3]).toBe('2020. The reference labelled this price 2020 money by mistake; its source says 2025, so the '
+      + 'converted figure is wrong. Open the asset, compare with references and apply it again to correct the year.')
     expect(fresh[3]).toBe('2025')
   })
 

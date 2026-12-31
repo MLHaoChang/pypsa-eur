@@ -47,10 +47,10 @@ def test_an_electrolyser_cost_applied_under_the_old_pin_says_its_money_year_was_
     assert isinstance(said, Unrecorded) and said.reason.startswith(
         M.MONEY_YEAR_CORRECTED
     )
-    assert "labelled it 2020 money; its source says 2025" in said.reason
+    assert "labelled this price 2020 money, but its source says 2025" in said.reason
     assert (
         "The price is the same" in said.reason
-        and "Apply the reference again" in said.reason
+        and "Apply it again to correct the year" in said.reason
     )
 
 
@@ -89,7 +89,7 @@ def test_the_investment_case_marks_the_conversion_and_says_how_to_correct_it():
     assert (old.year, old.currency, old.note) == (
         2020,
         "EUR",
-        "reference_year_corrected",
+        "reference_year_corrected:2025",
     )
     again = case_money._stamp_money(
         _stamp("electrolysis-aec-100mw", 2030, _now(), 2025)
@@ -105,12 +105,24 @@ def test_the_investment_case_marks_the_conversion_and_says_how_to_correct_it():
         "currency": "EUR",
         "money_year": 2020,
         "reference_year_corrected": True,
+        "reference_right_year": 2025,
     }
     text = money_text.converted(row, 2025)
     assert (
-        "labelled it 2020 money by mistake" in text
-        and "apply the reference again" in text
+        "The reference labelled this price 2020 money by mistake; its source says 2025, so the converted "
+        "figure is wrong. Open the asset, compare with references and apply it again to correct the year"
+        in text
     )
+    from services.finance.report import _reference_year
+
+    assert _reference_year(old.note) == {
+        "reference_year_corrected": True,
+        "reference_right_year": 2025,
+    }
+    assert _reference_year("year_from_investment") == {
+        "reference_year_corrected": False,
+        "reference_right_year": None,
+    }
     assert "by mistake" not in money_text.converted(
         {**row, "reference_year_corrected": False}, 2025
     )

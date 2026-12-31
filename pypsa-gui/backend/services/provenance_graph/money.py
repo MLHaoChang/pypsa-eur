@@ -93,9 +93,9 @@ _REFERENCE_SOURCE = re.compile(
 MONEY_YEAR_CORRECTED = "money year corrected"
 
 
-def reference_money_year_corrected(entry: dict) -> str | None:
-    """A cost of any component class applied from a Library reference entry whose money year was corrected
-    since, and that still records the old year: the reason, in plain words. None otherwise (also once the
+def reference_money_years(entry: dict) -> tuple[int, int] | None:
+    """(labelled, right) for a cost of any component class applied from a Library reference entry whose
+    money year was corrected since, and that still records the old year. None otherwise (also once the
     user has applied the reference again, which records today's pin and year)."""
     if entry.get("status") != "customised":
         return None
@@ -105,9 +105,21 @@ def reference_money_year_corrected(entry: dict) -> str | None:
     from services.library import europe_reference as R
 
     years = R.money_year_correction(m["id"], m["hash"], m["technology"])
-    if years is None or entry.get("currency_year") != years[0]:
-        return None
-    return f"{MONEY_YEAR_CORRECTED} ({R.money_year_corrected_text(*years)})"
+    return (
+        years if years is not None and entry.get("currency_year") == years[0] else None
+    )
+
+
+def reference_money_year_corrected(entry: dict) -> str | None:
+    """The reason for the out-of-date mark of such a cost, in plain words; None when there is none."""
+    from services.library import europe_reference as R
+
+    years = reference_money_years(entry)
+    return (
+        None
+        if years is None
+        else f"{MONEY_YEAR_CORRECTED} ({R.money_year_corrected_text(*years)})"
+    )
 
 
 def _dc_reference_unrecorded(component_class: str, entry: dict) -> str | None:
