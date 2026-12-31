@@ -1,6 +1,6 @@
-# The unit's card with its values and time series
+# Order for task 20: The unit's card with its values and time series
 
-## Order (page lead, 31 December 2026; read on master afd1f0c6; shared rules in `../page-orders.md`)
+Page lead, 31 December 2026; read on master afd1f0c6. Task: `../issues/20-the-unit-s-card-with-its-values-and-time-series.md`. Shared rules: `../page-orders.md`.
 
 **Files today:** `layout/PropertiesPanel.tsx` (2,321) and `layout/properties/` (`AssetFields.tsx` 644, `cardKit.tsx` 1,145, `ControlsBlock.tsx`, `RecipeCard.tsx`, `UnitSizeBlock.tsx`, `CarrierPanel.tsx`, `ShuntPanel.tsx`, `AssumedRangeNote.tsx`, `LoadPowerFactorHint.tsx`, `FieldsPending.tsx`), `hooks/useAssetSchema.ts`, `useAssetProvenance.ts`, `components/ProvenanceChip.tsx`, `FieldDrawer.tsx`, `pages/results/asset/`, `pages/TimeSeriesManager.tsx` (opened by "Change" until task 47). Sample: the card of `sample-realistic`.
 

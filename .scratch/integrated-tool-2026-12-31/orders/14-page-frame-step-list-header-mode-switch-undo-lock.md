@@ -1,6 +1,6 @@
-# Page frame: step list, header, mode switch, undo, lock
+# Order for task 14: Page frame: step list, header, mode switch, undo, lock
 
-## Order (page lead, 31 December 2026; read on master afd1f0c6; shared rules in `../page-orders.md`)
+Page lead, 31 December 2026; read on master afd1f0c6. Task: `../issues/14-page-frame-step-list-header-mode-switch-undo-lock.md`. Shared rules: `../page-orders.md`.
 
 **Files today:** `App.tsx` (872 lines, shell and docks), `layout/AppHeader.tsx` (1,464: save, undo, lock reason, Run, solve status, mode switch, search), `layout/Sidebar.tsx` (1,521: sections, autosave, open and reload, drag palette), `layout/TopBar.tsx`, `layout/ProjectTabs.tsx` (438), `layout/flowSections.ts`, `flowNavigation.ts` (747), `panelMeta.ts`, `dockAutoCollapse.ts`, `components/CommandPalette.tsx` (795), `ShortcutsHelp.tsx`, `LockBanner.tsx`, `StatusBar.tsx`, `store/uiStore.ts` (mode, theme, density, lock, autosave), `utils/lockState.ts`. Server: `routers/projects.py` (lock, heartbeat, save), `routers/network.py` (`/undo`, `/undo/info`).
 

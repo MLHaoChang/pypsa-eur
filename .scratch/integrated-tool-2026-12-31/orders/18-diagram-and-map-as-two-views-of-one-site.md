@@ -1,6 +1,6 @@
-# Diagram and Map as two views of one site
+# Order for task 18: Diagram and Map as two views of one site
 
-## Order (page lead, 31 December 2026; read on master afd1f0c6; shared rules in `../page-orders.md`)
+Page lead, 31 December 2026; read on master afd1f0c6. Task: `../issues/18-diagram-and-map-as-two-views-of-one-site.md`. Shared rules: `../page-orders.md`.
 
 **Files today:** `pages/TopologyCanvas.tsx` (3,636: diagram, drag, connect, results, time), `pages/MapCanvas.tsx` (2,213: map, satellite, hybrid, routes), `pages/topologyLayoutStore.ts`, `components/MapModeSwitcher.tsx`, `MapConnectDialog.tsx`, `MapLegend.tsx`, `MapMiniMap.tsx`, `CanvasLegend.tsx`, `CanvasLensChip.tsx`, `CanvasResultsContext.tsx`, `canvas/` (marks, glyphs, `visuals.ts`, `assetStates.ts`), `hooks/useAssetDrag.ts`, `layout/CreationForm.tsx` (968), the palette moved by task 14, `utils/assetTypes.ts`. Sample: `.scratch/map-3d-2026-12-30/sample-realistic/` (`views.js`, `four.js`).
 

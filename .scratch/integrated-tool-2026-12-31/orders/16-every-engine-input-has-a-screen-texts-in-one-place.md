@@ -1,6 +1,6 @@
-# Every engine input has a screen; texts in one place
+# Order for task 16: Every engine input has a screen; texts in one place
 
-## Order (page lead, 31 December 2026; read on master afd1f0c6; shared rules in `../page-orders.md`)
+Page lead, 31 December 2026; read on master afd1f0c6. Task: `../issues/16-every-engine-input-has-a-screen-texts-in-one-place.md`. Shared rules: `../page-orders.md`.
 
 **Files today:** the engines' input list `backend/services/integrated_design/inputs.py` and `input_values.py` with `tests/test_integrated_design_inputs.py`; the catalogue (`frontend/src/catalogue/`, `utils/displayedBindingKeys.json`, `layout/properties/modeParity.test.tsx`); texts spread over word files (`pages/hubDesign/*Words.ts`, `plainWords.ts`, `sectionLabels.ts`, `verdictWords.ts`, `components/activityWords.ts`, `utils/figureWords.ts`, `loadGrowthWords.ts`, `seriesSlotWords.ts`) and inside the pages; guards `uiCopyGuard.test.ts` (with its allow list), `plainNames.test.ts`, `catalogueLabels.guard.test.ts`.
 

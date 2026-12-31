@@ -1,6 +1,6 @@
-# Site plan and 3D, move units, change the site area
+# Order for task 19: Site plan and 3D, move units, change the site area
 
-## Order (page lead, 31 December 2026; read on master afd1f0c6; shared rules in `../page-orders.md`)
+Page lead, 31 December 2026; read on master afd1f0c6. Task: `../issues/19-site-plan-and-3d-move-units-change-the-site-area.md`. Shared rules: `../page-orders.md`.
 
 **Files today:** `pages/SiteCanvas.tsx` (1,394) and `site3d/` (about 80 modules: `SiteScenePanel`, `SiteCreationPanel`, `SiteCompanion`, `AssociationPanel`, `PlacedEquipment`, `NativeBuildings`, `LayoutImport`, `SceneResultsPanel`, `WalkControls`, `scene.ts`, `layout.ts`, `boundary.ts`, `placementCheck.ts`, `groupEdit.ts`, `siteDistances.ts`, `sitesStore.ts`, `assetLibrary.ts`, `heroes.ts`, `sceneExport.ts`, …), `components/SiteEmptyNotice.tsx`, `hooks/useSiteLocationGate.ts`; address search and route import inside `MapCanvas.tsx` (gone with task 18, their functions move here). Sample: `sample-realistic/` (`main.js`, `test.js`).
 
