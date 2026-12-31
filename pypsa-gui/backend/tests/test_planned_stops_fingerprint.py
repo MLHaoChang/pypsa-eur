@@ -178,3 +178,24 @@ def test_a_study_reads_out_of_date_when_a_stop_of_its_units_changes(tmp_path):
     assert S.moved(tmp_path, read)
     (tmp_path / R.MW_FILE).write_text("{not json")
     assert S.moved(tmp_path, read)
+
+
+def test_a_loop_may_not_apply_after_a_stop_of_its_units_changed(
+    ctx, tmp_path, monkeypatch
+):
+    from services import dirty_state
+    from services.adequacy import front_runner, private_study
+
+    monkeypatch.setattr(front_runner, "study_basis_changed", lambda *a: False)
+    monkeypatch.setattr(R, "inputs_changed", lambda *a: False)
+    _save(tmp_path, ("mill", 100, 340))
+    record = {
+        "project_dir": tmp_path,
+        "planned_stops_read": S.read_now(_site(), tmp_path),
+    }
+    with ctx.solver_state_lock:
+        ctx.solver_state["study"] = record
+    revision = dirty_state.revision(ctx)
+    assert private_study.final_apply_allowed(ctx, "study", record, revision)
+    _save(tmp_path, ("mill", 100, 341))
+    assert not private_study.final_apply_allowed(ctx, "study", record, revision)
