@@ -92,7 +92,7 @@ def _gridspine():
         from gridspine.templates import grid_codes
     except ImportError as exc:
         raise PqCheckError(
-            "the power-quality screens need gridspine, which this build does not have"
+            "the power-quality screens need the grid study engine, which this build does not have"
         ) from exc
     return harmonics, flicker, current_tdd, grid_codes
 

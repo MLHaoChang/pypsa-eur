@@ -344,7 +344,7 @@ def _email(path, task, status, data_items=None, gaps=None):
     body = (f"Your harness run {words}.\n\nProject: {_plain(name, 120)}\n"
             f"State: {status}\n{waits}\nOpen it: {link}\n")
     try:
-        email_service.send_email(to=address, subject=f"PyPSA Studio: a harness run {words}", body_text=body,
+        email_service.send_email(to=address, subject=f"GridSpine: a harness run {words}", body_text=body,
                                  metadata={"kind": "harness_run", "task_id": task["task_id"], "state": status})
         return True
     except Exception:  # noqa: BLE001 — the in-app record stands; mail is best effort

@@ -217,7 +217,6 @@ from services.commercial import contracts as _K
 from services.commercial import lp_bindings as _lp
 from services.commercial import participants as P
 from services.commercial.lp_bindings import same_party
-from services.period_utils import in_the_run
 from services.finance import baseline_text as _baseline_text
 from services.finance.case import (
     CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, DEGRADATION_SOURCE, UPFRONT_FROM_CAPITAL_COST, AssetFinance, AssetPart,
@@ -229,6 +228,7 @@ from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
 from services.finance.without_owner import without_owner_flag
+from services.period_utils import active_assets, in_the_run, reads_otherwise
 from services.results import battery_fade as _fade
 from services.solver import battery_wear
 from services.solver.bess_roles import cells_wear
@@ -2433,10 +2433,12 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
     whose figures it can move. Raise the version when the rule changes.
 
     `switched_off_beside` 1: a switched-off part that is not the owner's no longer changes the case; the owner's own
-    are in `owner_assets_digest`. `running_costs` 1: the case counts start-up costs weighted like the objective
-    (E5-06) and the opex sensitivity moves a generator's or a link's stand-by and fuel-curve costs (E5-05).
-    `investment_year` 1 (E5-12): the first investment is paid at least a year before the first year of operation
-    (`investment_year_moved`). Never raises (what it cannot read is version 0); the caller holds the network lock."""
+    are in `owner_assets_digest`. `years_in_service` 1: an asset is in service in the periods the solve has it in,
+    also without a build year or a lifetime (E1-47, E1-49). `running_costs` 1: the case counts start-up costs weighted
+    like the objective (E5-06) and the opex sensitivity moves a generator's or a link's stand-by and fuel-curve costs
+    (E5-05). `investment_year` 1 (E5-12): the first investment is paid at least a year before the first year of
+    operation (`investment_year_moved`). Never raises (what it cannot read is version 0); the caller holds the network
+    lock."""
     from services.fuel_curve import running_costs
     from services.solver.process_uc import counts_starts
 
@@ -2449,7 +2451,7 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
                    for name in df.index.difference(in_the_run(df).index))
 
     out: dict[str, int] = {}
-    for rule, touches in (("switched_off_beside", off),
+    for rule, touches in (("switched_off_beside", off), ("years_in_service", lambda: reads_otherwise(n)),
                           ("running_costs", lambda: counts_starts(n) or running_costs(n)),
                           ("investment_year", lambda: investment_year_moved(n, commercial, finance))):
         try:
@@ -3101,12 +3103,12 @@ def _built_capacity(n, comp: str, name: str) -> float | None:
 
 
 def _active_periods(n, comp: str, name: str, periods: list) -> list[bool]:
-    """Whether the asset is active in each investment period (PyPSA's own
-    `get_active_assets`: build_year ≤ period < build_year + lifetime, and the
+    """Whether the asset is active in each investment period
+    (`period_utils.active_assets`: build_year ≤ period < build_year + lifetime, and the
     static `active` flag) — the same mask the LP used."""
     out = []
     for p in periods:
-        act = n.components[comp].get_active_assets(int(p))
+        act = active_assets(n, comp, int(p))
         out.append(bool(act.get(name, False)))
     return out
 

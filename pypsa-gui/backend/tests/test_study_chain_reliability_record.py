@@ -408,8 +408,9 @@ def test_one_stage_without_a_floor_leaves_the_whole_step_open(case, study):
     from services.adequacy.activity import period_blocks
 
     n = case.ctx().network
-    last = int(period_blocks(n.snapshots)[-1][0])
+    first, last = (int(period_blocks(n.snapshots)[k][0]) for k in (0, -1))
     for df in (n.generators, n.links, n.storage_units):
+        df["build_year"] = df["build_year"].where(df["build_year"] > 0, first)
         df["lifetime"] = (last - 1 - df["build_year"]).clip(lower=1).astype(float)
     case.ctx().network_revision += 1
     _solve_again(case)
