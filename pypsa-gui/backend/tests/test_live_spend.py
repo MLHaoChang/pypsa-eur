@@ -17,8 +17,8 @@ class _Usage(SimpleNamespace):
 class _FakeSDK:
     """Counts what would have been paid calls; never touches the network."""
 
-    def __init__(self, usage):
-        self.sent, self.usage = 0, usage
+    def __init__(self, usage, stop_reason="end_turn"):
+        self.sent, self.usage, self.stop_reason = 0, usage, stop_reason
         self.messages = self
 
     def create(self, **kwargs):
@@ -32,7 +32,9 @@ class _FakeSDK:
         class _Manager:
             def __enter__(self):
                 return SimpleNamespace(
-                    current_message_snapshot=SimpleNamespace(usage=_Usage(**fake.usage))
+                    current_message_snapshot=SimpleNamespace(
+                        usage=_Usage(**fake.usage), stop_reason=fake.stop_reason
+                    )
                 )
 
             def __exit__(self, *exc):
@@ -97,6 +99,19 @@ def test_cap_stops_the_run_before_send(tmp_path):
 def test_a_cut_stream_keeps_its_reservation(tmp_path):
     ledger = Ledger(5.0, tmp_path / "spend.json")
     client = MeteredClient(_FakeSDK({}), ledger, count=lambda kw: 1000)
+    with client.messages.stream(**REQUEST):
+        pass
+    summary = ledger.summary()
+    assert summary["unsettled"] == 1
+    assert summary["booked_usd"] == pytest.approx(
+        worst_cost("claude-sonnet-5", 1000, 4096) / 1e9
+    )
+
+
+def test_a_stream_cut_after_message_start_keeps_its_reservation(tmp_path):
+    ledger = Ledger(5.0, tmp_path / "spend.json")
+    sdk = _FakeSDK({**USAGE, "output_tokens": 1}, stop_reason=None)
+    client = MeteredClient(sdk, ledger, count=lambda kw: 1000)
     with client.messages.stream(**REQUEST):
         pass
     summary = ledger.summary()

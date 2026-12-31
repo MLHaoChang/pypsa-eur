@@ -189,9 +189,11 @@ class _MeteredStream:
         try:
             return self.manager.__exit__(*exc_info)
         finally:
-            # No usage (a cut stream) keeps the whole reservation booked.
+            # A cut stream keeps the whole reservation booked: until the message
+            # has ended its usage is `message_start`'s, with almost no output.
             try:
-                usage = _usage_dict(self.stream.current_message_snapshot)
+                snapshot = self.stream.current_message_snapshot
+                usage = _usage_dict(snapshot) if snapshot.stop_reason else {}
             except Exception:  # noqa: BLE001 — no message arrived
                 usage = {}
             if usage:

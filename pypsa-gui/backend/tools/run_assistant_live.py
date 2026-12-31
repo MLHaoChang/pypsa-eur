@@ -267,7 +267,8 @@ def main() -> int:
         parser.error("PROBE_ANTHROPIC_KEY is not set")
     import anthropic
 
-    sdk = anthropic.Anthropic(api_key=key)
+    # A repeat by the SDK would be sent without its own reservation.
+    sdk = anthropic.Anthropic(api_key=key, max_retries=0)
     ledger = Ledger(args.cap_usd or 0.01)
     out_dir = spend_file().parent / "runs" / args.tag
     out_dir.mkdir(parents=True, exist_ok=True)
