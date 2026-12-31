@@ -15,6 +15,7 @@ from fastapi import HTTPException
 
 from services import loadflow_summary as lf
 from services import run_evidence, run_grid_pf
+from services.asset_results import compute
 from services.pypsa_service import PyPSAService
 from services.results import solved_hours, stored_flow
 from services.results.losses import compute_losses_summary
@@ -66,6 +67,7 @@ def staged(monkeypatch):
     monkeypatch.setattr(run_evidence, "_authority", authority)
     n = two_lines()
     assert run(n)[0] == ("ok", "ok")
+    n.lines["s_nom_opt"] = n.lines["s_nom"]
     return n
 
 
@@ -141,6 +143,20 @@ def test_losses_of_a_flow_that_did_not_run_per_period_name_no_period(staged):
     staged.meta[pf_stages.BY_PERIOD] = 0
     install(staged)
     assert "periods" not in losses(staged)
+
+
+def test_an_assets_own_loading_is_of_the_hours_in_which_it_stands(staged):
+    new = compute.build_ctx(staged, "Line", "new", source="ac_pf", sns=staged.snapshots)
+    load = compute.br_loading(new)
+    assert np.isnan(load.loc[2030]).all() and load.loc[2040].iloc[0] == pytest.approx(33.4, abs=0.02)
+    assert compute.br_mean_loading(new) == pytest.approx(compute.br_max_loading(new)) == pytest.approx(33.4, abs=0.02)
+    assert compute.br_utilisation(new) == pytest.approx(0.334, abs=2e-4)
+    old = compute.build_ctx(staged, "Line", "old", source="ac_pf", sns=staged.snapshots)
+    assert compute.br_mean_loading(old) == pytest.approx((66.91 + 33.4) / 2, abs=0.02)
+    # a flow that did not run per period: 0 % in 2030, as before
+    staged.meta[pf_stages.BY_PERIOD] = 0
+    assert compute.br_loading(new).loc[2030].iloc[0] == 0.0
+    assert compute.br_mean_loading(new) == pytest.approx(33.4 / 2, abs=0.02)
 
 
 def _voltage(n):
