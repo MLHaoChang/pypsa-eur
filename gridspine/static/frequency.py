@@ -70,7 +70,7 @@ RUNNING_RULE = "running-gensets-1"
 #: settled (E3-04), what each UPS did in it (E3-03, E3-08), and the energy
 #: each battery holds (E3-02), and the start from a dead bus with the hour's
 #: own critical load.
-EVENT_RULE = "settled-event-with-ups-battery-energy-and-dead-bus-5"
+EVENT_RULE = "settled-event-with-ups-battery-energy-and-dead-bus-6"
 
 
 def rule_changed(summary):
@@ -999,6 +999,10 @@ class Verdict:
     binding: str | None          # the most sensitive limit broken, named
     failures: list               # every limit broken, as text
     worst: float = 0.0           # the binding limit's relative exceedance (inf on collapse)
+    #: How near a limit the event comes over every value that is judged: the
+    #: largest relative exceedance, below 0 where all hold (−0.1: the nearest
+    #: value uses 90 % of what its limit allows), inf on a collapse or trip.
+    closest: float = -math.inf
 
 
 def trip_label(trip):
@@ -1021,10 +1025,10 @@ def judge(m, limits, f0=F0, equipment=()) -> Verdict:
     with none broken its ``ok`` is None and ``binding`` says why."""
     unclear = limits.get(TWO_VALUES) or {}
     if m.collapse is not None:
-        return Verdict(False, COLLAPSE, [COLLAPSE], math.inf)
+        return Verdict(False, COLLAPSE, [COLLAPSE], math.inf, math.inf)
     if m.trip is not None:
         label = trip_label(m.trip)
-        return Verdict(False, label, [label], math.inf)
+        return Verdict(False, label, [label], math.inf, math.inf)
     tr, st = limits["transition"], limits["steady_island"]
     f_qss = f0 + m.df_qss_hz
     f_lo = f0 + (m.nadir_hz if math.isnan(m.df_min_hz) else m.df_min_hz)
@@ -1056,10 +1060,11 @@ def judge(m, limits, f0=F0, equipment=()) -> Verdict:
         if hi == hi:
             checks.append(high(f"{label}, peak {f_hi:.2f} Hz against {hi:g} Hz", hi, f_hi))
     broken = sorted(((over, label) for label, over in checks if over > 1e-12), reverse=True)
+    closest = max((over for _, over in checks), default=-math.inf)
     if unclear and not broken:
-        return Verdict(None, "; ".join(dict.fromkeys(str(t) for t in unclear.values())), [])
+        return Verdict(None, "; ".join(dict.fromkeys(str(t) for t in unclear.values())), [], closest=closest)
     return Verdict(not broken, broken[0][1] if broken else None, [label for _, label in broken],
-                   broken[0][0] if broken else 0.0)
+                   broken[0][0] if broken else 0.0, closest)
 
 
 # ── units and events ───────────────────────────────────────────────────────
@@ -1229,11 +1234,46 @@ def _after_trip(units, trip):
     return [u if u.name != trip.name else trip.left for u in units if u.name != trip.name or trip.left is not None]
 
 
+#: The models E3 does not trip: a UPS, a unit that is out, and a source on a
+#: fixed power (E5 covers the PV as a whole).
+NOT_TRIPPED = ("ups", "none", "fixed")
+
+
+def unit_trips(units, all_run) -> list:
+    """Every trip E3 tries, ``[(UnitTrip, [names])]`` by name: the
+    ``unit_out`` of each source of ``units`` (``NOT_TRIPPED`` aside), one that
+    gives nothing or charges included. Sources alike in everything but the
+    name share one trip, under the first name: losing either leaves the same
+    island."""
+    alike = {}
+    for u in sorted(units, key=lambda u: u.name):
+        if u.model not in NOT_TRIPPED:
+            alike.setdefault(repr(dataclasses.replace(u, name="")), []).append(u)
+    return [(unit_out(us[0], all_run), [u.name for u in us]) for us in alike.values()]
+
+
 def largest_trip(units, all_run):
     """The ``unit_out`` of ``units`` that loses the most power, the larger
-    rating at a tie; None without a source."""
-    trips = [unit_out(u, all_run) for u in units if u.model not in ("ups", "none", "fixed")]
-    return max(trips, key=lambda x: (abs(x.mw), x.rating_mw), default=None)
+    rating at a tie; None without a source. E3 tries every one (``unit_trips``)."""
+    return max((trip for trip, _ in unit_trips(units, all_run)), key=lambda x: (abs(x.mw), x.rating_mw), default=None)
+
+
+def trip_order(ok, closest, mw, name):
+    """The sort key of one trip's outcome, the worst first (owner's reviewers,
+    2026-12-31): failed before not judged before passed; within one of these
+    the one nearest a limit or furthest past it (``Verdict.closest``), then
+    the larger loss, then the name."""
+    return (0 if failed(ok) else 2 if passed(ok) else 1, -closest, -abs(mw), name)
+
+
+def tried_words(rows, counts) -> str:
+    """E3's ``tried``: for how many of the sources the trip fails, and for how
+    many it is not judged. ``counts``: the sources each row stands for."""
+    n = sum(counts)
+    fails = sum(k for r, k in zip(rows, counts) if failed(r["ok"]))
+    open_ = sum(k for r, k in zip(rows, counts) if not failed(r["ok"]) and not passed(r["ok"]))
+    return (f"fails for {fails} of {n} source{'' if n == 1 else 's'}"
+            + (f"; not judged for {open_}" if open_ else ""))
 
 
 def e5_pv_loss(units, lost_mw, **kw):
@@ -1691,7 +1731,8 @@ LEDGER += (
     "frequency: the solve does not record how many units of a genset run. Where a genset stands for several units "
     "(unit_mw), an hour with the tie open, and the moment the grid opens, count the fewest that can carry its dispatch: the rating, the inertia, the "
     "droop gain, the load step and the ramp are those of that many units",
-    "frequency: E3 trips the source that loses the most power: one unit of a genset whose unit size (unit_mw) is known, "
+    "frequency: E3 trips every source in turn and the worst outcome decides: a failed trip before one that is not judged "
+    "before one that passes, then the one nearest a limit. A trip is one unit of a genset whose unit size (unit_mw) is known, "
     "a whole battery, or the whole genset where no unit size is stated, which the row says. One unit loses its share of "
     "the output over the fewest units that can carry it; the genset's other units stay. A source on a fixed power (a battery, "
     "PV or wind that does not answer the frequency) is not tried as the one that trips; E5 covers the PV as a whole",
@@ -1922,10 +1963,11 @@ _METRIC_COLUMNS = ("dp_mw", "rocof0_hz_per_s", "rocof_window_hz_per_s", "nadir_h
                    "t_return_s", "saturated", "collapse_s", "trip_s", "ok", "binding", "worst", "emt", "must_last_s",
                    "lasts_min", "note")
 E1_HOURLY_COLUMNS = ("period", "hour", "scenario", "event", "direction", "dp_source", "ups_drops", *_METRIC_COLUMNS)
-#: ``unit``: the source E3 trips, ``trips``: how much of a genset (``UnitTrip``);
+#: ``unit``: the source whose trip decides E3, ``trips``: how much of a genset
+#: (``UnitTrip``), ``tried``: how the other sources' trips ended (``tried_words``);
 #: ``i_max_pu``: a Q8 rerun; ``block``, ``t_block_s``: an E4 block, of the
 #: ``blocks`` the hour's critical load takes.
-EVENT_COLUMNS = ("period", "hour", "scenario", "event", "dp_source", "unit", "trips", "i_max_pu", "block", "blocks", "t_block_s",
+EVENT_COLUMNS = ("period", "hour", "scenario", "event", "dp_source", "unit", "trips", "tried", "i_max_pu", "block", "blocks", "t_block_s",
                  "pickup_complete",
                  *_METRIC_COLUMNS)
 LOSSES_COLUMNS = ("period", "hour", "i4_viable", "i4_reason", "dp_ac_mw", "import_lossless_mw", "losses_mw")
@@ -2352,9 +2394,17 @@ def _start_events(c, key, campus, isl, i4, step_mw, emt, tie_open, amps):
         return run(e2_load_step, us, step_mw)
     add("E2", step_mw, e2(isl))
     out[-1] = _unjudged(out[-1], c["step_unclear"])
-    trip = largest_trip(isl, tie_open)
-    if trip is not None:
-        add("E3", trip.mw, run(lambda us, dp, **k: simulate(us, step(dp), **k), _after_trip(isl, trip), trip.mw), unit=trip.name, trips=trip.trips)
+    # E3: every source trips in turn and the worst outcome is the row (``trip_order``)
+    tried = []
+    for trip, names in unit_trips(isl, tie_open):
+        tr = run(lambda us, dp, **k: simulate(us, step(dp), **k), _after_trip(isl, trip), trip.mw)
+        row = _event_row(key, "E3", trip.mw, tr, limits, window, eq, f0, emt, unit=trip.name, trips=trip.trips)
+        near = judge(metrics(tr, window), limits, f0, eq).closest
+        tried.append((trip_order(row["ok"], near, trip.mw, trip.name), row, tr, len(names)))
+    if tried:
+        _, row, tr, _ = min(tried, key=lambda x: x[0])
+        out.append({**row, "tried": tried_words([x[1] for x in tried], [x[3] for x in tried])})
+        traces.append(("E3", tr))
     pv = _pv_mw(campus, i4.units.set_index("unit_id")["p_mw"])
     if pv > 1e-9:
         add("E5", pv, run(e5_pv_loss, isl, pv))
@@ -2763,8 +2813,8 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     * ``seamless``: E1 on I4's ΔP_AC with the UPS transfers and walk-in, its
       losses against the lossless import reported; then, from I4's island
       dispatch, E2 (``load_step_mw``, else the largest pickup block, else the
-      hour's largest load), E3 (the largest
-      running unit, ``largest_trip``, with the whole genset beside it) and E5 (the
+      hour's largest load), E3 (every source's
+      trip, the worst deciding, ``unit_trips``, with the whole genset beside it) and E5 (the
       island's PV output lost); Q8 reruns E1 and E2 at each
       ``i_max_sensitivity_pu``;
     * ``ups_bridged``: E4 on the hour's critical load of ``island_hourly``
@@ -3120,6 +3170,43 @@ def _i3a_current(kind, scenario, units, ih_row, urows, f0):
     return float(sel[col].fillna(0.0).sum()), ""
 
 
+def _hour_context(campus, hourly, iu, period, hour, ctx):
+    """The hour's rows and units, built once in ``ctx``."""
+    if (period, hour) not in ctx:
+        rows, urows, units, _ = _hour_units(campus, hourly, iu, period, hour)
+        ctx[(period, hour)] = {"rows": rows, "urows": urows, "units": units, "isl": None}
+    return ctx[(period, hour)]
+
+
+def _hour_island(campus, c, period, hour, tie_open):
+    """The units E2, E3 and E5 start from at the hour of ``c`` (``_hour_context``)."""
+    if c["isl"] is None:
+        _, c["isl"] = _island_start(campus, c["rows"], c["units"], cold_gensets(campus, c["rows"], c["urows"]),
+                                    (period, hour) in tie_open)
+    return c["isl"]
+
+
+def every_trip(campus, hourly, iu, events, ctx, tie_open=frozenset()):
+    """``events`` (``EVENT_COLUMNS`` rows that ran) with, after each E3 row,
+    one row for the trip of every other source of its hour (``unit_trips``):
+    the stored row is the worst of them only at the settings it ran with. The
+    added rows carry the event, the source and the loss, and no result."""
+    import pandas as pd
+
+    out = []
+    for r in events.to_dict("records"):
+        out.append(r)
+        if r["event"] != "E3" or not isinstance(r.get("unit"), str):
+            continue
+        period, hour = int(r["period"]), int(r["hour"])
+        isl = _hour_island(campus, _hour_context(campus, hourly, iu, period, hour, ctx), period, hour, tie_open)
+        for trip, _ in unit_trips(isl or [], (period, hour) in tie_open):
+            if trip.name != r["unit"]:
+                out.append({**dict.fromkeys(r), "period": r["period"], "hour": r["hour"], "scenario": r["scenario"],
+                            "event": "E3", "unit": trip.name, "trips": trip.trips, "dp_mw": trip.mw})
+    return pd.DataFrame(out, columns=list(events.columns))
+
+
 def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0, tie_open=frozenset()):
     """``(units, run, (dt, t_end))`` of one failing event row, rebuilt as its
     table ran it: a ``sweep`` row (``e1_every_hour``) on ``_sweep_units``, a
@@ -3139,19 +3226,13 @@ def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0, tie_open=frozens
             return settled_run(us, lambda t, h: simulate(us, step(dp), t_end=t, dt=h, f0=f0), t, dt)
         return units, run, sweep
     dt, t_end = study
-    if (period, hour) not in ctx:
-        rows, urows, units, _ = _hour_units(campus, hourly, iu, period, hour)
-        ctx[(period, hour)] = {"rows": rows, "urows": urows, "units": units, "isl": None}
-    c = ctx[(period, hour)]
+    c = _hour_context(campus, hourly, iu, period, hour, ctx)
     if event == "E1":
         def run(us, t, dp=dp):
             us = _on_schedule(us, dp)
             return settled_run(us, lambda t, h: e1_islanding(us, dp, t_end=t, dt=h, f0=f0), t, dt)
         return _at_opening(campus, c["rows"], c["units"], cold_gensets(campus, c["rows"], c["urows"])), run, study
-    if c["isl"] is None:
-        _, c["isl"] = _island_start(campus, c["rows"], c["units"], cold_gensets(campus, c["rows"], c["urows"]),
-                                    (period, hour) in tie_open)
-    units = c["isl"]
+    units = _hour_island(campus, c, period, hour, tie_open)
     if not units:
         return None
     if event == "E3":
