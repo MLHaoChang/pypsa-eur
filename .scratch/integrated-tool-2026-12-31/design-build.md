@@ -138,3 +138,7 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 
 ### Condition before anything calls the file scanner (#3719, CX-031; second pass, 31 December)
 - An equipment name of the project with an invisible character ("PV ☀️") must not make the scanner refuse every file: clean the project's own names the same way as the file's text. One test.
+
+### From the design review of #3699 and #3670 (31 December), for the page that shows them
+- #3699: "periods" instead of "stages"; a reason beside the heading when it is only "Total cost (€)".
+- #3670: before the table of planning methods is shown, "sizing" must not read "works" while the app refuses staged sites (task 103).
