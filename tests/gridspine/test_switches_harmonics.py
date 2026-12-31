@@ -600,3 +600,17 @@ def test_a_closed_switch_to_a_bus_that_is_out_of_service_joins_nothing():
     want = build_campus(without_second_bar(spec))
     want.net.shunt["in_service"] = False
     np.testing.assert_allclose(z_all_in(campus), z_all_in(want), rtol=1e-9, atol=0)
+
+
+def test_a_closed_switch_from_a_bus_that_is_out_of_service_joins_nothing_either():
+    net = build_campus(with_bank(two_bars(normal_position="closed")), READER).net
+    name = {str(n): int(i) for i, n in net.bus["name"].items()}
+    net.bus.loc[name["MV1"], "in_service"] = (
+        False  # the lower of the two, which stands for the pair
+    )
+    series, _ = hs.branches(net, 50.0)
+    pos, kept, _ = hs.poc_component(
+        net, name["PCC"], series, hs.SC.series_branches(net)
+    )
+    assert set(pos) == {name["PCC"], name["MV3"]} and len(set(pos.values())) == 2
+    assert all(name["MV1"] not in (a, b) for a, b, *_ in kept)
