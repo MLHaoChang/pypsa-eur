@@ -1,6 +1,6 @@
 # hvoffYqe: builder, off-grid frequency and reserves, and the engine changes of the closed sessions
 
-Session session_01G7qCuivkC63sLKhvoffYqe. State of 31 December 2026, 19:55 UTC.
+Session session_01G7qCuivkC63sLKhvoffYqe. State of 31 December 2026, 22:50 UTC.
 
 ## Tasks
 
@@ -27,14 +27,14 @@ Merged: #3095 #3124 #3172 #3219 #3241 #3261 #3267 #3290 #3318 #3329 #3436 #3480 
 
 1. **#3238:** the joined tree passed the gridspine suite; after the backend campus tests one push; GK GridSpine, Security and second pass read the join.
 2. **54 and 55:** plan with both gatekeepers' conditions in `.scratch/integrated-design/plans/54-55.md` on the branch. The coordinator wants the figures before and after for the owner before it lands. Then the first 500 ms after a loss, as an issue of its own.
-3. **#3385** (failed starts, note `Kis2Nu95.md`): `claude/gensets-fail-to-start-wip2` @d78a00b28f holds master 68114034, #3331, #3301 and #3677 @c38a0868; engine revision 19; GK A2's conditions built; template figures and PR text new, the moved figure is with the coordinator. Left: the full suites (list in `.scratch/gensets-fail-to-start/test-files-to-run.txt`), one line in the PR text whether more simulated years bring the upper end under 3 h (coordinator), prepush, move the PR branch forward, OKs of GK A2, UX, second pass, Security.
+3. **#3385** (failed starts, note `Kis2Nu95.md`): `claude/gensets-fail-to-start-wip2` @147394ea7a is the finished code and PR text (engine revision 19, holds #3301 and #3677 @c38a0868). Left: all files of `.scratch/gensets-fail-to-start/test-files-to-run.txt`, prepush, move the PR branch forward, OKs of GK A2, UX, second pass, Security. More simulated years are a PR of their own afterwards (PR text, "Next step").
 4. Then #3448, #3273 (after #3269), #3231, #3276, #3497, #3508, #3430, #3547, #3401, #3473, #3404, #3170, E8-10, and last #3157.
 5. **#3304:** no master merge until the merge lead names the batch and the revision number. Seven conflicts: `copt.py`, `copt_endpoint.py`, `engine_revision.py`, `views_adequacy.py`, `FmeaTab.tsx`, `adequacy.tsx`, `fmea.ts`.
 6. **E9-01 PR 3:** use #3216's `planning_hours.hour_ranges`; list every reader of the six result tables in the PR text.
 
 ## The chain behind #3224
 
-#3224 is joined into each, without a conflict. Pushed, renewals asked: #3256 @ae9cd374cb, #3606 @d6f92acc67, #3604 @3864ede78b. Still to push when tests and prepush pass: #3617 2006a220b7, #3272 b6cb6a35ff, #3690 a4f135e41e; all three are in `claude/imported-files-check-wip` (@a4f135e41e), one chain in this order. Then ask Security, GK GridSpine, UX, second pass, and Finance for #3272. #3668 holds #3224 too and only needs it on master. #3560 comes last, after #3692.
+Complete: all OKs, reported to the merge lead, in this order after #3383: #3224 @2158d0e3, #3256 @ae9cd374, #3606 @d6f92acc, #3604 @3864ede7, #3617 @2006a220, #3272 @b6cb6a35, #3690 @a4f135e4. #3668 only needs #3224 on master. #3560 comes last, after #3692.
 
 ## GK GridSpine on issue 49 (by message, 31 December, 03:39 UTC)
 
