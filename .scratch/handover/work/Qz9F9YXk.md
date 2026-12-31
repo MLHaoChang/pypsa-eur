@@ -43,3 +43,4 @@ Everything is pushed; no work is only in this session. No new slice is started.
 
 - #3745 has GK's OK and is reported ready to the merge lead.
 - Coordinator chose: repair the five siblings too. #3747 `claude/test-siblings-own-db`, prepush PASS, waits for GK app.
+- #3747 has GK's OK, reported ready. Test repair finished; next is the undo slice after task 09, on the coordinator's word.
