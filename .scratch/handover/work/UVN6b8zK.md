@@ -1,12 +1,12 @@
 # Builder UVN6b8zK, session_01G7qCumW1EjKMH9VUN6b8zK
 
-State at 31 December, about 15:55Z. Not closed: #3186 and #3416 stay with this session to their end (coordinator, 13:28Z); nobody else takes them. Nothing is unpushed. Each branch carries its own note, `.scratch/handover/work/<branch>.md`.
+State at 31 December, about 21:20Z. The builder session is done; it started nothing that still runs. Not closed: #3186 and #3416 stay with this session to their end (coordinator, 13:28Z); nobody else takes them. Nothing is unpushed. Each branch carries its own note, `.scratch/handover/work/<branch>.md`.
 
 | PR | Branch | Head | State | Next step |
 |---|---|---|---|---|
-| #3186 | `claude/e6-04-critical-bus-carries-the-it-load` | d8b5ba04 | Master 01dbd662 and #3600's final head a42376cb merged in. All review asks built. UX OK @30220aed. | Asked on d8b5ba04: GK A2, GK app, second pass 18, UX, Security. Then premerge and "ready for batch" (batch 92 or 93). |
-| #3416 | `claude/real-starts` | f8db6fd1 (code: 5b86b274) | Every ask is built. GK OK @ab6e1f19, UX OK @5b86b274. Open: second pass 18, Security (renewal), Finance (ammonia is settled; only the concentrator is open). | The concentrator runs alone on this session's machine since 15:53Z: one hour with the app's limit, then up to six hours. Results about 00:00Z into the PR's table, to Finance and the coordinator. Then premerge. |
-| #3675 | `claude/journeys-goal-card` | 54ca31d6 (final) | The one fix of the nightly browser check. Holds #3600 @a42376cb and #3614 @6f2d5907. Nothing is pushed after this head. | Asked: GK app, second pass 18, Security, UX; then the owner's yes through the coordinator. |
+| #3186 | `claude/e6-04-critical-bus-carries-the-it-load` | 4c57ef23 | Holds #3600's final head; fits master. d8b5ba04 had engine gatekeeper, app gatekeeper and UX OK (the coordinator reported it approved). 4c57ef23 adds one test line (the fill guard that turned batch 93 red); app gatekeeper renewed on it. | Second pass 18: tests-only renewal on 4c57ef23. Then the merge lead takes it into the next batch. |
+| #3416 | `claude/real-starts` | d6bbdcc4 (code: 5b86b274) | Every ask is built. Engine gatekeeper OK and Security OK @ab6e1f19, UX OK @5b86b274; later commits are notes only. | The concentrator's long run was lost after 361 s (machine restarted) and is NOT run again here: the coordinator gives it to another runner. What is known, the command and the script are in the branch note `.scratch/handover/work/claude-real-starts.md`, last section. After the figures: PR text, Finance, then second pass 18 and Finance give verdicts. |
+| #3675 | `claude/journeys-goal-card` | 54ca31d6 (final) | App gatekeeper OK and UX OK on this head; taken into batch 90 by the merge lead. | Nothing from the builder. |
 | #3317, #3390, #3437, #3335 | their branches | untouched by me | Wait for the successor of #3295 on master and for the merge lead to name the commit. | Merge master once, checks, renewals. |
 | #3343 | its branch | untouched by me | Waits for #3331 (batch 94). | As above. |
 
