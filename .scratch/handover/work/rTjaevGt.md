@@ -1,22 +1,23 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 31 December 2026, 09:05Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 31 December 2026, 09:40Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
 Master 20b89ef8 = batch 85 (#3599). Its own test run: 52920844648.
 
-## Open: batch 87, #3624
-Branch claude/batch-1228-166, head 16d6562bef3006e0cdcdd2ee1300462cff679932, test run 52925857649, on master 20b89ef8.
-Members: #3598 @a657a9cf, #3306 @08db73d8, #3607 @62ee4318, #3556 @45a68b63, #3609 @1bd096db (holds #3603 @a4c3cfba; the batch text has the HOLDS line), #3611 @dc005063, #3612 @49052933.
-#3603 changes how the shards run: if a shard gets red or slower through it, take out #3603 and #3609.
-To land: every part green, `scripts/coord/premerge.sh 3624` from a new checkout of master, then merge with that sha.
+## Open: batch 87, #3646
+Branch claude/batch-1228-169, head 56ee9ee18a9cd13718ba9656aafa926e631d83c3, test run 52940883783, on master 20b89ef8.
+Members: #3598 @a657a9cf, #3306 @08db73d8, #3556 @45a68b63, #3609 @1bd096db (holds #3603 @a4c3cfba; the batch text has the HOLDS line), #3611 @dc005063, #3612 @49052933.
+To land: every part green, `scripts/coord/premerge.sh 3646` from a new checkout of master, then merge with that sha.
+It replaces #3624, which failed because #3607's tool is missing in the family manifest.
 
-## Open: batch 88, #3641
-Branch claude/batch-1228-167, head d888a25c66d2999d1e80447a0443e178d036dfed, on batch 87's exact head; lands after it.
-Members: #3315 @b73c9abe, #3327 @ac702d04, #3301 @3f16c76b, #3600 @c1dc3027, #3608 @624492bf, #3614 @6f2d5907, #3623 @60c4a92d. Trial: 6,216 tests pass. Reviewer lines asked for removed lines of #3327, #3301, #3608.
+## Open: batch 88, #3647
+Branch claude/batch-1228-170, head 8943df7c3bf452977d93d82ed89604f7c9aa8bbe, test run 52940886672, on batch 87's exact head; lands after it.
+Members: #3315 @b73c9abe, #3327 @ac702d04, #3301 @3f16c76b, #3614 @6f2d5907, #3623 @60c4a92d, #3618 @68822175. Reviewer lines asked for removed lines of #3327 and #3301.
+It replaces #3641 and #3645: #3600 needs two browser scripts updated, #3608 waits for #3607.
 
 ## Planned after that
-- Batch 89: #3635 @021f1872 (reviews run; corrects results on master), #3383 @74738c12, #3618 @68822175, #3605 @1010b0a4 (second pass, FINANCE open), #3619 (joins #3612 first).
+- Batch 89: #3635 @021f1872 (reviews run; corrects results on master), #3383 @74738c12, #3602 @27a86443 (second pass, Security open), #3605 @1010b0a4 (second pass, FINANCE open), #3619 (joins #3612 first).
 - Batch 90: #3224 @d82df889 + #3256 @c40c06d6; the owner's yes to the figures is in.
 - Then: #3606 and #3604 (each joins #3256 @c40c06d6), #3617 (joins #3606), #3602 (one fix), #3613 (joins #3608), #3186 (joins #3600), #3628, #3622 → #3626, #3627, #3601 + #3615 + #3632, #3639.
 - `services/adequacy`, in this order: #3636 @75d02ed1 (replaces #3295); #3314 #3328 #3331; #3473; #3497; #3276. #3304 goes directly after #3636. Then #3324, #3317 → #3390 → #3437, #3343 → #3391, #3508, #3170, #3279.
@@ -29,19 +30,19 @@ Members: #3315 @b73c9abe, #3327 @ac702d04, #3301 @3f16c76b, #3600 @c1dc3027, #36
 16 is live. 17 #3301, 18 #3304, 19 #3497, 20 #3276. Next free: 21.
 
 ## Told, no answer yet
-- #3295's builder: new branch from 61aa7d59, joined with 16d6562b, new PR; #3295 gets closed.
+- #3607's builder: one fragment in smoke/family_manifest.d/. Then #3608, #3613 and #3636 take that head in.
+- #3600's builder: read the coordinates' current revision in two browser scripts; one is a gate file, so the owner's yes is needed. #3186 waits.
 - #3560's builder: reuse the solves, compare both ways in a test, push only when I name the commit to join.
-- #3602's builder: `services/adequacy/mc.py` imports `averaged_load_note`, which pulls the solver into the finance package.
 - #3401 #3547 #3430: wait for #3560 or take it off. #3613: join #3608 @624492bf.
 
 ## Never merge these heads
-#3560 @072d2cda and older, #3602 @6034c8c8, #3383 @4e799818, #3295 @290baf48 and older, #3385 @b7ff320f, #3404 @6d5e2938, any head of #3616 and #3621, batch 86 (b73309a2).
+#3560 @072d2cda and older, #3602 @6034c8c8, #3383 @4e799818, #3295 @290baf48 and older, #3385 @b7ff320f, #3404 @6d5e2938, any head of #3616 and #3621, batch 86 (b73309a2), #3607 @62ee4318, #3608 @624492bf, #3600 @c1dc3027, 16d6562b, d888a25c, e8016a24.
 
 ## Measurements
 `tests/test_ic_sensitivity_e2e.py -k "each_bar or ten_chained"`: 316 s on ba63669e, both pass; 846 s with #3560 (b73309a2), one hits its limit of 300 s. On GitHub the ten-step test took 51 and 60 s before, 425 s with #3560.
 
 ## Lesson for the next batches
-Run `tests/test_investment_case_tripwires.py` and `tests/test_template_names_in_engines.py` on every assembled head before it opens.
+Run `tests/test_investment_case_tripwires.py` and `tests/test_template_names_in_engines.py` on every assembled head before it opens, and `tests/test_family_manifest.py` when a member adds an assistant tool.
 
 ## Unpublished
 Nothing but trial output.
