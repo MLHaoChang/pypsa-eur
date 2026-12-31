@@ -193,7 +193,7 @@ def test_no_incentives_and_every_us_rule_cites_its_source():
 
 @pytest.mark.parametrize("carrier,kind,outcome", [
     ("diesel", "itc", "ineligible"), ("gas", "ptc", "ineligible"),
-    ("fuel cell", "itc", "unclassified"), ("mystery", "itc", "unclassified"),
+    ("mystery", "itc", "unclassified"), ("mystery", "ptc", "unclassified"),
     ("battery", "ptc", "ineligible"), ("battery", "itc", "ok"), ("ror", "ptc", "ok"),
 ])
 def test_b1_technology_eligibility_fails_closed(carrier, kind, outcome):

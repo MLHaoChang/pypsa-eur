@@ -152,3 +152,28 @@ def test_the_lp_bills_the_minimum_and_equals_the_engine_bill():
                             index=n.snapshots)
     billed = rate(dispatch, _tariff(), step_hours=0.25, timezone=None)
     assert billed.per_item["grid"] + billed.per_item["generation"] == pytest.approx(lp_cost, rel=1e-6)
+
+
+# ── hub: who pays the minimum ────────────────────────────────────────────────
+
+
+def test_a_binding_minimum_is_split_as_the_months_own_peak():
+    import numpy as np
+
+    from services.commercial import hub_allocation as HA
+
+    idx = pd.date_range("2029-02-01", periods=96, freq="15min")
+    a, b = np.full(96, 30.0), np.full(96, 10.0)                 # 40 MW used, 3 : 1
+    for extra in ({}, {"ratchet": {"lookback_months": 1, "share": 0.5}}):
+        tariff = Tariff.model_validate({"id": "t", "name": "t", "jurisdiction": "US",
+                                        "valid_from": "2029-01-01",
+                                        "items": [_item("grid", GRID, 0.85, **extra)]})
+        group = rate(pd.DataFrame({"import_mw": a + b, "export_mw": np.zeros(96)}, index=idx),
+                     tariff, step_hours=0.25, timezone=None, meter_history={"2029-01": 60_000.0})
+        assert group.demand_lines["billed_kw"].iloc[0] == pytest.approx(85_000.0)
+        hp = HA.period_hub(idx, {"a": a, "b": b}, np.zeros(96), np.full(96, 0.25), tariff,
+                           step_hours=0.25, timezone=None, billing_period=None,
+                           represents_hours=None, group=group)
+        assert hp.flags == []
+        assert hp.peak["grid"] == pytest.approx({"a": GRID * 85_000.0 * 0.75,
+                                                 "b": GRID * 85_000.0 * 0.25})
