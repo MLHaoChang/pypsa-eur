@@ -205,6 +205,48 @@ def has_coarse_step(n) -> bool:
                for idx, w in period_blocks(n))
 
 
+HOUR = np.timedelta64(1, "h")
+
+
+def typical_step_hours(idx: pd.DatetimeIndex) -> float:
+    """The usual spacing of one period's steps, in hours; 0 where there is none."""
+    if len(idx) < 2:
+        return 0.0
+    return float(np.median(np.asarray((idx[1:] - idx[:-1]) / HOUR, dtype=float)))
+
+
+def has_multi_hour_step(n) -> bool:
+    """Whether any period's steps are usually longer than an hour, so a finer
+    series has to be averaged onto them."""
+    return any(isinstance(idx, pd.DatetimeIndex)
+               and (typical_step_hours(idx) > 1.0 or is_coarse_axis(idx, w))
+               for idx, w in period_blocks(n))
+
+
+def has_miscounted_step(n) -> bool:
+    """Whether an axis finer than weeks weighs other hours than it covers, as an
+    upload or an import left it: every step 1 h on a spacing that is not an hour,
+    or an hourly axis that kept the 3 h (or daily) weights of the axis before it
+    on every third (24th) step."""
+    for idx, weights in period_blocks(n):
+        if not isinstance(idx, pd.DatetimeIndex) or is_coarse_axis(idx, weights):
+            continue
+        step = typical_step_hours(idx)
+        w = pd.to_numeric(weights, errors="coerce").to_numpy(dtype=float)
+        if step <= 0:
+            continue
+        if (w == 1.0).all():
+            if step != 1.0:
+                return True
+        elif step == 1.0:
+            kept = np.flatnonzero(w != 1.0)
+            k = w[kept[0]]
+            if (len(kept) > 1 and k > 1 and k == int(k) and (w[kept] == k).all()
+                    and np.array_equal(kept, np.arange(len(kept)) * int(k))):
+                return True
+    return False
+
+
 def has_unweighed_coarse_step(n) -> bool:
     """Whether a step of a week or longer still weighs one hour, in any period:
     an axis from before steps weighed their real hours (or an import without
