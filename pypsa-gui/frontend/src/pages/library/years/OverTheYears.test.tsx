@@ -75,7 +75,7 @@ describe('Library values over the years', () => {
 
   it('labels ranges according to the origin of their bounds', async () => {
     const series = extra('range-origins', 'Example estimate with ranges', {
-      capacity_basis: 'per MW of electrical input',
+      capacity_basis: 'input_electric',
       points: [
         { year: 2030, value: 100, kind: 'published', low: 85, high: 110, range_kind: 'assumed' },
         { year: 2040, value: 105, kind: 'published', low: 93, high: 121, range_kind: 'published' },

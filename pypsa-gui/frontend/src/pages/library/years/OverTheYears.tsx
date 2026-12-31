@@ -93,7 +93,7 @@ function Plot({ series, points, overlays, mode, today, stageYears, heldYear, sho
     <p>
       {[series.source, series.source_year, sourceBasis(series)].filter(part => part != null && part !== '').join(' · ')}
     </p>
-    {series.capacity_basis && <p>{w.capacityBasis(series.capacity_basis)}</p>}
+    {series.capacity_basis && series.capacity_basis !== 'not_applicable' && <p>{w.capacityBasis(series.capacity_basis)}</p>}
     {series.licence && <p className="text-ui-small text-ink-600">{w.licence} · {series.licence}</p>}
     {onePublished && <p>{w.onePublished}</p>}
     {showBetween && <p>{w.between}</p>}

@@ -17,7 +17,7 @@ export interface YearSeries {
   unit: string
   capacity_basis?: string | null
   money_year: number | null
-  source: string
+  source: string | null
   source_year: number | null
   country: string | null
   group: SourceGroup
