@@ -6,6 +6,7 @@ import {
 } from 'recharts'
 import { ArrowRight, Loader, AlertTriangle, Layers } from 'lucide-react'
 import { projectsApi } from '../api/projects'
+import { CUTS_MEANING } from '../components/FrequencyCutsNote'
 import { useUIStore } from '../store/uiStore'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import type {
@@ -178,6 +179,7 @@ export default function CompareView({ embedded = false, onClose, initialTab }: C
         {bothPicked && (
           <ErrorBoundary key={`${a}|${b}|${tab}`} label="This comparison failed to render">
             <OutdatedSolves a={a} b={b} />
+            <FrequencyCutsBehind a={a} b={b} />
             {tab === 'overview'        && <OverviewTab       a={a} b={b} />}
             {tab === 'capacity'        && <CapacityTab       a={a} b={b} />}
             {tab === 'dispatch'        && <DispatchTab       a={a} b={b} />}
@@ -209,6 +211,22 @@ function OutdatedSolves({ a, b }: { a: string; b: string }) {
       The app now solves {names} more accurately. Open {old.length > 1 ? 'each project' : 'the project'}, run it
       again and save it before you compare: until then a difference can come from the correction.
     </p>
+  )
+}
+
+/** Above every tab: which side's design rests on frequency cuts that may not be its own site's. */
+function FrequencyCutsBehind({ a, b }: { a: string; b: string }) {
+  const qA = useQuery({ queryKey: ['results-summary', a], queryFn: () => projectsApi.resultsSummary(a), staleTime: 30_000 })
+  const qB = useQuery({ queryKey: ['results-summary', b], queryFn: () => projectsApi.resultsSummary(b), staleTime: 30_000 })
+  const notes = ([[a, qA.data], [b, qB.data]] as const).flatMap(([name, d]) => d?.frequency_cuts_note ? [[name, d.frequency_cuts_note]] : [])
+  if (notes.length === 0) return null
+  return (
+    <div role="status" data-testid="compare-frequency-cuts"
+      className="mb-3 rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
+      {notes.map(([name, note]) => <p key={name}>“{name}”: {note}</p>)}
+      <p>A difference in cost or size can come from those cuts.</p>
+      <p className="text-[11.5px] text-muted">{CUTS_MEANING}</p>
+    </div>
   )
 }
 
@@ -3057,10 +3075,10 @@ function fmtHours(v: number): string { return `${v.toFixed(1)} h per year` }
 
 function reliabilityWord(s: CompareStudy): string {
   if (s.periods_unreadable) return STAGES_UNREADABLE
-  if (s.verdict === 'inconclusive') return 'Not decided'
-  if (s.certified === true) return 'Pass'
-  if (s.certified === false) return 'Fail'
-  return 'No goal set'
+  if (s.verdict === 'inconclusive') return 'Reliability goal not decided'
+  if (s.certified === true) return 'Reliability goal reached'
+  if (s.certified === false) return 'Reliability goal not reached'
+  return 'No reliability goal set'
 }
 
 // The saved Guided study of each side. Both sides: their headline side by

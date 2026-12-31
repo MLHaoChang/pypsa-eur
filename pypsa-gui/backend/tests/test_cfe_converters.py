@@ -936,10 +936,10 @@ def test_a_plan_made_with_the_old_target_reads_out_of_date():
     assert R.outdated(hub, on) == ("clean_energy_converter",)
     assert R.outdated(hub, off) == () and R.outdated(plain, on) == ()
     assert R.outdated(hub, SolverConfig(min_cfe_share=0.5)) == ()
-    # A load of hydrogen alone changed the rows too.
+    # A load of hydrogen alone changed the rows too, also behind a pipe that is off (E1-55).
     plain.add("Link", "pipe", bus0="site", bus1="h2", p_nom=1.0, active=False)
     plain.add("Load", "h2_sale", bus="h2", p_set=1.0)
-    assert R.outdated(plain, on) == ("clean_energy_converter",)
+    assert R.outdated(plain, on) == ("site_boundary",)
     # So did a converter alone.
     plain.remove("Load", "h2_sale")
     assert R.outdated(plain, on) == ()

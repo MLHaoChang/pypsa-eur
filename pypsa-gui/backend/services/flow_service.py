@@ -1285,6 +1285,7 @@ _STAGE_WORDS = {
     "running": ("info", "running."),
     "done": ("info", "done."),
     "skipped": ("info", "skipped: {reason}."),
+    "not_applicable": ("info", "does not apply."),
     "unreadable": ("warning", "its stored record cannot be read. Run it again."),
     "failed": ("warning", "failed: {reason}. Run it again."),
     "out_of_date": ("warning", "out of date: an input it used has changed. "
@@ -1321,16 +1322,19 @@ def study_chain_items(project_dir, *, name: str | None = None,
                          "study_chain", "readiness", value="|".join(state["problems"])))
     if not state["readable"]:
         return out
-    for i, row in enumerate(marking.shown(project_dir, state["stages"]), start=1):
+    diagram = marking.open_diagram(name, cache_key) if name and cache_key else None
+    for i, row in enumerate(marking.shown(project_dir, state["stages"], diagram), start=1):
         status = row["status"]
         severity, words = _STAGE_WORDS[status]
         reason = ((row["attempt"] or {}).get("reason")
                   or (row["record"] or {}).get("reason") or "")
         if row["state"]:  # a step the app does not track is not one the user forgot
             words = f"{row['state'][0].lower()}{row['state'][1:]}."
-        elif marking.needs_optimisation(row):
-            words = words.replace("Run it again.", marking.RUN_AGAIN)
+        elif (row["next_run"] or {}).get("text"):
+            words = words.replace("Run it again.", row["next_run"]["text"])
         message = f"Study step {i}, {row['label']}: " + words.format(reason=reason)
+        if row.get("applies") and row["covers"]:
+            message += f" {row['covers']}"
         if row["freshness"] == "unknown":
             if probe.note:
                 message += " Not yet checked against the current network."
@@ -1862,6 +1866,11 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     # Out of date although nobody changed an input: the Results page then says so (`solve_rules`).
     rules_only = ({"only_rules_changed": True}
                   if by_kind["optimisation"] == "stale" and runs.only_rules_changed() else {})
+    # The frequency cuts the results rest on, when they are not known to be this site's (`cut_origin`).
+    from services.solver import cut_origin
+
+    notes = cut_origin.results_notes(PyPSAService.get_active_context())
+    cuts_said = {"frequency_cuts_notes": notes} if notes else {}
     loadflow_requested = _loadflow_requested(facts)
 
     run_request = {"optimisation": True, "study": study_requested,
@@ -1871,7 +1880,7 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
         sections = [{"section": s, "label": F.SECTION_LABELS[s],
                      "state": "unknown" if s in F.INPUT_SECTIONS else None,
                      "required": s in F.INPUT_SECTIONS, "items": [], "summary": None,
-                     **({"freshness": freshness, "freshness_by_kind": by_kind, **rules_only}
+                     **({"freshness": freshness, "freshness_by_kind": by_kind, **rules_only, **cuts_said}
                         if s == "results" else {})}
                     for s in F.SECTION_IDS]
         reason = deferred.get("deferred_reason") or "validation deferred"
@@ -1991,7 +2000,7 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     check = sum(1 for it in shown if it["severity"] == "warning" and not it["acknowledged"])
     by_id["readiness"]["summary"] = f"{todo} to do, {check} to check"
     by_id["results"]["freshness"] = freshness
-    by_id["results"].update(freshness_by_kind=by_kind, **rules_only)
+    by_id["results"].update(freshness_by_kind=by_kind, **rules_only, **cuts_said)
     if by_kind["optimisation"] == "uncompared":
         from services.provenance_graph import runs
 

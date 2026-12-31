@@ -880,7 +880,7 @@ def _harmonic_row(inp: _Inputs) -> dict:
         from gridspine.schema.contracts import ContractError
         from gridspine.static import harmonics as hm
     except ImportError as exc:  # pragma: no cover - build-shape branch
-        note = f"The harmonic screen needs gridspine ({exc})"
+        note = f"The harmonic screen needs the grid study engine ({exc})"
         return _row(rid, req, rule=RULE_HARMONIC, limit=None, unit="% of nominal", source=note,
                     project_value=None, verdict="unknown", assumed=True, note=note, section="assets",
                     target=unit_target)
@@ -1019,7 +1019,7 @@ def _tdd_row(inp: _Inputs) -> dict:
         from gridspine.static import current_tdd as td
         from gridspine.static import harmonics as hm
     except ImportError as exc:  # pragma: no cover - build-shape branch
-        note = f"The current-distortion screen needs gridspine ({exc})"
+        note = f"The current-distortion screen needs the grid study engine ({exc})"
         return _row(rid, req, rule=RULE_TDD, limit=None, unit=_TDD_UNIT, source=note, project_value=None,
                     verdict="unknown", assumed=True, note=note, section="assets", target=unit_target)
     standard, cited = td.standard_from_profile(inp.profile)
@@ -1173,7 +1173,7 @@ def _unbalance_row(inp: _Inputs) -> dict:
         from gridspine.static import unbalance as ub
         from gridspine.static.island_sc_seq import c_factor
     except ImportError as exc:  # pragma: no cover - build-shape branch
-        note = f"The unbalance screen needs gridspine ({exc})"
+        note = f"The unbalance screen needs the grid study engine ({exc})"
         return _row(rid, req, rule=RULE_UNBALANCE, limit=None, unit=_UNBALANCE_UNIT, source=note,
                     project_value=None, verdict="unknown", assumed=True, note=note, section="assets",
                     target=unit_target)
@@ -1314,7 +1314,7 @@ def _flicker_row(inp: _Inputs) -> dict:
         from gridspine.drivers.campus_study import flicker_units
         from gridspine.static import flicker as fl
     except ImportError as exc:  # pragma: no cover - build-shape branch
-        note = f"The flicker screen needs gridspine ({exc})"
+        note = f"The flicker screen needs the grid study engine ({exc})"
         return _row(rid, req, rule=RULE_FLICKER, limit=None, unit="Pst", source=note, project_value=None,
                     verdict="unknown", assumed=True, note=note, section="assets", target=unit_target)
     limits, cited = fl.limits_from_profile(inp.profile)
@@ -1508,7 +1508,7 @@ def _motor_start_rows(inp: _Inputs) -> list[dict]:
         from gridspine.schema.contracts import ContractError
         from gridspine.static import motor_start as ms
     except ImportError as exc:  # pragma: no cover - build-shape branch
-        note = f"The motor-start screen needs gridspine ({exc})"
+        note = f"The motor-start screen needs the grid study engine ({exc})"
         return [_row("motor_start", req, rule=RULE_MOTOR_START, limit=None, unit="% of nominal", source=note,
                      project_value=None, verdict="unknown", assumed=True, note=note, section="assets",
                      target=unit_target)]
@@ -1683,7 +1683,7 @@ def _vs_rows(inp: _Inputs) -> list[dict]:
     try:
         from gridspine.drivers.campus_study import NO_SK_MIN, VOLTAGE_STABILITY_CSV, VS_NO_OPERATING_POINT
     except ImportError as exc:  # pragma: no cover - build-shape branch
-        note = f"The voltage stability screen needs gridspine ({exc})"
+        note = f"The voltage stability screen needs the grid study engine ({exc})"
         return [_row(rid, spec["req"], rule=spec["rule"], limit=None, unit=spec["unit"], source=note,
                      project_value=None, verdict="unknown", assumed=True, note=note, section="connection",
                      target=target) for rid, spec in _VS.items()]
@@ -1939,7 +1939,7 @@ def _uif_row(inp: _Inputs, screen: dict, table, common: dict, case: str = "grid"
         from gridspine.static.ssti_uif import DEFAULT_THRESHOLD, ISLAND_CASES, PROFILE_KEY
     except ImportError as exc:  # pragma: no cover - build-shape branch
         return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF], project_value=None, verdict="unknown",
-                    note=_ssti_say(f"The SSTI screens need gridspine ({exc})"), **common)
+                    note=_ssti_say(f"The SSTI screens need the grid study engine ({exc})"), **common)
 
     limit = _finite_number(screen.get("threshold"))
     source, assumed_limit = _ssti_limit_source(screen, "threshold")
@@ -2145,7 +2145,7 @@ def _subsync_row(inp: _Inputs, screen: dict, resonance, common: dict) -> dict:
         from gridspine.static.subsync_scan import DEFAULT_CLEARANCE_HZ, PROFILE_KEY, SERIES
     except ImportError as exc:  # pragma: no cover - build-shape branch
         return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], project_value=None, verdict="unknown",
-                    note=_ssti_say(f"The SSTI screens need gridspine ({exc})"), **common)
+                    note=_ssti_say(f"The SSTI screens need the grid study engine ({exc})"), **common)
 
     limit = _finite_number(screen.get("clearance_hz"))
     source, _ = _ssti_limit_source(screen, "torsional clearance")
@@ -2283,7 +2283,7 @@ def _ssti_read(project_dir: pathlib.Path) -> dict:
     try:
         from gridspine.drivers.campus_study import SSTI_UIF_CSV, SUBSYNC_RESONANCE_CSV
     except ImportError as exc:  # pragma: no cover - build-shape branch
-        return {"state": "error", "reason": f"The SSTI screens need gridspine ({exc})"}
+        return {"state": "error", "reason": f"The SSTI screens need the grid study engine ({exc})"}
     from services import campus_electrical_service as ce
 
     run = pathlib.Path(project_dir) / ce.SUBDIR / "run"
@@ -2733,13 +2733,15 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         return None
     found = [v["facts"] for v in variants if v.get("status") == "ok"]
     fuels = {(f.get("fuel") or {}).get("status"): f for f in found}
-    verdict, value = "unknown", None
+    verdict, value, assumed_tank = "unknown", None, False
     if unrun:
         note = unrun
     elif short := next(filter(None, (study_rules.fuel_shortfall(v.get("facts")) for v in variants)), None):
         verdict, value, note = "fail", "too small", study_rules.capital(short)
     elif short := next(filter(None, (study_rules.fuel_enlarged(v.get("facts")) for v in variants)), None):
         verdict, value, note = "fail", "too small", study_rules.capital(short)
+    elif said := next(filter(None, map(study_rules.fuel_if_assumed, found)), None):
+        note, assumed_tank = said, True
     elif why := next(filter(None, map(study_rules.fuel_not_held, found)), None):
         note = f"Not checked: {why}"
     elif "row" in fuels:
@@ -2765,7 +2767,7 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         note = "Not checked: the generators have no fuel tank in the model, so the study could not check it"
     return _row("fuel_on_site", FUEL_ROW_TITLE, limit=f"{hours:g} h of the critical load", unit=None,
                 source="The island requirements' fuel autonomy", project_value=value, verdict=verdict,
-                assumed=req["sources"].get("fuel_autonomy_h", "assumed") == "assumed", note=note,
+                assumed=assumed_tank or req["sources"].get("fuel_autonomy_h", "assumed") == "assumed", note=note,
                 section="assets", target=target)
 
 
@@ -2831,7 +2833,7 @@ def _lole_row(inp: _Inputs) -> dict:
         return unknown(STUDY_UNREADABLE)
     if payload is None or mean is None or years is None or years <= 0:
         return unknown("No reliability study for this project since the app was opened" if inp.eh_study is None
-                       else "The reliability study did not certify a Monte-Carlo LOLE")
+                       else "The reliability study has no Monte-Carlo LOLE")
     if inp.study_corrected:
         from services.adequacy.engine_revision import cause_text
         from services.adequacy.front_words import corrected_text
@@ -2881,7 +2883,7 @@ def _lole_row(inp: _Inputs) -> dict:
             why += f"; {', '.join(chained)} feeds a must-stay-on bus through a bus with no supply, which has no bound"
         if payload.get("verdict") in ("inconclusive", "fail") and verdict == "pass":
             verdict = "warn"
-            why += f"; the reliability study did not certify a pass ({payload.get('verdict')})"
+            why += f"; the reliability study did not show the goal reached ({payload.get('verdict')})"
         if held:
             # DC COH 03 (GK A 51): both measures in plain words, one sentence
             # each: the expected shortfall against the goal first, then each
@@ -3032,7 +3034,7 @@ def _load_profile(profile_id: str, profile_dirs) -> tuple[dict | None, str | Non
         from gridspine.drivers.campus_study import load_grid_code
         from gridspine.schema.contracts import ContractError
     except ImportError as exc:                  # pragma: no cover - build-shape branch
-        return None, f"the grid-code profiles need gridspine ({exc})"
+        return None, f"the grid-code profiles need the grid study engine ({exc})"
     try:
         return load_grid_code(profile_id, extra_dirs=tuple(profile_dirs)), None
     except ContractError as exc:
@@ -3251,7 +3253,7 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
         from gridspine.static.every_hour import out_of_date
     except ImportError as exc:  # pragma: no cover - build-shape branch
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
-                     note=f"The planning screen needs gridspine ({exc})", **common)]
+                     note=f"The planning screen needs the grid study engine ({exc})", **common)]
     error = ce.closed_now(run) or _read_json(run / ce.PLANNING_ERROR)
     meta = _read_json(run / ce.PLANNING_META)
     if ((isinstance(error, dict) or isinstance(meta, dict)) and ce.contingency_list_changed(run.parent)
@@ -3365,7 +3367,7 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
         from gridspine.drivers.campus_study import CAMPUS_YAML, STRENGTH_CSV, STRENGTH_GROUPS_CSV
     except ImportError as exc:  # pragma: no cover - build-shape branch
         ce = run = None
-        reason = f"The strength screen needs gridspine ({exc})"
+        reason = f"The strength screen needs the grid study engine ({exc})"
     else:
         reason = None
         error = ce.closed_now(run) or _read_json(run / ce.STRENGTH_ERROR)
@@ -3813,8 +3815,13 @@ def connection_ramp(project) -> float | None:
     except (OSError, ValueError, KeyError) as exc:
         logger.warning("connection_ramp: project inputs unreadable: %s", exc, exc_info=True)
         raise RampUnreadable(RAMP_UNREADABLE.format("the project's network cannot be read")) from exc
-    prof, error = _load_profile(profile, (codes,))
-    inp = _Inputs(d, n, prof, error, None, None)
+    return ramp_in(d, n, *_load_profile(profile, (codes,)))
+
+
+def ramp_in(project_dir, n, profile=None, profile_error=None) -> float | None:
+    """``connection_ramp`` for a caller that holds the project's folder and network. ``profile`` and ``profile_error``:
+    the grid code's, for ``_Inputs``; the limit itself is the study basis's."""
+    inp = _Inputs(project_dir, n, profile, profile_error, None, None)
     if grid_case(inp) == "islanded":
         return None
     row = _ramp_row(inp)

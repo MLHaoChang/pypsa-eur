@@ -64,6 +64,7 @@ from services.business_case.linked_outputs import (
     ledger_clash,
 )
 from services.finance.case import (
+    base_line,
     AssetFinance,
     FinanceCase,
     FinanceRefused,
@@ -374,6 +375,7 @@ def _is_lost(ln: TemplateLine, lp: LostProductionMap | None) -> bool:
     opex of a slack the map names whatever stream it is booked in. A grid-side slack's
     captured opex is booked `energy_import` (`participants`, `grid_side_asset_cost`),
     so the stream alone would miss it and the sale line would count it twice."""
+    ln = base_line(ln)
     if ln.stream == LOST_PRODUCTION:
         return True
     return lp is not None and _slack_of(ln) in lp.slack_bus
@@ -441,7 +443,7 @@ def _drops(
         if lp is None:
             # Without the map a grid-side slack's opex, booked `energy_import`, can't
             # be told from a purchase: any Generator opex line refuses (GK B R).
-            if lost or any(_generator_opex(ln) for ln in t.lines):
+            if lost or any(_generator_opex(base_line(ln)) for ln in t.lines):
                 raise LinkedOutputMissing(LOST_PRODUCTION)
             continue
         if not lost:
@@ -452,7 +454,7 @@ def _drops(
         for bus in sorted(read & set(lp.unread)):
             raise LinkedOutputMissing(f"{LOST_PRODUCTION}.{bus}")
         for ln in lost:
-            bus = lp.slack_bus.get(_slack_of(ln))
+            bus = lp.slack_bus.get(_slack_of(base_line(ln)))
             if bus is None:
                 raise LinkedOutputMissing(f"{LOST_PRODUCTION}.{ln.key}")
             on_bus = [
@@ -1264,6 +1266,9 @@ def _missing(result, sections: tuple[str, ...]) -> str:
     for s in sections:
         if result.sections.get(s) != "ok":
             why = result.reasons.get(s) or []
+            # Its end value alone is missing (END-VALUE-1).
+            if s == "operating" and not why:
+                why = result.op.reasons.get("terminal") or []
             return f"{s}_not_established" + (f": {', '.join(why)}" if why else "")
     return "not_established"
 
@@ -1279,6 +1284,7 @@ def _ratio(num: float, den: float, unit=None) -> Kpi:
 #: `pnl.kpi_row`; a test pins its keys to `kpis()` and its rows to `PnL.rows`.
 KPI_ROW: dict[str, str] = {
     "project_npv": "project_post_tax",
+    "project_npv_without_end_value": "project_post_tax",
     "project_irr": "project_post_tax",
     "equity_npv": "equity_post_tax",
     "equity_irr": "equity_post_tax",
@@ -1375,6 +1381,20 @@ def kpis(
             else:
                 out[f"revenue_per_capacity_{k}"] = _ok(v / len(ops) / cap, unit, basis)
     m = result.metrics
+    # The project NPV without any end value, always beside it (END-VALUE-1).
+    bare = "project_npv_without_end_value"
+    if result.case.inputs.terminal_value.method == "none":
+        out[bare] = Kpi(None, "n/a", "no_end_value", ccy)
+    elif (without := m.get("project_post_tax_npv_without_end_value")) is not None:
+        out[bare] = _ok(without, ccy)
+    else:
+        no_cash = result.cash.get("project_post_tax") is None
+        why = (
+            _missing(result, ("operating", "incentives", "tax"))
+            if no_cash
+            else "wacc_nominal_missing"
+        )
+        out[bare] = Kpi(None, "not_established", why, ccy)
     marked = irr_notes(result.flags, m)
     for name, series, sections in (
         ("project", "project_post_tax", ("operating", "incentives", "tax")),

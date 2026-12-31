@@ -246,7 +246,7 @@ def _tariff(planning=None) -> dict:
 
 
 #: The staged H2 hub's island-rows ledger row, measured on the staged plan
-#: with the rows on (re-measured 2026-12-22 at the real rate; live solves); the sidecar and unit-data rows
+#: with the rows on (re-measured 2026-12-30 with the end value at the real rate; live solves); the sidecar and unit-data rows
 #: are shared with the single-year hub (``eh_templates.H2_ISLAND_LEDGER``).
 H2_ISLAND_NOTE = ("Island rows are off: the plan is not sized to island; the island checks "
                   "report what islanding would need.")
@@ -254,10 +254,10 @@ H2_ISLAND_ROWS = {
     "item": "island rows", "value": "off (island_constraints false)",
     "source": "assumed",
     "note": "the plan is not sized to island; turn them on to plan for islanding. Measured on "
-            "this plan (sized at the real rate, 2026-12-22): at 1 h "
-            "sustained they add about 45 MW of battery in 2027, hold the grid import to about "
-            "3 MW and take the demo pre-tax NPV from +0.3 M to -42.7 M EUR; at 4 h the NPV is "
-            "-53.1 M EUR; at 24 h no plan meets them (owner: island data on, rows off, the user opts "
+            "this plan (sized at the real rate, 2026-12-30): at 1 h "
+            "sustained they add about 41 MW of battery in 2027, hold the grid import to about "
+            "3 MW and take the demo pre-tax NPV from +6.5 M to -34.6 M EUR; at 4 h the NPV is "
+            "-49.1 M EUR; at 24 h no plan meets them (owner: island data on, rows off, the user opts "
             "in)"}
 
 
@@ -421,9 +421,32 @@ def _mg_island_blocks(T, droop_pct: float, tau_f_s: float) -> tuple[dict, dict, 
     return bess, pv, wind
 
 
-def _mg_requirements(T, ride_through_storage: list[str]) -> dict:
+#: The microgrids' fuel tank where the example's own years are kept (``tank_for_72h`` of the built network; a test
+#: compares them).
+MG_TANK_MWH, MG_STAGED_TANK_MWH = 570.0, 920.0
+
+
+def tank_for_72h(n) -> float:
+    """MWh of diesel for the 72 hours of the plan in which the diesels must give most while the rest of the site's
+    supply works, rounded up to 10 (FUEL-TANK-1; three days as in BBK, Praxis im Bevoelkerungsschutz 13, p. 17). The
+    battery is left out, so it is never too little. Wind and sun: what stands today."""
+    from services.adequacy.fuel_source import default_efficiency
+
+    renewable = [g for g in ("pv_plant", "wind_turbines") if g in n.generators.index]
+    load = n.get_switchable_as_dense("Load", "p_set")
+    feeder = float(n.links.at["hospital_feeder", "efficiency"])
+    need = load["residential"] + load["hospital_load"] / feeder
+    made = n.get_switchable_as_dense("Generator", "p_max_pu")[renewable] * n.generators.loc[renewable, "p_nom"]
+    left = (need - made.sum(axis=1)).clip(lower=0.0)
+    hours = left.groupby(level=0) if left.index.nlevels > 1 else [(None, left)]
+    most = max(sum(year.to_numpy()[np.arange(i, i + 72) % len(year)]) for _, year in hours for i in range(len(year)))
+    return 10.0 * float(np.ceil(most / default_efficiency() / 10.0))
+
+
+def _mg_requirements(T, ride_through_storage: list[str], tank_mwh: float) -> dict:
     a = T._a
     return {
+        "fuel_tank_mwh": a(tank_mwh),
         "bridge_s": a(600.0), "sustained_h": a(24.0), "fuel_autonomy_h": a(24.0),
         "genset_redundancy_n": a(1), "scenarios": ["seamless"],
         "island_loss_mw": a(MG_LOSS_MW), "battery_reserve_s": a(MG_BATTERY_RESERVE_S),
@@ -434,7 +457,7 @@ def _mg_requirements(T, ride_through_storage: list[str]) -> dict:
     }
 
 
-def _mg_island(T, years=YEARS) -> dict:
+def _mg_island(T, years=YEARS, tank_mwh=MG_STAGED_TANK_MWH) -> dict:
     """The island's own sidecar: diesel droop and a grid-forming battery
     holding the steady island (``seamless``; the tie is open, so there is no
     import to lose at 0⁺), with one candidate of each kind per period."""
@@ -451,7 +474,7 @@ def _mg_island(T, years=YEARS) -> dict:
     units["hospital_load"] = {"kind": "load", "critical": True}
     units["residential"] = {"kind": "load", "critical": False}
     return {"units": units,
-            "requirements": _mg_requirements(T, ["island_battery", *[f"bess_new_{y}" for y in years]])}
+            "requirements": _mg_requirements(T, ["island_battery", *[f"bess_new_{y}" for y in years]], tank_mwh)}
 
 
 def _mg_island_single_year(T) -> dict:
@@ -466,7 +489,7 @@ def _mg_island_single_year(T) -> dict:
     units["wind_turbines"] = copy.deepcopy(wind)
     units["hospital_load"] = {"kind": "load", "critical": True}
     units["residential"] = {"kind": "load", "critical": False}
-    return {"units": units, "requirements": _mg_requirements(T, ["island_battery", "bess_new"])}
+    return {"units": units, "requirements": _mg_requirements(T, ["island_battery", "bess_new"], MG_TANK_MWH)}
 
 
 # ── The registries ──────────────────────────────────────────────────────────
@@ -577,7 +600,8 @@ def register(T) -> None:
     T._PLANNED_META["eh_h2_hub_staged"] = lambda p, _spec: _h2_meta(T, p)
     T._PLANNED_META["eh_microgrid_staged"] = lambda p, _spec: _mg_meta(T, p)
     T._PLANNED_ISLAND["eh_h2_hub_staged"] = lambda p: _h2_island(T, p.years)
-    T._PLANNED_ISLAND["eh_microgrid_staged"] = lambda p: _mg_island(T, p.years)
+    T._PLANNED_ISLAND["eh_microgrid_staged"] = lambda p: _mg_island(
+        T, p.years, tank_for_72h(build_eh_microgrid_staged(T, p)))
 
 
 def _h2_island(T, years=YEARS) -> dict:
@@ -800,8 +824,8 @@ def _mg_meta(T, planning=None) -> dict:
              "value": "on, seamless: the islanding step and the island's own events (the largest "
                       "load step, any one unit's trip, the PV lost), its losses and the energy in each battery",
              "source": "assumed",
-             "note": _measured("measured 2026-12-28 on this plan, sized at the real rate and with battery wear: battery 6 (existing) + "
-                     "6.00 / 5.05 / 2.13 MW built in 2027 / 2030 / 2035, demo pre-tax NPV +40.4 M EUR; no "
+             "note": _measured("measured 2026-12-30 on this plan, sized at the real rate and with battery wear: battery 6 (existing) + "
+                     "6.00 / 5.05 / 2.13 MW built in 2027 / 2030 / 2035, demo pre-tax NPV +41.6 M EUR; no "
                      "event fails the frequency check in any of the 504 hours", plan)},
             {"item": "existing island", "value": ", ".join(a for a in MG_EXISTING)
                                                  + f": COD {y0}-01-01, overnight cost 0",

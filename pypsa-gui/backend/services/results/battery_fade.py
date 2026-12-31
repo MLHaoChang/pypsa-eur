@@ -61,9 +61,10 @@ def _room_of(n, link: str) -> np.ndarray:
 
 
 def without(
-    n, parsed, sides, batteries: list[tuple[str, str]], result_df
+    n, parsed, stages, batteries: list[tuple[str, str]], result_df
 ) -> Without | str:
-    """The site without `batteries` [(component, name)], or why it cannot be told."""
+    """The site without `batteries` [(component, name)], or why it cannot be told. A battery counts in the
+    periods it is behind the meter (`stages`: `finance_case._stages`)."""
     from services.results import finance_case as F
 
     size = len(n.snapshots)
@@ -77,6 +78,11 @@ def without(
     flows = {b: F._charge_discharge(n, result_df, *b) for b in batteries}
     if any(ch is None or di is None for ch, di in flows.values()):
         return "dispatch"
+    for (comp, name), (ch, di) in flows.items():
+        there = F._behind(
+            stages, str(getattr(n, F._STORAGE_FRAMES[comp][0]).at[name, "bus"])
+        )
+        flows[comp, name] = ch * there, di * there
     ch = np.sum([c for c, _d in flows.values()], axis=0)
     di = np.sum([d for _c, d in flows.values()], axis=0)
     drawn = {
@@ -113,7 +119,7 @@ def without(
         if net is None:
             return "export_price"
         earns = -net
-    supply, why = F._supply(n, parsed, sides)
+    supply, why = F._supply(n, stages)
     if supply and why is not None:
         return f"supply_price:{why}"
 
@@ -187,7 +193,7 @@ def without(
                     **{name: old[name].to_numpy(dtype=float) * kept}
                 )
 
-    price = F._import_price(n, parsed, sides)[1]
+    price = F._import_price(n, parsed, stages)[1]
     # Money bends only where the battery turns the site from buying to selling: with an export price above
     # the import price there, a smaller battery can earn less than its share.
     dear = (earns > price + _EPS) & ((imp - out) * (imp2 - out2) < -_EPS)

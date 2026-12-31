@@ -108,6 +108,9 @@ CHANGES_NO_FIGURE = {
         "saved_flow_only": _OWN_STUDY,
     },
     "routers.results": {"_results_run": _OWN_STUDY},
+    "services.reports.chapters": {
+        "fmt_money_short": "writes a sum of money into a sentence"
+    },
     "services": {
         "atomic_io": "writes a file",
         "emt_playback": _OWN_STUDY,
@@ -153,6 +156,9 @@ CHANGES_NO_FIGURE = {
     },
     "services.results.cost_breakdown": {"compute_cost_breakdown": _OWN_STUDY},
     "services.run_actions": {"_display_name": "writes a name in a sentence"},
+    "services.solver.cut_origin": {
+        "time_digest": "whether applied frequency cuts fit the time steps; a design is held to none"
+    },
     "services.study.findings": {"copy_network": "copies a network"},
     "services.study_chain.record": {"PROVENANCES": "the kinds of a source"},
     "services.workflow_tools": {"solve_freshness": _OWN_STUDY},

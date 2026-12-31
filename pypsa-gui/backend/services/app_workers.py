@@ -180,14 +180,14 @@ _REFUSAL: str | None = None
 _PID_WIDTH = 12
 _WHAT_TO_DO = (
     'Only one server can use a project store at a time. Stop the other server or '
-    'close the PyPSA Studio desktop app, then start this one again.'
+    'close the GridSpine desktop app, then start this one again.'
 )
 
 
 def in_use(store: str, pid: int | None = None) -> StoreRefused:
     who = f' (process {pid})' if pid else ''
     return StoreRefused(
-        f'Another PyPSA Studio server{who} is already using {store}. {_WHAT_TO_DO}')
+        f'Another GridSpine server{who} is already using {store}. {_WHAT_TO_DO}')
 
 
 def _holder_pid(path: str) -> int | None:
@@ -381,7 +381,7 @@ def hold_project_store(database_url: str, projects_root: str | os.PathLike) -> N
             workers, source = detected()
             if workers > 1:
                 raise StoreRefused(
-                    f'{workers} worker processes were requested ({source}), but PyPSA Studio '
+                    f'{workers} worker processes were requested ({source}), but GridSpine '
                     'runs as one process: projects and the solve queue live in its memory. '
                     'Start it with one worker (no --workers option, WEB_CONCURRENCY unset).')
             taken = _hold_database(database_url)

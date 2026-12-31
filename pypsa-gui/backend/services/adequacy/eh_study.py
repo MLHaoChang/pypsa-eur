@@ -499,7 +499,7 @@ def study_verdict(res: dict, target_h: float | None, *, years: float,
 
     ran = f"{int(res['n_samples']):,} simulated draws"
     if target_h is None:
-        note = "No reliability goal is set: the expected hours without supply are reported, not certified"
+        note = "No reliability goal is set: the expected hours without supply are reported, and there is nothing to check them against"
         if res.get("stopped"):
             note += f"; stopped after {ran}"
         elif not res.get("precise"):
@@ -638,7 +638,6 @@ def _stage_mc_certify(st: _Study) -> None:
     ``fleet_scope`` disclose which applied.
     """
     from services.adequacy import mc as mc_mod
-    from services.adequacy import mc_zonal as zonal_mod
     from services.adequacy.battery_relief import BatteryOrderUnknown
     from services.adequacy.lole_verdict import ONE_OF_TWO
 
@@ -655,7 +654,7 @@ def _stage_mc_certify(st: _Study) -> None:
         return _not_established(str(exc))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC hub boundary failed")
-        return _not_established(f"MC certification failed: {exc}")
+        return _not_established(f"MC reliability check failed: {exc}")
     if boundary.get("loads_left_out"):
         st.pack_notes.extend(boundary["loads_left_out"])
     from services.adequacy.ram_inputs import mw_note_field, note_field
@@ -713,44 +712,15 @@ def _stage_mc_certify(st: _Study) -> None:
             {**disclosure, "horizon_years": horizon_years,
              "max_mttr_hours": max_mttr})
 
-    # Walkthrough 2026-11-17 issue 02: a must-stay-on bus whose only feeder
-    # is out loses supply whatever the hub's fleet does; the copper-plate MC
-    # never draws that, so its hours are added in closed form
-    # (`critical_feeders`), and count towards the goal at every look.
-    from services.adequacy import critical_feeders as cf
-    from services.adequacy.enough_draws import draw_plan, study_seed
-    from services.adequacy.rare_outages import (
-        expected_pocket_outages,
-        expected_state_outages,
-        lines_of_pockets,
-    )
-
     # GK A M1: copies, so ``bound_undrawn`` never writes into the cached
     # frozen plan a later stage (fmea_top) records.
+    from services.adequacy import critical_feeders as cf
+    from services.adequacy import site_shortfall
+    from services.adequacy.enough_draws import study_seed
+
     feeders = [dict(r) for r in scope.get("critical_feeders") or []]
     pockets = list(frozen.critical_pockets or [])
-    areas = tuple(zonal.areas) if zonal is not None else ()
     goal_h = None if target is None else float(target) * horizon_years
-
-    def _simulate(hub, sides, *, stop_event, **kw):
-        if zonal is None:
-            return mc_mod.mc_adequacy(hub, stop_event=stop_event, **kw)
-        return zonal_mod.zonal_mc_adequacy(
-            dataclasses.replace(zonal, hub=hub, areas=sides),
-            stop_event=stop_event, **kw)
-
-    def _missed(res, rows=()):
-        """DC COH 29b: a sampled pocket whose draws held no outage, or few,
-        carries its closed-form figure on the upper end, not a bare [0, 0]."""
-        n = int(res.get("n_samples") or 0)
-        return cf.bound_undrawn(
-            res, pockets, rows, weights=inputs.weights, periods=inputs.periods,
-            years=horizon_years, expected=expected_pocket_outages(inputs, n),
-            # E4-06: the same per combination of feeders out, where their MW are known.
-            expected_states=expected_state_outages(
-                inputs, res.get("pocket_states_drawn") or {}, n),
-            # E4-37: outages with a line of their own (`rare_outages`).
-            lines=lines_of_pockets(inputs, n, areas=areas))
 
     def _stopped():
         st.aborted = True
@@ -759,14 +729,11 @@ def _stage_mc_certify(st: _Study) -> None:
             "not_established", None, "MC aborted — no verdict")
 
     try:
-        res = draw_plan(
-            _simulate, inputs, goal_h, areas=areas, first=st.mc_draws,
-            seed=st.mc_seed, seeded=study_seed, stop_event=st.stop_event,
-            closed=[p for p in pockets if not p.bound and not p.sampled],
-            bound=_missed if inputs.pockets else None, keep_stopped=True,
+        res = site_shortfall.draw(
+            frozen, goal_h, rows=feeders, first=st.mc_draws, seed=st.mc_seed,
+            seeded=study_seed, stop_event=st.stop_event, keep_stopped=True,
             cov_target=st.mc_cov_target, progress=getattr(st, "on_drawing", None),
             every_stage=True, either=True)
-        _missed(res, feeders)
     except mc_mod.BatchStopped:
         return _stopped()
     except BatteryOrderUnknown as exc:
@@ -774,8 +741,8 @@ def _stage_mc_certify(st: _Study) -> None:
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
-        logger.exception("MC certification failed")
-        return _not_established(f"MC certification failed: {exc}",
+        logger.exception("MC reliability check failed")
+        return _not_established(f"MC reliability check failed: {exc}",
                                 dict(disclosure))
 
     lole = float(res["lole_hours"])
@@ -1850,10 +1817,10 @@ def _run_eh_study(
             if certification_wanted(pack):
                 sections.setdefault("certification", (
                     "not_established", None,
-                    "MC certification required by the pack but not requested"))
+                    "the pack requires the MC reliability check, but it was not requested"))
             else:
                 sections.setdefault("certification", (
-                    "skipped", None, "no LOLE target — certification not requested"))
+                    "skipped", None, "no LOLE target — reliability check not requested"))
 
         if pack.archetype == "weak_flexible":
             # P9 thin SCR warn-only gate (feasibility flag, not co-opt).

@@ -245,7 +245,7 @@ def test_a_feeder_without_outage_data_bounds_every_loaded_hour():
     assert pk["bound_h_per_year"] == pytest.approx(8760.0, rel=1e-9)
     assert pk["no_data"] == ["crit_feeder"]
     assert pay["critical_pocket_bound_h_per_year"] == pytest.approx(8760.0)
-    assert "Outage data for crit_feeder" in sec.note
+    assert "Enter the outage data of “crit_feeder”" in sec.note
     note = pay["critical_feeder_note"]
     assert "crit_feeder" in note and "not known" in note
     assert "never failing" not in note and "only path" not in note
@@ -562,7 +562,7 @@ def test_a_backed_up_bus_whose_feeder_has_no_outage_data_keeps_its_bound():
     assert (row["model"], row["upper_bound"]) == ("no_outage_data", True)
     assert pay["verdict"] == "inconclusive"
     assert pay["feeder_bound"]["pockets"][0]["no_data"] == ["crit_feeder"]
-    assert "Outage data for crit_feeder" in sec.note
+    assert "Enter the outage data of “crit_feeder”" in sec.note
 
 
 def test_the_staged_data_centre_samples_its_site_transformer():
@@ -653,7 +653,7 @@ def test_a_critical_bus_with_a_unit_the_mc_cannot_carry_is_bounded_not_composed(
         87.6, rel=0.01
     )
     # GK R6: the two-area treatment is named as a way to clear it.
-    assert "issue 09" in note and "crit as its own area" in note
+    assert "a lower outage rate on the feeder would settle it" in note
 
 
 def _sun_never_fails(n):
@@ -886,11 +886,11 @@ def test_the_copper_plate_views_say_they_leave_the_feeder_out():
 
     n = _hub_with_one_critical_feeder()
     notes = assemble_fleet(n, loop_scope(n)).fleet_notes
-    assert any("crit_feeder" in x and "certification does" in x for x in notes)
+    assert any("crit_feeder" in x and "study's check does" in x for x in notes)
     m = _hub_with_one_critical_feeder()
     m.add("Line", "crit_cable", bus0="island", bus1="crit", x=0.1, s_nom=50.0)
     assert not any(
-        "certification does" in x for x in assemble_fleet(m, loop_scope(m)).fleet_notes
+        "study's check does" in x for x in assemble_fleet(m, loop_scope(m)).fleet_notes
     )
 
 
@@ -929,7 +929,7 @@ def test_a_reliable_sampled_pocket_under_the_floor_is_never_a_pass(monkeypatch):
     assert pay["n_samples"] == 32_000
     assert pay["verdict"] == "inconclusive"
     assert pay["undecided"].startswith(
-        "Not decided: after 32,000 simulated draws, the most there are, it is not clear whether the goal is met. "
+        "Reliability goal not decided: after 32,000 simulated draws, the most there are, it is not clear whether the goal is met. "
     )
     assert "the goal is 0.001 h/yr" in pay["undecided"]
     assert "More draws than the app can make would be needed." in pay["undecided"]

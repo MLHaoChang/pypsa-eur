@@ -633,8 +633,8 @@ def _eh_site_v4() -> dict:
     # UPS) is reserved at the bound; the budget grows by exactly that, so the
     # queued solve, the coupling loop's worst case and the case still fit.
     runs.insert(runs.index({"tool": "generate_report"}),
-                {"tool": "run_investment_case", "baseline_solves": run_envelope.CASE_BASELINE_SOLVES})
-    profile["envelope"]["budget"]["solves"] += run_envelope.CASE_BASELINE_SOLVES
+                {"tool": "run_investment_case", "baseline_solves": run_envelope.BASELINE_SOLVES_BOUND})
+    profile["envelope"]["budget"]["solves"] += run_envelope.BASELINE_SOLVES_BOUND
     profile["kpis"] = [*profile["kpis"], *copy.deepcopy(EH_SITE_IC_KPIS)]
     return profile
 
@@ -703,6 +703,26 @@ def _eh_site_v7() -> dict:
 
 
 EH_SITE_V7 = _eh_site_v7()
+
+# E5-21: eh_site@8. The investment case solves once more with aged solar and
+# wind, so the run grants it those solves on top of the baseline's (@4 to @7
+# grant the baseline's alone: on them the ageing reads "not established"). Older
+# versions stay byte-equal for the runs started on them (L8).
+
+
+def _eh_site_v8() -> dict:
+    from services import run_envelope
+
+    profile = copy.deepcopy(EH_SITE_V7)
+    profile["version"] = 8
+    envelope = profile["envelope"]
+    next(r for r in envelope["runs"] if r["tool"] == "run_investment_case")[
+        "baseline_solves"] = run_envelope.CASE_BASELINE_SOLVES
+    envelope["budget"]["solves"] += run_envelope.CASE_BASELINE_SOLVES - run_envelope.BASELINE_SOLVES_BOUND
+    return profile
+
+
+EH_SITE_V8 = _eh_site_v8()
 
 # Study harness 10a (GK B (36) D1-D8, Q1-Q5): eh_datacenter@1. The solve stage
 # runs the solve, the EH study (LOLE as eh_site@2, Q5), the campus run held to
@@ -873,12 +893,18 @@ def _dc_chain_gates() -> dict[str, list[dict]]:
             rules.append(_rule(f"dc.chain.{stage}.upstream", f"chain.{stage}.upstream_open", "empty",
                                basis=f"Every stage this one depends on, directly ({', '.join(upstream)}) "
                                      "or through them, has a current "
-                                     "record: done, or for dynamics skipped with its reason."))
+                                     "record: done, or for dynamics skipped with its reason. A stage "
+                                     "that does not apply to the site needs none."))
         if stage in DC_CHAIN_SKIPPABLE:
             rules.append(_rule(f"dc.chain.{stage}.record", f"chain.{stage}.status", "in",
                                [R.DONE, R.SKIPPED],
                                basis="The stage's record is current: done, or skipped with its reason and "
                                      "shown as not run yet."))
+        elif stage in R.MAY_NOT_APPLY:
+            rules.append(_rule(f"dc.chain.{stage}.record", f"chain.{stage}.status", "in",
+                               [R.DONE, R.NOT_APPLICABLE],
+                               basis="The stage's record is current: it ran, and no input it read has "
+                                     "changed since. Or the site has nothing for it to study."))
         else:
             rules.append(_rule(f"dc.chain.{stage}.record", f"chain.{stage}.status", "eq", R.DONE,
                                basis="The stage's record is current: it ran, and no input it read has "
@@ -1197,7 +1223,7 @@ def _eh_concentrator_staged_v2() -> dict:
 
     profile = copy.deepcopy(EH_CONCENTRATOR_STAGED)
     profile["version"] = 2
-    baseline = run_envelope.CASE_BASELINE_SOLVES
+    baseline = run_envelope.BASELINE_SOLVES_BOUND
     profile["stages"]["solve"] = {"actions": [*GENERIC["solve"]["actions"], _call("run_investment_case")],
                                   "rules": copy.deepcopy(GENERIC["solve"]["rules"])}
     rules = profile["stages"]["result_gate"]["rules"]
@@ -1227,6 +1253,26 @@ def _eh_concentrator_staged_v2() -> dict:
 
 
 EH_CONCENTRATOR_STAGED_V2 = _eh_concentrator_staged_v2()
+
+
+# E5-21: eh_concentrator_staged@3, the same with the aged solves of each case granted.
+def _eh_concentrator_staged_v3() -> dict:
+    from services import run_envelope
+
+    profile = copy.deepcopy(EH_CONCENTRATOR_STAGED_V2)
+    profile["version"] = 3
+    case = run_envelope.CASE_BASELINE_SOLVES
+    envelope = profile["envelope"]
+    next(r for r in envelope["runs"] if r["tool"] == "run_investment_case")["baseline_solves"] = case
+    # The worst case is 1 + 10 + 2 x (1 + 10) = 33: held to the hard cap. A case
+    # that finds too few solves left says its ageing is not established.
+    envelope["budget"]["solves"] = min(
+        run_envelope.CAPS["solves"],
+        CONC_SOLVES + case + L2_ROUNDS * (CONC_V2_SOLVES_PER_ROUND + case))
+    return profile
+
+
+EH_CONCENTRATOR_STAGED_V3 = _eh_concentrator_staged_v3()
 
 # Study harness 14 (design §9.3 "eh_ipp_hybrid"; GK B (52) GO, I1-I10):
 # eh_ipp_hybrid@1. Commercial-led: the solve, then the single-owner investment
@@ -1341,6 +1387,31 @@ def _eh_ipp_hybrid_v3() -> dict:
 
 
 EH_IPP_HYBRID_V3 = _eh_ipp_hybrid_v3()
+
+# E5-21: eh_ipp_hybrid@4. The investment case solves once more with aged solar and wind, so the
+# run grants it those solves (@1 to @3 grant none: on them the ageing reads "not established").
+# The worst case is the solve and two L2 rounds, each with its case, and the forks:
+# 3 x 11 + 2 = 35, held to the hard cap; a case that finds too few solves left says its
+# ageing is not established.
+# @1 to @3 stay byte-equal for the runs started on them (L8).
+
+
+def _eh_ipp_hybrid_v4() -> dict:
+    from services import run_envelope
+
+    profile = copy.deepcopy(EH_IPP_HYBRID_V3)
+    profile["version"] = 4
+    envelope = profile["envelope"]
+    next(r for r in envelope["runs"] if r["tool"] == "run_investment_case")[
+        "baseline_solves"] = run_envelope.CASE_BASELINE_SOLVES
+    envelope["budget"]["solves"] = min(
+        run_envelope.CAPS["solves"],
+        (1 + envelope["budget"]["rounds"]) * (1 + run_envelope.CASE_BASELINE_SOLVES)
+        + IPP_SHIPPED_FORKS)
+    return profile
+
+
+EH_IPP_HYBRID_V4 = _eh_ipp_hybrid_v4()
 
 # Study harness 12c (design §9.3 "eh_microgrid"; GK B (47) G1-G9): eh_microgrid@1
 # and eh_microgrid_staged@1. The solve, the EH study with the off-grid stress
@@ -1565,14 +1636,17 @@ GRID_ONLY = _grid_only()
 PROFILES: dict[str, dict] = {"eh_site@1": EH_SITE, "eh_site@2": EH_SITE_V2, "eh_site@3": EH_SITE_V3,
                               "eh_site@4": EH_SITE_V4, "eh_site@5": EH_SITE_V5,
                               "eh_site@6": EH_SITE_V6, "eh_site@7": EH_SITE_V7,
+                              "eh_site@8": EH_SITE_V8,
                               "eh_datacenter@1": EH_DATACENTER,
                               "eh_datacenter_staged@1": EH_DATACENTER_STAGED,
                               "eh_h2_hub@1": EH_H2_HUB, "eh_h2_hub_staged@1": EH_H2_HUB_STAGED,
                               "eh_ammonia_staged@1": EH_AMMONIA_STAGED,
                               "eh_concentrator_staged@1": EH_CONCENTRATOR_STAGED,
                               "eh_concentrator_staged@2": EH_CONCENTRATOR_STAGED_V2,
+                              "eh_concentrator_staged@3": EH_CONCENTRATOR_STAGED_V3,
                               "eh_ipp_hybrid@1": EH_IPP_HYBRID, "eh_ipp_hybrid@2": EH_IPP_HYBRID_V2,
                               "eh_ipp_hybrid@3": EH_IPP_HYBRID_V3,
+                              "eh_ipp_hybrid@4": EH_IPP_HYBRID_V4,
                               "eh_microgrid@1": EH_MICROGRID, "eh_microgrid_staged@1": EH_MICROGRID_STAGED,
                               "grid_only@1": GRID_ONLY}
 

@@ -32,11 +32,14 @@ NOT_HELD_TEXT = "These sizes can't keep the reserves for running without the gri
 SETTINGS_TEXT = (
     "The hours shown are run without the reserves for running without the grid."
 )
+#: The same two beside the cost of the plan.
+NOT_HELD_COST = "The sizes can't keep the reserves for running without the grid, so this cost is without them and can look too low."
+SETTINGS_COST = "This cost is without the reserves for running without the grid."
 UNKNOWN_TEXT = (
     "It is not known whether these hours keep the reserves for running without the grid. Run the optimisation again, "
     "then the grid study."
 )
-SWITCH = "“Island limits in the optimisation” (Solver settings > Off-grid constraints, in Expert)"
+SWITCH = "“Island limits in the optimisation” (Solver settings › Off-grid constraints, in Expert)"
 
 INFEASIBLE = ("infeasible", "infeasible_or_unbounded")
 #: A sentence names this many plans.
@@ -109,8 +112,13 @@ def solve(
     kept = (
         "Every size is fixed. The plan keeps the reserves for running without the grid"
     )
-    fuel = rows.fuel_shortfall(getattr(n, "_island_facts", None))
-    say(f"{kept}, but not the fuel: {fuel}." if fuel else f"{kept}.")
+    facts = getattr(n, "_island_facts", None)
+    if fuel := rows.fuel_shortfall(facts):
+        say(f"{kept}, but not the fuel: {fuel}.")
+    elif assumed := rows.fuel_if_assumed(facts):
+        say(f"{kept}. Fuel: {assumed}")
+    else:
+        say(f"{kept}.")
     return ended
 
 
@@ -169,6 +177,7 @@ def _serves_more_without(n, attempt, shed: float) -> tuple[str, str] | None:
 
     reserve = n.meta.get(rows.RESERVE_META)
     facts = getattr(n, "_island_facts", None)
+    cuts = getattr(n, rows.CUTS_USED_ATTR, None)
     try:
         with _results_stay(n):
             ended = attempt()
@@ -178,6 +187,7 @@ def _serves_more_without(n, attempt, shed: float) -> tuple[str, str] | None:
         if reserve is not None:
             n.meta[rows.RESERVE_META] = reserve
         n._island_facts = facts
+        setattr(n, rows.CUTS_USED_ATTR, cuts)
         return None
     return ended
 
@@ -213,7 +223,8 @@ def flow_solved(n) -> None:
 def state(n) -> str | None:
     """How the dispatch in ``n`` stands to them, for a study that puts it beside others; None: nobody knows."""
     mark = (getattr(n, "meta", None) or {}).get(META_KEY)
-    return mark.get("state") if isinstance(mark, Mapping) else None
+    how = mark.get("state") if isinstance(mark, Mapping) else None
+    return how if isinstance(how, str) else None  # a project file can hold anything
 
 
 def said_of_costs(plans: Iterable[tuple[str, str | None]]) -> str | None:
@@ -247,7 +258,10 @@ def said(meta: Any) -> str | None:
         return None
     if state not in (NOT_HELD, WRONG_SETTINGS):
         return UNKNOWN_TEXT
-    text = NOT_HELD_TEXT if state == NOT_HELD else SETTINGS_TEXT
+    return _with_reason(NOT_HELD_TEXT if state == NOT_HELD else SETTINGS_TEXT, mark)
+
+
+def _with_reason(text: str, mark: Mapping) -> str:
     why = mark.get("why")
     if not isinstance(why, str) or not why:
         return text
@@ -276,7 +290,8 @@ def _of_run(run_dir) -> Any:
 
 def said_of_solve(n) -> str | None:
     """What stands beside the result of the project's own solve: nothing where nobody asked for the reserves."""
-    return said(n.meta) if state(n) in (NOT_HELD, WRONG_SETTINGS) else None
+    text = {NOT_HELD: NOT_HELD_COST, WRONG_SETTINGS: SETTINGS_COST}.get(state(n))
+    return text and _with_reason(text, n.meta[META_KEY])
 
 
 def time_unchecked(run_dir, scenarios: Iterable[str]) -> str | None:
@@ -300,7 +315,13 @@ def time_unchecked(run_dir, scenarios: Iterable[str]) -> str | None:
     told = f"whether the site can run without the grid for {hours('sustained_h')}"
     if asked.get("fuel_autonomy_h"):
         told += f", and whether its fuel lasts for {hours('fuel_autonomy_h')},"
-    return f"{told} is not checked"
+    told += " is not checked"
+    # Elsewhere the sizes, or a run again, are what helps, and the note beside this one says so.
+    if isinstance(mark, Mapping) and mark.get("state") == OFF:
+        told += f". To have the time checked, switch on {SWITCH}, then run the optimisation and this check again"
+    if asked.get("fuel_autonomy_h"):
+        told += ". This check does not look at the fuel; Readiness › Grid readiness says what is known about it"
+    return told
 
 
 def reaches(n, cfg) -> bool:
