@@ -149,7 +149,51 @@ def test_a_rate_is_a_rate_and_a_typed_factor_stays_typed():
     assert _rows(Y.read(n, typed))[("electrical", 2035)].factor == row.factor
 
 
-def test_one_stage_is_one_stage_with_one_judged_year():
+def test_a_typed_factor_beside_a_rate_is_shown_and_the_rate_named():
+    n, cfg = _staged(
+        load_growth_pct_per_year={"AC": 2.0},
+        load_growth_base_year=2030,
+        load_scalers_by_carrier={"electrical": {"2035": 1.7}},
+    )
+    stored = SolverConfigSchema(
+        **{
+            **cfg.model_dump(),
+            **load_growth.apply(cfg.model_dump(), cfg, [2030, 2035, 2040]),
+        }
+    )
+    rows = _rows(Y.read(n, stored))
+    typed, by_rate = rows[("electrical", 2035)], rows[("electrical", 2040)]
+    assert (typed.factor, typed.way, typed.rate_pct, typed.rate_not_used_pct) == (
+        1.7,
+        Y.STAYS,
+        None,
+        2.0,
+    )
+    assert (by_rate.way, by_rate.rate_pct, by_rate.rate_not_used_pct) == (
+        Y.RATE,
+        2.0,
+        None,
+    )
+    assert list(demand.lp_demand_frame(n, stored).loc[2035, "power"]) == pytest.approx(
+        [1.7, 3.4, 5.1, 6.8]
+    )
+
+
+def test_one_period_is_one_stage():
+    n = pypsa.Network()
+    n.set_snapshots(
+        pd.MultiIndex.from_product(
+            [[2032], pd.date_range("2032-01-01", periods=3, freq="h")]
+        )
+    )
+    n.investment_periods = [2032]
+    shape = Y.read(
+        n, SolverConfigSchema(multi_investment_periods=True, load_scalers={"2032": 2.0})
+    )
+    assert shape.stages == (Y.Stage(2032, (2032,)),) and shape.cannot_be_read == ()
+
+
+def test_no_periods_is_one_stage_with_one_judged_year():
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2031-01-01", periods=3, freq="h"))
     shape = Y.read(n, SolverConfigSchema())

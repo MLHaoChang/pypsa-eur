@@ -69,7 +69,9 @@ class Stage:
 @dataclass(frozen=True)
 class Growth:
     """The load of ``energy`` in the stage of ``year``, as a multiple of its base load. ``set_for`` says whether the
-    factor is the energy type's own or the one typed for all types; ``rate_pct`` and ``from_year`` only with ``rate``."""
+    factor is the energy type's own or the one typed for all types; ``rate_pct`` and ``from_year`` only with ``rate``.
+    ``rate_not_used_pct``: a rate stored for the energy type that the calculation does not use in this year, because
+    a typed factor goes before it."""
 
     energy: str
     year: int
@@ -78,6 +80,7 @@ class Growth:
     set_for: str = OF_TYPE
     rate_pct: float | None = None
     from_year: int | None = None
+    rate_not_used_pct: float | None = None
 
 
 @dataclass(frozen=True)
@@ -150,21 +153,13 @@ def _growth(network, config, years: list[int]) -> tuple[list[Growth], int]:
         if year not in years:
             continue
         own = _number(_mapping(by_type.get(energy)).get(str(year)))
-        rate = (
-            _number(rates.get(energy)) if str(year) in marks.get(energy, ()) else None
-        )
-        if rate is not None and start is not None and own == factor:
-            row = Growth(
-                _clean(energy), year, factor, RATE, rate_pct=rate, from_year=start
-            )
+        rate = _number(rates.get(energy)) if start is not None else None
+        name = _clean(energy)
+        if rate is not None and own == factor and str(year) in marks.get(energy, ()):
+            row = Growth(name, year, factor, RATE, rate_pct=rate, from_year=start)
         else:
-            row = Growth(
-                _clean(energy),
-                year,
-                factor,
-                STAYS,
-                OF_TYPE if own == factor else OF_ALL_TYPES,
-            )
+            set_for = OF_TYPE if own == factor else OF_ALL_TYPES
+            row = Growth(name, year, factor, STAYS, set_for, rate_not_used_pct=rate)
         rows.append(row)
     return rows[:MOST_GROWTH], max(0, len(rows) - MOST_GROWTH)
 
