@@ -314,6 +314,71 @@ it('uses the shipped client and does not add a fit parameter to the search route
   }
 })
 
+const manyEntries = Array.from({ length: 51 }, (_, index) => makeEntry(`part ${index + 1}`))
+const firstPage = {
+  ...data,
+  counts: { ...data.counts, equipment: { ...empty, total: 51, sourced: 51 } },
+  entries: manyEntries.slice(0, 50), page: 1, total: 51, left_out: 1,
+}
+
+it('shows full counts at Library home with only the first request', async () => {
+  const get = vi.spyOn(client, 'get').mockResolvedValueOnce({ data: firstPage })
+  try {
+    mount({ read: shelvesApi.read })
+    expect(await screen.findByText('51 entries · 51 sourced · 0 assumed · 0 yours')).toBeTruthy()
+    expect(get).toHaveBeenCalledExactlyOnceWith('/library/shelves', {
+      signal: expect.any(AbortSignal), skipErrorToast: true,
+    })
+  } finally {
+    get.mockRestore()
+  }
+})
+
+it('opens the shelf from home with all matching pages and one signal', async () => {
+  const get = vi.spyOn(client, 'get')
+    .mockResolvedValueOnce({ data: firstPage })
+    .mockResolvedValueOnce({ data: firstPage })
+    .mockResolvedValueOnce({ data: { ...firstPage, entries: manyEntries.slice(50), page: 2, left_out: 0 } })
+  try {
+    const { user } = mount({ read: shelvesApi.read })
+    await user.click(await screen.findByRole('button', { name: 'Equipment' }))
+    const lastRows = await screen.findAllByText('Example part 51')
+    expect(lastRows.map(row => row.closest('[data-library-mode]')?.getAttribute('data-library-mode')))
+      .toEqual(['guided', 'expert'])
+    expect(screen.getAllByText('Example part 1')).toHaveLength(2)
+    const signal = get.mock.calls[1][1]?.signal
+    expect(signal).toBeInstanceOf(AbortSignal)
+    expect(get).toHaveBeenNthCalledWith(2, '/library/shelves', {
+      signal, params: { shelf: 'equipment', page: 1 }, skipErrorToast: true,
+    })
+    expect(get).toHaveBeenNthCalledWith(3, '/library/shelves', {
+      signal, params: { shelf: 'equipment', page: 2 }, skipErrorToast: true,
+    })
+    expect(get).toHaveBeenCalledTimes(3)
+  } finally {
+    get.mockRestore()
+  }
+})
+
+it('keeps the failure from a later page and shows a retry for the entire shelf', async () => {
+  const problem = new Error('Example network failure')
+  const get = vi.spyOn(client, 'get')
+    .mockResolvedValueOnce({ data: firstPage })
+    .mockRejectedValueOnce(problem)
+    .mockResolvedValueOnce({ data: firstPage })
+    .mockRejectedValueOnce(problem)
+  try {
+    const signal = new AbortController().signal
+    await expect(shelvesApi.read(signal, 'equipment')).rejects.toBe(problem)
+    mount({ initial: '/library/equipment', read: shelvesApi.read })
+    expect(await screen.findByText('The library could not be read.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Example part 1' })).toBeNull()
+  } finally {
+    get.mockRestore()
+  }
+})
+
 it('isolates library reads and comparison selections between authenticated scopes', async () => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const readFirst = vi.fn().mockResolvedValue(data)
@@ -334,4 +399,104 @@ it('isolates library reads and comparison selections between authenticated scope
   expect(await screen.findByRole('checkbox', { name: 'Compare Example private' })).toBeTruthy()
   expect(readFirst).toHaveBeenCalledOnce()
   expect(readSecond).toHaveBeenCalledOnce()
+})
+
+it.each([
+  { firstReturned: true, leftOut: 1 },
+  { firstReturned: false, leftOut: 1 },
+  { firstReturned: true, leftOut: 0 },
+])('rejects a shelf page that makes no progress ($firstReturned, $leftOut)', async ({ firstReturned, leftOut }) => {
+  const get = vi.spyOn(client, 'get')
+  if (firstReturned) get.mockResolvedValueOnce({ data: firstPage })
+  get.mockResolvedValueOnce({ data: { ...firstPage, entries: [], left_out: leftOut } })
+    .mockResolvedValueOnce({ data: { ...firstPage, entries: manyEntries.slice(50), left_out: 0 } })
+  try {
+    const signal = new AbortController().signal
+    await expect(shelvesApi.read(signal, 'equipment')).rejects.toThrow('A Library shelf page returned no entries.')
+    expect(get).toHaveBeenCalledTimes(firstReturned ? 2 : 1)
+  } finally {
+    get.mockRestore()
+  }
+})
+
+it('matches all global fit pages to shelf IDs and leaves unreported answers unknown', async () => {
+  const displayed = [...entries, makeEntry('absent')]
+  const counts = { ...data.counts, equipment: { ...empty, total: 4 }, prices: { ...empty, total: 100 } }
+  const get = vi.spyOn(client, 'get')
+    .mockResolvedValueOnce({ data: { counts, entries: displayed, unreadable: 0, left_out: 0 } })
+    .mockResolvedValueOnce({ data: { fits: { first: 'no', 'other-price-1': 'yes' }, why: {} } })
+    .mockResolvedValueOnce({ data: { fits: { second: 'yes', 'other-price-2': 'no' }, why: {} } })
+    .mockResolvedValueOnce({ data: { fits: { third: 'yes', 'other-price-3': 'unknown' }, why: {} } })
+  try {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={queryClient}><MemoryRouter>
+      <Shelf scope="example" parts={parts} shelf="equipment" project={{ id: 'Example project' }}
+        onNavigate={vi.fn()} onOpenEntry={vi.fn()} />
+    </MemoryRouter></QueryClientProvider>)
+    const row = (id: string) => within(expertTable().querySelector(`[data-row-id="${id}"]`)!)
+    await waitFor(() => expect(row('third').getByText('Fits this project')).toBeTruthy())
+    expect(row('first').getByText('Does not fit this project')).toBeTruthy()
+    expect(row('second').getByText('Fits this project')).toBeTruthy()
+    expect(row('absent').getByText('Fit not known')).toBeTruthy()
+
+    const signal = get.mock.calls[1][1]?.signal
+    expect(signal).toBeInstanceOf(AbortSignal)
+    for (const page of [1, 2, 3]) {
+      expect(get).toHaveBeenNthCalledWith(page + 1, '/library/shelves/fit/Example%20project', {
+        signal, skipErrorToast: true, params: { page },
+      })
+    }
+    expect(get).toHaveBeenCalledTimes(4)
+  } finally {
+    get.mockRestore()
+  }
+})
+
+it('announces an outstanding fit read and explains when it fails', async () => {
+  let rejectFit!: (reason: Error) => void
+  const fit = vi.spyOn(shelvesApi, 'fit').mockImplementationOnce(() => new Promise((_resolve, reject) => {
+    rejectFit = reject
+  }))
+  try {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const read = vi.fn().mockResolvedValue(data)
+    render(<QueryClientProvider client={queryClient}><MemoryRouter>
+      <Shelf scope="example" parts={parts} shelf="equipment" project={{ id: 'example-project' }}
+        read={read} onNavigate={vi.fn()} onOpenEntry={vi.fn()} />
+    </MemoryRouter></QueryClientProvider>)
+    expect(await screen.findByText('Reading which entries fit this site…')).toBeTruthy()
+    rejectFit(new Error('Example fit failure'))
+    expect(await screen.findByText('Could not read which entries fit this site.')).toBeTruthy()
+    expect(screen.queryByText('Reading which entries fit this site…')).toBeNull()
+    expect(guided().getAllByText('Fit not known')).toHaveLength(3)
+  } finally {
+    fit.mockRestore()
+  }
+})
+
+it.each([
+  { entries: manyEntries.slice(50), left_out: 1 },
+  { entries: manyEntries.slice(50), left_out: 2 },
+  { entries: firstPage.entries, left_out: 0 },
+])('rejects stalled shelf pagination (remaining $left_out)', async (page) => {
+  const get = vi.spyOn(client, 'get')
+    .mockResolvedValueOnce({ data: firstPage })
+    .mockResolvedValueOnce({ data: { ...firstPage, ...page } })
+    .mockResolvedValueOnce({ data: { ...firstPage, entries: manyEntries.slice(50), left_out: 0 } })
+  try {
+    await expect(shelvesApi.read(undefined, 'equipment')).rejects.toThrow('A Library shelf page did not advance.')
+    expect(get).toHaveBeenCalledTimes(2)
+  } finally {
+    get.mockRestore()
+  }
+})
+
+it('refuses an oversized fit lookup before requesting a page', async () => {
+  const get = vi.spyOn(client, 'get').mockRejectedValue(new Error('Unexpected request'))
+  try {
+    await expect(shelvesApi.fit('project', 1001)).rejects.toThrow('Too many Library entries to read project fits.')
+    expect(get).not.toHaveBeenCalled()
+  } finally {
+    get.mockRestore()
+  }
 })

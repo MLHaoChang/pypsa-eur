@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MIT
 import { useState } from 'react'
-import { useQueries } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { Button, TextLink } from '../../../ui/Button'
 import { Heading } from '../../../ui/Heading'
 import { SourceMark, SOURCE_WORDS } from '../../../ui/SourceMark'
 import { StatusWord } from '../../../ui/StatusWord'
 import { ValueOverYears } from '../../../ui/charts/years/ValueOverYears'
 import { libraryCompareWords as w } from '../../../texts/pages/libraryCompare'
-import type { Entry, Figure } from '../api'
+import { libraryKeys, type Entry, type Figure } from '../api'
+import { readLibraryEntries } from '../entryReader'
 import { useLibraryStore } from '../libraryStore'
-import { useShelves } from '../shelf/Shelf'
 import { yearsApi, yearsKey, type YearSeries } from '../years/api'
 import { compareRows, comparableYears, crossover, hasSplitInvestment } from './comparison'
 
@@ -145,9 +145,14 @@ export function Compare({ scope, ids, onOpenEntry, onBack, readYears = yearsApi.
   const [removed, setRemoved] = useState<{ scope: string; ids: readonly string[] }>({ scope, ids: [] })
   const remaining = [...new Set(ids)].filter(id => removed.scope !== scope || !removed.ids.includes(id))
   const visible = remaining.slice(0, 4)
-  const catalogue = useShelves(scope, undefined, visible.length >= 2)
+  const catalogue = useQuery({
+    queryKey: [...libraryKeys.shelves(scope), 'selected entries', visible],
+    queryFn: ({ signal }) => readLibraryEntries(visible, signal),
+    enabled: visible.length >= 2,
+    retry: false,
+  })
   const columns = visible.map(id => {
-    const entry = catalogue.data?.entries.find(value => value.id === id)
+    const entry = catalogue.data?.get(id)
     return { id, entry, name: entry?.name ?? w.unknownEntry }
   })
   const supported = columns.filter(({ id, entry }) => entry && !entry.unreadable && yearsEntry.test(id))
