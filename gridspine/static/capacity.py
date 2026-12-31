@@ -32,8 +32,7 @@ slack sits.
   no losses, branch outages only. The N-2 prune measured that DC
   underestimates loading on case39's critical branch.
 * ``capacity_ac``: bisection on P. Each trial is a full AC load flow plus the
-  lightsim2grid N-1 batch the screen runs (``contingency._branch_outcomes`` /
-  ``_unit_outcomes``), compared element by element with P = 0.
+  lightsim2grid N-1 batch the screen runs (``contingency.limited_outcomes``), compared element by element with P = 0.
 
 The caller's net is never mutated. The net must already carry the hour being
 studied (``loadflow.apply_snapshot``); this module does not apply dispatch.
@@ -49,14 +48,14 @@ import pandas as pd
 from gridspine.schema.capacity import BINDING_KINDS, KINDS, validate_capacity  # noqa: F401 (re-export)
 from gridspine.schema.contingency import validate_contingency_set
 from gridspine.schema.contracts import ContractError
+from gridspine.static import q_limits as QL
 from gridspine.static.contingency import (
     LOADING_MAX_PCT,
     V_BAND_PU,
     V_MAX_PU,
     V_MIN_PU,
-    _branch_outcomes,
-    _unit_outcomes,
-    gridmodel_for,
+    limited_outcomes,
+    outage_at_shares,
     solved_loading_pct,
 )
 from gridspine.static.contingency_set import take_out
@@ -172,6 +171,7 @@ class _State:
     loading: np.ndarray        # per branch, branch_keys order
     vm: np.ndarray             # per bus, bus-table order
     n1: dict                   # contingency_id -> (converged, islanded, loading, vm)
+    solved: tuple | None = None  # (the solved net, its ``q_limits.Solved``)
 
 
 def _evaluate(work, cset):
@@ -179,18 +179,13 @@ def _evaluate(work, cset):
     unjudged = sorted(set(cset["kind"]) - {"branch", "unit"})
     if unjudged:
         raise ContractError(f"AC capacity judges branch and unit outages only; kind not judged here: {unjudged}")
-    try:
-        pp.runpp(work)
-    except pp.LoadflowNotConverged:
+    solved = QL.solve(work)
+    if solved is None:
         return None
     loading = solved_loading_pct(work)
     vm = work.res_bus["vm_pu"].to_numpy(dtype=float)
-    gm = gridmodel_for(work)
-    v0 = work._ppc["internal"]["V"]
-    n1 = {}
-    n1.update(_branch_outcomes(work, gm, v0, cset[cset["kind"] == "branch"]))
-    n1.update(_unit_outcomes(work, gm, v0, cset[cset["kind"] == "unit"]))
-    return _State(loading=np.asarray(loading, dtype=float), vm=vm, n1=n1)
+    n1 = limited_outcomes(work, solved, cset)
+    return _State(loading=np.asarray(loading, dtype=float), vm=vm, n1=n1, solved=(work, solved))
 
 
 def _excess(loading, vm, crit):
@@ -244,11 +239,8 @@ def _named(ids: list) -> str:
     return ", ".join(ids[:NAMED]) + (f" and {len(ids) - NAMED} more" if len(ids) > NAMED else "")
 
 
-def grid_holds(net, outage):
-    """``(share, vm_pu, bus)``: the largest share in percent of the load and
-    generation ``net`` carries that solves with ``outage`` (a row of a
-    contingency set) taken out, and the lowest voltage there; None when none
-    does. ``net`` is left as it is."""
+def _outage_at_shares(net, outage):
+    """``contingency.outage_at_shares`` with ``q_limits.solve`` alone, for the grids that one does not take."""
     work = copy.deepcopy(net)
     unit = outage.element_ids[0]
     if outage.kind == "unit":
@@ -260,21 +252,48 @@ def grid_holds(net, outage):
         take_out(work, row["element_type"], row["element_index"])
     full = [(work[t], c, work[t][c].astype(float).copy())
             for t, cols in (("load", ("p_mw", "q_mvar")), ("sgen", ("p_mw", "q_mvar")), ("gen", ("p_mw",))) for c in cols]
-    solved, best, tried = 0, None, 101
-    while tried - solved > 1:
-        percent = (solved + tried) // 2
+
+    def at_share(share):
         for table, column, value in full:
-            table[column] = value * percent / 100.0
-        for init in ("results", "flat") if best else ("flat",):
-            try:
-                pp.runpp(work, init=init)
-            except pp.LoadflowNotConverged:
-                continue
-            low = work.res_bus["vm_pu"].idxmin()
-            solved, best = percent, (percent, float(work.res_bus.at[low, "vm_pu"]), str(work.bus.at[low, "name"]))
+            table[column] = value * share
+        return None if QL.solve(work) is None else work.res_bus["vm_pu"].to_numpy(dtype=float)
+
+    return at_share
+
+
+def grid_holds(net, outage, solved=None):
+    """``(share, vm_pu, bus)``: the largest share in percent of the load and
+    generation ``net`` carries that solves with ``outage`` (a row of a
+    contingency set) taken out and every machine within its reactive power
+    limits, and the lowest voltage there; None when none does. ``net`` is left
+    as it is. ``solved``: ``(work, q_limits.solve(work))`` of a copy of ``net``,
+    which saves most of the time."""
+    at_share = outage_at_shares(*solved, outage) if solved else None
+    if at_share is None:
+        at_share = _outage_at_shares(net, outage)
+
+    def lowest(percent):
+        """The bus of the lowest voltage at ``percent``, None without a solution."""
+        vm = at_share(percent / 100.0)
+        if vm is None:
+            return None
+        low = int(np.argmin(np.where(np.isnan(vm), np.inf, vm)))
+        return percent, float(vm[low]), str(net.bus["name"].iloc[low])
+
+    # from the top: with little load a machine's lowest reactive power can be too much again
+    best, tried = None, 101
+    for percent in (100, 95, *range(90, 0, -10), 5, 1):
+        best = lowest(percent)
+        if best:
             break
+        tried = percent
+    while best and tried - best[0] > 1:
+        half = (best[0] + tried) // 2
+        at_half = lowest(half)
+        if at_half:
+            best = at_half
         else:
-            tried = percent
+            tried = half
     return best
 
 
@@ -290,7 +309,7 @@ def _left_out(net, cset, base: _State, before: str) -> tuple:
     unsolved = None
     if none:
         rows = {r.contingency_id: r for r in cset.itertuples(index=False)}
-        holds = {cid: grid_holds(net, rows[cid]) for cid in none[:NAMED]}
+        holds = {cid: grid_holds(net, rows[cid], base.solved) for cid in none[:NAMED]}
         far = [f"up to {h[0]} % with {cid} out (lowest voltage then {h[1]:.2f} pu, at {h[2]})"
                for cid, h in holds.items() if h and h[0] < 100]
         near = [f"with {cid} out (lowest voltage {h[1]:.2f} pu at {h[2]})" for cid, h in holds.items() if h and h[0] == 100]
@@ -301,7 +320,7 @@ def _left_out(net, cset, base: _State, before: str) -> tuple:
             near and f"At full load and generation a solution was found only from another starting point: {', '.join(near)}. "
                      f"Treat {'this outage' if len(near) == 1 else 'these outages'} as close to the grid's limit",
             never and f"No solution was found at a lower load either: {', '.join(never)}",
-            f"Check the grid's data for {'this outage' if len(none) == 1 else 'these outages'}, or choose another hour",
+            f"Check the grid's data and the generators' reactive power limits for {'this outage' if len(none) == 1 else 'these outages'}, or choose another hour",
         ) if x)
     return (
         unsolved,
@@ -331,8 +350,10 @@ def capacity_ac(net, bus, kind, contingencies, criteria=DEFAULT_CRITERIA, start_
         raise ContractError("capacity_ac takes an N-1 set; got rows with order != 1")
     base = _evaluate(copy.deepcopy(net), cset)
     if base is None:
-        raise ContractError("the base case does not converge; there is no capacity to measure against it")
-    unsolved, cut = _left_out(net, cset, base, "before anything connects")
+        unsolved, cut = (f"the load flow {QL.NO_SOLUTION} in this hour, even before anything connects. Check the grid's "
+                         "data and the generators' reactive power limits, or choose another hour"), None
+    else:
+        unsolved, cut = _left_out(net, cset, base, "before anything connects")
     if unsolved:
         return {"capacity_mw": math.nan, "binding_kind": "not_judged", "binding_element": None,
                 "binding_contingency": None, "binding_preexisting": False, "evaluations": 0,

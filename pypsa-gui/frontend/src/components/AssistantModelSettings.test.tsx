@@ -308,7 +308,7 @@ describe('AssistantModelSettings', () => {
 
   it.each([
     ['ok', { verdict: 'ok', latency_ms: 42, models: null }, /connected/i],
-    ['unauthorized', { verdict: 'unauthorized', latency_ms: null, models: null }, /rejected the key/i],
+    ['unauthorized', { verdict: 'unauthorized', latency_ms: null, models: null }, /^The endpoint rejected the key of ".+"\. Check that it is correct and has not expired\.$/],
     ['model_not_found', { verdict: 'model_not_found', latency_ms: null, models: null }, /doesn.t recognize this model/i],
     ['invalid_request', { verdict: 'invalid_request', latency_ms: null, models: null }, /malformed/i],
   ] as const)('renders fix-oriented copy for the %s verdict', async (_name, result, matcher) => {
@@ -320,6 +320,30 @@ describe('AssistantModelSettings', () => {
     await user.click(await screen.findByTestId('assistant-model-test-anthropic-sonnet'))
     const verdictText = await screen.findByTestId('assistant-model-test-result-anthropic-sonnet')
     expect(verdictText.textContent).toMatch(matcher)
+  })
+
+  it('a profile the server builds no client for says why on its card', async () => {
+    const base = payload()
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue({
+      ...base,
+      profiles: base.profiles.map((p, i) => (i === 0 ? { ...p, problem: 'Cannot be used: the reason.' } : p)),
+    })
+    renderSection()
+    const line = await screen.findByTestId(`assistant-model-problem-${base.profiles[0].id}`)
+    expect(line.textContent).toBe('Cannot be used: the reason.')
+  })
+
+  it('shows a stored entry that is kept but not used, with the server\'s reason', async () => {
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue({
+      ...payload(),
+      not_used: [{ id: 'claude-elsewhere', label: 'Claude elsewhere', model: 'claude-x', reason: 'Not used: the reason.' }],
+    })
+    renderSection()
+    const card = await screen.findByTestId('assistant-model-not-used-claude-elsewhere')
+    expect(card.textContent).toContain('Claude elsewhere')
+    expect(card.textContent).toContain('Not used: the reason. It is kept as it was saved.')
+    // No control: it cannot be chosen, tested or given a key.
+    expect(card.querySelector('button, input')).toBeNull()
   })
 
   it('names the localhost endpoint as possibly-not-running on an unreachable verdict', async () => {
@@ -757,6 +781,22 @@ describe('custom endpoint form', () => {
     expect((screen.getByLabelText('Protocol') as HTMLSelectElement).value).toBe('openai')
     expect((screen.getByTestId('assistant-model-add-label') as HTMLInputElement).value).toBe('')
     expect((screen.getByTestId('assistant-model-add-base-url') as HTMLInputElement).value).toBe('')
+  })
+
+  it('the Anthropic preset shows its one address as text, not as a field', async () => {
+    const user = await openForm()
+    await user.selectOptions(screen.getByTestId('assistant-model-add-preset'), 'anthropic')
+    expect(screen.queryByTestId('assistant-model-add-base-url')).toBeNull()
+    const locked = screen.getByTestId('assistant-model-add-address-locked')
+    expect(locked.textContent).toContain("Address: Anthropic's own. This preset has no other.")
+    expect(locked.textContent).toContain('For another address, choose "Custom endpoint" and the protocol "Anthropic-compatible".')
+  })
+
+  it('a custom OpenAI-compatible endpoint says that the Base URL is needed', async () => {
+    await openForm()
+    const address = screen.getByTestId('assistant-model-add-base-url') as HTMLInputElement
+    expect((screen.getByLabelText('Protocol') as HTMLSelectElement).value).toBe('openai')
+    expect(address.placeholder).toBe('Base URL (needed)')
   })
 
   it('saves the protocol that is shown', async () => {

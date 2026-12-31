@@ -474,6 +474,25 @@ def test_readiness_counts_a_link_not_sized_yet_as_an_upper_bound():
     assert row["reason"] == "needs 3 solves, 2 left"
 
 
+def test_readiness_leaves_out_the_process_but_not_a_link_the_plan_may_still_size():
+    """The tie, a machine of the process and a link without a size: 1 + 3 solves. With one fewer left the study ranks
+    the tie and the third link, 1 + 2; with two fewer it ranks none."""
+    n = _surface_net(off=False)
+    n.add("Bus", "ore", carrier="ore")
+    _link(n, "mill")
+    n.links.at["mill", "bus1"] = "ore"
+    _sized(n, "unsized", 0.0)
+    got = [
+        (r["prediction"], r["solves"], r["basis"])
+        for r in (_ready(n, budget=b) for b in (5, 4, 3))
+    ]
+    assert got == [
+        ("run", 4, "upper_bound"),
+        ("run", 3, "upper_bound"),
+        ("may_skip_budget", 0, "upper_bound"),
+    ]
+
+
 def test_readiness_runs_the_links_it_can_beside_one_left_out():
     row = _ready(_surface_net())
     assert (row["prediction"], row["solves"], row["reason"]) == ("run", 2, None)

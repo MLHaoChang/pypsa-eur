@@ -102,6 +102,9 @@ _OWN_STUDY = "the project's own study: its files, queue, page or export, which a
 _FOLDER = "names or opens the folder; the design's is private"
 CHANGES_NO_FIGURE = {
     "harness.guards": {"fingerprint": "makes the digest itself"},
+    "services.user_timeseries": {
+        "averaged_load_note": "writes a note beside the figures; no figure reads it"
+    },
     "routers.projects": {
         "_drop_unopened_staged_flow": _OWN_STUDY,
         "_solver_config_from_dict": "reads the stored settings, whose values are pinned",
@@ -156,6 +159,9 @@ CHANGES_NO_FIGURE = {
     },
     "services.results.cost_breakdown": {"compute_cost_breakdown": _OWN_STUDY},
     "services.run_actions": {"_display_name": "writes a name in a sentence"},
+    "services.solver.cut_origin": {
+        "time_digest": "whether applied frequency cuts fit the time steps; a design is held to none"
+    },
     "services.study.findings": {"copy_network": "copies a network"},
     "services.study_chain.record": {"PROVENANCES": "the kinds of a source"},
     "services.workflow_tools": {"solve_freshness": _OWN_STUDY},

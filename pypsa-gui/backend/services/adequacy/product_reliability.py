@@ -123,6 +123,11 @@ NOTE_SHARED = (
     "that one is tried at another end, the others are out more or less often too, so the range can be too narrow."
 )
 
+#: Planned stops that are counted (task 83).
+NOTE_PLANNED = (
+    "Planned stops are counted: {}. These hours are part of the year without outages, a failure during a stop adds "
+    "nothing to it, and no restart time follows a stop: the stop holds it."
+)
 NOTE_NOT_SHARED = "The common cause “{}” is not counted: this simulation lets not all of its members fail here."
 
 
@@ -412,7 +417,22 @@ def _period(
             notes.append(NOTE_BOUGHT.format(name))
             if x["make_up_hours"] and x["delivery_limit"] is None:
                 notes.append(NOTE_BOUGHT_LESS.format(name))
+    stops = {}
+    if system.planned:
+        said = ", ".join(
+            f"“{name.removeprefix('link:')}” for {hours:,} h a year"
+            for name, hours in system.planned
+        )
+        notes.append(NOTE_PLANNED.format(said))
+        stops["planned_stops"] = [
+            {"name": name.removeprefix("link:"), "hours": hours}
+            for name, hours in system.planned
+        ]
+    if system.not_counted:
+        # Beside the figures, not among the notes: with one of these no goal reads as reached (GK A2 (14)).
+        stops["not_counted"] = list(system.not_counted)
     return {
+        **stops,
         "products": products,
         "held_back_hours": held_back,
         "rare_outages": [{"name": k, "chance": x} for k, x in rare.items()],
@@ -469,12 +489,17 @@ def product_reliability(
     lock=None,
     stop_event=None,
     workers: int | None = None,
+    windows: Sequence = (),
 ) -> dict:
     """Every product of the solved network ``n`` in every investment period.
 
     ``looks``: the numbers of years at which the result is judged, as from ``lole_verdict.looks``. ``decided`` gets the
     result of each look; the first one it is true for is the last. One look is a fixed number of years. A run that
     confirms a plan chosen by these figures needs a ``seed`` of its own.
+
+    ``windows``: the project's planned stops (``ram_inputs.Window``). A period has ``planned_stops`` for those that are
+    counted and ``not_counted``, a sentence each, for those that are not: a period with ``not_counted`` cannot show
+    that a goal is reached.
 
     ``groups``: the project's common causes; ``diagram_names``: what else they may name, as in
     ``ram_inputs.apply_to_fleet``.
@@ -505,6 +530,7 @@ def product_reliability(
                 terms=terms,
                 priority=priority,
                 cfg=cfg,
+                windows=windows,
             )
             for label in labels
         }

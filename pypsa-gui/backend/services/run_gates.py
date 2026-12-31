@@ -364,8 +364,8 @@ def engine_step(task, rule_id):
 
 def _loop_refusal(error):
     """``(error_kind, message)`` where a loop did not start for its feeders (E4-13), else ``(None, "")``."""
-    from services.adequacy.site_shortfall import FEEDER_UNKNOWN, OUT_OF_REACH
-    for kind in (OUT_OF_REACH, FEEDER_UNKNOWN):
+    from services.adequacy.site_shortfall import FEEDER_UNKNOWN, GOAL_UNDECIDED, OUT_OF_REACH
+    for kind in (OUT_OF_REACH, GOAL_UNDECIDED, FEEDER_UNKNOWN):
         head = f"engine_refused: {kind}: "
         if error.startswith(head):
             return kind, error[len(head):]
@@ -1370,8 +1370,8 @@ def _mg_fuel(env):
         return Detailed(False, [f"{rows.capital(short)}."], rows.fuel_notes(facts) or None)
     if fuel.get("status") == "row" and not fuel.get("unchecked"):
         return Detailed(True, [], rows.fuel_notes(facts) or None)
-    if fuel.get("status") in ("row", "pipeline"):
-        return NoEvidence("not_checked", rows.fuel_not_held(facts))
+    if why := rows.fuel_if_assumed(facts) or rows.fuel_not_held(facts):
+        return NoEvidence("not_checked", why)
     return NoEvidence("not_modelled", MG_NO_FUEL)
 
 

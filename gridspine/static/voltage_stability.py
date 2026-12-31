@@ -36,8 +36,7 @@ is the stable side.
 only; branch and unit outages, the N-1 screen's kinds; other order-1 kinds
 are skipped and named in the summary). Worst means the
 lowest PoC voltage with the planned load connected, read from the screen's
-own batched lightsim2grid solve (``contingency._branch_outcomes`` /
-``_unit_outcomes``). At most ``max_cases`` of these converged outages are
+own solve (``contingency.limited_outcomes``). At most ``max_cases`` of these converged outages are
 studied. An outage that islands or does not converge with the planned load
 connected is the most severe case, not one to drop: it is always listed, as
 a ``not_solved`` row with no nose or margin numbers.
@@ -60,13 +59,14 @@ import pandas as pd
 
 from gridspine.schema.contingency import validate_contingency_set
 from gridspine.schema.contracts import ContractError
+from gridspine.static import q_limits as QL
 from gridspine.static.capacity import (
     DEFAULT_CRITERIA,
     PROBE_NAME,
     _bus_index,
     apply_connection,
 )
-from gridspine.static.contingency import _branch_outcomes, _unit_outcomes, gridmodel_for
+from gridspine.static.contingency import limited_outcomes
 from gridspine.static.planning_criteria import _apply_outage, _Handles
 
 SCREENING_BASIS = "screening; binding answer is the RMS study"
@@ -337,13 +337,12 @@ def _rank(net, bus, b, planned_mw, rows, st) -> tuple:
     """The converged N-1 rows by PoC voltage with the planned load connected,
     lowest first; and ``{contingency_id: note}`` for the rest."""
     work = _Probe(net, bus, b, st, _Tally()).solve(planned_mw)
-    if work is None:
+    solved = None
+    if work is not None:
+        solved = QL.solve(work) or QL.solve(work, init="flat", max_iteration=st.retry_max_iteration)
+    if solved is None:
         return rows.iloc[0:0], {cid: NOTE_COLLAPSE for cid in rows["contingency_id"]}
-    gm = gridmodel_for(work)
-    v0 = work._ppc["internal"]["V"]
-    outcomes = {}
-    outcomes.update(_branch_outcomes(work, gm, v0, rows[rows["kind"] == "branch"]))
-    outcomes.update(_unit_outcomes(work, gm, v0, rows[rows["kind"] == "unit"]))
+    outcomes = limited_outcomes(work, solved, rows)
     pos = work.bus.index.get_loc(b)
     v, failed = {}, {}
     for cid in rows["contingency_id"]:

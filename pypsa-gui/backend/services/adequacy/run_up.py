@@ -427,6 +427,7 @@ def extend(inputs, repeats: int, *, earlier=None):
                     u,
                     profile=_series(u.profile, index),
                     capacity_series=_series(u.capacity_series, index),
+                    machines_by_step=_series(u.machines_by_step, index),
                     aside=_series(u.aside, index),
                 )
                 # The mark is no field, so ``replace`` leaves it behind.
