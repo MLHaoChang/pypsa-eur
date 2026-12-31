@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Write TASKS.md, PRS.md and the generated part of STATE.md in .scratch/handover/.
+Write TASKS.md, PRS.md and the generated part of MASTER-STATUS.md in .scratch/handover/.
 
-    python3 .scratch/handover/tools/handover.py            # everything, under 2 minutes
+    python3 .scratch/handover/tools/handover.py            # everything, about 5 minutes
     python3 .scratch/handover/tools/handover.py --no-gates # without the reviews, a few seconds
     python3 .scratch/handover/tools/handover.py --check    # only look for secrets in this folder
 
@@ -194,7 +194,7 @@ def prs_md(now, prs, needs, heads):
         "**Reviews**: ok = approved on this version; old ok = approved on an earlier version, look again; - = nobody has read it. "
         "GK is the first reviewer (gatekeeper). Not every change needs every review: **Still missing** says what this one needs. "
         "**Belongs to** is the piece of work; every branch was built by a Claude session. "
-        "Order of landing: `STATE.md`. Hand-kept columns: `data/pr-notes.json`.\n\n"
+        "Order of landing: `MASTER-STATUS.md`. Hand-kept columns: `data/pr-notes.json`.\n\n"
         "| PR | Title | Branch and version | Reviews | Still missing | Waits for | Belongs to | Next step |\n|---|---|---|---|---|---|---|---|\n"
     ]
     for p in new:
@@ -252,13 +252,13 @@ def main():
     numbers = [p["number"] for p in prs if p["number"] >= OLD]
     needs = {} if "--no-gates" in sys.argv else gates(numbers)
     now = datetime.now(UTC).strftime("%d %B %Y, %H:%M UTC")
-    state = (HERE / "STATE.md").read_text(encoding="utf-8")
+    state = (HERE / "MASTER-STATUS.md").read_text(encoding="utf-8")
     if BEGIN not in state or END not in state:
-        sys.exit("STATE.md has lost its markers; nothing written.")
+        sys.exit("MASTER-STATUS.md has lost its markers; nothing written.")
     before, rest = state.split(BEGIN, 1)
     texts = {
         "TASKS.md": tasks_md(now, {p["number"] for p in prs}),
-        "STATE.md": before + state_part(now, prs, heads) + rest.split(END, 1)[1],
+        "MASTER-STATUS.md": before + state_part(now, prs, heads) + rest.split(END, 1)[1],
     }
     if "--no-gates" not in sys.argv:  # PRS.md without the reviews would lose what the last full run read
         texts["PRS.md"] = prs_md(now, prs, needs, heads)
