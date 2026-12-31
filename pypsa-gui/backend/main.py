@@ -112,6 +112,7 @@ from routers import (
     compare,
     gridspine,
     campus_electrical,
+    library_region,
     grid_compliance,
     geocode,
     guides,
@@ -1682,6 +1683,12 @@ app.include_router(
 # adoption and proposals. Same guard; before the `/{name}` catch-all.
 app.include_router(
     site_scene.router, prefix="/api/projects", tags=["site-scene"],
+    dependencies=_projects_router_guard,
+)
+# The project's library region (LIBRARY-REGION-1): `/{name}/library-region`, registered before
+# projects.router so the `/{name}` catch-all never shadows it.
+app.include_router(
+    library_region.router, prefix="/api/projects", tags=["projects"],
     dependencies=_projects_router_guard,
 )
 app.include_router(

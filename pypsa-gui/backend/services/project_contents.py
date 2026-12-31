@@ -95,6 +95,11 @@ TABLE: tuple[Entry, ...] = (
     _f("user_ts.json", _ALL, "uploaded time series"),
     _f("solver_config.json", _ALL | {TEMPLATE}, "solver settings"),
     _f(
+        "library_region.json",
+        _ALL,
+        "the region of the site, which says whose library values the project is offered",
+    ),
+    _f(
         "metadata.json",
         _ALL,
         "name, scenario labels, results flags and the project kind",

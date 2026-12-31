@@ -871,6 +871,10 @@ def restore_snapshot(
                 # limits; a later limit must not survive the restore.
                 if fname == "grid_readiness_limits.json":
                     (project_dir / fname).unlink(missing_ok=True)
+                # The library region is absent exactly when none was chosen, also in a snapshot
+                # from before the setting existed: the restored project reads "not chosen yet".
+                if fname == "library_region.json":
+                    (project_dir / fname).unlink(missing_ok=True)
                 # Absent when the snapshot was taken, so a live copy was made
                 # later and must not outlive the restore (F02).
                 if fname in absent_files:

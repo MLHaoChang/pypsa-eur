@@ -1,0 +1,12 @@
+{
+ "entries": [{
+  "id": "project_library_region",
+  "title": "The site's region for library values",
+  "disposition": "unbuilt",
+  "reason": "Chat cannot set the site's region yet. Choose it in Project & site; new library values are then taken for that region, and values already in the project stay as they are.",
+  "page": "Project & site",
+  "panel": null,
+  "keywords": ["siteregion", "libraryregion"],
+  "routes": [["GET", "/api/projects/{name}/library-region"], ["PUT", "/api/projects/{name}/library-region"]]
+ }]
+}
