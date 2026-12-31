@@ -342,8 +342,10 @@ it('opens the shelf from home with all matching pages and one signal', async () 
   try {
     const { user } = mount({ read: shelvesApi.read })
     await user.click(await screen.findByRole('button', { name: 'Equipment' }))
-    expect(await screen.findByRole('button', { name: 'Example part 51', exact: true })).toBeTruthy()
-    expect(guided().getByRole('button', { name: 'Example part 1', exact: true })).toBeTruthy()
+    const lastRows = await screen.findAllByText('Example part 51')
+    expect(lastRows.map(row => row.closest('[data-library-mode]')?.getAttribute('data-library-mode')))
+      .toEqual(['guided', 'expert'])
+    expect(screen.getAllByText('Example part 1')).toHaveLength(2)
     const signal = get.mock.calls[1][1]?.signal
     expect(signal).toBeInstanceOf(AbortSignal)
     expect(get).toHaveBeenNthCalledWith(2, '/library/shelves', {
@@ -397,4 +399,55 @@ it('isolates library reads and comparison selections between authenticated scope
   expect(await screen.findByRole('checkbox', { name: 'Compare Example private' })).toBeTruthy()
   expect(readFirst).toHaveBeenCalledOnce()
   expect(readSecond).toHaveBeenCalledOnce()
+})
+
+it.each([
+  { firstReturned: true, leftOut: 1 },
+  { firstReturned: false, leftOut: 1 },
+  { firstReturned: true, leftOut: 0 },
+])('rejects a shelf page that makes no progress ($firstReturned, $leftOut)', async ({ firstReturned, leftOut }) => {
+  const get = vi.spyOn(client, 'get')
+  if (firstReturned) get.mockResolvedValueOnce({ data: firstPage })
+  get.mockResolvedValueOnce({ data: { ...firstPage, entries: [], left_out: leftOut } })
+    .mockResolvedValueOnce({ data: { ...firstPage, entries: manyEntries.slice(50), left_out: 0 } })
+  try {
+    const signal = new AbortController().signal
+    await expect(shelvesApi.read(signal, 'equipment')).rejects.toThrow('A Library shelf page returned no entries.')
+    expect(get).toHaveBeenCalledTimes(firstReturned ? 2 : 1)
+  } finally {
+    get.mockRestore()
+  }
+})
+
+it('matches all global fit pages to shelf IDs and leaves unreported answers unknown', async () => {
+  const displayed = [...entries, makeEntry('absent')]
+  const counts = { ...data.counts, equipment: { ...empty, total: 4 }, prices: { ...empty, total: 100 } }
+  const get = vi.spyOn(client, 'get')
+    .mockResolvedValueOnce({ data: { counts, entries: displayed, unreadable: 0, left_out: 0 } })
+    .mockResolvedValueOnce({ data: { fits: { first: 'no', 'other-price-1': 'yes' }, why: {} } })
+    .mockResolvedValueOnce({ data: { fits: { second: 'yes', 'other-price-2': 'no' }, why: {} } })
+    .mockResolvedValueOnce({ data: { fits: { third: 'yes', 'other-price-3': 'unknown' }, why: {} } })
+  try {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={queryClient}><MemoryRouter>
+      <Shelf scope="example" parts={parts} shelf="equipment" project={{ id: 'Example project' }}
+        onNavigate={vi.fn()} onOpenEntry={vi.fn()} />
+    </MemoryRouter></QueryClientProvider>)
+    const row = (id: string) => within(expertTable().querySelector(`[data-row-id="${id}"]`)!)
+    await waitFor(() => expect(row('third').getByText('Fits this project')).toBeTruthy())
+    expect(row('first').getByText('Does not fit this project')).toBeTruthy()
+    expect(row('second').getByText('Fits this project')).toBeTruthy()
+    expect(row('absent').getByText('Fit not known')).toBeTruthy()
+
+    const signal = get.mock.calls[1][1]?.signal
+    expect(signal).toBeInstanceOf(AbortSignal)
+    for (const page of [1, 2, 3]) {
+      expect(get).toHaveBeenNthCalledWith(page + 1, '/library/shelves/fit/Example%20project', {
+        signal, skipErrorToast: true, params: { page },
+      })
+    }
+    expect(get).toHaveBeenCalledTimes(4)
+  } finally {
+    get.mockRestore()
+  }
 })
