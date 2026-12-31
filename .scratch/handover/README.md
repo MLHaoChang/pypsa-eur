@@ -2,7 +2,7 @@
 
 With this folder another tool (Codex, say) or a person can go on with the work from this repository alone. The repository is public: nothing secret is in here.
 
-**Nothing changes hands before the owner confirms it.** Until line 1 of `MASTER-STATUS.md` names you, read as much as you like, but don't merge, don't give out tasks, don't stop or change anything.
+**Nothing changes hands before the owner confirms it.** Until the owner has told you in writing that you drive (line 1 of `MASTER-STATUS.md` then names you), read as much as you like, but don't merge, don't give out tasks, don't stop or change anything.
 
 ## 1. What GridSpine is for
 

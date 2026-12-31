@@ -2,7 +2,7 @@ DRIVER: Claude
 
 # Where master stands
 
-Only the owner changes the driver line. The part between the markers is written by `tools/handover.py`; the rest is kept by hand.
+The line shows which tool drives. It changes only after the owner has said so in writing; the owner's word counts, not the line. The part between the markers is written by `tools/handover.py`; the rest is kept by hand.
 
 <!-- generated: begin -->
 
