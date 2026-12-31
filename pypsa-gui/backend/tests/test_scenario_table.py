@@ -610,3 +610,15 @@ def test_aggregate_does_not_flatten_or_dump_a_year_of_samples():
     assert len(result.changes[0]) < 150
     assert "8759" in result.changes[0]
     assert result.values[row][-1] == 4379.5
+
+
+def test_percent_below_minus_100_uses_the_fields_own_limits():
+    price = s.Row(component="generators", unit="A", attribute="marginal_cost")
+    table = (
+        s.Table().add_row("price", price).add("x", {"price": s.Cell("percent", -150)})
+    )
+    assert (
+        table.resolve("x", {price: 20}, bounds={price: (-10, 30)}).values[price] == -10
+    )
+    with pytest.raises(ValueError, match="marginal_cost"):
+        table.resolve("x", {price: 20}, bounds={price: (0, 30)})
