@@ -44,7 +44,7 @@ __all__ = [
 NOT_PLACED_KEY = "planned_stops_not_in_plan"
 #: ``n.meta``: the windows a network carries with it, ``[[component, start_h, end_h], ...]`` (``carry``).
 _CARRIED_KEY = "planned_stop_windows"
-#: ``n.meta``: what ``apply`` placed, ``{link: [[first snapshot, one past the last], ...]}``, until its undo.
+#: ``n.meta``: what ``apply`` placed, ``{link: [the snapshots of its stops, as text]}``, until its undo.
 _PLACED_KEY = "planned_stops_placed"
 #: The rows of ``wrap_lp``, one block per unit: ``Planned-stop-<link>``.
 ROW = "Planned-stop"
@@ -178,7 +178,7 @@ def apply(n) -> Callable[[], None]:
         off = R.on_steps(stops[link], hoy, step) & ~weighted
         if not off.any():
             continue
-        held[link] = _runs(off)
+        held[link] = [str(x) for x in n.snapshots[off]]
         for attr in ("p_max_pu", "p_min_pu"):
             frame = getattr(n.links_t, attr)
             saved[link, attr] = frame[link].copy() if link in frame.columns else None
@@ -191,7 +191,9 @@ def apply(n) -> Callable[[], None]:
         n.meta[_PLACED_KEY] = held
         if (
             float(
-                step[np.any([_mask(n, runs) for runs in held.values()], axis=0)].max()
+                step[
+                    np.any([_mask(n, labels) for labels in held.values()], axis=0)
+                ].max()
             )
             > 1.0
         ):
@@ -216,17 +218,17 @@ def apply(n) -> Callable[[], None]:
     return undo
 
 
-def _mask(n, runs) -> np.ndarray:
-    out = np.zeros(len(n.snapshots), dtype=bool)
-    for a, z in runs:
-        out[a:z] = True
-    return out
+def _mask(n, labels) -> np.ndarray:
+    """The snapshots of ``n`` among ``labels``. By label, not by position: a copy that holds only some of the
+    snapshots (a window of the integer check) keeps each stop on its hours."""
+    return np.isin(np.array([str(x) for x in n.snapshots], dtype=object), list(labels))
 
 
 def placed(n) -> dict:
     """``{link: (snapshots,) bool}`` of the stops ``apply`` holds in ``n`` now; empty after its undo."""
     return {
-        link: _mask(n, runs) for link, runs in (n.meta.get(_PLACED_KEY) or {}).items()
+        link: _mask(n, labels)
+        for link, labels in (n.meta.get(_PLACED_KEY) or {}).items()
     }
 
 
@@ -242,16 +244,13 @@ def causes(n) -> list[str]:
     """``MAY_BE_THE_CAUSE`` for each stop ``apply`` holds in ``n`` now: read before its undo, said if the solve
     then finds no plan."""
     out = []
-    last = n.snapshots[-1]
-    for link, runs in sorted((n.meta.get(_PLACED_KEY) or {}).items()):
-        for a, z in runs:
-            first, end = n.snapshots[a], n.snapshots[z - 1]
-            first, end = (x[-1] if isinstance(x, tuple) else x for x in (first, end))
-            out.append(
-                MAY_BE_THE_CAUSE.format(
-                    link, first, end if z <= len(n.snapshots) else last
-                )
+    for link, off in sorted(placed(n).items()):
+        for a, z in _runs(off):
+            first, end = (
+                x[-1] if isinstance(x, tuple) else x
+                for x in (n.snapshots[a], n.snapshots[z - 1])
             )
+            out.append(MAY_BE_THE_CAUSE.format(link, first, end))
     return out
 
 

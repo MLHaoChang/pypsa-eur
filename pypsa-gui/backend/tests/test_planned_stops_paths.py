@@ -118,3 +118,20 @@ def test_the_series_come_back_after_a_solve_that_fails():
     assert status not in ("ok", "optimal")
     assert _restored(n)
     assert len(_causes()) == 1
+
+
+def test_the_stop_changes_no_load_series_only_what_the_mill_draws():
+    """GK A2 (14) point 6: the demand frame the electricity views read is the loads', and a stop leaves it alone;
+    what falls is the mill's own draw in the solved plan."""
+    from services.adequacy.demand import demand_frame_for
+
+    plain, n = _site(), _with_stop()
+    assert _run(plain)[0] in ("ok", "optimal") and _run(n)[0] in ("ok", "optimal")
+    cfg = SolverConfig()
+    pd.testing.assert_frame_equal(
+        demand_frame_for(n, cfg, demand_scaled_in_place=False),
+        demand_frame_for(plain, cfg, demand_scaled_in_place=False),
+    )
+    draw, before = n.links_t.p0["mill"], plain.links_t.p0["mill"]
+    assert draw.iloc[20:30].abs().max() == pytest.approx(0.0, abs=1e-9)
+    assert before.iloc[20:30].sum() > 0.0 or before.sum() == pytest.approx(draw.sum())
