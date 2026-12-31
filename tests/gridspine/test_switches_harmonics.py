@@ -88,3 +88,79 @@ def test_what_the_poc_does_not_reach_is_named():
     assert said == ["capacitor bank CAP3 at bus MV3 has no connection to the PoC in this switch position "
                     "and is not in the scan"]
     assert set(study.scan["cap_state"]) == {"none"}  # a bank without a path is no state
+
+
+# --------------------------------------------------------------------------
+# every switch position
+
+CASES = {"max": (3000.0, 0.1), "min": (2000.0, 0.12)}
+CLOSED = "with “BC-20” closed"
+
+
+def scanned(spec, **kw):
+    campus = build_campus(spec, READER)
+    return hs.campus_scan(campus, int(campus.net.ext_grid["bus"].iloc[0]), CASES, **kw)
+
+
+def test_without_switches_the_scan_has_no_position():
+    spec = without_second_bar(with_bank(two_bars()))
+    campus = build_campus(spec)
+    bus = int(campus.net.ext_grid["bus"].iloc[0])
+    study, plain = hs.campus_scan(campus, bus, CASES), hs.impedance_scan(campus.net, bus, CASES)
+    assert list(study.scan.columns) == list(hs.SCAN_COLUMNS)
+    assert list(study.resonance.columns) == list(hs.RESONANCE_COLUMNS)
+    assert study.scan.equals(plain.scan) and study.resonance.equals(plain.resonance)
+    assert study.envelope.equals(plain.envelope) and study.notes == plain.notes
+
+
+def test_every_allowed_position_is_scanned_and_named():
+    spec = with_bank(two_bars())
+    study = scanned(spec)
+    assert list(study.scan.columns) == [hs.POSITION, *hs.SCAN_COLUMNS]
+    assert list(study.resonance.columns) == [hs.POSITION, *hs.RESONANCE_COLUMNS]
+    assert set(study.scan[hs.POSITION]) == {hs.NORMAL, CLOSED}
+    drawn = build_campus(one_bar(spec))
+    want = hs.impedance_scan(drawn.net, int(drawn.net.ext_grid["bus"].iloc[0]), CASES)
+    got = study.scan[study.scan[hs.POSITION] == CLOSED].drop(columns=[hs.POSITION]).reset_index(drop=True)
+    np.testing.assert_allclose(got["z_ohm"], want.scan["z_ohm"], rtol=1e-9)
+    assert list(got["cap_state"]) == list(want.scan["cap_state"])
+    # the envelope is the worst over both positions
+    top = study.scan.groupby(study.scan["h"].round().astype(int))["z_ohm"].max()
+    assert study.envelope["z_max_ohm"].max() >= top.max() * (1 - 1e-12)
+    assert study.envelope["points"].sum() >= len(study.scan)
+
+
+def test_above_the_limit_nothing_reads_clear(monkeypatch):
+    spec = with_bank(two_bars())
+    full = scanned(spec)
+    assert "clear" in set(full.resonance["verdict"])
+    per_position = len(full.scan[full.scan[hs.POSITION] == hs.NORMAL].groupby(["case", "cap_state"]))
+    monkeypatch.setattr(hs, "MAX_SCANS", per_position)          # just enough for the normal position
+    cut = scanned(spec)
+    assert set(cut.scan[hs.POSITION]) == {hs.NORMAL}
+    assert "clear" not in set(cut.resonance["verdict"])
+    held = cut.resonance[cut.resonance["verdict"] == hs.NOT_SCANNED]
+    assert len(held) and held["note"].str.contains("1 of 2 switch positions are not scanned").all()
+    assert "1 of 2 switch positions are not scanned" in cut.notes
+    monkeypatch.setattr(hs, "MAX_SCANS", 2 * per_position)      # just enough for both
+    assert scanned(spec).resonance.equals(full.resonance)
+
+
+def test_a_flag_stays_whatever_is_left_out(monkeypatch):
+    spec = with_bank(two_bars())
+    full = scanned(spec, limit_h=5.0)                           # a clearance no resonance keeps
+    flagged = full.resonance[(full.resonance[hs.POSITION] == hs.NORMAL)]
+    assert set(flagged["verdict"]) == {"flag"}
+    monkeypatch.setattr(hs, "MAX_SCANS", len(full.scan[full.scan[hs.POSITION] == hs.NORMAL]
+                                             .groupby(["case", "cap_state"])))
+    cut = scanned(spec, limit_h=5.0)
+    assert set(cut.resonance["verdict"]) == {"flag"}
+
+
+def test_a_position_that_only_an_outage_allows_is_scanned_with_the_element_out():
+    spec = with_bank(two_bars())
+    # two feeders and a coupler, two of three closed: the coupler closes only while a transformer is out
+    spec["campus"]["interlocks"] = {"IL": {"members": ["TR1", "TR2", "BC-20"], "max_closed": 2}}
+    study = scanned(spec)
+    assert set(study.scan[hs.POSITION]) == {hs.NORMAL, "with “BC-20” closed and “TR1” out",
+                                            "with “BC-20” closed and “TR2” out"}

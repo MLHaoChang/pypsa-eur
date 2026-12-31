@@ -9,7 +9,7 @@ import pandapower.topology as top
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.switches import CLOSED, OPEN, contacts, interlocks_hold
+from gridspine.schema.switches import CLOSED, OPEN, contacts, interlocks_hold, positions_with_one_out
 from gridspine.static import series_caps as SC
 
 
@@ -268,6 +268,33 @@ def with_position(campus, position, out=()):
     for contact, state in closed.items():
         new.net.switch.loc[names == contact, "closed"] = state
     return new
+
+
+def in_position(campus, position, out=None):
+    """:func:`with_position`, and the transformer or cable ``out`` taken out of service."""
+    placed = with_position(campus, position, out=[out] if out else [])
+    for table in ("trafo", "line"):
+        placed.net[table].loc[placed.net[table]["name"] == out, "in_service"] = False
+    return placed
+
+
+def study_positions(campus, most) -> tuple:
+    """
+    ``([(position, out)], total)``: the positions a study calculates, the
+    normal one first, with the transformer or cable that is out (None: nothing
+    is). Up to ``most`` these are all the interlocks allow
+    (``positions_with_one_out``); above it the normal one and those with one
+    operation, cut at ``most``. ``total`` is None when there are too many to
+    list.
+    """
+    try:
+        full, total = positions_with_one_out(campus, most)
+    except ContractError:  # more combinations than are tried
+        full, total = [], None
+    if full:
+        return full, total
+    some, _ = positions_with_one_out(campus, math.inf, max_operations=1)
+    return some[:most], total
 
 
 def position_text(moved, out=None) -> str:

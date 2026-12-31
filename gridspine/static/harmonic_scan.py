@@ -66,12 +66,11 @@ import numpy as np
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.switches import refuse_built
 from gridspine.static import series_caps as SC
 from gridspine.static.cable_r import line_r20
 from gridspine.static.harmonics import H_MAX
 from gridspine.static.island_sc_seq import c_factor
-from gridspine.static.switches import joined
+from gridspine.static.switches import in_position, joined, position_text, study_positions
 
 DH = 0.1
 #: Short-circuit cases in the order they are scanned.
@@ -498,10 +497,92 @@ def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectr
                      resonance=pd.DataFrame(res, columns=list(RESONANCE_COLUMNS)), notes=notes)
 
 
+#: The scans (switch positions x capacitor states x grid cases) one study of a campus with switches
+#: makes at most. A count, so that the same campus gives the same result on every machine.
+MAX_SCANS = 2048
+#: The first column of the scan and resonance rows of a campus with switches, and its value in the
+#: position the campus file states.
+POSITION, NORMAL = "position", "normal"
+NOT_SCANNED = "not evaluated"
+
+
+def _scans(net, poc_bus: int, cases) -> int:
+    """How many scans ``impedance_scan`` makes of ``net``."""
+    series, _ = branches(net, float(net.f_hz))
+    away, _ = unreached(net, poc_bus, series, SC.series_branches(net))
+    shunts = switched_shunts(net)
+    return len(cap_states(shunts[~shunts["bus"].isin(away)])[0]) * len(cases)
+
+
+def _alone(net, poc_bus: int) -> bool:
+    """True when no cable or transformer of ``net`` is connected to the PoC: nothing to scan."""
+    series, _ = branches(net, float(net.f_hz))
+    pos, series, _ = poc_component(net, poc_bus, series, SC.series_branches(net))
+    return len(_in_service(net.bus)) > len(pos) and not any(a in pos for a, *_ in series)
+
+
+def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), **kw) -> ScanStudy:
+    """``impedance_scan`` of a built campus. Without switches it is that scan of its net.
+
+    With switches every position the interlocks allow is scanned, also those they allow only while
+    one transformer or cable is out, with that element out (``static/switches.study_positions``).
+    The rows of the scan and of the resonances get ``position`` as their first column; the envelope
+    is over all positions. Above ``MAX_SCANS`` the normal position and those with one operation are
+    scanned, as far as the limit goes. While a position is not scanned no resonance reads clear:
+    it reads ``NOT_SCANNED`` with the reason. A flag stays whatever is left out."""
+    if not campus.switches:
+        return impedance_scan(campus.net, poc_bus, cases, notes=notes, **kw)
+    most = max(1, MAX_SCANS // max(1, len(cases)))
+    ways, total = study_positions(campus, most)
+    placed, room, said, left = [], MAX_SCANS, [], 0
+    for position, out in ways:
+        moved = {k: p for k, p in position.items() if p != campus.switches[k]["normal_position"]}
+        label = position_text(moved, out) or NORMAL
+        net = in_position(campus, position, out).net
+        try:
+            need = _scans(net, poc_bus, cases)
+        except ContractError as exc:           # a closed switch across a series capacitor, in this position only
+            said.append(f"{label}: not scanned: {exc}")
+            left += 1
+            continue
+        if _alone(net, poc_bus):
+            said.append(f"{label}: nothing of the site is connected to the PoC, so there is nothing to scan")
+            continue
+        if need > room:
+            left += 1
+            continue
+        room -= need
+        placed.append((label, net))
+    missing = None if total is None else total - len(ways) + left
+    open_question = ""
+    if total is None:
+        open_question = (f"only {len(placed)} switch positions are scanned, because there are too many to list")
+    elif missing:
+        open_question = f"{missing} of {total} switch positions are not scanned"
+    studies = [(label, impedance_scan(net, poc_bus, cases, notes=notes, **kw)) for label, net in placed]
+    common = set.intersection(*(set(st.notes) for _, st in studies)) if studies else set()
+    all_notes = list(dict.fromkeys(
+        [n if n in common else f"{label}: {n}" for label, st in studies for n in st.notes] + said
+        + ([open_question] if open_question else [])))
+    scan = pd.concat([st.scan.assign(**{POSITION: label}) for label, st in studies] or
+                     [pd.DataFrame(columns=list(SCAN_COLUMNS))], ignore_index=True)
+    res = pd.concat([st.resonance.assign(**{POSITION: label}) for label, st in studies] or
+                    [pd.DataFrame(columns=list(RESONANCE_COLUMNS))], ignore_index=True)
+    if open_question and len(res):
+        clear = res["verdict"] == "clear"
+        res["note"] = res["note"].astype(object)
+        res.loc[clear, "note"] = [f"{n}; {open_question}" if n else open_question for n in res.loc[clear, "note"]]
+        res.loc[clear, "verdict"] = NOT_SCANNED
+    f0 = float(campus.net.f_hz)
+    env = envelope(scan.drop(columns=[POSITION], errors="ignore"), f0, kw.get("h_max", H_MAX))
+    env["note"], env["label"] = "; ".join(all_notes), LABEL
+    return ScanStudy(scan=scan[[POSITION, *SCAN_COLUMNS]], envelope=env.reindex(columns=list(ENVELOPE_COLUMNS)),
+                     resonance=res[[POSITION, *RESONANCE_COLUMNS]], notes=all_notes)
+
+
 def campus_cases(campus) -> tuple[int, dict, list]:
     """``(PoC bus index, {case: (s_sc_mva, rx)}, notes)`` of a built campus: max and min from its
     grid, normal from the optional ``pcc.sk_normal_mva`` / ``rx_normal`` (not scanned without it)."""
-    refuse_built(campus)
     net = campus.net
     eg = _in_service(net.ext_grid)
     if eg.empty:

@@ -44,13 +44,12 @@ from typing import NamedTuple
 
 import pandas as pd
 
-from gridspine.schema.contracts import ContractError
-from gridspine.schema.switches import positions_with_one_out, contacts, refuse_built
+from gridspine.schema.switches import contacts, refuse_built
 from gridspine.static import voltage_factor as VF
 from gridspine.static.island_sc import machine_net
 from gridspine.static.island_sc_seq import NOT_SETTLED
 from gridspine.static.series_caps import PROTECTION, series_caps
-from gridspine.static.switches import dead_buses, joined, with_position
+from gridspine.static.switches import dead_buses, in_position, joined, study_positions
 
 #: Rated peak withstand current over rated short-time current (IEC 62271-1).
 PEAK_FACTOR = {50: 2.5, 60: 2.6}
@@ -183,14 +182,7 @@ def fault_positions(campus) -> tuple:
     interlocks forbid otherwise: any other one has one source more without it.
     ``total`` is None when there are too many to list.
     """
-    try:
-        full, total = positions_with_one_out(campus, MAX_FAULT_POSITIONS)
-    except ContractError:                              # more combinations than are tried
-        full, total = [], None
-    if full:
-        return full, total
-    some, _ = positions_with_one_out(campus, math.inf, max_operations=1)
-    return some[:MAX_FAULT_POSITIONS], total
+    return study_positions(campus, MAX_FAULT_POSITIONS)
 
 
 def _elements(net) -> list:
@@ -207,11 +199,7 @@ def not_calculated(done, total) -> str:
     return f"Not judged: {total - done} of {total} switch positions are not calculated"
 
 
-def _in_position(campus, position, out):
-    placed = with_position(campus, position, out=[out] if out else [])
-    for table in ("trafo", "line"):
-        placed.net[table].loc[placed.net[table]["name"] == out, "in_service"] = False
-    return placed
+_in_position = in_position
 
 
 def _utilisation(ik_ka, ip_ka, f_hz):
