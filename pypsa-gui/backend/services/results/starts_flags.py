@@ -85,10 +85,14 @@ def check_flags(check: dict | None) -> list[str]:
 def reach(said) -> float | None:
     """How far the gaps can move the case's NPV, read back from its flags; None where that is not known or the site
     has no process unit."""
-    for flag in said or ():
+    for flag in said if isinstance(said, (list, tuple)) else ():
         code, _sep, eur = str(flag).partition(":")
         if code == PRECISION:
-            return float(eur)
+            try:
+                got = float(eur)
+            except ValueError:  # stored with the project: any text can stand here
+                return None
+            return got if math.isfinite(got) else None
     return None
 
 

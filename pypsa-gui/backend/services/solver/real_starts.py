@@ -338,10 +338,16 @@ def reached_gap(n) -> float | None:
 def too_close(a: dict, b: dict, cost: str = "cost_at_target_eur") -> bool:
     """The costs of two compared options differ by no more than their plans' own gaps (``reached_gap`` on the row), so
     which is cheaper is open."""
-    reach = sum(
-        float(r.get("reached_gap") or 0.0) * abs(float(r[cost])) for r in (a, b)
-    )
+    reach = sum(_stored_gap(r) * abs(float(r[cost])) for r in (a, b))
     return reach > 0 and abs(float(a[cost]) - float(b[cost])) <= reach
+
+
+def _stored_gap(row: dict) -> float:
+    """``reached_gap`` of a stored row; 0 for anything that is no gap: the row comes with the project."""
+    from harness.solve_validity import _is_gap
+
+    gap = row.get("reached_gap")
+    return float(gap) if _is_gap(gap) else 0.0
 
 
 def gap_eur(n) -> float | None:
@@ -349,7 +355,8 @@ def gap_eur(n) -> float | None:
     gap, cost = plan_record(n).get("reached_gap"), getattr(n, "objective", None)
     if gap is None or cost is None or not math.isfinite(float(cost)):
         return None
-    return float(gap) * abs(float(cost))
+    eur = float(gap) * abs(float(cost))
+    return eur if math.isfinite(eur) else None
 
 
 def fell_back(n) -> str | None:

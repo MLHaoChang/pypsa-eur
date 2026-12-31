@@ -93,26 +93,51 @@ def _relaxed(n, rec: dict) -> str:
     return text
 
 
+_NOT_CHECKED = "It was not checked against real starts and stops."
+
+
 def _checked(n, check: dict | None) -> tuple[str, list[str]]:
+    """The check is stored with the project, so anything can stand in it: what can't be read counts as not checked."""
+    try:
+        state, words = _read_check(check)
+        " ".join(words).encode()  # half a surrogate pair can't be written into an answer
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        return NOT_VERIFIED, [_NOT_CHECKED]
+    return state, words
+
+
+def _number(value) -> float | None:
+    """A stored number, None where none is given; `ValueError` for anything else."""
+    from services.adequacy.lole_verdict import finite
+
+    if value is None:
+        return None
+    got = finite(value)
+    if got is None:
+        raise ValueError("no finite number")
+    return got
+
+
+def _read_check(check: dict | None) -> tuple[str, list[str]]:
     status = (check or {}).get("status")
     rows = (check or {}).get("periods") or []
     flagged = [r for r in rows if r.get("flagged")]
     if status == "ok" and rows and not flagged and check.get("flagged") is False:
         return PASSED, ["The check of real starts and stops found no large difference."]
     if not flagged:
-        return NOT_VERIFIED, ["It was not checked against real starts and stops."]
+        return NOT_VERIFIED, [_NOT_CHECKED]
     words = []
     for r in flagged:
         parts = []
-        if (delta := r.get("delta")) is not None and delta > 0:
+        if (delta := _number(r.get("delta"))) is not None and delta > 0:
             parts.append(_eur(delta))
         for bus, e in sorted((r.get("extra_shortfall") or {}).items()):
             if e.get("above_tolerance"):
-                t = e.get("t")
+                t = _number(e.get("t"))
                 parts.append(
                     f"{t:,.0f} t less product"
                     if t is not None
-                    else f"{e['value']:,.0f} {e['unit']} less from {bus}"
+                    else f"{_number(e['value']):,.0f} {e['unit']} less from {bus}"
                 )
         where = f"In {r['period']}" if r.get("period") is not None else "In this plan"
         words.append(

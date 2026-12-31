@@ -183,13 +183,19 @@ def applied_record_of(n):
     return rec
 
 
+#: The widest gap a record may state: 1 is the whole cost (`real_starts.UNKNOWN_GAP`). A stored value beyond it is
+#: damage, and would make the amount in EUR infinite.
+MAX_GAP = 1.0
+
+
 def _is_gap(value) -> bool:
-    return (
-        isinstance(value, Real)
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-        and value >= 0
-    )
+    if not isinstance(value, Real) or isinstance(value, bool):
+        return False
+    try:
+        gap = float(value)
+    except (OverflowError, ValueError):  # a whole number too large for a float
+        return False
+    return math.isfinite(gap) and 0 <= gap <= MAX_GAP
 
 
 def has_fixed_start_prices(n) -> bool:
