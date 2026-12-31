@@ -155,3 +155,15 @@ it('widens free axes for their limits and stacks signed parts from zero', () => 
   expect(mark.style.left).toBe('100%')
   expect(mark.parentElement).toBe(parts[0].parentElement)
 })
+
+it('includes an uncertainty bound beyond both estimates in the shared goal scale', () => {
+  const { container } = render(<GoalBar {...goal}
+    before={{ ...goal.after, value: 32.8, shown: { text: '32.8', unit: 'h' } }}
+    after={{ ...goal.after, range: [1, 80] }} />)
+  // The scale runs from zero to 80 h, so the goal at 4.4 h is 5.5% in both rows.
+  for (const line of container.querySelectorAll<HTMLElement>('[data-goal-line]')) {
+    expect(Number(line.dataset.position)).toBeCloseTo(5.5, 5)
+  }
+  const band = container.querySelector<HTMLElement>('[data-goal-range]')!
+  expect(Number.parseFloat(band.style.left) + Number.parseFloat(band.style.width)).toBeCloseTo(100, 5)
+})

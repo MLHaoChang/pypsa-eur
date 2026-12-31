@@ -31,11 +31,6 @@ export function valueText(value: number | null, shown: ShownValue) {
   return shown.missing === 'notEntered' ? chartWords.notEntered : chartWords.notCalculated
 }
 
-/** Percentage point lengths are data, while the minimum inset is the spacing token. */
-export function markInset(position: number) {
-  return `clamp(calc(var(--spacing) / 2), ${position}%, calc(100% - var(--spacing)))`
-}
-
 export function spanStyle(a: number, b: number) {
   return { left: `${Math.min(a, b)}%`, width: `${Math.abs(b - a)}%` }
 }

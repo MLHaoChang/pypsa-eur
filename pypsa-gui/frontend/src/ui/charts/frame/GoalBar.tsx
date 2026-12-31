@@ -6,7 +6,7 @@ import { chartWords, goalWords } from '../../../texts/parts/charts'
 import { joinFigure } from '../../../utils/format'
 import { StatusWord } from '../../StatusWord'
 import type { GoalBarProps } from '../../contracts'
-import { barScale, chartNumber, isValue, markInset, spanStyle, valueText } from './chartScale'
+import { barScale, chartNumber, isValue, spanStyle, valueText } from './chartScale'
 
 function contradicts(row: GoalBarProps['after'], goal: number | undefined, better: GoalBarProps['better']) {
   if (row.verdict !== 'reached' || !better || !isValue(goal) || !isValue(row.value)) return false
@@ -52,20 +52,22 @@ export function GoalBar({ label, goal, before, after, better, outOfDate }: GoalB
             </div>
             {conflict && <p className="text-attention">{chartWords.conflict}</p>}
             <div aria-hidden className={`relative h-ui-tag-x rounded-ui ${isValue(row.value) ? 'bg-plain-tint' : ''}`}>
-              {isValue(row.value) && (
-                <>
-                  {range && <span data-goal-range className="absolute inset-y-0 border border-chosen bg-chosen-tint"
-                    style={spanStyle(position(range[0]), position(range[1]))} />}
-                  <span data-goal-value data-goal-pass={pass ? '' : undefined}
-                    className={`absolute ${range ? 'inset-y-1/4' : 'inset-y-0'} ${pass ? 'bg-passed' : 'bg-ink-600'}`}
-                    style={spanStyle(zero, position(row.value))} />
-                  {range && <span data-goal-estimate className="absolute inset-y-0 border-l-2 border-ink-600"
-                    style={{ left: markInset(position(row.value)) }} />}
-                  <span className="absolute inset-y-0 border-l border-control" style={{ left: `${zero}%` }} />
-                </>
-              )}
-              {line !== null && <span data-goal-line data-position={line}
-                className="absolute inset-y-0 border-l-2 border-text" style={{ left: markInset(line) }} />}
+              <div data-plot-track className="absolute inset-x-1 inset-y-0">
+                {isValue(row.value) && (
+                  <>
+                    {range && <span data-goal-range className="absolute inset-y-0 border border-chosen bg-chosen-tint"
+                      style={spanStyle(position(range[0]), position(range[1]))} />}
+                    <span data-goal-value data-goal-pass={pass ? '' : undefined}
+                      className={`absolute ${range ? 'inset-y-1/4' : 'inset-y-0'} ${pass ? 'bg-passed' : 'bg-ink-600'}`}
+                      style={spanStyle(zero, position(row.value))} />
+                    {range && <span data-goal-estimate className="absolute inset-y-0 -translate-x-1/2 border-l-2 border-ink-600"
+                      style={{ left: `${position(row.value)}%` }} />}
+                    <span className="absolute inset-y-0 border-l border-control" style={{ left: `${zero}%` }} />
+                  </>
+                )}
+                {line !== null && <span data-goal-line data-position={line}
+                  className="absolute inset-y-0 -translate-x-1/2 border-l-2 border-text" style={{ left: `${line}%` }} />}
+              </div>
             </div>
             {range && <p className="text-right tabular-nums text-ink-600">
               {joinFigure({ value: [

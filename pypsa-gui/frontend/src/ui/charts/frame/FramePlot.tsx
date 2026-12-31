@@ -98,7 +98,7 @@ export function FramePlot({ x, y, y2, series, marks = [], clock, xHeading }: Fra
                 fillOpacity={s.form === 'area' ? 0.2 : undefined} strokeWidth={2}
                 strokeDasharray={dash(s, i)}
                 vectorEffect="non-scaling-stroke" />
-              {singles.map(([px, py], j) => <path key={j} d={`M${px},${py}h0`}
+              {singles.map(([px, py], j) => <path data-series-point key={j} d={`M${px},${py}h0`}
                 strokeWidth={5} strokeLinecap="round" vectorEffect="non-scaling-stroke" />)}
             </g>
           })}
