@@ -211,12 +211,15 @@ def _named_like_a_bus(load, bus):
 
 @pytest.mark.parametrize(
     "load, bus, old",
-    [("tank", "b", True), ("c", "tank", True), ("c", "b", False), ("pump", "tank", False)],
+    [
+        ("tank", "b", True),
+        ("c", "tank", True),
+        ("c", "b", False),
+        ("pump", "tank", False),
+    ],
 )
 @pytest.mark.parametrize("made_with", [None, 3, 15])
-def test_a_load_named_like_a_bus_of_another_carrier_marks_it(
-    load, bus, old, made_with
-):
+def test_a_load_named_like_a_bus_of_another_carrier_marks_it(load, bus, old, made_with):
     # Revision 16 (E4-50): the load stood for the bus of its name.
     n = _named_like_a_bus(load, bus)
     assert R._name_clash(n) is old
