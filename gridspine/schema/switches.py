@@ -83,6 +83,7 @@ SWITCH_READERS = frozenset(
         "gridspine.drivers.campus_study.rank_campus",
         "gridspine.drivers.campus_study.size_campus",
         "gridspine.drivers.campus_study.rate_campus",
+        "gridspine.drivers.campus_study.harmonic_scan_campus",
         # these two read the ids, buses and project names only
         "gridspine.drivers.campus_study.run_unstated",
         "gridspine.drivers.campus_study.counted_unbuilt",
@@ -702,15 +703,21 @@ def allowed_positions(campus, out=(), max_operations=None) -> list:
     return found
 
 
-def positions_with_one_out(campus, most, max_operations=None) -> tuple:
+def positions_with_one_out(campus, most, max_operations=None, absent=()) -> tuple:
     """
     ``([(position, out)], total)``: every position the interlocks allow with
     everything in (``out`` None), then those they allow only while one
     transformer or cable named in them is out, by its name. The combinations
     are tried once, however many elements the interlocks name. Above ``most``
     the list is empty and only ``total`` counts.
+
+    ``absent`` names the transformers and cables that are not there at all (not
+    built in the campus's period): the interlocks count them as out already, so
+    a position they allow for that reason is listed with ``out`` None, and none
+    of them is the one element out.
     """
-    normal, locks, tries = _tries(campus, frozenset(), max_operations)
+    gone = frozenset(absent)
+    normal, locks, tries = _tries(campus, gone, max_operations)
     found, total = [], 0
     for changed, _, now in tries:
         over = [
@@ -720,7 +727,7 @@ def positions_with_one_out(campus, most, max_operations=None) -> tuple:
         ]
         if any(n > 1 for n, _ in over):  # one element out gives room for one
             continue
-        outs = frozenset.intersection(*(o for _, o in over)) if over else [None]
+        outs = frozenset.intersection(*(o for _, o in over)) - gone if over else [None]
         total += len(outs)
         if total <= most:
             position = {**normal, **changed}

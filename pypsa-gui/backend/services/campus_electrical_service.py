@@ -112,6 +112,7 @@ try:
     from gridspine.drivers import process_chain
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.drivers.freshness import JUDGING_RULES
+    from gridspine.static.campus_invest import CABLE_JUDGING_RULE
     from gridspine.schema.contracts import ContractError
     from gridspine.schema.refusal import clip, load_yaml
     from gridspine.schema.sources import CALCULATED, PROJECT, RESULT
@@ -149,7 +150,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
     CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = clip = load_yaml = RUNNING_RULE = SWITCH_BLOCKS = None
-    EVENT_RULE = HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = FAULT_RULE = UNSOLVED = REACTIVE_NOT_JUDGED = None
+    CABLE_JUDGING_RULE = EVENT_RULE = HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = FAULT_RULE = UNSOLVED = REACTIVE_NOT_JUDGED = None
     NOT_CALCULATED = position_text = short_reason = None
 
     class ContractError(Exception):
@@ -322,11 +323,12 @@ def grid_code_since_run(project, profile_id: str) -> dict | None:
     return {"run_profile": used["profile"], "run_profile_title": title, "status": status}
 
 
-def _harmonic_scan(run: Path, profile: str, profile_dirs) -> None:
+def _harmonic_scan(run: Path, profile: str, profile_dirs, should_stop=None) -> None:
     """The harmonic impedance scan of the prepared run in ``run`` (DC-SURFACE-1,
     ``campus_study.harmonic_scan_campus``), its meta in ``HARMONIC_SCAN_META``.
     The scan is screening beside the sizing, so its failure never fails the
-    run: the reason goes to ``HARMONIC_SCAN_ERROR`` and no scan file stays."""
+    run: the reason goes to ``HARMONIC_SCAN_ERROR`` and no scan file stays.
+    A True ``should_stop()`` between two switch positions ends the run (``parallel.Stopped``)."""
     files = (cs.HARMONIC_SCAN_CSV, cs.HARMONIC_ENVELOPE_CSV, cs.HARMONIC_RESONANCE_CSV, HARMONIC_SCAN_META,
              HARMONIC_SCAN_ERROR)
 
@@ -336,8 +338,10 @@ def _harmonic_scan(run: Path, profile: str, profile_dirs) -> None:
 
     clear()
     try:
-        study = cs.harmonic_scan_campus(run, profile, profile_dirs)
+        study = cs.harmonic_scan_campus(run, profile, profile_dirs, should_stop=should_stop)
         limit, cited = hs.clearance_from_profile(cs.load_grid_code(profile, extra_dirs=profile_dirs))
+    except Stopped:
+        raise
     except Exception as exc:  # noqa: BLE001 - a scan failure is shown with the results, never a failed run
         if not isinstance(exc, ContractError):
             logger.exception("campus run: the harmonic scan failed in %s", run)
@@ -834,9 +838,30 @@ def _no_repeat(row: dict) -> dict:
     return row
 
 
+#: How many resonance rows of a scan go to the page; the rest is counted (a campus with switches has
+#: rows for every switch position).
+MAX_RESONANCE_ROWS = 200
+_RESONANCE_FIRST = {"flag": 1, "not evaluated": 2}
+
+
+def _resonance_shown(rows: list) -> dict:
+    """``rows`` for the page, in the file's order: at most ``MAX_RESONANCE_ROWS``, kept in this order of
+    need: the row for positions not scanned, flagged, not judged, clear. ``resonance_counts`` is over all
+    rows (``found`` with figures, ``inside`` flagged, ``open`` not judged, ``more`` left out)."""
+    def rank(i):
+        return 0 if rows[i].get("h_r") is None else _RESONANCE_FIRST.get(rows[i].get("verdict"), 3)
+
+    kept = sorted(sorted(range(len(rows)), key=rank)[:MAX_RESONANCE_ROWS])  # stable, then the file's order again
+    counts = {"found": sum(r.get("h_r") is not None for r in rows),
+              "inside": sum(r.get("verdict") == "flag" for r in rows),
+              "open": sum(r.get("verdict") not in ("flag", "clear") for r in rows),
+              "more": len(rows) - len(kept)}
+    return {"resonance": [rows[i] for i in kept], "resonance_counts": counts}
+
+
 def _harmonic_scan_results(run: Path) -> dict | None:
     """The scan for ``get_state``: ``{error}`` when it could not run, else its
-    meta with the resonance rows and the envelope (h, |Z| max, X min and max);
+    meta with the resonance rows (``_resonance_shown``) and the envelope (h, |Z| max, X min and max);
     None for a run from before the scan was a stage."""
     error = run / HARMONIC_SCAN_ERROR
     if error.is_file():
@@ -847,7 +872,7 @@ def _harmonic_scan_results(run: Path) -> dict | None:
     env = pd.read_csv(run / cs.HARMONIC_ENVELOPE_CSV)
     meta = json.loads(meta.read_text())
     return {**meta, "notes": [_scan_note(n) for n in meta.get("notes") or []],
-            "resonance": [_no_repeat(r) for r in _read_csv(run / cs.HARMONIC_RESONANCE_CSV) or []],
+            **_resonance_shown([_no_repeat(r) for r in _read_csv(run / cs.HARMONIC_RESONANCE_CSV) or []]),
             "envelope": _records(env[["h", "z_max_ohm", "x_min_ohm", "x_max_ohm"]])}
 
 
@@ -1386,7 +1411,7 @@ PURCHASES_ERROR = "purchases_error.json"
 
 #: The parts of a run that can be closed to a campus with switches, by their key in ``_results``, with the name
 #: the user reads.
-CLOSED_PARTS = {"harmonic_scan": "harmonics", "harmonic_filter": "harmonics", "harmonic_emission": "harmonics",
+CLOSED_PARTS = {"harmonic_filter": "harmonic filter", "harmonic_emission": "harmonic emissions",
                 "voltage_stability": "voltage stability", "voltage_control": "voltage control",
                 "dips_restart": "voltage dips and restart", "ssti_screens": "sub-synchronous screens",
                 "planning": "planning criteria", "strength": "grid strength", "load_pf": "other load power factors",
@@ -1534,7 +1559,7 @@ def _run_results(run: Path):
            else dict.fromkeys(("taps", "tap_positions", "tap_hours_moved"))),
         # Who pays the bay of the grid connection: {"pcc_switchgear": "campus" | "grid_operator"}, and who moves the
         # PCC transformer's taps: {"pcc_tap_control": "campus" | "grid_operator"}.
-        "scope": _invest_scope(run) if investment is not None else None,
+        "scope": _shown_scope(_invest_scope(run)) if investment is not None else None,
         # The items the total cost does not contain (E6-09); None for a run from before they had a row.
         "not_costed": _not_costed(run) if investment is not None else None,
         # Part three D1a: the rate, money year and currency the costs were annualised on, and where
@@ -2022,7 +2047,37 @@ def _inputs_changed(project, d: Path) -> bool:
         *_island_rule_pins(d / "run"),
         *_fault_rule_pins(d / "run"),
         *_low_voltage_pins(d / "run"),
+        *_cable_rule_pins(d / "run"),
     ])
+
+
+def _cable_rule_pins(run: Path) -> list[Pin]:
+    """A purchase whose cable verdict is a ``pass`` judged by an older rule than ``CABLE_JUDGING_RULE``, when a
+    cable without a loading figure could pass: stale. No pin for any other run, and none for a campus without
+    switches or build years, whose cables are all supplied."""
+    rows = _read_csv(run / cs.COMPLIANCE_INVESTED_CSV) or []
+    if not any(r.get("check") == "cable_loading" and "pass" in (r.get("status_as_is"), r.get("status_with_measures"))
+               and r.get("detail") != "no cable" for r in rows) or not _cables_can_lack_supply(run.parent / CAMPUS_FILE):
+        return []
+    try:
+        stored = json.loads((run / cs.INVEST_SCOPE_JSON).read_text()).get("cable_judging")
+    except (OSError, ValueError, AttributeError):
+        stored = None
+    return [Pin("cable_judging", stored, lambda: CABLE_JUDGING_RULE)]
+
+
+def _cables_can_lack_supply(campus_file: Path) -> bool:
+    """The campus has switches, or a branch with a ``build_year``. True for a file that cannot be read."""
+    def built_later(x) -> bool:
+        if isinstance(x, dict):
+            return "build_year" in x or any(map(built_later, x.values()))
+        return isinstance(x, list) and any(map(built_later, x))
+
+    try:
+        spec = yaml.safe_load(campus_file.read_text())["campus"]
+        return bool(spec.get("switches")) or built_later(spec)
+    except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError):
+        return True
 
 
 def _cable_bought_at_full_current(d: Path) -> bool:
@@ -2126,6 +2181,11 @@ def _stored_json(path: Path) -> dict | None:
         return _object_of(path.read_bytes())
     except OSError:
         return None
+
+
+def _shown_scope(scope: dict | None) -> dict | None:
+    """The scope without ``cable_judging``, which only says whether the run is out of date."""
+    return None if scope is None else {k: v for k, v in scope.items() if k != "cable_judging"}
 
 
 def _layout_record(path: Path) -> str:
@@ -4099,7 +4159,8 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                 (work / PROFILE_USED_FILE).write_text(json.dumps(
                     {"profile": s["profile"], "sha256": profile_fingerprint(project, s["profile"])}))
                 stage("harmonic_scan")
-                _harmonic_scan(work, s["profile"], profile_dirs)
+                with _aborted_on_stop("harmonic_scan"):
+                    _harmonic_scan(work, s["profile"], profile_dirs, should_stop)
                 _harmonic_filter(work, s["profile"], profile_dirs)  # DC review 08, after this run's scan
                 # The hand-off bundles carry the chosen filter set (DC review 08, PR2b), so they follow it.
                 _psse_bundles(work, project, load_kinds)  # grid-compliance 23 / GC-04e
@@ -4338,7 +4399,7 @@ def _milp_results(milp_dir: Path):
         "compliance_invested": _read_csv(milp_dir / cs.COMPLIANCE_INVESTED_CSV),
         "history": _read_csv(milp_dir / cs.MILP_HISTORY_CSV),
         "comparison": _read_csv(milp_dir / cs.MILP_COMPARISON_CSV),
-        "scope": json.loads(scope.read_text()) if scope.is_file() else None,
+        "scope": _shown_scope(json.loads(scope.read_text())) if scope.is_file() else None,
         "not_costed": _not_costed(milp_dir),
         "summary": meta["summary"],
         "fallback": meta["fallback"],
@@ -4365,6 +4426,8 @@ def _milp_stale(project, d: Path, *, rules: bool = True) -> bool:
     try:
         if hours_out_of_date(json.loads((d / MILP_SUBDIR / MILP_SUMMARY_FILE).read_text())["summary"]):
             return True                                        # an older result: checked at the critical hours only
+        if pin_stale(f"campus_milp_cable:{d}", _cable_rule_pins(d / MILP_SUBDIR)):
+            return True
         basis = json.loads((d / MILP_SUBDIR / MILP_BASIS_FILE).read_text())
 
         def digest(name):

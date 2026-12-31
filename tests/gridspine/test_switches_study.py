@@ -475,8 +475,7 @@ def test_the_files_of_the_switches_go_when_the_switches_go(tmp_path):
 
 
 CLOSED = (cs.load_run_campus, cs.invest_campus, cs.voltage_stability_campus, cs.voltage_control_campus,
-          cs.strength_campus, cs.planning_campus, cs.powerfactory_campus, cs.psse_campus, cs.harmonic_scan_campus,
-          cs.ssti_screens_campus)  # fmt: skip
+          cs.strength_campus, cs.planning_campus, cs.powerfactory_campus, cs.psse_campus, cs.ssti_screens_campus)  # fmt: skip
 
 
 def test_every_other_way_in_still_refuses_switches(tmp_path, monkeypatch):
@@ -501,7 +500,8 @@ def test_a_study_opens_a_run_with_switches_only_under_its_own_name():
         in ("_run_campus_spec", "load_run_campus", "_built")
         and len(call.args) + len(call.keywords) > 1
     }
-    own = ("rank_campus", "size_campus", "rate_campus", "run_unstated", "counted_unbuilt")  # fmt: skip
+    own = ("rank_campus", "size_campus", "rate_campus", "run_unstated", "counted_unbuilt",
+           "harmonic_scan_campus")  # fmt: skip
     assert named == {(n, n) for n in own} | {
         ("_compliance_not_judged", "run_unstated"),
         ("_size_context", "size_campus"),  # its worker processes

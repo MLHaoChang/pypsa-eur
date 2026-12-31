@@ -136,7 +136,7 @@ def test_without_a_link_to_the_grid_nothing_changes():
 ORDER = [
     "feeder_not_counted", "link_unmarked", "site_assumed", "link_bypassed", "link_counted", "link_never_fails",
     "link_open",
-    "link_more", "no_limits", "storage", "import_rounded", "mc_differs", "grid_limited", "ranking",
+    "link_more", "no_limits", "storage", "import_rounded", "grid_limited", "ranking",
     "ranking_events"]  # fmt: skip
 
 
@@ -213,8 +213,6 @@ def test_a_link_never_failing_is_said_and_one_that_is_open_too():
          "counted.", ["tie"])]  # fmt: skip
     assert _said(link=(12.0, 1.0, 0.02), supply=[(30.0, 0.04)]) == [
         counted,
-        ("mc_differs", "The outages of the grid's own units are counted here, but not in "
-         "the Monte Carlo run on this tab, so the two can differ.", []),
         ("ranking", "The failure modes are ranked with the grid's average surplus, so "
          "they need not add up to the total.", [])]  # fmt: skip
     assert _said() == [NO_LIMITS]
@@ -517,13 +515,6 @@ def test_the_shared_outages_left_out_of_the_ranking_are_named(areas, listed, nam
         f"{listed} are left out.", names)])  # fmt: skip
 
 
-def test_the_sentence_on_the_tabs_monte_carlo_row_stays_on_the_tab():
-    from services.adequacy.scope_statements import statement_texts
-
-    said = [{"id": "storage", "text": "a"}, {"id": "mc_differs", "text": "b"}]
-    assert statement_texts({"statements": said}) == ["a"]
-
-
 def test_each_stage_says_how_many_years_it_stands_for():
     import pandas as pd
 
@@ -572,7 +563,7 @@ def test_a_grid_without_outage_data_gives_no_more_than_it_has_left(town, hours, 
     assert (m["lole_hours"], m["eue_mwh"]) == pytest.approx((hours, mwh))
     said = {s["id"]: s["text"] for s in out["scope"]["statements"]}
     assert "no more than its generators have left" in said["grid_limited"]
-    assert "counts the link at its full size" in said["mc_differs"]
+    assert "mc_differs" not in said  # the Monte Carlo run reads the same grid
     # With enough left it is the link's size that counts, and nothing is said.
     n.loads_t.p_set["town"] = 10.0
     n.loads["p_set"] = n.loads["p_set"].where(n.loads.index != "town", 10.0)
@@ -931,20 +922,6 @@ def test_exactly_five_names_need_no_count():
     assert quoted(list("abcde")) == "“a”, “b”, “c”, “d” and “e”"
     assert quoted(list("abcdef")).endswith("“e” and 1 more")
     assert quoted(["a"]) == "“a”"
-
-
-@pytest.mark.parametrize("grid, said", [(None, False), ([], True), (["u"], True)])
-def test_the_run_differs_where_the_grid_is_counted_on_its_own(grid, said):
-    from types import SimpleNamespace as N
-
-    from services.adequacy.link_supply import loop_scope
-    from services.adequacy.scope_statements import scope_statements, statement_texts
-
-    n = _site([(10.0, 0.1)])
-    area = N(grid=None if grid is None else N(units=grid), common_mode=[])
-    ids = [s["id"] for s in scope_statements(n, loop_scope(n), N(areas=[area]))]
-    assert ("mc_differs" in ids) is said
-    assert statement_texts(None) == []
 
 
 @pytest.mark.parametrize("mw, rounded", [(12.0, None), (12.5, 1.0)])

@@ -38,6 +38,7 @@ from gridspine.static.campus_invest import (
     _pcc_table,
     _study_hour,
     leave_open,
+    operator_limits,
     ranked_annual,
     reactive_scope,
     select_assets,
@@ -47,6 +48,7 @@ from gridspine.static.campus_invest import (
     with_measures,
 )
 from gridspine.static.campus_milp import (
+    GAP_ASIDE,
     HISTORY_COLUMNS,
     SET_ASIDE,
     select_assets_milp,
@@ -432,7 +434,7 @@ def select_joint(
             f"the search limit ({limit.words()}) was reached before a purchase held "
             "at every hour"
         )
-    keep, aside, mine = full, math.inf, None
+    keep, aside, gap_aside, mine = full, math.inf, math.inf, None
     if held is not None:
         inv, costs, horizon = _investment(
             held.needs,
@@ -448,7 +450,12 @@ def select_joint(
         mine = ranked_annual(inv)
         left_open = study_open_limits(held.study, req, state.profile)
         aside = min(
-            out.get("set_aside_cost", math.inf), mine if left_open else math.inf
+            out.get("set_aside_cost", math.inf),
+            mine if operator_limits(left_open) else math.inf,
+        )
+        unjudged = len(left_open) > len(operator_limits(left_open))
+        gap_aside = min(
+            out.get("gap_aside_cost", math.inf), mine if unjudged else math.inf
         )
         if state.stands_against(frozenset(left_open), mine, cost):
             why = (
@@ -484,6 +491,11 @@ def select_joint(
     needs = state.needs if held is None else held.needs
     stands = cost if held is None else mine
     set_aside = aside < stands - COST_TOL
+    gap_set_aside = (
+        gap_aside < stands - COST_TOL
+    )  # cheaper, but a cable of it was not judged
+    if gap_set_aside and held is None:
+        why = GAP_ASIDE
     # a feeder's largest current may lie outside the search's hours: its bays then cost more at every hour
     # than the search counted, and a purchase between the two costs was never looked for
     unsearched = searched is not None and searched < stands - COST_TOL
@@ -500,6 +512,7 @@ def select_joint(
         text
         for text, applies in (
             (SET_ASIDE, set_aside),
+            (GAP_ASIDE, gap_set_aside and held is not None),
             (UNSEARCHED, undercounted and held is not None),
         )
         if applies
@@ -509,13 +522,14 @@ def select_joint(
         "method": "milp",
         "hours_rule": HOURS_RULE,
         "fallback": held is None,
-        "reason": why if held is None else "",
+        "reason": why if held is None else GAP_ASIDE if gap_set_aside else "",
         "stop": stop,
         # only a search that found nothing better, for a purchase with no open need, confirms the cost; else it
         # stays preliminary. A cheaper purchase set aside for a limit the search does not know is something better.
         "finished": stop in ("converged", "delta_floor")
         and not keep["unresolved"]
         and not set_aside
+        and not gap_set_aside
         and not unsearched,
         **({"set_aside": "; ".join(not_confirmed)} if not_confirmed else {}),
         "c8_cost": cost,

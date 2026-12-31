@@ -292,7 +292,6 @@ HOW = {
     "gridspine/static/campus_hours.py": RESULT,
     "gridspine/static/campus_invest.py": GATE,
     "gridspine/static/campus_joint.py": GATE,
-    "gridspine/static/campus_load_pf.py": GATE,
     "gridspine/static/campus_milp.py": GATE,
     "gridspine/static/campus_not_costed.py": NOT_COSTED,
     "gridspine/static/campus_ratings.py": BUILT,
@@ -553,6 +552,7 @@ def test_every_module_on_the_list_exists():
             "rank_campus",
             "size_campus",
             "rate_campus",
+            "harmonic_scan_campus",
             "run_unstated",
             "counted_unbuilt",
         )
