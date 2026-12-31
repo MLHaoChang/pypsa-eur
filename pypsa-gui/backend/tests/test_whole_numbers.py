@@ -307,6 +307,8 @@ def test_every_module_that_solves_has_the_setting():
         rel = path.relative_to(BACKEND)
         if rel.parts[0] in {"tests", ".venv", "tools"}:
             continue
+        if rel.as_posix() == "services/highs_worker.py":
+            continue  # solves with the options that `services.solver.own_process` read off the app's own model
         tree = ast.parse(path.read_text(encoding="utf-8"))
         if not _solves(tree):
             continue
