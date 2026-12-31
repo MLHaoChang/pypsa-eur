@@ -655,6 +655,17 @@ def test_the_losses_named_for_a_week_are_a_years_when_the_case_is(reset_backend)
 
 
 @pytest.mark.live_solve
+@pytest.mark.parametrize("price,named", [(50.0, True), (0.0, False)])
+def test_a_site_that_buys_nothing_says_the_energy_of_the_comparison_has_no_line(reset_backend, price, named):
+    """The PV covers every hour: the plan has no commodity line to set the comparison's against."""
+    n = _lossy_f6(1.0)
+    n.generators_t.p_max_pu["pv"] = 1.0
+    n.generators.loc["grid_supply", "marginal_cost"] = price
+    case = _f6_case(n)
+    assert ("counterfactual_commodity_omitted:no_actual_import" in case.flags) is named
+
+
+@pytest.mark.live_solve
 def test_losses_that_differ_by_hour_are_bought_in_their_hour(reset_backend):
     hours = np.tile(np.arange(24), 365)
     case = _f6_case(_lossy_f6(by_hour=np.where(hours < 6, 0.8, 1.0)))
@@ -972,6 +983,17 @@ def test_a_link_counts_with_the_share_of_its_size_it_may_carry():
     n.add("Link", "second", bus0="poc", bus1="site", p_nom=2.0)
     assert _arrives(n) == 1.0
     n.links.loc["second", "p_max_pu"] = 0.5             # 1 MW, less than the load
+    with pytest.raises(FinanceRefused, match=" site depends on the way"):
+        _arrives(n)
+
+
+def test_a_link_that_runs_both_ways_counts_backwards_with_what_it_may_carry_that_way():
+    from services.results.finance_case import FinanceRefused
+
+    n = _lossy_f6(1.0, 0.9)
+    n.add("Link", "second", bus0="site", bus1="poc", p_nom=2.0, p_min_pu=-1.0)
+    assert _arrives(n) == 1.0
+    n.links.loc["second", "p_min_pu"] = -0.5            # 1 MW towards the site, less than the load
     with pytest.raises(FinanceRefused, match=" site depends on the way"):
         _arrives(n)
 
