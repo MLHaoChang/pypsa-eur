@@ -1,6 +1,6 @@
 # GK GridSpine (12): grid gatekeeper
 
-Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 19:25Z.
+Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 19:55Z.
 
 **Where the verdicts are:** as a comment on each PR, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line `b6KvCYQb`. An OK holds for that head, and over clean merges of master and commits in `.scratch/` only.
 
@@ -11,9 +11,9 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 | #3617 harmonic scan, switches | 670f69e4ad9bb278c55d572b1621aeda5b92e9dc | OK posted; holds #3606, #3224, #3256 |
 | #3383 build years of branches | 8f5de15e12f98b5e13002d7215b08f2042deeba4 | OK posted; OKs on PRs that hold 74738c12 carry over its clean merge |
 | #3224 bays, joined with #3383 | 2158d0e3bcc7b7af15647fcb9b94e7b27d2cdc34 | OK posted |
-| #3256 bay prices | c40c06d6c93ce115b544417f19d97cb66ec8d894 | OK posted; only with #3224 or after it |
-| #3606 cables without a loading | b89ff885ec19156843d18e7db4b4a0268b030ed6 | OK posted; holds #3256 |
-| #3604 EU grid code sources | 15189871fbbb0717409b9e959629edcb70ca04f2 | OK posted; holds #3256 |
+| #3256 bay prices | ae9cd374cb6da2b2487572d0f40653b04c0eda4a | OK posted; only with #3224 or after it |
+| #3606 cables without a loading | d6f92acc677d2478ef3212f132520fcf2e0bfbb1 | OK posted; holds #3256 |
+| #3604 EU grid code sources | 3864ede78b75f57205b957855986a68ab50a8bc7 | OK posted; holds #3256 |
 | #3615 results per investment period | 34b60ecac0c2b054541ac11fcb529ecf1070d2be | OK posted; one batch with #3601 and #3632 |
 | #3632 its readers outside the results routes | 1d506119091fcd8c021681e09b9bf8c957cd07f1 | OK posted; one batch with #3601 and #3615 |
 | #3272 what the study does not cost | 19abce53a90f4e9c36ab09e8f76ea61bb63a40de | OK posted; holds #3617, #3606, #3224, #3256 |
