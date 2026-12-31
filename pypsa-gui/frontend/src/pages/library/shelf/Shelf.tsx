@@ -249,7 +249,7 @@ export function Shelf({ shelf, unit, onNavigate, ...props }: ShelfProps) {
         <div><TextLink label={w.backLibrary} onClick={() => onNavigate('/library')} /></div>}
       <Heading level={1} text={title} />
       {viewOnly && <Band kind="viewOnly" text={viewOnly} />}
-      {read.isPending ? <Loading state="loading" what={w.loading} /> : read.isError ?
+      {read.isPending ? <Loading state="loading" what={w.librarySubject} /> : read.isError ?
         <Loading state="unreadable" what={w.error} onRetry={() => void read.refetch()} /> : (
           <>
             {!!read.data.unreadable && <p role="status">{w.unreadable(read.data.unreadable)}</p>}

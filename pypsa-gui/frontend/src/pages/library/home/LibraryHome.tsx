@@ -73,7 +73,7 @@ export function LibraryHome({ onOpenShelf, search, targets, ...props }: LibraryH
       </form>
       {!!unreadable && <p role="status">{w.unreadable(unreadable)}</p>}
       {text && shelves.isError && <Loading state="unreadable" what={w.totalsError} onRetry={() => void shelves.refetch()} />}
-      {pending ? <Loading state="loading" what={w.loading} /> : failed ?
+      {pending ? <Loading state="loading" what={w.librarySubject} /> : failed ?
         <Loading state="unreadable" what={text ? w.searchError : w.error} onRetry={retry} /> : text ?
           (results.data?.hits.length ? <>
             <p role="status">{w.ranked(results.data.hits.length)}</p>
