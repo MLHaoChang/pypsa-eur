@@ -2148,6 +2148,7 @@ def run_simulation(
                 # Persist input provenance with results under the SAME solve
                 # lock. Axis alignment alone cannot detect parameter edits.
                 try:
+                    from services.solver import cut_origin
                     from services.workflow_tools import _record_solve_inputs
                     _record_solve_inputs(network, config)
                     _seal_applied(network, _applied)
@@ -2156,6 +2157,8 @@ def run_simulation(
                 except Exception as exc:
                     network.meta.pop("assistant_solve_input_fingerprint", None)
                     network.meta.pop("assistant_solve_exact_input_fingerprint", None)
+                    network.meta.pop(cut_origin.META_KEY, None)
+                    network.meta.pop(cut_origin.HOURS_KEY, None)
                     _seal_applied(network, None)
                     phase(f"Result input provenance unavailable: {type(exc).__name__}")
     except KeyboardInterrupt:

@@ -48,6 +48,7 @@ import re
 import pathlib
 from typing import Any
 
+from services.adequacy import critical_load_gate
 from services.adequacy.lole_verdict import STAGES_UNREADABLE, STUDY_UNREADABLE, read_stages, readable_report
 
 logger = logging.getLogger(__name__)
@@ -2701,7 +2702,23 @@ def _island_rows(inp: _Inputs) -> list[dict]:
                          project_value=value, verdict=verdict,
                          assumed=_sidecar_assumed(inp.island_raw), note=note, section="assets",
                          target=target))
-    return [*rows, fuel] if fuel else rows
+    if fuel:
+        rows.append(fuel)
+    # E6-04: the study read a critical load that is too small, so what it survives proves nothing.
+    if short := critical_load_gate.short_note(inp.dir):
+        # An assumed tank that holds reads "Reached, if ..." under the verdict "unknown": it was judged for the smaller
+        # load too. Read from the study's facts, as `_fuel_row` does: the first checked scenario with a tank answers.
+        tanks = [v["facts"] for sc in scenarios if (v := variants.get(sc)) and v.get("status") == "ok"
+                 and study_rules.fuel_if_assumed(v.get("facts"))]
+        reached_if = not unrun and bool(tanks) and study_rules.assumed_tank_holds(tanks[0])
+        for row in rows:
+            fuel_row = row["id"] == "fuel_on_site"
+            if (row["verdict"] == "pass" and (row["id"].startswith("ride_through:") or fuel_row)
+                    or fuel_row and row["verdict"] == "unknown" and reached_if):
+                row.update(verdict="unknown", project_value="not decided",
+                           note=f"Not decided. {short} Correct it in the Data centre card, "
+                                "then run the island study again.")
+    return rows
 
 
 NO_ISLAND_STUDY = "No island study since the island requirements were saved"
@@ -2733,13 +2750,15 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         return None
     found = [v["facts"] for v in variants if v.get("status") == "ok"]
     fuels = {(f.get("fuel") or {}).get("status"): f for f in found}
-    verdict, value = "unknown", None
+    verdict, value, assumed_tank = "unknown", None, False
     if unrun:
         note = unrun
     elif short := next(filter(None, (study_rules.fuel_shortfall(v.get("facts")) for v in variants)), None):
         verdict, value, note = "fail", "too small", study_rules.capital(short)
     elif short := next(filter(None, (study_rules.fuel_enlarged(v.get("facts")) for v in variants)), None):
         verdict, value, note = "fail", "too small", study_rules.capital(short)
+    elif said := next(filter(None, map(study_rules.fuel_if_assumed, found)), None):
+        note, assumed_tank = said, True
     elif why := next(filter(None, map(study_rules.fuel_not_held, found)), None):
         note = f"Not checked: {why}"
     elif "row" in fuels:
@@ -2765,7 +2784,7 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         note = "Not checked: the generators have no fuel tank in the model, so the study could not check it"
     return _row("fuel_on_site", FUEL_ROW_TITLE, limit=f"{hours:g} h of the critical load", unit=None,
                 source="The island requirements' fuel autonomy", project_value=value, verdict=verdict,
-                assumed=req["sources"].get("fuel_autonomy_h", "assumed") == "assumed", note=note,
+                assumed=assumed_tank or req["sources"].get("fuel_autonomy_h", "assumed") == "assumed", note=note,
                 section="assets", target=target)
 
 
@@ -2841,6 +2860,7 @@ def _lole_row(inp: _Inputs) -> dict:
     if inp.study_edited is not False:
         return unknown("Stale: the network was edited since the study, re-run it" if inp.study_edited
                        else "The study's network revision is not known")
+    payload = critical_load_gate.withheld(payload, critical_load_gate.short_note(inp.dir))
     lo, hi = _ends(payload.get("lole_ci"), years)
     if hi == math.inf and not payload.get("goal"):
         lo = hi = None  # only a study that draws until it is decided leaves the top open
@@ -2895,6 +2915,9 @@ def _lole_row(inp: _Inputs) -> dict:
                         f"{', '.join(map(str, p.get('feeders') or []))} could add "
                         + (f"up to {pb:.3g} h/yr the study did not resolve" if pb is not None
                            else "hours the study did not resolve, and its bound was not recorded"))
+    if load_note := critical_load_gate.stored_note(payload):
+        why += (f"; {load_note} Correct it in the Data centre card, "
+                "then run the Energy Hub study again.")
     if payload.get("common_cause_note"):
         # DC chain 72 1b: the certification it reads did not model the
         # project's stored common-cause groups, and this verdict says so.

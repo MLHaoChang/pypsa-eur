@@ -941,6 +941,8 @@ export interface CompareStudy {
   battery_notes?: string[]
   // True on a pass, false on any other verdict, null when no goal was set.
   certified: boolean | null
+  // Why a pass is not shown (certified false, not a fail): the critical bus carries less than the IT load.
+  critical_load_note?: string | null
   // 'pass', 'fail' or 'inconclusive' (not decided); null when no goal was set.
   verdict?: string | null
   worst_period?: string | null
@@ -1201,6 +1203,8 @@ export interface ResultsSummary {
   unsolved_reason?: string | null
   /** The stored solve is from before a corrected solve rule that reaches this project. */
   solve_outdated?: boolean
+  /** What the stored solve says about the frequency cuts it rests on; null when they are this site's. */
+  frequency_cuts_note?: string | null
   capacity: CapacityComparison | null
   dispatch: DispatchComparison | null
   loading: LoadingComparison | null

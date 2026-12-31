@@ -1,6 +1,7 @@
 {
  "broken": {
   "codes": [
+   "profile_and_outage_modelled",
    "rolling_horizon_invalid"
   ],
   "deferred": null,
@@ -9,77 +10,91 @@
   "errors": 1,
   "ok": false,
   "status": 200,
-  "warnings": 0
+  "warnings": 1
  },
  "eh_datacenter": {
-  "codes": [],
+  "codes": [
+   "profile_and_outage_modelled"
+  ],
   "deferred": null,
   "deferred_reason": null,
   "deferred_stuck": null,
   "errors": 0,
   "ok": true,
   "status": 200,
-  "warnings": 0
+  "warnings": 1
  },
  "eh_datacenter_staged": {
-  "codes": [],
+  "codes": [
+   "profile_and_outage_modelled"
+  ],
   "deferred": null,
   "deferred_reason": null,
   "deferred_stuck": null,
   "errors": 0,
   "ok": true,
   "status": 200,
-  "warnings": 0
+  "warnings": 1
  },
  "eh_h2_hub": {
-  "codes": [],
+  "codes": [
+   "profile_and_outage_modelled"
+  ],
   "deferred": null,
   "deferred_reason": null,
   "deferred_stuck": null,
   "errors": 0,
   "ok": true,
   "status": 200,
-  "warnings": 0
+  "warnings": 1
  },
  "eh_h2_hub_staged": {
-  "codes": [],
+  "codes": [
+   "profile_and_outage_modelled"
+  ],
   "deferred": null,
   "deferred_reason": null,
   "deferred_stuck": null,
   "errors": 0,
   "ok": true,
   "status": 200,
-  "warnings": 0
+  "warnings": 1
  },
  "eh_microgrid": {
-  "codes": [],
+  "codes": [
+   "profile_and_outage_modelled"
+  ],
   "deferred": null,
   "deferred_reason": null,
   "deferred_stuck": null,
   "errors": 0,
   "ok": true,
   "status": 200,
-  "warnings": 0
+  "warnings": 1
  },
  "eh_microgrid_staged": {
-  "codes": [],
+  "codes": [
+   "profile_and_outage_modelled"
+  ],
   "deferred": null,
   "deferred_reason": null,
   "deferred_stuck": null,
   "errors": 0,
   "ok": true,
   "status": 200,
-  "warnings": 0
+  "warnings": 1
  },
  "eh_site": {
-  "codes": [],
+  "codes": [
+   "profile_and_outage_modelled"
+  ],
   "deferred": null,
   "deferred_reason": null,
   "deferred_stuck": null,
   "errors": 0,
   "ok": true,
   "status": 200,
-  "warnings": 0
+  "warnings": 1
  },
  "in_flight": {
   "codes": [],

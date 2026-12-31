@@ -207,7 +207,7 @@ def test_a_put_carrying_assumed_is_refused(
     "patch, gone",
     [
         ({"pue_at_design": 1.3}, "pue_at_design"),
-        ({"critical_share": 0.75}, "critical_share"),
+        ({"critical_share": None}, "critical_share"),
         ({"backup": {"mode": "genset"}}, "backup.mode"),
         ({"architecture": "ac"}, "architecture"),
         ({"phases": [{"it_mw": 36}]}, "phases"),

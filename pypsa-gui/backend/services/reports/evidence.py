@@ -1476,6 +1476,10 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
     pipeline = copy.deepcopy(eh_report.get("pipeline")) if has_eh else None
 
     disclosures: list[str] = []
+    if cuts_note := (network or {}).get("frequency_cuts_note"):     # every cost of the report rests on that solve
+        from services.solver import cut_origin
+
+        disclosures.append(cut_origin.with_meaning(cuts_note))
     if has_study:
         disclosures += [str(d) for d in study_report.get("required_disclosures") or []]
     disclosures += _eh_disclosures(sections, headline)

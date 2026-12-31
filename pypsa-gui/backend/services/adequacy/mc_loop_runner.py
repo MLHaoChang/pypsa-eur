@@ -16,6 +16,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
+from services.adequacy import critical_load_gate
 from services.adequacy import study_rules
 from services.adequacy.demand import with_loads_off
 from services.adequacy.private_study import (
@@ -228,10 +229,15 @@ def start_mc(
         site = site_shortfall.with_fleet(site, inputs)
         # What is on an assumed range is read again at its other ends, from a
         # copy of this network, with the files of this hold.
-        from services.adequacy.range_text import without_data
+        from services.adequacy.range_text import not_counted, without_data
 
         ranged, alike = range_certificate.site_ranges(n, site)
         no_data = without_data(side, storage=inputs.storage)
+        load_note = critical_load_gate.short_note(project_dir)  # E6-04
+        uncounted = not_counted(
+            n, buses=set(side.buses.index), storage=inputs.storage, cfg=pair.cfg,
+            grids=sides(site)[1:],
+            gas_counted=_on_a_gas_group(project_dir, common_cause_block))
         several = any(u.joint for x in sides(site) for u in x.units)
         copied = n.copy() if ranged or several else None
         fleet_with = _ram_steps(n, project_dir) if ranged or several else None
@@ -270,7 +276,7 @@ def start_mc(
                 grid_side, inputs, common_cause_block, ram_inputs_basis, maintenance_block,
                 activity_block, has_process, population, snapshot_fp, margin_payload,
                 margin_missing, site, hub, scope, copied, pair.cfg, island,
-                ranged, alike, no_data, several, fleet_with)
+                ranged, alike, no_data, uncounted, several, fleet_with, load_note)
 
     with PyPSAService.get_lock():
         # STUDY-GATE-1 (issue 48): the gate reads the project's network inside
@@ -296,7 +302,8 @@ def start_mc(
          common_cause_block, ram_inputs_basis, maintenance_block, activity_block,
          has_process, population, snapshot_fp, margin_payload,
          margin_missing, site, hub, scope, copied, solver_config, island,
-         ranged, alike, no_data, several, fleet_with) = study_solve.read_pair(study_ctx, snapshot, network=n)
+         ranged, alike, no_data, uncounted, several, fleet_with,
+         load_note) = study_solve.read_pair(study_ctx, snapshot, network=n)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = site_shortfall.nothing_fails(site)
@@ -359,17 +366,25 @@ def start_mc(
             # hub study and the sizing loops; a stop keeps the last look.
             from services.adequacy.enough_draws import study_seed
 
-            def decided(case):
+            verdicts: list = []  # of the cases of the assumed failure data so far
+
+            def decided(case, side=True):
+                most = (range_certificate.case_limits(draws, verdicts, side)
+                        if ranged or several else {})
                 res = site_shortfall.draw(
                     case, target_horizon, first=draws, seed=seed, seeded=study_seed, stop_event=stop_event,
                     keep_stopped=True, cov_target=cov_target, progress=on_drawing,
                     # E4-11 and B5: every stage, and both results where the app
                     # cannot tell which connection limits.
-                    every_stage=True, either=True)
-                return site_shortfall.withheld(case, res, target_horizon)
+                    every_stage=True, either=True, **most)
+                res = site_shortfall.withheld(case, res, target_horizon)
+                if side:
+                    verdicts.append((res.get("goal") or {}).get("verdict"))
+                return res
 
             whole = site_shortfall.ready(site, hub, scope)
-            metrics = decided(whole)
+            # With units that fail together this is the average, not a case of its own.
+            metrics = decided(whole, side=not several)
             # Phase 12c: ELCC compares runs of the same draws, so its rows keep
             # a baseline of their own, at most MAX_DRAWS draws; injected with a
             # content key the callee recomputes (the N+1 baseline, closed with
@@ -450,6 +465,7 @@ def start_mc(
                 except BatchStopped:
                     metrics, goal = range_certificate.stopped_short(metrics, shown, goal_of)
             goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
+            goal, assumed = critical_load_gate.withheld_goal(goal, assumed, load_note)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
@@ -471,7 +487,9 @@ def start_mc(
                         goal, common_cause_block), maintenance_block),
                     **({"assumed_ranges": assumed} if assumed else {}),
                     **({"no_failure_data": missing} if missing else {}),
-                    "draws": {"first_batch": draws, "max": MAX_LOOP_DRAWS,
+                    **({"not_counted": uncounted} if uncounted else {}),
+                    "draws": {"first_batch": draws, "max": (max(range_certificate.CASE_DRAWS, draws)
+                                      if ranged or several else MAX_LOOP_DRAWS),
                               "cov_target": cov_target},
                     # The runs behind the ELCC figures, a simulation of their own.
                     **({"elcc_draws": baseline["n_samples"]} if baseline else {}),
@@ -686,6 +704,18 @@ def _common_cause(n, inputs, project_dir) -> tuple:
         raise HTTPException(
             422, {"error_kind": exc.kind, "message": str(exc)}) from exc
     return inputs, block, inputs_basis(stored) if project_dir else None
+
+
+def _on_a_gas_group(project_dir, block) -> list[str]:
+    """The units whose shared gas supply an applied common-cause group lets
+    fail; read in the same hold as the groups (``_common_cause``)."""
+    from services.adequacy.ram_inputs import load_groups
+
+    applied = (block or {}).get("applied") or ()
+    if not applied:
+        return []
+    return [m for g in load_groups(project_dir).groups
+            if g.kind == "gas_supply" and g.name in applied for m in g.members]
 
 
 def _diagram_names(n) -> set:

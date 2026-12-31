@@ -31,7 +31,8 @@ keyword of `materialise_poc_prices`; E6-13 of 2026-12-22:
 `ExtraOwnerAsset.stands_for`; and E5-02 of 2026-12-22:
 `FinanceCase.product_equipment`, `unknown_output` and `new_capacity_share`; and CAMPUS-DEPR-1 of 2026-12-22:
 `ExtraOwnerAsset.voltage_kv` and `only_plant`; and MONEY-YEAR-2 of 2026-12-22:
-`ExtraOwnerAsset.money_year` and `FinanceCase.money_conversions`).
+`ExtraOwnerAsset.money_year` and `FinanceCase.money_conversions`; and
+E8-35 of 2026-12-28: the `cuts_note` keyword of `export_xlsx.build_workbook`).
 
 Every facade name is imported and its call signature pinned with
 `inspect.signature` against the expectation below, so any change — a renamed
@@ -129,7 +130,7 @@ SIGNATURES: dict[str, str] = {
         "network_fingerprint: 'str | None' = None) -> 'InvestmentCaseReport'",
     "services.finance.export_xlsx.build_workbook":
         "(report: 'InvestmentCaseReport', *, project: 'str | None' = None, "
-        "state: 'dict | None' = None) -> 'bytes'",
+        "state: 'dict | None' = None, cuts_note: 'str | None' = None) -> 'bytes'",
     "services.finance.packs.base.load_pack":
         "(jurisdiction: 'str', *, as_of: 'date') -> 'JurisdictionPack'",
     "services.library.items.resolve":

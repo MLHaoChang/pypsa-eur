@@ -94,6 +94,7 @@ from __future__ import annotations
 import logging
 import math
 
+from services.adequacy import critical_load_gate
 from services.adequacy.battery_relief import BatteryOrderUnknown
 from services.adequacy.lole_verdict import lole_verdict
 from services.adequacy.mc import MAX_DRAWS, BatchStopped
@@ -243,7 +244,7 @@ def _row(eps, status, condition, cost, ens, cap, binding, plateau, mc,
 
 def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
                       max_solves: int, stop_event=None,
-                      on_iteration=None) -> dict:
+                      on_iteration=None, withheld: str | None = None) -> dict:
     """
     Drive the cap until the PLAN meets ``target_lole_h`` on the MC's LOLE.
 
@@ -436,10 +437,11 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         # Adequacy loops 04 (D2): the LOLE-vs-goal verdict. It rides on the
         # iterate's `mc` block, so every reader of a row reads the same word.
         # A plan drawn until it was decided (`enough_draws`) brings its own.
-        mc["goal"] = metrics.get("goal") or lole_verdict(
+        # Its pass is held back like any other (E6-04).
+        mc["goal"] = critical_load_gate.held_back(metrics.get("goal"), withheld) or lole_verdict(
             mc["lole_hours"], mc["lole_ci"], target, mc["event_h"],
             mc["n_samples"], MAX_DRAWS, mc.get("rare_outages"),
-            from_full=mc.get("from_full"))
+            from_full=mc.get("from_full"), withheld=withheld)
         row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc, why)
         _emit(row)
         kind = {"pass": "met", "miss": "miss",
@@ -651,6 +653,10 @@ def snapshot_hash(mc_inputs) -> str:
              + b"\x1e"
              + (b"" if getattr(u, "capacity_series", None) is None
                 else _np.asarray(u.capacity_series, dtype=_np.float64).tobytes())
+             # The sampler draws how many of a park's k machines are out; the
+             # capacity series above decides k where the park grows.
+             + (b"" if getattr(u, "machines", 1) <= 1
+                else f"\x1emachines={u.machines}".encode())
              + (b"" if getattr(u, "aside", None) is None or not getattr(mc_inputs, "aside", ())
                 else b"\x13" + _np.asarray(u.aside, dtype=_np.float64).tobytes())
              # E4-56: …and the units it stands for.

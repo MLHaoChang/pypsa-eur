@@ -995,6 +995,20 @@ def test_the_inputs_say_what_changed_since(plain, tmp_path):
     assert store._changed(r, Now(inputs=input_values.of(site(), tmp_path))) == ()
 
 
+def test_assumed_repair_hours_of_the_sites_own_machine_are_told_as_assumed(tmp_path):
+    """The share is the project's; the hours are those of a gas engine's bad case."""
+    n = site()
+    n.links.loc["tie", "outage_range"] = "gas_engine"
+    n.links.loc["tie", "mttr_hours"] = float("nan")
+    shown = {i.id: i for i in input_values.of(n, tmp_path)}
+    assert shown["links:tie:rate"].source == C.Source(
+        "user", "outage data of the project"
+    )
+    assert shown["links:tie:repair"].source == C.Source(
+        C.ASSUMED, "bad case of the assumed failure data"
+    )
+
+
 # --- without the grid -----------------------------------------------------------------------------------------------
 
 
