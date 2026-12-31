@@ -3527,9 +3527,9 @@
     "pypsa-gui/frontend/src/pages/TimeSeriesManager.keyboard.test.tsx",
     "doc/release-notes.d/codex-cx-076-tables-by-keyboard.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T12:07Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T12:08:27Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3544,7 +3544,8 @@
    ],
    "not_allowed": "everything else. The five result pages that use `SortHeader` are read only; `BottomPanel.tsx`, `Economics.tsx` and `BranchLoading.tsx` belong to open pull requests. ",
    "validation": "the hook as a table of cases, `SortHeader` by keyboard, both row tables by keyboard, written first. Mutants: \"empty values first when descending\", \"the row acts twice\", \"`setSortDir` back inside the updater\" (killed by the StrictMode test), \"`aria-sort` on the button\". Commands from `pypsa-gui/frontend`: your files, then `npx vitest run src/pages/results/CapacityExpansion.test.tsx src/pages/results/LostLoadTab.test.tsx src/pages/results/StorageCycling.test.tsx src/pages/economics src/pages/TimeSeriesManager` and every `FmeaTab.*` and `Dispatch*` test, and the type check.",
-   "reviewers": "UX (focus ring, no change of look), GK app. The coordinator calls them."
+   "reviewers": "UX (focus ring, no change of look), GK app. The coordinator calls them.",
+   "offer": "posted"
   },
   {
    "id": "CX-077-r1",
@@ -3571,9 +3572,9 @@
     "pypsa-gui/frontend/scripts/unnamed-fields.mjs",
     "doc/release-notes.d/codex-cx-077-fields-have-names.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T12:07Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T12:08:30Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3586,7 +3587,8 @@
    ],
    "not_allowed": "everything else, in particular `SolverSettings.tsx`, `CreationForm.tsx`, `BottomPanel.tsx`, `FmeaTab.tsx`, `ChatPanel.tsx`. ",
    "validation": "the two test files, written first and seen failing; the helper's own test with: a label around the field, a label by `for`, `aria-labelledby`, only a placeholder, only a dash, hidden, disabled. Mutants: \"row left out of the name\", \"the helper accepts a placeholder\", \"the helper skips `select`\". Models for the mocks: `pypsa-gui/frontend/src/pages/ModelHorizon.render.test.tsx`, `CapacityBoundsEditor.test.tsx`, `ProfileStudioSection.test.tsx`, `LocalSettings.test.tsx`; run these four too, with every test that imports `accessibleName`, `src/uiCopyGuard.test.ts` and the type check.",
-   "reviewers": "UX (the words), GK app. The coordinator calls them."
+   "reviewers": "UX (the words), GK app. The coordinator calls them.",
+   "offer": "posted"
   },
   {
    "id": "CX-078-r1",
@@ -3604,9 +3606,9 @@
     ".scratch/integrated-tool-2026-12-31/research/idle-app.md",
     "doc/release-notes.d/codex-cx-078-idle-app.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T12:07Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T12:08:32Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3620,7 +3622,8 @@
    ],
    "not_allowed": "everything else; every existing file is read only. ",
    "validation": "`idleAppCount.test.ts` for the pure part: two intervals mixed, ids in addresses, equal and different answers, an empty minute. Mutants: \"counts the first answer as unchanged\", \"ids not replaced\". No password, key or project name in the output or the note.",
-   "reviewers": "GK app, second pass. The coordinator calls them."
+   "reviewers": "GK app, second pass. The coordinator calls them.",
+   "offer": "posted"
   }
  ]
 }
