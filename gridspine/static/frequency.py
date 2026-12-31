@@ -2606,7 +2606,8 @@ def reserve_short(held, study) -> list:
     (E3-10): ``[{what, needs, held, enter, text}]``. ``held`` is the plan's
     ``ISLAND_RESERVE_JSON``; None, a plan that held nothing and says so
     elsewhere, compares nothing. The losses are the largest of any hour, the
-    time the longest of any event that settled; a plan without a grid-forming
+    time the longest of any event that settled, every source's trip among
+    them (``unit_trips``); a plan without a grid-forming
     battery has no time to compare."""
     if held is None:
         return []
@@ -2625,7 +2626,9 @@ def reserve_short(held, study) -> list:
                           "text": f"the island's losses reach {need} MW at hour {int(worst['hour'])} of {int(period)}, "
                                   f"the plan held {held_} MW: {reserve_fix('island_loss_mw', _enter(needs))}"})
     times = study.events[study.events["i_max_pu"].isna() & study.events["event"].isin(["E1", "E2", "E3", "E5"])]
-    needs, had = times["must_last_s"].astype(float).max(), held["seconds"]
+    # E3's row is the worst trip; another source's can need longer
+    needs = np.fmax(times["must_last_s"].astype(float).max(), study.unit_trips["must_last_s"].astype(float).max())
+    had = held["seconds"]
     if had is not None and needs > had + 1e-9:
         need, held_ = _apart(needs, had)
         short.append({"what": "battery_reserve_s", "needs": float(needs), "held": had, "enter": float(math.ceil(needs)),

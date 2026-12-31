@@ -272,7 +272,8 @@ def _event_rule_text(rule) -> str:
             "The start from a dead bus picks up the critical load of its own hour, in the order of the pickup blocks and with "
             "the last one cut to what is left, so the first blocks are the larger steps. All genset units left are synchronised "
             "first, one after the other. A load that rises during a long outage is judged at its own hour. "
-            "The unit trip is tried for every source, and the worst one is shown." if rule == EVENT_RULE else
+            "The unit trip is tried for every source that answers the frequency, one after the other, and the worst outcome is "
+            "shown. The loss of all PV is its own event." if rule == EVENT_RULE else
             "This run used an earlier rule for how an event is judged. Run the campus study again.")
 
 

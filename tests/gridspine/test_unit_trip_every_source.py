@@ -206,3 +206,25 @@ def test_the_search_loses_what_each_source_gives_in_the_network_of_the_period():
     assert list(lost.index) == [(p, u) for p, _ in hours for u in ("BESS1", "GEN1")]
     assert want[2030].to_dict() != pytest.approx(want[2040].to_dict(), abs=1e-6)
     assert lost.to_dict() == pytest.approx(want.to_dict(), abs=1e-12)
+
+
+def test_a_battery_must_last_as_long_as_the_slowest_trip_needs():
+    """Every trip passes. GEN1's is nearest a limit and settles in 20 s; the
+    battery's own needs 40 s, more than the 30 s the plan held."""
+    s = spec_()
+    units = s["campus"]["units"]
+    units["GEN1"]["island"]["droop_pct"] = t(2.4)
+    units["BESS1"]["island"]["droop_pct"] = t(8.0)
+    rows = rows_(load=11.06, pv=1.15, gen=4.79, bess=5.12)
+    _, st = study(s, rows)
+    needs = st.unit_trips.set_index("unit")["must_last_s"]
+    row = base(st).loc["E3"]
+    assert row["ok"] is True and row["unit"] == "GEN1"  # the case itself
+    assert (row["must_last_s"], needs["BESS1"]) == (20.0, 40.0)
+    held = {"seconds": 30.0, "loss_mw": {"None": 1.0}}
+    (short,) = F.reserve_short(held, st)
+    assert (short["what"], short["needs"], short["enter"]) == (
+        "battery_reserve_s",
+        40.0,
+        40.0,
+    )
