@@ -28,8 +28,8 @@ vi.mock('../../api/simulation', async (importOriginal) => {
 
 const FAIL_NEXT = 'Next: tighten the energy target or add firm capacity — press Ask the assistant for a reviewed recommendation.'
 // W3b-R: the draws and the target are the reliability goal's, linked by the line.
-const INCONCLUSIVE_NEXT = 'Next: run the study again: it now draws outages until the goal is decided. An inconclusive verdict is not a failure.'
-const NO_TARGET_NEXT = 'Next: set an allowed shortfall in the reliability goal to certify.'
+const INCONCLUSIVE_NEXT = 'Next: run the study again: it now draws outages until the goal is decided. Not decided is not a failure.'
+const NO_TARGET_NEXT = 'Next: set an allowed shortfall in the reliability goal to get a verdict.'
 const GOAL_LINK = 'Change in Scenarios & optimisation ›'
 
 function report(payload: Record<string, unknown>) {
@@ -61,8 +61,8 @@ describe('certificationHeadline.next', () => {
   })
 
   it('an undecided study → its own sentence', () => {
-    const cert = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3, undecided: 'Not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.' }))!
-    expect(cert.next).toBe('Not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.')
+    const cert = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3, undecided: 'Reliability goal not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.' }))!
+    expect(cert.next).toBe('Reliability goal not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.')
   })
 
   it('a missed goal\'s range has no upper end, per year', () => {
@@ -72,7 +72,7 @@ describe('certificationHeadline.next', () => {
 
   it('inconclusive because of how full the storage starts → that reason, not more draws', () => {
     expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,
-      undecided_by_start: 'the goal is open' }))!.next).toBe('Not decided: the goal is open.')
+      undecided_by_start: 'the goal is open' }))!.next).toBe('Reliability goal not decided: the goal is open.')
     expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,
       undecided_by_start: { a: 1 } }))!.next).toBe(INCONCLUSIVE_NEXT)
   })
@@ -85,9 +85,9 @@ describe('certificationHeadline.next', () => {
   })
 
   it('assumed failure data → the study\'s own sentence, whatever the verdict', () => {
-    const said = { text: 'Reached even in the bad case.', figure: '8 h a year in the bad case', notes: [] }
+    const said = { text: 'Reliability goal reached even in the bad case.', figure: '8 h a year in the bad case', notes: [] }
     expect(certificationHeadline(report({ verdict: 'pass', target_lole_h: 13, assumed_ranges: said }))!.next)
-      .toBe('Reached even in the bad case. Shortfall: 8 h a year in the bad case.')
+      .toBe('Reliability goal reached even in the bad case. Shortfall: 8 h a year in the bad case.')
     expect(certificationHeadline(report({ verdict: 'fail', target_lole_h: 13,
       assumed_ranges: { text: 'Not reached.', figure: '20 h a year even in the good case', notes: [] } }))!.next)
       .toBe(`Not reached. Shortfall: 20 h a year even in the good case. ${CERTIFICATION_NEXT.fail}`)
@@ -98,7 +98,7 @@ describe('certificationHeadline.next', () => {
 
   it('supply without failure data holds the goal back → that sentence is the next step', () => {
     const cert = { verdict: 'inconclusive', target_lole_h: 13 }
-    const said = { names: ['Solar 1'], text: 'Not decided. No data for Solar 1.' }
+    const said = { names: ['Solar 1'], text: 'Reliability goal not decided. No data for Solar 1.' }
     expect(certificationHeadline(report({ ...cert, no_failure_data: { ...said, holds: true } }))!.next).toBe(said.text)
     expect(certificationHeadline(report({ ...cert, no_failure_data: said }))!.next).toBe(INCONCLUSIVE_NEXT)
   })
@@ -211,7 +211,7 @@ describe('Expert says the verdict in the words Guided uses (asset-walk 2026-11-1
     await screen.findByTestId('eh-report')
   }
 
-  it.each([['pass', 'Certified'], ['fail', 'Not certified'], ['inconclusive', 'Not decided']])(
+  it.each([['pass', 'Reliability goal reached'], ['fail', 'Reliability goal not reached'], ['inconclusive', 'Reliability goal not decided']])(
     '%s → "%s", as Guided headline says it', async (verdict, words) => {
       await renderWith({ verdict, target_lole_h: 3 })
       expect(screen.getByTestId('eh-certification-verdict').textContent!.startsWith(`${words} (`)).toBe(true)

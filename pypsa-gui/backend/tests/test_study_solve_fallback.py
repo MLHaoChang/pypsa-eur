@@ -280,7 +280,7 @@ def test_about_carries_the_held_studys_verdict(client, after_study, monkeypatch)
     r = client.get(URL)
     assert r.status_code == 200
     assert _about(r.content)["Verdict"] == (
-        "Certified: about 0.4 h/yr of shortfall, under the 2 h/yr goal."
+        "Reliability goal reached: about 0.4 h/yr of shortfall, under the 2 h/yr goal."
     )
 
 

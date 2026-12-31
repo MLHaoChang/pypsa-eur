@@ -326,11 +326,11 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
     if worst is not None:
         ev["stages"] = stages
     if data_holds:
-        add("certification_inconclusive", "medium", "Certification not decided: some supply has no failure data", ev, no_data)
+        add("certification_inconclusive", "medium", "Reliability goal not decided: some supply has no failure data", ev, no_data)
     elif verdict == "inconclusive" and assumed and assumed["text"]:
         # The verdict turns on failure data nobody published: more runs do not settle it, entered data does.
         add("certification_inconclusive", "medium",
-            "Certification not decided: it depends on assumed failure data",
+            "Reliability goal not decided: it depends on assumed failure data",
             {**ev, "assumed_data": assumed},
             " ".join([assumed["text"], f"Shortfall: {assumed['figure']}.", *assumed["notes"]]))
     elif verdict == "fail":
@@ -341,23 +341,23 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
         if energy_limited:
             tighter = max(round((pack_ens or 10.0) / 4.0, 4), 0.01)
             add("certification_fail", "high",
-                f"Not certified: LOLE {_fmt(lole, 'h/yr')}{where} exceeds the "
+                f"Reliability goal not reached: LOLE {_fmt(lole, 'h/yr')}{where} exceeds the "
                 f"{_fmt(target, 'h/yr')} target",
                 ev,
                 "The plan sits near its ENS limit, so it sheds energy by design "
                 "and the sampled LOLE follows. Tighten the ENS target so the "
-                "expansion buys more capacity, then re-certify.",
+                "expansion buys more capacity, then run the study again.",
                 [_action("run_eh_study",
                          rerun.with_(pack={"ens_cap_permyriad": tighter}),
                          f"re-plan at ENS {tighter:g} ‱ (was "
-                         f"{_fmt(pack_ens, '‱')}), then re-certify")])
+                         f"{_fmt(pack_ens, '‱')}), then run the study again")])
         else:
             # P19–P22 gate: the plan already serves (nearly) all demand, so a
             # tighter ENS target changes nothing — the LOLE is OUTAGE-driven
             # (unit / import unavailability the deterministic solve never
             # sees). Only the user can choose which firm capacity to add.
             add("certification_fail", "high",
-                f"Not certified: LOLE {_fmt(lole, 'h/yr')}{where} exceeds the "
+                f"Reliability goal not reached: LOLE {_fmt(lole, 'h/yr')}{where} exceeds the "
                 f"{_fmt(target, 'h/yr')} target — outage-driven",
                 ev,
                 "The deterministic plan already serves the demand "
@@ -392,10 +392,10 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
             goal = _num(cert.get("target_lole_h"))
         # UX (51): the verdict sentence first (word for word the Guided
         # clause after its colon), then one sentence per pocket; no "; ".
-        lead = "Certification not decided."
+        lead = "Reliability goal not decided."
         if lole is not None and goal is not None:
             shown = round(lole, 1)
-            lead = ("Certification not decided: "
+            lead = ("Reliability goal not decided: "
                     + ("no shortfall expected" if lole < 0.05 else
                        f"about {lole:.1f} h/yr of shortfall expected")
                     + f", {'under' if shown <= goal else 'over'} the "
@@ -429,7 +429,7 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
                f"data for {', '.join(unread)}, a"
                if unread else
                "Not a failure: this upper bound leaves out the bus's own "
-               "units, which the certification does not simulate behind its "
+               "units, which the reliability check does not simulate behind its "
                "feeder. A")
         if fb.get("unbounded") and not pk:  # E4-06: nothing of the above applies
             add("certification_inconclusive", "medium", title,
@@ -454,9 +454,9 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
         elif "limit_draws" not in cert:
             acts = [_action("run_eh_study", rerun.with_(), _DRAWS_ON)]
         add("certification_inconclusive", "medium",
-            "Certification not decided: some supply can't reach every load"
+            "Reliability goal not decided: some supply can't reach every load"
             if rare_held.get("apart") else
-            "Certification not decided: the draws hold too few outages"
+            "Reliability goal not decided: the draws hold too few outages"
             + (f" {outages_of(rare_held['names'])}" if rare_held["names"] else ""),
             {**ev, "rare_outages": _rare_lines(cert)},
             "Not a failure. " + rare_held["text"], acts)
@@ -466,9 +466,9 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
         # B5: what is not known about the connection stands in the batteries' notes.
         notes = stored_notes(cert.get("batteries")) if cert.get("undecided_by_battery") is True else []
         add("certification_inconclusive", "medium",
-            "Certification not decided: it depends on how often generators fail to start"
+            "Reliability goal not decided: it depends on how often generators fail to start"
             if isinstance(cert.get("goal"), dict) and cert["goal"].get("held_starts") else
-            "Certification not decided", {**ev, "goal": _goal(cert)},
+            "Reliability goal not decided", {**ev, "goal": _goal(cert)},
             " ".join(["Not a failure.", undecided, *notes]),
             [_action("run_eh_study", rerun.with_(),
                      "run the study again and let it finish")]
@@ -501,7 +501,7 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
             why = ("Not a failure: no number of draws that the app can make resolves this "
                    "target, so more draws do not settle it; a larger target does.")
         add("certification_inconclusive", "medium",
-            f"Certification inconclusive: with "
+            f"Reliability goal not decided: with "
             f"{_draws(cert.get('n_samples') or draws)}"
             + (", one full time step without supply already counts as "
                if parts else " the smallest shortfall it can show is ")
@@ -514,8 +514,8 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
         # BATTERY-RELIEF-2 (B5): the connection's data settles it, not draws.
         notes = stored_notes(cert.get("batteries"))
         add("certification_inconclusive", "medium",
-            "Certification inconclusive: the goal is met by only one of the two "
-            "results, with and without the batteries' help",
+            "Reliability goal not decided: only one of the two results, with and "
+            "without the batteries' help, reaches it",
             ev, f"Not a failure: {' '.join(notes)}" if notes else "Not a failure.")
     elif verdict == "inconclusive" and isinstance(cert.get("undecided_by_start"), str):
         # The repair time or a second run settles it, not draws.
@@ -525,7 +525,7 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
     elif verdict == "inconclusive":
         acts = [_action("run_eh_study", rerun.with_(), _DRAWS_ON)]
         add("certification_inconclusive", "medium",
-            f"Certification inconclusive: the LOLE interval straddles "
+            f"Reliability goal not decided: the LOLE interval straddles "
             f"{_fmt(target, 'h/yr')}{where}",
             ev,
             "Not a failure: the sample cannot yet tell pass from fail. More MC "
@@ -533,23 +533,23 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
             acts)
     elif verdict == "pass":
         add("certification_pass", "info",
-            f"Certified: LOLE {_fmt(lole, 'h/yr')}{f'{where}, the highest,' if worst else ''} is below the "
+            f"Reliability goal reached: LOLE {_fmt(lole, 'h/yr')}{f'{where}, the highest,' if worst else ''} is below the "
             f"{_fmt(target, 'h/yr')} target with 95 % confidence", ev,
             "The plan meets the LOLE standard. Check the frontier for whether "
             "a looser (cheaper) ENS target would still pass.")
     elif lole is not None and target is None:
         add("certification_no_target", "info",
-            f"LOLE {_fmt(lole, 'h/yr')}{where} reported but not certified (no target)",
+            f"LOLE {_fmt(lole, 'h/yr')}{where} reported. No reliability goal set.",
             ev,
             "Set a LOLE target to get a pass / fail verdict (3 h/yr is a "
             "common planning standard).",
             [_action("run_eh_study",
                      rerun.with_(pack={"target_lole_h": 3.0,
                                        "certification_metric": "mc_lole"}),
-                     "certify the plan against 3 h/yr")])
+                     "check the plan against 3 h/yr")])
 
     if assumed and not (verdict == "inconclusive" and assumed["text"]):
-        add("certification_assumed_data", "info", "The certification rests on assumed failure data",
+        add("certification_assumed_data", "info", "The reliability result rests on assumed failure data",
             {"assumed_data": assumed}, " ".join([*([assumed["text"]] if assumed["text"] else []),
                                                 f"Shortfall: {assumed['figure']}.", *assumed["notes"]]))
     if no_data and not data_holds:

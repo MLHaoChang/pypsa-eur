@@ -2410,7 +2410,7 @@ class _PocketRun:
         def once(need, able, by_power):
             nonlocal held
             held = self.gate(h, np.where(able, left, 0.0), need, soc,
-                             given=np.maximum(_store_mw(start - soc, eff_s, eff_d), 0.0),
+                             given=np.maximum(-_store_mw(soc - start, eff_s, eff_d), 0.0),
                              by_power=by_power)
             return self._export(serve(need, able, by_power, room, give), able, ways,
                                 partial(serve, by_power=by_power))

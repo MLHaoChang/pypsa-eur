@@ -612,7 +612,7 @@ def not_confident_copy(
         said = _undecided_text(mc, goal, target_h, lever, years)
     else:
         said = (
-            f"Not decided: no plan was confirmed to meet {target_h:g} h. The "
+            f"Reliability goal not decided: no plan was confirmed to meet {target_h:g} h. The "
             f"nearest, at {lever}, estimates {float(mc['lole_hours']):.3g} h, at "
             f"or below the goal, but the top of its 95% range is "
             f"{float(hi):.3g} h and {event_clause}, so it is not a pass. "
@@ -633,7 +633,7 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
     from services.adequacy.rare_outages import failures_of
 
     head = (
-        f"Not decided: after {int(mc['n_samples']):,} draws, the most the loop "
+        f"Reliability goal not decided: after {int(mc['n_samples']):,} draws, the most the loop "
         f"makes for one plan, it can't be said whether the plan at {lever} meets "
         f"the goal of at most {target_h:g} h of shortfall{_span(years)}. Its estimate is {float(mc['lole_hours']):.3g} h, "
         f"{range_text(goal, 1.0)}. "
@@ -696,9 +696,9 @@ def _held_by_also(goal: dict) -> str:
 
 
 def in_period(why: str, period) -> str:
-    """``why`` of the period the verdict is about. "Not decided" stays in front: the page and the workbook put what a
+    """``why`` of the period the verdict is about. "Reliability goal not decided" stays in front: the page and the workbook put what a
     verdict assumes right after it."""
-    head = "Not decided: "
+    head = "Reliability goal not decided: "
     if why.startswith(head):
         return f"{head}in the {period} period, {why[len(head) :]}"
     return f"In the {period} period: {why}"
@@ -718,28 +718,28 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
             undecided_text(figures, target_h / years, 1.0), worst["period"]
         )
     if goal.get("settle_reason") == STAGE_MISSING:
-        return f"Not decided: {STAGE_MISSING}, so the goal could not be checked in each one. {FAULT_NEXT}"
+        return f"Reliability goal not decided: {STAGE_MISSING}, so the goal could not be checked in each one. {FAULT_NEXT}"
     if goal.get("undecided_by_start"):
-        return f"Not decided: {goal['settle_reason']}."
+        return f"Reliability goal not decided: {goal['settle_reason']}."
     if goal.get("settle_reason") in (OTHER_MISSING, CASE_MISSING, STARTS_MISSING):
-        return f"Not decided: {goal['settle_reason']}. Run the study again to the end."
+        return f"Reliability goal not decided: {goal['settle_reason']}. Run the study again to the end."
     if goal.get("held_starts"):
         from services.adequacy.start_range import held_text
 
-        return f"Not decided: {held_text(goal, target_h / years)}"
+        return f"Reliability goal not decided: {held_text(goal, target_h / years)}"
     where = range_text(
         {"range_h": [None if x is None else x / years for x in goal["range_h"]]}, 1.0
     )
     if goal.get("settle_reason") == ONE_OF_TWO:
         return (
-            f"Not decided: {ONE_OF_TWO}. The shortfall is {where}/yr, and the goal is {target_h / years:.3g} h/yr. "
+            f"Reliability goal not decided: {ONE_OF_TWO}. The shortfall is {where}/yr, and the goal is {target_h / years:.3g} h/yr. "
             "State which connection limits the site, or plan a little more supply."
         )  # fmt: skip
     drawn = f"{int(res['n_samples']):,} simulated draws"
     head = (
-        f"Not decided: stopped after {drawn}. "
+        f"Reliability goal not decided: stopped after {drawn}. "
         if goal.get("stopped")
-        else f"Not decided: after {drawn}, the most there are, it is not clear whether the goal is met. "
+        else f"Reliability goal not decided: after {drawn}, the most there are, it is not clear whether the goal is met. "
     ) + (
         f"The estimate is {float(res['lole_hours']) / years:.3g} h/yr without supply, {where}/yr, "
         f"and the goal is {target_h / years:.3g} h/yr. "
