@@ -253,8 +253,8 @@ def _without_the_bay_rule(out):
     count["value"] = "one per connection at the bus"
     # three prices: 110 kV, and at 20 kV the switchgear for 25 and for 31.5 kA
     new = (
-        *["bay_price"] * 3,
         *["bay_rated_current"] * 2,
+        *["bay_price"] * 3,
         "capacitor_overcurrent",
     )
     assert tuple(a["name"] for a in out["assumptions"] if a["name"] in new) == new
