@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useChatStore } from '../../store/chatStore'
 import { useUIStore } from '../../store/uiStore'
 import * as speechOut from '../../utils/speechOut'
-import { useRunNotices, type RunNotice } from './runNotices'
+import { useRunNotices, type RunNotice } from './runNoticeStore'
 
 /**
  * The finish line in chat and voice (run progress slice 6, PR B). When a run

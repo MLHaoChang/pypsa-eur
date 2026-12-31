@@ -33,7 +33,7 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import ChatPanel from './components/ChatPanel'
 import {useUIStore} from './store/uiStore'
 import {useChatStore} from './store/chatStore'
-import {noticeFromJob, useRunNotices} from './components/runStatus/runNotices'
+import {noticeFromJob, useRunNotices} from './components/runStatus/runNoticeStore'
 document.documentElement.dataset.theme = 'dark'
 import './index.css'
 const t0 = new Date(2026, 10, 30, 14, 2).getTime()

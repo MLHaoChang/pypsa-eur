@@ -7,7 +7,7 @@ import { renderHook } from '@testing-library/react'
 import type { SolveJob } from '../api/solveQueue'
 import { useRunNotifications } from './useRunNotifications'
 import { useSolveQueue } from './useSolveQueue'
-import { resetRunNotices, useRunNotices } from '../components/runStatus/runNotices'
+import { resetRunNotices, useRunNotices } from '../components/runStatus/runNoticeStore'
 import { useUIStore } from '../store/uiStore'
 
 vi.mock('./useSolveQueue', () => ({ useSolveQueue: vi.fn() }))

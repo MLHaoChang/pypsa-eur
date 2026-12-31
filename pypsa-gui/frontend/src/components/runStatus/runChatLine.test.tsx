@@ -7,7 +7,7 @@ import { useChatStore } from '../../store/chatStore'
 import { useUIStore } from '../../store/uiStore'
 import * as speechOut from '../../utils/speechOut'
 import { RunNoticeStack } from './RunNotices'
-import { awayNotice, noticeFromJob, resetRunNotices, useRunNotices } from './runNotices'
+import { awayNotice, noticeFromJob, resetRunNotices, useRunNotices } from './runNoticeStore'
 import {
   SPOKEN_LINE_MAX_WAIT_MS, announceRunEnd, resetRunChatLine, runChatLine, setLiveVoiceOn, spokenRunLine,
   useRunChatLine,
