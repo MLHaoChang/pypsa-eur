@@ -203,9 +203,10 @@ class _Ways:
         self.links = [name for cls, name in ends if cls == "Link"]
         self.most = _dense(n, "Link", "p_max_pu", sns, self.links).clip(lower=0.0)
         # Set back to front, a link takes power at bus1 and loses on the way as well. One that gives to several
-        # buses counts forwards only.
+        # buses counts forwards only. Its outputs are counted in the network: ``branches`` has already left out
+        # one that leads nowhere, and backwards the link would have to draw power there too.
         self.back = (-_dense(n, "Link", "p_min_pu", sns, self.links)).clip(lower=0.0)
-        self.back.loc[:, [len(ends["Link", x]) > 2 for x in self.links]] = 0.0
+        self.back.loc[:, [len(_outputs(n, x)) > 1 for x in self.links]] = 0.0
         #: Per link, the share of its power that arrives at each bus.
         self.kept: dict[str, dict[str, pd.Series]] = {x: {} for x in self.links}
         ports: dict[str, list[tuple[str, str]]] = {}
