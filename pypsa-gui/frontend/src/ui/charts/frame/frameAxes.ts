@@ -10,7 +10,10 @@ export type FrameChartProps = ChartFrameProps & { timeZone?: string }
 
 export function chartClock(requested: string | undefined, dates: readonly number[]) {
   let timeZone = 'UTC'
-  try { timeZone = new Intl.DateTimeFormat('en', { timeZone: requested ?? 'UTC' }).resolvedOptions().timeZone }
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: requested ?? 'UTC' })
+    timeZone = requested ?? 'UTC'
+  }
   catch { /* An invalid zone does not make a valid UTC timestamp unreadable. */ }
   const year = new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric' })
   const years = dates.filter(ms => Number.isFinite(new Date(ms).getTime()))

@@ -4,6 +4,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it } from 'vitest'
 import type { ChartFrameProps, GoalBarProps } from '../../contracts'
+import { axisTicks } from './axisTicks'
 import { Bars } from './Bars'
 import { ChartFrame } from './ChartFrame'
 import { GoalBar } from './GoalBar'
@@ -23,7 +24,7 @@ it('aligns a secondary scale with the actual primary range', () => {
   const { container } = render(<ChartFrame {...base} y2={{ label: 'Share', unit: '%', min: 0, max: 100 }} />)
   expect(container.querySelector('[data-series-path]')?.getAttribute('d')).toBe('M0,100L100,0')
   expect(screen.getByText('104').getAttribute('style')).toBe('top: 0%;')
-  expect(screen.getByText('100').getAttribute('style')).toBe('top: 0%;')
+  expect(container.querySelector('[data-y2-tick]:last-child')?.getAttribute('style')).toBe('top: 0%;')
 })
 
 it('limits a year axis to the data extent and labels whole years', () => {
@@ -59,7 +60,7 @@ it('keeps off-chart marks in the legend and uses the plotted dash samples', () =
   expect(screen.getByText('Example grid limit').parentElement?.textContent).toContain('Outside the chart')
   expect(container.querySelectorAll('[data-plot-mark]')).toHaveLength(1)
   const [, secondLine] = container.querySelectorAll('[data-series-path]')
-  const legend = screen.getByText('Example alternate').parentElement?.querySelector('path')
+  const legend = screen.getByText('Example alternate').closest('li')?.querySelector('path')
   expect(legend?.getAttribute('stroke-dasharray')).toBe(secondLine.getAttribute('stroke-dasharray'))
   expect(legend?.getAttribute('stroke-dasharray')).not.toBe(container.querySelector('[data-plot-mark]')?.getAttribute('stroke-dasharray'))
 })
@@ -94,11 +95,63 @@ it('keeps the estimate above the uncertainty band and uses clear signed range wo
   const estimate = container.querySelector('[data-goal-estimate]')
   const range = container.querySelector('[data-goal-range]')
   expect(estimate).toBeTruthy()
-  expect(range?.compareDocumentPosition(estimate!) && Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect((range?.compareDocumentPosition(estimate!) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
 it('leaves a missed verdict to the caller even when the estimate is favourable', () => {
   const { container } = render(<GoalBar {...goal} after={{ ...goal.after, verdict: 'notReached', range: [1, 6] }} />)
   expect(screen.getByText('Not reached')).toBeTruthy()
   expect(container.querySelector('[data-conflict], [data-goal-pass]')).toBeNull()
+})
+
+it('keeps binary multiplication noise out of the tick values', () => {
+  expect(axisTicks(0, 0.7, 5)).toEqual([0, 0.2, 0.4, 0.6, 0.8])
+})
+
+it.each([[33, 32.9, 'reached'], [0.02, 0.1, 'notReached']] as const)(
+  'keeps a bar of %s against %s in the same physically inset plot as the marker',
+  (threshold, value, verdict) => {
+    const { container } = render(<GoalBar {...goal}
+      goal={{ value: threshold, text: String(threshold) }}
+      before={{ label: 'Example baseline', value: threshold > 1 ? 33 : 100,
+        shown: { text: 'Baseline', unit: 'h' }, verdict: 'notReached' }}
+      after={{ ...goal.after, value, verdict }} />)
+    const row = [...container.querySelectorAll('[data-plot-track]')][1]
+    const bar = row.querySelector<HTMLElement>('[data-goal-value]')!
+    const line = row.querySelector<HTMLElement>('[data-goal-line]')!
+    expect(row.classList.contains('inset-x-1')).toBe(true)
+    expect(line.style.left).toBe(`${line.dataset.position}%`)
+    const delta = Number.parseFloat(bar.style.width) - Number.parseFloat(line.style.left)
+    expect(Math.sign(delta)).toBe(verdict === 'reached' ? -1 : 1)
+  },
+)
+
+it('draws step, area and isolated-point geometry in the right y direction', () => {
+  const { container } = render(<ChartFrame {...base} y={{ ...base.y, min: 0, max: 100 }} series={[
+    { ...base.series[0], form: 'steps', points: [{ x: 2026, y: 75 }, { x: 2050, y: 50 }] },
+    { id: 'b', label: 'Area', form: 'area', points: [{ x: 2026, y: 25 }, { x: 2050, y: 50 }] },
+    { id: 'c', label: 'Isolated', points: [{ x: 2026, y: 25 }, { x: 2038, y: null }, { x: 2050, y: 75 }] },
+  ]} />)
+  const lines = [...container.querySelectorAll('[data-series-path]')]
+  expect(lines.map(path => path.getAttribute('d'))).toEqual(['M0,25H100V50', 'M0,75L100,50L100,100H0Z', 'M0,75M100,25'])
+  expect(lines[1].getAttribute('fill')).not.toBe('none')
+  expect(container.querySelectorAll('[data-series-point]')).toHaveLength(2)
+})
+
+it('widens free axes for their limits and stacks signed parts from zero', () => {
+  const { container } = render(<>
+    <ChartFrame {...base} marks={[{ axis: 'y', label: 'Example limit', value: 180 }]} />
+    <Bars label="Example diverging stack" empty="No data" mark={{ value: 12, label: 'Example reference' }}
+      bars={[{ id: 'a', label: 'Example total', value: 4, shown: { text: '4' }, parts: [
+        { id: 'draw', label: 'Example draw', value: -4, shown: { text: '-4' } },
+        { id: 'supply', label: 'Example supply', value: 8, shown: { text: '8' } },
+      ] }]} />
+  </>)
+  expect(container.querySelector('[data-plot-mark]')).toBeTruthy()
+  expect(screen.getByText('200')).toBeTruthy()
+  const parts = [...container.querySelectorAll<HTMLElement>('[data-bar-part]')]
+  expect(parts.map(part => [part.style.left, part.style.width])).toEqual([['0%', '25%'], ['25%', '50%']])
+  const mark = container.querySelector<HTMLElement>('[data-bar-mark]')!
+  expect(mark.style.left).toBe('100%')
+  expect(mark.parentElement).toBe(parts[0].parentElement)
 })
