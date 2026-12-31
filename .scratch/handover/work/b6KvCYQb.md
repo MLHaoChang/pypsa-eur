@@ -1,6 +1,6 @@
 # GK GridSpine (12): grid gatekeeper
 
-Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 08:00Z.
+Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 08:15Z.
 
 **Where the verdicts are:** as a comment on each PR, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line `b6KvCYQb`. An OK holds for that head, and over clean merges of master and commits in `.scratch/` only.
 
@@ -8,9 +8,10 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 | PR | Head | State |
 |---|---|---|
 | #3617 harmonic scan, switches | ea6c7530747a982b1d0903c38f3aabc08bd14a85 | read, no ask; OK follows when the last backend tests end (259 gridspine tests and the page test pass). OK on f79e783c22b48c40c905a15917dabb172d23276b is posted |
-| #3224 bays, joined with #3383 | d82df88950985aa3f9e49b067be529c923ae0859 | read, no ask; OK follows when the tests end. OK on bbd9a782ef4196981fc553714ce2f3562b8a08a3 is posted |
-| #3269 generating plants | fae7f4f722087e0aecdddff4ac6174064fee041b | asks 1, 2, 4 met, 369 gridspine tests and two backend files pass. For the OK only the changed rows of the nine templates are missing |
-| #3615 results per investment period | 285bdfcc2d9f90ecdda739382243f2e6e18daf2a | NOT OK, three asks, posted |
+| #3224 bays, joined with #3383 | d82df88950985aa3f9e49b067be529c923ae0859 | OK posted |
+| #3256 bay prices | c40c06d6c93ce115b544417f19d97cb66ec8d894 | OK posted; only with #3224 or after it |
+| #3269 generating plants | fae7f4f722087e0aecdddff4ac6174064fee041b | asks 1, 2, 4 met, 369 gridspine tests and two backend files pass. For the OK five of the nine template comparisons are missing; four show no changed result |
+| #3615 results per investment period | c5b48524606803a72ddba60a50588c27ea29282c | NOT OK posted, one ask: the guard looks up the run a second time (`test_headline_kpis_resolve_one_run` fails) |
 | #3392 | 94c65c29b85e6df9a7aa0d9841a53abd33c8c432 | NOT OK, posted earlier |
 
 ## Plan answers not on GitHub (sent by message)
@@ -47,6 +48,6 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 - Verdict and marks come from the stored table, never from the words of a sentence.
 
 ## Next step and waits
-Post #3617 and #3224 when the tests end, then #3256 with #3224's new head. Waiting for: templates of #3269, new head of #3615, later slices named above.
+Post #3617 when its backend tests end. Waiting for: templates of #3269, new head of #3615, later slices named above.
 
 Unpublished: nothing else. Files only I should change: none. Tests: `python -m pytest -q <files>` with HiGHS 1.16.1, gridspine from the root, backend from `pypsa-gui/backend`.
