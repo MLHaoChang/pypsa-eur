@@ -49,14 +49,16 @@ function rowState(figures: readonly (Figure | null)[]): ComparisonState {
 }
 
 export function compareRows(entries: readonly (Entry | null | undefined)[]): ComparisonRow[] {
-  const groups: { label: string; normal: string; part?: string; figures: (Figure | null)[] }[] = []
+  const groups: { label: string; part?: string; figures: (Figure | null)[] }[] = []
   entries.forEach((entry, index) => {
     if (!entry || entry.unreadable) return
     for (const figure of entry.figures) {
       const normal = figure.label.toLowerCase()
       const part = packPart(figure.pack_key, entry.pack_technology)
-      const group = groups.find(candidate => candidate.figures[index] === null
-        && (part && candidate.part ? candidate.part === part : candidate.normal === normal))
+      const keyed = part ? groups.find(candidate => candidate.part === part && candidate.figures[index] === null) : undefined
+      const group = keyed ?? groups.find(candidate => candidate.figures[index] === null
+        && (!part || !candidate.part)
+        && candidate.figures.some(other => other?.label.toLowerCase() === normal))
       if (group) {
         group.part ??= part
         group.label = w.packFigure(part, group.label)
@@ -64,7 +66,7 @@ export function compareRows(entries: readonly (Entry | null | undefined)[]): Com
       } else {
         const figures: (Figure | null)[] = Array(entries.length).fill(null)
         figures[index] = figure
-        groups.push({ label: w.packFigure(part, figure.label), normal, part, figures })
+        groups.push({ label: w.packFigure(part, figure.label), part, figures })
       }
     }
   })
