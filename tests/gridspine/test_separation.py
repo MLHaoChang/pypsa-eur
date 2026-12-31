@@ -3,11 +3,13 @@
 # SPDX-License-Identifier: MIT
 """What the loss of one element takes from the grid, and what the island loses with it (E8-41)."""
 
+import copy
+
 import pytest
 
 from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
-from gridspine.static.separation import separation
+from gridspine.static.separation import separation, separations
 from tests.gridspine.test_campus import t
 from tests.gridspine.test_island_earth import hv_campus
 from tests.gridspine.test_switches_campus import _campus, two_bars
@@ -100,3 +102,23 @@ def test_a_campus_with_switches_is_refused():
     """A switch may hold the site on the grid by another way, which the lost branch does not show."""
     with pytest.raises(ContractError, match="does not support switches yet"):
         separation(_campus(two_bars()), T1)
+
+
+def test_with_build_years_each_period_in_which_the_loss_cuts_the_site_off_counts():
+    s, c = _hv(vector_group="YNd5")
+    (name,) = c["transformers"]
+    second = f"{name}-second"
+    c["transformers"][second] = copy.deepcopy(c["transformers"][name])
+    c["transformers"][second]["build_year"] = {"value": 2030, "source": "project"}
+    campus = build_campus(s)
+    with pytest.raises(ContractError, match="needs the period it is for"):
+        separation(campus, T1)
+    # from 2030 on the second transformer keeps the site connected
+    assert separations(campus, T1, [2025, 2030]) == [((), ())]
+    with pytest.raises(ContractError, match="cuts no bus off"):
+        separations(campus, T1, [2030])
+
+
+def test_without_build_years_the_periods_change_nothing():
+    s, _ = _hv(vector_group="YNd5")
+    assert separations(build_campus(s), T1, [2025, 2030]) == [_of(s)]
