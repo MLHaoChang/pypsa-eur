@@ -61,6 +61,15 @@ def test_search_ranks_as_the_palette_does(query, first):
     assert lookup.search(query)[0].id == first
 
 
+@pytest.mark.parametrize(
+    "query",
+    ["demand growth rate", "growth rate", "load growth rate", "annual demand growth"],
+)
+def test_the_growth_setting_is_found_by_the_words_a_planner_uses(query):
+    # ALT-07: the live test asked for "demand growth rate" and got no entry.
+    assert lookup.search(query)[0].id == "load_growth.load_growth"
+
+
 def test_search_narrows_to_an_asset_type_and_a_function():
     hits = lookup.search("capacity", asset_type_id="bess")
     assert hits and {e.scope for e in hits} <= {"Store", "StorageUnit"}
