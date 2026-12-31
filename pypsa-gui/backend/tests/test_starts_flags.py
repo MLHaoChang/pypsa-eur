@@ -77,7 +77,37 @@ def test_an_unknown_gap_is_never_a_figure():
 def test_a_cost_shared_between_parties_has_no_figure_for_one_of_them():
     """Finance, 31 December: a gap bounds the site's whole cost, not how it is shared. Never 0."""
     plan, site = _solved(100e6, 1e-4), _Site(_solved(200e6, 2e-4))
-    assert F.flags(plan, site, shared=True) == [F.PRECISION_UNKNOWN]
+    assert F.flags(plan, site, shared=True) == [F.PRECISION_SHARED]
+    said = starts_notes([F.PRECISION_SHARED], 5e6, "EUR")
+    assert said == [
+        "The site's cost is shared between several parties. How much of the solver's remaining gap falls on this "
+        "party is not known, so the precision of its NPV is not known either."
+    ]
+    assert F.reach([F.PRECISION_SHARED]) is None
+    # Where a gap itself is not known, that is what the case says.
+    assert F.flags(_solved(100e6, None), site, shared=True) == [F.PRECISION_UNKNOWN]
+
+
+@pytest.mark.parametrize(
+    "splits, owners, several",
+    [
+        ([], ["Owner"], False),
+        ([], ["Owner", " owner "], False),
+        ([], ["Owner", "Other"], True),
+        ([], ["Owner", None], False),
+        (["a split"], ["Owner"], True),
+    ],
+)
+def test_a_site_of_several_owners_is_shared_with_or_without_a_split(
+    splits, owners, several
+):
+    """Finance on be05bbc9: a stated owner's case counts only its own assets; the gap bounds the whole site."""
+    from types import SimpleNamespace as NS
+
+    from services.results import finance_case as FC
+
+    vf = NS(splits=splits, asset_owners=[NS(owner=o) for o in owners])
+    assert FC._several_parties(vf) is several
 
 
 def test_a_gap_of_nothing_prints_nothing_moved():

@@ -32,6 +32,11 @@ def test_a_damaged_gap_is_no_gap(value):
     assert V._is_gap(value) is False
 
 
+@pytest.mark.parametrize("value", BAD)
+def test_a_damaged_gap_in_the_options_that_were_asked_is_no_gap(value):
+    assert V._gap_in("highs", {"mip_rel_gap": value}) is None
+
+
 @pytest.mark.parametrize("value", [0, 0.0, 1e-4, 1, 1.0, 2.5, 1e6])
 def test_a_gap_is_a_finite_share_of_the_cost(value):
     assert V._is_gap(value) is True

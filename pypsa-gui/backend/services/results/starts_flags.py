@@ -15,6 +15,7 @@ from services.solver import process_uc, real_starts
 
 PRECISION = "plan_precision_eur"
 PRECISION_UNKNOWN = "plan_precision_unknown"
+PRECISION_SHARED = "plan_precision_shared"
 RELAXED = "plan_without_real_starts"
 SITE_CHECK = "site_starts_check"
 IDLE_LOAD = "site_plant_below_minimum"
@@ -120,7 +121,8 @@ def flags(
 ) -> list[str]:
     """The flags of a case whose site has process units; none for any other case, or without a solved comparison.
     ``years``: how many years the case counts (`analysis_years`). ``shared``: the site's cost is split between
-    several parties; a gap bounds the site's whole cost, not one party's part of it, so that part is not known."""
+    several parties; a gap bounds the site's whole cost, not one party's part of it, so the case says that instead
+    of a figure."""
     if baseline is None or not len(process_uc.process_committable(n)):
         return []
     if real_starts.is_relaxed(n):
@@ -130,9 +132,10 @@ def flags(
             *idle_flags(baseline.network, n),
         ]
     gaps = [_gap_over(n, years), _gap_over(baseline.network, years)]
-    said = (
-        [PRECISION_UNKNOWN]
-        if shared or None in gaps
-        else [f"{PRECISION}:{sum(gaps):.0f}"]
-    )
+    if None in gaps:
+        said = [PRECISION_UNKNOWN]
+    elif shared:
+        said = [PRECISION_SHARED]
+    else:
+        said = [f"{PRECISION}:{sum(gaps):.0f}"]
     return said + idle_flags(baseline.network, n)

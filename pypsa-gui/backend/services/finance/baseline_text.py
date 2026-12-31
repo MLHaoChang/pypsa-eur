@@ -84,6 +84,9 @@ def starts_notes(flags, npv: float | None, currency: str) -> list[str]:
         elif code == "plan_precision_unknown":
             out.append("How far the plan or the site as it stands is from its best possible operation is not known, so "
                        "the precision of the NPV is not known either.")
+        elif code == "plan_precision_shared":
+            out.append("The site's cost is shared between several parties. How much of the solver's remaining gap "
+                       "falls on this party is not known, so the precision of its NPV is not known either.")
         elif code == "plan_without_real_starts":
             out.append("The plan lets process units run below their minimum load, because no plan with real starts "
                        "and stops was found or asked for. The site as it stands is solved the same way. How far this "

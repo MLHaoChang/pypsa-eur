@@ -302,6 +302,13 @@ def _frame_of(component: str):
 
 # ── owner ────────────────────────────────────────────────────────────────────
 
+def _several_parties(vf) -> bool:
+    """The site's cost is not one party's alone: a board split, or assets of more than one owner (a stated owner's
+    case then counts only its own assets, while a solve's gap bounds the cost of the whole site)."""
+    owners = {o.owner.strip().casefold() for o in vf.asset_owners if o.owner is not None}
+    return bool(vf.splits) or len(owners) > 1
+
+
 def _resolve_owner(vf, owner: str | None) -> tuple[str, list[tuple[str, str]]]:
     distinct: list[str] = []
     for o in vf.asset_owners:
@@ -3432,7 +3439,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     # on both sides of a site-today comparison.
     shortfall = _product_shortfall(n, inputs, accs, baseline if cf_lines else None)
     flags += _envelope_flags(n, parsed)
-    flags += _starts_flags.flags(n, baseline if cf_lines else None, fin.analysis_years, shared=bool(vf.splits))
+    flags += _starts_flags.flags(n, baseline if cf_lines else None, fin.analysis_years, shared=_several_parties(vf))
 
     # The storage LCOS's throughput and charging cost (owner decision 6).
     in_run = [x for x in owned_list if x not in off]

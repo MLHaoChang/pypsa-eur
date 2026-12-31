@@ -284,10 +284,7 @@ def _gap_in(solver, options) -> float | None:
     if solver.lower() not in _MIP_KEYS_BY_SOLVER:
         return None
     value = options.get(_MIP_KEYS_BY_SOLVER[solver.lower()][0])
-    if isinstance(value, bool) or not isinstance(value, Real):
-        return None
-    value = float(value)
-    return value if math.isfinite(value) and value >= 0 else None
+    return float(value) if _is_gap(value) else None
 
 
 def classify(n, config) -> dict:
