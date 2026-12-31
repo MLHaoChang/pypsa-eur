@@ -5193,9 +5193,9 @@
     "pypsa-gui/backend/tests/test_report_roundtrip.py",
     "doc/release-notes.d/codex-cx-117-report-versions.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T21:01Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T21:02:00Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5206,7 +5206,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "the odd inputs, the gap, the revised table. Fault: \"the file's number is trusted again\".",
-   "reviewers": "GK app, second pass, Security."
+   "reviewers": "GK app, second pass, Security.",
+   "offer": "posted"
   }
  ]
 }

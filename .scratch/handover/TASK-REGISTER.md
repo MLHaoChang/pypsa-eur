@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 21:01 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `0a0a2c9c358d`.
+Written by `tools/register.py` on 31 December 2026, 21:02 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `0a0a2c9c358d`.
 
 **112 tasks**, and 126 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -114,7 +114,7 @@ Written by `tools/register.py` on 31 December 2026, 21:01 UTC; don't edit by han
 | CX-114-r1 | 24 create without overwriting | `codex/cx-114-create-only` | `pypsa-gui/backend/routers/projects.py`, `pypsa-gui/backend/tests/test_project_create_only.py`, `pypsa-gui/frontend/src/api/projects.ts`, `doc/release-notes.d/codex-cx-114-create-only.md` | OFFERED |
 | CX-115-r1 | 49 second half of the date repair | `codex/cx-115-dates-second-part` | `pypsa-gui/backend/services/text_times.py`, `pypsa-gui/backend/tests/test_text_times.py`, `pypsa-gui/backend/services/profile_gen/load_upload.py`, `pypsa-gui/backend/tests/test_profile_gen_load_upload.py`, `pypsa-gui/backend/services/user_timeseries.py`, `doc/release-notes.d/codex-cx-115-dates-second-part.md` | OFFERED |
 | CX-116-r1 | 31 copied cells | `codex/cx-116-copied-cells` | `pypsa-gui/frontend/src/utils/clipboardTsv.ts`, `pypsa-gui/frontend/src/utils/clipboardTsv.test.ts`, `doc/release-notes.d/codex-cx-116-copied-cells.md` | OFFERED |
-| CX-117-r1 | 58 report versions on the server | `codex/cx-117-report-versions` | `pypsa-gui/backend/services/reports/store.py`, `pypsa-gui/backend/services/reports/roundtrip_service.py`, `pypsa-gui/backend/tests/test_report_store.py`, `pypsa-gui/backend/tests/test_report_roundtrip.py`, `doc/release-notes.d/codex-cx-117-report-versions.md` | RESERVED_CODEX |
+| CX-117-r1 | 58 report versions on the server | `codex/cx-117-report-versions` | `pypsa-gui/backend/services/reports/store.py`, `pypsa-gui/backend/services/reports/roundtrip_service.py`, `pypsa-gui/backend/tests/test_report_store.py`, `pypsa-gui/backend/tests/test_report_roundtrip.py`, `doc/release-notes.d/codex-cx-117-report-versions.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
