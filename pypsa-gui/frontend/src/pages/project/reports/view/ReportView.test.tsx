@@ -174,3 +174,49 @@ it('does not add a blanket verification claim to a section with only matched tok
   expect(screen.queryByText('Numbers not checked.')).toBeNull()
   expect(screen.queryByText(/backed by the calculation/)).toBeNull()
 })
+
+it('renders separate bullet items and links matching plain structured values without interpreting them', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...report,
+    sections: [{
+      ...report.sections[0],
+      audit: { verified: [], unverified: ['8 units', '17 MW', '19 MW', '70 MW'] },
+      blocks: [
+        { type: 'bullets', items: ['First item\ncontinues on the next line', 'Second item has 8 units.'] },
+        { type: 'field', key: 'Measured load', value: '17 MW and **plain words** with 8 units' },
+        { type: 'callout', kind: 'disclosure', text: '19 MW and 170 MW' },
+      ],
+    }],
+  })
+  const { user } = mount()
+  const list = within(await screen.findByRole('region', { name: 'Overview' }, { timeout: 10000 })).getByRole('list')
+  expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+  expect(within(list).getByText(/First item\s+continues on the next line/)).toBeTruthy()
+  expect(screen.getByText('and **plain words**', { exact: false })).toBeTruthy()
+  for (const value of ['8 units', '17 MW', '19 MW']) {
+    screen.getByRole('link', { name: value }).focus()
+    await user.keyboard('{Enter}')
+    expect(document.activeElement?.tagName).toBe('MARK')
+    expect(document.activeElement?.textContent).toBe(value)
+  }
+  expect(document.querySelectorAll('mark.report-unverified')).toHaveLength(3)
+})
+
+it('keeps a withheld audit number linked to its section without marking unrelated structured text', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...report,
+    sections: [{
+      ...report.sections[0],
+      audit: { verified: [], unverified: ['19 MW'] },
+      note: "1 statement(s) withheld: each quoted a number that is not among this section's admitted facts.",
+      blocks: [
+        { type: 'callout', kind: 'gap', text: 'Withheld: 1 number could not be checked against the study; see Numbers to check.' },
+        { type: 'field', key: 'Measured load', value: '19 MW' },
+      ],
+    }],
+  })
+  mount()
+  const section = await screen.findByRole('region', { name: 'Overview' }, { timeout: 10000 })
+  expect(screen.getByRole('link', { name: '19 MW' }).getAttribute('href')).toBe(`#${section.id}`)
+  expect(section.querySelector('mark')).toBeNull()
+})

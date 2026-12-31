@@ -6,7 +6,7 @@ import ChatMarkdown from '../../../../components/ChatMarkdown'
 import { ownWord, reportViewWords as w } from '../../../../texts/pages/reportView'
 import { Heading } from '../../../../ui/Heading'
 import { StatusWord } from '../../../../ui/StatusWord'
-import { rehypeMarkUnverified } from '../../../reports/highlightUnverified'
+import { highlightUnverified, rehypeMarkUnverified, UNVERIFIED_TITLE } from '../../../reports/highlightUnverified'
 import { rehypeReportReading, REPORT_TABLE_ROWS } from './reportMarkdown'
 
 const string = (value: unknown): value is string => typeof value === 'string'
@@ -37,6 +37,32 @@ class ReadPartBoundary extends Component<{ children: ReactNode }, { failed: bool
 
 function ReportMarkdown({ md, unverified }: { md: string; unverified: readonly string[] }) {
   return <ChatMarkdown rehypePlugins={[[rehypeMarkUnverified, unverified], rehypeReportReading]}>{md}</ChatMarkdown>
+}
+
+function ReportText({ value, unverified }: { value: string; unverified: readonly string[] }) {
+  return highlightUnverified(value, unverified).map((part, index) => part.unverified
+    ? <mark key={index} className="report-unverified ui-focus bg-attention-tint text-attention"
+      tabIndex={-1} title={UNVERIFIED_TITLE} aria-label={w.unverifiedLabel(part.text)}>{part.text}</mark>
+    : part.text)
+}
+
+function structuredNumbers(section: Section, unverified: readonly string[]) {
+  // Native audit entries refer to prose. A withheld statement leaves an audit
+  // entry without visible prose, so do not assign it to an unrelated field.
+  if (!unverified.length || text(section.note).includes(
+    "statement(s) withheld: each quoted a number that is not among this section's admitted facts.",
+  )) return []
+  const prose = new Set<string>()
+  for (const block of Array.isArray(section.blocks) ? section.blocks : []) {
+    const parts = block?.type === 'paragraph' ? [block.md]
+      : block?.type === 'bullets' && Array.isArray(block.items) ? block.items : []
+    for (const part of parts.filter(string)) {
+      for (const match of highlightUnverified(part, unverified)) {
+        if (match.unverified) prose.add(match.text)
+      }
+    }
+  }
+  return unverified.filter(value => !prose.has(value.trim()))
 }
 
 function TableBlock({ table, caption }: { table: Table; caption: string }) {
@@ -82,11 +108,12 @@ function FigureBlock({ project, report, figure, caption }: {
   </figure>
 }
 
-function ReadBlock({ block, report, project, unverified }: {
+function ReadBlock({ block, report, project, unverified, structured }: {
   block: Block
   report: ReportDocument
   project: string
   unverified: readonly string[]
+  structured: readonly string[]
 }) {
   switch (block?.type) {
     case 'paragraph':
@@ -97,12 +124,14 @@ function ReadBlock({ block, report, project, unverified }: {
         : <PartUnavailable />
     case 'field':
       return string(block.key) && string(block.value) ? <dl className="break-words text-ui">
-        <dt className="font-semibold">{block.key}</dt><dd className="whitespace-pre-wrap">{block.value}</dd>
+        <dt className="font-semibold"><ReportText value={block.key} unverified={structured} /></dt>
+        <dd className="whitespace-pre-wrap"><ReportText value={block.value} unverified={structured} /></dd>
       </dl> : <PartUnavailable />
     case 'callout':
       return string(block.kind) && Object.hasOwn(w.callouts, block.kind) && string(block.text)
         ? <aside className="break-words border-l border-line pl-ui-field-x text-ui">
-          <p className="font-semibold">{w.callouts[block.kind]}</p><p className="whitespace-pre-wrap">{block.text}</p>
+          <p className="font-semibold">{w.callouts[block.kind]}</p>
+          <p className="whitespace-pre-wrap"><ReportText value={block.text} unverified={structured} /></p>
         </aside> : <PartUnavailable />
     case 'table_ref': {
       const table = own(report.tables, block.table_id)
@@ -126,6 +155,7 @@ export function ReportSection({ section, id, project, report }: {
   report: ReportDocument
 }) {
   const { unverified, checked } = auditedNumbers(section)
+  const structured = structuredNumbers(section, unverified)
   const status = ownWord(w.status, section.status, w.statusUnknown)
   return <section id={id} aria-labelledby={`${id}-heading`} tabIndex={-1}
     className="ui-focus grid min-w-0 gap-ui-field-x border-t border-line pt-ui-card">
@@ -135,7 +165,7 @@ export function ReportSection({ section, id, project, report }: {
     {!checked && <p className="text-ui-small text-ink-600">{w.notChecked}</p>}
     {string(section.note) && section.note !== '' && <p className="whitespace-pre-wrap break-words text-ui">{section.note}</p>}
     {Array.isArray(section.blocks) ? section.blocks.map((block, i) => <ReadPartBoundary key={i}>
-      <ReadBlock block={block} report={report} project={project} unverified={unverified} />
+      <ReadBlock block={block} report={report} project={project} unverified={unverified} structured={structured} />
     </ReadPartBoundary>) : <PartUnavailable />}
   </section>
 }
