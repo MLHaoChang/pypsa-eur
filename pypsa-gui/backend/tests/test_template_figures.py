@@ -51,5 +51,7 @@ def test_every_template_can_be_measured(
     with F.open_as_project(tid, client, bound_ctx, monkeypatch, tmp_path) as (n, _cfg):
         assert len(n.buses) > 0
     checked = client.post("/api/simulation/preflight").json()
-    binding = [i for i in checked.get("issues", []) if "binding" in str(i.get("code", ""))]
+    binding = [
+        i for i in checked.get("issues", []) if "binding" in str(i.get("code", ""))
+    ]
     assert binding == [], (tid, binding)
