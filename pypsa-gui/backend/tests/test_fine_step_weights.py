@@ -193,6 +193,8 @@ def test_the_reliability_note_names_both_highest_loads(reset_network):
     assert uts.averaged_load_peaks(n) == pytest.approx((400 / 3, 150.0))
     assert "133.3 MW" in note and "150.0 MW" in note
     assert uts.averaged_load_note(n.copy()) == note
+    line = uts.averaged_peak_line(n)
+    assert "averaged peaks are lower" in line and "133.3 MW here, 150.0 MW uploaded" in line
     hourly = _axis("h", 48)
     _upload(hourly, 48)
     assert uts.averaged_load_note(hourly) is None
@@ -208,3 +210,14 @@ def test_a_step_is_the_mean_of_the_hours_that_have_a_value(reset_network):
     got = n.loads_t.p_set["d"]
     assert got.iloc[0] == 15.0 and np.isnan(got.iloc[1]) and got.iloc[2] == 30.0
     assert n.snapshot_weightings.objective.tolist() == [3.0] * 3
+
+
+@pytest.mark.parametrize("dispatch, said", [("fresh", True), ("none", False)])
+def test_the_status_carries_the_averaged_peak_line(reset_network, monkeypatch, dispatch, said):
+    from routers import simulation
+
+    n = _axis("3h", 16)
+    _upload(n, 48)
+    monkeypatch.setattr(simulation.PyPSAService, "get_network", staticmethod(lambda: n))
+    monkeypatch.setattr(simulation, "_dispatch_status", lambda _n: dispatch)
+    assert (simulation.get_status()["loads_note"] is not None) is said

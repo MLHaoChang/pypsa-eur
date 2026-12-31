@@ -1123,6 +1123,10 @@ export default function Results() {
             && <p role="status" data-testid="results-last-run-note" className="shrink-0 px-4 pt-2 text-[12px] text-muted">
               {status.last_run_note}
             </p>}
+          {status?.loads_note && !onDesign && !discussedRun
+            && <p role="status" data-testid="results-loads-note" className="shrink-0 px-4 pt-2 text-[12px] text-warn">
+              {status.loads_note}
+            </p>}
           <div className="flex-1 min-h-0 overflow-hidden">
             {(() => {
               // Overview is multi-period-only; if it's somehow the active tab on

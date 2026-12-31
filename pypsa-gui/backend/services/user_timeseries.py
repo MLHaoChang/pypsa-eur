@@ -1011,6 +1011,17 @@ def averaged_load_note(n) -> str | None:
             "supply, highest load and backup can look better than they are.")
 
 
+def averaged_peak_line(n) -> str | None:
+    """The line the Results page shows over a run whose load peak was averaged away."""
+    peaks = averaged_load_peaks(n) if hasattr(n, "snapshots") else None
+    if peaks is None:
+        return None
+    averaged, uploaded = peaks
+    return (f"Loads are averaged onto the time steps, and averaged peaks are lower: highest "
+            f"load {averaged:.1f} MW here, {uploaded:.1f} MW uploaded. These results do not "
+            "show that the system meets the uploaded peak.")
+
+
 def _keeps_axis(n, cur: pd.DatetimeIndex, new: pd.DatetimeIndex) -> bool:
     """Whether a longer series must leave the axis as it is and be averaged onto
     it (`_step_means`). Weekly and monthly steps that weigh their real hours
