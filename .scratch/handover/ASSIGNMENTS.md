@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A (`gridspine-pilot-root`)
 
-In work: 4. Waiting in the queue: 18.
+In work: 4. Waiting in the queue: 20.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -30,10 +30,12 @@ In work: 4. Waiting in the queue: 18.
 | CX-070-r1 | Cooling that stops in a transfer: the gap, by hand and with sources | 86 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-071-r1 | Fuel on site: days without a delivery, shortest month, one long outage by hand | 82 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-072-r1 | The sizing loop solves a site in stages, with the cost of every stage | 97 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-085-r1 | The reliability simulation can follow a fuel tank that runs empty: #3324 finished | 82 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-086-r1 | Each machine draws its outages by its own name: #3279 written anew on today's engine | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 19.
+In work: 0. Waiting in the queue: 29.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -56,10 +58,20 @@ In work: 0. Waiting in the queue: 19.
 | CX-061-r1 | Guided 2b: one load in detail, what must never stop, all kinds of energy | 46 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-062-r1 | Project pages 1: the tab row, versions, people | 43 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-073-r1 | Every step of the guided tours points at something that is on the page | 44 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-075-r1 | Ask for permission: the button in the header and the open requests in People | 14 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-076-r1 | Result tables can be sorted and their rows opened with the keyboard | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-077-r1 | Every field has a name: a shared check, and 21 fields in eight files repaired | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-078-r1 | What the app does when nobody touches it: requests and redraws in one minute, page by page | 14 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-079-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-080-r1 | The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new | 6 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-081-r1 | Tests for five front-end files that decide what the user sees and have none of their own | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-083-r1 | A date that cannot exist is shown as recorded, and the layout of the open project can be saved with a slash at the end | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-088-r1 | The props the chart, table and state parts were waiting for | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-087-r1 | The app builds on a Mac again: no two source files whose names differ only in upper and lower case | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 20.
+In work: 0. Waiting in the queue: 23.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -83,6 +95,9 @@ In work: 0. Waiting in the queue: 20.
 | CX-063-r1 | Library pages 2: the page of one entry, and "Use in this project" | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-064-r1 | Fill from a file 1: the list of found values with the choice what to use | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-066-r1 | Shipped template files (grid codes and others) are parsed once per process | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-074-r1 | A person who may only view a project asks to edit it; who manages the people answers | 14 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-082-r1 | Saving the people of a project keeps the roles you did not change | 14 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-084-r1 | The server says that a report is being written for this project, without saying by whom | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1079,3 +1094,242 @@ In work: 0. Waiting in the queue: 20.
 - **Depends on:** nothing
 - **Tests and mutants:** the above, written first. Mutants: "step 8 points at `hub-goal-lole` again", "one step of each other tour with a wrong target", "a tour the test doesn't know". Commands: from `pypsa-gui/frontend`: `npx vitest run src/pages/tourTargets.test.tsx src/pages/hubDesign/HubDesignPanel.flow.test.tsx src/components/GuidedTour.test.tsx` and the type check; from `pypsa-gui/backend/`: `$PY -m pytest tests/test_guides.py -q` (`handover/VALIDATION.md`).
 - **Reviewers outside Codex:** UX (the sentence and where the frame sits), GK app. The coordinator calls them.
+
+### CX-074-r1: A person who may only view a project asks to edit it; who manages the people answers
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/design-approved-2026-12-31/pages/Main.dc.html`, search "Ask for permission"; `.scratch/integrated-tool-2026-12-31/issues/14-*.md`. This offer is complete and wins where they differ
+- **Accepted when:**
+  - the table above, each cell with a test at the route; local mode without accounts answers as the members route does; after an accept the person's next write passes and everyone else's role is unchanged; the migration goes up, down and up again with data in the other tables.
+- **Allowed files:** `pypsa-gui/backend/services/project_edit_requests.py`, `pypsa-gui/backend/routers/project_edit_requests.py`, `pypsa-gui/backend/db/models.py`, `pypsa-gui/backend/alembic/versions/0020_project_edit_requests.py`, `pypsa-gui/backend/services/project_registry.py`, `pypsa-gui/backend/tests/test_project_edit_requests.py`, `doc/release-notes.d/codex-cx-074-edit-requests.md`
+- **Not allowed:** everything else. In particular `main.py`, `services/project_acl.py`, `services/project_write_gate.py`, `services/_project_write_rules.py`, `services/not_via_chat.py`, `routers/projects.py`, the route inventories and the existing tests: read only. 
+- **Branch and base:** `codex/cx-074-edit-requests` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the above; two asks at once give one row (unique constraint hit, no 500); two answers at once give one change; the 24 hours with a row read in a FRESH session; a role sent again unchanged keeps the request; project and person deleted; a scenario addressed by name. The app under test mounts your router and the gate `check_project_write` (model: `tests/test_viewer_role_members.py` and its fixtures). Mutants: "editor may answer", "accept without the check for `open`", "removed person added again", "person removed between the check and the write" (the test deletes the member row after the request row changed), "answer without rollback", "list shown to a viewer", "role given on the scenario instead of the root", "refusal has no waiting time".
+- **Reviewers outside Codex:** Security, GK app, second pass. The coordinator calls them.
+
+### CX-075-r1: Ask for permission: the button in the header and the open requests in People
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/design-approved-2026-12-31/README.md`, `.scratch/integrated-tool-2026-12-31/page-orders.md`, and the offer CX-074
+- **Accepted when:**
+  - Every refusal of the server (401, 403, 404, 409, 423) is shown as its sentence and changes nothing on the page. A second click while the first runs sends nothing.
+  - A viewer never sees the list, the number or the answers; an editor without the right to manage sees neither.
+  - Someone answered elsewhere: "already answered", and the list is read again.
+  - A change of project AND a change of the signed-in person drop every cached answer (tests for both).
+  - All of it works with the keyboard; the state change is read out once (`role="status"`); focus stays sensible when a row goes away.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/project/editRequests/**`, `pypsa-gui/frontend/src/api/editRequests.ts`, `pypsa-gui/frontend/src/texts/pages/editRequests.ts`, `doc/release-notes.d/codex-cx-075-ask-permission-page.md`
+- **Not allowed:** everything else. In particular `ui/`, `frame/`, `App.tsx`, `routes.tsx`, `pages/project/people/**`, `pages/project/shell/**`, `layout/AssignMembersDialog.tsx`, `layout/ShareButton.tsx`: read only. 
+- **Branch and base:** `codex/cx-075-ask-permission-page` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; each state; the points above; the three reasons of the band. Mutants: "button also shown when someone else is editing", "list shown to a viewer", "own copy shown after a refused answer", "no question before letting someone edit", "address put into the link", "cached list shown to the next person who signs in". Commands: `VALIDATION.md`, `npx vitest run src/pages/project/editRequests/<file>`, type check.
+- **Reviewers outside Codex:** Security, GK app, second pass, UX (look and sentences). The coordinator calls them.
+
+### CX-076-r1: Result tables can be sorted and their rows opened with the keyboard
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** none; this offer is complete. Rules for tests and pictures: `.scratch/handover/VALIDATION.md` on `claude/merge-batches-list`
+- **Accepted when:**
+  - Tab reaches each sortable head, Enter and Space sort it: ascending, descending, original order, in a normal build and inside `<StrictMode>`.
+  - Empty and not finite values stay last in both directions; equal values keep their order; the search and the sort work together. Today's result for the same clicks doesn't change.
+  - Each row of the two tables can be opened with Enter; the action runs exactly once by mouse, by key, and on a click beside the button.
+  - No button inside a button in any of the five result tables (the check is a test that renders `SortHeader` with a `<Term>` label).
+  - The snapshot of the Expert table changes only in its column heads (its test calls it "unchanged" on purpose: give the reason in the PR text).
+- **Allowed files:** `pypsa-gui/frontend/src/pages/results/useFilterableTable.tsx`, `pypsa-gui/frontend/src/pages/results/useFilterableTable.test.tsx`, `pypsa-gui/frontend/src/pages/results/__snapshots__/FmeaTab.expertUnchanged.test.tsx.snap`, `pypsa-gui/frontend/src/pages/economics/AssetCostsTable.tsx`, `pypsa-gui/frontend/src/pages/economics/AssetCostsTable.keyboard.test.tsx`, `pypsa-gui/frontend/src/pages/TimeSeriesManager.tsx`, `pypsa-gui/frontend/src/pages/TimeSeriesManager.keyboard.test.tsx`, `doc/release-notes.d/codex-cx-076-tables-by-keyboard.md`
+- **Not allowed:** everything else. The five result pages that use `SortHeader` are read only; `BottomPanel.tsx`, `Economics.tsx` and `BranchLoading.tsx` belong to open pull requests. 
+- **Branch and base:** `codex/cx-076-tables-by-keyboard` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the hook as a table of cases, `SortHeader` by keyboard, both row tables by keyboard, written first. Mutants: "empty values first when descending", "the row acts twice", "`setSortDir` back inside the updater" (killed by the StrictMode test), "`aria-sort` on the button". Commands from `pypsa-gui/frontend`: your files, then `npx vitest run src/pages/results/CapacityExpansion.test.tsx src/pages/results/LostLoadTab.test.tsx src/pages/results/StorageCycling.test.tsx src/pages/economics src/pages/TimeSeriesManager` and every `FmeaTab.*` and `Dispatch*` test, and the type check.
+- **Reviewers outside Codex:** UX (focus ring, no change of look), GK app. The coordinator calls them.
+
+### CX-077-r1: Every field has a name: a shared check, and 21 fields in eight files repaired
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** none; this offer is complete. Rules for tests: `.scratch/handover/VALIDATION.md` on `claude/merge-batches-list`
+- **Accepted when:**
+  - `expectAllFieldsNamed` holds for: each step of the Model horizon with one year and with several years, the dialog for limits per year, the size limits table with two assets, the Profile studio with the expert part open, and the settings page.
+  - In each of these every name is there only once: two rows never have the same name (a test compares the list with its set).
+  - No visible text, order, size or behaviour changes; saving still happens at the same moment. The script gives the same output twice and changes no file.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/modelHorizon/StepYears.tsx`, `pypsa-gui/frontend/src/pages/modelHorizon/StepPeriodEconomics.tsx`, `pypsa-gui/frontend/src/pages/modelHorizon/StepWindow.tsx`, `pypsa-gui/frontend/src/pages/modelHorizon/StepWeights.tsx`, `pypsa-gui/frontend/src/components/VintagePeriodBoundsModal.tsx`, `pypsa-gui/frontend/src/pages/CapacityBoundsEditor.tsx`, `pypsa-gui/frontend/src/pages/ProfileStudioSection.tsx`, `pypsa-gui/frontend/src/pages/LocalSettings.tsx`, `pypsa-gui/frontend/src/test-utils/accessibleName.ts`, `pypsa-gui/frontend/src/test-utils/accessibleName.test.tsx`, `pypsa-gui/frontend/src/pages/modelHorizon/fieldNames.test.tsx`, `pypsa-gui/frontend/src/pages/fieldNames.test.tsx`, `pypsa-gui/frontend/scripts/unnamed-fields.mjs`, `doc/release-notes.d/codex-cx-077-fields-have-names.md`
+- **Not allowed:** everything else, in particular `SolverSettings.tsx`, `CreationForm.tsx`, `BottomPanel.tsx`, `FmeaTab.tsx`, `ChatPanel.tsx`. 
+- **Branch and base:** `codex/cx-077-fields-have-names` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the two test files, written first and seen failing; the helper's own test with: a label around the field, a label by `for`, `aria-labelledby`, only a placeholder, only a dash, hidden, disabled. Mutants: "row left out of the name", "the helper accepts a placeholder", "the helper skips `select`". Models for the mocks: `pypsa-gui/frontend/src/pages/ModelHorizon.render.test.tsx`, `CapacityBoundsEditor.test.tsx`, `ProfileStudioSection.test.tsx`, `LocalSettings.test.tsx`; run these four too, with every test that imports `accessibleName`, `src/uiCopyGuard.test.ts` and the type check.
+- **Reviewers outside Codex:** UX (the words), GK app. The coordinator calls them.
+
+### CX-078-r1: What the app does when nobody touches it: requests and redraws in one minute, page by page
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/news/to-file/quiet-app-when-idle.md` (five lines); this offer is complete
+- **Accepted when:**
+  - The script leaves no project behind (it deletes the one it made, also after a failure) and never touches another one; it refuses a base address that isn't 127.0.0.1 or localhost.
+  - Requests per minute of the two runs differ by at most 10 percent per view, or the note says why.
+  - For three addresses the count is checked by hand against the server's own log.
+  - A chart that is drawn again by the test itself (one planted change) is counted once: proof that the counter works.
+- **Allowed files:** `pypsa-gui/frontend/scripts/idle-app.mjs`, `pypsa-gui/frontend/scripts/idle-app-count.mjs`, `pypsa-gui/frontend/src/test-utils/idleAppCount.test.ts`, `.scratch/integrated-tool-2026-12-31/research/idle-app.md`, `doc/release-notes.d/codex-cx-078-idle-app.md`
+- **Not allowed:** everything else; every existing file is read only. 
+- **Branch and base:** `codex/cx-078-idle-app` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** `idleAppCount.test.ts` for the pure part: two intervals mixed, ids in addresses, equal and different answers, an empty minute. Mutants: "counts the first answer as unchanged", "ids not replaced". No password, key or project name in the output or the note.
+- **Reviewers outside Codex:** GK app, second pass. The coordinator calls them.
+
+### CX-082-r1: Saving the people of a project keeps the roles you did not change
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/news/to-file/member-list-compare.md`; this offer is complete and wins where they differ
+- **Accepted when:**
+- **Allowed files:** `pypsa-gui/backend/services/project_registry.py`, `pypsa-gui/backend/routers/projects.py`, `pypsa-gui/backend/tests/test_viewer_role_members.py`, `pypsa-gui/backend/tests/test_members_save_rules.py`, `doc/release-notes.d/codex-cx-082-members-save-rules.md`
+- **Not allowed:** everything else, in particular `services/project_acl.py`, `services/project_write_gate.py`, `services/not_via_chat.py`, `db/models.py`, the route inventories and the front end. 
+- **Branch and base:** `codex/cx-082-members-save-rules` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the new test file, written first. In `test_viewer_role_members.py` change only what the new rules really contradict, and name it in the HANDOFF; we expect nothing. Mutants: "fixed row deleted when left out", "fixed row takes the role sent", "fixed row added", "fixed asked on the scenario instead of the root", "fixed people compared too", "empty `read_roles` treated as missing", "409 after the first write", "stored empty role compared as editor". Commands, from `pypsa-gui/backend/`: `$PY -m pytest tests/test_members_save_rules.py tests/test_viewer_role_members.py tests/test_viewer_role_gate.py tests/test_projects_tenancy.py tests/test_project_acl.py tests/test_project_locks.py tests/test_project_route_acl_policy.py -q` (`handover/VALIDATION.md`).
+- **Reviewers outside Codex:** Security, GK app, second pass. The coordinator calls them.
+
+### CX-079-r1: One way to write a date and time, in the reader's own time zone, used in eight places
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** none; this offer is complete. Rules for tests: `.scratch/handover/VALIDATION.md` on `claude/merge-batches-list`
+- **Accepted when:**
+  - No result depends on the regional setting: the tests run with `TZ=UTC`, `TZ=Asia/Shanghai` and `TZ=America/Los_Angeles`, and once with `LANG=de_DE.UTF-8`; commands in the HANDOFF.
+  - By hand: 2026-12-31T18:30:00Z is "2027-01-01 02:30" in Shanghai and "2026-12-31 10:30" in Los Angeles; `day` gives 2027-01-01 and 2026-12-31. Clock change in Los Angeles: 2026-11-01T08:30Z and T09:30Z both read 01:30, and `zoneName` tells them apart (UTC-07:00 and UTC-08:00).
+  - No date in the eight files is written with `toLocaleString` or `toLocaleDateString` any more.
+- **Allowed files:** `pypsa-gui/frontend/src/utils/when.ts`, `pypsa-gui/frontend/src/utils/when.test.ts`, `pypsa-gui/frontend/src/utils/whenPlaces.test.tsx`, `pypsa-gui/frontend/src/components/ProjectPicker.tsx`, `pypsa-gui/frontend/src/components/memory/MemoryDialog.tsx`, `pypsa-gui/frontend/src/components/memory/MemoryHistory.tsx`, `pypsa-gui/frontend/src/pages/reports/ReportViewer.tsx`, `pypsa-gui/frontend/src/pages/reports/TemplatePicker.tsx`, `pypsa-gui/frontend/src/pages/decision/ReportStep.tsx`, `pypsa-gui/frontend/src/pages/admin/liveFetchWords.ts`, `pypsa-gui/frontend/src/components/SourceRunLine.tsx`, `doc/release-notes.d/codex-cx-079-one-date-format.md`
+- **Not allowed:** everything else, in particular `projectActions.ts`, `readableTime.ts`, `runWhen.ts` and every page not named. 
+- **Branch and base:** `codex/cx-079-one-date-format` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the module as a table; `whenPlaces.test.tsx` shows each of the eight places with one fixed moment, a missing and an unreadable one, the last two written first against today's behaviour. Mutants: "the day in UTC", "seconds taken as milliseconds", "a calendar day moved by the zone". Then: the present tests of the eight files, `src/pages/results/fmeaSourceWords.test.ts`, `src/pages/hubDesign/cards/PlantResult.test.tsx`, `src/uiCopyGuard.test.ts` and the type check.
+- **Reviewers outside Codex:** UX (the form and the hover text), GK app. The coordinator calls them. Picture in the PR: the project list and the memory history before and after, small files.
+
+### CX-080-r1: The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/handover/work/RbYATLge.md`, "More than 120 units"; `.scratch/integrated-tool-2026-12-31/issues/06-*.md`. This offer is complete
+- **Accepted when:**
+  - Up to 120 units `landOf` equals `runTemplate(...).areaM2` for every entry of the library, to 0.01 m2, for each count from 1 to 120: this holds the two files together when somebody changes one.
+  - For each entry the land never falls from n to n+1 units, for n from 1 to 1,000.
+  - By hand: 121 battery units, 8 in a row, 16 rows: width 8 x 7.6 - 1.5 + 6 = 65.3 m, depth 16 x 3.94 - 1.5 = 61.54 m, land 4,018.6 m2 (today 1,960).
+  - Wind: the note says how far "drawn area times each" is from the full grid, because this one would change too.
+  - An entry whose measures the user changed gives the land of the changed measures.
+- **Allowed files:** `pypsa-gui/frontend/src/site3d/landOfUnits.ts`, `pypsa-gui/frontend/src/site3d/landOfUnits.test.ts`, `.scratch/integrated-tool-2026-12-31/research/land-of-many-units.md`, `doc/release-notes.d/codex-cx-080-land-of-many-units.md`
+- **Not allowed:** everything else. All of `site3d/` is read only besides your two files. 
+- **Branch and base:** `codex/cx-080-land-of-many-units` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the above, written first. Mutants: "rows rounded down", "side building left out", "capped at 120", "unknown template gives 0". One test names the entries whose land falls today, so that it speaks up when the repair is connected. Command from `pypsa-gui/frontend`: `npx vitest run src/site3d/landOfUnits.test.ts src/site3d/templates.test.ts` and the type check.
+- **Reviewers outside Codex:** GK app, second pass. The coordinator calls them. The table goes to the owner before the calculation is connected.
+
+### CX-081-r1: Tests for five front-end files that decide what the user sees and have none of their own
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** none; this offer is complete. Rules for tests: `.scratch/handover/VALIDATION.md` on `claude/merge-batches-list`
+- **Accepted when:**
+  - Each exported function and hook of the five files is called by a test of yours, and each statement in the lists above has a test whose name says it.
+  - Three mutants per file, made by hand in the source and put back, are killed; list them in the HANDOFF with the test that kills each.
+  - A behaviour that looks wrong is NOT repaired and NOT pinned as right: `it.fails` with one line of reason, and a line in the HANDOFF. We decide.
+  - Fake timers only where time matters; every file passes alone, in any order, and ten times in a row.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/results/CarrierFilter.test.tsx`, `pypsa-gui/frontend/src/pages/results/WindowSlider.test.tsx`, `pypsa-gui/frontend/src/hooks/useRunOutcome.test.tsx`, `pypsa-gui/frontend/src/pages/decision/useDecisionEntry.test.tsx`, `pypsa-gui/frontend/src/pages/reports/ReportJobStrip.test.tsx`, `doc/release-notes.d/codex-cx-081-tests-for-deciding-files.md`
+- **Not allowed:** everything else; the five source files are read only. 
+- **Branch and base:** `codex/cx-081-tests-for-deciding-files` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the five files. Commands from `pypsa-gui/frontend`: `npx vitest run` with the five paths, and the type check.
+- **Reviewers outside Codex:** GK app, second pass. The coordinator calls them.
+
+### CX-083-r1: A date that cannot exist is shown as recorded, and the layout of the open project can be saved with a slash at the end
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** none; this offer is complete. Your own HANDOFF of CX-045 names the two cases
+- **Accepted when:**
+  - 2026-00-10, 2026-13-01, 2026-02-30, 2026-04-31, 2026-02-29 and 24:00 are shown as recorded; 2028-02-29 is read. Every window that is right today reads the same, letter by letter.
+  - One readable and one unreadable stamp: both as recorded, never half and half.
+  - Still refused: the layout of another project with or without the slash, two slashes, anything behind `/layout/`, POST, PATCH and DELETE on the layout, a name that only starts like the tab's. A name with a space, "%", "+", "." or "(" is compared rightly in both forms.
+  - No other rule of `mismatchAllows` changes: the table of CX-045 passes unchanged but for its one expected failure.
+- **Allowed files:** `pypsa-gui/frontend/src/utils/readableTime.ts`, `pypsa-gui/frontend/src/utils/readableTime.test.ts`, `pypsa-gui/frontend/src/utils/projectMismatch.ts`, `pypsa-gui/frontend/src/utils/projectMismatch.test.ts`, `doc/release-notes.d/codex-cx-083-date-and-layout-address.md`
+- **Not allowed:** everything else, in particular `api/client.ts`, `api/projects.ts` and every page that shows a window. 
+- **Branch and base:** `codex/cx-083-date-and-layout-address` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the lists above as tables, in the two test files of CX-045, red first. Mutants: "day not checked", "leap year by 4 only" (2100-02-29), "slash rule without the project's name", "any number of slashes". Run with `TZ=UTC`, `TZ=Asia/Shanghai` and `TZ=America/Los_Angeles`. Then the tests of `CheckedChart`, `CheckedEvidenceCard` and `api/client`, and the type check.
+- **Reviewers outside Codex:** GK app (reads the second rule word by word: a mistake there saves into the wrong project). The coordinator calls it.
+
+### CX-085-r1: The reliability simulation can follow a fuel tank that runs empty: #3324 finished
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/issues/82-fuel-on-site-and-the-next-delivery-count.md`; the text of #3324; the hand-over note on your base
+- **Accepted when:**
+  - Without a tank every figure is the same to the last digit as on master: the nine templates and the recorded results. `ENGINE_REVISION` stays untouched; if any figure moves, stop and send STATUS.
+  - Interruptions by hand: one 10 MW engine at full load, efficiency 41 %, tank for 24 h, delivery after 72 h, grid lost once for 80 h: 24 h served, 48 h dark, then served; one interruption, not two, not none.
+  - Condition: the hand case gives 363 h a year at 72 h and 819 at 96 h, within 5 %; a site whose engine runs only in outages stays within its range.
+  - All tests of #3324 are still there; none is weakened. The sentence "if the fuel lasts through every outage" stands wherever it stood.
+- **Allowed files:** `.scratch/claude-fuel-tank-runs-empty/affected-tests.txt`, `.scratch/claude-fuel-tank-runs-empty/hand-over.md`, `.scratch/engine-check-2026-12-22/issues/e4-43-fuel-tank-never-runs-empty.md`, `.scratch/engine-check-2026-12-22/repro/e443/capture_inputs.py`, `.scratch/engine-check-2026-12-22/repro/e443/simulate_tank.py`, `doc/release-notes.d/fuel-tank-runs-empty.md`, `pypsa-gui/backend/services/adequacy/battery_relief.py`, `pypsa-gui/backend/services/adequacy/copt_endpoint.py`, `pypsa-gui/backend/services/adequacy/coupling_loop_runner.py`, `pypsa-gui/backend/services/adequacy/eh_review.py`, `pypsa-gui/backend/services/adequacy/eh_study.py`, `pypsa-gui/backend/services/adequacy/fuel_tank.py`, `pypsa-gui/backend/services/adequacy/grid_readiness.py`, `pypsa-gui/backend/services/adequacy/joint_outages.py`, `pypsa-gui/backend/services/adequacy/margin_loop_runner.py`, `pypsa-gui/backend/services/adequacy/mc.py`, `pypsa-gui/backend/services/adequacy/mc_loop_runner.py`, `pypsa-gui/backend/services/adequacy/mc_zonal.py`, `pypsa-gui/backend/services/adequacy/range_certificate.py`, `pypsa-gui/backend/services/adequacy/range_text.py`, `pypsa-gui/backend/services/adequacy/rare_outages.py`, `pypsa-gui/backend/services/adequacy/run_assumptions.py`, `pypsa-gui/backend/services/adequacy/run_up.py`, `pypsa-gui/backend/services/adequacy/verdict_line.py`, `pypsa-gui/backend/services/integrated_design/inputs.py`, `pypsa-gui/backend/services/reports/evidence.py`, `pypsa-gui/backend/tests/data/verdict_line_cases.json`, `pypsa-gui/backend/tests/test_adequacy_coupling_endpoint.py`, `pypsa-gui/backend/tests/test_adequacy_maintenance_store.py`, `pypsa-gui/backend/tests/test_adequacy_margin_loop.py`, `pypsa-gui/backend/tests/test_adequacy_mc_endpoint.py`, `pypsa-gui/backend/tests/test_adequacy_ram_inputs.py`, `pypsa-gui/backend/tests/test_adequacy_range_certificate.py`, `pypsa-gui/backend/tests/test_adequacy_range_text.py`, `pypsa-gui/backend/tests/test_adequacy_run_up.py`, `pypsa-gui/backend/tests/test_eh_front_stage.py`, `pypsa-gui/backend/tests/test_energy_hub_critical_feeder.py`, `pypsa-gui/backend/tests/test_fuel_tank_battery_rule.py`, `pypsa-gui/backend/tests/test_fuel_tank_empty.py`, `pypsa-gui/backend/tests/test_integrated_design_inputs.py`, `pypsa-gui/backend/tests/test_loads_in_service.py`, `pypsa-gui/backend/tests/test_staged_goal_ranges.py`, `pypsa-gui/frontend/src/api/simulation.ts`, `pypsa-gui/frontend/src/components/StageGoalList.test.tsx`, `pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsCard.tsx`, `pypsa-gui/frontend/src/pages/hubDesign/chapters.test.ts`, `pypsa-gui/frontend/src/pages/hubDesign/chapters.ts`, `pypsa-gui/frontend/src/pages/hubDesign/headline.ts`, `pypsa-gui/frontend/src/pages/results/EhReferenceDesignPanel.tsx`, `pypsa-gui/frontend/src/pages/results/McPanel.test.tsx`, `pypsa-gui/frontend/src/pages/results/McPanel.tsx`, `pypsa-gui/backend/services/adequacy/fuel_cycle.py`, `pypsa-gui/backend/tests/test_fuel_tank_cycle.py`, `doc/release-notes.d/codex-cx-085-fuel-tank-runs-empty.md`
+- **Not allowed:** everything else, in particular `engine_revision.py`, templates, `models/schemas.py`, the fields of the tank and every recorded figure. 
+- **Branch and base:** `codex/cx-085-fuel-tank-runs-empty` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the above, red first; the 152 files not run and those of the files you touch, listed with results. Mutants: "empty tank not counted as an interruption", "every draw starts full", "the mixing moves an outage", "units on the tank charge behind a shut connection".
+- **Reviewers outside Codex:** GK A2 (the condition and the new rule), second pass, Security, UX (renamed places). The coordinator calls them.
+
+### CX-086-r1: Each machine draws its outages by its own name: #3279 written anew on today's engine
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** the text of #3279; this offer wins where they differ
+- **Accepted when:**
+  - One more machine, another order, a changed rate: no other machine's outages move, bit for bit, in each of the places above, with a run-up (stores) and with several periods too.
+  - Two machines, a generator and a link of one name, a hub machine and a grid machine of one name: different outages. The same name twice: different too.
+  - The long-run share of hours out is right for 400 names that differ by a number, and neighbours don't fail together.
+  - The published cases RTS-79 and RBTS lie in the 95 % range at the seed the test has today. Nothing without random draws moves.
+  - In the table no template moves by more than three standard errors, and no goal changes its answer. If one does, send STATUS before going on.
+- **Allowed files:** `pypsa-gui/backend/services/adequacy/common_cause.py`, `pypsa-gui/backend/services/adequacy/copt.py`, `pypsa-gui/backend/services/adequacy/eh_stages.py`, `pypsa-gui/backend/services/adequacy/elcc.py`, `pypsa-gui/backend/services/adequacy/link_supply.py`, `pypsa-gui/backend/services/adequacy/mc.py`, `pypsa-gui/backend/services/adequacy/mc_zonal.py`, `pypsa-gui/backend/services/adequacy/rbd.py`, `pypsa-gui/backend/services/adequacy/named_streams.py`, `pypsa-gui/backend/tests/test_adequacy_named_streams.py`, `pypsa-gui/backend/tests/fixtures/dc_coh_28_zonal_no_pocket.json`, `pypsa-gui/backend/tests/test_adequacy_activity.py`, `pypsa-gui/backend/tests/test_adequacy_benchmarks.py`, `pypsa-gui/backend/tests/test_adequacy_common_cause.py`, `pypsa-gui/backend/tests/test_adequacy_maintenance_store.py`, `pypsa-gui/backend/tests/test_adequacy_mc.py`, `pypsa-gui/backend/tests/test_adequacy_mc_pocket_drawn.py`, `pypsa-gui/backend/tests/test_adequacy_mc_pockets_zonal.py`, `pypsa-gui/backend/tests/test_adequacy_profiled_units.py`, `pypsa-gui/backend/tests/test_adequacy_ram_inputs.py`, `pypsa-gui/backend/tests/test_adequacy_rbd.py`, `pypsa-gui/backend/tests/test_eh_front_stage.py`, `pypsa-gui/backend/tests/test_energy_hub_common_mode.py`, `pypsa-gui/backend/tests/test_energy_hub_critical_feeder.py`, `pypsa-gui/backend/tests/test_energy_hub_zonal_areas.py`, `doc/release-notes.d/codex-cx-086-one-stream-per-machine.md`
+- **Not allowed:** everything else, in particular `engine_revision.py`, templates, library values, `product_reliability.py` and `battery_relief.py`. A further test file whose recorded value moves: STATUS with its name, then you get it. 
+- **Branch and base:** `codex/cx-086-one-stream-per-machine` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the above, red first, then every test file that imports a touched module, listed with results. Mutants: "name without class", "number left out for equal names", "place used in one of the places", "seed's own key dropped".
+- **Reviewers outside Codex:** GK A2, second pass, Security (first reading). The owner sees the table before it lands. `ENGINE_REVISION`: the merge lead gives the number; name it as open in the PR.
+
+### CX-084-r1: The server says that a report is being written for this project, without saying by whom
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** none; this offer is complete. Origin: your BLOCKED on CX-055 and the coordinator's answer of 11:59Z
+- **Accepted when:**
+  - While member A's job runs, A, an editor B and a viewer C of the project read `true`; after it ended, failed or was stopped, they read `false`.
+  - The answer has exactly one field: no name, no report id, no title, no time, no kind of job, no count.
+  - Someone who may not open the project gets the same answer as on `.../generate/status`: same code, same body. Not signed in: the same too.
+  - A job for ANOTHER project gives `false` here, for members of both and of one: the answer never says that the machine is busy elsewhere. A start can then still be refused, with the text it has today; write this in the docstring.
+  - Scenarios of one project have folders of their own: a job in the base scenario gives `false` for another scenario. If this is not so on master, send STATUS with what you found.
+  - After a restart with a marker left on disk: `false`, and nothing is written or cleared.
+  - `.../generate/status`, `abort` and every start answer byte for byte as before, and asking during a job doesn't delay it.
+- **Allowed files:** `pypsa-gui/backend/routers/report_jobs.py`, `pypsa-gui/backend/tests/test_report_being_written.py`, `doc/release-notes.d/codex-cx-084-report-being-written.md`
+- **Not allowed:** everything else. `report_job.py`, `store.py`, `routers/reports.py`, `main.py`, the route lists and the frontend are read only. 
+- **Branch and base:** `codex/cx-084-report-being-written` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the above, red first, with real sign-in and roles (see `world` in `test_viewer_role_gate.py` and the holding provider in `test_report_job_http.py`). Mutants: "slot_is_busy instead of running_for", "project check left out", "report id added", "marker counts as running". Then: `test_report_job_http.py`, `test_report_job.py`, `test_report_job_viewer_role.py`, `test_report_roundtrip_routes.py`, `test_assistant_route_parity.py`, and `assistant_route_parity.py --check`.
+- **Reviewers outside Codex:** Security (what the answer tells), GK app. The coordinator calls them.
+
+### CX-088-r1: The props the chart, table and state parts were waiting for
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/handover/work/design-contracts.md`; your BLOCKED messages of 09:57 to 10:41Z on CX-048, 049, 050, 051 and 057
+- **Accepted when:**
+  - Nothing is renamed, removed or made required. The only prop that changes is `onAbort`, from required to optional; no file on the base or on the frame branches uses it.
+  - No prop takes a colour, a size or a class, and none lets a part calculate a figure or a verdict.
+  - `contractsAsked.test.tsx` holds, for each changed type, today's smallest use (still valid) and one use with every new prop, written with `satisfies`, and a `@ts-expect-error` for each of: `outOfDate: true`, `better: 'more'`, `range: [1]`, `sumUnit: 5`. `npx tsc --noEmit -p .` is what checks it; say so at the top of the file.
+  - The trial merge with `claude/design-frame-save` and `claude/design-frame-header` has no conflict; both results pass the type check.
+  - `ui/parts.test.tsx`, `rows.test.tsx`, `onlyTokens.guard.test.ts` pass unchanged; `git diff` shows no other file under `ui/`.
+- **Allowed files:** `pypsa-gui/frontend/src/ui/contracts.ts`, `pypsa-gui/frontend/src/ui/contractsAsked.test.tsx`, `doc/release-notes.d/codex-cx-088-props-for-charts-and-tables.md`
+- **Not allowed:** everything else, in particular the other types in `ui/contracts.ts`, every part in `ui/`, `Gallery.tsx`, `index.css`, `package.json` and all of `frame/`. 
+- **Branch and base:** `codex/cx-088-props-for-charts-and-tables` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the above. Mutants: "`error` required", "`onAbort` required again", "`outOfDate` as yes or no": the type check turns red.
+- **Reviewers outside Codex:** GK app, second pass, UX (the words in the comments, what "out of date" looks like). The coordinator calls them. No picture: nothing is drawn. Then, in your running packages, no new offer needed: CX-048 draws 1, 2, 7; CX-049 3, 4, 7; CX-050 5; CX-051 6, 7; CX-057 8. Each shows that the part without the new props gives the same page as before, and tests by role and name that a screen reader hears "out of date" with its reason.
+
+### CX-087-r1: The app builds on a Mac again: no two source files whose names differ only in upper and lower case
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** none; this offer is complete
+- **Accepted when:**
+  - `git diff -M --stat` shows four renames; inside a renamed file at most import lines and the comments change.
+  - On the old names the new test is red and names exactly the three pairs and the test pair; on the new ones it is green.
+  - `npx tsc --noEmit -p . --forceConsistentCasingInFileNames` and `npm run build` pass. On Linux both passed before as well: they show that no import was forgotten, not that a Mac builds.
+  - The proof for a Mac on Linux: look up all relative imports with `ts.resolveModuleName` and a host with `useCaseSensitiveFileNames: false` and a `fileExists` that ignores case. Before: 8 wrong; after: 0. Put the result in the PR text, not the script in the repository.
+- **Allowed files:** `pypsa-gui/frontend/src/components/runStatus/runNotices.ts`, `pypsa-gui/frontend/src/components/runStatus/runNoticeStore.ts`, `pypsa-gui/frontend/src/pages/campusFileForm.ts`, `pypsa-gui/frontend/src/pages/campusFormData.ts`, `pypsa-gui/frontend/src/pages/commercial/offsitePpas.ts`, `pypsa-gui/frontend/src/pages/commercial/offsitePpaCards.ts`, `pypsa-gui/frontend/src/pages/commercial/offsitePpas.test.ts`, `pypsa-gui/frontend/src/pages/commercial/offsitePpaCards.test.ts`, `pypsa-gui/frontend/src/components/runStatus/RunNotices.tsx`, `pypsa-gui/frontend/src/components/runStatus/RunNotices.test.tsx`, `pypsa-gui/frontend/src/components/runStatus/noticeActions.ts`, `pypsa-gui/frontend/src/components/runStatus/runChatLine.ts`, `pypsa-gui/frontend/src/components/runStatus/runChatLine.test.tsx`, `pypsa-gui/frontend/src/hooks/useRunNotifications.ts`, `pypsa-gui/frontend/src/hooks/useRunNotifications.test.tsx`, `pypsa-gui/frontend/scripts/run-progress-06-shots.mjs`, `pypsa-gui/frontend/src/pages/CampusFileForm.tsx`, `pypsa-gui/frontend/src/pages/CampusFileForm.test.tsx`, `pypsa-gui/frontend/src/pages/CampusElectricalPanel.tsx`, `pypsa-gui/frontend/src/pages/commercial/OffsitePpas.tsx`, `pypsa-gui/frontend/src/pages/commercial/offsitePpaCases.json`, `pypsa-gui/frontend/src/pages/results/investment/contractWords.ts`, `pypsa-gui/backend/tests/test_offsite_ppa_cases.py`, `pypsa-gui/frontend/src/fileNamesContract.test.ts`, `doc/release-notes.d/codex-cx-087-file-names-by-case.md`
+- **Not allowed:** everything else, in particular `scripts/coord/`, `.github/`, `package.json`, `tsconfig.json`, `App.tsx` and `uiCopyGuard.test.ts` (they import the components, whose names stay). 
+- **Branch and base:** `codex/cx-087-file-names-by-case` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the new one, red first. Mutants: "a new pair `Foo.tsx` and `foo.ts`", "a pair with the same ending in two cases", "the comparison without `.tsx`". Then `npx vitest run` with: `src/fileNamesContract.test.ts src/components/runStatus src/hooks/useRunNotifications.test.tsx src/pages/CampusFileForm.test.tsx src/pages/CampusElectricalPanel src/pages/commercial src/App src/uiCopyGuard`, and `tests/test_offsite_ppa_cases.py`.
+- **Reviewers outside Codex:** GK app, second pass. The coordinator calls them. No picture: nothing on the screen changes. A run on a real Mac is started by the coordinator with the owner's yes, never by you. For the merge lead, compared with the real changes of all open pull requests: `campusFileForm.ts` is changed by #3676 and #3684 (the batches now in test), #3224, #3256, #3272, #3276, #3296, #3336, #3383, #3604, #3606, #3617. Git follows the rename, so most merge by themselves; best place is directly after #3684. The import line itself is changed only by #3276: it has to take the new name by hand. Any of these that adds a new import of an old name fails in the type check, not silently. `runNotices.ts` and `offsitePpas.ts` are changed by none.

@@ -1,36 +1,39 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 31 December 2026, 11:45Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 31 December 2026, 12:20Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
-Master 20b89ef8 = batch 85 (#3599). Its own test run: 52920844648.
-
-## Open: batch 87, #3646
-Branch claude/batch-1228-169, head 56ee9ee18a9cd13718ba9656aafa926e631d83c3, test run 52940883783, on master 20b89ef8.
-Members: #3598 @a657a9cf, #3306 @08db73d8, #3556 @45a68b63, #3609 @1bd096db (holds #3603 @a4c3cfba; the batch text has the HOLDS line), #3611 @dc005063, #3612 @49052933.
-To land: every part green, `scripts/coord/premerge.sh 3646` from a new checkout of master, then merge with that sha.
-It replaces #3624, which failed because #3607's tool is missing in the family manifest.
+Master 11a35113 = batch 87 (#3646). Its own test run: 52960560654; the Integration job there is the first proof of #3609.
 
 ## Open: batch 88, #3676 @8b2c2d61 (branch -171)
 
-On batch 87's exact head: #3301 @3f16c76b, #3614 @6f2d5907, #3623 @60c4a92d, #3618 @68822175, #3635 @9011d06b, #3383 @74738c12. Needs reviewer lines for removed lines of #3301 and #3383. Replaces #3647 (closed: #3327 @ac702d04 failed test_battery_fade.py).
+On batch 87 (live, master 11a35113): #3301 @3f16c76b, #3614 @6f2d5907, #3623 @60c4a92d, #3618 @68822175, #3635 @9011d06b, #3383 @74738c12. Needs reviewer lines for removed lines of #3301 and #3383. Replaces #3647 (closed: #3327 @ac702d04 failed test_battery_fade.py).
+
+## Open: batch 89, #3684 @47e478bd (branch -172)
+
+On batch 88's exact head: #3600 @a42376cb, which holds #3656 @82082a04 (owner's yes for both). HOLDS lines for #3656, #3317, #3335 are in its text. When it is live, #3656 is closed.
 
 ## Planned after that
-- Batch 89: #3600 @a42376cb alone, holding #3656 @82082a04 (owner's yes for exactly these heads; a later commit on #3656 is not in it). The batch text needs HOLDS lines for #3656 @82082a04, #3317 @35bcd393 and #3335 @c1df9de5; the four reviewers are asked for OKs on those two older commits.
 - Batch 90: #3224 @d82df889, #3256 @c40c06d6, #3606 @b89ff885, #3604 @15189871; all approved. Needs reviewer lines for removed lines of #3256.
 - Batch 91: #3602 @27a86443, #3619 @d5bc0c74, #3607 @abb8749a, #3608 @624492bf, #3613 @9af8bb10, #3637 @e13131d0, #3630 @8be44e44 (gate files; owner's yes for this head); all approved.
-- Batch 92: #3622 @4851ff3a, #3625 @5f6ee48e, #3631 @17174956 (Security line), #3638 @20caac43, #3629 @ec76f2ae (second pass, Security), #3639 @f7fb0d3d, #3652 @cd1e195c.
-- Batch 93: #3272 @667624dd, #3620 @2b3aaa68, #3314 @a2b5055d, #3328 @4c60dc85, #3331 @d4ade06c (GK).
-- #3617: one number changes (test_sixty_hz.py), session ..offYqe. #3315 @b73c9abe and #3327 (new head from ..R6JHCau) land together; #3560, #3628 wait for them, #3269 @fae7f4f7 for #3560. #3661 only after #3600 is live.
-- Then: #3336 on #3272; #3186 after #3600; #3601 + #3615 + #3632 (Security has asks); #3605, #3627 (second pass has asks); #3626, #3642 (Security has asks); #3628, #3639, #3649.
-- All of batches 88 to 92 merge onto each other without a clash.
+- Batch 92: #3625 @5f6ee48e, #3631 @17174956, #3638 @20caac43, #3629 @ec76f2ae, #3639 @f7fb0d3d, #3652 @cd1e195c (still a draft), #3651 @58377f51, #3664 @0d2aac54 (still a draft); all approved. A draft can't be a member.
+- Batch 93: #3654 @402c2ec8, #3658 @3fbfb940, #3669 @c920337b, #3674 @9d55a3e3 (new design, shared parts; all approved).
+- Batch 94: #3617 @670f69e4, #3272 @19abce53 (both: second pass, Security), #3315 @b73c9abe with #3327 @06a4343e (GK A2, second pass, UX).
+- Batch 95: #3622 @4851ff3a, #3620 @2b3aaa68, #3660 @3c9e3af2 (draft), #3662 @2efb32f0 (draft; UX).
+- Batch 96: #3601 @4bc584b4, #3615 @34b60eca, #3632 @1d506119 (together), #3634, #3648, #3643, #3640, #3644 (second pass 17).
+- Batch 97: #3314 @a2b5055d, #3328 @4c60dc85, #3331 @d4ade06c (GK A2), #3642, #3633 (second pass 17).
+- Batch 98: #3408 @cf946d49, #3296 @0098d7d6 (renewals), #3675 @c7af43bb (gate file: second pass, Security, then the owner's yes).
+- #3653 has an ask from Security; #3668 joins #3224 (both: session ..w9RPkd).
+- #3560 (joins #3327, #3635, #3622, #3272; session ..offYqe), then #3269 @fae7f4f7, #3628. #3661 only after #3600 is live.
+- Then: #3336 on #3272; #3186 after #3600; #3605, #3627 (second pass has asks); #3626, #3642 (Security has asks); #3628, #3639, #3649.
+- All of batches 88 to 98 merge onto each other without a clash.
 - `services/adequacy`, in this order: #3656, #3314 #3328 #3331 (batch 93); #3473; #3497; #3276. #3304 goes directly after #3636. Then #3324, #3317 → #3390 → #3437, #3343 → #3391, #3508, #3170, #3279.
 - #3560 comes back with its extra solves reused (coordinator, 07:39Z). #3401, #3447, #3547, #3430, #3269 hold its old head 072d2cda and wait for the new one, or take it off.
 - Then #3416, #3408, #3296, #3617, #3601 with #3615, #3594, #3439, #3448, #3238, #3216, #3243.
 - Out of the queue: #3385, #3404 (a fault, their builder is on it).
 
 ## Engine revisions
-16 is live. 17 #3301, 18 #3304, 19 #3497, 20 #3276. Next free: 21.
+16 is live, 17 is #3301. #3304 is not ready, so the next engine PR that lands takes 18 (#3497, #3276, #3304 each renumber when they join).
 
 ## Told, no answer yet
 - #3607's builder: one fragment in smoke/family_manifest.d/. Done at abb8749a; reviews renew. #3608 @624492bf stays as it is and lands with it; #3613 @9af8bb10 holds both.

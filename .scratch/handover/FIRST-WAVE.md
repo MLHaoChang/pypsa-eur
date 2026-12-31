@@ -1,6 +1,6 @@
 # First packages for Codex
 
-Written by `tools/register.py` on 31 December 2026, 11:42 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
+Written by `tools/register.py` on 31 December 2026, 12:25 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
 
 **The first two packages are CX-001-r1 (task 105 part 1) and CX-002-r1 (task 106 part 1).** Both are reserved and start with Codex's ACK. The candidates below come later and only by an OFFER; being on this list is no permission. W1, W7 and W8 stay with Claude.
 
@@ -272,9 +272,7 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - [#3447](https://github.com/MLHaoChang/pypsa-eur/pull/3447): holds the withdrawn version 072d2cda of #3560
 - [#3547](https://github.com/MLHaoChang/pypsa-eur/pull/3547): holds the withdrawn version 072d2cda of #3560
 - [#3560](https://github.com/MLHaoChang/pypsa-eur/pull/3560): many PRs hold its withdrawn version: see the hand-written part of FILE-OWNERS.md
-- [#3603](https://github.com/MLHaoChang/pypsa-eur/pull/3603): contained in #3609
 - [#3606](https://github.com/MLHaoChang/pypsa-eur/pull/3606): changes the same lines as #3224 (campus purchases)
-- [#3609](https://github.com/MLHaoChang/pypsa-eur/pull/3609): contains #3603
 - [#3617](https://github.com/MLHaoChang/pypsa-eur/pull/3617): 5a (purchases) waits for #3224 #3383 #3606 #3336
 - [#3618](https://github.com/MLHaoChang/pypsa-eur/pull/3618): the measuring script of all template tables; land it early
 - [#3623](https://github.com/MLHaoChang/pypsa-eur/pull/3623): replaces #3616 and #3621, both closed: never merge their heads

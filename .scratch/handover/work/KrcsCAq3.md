@@ -1,68 +1,37 @@
-# Builder, session_01G7qCuj9invhnxEKrcsCAq3
+# Builder, session_01G7qCuj9invhnxEKrcsCAq3 (closed)
 
-State at 2026-12-31 11:15Z. Role: builder for PRs whose builders rest, plus fault 5 of task 02.
+State at 2026-12-31 12:10Z. Closed by the owner's wrap-up. Taker of everything below: session_01G7qCumsBwwr3v9eR6JHCau (grid studies). Nothing is unpublished; every checkout was clean with nothing unpushed.
 
-## Tasks and PRs
+## PRs, each with branch and full head
 
-| PR / task | Branch | Head | State |
+| PR | Branch | Head | State |
 |---|---|---|---|
-| #3306 | claude/outage-screens-reactive-limits | 08db73d8da76139537e4eec12c7698e2b53dc796 | all four OKs, "ready for batch" sent, in a batch: push nothing |
-| #3269 | claude/generating-plant-reactive | fae7f4f722087e0aecdddff4ac6174064fee041b | UX OK, FINANCE OK; GK GridSpine has read the code and run its tests, its OK waits for the nine-template rows; SECOND PASS and SECURITY not in |
-| #3408 | claude/island-ride-through-follows-the-site | d7537fab39fca056b1ee4276a489026d94d4632c | UX OK, SECOND PASS OK; GK A, SECURITY not in. Conflicts with master now (campus_island_report.py, solver/island.py): one merge by hand, with GK A's asks, then the second pass reads the join |
-| #3296 | claude/frequency-hours-without-flow | bb3c3b940b7f48aa03e0ebf72a8925bebe5c810b | UX OK, GK OK; SECURITY, SECOND PASS not in |
-| Fault 5 of task 02 (unit trip tries every source) | claude/unit-trip-every-source | 8a3782aaf8d2553d6acb32603ea51b0d6bd3af61 | WIP, no PR yet |
-| #3455 | (not touched) | | waits for #3383 to be live, then one merge of master |
-| #3439, #3243, #3448 | (not touched) | | wait for task 02's fixes (coordinator's decision) |
+| #3306 | claude/outage-screens-reactive-limits | 08db73d8da76139537e4eec12c7698e2b53dc796 | all four OKs; in batch 87 (#3646). Push nothing. |
+| #3269 | claude/generating-plant-reactive | fae7f4f722087e0aecdddff4ac6174064fee041b | all five OKs current (GK 8252588725, UX 8246252205, SECOND PASS 8247618588, SECURITY 8246456791, FINANCE 8246437945). "ready for batch" with premerge output sent to the merge lead at 11:30Z. #3273 waits for it. |
+| #3408 | claude/island-ride-through-follows-the-site | cf946d497836b1f6306e6fa5550295ab3954fcd1 | = d7537fab + merge of #3635 @9011d06b. On d7537fab all four stood. Renewal for the join: UX OK is in; GK A2 (session_01G7qCukHXsgV2UEkGxhWdJd), second pass, Security asked. |
+| #3296 | claude/frequency-hours-without-flow | 0098d7d6fd0457c177c811b03d6c3638434a4132 | = bb3c3b94 + merge of #3635 @9011d06b + merge of #3383 @74738c12. On bb3c3b94 all four stood. Renewal for the joins asked: GK GridSpine, second pass, Security, UX. |
+| #3680 (draft) | claude/unit-trip-every-source | 0e4d19838c04a25275a729f755c81148495b8f4b | fault 5 of task 02. Built and tested, not reviewed, templates not measured. |
+| #3455 | not touched | | after #3383 is live: one merge; expect clashes in two issue notes, `gridspine/producers/campus.py`, `pypsa_nodal.py`, `service_years.py`. |
+| #3439, #3243, #3448 | not touched | | wait for task 02's fixes. #3439 shares `gridspine/static/frequency.py` with #3296 and #3680. #3276 contains all of #3243 (news, 10:39Z). |
 
-## Done
+## Next steps for the taker
 
-- #3306: master merged, asks answered, ready.
-- #3269: gatekeeper asks 1, 2, 4 and the security ask answered, #3560's head joined, body and release note updated.
-- #3408: master merged; the gatekeeper's "greater of the two" for losses, the second-pass and UX asks answered. It solves E1-60 in full; E1-58 landed with #3396.
-- #3296: master merged (six files by hand), one test adapted to master's hourly table.
-- Fault 5: engine and tests written (see below).
+1. #3408: answer the renewals; then `scripts/coord/premerge.sh 3408` and "ready for batch <head>" to the merge lead. Before it lands the owner gets a table of template sizes before and after: not made. In `pypsa-gui/backend`, once on master and once on the head, each with `PYTHONPATH=<that checkout>`: `python smoke/template_numbers.py collect --out <dir> --jobs 2`, then `python smoke/template_numbers.py compare <before> <after>`. Open in the code: #3635's row for the longer outage (`Island-fuel-ride`) counts the site's sum and has no row per case or bus of the site. Open, no ask: three lines of test the second pass named (comment 8251566411).
+2. #3296: answer the renewals; UX asks that the two notes in the cuts section never say the same reason, which I did not check on a live page. Then premerge and "ready for batch".
+3. #3680: measure `eh_microgrid` and `eh_microgrid_staged` before and after (command in the PR text). A site whose only grid former is one battery fails E3 in most hours once that battery trips; a flip on a shipped template goes to the planning lead (session_01G7qCuivkC63sLKhvoffYqe) before a review is asked. Then run `scripts/coord/prepush.sh`, take it out of draft, set `lands-in-batch`, ask GK GridSpine, GK A2, second pass and UX. `EVENT_RULE` is raised here and touched by #3296/#3439: the one that lands second takes the next number. It reports its result to session_01G7qCuivkC63sLKhvoffYqe.
+4. #3269: nothing unless the merge lead or a reviewer asks. GK GridSpine keeps the join with #3606 in view (cable gap rows carry no `demand_limit_only`).
 
-## Unpublished
+## Figures
 
-Nothing in code. Template numbers are local only (scratchpad, lost with the container):
-the "before" side at #3560's head 072d2cdab for 7 of 9 templates, the "after" side at fae7f4f7 for eh_datacenter.
+- #3269, nine templates at fae7f4f7 against #3560's head 072d2cda: 5,573,659 values, 501 different, 0 not compared. Only `eh_ipp_hybrid` changes a result row (reactive limit "pass" to "not checked: generating plant"; grid checks "5 of 5 pass" to "4 of 4 pass, 1 not judged"; reference power named "peak export"; the two distances to the constant limit gone; compensation rows say the limit of demand sites does not apply). The other eight gain fields only. In the PR text and comment 8252570890.
+- #3408: no template sizes measured.
+- #3680: `pytest tests/gridspine -n 2` on the commit before the last: 11,661 passed, 6 failed; four repaired in the last commit (their three files pass, 99 tests), two are packaging tests that fail in a side checkout only. One study hour on the two-source test campus: 1.46 and 1.59 s before, 1.63 and 1.69 s after, on a busy machine.
 
-## Next step, and what I wait for
+## Findings not in a PR text
 
-1. #3269: finish the nine-template comparison (below), write each changed row into the PR body, tell GK GridSpine; then premerge and "ready for batch" once SECOND PASS and SECURITY are in.
-2. Fault 5: fix the failing grid test, run the rest of the grid suite and the backend report tests, compare both microgrid templates before and after, open the PR, ask GK GridSpine, GK A2 and the second pass, report to the planning lead.
-3. #3408: before/after table of template sizes on the final head to the coordinator before it lands.
-4. #3455 after #3383; #3439, #3243, #3448 after task 02.
+- `frequency._event_run` rebuilds an event without the study's trip floor, so a rebuilt run goes on past a UPS window where the study stopped. Older than #3680; one test there says so.
+- The container restarts when the session is idle. Detached jobs die with it; tracked background jobs keep it up, with a cap of two hours. A template takes 15 to 85 minutes on 4 cores.
 
-## Nine-template comparison for #3269, as far as it is
+## Files only the taker should change
 
-Command, per side, in `pypsa-gui/backend` with `PYTHONPATH=<worktree>`:
-`python smoke/template_numbers.py collect --out <dir> --jobs 2 --templates <names>`, then
-`python smoke/template_numbers.py compare <before> <after>`.
-
-- Before (072d2cdab): all nine done.
-- After (fae7f4f7): seven done. Running: eh_ipp_hybrid, eh_microgrid_staged (about 65 and 85 minutes each).
-- Seven compared (eh_ammonia_staged, eh_concentrator_staged, eh_datacenter, eh_datacenter_staged, eh_h2_hub, eh_h2_hub_staged, eh_microgrid): **no result row changes.** 199 new fields (`demand_limit_only` False on every investment row, `site_class`, `site_class_stated`, `generating_plant` False, `owner_assets_unresolved_demand` 0) and 99 hashes or temporary paths (`source_hash`, `assumptions_hash`, `current_hash`, `state_sha256`, the solve check's network path). GK GridSpine has the interim result of the first four.
-- The container was restarted twice while idle; detached jobs die with it, tracked background jobs do not.
-
-## Fault 5, what the WIP commit holds
-
-- `gridspine/static/frequency.py`: E3 runs every source's trip (`unit_trips`) and the worst is the row (`trip_order`: failed, then not judged, then passed; then nearest a limit over every judged value, `Verdict.closest`; then the larger loss; then the name). New column `tried` ("fails for 1 of 2 sources"). Alike sources run once. `EVENT_RULE` raised to `...-6`. `every_trip` gives the settings search one case per source.
-- `gridspine/drivers/campus_study.py`: `gfm_settings_campus` uses `every_trip`; a case's key ends with the source.
-- Report words and the column label in the app; release note; the issue file.
-- `EVENT_RULE` is also touched by #3296/#3439's stack: whoever lands second takes the higher number.
-
-## Measurements and local test results
-
-- Fault 5, new tests: `pytest tests/gridspine/test_unit_trip_every_source.py` 14 passed. The first one fails on master (the trip of a 1 MW battery fails while the 9 MW genset's passes).
-- Fault 5, `pytest tests/gridspine -n 2` on the first WIP commit: 11642 passed, 25 failed. 13 of them because the shared test campus cannot hold when its only battery trips (the dip drops the UPS load, the frequency then passes 52 Hz): their expected values are updated exactly, each still checks its own point. 7 were README hash pins of the PSS/E pack (one reworded assumption line). 2 packaging tests fail in a side checkout only (no package metadata). The suite is running again on the current head.
-- Fault 5 finding, older than this change: `frequency._event_run` rebuilds an event without the study's trip floor, so a rebuilt run goes on past a UPS window where the study stopped.
-- Fault 5: every trip's row is in `FrequencyStudy.unit_trips` (not written to a CSV yet).
-- Fault 5, time of one study hour on the two-source test campus, machine busy: 1.46 and 1.59 s before, 1.63 and 1.69 s after.
-- #3269 at the joined head: 308 grid tests, the app tests, six scanners and the tripwires passed; `scripts/coord/prepush.sh` passed after the style commit's fix (2 CUT). Not run again after the style commit.
-- #3408 at d7537fab: island site, held reserves, fuel, rows, solve rules and design-input tests passed; prepush PASS (2 CUT).
-- #3296 at bb3c3b94: 404 grid tests and the backend tests passed; prepush PASS (2 CUT).
-
-## Files only I should change at the moment
-
-`gridspine/static/frequency.py` around E3 (`_start_events`, `largest_trip`, `EVENT_COLUMNS`), `tests/gridspine/test_unit_trip_every_source.py`, and the four PR branches above.
+The five branches above.
