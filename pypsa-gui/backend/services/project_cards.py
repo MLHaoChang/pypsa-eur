@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from time import monotonic
 
+from project_templates import eh_templates
 from services import project_meta, template_marker
 from services.integrated_design import contracts as C
 from services.integrated_design import store, words
@@ -63,7 +64,6 @@ class Card:
 
 def _template(directory: Path) -> tuple[str | None, str | None, str | None]:
     from services.template_display_names import EXEMPT, recorded_template_id
-    from project_templates import eh_site, eh_templates
 
     meta = project_meta.meta_path(directory)
     tid = recorded_template_id(directory) if meta.is_file() else None
@@ -82,10 +82,16 @@ def _template(directory: Path) -> tuple[str | None, str | None, str | None]:
     kind = (eh_templates.TEMPLATE_META.get(tid) or {}).get("name")
     if kind is None and tid in EXEMPT:
         kind = "Grid model"
-    if tid == "eh_site" and native_id == tid:
-        site_type = marker.get("site_type")
-        if isinstance(site_type, str) and site_type in eh_site.SITE_TYPE_TEXT:
-            kind = eh_site.SITE_TYPE_TEXT[site_type][0]
+    if (
+        kind is None
+        and marker is not None
+        and native_id == tid
+        and isinstance(marker.get("site_type"), str)
+    ):
+        # The marker carries the label from the generic site template catalogue.
+        site_type_label = marker.get("site_type_label")
+        if isinstance(site_type_label, str) and site_type_label.strip():
+            kind = site_type_label
     clean_id = words._clean(tid, 80) if tid is not None else ""
     return clean_id or None, kind, problem
 

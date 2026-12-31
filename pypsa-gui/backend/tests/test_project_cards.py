@@ -301,7 +301,11 @@ def test_classic_grid_kind_uses_template_exemption_catalogue(project):
 
 
 def test_own_generic_site_marker_gives_the_kind_even_without_recorded_id(project):
-    _json(project, "eh_template.json", {"id": "eh_site", "site_type": "industrial"})
+    _json(
+        project,
+        "eh_template.json",
+        {"id": "eh_site", "site_type": "industrial", "site_type_label": "Industrial plant"},
+    )
     result = cards.card(project)
     assert (result.template_id, result.kind) == ("eh_site", "Industrial plant")
 
