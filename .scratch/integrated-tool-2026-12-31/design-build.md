@@ -113,3 +113,9 @@ As soon as wave 1's parts are pushed: 15 (B), start page part 2 (B), place (B), 
 ## Project cards (CX-053, #3689): for the first page that uses them
 
 GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time; ask again first for those that were not read (the order is fixed, so otherwise the last ones never come); measure again with real projects (a stored design may have 300 KB, the test projects 31 KB); only if it is still slow, read the shared rules once per call. Security's notes for the later route stand in its OK comment on #3689.
+
+## Conditions for whoever connects these Codex modules (GK A2, GK app, 31 December)
+
+- **#3705, time series (CX-044):** pass `stepHours` for steps longer than an hour. A leap year that lacks only 29 February: "Full year 2028 without 29 February (8,760 of 8,784 hours)", with a plain verdict, not a preview (GK A2's recommendation; UX confirms in the PR that uses it). No plain "Reached" while the weights are wrong (`time_step_weights_miscounted`).
+- **#3708, hardest year (CX-021, issue 33):** give each unit as its own quantity, never the total MW: two gensets of 20 MW replaced by one of 40 MW would otherwise drop the harder year. Three more conditions are in GK A2's comment on #3708.
+- **#3689, project cards (CX-053):** a run that the user stopped isn't "failed".
