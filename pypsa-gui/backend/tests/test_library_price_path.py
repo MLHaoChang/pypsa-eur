@@ -219,3 +219,53 @@ def test_whole_numpy_year_inputs_are_accepted_and_non_whole_values_refused():
             over_period(PATH, value, 1)
         with pytest.raises(PricePathError):
             over_period(PATH, 2028, value)
+
+
+def test_plain_provenance_text_stays_a_whole_label():
+    path = [dict(PATH[0], sources="Example source", assumptions="Example note")]
+    point = check_path(path)[0]
+    assert point.sources == ("Example source",)
+    assert point.assumptions == ("Example note",)
+    assert "projection for 2027; sources: Example source." in sentences(
+        in_year(path, 2027), "EUR/MWh", 2025
+    )
+
+
+@pytest.mark.parametrize("missing_kind", [None, "", " "])
+def test_year_point_requires_a_named_kind(missing_kind):
+    with pytest.raises(PricePathError, match="kind"):
+        check_path([dict(PATH[0], kind=missing_kind)])
+    path = [{key: value for key, value in PATH[0].items() if key != "kind"}]
+    with pytest.raises(PricePathError, match="kind"):
+        check_path(path)
+
+
+def test_held_period_has_one_sentence_for_the_complete_suffix():
+    period = over_period(PATH, 2028, 5)
+    held_lines = [
+        text
+        for text in sentences(period, "EUR/MWh", 2025)
+        if text.startswith("Held at")
+    ]
+    assert held_lines == ["Held at the value of 2029 for 2030 to 2032."]
+
+
+def test_known_low_value_and_fallback_are_both_kept_in_the_period():
+    low = in_year(PATH, 2028, "low")
+    assert (low.value, low.missing_case) == (18.0, False)
+    period = over_period(PATH, 2028, 2, "low")
+    assert (period.value, period.missing_case_years) == (24.0, (2029,))
+
+
+def test_fingerprint_includes_money_basis_source_and_the_held_anchor_year():
+    def digest(path, currency="EUR/MWh", money_year=2025):
+        return fingerprint("electric", 1, "low", path, None, currency, money_year)
+
+    one = [PATH[-1]]
+    moved = [dict(PATH[-1], year=2030)]
+    assert in_year(one, 2031).year_used == 2029
+    assert in_year(moved, 2031).year_used == 2030
+    assert digest(one) != digest(moved)
+    assert digest(one) != digest(one, currency="CAD/MWh")
+    assert digest(one) != digest(one, money_year=2026)
+    assert digest(one) != digest([dict(PATH[-1], sources=("Another source",))])
