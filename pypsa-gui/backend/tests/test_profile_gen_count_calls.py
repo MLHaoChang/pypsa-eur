@@ -193,7 +193,7 @@ def test_a_number_a_year_that_is_not_whole_is_rounded_and_shown():
             {**FLEET, "classes": {"feeder": {"mw": 2, "stay_h": 9000, "per_year": 3}}},
             "class feeder: stay_h must be in",
         ),
-        ({**FLEET, "classes": {"x" * 99: 5}}, "class " + "x" * 40 + " must state"),
+        ({**FLEET, "classes": {"feeder": 5}}, "class feeder must state"),
         (
             {**FLEET, "classes": {"feeder": {"mw": 2, "stay_h": 24, "per_year": 0.2}}},
             "give no call in the year",
@@ -291,9 +291,9 @@ def test_moves_the_cranes_cannot_make_in_the_stay_are_refused_with_both_numbers(
         "classes": {"feeder": {"moves": 1000, "stay_h": 7, "per_year": 50}},
     }
     text = _refused("cranes", short)
-    assert "need 6.0 MWh, and 2 crane(s) give 5.6 MWh in its 7 h" in text
+    assert "need 6.000 MWh, and 2 crane(s) give 5.600 MWh in its 7 h" in text
     # the gross energy counts, not what is left after feeding back
-    assert "need 6.0 MWh" in _refused("cranes", {**short, "fed_back_share": 0.5})
+    assert "need 6.000 MWh" in _refused("cranes", {**short, "fed_back_share": 0.5})
     # exactly enough is taken: 7.5 h
     _gen(
         "cranes",
@@ -444,3 +444,83 @@ def test_the_sum_of_peaks_of_several_kinds_is_called_an_upper_value():
         "reefers",
     }
     assert not set(load_archetypes.COUNT_KINDS) & set(load_archetypes.ARCHETYPES)
+
+
+# ── found in review ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "mean, factor, most", [(3, 1.1, 3.3), (7, 1.1, 7.7), (4, 1.0, 4)]
+)
+def test_a_largest_kw_equal_to_the_summer_mean_is_taken(mean, factor, most):
+    res = _gen(
+        "reefers",
+        {
+            **REEFERS,
+            "kw_per_plug": mean,
+            "summer_factor": factor,
+            "kw_per_plug_max": most,
+        },
+    )
+    assert res.meta["counts"]["plugs_in_use"] == 200
+
+
+@pytest.mark.parametrize(
+    "kind, params", [("ship_calls", FLEET), ("cranes", CRANES), ("reefers", REEFERS)]
+)
+def test_holidays_go_with_vehicles_only(kind, params):
+    assert f"{kind} does not take holidays" in _refused(
+        kind, {**params, "holidays": ["05-01"]}
+    )
+    assert "holidays" not in load_archetypes.resolve_defaults(kind)
+    assert load_archetypes.resolve_defaults("vehicles")["holidays"] == []
+
+
+def test_ships_and_their_cranes_draw_the_same_timetable():
+    ships = {"feeder": {"mw": 2, "stay_h": 24, "per_year": 40}}
+    moves = {"feeder": {"moves": 1000, "stay_h": 24, "per_year": 40}}
+    at_berth = _mw(
+        _gen(
+            "ship_calls",
+            {
+                **FLEET,
+                "classes": ships,
+                "spread": "random",
+                "connect_h": 0,
+                "disconnect_h": 0,
+            },
+        )
+    )
+    working = _mw(_gen("cranes", {**CRANES, "classes": moves, "spread": "random"}))
+    assert ((at_berth > 0) == (working > 0)).all() and (working > 0).sum() > 500
+    other = _mw(
+        _gen("cranes", {**CRANES, "classes": moves, "spread": "random", "seed": 4})
+    )
+    assert ((at_berth > 0) != (other > 0)).any()
+
+
+def test_a_class_name_is_short():
+    text = _refused(
+        "ship_calls",
+        {**FLEET, "classes": {"x" * 41: {"mw": 2, "stay_h": 24, "per_year": 3}}},
+    )
+    assert "a class name must be 1 to 40 characters" in text and len(text) < 120
+    assert "a class name must be" in _refused(
+        "ship_calls", {**FLEET, "classes": {"": {}}}
+    )
+
+
+@pytest.mark.parametrize("stamp", ["now", "today", "06:00"])
+def test_a_call_time_is_a_full_date_and_time(stamp):
+    text = _refused(
+        "ship_calls", {**SHIP, "calls": [{"time": stamp, "class": "feeder"}]}
+    )
+    assert "calls row 1 (1 in all) is not {time" in text
+
+
+def test_a_long_list_of_calls_is_short_in_an_answer():
+    calls = [{"time": f"2023-05-{d:02d} 06:00", "class": "feeder"} for d in range(1, 9)]
+    res = _gen("ship_calls", {**SHIP, "calls": calls})
+    answer = load_archetypes.answer_record(res.meta)
+    assert answer["params"]["calls"] == {"rows": 8, "first": calls[:5]}
+    assert res.meta["params"]["calls"] == calls
