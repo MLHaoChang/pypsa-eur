@@ -707,8 +707,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-106-r1 (The library's shelves over HTTP, with what fits a project) reserved for CODEX-C",
-   "last_update": "2026-12-31T17:47Z",
+   "why": "CX-118-r1 (Library: the addresses for values over the years and by region) reserved for CODEX-C",
+   "last_update": "2026-12-31T21:50Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -5208,6 +5208,38 @@
    "validation": "the odd inputs, the gap, the revised table. Fault: \"the file's number is trusted again\".",
    "reviewers": "GK app, second pass, Security.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-118-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 78,
+   "part": "routes for values over the years and by region",
+   "title": "Library: the addresses for values over the years and by region",
+   "branch": "codex/cx-118-library-years-regions-routes",
+   "files": [
+    "pypsa-gui/backend/routers/library_shelves.py",
+    "pypsa-gui/backend/routers/library_regions.py",
+    "pypsa-gui/backend/main.py",
+    "pypsa-gui/backend/tests/test_library_shelves_routes.py",
+    "pypsa-gui/backend/tests/test_library_regions_routes.py",
+    "doc/release-notes.d/codex-cx-118-library-routes.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T21:50Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "see the offer",
+   "specification": "this offer; Security's lists \"For the PR with the route\" on #3721 and #3725",
+   "acceptance": [
+    "strict JSON; the two pages' types fit the answers; with the five PRs joined, route check, Guards and type check are green."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "the odd inputs, one real entry of each kind, one entry without values by year. Faults: \"the error lists every technology\", \"another organisation's entry answers 200\".",
+   "reviewers": "GK app, second pass, Security."
   }
  ]
 }

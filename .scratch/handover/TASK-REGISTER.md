@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 21:02 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `0a0a2c9c358d`.
+Written by `tools/register.py` on 31 December 2026, 21:50 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `0a0a2c9c358d`.
 
-**112 tasks**, and 126 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 129 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -115,6 +115,7 @@ Written by `tools/register.py` on 31 December 2026, 21:02 UTC; don't edit by han
 | CX-115-r1 | 49 second half of the date repair | `codex/cx-115-dates-second-part` | `pypsa-gui/backend/services/text_times.py`, `pypsa-gui/backend/tests/test_text_times.py`, `pypsa-gui/backend/services/profile_gen/load_upload.py`, `pypsa-gui/backend/tests/test_profile_gen_load_upload.py`, `pypsa-gui/backend/services/user_timeseries.py`, `doc/release-notes.d/codex-cx-115-dates-second-part.md` | OFFERED |
 | CX-116-r1 | 31 copied cells | `codex/cx-116-copied-cells` | `pypsa-gui/frontend/src/utils/clipboardTsv.ts`, `pypsa-gui/frontend/src/utils/clipboardTsv.test.ts`, `doc/release-notes.d/codex-cx-116-copied-cells.md` | OFFERED |
 | CX-117-r1 | 58 report versions on the server | `codex/cx-117-report-versions` | `pypsa-gui/backend/services/reports/store.py`, `pypsa-gui/backend/services/reports/roundtrip_service.py`, `pypsa-gui/backend/tests/test_report_store.py`, `pypsa-gui/backend/tests/test_report_roundtrip.py`, `doc/release-notes.d/codex-cx-117-report-versions.md` | OFFERED |
+| CX-118-r1 | 78 routes for values over the years and by region | `codex/cx-118-library-years-regions-routes` | `pypsa-gui/backend/routers/library_shelves.py`, `pypsa-gui/backend/routers/library_regions.py`, `pypsa-gui/backend/main.py`, `pypsa-gui/backend/tests/test_library_shelves_routes.py`, `pypsa-gui/backend/tests/test_library_regions_routes.py`, `doc/release-notes.d/codex-cx-118-library-routes.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -162,7 +163,7 @@ Written by `tools/register.py` on 31 December 2026, 21:02 UTC; don't edit by han
 | [58](../../.scratch/integrated-tool-2026-12-31/issues/58-reports-and-the-result-workbook.md) | Reports and the result workbook | codex CX-055-r1 | - | - | 53, 37 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-117-r1 (A report's versions come from the files that exist) reserved for CODEX-C | - |
 | [59](../../.scratch/integrated-tool-2026-12-31/issues/59-files-for-the-grid-operator.md) | Files for the grid operator | codex CX-026-r1 | - | - | 56 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-026-r1 (does the exported grid file hold the design it says it holds?) reserved for CODEX-C | - |
 | [70](../../.scratch/integrated-tool-2026-12-31/issues/70-new-template-industrial-plant.md) | New template: Industrial plant | codex CX-028-r1 | - | - | 27, 33, 34, 36 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-028-r1 (steam in tonnes per hour, energy and let-down between two pressures) reserved for CODEX-A | - |
-| [78](../../.scratch/integrated-tool-2026-12-31/issues/78-library-pages-in-the-new-design.md) | Library pages in the new design | codex CX-052-r1 | - | - | 14, 76 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-106-r1 (The library's shelves over HTTP, with what fits a project) reserved for CODEX-C | - |
+| [78](../../.scratch/integrated-tool-2026-12-31/issues/78-library-pages-in-the-new-design.md) | Library pages in the new design | codex CX-052-r1 | - | - | 14, 76 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-118-r1 (Library: the addresses for values over the years and by region) reserved for CODEX-C | - |
 | [82](../../.scratch/integrated-tool-2026-12-31/issues/82-fuel-on-site-and-the-next-delivery-count.md) | Fuel on site and the next delivery count | codex CX-071-r1 | `zD1vRTvW` | `claude/fuel-tank-runs-empty-join`, `claude/fuel-tank-in-simulation` | #3324, #3352, #3594 | everything; #3324 (approved) and #3594 (no review yet) must be live first | RESERVED: CX-085-r1 (The reliability simulation can follow a fuel tank that runs empty: #3324 finished) reserved for CODEX-A | free to take when #3324 and #3594 are live |
 | [86](../../.scratch/integrated-tool-2026-12-31/issues/86-cooling-that-stops-in-a-transfer.md) | Cooling that stops in a transfer | codex CX-070-r1 | - | - | 02 | plan first (free to write), code after fault 5 of 02 and #3594 | RESERVED: CX-070-r1 (Cooling that stops in a transfer: the gap, by hand and with sources) reserved for CODEX-A | the plan can be written at once |
 | [88](../../.scratch/integrated-tool-2026-12-31/issues/88-groups-of-loads-with-an-order.md) | Groups of loads, each with its own rule, switched off in order | codex CX-023-r1 | - | - | 10, 25, 29 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-023-r1 (groups of loads, switched off in an order, with a limit for each break) reserved for CODEX-A | - |
@@ -305,7 +306,7 @@ Written by `tools/register.py` on 31 December 2026, 21:02 UTC; don't edit by han
 
 | Branch | Version | Belongs to | What | Who |
 |---|---|---|---|---|
-| `claude/unit-trip-every-source` | 0e4d19838c | 02 | one source after another trips: written, one grid test still fails | `KrcsCAq3` |
+| `claude/unit-trip-every-source` | c7e6045d1f | 02 | one source after another trips: written, one grid test still fails | `KrcsCAq3` |
 | `claude/loops-judge-every-stage` | f20f38bccb | 25 | two tests that fail on purpose; code follows after #3317 and #3295 | `KKejDsvN` |
 | `claude/task-25-one-path-plan` | f965ffb4b0 | 25 | the plan and a measuring script | `KKejDsvN` |
 | `claude/elcc-small-assets-wip` | 1e9d0fe51e | #3304 | one commit with tests for #3304 | `hvoffYqe` |

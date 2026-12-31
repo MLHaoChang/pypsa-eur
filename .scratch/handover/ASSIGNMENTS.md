@@ -87,7 +87,7 @@ In work: 0. Waiting in the queue: 38.
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 36.
+In work: 0. Waiting in the queue: 37.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -127,6 +127,7 @@ In work: 0. Waiting in the queue: 36.
 | CX-114-r1 | A new project never lands on an existing one | 24 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-115-r1 | The last dates that are read with day and month swapped | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-117-r1 | A report's versions come from the files that exist | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-118-r1 | Library: the addresses for values over the years and by region | 78 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1826,4 +1827,17 @@ In work: 0. Waiting in the queue: 36.
 - **Branch and base:** `codex/cx-117-report-versions` from `0a0a2c9c358d8510ae1265c77d714e49eb820f60`
 - **Depends on:** nothing
 - **Tests and mutants:** the odd inputs, the gap, the revised table. Fault: "the file's number is trusted again".
+- **Reviewers outside Codex:** GK app, second pass, Security.
+
+### CX-118-r1: Library: the addresses for values over the years and by region
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer; Security's lists "For the PR with the route" on #3721 and #3725
+- **Accepted when:**
+  - strict JSON; the two pages' types fit the answers; with the five PRs joined, route check, Guards and type check are green.
+- **Allowed files:** `pypsa-gui/backend/routers/library_shelves.py`, `pypsa-gui/backend/routers/library_regions.py`, `pypsa-gui/backend/main.py`, `pypsa-gui/backend/tests/test_library_shelves_routes.py`, `pypsa-gui/backend/tests/test_library_regions_routes.py`, `doc/release-notes.d/codex-cx-118-library-routes.md`
+- **Not allowed:** everything else.
+- **Branch and base:** `codex/cx-118-library-years-regions-routes` from `see the offer`
+- **Depends on:** nothing
+- **Tests and mutants:** the odd inputs, one real entry of each kind, one entry without values by year. Faults: "the error lists every technology", "another organisation's entry answers 200".
 - **Reviewers outside Codex:** GK app, second pass, Security.
