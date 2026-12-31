@@ -813,6 +813,29 @@ def test_the_site_without_the_battery_is_priced_from_its_own_flows(reset_backend
 
 
 @pytest.mark.live_solve
+def test_a_battery_that_leaves_the_peak_alone_has_no_part_in_the_demand_charge(
+    reset_backend,
+):
+    """One day that stands for a year has one billing month of twelve: both sides count it twelve times."""
+    from services.results.battery_fade import in_force
+
+    load = np.where(HOUR == 12, 1.0, 1.5)
+    n = _day(np.zeros(24), load, panels=0.001)
+    n, cfg = M._solve(n, _config(n, demand=True))
+    charge, given = 0.1 * (HOUR == 12), 0.1 * (HOUR == 3)
+    cells = [pd.DataFrame({"bess": x}, index=n.snapshots) for x in (charge, given)]
+    frames = _frames(n, load + charge - given, 0.0 * load, *cells)
+    with in_force(n, frames):
+        case = _built(n, cfg, True)
+    lines = {ln.key: ln for ln in case.templates[0].lines}
+    assert lines["bill:demand"].amount == pytest.approx(-1_500.0 * 9.0 * 12)
+    assert sum(p.amount for p in lines["bill:demand"].battery) == pytest.approx(
+        0.0, abs=1e-6
+    )
+    assert lines["bill:energy"].battery
+
+
+@pytest.mark.live_solve
 def test_a_fee_and_a_falling_tariff_are_named(reset_backend):
     n = _day(np.zeros(24), np.full(24, 1.5))
     com = _with_service(_config(n), fee_eur_per_year=1_000.0)

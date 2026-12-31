@@ -139,6 +139,20 @@ def test_the_same_week_with_annualise_scales_by_twelve(reset_backend):
 
 
 @pytest.mark.live_solve
+def test_a_contract_that_starts_later_leaves_the_twelve_demand_charges(reset_backend):
+    """Its indexed price is dated from its own first year, so the bill is priced a second time."""
+    from tests.test_contract_paid_once import SOLD
+
+    n = _build("2030-01-07 00:00")
+    com = _commercial()
+    com["contracts"] = [{**SOLD, "seller": "site", "share": 0.6, "price": 50.0, "indexation_pct_per_year": 2.0,
+                         "start_year": 2035, "tenor_years": 8}]
+    n, cfg = _solve(n, com)
+    (t,) = _case(n, cfg, _fin(annualise=True), owner="site").templates
+    assert _lines(t)["bill:demand"].amount == pytest.approx(-ACT_YEAR, abs=0.01)
+
+
+@pytest.mark.live_solve
 def test_a_week_straddling_two_months_with_annualise_shares_twelve(reset_backend):
     n, cfg = _solved("2030-01-28 00:00")
     case = _case(n, cfg, _fin(annualise=True))
