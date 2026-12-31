@@ -104,9 +104,10 @@ OPENS = {
     "py": r"APIRouter|router\.(get|post|put|patch|delete)\b|UploadFile|\b(File|Form)\(|environ|getenv"
     r"|keyring|(?i:api_?key|secret|password|token)\w*[\"']?\s*[:=]\s*[\"']|\bopen\(|\.unlink\("
     r"|os\.(remove|replace|rename)\b|rmtree|db\.get\(|\bSession\b|sqlalchemy|__builtins__"
-    r"|getattr\([^,()]+,\s*(?![\"'])",
+    r"|getattr\([^,()]+,\s*(?![\"'])|\bsk-[\w-]{8}|BEGIN [A-Z ]*PRIVATE KEY",
     "ts": r"api/client|client\.(get|post|put|patch|delete)\b|axios|XMLHttpRequest|sendBeacon|\bfetch\("
-    r"|\bsrc=|window\.location|navigator|(?i:api_?key|secret|password|token)\w*[\"']?\s*[:=]\s*[\"']",
+    r"|\bsrc=|window\.location|navigator|(?i:api_?key|secret|password|token)\w*[\"']?\s*[:=]\s*[\"']"
+    r"|\bsk-[\w-]{8}|BEGIN [A-Z ]*PRIVATE KEY|\bdeclare\s+(global|module)\b",
 }
 
 

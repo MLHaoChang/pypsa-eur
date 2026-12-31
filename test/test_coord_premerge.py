@@ -2425,6 +2425,12 @@ SERVICES = "pypsa-gui/backend/services/adequacy"
             True,  # named by a file of the same change
         ),
         # Each condition off.
+        (
+            {"pypsa-gui/frontend/src/components/Fresh.ts": "declare global {}\n"},
+            {},
+            False,
+        ),
+        ({f"{SERVICES}/fresh.py": "K = 'sk-abcdefgh1234'\n"}, {}, False),
         ({"pypsa-gui/backend/services/fresh.py": "x = 1\n"}, {}, False),
         ({f"{SERVICES}/zqpkg/__init__.py": "x = 1\n"}, {}, False),
         ({f"{SERVICES}/__init__.py": "x = 1\n"}, {}, False),
@@ -2501,6 +2507,59 @@ def test_a_batch_that_uses_the_new_part_asks_the_second_reader(bare_repos):
     git(clone, "fetch", "-q", "origin", "claude/batch-x")
     res = run(clone, comments=[], PREMERGE_WAIVE="", PREMERGE_TREE=batch)
     assert "SECOND PASS OK missing" in res.stdout, res.stdout
+
+
+def test_an_executable_part_keeps_the_second_reader(bare_repos):
+    remote, clone = bare_repos
+    git(remote, "checkout", "-q", "pr")
+    part = remote / SERVICES / "fresh.py"
+    part.parent.mkdir(parents=True, exist_ok=True)
+    part.write_text("x = 1\n")
+    part.chmod(0o755)
+    git(remote, "add", "-A")
+    git(remote, "commit", "-q", "-m", "pr")
+    git(remote, "update-ref", "refs/pull/7/head", git(remote, "rev-parse", "HEAD"))
+    git(remote, "checkout", "-q", "master")
+    res = run(clone, comments=[], PREMERGE_WAIVE="", PREMERGE_TEMPLATE_SYNC="skip")
+    assert "SECOND PASS OK missing" in res.stdout, res.stdout
+
+
+def test_a_changed_file_that_nothing_names_keeps_the_second_reader(bare_repos):
+    remote, clone = bare_repos
+    commit(remote, {f"{SERVICES}/old.py": "x = 1\n"}, "there before")
+    git(remote, "branch", "-f", "pr", "master")
+    publish_pr(remote, {f"{SERVICES}/old.py": "x = 2\n"})
+    res = run(clone, comments=[], PREMERGE_WAIVE="", PREMERGE_TEMPLATE_SYNC="skip")
+    assert "SECOND PASS OK missing" in res.stdout, res.stdout
+
+
+def test_a_failed_search_is_not_read_as_nothing_found(monkeypatch):
+    sys.path.insert(0, str(Path(__file__).parents[1] / "scripts/coord"))
+    import gate_files
+
+    monkeypatch.setattr(
+        gate_files.subprocess,
+        "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 128, "", "boom"),
+    )
+    with pytest.raises(RuntimeError):
+        gate_files.naming("HEAD", ["fresh"])
+
+
+def test_a_batch_is_the_tree_its_members_are_checked_for(monkeypatch):
+    sys.path.insert(0, str(Path(__file__).parents[1] / "scripts/coord"))
+    import batch_check
+
+    envs = []
+    monkeypatch.setattr(
+        batch_check.subprocess,
+        "run",
+        lambda cmd, **kw: (
+            envs.append(kw["env"]) or subprocess.CompletedProcess(cmd, 0, "")
+        ),
+    )
+    assert batch_check.reviewed({"number": 1, "head": {"sha": "a"}}, "", "tree9")
+    assert envs[0]["PREMERGE_TREE"] == "tree9"
 
 
 def test_a_second_pass_not_ok_still_blocks_a_new_part(bare_repos):

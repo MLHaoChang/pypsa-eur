@@ -578,4 +578,4 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 
 - **New parts that nothing called yet waited for two readers**, though neither could see the part at work.
   - Fix: the first reader alone, the second when another change connects the part. "Nothing uses it" is read from the merged tree of the change or of its batch; where it can't be told, both readers stay.
-  - Lives in: `gate_files.py` (`unread_parts`), `premerge.sh`, `batch_check.py`; the coordinator skill, "Merging". The folders in `UNREAD_FOLDERS` and `ROOTS` are this repository's: name your own.
+  - Lives in: `gate_files.py` (`unread_parts`), `premerge.sh`, `batch_check.py`; the coordinator skill, "Merging". The folders in `UNREAD_FOLDERS` and the words in `OPENS` are this repository's: name your own.
