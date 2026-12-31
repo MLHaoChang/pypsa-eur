@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 08:36 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
+Written by `tools/register.py` on 31 December 2026, 08:39 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
 
-**112 tasks**, and 67 open pull requests that belong to no task, 13 branches without a pull request, 17 old drafts.
+**112 tasks**, and 70 open pull requests that belong to no task, 13 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -11,7 +11,7 @@ Written by `tools/register.py` on 31 December 2026, 08:36 UTC; don't edit by han
 | Assignment | Task | Branch | Files | State |
 |---|---|---|---|---|
 | CX-001-r1 | 105 part 1 | `codex/cx-001-scenario-table` | `pypsa-gui/backend/services/scenario_table/**`, `pypsa-gui/backend/tests/test_scenario_table.py`, `doc/release-notes.d/codex-cx-001-scenario-table.md` | IN_DEVELOPMENT |
-| CX-002-r1 | 106 part 1 | `codex/cx-002-run-slots` | `pypsa-gui/backend/services/run_slots.py`, `pypsa-gui/backend/tests/test_run_slots.py`, `doc/release-notes.d/codex-cx-002-run-slots.md` | RESERVED_CODEX |
+| CX-002-r1 | 106 part 1 | `codex/cx-002-run-slots` | `pypsa-gui/backend/services/run_slots.py`, `pypsa-gui/backend/tests/test_run_slots.py`, `doc/release-notes.d/codex-cx-002-run-slots.md` | IN_DEVELOPMENT |
 | CX-003-r1 | 93 all | `codex/cx-003-planning-way` | `pypsa-gui/backend/services/solver/planning_way.py`, `pypsa-gui/backend/tests/test_planning_way_matrix.py`, `doc/release-notes.d/codex-cx-003-planning-way.md` | RESERVED_CODEX |
 | CX-004-r1 | 104 all | `codex/cx-004-run-memory` | `pypsa-gui/backend/tests/test_side_by_side_same_figures.py`, `pypsa-gui/backend/smoke/memory_per_run.py`, `.scratch/integrated-tool-2026-12-31/research/memory-per-run.md` | RESERVED_CODEX |
 
@@ -24,9 +24,9 @@ Written by `tools/register.py` on 31 December 2026, 08:36 UTC; don't edit by han
 | Status | Tasks | Meaning |
 |---|---|---|
 | UNASSIGNED_READY | 0 | nobody has it, can start |
-| RESERVED_CODEX | 3 | given to Codex, not acknowledged yet |
+| RESERVED_CODEX | 2 | given to Codex, not acknowledged yet |
 | ASSIGNED_WAITING | 6 | given to someone, not started |
-| IN_DEVELOPMENT | 6 | being built |
+| IN_DEVELOPMENT | 7 | being built |
 | UNPUBLISHED_WORK | 0 | being built, code not on GitHub yet |
 | PR_SUBMITTED | 3 | pull request open, no review yet |
 | CHANGES_REQUESTED | 0 | the builder has to change something |
@@ -38,13 +38,12 @@ Written by `tools/register.py` on 31 December 2026, 08:36 UTC; don't edit by han
 | BLOCKED | 81 | waits for other work, nobody has started |
 | OWNER_DECISION | 3 | waits for the owner |
 
-## RESERVED_CODEX (3)
+## RESERVED_CODEX (2)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
 | [93](../../.scratch/integrated-tool-2026-12-31/issues/93-the-three-ways-in-one-place-and-a-test-of-every-engine.md) | The three ways in one place, and a test of every engine with each | codex CX-003-r1 | - | - | - | everything, new files only | ACKNOWLEDGE: reserve: offered to Codex; starts when fewer than two Codex packages are in work | - |
 | [104](../../.scratch/integrated-tool-2026-12-31/issues/104-measure-a-runs-memory-and-prove-side-by-side.md) | Measure a run's memory, and prove that side by side gives the same figures | codex CX-004-r1 | - | - | - | everything, new files only | ACKNOWLEDGE: reserve: offered to Codex; starts when fewer than two Codex packages are in work | - |
-| [106](../../.scratch/integrated-tool-2026-12-31/issues/106-as-many-at-once-as-the-machine-holds.md) | As many at once as the machine holds, the rest waits | codex CX-002-r1 | - | - | 104, 29, 30 | part 1: new file; part 2 after 104 and the open PRs in solve_queue.py; part 3 after 29, 30 | ACKNOWLEDGE: part 1 is reserved for Codex; start after the acknowledgement of exactly this assignment | - |
 
 ## ASSIGNED_WAITING (6)
 
@@ -57,7 +56,7 @@ Written by `tools/register.py` on 31 December 2026, 08:36 UTC; don't edit by han
 | [84](../../.scratch/integrated-tool-2026-12-31/issues/84-a-missed-product-costs-its-own-price.md) | A missed product costs its own price | claude | `QD9oz9dA` | - | #3295 or #3231, whichever changes `eh_staged_hubs.py` first | everything; after #3295 or #3231, whichever changes eh_staged_hubs.py first | WAIT: same builder as 89 | free to take after its blocker |
 | [94](../../.scratch/integrated-tool-2026-12-31/issues/94-measure-the-three-ways-on-every-site-in-stages.md) | Measure the three ways on every site in stages | claude | `g7cgycg6` | - | 85 | everything; same runs and same table as 85 part 1 | WAIT: with 85's builder | with 85 |
 
-## IN_DEVELOPMENT (6)
+## IN_DEVELOPMENT (7)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -67,6 +66,7 @@ Written by `tools/register.py` on 31 December 2026, 08:36 UTC; don't edit by han
 | [77](../../.scratch/integrated-tool-2026-12-31/issues/77-library-gaps-closed-quality-visible.md) | Library: gaps closed, quality visible | claude | `xZdT9vfc` | - | 76 | price paths over the years, US values, quality of each value; after 76 | WAIT: same builder as 76 | continue after 76 |
 | [85](../../.scratch/integrated-tool-2026-12-31/issues/85-the-full-year-by-default.md) | The full year by default, for every template | claude | `g7cgycg6` | - | - | PR 1: measurement; PR 2 after #3416; the rest after 25 slice 3 | WAIT: long runs on the builder's machine; nothing pushed yet | continue from its notes |
 | [105](../../.scratch/integrated-tool-2026-12-31/issues/105-the-scenario-table-what-differs-filled-once.md) | The scenario table: what differs, filled once | codex CX-001-r1 | - | - | 11, 37 | part 1: new files; part 2 after 11 and 37 | ACKNOWLEDGE: part 1 acknowledged by Codex 08:35Z, in work | - |
+| [106](../../.scratch/integrated-tool-2026-12-31/issues/106-as-many-at-once-as-the-machine-holds.md) | As many at once as the machine holds, the rest waits | codex CX-002-r1 | - | - | 104, 29, 30 | part 1: new file; part 2 after 104 and the open PRs in solve_queue.py; part 3 after 29, 30 | ACKNOWLEDGE: part 1 acknowledged by Codex 08:36Z, in work | - |
 
 ## PR_SUBMITTED (3)
 
