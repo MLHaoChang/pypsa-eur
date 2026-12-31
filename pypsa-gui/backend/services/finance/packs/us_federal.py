@@ -91,8 +91,8 @@ def make_pack() -> JurisdictionPack:
              "storage": ["battery", "battery storage", "home battery", "bess", "battery charger",
                          "battery discharger"],
              # Their own rules below: `fuel_cell_itc`, `clean_hydrogen_credit` (task 92).
-             "fuel_cell": ["fuel cell", "H2 Fuel Cell"],
-             "clean_hydrogen": ["electrolysis"],
+             "fuel_cell": ["fuel cell", "fuel_cell", "H2 Fuel Cell"],
+             "clean_hydrogen": ["electrolysis", "H2 electrolysis"],
              "not_qualifying": ["gas", "OCGT", "CCGT", "diesel", "oil", "coal", "lignite",
                                 "gas CHP",
                                 "heat pump", "resistive heater", "gas boiler"]},
@@ -115,7 +115,8 @@ def make_pack() -> JurisdictionPack:
         # Clean hydrogen production credit (law opened 2026-12-31): per kg for 10 years
         # from placed in service, only for a facility whose construction begins before
         # 2028-01-01. The amount per kg depends on the lifecycle emissions rate, which a
-        # case does not state: the case states the credit per MWh of the asset's energy.
+        # case does not state: the credit is not valued (0, said); after the date it is 0
+        # because of the date.
         "clean_hydrogen_credit": Rule(
             {"construction_begins_before": "2028-01-01", "usd_per_kg": 0.60, "term_years": 10,
              "wage_rules_multiplier": 5,

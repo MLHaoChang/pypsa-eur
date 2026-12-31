@@ -180,7 +180,6 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
             share = _share_by_date(inc.phase_out, cs)
         statutory = us and inc.kind in ("itc", "ptc")
         fuel_cells: set[str] = set()      # this line's assets under §48E(j)
-        hydrogen: set[str] = set()        # this line's assets under §45V
         if statutory:
             if cs is None:
                 reasons.append(f"input_missing:construction_start:{tag}")
@@ -255,8 +254,10 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
                             f"incentive_ineligible:{tag}:hydrogen_construction_begins_before_"
                             f"{h2_rule['construction_begins_before']}:{a.name}")
                     else:
-                        keep.append(a)
-                        hydrogen.add(a.name)
+                        # In time for §45V, but the credit is per kg and by emissions
+                        # class, which a case does not state: 0, and said.
+                        line.flags.append(
+                            f"incentive_not_valued:{tag}:hydrogen_credit_per_kg:{a.name}")
                 elif cr in tech["not_qualifying"]:
                     line.flags.append(f"incentive_ineligible:{tag}:technology:{a.name}")
                 elif inc.kind == "ptc" and cr in tech["storage"]:
@@ -374,6 +375,7 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
                 fc_base, _ = _basis(fc_assets, fin.contingency_share, paid, tag)
                 fc_base = max(0.0, fc_base - sum(grant_on.get(a.name, 0.0) for a in fc_assets))
                 amount += (flat_rate - rate) * fc_base * share
+                rate = None               # two rates in one line: none to show
             if inc.amount is not None and amount > inc.amount:
                 amount = inc.amount
                 line.flags.append(f"itc_capped:{tag}")
@@ -396,17 +398,6 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
             r = rule("clean_electricity_ptc")
             if r is None:
                 continue
-            if hydrogen:
-                if names != hydrogen:
-                    reasons.append(f"hydrogen_and_electricity_ptc_in_one_incentive:{tag}")
-                    continue
-                if inc.rate is None:
-                    # The amount per kg depends on the lifecycle emissions rate
-                    # (§45V(b)(2)), which the case does not state.
-                    reasons.append(f"input_missing:hydrogen_credit_rate:{tag}")
-                    continue
-                r = {**r, "term_years": h2_rule["term_years"]}
-                flags.append("hydrogen_credit_rate_stated")
             if fin.currency != "USD":
                 reasons.append(f"ptc_currency_mismatch:{fin.currency}")
                 continue

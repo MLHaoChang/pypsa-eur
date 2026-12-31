@@ -105,6 +105,65 @@ def test_only_a_demand_item_takes_a_minimum():
                                    "minimum_demand": {"share": 0.85, "contracted_kw": 1.0}})
 
 
+@pytest.mark.parametrize("change,why", [
+    # Once a month on the contracted demand: two windows would bill it twice.
+    ({"periods": [{"name": "day", "rate": 9.0, "start_hour": 8, "end_hour": 20},
+                  {"name": "night", "rate": 3.0}]}, "one window over all hours"),
+    ({"periods": [{"name": "peak", "rate": 9.0, "start_hour": 8, "end_hour": 20}]},
+     "one window over all hours"),
+    ({"periods": [{"name": "workdays", "rate": 9.0, "weekdays": [0, 1, 2, 3, 4]}]},
+     "one window over all hours"),
+    ({"direction": "revenue"}, "a cost on import"),
+    ({"measured_on": "export"}, "a cost on import"),
+])
+def test_the_minimum_is_refused_where_it_has_no_meaning(change, why):
+    with pytest.raises(ValidationError, match=why):
+        TariffItem.model_validate(_item("grid", GRID, 0.85) | change)
+
+
+def test_named_months_are_allowed_and_the_other_months_bill_nothing():
+    t = Tariff.model_validate({"id": "t", "name": "t", "jurisdiction": "US",
+                               "valid_from": "2029-01-01", "items": [
+        _item("grid", GRID, 0.85) | {"periods": [{"name": "summer", "rate": GRID,
+                                                  "months": [6, 7, 8]}]}]})
+    res = rate(_dispatch({"2030-05": 40.0, "2030-06": 40.0}), t, step_hours=1.0, timezone=None)
+    assert res.per_item["grid"] == pytest.approx(GRID * 85_000.0)        # June only
+
+
+def test_the_billed_demand_after_the_minimum_goes_through_the_tiers():
+    tiers = {"tiers": [{"threshold": 0, "rate": 10.0}, {"threshold": 50_000, "rate": 20.0}],
+             "periods": [{"name": "all", "rate": 0.0}]}
+    t = Tariff.model_validate({"id": "t", "name": "t", "jurisdiction": "US",
+                               "valid_from": "2029-01-01",
+                               "items": [_item("grid", 0.0, 0.85) | tiers]})
+    res = rate(_dispatch({"2030-01": 40.0}), t, step_hours=1.0, timezone=None)
+    assert res.demand_lines["billed_kw"].item() == pytest.approx(85_000.0)
+    assert res.per_item["grid"] == pytest.approx(10.0 * 50_000 + 20.0 * 35_000)
+
+
+def test_an_unknown_peak_stays_unknown():
+    d = _dispatch({"2030-01": 40.0})
+    d.iloc[1, 0] = float("nan")
+    res = rate(d, _tariff(), step_hours=1.0, timezone=None)
+    assert res.per_item["grid"] is None            # the minimum is a lower bound, not the bill
+    assert res.demand_lines["billed_kw"].isna().all()
+
+
+def test_more_used_or_planned_than_contracted_is_said_beside_the_bill():
+    res = rate(_dispatch({"2030-01": 40.0}), _tariff(), step_hours=1.0, timezone=None)
+    assert not any(x.startswith("contracted_demand_exceeded") for x in res.notes.get("grid", []))
+    over = rate(_dispatch({"2030-01": 110.0, "2030-02": 120.0, "2030-03": 105.0}), _tariff(),
+                step_hours=1.0, timezone=None)
+    assert over.demand_lines.set_index(["tariff_item", "month"])["billed_kw"][
+        ("grid", "2030-02")] == pytest.approx(120_000.0)
+    for item in ("grid", "generation"):
+        assert [x for x in over.notes[item] if x.startswith("contracted_demand_exceeded")] == [
+            "contracted_demand_exceeded:100000kW:needs_120000kW"]
+    planned = rate(_dispatch({"2030-01": 40.0}), _tariff(), step_hours=1.0, timezone=None,
+                   capacity_kw=130_000.0)
+    assert "contracted_demand_exceeded:100000kW:needs_130000kW" in planned.notes["grid"]
+
+
 def test_a_tariff_without_a_minimum_keeps_its_hash_and_one_with_it_differs():
     plain = _tariff(None, None)
     explicit = Tariff.model_validate(plain.model_dump(mode="json")
@@ -174,6 +233,72 @@ def test_a_binding_minimum_is_split_as_the_months_own_peak():
         hp = HA.period_hub(idx, {"a": a, "b": b}, np.zeros(96), np.full(96, 0.25), tariff,
                            step_hours=0.25, timezone=None, billing_period=None,
                            represents_hours=None, group=group)
-        assert hp.flags == []
+        assert hp.flags == ["allocation_choice:grid:minimum_demand"]   # the app's rule, said
+        assert sum(hp.peak["grid"].values()) == pytest.approx(group.per_item["grid"])
         assert hp.peak["grid"] == pytest.approx({"a": GRID * 85_000.0 * 0.75,
                                                  "b": GRID * 85_000.0 * 0.25})
+
+
+# ── LP against the engine: tiers, ratchet, a battery, stages (GK A2) ─────────
+
+
+def _lp_against_engine(tariff, history=None):
+    n = _site()
+    _solve(n, _commercial(tariff=tariff, history=history))
+    peaks = n.meta[L.META_DEMAND]
+    dispatch = pd.DataFrame({"import_mw": n.links_t.p0["import"].to_numpy(), "export_mw": 0.0},
+                            index=n.snapshots)
+    bill = rate(dispatch, tariff, step_hours=0.25, timezone=None, meter_history=history)
+    return peaks, bill
+
+
+@pytest.mark.live_solve
+def test_lp_and_engine_agree_with_tiers_after_the_minimum():
+    tiers = {"tiers": [{"threshold": 0, "rate": 10.0}, {"threshold": 50_000, "rate": 20.0}],
+             "periods": [{"name": "all", "rate": 0.0}]}
+    t = Tariff.model_validate({"id": "t", "name": "t", "jurisdiction": "US",
+                               "valid_from": "2029-01-01",
+                               "items": [_item("grid", 0.0, 0.85) | tiers]})
+    peaks, bill = _lp_against_engine(t)
+    assert peaks and all(v["billed_mw"] == pytest.approx(85.0, abs=1e-6) for v in peaks.values())
+    assert all(v["minimum_mw"] == pytest.approx(85.0) for v in peaks.values())
+    assert sum(L.demand_amount(v) for v in peaks.values()) == pytest.approx(bill.per_item["grid"],
+                                                                         rel=1e-6)
+    months = len(peaks)
+    assert bill.per_item["grid"] == pytest.approx(months * (10.0 * 50_000 + 20.0 * 35_000))
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("metered_kw,billed_mw", [(120_000.0, 108.0), (50_000.0, 85.0)])
+def test_lp_and_engine_bill_the_largest_of_peak_ratchet_and_minimum(metered_kw, billed_mw):
+    t = _tariff(ratchet={"lookback_months": 11, "share": 0.9})
+    history = {f"2029-{m:02d}": metered_kw for m in range(1, 13)}
+    peaks, bill = _lp_against_engine(t, history)
+    grid = [v for v in peaks.values() if v["item"] == "grid"]
+    assert grid and all(v["billed_mw"] == pytest.approx(billed_mw, abs=1e-6) for v in grid)
+    lp_cost = sum(v["eur_per_mw"] * v["billed_mw"] for v in peaks.values())
+    assert bill.per_item["grid"] + bill.per_item["generation"] == pytest.approx(lp_cost, rel=1e-6)
+
+
+@pytest.mark.live_solve
+def test_no_battery_is_built_for_a_demand_charge_the_minimum_already_fixes():
+    def built(tariff):
+        n = _site()
+        n.storage_units.loc["bess", ["p_nom", "p_nom_extendable", "capital_cost"]] = [0.0, True, 1.0]
+        n.storage_units.loc["bess", "p_nom_max"] = 50.0
+        _solve(n, _commercial(tariff=tariff))
+        return float(n.storage_units.at["bess", "p_nom_opt"])
+    free = Tariff.model_validate({"id": "t", "name": "t", "jurisdiction": "US",
+                                  "valid_from": "2029-01-01", "items": [_item("grid", 0.0, None)]})
+    without_charge = built(free)                 # what the site builds for its energy alone
+    assert built(_tariff(None, None)) > without_charge + 1.0   # the demand charge pays for more
+    # Billed 85 MW whatever the peak: nothing is built for the demand charge.
+    assert built(_tariff()) == pytest.approx(without_charge, abs=1e-6)
+
+
+def test_one_contracted_figure_for_all_stages_is_said():
+    n = _site()
+    applied = L.materialise_poc_prices(n, _commercial(tariff=_tariff()))
+    assert "minimum_demand_one_contract_for_all_stages" not in applied.facts["notes"]
+    assert all(r["kind"] == "minimum_demand" for r in getattr(n, L.DEMAND_SPEC_ATTR)["ratchets"])
+    applied.undo()

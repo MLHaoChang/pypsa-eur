@@ -31,7 +31,7 @@ def _one(kind, carrier, *, start, cod=None, pwa=True, rate=None, feoc=False):
     return inc, tl
 
 
-@pytest.mark.parametrize("carrier", ["fuel cell", "H2 Fuel Cell"])
+@pytest.mark.parametrize("carrier", ["fuel cell", "fuel_cell", "H2 Fuel Cell"])
 @pytest.mark.parametrize("pwa", [True, False, None])
 def test_a_fuel_cell_takes_30_percent_whatever_the_wage_rules(carrier, pwa):
     inc, _ = _one("itc", carrier, start=date(2026, 1, 1), pwa=pwa)
@@ -76,35 +76,41 @@ def test_a_fuel_cell_beside_a_battery_keeps_each_rate():
                         energy={"x": 1000.0, "bess": 0.0}))
     assert inc.established(), inc.reasons
     assert inc.itc_amount == pytest.approx(0.30 * BASIS + 0.06 * 2 * BASIS)
+    assert inc.lines[0].rate is None                 # two rates in one line: none to show
 
 
 # ── clean hydrogen (§45V) ────────────────────────────────────────────────────
+#
+# A case holds no hydrogen in kg and no lifecycle emissions rate, so the credit is never paid here:
+# the result is 0 as before, and the reason now tells the two cases apart.
 
 
-@pytest.mark.parametrize("start,eligible", [(date(2027, 12, 31), True), (date(2028, 1, 1), False),
-                                            (date(2030, 5, 1), False)])
-def test_the_hydrogen_credit_ends_for_construction_from_1_january_2028(start, eligible):
-    inc, tl = _one("ptc", "electrolysis", start=start, rate=20.0)
+@pytest.mark.parametrize("carrier", ["electrolysis", "H2 electrolysis"])
+@pytest.mark.parametrize("start,why", [
+    (date(2027, 12, 31), "incentive_not_valued:0:ptc:hydrogen_credit_per_kg:x"),
+    (date(2028, 1, 1), "incentive_ineligible:0:ptc:hydrogen_construction_begins_before_2028-01-01:x"),
+    (date(2030, 5, 1), "incentive_ineligible:0:ptc:hydrogen_construction_begins_before_2028-01-01:x"),
+])
+@pytest.mark.parametrize("rate", [None, 20.0])
+def test_the_hydrogen_credit_gives_0_and_says_why(carrier, start, why, rate):
+    inc, _ = _one("ptc", carrier, start=start, rate=rate)
     assert inc.established(), inc.reasons
+    assert inc.ptc.sum() == 0 and why in inc.flags
+    assert [f for f in inc.flags if "hydrogen" in f] == [why]
     assert "45V(c)(3)(C)" in inc.sources["clean_hydrogen_credit"]
-    if eligible:
-        # A stated 20 USD per MWh of the asset's energy, 10 years, at 2 % a year.
-        want = [20.0 * 1000.0 * 1.02 ** k for k in range(10)]
-        c = tl.index(tl.cod_year)
-        assert list(inc.ptc[c:c + 10]) == pytest.approx(want)
-        assert inc.ptc.sum() == pytest.approx(sum(want))
-        assert "hydrogen_credit_rate_stated" in inc.flags
-    else:
-        assert inc.ptc.sum() == 0
-        assert ("incentive_ineligible:0:ptc:hydrogen_construction_begins_before_2028-01-01:x"
-                in inc.flags)
 
 
-def test_the_hydrogen_credit_without_a_stated_rate_is_not_established():
-    inc, _ = _one("ptc", "electrolysis", start=date(2026, 3, 1))
-    assert not inc.established() and "input_missing:hydrogen_credit_rate:0:ptc" in inc.reasons
-    late, _ = _one("ptc", "electrolysis", start=date(2028, 3, 1))
-    assert late.established() and late.ptc.sum() == 0       # after the date nothing is missing
+def test_solar_beside_an_electrolyser_keeps_its_production_credit():
+    pv = AssetFinance("pv", "Generator", 1_000_000.0, 40.0, carrier="solar")
+    el = AssetFinance("x", "Link", 1_000_000.0, 40.0, carrier="electrolysis")
+    start = date(2026, 3, 1)
+
+    def run(assets):
+        return _run(_case([Incentive(kind="ptc", feoc_flag=False)], start=start, close=start,
+                          cod=date(2027, 6, 1), assets=assets, energy={"pv": 1000.0}))[0]
+    both, alone = run((pv, el)), run((pv,))
+    assert both.established() and alone.ptc.sum() > 0
+    assert list(both.ptc) == pytest.approx(list(alone.ptc))
 
 
 def test_an_investment_credit_on_electrolysis_stays_ineligible():
@@ -124,5 +130,6 @@ def test_the_pack_rows_carry_the_law():
         {"from": 0.45, "to": 1.5, "share": 0.334}, {"from": 0.0, "to": 0.45, "share": 1.0}]
     assert "70511" in h2.source and "70513(f)" in fc.source
     tech = US.rule("clean_electricity_technology").value
-    assert tech["fuel_cell"] == ["fuel cell", "H2 Fuel Cell"]
-    assert tech["clean_hydrogen"] == ["electrolysis"] and "electrolysis" not in tech["not_qualifying"]
+    assert tech["fuel_cell"] == ["fuel cell", "fuel_cell", "H2 Fuel Cell"]
+    assert tech["clean_hydrogen"] == ["electrolysis", "H2 electrolysis"]
+    assert "electrolysis" not in tech["not_qualifying"]

@@ -324,8 +324,10 @@ class Ratchet(BaseModel):
 
 class MinimumDemand(BaseModel):
     """A minimum bill on the contracted demand (task 92): the billed demand of the item is at
-    least `share` × `contracted_kw` in every charged month and window, whatever the site used.
-    Grid and generation charges are separate items, each with its own share."""
+    least `share` × `contracted_kw` in every charged month, whatever the site used. Grid and
+    generation charges are separate items, each with its own share. The minimum is once a month,
+    so the item has one window over all hours (it may name months); it is a cost on import, per kW
+    and month. One contracted figure holds for every stage of the site."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -398,8 +400,20 @@ class TariffItem(BaseModel):
                 raise ValueError("tier thresholds must be strictly increasing")
         if self.ratchet is not None and self.kind != "demand":
             raise ValueError("ratchet only applies to demand items")
-        if self.minimum_demand is not None and self.kind != "demand":
-            raise ValueError("minimum_demand only applies to demand items")
+        if self.minimum_demand is not None:
+            if self.kind != "demand":
+                raise ValueError("minimum_demand only applies to demand items")
+            p0 = self.periods[0]
+            if len(self.periods) != 1 or p0.weekdays or p0.start_hour is not None:
+                # Once a month on the contracted demand: a second window would bill it twice.
+                raise ValueError(f"item {self.id!r}: minimum_demand needs one window over all "
+                                 "hours of the month (months may be named)")
+            if self.direction != "cost" or self.measured_on == "export":
+                raise ValueError(f"item {self.id!r}: minimum_demand applies to a cost on import, "
+                                 "not to an item that pays the site or is measured on export")
+            if self.unit != "per_kw_month":
+                raise ValueError(f"item {self.id!r}: minimum_demand is in contracted kW and needs "
+                                 "the unit per_kw_month")
         with_rates = [per for per in self.periods if per.tier_rates is not None]
         if with_rates and not self.tiers:
             raise ValueError(f"item {self.id!r}: tier_rates need the item's tiers (thresholds)")

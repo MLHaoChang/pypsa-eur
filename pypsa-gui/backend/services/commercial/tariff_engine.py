@@ -723,6 +723,17 @@ def rate(dispatch: pd.DataFrame, tariff: Tariff, *, step_hours, timezone: str | 
                         # The minimum bill on the contracted demand (task 92): a
                         # constant floor in every charged window; a free one bills nothing.
                         billed = max(billed, item.minimum_demand.floor_kw)
+                        # More used, or more connection planned, than contracted: said
+                        # beside the bill, never silently billed on the contract (GK A2 #7).
+                        top = max(peak, capacity_kw if capacity_kw is not None
+                                  and np.isfinite(capacity_kw) else peak)
+                        if top > item.minimum_demand.contracted_kw * (1 + 1e-9):
+                            note = notes.setdefault(item.id, [])
+                            word = (f"contracted_demand_exceeded:{item.minimum_demand.contracted_kw:g}"
+                                    f"kW:needs_{top:g}kW")
+                            old = [x for x in note if x.startswith("contracted_demand_exceeded:")]
+                            if not old or float(old[0].split("needs_")[1][:-2]) < top:
+                                note[:] = [x for x in note if x not in old] + [word]
                     if item.tiers:
                         # Demand tiers (P2 WP2.1a-i): the billed kW priced
                         # through the tiers (thresholds in kW, rates per kW).
