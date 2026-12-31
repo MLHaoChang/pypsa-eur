@@ -46,6 +46,14 @@ KNOWS = {
         "fault_positions",
         "position_fault_levels",
     },
+    # with switches, each level is calculated over every position
+    "static/fault_level_assumed.py": {
+        "annotate_ratings",
+        "annotate_short_circuit",
+        "assumed_sk_max",
+        "assumption",
+        "fault_tables",
+    },
     "static/island_sc.py": {"machine_net"},
     "static/campus_flow.py": {
         "apply_hour",
@@ -102,6 +110,8 @@ METHODS = {
         "ts_values",
     },
     "static/campus_taps.py": {"__init__", "at", "settle"},
+    # hands the campus to ``fault_tables``, which knows switches
+    "static/fault_level_assumed.py": {"__init__"},
 }
 
 #: The methods that hand a campus net to a net function: ``_Problem`` builds
