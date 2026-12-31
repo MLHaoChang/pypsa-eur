@@ -97,6 +97,7 @@ PROJECTS_DIR = pathlib.Path(get_settings().flat_projects_root)
 # without a newer name still imports. Every consumer reads bytes: a folder
 # belongs in the folder lists, never here (review v2 BC-4).
 _BUNDLE_FILES = PC.names(PC.BUNDLE, group=PC.SIDECAR)
+_LIBRARY_REGION_FILE = "library_region.json"  # services.library_region_setting.LIBRARY_REGION_FILE
 
 # Bundle files a scenario fork (`create_scenario`, the study option forks)
 # must not inherit, though bundles, copies and snapshots carry them.
@@ -3222,6 +3223,10 @@ def _carry_sidecars_on_move(
                 continue
             src_file = src_dir / fname
             if not src_file.is_file():
+                # The library region is absent exactly when none was chosen, so a save over a
+                # project that has one must not keep the overwritten project's region.
+                if fname == _LIBRARY_REGION_FILE:
+                    (dest / fname).unlink(missing_ok=True)
                 continue
             try:
                 shutil.copy2(src_file, dest / fname)
