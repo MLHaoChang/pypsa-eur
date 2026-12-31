@@ -17,7 +17,13 @@ from gridspine.static.switches import with_position
 from tests.gridspine.test_campus import t
 from tests.gridspine.test_switches_campus import READER, two_bars
 
-BANK = {"name": "CAP3", "bus": "MV3", "kind": "capacitor_bank", "q_mvar": t(6.0), "steps": 2}
+BANK = {
+    "name": "CAP3",
+    "bus": "MV3",
+    "kind": "capacitor_bank",
+    "q_mvar": t(6.0),
+    "steps": 2,
+}
 
 
 def with_bank(spec):
@@ -64,7 +70,9 @@ def test_a_closed_coupler_makes_one_node_of_its_two_buses():
     spec = with_bank(two_bars(normal_position="closed"))
     joined, drawn = build_campus(spec, READER), build_campus(one_bar(spec))
     z, want = z_all_in(joined), z_all_in(drawn)
-    assert np.abs(want).max() > 10 * np.abs(want).min()  # the bank's resonance is in the range
+    assert (
+        np.abs(want).max() > 10 * np.abs(want).min()
+    )  # the bank's resonance is in the range
     np.testing.assert_allclose(z, want, rtol=1e-9, atol=0)
 
 
@@ -85,8 +93,10 @@ def test_what_the_poc_does_not_reach_is_named():
     bus, cases, notes = hs.campus_cases(campus)
     study = hs.impedance_scan(campus.net, bus, cases, notes=notes)
     said = [n for n in study.notes if "CAP3" in n]
-    assert said == ["capacitor bank CAP3 at bus MV3 has no connection to the PoC in this switch position "
-                    "and is not in the scan"]
+    assert said == [
+        "capacitor bank CAP3 at bus MV3 has no connection to the PoC in this switch position "
+        "and is not in the scan"
+    ]
     assert set(study.scan["cap_state"]) == {"none"}  # a bank without a path is no state
 
 
@@ -98,9 +108,11 @@ CLOSED = "with “BC-20” closed"
 
 
 def why(scans, named="switch position with “BC-20” closed"):
-    return (f"Not scanned: {named}, because the scan stops at {scans} scans (switch positions x capacitor states x "
-            "grid cases), so a resonance there is not known. Have it covered by a harmonic study, or forbid it with "
-            "an interlock")
+    return (
+        f"Not scanned: {named}, because the scan stops at {scans} scans (switch positions x capacitor states x "
+        "grid cases), so a resonance there is not known. Have it covered by a harmonic study, or forbid it with "
+        "an interlock"
+    )
 
 
 def scanned(spec, **kw):
@@ -112,7 +124,10 @@ def test_without_switches_the_scan_has_no_position():
     spec = without_second_bar(with_bank(two_bars()))
     campus = build_campus(spec)
     bus = int(campus.net.ext_grid["bus"].iloc[0])
-    study, plain = hs.campus_scan(campus, bus, CASES), hs.impedance_scan(campus.net, bus, CASES)
+    study, plain = (
+        hs.campus_scan(campus, bus, CASES),
+        hs.impedance_scan(campus.net, bus, CASES),
+    )
     assert list(study.scan.columns) == list(hs.SCAN_COLUMNS)
     assert list(study.resonance.columns) == list(hs.RESONANCE_COLUMNS)
     assert study.scan.equals(plain.scan) and study.resonance.equals(plain.resonance)
@@ -127,14 +142,21 @@ def test_every_allowed_position_is_scanned_and_named():
     assert set(study.scan[hs.POSITION]) == {hs.NORMAL, CLOSED}
     drawn = build_campus(one_bar(spec))
     want = hs.impedance_scan(drawn.net, int(drawn.net.ext_grid["bus"].iloc[0]), CASES)
-    got = study.scan[study.scan[hs.POSITION] == CLOSED].drop(columns=[hs.POSITION]).reset_index(drop=True)
+    got = (
+        study.scan[study.scan[hs.POSITION] == CLOSED]
+        .drop(columns=[hs.POSITION])
+        .reset_index(drop=True)
+    )
     np.testing.assert_allclose(got["z_ohm"], want.scan["z_ohm"], rtol=1e-9)
     assert list(got["cap_state"]) == list(want.scan["cap_state"])
     # the envelope is the one over the rows of both positions
     flat = hs.envelope(study.scan.drop(columns=[hs.POSITION]), 50.0)
     for column in flat.columns:
         assert list(study.envelope[column]) == list(flat[column])
-    normal = hs.envelope(study.scan[study.scan[hs.POSITION] == hs.NORMAL].drop(columns=[hs.POSITION]), 50.0)
+    normal = hs.envelope(
+        study.scan[study.scan[hs.POSITION] == hs.NORMAL].drop(columns=[hs.POSITION]),
+        50.0,
+    )
     assert (study.envelope["z_max_ohm"] >= normal["z_max_ohm"]).all()
     assert (study.envelope["z_max_ohm"] > normal["z_max_ohm"]).any()
 
@@ -143,59 +165,87 @@ def test_above_the_limit_nothing_reads_clear(monkeypatch):
     spec = with_bank(two_bars())
     full = scanned(spec)
     assert "clear" in set(full.resonance["verdict"])
-    per_position = len(full.scan[full.scan[hs.POSITION] == hs.NORMAL].groupby(["case", "cap_state"]))
-    monkeypatch.setattr(hs, "MAX_SCANS", per_position)          # just enough for the normal position
+    per_position = len(
+        full.scan[full.scan[hs.POSITION] == hs.NORMAL].groupby(["case", "cap_state"])
+    )
+    monkeypatch.setattr(
+        hs, "MAX_SCANS", per_position
+    )  # just enough for the normal position
     cut = scanned(spec)
     assert set(cut.scan[hs.POSITION]) == {hs.NORMAL}
     assert "clear" not in set(cut.resonance["verdict"])
     held = cut.resonance[cut.resonance["verdict"] == hs.NOT_SCANNED]
     assert list(held[hs.POSITION])[-1] == hs.UNSCANNED and len(held) > 1
-    assert held["note"].iloc[:-1].str.endswith(hs.HELD_BACK).all()   # each row that would read clear
-    assert held["note"].iloc[-1] == why(per_position)                 # and one row that says it in full
+    assert (
+        held["note"].iloc[:-1].str.endswith(hs.HELD_BACK).all()
+    )  # each row that would read clear
+    assert held["note"].iloc[-1] == why(
+        per_position
+    )  # and one row that says it in full
     assert why(per_position) in cut.notes
-    monkeypatch.setattr(hs, "MAX_SCANS", 2 * per_position)      # just enough for both
+    monkeypatch.setattr(hs, "MAX_SCANS", 2 * per_position)  # just enough for both
     assert scanned(spec).resonance.equals(full.resonance)
 
 
 def test_a_flag_stays_whatever_is_left_out(monkeypatch):
     spec = with_bank(two_bars())
-    full = scanned(spec, limit_h=5.0)                           # a clearance no resonance keeps
+    full = scanned(spec, limit_h=5.0)  # a clearance no resonance keeps
     flagged = full.resonance[(full.resonance[hs.POSITION] == hs.NORMAL)]
     assert set(flagged["verdict"]) == {"flag"}
-    monkeypatch.setattr(hs, "MAX_SCANS", len(full.scan[full.scan[hs.POSITION] == hs.NORMAL]
-                                             .groupby(["case", "cap_state"])))
+    monkeypatch.setattr(
+        hs,
+        "MAX_SCANS",
+        len(
+            full.scan[full.scan[hs.POSITION] == hs.NORMAL].groupby(
+                ["case", "cap_state"]
+            )
+        ),
+    )
     cut = scanned(spec, limit_h=5.0)
     found = cut.resonance[cut.resonance[hs.POSITION] == hs.NORMAL]
     for column in ("case", "cap_state", "h_r", "verdict"):
         assert list(found[column]) == list(flagged[column])
-    rest = cut.resonance[cut.resonance[hs.POSITION] != hs.NORMAL]    # the open question has its own row
-    assert list(rest[hs.POSITION]) == [hs.UNSCANNED] and list(rest["verdict"]) == [hs.NOT_SCANNED]
+    rest = cut.resonance[
+        cut.resonance[hs.POSITION] != hs.NORMAL
+    ]  # the open question has its own row
+    assert list(rest[hs.POSITION]) == [hs.UNSCANNED] and list(rest["verdict"]) == [
+        hs.NOT_SCANNED
+    ]
 
 
 def test_a_position_that_only_an_outage_allows_is_scanned_with_the_element_out():
     spec = with_bank(two_bars())
     # two feeders and a coupler, two of three closed: the coupler closes only while a transformer is out
-    spec["campus"]["interlocks"] = {"IL": {"members": ["TR1", "TR2", "BC-20"], "max_closed": 2}}
+    spec["campus"]["interlocks"] = {
+        "IL": {"members": ["TR1", "TR2", "BC-20"], "max_closed": 2}
+    }
     study = scanned(spec)
-    assert set(study.scan[hs.POSITION]) == {hs.NORMAL, "with “BC-20” closed and “TR1” out",
-                                            "with “BC-20” closed and “TR2” out"}
+    assert set(study.scan[hs.POSITION]) == {
+        hs.NORMAL,
+        "with “BC-20” closed and “TR1” out",
+        "with “BC-20” closed and “TR2” out",
+    }
     # the element is really out: the scan is the one of the campus drawn with one bar and without it
     for out in ("TR1", "TR2"):
         drawn = one_bar(spec)
         del drawn["campus"]["interlocks"], drawn["campus"]["transformers"][out]
         net = build_campus(drawn).net
         want = hs.impedance_scan(net, int(net.ext_grid["bus"].iloc[0]), CASES).scan
-        got = study.scan[study.scan[hs.POSITION] == f"with “BC-20” closed and “{out}” out"]
+        got = study.scan[
+            study.scan[hs.POSITION] == f"with “BC-20” closed and “{out}” out"
+        ]
         np.testing.assert_allclose(got["z_ohm"], want["z_ohm"], rtol=1e-9)
 
 
 def test_an_open_question_is_a_row_even_when_no_resonance_was_found(monkeypatch):
-    spec = two_bars()                                            # no bank: nothing resonates below the top order
+    spec = two_bars()  # no bank: nothing resonates below the top order
     monkeypatch.setattr(hs, "MAX_SCANS", len(CASES))
     cut = scanned(spec)
     assert list(cut.resonance[hs.POSITION]) == [hs.UNSCANNED]
     assert list(cut.resonance["verdict"]) == [hs.NOT_SCANNED]
-    assert list(cut.resonance["note"]) == [why(2, "1 switch position")]  # too few even to list it
+    assert list(cut.resonance["note"]) == [
+        why(2, "1 switch position")
+    ]  # too few even to list it
     monkeypatch.setattr(hs, "MAX_SCANS", 2 * len(CASES))
     full = scanned(spec)
     assert full.resonance.empty
@@ -209,15 +259,26 @@ def test_a_position_with_nothing_connected_is_named_and_holds_nothing_back():
     c["buses"]["HV"] = {"vn_kv": 110.0}
     for tr in c["transformers"].values():
         tr["hv_bus"] = "HV"
-    c["switches"] = {"Q0": {"kind": "tie", "from_bus": "PCC", "to_bus": "HV", "normal_position": "closed"}}
+    c["switches"] = {
+        "Q0": {
+            "kind": "tie",
+            "from_bus": "PCC",
+            "to_bus": "HV",
+            "normal_position": "closed",
+        }
+    }
     c["compensation"][0]["bus"] = "MV1"
     c["transformers"]["TR2"]["lv_bus"] = "MV1"
     del c["buses"]["MV3"], c["units"]["DC_2"]
     study = scanned(spec)
     assert set(study.scan[hs.POSITION]) == {hs.NORMAL}
-    assert ("with “Q0” open: nothing of the site is connected to the PoC, so there is nothing to scan"
-            in study.notes)
-    assert "clear" in set(study.resonance["verdict"])            # the open position holds no verdict back
+    assert (
+        "with “Q0” open: nothing of the site is connected to the PoC, so there is nothing to scan"
+        in study.notes
+    )
+    assert "clear" in set(
+        study.resonance["verdict"]
+    )  # the open position holds no verdict back
     assert hs.NOT_SCANNED not in set(study.resonance["verdict"])
 
 
@@ -227,17 +288,30 @@ def test_a_switch_closed_across_a_series_capacitor_leaves_that_position_unjudged
     spec = cap_spec()
     c = spec["campus"]
     c["compensation"] = [{**BANK, "bus": "MV2"}]
-    c["switches"] = {"BYP": {"kind": "tie", "from_bus": "MV1", "to_bus": "MV1C", "normal_position": "open"}}
+    c["switches"] = {
+        "BYP": {
+            "kind": "tie",
+            "from_bus": "MV1",
+            "to_bus": "MV1C",
+            "normal_position": "open",
+        }
+    }
     study = scanned(spec)
     assert set(study.scan[hs.POSITION]) == {hs.NORMAL}
     said = [n for n in study.notes if n.startswith("with “BYP” closed: not scanned: ")]
-    assert len(said) == 1 and "['SC1'] have a closed bus-bus switch across them" in said[0]
-    assert ("Not scanned: switch position with “BYP” closed, because the scan could not be made there (the notes "
-            "say why), so a resonance there is not known. Have it covered by a harmonic study, or forbid it "
-            "with an interlock") in study.notes
+    assert (
+        len(said) == 1 and "['SC1'] have a closed bus-bus switch across them" in said[0]
+    )
+    assert (
+        "Not scanned: switch position with “BYP” closed, because the scan could not be made there (the notes "
+        "say why), so a resonance there is not known. Have it covered by a harmonic study, or forbid it "
+        "with an interlock"
+    ) in study.notes
     found = study.resonance[study.resonance[hs.POSITION] == hs.NORMAL]
     assert "clear" not in set(study.resonance["verdict"])
-    held = found[found["verdict"] == hs.NOT_SCANNED]              # each would read clear with all scanned
+    held = found[
+        found["verdict"] == hs.NOT_SCANNED
+    ]  # each would read clear with all scanned
     assert len(held) and held["note"].str.endswith(hs.HELD_BACK).all()
     assert list(study.resonance[hs.POSITION])[-1] == hs.UNSCANNED
 
@@ -257,7 +331,10 @@ def test_the_scan_of_a_run_with_switches_writes_every_position(tmp_path, monkeyp
     # the project network is asked for the harmonic sources only
     monkeypatch.setattr(cs, "_unchanged_project", lambda run_dir: pypsa.Network())
     study = cs.harmonic_scan_campus(run)
-    for name, frame in ((cs.HARMONIC_SCAN_CSV, study.scan), (cs.HARMONIC_RESONANCE_CSV, study.resonance)):
+    for name, frame in (
+        (cs.HARMONIC_SCAN_CSV, study.scan),
+        (cs.HARMONIC_RESONANCE_CSV, study.resonance),
+    ):
         stored = pd.read_csv(run / name)
         assert list(stored.columns)[0] == hs.POSITION and len(stored) == len(frame)
         assert set(stored[hs.POSITION]) == {hs.NORMAL, CLOSED}
@@ -267,24 +344,41 @@ def test_the_scan_of_a_run_with_switches_writes_every_position(tmp_path, monkeyp
 def test_positions_that_are_not_scanned_are_named_up_to_five():
     labels = [f"with “S{k}” closed" for k in range(7)]
     text = hs._not_scanned(labels, 3, True)
-    assert text.startswith("Not scanned: switch positions " + "; ".join(labels[:5]) + "; and 5 more, because the scan stops")
+    assert text.startswith(
+        "Not scanned: switch positions "
+        + "; ".join(labels[:5])
+        + "; and 5 more, because the scan stops"
+    )
     assert "Have them covered" in text and "forbid them" in text
-    assert hs._not_scanned([], None, False).startswith("Not scanned: switch positions and more than can be listed, because the scan stops")
+    assert hs._not_scanned([], None, False).startswith(
+        "Not scanned: switch positions and more than can be listed, because the scan stops"
+    )
     assert hs._not_scanned([], 0, False) == ""
-    assert hs._not_scanned([], 1, False).startswith("Not scanned: 1 switch position, because the scan stops")
-    assert hs._not_scanned([], 4, False).startswith("Not scanned: 4 switch positions, because")
+    assert hs._not_scanned([], 1, False).startswith(
+        "Not scanned: 1 switch position, because the scan stops"
+    )
+    assert hs._not_scanned([], 4, False).startswith(
+        "Not scanned: 4 switch positions, because"
+    )
 
 
 def test_a_cable_beside_a_closed_switch_is_named_and_keeps_its_capacitance():
     spec = with_bank(two_bars())
     c = spec["campus"]
-    c["switches"]["T12"] = {"kind": "tie", "from_bus": "MV1", "to_bus": "MV2", "normal_position": "closed"}
+    c["switches"]["T12"] = {
+        "kind": "tie",
+        "from_bus": "MV1",
+        "to_bus": "MV2",
+        "normal_position": "closed",
+    }
     campus = build_campus(spec, READER)
     net = campus.net
     bus = int(net.ext_grid["bus"].iloc[0])
     study = hs.impedance_scan(net, bus, CASES)
-    assert ("a closed switch joins the two ends of CB1: its impedance is left out, a cable's capacitance stays"
-            in study.notes)
+    assert (
+        "a closed switch joins the two ends of CB1: its impedance is left out, a cable's capacitance stays"
+        in study.notes
+    )
     # the same net without the cable, and its capacitance as a shunt at the joined node
     bare = copy.deepcopy(net)
     bare.line["in_service"] = False
@@ -293,24 +387,37 @@ def test_a_cable_beside_a_closed_switch_is_named_and_keeps_its_capacitance():
     shunts = hs.switched_shunts(net)
     state = {i: 0 for i in shunts.index}
     orders = hs.orders()
-    want = hs.z_poc(bare, bus, 3000.0, 0.1, state, shunts, orders,
-                    filters=[(mv1, lambda h: 1.0 / (2j * np.pi * 50.0 * np.asarray(h) * farad))])
+    want = hs.z_poc(
+        bare,
+        bus,
+        3000.0,
+        0.1,
+        state,
+        shunts,
+        orders,
+        filters=[(mv1, lambda h: 1.0 / (2j * np.pi * 50.0 * np.asarray(h) * farad))],
+    )
     got = hs.z_poc(net, bus, 3000.0, 0.1, state, shunts, orders)
     np.testing.assert_allclose(got, want, rtol=1e-9)
     without = hs.z_poc(bare, bus, 3000.0, 0.1, state, shunts, orders)
-    assert not np.allclose(got, without, rtol=1e-6)               # the capacitance counts
+    assert not np.allclose(got, without, rtol=1e-6)  # the capacitance counts
 
 
 def test_with_no_position_scanned_the_result_says_so_and_is_no_empty_table(monkeypatch):
     spec = with_bank(two_bars())
-    monkeypatch.setattr(hs, "MAX_SCANS", 1)                      # not even the normal position fits
+    monkeypatch.setattr(hs, "MAX_SCANS", 1)  # not even the normal position fits
     study = scanned(spec)
     assert study.scan.empty and study.envelope.empty
     assert list(study.scan.columns) == [hs.POSITION, *hs.SCAN_COLUMNS]
     assert list(study.resonance[hs.POSITION]) == [hs.UNSCANNED]
     assert list(study.resonance["verdict"]) == [hs.NOT_SCANNED]
-    assert study.resonance["note"].iloc[0].startswith(
-        "Not scanned: switch positions normal; and 1 more, because the scan stops at 1 scans")
+    assert (
+        study.resonance["note"]
+        .iloc[0]
+        .startswith(
+            "Not scanned: switch positions normal; and 1 more, because the scan stops at 1 scans"
+        )
+    )
 
 
 def test_every_position_failing_is_a_result_and_no_error(monkeypatch):
@@ -322,9 +429,16 @@ def test_every_position_failing_is_a_result_and_no_error(monkeypatch):
     monkeypatch.setattr(hs.SC, "series_branches", refuse)
     study = scanned(with_bank(two_bars()))
     assert study.scan.empty and list(study.resonance["verdict"]) == [hs.NOT_SCANNED]
-    assert study.resonance["note"].iloc[0].startswith(
-        f"Not scanned: switch positions {hs.NORMAL}; {CLOSED}, because the scan could not be made there")
-    assert f"{CLOSED}: not scanned: series capacitor SC1 is out of service" in study.notes
+    assert (
+        study.resonance["note"]
+        .iloc[0]
+        .startswith(
+            f"Not scanned: switch positions {hs.NORMAL}; {CLOSED}, because the scan could not be made there"
+        )
+    )
+    assert (
+        f"{CLOSED}: not scanned: series capacitor SC1 is out of service" in study.notes
+    )
 
 
 def isolated(bank_bus):
@@ -334,7 +448,14 @@ def isolated(bank_bus):
     c["buses"]["HV"] = {"vn_kv": 110.0}
     for tr in c["transformers"].values():
         tr["hv_bus"] = "HV"
-    c["switches"] = {"Q0": {"kind": "tie", "from_bus": "PCC", "to_bus": "HV", "normal_position": "closed"}}
+    c["switches"] = {
+        "Q0": {
+            "kind": "tie",
+            "from_bus": "PCC",
+            "to_bus": "HV",
+            "normal_position": "closed",
+        }
+    }
     c["transformers"]["TR2"]["lv_bus"] = "MV1"
     del c["buses"]["MV3"], c["units"]["DC_2"]
     c["compensation"][0].update(bus=bank_bus)
@@ -344,10 +465,15 @@ def isolated(bank_bus):
 def test_a_bank_at_the_poc_is_part_of_the_site_when_everything_else_is_switched_off():
     study = scanned(isolated("PCC"))
     opened = "with “Q0” open"
-    assert set(study.scan[hs.POSITION]) == {hs.NORMAL, opened}   # grid and bank can resonate: scanned
+    assert set(study.scan[hs.POSITION]) == {
+        hs.NORMAL,
+        opened,
+    }  # grid and bank can resonate: scanned
     assert not [n for n in study.notes if "nothing of the site" in n]
-    assert f"{opened}: buses HV, MV1, MV2 have no connection to the PoC in this switch position: what stands there " \
-           "is not in the scan" in study.notes
+    assert (
+        f"{opened}: buses HV, MV1, MV2 have no connection to the PoC in this switch position: what stands there "
+        "is not in the scan" in study.notes
+    )
 
 
 def test_a_board_without_a_path_is_named_even_when_it_carries_no_bank():
@@ -355,15 +481,20 @@ def test_a_board_without_a_path_is_named_even_when_it_carries_no_bank():
     campus.net.trafo.loc[campus.net.trafo["name"] == "TR2", "in_service"] = False
     bus, cases, notes = hs.campus_cases(campus)
     study = hs.impedance_scan(campus.net, bus, cases, notes=notes)
-    assert study.notes == [hs.NO_NORMAL, "bus MV3 has no connection to the PoC in this switch position: what "
-                                          "stands there is not in the scan"]
+    assert study.notes == [
+        hs.NO_NORMAL,
+        "bus MV3 has no connection to the PoC in this switch position: what "
+        "stands there is not in the scan",
+    ]
 
 
 def test_a_transfer_switch_never_joins_its_two_sources():
     from tests.gridspine.test_switches_campus import transfer_campus
 
     spec = with_bank(transfer_campus())
-    spec["campus"]["compensation"][0].update(bus="MV4")           # the bank hangs on the transfer switch
+    spec["campus"]["compensation"][0].update(
+        bus="MV4"
+    )  # the bank hangs on the transfer switch
     campus = build_campus(spec, READER)
     bus = int(campus.net.ext_grid["bus"].iloc[0])
     study = hs.campus_scan(campus, bus, CASES)
@@ -373,27 +504,45 @@ def test_a_transfer_switch_never_joins_its_two_sources():
         node = hs.joined(net)
         at = {name[b]: node[b] for b in node}
         if position["BC-20"] == "open":
-            assert at["MV2"] != at["MV3"]                         # joined by the coupler only, never by the transfer switch
-        assert (at["MV4"] == at["MV2"]) != (at["MV4"] == at["MV3"]) or position["TS-123456789"] == "open"
+            assert (
+                at["MV2"] != at["MV3"]
+            )  # joined by the coupler only, never by the transfer switch
+        assert (at["MV4"] == at["MV2"]) != (at["MV4"] == at["MV3"]) or position[
+            "TS-123456789"
+        ] == "open"
     assert len(set(study.scan[hs.POSITION])) >= 2
 
 
 def test_a_resonance_that_only_the_closed_coupler_brings_is_flagged_with_its_position():
     spec = with_bank(two_bars())
     free = scanned(spec)
-    by_position = {p: set(rows["h_r"].round(1)) for p, rows in free.resonance.groupby(hs.POSITION)}
+    by_position = {
+        p: set(rows["h_r"].round(1)) for p, rows in free.resonance.groupby(hs.POSITION)
+    }
     only_closed = sorted(by_position[CLOSED] - by_position[hs.NORMAL])
-    assert only_closed                                           # the coupler moves a resonance
+    assert only_closed  # the coupler moves a resonance
     limit = 0.5
     order = round(only_closed[0])
-    study = scanned(spec, spectrum_orders=[order], limit_h=max(limit, abs(only_closed[0] - order) + 0.05))
-    flagged = study.resonance[(study.resonance["verdict"] == "flag")
-                              & (study.resonance["h_r"].round(1) == only_closed[0])]
+    study = scanned(
+        spec,
+        spectrum_orders=[order],
+        limit_h=max(limit, abs(only_closed[0] - order) + 0.05),
+    )
+    flagged = study.resonance[
+        (study.resonance["verdict"] == "flag")
+        & (study.resonance["h_r"].round(1) == only_closed[0])
+    ]
     assert len(flagged) and set(flagged[hs.POSITION]) == {CLOSED}
     # an interlock that never lets the coupler close: that resonance is not there
-    spec["campus"]["interlocks"] = {f"IL{k}": {"members": ["BC-20", tr], "max_closed": 1}
-                                    for k, tr in enumerate(("TR1", "TR2"))}
-    locked = scanned(spec, spectrum_orders=[order], limit_h=max(limit, abs(only_closed[0] - order) + 0.05))
+    spec["campus"]["interlocks"] = {
+        f"IL{k}": {"members": ["BC-20", tr], "max_closed": 1}
+        for k, tr in enumerate(("TR1", "TR2"))
+    }
+    locked = scanned(
+        spec,
+        spectrum_orders=[order],
+        limit_h=max(limit, abs(only_closed[0] - order) + 0.05),
+    )
     assert set(locked.scan[hs.POSITION]) == {hs.NORMAL}
     assert only_closed[0] not in set(locked.resonance["h_r"].round(1))
 
@@ -407,16 +556,38 @@ def test_a_filter_counts_as_part_of_the_site_and_one_without_a_path_is_named():
     bus = {str(n): int(i) for i, n in campus.net.bus["name"].items()}
     at_poc = hs.campus_scan(campus, bus["PCC"], CASES, filters=[(bus["PCC"], filter_z)])
     opened = "with “Q0” open"
-    assert set(at_poc.scan[hs.POSITION]) == {hs.NORMAL, opened}  # grid and filter alone are scanned
+    assert set(at_poc.scan[hs.POSITION]) == {
+        hs.NORMAL,
+        opened,
+    }  # grid and filter alone are scanned
     inside = hs.campus_scan(campus, bus["PCC"], CASES, filters=[(bus["MV1"], filter_z)])
-    assert set(inside.scan[hs.POSITION]) == {hs.NORMAL}          # with Q0 open nothing is left at the PoC
+    assert set(inside.scan[hs.POSITION]) == {
+        hs.NORMAL
+    }  # with Q0 open nothing is left at the PoC
     placed = hs.in_position(campus, {"Q0": "open"}).net
     series, _ = hs.branches(placed, 50.0)
-    _, notes = hs.unreached(placed, bus["PCC"], series, hs.SC.series_branches(placed), [(bus["MV1"], filter_z)])
-    assert notes[1] == ("harmonic filter 1 at bus MV1 has no connection to the PoC in this switch position and is "
-                        "not in the scan")
-    assert not [n for n in hs.unreached(placed, bus["PCC"], series, hs.SC.series_branches(placed),
-                                        [(bus["PCC"], filter_z)])[1] if "filter" in n]
+    _, notes = hs.unreached(
+        placed,
+        bus["PCC"],
+        series,
+        hs.SC.series_branches(placed),
+        [(bus["MV1"], filter_z)],
+    )
+    assert notes[1] == (
+        "harmonic filter 1 at bus MV1 has no connection to the PoC in this switch position and is "
+        "not in the scan"
+    )
+    assert not [
+        n
+        for n in hs.unreached(
+            placed,
+            bus["PCC"],
+            series,
+            hs.SC.series_branches(placed),
+            [(bus["PCC"], filter_z)],
+        )[1]
+        if "filter" in n
+    ]
 
 
 def test_a_closed_switch_to_a_bus_that_is_out_of_service_joins_nothing():
@@ -425,7 +596,7 @@ def test_a_closed_switch_to_a_bus_that_is_out_of_service_joins_nothing():
     net = campus.net
     net.bus.loc[net.bus["name"] == "MV3", "in_service"] = False
     net.trafo.loc[net.trafo["name"] == "TR2", "in_service"] = False
-    net.shunt["in_service"] = False                               # the bank stands on MV3
+    net.shunt["in_service"] = False  # the bank stands on MV3
     want = build_campus(without_second_bar(spec))
     want.net.shunt["in_service"] = False
     np.testing.assert_allclose(z_all_in(campus), z_all_in(want), rtol=1e-9, atol=0)

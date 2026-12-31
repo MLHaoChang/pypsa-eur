@@ -9,7 +9,13 @@ import pandapower.topology as top
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.switches import CLOSED, OPEN, contacts, interlocks_hold, positions_with_one_out
+from gridspine.schema.switches import (
+    CLOSED,
+    OPEN,
+    contacts,
+    interlocks_hold,
+    positions_with_one_out,
+)
 from gridspine.static import series_caps as SC
 
 
