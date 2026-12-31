@@ -42,8 +42,14 @@ describe('the plan\'s reserve', () => {
     }
   })
 
+  it('names the droop of the battery that holds a limit', () => {
+    expect(limitWords('Island-droop-up-b1')).toMatch(/^Island: droop of .*b1.*, upward reserve$/i)
+    expect(limitWords('Island-droop-down-b1-2030')).toMatch(/^Island: droop of .*b1.*, downward reserve$/i)
+    expect(limitWords('Island-n1-settled-b1')).toMatch(/^Island N-1: loss of .*b1.*, downward reserve once the frequency has settled$/i)
+  })
+
   it('says what is used for a number that is not set', () => {
-    expect(Object.keys(ISLAND_REQUIREMENT_DEFAULTS)).toEqual(['island_loss_mw', 'fuel_delivery_h', 'battery_reserve_s'])
+    expect(Object.keys(ISLAND_REQUIREMENT_DEFAULTS)).toEqual(['island_loss_mw', 'fuel_tank_mwh', 'fuel_delivery_h', 'battery_reserve_s'])
     expect(notSetWords('island_loss_mw', ['seamless'])).toBe('not set: 1 % of the largest load is assumed')
     expect(notSetWords('battery_reserve_s', ['planned', 'seamless'])).toBe('not set: the longer of two times is used: '
       + 'until the event settles, or until the slowest genset has started and synchronised')

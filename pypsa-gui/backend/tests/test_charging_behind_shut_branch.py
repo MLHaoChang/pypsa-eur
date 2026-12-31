@@ -19,6 +19,7 @@ import pytest
 from scipy.optimize import linprog
 from scipy.sparse import lil_array
 
+from services.adequacy.battery_relief import ReliefControl
 from services.adequacy.elcc import _resolve
 from services.adequacy.link_supply import sampled_fleet
 from services.adequacy.mc import simulate
@@ -434,6 +435,20 @@ def test_a_miss_with_unlike_batteries_names_their_order(kind):
     assert missed.get("store_order") == (None if same else STORE_ORDER)
     met = {**metrics, "goal": {"verdict": "pass"}}
     assert "store_order" not in _goal_block(met, goal, 30.0, fleet)
+    # E4-60: with a control, the fullest does not always go first.
+    first, *others = fleet.storage
+    control = ReliefControl(protects=("way",), response_s=1.0, failure_on_demand=0.0)
+    ruled = dataclasses.replace(
+        fleet, storage=(dataclasses.replace(first, control=control), *others)
+    )
+    said = _goal_block({**metrics, "goal": {"verdict": "miss"}}, goal, 3.0, ruled).get(
+        "store_order"
+    )
+    assert said == (
+        None
+        if same
+        else "with the order in which the batteries are used here; another order can give fewer hours short"
+    )
     assert sampled_fleet(_site()).stores_differ is False
 
 

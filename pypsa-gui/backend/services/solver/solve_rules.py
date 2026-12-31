@@ -289,6 +289,26 @@ def _fixed_sizes_hold_reserves(n, cfg) -> bool:
     return reaches(n, cfg)
 
 
+def _settled_frequency(n, cfg) -> bool:
+    """Issue 49: after a loss without the grid, the reserves did not say how far the frequency settles."""
+    if not getattr(cfg, "island_constraints", False):
+        return False
+    from services.solver import island
+
+    settings = island._settings_of(n)
+    return settings is not None and "seamless" in settings["requirements"]["scenarios"]
+
+
+def _calendar_step_weights(n, cfg) -> bool:
+    """A weekly or monthly axis: with a step that weighs one hour it was solved with energy, fuel and emissions
+    168 or 730 times too small (`validate_for_run` refuses to solve such an axis again), and with a finer series it
+    was solved from the values at each step's first hour, where the mean is taken now."""
+    from services.snapshot_index import has_unweighed_coarse_step
+    from services.user_timeseries import averages_a_series
+
+    return has_unweighed_coarse_step(n) or averages_a_series(n)
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period, connection schedule or whole-number
 #: decision, so of these only the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -328,6 +348,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     # Issue 33: the response of a plant of modules counted the whole plant for each module that runs.
     "module_response": (2, scuc.module_response),
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
+    "calendar_step_weights": (1, _calendar_step_weights),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
     "electric_rings_split_by_reactance": (1, _electric_rings_split_by_reactance),
@@ -342,6 +363,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "hourly_removal_unpaid": (1, _hourly_removal_unpaid),
     "smoothing_per_period": (1, _smoothing_per_period),
     "fixed_sizes_hold_reserves": (1, _fixed_sizes_hold_reserves),
+    "settled_frequency": (1, _settled_frequency),
 }
 
 

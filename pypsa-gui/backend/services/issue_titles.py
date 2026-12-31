@@ -17,6 +17,7 @@ ISSUE_TITLES: dict[str, str] = {
     # Model set-up
     "snapshots_empty": "No time steps defined",
     "buses_empty": "Network has no buses",
+    "calendar_step_unweighed": "Weekly or monthly steps weigh one hour",
     "snapshot_weighting_nan": "Time-step weights are missing",
     "snapshot_weights_nyears_off": "Time-step weights do not add up to a year",
     "solver_unavailable": "Solver not available",

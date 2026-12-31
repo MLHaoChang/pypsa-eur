@@ -131,6 +131,7 @@ def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
         NOT_CHECKED,
         PIPELINE_WORDS,
         capital,
+        fuel_if_assumed,
         fuel_shortfall,
         only_in_the_sum_text,
         refusal_words,
@@ -150,10 +151,17 @@ def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
         reason = f"{short}. The rest was not checked: {reason}" if reason else short
         status = "Fuel too small" if status == "ok" else status
     elif status == "ok":
-        reason = only_in_the_sum_text(v.get("facts"))
-        if ((v.get("facts") or {}).get("fuel") or {}).get("status") == "pipeline":
+        fuel = (v.get("facts") or {}).get("fuel") or {}
+        if fuel.get("status") == "pipeline":
+            reason = reason or PIPELINE_WORDS
+        elif not reason:
+            reason = fuel_if_assumed(v.get("facts"))
+            if reason and not v["facts"]["fuel"]["tank"]["holds"]:
+                status = "Fuel not decided"
+            reason = reason or (f"The fuel is not checked: {fuel['why']}" if fuel.get("why") else None)
+        if in_the_sum := only_in_the_sum_text(v.get("facts")):
             # both can hold on one variant: the fuel first, each as its own sentence
-            reason = f"{capital(PIPELINE_WORDS)}. {reason}" if reason else PIPELINE_WORDS
+            reason = f"{capital(reason).rstrip('.')}. {in_the_sum}" if reason else in_the_sum
     if reason:
         reason = capital(reason)
         reason += "" if reason.endswith(".") else "."

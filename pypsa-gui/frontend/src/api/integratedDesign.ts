@@ -9,7 +9,7 @@ export type DesignState = 'none' | 'current' | 'out_of_date' | 'unknown' | 'unre
 export type GoalState = 'reached' | 'not_reached' | 'not_decided'
 export type MarkId = GoalState | 'no_goal' | 'check_fails' | 'validated' | 'not_validated'
 /** Where in the app a line can be put right. */
-export type PlaceId = 'assets' | 'goal' | 'solver'
+export type PlaceId = 'assets' | 'goal' | 'solver' | 'connection' | 'loads' | 'project' | 'finance'
 
 export interface Rows<T> { rows: T[]; more: number }
 export interface DesignLine { text: string; places: { id: PlaceId; name: string }[] }
@@ -250,6 +250,17 @@ export interface DesignRun {
   started_at: string | null
 }
 
+/** Whether a run would start, and everything that is missing (`backend/services/integrated_design/run.py`, `can_run`). */
+export interface DesignCheck {
+  ready: boolean
+  /** Whether the open project is as it was saved, which is what the check read. Null: not known now. */
+  saved: boolean | null
+  /** `blocks` false: the run starts, but the goal may stay undecided. */
+  reasons: { input: string; why: string; where: { id: PlaceId; name: string } | null; blocks: boolean }[]
+  /** How many more there are than the list holds. */
+  more: number
+}
+
 /** What “Use this design” changes in the project (`backend/services/integrated_design/take.py`), or why it cannot. */
 export type TakeList = { ready: false; reason: string } | {
   ready: true
@@ -268,6 +279,7 @@ const runUrl = (project: string) => `/projects/${encodeURIComponent(project)}/in
 
 export const integratedDesignApi = {
   run: (project: string): Promise<DesignRun> => client.get(runUrl(project), { skipErrorToast: true } as never).then(r => r.data),
+  check: (project: string): Promise<DesignCheck> => client.get(`${runUrl(project)}/check`, { skipErrorToast: true } as never).then(r => r.data),
   /** Starts a run of the project as it is saved. */
   startRun: (project: string): Promise<DesignRun> =>
     client.post(runUrl(project), undefined, { skipErrorToast: true } as never).then(r => r.data),
@@ -294,4 +306,5 @@ export const integratedDesignKey = (project: string | null) => nk(project, 'resu
 /** Under the design's own key: a change of the goal or the project reads both again. */
 export const designGoalKey = (project: string | null) => [...integratedDesignKey(project), 'goal'] as const
 export const designTakeKey = (project: string | null) => [...integratedDesignKey(project), 'take'] as const
+export const designCheckKey = (project: string | null) => [...integratedDesignKey(project), 'check'] as const
 export const designRunKey = (project: string | null) => [...integratedDesignKey(project), 'run'] as const
