@@ -108,7 +108,9 @@ def not_costed(
         out += [(f"{one} {name}", reason) for name in campus.get(block) or {}]
     for bus, rows in study.short_circuit.groupby("bus", sort=False):
         bus = str(bus)
-        if f"switchgear {bus}" in covered or not feeders(campus, bus, bays.built, absent=bays.absent):
+        if f"switchgear {bus}" in covered or not feeders(
+            campus, bus, bays.built, absent=bays.absent
+        ):
             continue
         paid = "the grid operator pays the bay of the grid connection"
         mine = feeders(campus, bus, bays.built, bays.grid_side, bays.absent)
