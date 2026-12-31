@@ -127,3 +127,9 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 - **#3712, values over the years (CX-050):** give the chart a `key` for each series; without it a refused number from one load can be saved to the next.
 - **#3670, goals and stages (CX-003), for task 103:** its table says "works" for sizing a site in stages, but the app starts sizing with the reduced year and refuses it. The page says "refuses" there until the app starts with the full year.
 - **#3721, library values over the years (CX-104):** ranges that the pack marks "assumed" lose that word in the answer and read as the range of the study. Hand the mark on before a page (CX-105) shows it.
+
+### Conditions for the pull request that first calls the price path reader (#3728, CX-109; Finance, 31 December)
+- The path is stated as constant money (its money year named).
+- The yearly cash flows of the investment case take the yearly values, not the mean.
+- No escalation rate of its own comes on top of a path.
+- Four more points stand under "Later" on #3728.
