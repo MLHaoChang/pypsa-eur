@@ -376,7 +376,7 @@ def test_a_chained_pocket_alone_withholds_the_pass_and_names_the_feeder():
     # template-e2e 42 (GK A TE42-3): the whole sentence, pinned byte for byte.
     assert note == (
         "g feeds a must-stay-on bus through another bus with no supply of its "
-        "own, which this certification cannot bound. A feeder straight from a "
+        "own, which this reliability check cannot bound. A feeder straight from a "
         "bus with supply would settle it."
     )
 

@@ -704,7 +704,7 @@ def compare_redundancy_scenarios(
         "finalists_mc_certified": False,
         "finalists_mc_note": (
             "redundancy options are compared and selected on ENS only; MC "
-            "LOLE certification covers the ENS plan, not each finalist"),
+            "LOLE reliability check covers the ENS plan, not each finalist"),
     }
     if select and budget_exhausted:
         out["selection"] = None

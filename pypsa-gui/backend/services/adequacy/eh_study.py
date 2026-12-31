@@ -499,7 +499,7 @@ def study_verdict(res: dict, target_h: float | None, *, years: float,
 
     ran = f"{int(res['n_samples']):,} simulated draws"
     if target_h is None:
-        note = "No reliability goal is set: the expected hours without supply are reported, not certified"
+        note = "No reliability goal is set: the expected hours without supply are reported, and there is nothing to check them against"
         if res.get("stopped"):
             note += f"; stopped after {ran}"
         elif not res.get("precise"):
@@ -655,7 +655,7 @@ def _stage_mc_certify(st: _Study) -> None:
         return _not_established(str(exc))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC hub boundary failed")
-        return _not_established(f"MC certification failed: {exc}")
+        return _not_established(f"MC reliability check failed: {exc}")
     if boundary.get("loads_left_out"):
         st.pack_notes.extend(boundary["loads_left_out"])
     from services.adequacy.ram_inputs import mw_note_field, note_field
@@ -774,8 +774,8 @@ def _stage_mc_certify(st: _Study) -> None:
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
-        logger.exception("MC certification failed")
-        return _not_established(f"MC certification failed: {exc}",
+        logger.exception("MC reliability check failed")
+        return _not_established(f"MC reliability check failed: {exc}",
                                 dict(disclosure))
 
     lole = float(res["lole_hours"])
@@ -1850,10 +1850,10 @@ def _run_eh_study(
             if certification_wanted(pack):
                 sections.setdefault("certification", (
                     "not_established", None,
-                    "MC certification required by the pack but not requested"))
+                    "the pack requires the MC reliability check, but it was not requested"))
             else:
                 sections.setdefault("certification", (
-                    "skipped", None, "no LOLE target — certification not requested"))
+                    "skipped", None, "no LOLE target — reliability check not requested"))
 
         if pack.archetype == "weak_flexible":
             # P9 thin SCR warn-only gate (feasibility flag, not co-opt).

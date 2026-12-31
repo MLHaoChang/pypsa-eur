@@ -110,7 +110,7 @@ class FixedPlanSnapshot:
 #: fmea_top payload so a reader never wonders why the Link appears once.
 IMPORT_LINK_RANKING_NOTE = (
     "A sampled import Link is part of the COPT / MC fleet (it shapes every "
-    "class-A row and the certified LOLE) but is ranked ONCE: by its Class-B "
+    "class-A row and the LOLE the goal is judged on) but is ranked ONCE: by its Class-B "
     "row (LP re-solve on the full network) when the sweep ran, otherwise by "
     "its class-A COPT row relabelled as a Link")
 
@@ -286,10 +286,10 @@ class FleetScope:
                 "firm-block Links are derated the same way. The grid's "
                 "randomness is netted at its expected value, so the screening "
                 "LOLE may over- or under-state LOLE against the MC (review: "
-                "±40 % measured) — it ranks modes, it does not certify. "
+                "±40 % measured) — it ranks modes, it does not judge the goal. "
                 "copt_metrics.import_exact carries the analytic LOLE / EUE "
                 "with the import distribution mixed in exactly (no storage); "
-                "the MC certifies. Grid storage is not in the COPT")
+                "the MC judges the goal. Grid storage is not in the COPT")
         if self.common_mode_sampled:
             parts.append(
                 "COPT screening: common-mode events are MIXED exactly (one "
@@ -584,7 +584,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             "import Link(s) matched only by the carrier fallback — hub and grid "
             "sides are not identifiable, so the MC / COPT fleet is the whole "
             "network (single-area copper plate); tag the PoC Link "
-            "eh_role=grid_import to certify on the hub side"))
+            "eh_role=grid_import to check the goal on the hub side"))
     comp = _components(buses, _branch_edges(n, set(links)))
     by_comp: dict[int, set[str]] = {}
     for b, c in comp.items():
@@ -810,14 +810,14 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             f"{'; '.join(bad_cm)}. A common-mode rate is a probability-like "
             "unavailability in [0, 1) and, with its MTTR, must imply an MTTF "
             "of at least one hour; fix the values (or clear them) before "
-            "certifying the hub.")
+            "checking the hub's reliability.")
     refuse_common_outage_without_repair_time(no_repair_cm)
     refuse_bases(bad_basis, "import Link(s)")
     if bad:
         raise OutageRateError(
             f"outage rate outside [0, 1) on import Link(s): {', '.join(bad)}. "
             "An outage rate is a probability-like unavailability; fix the "
-            "value (or clear it) before certifying the hub.")
+            "value (or clear it) before checking the hub's reliability.")
     refuse_missing_repair_time(no_repair, "import link")
     import_units = _one_unit_per_connection(n, models, import_units, link_grid,
                                             common_mode)
