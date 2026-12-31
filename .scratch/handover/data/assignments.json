@@ -5087,9 +5087,9 @@
     "pypsa-gui/frontend/src/api/projects.ts",
     "doc/release-notes.d/codex-cx-114-create-only.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T19:18Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T19:19:14Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5101,7 +5101,8 @@
    ],
    "not_allowed": "everything else. In `projects.py` only `save_project` (line 2914): several open pull requests change other parts of that file.",
    "validation": "free name; taken name; taken by someone else; two at once; the value left out. Faults: \"check after create_root\", \"refusal clears the undo history\".",
-   "reviewers": "GK app, second pass, Security."
+   "reviewers": "GK app, second pass, Security.",
+   "offer": "posted"
   }
  ]
 }

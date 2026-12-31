@@ -123,7 +123,7 @@ In work: 0. Waiting in the queue: 34.
 | CX-111-r1 | Reports page 2: read a report and compare its versions | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-112-r1 | Dates with the day first are read right, or refused | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-113-r1 | All Excel readers share one check of the file's size | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-114-r1 | A new project never lands on an existing one | 24 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-114-r1 | A new project never lands on an existing one | 24 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
