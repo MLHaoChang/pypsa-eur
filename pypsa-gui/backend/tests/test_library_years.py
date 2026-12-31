@@ -113,7 +113,7 @@ def test_pack_electrolysis_uses_aec_and_separates_money():
         {
             "year": 2025,
             "value": row.value,
-            "kind": "published",
+            "kind": "assumed" if row.illustrative else "published",
             "low": row.range.low if row.range else None,
             "high": row.range.high if row.range else None,
             "range_kind": "assumed"
@@ -184,6 +184,25 @@ def test_zero_and_range_are_preserved_and_single_year_has_no_line():
         }
     ]
     assert cost["source"] == row.source
+
+
+def test_illustrative_fuel_cell_values_are_assumed():
+    pack = load_defaults_pack()
+    for technology in ("sofc", "pemfc"):
+        rows = [
+            row
+            for row in pack.cost_values
+            if row.technology == technology
+            and row.illustrative
+            and row.parameter == "overnight"
+        ]
+        assert len(rows) == 2
+        result = over_years(f"pack:{technology}", pack=pack)
+        points = {series["id"]: series["points"][0] for series in investment(result)}
+        for row in rows:
+            point = points[f"pack:{row.key}"]
+            assert point["value"] == row.value
+            assert point["kind"] == "assumed"
 
 
 def test_default_wind_range_is_marked_assumed():
