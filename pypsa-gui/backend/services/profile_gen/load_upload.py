@@ -351,7 +351,7 @@ def read_load_upload(blob: bytes, filename: str, *, unit: str | None,
     if bad.to_numpy().any():
         column = bad.any().idxmax()
         value = table[column][bad[column]].iloc[0]
-        raise UploadFormatError(f"column {column!r}: {value!r} is not a number")
+        raise UploadFormatError(f"column {column}: {value} is not a number")
 
     cols: dict[str, pd.Series] = {}
     for name, u in zip(table.columns, (k[2] for k in keep)):
