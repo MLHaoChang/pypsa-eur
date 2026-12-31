@@ -47,14 +47,14 @@ def _values(
     values = []
     for name, series in quantities.items():
         if year not in series:
-            raise HardestYearsError(f"{name!r} has no value for {year}")
+            raise HardestYearsError(f"{name} has no value for {year}")
         value = series[year]
         if (
             isinstance(value, bool)
             or not isinstance(value, Real)
             or not (isinstance(value, Integral) or isfinite(value))
         ):
-            raise HardestYearsError(f"{name!r} must have a finite number for {year}")
+            raise HardestYearsError(f"{name} must have a finite number for {year}")
         values.append(value)
     return tuple(values)
 
