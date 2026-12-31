@@ -28,7 +28,7 @@ const period = (p: number) => ({ period: p, h2_produced_mwh: 1, capex_eur: 1, vo
 // A flat run sends `by_period: []` (services/results/lcoh.py), not an absent key.
 const lcoh = (kg: number, by_period: Lcoh['total'] extends infer T ? (T extends { by_period?: infer B } ? B : never) : never = []): Lcoh => ({
   rows: [], currency: 'EUR',
-  total: { h2_produced_mwh: 1, capex_eur_per_year: 1, vom_cost_eur: 1, electricity_cost_eur: 1, lcoh_eur_per_mwh_h2: 1,
+  total: { h2_produced_mwh: 1, capex_eur_per_year: 1, capex_eur: 1, vom_cost_eur: 1, electricity_cost_eur: 1, lcoh_eur_per_mwh_h2: 1,
     lcoh_eur_per_kg_h2: kg, by_period },
 })
 const H2_VIEW = view([product('H2 bus', 'H2', 240)], [unit('electrolyser', 'H2 bus', 6, 8)])
@@ -58,7 +58,7 @@ it('hydrogen: kg/h and the LCOH read verbatim (equals the report figure)', async
   vi.mocked(resultsApi.getLcoh).mockResolvedValue(lcoh(4.2561))
   mount()
   expect((await screen.findByTestId('products-H2 bus-cost')).textContent).toContain('4.26')
-  expect(screen.getByTestId('products-H2 bus-cost').textContent).toContain('€/kg')
+  expect(screen.getByTestId('products-H2 bus-cost').textContent).toMatch(/€\s[\d.]+\/kg/)
   expect(screen.getByTestId('products-H2 bus-rate').textContent).toContain('kg/h')
   expect(screen.getByTestId('products-electrolyser-running').textContent).toContain('75')
   expect(screen.queryByTestId('products-H2 bus-no-cost')).toBeNull()
@@ -244,8 +244,19 @@ it('a failed LCOH read shows the hydrogen cost as a failed read with the reason,
   mount()
   await vi.waitFor(() => expect(screen.getByTestId('products-H2 bus-cost').textContent).toContain('The hydrogen cost (LCOH) could not be read. Try again in a moment.'))
   expect(screen.getByTestId('products-H2 bus-cost').getAttribute('data-state')).toBe('read_failed')
-  expect(screen.getByTestId('products-H2 bus-cost').textContent).not.toMatch(/\b0(\.0+)?\s*€\/kg/)
+  expect(screen.getByTestId('products-H2 bus-cost').textContent).not.toMatch(/€\s0(\.0+)?\/kg/)
   expect(screen.getByTestId('products-H2 bus-made').textContent).toContain('240')
+})
+
+it('names the electrolysers that never run under the hydrogen cost that includes them', async () => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue(H2_VIEW)
+  const runs = { name: 'runs', carrier: 'electrolysis', p_nom_opt_mw: 5, efficiency: 0.7, capex_eur_per_year: 1000, capex_eur: 1000,
+    vom_cost_eur: 0, electricity_cost_eur: 0, h2_produced_mwh: 100, lcoh_eur_per_mwh_h2: 10, lcoh_eur_per_kg_h2: 0.33 }
+  const idle = { ...runs, h2_produced_mwh: 0, lcoh_eur_per_mwh_h2: null, lcoh_eur_per_kg_h2: null }
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue({ ...lcoh(4.2561), rows: [runs, { ...idle, name: 'spare' }, { ...idle, name: 'free', capex_eur: 0 }] })
+  mount()
+  expect((await screen.findByTestId('products-lcoh-idle')).textContent)
+    .toBe('The cost of hydrogen includes the fixed cost of electrolysers that are built but never run: spare.')
 })
 
 it('no hydrogen produced (lcoh total null) says so, never 0 €/kg', async () => {
@@ -253,7 +264,7 @@ it('no hydrogen produced (lcoh total null) says so, never 0 €/kg', async () =>
   vi.mocked(resultsApi.getLcoh).mockResolvedValue({ rows: [], total: null, currency: 'EUR' })
   mount()
   await vi.waitFor(() => expect(screen.getByTestId('products-H2 bus-cost').textContent).toContain('no hydrogen produced by an electrolyser'))
-  expect(screen.getByTestId('products-H2 bus-cost').textContent).not.toContain('€/kg')
+  expect(screen.getByTestId('products-H2 bus-cost').textContent).not.toMatch(/€\s[\d.]+\/kg/)
 })
 
 it('the cost basis is the server\'s: by_period listed reads across all periods, absent reads the modelled year', async () => {

@@ -4,7 +4,7 @@
 // drivers skipped (`robustness.skipped`, key -> code) are named in words.
 import type { Findings, LedgerRow, StudyError, TornadoRecord } from '../../api/decisionStudies'
 import { HELP, RUN_STATUS_LABELS, helpFor } from '../../utils/decisionVocabulary'
-import { money } from '../../utils/money'
+import { signedMoney } from '../../utils/money'
 import TornadoChart from '../results/TornadoChart'
 import { isMoneyUnit, sortTornado, valueText } from './decisionModel'
 import { Banner, Button, Card, Refusal } from './DecisionUi'
@@ -13,7 +13,7 @@ import { Banner, Button, Card, Refusal } from './DecisionUi'
 function inputText(value: number, unit: string | null): string {
   if (!isMoneyUnit(unit)) return valueText(value, unit)
   const [cur, ...per] = (unit as string).split('/')
-  return [`${value < 0 ? '\u2212' : ''}${money(value, cur.trim().toUpperCase())}`, ...per].join('/')
+  return [signedMoney(value, cur.trim().toUpperCase()), ...per].join('/')
 }
 
 export default function Robust({ findings, tornado, error, onStart, onAbort, busy, ledgerRows = [] }: {

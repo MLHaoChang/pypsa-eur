@@ -1,6 +1,6 @@
 # Hours and N-1 cases whose load flow has no solution are dropped, so checks read PASS
 
-Status: ready-for-agent
+Status: done (#3061); merged 2026-12-22, checked against master 2026-12-30
 Severity: major
 Review: GK A, high priority (their words)
 Area: grid (e2e walkthrough 2026-12-22)

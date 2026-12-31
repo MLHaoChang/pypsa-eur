@@ -16,6 +16,8 @@ from fastapi import HTTPException
 
 def study_chain_gate(stage: str = "") -> dict:
     from services import run_gates, run_profiles
+    from routers.study_chain import draws_diagram
+    from services.study_chain import marking
     from services.study_chain import record as R
 
     if stage not in R.STAGES:
@@ -26,9 +28,9 @@ def study_chain_gate(stage: str = "") -> dict:
                 "message": f"stage must be one of {', '.join(R.STAGES)}, not {stage}.",
             },
         )
-    from services.study_chain.chat_scope import dc_project
+    from services.study_chain.chat_scope import chain_project
 
-    proj = dc_project()
+    proj = chain_project()
     env = run_gates.Env(
         task={},
         ctx=None,
@@ -55,8 +57,18 @@ def study_chain_gate(stage: str = "") -> dict:
                 "It is not 'not run'; the stored record needs repair.",
             },
         )
+    absent = marking.not_applicable(env.cache.get("study_chain", {}).values())
     record = row.get("record") or {}
     basis = {x["id"]: x["basis"] for x in rules}
+    mark = (
+        None
+        if row["status"] in marking.NEEDS_NO_MARK
+        else marking.of(
+            proj.directory,
+            stage,
+            draws_diagram(proj) if stage == marking.DIAGRAM_STAGE else None,
+        )
+    )
     return {
         "stage": stage,
         "passed": run_gates.passed(results),
@@ -70,9 +82,10 @@ def study_chain_gate(stage: str = "") -> dict:
             }
             for r in results
         ],
+        **marking.words(row, mark),
         "status": row["status"],
         "freshness": row["freshness"],
-        "stale_because": row["stale_because"],
+        "stale_because": marking.not_waiting(row["stale_because"], absent),
         "skip_reason": record.get("reason")
         if record.get("status") == R.SKIPPED
         else None,

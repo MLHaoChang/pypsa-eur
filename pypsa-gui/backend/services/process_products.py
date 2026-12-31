@@ -18,6 +18,7 @@ import pandas as pd
 from models.process_unit import PROCESS_GENERATOR_ROLES, bus_values, product_role_generators
 from services.adequacy.slack import LOST_SLACK_PREFIX, lost_slack_name
 from services.carrier_catalog import CARRIER_CATALOG
+from services.solver.typed_topology import SOLVED
 
 BUY_IN, SHORTFALL = PROCESS_GENERATOR_ROLES
 _NAME_PREFIX = {"__buy_": BUY_IN, LOST_SLACK_PREFIX: SHORTFALL}
@@ -49,6 +50,11 @@ def is_product_bus(n, bus: str) -> bool:
     unit = str(_cell(n.buses, bus, "unit") or "").strip()
     carrier = str(_cell(n.buses, bus, "carrier") or "")
     return unit == "t" or "unit" in CARRIER_CATALOG.get(carrier, {})
+
+
+def tonne_buses(n) -> set[str]:
+    """The buses that count tonnes: their flows are t/h, never MW."""
+    return {str(b) for b in n.buses.index if bus_unit(n, str(b)) == "t"}
 
 
 def product_buses(n) -> list[str]:
@@ -148,7 +154,7 @@ def capture_key(n, bus: str, value: float) -> str:
     for name in _KEYED:
         comp = n.components[name]
         attrs = comp.defaults
-        outputs = set(attrs.index[attrs["status"] == "Output"])
+        outputs = set(attrs.index[attrs["status"] == "Output"]) | {f"{c}{SOLVED}" for c in ("control", "sub_network")}
         static = comp.static
         frame(name, static[[c for c in static.columns if c not in outputs]], attrs["default"].to_dict())
         dynamic = comp.dynamic

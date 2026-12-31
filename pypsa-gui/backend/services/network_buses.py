@@ -11,7 +11,7 @@ from __future__ import annotations
 from fastapi import HTTPException
 
 from services import change_log_service, network_lengths
-from services.network_crud import purge_component_side_data
+from services.network_crud import move_unit_size, purge_component_side_data
 from services.network_geometry import _recompute_lengths_for_bus
 from services.pypsa_service import PyPSAService
 from services.study_state import refuse_edit_during_live_study
@@ -94,6 +94,7 @@ def apply_delete_bus_cascade(name: str) -> None:
     # re-injected on every solve and inherited by any later component that
     # reuses the name.
     n = PyPSAService.get_network()
+    removed: list[str] = []
     with PyPSAService.get_lock():
         if name not in n.buses.index:
             raise HTTPException(404, f"Bus '{name}' not found")
@@ -108,6 +109,7 @@ def apply_delete_bus_cascade(name: str) -> None:
                 for comp in df[mask].index.tolist():
                     n.remove(cls, comp)
                     purge_component_side_data(n, cls, attr, comp)
+                    removed.append(comp)
         for cls, attr in [
             ("Generator", "generators"), ("Load", "loads"),
             ("StorageUnit", "storage_units"), ("Store", "stores"),
@@ -117,8 +119,11 @@ def apply_delete_bus_cascade(name: str) -> None:
                 for comp in df[df.bus.eq(name)].index.tolist():
                     n.remove(cls, comp)
                     purge_component_side_data(n, cls, attr, comp)
+                    removed.append(comp)
         n.remove("Bus", name)
         purge_component_side_data(n, "Bus", "buses", name)
+    for comp in removed:
+        move_unit_size(n, comp, None)
     change_log_service.log("delete", "Bus", name, f"Deleted bus '{name}' and all connected components")
 
 

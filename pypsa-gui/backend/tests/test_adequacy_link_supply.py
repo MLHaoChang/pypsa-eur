@@ -102,7 +102,11 @@ def test_a_generator_only_network_gets_snapshot_inputs_unchanged():
         b = sampled_fleet(n, keep_zero_capacity=kz)
         assert pickle.dumps(a) == pickle.dumps(b)
         assert nothing_to_sample(b) is None
-    assert "fleet_notes" not in mc_adequacy(b, draws=50, max_draws=50)
+    # E4-38: without the import Link nothing joins the grid's supply to the load.
+    assert mc_adequacy(b, draws=50, max_draws=50)["fleet_notes"] == [
+        "Supply “grid_supply” is not counted in any time step: no connection leads from it to a load. If it should "
+        "count, connect it to a load."
+    ]
 
 
 @pytest.mark.parametrize("builder", ["build_3bus", "build_ieee14", "build_ieee39"])
@@ -817,6 +821,22 @@ def test_a_fuel_generator_with_its_own_outage_data_withholds_the_credit():
         "firm Link fuel_cell: not credited (0 MW) — bus0 gas fuel Generator "
         "gas_supply has its own outage data, which the Link's outage does not carry"
     ) in b.fleet_notes
+
+
+def test_a_fuel_generator_on_an_assumed_range_withholds_the_credit_too():
+    n = _fuel_cell(_net())
+    n.generators["outage_range"] = ""
+    n.generators.loc["gas_supply", "outage_range"] = "own"
+    for col, v in (
+        ("failures_per_year_good", 1.0),
+        ("repair_hours_good", 5.0),
+        ("failures_per_year_bad", 4.0),
+        ("repair_hours_bad", 9.0),
+    ):
+        n.generators.loc["gas_supply", col] = v
+    b = sampled_fleet(n)
+    assert "link:fuel_cell" not in _names(b)
+    assert any("gas_supply has its own outage data" in s for s in b.fleet_notes)
 
 
 def test_a_carrier_default_on_the_fuel_generator_is_not_outage_data():

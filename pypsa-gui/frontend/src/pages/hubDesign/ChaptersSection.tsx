@@ -1,10 +1,12 @@
 // The Guided report entry (UX overhaul S6, G4/G6): the four category tiles
 // under the Results card, at Guided density, each opening its own detail.
 // Reads share the Expert views' query keys, so one cache serves both.
+import { failedReadState } from '../../components/ResultState'
 import { OpenScorecardLink } from '../../components/gridReadiness/GridConnectionCard'
 import { useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import Kpi from '../../components/Kpi'
+import { useOutOfDateReasons } from '../../components/ResultsOutOfDate'
 import { campusApi, isActiveRun } from '../../api/campusElectrical'
 import { financeApi } from '../../api/finance'
 import { resultsApi, simulationApi } from '../../api/simulation'
@@ -37,7 +39,8 @@ function is409(e: unknown): boolean {
 
 /** The four tiles and the reads behind them. The Results headline calls it too: the
  *  query keys are shared, so both read one cache and never disagree (guided-results 01). */
-export function useChapterTiles(reliability: ChapterInputs['reliability']) {
+export function useChapterTiles(reliability: ChapterInputs['reliability'], noCost = false) {
+  const staleReason = useOutOfDateReasons().figures
   const project = useUIStore(s => s.currentProject)
   const icStudy = useQuery({
     queryKey: nk(project, 'results', 'investment_case'),
@@ -95,10 +98,11 @@ export function useChapterTiles(reliability: ChapterInputs['reliability']) {
   const solving = useProjectRun()?.name === RUN_NAME.solve
   const tiles = chapterTiles({
     investment: { study: icStudy.data ?? null, report: icRunning ? null : icReport.data ?? null },
-    grid: { campus: campus.data ?? null, notHub: is409(campus.error), count: readiness.data?.count ?? null },
+    grid: { campus: campus.data ?? null, notHub: is409(campus.error), count: readiness.data?.count ?? null,
+      countRead: readiness.isLoading ? 'reading' : readiness.isError ? failedReadState(readiness.error) : undefined },
     reliability: { ...reliability, solved: status.isSuccess ? dispatchSolved(status.data) : undefined },
-    operation: { status: status.data ?? null, gfm: gfm.data ?? null, noLoad, solving,
-      current: dispatchRun?.solved ? dispatchRun.current : undefined },
+    operation: { status: status.data ?? null, gfm: gfm.data ?? null, noLoad, solving, noCost,
+      current: dispatchRun?.solved ? dispatchRun.current : undefined, staleReason },
   })
   // The stored report as the run panel reads it: null before a run (or while
   // one runs), undefined while it is not read yet (issue 22, S2b).
@@ -108,13 +112,15 @@ export function useChapterTiles(reliability: ChapterInputs['reliability']) {
 
 /** `headlined`: tiles whose figure, state and Expert link the Results headline shows; here
  *  they keep their group and say so (one number, one place; one entry point per destination). */
-export function ChaptersSection({ reliability, headlined = [] }: {
+export function ChaptersSection({ reliability, headlined = [], noCost = false }: {
   reliability: ChapterInputs['reliability']; headlined?: ChapterId[]
+  /** The study's cost tile above reads not established. */
+  noCost?: boolean
 }) {
   const project = useUIStore(s => s.currentProject)
   const qc = useQueryClient()
   const setStep = useHubDesignStore(s => s.setStep)
-  const { tiles, processView, icReport } = useChapterTiles(reliability)
+  const { tiles, processView, icReport } = useChapterTiles(reliability, noCost)
   // Before the study has results the Investment tile is not headlined: it runs
   // the investment case itself (issue 22, S2b), as the headline's NPV does after.
   const icRun = useInvestmentCaseRun()
@@ -128,7 +134,7 @@ export function ChaptersSection({ reliability, headlined = [] }: {
     if ('step' in o) { setStep(o.step, { user: true }); return }
     const ui = useUIStore.getState()
     ui.setSlidePanel(o.panel)
-    if (o.panel === 'results') ui.requestResultsTab(o.tab)
+    if (o.panel === 'results') ui.requestResultsTab(o.tab, o.section)
   }
 
   return (
@@ -143,11 +149,14 @@ export function ChaptersSection({ reliability, headlined = [] }: {
                 {t.label}: in the headline above.
               </p>
             ) : (
-              <Kpi lead={t.lead} label={t.label} value={t.value} unit={t.unit} basis={t.basis}
+              <Kpi lead={t.lead} label={t.label} value={t.value} unit={t.unit} basis={t.basis} caveat={t.caveat}
                 state={t.state} fromStudy={t.fromStudy}
                 // The run panel states "not run yet" and a refusal's needs itself.
                 reason={t.id === 'investment' && (t.state === 'not_run' || icRun.blocker) ? undefined : t.reason}
                 hint={tileHint(t)} testId={`hub-chapter-${t.id}-kpi`} />
+            )}
+            {t.warning && !headlined.includes(t.id) && (
+              <p className="text-[11.5px] text-warn" data-testid={`hub-chapter-${t.id}-warning`}>{t.warning}</p>
             )}
             {t.control && controlInScope && (
               <p className="text-[11.5px] text-muted" data-testid={`hub-chapter-${t.id}-control`}>
@@ -167,7 +176,7 @@ export function ChaptersSection({ reliability, headlined = [] }: {
                 ? <RunGridChecks project={project} again={t.state !== 'not_run'} disabled={t.state === 'running'} />
                 : <AddToScope card="grid" option="grid_code" testId="hub-run-grid-checks-out-of-scope" />
             )}
-            {t.id === 'grid_plan' && project && gridInScope && ['not_run', 'stale', 'unavailable', 'ready'].includes(t.state) && (
+            {t.id === 'grid_plan' && project && gridInScope && ['not_run', 'stale', 'unavailable', 'read_failed', 'ready'].includes(t.state) && (
               <details data-testid="hub-switchgear-bays">
                 <summary className="text-[11.5px] text-link cursor-pointer">Switchgear bays</summary>
                 <CampusBayRatings name={project}

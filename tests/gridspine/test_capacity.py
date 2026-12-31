@@ -263,20 +263,16 @@ def test_a_load_connection_carries_its_power_factor():
 # The property the feature exists for, checked with pandapower alone
 # --------------------------------------------------------------------------
 
-def _from_side_loading(net, element_id):
-    """From-side current over rating, as the N-1 screen defines loading, read
-    straight off pandapower's own result tables."""
+def _loading(net, element_id):
+    """Loading at the larger end, straight off pandapower's own result tables."""
     from gridspine.static.loadflow import branch_keys
     keys = branch_keys(net)
     ids = [f"{k.from_bus}-{k.to_bus}-{k.ckt}" for k in keys.itertuples(index=False)]
     pos = ids.index(element_id)
     nl = len(net.line)
     if pos < nl:
-        i = net.line.index[pos]
-        return net.res_line.at[i, "i_from_ka"] / (net.line.at[i, "max_i_ka"] * net.line.at[i, "parallel"]) * 100
-    t = net.trafo.index[pos - nl]
-    rated = net.trafo.at[t, "sn_mva"] / (math.sqrt(3) * net.trafo.at[t, "vn_hv_kv"])
-    return net.res_trafo.at[t, "i_hv_ka"] / rated * 100
+        return net.res_line.at[net.line.index[pos], "loading_percent"]
+    return net.res_trafo.at[net.trafo.index[pos - nl], "loading_percent"]
 
 
 def _outage(net, contingency_id):
@@ -320,7 +316,7 @@ def test_case39_capacity_holds_at_the_answer_and_breaks_just_beyond_it(bus, kind
         if r["binding_contingency"]:
             _outage(w, r["binding_contingency"])
         pp.runpp(w)
-        return _from_side_loading(w, r["binding_element"])
+        return _loading(w, r["binding_element"])
 
     base = loading_at(0.0)
     limit = max(crit.loading_max_pct, base + crit.worsen_tol_pct)
@@ -369,4 +365,5 @@ def test_binding_kinds_are_the_documented_set():
     assert set(BINDING_KINDS) == {
         "thermal_intact", "thermal_n1", "v_low_intact", "v_high_intact",
         "v_low_n1", "v_high_n1", "n1_divergence", "ac_divergence", "none_up_to_cap",
+        "not_judged",
     }

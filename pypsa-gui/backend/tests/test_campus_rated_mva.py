@@ -60,7 +60,7 @@ def test_the_draft_gives_each_unit_the_mva_the_island_plan_computes():
     drafted = {u["pypsa_name"]: u["s_mva"] for u in units if u["pypsa_name"] in built}
     assert set(plan) == set(built)
     assert {k: v["value"] for k, v in drafted.items()} == pytest.approx(plan)
-    assert {v["source"] for v in drafted.values()} == {"assumed"}
+    assert {v["source"] for v in drafted.values()} == {"calculated"}
 
 
 def _write_sidecar(project, pf):
@@ -85,7 +85,7 @@ def test_a_refresh_rates_the_new_mw_at_the_power_factor_the_campus_file_keeps(
     bess = _campus(drafted_at_08)["units"]["BESS"]
     assert bess["island"]["pf_rated"]["value"] == 0.8
     assert bess["p_mw"]["value"] == pytest.approx(20.0)
-    assert bess["s_mva"] == {"value": pytest.approx(20.0 / 0.8), "source": "assumed"}
+    assert bess["s_mva"] == {"value": pytest.approx(20.0 / 0.8), "source": "calculated"}
 
 
 def test_an_unchanged_hub_refreshes_nothing_when_only_the_island_settings_moved(
@@ -101,4 +101,4 @@ def test_a_refreshed_mva_does_not_keep_the_tag_of_the_value_it_replaces(drafted_
     ce.save_campus(drafted_at_08, yaml.safe_dump(spec, sort_keys=False))
     _resolve(drafted_at_08, bess=20.0)
     cic.refresh_ratings(drafted_at_08)
-    assert _campus(drafted_at_08)["units"]["BESS"]["s_mva"]["source"] == "assumed"
+    assert _campus(drafted_at_08)["units"]["BESS"]["s_mva"]["source"] == "calculated"

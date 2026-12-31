@@ -51,6 +51,7 @@ import math
 import pathlib
 
 from services.atomic_io import atomic_write_text
+from services.request_text import sendable
 
 log = logging.getLogger(__name__)
 
@@ -105,8 +106,8 @@ def read_map_layout(project_dir: pathlib.Path) -> dict:
         # A directory named map_layout.json, an I/O error: unusable, not denied.
         return empty_document()
     try:
-        data = json.loads(raw)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+        data = sendable(json.loads(raw))
+    except (ValueError, RecursionError):
         return empty_document()
     if (
         isinstance(data, dict)

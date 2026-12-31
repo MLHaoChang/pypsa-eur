@@ -21,10 +21,12 @@ real least-cost pick and calls ``progress`` and ``should_stop`` like the
 loop, so they run in seconds. One test runs the real MILP on the mini hub.
 """
 import hashlib
+import json
 import threading
 import time
 
 import pandas as pd
+import pypsa
 import pytest
 import yaml
 from fastapi import HTTPException
@@ -114,7 +116,8 @@ class FakeEngine:
              "c8_annualised_eur_per_a": c8, "milp_annualised_eur_per_a": best}]).to_csv(index=False))
         fallback = None if best < c8 else "no AC-feasible point is cheaper than C8's"
         out.update(fallback=fallback, summary={
-            "method": "milp", "fallback": fallback is not None, "reason": fallback or "", "stop": stop,
+            "method": "milp", "hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12, "finished": stop == "converged",
+            "fallback": fallback is not None, "reason": fallback or "", "stop": stop,
             "c8_cost": c8, "milp_cost": best, "c8_feasible": True, "iterations": len(rows) - 1})
         return out
 
@@ -182,7 +185,8 @@ def test_a_second_job_is_refused_for_this_project_and_any_other_while_one_runs(h
     for project in (hub, other_hub):
         with pytest.raises(HTTPException) as exc:
             ce.start_milp_job(project, SETTINGS)
-        assert exc.value.status_code == 409 and "already running" in exc.value.detail
+        assert (exc.value.status_code, exc.value.detail) == (
+            409, "A joint optimisation is already running. Try again when it has finished.")
     assert ce._milp_key(other_hub) not in ce._MILP_JOBS
     finish(hub, engine)
     engine2 = FakeEngine(iterations=1)
@@ -291,6 +295,7 @@ def test_the_job_writes_into_run_milp_and_never_touches_the_least_cost_files(hub
     kw = engine.calls[0]
     assert kw["pf"] == 0.95 and kw["profile"] == "eu_rfg_dcc_ce" and kw["pcc_switchgear"] is True
     assert kw["pcc_tap_control"] == "campus"
+    assert kw["cables"].derating == 0.8
     assert kw["criteria"].margin == 0.2 and kw["criteria"].n_minus_1 is True
     assert engine.netcdf_free is True                         # the thread never holds the NetCDF lock
 
@@ -306,9 +311,10 @@ def test_the_operator_owned_pcc_switchgear_setting_reaches_the_milp(hub, monkeyp
 def test_who_moves_the_pcc_taps_reaches_the_milp(hub, monkeypatch):
     engine = FakeEngine(iterations=1)
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, {**SETTINGS, "pcc_tap_control": "grid_operator"})
+    ce.start_milp_job(hub, {**SETTINGS, "pcc_tap_control": "grid_operator", "cable_derating": 0.7})
     finish(hub, engine)
     assert engine.calls[0]["pcc_tap_control"] == "grid_operator"
+    assert engine.calls[0]["cables"].derating == 0.7
 
 
 # ── cancel ──────────────────────────────────────────────────────────────────
@@ -384,7 +390,9 @@ def test_the_state_carries_the_milp_results_beside_the_least_cost_ones(hub, monk
     assert m["status"]["state"] == "done" and m["stale"] is False
     res = m["results"]
     assert set(res) == {"investment", "cost", "compliance_invested", "history", "comparison", "summary",
-                        "fallback", "stop", "taps", "not_costed"}
+                        "fallback", "stop", "taps", "tap_positions", "tap_hours_moved", "scope",
+                        "not_costed"}
+    assert (res["tap_positions"], res["tap_hours_moved"]) == (0, 0)
     assert res["taps"] == []             # plan C15: the tap table, empty: the drafted hub has no tap data
     assert res["investment"] and res["cost"] and res["compliance_invested"]
     assert [r["iteration"] for r in res["history"]] == [0, 1, 2]
@@ -454,6 +462,27 @@ def test_the_milp_turns_stale_when_its_basis_is_missing(milp_done):
     assert ce.get_state(milp_done)["milp"]["stale"] is True
 
 
+@pytest.mark.parametrize("held", [None, {}, {"whole_numbers_without_presolve": 0}])
+def test_a_milp_from_before_a_corrected_solve_rule_is_out_of_date_and_not_used(milp_done, held):
+    """E1-39: HiGHS could report a wrong optimum for it. Nothing the job was made from changed, and the text says so."""
+    d = ce.campus_dir(milp_done)
+    path = d / ce.MILP_SUBDIR / ce.MILP_BASIS_FILE
+    now = ce.get_state(milp_done)
+    assert now["milp"]["stale"] is False and "only_rules_changed" not in now["milp"]
+    basis = json.loads(path.read_text())
+    del basis["solve_rules"]
+    path.write_text(json.dumps(basis if held is None else {**basis, "solve_rules": held}))
+
+    milp = ce.get_state(milp_done)["milp"]
+    assert milp["stale"] is True and milp["only_rules_changed"] is True
+    assert ce._owner_source(milp_done)[0] == "least_cost"
+    basis["inputs"] = {}
+    basis["settings"] = {"other": 1}
+    path.write_text(json.dumps(basis))
+    milp = ce.get_state(milp_done)["milp"]
+    assert milp["stale"] is True and "only_rules_changed" not in milp
+
+
 def test_the_milp_job_refuses_a_project_of_another_kind(user_and_db):  # noqa: F811
     import uuid
     from db.models import Project
@@ -503,3 +532,47 @@ def test_the_copilots_read_carries_the_status_the_summary_and_the_caveats(hub, m
     assert out["summary"]["iterations"] == 1 and out["stop"] == "converged" and out["fallback"] is None
     assert out["comparison"][0]["milp_choice"] == "1 x B" and out["stale"] is False
     assert any("inverter" in n for n in out["notes"]) and any("reference values, not quotes" in n for n in out["notes"])
+
+
+def _with_demand(project, q):
+    path = project_registry.project_dir(project) / ce.NETWORK_FILE
+    n = pypsa.Network(str(path))
+    (name,) = {u.get("pypsa_name") for u in yaml.safe_load(ce.draft(project, overwrite=True)["campus_yaml"])["campus"][
+        "units"].values() if u["kind"] == "load"} & set(n.loads.index)
+    n.loads.loc[name, "q_set"] = q
+    path.unlink()
+    n.export_to_netcdf(str(path))
+    ce.draft(project, overwrite=True)
+
+
+def test_a_leading_demand_is_not_judged_in_the_joint_optimisation_either(hub, monkeypatch):
+    """GK on #3281: the demand table was not copied into ``run_milp/``, and the joint result passed."""
+    _with_demand(hub, -2.0)
+    engine = FakeEngine()
+    monkeypatch.setattr(ce, "_milp_engine", engine)
+    ce.start_milp_job(hub, SETTINGS)
+    finish(hub, engine)
+    d = ce.campus_dir(hub)
+    for run in (d / "run", d / ce.MILP_SUBDIR):
+        rows = pd.read_csv(run / ce.cs.COMPLIANCE_INVESTED_CSV).set_index("check")
+        for column in ("status_as_is", "status_with_measures"):
+            assert set(rows.loc[["pcc_reactive", "campus_voltage"], column]) == {"unknown"}, (run.name, column)
+    assert ce.get_state(hub)["milp"]["stale"] is False
+
+
+@pytest.mark.parametrize("appears", [True, False])
+def test_a_demand_table_that_appears_or_goes_makes_the_joint_result_out_of_date(milp_done, appears):
+    d = ce.campus_dir(milp_done)
+    table = d / "run" / ce.cs.LOAD_DEMANDS_CSV
+    kept = table.read_bytes()
+    if appears:                                                # as a run from before the table
+        table.unlink()
+        summary = d / ce.MILP_SUBDIR / ce.MILP_SUMMARY_FILE
+        result = summary.read_bytes()
+        ce._prepare_milp_dir(d, json.loads((d / ce.SETTINGS_FILE).read_text()))
+        summary.write_bytes(result)                            # a result without its summary is out of date anyway
+        assert ce._milp_stale(milp_done, d) is False
+        table.write_bytes(kept)
+    else:
+        table.unlink()
+    assert ce._milp_stale(milp_done, d) is True

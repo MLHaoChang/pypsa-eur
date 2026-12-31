@@ -11,12 +11,17 @@ vi.mock('../api/siteScene', async (orig) => ({
   ...(await orig<typeof import('../api/siteScene')>()),
   siteSceneApi: { getAnchor: vi.fn() },
 }))
+vi.mock('../api/network', async (orig) => {
+  const real = await orig<typeof import('../api/network')>()
+  return { ...real, networkApi: { ...real.networkApi, getBuses: vi.fn() } }
+})
 vi.mock('../site3d/sceneActions', async (orig) => ({
   ...(await orig<typeof import('../site3d/sceneActions')>()),
   createSite: vi.fn(),
 }))
 
 import { siteSceneApi } from '../api/siteScene'
+import { networkApi } from '../api/network'
 import { createSite } from '../site3d/sceneActions'
 import { useUIStore } from '../store/uiStore'
 import { useSiteCreation } from '../site3d/siteCreation'
@@ -66,14 +71,15 @@ describe('Site 3D empty state', () => {
 describe('New 3D site', () => {
   beforeEach(() => useSiteCreation.setState({ open: true }))
 
-  it('saves an empty Site around the coordinates and opens Generate', async () => {
+  it('saves a Site around the coordinates, with the buses inside it, and opens Generate', async () => {
+    vi.mocked(networkApi.getBuses).mockResolvedValue([{ name: 'in', x: 11, y: 48 }, { name: 'out', x: 12, y: 48 }] as never)
     vi.mocked(createSite).mockResolvedValue({ state: 'unadopted', site_id: 'x', digest: '' })
     view()
     await screen.findByTestId('site-create-save')
     fireEvent.click(screen.getByTestId('site-create-save'))
     await waitFor(() => expect(createSite).toHaveBeenCalled())
     const site = vi.mocked(createSite).mock.calls[0][2]
-    expect(site.buses).toEqual([])
+    expect(site.buses).toEqual(['in'])
     expect(site.boundary).toHaveLength(4)
     await waitFor(() => expect(useUIStore.getState().sitePart).toBe('generate'))
     expect(useSiteCreation.getState().open).toBe(false)

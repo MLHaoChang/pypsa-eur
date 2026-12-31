@@ -116,5 +116,6 @@ def input_attributes(n: Any, component_class: str) -> set[str]:
     except KeyError:
         return set()
     defaults = getattr(n.components, attr).defaults
-    mask = defaults["status"].astype(str).str.startswith("Input", na=False)
+    # PyPSA writes a transformer's `model` as " Input (required)", with a space first.
+    mask = defaults["status"].astype(str).str.strip().str.startswith("Input", na=False)
     return {str(x) for x in defaults.index[mask]}

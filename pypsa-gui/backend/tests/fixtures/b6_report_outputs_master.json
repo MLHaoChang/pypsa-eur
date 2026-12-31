@@ -64,16 +64,21 @@
   "capex_expansion_lifetime": 2346938.7755102045,
   "capex_lifetime": 2346938.7755102045,
   "capex_lifetime_available": true,
+  "co2_cost": 0.0,
+  "co2_removal_credit": 0.0,
+  "co2_removal_unpaid": [],
   "commercial": null,
   "curtailment_cost": 0.0,
   "fom": 714.28571,
   "fuel": [],
   "opex": 0.0,
   "pcs_statcom_notes": [],
+  "ring_notes": [],
   "run_hours": [],
   "storage_capex_expansion": 0.0,
   "storage_capex_expansion_lifetime": 0.0,
-  "total": 99796.98273
+  "total": 99796.98273,
+  "co2_cost": 0.0
  },
  "horizon_system_cost": 99796.98273,
  "lcoh": {
@@ -81,6 +86,7 @@
   "rows": [
    {
     "by_period": [],
+    "capex_eur": 7857.142857142858,
     "capex_eur_per_year": 7857.142857142858,
     "carrier": "H2",
     "efficiency": 0.7,
@@ -96,6 +102,7 @@
   ],
   "total": {
    "by_period": [],
+   "capex_eur": 7857.142857142858,
    "capex_eur_per_year": 7857.142857142858,
    "electricity_cost_eur": 0.0,
    "fom_eur_per_year": 714.2857142857143,
@@ -108,6 +115,8 @@
  "objective_decomposition": {
   "baseline_objective_constant": 0.0,
   "cost_breakdown_total": 99796.98273,
+  "discount": "unknown",
+  "existing_asset_constant": 0.0,
   "gap_eur": 6.427435437217355e-06,
   "gap_pct": 6.440510786389939e-09,
   "lp_basis_total": 99796.98273642744,
@@ -121,9 +130,7 @@
   "period_weighting_adjustment_eur": 6.427435437217355e-06,
   "pypsa_gui_objective_scale": 1.0,
   "residual_gap_eur": 0.0,
-  "residual_gap_pct": 0.0,
-  "discount": "unknown",
-  "existing_asset_constant": 0.0
+  "residual_gap_pct": 0.0
  },
  "periodized_capital_costs": {
   "generators": {

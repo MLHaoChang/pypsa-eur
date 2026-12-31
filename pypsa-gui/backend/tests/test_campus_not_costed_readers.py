@@ -194,10 +194,10 @@ def test_a_case_whose_study_does_not_say_keeps_its_hash():
 
     summary = CampusSummary("least_cost", (("campus:x#1", "assumed", True),), ())
     assert (
-        finance_case_hash(_hash_fixture(campus=summary)) == "8b1239d6f113e3db"
-    )  # as before the count
+        finance_case_hash(_hash_fixture(campus=summary)) == "ace03bfa949776a8"
+    )  # as before the count: master cf449f89 gives this hash
     counted = dataclasses.replace(summary, not_costed=0)
-    assert finance_case_hash(_hash_fixture(campus=counted)) != "8b1239d6f113e3db"
+    assert finance_case_hash(_hash_fixture(campus=counted)) != "ace03bfa949776a8"
 
 
 @pytest.mark.parametrize(
@@ -250,3 +250,40 @@ def test_the_assistants_tools_say_what_the_costs_leave_out(tool):
 
     text = {t["name"]: t["description"] for t in TOOLS}[tool]
     assert "not_costed (how many items" in text and "say it with" in text
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        '{"not_costed": Infinity}',
+        '{"not_costed": NaN}',
+        '{"not_costed": -1}',
+        '{"not_costed": 1.5}',
+        '{"not_costed": true}',
+        '{"not_costed": "3"}',
+        '{"not_costed": "\\ud800"}',
+        '{"not_costed": [3]}',
+        "[3]",
+        "3",
+        '"three"',
+        "{not json",
+    ],
+)
+def test_a_stored_count_that_is_no_count_reads_as_not_recorded(hub, stored):  # noqa: F811
+    """An imported project brings its record along: the count reads None, and the answer stays strict JSON."""
+    run = fake_investment(hub, purchase_rows())
+    (run / ce.cs.INVEST_SCOPE_JSON).write_text(stored)
+    owner = ce.owner_assets_response(hub)
+    assert owner["not_costed"] is None and owner["assets"]
+    assert (
+        ce._not_costed(run) is None
+    )  # the one reader of the count, for the study page and the search too
+    json.dumps(owner, allow_nan=False).encode("utf-8")
+
+
+def test_a_stored_count_of_a_whole_number_is_read(hub):  # noqa: F811
+    run = fake_investment(hub, purchase_rows())
+    _record(run, 0)
+    assert ce.owner_assets_response(hub)["not_costed"] == 0
+    _record(run, 4)
+    assert ce.owner_assets_response(hub)["not_costed"] == 4

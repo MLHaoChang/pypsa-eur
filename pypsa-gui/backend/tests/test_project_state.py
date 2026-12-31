@@ -14,8 +14,12 @@ from dataclasses import fields as dc_fields
 
 from routers import simulation as sim_router
 from routers.projects import _RESULTS_STATE_KEYS
+from services.adequacy import campaign as C
+from services.commercial import market_packs as MP
 from services.project_context import (
+    HELD_SOLVE_KEYS,
     LIFECYCLE_KEYS,
+    OPEN_WORK_KEYS,
     RESULT_STATE_KEYS,
     SOLVE_COPY_KEYS,
     STUDY_KEYS,
@@ -63,14 +67,22 @@ def test_every_field_is_classified_exactly_once():
     # `results_state.pkl`), yet a project switch or "New" must clear it.
     classified = (set(LIFECYCLE_KEYS) | {"solver_config"}
                   | set(RESULT_STATE_KEYS) | set(STUDY_KEYS)
-                  | set(SOLVE_COPY_KEYS))
+                  | set(SOLVE_COPY_KEYS) | set(HELD_SOLVE_KEYS)
+                  | set(OPEN_WORK_KEYS))
     assert classified == _field_names()
     # Disjoint groups: counts sum to the field total (no key in two groups).
     assert (len(LIFECYCLE_KEYS) + 1 + len(RESULT_STATE_KEYS)
-            + len(STUDY_KEYS) + len(SOLVE_COPY_KEYS)) == len(_field_names())
+            + len(STUDY_KEYS) + len(SOLVE_COPY_KEYS) + len(HELD_SOLVE_KEYS)
+            + len(OPEN_WORK_KEYS)) == len(_field_names())
     # …and the solve copy is in neither persistence group: it has its own file.
     assert not (set(SOLVE_COPY_KEYS) & set(RESULT_STATE_KEYS))
     assert not (set(SOLVE_COPY_KEYS) & set(LIFECYCLE_KEYS))
+    # HELD_SOLVE_KEYS: a study's own solve, a network too, so never pickled.
+    assert HELD_SOLVE_KEYS == ("eh_study_solve",)
+    assert not (set(HELD_SOLVE_KEYS) & set(RESULT_STATE_KEYS))
+    # OPEN_WORK_KEYS: session work, never saved with the results.
+    assert OPEN_WORK_KEYS == (C._CAMPAIGN_KEY, MP.PENDING_KEY)
+    assert not (set(OPEN_WORK_KEYS) & set(RESULT_STATE_KEYS))
     # …and the study keys are in NEITHER persistence group, which is the
     # property that keeps a study off disk.
     assert not (set(STUDY_KEYS) & set(RESULT_STATE_KEYS))

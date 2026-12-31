@@ -3,7 +3,7 @@
 
 # 05 The study's cost per MWh is about 7 times too high on staged projects
 
-Status: ready-for-agent
+Status: done (../../finance-engine/05-hub-report-cost-per-mwh.md)
 Size: S
 Review: GK A + GK B
 Source: GridSpine coherence review 2026-12-22, master f11b1555

@@ -544,4 +544,10 @@ def test_every_block_of_the_campus_file_is_known_to_the_investment_table():
         "units",  # costed with the project itself
         "relays",  # part of the switchgear
     }
-    assert ingest_campus._TOP == a_need_or_a_row | no_equipment_of_the_grid
+    # The investment refuses a campus with switches (``schema/switches.refuse_switches``): there is no table
+    # then, so none that could miss their row. When it reads them, they need a row or a reason here.
+    no_table_with_them = {"switches", "interlocks"}
+    assert (
+        ingest_campus._TOP
+        == a_need_or_a_row | no_equipment_of_the_grid | no_table_with_them
+    )

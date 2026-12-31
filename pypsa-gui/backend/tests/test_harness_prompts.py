@@ -9,7 +9,9 @@ older test pins. The stance/chaining pins were updated for the approved
 companion navigation guidance in master b8bc079f (PR 113), and the style pin
 for the plain-names line (expert-catalogue 05, RAW-NAMES-1), and the
 confirmation-card contract for the "unverified" outcome sentence (assistant
-assurance issue 11 S2); all other hashes remain the pre-move values.
+assurance issue 11 S2); the two identity pins for
+the tool's name, GridSpine (NAME-1); all other hashes remain the pre-move
+values.
 """
 from __future__ import annotations
 
@@ -18,9 +20,9 @@ import hashlib
 import pytest
 
 EXPECTED_SHA256 = {
-    "_BASE_IDENTITY_FACTS": "bfcb3cf8f7f5eeb6b857aab7f1f89a9998239fbcbadaa7571c377ab32959ff32",
+    "_BASE_IDENTITY_FACTS": "bf80fe39c68e4cdac16c93fbdaab2f0861acccadedd1875bc19c515f04336df4",
     "_BASE_IDENTITY_CHAINING": "4c8f6574926078a5fb9639e88d19eb510a9b6445e6c6b59f9925de50965ca1f7",
-    "_BASE_IDENTITY": "aa4112c6f2a69e05304e044f4ed4c413545bd32ca9f76acd784282a1c10b12d2",
+    "_BASE_IDENTITY": "a4d7aec41f92f0bd2c9454ddae4e54bfa977ff0ebbd356a0d31311a6559941d9",
     "_CONFIRMATION_CARD_CONTRACT_TEMPLATE": "a7e33e86ec1cc2f144afbe0b4319b42fb1bd862a78422ea427a4a12c58d19ede",
     "_STYLE_GUIDANCE": "d693bdff574a4b296149dfbed73547c405ac7f625bc6e0383880e0061b6f9729",
     "_ASSISTANT_STANCE_FACTS": "18137511a7024922e0c648edc3110c39d09621d8fcf3ad1b458ee8374b320cb0",
@@ -38,9 +40,9 @@ EXPECTED_SHA256 = {
     "_NEXT_STEP_RUBRIC": "991709d96f9cb8b42db7b03d0b28cb5bc3aeeab7e6de57ab63dff962cc79fe1b",
     "_NEXT_STEP_RUBRIC_FACTS": "ab90f78e639bc63ee74e88d9b062166feca0e69a3a1dda3438a9f8f526b70e43",
     "_NEXT_STEP_RUBRIC_CHAINING": "c1715cc5982b23ad9c6cfa5434350f6db0b6375bd2a85a63eac5af7dd6ba38b6",
-    "_ADEQUACY_GUIDE_FACTS": "38ef34134e9036e787d12718a5a86dc1f46d42be743f25a689c991480f9f1219",
-    "_ADEQUACY_GUIDE_CHAINING": "ff4e22f1f7e360f8f21a833b10a3cb6ff918161dfb63f171ff64c3c1c29ff622",
-    "_ADEQUACY_GUIDE": "84604d385100a9c9956e20c622e7de159763ceb0a4d4b88778ae696cf24478ea",
+    "_ADEQUACY_GUIDE_FACTS": "6b5f210c46576f98e548d01c146257fea473160d71db3bdd891577c4e8674c40",
+    "_ADEQUACY_GUIDE_CHAINING": "6efb9c1ef33e5208dc0b83ed8aa33d59e6aa4535053c44de372a3464d0380ee8",
+    "_ADEQUACY_GUIDE": "3797e6ff57ca079b9a56cacc88ff3674317f7800258b7aa59149b56e65b530d2",
     "_EH_GUIDE_FACTS": "ca495a300a1bd8700025a50c27d49cb325d6655ee04215ea6fd561d64773f510",
     "_EH_GUIDE_CHAINING": "1e693728cf7d7fe3a9a5a0d12c59bc75fef1cf21587bfe1b1c977644f89dd052",
     "_EH_GUIDE": "1b9fc45244265b489e37c3d8420b389e842dfd9b2871c130ff13415563d20a27",

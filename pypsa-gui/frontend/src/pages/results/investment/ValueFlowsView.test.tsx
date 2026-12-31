@@ -77,6 +77,19 @@ describe('ValueFlowsView', () => {
     expect(within(screen.getByTestId('vf-row-dso')).getAllByText('unavailable').length).toBe(1)
   })
 
+  it('says the battery wear flags in words, not as keys', () => {
+    const payload = structuredClone(TWO_WAY)
+    payload.conservation_ok = null
+    payload.flags = ['battery_wear_not_a_cash_flow', 'battery_wear_not_established']
+    payload.periods!._.conservation = { ok: null, checks: [
+      { name: 'reconciliation', ok: null, detail: '2 line(s) unknown' }] }
+    render(<ValueFlowsView payload={payload} sankeyWidth={600} />)
+    const text = screen.getByTestId('vf-sankey-unavailable').textContent
+    expect(text).toContain('The wear of battery cells that the solve charged is not a payment, so it is not in this case.')
+    expect(text).toContain("The saved record of battery wear can't be read, so its amount is not known. Solve again to count it.")
+    expect(text).not.toContain('battery_wear')
+  })
+
   it('names a failed check', () => {
     const payload = structuredClone(TWO_WAY)
     payload.periods!._.conservation = { ok: false, checks: [

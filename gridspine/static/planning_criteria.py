@@ -12,7 +12,7 @@ normal ones: ``line.max_i_ka_emergency`` (kA) and ``trafo.sn_mva_emergency``
 rating, which is conservative; the row says how many branches had none.
 ``validate_emergency_ratings`` refuses a figure below the normal one, at or
 below zero, or present but not finite. Loading is ``branch_loading_pct``'s
-from/HV-side definition with the emergency figure in place of the normal one
+definition (the larger of both ends) with the emergency figure in place of the normal one
 (``emergency_loading_pct``), ``df`` and ``parallel`` kept.
 
 **Stage 1**, right after the outage: taps and shunts as they were, thermal
@@ -282,12 +282,11 @@ def validate_emergency_ratings(net) -> None:
                 raise ContractError(f"emergency rating below the normal rating {norm[pos]:g}: {what}")
 
 
-def emergency_loading_pct(net, i_from_ka, i_hv_ka) -> np.ndarray:
+def emergency_loading_pct(net, i_from_ka, i_hv_ka, i_to_ka, i_lv_ka) -> np.ndarray:
     """``branch_loading_pct`` against each branch's emergency rating, its
-    normal rating where none is given: lines i_from / (max_i_ka_emergency x
-    df x parallel), transformers i_hv x sqrt(3) x vn_hv / (sn_mva_emergency
-    x df x parallel)."""
-    normal = branch_loading_pct(net, i_from_ka, i_hv_ka)
+    normal rating where none is given: max_i_ka_emergency for a line,
+    sn_mva_emergency for a transformer."""
+    normal = branch_loading_pct(net, i_from_ka, i_hv_ka, i_to_ka, i_lv_ka)
     rated = np.concatenate([net.line["max_i_ka"].to_numpy(dtype=float),
                             net.trafo["sn_mva"].to_numpy(dtype=float)])
     emerg = _emergency(net)
@@ -318,11 +317,12 @@ def _solve(net, judged) -> _State | None:
         pp.runpp(net)
     except pp.LoadflowNotConverged:
         return None
-    i_from = net.res_line["i_from_ka"].to_numpy(dtype=float)
-    i_hv = net.res_trafo["i_hv_ka"].to_numpy(dtype=float)
+    line, trafo = net.res_line, net.res_trafo
+    amps = [t[c].to_numpy(dtype=float) for t, c in
+            ((line, "i_from_ka"), (trafo, "i_hv_ka"), (line, "i_to_ka"), (trafo, "i_lv_ka"))]
     on = _branches_on(net)
-    loading = np.where(on, branch_loading_pct(net, i_from, i_hv), np.nan)
-    emergency = np.where(on, emergency_loading_pct(net, i_from, i_hv), np.nan)
+    loading = np.where(on, branch_loading_pct(net, *amps), np.nan)
+    emergency = np.where(on, emergency_loading_pct(net, *amps), np.nan)
     vm = {str(net.bus.at[b, "name"]): float(net.res_bus.at[b, "vm_pu"]) for b in judged}
     if any(not math.isfinite(v) or v <= 0.0 for v in vm.values()):
         return None
@@ -1000,15 +1000,18 @@ def screen_planning(net, contingencies, dispatch, loads, hour, registry, *, cont
                 continue
             s2 = final
         s2_pct, s2_branch = _worst(s2.loading, ids)
-        ok2 = s2_pct <= LOADING_MAX_PCT and excursion(s2.vm, bands) <= V_TOL
+        away = excursion(s2.vm, bands)
+        ok2 = s2_pct <= LOADING_MAX_PCT and away <= V_TOL
         rows.append(_row(
             r, hour, converged=True, **stage1,
             stage2_loading_pct=s2_pct, stage2_branch=s2_branch,
-            stage2_min_vm_pu=min(s2.vm.values()), stage2_max_vm_pu=max(s2.vm.values()),
+            stage2_min_vm_pu=min(s2.vm.values()), stage2_max_vm_pu=max(s2.vm.values()), stage2_excursion_pu=away,
             stage2_verdict="pass" if ok2 else "fail",
             remedial=_moved(moves, mw), note="; ".join(n for n in notes if n), **angle, **lost,
         ))
     results = validate_planning_results(pd.DataFrame(rows, columns=list(PLANNING_RESULT_COLUMNS)))
+    # how far the worst bus is outside its band after remedial action (0 within it), beside the contract's columns
+    results["stage2_excursion_pu"] = [r.get("stage2_excursion_pu", np.nan) for r in rows]
     base_used = _bands(base, live(base), profile, by_kv)[1].values()
     report = {
         "counts": {k: int(n) for k, n in cset["kind"].value_counts().sort_index().items()},

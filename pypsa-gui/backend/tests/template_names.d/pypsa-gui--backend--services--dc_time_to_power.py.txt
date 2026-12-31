@@ -1,0 +1,2 @@
+"no_dc_load_spec": "the project was not created with a data-centre load",
+"while data-centre load is in service"

@@ -5,10 +5,10 @@
 // the debt schedule with DSCR, the tax by layer, the completeness
 // chips — the stale marker, and the xlsx export. A figure the report does not
 // establish is shown as "not established", never as 0 or a blank (ADR-0001).
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { financeApi } from '../../../api/finance'
-import type { InvestmentCaseReportPayload } from '../../../api/types'
+import type { InvestmentCaseReportPayload, ShortLivedCells } from '../../../api/types'
 import { CompletenessChips, type CompletenessRow } from '../../../components/CompletenessChips'
 import SensitivitiesSection, { NOT_MODELLED, type Blocked } from './SensitivitiesSection'
 import { useUIStore } from '../../../store/uiStore'
@@ -16,10 +16,10 @@ import { nk } from '../../../utils/queryKeys'
 import { blockerMessage } from '../../../utils/blockerMessage'
 import { downloadCSV } from '../shared'
 import {
-  AVOIDED_PREFIX, basisStatement, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs,
+  AVOIDED_PREFIX, allNotJudged, basisStatement, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, notJudged, counterfactualStatement, fmtCell, fmtHeadline, gateLegs, inflationNotes,
   baselineCaveats, counterfactualBasis, HEADLINE_KEYS, islandBreakeven, headlines, label, NOT_ESTABLISHED, perYearLists, progressFraction, progressText,
   projectFlagLines, reportFlags, statedFlags, reportYears, sectionOf, stalePartLabel, studyProgress, studyStale, toTable,
-  uncheckableReason, waccGate, campusEquipment, campusRefusal, unmetNeedsLink,
+  uncheckableReason, waccGate, campusEquipment, costConversion, campusRefusal, unmetNeedsLink,
   type CampusLink,
   type GateState, type Table,
 } from './financeModel'
@@ -30,7 +30,11 @@ import { PartyNpvBlock } from './PartyNpv'
 import { PartyViewBlock } from './PartyView'
 import { ScopeGate } from '../../../components/flowScope/ScopeGate'
 import { Tag } from '../../../components/PageKit'
+import { AssumedChip } from '../../../components/AssumedChip'
 import { openPanel } from '../openPanel'
+import { CellLifeNote } from './cellLife'
+import WithoutOwnerLine from './WithoutOwnerLine'
+import { openFinanceInputs, openInflationRate } from '../../../layout/flowNavigation'
 import InvestmentCaseRunPanel from './InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from './useInvestmentCaseRun'
 import { useHeadlineKpis } from '../HeadlineStrip'
@@ -202,6 +206,7 @@ export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
     )}
     <PartyNpvBlock report={report} />
     <PartyViewBlock report={report} />
+    <WithoutOwnerLine flags={reportFlags(report, 'project')} section="case" testId="ic-without-owner" />
     {caveats.length > 0 && (
       <div role="note" className="text-warn space-y-0.5" data-testid="ic-baseline-caveat">
         {caveats.map(c => <p key={c}>{c}</p>)}
@@ -247,20 +252,92 @@ function CampusLinkButton({ link }: { link: CampusLink }) {
   )
 }
 
+/** Rows of a list before it folds behind "(N more) Show all". */
+const MONEY_ROWS = 5
+
+/** `rows` folded after `MONEY_ROWS`, and the button that shows the rest (null when nothing is hidden). */
+function useFold<T>(rows: T[], what: string): [T[], ReactNode] {
+  const [all, setAll] = useState(false)
+  if (all || rows.length <= MONEY_ROWS) return [rows, null]
+  return [rows.slice(0, MONEY_ROWS), (
+    <button type="button" aria-label={`(${rows.length - MONEY_ROWS} more) Show all ${what}`} className="text-link underline"
+            onClick={() => setAll(true)}>({rows.length - MONEY_ROWS} more) Show all</button>
+  )]
+}
+
+/** The costs recorded in another year's money (MONEY-YEAR-2, -3): what the case
+ *  converted, and what it used as recorded, with the reason. */
+function CostConversionBlock({ report }: { report: InvestmentCaseReportPayload }) {
+  const m = costConversion(report)
+  const project = useUIStore(s => s.currentProject)
+  // A template's escalation nobody changed is the default's, not the user's.
+  const finance = useQuery({ queryKey: nk(project, 'simulation', 'finance'), queryFn: () => financeApi.getFinance(),
+                             enabled: !!m?.lead })
+  const [converted, moreConverted] = useFold(m?.converted ?? [], 'converted costs')
+  const [kept, moreKept] = useFold(m?.kept ?? [], 'costs used as recorded')
+  if (!m) return null
+  const lead = finance.data?.assumed?.escalation?.current ? m.leadDefaultRate ?? m.lead : m.lead
+  return (
+    <section className="space-y-1" data-testid="ic-money-conversion">
+      <h3 className="text-[11px] font-semibold">{m.title}</h3>
+      {lead && <p data-testid="ic-money-lead">{lead}</p>}
+      {converted.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="text-[11px] w-full" data-testid="ic-money-converted">
+            <thead><tr>
+              <th scope="col" className="text-left">Asset</th>
+              <th scope="col" className="text-left">Cost</th>
+              <th scope="col" className="text-right">Recorded</th>
+              <th scope="col" className="text-left pl-3">Money year</th>
+              <th scope="col" className="text-right">In {m.to}</th>
+            </tr></thead>
+            <tbody>{converted.map(c => (
+              <tr key={c.id}>
+                <td className="text-left">{c.name}</td>
+                <td className="text-left">{c.item}</td>
+                <td className="text-right font-mono whitespace-nowrap">{c.amount}</td>
+                <td className="text-left pl-3">{c.year}
+                  {c.yearAssumed && <>, taken from its investment cost <AssumedChip bare /></>}</td>
+                <td className="text-right font-mono whitespace-nowrap">{c.converted}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          {moreConverted}
+        </div>
+      )}
+      {kept.length > 0 && (
+        <div data-testid="ic-money-kept">
+          {m.converted.length > 0 && <p>Used as recorded:</p>}
+          <ul className="list-disc pl-4">{kept.map(t => <li key={t}>{t}</li>)}</ul>
+          {moreKept}
+        </div>
+      )}
+    </section>
+  )
+}
+
 /** The campus equipment the case took as owner capex (campus-IC 02), which
  *  campus result it came from, and the needs that study could not meet (05).
  *  The costs are the report's own, in its money year; no total and no
  *  freshness line of its own (the report's stale line names the campus study). */
 const MAX_NEEDS_LISTED = 20
 
+/** The need under which the grid study lists hours without a load flow solution (`campus_invest.py`). */
+const LOAD_FLOW_NEED = 'load flow'
+
 function CampusEquipmentBlock({ report }: { report: InvestmentCaseReportPayload }) {
   const expert = useUIStore(st => st.uiMode) !== 'guided'
   const c = campusEquipment(report)
   if (!c) return null
-  const n = c.unresolved.length
+  // an hour without a load flow solution is no missing equipment, and proves no miss of the grid code
+  const unsolved = c.unresolved.filter(u => u.need === LOAD_FLOW_NEED)
+  const needs = c.unresolved.filter(u => u.need !== LOAD_FLOW_NEED)
+  const n = needs.length
   return (
     <section className="space-y-1" data-testid="ic-campus">
-      <h3 className="text-[11px] font-semibold">Campus electrical equipment</h3>
+      <h3 className="text-[11px] font-semibold flex items-center gap-1">Campus electrical equipment
+        {c.preliminary && <Tag>preliminary</Tag>}
+        {n > 0 && <Tag>incomplete</Tag>}</h3>
       <p data-testid="ic-campus-method">
         {c.method ? `From the grid study's ${c.method} result.`
           : 'The report does not say which grid study result this came from.'}
@@ -308,12 +385,21 @@ function CampusEquipmentBlock({ report }: { report: InvestmentCaseReportPayload 
       {c.lifeNotes.map((t, i) => (
         <p key={i} className="text-muted" data-testid="ic-campus-life">{t}</p>
       ))}
+      {unsolved.length > 0 && (
+        <div role="note" className="text-warn" data-testid="ic-campus-load-flow">
+          <p>The load flow found no solution in at least one studied hour, so the grid study does not
+            {' '}confirm this equipment or its cost. See the hours in the grid study results.</p>
+          {n === 0 && <p><CampusLinkButton link={unmetNeedsLink(expert)} /></p>}
+        </div>
+      )}
       {n > 0 && (
         <div role="note" className="text-warn" data-testid="ic-campus-unresolved">
-          <p>The grid study found no equipment for {n === 1 ? '1 need' : `${n} needs`}, so by this
-            {' '}screening the design does not meet the grid-code profile:</p>
+          <p>The grid study {needs.some(notJudged) ? (allNotJudged(needs)
+            ? 'could not judge' : 'could not meet or judge') : 'found no equipment for'} {n === 1 ? '1 need' : `${n} needs`},
+            {' '}so by this screening {allNotJudged(needs) ? 'it is not shown that the design meets'
+              : 'the design does not meet'} the grid-code profile:</p>
           <ul className="pl-3 list-disc">
-            {c.unresolved.slice(0, MAX_NEEDS_LISTED).map((u, i) => <li key={i}>{u.need}: {u.reason}</li>)}
+            {needs.slice(0, MAX_NEEDS_LISTED).map((u, i) => <li key={i}>{u.need}: {u.reason}</li>)}
             {n > MAX_NEEDS_LISTED && <li>+{n - MAX_NEEDS_LISTED} more</li>}
           </ul>
           <p><CampusLinkButton link={unmetNeedsLink(expert)} /></p>
@@ -395,7 +481,25 @@ export function withUncertaintyWords(rows: CompletenessRow[]): CompletenessRow[]
     ? { ...r, statusText: 'sensitivities only', note: NOT_MODELLED } : r))
 }
 
-function Report({ report, sensitivities }: { report: InvestmentCaseReportPayload; sensitivities: Blocked }) {
+function InflationNotes({ report }: { report: InvestmentCaseReportPayload }) {
+  const notes = inflationNotes(report)
+  if (notes.length === 0) return null
+  return (
+    <div className="space-y-1 text-[11px] text-warn" data-testid="ic-inflation-notes">
+      {notes.map(note => (
+        <p key={note.fix}>{note.text}{' '}
+          {note.fix === 'inflation_rate'
+            ? <button type="button" className="underline" onClick={openInflationRate}>Inflation rate ›</button>
+            : <button type="button" className="underline"
+                onClick={openFinanceInputs}>Finance inputs ›</button>}
+        </p>
+      ))}
+    </div>
+  )
+}
+
+function Report({ report, sensitivities, cells }:
+  { report: InvestmentCaseReportPayload; sensitivities: Blocked; cells?: ShortLivedCells[] }) {
   const rows = withUncertaintyWords(completenessRows(report))
   return (
     <div className="space-y-4" data-testid="ic-report">
@@ -406,15 +510,21 @@ function Report({ report, sensitivities }: { report: InvestmentCaseReportPayload
         <a href={financeApi.exportXlsxUrl()} download data-testid="ic-export-xlsx"
            className="text-[11px] underline">Export (xlsx)</a>
       </div>
+      <InflationNotes report={report} />
       <section className="space-y-1">
         <h3 className="text-[11px] font-semibold">Headline returns</h3>
         <p className={basisStatement(report) ? '' : 'text-muted'} data-testid="ic-basis">
           Price basis: {basisStatement(report) ?? 'not stated'}</p>
         <Headlines report={report} />
+        {costConversion(report)?.warning && (
+          <p role="note" className="text-warn" data-testid="ic-currency-warning">{costConversion(report)?.warning}</p>
+        )}
+        <CellLifeNote cells={cells} />
       </section>
       <SensitivitiesSection blocked={sensitivities} />
       <Counterfactual report={report} />
       <CampusEquipmentBlock report={report} />
+      <CostConversionBlock report={report} />
       <Cashflows report={report} />
       {/* Commercial & finance owns the revenue and capture tables (W4a; #515). */}
       <ScopeGate card="commercial" testId="ic-revenue-scope">
@@ -427,7 +537,7 @@ function Report({ report, sensitivities }: { report: InvestmentCaseReportPayload
         <summary className="text-[11px]">More from the project section</summary>
         <SectionBlock report={report} name="project" title="Project" testId="ic-project"
                       omit={new Set([...HEADLINE_KEYS, 'flags', 'counterfactual_statement', 'revenue_streams',
-                                     'extra_assets', 'campus_study',
+                                     'extra_assets', 'campus_study', 'money_conversion',
                                      // DC chain 44: its Guided and Expert surfaces come with the study chain's views.
                                      'lifecycle_cost'])} />
       </details>
@@ -509,16 +619,21 @@ export default function InvestmentCaseView({ connectionMissing = false }: { conn
         <p role="alert" className="text-warn" data-testid="ic-stale">
           {uncheckableReason(staleness.reason)
             ? <>Unconfirmed: {uncheckableReason(staleness.reason)}.</>
+            : staleness.changed.length === 1 && staleness.changed[0] === 'solve_rules'
+              // The case alone would read the same old plan again.
+              ? 'Out of date: the app now solves this project more accurately. Run the solve again, then the investment case.'
             : <>Out of date: {staleness.changed.length
                 ? `${staleness.changed.map(stalePartLabel).join(', ')} changed`
-                : 'the finance inputs, the value flows, the commercial config, the solver config, the dispatch, '
-                  + "a pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed"}
-              {' '}since this report was computed. Run the investment case again for current figures.</>}</p>
+                : 'the finance inputs, the value flows, the commercial terms, the solver settings, the dispatch, '
+                  + "the tax pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed"}
+              {' '}since this report was computed. {staleness.changed.includes('solve_rules')
+                ? 'Run the solve again, then the investment case.'
+                : 'Run the investment case again for current figures.'}</>}</p>
       )}
       {report.isError && !running && (
         <p className="text-warn" data-testid="ic-report-error">The report could not be loaded.</p>
       )}
-      {r && <Report report={r} sensitivities={r.npv_at_wacc == null ? 'refused' : stale ? 'out_of_date' : null} />}
+      {r && <Report report={r} cells={stale ? undefined : s?.short_lived_cells} sensitivities={r.npv_at_wacc == null ? 'refused' : stale ? 'out_of_date' : null} />}
       {!r && !report.isLoading && <SensitivitiesSection blocked={running ? 'running' : 'not_run'} />}
     </div>
   )

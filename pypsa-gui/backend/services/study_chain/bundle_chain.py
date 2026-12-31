@@ -51,7 +51,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from services.solver.process_uc import STARTS_WEIGHTED, counts_starts
 from services.study_chain import bundle as B
+from services.study_chain import ram_stage
 from services.study_chain import record as R
 
 logger = logging.getLogger(__name__)
@@ -61,15 +63,10 @@ RAM_FILE = "scenario_bundle_ram.json"
 #: The RAM stage's skip reasons, each one sentence. Planning repeats the
 #: skipped stage's reason as its note, so each starts with NO_FLOOR_HELD
 #: (UX (48) on #2690).
-NO_FLOOR_HELD = "No firm floor is held"
-RAM_NO_TARGET = (
-    f"{NO_FLOOR_HELD}: the study basis and the scenario give no availability target."
-)
-RAM_NO_DIAGRAM = f"{NO_FLOOR_HELD}: there is no reliability diagram for this network."
-RAM_NO_FLOOR = (
-    f"{NO_FLOOR_HELD}: every unit in the diagram would have to be assumed out "
-    "to meet the target."
-)
+NO_FLOOR_HELD = ram_stage.NO_FLOOR_HELD
+RAM_NO_TARGET = R.RAM_NO_TARGET
+RAM_NO_DIAGRAM = ram_stage.NO_DIAGRAM
+RAM_NO_FLOOR = ram_stage.NO_FLOOR
 RAM_NO_RECORD = f"{NO_FLOOR_HELD}: the RAM stage has no record."
 RAM_FLOOR_NONE = f"{NO_FLOOR_HELD}: the RAM record holds none."
 NO_RUNNER = "no runner yet"
@@ -231,18 +228,13 @@ def _ram_target(r: StageRun) -> tuple[float | None, dict[str, dict]]:
 
 def _run_ram(r: StageRun) -> None:
     """The fork's RAM exchange (module docstring)."""
-    from services.adequacy import ram_exchange as X
-    from services.adequacy.ram_inputs import (
-        maintenance_note,
-        mw_note_field,
-        not_modelled_note,
-        note_field,
-    )
-    from services.adequacy.rbd import template_rbd
+    from services.adequacy.ram_exchange import RamExchangeError
 
     target, judged = _ram_target(r)
 
-    def skip(reason: str) -> None:
+    def skip(
+        reason: str, by_period: dict | None = None, counted: dict | None = None
+    ) -> None:
         # Recorded skipped with its reason, never failed: planning still runs,
         # with no floor, and the record says why (record.evaluate settles it).
         _record(
@@ -252,63 +244,27 @@ def _run_ram(r: StageRun) -> None:
             reason=reason,
             network_fingerprint=r.network_fingerprint,
             judged=judged,
+            by_period=by_period,
+            **(counted or {}),
         )
 
     if target is None:
         return skip(RAM_NO_TARGET)
     n, _member_unused = _fork_network(r, notes=False)
-    try:
-        model = template_rbd(n)
-    except ValueError as exc:
-        # The cause is for the log, never the note (UX (48) on #2690, 1).
-        logger.info("RAM stage skipped, no reliability diagram: %s", exc)
-        return skip(RAM_NO_DIAGRAM)
     artefact_id = f"{RAM_FILE}#{r.run_id}"
     try:
-        ex = X.constraints_out(model, n.generators.index, target, artefact_id)
-    except (ValueError, X.RamExchangeError) as exc:
+        ex = ram_stage.exchange(n, target, artefact_id, r.run_id)
+    except ram_stage.NothingHeld as held:
+        said = f" {held.missed[0].upper()}{held.missed[1:]}." if held.missed else ""
+        return skip(held.reason + said, held.by_period, held.counted)
+    except (ValueError, RamExchangeError) as exc:
         raise StepRefused(f"the RAM exchange cannot be built: {exc}") from exc
-    if ex["floor"]["refused"]:
-        # No floor can be handed on: skipped with the cause, never done
-        # without its floor (GK A (53) on #2690, 2).
-        refused = str(ex["floor"]["refused"])
-        logger.info("RAM stage skipped, no firm floor: %s", refused)
-        # The units with no outage data are a cause the user can act on.
-        head = " (no outage data for "
-        rest = refused[len(X.FLEET_ALL_OUT) :]
-        if rest.startswith(head) and rest.endswith(")"):
-            return skip(
-                f"{RAM_NO_FLOOR} There is no outage data for {rest[len(head) : -1]}."
-            )
-        return skip(RAM_NO_FLOOR)
     if r.stop_event.is_set():
         raise StepAborted()
-    # The exchange's diagram treats every member as independent: stored
-    # common-cause groups are named, never silently ignored (DC chain 72 1b).
-    cc_note = not_modelled_note(r.fork_dir)
-    # Nor does it read the stored maintenance windows (DC chain 72 2b).
-    mw_note = maintenance_note(r.fork_dir)
-    not_modelled = [
-        {"item": note, "provenance": "assumed", "moves_result": True}
-        for note in (cc_note, mw_note)
-        if note
-    ]
+    left_out, fields = ram_stage.not_modelled(r.fork_dir)
     table = (
         pathlib.Path(r.fork_dir) / RAM_FILE,
-        json.dumps(
-            {
-                "artefact_id": artefact_id,
-                "run_id": r.run_id,
-                "target_availability": target,
-                "floor": ex["floor"],
-                "check": ex["check"],
-                "rows": ex["rows"],
-                "basis_note": X.BASIS_NOTE,
-                **note_field(cc_note),
-                **mw_note_field(mw_note),
-            },
-            indent=2,
-        ),
+        json.dumps({**ex.table, **fields}, indent=2),
     )
     _record(
         r.fork_dir,
@@ -317,9 +273,9 @@ def _run_ram(r: StageRun) -> None:
         ledger_keys=r.ledger_keys,
         network_fingerprint=r.network_fingerprint,
         artefacts=[{"kind": "table", "id": artefact_id, "label": "RAM exchange"}],
-        assumptions=B.assumptions(r.overrides) + not_modelled,
-        constraints_out=ex["rows"],
+        assumptions=B.assumptions(r.overrides) + left_out,
         judged=judged,
+        **ex.record,
     )
 
 
@@ -383,7 +339,8 @@ def _run_planning(r: StageRun) -> None:
         from services.solver_service import run_simulation as solve
     from services.adequacy.frontier import prm_peaks
     from services.solver.adequacy import ReserveMarginError
-    from services.adequacy.coupling import with_ram_floor
+    from services.adequacy.coupling import margin_words, with_ram_floor
+    from services.solver import solve_rules
 
     judged = _limits(r, "planning")
     if B.AVAILABILITY_TARGET in r.overrides:
@@ -408,7 +365,7 @@ def _run_planning(r: StageRun) -> None:
         else:
             r.notes.append(
                 f"firm floor from {applied['source']}: reserve margin "
-                f"{applied['reserve_margin']:.4g}"
+                f"{margin_words(applied, 4)}"
             )
     if r.stop_event.is_set():
         raise StepAborted()
@@ -422,6 +379,7 @@ def _run_planning(r: StageRun) -> None:
             r.stop_event,
             queue.SimpleQueue(),
             state_update=lambda **kw: None,
+            uc_check=False,
         )
     if r.stop_event.is_set():
         raise StepAborted()
@@ -443,6 +401,7 @@ def _run_planning(r: StageRun) -> None:
                 "lifecycle_cost": lc.to_dict(),
                 "figures": figures,
                 "notes": r.notes,
+                **({"start_costs": STARTS_WEIGHTED} if counts_starts(n) else {}),
             },
             indent=2,
         ),
@@ -451,6 +410,7 @@ def _run_planning(r: StageRun) -> None:
         r.fork_dir,
         "planning",
         table=table,
+        network=r.ctx.network,
         ledger_keys=r.ledger_keys,
         network_fingerprint=r.network_fingerprint,
         artefacts=[{"kind": "table", "id": artefact_id, "label": "Lifecycle cost"}],
@@ -461,6 +421,13 @@ def _run_planning(r: StageRun) -> None:
             else []
         ),
         judged=judged,
+        # The rules `comparison_state` will ask about: those of the project, with and without the floor's
+        # margin. The solved copy alone will not do: a mix can leave out the asset a rule is about.
+        solve_rules={
+            **solve_rules.touching_in(r.ctx),
+            **solve_rules.touching_with_a_margin(r.ctx),
+            **solve_rules.cost_touching_in(r.ctx),
+        },
     )
 
 
@@ -520,6 +487,7 @@ def run_fork(
                 status=R.SKIPPED,
                 reason=NO_RUNNER,
                 network_fingerprint=fp if stage in R.READS_NETWORK else None,
+                network=ctx.network,
             )
             continue
         study_chain.mark_attempt(fork_dir, stage, R.RUNNING)
@@ -556,7 +524,11 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
     the fork no cost."""
     from services import ic_sensitivity as ics
     from services import study_chain
+    from services.adequacy.energization import has_flat_schedule
+    from services.adequacy.rbd import has_limited_branch
+    from services.period_utils import is_multi_period
     from services.provenance_graph import runs
+    from services.solver import solve_rules
 
     if probe is not None and (
         probe.fingerprint is not None or probe.note != study_chain.NOT_OPEN
@@ -576,7 +548,21 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
     fp, digests = runs.input_digest_set(ctx, exact=False)
     return study_chain.chain_state(
         fork_dir,
-        study_chain.NetworkProbe(fp, None if fp else SAVED_NO_FINGERPRINT, digests),
+        study_chain.NetworkProbe(
+            fp,
+            None if fp else SAVED_NO_FINGERPRINT,
+            digests,
+            is_multi_period(ctx.network),
+            has_flat_schedule(ctx.network),
+            limited=has_limited_branch(ctx.network),
+            start_costs=counts_starts(ctx.network),
+            still=ctx.network,
+            solve_rules={
+                **solve_rules.touching_in(ctx),
+                **solve_rules.cost_touching_in(ctx),
+            },
+            floor_rules=lambda: solve_rules.touching_with_a_margin(ctx),
+        ),
     )
 
 

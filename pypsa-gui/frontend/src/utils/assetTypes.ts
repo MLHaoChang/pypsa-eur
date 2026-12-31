@@ -51,12 +51,12 @@ export type AssetIconName =
   | 'electrolyzer' | 'fuel_cell' | 'power_to_heat' | 'chp'
   | 'battery' | 'psh' | 'caes' | 'flywheel' | 'hydrogen' | 'thermal_storage'
   | 'load_elec' | 'load_h2' | 'load_heat'
-  | 'sun' | 'box' | 'factory' | 'waypoints'
+  | 'sun' | 'box' | 'factory' | 'server' | 'waypoints'
 
 export const ASSET_ICON_NAMES: readonly AssetIconName[] = [
   'bus', 'line', 'transformer', 'thermal', 'renewable', 'electrolyzer', 'fuel_cell', 'power_to_heat', 'chp',
   'battery', 'psh', 'caes', 'flywheel', 'hydrogen', 'thermal_storage', 'load_elec', 'load_h2', 'load_heat',
-  'sun', 'box', 'factory', 'waypoints',
+  'sun', 'box', 'factory', 'server', 'waypoints',
 ]
 
 /** The pure half of an asset type: identity, naming, colour, icon, and which components it matches. */
@@ -75,7 +75,8 @@ export const labelOf = (t: Pick<AssetTypeSpec, 'label'>, carrier: string): strin
   typeof t.label === 'function' ? t.label(carrier) : t.label
 
 const GENSET_CARRIERS = /^(gas|diesel|oil|biogas|biomass)$/i
-const gensetLabel = (c: string) => (GENSET_CARRIERS.test(c) ? `Engine gensets (${c})` : `${c || 'unknown carrier'} — generic plant block`)
+const gensetLabel = (c: string) => (GENSET_CARRIERS.test(c) ? `Engine gensets (${c})`
+  : /^grid$/i.test(c) ? 'Grid connection' : `${c || 'unknown carrier'} — generic plant block`)
 /** Bus carriers drawn as a pipe manifold rather than a switchyard (utils/busCarriers.ts families). */
 const NON_ELECTRICAL_BUS_RE = new RegExp(`${H2_BUS_RE.source}|${HEAT_BUS_RE.source}|${GAS_BUS_RE.source}`, 'i')
 /** Solar PV, not solar thermal: 'solar', 'solar-hsat', 'PV', 'pv utility' … but not 'urban central solar thermal'. */
@@ -86,6 +87,8 @@ const OFFTAKE_RE = /(^|[^a-z])(h2|hydrogen)([^a-z]|$)|heat|gas/i
 const BATTERY_RE = /batter|li-?ion|bess/i
 /** An electrical carrier (an empty carrier counts as electricity, PyPSA's default). */
 const ELECTRICAL_RE = /^(ac|dc|electricity|electric|el|power)?$/i
+/** A load that serves computers, as the data-centre templates and people name it. */
+const DATA_HALL_NAME_RE = /(^|[^a-z])it[ _-]?load|data[ _-]?(hall|cent)/i
 /** Matches nothing: a fallback that is a generic stand-in for every carrier it catches. */
 const NEVER_RE = /(?!)/
 
@@ -93,7 +96,7 @@ const NEVER_RE = /(?!)/
 // each class's fallback (a rule with no carrier) is the last type matching it.
 const RAW_TYPES: Omit<AssetTypeSpec, 'color' | 'colourToken'>[] = [
   // ── Generators ────────────────────────────────────────────────────────────
-  { id: 'pvRoof', label: 'Rooftop PV', icon: 'sun', match: [{ cls: 'Generator', carrier: /rooftop/i }] },
+  { id: 'pvRoof', label: 'Rooftop PV', icon: 'sun', match: [{ cls: 'Generator', carrier: /rooftop/i }, { cls: 'Generator', carrier: SOLAR_PV_RE, name: /roof/i }] },
   { id: 'pv', label: 'PV field', icon: 'sun', match: [{ cls: 'Generator', carrier: SOLAR_PV_RE }] },
   { id: 'wind', label: 'Wind turbines', icon: 'renewable', match: [{ cls: 'Generator', carrier: /wind/i }] },
   { id: 'gasTurbine', label: 'Gas turbine plant', icon: 'thermal', match: [{ cls: 'Generator', carrier: /^(ccgt|ocgt)$/i }] },
@@ -132,8 +135,9 @@ const RAW_TYPES: Omit<AssetTypeSpec, 'color' | 'colourToken'>[] = [
 
   // ── Demand ────────────────────────────────────────────────────────────────
   { id: 'offtake', label: 'Offtake (H₂ / heat)', icon: 'factory', match: [{ cls: 'Load', carrier: OFFTAKE_RE }] },
-  // The Load fallback: a data hall, sized from its IT load.
-  { id: 'load', label: 'Data hall', icon: 'load_elec', match: [{ cls: 'Link', carrier: /data.?cent/i, port: 'bus0' }, { cls: 'Load', genericUnless: ELECTRICAL_RE }] },
+  { id: 'dataHall', label: 'Data hall', icon: 'server', match: [{ cls: 'Link', carrier: /data.?cent/i, port: 'bus0' }, { cls: 'Load', carrier: /data.?cent/i }, { cls: 'Load', carrier: ELECTRICAL_RE, name: DATA_HALL_NAME_RE }] },
+  // The Load fallback: any other electrical load.
+  { id: 'load', label: 'Electrical load', icon: 'load_elec', match: [{ cls: 'Load', genericUnless: ELECTRICAL_RE }] },
 
   // ── Infrastructure ────────────────────────────────────────────────────────
   { id: 'transformer', label: 'Transformer', icon: 'transformer', match: [{ cls: 'Transformer' }] },
