@@ -32,6 +32,16 @@ COD = date(2030, 1, 1)
 HALF = 0.5 * (1.0 - (1.0 - RATE) ** (YEARS - 1))
 
 
+@pytest.fixture
+def project(reset_backend, monkeypatch, tmp_path):
+    """A project with a folder: without one no solve is kept."""
+    from services.pypsa_service import PyPSAService
+
+    monkeypatch.setattr(
+        PyPSAService.solve_target_context(), "storage_dir", str(tmp_path)
+    )
+
+
 @pytest.fixture(autouse=True)
 def _fresh_cache():
     B.clear_cache()
@@ -579,7 +589,7 @@ def test_a_new_rate_solves_the_aged_side_again(reset_backend):
     ],
 )
 def test_a_changed_cost_gives_the_same_lines_with_and_without_reuse(
-    reset_backend, column, value, reused
+    project, column, value, reused
 ):
     """A stored aged solve serves a change that cannot alter operation, and the
     case is priced as if it had solved again."""
@@ -609,7 +619,7 @@ def test_a_battery_keeps_the_plans_life_and_the_case_says_so(reset_backend):
 
 
 @pytest.mark.parametrize("budget, solved", [(1, 0), (2, 2), (None, 2)])
-def test_the_aged_solve_is_counted_budgeted_and_cached(reset_backend, budget, solved):
+def test_the_aged_solve_is_counted_budgeted_and_cached(project, budget, solved):
     """Off grid with new solar there is one side to solve, once per loss point:
     budget 2 is enough, 1 is not, and a second case takes both from the cache."""
     stats: dict = {}
@@ -942,7 +952,7 @@ def test_load_unserved_without_the_target_too_is_named_and_no_target_missed(
 # with the target runs again.
 @pytest.mark.parametrize("budget, solved", [(5, True), (4, False)])
 def test_leaving_the_targets_out_takes_its_solves_from_the_budget(
-    reset_backend, budget, solved
+    project, budget, solved
 ):
     stats: dict = {}
     case = _run(
