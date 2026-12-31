@@ -95,11 +95,16 @@ def test_latest_calculation_attempt_is_reflected_in_chip(project, stored, attemp
         _run(project)
     previous = cards.card(project)
     store.mark_attempt(
-        project, "baseline", attempt, reason="Solver stopped" if attempt == R.FAILED else None
+        project,
+        "baseline",
+        attempt,
+        reason="Solver stopped" if attempt == R.FAILED else None,
     )
     result = cards.card(project)
     assert (result.result, result.goal, result.calculated_at) == (
-        previous.result, previous.goal, previous.calculated_at
+        previous.result,
+        previous.goal,
+        previous.calculated_at,
     )
     if attempt == R.FAILED:
         expected = {"kind": "attention", "text": "Last calculation failed"}
@@ -110,18 +115,39 @@ def test_latest_calculation_attempt_is_reflected_in_chip(project, stored, attemp
     assert cards.chip(result) == expected
 
 
+def test_completed_retry_replaces_the_failed_attempt(project):
+    _run(project)
+    store.mark_attempt(project, "baseline", R.FAILED, reason="Solver stopped")
+    assert cards.chip(cards.card(project))["text"] == "Last calculation failed"
+    _run(project)
+    assert cards.chip(cards.card(project)) == {
+        "kind": "reached",
+        "text": "Goal reached at the last calculation",
+    }
+
+
 @pytest.mark.parametrize(
     ("limit", "outcome", "fits", "qualifier"),
     [
         (C.BROKEN, C.UNREACHABLE, False, "a project rule is broken"),
-        (C.NOT_JUDGED, C.UNDECIDED, None, "it is not known whether the project rules hold"),
+        (
+            C.NOT_JUDGED,
+            C.UNDECIDED,
+            None,
+            "it is not known whether the project rules hold",
+        ),
     ],
 )
 def test_goal_met_with_unconfirmed_project_rules_needs_attention(
     project, limit, outcome, fits, qualifier
 ):
     sets = made.limited(*[limit] * 6, ranges=[made.HIT] * 6)
-    _run(project, made.result(sets, outcome, 0))
+    _run(
+        project,
+        made.result(
+            up=made.upgrade(sets, outcome, 0, without_limits=0), limits=(made.ISLAND,)
+        ),
+    )
     design = store.read(project)
     assert design.result.upgrade.answer.fits() is fits
     result = cards.card(project)
@@ -173,23 +199,37 @@ def test_multiple_failed_checks_have_the_correct_freshness(state, text):
 
 
 def test_no_combination_can_overstate_the_goal():
-    for state, goal, failed, validated in product(
+    for state, goal, failed, validated, attempt, fits in product(
         ("none", "current", "not_compared", "out_of_date", "unreadable", "not_read"),
         (None, C.REACHED, C.NOT_REACHED, C.NOT_DECIDED, C.NO_GOAL),
         ((), ("Voltage",)),
         (False, True),
+        (None, R.RUNNING, R.FAILED),
+        (None, False, True),
     ):
         result = cards.Card(
-            result=state, goal=goal, checks_failed=failed, validated=validated
+            result=state,
+            goal=goal,
+            checks_failed=failed,
+            validated=validated,
+            attempt=attempt,
+            answer_fits=fits,
         )
         chip = cards.chip(result)
-        reached = (
-            goal == C.REACHED and not failed and state in ("current", "not_compared")
+        readable = state in ("current", "not_compared")
+        mentions_goal = (
+            goal == C.REACHED and not failed and readable and attempt != R.FAILED
         )
-        assert chip["text"].startswith("Goal reached") == reached, result
-        assert (chip["kind"] == "reached") == reached, result
+        assert chip["text"].startswith("Goal reached") == mentions_goal, result
+        assert (chip["kind"] == "reached") == (mentions_goal and fits is True), result
         if state == "out_of_date":
             assert chip["text"] == "Out of date", result
+        elif state == "unreadable":
+            assert chip["text"] == "Result could not be read", result
+        elif readable and failed:
+            assert chip["text"].startswith("Grid check failed"), result
+        if attempt == R.RUNNING:
+            assert "at the last calculation" not in chip["text"], result
 
 
 def test_interrupted_metadata_is_never_called_not_calculated(project):
