@@ -47,6 +47,8 @@ class PrivateStudy:
     project_dir: str | None = None
     common_cause_note: str | None = None
     maintenance_note: str | None = None
+    #: ``planned_stops.read_now``, taken in the same hold.
+    stops_read: dict | None = None
 
     @property
     def network(self):
@@ -107,6 +109,7 @@ def enter_private_study(
 
         planned_stops.carry_from(copy, project_dir)
         mw_note = maintenance_note(project_dir, process_units(copy))
+        stops_read = planned_stops.read_now(copy, project_dir)
         if snap:
             cleanup.callback(shutil.rmtree, snap, ignore_errors=True)
         revision = dirty_state.revision(source_ctx) if source_ctx is not None else 0
@@ -126,6 +129,7 @@ def enter_private_study(
         project_dir=project_dir,
         common_cause_note=cc_note,
         maintenance_note=mw_note,
+        stops_read=stops_read,
     )
 
 
@@ -201,6 +205,7 @@ def mark_basis(record: dict, ctx, private: PrivateStudy, key: str, *, ram_basis:
         record,
         project_dir=private.project_dir,
         sidecar_digests=basis,
+        **({} if private.stops_read is None else {"planned_stops_read": private.stops_read}),
         **{FRESHNESS_KEY: FRESHNESS_STUDY_BASIS},
         **study_rules.mark(),
         # Stored common-cause groups this study's engines do not model (DC
@@ -242,6 +247,10 @@ def final_apply_allowed(ctx, key: str, record: dict, revision: int) -> bool:
     if dirty_state.revision(ctx) != revision:
         return False
     if inputs_changed(record.get("project_dir"), record_basis(record)):
+        return False
+    from services.adequacy import planned_stops
+
+    if planned_stops.moved(record.get("project_dir"), record.get("planned_stops_read")):
         return False
     if (
         study_basis_changed(record.get("project_dir"), record.get("sidecar_digests"))

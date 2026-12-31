@@ -38,7 +38,9 @@ __all__ = [
     "causes",
     "carry_from",
     "fingerprint_part",
+    "moved",
     "placed",
+    "read_now",
     "result_notes",
     "stops_of",
     "wrap_lp",
@@ -165,6 +167,31 @@ def _part(windows) -> str | None:
 
 def _invalid(why) -> str:
     return json.dumps({"invalid": str(why)})
+
+
+def read_now(n, folder) -> dict | None:
+    """What a study of ``n`` reads of the planned stops saved in ``folder``, for its record: the process units and
+    ``fingerprint_part``. None where there is none to read. JSON-safe."""
+    from services.adequacy import ram_inputs as R
+
+    units = sorted(R.process_units(n)) if folder else []
+    return {"units": units, "part": fingerprint_part(n, folder)} if units else None
+
+
+def moved(folder, read) -> bool:
+    """Whether the stops of the units in ``read`` (``read_now``) differ in ``folder`` now: a stop moved, added or
+    deleted since a study read them. Windows on other elements do not count."""
+    from services.adequacy import ram_inputs as R
+
+    if not read or not folder:
+        return False
+    try:
+        now = _part(
+            w for w in R.load_windows(folder).windows if w.component in read["units"]
+        )
+    except R.RamInputError as why:
+        now = _invalid(why)
+    return now != read["part"]
 
 
 @contextlib.contextmanager

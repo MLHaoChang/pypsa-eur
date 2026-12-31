@@ -250,6 +250,9 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
         try:
             dirty_state.capture(record, study_ctx, lock=lock)
             snap, digests = _snapshot_sidecars(project_dir)
+            from services.adequacy import planned_stops
+
+            record["planned_stops_read"] = planned_stops.read_now(n, project_dir)
             cc_note = not_modelled_note(project_dir)
             mw_note = maintenance_note(project_dir)
             res = run_front_study(

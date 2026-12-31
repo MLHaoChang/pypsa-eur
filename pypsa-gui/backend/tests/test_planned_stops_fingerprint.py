@@ -71,3 +71,66 @@ def test_a_stop_of_a_process_unit_changes_the_plans_fingerprint_and_no_other_win
     assert _network_input_fingerprint(ctx, exact=True) != _network_input_fingerprint(
         ctx
     )
+
+
+def _done(ctx, **more) -> dict:
+    from services import dirty_state
+
+    return {
+        "status": "done",
+        "network_revision": dirty_state.revision(ctx),
+        "project_dir": ctx.storage_dir,
+        **more,
+    }
+
+
+def test_a_stop_moved_after_a_study_read_it_marks_the_front_and_the_comparison(
+    ctx, tmp_path
+):
+    from routers.compare import _sidecars_changed
+    from services.adequacy.front_runner import _snapshot_sidecars, front_edited_since
+
+    _save(tmp_path, ("mill", 100, 340))
+    read = S.read_now(ctx.network, tmp_path)
+    digests = _snapshot_sidecars(tmp_path)[1]
+    front = _done(ctx, result={"sidecar_digests": digests}, planned_stops_read=read)
+    pick = {"sidecar_digests": digests, "planned_stops_read": read}
+
+    def marked():
+        return front_edited_since(front), _sidecars_changed(tmp_path, pick)
+
+    _save(tmp_path, ("mill", 100, 340), ("genset", 0, 24))  # not a process unit
+    assert marked() == (False, False)
+    for windows in ([("mill", 101, 341)], [("mill", 100, 340), ("mill", 0, 9)], []):
+        _save(tmp_path, *windows)
+        assert marked() == (True, True), windows
+    _save(tmp_path, ("mill", 100, 340))
+    assert marked() == (False, False)  # put back
+    (tmp_path / R.MW_FILE).write_text("{not json")
+    assert marked() == (True, True)
+
+
+def test_a_private_study_reads_out_of_date_after_a_stop_is_added(ctx, tmp_path):
+    import contextlib
+    import threading
+
+    from services import study_state
+    from services.adequacy import private_study as P
+
+    record = {"status": "running"}
+    ctx.solver_state["fmea_sweep"] = record
+    with contextlib.ExitStack() as cleanup:
+        private = P.enter_private_study(
+            ctx.network, lock=threading.RLock(), source_ctx=ctx, cleanup=cleanup
+        )
+        P.mark_basis(record, ctx, private, "fmea_sweep")
+    record.update(status="done", network_revision=private.revision)
+
+    def marked():
+        return study_state.edited_since(record, revision=private.revision, ctx=ctx)
+
+    assert marked() is False
+    _save(tmp_path, ("mill", 100, 340))
+    assert marked() is True
+    _save(tmp_path)
+    assert marked() is False
