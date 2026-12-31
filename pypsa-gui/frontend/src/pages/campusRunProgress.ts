@@ -5,12 +5,12 @@ import { useEffect, useState } from 'react'
 import { isActiveRun, type CampusRunJob, type CampusRunStage } from '../api/campusElectrical'
 
 /** Stage names are the backend's `RUN_STAGES`. The island checks (the
- *  frequency sweep) and the I7 cuts after them are the slow steps. */
+ *  frequency check at every hour) and the I7 cuts after them are the slow steps. */
 export const STAGE_LABEL: Record<CampusRunStage, string> = {
   prepare: 'preparing the site from the saved network',
   rank: 'ranking the critical hours',
-  island_checks: 'island checks: the frequency sweep at the island hours',
-  cuts: 'the frequency cuts: what the failing island events would need (the slowest step)',
+  island_checks: 'island checks: the frequency check at every hour',
+  cuts: 'the frequency cuts: what the failing island events would need',
   size: 'sizing the transformers, the compensation and the short circuit',
   harmonic_scan: 'the harmonic impedance scan from the PCC',
   voltage_stability: 'the P–V/Q–V voltage-stability margin at the PCC',
@@ -19,14 +19,14 @@ export const STAGE_LABEL: Record<CampusRunStage, string> = {
   planning: 'the planning criteria after each N-1 contingency on the campus',
   strength: 'the short-circuit ratios (SCR, ESCR, WSCR) at each point of connection',
   invest: 'buying the assets from the library, re-checked by AC load flow',
-  gfm_settings: 'recommending grid-forming settings from the island hours',
+  gfm_settings: 'recommending grid-forming settings',
   done: 'finishing',
 }
 
 /** The stage as a noun, for a sentence that says where a run failed. */
 const STAGE_NAME: Record<CampusRunStage, string> = {
   prepare: 'preparing the site', rank: 'ranking the critical hours',
-  island_checks: 'the island checks (frequency sweep)', cuts: 'the frequency cuts', size: 'sizing',
+  island_checks: 'the island checks (frequency)', cuts: 'the frequency cuts', size: 'sizing',
   harmonic_scan: 'the harmonic scan',
   voltage_stability: 'the P–V/Q–V screen',
   dips_restart: 'the dip and restart screens',
@@ -49,8 +49,22 @@ export function elapsed(fromS: number | null | undefined, toS?: number | null): 
 export const isRunJob = (j: CampusRunJob | null | undefined): j is CampusRunJob =>
   j != null && j.stage !== 'gfm_settings'
 
-/** "step 3 of 5", when the job reports its total. */
+/** What a stage counts, where it is not simply hours: those with the same inputs are judged once. */
+const ITEM_NAME: Partial<Record<CampusRunStage, string>> = {
+  island_checks: 'hours judged (equal hours count once)', cuts: 'failing events', gfm_settings: 'events checked with the new settings',
+}
+
+/** "120 of 504 hours judged (equal hours count once)", within a stage that counts; '' otherwise. */
+export function itemText(job: CampusRunJob): string {
+  return job.hours_total ? `${job.hours_done ?? 0} of ${job.hours_total} ${(job.stage && ITEM_NAME[job.stage]) || 'hours'}` : ''
+}
+
+/** "step 3 of 5, 120 of 504 hours judged (equal hours count once)", as far as the job reports them. */
 export function stepText(job: CampusRunJob): string {
+  return [stageText(job), itemText(job)].filter(Boolean).join(', ')
+}
+
+function stageText(job: CampusRunJob): string {
   return job.stage_total ? `step ${Math.min((job.stage_done ?? 0) + 1, job.stage_total)} of ${job.stage_total}` : ''
 }
 

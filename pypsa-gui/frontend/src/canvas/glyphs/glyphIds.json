@@ -5,6 +5,6 @@
     "thermal", "renewable", "sun",
     "electrolyzer", "fuel_cell", "power_to_heat", "chp",
     "battery", "psh", "caes", "flywheel", "hydrogen", "thermal_storage", "box",
-    "load_elec", "load_h2", "load_heat", "factory", "waypoints"
+    "load_elec", "load_h2", "load_heat", "factory", "server", "waypoints"
   ]
 }

@@ -3,7 +3,7 @@
 
 # Ammonia card shows on the headline strip; EUR/t appears for non-ammonia products
 
-Status: needs-triage
+Status: needs-triage; not confirmed (checked 2026-12-30): The note is unclear whether it reports a bug or asks for a feature; the headline strip has no ammonia card and only ammonia gets a cost per tonne.
 Review: UX
 Size: S
 Source: guided-results backlog (coordinator)

@@ -518,7 +518,7 @@ def test_rows_21_34_build_finance_case_refusals_then_flags():
     assert any(r.startswith("escalation_missing:") for r in res4.op.reasons["operating"])
 
     # 5. Rows 21–34 supplied.
-    fin = _rows_21_34(names, p_mw=_p_battery(n))
+    fin = _rows_21_34(names, p_mw=_p_battery(n), inflation=0.0)
     case = _case(n, cfg, fin)
     res = run_case(case)
     print("rows 21-34 supplied: sections", res.sections, "\n reasons", res.reasons,
@@ -530,9 +530,17 @@ def test_rows_21_34_build_finance_case_refusals_then_flags():
     # are skipped by D11).
     assert res.op.reasons["capex"] == []
     assert res.reasons.get("tax") and "tax_pack_missing" in res.reasons["tax"]
-    # C4 gate: consistent; inflation leg n/a (auto_discount_periods off).
+    # C4 gate: consistent, both sides at 0 inflation.
     assert res.gate["wacc_vs_discount_rate_consistent"] is True
-    assert res.gate["legs"] == {"discount_rate": "ok", "asset_rates": "ok", "inflation": "n/a"}
+    assert res.gate["legs"] == {"discount_rate": "ok", "asset_rates": "ok", "inflation": "ok",
+                                "annuity_basis": "ok"}
+    # A nominal case that states no inflation: unknown, not consistent (REAL-RATE-1).
+    unstated = run_case(_case(n, cfg, _rows_21_34(names, p_mw=_p_battery(n))))
+    assert unstated.gate["legs"]["inflation"] is None
+    assert unstated.gate["wacc_vs_discount_rate_consistent"] is None
+    # The storage cost of a battery on its wear curve (E5-23) has a real figure with inflation only.
+    assert res.metrics["lcos_real_per_mwh"] == res.metrics["lcos_nominal_per_mwh"] is not None
+    assert unstated.metrics == {**res.metrics, "lcos_real_per_mwh": None}
     # D11 discloses the skipped meter Links on the case, never as lifetime flags.
     # DC chain 45: under the `fixed` replacement rule the battery's cycling life
     # is reported, not scheduled (the stated entries govern).
@@ -1114,6 +1122,8 @@ def test_s46_identity_npv_equals_lp_saving_times_af_on_the_ic_engine(option, pv)
     names = [a for _c2, a in _owned(cfg)]
     V = _gs_salvage(n, led, pv=pv)
     fin = _rows_21_34(names, p_mw=_p_battery(n), pv=pv, terminal=V)
+    # The LP's saving is that of a battery that keeps its capacity in every year (E5-23).
+    fin = fin.model_copy(update={"degradation_by_asset": {**fin.degradation_by_asset, "battery": [0.0]}})
     saved_l = n.links["overnight_cost"].copy()
     try:
         n.links.loc[[IMPORT, EXPORT], "overnight_cost"] = 0.0

@@ -210,7 +210,7 @@ def _run_golden(client, api_project, project_row, project_storage_dir, cache):
         sid = r.json()["study_id"]
         r = client.post(f"/api/projects/wp6-golden/studies/{sid}/run", json={})
         assert r.status_code == 202, r.text
-        rec = wait_run(client, "wp6-golden", sid, timeout=1200.0)
+        rec = wait_run(client, "wp6-golden", sid)
     assert rec["status"] == "done", rec
     base = project_row("wp6-golden")
     forks = {o: project_row(f"wp6-golden-opt-{o}") for o in ("none", "bess_2h")}
@@ -246,6 +246,13 @@ def _compiled_of(cfg: dict):
                                              "billing_period": "month"})
 
 
+def _paid(n) -> float:
+    """The objective without the cells' wear, which the sizing charges since issue 05 and nobody pays."""
+    from services.solver.battery_wear import charged
+
+    return float(n.objective) - sum(w["objective_eur"] for w in charged(n))
+
+
 @pytest.mark.live_solve
 def test_the_site_golden_through_the_queue_equals_wp0(
         client, api_project, studies_on, project_row, project_storage_dir, golden_run):
@@ -253,7 +260,7 @@ def test_the_site_golden_through_the_queue_equals_wp0(
     for option in ("none", "bess_2h"):
         n, cfg = _fork(cache, option)
         want = GOLDEN[option]
-        assert abs(float(n.objective) - want["objective"]) <= 1e-6 * abs(want["objective"]), option
+        assert abs(_paid(n) - want["objective"]) <= 1e-6 * abs(want["objective"]), option
         if option == "bess_2h":
             assert abs(float(n.storage_units.at["battery", "p_nom_opt"])
                        - want["battery_p_nom_mw"]) <= 1e-4
@@ -306,7 +313,7 @@ def test_the_ic_solved_fork_bills_equal_the_stage1_recordings(
     assert len(rows) == 8
     for r in rows:
         if r["figure"] == "objective":
-            got = float(n.objective)
+            got = _paid(n)
             assert abs(got - r["post"]) <= 1e-6 * abs(r["post"])
         elif r["figure"] == "total":
             assert close(bill.total, r["post"])

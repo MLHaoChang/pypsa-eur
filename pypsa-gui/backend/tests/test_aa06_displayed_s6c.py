@@ -870,7 +870,7 @@ def test_the_s6c_views_claim_displayed_data_and_the_registry_holds():
             displayed_adapters.for_target({"panel_id": "results", "results_tab": tab})
             is displayed_adapters.ADAPTERS[tab]
         )
-    for tab in ("grid_code", "electrical_design", "investment"):
+    for tab in ("grid_code", "investment"):
         assert views[tab].verification == "mounted_view"
     displayed_adapters.check_registry(result_views.RESULT_VIEWS)
 

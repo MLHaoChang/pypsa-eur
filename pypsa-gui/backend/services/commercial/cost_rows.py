@@ -84,7 +84,7 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
     rows = _lp.energy_cost_rows(n, commercial)
     if rows is not None:
         flags += [f for f in rows.get("flags", []) if f not in flags]
-        solved = n.meta.get(_lp.META_LINKS) or {}
+        solved = _lp.links_record(n) or {}
         prices = _lp._frame(n, _lp.ENERGY_PRICE_ATTR)
         exp = solved.get("export")
         for label, links in (("energy_import", _lp.solved_import_links(solved)),
@@ -155,7 +155,7 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
     elif wanted:
         block["demand_charge"] = None
         flags.append("demand_charge_not_established")
-        if _lp.demand_all_newly_bound(n.meta.get(_lp.META_LINKS), wanted_items):
+        if _lp.demand_all_newly_bound(_lp.links_record(n), wanted_items):
             flags.append("demand_recipe_changed")  # …because that recipe bound none
 
     cfg_now = None
@@ -179,19 +179,19 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
         block["energy_tiers"] = weighted("energy_tiers")
         first_tier = next(iter(tiers.values()))
         solved_hash = first_tier.get("items_hash")
-        recipe = _lp.energy_recipe_of(n.meta.get(_lp.META_LINKS))
+        recipe = _lp.energy_recipe_of(_lp.links_record(n))
         wanted_tiers = (_lp.tier_items_hash(cfg_now, _H.version_of(first_tier), recipe=recipe)
                         if cfg_now is not None else None)
         if solved_hash is not None and solved_hash != wanted_tiers:
             drifted()
         elif cfg_now is not None and _lp.energy_record_state(
-                n, cfg_now, n.meta.get(_lp.META_LINKS)) == "recipe":
+                n, cfg_now, _lp.links_record(n)) == "recipe":
             flags.append("energy_recipe_changed")
     elif cfg_now is not None and _lp.tier_items_hash(cfg_now) is not None:
         # Tiers the config names but the solve did not bind (ADR-0001).
         block["energy_tiers"] = None
         flags.append("energy_tiers_not_established")
-        if _lp.energy_record_state(n, cfg_now, n.meta.get(_lp.META_LINKS)) == "recipe":
+        if _lp.energy_record_state(n, cfg_now, _lp.links_record(n)) == "recipe":
             # …because the solve's recipe left windowed tiers out (WP2.1c-ii).
             flags.append("energy_recipe_changed")
 
@@ -242,7 +242,7 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
     elif wanted_cap is not None:
         block["tariff_capacity"] = None
         flags.append("tariff_capacity_not_established")
-        if _lp.capacity_all_newly_bound(n.meta.get(_lp.META_LINKS)):
+        if _lp.capacity_all_newly_bound(_lp.links_record(n)):
             flags.append("capacity_recipe_changed")  # the solve's recipe bound none
 
     # changes_dispatch PPAs (P2 WP2.2d): Σ w × p_gen × the committed €/MWh,
@@ -250,30 +250,40 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
     # undone), so ADDED like the energy rows.
     ppa = n.meta.get(_lp.META_PPA)
     wanted_ppa = _lp.ppa_dispatch_hash(cfg_now) if cfg_now is not None else None
-    if ppa:
+    if ppa and not isinstance(ppa, dict):  # a damaged record, from an imported project
+        block["ppa_settlement"] = None
+        flags.append("ppa_settlement_not_established")
+    elif ppa:
         frame = n.generators_t.get(_lp.PPA_PRICE_ATTR)
         gens = ppa.get("generators") or []
         p = n.generators_t.p
-        if frame is None or any(g not in frame.columns or g not in p.columns for g in gens) \
-                or frame[gens].isna().any().any() or p[gens].isna().any().any():
+        prices = None if frame is None or any(g not in frame.columns or g not in p.columns for g in gens) \
+            else _lp.ppa_lp_prices(n, frame[gens])
+        amount = None if prices is None else (
+            n.snapshot_weightings.objective * (p[gens] * prices).sum(axis=1, skipna=False))
+        if amount is None or not np.isfinite(amount.to_numpy(dtype=float)).all():
             block["ppa_settlement"] = None
             flags.append("ppa_settlement_not_established")
         else:
-            amount = (n.snapshot_weightings.objective * (p[gens] * frame[gens]).sum(axis=1))
             per = (amount.groupby(level=0).sum().items()
                    if isinstance(n.snapshots, pd.MultiIndex) else [(None, amount.sum())])
             for period, v in per:
                 items.append(("ppa_settlement", None if period is None else int(period), 0.0,
                               float(v)))
             block["ppa_settlement"] = weighted("ppa_settlement")
+            if ppa.get("inflation") and isinstance(n.snapshots, pd.MultiIndex):
+                # The amount as the objective charged it, not the invoice (REAL-RATE-1).
+                block["ppa_settlement_money_year"] = int(n.snapshots.get_level_values(0)[0])
         if ppa.get("hash") != (_lp.ppa_dispatch_hash(cfg_now, _H.version_of(ppa))
                                if cfg_now is not None else None):
             drifted()
+        elif _lp.ppa_priced_without_share(cfg_now, _lp.links_record(n)):
+            flags.append("ppa_recipe_changed")  # the solve charged the whole output
     elif wanted_ppa is not None:
         block["ppa_settlement"] = None
         flags.append("ppa_settlement_not_established")
-        rec = n.meta.get(_lp.META_LINKS) or {}
-        if rec and int(rec.get("lp_recipe") or 1) < _lp.PPA_DISPATCH_RECIPE:
+        rec = _lp.links_record(n) or {}
+        if rec and _lp.energy_recipe_of(rec) < _lp.PPA_DISPATCH_RECIPE:
             flags.append("ppa_recipe_changed")  # the solve's recipe bound no dispatch PPA
         elif rec:
             drifted()  # this recipe binds it, so the PPA came after the solve (review #7)
@@ -299,7 +309,7 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
     elif wanted_net is not None:
         block["energy_net_group"] = None
         flags.append("energy_net_group_not_established")
-        if n.meta.get(_lp.META_LINKS):
+        if _lp.links_record(n):
             drifted()   # no solve before recipe 6 could carry it: it came after the solve
 
     # Energy-hub group contract (WP1.6): no money of its own; the members'
@@ -318,7 +328,7 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
         shares = group.get("energy_share")
         if shares is None or any(v is None for v in shares.values()):
             flags.append("group_energy_share_not_established")
-    elif wanted_group is not None and n.meta.get(_lp.META_LINKS):
+    elif wanted_group is not None and _lp.links_record(n):
         drifted()  # a group the solve did not bind
 
     # Connection capacity fee in the LP (WP1.4a).
@@ -367,7 +377,7 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
         flags.append("config_changed_since_solve" if commercial else
                      "config_cleared_since_solve")
     elif not solved_agreement and agreement is not None and \
-            (n.meta.get(_lp.META_LINKS) or {}).get("agreement_recorded"):
+            (_lp.links_record(n) or {}).get("agreement_recorded"):
         # An agreement the solve did not bind. Only for solves that record
         # agreements: a P1 solve never wrote `ic_connection` (upgrade path).
         flags.append("config_changed_since_solve")

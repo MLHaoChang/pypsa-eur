@@ -1,5 +1,5 @@
 """
-PyPSA Studio app icon: a one-line diagram — buses, lines, a hub.
+GridSpine app icon: a one-line diagram — buses, lines, a hub.
 
 Drawn per SIZE rather than scaled from one master. A 1024 px render downsampled
 to 32 turns the outer ring into grey mush; at 32 px the ring is dropped and the

@@ -33,6 +33,7 @@ It writes no prose. The caller narrates, and can only narrate what is here.
 from __future__ import annotations
 
 from services import report_sections
+from services.adequacy.scope_statements import statement_texts, warning_texts
 
 # Section id → (what it is, what a reader must be told about its fidelity).
 # The caveats are the routers' own sentences, condensed; they are the reason
@@ -40,9 +41,8 @@ from services import report_sections
 # prompt that a future edit can quietly drop.
 _SECTION_CAVEATS: dict[str, str] = {
     "copt": (
-        "screening only: an analytic capacity-outage convolution, "
-        "thermal-only, storage-excluded, network-free, zero LP solves. NOT "
-        "comparable to a statutory standard"
+        "screening only: an outage table, no storage, and of all grid limits "
+        "only that of the marked link. Not comparable to a statutory standard"
     ),
     "adequacy": (
         "engine 'lp_proxy': a deterministic LP proxy for the enforced target, "
@@ -154,6 +154,15 @@ def _mc_disclosure(payload: dict) -> str | None:
     converged = metrics.get("converged")
     samples = metrics.get("n_samples")
     ci = metrics.get("lole_ci")
+    if metrics.get("goal") is not None and isinstance(ci, (list, tuple)) and len(ci) == 2:
+        # E4-32: drawn until the goal was decided; a miss has no upper end.
+        ends = (f"above {ci[0]} h" if ci[1] is None else f"{ci[0]} to {ci[1]} h")
+        decided = metrics["goal"].get("verdict") != "not_confident"
+        return (
+            f"the Monte-Carlo LOLE was drawn until the reliability goal "
+            f"{'was decided' if decided else 'could not be decided further'}, "
+            f"{samples} draws; quote its range ({ends} over the horizon) beside "
+            "the mean" + ("" if decided else ", and never say whether the goal is met"))
     if converged is False:
         return (
             f"the Monte-Carlo LOLE did NOT converge in {samples} samples — "
@@ -185,6 +194,8 @@ def _sections(read) -> list[dict]:
         else:
             row.update(_provenance(section, payload))
             row["payload"] = payload
+            if section == "copt" and (warned := warning_texts(payload.get("scope"))):
+                row["caveat"] = f"{' '.join(warned)} Also: {row['caveat']}"
         out.append(row)
     return out
 
@@ -267,8 +278,8 @@ _PRESENT_RULES: tuple[tuple[str, str], ...] = (
      "A met reserve margin is NOT a met reliability target: it is a "
      "convention justified by its derating factors."),
     ("copt",
-     "The COPT figure is a screening estimate — thermal-only, "
-     "storage-excluded, network-free — and must not be compared to a "
+     "The COPT figure is a screening estimate — storage-excluded, no line "
+     "or link limit inside the site — and must not be compared to a "
      "statutory standard."),
     ("adequacy",
      "The target result is engine 'lp_proxy', a deterministic proxy "
@@ -287,6 +298,16 @@ def _disclosures(sections: list[dict]) -> list[str]:
             note = _mc_disclosure(section["payload"])
             if note:
                 out.append(note.capitalize() + ".")
+            # dc-expert 02: the run measured another solve than the COPT section's, or did not say which.
+            if section["payload"].get("solve_note"):
+                out.append(section["payload"]["solve_note"])
+            elif section["payload"].get("left_out"):
+                out.append(section["payload"]["left_out"]["text"])
+        if section["id"] == "copt" and section["status"] == "ok":
+            # Its fixed sentence above already says no storage and no limits.
+            said = statement_texts(section["payload"].get("scope"), but=("no_limits", "storage"))
+            if said:
+                out.append("COPT screening: " + " ".join(said))
     out += _engine_warnings(sections)
     return out
 
@@ -300,6 +321,11 @@ def _not_established(sections: list[dict]) -> list[str]:
     return report_sections.not_established(sections, lambda s: (
         f"{s['question']} — not established ({s['id']} was never run "
         f"in this session)"))
+
+
+def _assets(count: int) -> str:
+    return f"{count} asset{'' if count == 1 else 's'}"
+
 
 
 def _evidence_gaps(n, health: dict | None) -> list[dict]:
@@ -332,22 +358,35 @@ def _evidence_gaps(n, health: dict | None) -> list[dict]:
 
     if health:
         counts = health.get("counts", {})
-        if counts.get("unsourced"):
+        # A value no engine reads carries no number here: a gap of its own.
+        unused = sum(r.get("used") is False for r in health.get("unsourced") or [])
+        if used := counts.get("unsourced", 0) - unused:
             gaps.append({
                 "kind": "provenance", "code": "outage_rate_unsourced",
-                "subject": f"{counts['unsourced']} asset(s)",
+                "subject": _assets(used),
                 "detail": (
-                    "carry a failure rate that overrides the carrier library "
-                    "with no recorded source — every reliability number here "
+                    f"{'has' if used == 1 else 'have'} an outage rate, rate basis or "
+                    "repair time of "
+                    f"{'its' if used == 1 else 'their'} own with no recorded source: every reliability number here "
                     "rests on them"),
             })
-        if counts.get("drifted"):
+        if unused:
+            gaps.append({
+                "kind": "provenance", "code": "outage_data_not_used",
+                "subject": _assets(unused),
+                "detail": (
+                    f"{'has' if unused == 1 else 'have'} a rate basis or a repair time "
+                    f"of {'its own that is' if unused == 1 else 'their own that are'} not used. "
+                    f"To use {'it' if unused == 1 else 'them'}, enter an outage rate too, and a "
+                    "repair time above 0 h. The studies never use the repair time of a storage."),
+            })
+        if drifted := counts.get("drifted", 0):
             gaps.append({
                 "kind": "provenance", "code": "outage_rate_drifted",
-                "subject": f"{counts['drifted']} asset(s)",
+                "subject": _assets(drifted),
                 "detail": (
-                    "have a recorded measurement that no longer matches the "
-                    "value the engines read"),
+                    f"{'has' if drifted == 1 else 'have'} a recorded outage rate, rate "
+                    "basis or repair time that is not the value the study uses"),
             })
     return gaps
 

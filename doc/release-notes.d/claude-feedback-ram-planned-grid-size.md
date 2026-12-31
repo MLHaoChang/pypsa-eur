@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The automatic design rounds now check reliability with the grid connection the plan chose. Before, once the plan had fixed the transformer size, the check read the size saved by the last solve, so a plan could pass or fail wrongly.

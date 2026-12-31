@@ -1205,11 +1205,14 @@
    }
   },
   "sidecar_floats": {
-   "/solver_config.json/discount_rate": "-0x0.0p+0"
+   "/solver_config.json/discount_rate": "-0x0.0p+0",
+   "/solver_config.json/inflation_rate": "0x0.0p+0"
   },
   "sidecars": {
    "solver_config.json": {
+    "annuity_rate_basis": "real",
     "discount_rate": -0.0,
+    "inflation_rate": 0.0,
     "investment_periods": [],
     "multi_investment_periods": false
    },
@@ -2427,11 +2430,14 @@
    }
   },
   "sidecar_floats": {
-   "/solver_config.json/discount_rate": "-0x1.5e852d0471a49p-429"
+   "/solver_config.json/discount_rate": "-0x1.5e852d0471a49p-429",
+   "/solver_config.json/inflation_rate": "0x0.0p+0"
   },
   "sidecars": {
    "solver_config.json": {
+    "annuity_rate_basis": "real",
     "discount_rate": -9.876543210987654e-130,
+    "inflation_rate": 0.0,
     "investment_periods": [],
     "multi_investment_periods": false
    },
@@ -3649,11 +3655,14 @@
    }
   },
   "sidecar_floats": {
-   "/solver_config.json/discount_rate": "0x0.0000000000001p-1022"
+   "/solver_config.json/discount_rate": "0x0.0000000000001p-1022",
+   "/solver_config.json/inflation_rate": "0x0.0p+0"
   },
   "sidecars": {
    "solver_config.json": {
+    "annuity_rate_basis": "real",
     "discount_rate": 5e-324,
+    "inflation_rate": 0.0,
     "investment_periods": [],
     "multi_investment_periods": false
    },
@@ -4871,11 +4880,14 @@
    }
   },
   "sidecar_floats": {
-   "/solver_config.json/discount_rate": "0x0.0p+0"
+   "/solver_config.json/discount_rate": "0x0.0p+0",
+   "/solver_config.json/inflation_rate": "0x0.0p+0"
   },
   "sidecars": {
    "solver_config.json": {
+    "annuity_rate_basis": "real",
     "discount_rate": 0.0,
+    "inflation_rate": 0.0,
     "investment_periods": [],
     "multi_investment_periods": false
    },
@@ -6093,11 +6105,14 @@
    }
   },
   "sidecar_floats": {
-   "/solver_config.json/discount_rate": "0x1.1cf7eddd9feb0p+432"
+   "/solver_config.json/discount_rate": "0x1.1cf7eddd9feb0p+432",
+   "/solver_config.json/inflation_rate": "0x0.0p+0"
   },
   "sidecars": {
    "solver_config.json": {
+    "annuity_rate_basis": "real",
     "discount_rate": 1.2345678901234566e+130,
+    "inflation_rate": 0.0,
     "investment_periods": [],
     "multi_investment_periods": false
    },
@@ -7315,11 +7330,14 @@
    }
   },
   "sidecar_floats": {
-   "/solver_config.json/discount_rate": "0x1.3333333333334p-2"
+   "/solver_config.json/discount_rate": "0x1.3333333333334p-2",
+   "/solver_config.json/inflation_rate": "0x0.0p+0"
   },
   "sidecars": {
    "solver_config.json": {
+    "annuity_rate_basis": "real",
     "discount_rate": 0.30000000000000004,
+    "inflation_rate": 0.0,
     "investment_periods": [],
     "multi_investment_periods": false
    },
@@ -8537,11 +8555,14 @@
    }
   },
   "sidecar_floats": {
-   "/solver_config.json/discount_rate": "0x1.73f7389aadceap+17"
+   "/solver_config.json/discount_rate": "0x1.73f7389aadceap+17",
+   "/solver_config.json/inflation_rate": "0x0.0p+0"
   },
   "sidecars": {
    "solver_config.json": {
+    "annuity_rate_basis": "real",
     "discount_rate": 190446.44222042646,
+    "inflation_rate": 0.0,
     "investment_periods": [],
     "multi_investment_periods": false
    },
@@ -9759,11 +9780,14 @@
    }
   },
   "sidecar_floats": {
-   "/solver_config.json/discount_rate": "0x1.73f7389aadcebp+17"
+   "/solver_config.json/discount_rate": "0x1.73f7389aadcebp+17",
+   "/solver_config.json/inflation_rate": "0x0.0p+0"
   },
   "sidecars": {
    "solver_config.json": {
+    "annuity_rate_basis": "real",
     "discount_rate": 190446.44222042648,
+    "inflation_rate": 0.0,
     "investment_periods": [],
     "multi_investment_periods": false
    },
@@ -10981,11 +11005,14 @@
    }
   },
   "sidecar_floats": {
-   "/solver_config.json/discount_rate": "0x1.deb851eb851ebp-2"
+   "/solver_config.json/discount_rate": "0x1.deb851eb851ebp-2",
+   "/solver_config.json/inflation_rate": "0x0.0p+0"
   },
   "sidecars": {
    "solver_config.json": {
+    "annuity_rate_basis": "real",
     "discount_rate": 0.46749999999999997,
+    "inflation_rate": 0.0,
     "investment_periods": [],
     "multi_investment_periods": false
    },
@@ -12203,11 +12230,14 @@
    }
   },
   "sidecar_floats": {
-   "/solver_config.json/discount_rate": "0x1.f6fe9a88ba10bp-10"
+   "/solver_config.json/discount_rate": "0x1.f6fe9a88ba10bp-10",
+   "/solver_config.json/inflation_rate": "0x0.0p+0"
   },
   "sidecars": {
    "solver_config.json": {
+    "annuity_rate_basis": "real",
     "discount_rate": 0.001918771917354847,
+    "inflation_rate": 0.0,
     "investment_periods": [],
     "multi_investment_periods": false
    },
@@ -13425,11 +13455,14 @@
    }
   },
   "sidecar_floats": {
-   "/solver_config.json/discount_rate": "0x1.f6fe9a88ba10cp-10"
+   "/solver_config.json/discount_rate": "0x1.f6fe9a88ba10cp-10",
+   "/solver_config.json/inflation_rate": "0x0.0p+0"
   },
   "sidecars": {
    "solver_config.json": {
+    "annuity_rate_basis": "real",
     "discount_rate": 0.0019187719173548471,
+    "inflation_rate": 0.0,
     "investment_periods": [],
     "multi_investment_periods": false
    },
@@ -14621,6 +14654,7 @@
   },
   "sidecar_floats": {
    "/solver_config.json/discount_rate": "0x1.1eb851eb851ecp-4",
+   "/solver_config.json/inflation_rate": "0x1.47ae147ae147bp-6",
    "/user_ts.json/generators/p_max_pu/other/values/0": "0x1.0000000000000p-1",
    "/user_ts.json/loads/p_set/d/values/0": "0x1.4000000000000p+3",
    "/user_ts.json/loads/p_set/d/values/1": "0x1.6000000000000p+3",
@@ -14628,7 +14662,9 @@
   },
   "sidecars": {
    "solver_config.json": {
+    "annuity_rate_basis": "real",
     "discount_rate": 0.07,
+    "inflation_rate": 0.02,
     "investment_periods": [],
     "multi_investment_periods": false
    },
@@ -15919,6 +15955,7 @@
   },
   "sidecar_floats": {
    "/solver_config.json/discount_rate": "0x1.1eb851eb851ecp-4",
+   "/solver_config.json/inflation_rate": "0x1.47ae147ae147bp-6",
    "/user_ts.json/generators/p_max_pu/other/values/0": "0x1.0000000000000p-1",
    "/user_ts.json/loads/p_set/d/values/0": "0x1.4000000000000p+3",
    "/user_ts.json/loads/p_set/d/values/1": "0x1.6000000000000p+3",
@@ -15929,7 +15966,9 @@
   },
   "sidecars": {
    "solver_config.json": {
+    "annuity_rate_basis": "real",
     "discount_rate": 0.07,
+    "inflation_rate": 0.02,
     "investment_periods": [
      2030,
      2040

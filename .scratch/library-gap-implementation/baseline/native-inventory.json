@@ -11,11 +11,11 @@
     "tariff/nl-tennet-2026-hs.json"
   ],
   "cost_row_sources": {
-    "cited": 303,
-    "illustrative": 115
+    "cited": 322,
+    "illustrative": 118
   },
-  "cost_rows": 418,
-  "latest_generic_version": "2026-12-23",
+  "cost_rows": 440,
+  "latest_generic_version": "2026-12-26",
   "load_profiles": [
     "commercial_office",
     "industrial_two_shift"
@@ -216,9 +216,27 @@
     },
     {
       "region": null,
-      "technologies": 113,
-      "values_rows": 418,
-      "version": "2026-12-23"
+      "technologies": 120,
+      "values_rows": 439,
+      "version": "2026-12-22"
+    },
+    {
+      "region": null,
+      "technologies": 120,
+      "values_rows": 439,
+      "version": "2026-12-24"
+    },
+    {
+      "region": null,
+      "technologies": 120,
+      "values_rows": 440,
+      "version": "2026-12-25"
+    },
+    {
+      "region": null,
+      "technologies": 120,
+      "values_rows": 440,
+      "version": "2026-12-26"
     }
   ],
   "reference_snapshots": 24,
@@ -403,6 +421,13 @@
     "transformer.tr_110_20_40",
     "transformer.tr_110_20_50",
     "transformer.tr_110_20_63",
+    "transformer.tr_110_33_16",
+    "transformer.tr_110_33_20",
+    "transformer.tr_110_33_25",
+    "transformer.tr_110_33_31p5",
+    "transformer.tr_110_33_40",
+    "transformer.tr_110_33_50",
+    "transformer.tr_110_33_63",
     "transformer.tr_132_33_100",
     "transformer.tr_132_33_20",
     "transformer.tr_132_33_25",

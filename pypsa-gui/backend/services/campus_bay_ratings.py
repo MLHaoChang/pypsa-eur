@@ -57,7 +57,7 @@ def _voltage(kv) -> float:
 def _campus_levels(d) -> set[float] | None:
     """The voltages of the campus file's buses; None without a readable file."""
     try:
-        c = yaml.safe_load((d / ce.CAMPUS_FILE).read_text())["campus"]
+        c = ce.load_yaml((d / ce.CAMPUS_FILE).read_bytes())["campus"]
         return {
             _voltage(c["pcc"]["vn_kv"]),
             *(_voltage(b["vn_kv"]) for b in c["buses"].values()),
@@ -274,7 +274,7 @@ def _edited(
             _refuse(f"The asset library has no switchgear {_named(name)}.")
         eur[name] = _checked_price(entries[name], x, want["currency"])
     try:
-        new = yaml.safe_load(edited := _with_values(text, ratings, eur))
+        new = ce.load_yaml(edited := _with_values(text, ratings, eur))
     except (KeyError, TypeError, ValueError, yaml.YAMLError):
         new = None  # two entries share one text by a YAML alias or merge key, or a number is written another way
     for e in want["switchgear"]:

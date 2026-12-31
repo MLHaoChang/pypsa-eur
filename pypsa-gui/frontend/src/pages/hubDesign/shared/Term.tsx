@@ -12,7 +12,7 @@ export const TERM_FALLBACK = {
   hub_site:
     "Check what the study needs to know about the site: the grid connection, the load that must stay on, grid strength and how often equipment breaks.",
   hub_goal:
-    "Set how many hours of shortfall per year you can accept, then run the study.",
+    "The reliability study checks the site against these values. Set them, then run it.",
   hub_results:
     "Read what the study found: whether the goal is met, what it costs and the biggest risks.",
   hub_improve:
@@ -34,7 +34,7 @@ export const TERM_FALLBACK = {
   energy_strictness:
     "How much of the yearly energy demand may go unserved at most, as a very small share. Stricter means more backup equipment and higher cost.",
   verdict:
-    "The study's answer: certified (the goal is met), not certified (it is missed), not decided (more random trials are needed) or no goal set (nothing to check against).",
+    "The study's answer: reliability goal reached, goal not reached, goal not decided (more random trials or better failure data are needed) or no reliability goal set (nothing to check against).",
   cost_at_target:
     "The yearly cost of the planned design, including new equipment and running costs. It leaves out the cost of any shortfall; the verdict above says how reliable the design is.",
   top_risks:

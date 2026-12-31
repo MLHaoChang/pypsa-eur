@@ -108,8 +108,10 @@ def test_create_report_reads_the_projects_template_sidecar(client, api_project, 
     assert document["tables"]["template_ledger"]["rows"][0][:4] == ["original", "12", "", "assumed"]
 
 
-def test_template_metadata_alone_cannot_admit_a_generated_report(client, api_project, project_storage_dir):
+def test_template_metadata_alone_cannot_admit_a_generated_report(
+        client, api_project, project_storage_dir, project_row, bound_ctx):
     import json
+    import pypsa
     import pytest
     from fastapi import HTTPException
     from routers.deps import AuthorizedProject
@@ -120,11 +122,13 @@ def test_template_metadata_alone_cannot_admit_a_generated_report(client, api_pro
     (directory / "eh_template.json").write_text(json.dumps({"ledger": [
         {"item": "reference", "value": 12, "source": "assumed"},
     ]}))
-    project = AuthorizedProject(name=name, directory=directory, uuid=name, org_id="local", registry_key=name)
+    project = AuthorizedProject(name=name, directory=directory, uuid=str(project_row(name).id), org_id="local", registry_key=name)
     # Directly exercise the brief's required report-job evidence seam without
     # resolving a provider or starting a model call.
-    with pytest.raises(HTTPException) as refused:
-        _evidence_for(project)
+    with bound_ctx(client) as ctx:
+        ctx.network = pypsa.Network()  # nothing to screen: the metadata stands alone
+        with pytest.raises(HTTPException) as refused:
+            _evidence_for(project)
     assert refused.value.status_code == 400 and refused.value.detail["error_kind"] == "no_evidence"
 
 
@@ -172,7 +176,7 @@ def test_a_recognised_decision_question_uses_a_pack_base_without_the_eh_sidecar(
 
 
 def test_report_jobs_keep_the_template_appendix_when_reportable_worksheet_evidence_exists(
-        client, api_project, project_storage_dir):
+        client, api_project, project_storage_dir, project_row, bound_ctx):
     import json
     from routers.deps import AuthorizedProject
     from routers.report_jobs import _evidence_for
@@ -185,8 +189,9 @@ def test_report_jobs_keep_the_template_appendix_when_reportable_worksheet_eviden
         {"item": "reference", "value": 12, "source": "assumed"},
     ]}))
     save_worksheet(directory, manual_rows=[_expert_row()], overlays={})
-    project = AuthorizedProject(name=name, directory=directory, uuid=name, org_id="local", registry_key=name)
-    evidence, _figures = _evidence_for(project)
+    project = AuthorizedProject(name=name, directory=directory, uuid=str(project_row(name).id), org_id="local", registry_key=name)
+    with bound_ctx(client):
+        evidence, _figures = _evidence_for(project)
     assert evidence.tables["template_ledger"].rows[0][:4] == ["reference", "12", "", "assumed"]
     assert evidence.sections[E.WORKSHEET_SECTION].status == "ok"
 

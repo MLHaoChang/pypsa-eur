@@ -10,6 +10,11 @@ search's cap of 1500 simulations, the real recommender finishes with
 campus file; the recommendation then reads stale, the hub must be re-solved
 (the microgrid ships its island rows on), and a second apply is refused.
 
+Since E3-02 a battery gives only what it has stored, and in most island hours the
+shipped plan leaves its batteries empty or full: no setting mends that
+(``test_microgrid_island_frequency.test_a_microgrid_that_lacks_stored_energy_is_told_so``). The demo
+therefore holds each battery half full at every hour (``_hold_half``).
+
 The campus run is the route's own steps up to the frequency check (prepare,
 rank, the island static checks, I6); I7's cuts, which the recommender does
 not read, are left out (they take about half an hour on this island).
@@ -18,6 +23,7 @@ from __future__ import annotations
 
 import json
 
+import pandas as pd
 import pytest
 import yaml
 from fastapi import HTTPException
@@ -33,15 +39,29 @@ TID = "eh_microgrid_staged"
 PRE_SH40_GFM = (4.0, 0.1)
 
 
-def _frequency_check(row):
+def _hold_half(run):
+    """Each battery of the run at the middle of its energy at every hour."""
+    path = run / "island_unit_hourly.csv"
+    units = pd.read_csv(path)
+    battery = units["energy_out_mwh"].notna() & ~units["unit_id"].str.contains("UPS", case=False)
+    assert battery.any()
+    half = units.loc[battery, ["energy_out_mwh", "energy_in_mwh"]].mean(axis=1)
+    units.loc[battery, "energy_out_mwh"] = half
+    units.loc[battery, "energy_in_mwh"] = half
+    units.to_csv(path, index=False)
+
+
+def _frequency_check(row, prepared=lambda run: None):
     """The campus run's steps up to I6 (``ce.run``'s prepare, rank and
     island checks without I7), at the Guided and Expert default ranking
     (``ce.DEFAULTS["k"]``, 3 critical hours per criterion; Guided smoke
-    2026-10-16: at k=1 the ranking left out the hours that failed)."""
+    2026-10-16: at k=1 the ranking left out the hours that failed).
+    ``prepared`` may change the run's tables before the checks read them."""
     spec = yaml.safe_load((ce.campus_dir(row) / ce.CAMPUS_FILE).read_text())
     run = ce.campus_dir(row) / "run"
     ce.cs.prepare_campus(run, spec, ce._network(row))
-    ce._write_island_tables(row, run, spec, ce._network(row))
+    ce._write_island_tables(row, run, spec, ce._network(row), ce._island_settings(row))
+    prepared(run)
     ce.cs.rank_campus(run, k=ce.DEFAULTS["k"])
     ce.cs.island_static_campus(run)
     ce.cs.island_frequency_campus(run)
@@ -64,18 +84,18 @@ def test_the_demo_limit_is_ledgered_and_only_the_transition_is_relaxed():
     assert any("2 Hz/s" in s for s in meta["study_notes"])
 
 
-@pytest.mark.live_solve
-@pytest.mark.slow
-def test_the_microgrid_gets_a_recommendation_it_can_apply(user_and_db, reset_backend,  # noqa: F811
-                                                          monkeypatch, tmp_path):
-    from services.campus_island_report import island_report
+def _before_the_repair(monkeypatch, droop_pct, tau_f_s):
+    """The template's island before MG-REPAIR-1: these battery settings, and only the reserve the check asks for."""
+    monkeypatch.setattr(H, "MG_STAGED_GFM_DROOP_PCT", droop_pct)
+    monkeypatch.setattr(H, "MG_STAGED_GFM_TAU_F_S", tau_f_s)
+    island = H._mg_island(T)
+    for key in ("island_loss_mw", "battery_reserve_s"):
+        del island["requirements"][key]
+    monkeypatch.setitem(T.ISLAND_CONFIG, TID, island)
 
-    # The demo starts from the grid-forming settings the template shipped
-    # before study-harness 40 (4 % droop, τ_f 0.1 s): the retuned ones pass
-    # the check, so the recommender would have nothing to recommend.
-    monkeypatch.setattr(H, "MG_GFM_DROOP_PCT", PRE_SH40_GFM[0])
-    monkeypatch.setattr(H, "MG_GFM_TAU_F_S", PRE_SH40_GFM[1])
-    monkeypatch.setitem(T.ISLAND_CONFIG, TID, H._mg_island(T))
+
+def _project(user_and_db, monkeypatch, tmp_path):  # noqa: F811
+    """``(row, directory)`` of a solved project of the staged microgrid with its campus drafted."""
     n, _cfg, _state = _solve(TID, monkeypatch, tmp_path)
     db, user = user_and_db
     row = project_registry.create_root(db, user, "Microgrid GFM demo")
@@ -83,7 +103,22 @@ def test_the_microgrid_gets_a_recommendation_it_can_apply(user_and_db, reset_bac
     n.export_to_netcdf(str(d / "network.nc"))
     T.write_sidecars(d, TID)
     ce.draft(row)
-    run = _frequency_check(row)
+    return row, d
+
+
+@pytest.mark.live_solve
+@pytest.mark.slow
+def test_the_microgrid_gets_a_recommendation_it_can_apply(user_and_db, reset_backend,  # noqa: F811
+                                                          monkeypatch, tmp_path):
+    from services.campus_island_report import island_report
+
+    # The demo starts from the grid-forming settings the template shipped
+    # before study-harness 40 (4 % droop, τ_f 0.1 s), so that there is something
+    # to improve: the retuned ones were already chosen for this check. No
+    # setting mends a battery that runs empty (E3-02); hence the half-full batteries.
+    _before_the_repair(monkeypatch, *PRE_SH40_GFM)
+    row, d = _project(user_and_db, monkeypatch, tmp_path)
+    run = _frequency_check(row, _hold_half)
 
     # the relaxed limit is shown where the limits are: the campus file's
     # parameters, the report's requirements table and the GFM panel's ledger

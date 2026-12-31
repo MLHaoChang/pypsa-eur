@@ -178,6 +178,7 @@ PUT    /api/network/generators/{name}  write active
 POST   /api/network/global_constraints  write active
 DELETE /api/network/global_constraints/{name}  write active
 PUT    /api/network/global_constraints/{name}  write active
+POST   /api/network/integrated-design/take  write active
 PATCH  /api/network/investment_period_weightings  write active
 POST   /api/network/investment_periods  write active
 POST   /api/network/lengths/from_geometry  write active
@@ -232,10 +233,15 @@ POST   /api/projects/{base}/scenarios  write path:base
 DELETE /api/projects/{name}  write path:name
 POST   /api/projects/{name}  write path:name
 PUT    /api/projects/{name}/asset_health  write path:name
+POST   /api/projects/{name}/chain-feedback  write path:name
+POST   /api/projects/{name}/chain-feedback/abort  write path:name
 POST   /api/projects/{name}/flow/ack  write path:name
 POST   /api/projects/{name}/flow/ack-many  write path:name
 PUT    /api/projects/{name}/flow/energization  write path:name
 PUT    /api/projects/{name}/flow/scope  write path:name
+POST   /api/projects/{name}/integrated-design/goal/check  allow a check: the goal page for edits not saved, computes and returns, writes nothing
+POST   /api/projects/{name}/integrated-design/run  write path:name
+POST   /api/projects/{name}/integrated-design/run/abort  write path:name
 POST   /api/projects/{name}/intent-comparison  write path:name
 POST   /api/projects/{name}/intent-comparison/abort  write path:name
 POST   /api/projects/{name}/intent-comparison/choose  write path:name
@@ -372,6 +378,7 @@ POST   /api/simulation/queue/{job_id}/requeue  write handler
 POST   /api/simulation/run  write active
 POST   /api/simulation/run_ac_pf  write active
 PUT    /api/simulation/solver_config  write active
+PUT    /api/simulation/unit_size/{component}/{name}  write active
 POST   /api/simulation/value_flows/template  write active
 POST   /api/spectrum/trace  none analyses an uploaded trace in memory; stores nothing
 POST   /api/workbook/import  none creates a new project the caller owns

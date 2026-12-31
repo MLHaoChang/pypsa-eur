@@ -381,6 +381,26 @@ def test_opening_a_fork_after_its_run_reads_fresh(client, made):
     assert (planning["status"], planning["freshness"]) == ("done", "fresh")
 
 
+def test_closed_forks_of_a_site_without_the_load_keep_their_cost(made, monkeypatch):
+    from services import site_facts
+
+    def has(project_dir, network):
+        return None if network is None else False
+
+    monkeypatch.setattr(site_facts, "project_has_data_centre", has)
+    before = _comparison(made)
+    _run(made)
+    for d, name in zip(made.dirs, made.names):
+        rows = {s["stage"]: s for s in BC.comparison_state(d, name)["stages"]}
+        assert rows["load"]["status"] == "not_applicable"
+        # a skipped stage asks the fork's own network too
+        pinned = rows["time_base"]["record"]["inputs"]["upstream"]["load"]
+        assert (rows["time_base"]["status"], pinned) == ("skipped", "not_applicable")
+        assert (rows["planning"]["status"], rows["planning"]["freshness"]) == ("done", "fresh")  # fmt: skip
+    assert _comparison(made) != before
+    assert "was not compared" not in json.dumps(_comparison(made), default=str)
+
+
 def test_changing_one_override_marks_only_that_fork_out_of_date(made):
     _run(made)
     project_meta.update_key(
@@ -542,7 +562,7 @@ def test_a_member_gone_from_the_bundle_fails_planning_by_name(made, monkeypatch)
 
 
 def _solve_stub(calls, result=("ok", "optimal"), stop=False):
-    def solve(cfg, n, lock, stop_event, q, state_update):
+    def solve(cfg, n, lock, stop_event, q, state_update, uc_check):
         calls.append(n)
         if stop:
             stop_event.set()
@@ -932,7 +952,7 @@ def _dc17_three_units(monkeypatch, q=0.05):
     them added to the copy, each 10 MW at ``q``."""
     from services.adequacy import rbd
 
-    def diagram(n):
+    def diagram(n, **_kw):
         units = tuple(
             rbd.Component(g, q, 10.0, 10.0, "library")
             for g in list(n.generators.index)[:3]
@@ -1002,7 +1022,7 @@ def test_dc17_the_ram_stage_hands_its_floor_to_planning(made, monkeypatch):
     _dc17_three_units(monkeypatch)
     seen = []
 
-    def solve(cfg, n, lock, stop_event, q, state_update):
+    def solve(cfg, n, lock, stop_event, q, state_update, uc_check):
         seen.append(cfg)
         return ("ok", "optimal")
 
@@ -1194,3 +1214,44 @@ def test_dc17_an_older_ram_skip_reason_reads_as_one_sentence(tmp_path):
         [],
         "No firm floor is held: the RAM stage was skipped.",
     )
+
+
+def test_a_planning_cost_notes_that_it_weighted_the_starts(made, monkeypatch):
+    """E5-06: the table of a fork with weighted start costs says so, and its
+    comparison asks for it; a table without the note gives no cost."""
+    _run(made, slots=(1,))
+    assert "start_costs" not in BC.read_result(made.dirs[0])
+    state = BC.comparison_state(made.dirs[0], made.names[0])
+    assert "start_costs" not in state["network"]
+    assert _comparison(made)[0]["cost"] is not None
+
+    monkeypatch.setattr(BC, "counts_starts", lambda n: True)
+    state = BC.comparison_state(made.dirs[0], made.names[0])
+    assert state["network"]["start_costs"] is True
+    old = _comparison(made)[0]
+    assert (old["cost"], old["reason"]) == (None, OR.START_COSTS_REASON)
+    _run(made, slots=(1,), run_id="r2")
+    assert BC.read_result(made.dirs[0])["start_costs"] == "weighted"
+    assert _comparison(made)[0]["cost"] is not None
+
+
+def test_a_forks_plan_leaves_only_the_binary_check_out(made):
+    """Its check could reach nobody; the method and every solver setting are the fork's."""
+    path = made.dirs[0] / "solver_config.json"
+    cfg = json.loads(path.read_text()) if path.exists() else {}
+    path.write_text(json.dumps({**cfg, "process_uc": "binary", "mip_gap": 0.03}))
+    seen = []
+
+    def solve(cfg, n, lock, stop_event, q, state_update, uc_check):
+        seen.append((cfg.process_uc, cfg.mip_gap, uc_check))
+        return ("ok", "optimal")
+
+    BC.run_fork(
+        made.dirs[0],
+        made.names[0],
+        "r1",
+        threading.Event(),
+        solve=solve,
+        read_keys=BC.B.SCENARIO_READ_KEYS,
+    )
+    assert seen == [("binary", 0.03, False)]

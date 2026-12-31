@@ -1,0 +1,12 @@
+{
+ "entries": [{
+  "id": "integrated_design_goal",
+  "title": "Goal of an integrated design (several targets at once)",
+  "disposition": "unbuilt",
+  "reason": "Setting the goal of an integrated design as a whole is not available from chat yet. The allowed shortfall and the CO₂ limit can be set as solver settings.",
+  "page": "Goal of the integrated design",
+  "panel": null,
+  "keywords": ["integrated"],
+  "routes": [["GET", "/api/projects/{name}/integrated-design/goal"], ["POST", "/api/projects/{name}/integrated-design/goal/check"]]
+ }]
+}

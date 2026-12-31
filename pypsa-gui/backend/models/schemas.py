@@ -7,6 +7,8 @@ from pydantic import BaseModel, BeforeValidator, WrapValidator, ConfigDict, Fiel
 from models.commercial import CommercialConfig
 from models.design_intent import BACKUP_AUTONOMY_DEFAULT_H, BACKUP_AUTONOMY_MAX_H
 from models.envelope_floors import EnvelopeFloors
+from models.process_unit import RELIEF_COLUMNS
+from services.adequacy import assumed_ranges as _ranges
 from services.adequacy.mc import MAX_DRAWS as _MC_MAX_DRAWS
 from services.adequacy.occurrence import VALID_BASES
 from services.project_settings import POC_XR_MAX
@@ -28,6 +30,8 @@ from services.project_settings import POC_XR_MAX
 Finite = Annotated[float, Field(allow_inf_nan=False)]
 # A finite number that refuses a tick (float(True) is 1.0) and a numeric string; JSON ints still pass (GK B X2).
 StrictFinite = Annotated[float, Field(strict=True, allow_inf_nan=False)]
+# Hours, at most a year (`services.solver.minimum_times.MOST`).
+MinimumTime = Annotated[int, Field(le=8760)]
 # An outage rate is a probability-like unavailability: finite and in [0, 1).
 # Whole-branch review, finding S1: the five create/update models accepted any
 # float here, the occurrence validator only WARNED, and `/copt` runs on demand
@@ -57,6 +61,35 @@ def _mttr_sentence(v, handler):
 
 
 MttrHours = Annotated[float, Field(ge=0.0, allow_inf_nan=False), WrapValidator(_mttr_sentence)]
+
+
+def _known_range(v):
+    if v is None or isinstance(v, str) and (v.strip() in ("", _ranges.OWN) or v.strip() in _ranges.CLASSES):
+        return v and v.strip()
+    raise ValueError(f"“{v}” is not a machine class the app knows.")
+
+
+_PerYear = Annotated[float, Field(ge=0.0, allow_inf_nan=False)]
+
+
+class _AssumedRange(BaseModel):
+    """What stands in for a missing outage rate (``services/adequacy/assumed_ranges.py``): a machine class, or the
+    user's own good and bad case. Custom columns, like the outage rate itself."""
+
+    outage_range: Annotated[str | None, BeforeValidator(_known_range)] = None
+    failures_per_year_good: _PerYear | None = None
+    repair_hours_good: MttrHours | None = None
+    failures_per_year_bad: _PerYear | None = None
+    repair_hours_bad: MttrHours | None = None
+
+    @model_validator(mode="after")
+    def _bad_at_least_as_bad(self):
+        cases = [(self.failures_per_year_good, self.repair_hours_good),
+                 (self.failures_per_year_bad, self.repair_hours_bad)]
+        ends = [_ranges.End(*c) for c in cases if None not in c]
+        if len(ends) == 2:
+            _ranges.Range(*ends)
+        return self
 
 
 def _blank_basis_is_none(v):
@@ -236,14 +269,17 @@ BUS_LAZY_COLUMNS = frozenset({"mwh_per_t", "product_value", "lost_production_val
 # The fuel curve (homer-parity 02a, `services.fuel_curve`) is written only when sent: a generator without one
 # keeps no column for it and its own marginal_cost.
 GENERATOR_LAZY_COLUMNS = frozenset({"process_role", "dc_ac_ratio", "fuel_curve_slope", "fuel_curve_no_load",
-                                    "fuel_price", "om_cost_per_run_hour", "lifetime_run_hours",
+                                    "fuel_price", "om_cost_per_mwh", "om_cost_per_run_hour", "lifetime_run_hours",
                                     # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's grid strength.
                                     "rated_mva", "harmonic_source", "harmonic_spectrum",
-                                    "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"})
-LOAD_LAZY_COLUMNS = frozenset({"rated_mva", "harmonic_source", "harmonic_spectrum"})
+                                    "sk_max_mva", "sk_min_mva", "rx_max", "rx_min",
+                                    "q_max_mvar", "q_min_mvar"})
+LOAD_LAZY_COLUMNS = frozenset({"load_pf", "rated_mva", "harmonic_source", "harmonic_spectrum"})
+STORAGE_LAZY_COLUMNS = frozenset(RELIEF_COLUMNS)
+STORAGE_UNIT_LAZY_COLUMNS = (LOAD_LAZY_COLUMNS - {"load_pf"}) | STORAGE_LAZY_COLUMNS
 
 
-class LinkCreate(BaseModel):
+class LinkCreate(_AssumedRange):
     # extra='allow' lets an attribute the model does not declare survive
     # model_dump(exclude_unset=True). It is whitelisted against PyPSA's catalog
     # at _create_component / _update_component (spec D21) — the two ship
@@ -290,8 +326,8 @@ class LinkCreate(BaseModel):
     ramp_limit_down: float | None = None
     stand_by_cost: Finite = 0.0
     start_up_cost: Finite = 0.0
-    min_up_time: int = 0
-    min_down_time: int = 0
+    min_up_time: MinimumTime = 0
+    min_down_time: MinimumTime = 0
     overnight_cost: float | None = None  # €/MW; NaN = unset
     # Per-asset discount rate used by PyPSA's native annuity when
     # overnight_cost is set. NaN ⇒ fall back to solver config's global
@@ -354,7 +390,7 @@ class LinkCreate(BaseModel):
         return self
 
 
-class GeneratorCreate(BaseModel):
+class GeneratorCreate(_AssumedRange):
     # extra='allow' lets an attribute the model does not declare survive
     # model_dump(exclude_unset=True). It is whitelisted against PyPSA's catalog
     # at _create_component / _update_component (spec D21) — the two ship
@@ -392,6 +428,8 @@ class GeneratorCreate(BaseModel):
     sk_min_mva: StrictFinite | None = None
     rx_max: StrictFinite | None = None
     rx_min: StrictFinite | None = None
+    q_max_mvar: StrictFinite | None = None
+    q_min_mvar: StrictFinite | None = None
     # A PV generator's DC module rating / p_nom (p_nom is the AC rating); written only when sent, checked by
     # `eh_columns.dc_ac_ratio` (TC-02). None or blank = not declared.
     dc_ac_ratio: float | None = None
@@ -431,14 +469,15 @@ class GeneratorCreate(BaseModel):
     shut_down_cost: Finite = 0.0
     # PyPSA-native: EUR per hour while committed, at any output. A fuel curve's no-load term writes it.
     stand_by_cost: Finite = 0.0
-    min_up_time: int = 0
-    min_down_time: int = 0
+    min_up_time: MinimumTime = 0
+    min_down_time: MinimumTime = 0
     # Fuel curve (homer-parity 02a): fuel = no_load × p_nom × on + slope × p. `services.fuel_curve` derives
-    # marginal_cost (slope × price) and stand_by_cost (no_load × p_nom × price) from them and refuses a curve it
-    # cannot price. None = not set; all three None = no curve.
+    # marginal_cost (slope × price, plus the O&M per MWh) and stand_by_cost (no_load × p_nom × price) from them and
+    # refuses a curve it cannot price. None = not set; all three None = no curve.
     fuel_curve_slope: Finite | None = None    # MWh fuel per MWh generated
     fuel_curve_no_load: Finite | None = None  # MWh fuel per h per MW rated
     fuel_price: Finite | None = None          # EUR per MWh fuel
+    om_cost_per_mwh: Finite | None = None     # EUR per MWh generated, beside a curve only
     # Run hours (homer-parity 02b): O&M per running hour adds to stand_by_cost; the lifetime in running hours
     # wears the finance case's parts at the solved rate. None = not set.
     om_cost_per_run_hour: Finite | None = None  # EUR per hour while committed
@@ -463,7 +502,7 @@ class GeneratorCreate(BaseModel):
         return False if v is None else v
 
 
-class StorageUnitCreate(BaseModel):
+class StorageUnitCreate(_AssumedRange):
     # extra='allow' lets an attribute the model does not declare survive
     # model_dump(exclude_unset=True). It is whitelisted against PyPSA's catalog
     # at _create_component / _update_component (spec D21) — the two ship
@@ -520,9 +559,20 @@ class StorageUnitCreate(BaseModel):
     inv_energy_overnight: float | None = None
     inv_energy_lifetime: float | None = None
     inv_energy_fom_share: float | None = None
+    # The harmonic screen's inputs (E6-03), written only when sent (`STORAGE_UNIT_LAZY_COLUMNS`).
+    rated_mva: StrictFinite | None = None
+    harmonic_source: str | None = None
+    harmonic_spectrum: str | None = None
+    # The stated automatic control at the grid connection (BATTERY-RELIEF-2), written only when sent
+    # (`STORAGE_LAZY_COLUMNS`) and checked by `models/process_unit.py` RELIEF_COLUMNS.
+    relief_control: str | None = None
+    relief_protects: list[str] | str | None = None
+    relief_response_s: float | None = None
+    relief_failure_on_demand: float | None = None
+    relief_source: str | None = None
 
 
-class StoreCreate(BaseModel):
+class StoreCreate(_AssumedRange):
     # extra='allow' lets an attribute the model does not declare survive
     # model_dump(exclude_unset=True). It is whitelisted against PyPSA's catalog
     # at _create_component / _update_component (spec D21) — the two ship
@@ -560,6 +610,13 @@ class StoreCreate(BaseModel):
     standing_loss: Finite = 0.0
     build_year: int = 0
     lifetime: _NoneToPosInf = Field(default=float("inf"))
+    # The stated automatic control at the grid connection (BATTERY-RELIEF-2), written only when sent
+    # (`STORAGE_LAZY_COLUMNS`) and checked by `models/process_unit.py` RELIEF_COLUMNS.
+    relief_control: str | None = None
+    relief_protects: list[str] | str | None = None
+    relief_response_s: float | None = None
+    relief_failure_on_demand: float | None = None
+    relief_source: str | None = None
 
 
 class LoadCreate(BaseModel):
@@ -575,6 +632,7 @@ class LoadCreate(BaseModel):
     q_set: Finite = 0.0
     sign: Finite = -1.0
     # DGS-EXTRAS-1: the harmonic screen's inputs, written only when sent (`LOAD_LAZY_COLUMNS`).
+    load_pf: StrictFinite | None = None    # LOAD-PF-3: empty is empty, never the assumed value
     rated_mva: StrictFinite | None = None
     harmonic_source: str | None = None
     harmonic_spectrum: str | None = None
@@ -744,10 +802,11 @@ class SolverConfigSchema(BaseModel):
                                       "message": f"Discount rate {v} refused: {problem}. Nothing was changed."})
         return v
     # Expected inflation rate (decimal). Combined with `discount_rate` via the
-    # Fisher relation `real = (1+nom)/(1+infl) − 1` to derive the real
-    # discount used in the cross-period PV factor when `auto_discount_periods`
-    # is enabled. Default 0.0 preserves prior behaviour (real ≡ nominal).
+    # Fisher relation `real = (1+nom)/(1+infl) − 1` to derive the real rate of
+    # the annuity and of the cross-period PV factor. Default 0.0: real ≡ nominal.
     inflation_rate: float = 0.0
+    # "nominal" is a project from before REAL-RATE-1 (`SolverConfig.annuity_rate_basis`).
+    annuity_rate_basis: Literal["real", "nominal"] = "real"
     default_lifetime: float = 25.0
     co2_price: float = 0.0
     # Per-investment-period override of the scalar `co2_price`. Keyed by
@@ -757,6 +816,9 @@ class SolverConfigSchema(BaseModel):
     # time-varying `generators_t.marginal_cost`. Ignored on single-period
     # networks (warning emitted to the solver log).
     co2_price_per_period: dict[str, float] = {}
+    # Pay the CO2 price for removed CO2 too: a generator on a carrier with
+    # negative co2_emissions, or with an hourly figure below 0, earns it. Off: its removal earns nothing.
+    co2_price_pays_removal: bool = False
     voll: float = 0.0
     # Reliability target (adequacy spec §5.1): unserved electrical energy cap
     # in parts per ten thousand (‱) of period electrical demand; None = off.
@@ -893,7 +955,8 @@ class SolverConfigSchema(BaseModel):
     # Per-investment-period upper bound on overnight CAPEX (€). Keyed by
     # period year (str). Empty / missing entries are unconstrained. Adds an
     # LP constraint Σ overnight_cost × Δp_nom ≤ budget[P] for all
-    # extendable assets with build_year=P.
+    # extendable assets with build_year=P; on a single-period project one
+    # budget covers them all.
     capex_budget_per_period: dict[str, float] = {}
     # Security-Constrained LOPF (N-1). When `sclopf` is True and mode == "lopf",
     # solver_service routes the solve through PyPSA's
@@ -991,6 +1054,16 @@ class SolverConfigSchema(BaseModel):
     # Business case 08: owned by `PUT /api/results/business_case/inputs`; an
     # unchanged echo is ignored, a change refused (422 `business_case_via_dedicated_route`).
     business_case: dict[str, Any] | None = None
+    # The goal of the integrated design; `services/integrated_design/goal.py` has its form. Explicit null clears it.
+    design_goal: dict[str, Any] | None = None
+
+    @field_validator("design_goal")
+    @classmethod
+    def _design_goal(cls, v: dict | None) -> dict | None:
+        from services.integrated_design import goal
+
+        return None if v is None else goal.validate(v)
+
     # AS-03: the site-wide envelope floors and backup reserve (services/solver/envelope_floors.py).
     # None = no rows. Changes LP input, so it is in every solve fingerprint.
     envelope_floors: EnvelopeFloors | None = None
@@ -1017,6 +1090,14 @@ class ExcelImportSummary(ImportSummary):
     """/api/io/import/excel: the summary, and what the reader could not read or assumed (an ImportReport)."""
 
     report: dict
+
+
+class MatpowerImportSummary(ImportSummary):
+    """/api/io/import/matpower: the summary, and what the reader assumed, in sentences for the user."""
+
+    notes: list[str] = []
+    #: Branches that the case gives no limit (rateA 0); the reader assumed a rating that never limits them.
+    assumed_ratings: int = 0
 
 
 class ImportFolderRequest(BaseModel):
@@ -1108,6 +1189,9 @@ class ProjectInfo(BaseModel):
     # a handle to delete the row) or purged (a project on an unmounted share
     # would be destroyed).
     missing: bool = False
+    # The project's own files gave no usable details (counts, date, settings): the row
+    # stands with what the registry holds, and the list says so.
+    details_unreadable: bool = False
     # The caller's access: "edit" or "view" (project-viewer-role 01), from
     # `project_acl.project_role`. None where the route does not report it.
     my_access: str | None = None
@@ -1223,14 +1307,27 @@ class CompareStudy(BaseModel):
     #: EUR, excluding the cost of shed load; ``period_basis`` says per year
     #: (``single_period``) or a multi-period NPV.
     cost_at_target_eur: float | None = None
+    #: Why the study has no cost, in words; None when it has one.
+    cost_reason: str | None = None
+    #: The cost is withheld: an older rule worked it out.
+    cost_out_of_date: bool = False
     period_basis: str | None = None
     #: Unserved energy reached and allowed, ‱ of demand.
     achieved_ens_permyriad: float | None = None
     ens_cap_permyriad: float | None = None
     #: Expected loss of load, h per year (Monte Carlo).
     mc_lole_h: float | None = None
-    #: True on a pass verdict, False on a fail, None when no goal was set.
+    #: How that figure counts the batteries after a failure (BATTERY-RELIEF-2); empty without a battery.
+    battery_notes: list[str] = Field(default_factory=list)
+    #: True on a pass verdict, False on any other, None when no goal was set.
     certified: bool | None = None
+    #: ``pass``, ``fail`` or ``inconclusive`` (not decided), None when no goal was set.
+    verdict: str | None = None
+    #: E4-11: the period of a staged plan the verdict comes from; ``mc_lole_h``
+    #: is then that period's, not the average.
+    worst_period: str | None = None
+    #: A period of the stored study cannot be read: no hours and no verdict.
+    periods_unreadable: bool = False
 
 
 class CompareState(BaseModel):
@@ -1285,6 +1382,8 @@ class CompareState(BaseModel):
     objective: float | None = None
     solve_time: float | None = None
     dispatch_status: str = "none"
+    # Why a saved project reads as not solved although it has results on disk.
+    unsolved_reason: str | None = None
     # Scenario-tree fields piped through unmodified for the compare view.
     parent_project: str | None = None
     scenario_description: str | None = None
@@ -1548,6 +1647,8 @@ class EmissionsComparison(BaseModel):
     total_kt: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     by_carrier_kt: dict[str, CarrierPeriodValue] = Field(default_factory=dict)
     intensity_kg_per_mwh: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
+    #: Set while a fuel unit states no efficiency, so the figures are too low (E5-34).
+    efficiency_note: str | None = None
 
 
 class CarrierEconomics(BaseModel):
@@ -1583,6 +1684,8 @@ class CarrierEconomics(BaseModel):
     # dispatch × VOLL × weights.
     lost_load_cost_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     capex_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
+    # Battery cells' wear the sizing charged by use: in the LCOE, in neither opex nor capex (not a payment).
+    wear_cost_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     dispatch_gwh: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     lcoe_eur_per_mwh: CarrierPeriodValue | None = Field(default_factory=CarrierPeriodValue)
     # Grid-to-process shortfall (ticket 04): Σ shortfall-generator dispatch × its lost-production value × w. Lost
@@ -1821,6 +1924,13 @@ class ResultsSummary(BaseModel):
     # The frontend uses this top-level flag to render a "scenario not
     # solved" badge instead of charts.
     has_solve: bool = False
+    # Why a saved project reads as not solved although it has results on disk.
+    unsolved_reason: str | None = None
+    # True when the app now solves this project by a corrected rule that its
+    # stored solve did not have (`services/solver/solve_rules.py`). Compare
+    # says so above both sides: a plan from before a rule beside one from
+    # after it would show the correction as a difference between the projects.
+    solve_outdated: bool = False
     # Phase 1.
     capacity: CapacityComparison | None = None
     dispatch: DispatchComparison | None = None

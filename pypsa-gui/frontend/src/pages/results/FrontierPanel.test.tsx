@@ -51,6 +51,12 @@ describe('kneeMessage', () => {
     expect(m).toMatch(/90/)          // EUR/MWh avoided on that step
   })
 
+  it("weighs the step on the cost's own basis where the point carries it", () => {
+    const onBasis = (r: FrontierRow, mwh: number): FrontierRow => ({ ...r, point: { ...r.point!, ens_on_cost_basis_mwh: mwh } })
+    // 20->10 MWh over the years is 9->4 on the cost's weights: 900 / 5 = 180 EUR/MWh avoided.
+    expect(kneeMessage(1, [rows[0], onBasis(rows[1], 9), onBasis(rows[2], 4)], 50)).toMatch(/180/)
+  })
+
   it('distinguishes "already past the optimum" from a knee in the middle', () => {
     // knee at index 0 means even the LOOSEST target swept is uneconomic —
     // reading that as "tighten to here" would be exactly backwards.
@@ -102,6 +108,29 @@ describe('kneeMessage', () => {
 })
 
 
+describe('a target without figures', () => {
+  it('says that no plan meets it only when its solve ended as infeasible', async () => {
+    vi.mocked(resultsApi.getFrontier).mockResolvedValue({
+      ...DONE,
+      points: [
+        ...DONE.points,
+        { target_permyriad: 4, status: 'infeasible', point: null },
+        { target_permyriad: 3, status: 'cost_not_established', point: null, reason: 'a fee has no year' },
+        { target_permyriad: 2, status: 'no_report', point: null },
+        { target_permyriad: 1, status: 'time_limit', point: null },
+      ],
+    } as never)
+    await openPanel()
+    expect(await screen.findByText('no plan with the supply you allow meets this target')).toBeTruthy()
+    expect(screen.getByText('a plan was found, but not its full cost: a fee has no year')).toBeTruthy()
+    expect(screen.getByText('a plan was found, but its report is missing')).toBeTruthy()
+    expect(screen.getByText('not solved (time limit), so it is open whether a plan meets this target')).toBeTruthy()
+    expect(screen.getByText(/meets 1 of these targets/)).toBeTruthy()
+    cleanup()
+    vi.clearAllMocks()
+  })
+})
+
 // ── Phase 12e: the abort, and what a stopped sweep says on screen ──────────
 //
 // Shipped-code review, finding 14: the abort button and the states it produces
@@ -131,6 +160,19 @@ async function openPanel() {
 
 describe('FrontierPanel — aborting a sweep', () => {
   afterEach(() => { cleanup(); vi.clearAllMocks() })
+
+  it('says why a target that solved has no cost, never that no plan meets it', async () => {
+    vi.mocked(resultsApi.getFrontier).mockResolvedValue({ ...DONE, points: [...DONE.points,
+      { target_permyriad: 5, status: 'cost_not_established', cost_reason: 'solved one period at a time', binding: 'cap',
+        point: { cap_mwh: 9, achieved_ens_mwh: 7.25, achieved_shed_hours: 3.5, total_system_cost_eur: null } }] } as never)
+    await openPanel()
+    const row = (await screen.findByText('not established')).closest('tr')!
+    // What the target reached stays; only its cost is missing.
+    expect([...row.querySelectorAll('td')].map(c => c.textContent)).toEqual(['5', '7.25', '3.5', 'not established', 'cap'])
+    expect(screen.getByTestId('frontier-cost-reason').textContent)
+      .toBe('Cost not established: solved one period at a time.')
+    expect(screen.queryByText(/no plan meets this target/)).toBeNull()
+  })
 
   // ★ Bite: drop the `running &&` guard, or wire `onClick` to the run mutation.
   it('offers Abort only while the sweep is running, and calls the abort route', async () => {
@@ -223,5 +265,12 @@ describe('FrontierPanel — edited since the study (LC-41)', () => {
     } else {
       expect(screen.queryByTestId('frontier-edited')).toBeNull()
     }
+  })
+
+  it('shows the reason the server gives instead of the edited line (E4-26)', async () => {
+    const note = 'Links and stores built in stages are now counted from their own build year. Run the study again.'
+    vi.mocked(resultsApi.getFrontier).mockResolvedValue({ ...DONE, edited_since_study: true, out_of_date_note: note } as never)
+    renderPanel()
+    expect((await screen.findByTestId('frontier-edited')).textContent).toBe(`Out of date: ${note}`)
   })
 })

@@ -106,6 +106,12 @@ export interface GridFormingParts {
   control_strategy: Part<typeof campusApi.controlStrategy> | null
 }
 
+/** Electrical design's campus state and equipment schedule (A5.2 S6d); as IslandParts. */
+export interface ElectricalDesignParts {
+  state: Part<typeof campusApi.state> | null
+  equipment_schedule: Part<typeof campusApi.equipmentSchedule> | null
+}
+
 /** One bound part handed to the section that renders it (A5.2 S6c): the section renders `data` and skips its own
  *  fetch; `unreadable` says so under the section, never as "not run". */
 export interface ShownPart<T> {
@@ -151,6 +157,9 @@ export const displayedResultsApi = {
   island: () => client.get<Displayed<IslandParts>>('/results/displayed/island', { skipErrorToast: true }).then(bound),
   /** Grid-forming's settings and control strategy, each with its state, read together (A5.2 S6c). */
   gridForming: () => client.get<Displayed<GridFormingParts>>('/results/displayed/grid_forming',
+    { skipErrorToast: true }).then(bound),
+  /** Electrical design's campus state and equipment schedule, each with its state, read together (A5.2 S6d). */
+  electricalDesign: () => client.get<Displayed<ElectricalDesignParts>>('/results/displayed/electrical_design',
     { skipErrorToast: true }).then(bound),
   /** The storage units' LP dispatch over one window (A5.2 S3b). */
   storage: (range?: TSRange) => client.get<Displayed<NonNullable<Awaited<ReturnType<typeof resultsApi.getStorageDispatchResults>>>>>(

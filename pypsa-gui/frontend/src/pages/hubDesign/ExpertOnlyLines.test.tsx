@@ -129,7 +129,7 @@ const FILLED: Record<string, Record<string, string>> = {
     timezone: 'Site time zone: Europe/Berlin',
   },
   loads: { dsr_share_of_load: 'Demand-response volume: 20% of bus peak · b1, b2',
-           dsr_price_eur_per_mwh: 'Demand-response price: 150 €/MWh' },
+           dsr_price_eur_per_mwh: 'Demand-response price: €\u00a0150/MWh' },
   assets: { committable: 'Must start and stop (unit commitment): Haber-Bosch · Minimum flow 30% · Minimum up time 4 h · Minimum down time 2 h' },
   scenarios: { variants: 'Project variants: Demo high, Demo low' },
   results: { business_case: 'Business case: Compute revenue, Staff · break-even on Compute revenue' },

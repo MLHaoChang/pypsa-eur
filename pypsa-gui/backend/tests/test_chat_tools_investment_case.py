@@ -223,6 +223,25 @@ def test_the_summary_says_what_the_case_is_compared_with(solved, store):
     assert "island_breakeven" not in _tool("get_investment_case")
 
 
+def test_the_summary_says_which_costs_were_converted_or_are_in_another_currency(solved, store):
+    """MONEY-YEAR-2: the assistant reads the page's own sentences."""
+    from services.finance import money_text
+    from tests.test_money_text import WIND, _block, _kept
+
+    def money(*kept, converted=()):
+        block = money_text.with_sentences(_block(kept, converted))
+        return lambda rep: rep["sections"]["project"]["payload"].update(money_conversion=block)
+    store(_report(mutate=money(_kept("G1"), converted=[WIND])))
+    out = _tool("get_investment_case")
+    assert out["money"]["lead"].startswith("These costs were recorded in another year's money. The case converts")
+    assert out["money"]["warning"].startswith("“G1” has its cost in GBP, but this case is in EUR.")
+    assert _size(out) < _CAP
+    store(_report(mutate=money(_kept("G1", reason="no_currency", currency=None))))
+    assert _tool("get_investment_case")["money"] == {"lead": "Costs used as recorded"}
+    store(_report())
+    assert "money" not in _tool("get_investment_case")
+
+
 def test_the_summary_stays_under_the_cap_with_long_user_text(solved, store):
     def bloat(rep):
         p = rep["sections"]["project"]["payload"]

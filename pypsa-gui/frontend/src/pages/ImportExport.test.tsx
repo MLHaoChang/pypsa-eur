@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { ImportZone } from './ImportExport'
+import ImportExport, { ImportZone } from './ImportExport'
 import { useUIStore } from '../store/uiStore'
 import { projectsApi } from '../api/projects'
 import { ioApi } from '../api/io'
@@ -13,7 +13,10 @@ import toast from 'react-hot-toast'
 vi.mock('../api/projects')
 vi.mock('../api/io')
 vi.mock('../api/network')
-vi.mock('../utils/projectActions', () => ({ saveProjectQuietly: vi.fn().mockResolvedValue(true) }))
+vi.mock('../utils/projectActions', async importOriginal => ({
+  ...await importOriginal<typeof import('../utils/projectActions')>(),
+  saveProjectQuietly: vi.fn().mockResolvedValue(true),
+}))
 vi.mock('react-hot-toast', () => ({
   default: { error: vi.fn(), success: vi.fn() },
 }))
@@ -188,7 +191,7 @@ describe('ImportZone pending + save-first behaviour', () => {
 // workbook dialog, with no toast, and leaves the open network as it was.
 describe('an input workbook dropped on the Import zone', () => {
   const refusal = {
-    response: { status: 422, data: { detail: { error_kind: 'import_as_new_project', message: 'This is a PyPSA Studio input workbook…' } } },
+    response: { status: 422, data: { detail: { error_kind: 'import_as_new_project', message: 'This is a GridSpine input workbook…' } } },
   }
 
   it('opens the workbook dialog with the same file; the open network is untouched', async () => {
@@ -225,5 +228,21 @@ describe('an input workbook dropped on the Import zone', () => {
     await pickFile('grid.xlsx')
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('The file is not a readable Excel workbook.'))
     expect(useUIStore.getState().workbookImportRequest).toBeNull()
+  })
+})
+
+// UX-EASIER-1 (issue 09): an exported network file carries the project's name.
+describe('the export file name', () => {
+  it('is the project’s name, not "network"', async () => {
+    useUIStore.setState({ currentProject: 'Harbour data centre', projectName: 'Harbour data centre', uiMode: 'expert' })
+    vi.mocked(ioApi.exportNetcdf).mockResolvedValue(new Blob(['x']))
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+    let name = ''
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { name = this.download })
+    render(<QueryClientProvider client={new QueryClient()}><ImportExport /></QueryClientProvider>)
+    await userEvent.click(screen.getAllByRole('button', { name: /download|export/i })[0])
+    await waitFor(() => expect(name).toBe('harbour_data_centre.nc'))
+    click.mockRestore()
   })
 })

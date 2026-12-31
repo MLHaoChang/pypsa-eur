@@ -235,19 +235,24 @@ def test_another_projects_study_is_never_reported():
         assert body["project"] == {"id": "uuid-a", "name": "A"}
 
 
-def test_the_project_is_the_backends_active_one(client, install_network, session_ctx):
+def test_the_project_is_the_backends_active_one(
+    client, install_network, session_ctx, _auth_db, seeded_identity
+):
     """The frontend fills `{name}` in an abort path from `project`, not from
     its own store, so a tab out of step with the backend aborts the project
     the study actually runs on."""
+    from tests.conftest import open_as_project
     from tests.test_adequacy_study_swap_guard import _network
 
     install_network(_network())
     ctx = session_ctx(client)
-    ctx.loaded_project, ctx.project_uuid = "Backend", "uuid-backend"
+    project_id = "55555555-5555-4555-8555-555555555555"
+    ctx.loaded_project, ctx.project_uuid = "Backend", project_id
+    open_as_project(ctx, _auth_db[1], seeded_identity)
     with _live(ctx.solver_state, "report_job"):
         body = _get(client)
     assert body["study"] == "report_job"
-    assert body["project"] == {"id": "uuid-backend", "name": "Backend"}
+    assert body["project"] == {"id": project_id, "name": "Backend"}
 
 
 def test_an_unbound_project_reports_null_ids(client, install_network, session_ctx):

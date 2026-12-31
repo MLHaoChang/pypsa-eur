@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from harness.mcp_client import SUPPORTED_VERSIONS
+from services.stream_access import TurnAccess
 
 SESSION_PREFIX = "mcp-"
 SERVER_INFO = {"name": "pypsa-gui", "version": "1"}
@@ -272,12 +273,18 @@ def call_tool(session: Any, rid: Any, params: dict[str, Any], *, toolset: str | 
     eventlog.record(session, "mcp/call", call_id=call_id, name=name, args=args)
     collector: list[dict[str, Any]] = []
     errors: list[str] = []
-    for event, payload in dispatch_tool_call(
-            session, {"id": call_id, "name": name, "input": args}, collector,
-            offered_tool_names=offered, turn_ctx=PyPSAService.get_active_context(),
-            result_char_budget={"used": 0}, guided=True):
-        if event == "tool_error" and isinstance(payload, dict):
-            errors.append(str(payload.get("error_kind") or "tool_error"))
+    if session.owner_user_id is not None:
+        # A bearer token, no browser session, stands behind the call.
+        session.turn_access = TurnAccess.without_sign_in(session.owner_user_id)
+    try:
+        for event, payload in dispatch_tool_call(
+                session, {"id": call_id, "name": name, "input": args}, collector,
+                offered_tool_names=offered, turn_ctx=PyPSAService.get_active_context(),
+                result_char_budget={"used": 0}, guided=True):
+            if event == "tool_error" and isinstance(payload, dict):
+                errors.append(str(payload.get("error_kind") or "tool_error"))
+    finally:
+        session.turn_access = None
     result = collector[0] if collector else {"is_error": True, "content": "no result"}
     is_error = bool(result.get("is_error"))
     text = _text(result.get("content"))

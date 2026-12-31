@@ -15,7 +15,7 @@ from tests.test_grid_readiness import DC_IDS, PROFILE, TIDS, _project, _rows
 
 # The warn band is the in-hour uplift (not stored); the CI rule; the band of concern.
 NOT_SCALAR = ("energization_peak:", "lole", "oscillation")
-CATEGORICAL = ("frequency_support", "dynamic:", "grid_former", "ride_through:")
+CATEGORICAL = ("frequency_support", "dynamic:", "grid_former", "ride_through:", "fuel_on_site")
 RULED = {"scr": G.RULE_SCR, "ramp_rate": G.RULE_RAMP, "rapid_voltage_change": G.RULE_RVC,
          "reactive_range": G.RULE_REACTIVE}
 

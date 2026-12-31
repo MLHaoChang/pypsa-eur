@@ -89,6 +89,7 @@ import pandas as pd
 from services import flow_scope as S
 from services import flow_sections as F
 from services import site_location
+from services.finance.money_text import CURRENCY_YEAR
 from services.issue_titles import ISSUE_TITLES
 from services.validation_service import STAGE2_CODES
 from services.adequacy.run_assumptions import run_assumptions
@@ -111,7 +112,7 @@ _PIPELINE_ORDER = ("apply_pack", "ens_solve", *_OPTIONAL_STAGES, "assemble")
 _LEDGER_SECTIONS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("discount", "money year", "finance", "tariff", "escalation", "price",
       "investment case", "depreciation", "product value", "bidding zone", "charges",
-      "tax", "degradation"), "commercial"),
+      "tax", "degradation", "running cost"), "commercial"),
     # Island controls and their limits are asset behaviour (design §1.4 J16).
     (("island", "rocof", "frequency", "ride-through"), "assets"),
     (("poc", "connection", "fault level", "energization", "grid", "feeder",
@@ -840,7 +841,8 @@ def _holds(n, carriers: list[str], site_assets: list[tuple[str, str]]
     return rows, totals
 
 
-def _gather(n, config, *, template: dict | None, cache_key: str) -> _Facts:
+def _gather(n, config, *, template: dict | None, cache_key: str,
+            island: dict | None = None) -> _Facts:
     from services import dirty_state
     cap, connection = _connection(n, config, template)
     imports = list(cap.links)
@@ -887,7 +889,7 @@ def _gather(n, config, *, template: dict | None, cache_key: str) -> _Facts:
         commercial=commercial, finance=getattr(config, "finance", None),
         cfg_dict=cfg_dict, cfg_hash=cfg_hash, copy=copy,
         energization=_energization(n),
-        run_defaults=run_assumptions(n, config, template),
+        run_defaults=run_assumptions(n, config, template, island),
         **_money_years(n))
 
 
@@ -1062,7 +1064,7 @@ def _readiness_items(r: dict | Exception, *, voll_noted: bool,
                          scr.get("note") or "The grid strength (SCR) at the point of "
                          "connection could not be established.", "eh_readiness",
                          "connection", component="Bus", fld="eh_sk_mva"))
-    if not r.get("critical_buses"):
+    if not r.get("critical_buses") and not (r.get("dtc") or {}).get("critical_loads"):
         out.append(_item("eh_no_critical_load", "warning",
                          "No load is marked must-stay-on: tag the critical bus "
                          "(eh_critical).", "eh_readiness", "loads", component="Bus",
@@ -1283,6 +1285,7 @@ _STAGE_WORDS = {
     "running": ("info", "running."),
     "done": ("info", "done."),
     "skipped": ("info", "skipped: {reason}."),
+    "not_applicable": ("info", "does not apply."),
     "unreadable": ("warning", "its stored record cannot be read. Run it again."),
     "failed": ("warning", "failed: {reason}. Run it again."),
     "out_of_date": ("warning", "out of date: an input it used has changed. "
@@ -1297,13 +1300,15 @@ def study_chain_items(project_dir, *, name: str | None = None,
     all is that warning alone. The rows read ``study_chain.chain_state``
     with the probe the Expert route uses, so Guided and Expert show the same
     status and freshness. A project with nothing stored, or a store that
-    cannot be read, is never probed (the flow is polled). They never block."""
+    cannot be read, is never probed, nor is one whose stored stages read no
+    network (the flow is polled). They never block."""
     from services import study_chain
+    from services.study_chain import marking
 
     stored = study_chain.stored_state(project_dir)
     if stored == "none":
         return []
-    probe = (study_chain.network_probe(name, cache_key)
+    probe = (study_chain.stored_probe(project_dir, name, cache_key)
              if stored == "readable" and name and cache_key
              else study_chain.NetworkProbe())
     state = study_chain.chain_state(project_dir, probe)
@@ -1317,12 +1322,19 @@ def study_chain_items(project_dir, *, name: str | None = None,
                          "study_chain", "readiness", value="|".join(state["problems"])))
     if not state["readable"]:
         return out
-    for i, row in enumerate(state["stages"], start=1):
+    diagram = marking.open_diagram(name, cache_key) if name and cache_key else None
+    for i, row in enumerate(marking.shown(project_dir, state["stages"], diagram), start=1):
         status = row["status"]
         severity, words = _STAGE_WORDS[status]
         reason = ((row["attempt"] or {}).get("reason")
                   or (row["record"] or {}).get("reason") or "")
+        if row["state"]:  # a step the app does not track is not one the user forgot
+            words = f"{row['state'][0].lower()}{row['state'][1:]}."
+        elif (row["next_run"] or {}).get("text"):
+            words = words.replace("Run it again.", row["next_run"]["text"])
         message = f"Study step {i}, {row['label']}: " + words.format(reason=reason)
+        if row.get("applies") and row["covers"]:
+            message += f" {row['covers']}"
         if row["freshness"] == "unknown":
             if probe.note:
                 message += " Not yet checked against the current network."
@@ -1348,6 +1360,7 @@ def _assumed_items(template: dict, cfg: dict | None = None) -> list[dict]:
     goal field the project stores (``cfg``, W3b-R) is not raised: the stored
     value, not the template's, is the one the run uses."""
     from services.reliability_goal import STORED, effective_goal
+    from services.study_chain.data_gaps import outage_rate_text
 
     goal = effective_goal(cfg or {}, template)
     stored = {k for k, v in goal.items() if v["source"] == STORED}
@@ -1365,6 +1378,11 @@ def _assumed_items(template: dict, cfg: dict | None = None) -> list[dict]:
         value = row.get("value")
         unit = row.get("unit")
         shown = f"{_shown(value)} {unit}" if unit else _shown(value)
+        # Easier to read; ``value`` below stays as stored, as it binds the acknowledgement.
+        if row.get("field") == "outage_rate_value":
+            shown = outage_rate_text(value) or shown
+        elif row.get("field") == "mttr_hours" and isinstance(value, float):
+            shown = f"{value:,.10g} {unit}" if unit else f"{value:,.10g}"
         plain_label, shown = _plain_words(item, shown)
         # "<label>: <value> <unit> (assumed): <hint>"; without a label the
         # item, humanised (checklist §6.9: no raw ids in the UI).
@@ -1441,6 +1459,15 @@ def _run_default_items(rows: list[dict], template: dict | None) -> list[dict]:
     for r in rows:
         if (r["entity"], r["field"]) in ledger:
             continue
+        if r["key"] == "loads_off":
+            # The user's own switch, not a fallback to confirm.
+            out.append(_item("loads_switched_off", "warning",
+                             f"{r['label']}: {r['shown']}. {r['reason'][0].upper()}{r['reason'][1:]}. "
+                             "Switch a load on if it should count.", "run_defaults", r["section"],
+                             component=r["component"], entity=r["entity"], fld=r["field"],
+                             value=json.dumps(r["value"])))
+            out[-1]["card"] = r["card"]
+            continue
         out.append(_item(f"assumed_run_{r['key']}", "warning",
                          f"{r['label']}: {r['shown']} (assumed: {r['reason']}): "
                          "confirm it or set your own.", "run_defaults", r["section"],
@@ -1484,8 +1511,9 @@ def _money_year_items(facts: _Facts) -> list[dict]:
     hand = (f" {typed} cost{'s' if typed != 1 else ''} typed by hand: money year not "
             "recorded." if typed else "")
     return [_item("asset_cost_money_years_mixed", "warning",
-                  f"Asset costs use different money years ({listed}), not adjusted for "
-                  f"inflation.{hand}", "flow", "assets", component=klass, entity=asset,
+                  f"Asset costs use different money years ({listed}). The sizing does not adjust "
+                  f"them for inflation. The investment case converts them if its {CURRENCY_YEAR} is "
+                  f"set.{hand}", "flow", "assets", component=klass, entity=asset,
                   fld=cost_field, value=years)]
 
 
@@ -1771,8 +1799,13 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     # ledger rows they set, and their hash joins the readiness key.
     template = with_user_limits(read_template(project_dir), project_dir)
     scope = S.read_scope(project_dir, template)
+    from services.adequacy.island_config import project_island
+    try:
+        island = project_island(project_dir)
+    except ValueError:  # the settings' own readiness row says what is wrong
+        island = None
     deferred, issues, facts = preflight_validate(
-        lambda n, cfg: _gather(n, cfg, template=template, cache_key=cache_key))
+        lambda n, cfg: _gather(n, cfg, template=template, cache_key=cache_key, island=island))
     # The stored goal's site type (W3b-R) rides on the config the preflight read.
     if template is not None:
         from services.reliability_goal import stored_config
@@ -1828,6 +1861,11 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     states = _run_states(solving=solving)
     freshness = _freshness(states, running=running)
     by_kind = _freshness_by_kind(states, has_study=body is not None)
+    from services.provenance_graph import runs
+
+    # Out of date although nobody changed an input: the Results page then says so (`solve_rules`).
+    rules_only = ({"only_rules_changed": True}
+                  if by_kind["optimisation"] == "stale" and runs.only_rules_changed() else {})
     loadflow_requested = _loadflow_requested(facts)
 
     run_request = {"optimisation": True, "study": study_requested,
@@ -1837,7 +1875,7 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
         sections = [{"section": s, "label": F.SECTION_LABELS[s],
                      "state": "unknown" if s in F.INPUT_SECTIONS else None,
                      "required": s in F.INPUT_SECTIONS, "items": [], "summary": None,
-                     **({"freshness": freshness, "freshness_by_kind": by_kind}
+                     **({"freshness": freshness, "freshness_by_kind": by_kind, **rules_only}
                         if s == "results" else {})}
                     for s in F.SECTION_IDS]
         reason = deferred.get("deferred_reason") or "validation deferred"
@@ -1957,7 +1995,12 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     check = sum(1 for it in shown if it["severity"] == "warning" and not it["acknowledged"])
     by_id["readiness"]["summary"] = f"{todo} to do, {check} to check"
     by_id["results"]["freshness"] = freshness
-    by_id["results"]["freshness_by_kind"] = by_kind
+    by_id["results"].update(freshness_by_kind=by_kind, **rules_only)
+    if by_kind["optimisation"] == "uncompared":
+        from services.provenance_graph import runs
+
+        if runs.read(cached=True).island_unrecorded:
+            by_id["results"]["unchecked_reason"] = runs.ISLAND_UNRECORDED
 
     # Flow order: the rows are already in it. Islanded connection items are
     # still listed on their row but do not become notes.

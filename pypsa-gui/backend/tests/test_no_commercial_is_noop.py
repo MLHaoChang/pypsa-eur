@@ -23,7 +23,8 @@ import pypsa
 from services.pypsa_service import PyPSAService
 from services.solver_service import SolverConfig, run_simulation
 
-PINNED_OBJECTIVE = 3927057.2038609087
+#: 3927057.2038609087 with HiGHS 1.14.0: 1.16.1 rounds the last digit differently. The dispatch is the same, byte for byte.
+PINNED_OBJECTIVE = 3927057.203860909
 PINNED_GENERATORS_T_P = "43066a765d83f789dc8521f84501ee7bb2cc31afc2699b1868fa340a3ae18d8b"
 PINNED_LINKS_T_P0 = "baf37bbc7766d783bff177a6ae2f56be848984b5fbeecd2102f5b33f26375e3e"
 

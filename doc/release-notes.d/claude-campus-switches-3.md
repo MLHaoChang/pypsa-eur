@@ -1,0 +1,1 @@
+* Feat(gridspine): The critical hours, the sizing and the ratings of a campus know switches: fault levels are judged in every switch position the interlocks allow, and each switch against its own fault current.

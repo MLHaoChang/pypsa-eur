@@ -7,6 +7,7 @@ plan conditions.
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 
@@ -254,6 +255,64 @@ def test_an_edited_base_reads_stale(
     n.generators.loc["genset", "marginal_cost"] = 999.0
     n.export_to_netcdf(path)
     assert client.get(_url("sa-stale", sid)).json()["stale"] is True
+
+
+def test_a_comparison_from_before_a_solve_rule_reads_stale_until_it_runs_again(
+    client, studies_on, install_network, arch_solver, monkeypatch
+):
+    """The inputs did not change, but the app now solves this project by a corrected rule (`solve_rules`)."""
+    from services.solver import solve_rules
+
+    monkeypatch.setattr(solve_rules, "RULES", {})
+    sid = _project(client, install_network, "sa-rule")
+
+    def run():
+        client.post(_url("sa-rule", sid), json={"architectures": ["grid"]})
+        return _wait(client, "sa-rule", sid)["stale"]
+
+    def stale():
+        return client.get(_url("sa-rule", sid)).json()["stale"]
+
+    assert run() is False
+    monkeypatch.setattr(solve_rules, "RULES", {"other": (1, lambda n, cfg: False)})
+    assert stale() is False
+    monkeypatch.setattr(solve_rules, "RULES", {"fix": (1, lambda n, cfg: True)})
+    assert stale() is True
+    assert run() is False and stale() is False
+
+
+def test_the_comparison_asks_its_own_base_whichever_project_is_open(
+    client, studies_on, install_network, arch_solver, project_storage_dir, monkeypatch
+):
+    """A rule that reads the island settings reads those of the base."""
+    from tests.test_island_inputs_in_solve_fingerprint import island_file
+
+    from services.adequacy.island_config import SIDECAR_NAME
+    from services.solver import solve_rules
+    from services.solver.island import load_project_island
+
+    reads = {"island": (1, lambda n, cfg: load_project_island() is not None)}
+    monkeypatch.setattr(solve_rules, "RULES", {})
+    own = _project(client, install_network, "sa-own")
+    bare = _project(client, install_network, "sa-bare")
+    (project_storage_dir("sa-own") / SIDECAR_NAME).write_text(json.dumps(island_file()))
+
+    def compared(name, sid, by):
+        monkeypatch.setattr(solve_rules, "RULES", by)
+        client.post(_url(name, sid), json={"architectures": ["grid"]})
+        assert _wait(client, name, sid)["status"] == "done"
+        monkeypatch.setattr(solve_rules, "RULES", reads)
+
+    def stale(name, sid, opened):
+        assert client.post(f"/api/projects/{opened}/activate").status_code == 200
+        return client.get(_url(name, sid)).json()["stale"]
+
+    # From before the rule: out of date where the base has the settings, never for what is open.
+    for name, sid, reached in (("sa-own", own, True), ("sa-bare", bare, False)):
+        compared(name, sid, {})
+        assert [stale(name, sid, x) for x in ("sa-own", "sa-bare")] == [reached] * 2
+        compared(name, sid, reads)
+        assert [stale(name, sid, x) for x in ("sa-own", "sa-bare")] == [False] * 2
 
 
 def test_unknown_schema_version_reads_not_evaluated(
