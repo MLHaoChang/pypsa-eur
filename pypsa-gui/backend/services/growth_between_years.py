@@ -145,7 +145,7 @@ def path(
                 # Roundoff must not move the value past either endpoint.
                 result[year] = YearValue(max(low, min(high, value)), way)
         else:
-            raise GrowthPathError(f"Unknown growth way for {start} to {stop}: {way!r}")
+            raise GrowthPathError(f"Unknown growth way for {start} to {stop}: {way}")
 
     end = years[-1]
     point_multiplier = multiplier if len(years) == 1 else None
