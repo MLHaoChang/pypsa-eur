@@ -343,9 +343,9 @@ it('opens the shelf from home with all matching pages and one signal', async () 
     const { user } = mount({ read: shelvesApi.read })
     await user.click(await screen.findByRole('button', { name: 'Equipment' }))
     const cards = within(await screen.findByRole('group', { name: 'Library entries' }))
-    expect(cards.getByRole('button', { name: 'Example part 51', exact: true })).toBeTruthy()
-    expect(cards.getByRole('button', { name: 'Example part 1', exact: true })).toBeTruthy()
-    expect(expert().getByRole('button', { name: 'Example part 51', exact: true })).toBeTruthy()
+    expect(cards.getByRole('button', { name: 'Example part 51' })).toBeTruthy()
+    expect(cards.getByRole('button', { name: 'Example part 1' })).toBeTruthy()
+    expect(expert().getByRole('button', { name: 'Example part 51' })).toBeTruthy()
     const signal = get.mock.calls[1][1]?.signal
     expect(signal).toBeInstanceOf(AbortSignal)
     expect(get).toHaveBeenNthCalledWith(2, '/library/shelves', {
