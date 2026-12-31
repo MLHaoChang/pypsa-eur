@@ -54,7 +54,9 @@ def _entry(site_region: str | None) -> tuple[str, dict]:
     key = EUROPE if site_region in (None, "") else str(site_region).strip().lower()
     regions = _table()["regions"]
     if key not in regions:
-        raise UnknownSiteRegion(f"no library region {site_region!r}", site_regions())
+        raise UnknownSiteRegion(
+            f"the library has no region “{site_region}”", site_regions()
+        )
     return key, regions[key]
 
 
