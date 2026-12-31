@@ -239,7 +239,8 @@ def partial(n, config) -> dict | None:
         if isinstance(config, dict)
         else getattr(config, "mode", None)
     )
-    if mode != "pf" or pf_stages.periods(n) is None:
+    # No mark of a flow per period: a flow stored before that, which is not shown at all (`counted_every_period`).
+    if mode != "pf" or not by_period(n):
         return None
     gaps = summary(n)
     if gaps["not_calculated"] is None or gaps["not_calculated"] or gaps["unconverged"]:

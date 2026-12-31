@@ -111,6 +111,8 @@ def test_only_a_flow_alone_is_guarded(config):
 
     n = site_fed_by_a_link()
     assert flow_periods.partial(n, config) is None
-    assert (
-        flow_periods.partial(n, {"mode": "pf"})["not_calculated"] is None
-    )  # staged, and no record yet
+    # no flow per period stored: nothing to guard
+    assert flow_periods.partial(n, {"mode": "pf"}) is None
+    n.meta[flow_periods.BY_PERIOD] = 1  # a mark without a record that can be read
+    assert flow_periods.partial(n, config) is None
+    assert flow_periods.partial(n, {"mode": "pf"})["not_calculated"] is None
