@@ -161,6 +161,7 @@ SUBDIR = "campus_electrical"
 CAMPUS_FILE = "campus_input.yaml"
 NOTES_FILE = "draft_notes.json"
 SETTINGS_FILE = "settings.json"
+PLAN_RULE_KEY = "plan_rule"                    # in the summary of a run's frequency check: ``_record_plan_rule``
 NETWORK_FILE = "network.nc"
 GRID_CODES_SUBDIR = "grid_codes"
 LIBRARY_FILE = "campus_assets.yaml"
@@ -3903,6 +3904,16 @@ def _publish_run(work: Path, published: Path, settings: dict) -> None:
     _remove_tree(backup)
 
 
+def _record_plan_rule(run_dir: Path) -> None:
+    """The rule by which the plan the run read keeps the frequency, in the frequency check's summary. The run is refused
+    on a plan that is out of date, so it is the rule of today. Read by ``campus_island_verdict.older_plan``."""
+    from services import atomic_io
+    from services.solver.island import SETTLED_RULE
+
+    path = run_dir / cs.FREQ_SUMMARY_JSON
+    atomic_io.atomic_write_text(path, json.dumps({**json.loads(path.read_text()), PLAN_RULE_KEY: SETTLED_RULE}))
+
+
 def _record_solve_check(run_dir: Path, nc: Path, solve) -> None:
     from services import saved_solve
     from services.provenance_graph.runs import SavedRun
@@ -3981,6 +3992,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                 frequency = not switches and _run_island_hours(work, should_stop, hour_progress, differences)
                 stage("cuts")
                 if frequency:
+                    _record_plan_rule(work)
                     _run_cuts(work, should_stop, hour_progress)
                 stage("size")
                 with _aborted_on_stop("size"):

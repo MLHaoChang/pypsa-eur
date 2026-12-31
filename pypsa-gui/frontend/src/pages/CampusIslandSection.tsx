@@ -148,6 +148,7 @@ const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
  *  BESS, downward reserve". A name that matches none stays as the old sentence form. */
 const LIMIT_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^island-n1-(up|down)-(.+)$/i, m => `Island N-1: loss of ${displayName(m[2])}, ${m[1].toLowerCase() === 'up' ? 'upward' : 'downward'} reserve`],
+  [/^island-n1-settled-(.+)$/i, m => `Island N-1: loss of ${displayName(m[1])}, downward reserve once the frequency has settled`],
   [/^island-e2-up(?:-(.+))?$/i, m => `Island: largest load step, upward reserve${m[1] ? ` (${displayName(m[1])})` : ''}`],
   [/^island-reserve-(?:energy(?:-start)?|(?:steady|e\d|n1)-up.*-(?:start|end))-(.+)$/i, m => `Island: energy kept in ${displayName(m[1])} for an outage`],
   [/^island-reserve-(?:room(?:-start)?|(?:steady|e\d|n1)-down.*-(?:start|end))-(.+)$/i, m => `Island: room kept in ${displayName(m[1])} for an outage`],

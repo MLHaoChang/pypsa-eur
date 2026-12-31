@@ -28,6 +28,7 @@ from gridspine.drivers import campus_study as D
 from gridspine.static import frequency as F
 from services import project_registry
 from services.solver import held_reserves
+from services.solver.island import SETTLED_RULE
 from tests.test_campus_island_service import _config, project, user_and_db  # noqa: F401
 
 
@@ -94,7 +95,7 @@ def _propose(project, rows, events=None, bridge=(), planned=(), losses=(), tie_o
         pd.DataFrame(table, columns=list(columns)).to_csv(run / name, index=False)
     (run / D.FREQ_SUMMARY_JSON).write_text(json.dumps({
         "scenarios": sorted(scenarios), "island_hours": hours[:1], "running_rule": F.RUNNING_RULE, "event_rule": F.EVENT_RULE,
-        "hours_rule": F.every_hour.HOURS_RULE,
+        "hours_rule": F.every_hour.HOURS_RULE, ce.PLAN_RULE_KEY: SETTLED_RULE,
         "hours_judged": len(hours) - left_out, "hours_total": len(hours), "reserve_short": list(reserve_short)}))
     (run / D.CAMPUS_YAML).write_text(json.dumps({"campus": {"island": {      # JSON is YAML
         "pickup_blocks": {"value": list(blocks), "source": "template"}}}}))
@@ -1445,6 +1446,24 @@ def test_the_cuts_of_a_plan_from_before_a_corrected_solve_are_refused(saved, mon
     judged(runs.CHANGED)
     cic.start_apply_job(saved, user_id=None)
     assert _wait_done(saved)["state"] == "done"
+
+
+def test_the_cuts_of_an_older_run_stay_refused_after_a_new_solve(saved):
+    """The plan is up to date again; the campus run still read the one before it."""
+    _propose(saved, [_row()])
+    _ready(saved)
+    path = ce.campus_dir(saved) / "run" / D.FREQ_SUMMARY_JSON
+    summary = json.loads(path.read_text())
+    for held in ({}, {ce.PLAN_RULE_KEY: "before"}):
+        path.write_text(json.dumps({**{k: v for k, v in summary.items() if k != ce.PLAN_RULE_KEY}, **held}))
+        with pytest.raises(HTTPException) as exc:
+            cic.start_apply_job(saved, user_id=None)
+        assert exc.value.status_code == 422 and exc.value.detail["error_kind"] == "campus_cuts_out_of_date"
+        assert "Run the campus study again" in exc.value.detail["message"]
+    # What the run itself records is taken.
+    ce._record_plan_rule(path.parent)
+    assert json.loads(path.read_text()) == summary
+    assert cic._cuts_to_apply(saved, [])
 
 
 def test_the_job_runs_the_loop_and_records_its_end(saved, monkeypatch):

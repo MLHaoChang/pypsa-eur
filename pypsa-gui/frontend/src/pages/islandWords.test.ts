@@ -45,6 +45,7 @@ describe('the plan\'s reserve', () => {
   it('names the droop of the battery that holds a limit', () => {
     expect(limitWords('Island-droop-up-b1')).toMatch(/^Island: droop of .*b1.*, upward reserve$/i)
     expect(limitWords('Island-droop-down-b1-2030')).toMatch(/^Island: droop of .*b1.*, downward reserve$/i)
+    expect(limitWords('Island-n1-settled-b1')).toMatch(/^Island N-1: loss of .*b1.*, downward reserve once the frequency has settled$/i)
   })
 
   it('says what is used for a number that is not set', () => {

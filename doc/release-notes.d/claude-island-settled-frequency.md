@@ -3,3 +3,7 @@
 * Fix(pypsa-gui): the island check of a run now uses the site's own frequency from the campus file. It checked a 60 Hz site as if it ran at 50 Hz.
 
 * Fix(pypsa-gui): a change of a steady frequency limit in the campus file now removes the stored island study, which was made with the old limit.
+
+* Fix(pypsa-gui): when the grid is lost while the site exports, the plan for running without the grid no longer counts gensets that stand still as taking up the surplus. After the loss of the grid or of a charging battery, gensets that run count with what they can reduce.
+
+* Fix(pypsa-gui): frequency cuts and recommended battery settings from a campus study of an older plan are refused, also after the project is solved again. Run the campus study again first.

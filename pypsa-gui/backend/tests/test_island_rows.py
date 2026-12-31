@@ -945,9 +945,11 @@ def test_the_largest_load_step_settles_on_the_battery_alone_while_the_gensets_st
 
 
 def test_qss_on_the_export_step():
+    """4 MW of surplus, a quarter of the battery's rating within the band: the gensets stand, and one that joins starts
+    from 0, so it takes none of it (15 MW before that was seen: the second one counted 1 MW / 4)."""
     n = _hub(pv=4.0, export=True, gensets=[("g1", 2.0), ("g2", 1.0)])
     n = _solve(n, _seamless(_units(gensets=_qss_gensets()), qss=0.5, k=1))
-    assert _p_nom(n) == pytest.approx(15.0, abs=TOL)
+    assert _p_nom(n) == pytest.approx(16.0, abs=TOL)
 
 
 def test_qss_under_ups_bridged_takes_the_largest_block():

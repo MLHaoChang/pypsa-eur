@@ -212,6 +212,11 @@ def _cuts_to_apply(project, applied) -> list[dict]:
             "error_kind": "campus_cuts_out_of_date",
             "message": f"The proposed cuts are out of date: {campus_island_verdict.OLD_RULE}. Run the campus study "
                        "again."})
+    if campus_island_verdict.older_plan(campus_dir(project) / "run"):
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "campus_cuts_out_of_date",
+            "message": f"The proposed cuts are out of date: {campus_island_verdict.OLDER_PLAN}. Run the campus study "
+                       "again."})
     proposed = _proposed_rows(project)
     new = _new_cuts(proposed, applied)
     if not new:

@@ -8,6 +8,10 @@ per MW of rating."""
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -22,11 +26,13 @@ from services.solver.island import (
 from tests.test_island_rows import _BESS, _a, _genset, _hub, _seamless, _units
 
 TOL = 1e-4
-FORMER = {**_BESS, "droop_pct": _a(2.0)}
 
 
 def _former(droop=2.0):
     return {**_BESS, "droop_pct": _a(droop)}
+
+
+FORMER = _former()
 
 
 def _site(*, pv=20.0, load=20.0, charge=5.0, mw=10.0, gensets=(), more=()):
@@ -47,10 +53,16 @@ def _site(*, pv=20.0, load=20.0, charge=5.0, mw=10.0, gensets=(), more=()):
 
 
 def _rows(n, island, **kw):
-    """The island rows, with each battery of ``_site`` at its given charge."""
+    """The island rows, with each battery of ``_site`` at its given charge, and each genset held at its output."""
 
     def held(net, _):
         for s, at in getattr(n, "held", {}).items():
+            if s in net.generators.index:
+                net.model.add_constraints(
+                    net.model.variables["Generator-p"].sel(name=s) == at,
+                    name=f"held-{s}",
+                )
+                continue
             given, taken = (
                 net.model.variables[f"StorageUnit-{x}"].sel(name=s)
                 for x in ("p_dispatch", "p_store")
@@ -213,6 +225,194 @@ def test_a_running_genset_adds_its_step_or_its_gain(genset, gives):
     n = _solve(_site(load=6.0 + gives + 1.2, gensets=[("g", 4.0)]), island)
     assert float(n.generators_t.p["g"].iloc[0]) == pytest.approx(1.2, abs=TOL)
     assert _pv(n) == pytest.approx(10.0 + gives, abs=TOL)
+
+
+# ── the rows against the whole frequency check, hour by hour ────────────────
+
+
+def _case(  # noqa: PLR0913
+    ok,
+    *,
+    load,
+    pv=0.0,
+    bess=0.0,
+    droop=4.0,
+    other=None,
+    gen=None,
+    genset=None,
+    event="E1",
+):
+    """One hour with every output given, MW: a battery of 10 MW (``bess``, ``other``: a second one), a genset of 10 MW
+    that runs at ``gen`` with the governor of ``genset`` (its droop, None: isochronous), PV and a load. The connection
+    carries the rest."""
+    return {
+        "ok": ok,
+        "event": event,
+        "droop": droop,
+        "genset": genset,
+        "p": {"load": -load, "pv": pv, "bess": bess}
+        | ({} if other is None else {"other": other})
+        | ({} if gen is None else {"g": gen}),
+    }
+
+
+CASES = {
+    # The grid is lost while the site exports. A genset that joins starts from 0 and takes nothing off.
+    "export, the genset stands": _case(True, load=1.0, pv=5.6, gen=0.0, genset=4.0),
+    "export, too much for the battery": _case(
+        False, load=1.0, pv=9.0, gen=0.0, genset=4.0
+    ),
+    "export, the genset runs": _case(True, load=4.0, pv=8.5, gen=3.0, genset=4.0),
+    "export, too much for both": _case(False, load=4.0, pv=9.5, gen=3.0, genset=4.0),
+    "export, an isochronous genset runs": _case(
+        True, load=4.0, pv=8.5, gen=3.0, genset=None
+    ),
+    "export, too much with it": _case(False, load=4.0, pv=9.5, gen=3.0, genset=None),
+    # An import of 5 MW is lost, and the battery has 1 MW left to give.
+    "import, isochronous room of 4.3 MW": _case(
+        True, load=19.7, bess=9.0, droop=2.0, gen=5.7, genset=None
+    ),
+    "import, isochronous room of 3.7 MW": _case(
+        False, load=20.3, bess=9.0, droop=2.0, gen=6.3, genset=None
+    ),
+    # A battery that charges at 5.5 MW is lost; nothing crosses the connection. The other one has room for 10 MW, and
+    # takes 4 within the band.
+    "a charging battery, a genset runs": _case(
+        True,
+        load=5.0,
+        pv=5.5,
+        bess=-5.5,
+        other=0.0,
+        droop=5.0,
+        gen=5.0,
+        genset=4.0,
+        event="E3",
+    ),
+    "a charging battery, no genset": _case(
+        False, load=1.0, pv=6.5, bess=-5.5, other=0.0, droop=5.0, event="E3"
+    ),
+}
+
+_CHECK = """
+import json, sys
+import pandas as pd
+from gridspine.ingest.campus import build_campus
+from gridspine.static import frequency as F
+from tests.gridspine.test_campus_island_frequency_driver import campus_spec
+from tests.gridspine.test_island_schema import t
+
+NAMES = {"load": "DC_LOAD", "pv": "PV1", "bess": "BESS1", "other": "BESS2", "g": "GEN1"}
+out = {}
+for name, case in json.load(sys.stdin).items():
+    spec = campus_spec()
+    spec["campus"]["island"]["pickup_blocks"] = t([0.5])
+    units, p = spec["campus"]["units"], case["p"]
+    units.pop("UPS1")
+    units["PV1"].update(p_mw=t(40.0), s_mva=t(44.0))
+    units["BESS1"].update(p_mw=t(10.0), s_mva=t(11.0))
+    units["BESS1"]["island"]["droop_pct"] = t(case["droop"])
+    units["BESS2"] = json.loads(json.dumps(units["BESS1"]))
+    if case["genset"] is None:
+        units["GEN1"]["island"]["governor"] = "isochronous"
+        del units["GEN1"]["island"]["droop_pct"]
+    for unit in set(NAMES) - set(p):
+        del units[NAMES[unit]]
+    rows = pd.DataFrame({"unit_id": [NAMES[x] for x in p], "p_mw": list(p.values()), "status": 1, "period": 2030, "hour": 0})
+    events = F.campus_frequency_study(build_campus(spec), rows, [(2030, 0)]).events
+    (event,) = events[(events["event"] == case["event"]) & events["i_max_pu"].isna()].to_dict("records")
+    out[name] = [bool(event["ok"]), event["df_qss_hz"], event["unit"]]
+print(json.dumps(out))
+"""
+
+
+@pytest.fixture(scope="module")
+def checked():
+    """``{case: [passed, settled Hz, the unit lost]}`` by the frequency check itself, in the grid tests' own package."""
+    root = Path(__file__).resolve().parents[3]
+    run = subprocess.run(
+        [sys.executable, "-c", _CHECK],
+        input=json.dumps(CASES),
+        cwd=root,
+        env={**os.environ, "PYTHONPATH": str(root)},
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return json.loads(run.stdout.splitlines()[-1])
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_the_plan_may_run_an_hour_where_the_check_passes_it(name, checked):
+    case = CASES[name]
+    p, passed = case["p"], checked[name]
+    assert passed[0] is case["ok"], passed
+    if case["event"] == "E3":
+        assert passed[2] == "BESS1"
+    n = _site(
+        pv=p["pv"],
+        load=-p["load"],
+        charge=-p["bess"],
+        gensets=[("g", 10.0)] if "g" in p else (),
+        more=[("other", 10.0, -p["other"])] if "other" in p else (),
+    )
+    n.add("Link", "exp", bus0="site", bus1="grid", p_nom=1000.0, efficiency=1.0)
+    n.links.at["exp", "eh_role"] = "grid_export"
+    n.generators.loc["pv", "p_min_pu"] = 1.0
+    governor = {"governor": "isochronous"} if case["genset"] is None else {}
+    if "g" in p:
+        n.held["g"] = p["g"]
+    island = _settings(
+        _former(case["droop"]),
+        gensets={
+            "g": _genset(
+                droop_pct=_a(case["genset"] or 4.0),
+                p_min_pu=_a(0.1),
+                spinning=p["g"] > 0,
+                **governor,
+            )
+        }
+        if "g" in p
+        else None,
+        more={"other": _former(case["droop"])} if "other" in p else None,
+    )
+    assert _outcome(n, island, event_rows=case["event"] != "E1") == (
+        "optimal" if case["ok"] else "infeasible"
+    )
+
+
+@pytest.mark.parametrize("droops", [(4.0, 4.0), (4.0, 2.0)], ids=["equal", "unequal"])
+@pytest.mark.parametrize("side", [-1.0, 1.0], ids=["discharging", "charging"])
+def test_the_loss_of_one_of_two_batteries_leaves_the_gain_of_the_other(droops, side):
+    """Both run at the same power. At 4 % one of 10 MW takes or gives 5 MW more within the band, and at 2 % 10: the loss
+    of the one at 2 % leaves the least."""
+    for mw, outcome in ((4.9, "optimal"), (5.1, "infeasible")):
+        n = _site(
+            pv=0.0,
+            load=1.0 + (2 * mw if side < 0 else 0.0),
+            charge=side * mw,
+            more=[("other", 10.0, side * mw)],
+        )
+        if (
+            side > 0
+        ):  # what they take is made on the site, by a plant that is no unit of the island
+            n.add("Generator", "wind", bus="site", p_nom=2 * mw, p_min_pu=1.0)
+        island = _settings(_former(droops[0]), more={"other": _former(droops[1])})
+        assert _outcome(n, island) == outcome
+
+
+@pytest.mark.parametrize("unit_mw, outcome", [(None, "optimal"), (2.5, "infeasible")])
+def test_only_the_units_of_a_genset_that_run_take_a_surplus(unit_mw, outcome):
+    """2 MW of 10: at 8 % the whole genset gives up 2 MW within the band, one unit of 2.5 MW a quarter of what it has."""
+    n = _site(pv=0.0, load=1.0, charge=0.0, gensets=[("g", 10.0)])
+    n.add("Generator", "wind", bus="site", p_nom=5.5, p_min_pu=1.0)
+    n.add("Link", "exp", bus0="site", bus1="grid", p_nom=1000.0, efficiency=1.0)
+    n.links.at["exp", "eh_role"] = "grid_export"
+    n.held["g"] = 2.0
+    genset = _genset(droop_pct=_a(8.0), p_min_pu=_a(0.1), spinning=True)
+    if unit_mw:
+        genset["unit_mw"] = _a(unit_mw)
+    island = _settings(_former(4.0), gensets={"g": genset})
+    assert _outcome(n, island, event_rows=False) == outcome
 
 
 # ── against the frequency check ─────────────────────────────────────────────
