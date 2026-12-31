@@ -35,7 +35,7 @@ In work: 4. Waiting in the queue: 20.
 
 ## CODEX-B (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 27.
+In work: 0. Waiting in the queue: 29.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -66,6 +66,8 @@ In work: 0. Waiting in the queue: 27.
 | CX-080-r1 | The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new | 6 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-081-r1 | Tests for five front-end files that decide what the user sees and have none of their own | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-083-r1 | A date that cannot exist is shown as recorded, and the layout of the open project can be saved with a slash at the end | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-088-r1 | The props the chart, table and state parts were waiting for | 13 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-087-r1 | The app builds on a Mac again: no two source files whose names differ only in upper and lower case | - | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
@@ -1298,3 +1300,36 @@ In work: 0. Waiting in the queue: 23.
 - **Depends on:** nothing
 - **Tests and mutants:** the above, red first, with real sign-in and roles (see `world` in `test_viewer_role_gate.py` and the holding provider in `test_report_job_http.py`). Mutants: "slot_is_busy instead of running_for", "project check left out", "report id added", "marker counts as running". Then: `test_report_job_http.py`, `test_report_job.py`, `test_report_job_viewer_role.py`, `test_report_roundtrip_routes.py`, `test_assistant_route_parity.py`, and `assistant_route_parity.py --check`.
 - **Reviewers outside Codex:** Security (what the answer tells), GK app. The coordinator calls them.
+
+### CX-088-r1: The props the chart, table and state parts were waiting for
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/handover/work/design-contracts.md`; your BLOCKED messages of 09:57 to 10:41Z on CX-048, 049, 050, 051 and 057
+- **Accepted when:**
+  - Nothing is renamed, removed or made required. The only prop that changes is `onAbort`, from required to optional; no file on the base or on the frame branches uses it.
+  - No prop takes a colour, a size or a class, and none lets a part calculate a figure or a verdict.
+  - `contractsAsked.test.tsx` holds, for each changed type, today's smallest use (still valid) and one use with every new prop, written with `satisfies`, and a `@ts-expect-error` for each of: `outOfDate: true`, `better: 'more'`, `range: [1]`, `sumUnit: 5`. `npx tsc --noEmit -p .` is what checks it; say so at the top of the file.
+  - The trial merge with `claude/design-frame-save` and `claude/design-frame-header` has no conflict; both results pass the type check.
+  - `ui/parts.test.tsx`, `rows.test.tsx`, `onlyTokens.guard.test.ts` pass unchanged; `git diff` shows no other file under `ui/`.
+- **Allowed files:** `pypsa-gui/frontend/src/ui/contracts.ts`, `pypsa-gui/frontend/src/ui/contractsAsked.test.tsx`, `doc/release-notes.d/codex-cx-088-props-for-charts-and-tables.md`
+- **Not allowed:** everything else, in particular the other types in `ui/contracts.ts`, every part in `ui/`, `Gallery.tsx`, `index.css`, `package.json` and all of `frame/`. 
+- **Branch and base:** `codex/cx-088-props-for-charts-and-tables` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the above. Mutants: "`error` required", "`onAbort` required again", "`outOfDate` as yes or no": the type check turns red.
+- **Reviewers outside Codex:** GK app, second pass, UX (the words in the comments, what "out of date" looks like). The coordinator calls them. No picture: nothing is drawn. Then, in your running packages, no new offer needed: CX-048 draws 1, 2, 7; CX-049 3, 4, 7; CX-050 5; CX-051 6, 7; CX-057 8. Each shows that the part without the new props gives the same page as before, and tests by role and name that a screen reader hears "out of date" with its reason.
+
+### CX-087-r1: The app builds on a Mac again: no two source files whose names differ only in upper and lower case
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** none; this offer is complete
+- **Accepted when:**
+  - `git diff -M --stat` shows four renames; inside a renamed file at most import lines and the comments change.
+  - On the old names the new test is red and names exactly the three pairs and the test pair; on the new ones it is green.
+  - `npx tsc --noEmit -p . --forceConsistentCasingInFileNames` and `npm run build` pass. On Linux both passed before as well: they show that no import was forgotten, not that a Mac builds.
+  - The proof for a Mac on Linux: look up all relative imports with `ts.resolveModuleName` and a host with `useCaseSensitiveFileNames: false` and a `fileExists` that ignores case. Before: 8 wrong; after: 0. Put the result in the PR text, not the script in the repository.
+- **Allowed files:** `pypsa-gui/frontend/src/components/runStatus/runNotices.ts`, `pypsa-gui/frontend/src/components/runStatus/runNoticeStore.ts`, `pypsa-gui/frontend/src/pages/campusFileForm.ts`, `pypsa-gui/frontend/src/pages/campusFormData.ts`, `pypsa-gui/frontend/src/pages/commercial/offsitePpas.ts`, `pypsa-gui/frontend/src/pages/commercial/offsitePpaCards.ts`, `pypsa-gui/frontend/src/pages/commercial/offsitePpas.test.ts`, `pypsa-gui/frontend/src/pages/commercial/offsitePpaCards.test.ts`, `pypsa-gui/frontend/src/components/runStatus/RunNotices.tsx`, `pypsa-gui/frontend/src/components/runStatus/RunNotices.test.tsx`, `pypsa-gui/frontend/src/components/runStatus/noticeActions.ts`, `pypsa-gui/frontend/src/components/runStatus/runChatLine.ts`, `pypsa-gui/frontend/src/components/runStatus/runChatLine.test.tsx`, `pypsa-gui/frontend/src/hooks/useRunNotifications.ts`, `pypsa-gui/frontend/src/hooks/useRunNotifications.test.tsx`, `pypsa-gui/frontend/scripts/run-progress-06-shots.mjs`, `pypsa-gui/frontend/src/pages/CampusFileForm.tsx`, `pypsa-gui/frontend/src/pages/CampusFileForm.test.tsx`, `pypsa-gui/frontend/src/pages/CampusElectricalPanel.tsx`, `pypsa-gui/frontend/src/pages/commercial/OffsitePpas.tsx`, `pypsa-gui/frontend/src/pages/commercial/offsitePpaCases.json`, `pypsa-gui/frontend/src/pages/results/investment/contractWords.ts`, `pypsa-gui/backend/tests/test_offsite_ppa_cases.py`, `pypsa-gui/frontend/src/fileNamesContract.test.ts`, `doc/release-notes.d/codex-cx-087-file-names-by-case.md`
+- **Not allowed:** everything else, in particular `scripts/coord/`, `.github/`, `package.json`, `tsconfig.json`, `App.tsx` and `uiCopyGuard.test.ts` (they import the components, whose names stay). 
+- **Branch and base:** `codex/cx-087-file-names-by-case` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the new one, red first. Mutants: "a new pair `Foo.tsx` and `foo.ts`", "a pair with the same ending in two cases", "the comparison without `.tsx`". Then `npx vitest run` with: `src/fileNamesContract.test.ts src/components/runStatus src/hooks/useRunNotifications.test.tsx src/pages/CampusFileForm.test.tsx src/pages/CampusElectricalPanel src/pages/commercial src/App src/uiCopyGuard`, and `tests/test_offsite_ppa_cases.py`.
+- **Reviewers outside Codex:** GK app, second pass. The coordinator calls them. No picture: nothing on the screen changes. A run on a real Mac is started by the coordinator with the owner's yes, never by you. For the merge lead, compared with the real changes of all open pull requests: `campusFileForm.ts` is changed by #3676 and #3684 (the batches now in test), #3224, #3256, #3272, #3276, #3296, #3336, #3383, #3604, #3606, #3617. Git follows the rename, so most merge by themselves; best place is directly after #3684. The import line itself is changed only by #3276: it has to take the new name by hand. Any of these that adds a new import of an old name fails in the type check, not silently. `runNotices.ts` and `offsitePpas.ts` are changed by none.
