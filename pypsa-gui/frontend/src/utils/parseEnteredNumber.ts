@@ -14,6 +14,7 @@ export function parseEnteredNumber(text: string): EnteredNumber {
   if (/^[+-]?[1-9]\d{0,2},\d{3}$/.test(trimmed)) {
     return { kind: 'ambiguous', text: trimmed, whole: trimmed.replace(',', ''), decimal }
   }
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(decimal)) return { kind: 'invalid' }
   const value = Number(decimal)
   return Number.isFinite(value) ? { kind: 'number', value } : { kind: 'invalid' }
 }

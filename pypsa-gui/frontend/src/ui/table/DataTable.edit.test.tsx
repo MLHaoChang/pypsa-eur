@@ -257,3 +257,36 @@ it('saves a typed edit before moving to another cell after virtual scrolling', (
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'Size' }), { key: 'Enter' })
   expect(onEdit).toHaveBeenNthCalledWith(2, [{ rowId: 'Example 91', columnId: 'size', text: '6' }])
 })
+
+it.each(['0x10', '0b10', '0o10'])('refuses pasted nondecimal notation %s', text => {
+  const onEdit = vi.fn()
+  render(<DataTable {...defaults} onEdit={onEdit} />)
+  const target = cell('10')
+  focus(target)
+  paste(target, text)
+  expect(onEdit).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert').textContent).toContain('Enter a valid number.')
+})
+
+it.each(['-1.25e2', '+0,125e1'])('keeps decimal scientific notation %s', text => {
+  const onEdit = vi.fn()
+  render(<DataTable {...defaults} onEdit={onEdit} />)
+  const target = cell('10')
+  focus(target)
+  paste(target, text)
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 1', columnId: 'size', text }])
+})
+
+it('revalidates the visible target before committing a confirmed paste', () => {
+  const onEdit = vi.fn()
+  const sample = Array.from({ length: 101 }, (_, i) => ({ name: `Example ${i + 1}`, size: i }))
+  const { rerender } = render(<DataTable {...defaults} rows={sample} onEdit={onEdit} />)
+  const start = cell('Example 1')
+  focus(start)
+  paste(start, sample.map((_, i) => `Paste ${i + 1}\t200`).join('\n'))
+  expect(screen.getByRole('dialog', { name: /202 cells/i })).toBeTruthy()
+  rerender(<DataTable {...defaults} rows={sample} onEdit={onEdit} cap={2} />)
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Paste' }))
+  expect(onEdit).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert').textContent).toMatch(/paste target is no longer available/i)
+})
