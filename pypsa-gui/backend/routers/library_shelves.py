@@ -183,13 +183,13 @@ def _authorised(project_id, db, user):
         raise HTTPException(404, _ABSENT) from None
 
 
-def _project_voltages(project):
+def _project_voltages(project) -> project_fit.SiteVoltages:
     ctx = PyPSAService.get_context(project.registry_key)
     if ctx is not None:
         return project_fit.of_network(ctx.network)
     path = project.directory / "network.nc"
     if not path.is_file():
-        return (), None
+        return project_fit.SiteVoltages()
     # Load a detached view. Registering a new context can save an evicted project.
     import pypsa
 
@@ -209,9 +209,14 @@ def fit_shelves(
 ):
     project = _authorised(project_id, db, user)
     org = _target_org(db, user, UUID(project.org_id), write=False)
-    voltages, country = _project_voltages(project)
+    site = _project_voltages(project)
     results = {
-        entry.id: project_fit.fit(entry, voltages_kv=voltages, country=country)
+        entry.id: project_fit.fit(
+            entry,
+            voltages_kv=site.voltages_kv,
+            country=site.country,
+            has_unrated_bus=site.has_unrated_bus,
+        )
         for entry in _page(_entries(db, org), page)
     }
     return {
