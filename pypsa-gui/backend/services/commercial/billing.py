@@ -139,7 +139,7 @@ def _drift_flags(n, cfg: CommercialConfig) -> tuple[list[str], dict]:
         recipes.setdefault(kind, []).append(flag)
 
     rec = _lp.links_record(n) or {}
-    info = n.meta.get(_lp.META_DEMAND_INFO) or {}
+    _peaks, info, readable = _lp.demand_record(n)
     tiers = n.meta.get(_lp.META_TIERS) or {}
     solve = {"energy_hash": rec.get("energy_hash"), "energy_hash_version": _H.version_of(rec),
              "demand_hash": info.get("items_hash"), "demand_hash_version": _H.version_of(info)}
@@ -150,7 +150,9 @@ def _drift_flags(n, cfg: CommercialConfig) -> tuple[list[str], dict]:
         recipe("energy", "energy_recipe_changed")  # re-solve: windowed tiers bound since
         recipes.setdefault("tiers", []).append("energy_recipe_changed")
     items = _lp.demand_lp_items(cfg)
-    if info:
+    if not readable:
+        recipe("demand", "demand_recipe_changed")  # a record that cannot be read: solve again
+    elif info:
         if sorted(info.get("items", [])) != sorted(i.id for i in items) or (
                 info.get("items_hash") is not None and items
                 and info["items_hash"] != _lp.demand_hash(n, cfg, items, _H.version_of(info))):
@@ -160,6 +162,8 @@ def _drift_flags(n, cfg: CommercialConfig) -> tuple[list[str], dict]:
                 recipe("demand", "demand_recipe_changed")
             else:
                 drift["demand"] = True
+        elif _lp.demand_year_unscaled(n, info, cfg):
+            recipe("demand", "demand_recipe_changed")  # one month for the year (E1-07)
     elif items:
         if _lp.demand_all_newly_bound(rec, items):
             recipe("demand", "demand_recipe_changed")  # the old recipe bound none of them
