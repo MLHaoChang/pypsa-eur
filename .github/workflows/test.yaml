@@ -228,7 +228,7 @@ jobs:
   # Several jobs, because one serial run of the ~14,000 tests took ~2 h:
   #   changes              decides whether this is a full run (the job at the top)
   #   gui-backend-tests    the pytest suite, split by file into 8 shards, each run with
-  #                        pytest-xdist across the runner's cores (`-n auto --dist
+  #                        pytest-xdist on the runner's 4 threads (`-n 4 --dist
   #                        loadfile`: a file stays in one worker process)
   #                        (`--num-shards`/`--shard-id`, tests/_shard.py, packed by
   #                        the times in tests/shard_times.json)
@@ -292,7 +292,7 @@ jobs:
         mkdir -p pypsa-gui/backend/test-results
         pixi run gui-tests \
           --num-shards=8 --shard-id=$(( ${{ matrix.shard }} - 1 )) \
-          -n auto --dist loadfile --no-loadscope-reorder \
+          -n 4 --dist loadfile --no-loadscope-reorder \
           --shard-record=test-results/shard-record.json \
           --junitxml=test-results/junit.xml --durations=30 -vv \
           2>&1 | tee pypsa-gui/backend/test-results/pytest.log
@@ -427,7 +427,7 @@ jobs:
         mkdir -p pypsa-gui/backend/test-results
         pixi run gui-tests \
           --num-shards="$COUNT" --shard-id=$((JOB - 1)) \
-          -n auto --dist loadfile --no-loadscope-reorder \
+          -n 4 --dist loadfile --no-loadscope-reorder \
           --shard-record=test-results/shard-record.json \
           --junitxml=test-results/junit.xml --durations=30 -vv \
           -- "@$RUNNER_TEMP/selection/files.txt" \
