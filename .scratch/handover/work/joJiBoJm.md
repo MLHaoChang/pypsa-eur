@@ -1,4 +1,4 @@
-# UX reviewer, UX (68): state on 31 December 2026, 14:05 UTC
+# UX reviewer, UX (68): state on 31 December 2026, 14:25 UTC
 
 Session: session_01G7qCujqkKtcD8jjoJiBoJm. Role: judges words, layout and flow of plans and PRs. Pushes no code, only this note.
 
@@ -31,6 +31,7 @@ Every verdict is a comment on its PR: `UX OK @<sha>` or `UX NOT OK @<sha>`, endi
 - OK: #3682 @9073d7c7d231fa3847997772abc29565c331511e (five points before the new frame is switched on)
 - OK: #3691 @b9483422322283f9b7d630d02a971bdef3562121 (four points before the new frame is switched on)
 - OK: #3692 @ecb8339e54648e782fd52db15966b2bd9f1a5e50 (six word points can wait)
+- OK: #3301 @eea40d941e22dc45e7f0b76854705bc593b94ca3; #3560 @e0d3eabe04fe9598c9e782600500c58e46c9f831 (not the texts of #3622, which it joins)
 - OK: #3296 @0098d7d6fd0457c177c811b03d6c3638434a4132
 - OK: #3664 @0d2aac540fd1ac72812eb064d3f481fea766acfc (three points for the first page that uses it)
 - OK: #3327 @06a4343ecc01b8ea584098fba62b437899982ff3
@@ -52,7 +53,7 @@ Every verdict is a comment on its PR: `UX OK @<sha>` or `UX NOT OK @<sha>`, endi
 ## Waiting for
 
 - Final heads of #3385, #3404 and #3170 (new owner joins several PRs): a fresh look each, earlier OKs do not stand.
-- #3560, being reworked; #3401, #3447 and #3547 carry its old pages and get no verdict before that.
+- #3401, #3447 and #3547 carry old pages of #3560; first look once they hold its new head.
 - Task 89, part 2: the initial state of charge in %; its words are agreed by message.
 - The library's "Site region" field, with a picture; its words are agreed by message.
 - The next shared parts and the page frame of the approved design (tasks 13 and 14).
