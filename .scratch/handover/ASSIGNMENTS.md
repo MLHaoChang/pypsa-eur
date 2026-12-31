@@ -12,17 +12,17 @@ In work: 4. Waiting in the queue: 11.
 | CX-002-r1 | How many runs at once, part 1 | 106 | IN_DEVELOPMENT | CODEX-A: build, then draft PR and HANDOFF |
 | CX-003-r1 | The three ways to plan years in one place, with a test of every engine | 93 | IN_DEVELOPMENT | CODEX-A: build, then draft PR and HANDOFF |
 | CX-004-r1 | Measure a run's memory; side by side gives the same figures | 104 | IN_DEVELOPMENT | CODEX-A: build, then draft PR and HANDOFF |
-| CX-012-r1 | What "calculate all" starts, skips and shows once | 107 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-013-r1 | Which stages a scenario can take from its parent | 108 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-015-r1 | One design for several futures as one model: prototype and note | 112 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-021-r1 | growth between the years, and which years of a stage must be judged | 33 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-023-r1 | groups of loads, switched off in an order, with a limit for each break | 88 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-020-r1 | a poor year's yield (P90) and the debt it carries | 91 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-022-r1 | keep, overhaul, convert, replace or retire an existing unit: years and cost | 34 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-027-r1 | seven expansion years and 100 MW: what stops, what works (the one package with real solves) | 27 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-024-r1 | an electrolyser with smallest load, standby, part load and stack change | 90 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-025-r1 | the site's area as a soft limit in the least-cost calculation | 40 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-028-r1 | steam in tonnes per hour, energy and let-down between two pressures | 70 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-012-r1 | What "calculate all" starts, skips and shows once | 107 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-013-r1 | Which stages a scenario can take from its parent | 108 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-015-r1 | One design for several futures as one model: prototype and note | 112 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-021-r1 | growth between the years, and which years of a stage must be judged | 33 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-023-r1 | groups of loads, switched off in an order, with a limit for each break | 88 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-020-r1 | a poor year's yield (P90) and the debt it carries | 91 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-022-r1 | keep, overhaul, convert, replace or retire an existing unit: years and cost | 34 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-027-r1 | seven expansion years and 100 MW: what stops, what works (the one package with real solves) | 27 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-024-r1 | an electrolyser with smallest load, standby, part load and stack change | 90 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-025-r1 | the site's area as a soft limit in the least-cost calculation | 40 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-028-r1 | steam in tonnes per hour, energy and let-down between two pressures | 70 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
@@ -30,13 +30,13 @@ In work: 0. Waiting in the queue: 7.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
-| CX-040-r1 | Series views for charts: fewer points with the peaks kept, average day, week, duration curve | 47 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-041-r1 | Scenario table in the browser: reading a typed cell, filling a row, pasting a block | 110 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-042-r1 | Guided steps: what has been looked at, what is missing, what may be calculated | 14 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-043-r1 | Find a project: search, filters and order as one pure module | 42 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-044-r1 | Which hours were calculated: one sentence for every result | 85 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-045-r1 | Tests for front-end rules that have no test | - | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-046-r1 | The same data asked for twice: an audit script and its list | 14 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-040-r1 | Series views for charts: fewer points with the peaks kept, average day, week, duration curve | 47 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-041-r1 | Scenario table in the browser: reading a typed cell, filling a row, pasting a block | 110 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-042-r1 | Guided steps: what has been looked at, what is missing, what may be calculated | 14 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-043-r1 | Find a project: search, filters and order as one pure module | 42 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-044-r1 | Which hours were calculated: one sentence for every result | 85 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-045-r1 | Tests for front-end rules that have no test | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-046-r1 | The same data asked for twice: an audit script and its list | 14 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
@@ -44,19 +44,19 @@ In work: 0. Waiting in the queue: 13.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
-| CX-011-r1 | Kinds of findings and the confirmation rule | 102 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-014-r1 | Compare any number of results, with differences to the base | 109 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-010-r1 | Engine checks as items of the one list | 101 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-026-r1 | does the exported grid file hold the design it says it holds? | 59 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-030-r1 | Read an uploaded text or Word file | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-031-r1 | What stands in this workbook, and which column fits which field | 49 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-032-r1 | One list for every value found in a file | 49 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-037-r1 | Extra reading of five engine pull requests, set A | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-033-r1 | A time series from twelve months and a typical day | 47 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-034-r1 | Eight tests that reviewers still ask for | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-038-r1 | Extra reading of six pull requests on failure data, products and money, set B | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-036-r1 | Read a single line diagram drawn in draw.io | 49 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-035-r1 | Prove the control strategy's tests with planted faults | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-011-r1 | Kinds of findings and the confirmation rule | 102 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-014-r1 | Compare any number of results, with differences to the base | 109 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-010-r1 | Engine checks as items of the one list | 101 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-026-r1 | does the exported grid file hold the design it says it holds? | 59 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-030-r1 | Read an uploaded text or Word file | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-031-r1 | What stands in this workbook, and which column fits which field | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-032-r1 | One list for every value found in a file | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-037-r1 | Extra reading of five engine pull requests, set A | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-033-r1 | A time series from twelve months and a typical day | 47 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-034-r1 | Eight tests that reviewers still ask for | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-038-r1 | Extra reading of six pull requests on failure data, products and money, set B | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-036-r1 | Read a single line diagram drawn in draw.io | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-035-r1 | Prove the control strategy's tests with planted faults | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 

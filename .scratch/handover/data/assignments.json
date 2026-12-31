@@ -1467,7 +1467,7 @@
    "task": 102,
    "part": "server rules as pure functions",
    "title": "Kinds of findings and the confirmation rule",
-   "state": "RESERVED_CODEX",
+   "state": "OFFERED",
    "branch": "codex/cx-011-finding-kinds",
    "pr": null,
    "depends": [],
@@ -1476,8 +1476,8 @@
     "pypsa-gui/backend/tests/test_finding_kinds.py",
     "doc/release-notes.d/codex-cx-011-finding-kinds.md"
    ],
-   "last_update": "2026-12-31T08:57Z",
-   "start": "queue",
+   "last_update": "2026-12-31T09:26:40Z",
+   "start": "start now",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -1492,7 +1492,8 @@
    ],
    "not_allowed": "everything else. Above all `services/flow_service.py`, `services/flow_sections.py`, `services/validation_service.py`, every start route.",
    "validation": "written first; the points above. Mutants: \"any hash accepted\", \"unknown warning code counts as assumed\", \"an acknowledged item is asked again\". Commands: `VALIDATION.md`.",
-   "reviewers": "GK app, GK A2 (reads the table of kinds), second pass. Security reads it when task 102 connects it, not now."
+   "reviewers": "GK app, GK A2 (reads the table of kinds), second pass. Security reads it when task 102 connects it, not now.",
+   "offer": "posted"
   },
   {
    "id": "CX-014-r1",
@@ -1500,7 +1501,7 @@
    "task": 109,
    "part": "part 1 (server, pure)",
    "title": "Compare any number of results, with differences to the base",
-   "state": "RESERVED_CODEX",
+   "state": "OFFERED",
    "branch": "codex/cx-014-compare-many",
    "pr": null,
    "depends": [],
@@ -1509,8 +1510,8 @@
     "pypsa-gui/backend/tests/test_compare_many.py",
     "doc/release-notes.d/codex-cx-014-compare-many.md"
    ],
-   "last_update": "2026-12-31T08:57Z",
-   "start": "queue",
+   "last_update": "2026-12-31T09:26:42Z",
+   "start": "start now",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -1526,7 +1527,8 @@
    ],
    "not_allowed": "everything else. Above all `routers/compare.py` (25 open PRs), the other files of `services/compare/`, `services/excel_workbook.py`, `services/study/report_xlsx.py`.",
    "validation": "written first; the points above; three columns with known differences, one out of date, one with other hours. Mutants: \"difference to the neighbour instead of the base\", \"missing value counts as 0\", \"percent of the scenario instead of the base\". Commands: `VALIDATION.md`.",
-   "reviewers": "GK app, second pass, finance for the money rules."
+   "reviewers": "GK app, second pass, finance for the money rules.",
+   "offer": "posted"
   },
   {
    "id": "CX-012-r1",
@@ -1534,7 +1536,7 @@
    "task": 107,
    "part": "the planner, pure",
    "title": "What \"calculate all\" starts, skips and shows once",
-   "state": "RESERVED_CODEX",
+   "state": "OFFERED",
    "branch": "codex/cx-012-scenario-runs-plan",
    "pr": null,
    "depends": [],
@@ -1544,8 +1546,8 @@
     "pypsa-gui/backend/tests/test_scenario_runs_plan.py",
     "doc/release-notes.d/codex-cx-012-scenario-runs-plan.md"
    ],
-   "last_update": "2026-12-31T08:57Z",
-   "start": "queue",
+   "last_update": "2026-12-31T09:25:58Z",
+   "start": "queue, place 3 of CODEX-A: start it when a builder is free",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -1560,7 +1562,8 @@
    ],
    "not_allowed": "everything else. Above all `services/solve_queue.py`, `services/study_chain/bundle*.py`, `services/scenario_table/**` (CX-001), `services/run_slots.py` (CX-002), `services/finding_kinds.py` (CX-011), `services/flow_service.py`.",
    "validation": "written first; the points above; a tree of three levels; a loop in the tree is refused. Mutants: \"a blocked scenario empties `start`\", \"up to date is started again\", \"the estimate sums all runs\". Commands: `VALIDATION.md`.",
-   "reviewers": "GK app, second pass."
+   "reviewers": "GK app, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-013-r1",
@@ -1568,7 +1571,7 @@
    "task": 108,
    "part": "the decision, pure",
    "title": "Which stages a scenario can take from its parent",
-   "state": "RESERVED_CODEX",
+   "state": "OFFERED",
    "branch": "codex/cx-013-stage-reuse",
    "pr": null,
    "depends": [],
@@ -1577,8 +1580,8 @@
     "pypsa-gui/backend/tests/test_stage_reuse.py",
     "doc/release-notes.d/codex-cx-013-stage-reuse.md"
    ],
-   "last_update": "2026-12-31T08:57Z",
-   "start": "queue",
+   "last_update": "2026-12-31T09:26:06Z",
+   "start": "queue, place 6 of CODEX-A: start it when a builder is free",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -1593,7 +1596,8 @@
    ],
    "not_allowed": "everything else. Above all `services/study_chain/**`, `services/integrated_design/**`, `harness/guards.py`.",
    "validation": "written first; the points above. Mutants: \"upstream not required\", \"a missing pin counts as equal\", \"a failed parent stage is taken\". Commands: `VALIDATION.md`.",
-   "reviewers": "GK A2, second pass; GK GridSpine reads the list for the grid stages."
+   "reviewers": "GK A2, second pass; GK GridSpine reads the list for the grid stages.",
+   "offer": "posted"
   },
   {
    "id": "CX-010-r1",
@@ -1601,7 +1605,7 @@
    "task": 101,
    "part": "part 1 (cut: without the row of the three ways)",
    "title": "Engine checks as items of the one list",
-   "state": "RESERVED_CODEX",
+   "state": "OFFERED",
    "branch": "codex/cx-010-engine-checks",
    "pr": null,
    "depends": [],
@@ -1610,8 +1614,8 @@
     "pypsa-gui/backend/tests/test_flow_engine_checks.py",
     "doc/release-notes.d/codex-cx-010-engine-checks.md"
    ],
-   "last_update": "2026-12-31T08:58Z",
-   "start": "queue",
+   "last_update": "2026-12-31T09:26:50Z",
+   "start": "queue, place 3 of CODEX-C: start it when a builder is free",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -1625,7 +1629,8 @@
    ],
    "not_allowed": "everything else. Above all `services/flow_service.py`, `services/run_separability.py`, `routers/**`, the loop runners and `services/integrated_design/**`: read and call them, don't change them.",
    "validation": "written first. `design_items` with hand-made dicts (blocking, not blocking, `more`, no `where`); the sizing loop and the island with small config objects; one test through `can_run` on a saved project from the fixtures of the existing integrated-design tests (name the fixture you used). Mutants: \"busy returns an empty list\", \"a non-blocking reason becomes blocking\", \"sizing items tagged as design\". Commands: `VALIDATION.md`.",
-   "reviewers": "GK app, GK A2, second pass."
+   "reviewers": "GK app, GK A2, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-015-r1",
@@ -1633,7 +1638,7 @@
    "task": 112,
    "part": "whole task (script and note)",
    "title": "One design for several futures as one model: prototype and note",
-   "state": "RESERVED_CODEX",
+   "state": "OFFERED",
    "branch": "codex/cx-015-one-model-futures",
    "pr": null,
    "depends": [],
@@ -1641,8 +1646,8 @@
     "pypsa-gui/backend/smoke/one_model_futures.py",
     ".scratch/integrated-tool-2026-12-31/research/one-model-for-several-futures.md"
    ],
-   "last_update": "2026-12-31T08:57Z",
-   "start": "queue",
+   "last_update": "2026-12-31T09:26:19Z",
+   "start": "queue, place 11 of CODEX-A: start it when a builder is free",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -1656,7 +1661,8 @@
    ],
    "not_allowed": "everything else. No product code at all: nothing under `services/`, `routers/`, `models/`, `frontend/`.",
    "validation": "none in the product; the two checks above are in the script and their output is in the HANDOFF. No mutants.",
-   "reviewers": "GK A2, second pass, finance for the cost comparison."
+   "reviewers": "GK A2, second pass, finance for the cost comparison.",
+   "offer": "posted"
   },
   {
    "id": "CX-040-r1",
@@ -1672,9 +1678,9 @@
     "pypsa-gui/frontend/src/utils/seriesViews.test.ts",
     "doc/release-notes.d/codex-cx-040-series-views.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:58Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:22Z",
+   "start": "start now",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -1690,7 +1696,8 @@
    ],
    "not_allowed": "everything else. No component, no page, no style: nothing under `components/`, `pages/`, `layout/`, and none of `package.json`, `index.css`, `api/types.ts`, `routes.tsx`. Don't change `pages/results/DurationCurve.tsx` or `utils/numeric.ts`; read them.",
    "validation": "written first; the points above; hourly, 15-minute, weekly and monthly steps; an empty series; one point; a series with a year change. Mutants: \"every n-th point instead of min and max\", \"mean without weights\", \"duration curve by number of steps\". Commands: `VALIDATION.md` (front end: one file with `npx vitest run src/utils/seriesViews.test.ts`, then `npx tsc --noEmit` if the machine allows, about 1 minute).",
-   "reviewers": "GK app, second pass."
+   "reviewers": "GK app, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-041-r1",
@@ -1706,9 +1713,9 @@
     "pypsa-gui/frontend/src/utils/scenarioCells.test.ts",
     "doc/release-notes.d/codex-cx-041-scenario-cells.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:58Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:24Z",
+   "start": "start now",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -1723,7 +1730,8 @@
    ],
    "not_allowed": "everything else. No component, no page, no style, no store, no API call: nothing under `components/`, `pages/`, `store/`, `api/`, and none of `package.json`, `index.css`, `routes.tsx`. Don't change `utils/clipboardTsv.ts`, `utils/coerce.ts`, `utils/scenarioType.ts`; call them. `pypsa-gui/backend/services/scenario_table/**` belongs to CX-001 (CODEX-A).",
    "validation": "written first; the points above. Mutants: \"20 % without a sign accepted\", \"decimal comma read as a point\", \"percent applied to the base instead of the parent\". Commands: `VALIDATION.md` (one file: `npx vitest run src/utils/scenarioCells.test.ts`).",
-   "reviewers": "GK app, second pass; Security reads the paste path."
+   "reviewers": "GK app, second pass; Security reads the paste path.",
+   "offer": "posted"
   },
   {
    "id": "CX-026-r1",
@@ -1739,9 +1747,9 @@
     "tests/gridspine/test_case_equipment.py",
     "doc/release-notes.d/codex-cx-026-case-equipment.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:58Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:58Z",
+   "start": "queue, place 6 of CODEX-C: start it when a builder is free",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -1752,7 +1760,8 @@
    ],
    "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files. In particular `gridspine/handoff/**` and `gridspine/ingest/**`.",
    "validation": "written first; the acceptance criteria. Mutants: \"extra units ignored\", \"power compared without the status\", \"`scale0` ignored\", \"empty list counts as ok\", \"nearest rating hides a missing unit\".",
-   "reviewers": "GK GridSpine, second pass, Security (reads uploaded files). Your own internal review before that."
+   "reviewers": "GK GridSpine, second pass, Security (reads uploaded files). Your own internal review before that.",
+   "offer": "posted"
   },
   {
    "id": "CX-021-r1",
@@ -1770,9 +1779,9 @@
     "pypsa-gui/backend/tests/test_hardest_years.py",
     "doc/release-notes.d/codex-cx-021-hardest-year.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:58Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:25:53Z",
+   "start": "queue, place 1 of CODEX-A: start it when a builder is free",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -1783,7 +1792,8 @@
    ],
    "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
    "validation": "written first; the acceptance criteria. Mutants: \"covers when harder in one quantity\", \"the jump one year too early\", \"end year included in the stage\", \"`either_way` ignored\", \"compound rate read as straight line\".",
-   "reviewers": "GK A2, second pass. Your own internal review before that."
+   "reviewers": "GK A2, second pass. Your own internal review before that.",
+   "offer": "posted"
   },
   {
    "id": "CX-023-r1",
@@ -1799,9 +1809,9 @@
     "pypsa-gui/backend/tests/test_load_group_order.py",
     "doc/release-notes.d/codex-cx-023-load-group-order.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:58Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:25:55Z",
+   "start": "queue, place 2 of CODEX-A: start it when a builder is free",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -1812,7 +1822,8 @@
    ],
    "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
    "validation": "written first; the acceptance criteria. Mutants: \"place 1 is switched off last\", \"break counted across a period boundary\", \"limit compared with >= instead of >\", \"UPS sized on the sum of the single peaks\", \"blocks rounded down\".",
-   "reviewers": "GK A2, GK GridSpine, second pass. Your own internal review before that."
+   "reviewers": "GK A2, GK GridSpine, second pass. Your own internal review before that.",
+   "offer": "posted"
   },
   {
    "id": "CX-020-r1",
@@ -1828,9 +1839,9 @@
     "pypsa-gui/backend/tests/test_lender_yield.py",
     "doc/release-notes.d/codex-cx-020-lender-yield.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:58Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:01Z",
+   "start": "queue, place 4 of CODEX-A: start it when a builder is free",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -1841,7 +1852,8 @@
    ],
    "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
    "validation": "the above, each refusal, and as mutants: \"systematic part divided by the years too\", \"spreads added instead of root of squares\", \"fixed costs scaled with the yield\", \"largest instead of smallest debt\", \"z of the wrong side\".",
-   "reviewers": "Finance, GK A2, second pass. Your own internal review before that."
+   "reviewers": "Finance, GK A2, second pass. Your own internal review before that.",
+   "offer": "posted"
   },
   {
    "id": "CX-022-r1",
@@ -1857,9 +1869,9 @@
     "pypsa-gui/backend/tests/test_existing_unit_options.py",
     "doc/release-notes.d/codex-cx-022-existing-unit-options.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:58Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:03Z",
+   "start": "queue, place 5 of CODEX-A: start it when a builder is free",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -1870,7 +1882,8 @@
    ],
    "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
    "validation": "written first; the acceptance criteria. Mutants: \"purchase discounted by k\", \"value left ignored\", \"the last year served one too long\", \"a gap priced at zero\", \"overhaul resets the age of the whole unit\".",
-   "reviewers": "Finance, GK A2, second pass. Your own internal review before that."
+   "reviewers": "Finance, GK A2, second pass. Your own internal review before that.",
+   "offer": "posted"
   },
   {
    "id": "CX-027-r1",
@@ -1886,9 +1899,9 @@
     "pypsa-gui/backend/tests/test_site_seven_stages.py",
     "doc/release-notes.d/codex-cx-027-site-stages.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:58Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:11Z",
+   "start": "queue, place 8 of CODEX-A: start it when a builder is free",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -1899,7 +1912,8 @@
    ],
    "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
    "validation": "written first; the acceptance criteria. Mutants: \"a stage's years counted to the horizon's end\", \"peak of the last stage used for all\"; and one expected failure turned into a pass must turn the test red.",
-   "reviewers": "GK A2, second pass. Your own internal review before that."
+   "reviewers": "GK A2, second pass. Your own internal review before that.",
+   "offer": "posted"
   },
   {
    "id": "CX-024-r1",
@@ -1915,9 +1929,9 @@
     "pypsa-gui/backend/tests/test_electrolyser_curve.py",
     "doc/release-notes.d/codex-cx-024-electrolyser-curve.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:58Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:08Z",
+   "start": "queue, place 7 of CODEX-A: start it when a builder is free",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -1928,7 +1942,8 @@
    ],
    "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
    "validation": "written first; the acceptance criteria. Mutants: \"straight line between efficiencies\", \"standby power also while off\", \"HHV and LHV factor upside down\", \"change by full-load hours\", \"a rising slope accepted\".",
-   "reviewers": "GK A2, Finance (stack change), second pass. Your own internal review before that."
+   "reviewers": "GK A2, Finance (stack change), second pass. Your own internal review before that.",
+   "offer": "posted"
   },
   {
    "id": "CX-025-r1",
@@ -1944,9 +1959,9 @@
     "pypsa-gui/backend/tests/test_solver_site_area.py",
     "doc/release-notes.d/codex-cx-025-site-area.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:58Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:14Z",
+   "start": "queue, place 9 of CODEX-A: start it when a builder is free",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -1957,7 +1972,8 @@
    ],
    "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
    "validation": "written first; the acceptance criteria. Mutants: \"over has an upper bound\", \"existing size counted as added\", \"retired unit still counted\", \"period weight forgotten\", \"margin compared with <\".",
-   "reviewers": "GK A2, second pass. Your own internal review before that."
+   "reviewers": "GK A2, second pass. Your own internal review before that.",
+   "offer": "posted"
   },
   {
    "id": "CX-028-r1",
@@ -1973,9 +1989,9 @@
     "pypsa-gui/backend/tests/test_steam_levels.py",
     "doc/release-notes.d/codex-cx-028-steam-levels.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:58Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:16Z",
+   "start": "queue, place 10 of CODEX-A: start it when a builder is free",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -1986,7 +2002,8 @@
    ],
    "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
    "validation": "written first; the acceptance criteria. Mutants: \"gauge read as absolute\", \"energy counted from 0 C\", \"balance written on the inlet flow\", \"one coefficient changed in its 6th digit\" for each region (the check values must catch it).",
-   "reviewers": "GK A2, second pass (checks the table against the source). Your own internal review before that."
+   "reviewers": "GK A2, second pass (checks the table against the source). Your own internal review before that.",
+   "offer": "posted"
   },
   {
    "id": "CX-030-r1",
@@ -2002,9 +2019,9 @@
     "pypsa-gui/backend/tests/test_upload_text.py",
     "doc/release-notes.d/codex-cx-030-upload-text.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:59Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:45Z",
+   "start": "queue, place 1 of CODEX-C: start it when a builder is free",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -2019,7 +2036,8 @@
    ],
    "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
    "validation": "\"next page starts one line late\", \"Windows-1252 without the note\", \"tables after the text\", \"size check after parsing\".",
-   "reviewers": "Security (file from outside), GK app, second pass."
+   "reviewers": "Security (file from outside), GK app, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-031-r1",
@@ -2035,9 +2053,9 @@
     "pypsa-gui/backend/tests/test_workbook_scan.py",
     "doc/release-notes.d/codex-cx-031-workbook-scan.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:59Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:53Z",
+   "start": "queue, place 4 of CODEX-C: start it when a builder is free",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -2053,7 +2071,8 @@
    ],
    "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
    "validation": "\"first of two equal proposals wins\", \"unit ignored\", \"limit reached in silence\", \"header row always 1\".",
-   "reviewers": "Security (file from outside), GK app, second pass."
+   "reviewers": "Security (file from outside), GK app, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-032-r1",
@@ -2069,9 +2088,9 @@
     "pypsa-gui/backend/tests/test_found_values.py",
     "doc/release-notes.d/codex-cx-032-found-values.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:59Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:56Z",
+   "start": "queue, place 5 of CODEX-C: start it when a builder is free",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -2086,7 +2105,8 @@
    ],
    "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
    "validation": "\"typed values ticked\", \"left-out rows dropped\", \"id without the project's value\", \"unknown counts as not typed\".",
-   "reviewers": "GK app, second pass; Security reads the rule for the ids."
+   "reviewers": "GK app, second pass; Security reads the rule for the ids.",
+   "offer": "posted"
   },
   {
    "id": "CX-037-r1",
@@ -2098,9 +2118,9 @@
    "title": "Extra reading of five engine pull requests, set A",
    "branch": "none, reading only",
    "files": [],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:59Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:48Z",
+   "start": "queue, place 2 of CODEX-C: start it when a builder is free",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -2111,7 +2131,8 @@
    ],
    "not_allowed": "everything; no push.",
    "validation": "each PR's own tests, and two or three planted faults per PR.",
-   "reviewers": "none; the coordinator compares your findings with the gatekeepers' (that is how the first ten readings are judged)."
+   "reviewers": "none; the coordinator compares your findings with the gatekeepers' (that is how the first ten readings are judged).",
+   "offer": "posted"
   },
   {
    "id": "CX-033-r1",
@@ -2127,9 +2148,9 @@
     "pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py",
     "doc/release-notes.d/codex-cx-033-calendar-shape.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:59Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:27:01Z",
+   "start": "queue, place 7 of CODEX-C: start it when a builder is free",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -2144,7 +2165,8 @@
    ],
    "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
    "validation": "\"month by UTC despite a time zone\", \"peak scaled as mean\", \"cap clips and misses the mean\", \"holiday ignored\".",
-   "reviewers": "GK A2 (energy, clock), GK app, second pass."
+   "reviewers": "GK A2 (energy, clock), GK app, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-034-r1",
@@ -2160,9 +2182,9 @@
     "pypsa-gui/backend/tests/test_owed_study_records.py",
     "doc/release-notes.d/codex-cx-034-owed-tests.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:00Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:27:03Z",
+   "start": "queue, place 8 of CODEX-C: start it when a builder is free",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -2176,7 +2198,8 @@
    ],
    "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
    "validation": "each new test turns red with one planted fault; the fault and the result stand in the PR text.",
-   "reviewers": "GK app, GK A2 (1, 2, 5), GK GridSpine (3, 4, 6), second pass."
+   "reviewers": "GK app, GK A2 (1, 2, 5), GK GridSpine (3, 4, 6), second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-038-r1",
@@ -2188,9 +2211,9 @@
    "title": "Extra reading of six pull requests on failure data, products and money, set B",
    "branch": "none, reading only",
    "files": [],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:59Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:27:06Z",
+   "start": "queue, place 9 of CODEX-C: start it when a builder is free",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -2201,7 +2224,8 @@
    ],
    "not_allowed": "everything; no push.",
    "validation": "each PR's own tests, and two or three planted faults per PR.",
-   "reviewers": "none; the coordinator compares your findings with the gatekeepers' (that is how the first ten readings are judged)."
+   "reviewers": "none; the coordinator compares your findings with the gatekeepers' (that is how the first ten readings are judged).",
+   "offer": "posted"
   },
   {
    "id": "CX-036-r1",
@@ -2217,9 +2241,9 @@
     "pypsa-gui/backend/tests/test_diagram_file.py",
     "doc/release-notes.d/codex-cx-036-diagram-file.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T08:59Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:27:09Z",
+   "start": "queue, place 10 of CODEX-C: start it when a builder is free",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -2234,7 +2258,8 @@
    ],
    "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
    "validation": "\"loose end goes to the nearest box\", \"size limit after unpacking\", \"first candidate wins\", \"container offset forgotten\".",
-   "reviewers": "Security (file from outside), GK GridSpine (are kinds and values right), GK app, second pass."
+   "reviewers": "Security (file from outside), GK GridSpine (are kinds and values right), GK app, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-035-r1",
@@ -2249,9 +2274,9 @@
     "pypsa-gui/backend/tests/test_control_strategy_mutants.py",
     "doc/release-notes.d/codex-cx-035-control-strategy-tests.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:00Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:27:11Z",
+   "start": "queue, place 11 of CODEX-C: start it when a builder is free",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -2265,7 +2290,8 @@
    ],
    "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
    "validation": "the planted faults of this offer are the tests; every one that no test noticed is listed.",
-   "reviewers": "GK GridSpine, second pass."
+   "reviewers": "GK GridSpine, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-042-r1",
@@ -2281,9 +2307,9 @@
     "pypsa-gui/frontend/src/utils/guidedProgress.test.ts",
     "doc/release-notes.d/codex-cx-042-guided-progress.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:03Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:27Z",
+   "start": "queue, place 1 of CODEX-B: start it when a builder is free",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -2299,7 +2325,8 @@
    ],
    "not_allowed": "everything else. No component, no page, no style, no store: nothing under `components/`, `pages/`, `layout/`, `store/`, and none of `package.json`, `index.css`, `api/types.ts`, `routes.tsx`. Don't change `api/flow.ts`, `utils/flowItems.ts`, `pages/hubDesign/StepRail.tsx`; read them.",
    "validation": "written first; the points above; an empty list; all steps optional. Mutants: \"an unseen step blocks Calculate\", \"acknowledged warnings counted\", \"nextStep ignores the current step\". Commands: `VALIDATION.md` (`npx vitest run src/utils/guidedProgress.test.ts`).",
-   "reviewers": "GK app, second pass."
+   "reviewers": "GK app, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-043-r1",
@@ -2315,9 +2342,9 @@
     "pypsa-gui/frontend/src/utils/projectSearch.test.ts",
     "doc/release-notes.d/codex-cx-043-project-search.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:03Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:29Z",
+   "start": "queue, place 2 of CODEX-B: start it when a builder is free",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -2332,7 +2359,8 @@
    ],
    "not_allowed": "everything else. No component, no page, no style, no store: nothing under `components/`, `pages/`, `layout/`, `store/`, and none of `package.json`, `index.css`, `api/types.ts`, `routes.tsx`. Don't change `components/ProjectPicker.tsx` or `pages/ScenariosPanel.tsx`.",
    "validation": "written first; the points above; a scenario of a scenario. Mutants: \"any word instead of every word\", \"ranges in the lowered text\", \"ties left to the input order\". Commands: `VALIDATION.md` (`npx vitest run src/utils/projectSearch.test.ts`).",
-   "reviewers": "GK app, second pass."
+   "reviewers": "GK app, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-044-r1",
@@ -2348,9 +2376,9 @@
     "pypsa-gui/frontend/src/utils/hoursCalculated.test.ts",
     "doc/release-notes.d/codex-cx-044-hours-calculated.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:03Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:32Z",
+   "start": "queue, place 3 of CODEX-B: start it when a builder is free",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -2364,7 +2392,8 @@
    ],
    "not_allowed": "everything else. No component, no page, no style, no store: nothing under `components/`, `pages/`, `layout/`, `store/`, and none of `package.json`, `index.css`, `api/types.ts`, `routes.tsx`. Don't change `utils/readableTime.ts`; call it.",
    "validation": "written first; the points above; an empty list. Mutants: \"8,760 steps always a full year\", \"share from the represented hours\", \"preview shows the bare Reached\". Commands: `VALIDATION.md` (`npx vitest run src/utils/hoursCalculated.test.ts`).",
-   "reviewers": "GK app, second pass; GK A2 reads the rules for \"full year\"."
+   "reviewers": "GK app, second pass; GK A2 reads the rules for \"full year\".",
+   "offer": "posted"
   },
   {
    "id": "CX-045-r1",
@@ -2381,9 +2410,9 @@
     "pypsa-gui/frontend/src/components/timeBase/timeBaseWords.test.ts",
     "pypsa-gui/frontend/src/utils/readableTime.test.ts"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:03Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:35Z",
+   "start": "queue, place 4 of CODEX-B: start it when a builder is free",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -2397,7 +2426,8 @@
    ],
    "not_allowed": "everything else. Everything else, and above all the four files under test: `pages/results/carrierAliases.ts`, `utils/projectMismatch.ts`, `components/timeBase/timeBaseWords.ts`, `utils/readableTime.ts`. This package changes no product file. No release note (tests only); if the repository's check asks for one, say so in STATUS.",
    "validation": "these are the tests. Mutants as above. Commands: `VALIDATION.md` (`npx vitest run src/pages/results/carrierAliases.test.ts src/utils/projectMismatch.test.ts src/components/timeBase/timeBaseWords.test.ts src/utils/readableTime.test.ts`).",
-   "reviewers": "GK app, second pass; Security reads the `projectMismatch` table."
+   "reviewers": "GK app, second pass; Security reads the `projectMismatch` table.",
+   "offer": "posted"
   },
   {
    "id": "CX-046-r1",
@@ -2412,9 +2442,9 @@
     "pypsa-gui/frontend/scripts/query-key-audit.mjs",
     ".scratch/integrated-tool-2026-12-31/research/front-end-requests.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:03Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:26:37Z",
+   "start": "queue, place 5 of CODEX-B: start it when a builder is free",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -2428,7 +2458,8 @@
    ],
    "not_allowed": "everything else. Everything else: no file under `pypsa-gui/frontend/src/`, not `package.json` (run the script with `node`, add no npm script and no package). Don't change `scripts/api-bindings.mjs`; import from it or copy its approach with a note.",
    "validation": "the self-check; no Vitest file, no mutants.",
-   "reviewers": "GK app, second pass."
+   "reviewers": "GK app, second pass.",
+   "offer": "posted"
   }
  ]
 }

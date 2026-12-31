@@ -1,6 +1,6 @@
 # First packages for Codex
 
-Written by `tools/register.py` on 31 December 2026, 08:57 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
+Written by `tools/register.py` on 31 December 2026, 09:27 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
 
 **The first two packages are CX-001-r1 (task 105 part 1) and CX-002-r1 (task 106 part 1).** Both are reserved and start with Codex's ACK. The candidates below come later and only by an OFFER; being on this list is no permission. W1, W7 and W8 stay with Claude.
 
@@ -152,7 +152,7 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **26** Load flow for every stage: #3601 (APPROVED), #3615 (PR_SUBMITTED), #3632 (PR_SUBMITTED)
 - **76** Library: wrong and outdated values corrected: #3604 (CHANGES_REQUESTED), #3605 (IN_REVIEW), #3627 (PR_SUBMITTED)
 - **80** Concentrator: several users on one site, each with a goal: #3631 (PR_SUBMITTED)
-- **83** Planned stops and restarts of process units count: #3625 (CHANGES_REQUESTED)
+- **83** Planned stops and restarts of process units count: #3625 (PR_SUBMITTED)
 - **87** Needs made from arrivals, calls and counts: #3622 (IN_REVIEW), #3626 (IN_REVIEW)
 - **89** One default per parameter: #3629 (PR_SUBMITTED)
 - **92** Sites in the United States: #3620 (PR_SUBMITTED)
@@ -187,7 +187,6 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 ### Wait for work that is not live yet
 
 - **12** Shape: one result record: 05, 10
-- **14** Page frame: step list, header, mode switch, undo, lock: 13, 09
 - **15** States as shared parts, small window and phone: 13
 - **16** Every engine input has a screen; texts in one place: 13
 - **18** Diagram and Map as two views of one site: 04, 07, 14, 17
@@ -197,29 +196,22 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **22** Space of each unit shown and editable: 19, 06
 - **23** Assistant: what page you are on, step and page list: 04, 14
 - **24** Assistant: new panel with all 23 functions of today: 23
-- **27** Remove the limits that stop large sites: 25
 - **28** Study chain for every template: 25, 29
 - **29** Reliability base: 03, 07, 08
 - **30** Search: goal, prices and least cost for every site: 29, 25
 - **31** The assistant sets the goal, starts and stops the run: 81, 23
 - **32** What a stricter goal costs, on request: 81
-- **33** Growth and the hardest year of each stage: 25, 30
-- **34** Existing equipment: retire, replace, convert, overhaul: 25
 - **35** Existing equipment on offer in the search: 34, 33
 - **36** Any energy type, needed or produced, with its own goal: 25, 30
 - **37** Scenarios that store only differences; compare more than two: 11, 12
 - **38** Every year is solved for the investment case: 03, 33, 34
 - **39** One money result, lifetime and investor view: 38
-- **40** Site area as a soft limit in the optimisation: 06, 25, 34
 - **41** Site area in the search and in the verdict: 40, 81
-- **42** Start page: 14
 - **43** Project pages: scenarios, versions, calculations, files, people: 14, 37
 - **44** Settings, help, sign-in and desktop app: 14
 - **45** Guided steps 1 to 3: place, years, site today: 20, 25, 34
 - **46** Guided steps 4 and 5: needs, products, growth: 45, 33, 36
-- **47** Guided step 6: one time series editor for both modes: 14, 08
 - **48** Guided steps 7 and 8: what may be built, prices: 46, 40, 22
-- **49** Import from a grid code, a workbook or a diagram: 45, 47
 - **50** Guided steps 9 and 10: goal, outages, maintenance: 14, 29
 - **51** Guided steps 11 to 13: technical limits, CO2, money: 50, 39
 - **52** Guided step 14: check and calculate: 50, 81
@@ -229,7 +221,6 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **56** All results: grid checks: 53
 - **57** All results: money: 53, 39
 - **58** Reports and the result workbook: 53, 37
-- **59** Files for the grid operator: 56
 - **60** Expert: diagram, tree and properties: 14, 20
 - **61** Expert: inputs: 60, 47
 - **62** Expert: goals, limits, CO2, money: 60, 51
@@ -240,7 +231,6 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **67** Start from a brief: 24, 49
 - **68** A second look at the finished study: 58, 66
 - **69** New template: Port with shore power and e-methanol: 27, 33, 34, 36
-- **70** New template: Industrial plant: 27, 33, 34, 36
 - **71** New template: Truck charging: 27, 33, 34, 36
 - **72** Proof: every template from start to report in both modes: 48, 52, 58, 64, 39, 41
 - **73** Proof: blank project, imported model, workbook, diagram, desktop: 72, 49
@@ -251,9 +241,6 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **81** Search: grid checks, strategy and one result for every site: 30, 80
 - **82** Fuel on site and the next delivery count: #3324, #3352, #3594
 - **86** Cooling that stops in a transfer: 02
-- **88** Groups of loads, each with its own rule, switched off in order: 10, 25, 29
-- **90** Electrolyser and synthesis as real machines: 25, 76
-- **91** Wind and solar with battery, as a lender reads it: 25
 - **95** Stage by stage: every yearly limit and goal works: 93, 03, 25
 - **96** With a look ahead: limits, N-1 and running without the grid: 95
 - **97** The reliability loop and the sizing loop follow the way: 95, 29
