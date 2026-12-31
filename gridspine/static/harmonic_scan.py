@@ -67,6 +67,7 @@ import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.static import series_caps as SC
+from gridspine.static.branch_years import not_there
 from gridspine.static.cable_r import line_r20
 from gridspine.static.harmonics import H_MAX
 from gridspine.static.island_sc_seq import c_factor
@@ -413,9 +414,13 @@ def nearest_order(h_r: float, spectrum_orders=(), h_max: float = H_MAX, demo: bo
     return best, " and ".join(sets)
 
 
+#: The verdict of a resonance that keeps its distance.
+CLEAR = "clear"
+
+
 def judge(margin_h: float, limit_h: float) -> str:
     """``flag`` when the resonance is closer than ``limit_h`` to an order that counts, else ``clear``."""
-    return "clear" if margin_h >= limit_h - TOLERANCE else "flag"
+    return CLEAR if margin_h >= limit_h - TOLERANCE else "flag"
 
 
 def envelope(scan: pd.DataFrame, f0: float, h_max: float = H_MAX) -> pd.DataFrame:
@@ -548,10 +553,10 @@ def _refusal(net) -> str:
 NAMED = 5
 
 
-def _not_scanned(labels, more, limit: bool) -> str:
+def _not_scanned(labels, more, limit: bool, most: int = MAX_SCANS) -> str:
     """What stands on every row that would read clear while positions are not scanned ("" when all
     are): the positions ``labels``, ``more`` that are not listed (None: too many to count), why, what
-    it means and what to do. ``limit``: one of the named ones was left out for ``MAX_SCANS``."""
+    it means and what to do. ``limit``: one of the named ones was left out for the limit of ``most`` scans."""
     if not labels and more == 0:
         return ""
     limit = limit or more != 0
@@ -564,7 +569,7 @@ def _not_scanned(labels, more, limit: bool) -> str:
         names = f"{rest} switch position{'s' if many else ''}"
     else:
         names = f"switch position{'s' if many else ''} " + "; ".join([*shown, *([f"and {rest} more"] if rest else [])])
-    why = (f"the scan stops at {MAX_SCANS:,} scans (switch positions x capacitor states x grid cases)" if limit
+    why = (f"the scan stops at {most:,} scans (switch positions x capacitor states x grid cases)" if limit
            else "the scan could not be made there (the notes say why)")
     return (f"Not scanned: {names}, because {why}, so a resonance there is "
             f"not known. Have {'them' if many else 'it'} covered by a harmonic study, or forbid "
@@ -575,16 +580,18 @@ def _not_scanned(labels, more, limit: bool) -> str:
 MAX_NOTES = 50
 
 
-def _capped(notes: list, keep: str) -> list:
-    """``notes``, at most ``MAX_NOTES`` of them: ``keep`` (the open question) stays, the last one counts the rest."""
-    if len(notes) <= MAX_NOTES:
+def _capped(notes: list, keep) -> list:
+    """``notes``, at most ``MAX_NOTES`` of them and every one of ``keep`` (an open question, or a list of
+    them): the open questions stay, the last note counts the rest."""
+    keep = [k for k in ([keep] if isinstance(keep, str) else keep) if k]
+    if len(notes) <= max(MAX_NOTES, len(keep)):
         return notes
-    first = [n for n in notes if n != keep][:MAX_NOTES - 1 - bool(keep)]
-    left = len(notes) - len(first) - bool(keep)
-    return [*first, *([keep] if keep else []), f"{left:,} more notes of this kind are left out"]
+    first = [n for n in notes if n not in keep][:max(0, MAX_NOTES - 1 - len(keep))]
+    left = len(notes) - len(first) - len(keep)
+    return [*first, *keep, f"{left:,} more notes of this kind are left out"]
 
 
-def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), should_stop=None, **kw) -> ScanStudy:
+def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), should_stop=None, most=None, **kw) -> ScanStudy:
     """``impedance_scan`` of a built campus. Without switches it is that scan of its net.
 
     With switches every position the interlocks allow is scanned, also those they allow only while
@@ -595,12 +602,14 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), should_stop=None
     it reads ``NOT_SCANNED``, and one more row (``position`` ``UNSCANNED``, no figures) names the
     positions, the reason and what to do. A flag stays whatever is left out. At most ``MAX_NOTES``
     notes are kept, and the envelope carries them on its first row only. ``should_stop()`` is asked
-    before each position (``parallel.Stopped``, no result)."""
+    before each position (``parallel.Stopped``, no result). ``most`` is the limit in place of
+    ``MAX_SCANS``, for a caller that scans several states of the network and shares the limit among them."""
     if not campus.switches:
         return impedance_scan(campus.net, poc_bus, cases, notes=notes, **kw)
-    most = max(1, MAX_SCANS // max(1, len(cases)))
-    ways, total = study_positions(campus, most)
-    placed, room, said, over, failed = [], MAX_SCANS, [], [], []
+    most = max(1, MAX_SCANS if most is None else most)
+    absent = sorted(not_there(campus))  # not built in this period: out for the interlocks already
+    ways, total = study_positions(campus, max(1, most // max(1, len(cases))), absent)
+    placed, room, said, over, failed = [], most, [], [], []
     def ask():
         if should_stop is not None and should_stop():
             raise Stopped("the harmonic scan was stopped")
@@ -609,7 +618,7 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), should_stop=None
         ask()
         moved = {k: p for k, p in position.items() if p != campus.switches[k]["normal_position"]}
         label = position_text(moved, out) or NORMAL
-        net = in_position(campus, position, out).net
+        net = in_position(campus, position, out, absent).net
         try:
             need = _scans(net, poc_bus, cases)
         except ContractError:                  # a closed switch across a series capacitor, in this position only
@@ -624,7 +633,7 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), should_stop=None
             continue
         room -= need
         placed.append((label, net))
-    open_question = _not_scanned([*over, *failed], None if total is None else total - len(ways), bool(over))
+    open_question = _not_scanned([*over, *failed], None if total is None else total - len(ways), bool(over), most)
     studies = []
     for label, net in placed:
         ask()
@@ -657,6 +666,84 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), should_stop=None
         env.loc[env.index[0], "note"] = "; ".join(all_notes)
     return ScanStudy(scan=scan[[POSITION, *SCAN_COLUMNS]], envelope=env.reindex(columns=list(ENVELOPE_COLUMNS)),
                      resonance=res[[POSITION, *RESONANCE_COLUMNS]], notes=all_notes)
+
+
+def states_scan(states: list, poc_bus: int, cases: dict, *, notes=(), should_stop=None, **kw) -> ScanStudy:
+    """The scan of ``[(state of the network, its campus)]`` (``branch_years.states``) as one study.
+
+    Without switches it is ``merge_states`` of each state's ``impedance_scan``. With switches each state
+    is scanned in the switch positions of its own campus (``campus_scan``), and ``MAX_SCANS`` is shared
+    among the states, at least one scan each; a state beyond that is not scanned. While a position of
+    one state, or a state, is not scanned no resonance of any state reads clear, and the row that says
+    so names the state. The notes are capped once, over all states, and stand on the envelope's first row."""
+    f0 = float(states[0][1].net.f_hz)
+    if not any(here.switches for _, here in states):
+        return merge_states([(state, impedance_scan(here.net, poc_bus, cases, notes=notes, **kw))
+                             for state, here in states], f0, kw.get("h_max", H_MAX))
+    if len(states) == 1 and not states[0][0]:
+        return campus_scan(states[0][1], poc_bus, cases, notes=notes, should_stop=should_stop, **kw)
+    most = max(1, MAX_SCANS // len(states))
+    studies, left_out = [], [state for state, _ in states[MAX_SCANS:]]
+    for state, here in states[:MAX_SCANS]:
+        studies.append((state, campus_scan(here, poc_bus, cases, notes=notes, should_stop=should_stop,
+                                           most=most, **kw)))
+
+    def said(state, text):
+        return f"{state[0].upper()}{state[1:]}: {text}"
+
+    scans, rows, all_notes, open_questions = [], [], [], []
+    for state, st in studies:
+        scan, res = st.scan.copy(), st.resonance.copy()
+        for df in (scan, res):
+            caps = df["cap_state"].astype(object)
+            figures = caps.notna()
+            df.loc[figures, "cap_state"] = [state if c == "none" else f"{state};{c}" for c in caps[figures].astype(str)]
+        open_row = res[POSITION] == UNSCANNED
+        res["note"] = res["note"].astype(object)
+        res.loc[open_row, "note"] = [said(state, n) for n in res.loc[open_row, "note"]]
+        open_questions += list(res.loc[open_row, "note"])
+        own = set(st.resonance.loc[st.resonance[POSITION] == UNSCANNED, "note"])
+        all_notes += [said(state, n) if n in own else n for n in st.notes]
+        scans.append(scan)
+        rows.append(res)
+    if left_out:
+        text = (f"Not scanned: {len(left_out):,} of the {len(states):,} states of the network, because the scan "
+                f"stops at {MAX_SCANS:,} scans, so a resonance there is not known. Have them covered by a "
+                "harmonic study.")
+        open_questions.append(text)
+        rows.append(pd.DataFrame([{POSITION: UNSCANNED, "verdict": NOT_SCANNED, "note": text, "label": LABEL}]))
+    scan, res = pd.concat(scans, ignore_index=True), pd.concat(rows, ignore_index=True)
+    if open_questions:
+        clear = res["verdict"] == "clear"
+        res["note"] = res["note"].astype(object)
+        res.loc[clear, "note"] = [f"{n}; {HELD_BACK}" if isinstance(n, str) and n else HELD_BACK
+                                  for n in res.loc[clear, "note"]]
+        res.loc[clear, "verdict"] = NOT_SCANNED
+    all_notes = _capped(list(dict.fromkeys([*all_notes, *open_questions])), open_questions)
+    env = envelope(scan, f0, kw.get("h_max", H_MAX))
+    env["note"], env["label"] = "", LABEL
+    if len(env):
+        env.loc[env.index[0], "note"] = "; ".join(all_notes)
+    return ScanStudy(scan=scan[[POSITION, *SCAN_COLUMNS]], envelope=env.reindex(columns=list(ENVELOPE_COLUMNS)),
+                     resonance=res[[POSITION, *RESONANCE_COLUMNS]], notes=all_notes)
+
+
+def merge_states(studies: list, f0: float, h_max: float = H_MAX) -> ScanStudy:
+    """One study from ``[(state of the network, its ScanStudy)]``: the state stands in front of each row's
+    capacitor state, and the envelope holds every state."""
+    if len(studies) == 1 and not studies[0][0]:
+        return studies[0][1]
+
+    def named(df, text):
+        caps = df["cap_state"].astype(str)
+        return df.assign(cap_state=(f"{text};" + caps).where(caps != "none", text))
+
+    notes = list(dict.fromkeys(x for _, s in studies for x in s.notes))
+    scan = pd.concat([named(s.scan, t) for t, s in studies], ignore_index=True)
+    env = envelope(scan, f0, h_max)
+    env["note"], env["label"] = "; ".join(notes), LABEL
+    return ScanStudy(scan=scan, envelope=env.reindex(columns=list(ENVELOPE_COLUMNS)),
+                     resonance=pd.concat([named(s.resonance, t) for t, s in studies], ignore_index=True), notes=notes)
 
 
 def campus_cases(campus) -> tuple[int, dict, list]:

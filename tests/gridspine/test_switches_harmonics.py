@@ -698,3 +698,137 @@ def test_the_scan_caps_its_notes_and_the_envelope_says_them_once(monkeypatch):
     assert study.notes == ["one", "2 more notes of this kind are left out"]
     assert study.envelope["note"].iloc[0] == "; ".join(study.notes)
     assert set(study.envelope["note"].iloc[1:]) == {""}
+
+
+# --------------------------------------------------------------------------
+# build years beside switches: each state of the network in its own positions
+
+
+def staged(build=2040):
+    """Two bars whose coupler may close only while a transformer is out; TR2 is built in ``build``."""
+    spec = with_bank(two_bars())
+    spec["campus"]["interlocks"] = {
+        "IL": {"members": ["TR1", "TR2", "BC-20"], "max_closed": 2}
+    }
+    spec["campus"]["transformers"]["TR2"]["build_year"] = t(build)
+    return spec
+
+
+def states_of(spec, periods=(2030, 2040)):
+    from gridspine.static import branch_years as BY
+
+    campus = build_campus(spec, READER)
+    return campus, BY.states(campus, periods)
+
+
+def test_a_branch_not_built_yet_counts_as_out_for_the_interlocks():
+    from gridspine.schema.switches import positions_with_one_out
+
+    campus, found = states_of(staged())
+    (early_text, early), (late_text, late) = found
+    assert "TR2" in early_text and late_text.startswith("in 2040")
+    first, _ = positions_with_one_out(early, 99, absent=["TR2"])
+    closed = [(p["BC-20"], out) for p, out in first if p["BC-20"] == "closed"]
+    assert closed == [
+        ("closed", None)
+    ]  # once, with nothing further out; never "TR2 out" again
+    assert ("open", None) in [(p["BC-20"], out) for p, out in first]
+    second, _ = positions_with_one_out(late, 99)  # as today
+    assert sorted(out for p, out in second if p["BC-20"] == "closed") == ["TR1", "TR2"]
+    # without the absent branches the callers that do not pass them stay as they were
+    assert positions_with_one_out(early, 99) == positions_with_one_out(late, 99)
+
+
+def test_each_state_is_scanned_in_its_own_positions():
+    campus, found = states_of(staged())
+    bus = int(campus.net.ext_grid["bus"].iloc[0])
+    study = hs.states_scan(found, bus, CASES)
+    early, late = (text for text, _ in found)
+    of = {
+        state: set(
+            study.scan[study.scan["cap_state"].str.startswith(state)][hs.POSITION]
+        )
+        for state in (early, late)
+    }
+    assert of[early] == {hs.NORMAL, CLOSED}
+    assert of[late] == {hs.NORMAL, f"{CLOSED} and “TR1” out", f"{CLOSED} and “TR2” out"}
+    assert list(study.scan.columns) == [hs.POSITION, *hs.SCAN_COLUMNS]
+    assert set(study.envelope["note"].iloc[1:]) == {""}
+    # the first state with the coupler closed is the campus without TR2 with it closed
+    drawn = one_bar(with_bank(two_bars()))
+    del drawn["campus"]["transformers"]["TR2"]
+    net = build_campus(drawn).net
+    want = hs.impedance_scan(net, int(net.ext_grid["bus"].iloc[0]), CASES).scan
+    got = study.scan[
+        study.scan["cap_state"].str.startswith(early)
+        & (study.scan[hs.POSITION] == CLOSED)
+    ]
+    np.testing.assert_allclose(got["z_ohm"], want["z_ohm"], rtol=1e-9)
+
+
+def test_a_state_cut_by_the_limit_holds_every_state_back(monkeypatch):
+    campus, found = states_of(staged())
+    bus = int(campus.net.ext_grid["bus"].iloc[0])
+    whole = hs.states_scan(found, bus, CASES)
+    assert hs.UNSCANNED not in set(whole.resonance[hs.POSITION])
+    early, late = (text for text, _ in found)
+    per_position = (
+        len(
+            whole.scan[whole.scan[hs.POSITION] == hs.NORMAL].drop_duplicates(
+                ["case", "cap_state"]
+            )
+        )
+        // 2
+    )
+    # room for the two positions of the first state, not for the three of the second
+    monkeypatch.setattr(hs, "MAX_SCANS", 2 * 2 * per_position)
+    cut = hs.states_scan(found, bus, CASES)
+    assert "clear" not in set(cut.resonance["verdict"])
+    row = cut.resonance[cut.resonance[hs.POSITION] == hs.UNSCANNED]
+    assert len(row) == 1 and row["note"].iloc[0].startswith(
+        f"{late[0].upper()}{late[1:]}: Not scanned: "
+    )
+    assert row["note"].iloc[0] in cut.notes
+    held = cut.resonance[cut.resonance["cap_state"].astype(str).str.startswith(early)]
+    assert len(held) and (held["verdict"] != "clear").all()
+    assert (
+        whole.resonance["verdict"].eq("clear").any()
+    )  # they would read clear with all scanned
+
+
+def test_more_states_than_scans_reads_as_not_scanned(monkeypatch):
+    campus, found = states_of(staged())
+    monkeypatch.setattr(hs, "MAX_SCANS", 1)
+    study = hs.states_scan(found, int(campus.net.ext_grid["bus"].iloc[0]), CASES)
+    assert any(
+        n.startswith("Not scanned: 1 of the 2 states of the network")
+        for n in study.notes
+    )
+    assert "clear" not in set(study.resonance["verdict"])
+
+
+def test_one_state_or_no_switches_is_unchanged(monkeypatch):
+    from pandas.testing import assert_frame_equal
+
+    from gridspine.static import branch_years as BY
+
+    spec = with_bank(two_bars())
+    campus = build_campus(spec, READER)
+    bus = int(campus.net.ext_grid["bus"].iloc[0])
+    one = hs.states_scan(BY.states(campus, (2030, 2040)), bus, CASES)
+    same = hs.campus_scan(campus, bus, CASES)
+    for name in ("scan", "envelope", "resonance"):
+        assert_frame_equal(getattr(one, name), getattr(same, name))
+    assert one.notes == same.notes
+    plain = without_second_bar(with_bank(two_bars()))
+    plain["campus"].pop("switches", None)
+    plain["campus"]["transformers"]["TR1"]["build_year"] = t(2040)
+    campus = build_campus(plain)
+    found = BY.states(campus, (2030, 2040))
+    got = hs.states_scan(found, bus, CASES)
+    want = hs.merge_states(
+        [(s, hs.impedance_scan(c.net, bus, CASES)) for s, c in found], 50.0
+    )
+    for name in ("scan", "envelope", "resonance"):
+        assert_frame_equal(getattr(got, name), getattr(want, name))
+    assert got.notes == want.notes

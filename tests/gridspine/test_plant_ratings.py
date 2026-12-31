@@ -45,6 +45,16 @@ def test_the_plant_ratings_are_its_units_p_mw_and_s_mva_with_their_sources():
     )
 
 
+def test_the_plant_ratings_are_the_same_in_every_period():
+    s = declared(EMT.spec())
+    for unit in s["campus"]["transformers"].values():
+        unit["build_year"] = {"value": 2030, "source": "project"}
+    campus = build_campus(s)
+    assert campus.branch_years and campus.period is None
+    assert plant_ratings(campus, H) == PackRatings(15.0, 16.5, PV1_SOURCE, H)
+    assert check_plant_ratings(own(), campus) == "PV1"
+
+
 def test_a_campus_without_a_plant_states_no_ratings_and_checks_none():
     campus = build_campus(EMT.spec())
     assert plant_ratings(campus, H) is None

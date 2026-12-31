@@ -111,6 +111,7 @@ try:
     from gridspine.drivers import process_chain
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.drivers.freshness import JUDGING_RULES
+    from gridspine.static.campus_invest import CABLE_JUDGING_RULE
     from gridspine.schema.contracts import ContractError
     from gridspine.schema.refusal import clip, load_yaml
     from gridspine.schema.sources import CALCULATED, PROJECT, RESULT
@@ -148,7 +149,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
     CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = clip = load_yaml = RUNNING_RULE = SWITCH_BLOCKS = None
-    EVENT_RULE = HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = FAULT_RULE = UNSOLVED = REACTIVE_NOT_JUDGED = None
+    CABLE_JUDGING_RULE = EVENT_RULE = HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = FAULT_RULE = UNSOLVED = REACTIVE_NOT_JUDGED = None
     NOT_CALCULATED = position_text = short_reason = None
 
     class ContractError(Exception):
@@ -1493,6 +1494,13 @@ def _with_short(rows, column):
     return rows
 
 
+def _branch_years_notes(run: Path) -> list[str]:
+    try:
+        return cs.branch_differences(run).get("notes", [])
+    except ContractError as exc:
+        return [str(exc)]
+
+
 def _run_results(run: Path):
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return None
@@ -1505,6 +1513,8 @@ def _run_results(run: Path):
         "compensation": _read_csv(run / cs.SIZING_COMP_CSV),
         "short_circuit": _fault_levels(run),
         "compliance": _with_short(_read_csv(run / cs.COMPLIANCE_CSV), "no_result"),
+        # Where the campus file and the project have a transformer or cable in different periods, in words.
+        "branch_years": _branch_years_notes(run),
         "unsolved": _unsolved(run),
         # The hours the sizing judged and what its tables leave out (E9-01), and its reactive table at the hours
         # studied further; the file holds every hour.
@@ -1532,9 +1542,9 @@ def _run_results(run: Path):
         # group, tap_pos, ratio_pct, moved_by), and how many hours moved one. None when the run did not invest.
         **(_taps(run / cs.INVEST_TAPS_CSV) if investment is not None
            else dict.fromkeys(("taps", "tap_positions", "tap_hours_moved"))),
-        # Who buys the PCC switchgear: {"pcc_switchgear": "campus" | "grid_operator"}, and who moves the
+        # Who pays the bay of the grid connection: {"pcc_switchgear": "campus" | "grid_operator"}, and who moves the
         # PCC transformer's taps: {"pcc_tap_control": "campus" | "grid_operator"}.
-        "scope": (_stored_json(run / cs.INVEST_SCOPE_JSON)
+        "scope": (_shown_scope(_stored_json(run / cs.INVEST_SCOPE_JSON))
                   if investment is not None and (run / cs.INVEST_SCOPE_JSON).is_file() else None),
         # Part three D1a: the rate, money year and currency the costs were annualised on, and where
         # each came from. None when the run did not invest.
@@ -1607,7 +1617,8 @@ def _read_once(read, path):
 
 
 def _run_spec(campus_yaml: str) -> dict:
-    return cs._run_campus_spec(Path(campus_yaml).parent)
+    """For what no reader asks the years of: the connection, and what the equipment serves and replaces."""
+    return cs._run_campus_spec(Path(campus_yaml).parent, years=False)
 
 
 def _as_dumped(campus_file: str) -> str:
@@ -1819,6 +1830,23 @@ def _grid_code_changed(project, d: Path) -> bool:
         Pin("grid_code", used.get("sha256"), lambda: profile_fingerprint(project, used["profile"]))])
 
 
+@functools.lru_cache(maxsize=32)
+def _read_later_branches(nc_key: tuple, campus_key: tuple) -> bool:
+    with _netcdf_lock():
+        n = cs.load_solved_network(nc_key[0])
+    return bool(cs.no_year(cs.branch_year_differences(n, load_yaml(Path(campus_key[0]).read_bytes()))))
+
+
+def _later_branches(nc: Path, campus: Path) -> bool:
+    """Whether the project has a transformer or cable of the campus file, or a link of one, in some periods only. Never fails the
+    state: a file that cannot be read is said elsewhere."""
+    try:
+        return _read_later_branches(_file_key(nc), _file_key(campus))
+    except Exception:                                          # noqa: BLE001 - logged
+        logger.warning("campus build years not compared for %s", campus, exc_info=True)
+        return False
+
+
 #: The note of a result from before two links that may be one connection were looked for.
 UNSTATED_NOT_RECORDED = ("The project does not say whether two of its links are one connection, and this campus run is "
                          "from before that was checked: rerun the campus study.")
@@ -1877,6 +1905,12 @@ def _counted_unbuilt(run: Path) -> bool:
     return all(f.is_file() for f in files) and _unbuilt_in_run(run, *map(_file_digest, files))
 
 
+def _old_bays(run: Path) -> bool:
+    """The run was rated before the switchgear bays were counted by one rule (one per feeder, the grid's included)."""
+    rated = run / cs.SWITCHGEAR_RATING_CSV
+    return rated.is_file() and "bays_note" not in pd.read_csv(rated, nrows=0).columns
+
+
 @_or_out_of_date
 def _units_in_other_years(run: Path) -> bool:
     """The run had a unit in service in other years than the solve of its project (E1-47)."""
@@ -1904,6 +1938,7 @@ RUN_CHOSEN_HOURS = "chosen_hours"
 RUN_LINKS_UNCHECKED = "links_unchecked"
 RUN_UNIT_NOT_BUILT = "unit_not_built"
 RUN_CABLE_FULL_CURRENT = "cable_full_current"
+RUN_BAYS_BEFORE_THE_RULE = "bays"
 RUN_OTHER_YEARS = "other_years"
 RUN_GRID_CODE_CHANGED = "grid_code"
 RUN_GRID_CODE_UNKNOWN = "grid_code_unknown"
@@ -1947,6 +1982,7 @@ def _older_checks(d: Path) -> list[str]:
                                        (RUN_LINKS_UNCHECKED, unstated_not_recorded(run)),
                                        (RUN_UNIT_NOT_BUILT, _counted_unbuilt(run)),
                                        (RUN_CABLE_FULL_CURRENT, _cable_bought_at_full_current(d)),
+                                       (RUN_BAYS_BEFORE_THE_RULE, _old_bays(run)),
                                        (RUN_OTHER_YEARS, _units_in_other_years(run))) if applies]
 
 
@@ -1968,6 +2004,8 @@ def _inputs_changed(project, d: Path) -> bool:
         text = _read_once(_as_dumped, campus)
     except yaml.YAMLError:
         return True                             # a file that cannot be read is not the one the run took
+    if not m.get(cs.BRANCH_YEARS_KEY) and _later_branches(nc, campus):
+        return True                             # studied before build years were read, with every branch in every period
     return pin_stale(f"campus_study:{d}", [
         Pin("campus", m.get("campus_sha256"), lambda: hashlib.sha256(text.encode()).hexdigest()),
         Pin("network", m.get("network_sha256"), lambda: _file_digest(nc)),
@@ -1982,7 +2020,37 @@ def _inputs_changed(project, d: Path) -> bool:
         *_island_rule_pins(d / "run"),
         *_fault_rule_pins(d / "run"),
         *_low_voltage_pins(d / "run"),
+        *_cable_rule_pins(d / "run"),
     ])
+
+
+def _cable_rule_pins(run: Path) -> list[Pin]:
+    """A purchase whose cable verdict is a ``pass`` judged by an older rule than ``CABLE_JUDGING_RULE``, when a
+    cable without a loading figure could pass: stale. No pin for any other run, and none for a campus without
+    switches or build years, whose cables are all supplied."""
+    rows = _read_csv(run / cs.COMPLIANCE_INVESTED_CSV) or []
+    if not any(r.get("check") == "cable_loading" and "pass" in (r.get("status_as_is"), r.get("status_with_measures"))
+               and r.get("detail") != "no cable" for r in rows) or not _cables_can_lack_supply(run.parent / CAMPUS_FILE):
+        return []
+    try:
+        stored = json.loads((run / cs.INVEST_SCOPE_JSON).read_text()).get("cable_judging")
+    except (OSError, ValueError, AttributeError):
+        stored = None
+    return [Pin("cable_judging", stored, lambda: CABLE_JUDGING_RULE)]
+
+
+def _cables_can_lack_supply(campus_file: Path) -> bool:
+    """The campus has switches, or a branch with a ``build_year``. True for a file that cannot be read."""
+    def built_later(x) -> bool:
+        if isinstance(x, dict):
+            return "build_year" in x or any(map(built_later, x.values()))
+        return isinstance(x, list) and any(map(built_later, x))
+
+    try:
+        spec = yaml.safe_load(campus_file.read_text())["campus"]
+        return bool(spec.get("switches")) or built_later(spec)
+    except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError):
+        return True
 
 
 def _cable_bought_at_full_current(d: Path) -> bool:
@@ -2086,6 +2154,11 @@ def _stored_json(path: Path) -> dict | None:
         return _object_of(path.read_bytes())
     except OSError:
         return None
+
+
+def _shown_scope(scope: dict | None) -> dict | None:
+    """The scope without ``cable_judging``, which only says whether the run is out of date."""
+    return None if scope is None else {k: v for k, v in scope.items() if k != "cable_judging"}
 
 
 def _layout_record(path: Path) -> str:
@@ -2505,7 +2578,7 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
     ``upfront_per_unit`` is the library's ``capex_eur_per_km`` for a cable and
     ``capex_eur`` otherwise. ``meta`` is what the IC does not take:
     ``provenance`` is the source tag of that cost in the library (``measured``,
-    ``datasheet``, ``literature`` or ``assumed``), ``illustrative`` is True
+    ``datasheet``, ``literature``, ``assumed``, or ``declared`` for the user's own), ``illustrative`` is True
     when it is ``assumed``, and ``study_method`` is the run's method. A
     ``literature`` cost is a cited reference value, not a quote, and is not
     illustrative: in the defaults pack's sense that flag means "not taken from
@@ -2529,9 +2602,9 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
     units, cable length and investment period) and ``campus_assets_used.yaml``
     (the library the run bought from, kept beside the results: its costs,
     lifetimes, fixed-O&M shares and cost tags are the run's, not those of a
-    library saved since). Who owns the PCC switchgear
-    (``campus_invest_scope.json``) is already settled in the table: when the
-    grid operator owns it the engine writes no row for it, so none appears here.
+    library saved since). Who pays the bay of the grid
+    connection (``campus_invest_scope.json``) is already settled in the table: the
+    engine leaves that bay out of the PCC's row when the grid operator pays it.
     The IC route refuses a stale study (``owner_assets_response``'s ``stale``)."""
     require_capacity_expansion(project)
     return _owner_assets(*_owner_source(project), replacements=replacements)
@@ -2870,6 +2943,21 @@ def _load_library_file(path) -> dict:
         raise _unprocessable(exc)
     except yaml.YAMLError as exc:
         raise HTTPException(status_code=422, detail=clip(f"the asset library is not valid YAML: {exc}"))
+
+
+def load_stored_library(path) -> dict:
+    """The library in the project (or the shipped one), checked as a saved one is. An imported project brings its own
+    file, so whatever stops the loader is a 422 in words, not only what the loader refuses itself."""
+    try:
+        library = _load_library_file(path)
+        # what a JSON answer cannot carry stops here, not in the route
+        json.dumps(library, ensure_ascii=False, default=str).encode()
+        return library
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
+        raise HTTPException(
+            status_code=422,
+            detail="The project's equipment library cannot be read. Reset it to the default in the equipment library (Expert).",
+        ) from None
 
 
 def checked_library(project, text: str) -> dict:
@@ -4013,7 +4101,8 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                 from services.equipment_schedule import RATINGS_LIBRARY_FILE
                 kept = work / RATINGS_LIBRARY_FILE
                 kept.write_bytes(_effective_library(d).read_bytes())
-                cs.rate_campus(work, kept, criteria=criteria, cables=cables)
+                cs.rate_campus(work, kept, criteria=criteria, cables=cables, profile=s["profile"],
+                               profile_dirs=profile_dirs)
                 (work / PROFILE_USED_FILE).write_text(json.dumps(
                     {"profile": s["profile"], "sha256": profile_fingerprint(project, s["profile"])}))
                 stage("harmonic_scan")
@@ -4257,7 +4346,7 @@ def _milp_results(milp_dir: Path):
         "compliance_invested": _read_csv(milp_dir / cs.COMPLIANCE_INVESTED_CSV),
         "history": _read_csv(milp_dir / cs.MILP_HISTORY_CSV),
         "comparison": _read_csv(milp_dir / cs.MILP_COMPARISON_CSV),
-        "scope": json.loads(scope.read_text()) if scope.is_file() else None,
+        "scope": _shown_scope(json.loads(scope.read_text())) if scope.is_file() else None,
         "summary": meta["summary"],
         "fallback": meta["fallback"],
         "stop": meta["summary"]["stop"],
@@ -4283,6 +4372,8 @@ def _milp_stale(project, d: Path, *, rules: bool = True) -> bool:
     try:
         if hours_out_of_date(json.loads((d / MILP_SUBDIR / MILP_SUMMARY_FILE).read_text())["summary"]):
             return True                                        # an older result: checked at the critical hours only
+        if pin_stale(f"campus_milp_cable:{d}", _cable_rule_pins(d / MILP_SUBDIR)):
+            return True
         basis = json.loads((d / MILP_SUBDIR / MILP_BASIS_FILE).read_text())
 
         def digest(name):
