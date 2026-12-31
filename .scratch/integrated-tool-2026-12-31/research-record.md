@@ -23,3 +23,4 @@ How it works:
 | R11 | JRC datasets (technology costs, industry demand, load profiles) | open | read after 4 January, when the sites are back | tasks 76 and 77 |
 | R12 | Gaps of R4: price of transformers and switchgear, chargers for heavy trucks, shore power, power price outlooks, BCG, RMI, Hydrogen Europe, Getting to Zero | researcher src-gaps | done, with the checker; open: shore power by part, capture on engines below 50 MW, Danish and 2050 power prices | tasks 76 and 77 |
 | R13 | CSIRO GenCost 2025-26 (uploaded by the owner): batteries, gas and hydrogen engines to 2055 | researcher src-outlooks | done: supports battery 4 h, higher for battery 2 h and gas engine, lower for the electrolyser; decided values stay | check of the decided values, paths over the years |
+| R14 | McKinsey Global Energy Perspective 2026 (uploaded by the owner) | researcher src-outlooks | running | check of the decided values; growth cases for data centre load |
