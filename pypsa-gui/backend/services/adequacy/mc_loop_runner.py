@@ -431,11 +431,11 @@ def start_mc(
                 def at(ends):
                     net = range_certificate.network_at(copied, ends)
                     there = loop_scope(net)
-                    case = site_shortfall.ready(
-                        *read_plan(net, there, cfg=solver_config, island=island), there)
-                    case = frozen_with(case, ends)
-                    return decided(site_shortfall.with_fleet(
-                        case, fleet_with(case.mc_inputs)))
+                    case, hub_there = read_plan(net, there, cfg=solver_config, island=island)
+                    # The groups first: units that fail together are no sure supply for a part of the hub.
+                    case = site_shortfall.with_fleet(case, fleet_with(case.mc_inputs))
+                    case = site_shortfall.ready(case, hub_there, there)
+                    return decided(frozen_with(case, ends))
 
                 # The run above has the average joint failures of a plant's
                 # units, which the capacity credits start from; its hours are
@@ -585,7 +585,8 @@ def _with_maintenance(goal: dict | None, block: dict) -> dict | None:
 
 def _ram_steps(n, project_dir):
     """``fleet -> fleet`` with the project's common-cause groups and maintenance windows, both read now; the worker
-    applies it to the fleet at the ends of the assumed ranges."""
+    applies it to a fleet read at the ends of the assumed ranges. Setting a plant's end before or after it gives the
+    same fleet."""
     from services.adequacy import ram_inputs as R
 
     if not project_dir:
@@ -598,6 +599,27 @@ def _ram_steps(n, project_dir):
         return R.apply_windows_to_fleet(fleet, windows, snapshots, names)[0]
 
     return steps
+
+
+def project_outages(n, inputs, project_dir) -> tuple:
+    """``(steps, basis, text)`` for a sizing loop on ``inputs`` (E4-22): ``_ram_steps`` for the fleet of every plan it
+    tries, the RAM-input basis of its record, and what its warning says of it, with a leading space. The refusals are
+    the run's own. Call under the PyPSAService lock."""
+    from services.adequacy.scope_statements import quoted
+
+    grouped, groups, basis = _common_cause(n, inputs, project_dir)
+    _, windows, basis = _maintenance(n, grouped, project_dir, basis)
+    said = ". ".join(b["summary"] for b in (groups, windows) if b["summary"])
+    text = f" From the project's own inputs: {said}." if said else ""
+    # The windows' summary comes last, and "these" is about it.
+    if windows["not_in_fleet"]:
+        text += f" These are the windows of {quoted(windows['not_in_fleet'])}. So the real shortfall can be higher."
+    if groups["not_in_fleet"]:
+        names = groups["not_in_fleet"]
+        text += (f" Left out: {quoted(names)}, because not every member of {'the group' if len(names) == 1 else 'these groups'} "
+                 "is a unit whose failures are simulated. So the real shortfall can be higher.")
+    # Read after ``basis``, so an edit in between makes the record out of date.
+    return _ram_steps(n, project_dir), basis, text
 
 
 def _maintenance(n, inputs, project_dir, basis, *, capacity_credit=False) -> tuple:

@@ -22,6 +22,7 @@ from services.adequacy.demand import with_loads_off
 from services.adequacy.island_config import project_island
 from services.adequacy.joint_ends import at_bad_ends, worse_end
 from services.adequacy import site_shortfall
+from services.adequacy.mc_loop_runner import project_outages
 from services.adequacy.coupling import _is_infeasible
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lole_verdict import (
@@ -328,13 +329,26 @@ def start_coupling_loop(
         try:
             # Phase 12c-0: the LP's demand basis — the plan the loop
             # certifies was built on it (the fifteenth finding).
-            island = project_island(active_project_dir())
+            project_dir = active_project_dir()
+            island = project_island(project_dir)
             read = site_shortfall.read_loop(n, cfg, island)
+            # E4-22: with the project's common-cause groups and maintenance windows, as the tab's run has them.
+            outages, ram_basis, outages_text = project_outages(
+                n, read[0].mc_inputs, project_dir
+            )
+            read = (
+                site_shortfall.with_fleet(read[0], outages(read[0].mc_inputs)),
+                *read[1:],
+            )
             inputs = read[0].mc_inputs
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
-        sized_on = sizing_note(n, read[0]) + site_shortfall.counted_text(read[0])
+        sized_on = (
+            sizing_note(n, read[0])
+            + site_shortfall.counted_text(read[0])
+            + outages_text
+        )
         no_data = without_data(n, storage=inputs.storage)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
@@ -391,7 +405,7 @@ def start_coupling_loop(
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
-            return site_shortfall.read_loop(n, base_cfg, island)
+            return site_shortfall.read_loop(n, base_cfg, island, outages)
 
     def _ready():
         return site_shortfall.ready(*_read())
@@ -737,7 +751,7 @@ def start_coupling_loop(
             if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
                 return (
                     f"A plan meeting {target:g} h was verified at ε* = "
-                    f"{cap_text}‱, but not applied: your network was edited "
+                    f"{cap_text}‱, but not applied: your project was edited "
                     "during the run. Nothing was written to your solver "
                     "settings and nothing was re-solved. To keep it, set "
                     f"ens_cap_permyriad = {cap_text} and re-solve."
@@ -922,7 +936,7 @@ def start_coupling_loop(
                     live_n, lock=shared_lock, source_ctx=study_ctx, cleanup=topology
                 )
                 private_revision[0] = preflight_revision
-                mark_basis(record, study_ctx, private, KEY)
+                mark_basis(record, study_ctx, private, KEY, ram_basis=ram_basis)
                 n, lock = private.network, private.lock
                 topology.enter_context(preserve_bus_topology(n, lock))
                 # DC chain 17: the RAM stage's firm floor, from a fresh record

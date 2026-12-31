@@ -645,7 +645,7 @@ describe('LoopPanel verdict', () => {
     await openPanel()
     s = (await screen.findByTestId('loop-restored')).textContent ?? ''
     expect(s).toMatch(/not applied/i)
-    expect(s).toMatch(/edited during the run/i)
+    expect(s).toMatch(/your project was edited during the run/i)
   })
 
   it('reports ε* and the solves the search actually spent', async () => {

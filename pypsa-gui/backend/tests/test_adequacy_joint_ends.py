@@ -251,6 +251,30 @@ def test_a_loop_sizes_on_the_bad_end_and_says_so():
     )
 
 
+def test_a_plants_end_and_its_shared_outage_do_not_depend_on_their_order():
+    from services.adequacy.common_cause import mc_inputs
+    from services.adequacy.ram_inputs import parse_groups
+
+    base = _inputs(30.0)
+    other = dataclasses.replace(base.units[0], name="other", shares=(), joint="")
+    base = dataclasses.replace(base, units=(*base.units, other))
+    group = parse_groups(
+        [
+            {
+                "name": "gas",
+                "kind": "gas_supply",
+                "members": ["plant", "other"],
+                "beta": 0.3,
+            }
+        ]
+    )
+    ends = {(joint_ends.PLANTS, "plant"): "high"}
+    first = joint_ends.fleet_with(mc_inputs(base, group), ends)
+    last = mc_inputs(joint_ends.fleet_with(base, ends), group)
+    assert first.units == last.units and first.common_cause == last.common_cause
+    assert first.units[0].joint == "high" and first.units[0].q < 0.1
+
+
 def test_the_study_changes_both_sides_of_its_grid_link():
     @dataclasses.dataclass(frozen=True)
     class Area:
