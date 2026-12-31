@@ -66,19 +66,21 @@ it('draws caller-controlled sorting and gives the linked stage its own action', 
   const onSort = vi.fn()
   const onOpen = vi.fn()
   render(<DataTable {...defaults} columns={[name, { ...stage, onOpen, sortable: true }]}
-    sort={{ by: { columnId: 'stage', down: false }, onSort }} />)
+    sort={{ by: { columnId: 'stage', down: true }, onSort }} />)
   fireEvent.click(screen.getByRole('button', { name: '2045' }))
   fireEvent.click(screen.getByRole('button', { name: /sort by 2045/i }))
   expect(onOpen).toHaveBeenCalledTimes(1)
-  expect(onSort).toHaveBeenCalledWith({ columnId: 'stage', down: true })
-  expect(screen.getByRole('columnheader', { name: /2045/ }).getAttribute('aria-sort')).toBe('ascending')
+  expect(onSort).toHaveBeenCalledWith({ columnId: 'stage', down: false })
+  expect(screen.getAllByRole('row')[1].textContent).toContain('Example A')
+  expect(screen.getByRole('columnheader', { name: /2045/ }).getAttribute('aria-sort')).toBe('descending')
 })
 
 it('keeps totals last, excludes them from counting and selection, and reports the cap', () => {
   const onSelect = vi.fn()
   render(<DataTable {...defaults} rows={[{ id: 'total', name: 'Example total', size: -10 }, ...rows]}
-    rowKind={row => row.id === 'total' ? 'total' : undefined} sort={{ by: { columnId: 'size', down: false }, onSort: vi.fn() }}
+    rowKind={row => row.id === 'total' ? 'total' : undefined}
     select={{ ids: ['total'], onSelect, several: true }} cap={2} />)
+  fireEvent.click(screen.getByRole('button', { name: /sort by size/i }))
   expect(screen.getByText(/showing 2 of 5 rows/i)).toBeTruthy()
   const rendered = screen.getAllByRole('row').slice(1)
   expect(rendered.map(row => within(row).getAllByRole('cell')[1].textContent)).toEqual(['Example B', 'Example A', 'Example total'])

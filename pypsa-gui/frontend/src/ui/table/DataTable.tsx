@@ -1,11 +1,15 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
 import { Fragment, useId, useMemo, useRef, useState } from 'react'
-import { measureElement, observeElementRect, useVirtualizer } from '@tanstack/react-virtual'
+import { defaultRangeExtractor, measureElement, observeElementRect, useVirtualizer } from '@tanstack/react-virtual'
 import { tableText as words } from '../../texts/parts/table'
 import { Button, TextLink } from '../Button'
+import { Options } from '../Choice'
+import { Dialog } from '../Dialog'
 import { StatusWord } from '../StatusWord'
 import type { Cell, DataTableProps, SortBy } from '../contracts'
+import { yesNoOptions } from './tableClipboard'
+import { useTableEditing } from './useTableEditing'
 
 const ROW_CAP = 1000
 const VIEW_ROWS = 12
@@ -26,22 +30,25 @@ function compare(left: Cell, right: Cell, down: boolean) {
 
 const CELL = 'h-ui-row whitespace-nowrap border-b border-line px-ui-field-x align-middle'
 const STICKY = 'sticky start-0 z-10'
+const TICK = `${STICKY} h-ui-row min-w-ui-control border-b border-line text-center`
+const EDITOR = 'ui-focus h-ui-control w-full min-w-ui-unit rounded-ui border bg-bg px-ui-field-x text-ui-table'
 
 /** A sortable table. Rows stay owned by its caller. */
 export function DataTable<Row>(props: DataTableProps<Row>) {
   const { label, columns, rows, rowId, rowKind, sort, select, readOnly, onOpenRow,
-    cap, total, loading, empty, error, onRetry, outOfDate } = props
+    cap, total, loading, empty, error, onRetry, outOfDate, onEdit } = props
   const [localSort, setLocalSort] = useState<SortBy>(null)
   const by = sort ? sort.by : localSort
   const orderBy = columns.find(column => column.id === by?.columnId)
   const totalRows = useMemo(() => rows.filter(row => rowKind?.(row) === 'total'), [rows, rowKind])
   const regularRows = useMemo(() => rows.filter(row => rowKind?.(row) !== 'total'), [rows, rowKind])
-  const shown = useMemo(() => {
-    const ordered = orderBy && by ? [...regularRows].sort((left, right) =>
+  const ordered = useMemo(() =>
+    !sort && orderBy && by ? [...regularRows].sort((left, right) =>
       compare(orderBy.value(left), orderBy.value(right), by.down),
-    ) : regularRows
-    return [...ordered.slice(0, Math.min(cap ?? ROW_CAP, ROW_CAP)), ...totalRows]
-  }, [by, cap, orderBy, regularRows, totalRows])
+    ) : regularRows, [by, orderBy, regularRows, sort])
+  const capRows = cap !== undefined && Number.isFinite(cap)
+    ? Math.min(Math.max(Math.trunc(cap), 0), ROW_CAP) : ROW_CAP
+  const shown = useMemo(() => [...ordered.slice(0, capRows), ...totalRows], [capRows, ordered, totalRows])
   const rowCount = total ?? regularRows.length
   const shownCount = shown.length - totalRows.length
   const columnCount = columns.length + Number(!!select) + Number(!!onOpenRow)
@@ -50,22 +57,39 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
   const staleId = `${id}-stale`
   const readOnlyId = `${id}-read-only`
   const describedBy = [outOfDate && staleId, readOnly && readOnlyId].filter(Boolean).join(' ') || undefined
-  const scroller = useRef<HTMLDivElement>(null)
-  const estimateSize = () => Number.parseFloat(scroller.current
-    ? getComputedStyle(scroller.current).getPropertyValue('--ui-row')
-    : '') || 1
+  const edit = useTableEditing(props, ordered, shown, shownCount)
+  const grid = !!onEdit
+  const rowSize = useRef(1)
+  const estimateSize = () => rowSize.current
   const virtual = shown.length > VIEW_ROWS
   const viewport = useVirtualizer({
     count: shown.length,
     enabled: virtual,
-    getScrollElement: () => scroller.current,
+    getScrollElement: () => edit.scroller.current,
     getItemKey: index => rowId(shown[index]),
     estimateSize,
+    rangeExtractor: range => {
+      const items = defaultRangeExtractor(range)
+      // A focused or edited row must survive scrolling off screen, and an
+      // arrow key must be able to focus the next row before scroll catches up.
+      if (grid && edit.activeRow >= 0 && !items.includes(edit.activeRow)) {
+        items.push(edit.activeRow)
+        items.sort((left, right) => left - right)
+      }
+      return items
+    },
     // An unmeasured container still draws a small initial window. Hidden
     // containers get a real window on the first nonzero ResizeObserver report.
     initialRect: { width: 0, height: 1 },
     observeElementRect: (instance, notify) => observeElementRect(instance, rect => {
-      if (rect.height) notify(rect)
+      if (rect.height && instance.scrollElement) {
+        const measured = Number.parseFloat(getComputedStyle(instance.scrollElement).getPropertyValue('--ui-row'))
+        if (measured > 0 && measured !== rowSize.current) {
+          rowSize.current = measured
+          instance.measure()
+        }
+        notify(rect)
+      }
     }),
     measureElement: (element, entry, instance) => measureElement(element, entry, instance) || estimateSize(),
   })
@@ -100,13 +124,15 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
     const key = rowId(row)
     const kind = rowKind?.(row)
     const rowLabel = String(columns[0]?.value(row) ?? key)
+    const cellRole = grid ? 'gridcell' : undefined
     const tint = kind === 'different' ? 'bg-attention-tint' : selected.has(key) ? 'bg-chosen-tint' : ''
     return (
       <tr aria-rowindex={index + 2} className={kind === 'total' ? 'font-semibold' : undefined}
         data-index={index} key={key} ref={virtual ? viewport.measureElement : undefined}>
-        {select && <td className={`${CELL} ${tint}`}>
+        {select && <td className={`${TICK} ${tint || 'bg-bg'}`} role={cellRole}>
           {kind !== 'total' && <input aria-label={words.select(rowLabel)} className="ui-focus"
-            checked={selected.has(key)} onChange={() => toggleRow(key)} type={select.several ? 'checkbox' : 'radio'} />}
+            checked={selected.has(key)} name={select.several ? undefined : id}
+            onChange={() => toggleRow(key)} type={select.several ? 'checkbox' : 'radio'} />}
         </td>}
         {columns.map((column, columnIndex) => {
           const value = column.value(row)
@@ -114,17 +140,66 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
           const content = isMissing(value)
             ? <span title={reason}><span aria-hidden="true">{words.missing}</span><span className="sr-only">{reason}</span></span>
             : column.show ? column.show(row) : String(value)
-          const background = tint || (column.current ? 'bg-chosen-tint' : 'bg-bg')
+          const position = { rowId: key, columnId: column.id }
+          const active = edit.active?.rowId === key && edit.active.columnId === column.id
+          const draft = edit.draft?.rowId === key && edit.draft.columnId === column.id ? edit.draft : null
+          const selectedCell = grid && edit.ranged && kind !== 'total'
+            && index >= edit.rowStart && index <= edit.rowEnd && columnIndex >= edit.columnStart && columnIndex <= edit.columnEnd
+          const background = selectedCell ? 'bg-chosen-tint' : tint || (column.current ? 'bg-chosen-tint' : 'bg-bg')
+          const staleFault = column.edit?.fault?.(row)
+          const locked = kind === 'total' ? words.readOnly : edit.locked(row, column)
+          const fault = draft?.fault ?? staleFault
+          const faultId = `${id}-fault-${index}-${columnIndex}`
+          const editor = draft && column.edit ? (() => {
+            const input = column.edit.input
+            const options = input.type === 'select' ? input.options : input.type === 'yesNo' ? yesNoOptions : null
+            const common = {
+              'aria-label': column.label,
+              'aria-describedby': fault ? faultId : undefined,
+              'aria-invalid': fault ? true : undefined,
+              autoFocus: true,
+              className: `${EDITOR} ${fault ? 'border-failed' : 'border-control'}`,
+              onBlur: () => edit.commit(row, column, index, columnIndex),
+              onKeyDown: (event: React.KeyboardEvent) => {
+                if (event.nativeEvent.isComposing) return
+                if (event.key === 'Enter' || event.key === 'Tab' || event.key === 'Escape') {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (event.key === 'Escape') edit.cancel()
+                  else edit.commit(row, column, index, columnIndex, event.key, event.shiftKey)
+                }
+              },
+              value: draft.text,
+            }
+            return options ? <select {...common} onChange={event => edit.setDraft({ ...draft, text: event.target.value, fault: undefined })}>
+              <Options options={options} value={draft.text} />
+            </select> : <input {...common} inputMode={input.type === 'number' ? 'decimal' : undefined}
+              type={input.type === 'date' ? 'date' : 'text'}
+              onChange={event => edit.setDraft({ ...draft, text: event.target.value, fault: undefined })} />
+          })() : null
           return (
-            <td className={`${CELL} ${background} ${columnIndex === 0 && !select ? STICKY : ''} ${column.align === 'end' ? 'text-end tabular-nums' : ''}`}
-              data-current={column.current ? '' : undefined} key={column.id}>
-              {content}
+            <td aria-readonly={grid && locked ? true : undefined} aria-selected={selectedCell || undefined}
+              className={`${CELL} ${background} ${grid ? 'ui-focus focus-visible:-outline-offset-2' : ''} ${columnIndex === 0 ? (select ? 'sticky start-ui-control z-10' : STICKY) : ''} ${column.align === 'end' ? 'text-end tabular-nums' : ''}`}
+              data-current={column.current ? '' : undefined} data-table-cell={grid ? '' : undefined} key={column.id} role={cellRole}
+              tabIndex={grid ? (active && !draft ? 0 : -1) : undefined}
+              onFocus={grid ? event => { if (event.target === event.currentTarget) edit.focusCell(position) } : undefined}
+              onKeyDown={grid ? event => edit.navigate(event, row, column, index, columnIndex) : undefined}
+              onDoubleClick={grid && kind !== 'total' ? event => {
+                if (!(event.target as Element).closest('input, select, a, button')) edit.enter(row, column)
+              } : undefined}
+              onMouseDown={grid ? event => {
+                if (event.button !== 0 || (event.target as Element).closest('input, select, a, button')) return
+                event.preventDefault()
+                edit.move(position, event.shiftKey)
+              } : undefined}
+              onMouseEnter={grid ? event => { if (event.buttons === 1 && !draft) edit.move(position, true) } : undefined}>
+              {editor ?? content}
               {columnIndex === 0 && kind === 'different' && <span className="ms-2 text-ui-small text-attention">{words.different}</span>}
-              {column.edit?.fault?.(row) && <div className="text-ui-small text-failed" role="alert">{column.edit.fault(row)}</div>}
+              {fault && <div className="text-ui-small text-failed" id={faultId} role="alert">{fault}</div>}
             </td>
           )
         })}
-        {onOpenRow && <td className={`${CELL} ${tint}`}>
+        {onOpenRow && <td className={`${CELL} ${tint}`} role={cellRole}>
           <TextLink label={words.open(rowLabel)} onClick={() => onOpenRow(key)} />
         </td>}
       </tr>
@@ -145,26 +220,28 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
         {onRetry && <Button label={words.retry} onClick={onRetry} />}
       </div>}
       {loading && <p role="status">{words.loading}</p>}
-      {shown.length === 0 && !loading && !error && <div className="flex flex-wrap items-center gap-2">
+      {edit.notice && <p className="mb-2 text-failed" role="alert">{edit.notice}</p>}
+      {shown.length === 0 && rowCount === 0 && !loading && !error && <div className="flex flex-wrap items-center gap-2">
         <p>{empty.text}</p>
         {empty.action && <Button {...empty.action} />}
         {empty.second && <Button {...empty.second} />}
       </div>}
-      {shownCount < rowCount && shown.length > 0 &&
+      {shownCount < rowCount &&
         <p className="mb-2 text-ui-small text-ink-700">{words.rowCount(shownCount, rowCount)}</p>}
-      {shown.length > 0 && <div className="max-h-[calc(var(--ui-row)*12)] overflow-auto" ref={scroller}>
+      {shown.length > 0 && <div className="max-h-[calc(var(--ui-row)*12)] overflow-auto" ref={edit.scroller}>
         <table aria-describedby={describedBy} aria-labelledby={captionId}
-          aria-rowcount={rowCount + totalRows.length + 1} className="w-full border-separate border-spacing-0">
+          aria-readonly={grid && readOnly ? true : undefined} aria-rowcount={rowCount + totalRows.length + 1}
+          className="w-full border-separate border-spacing-0" role={grid ? 'grid' : undefined}>
           <caption className="sr-only" id={captionId}>{label}</caption>
           <thead className="sticky top-0 z-20 bg-bg">
             <tr aria-rowindex={1}>
-              {select && <th aria-label={words.selection} className={`${CELL} ${STICKY} bg-bg`} scope="col">
+              {select && <th aria-label={words.selection} className={`${TICK} bg-bg`} scope="col">
                 {select.several && <input aria-label={words.selectVisible} className="ui-focus"
                   checked={allShownSelected} onChange={toggleShown} type="checkbox" />}
               </th>}
               {columns.map((column, index) => (
                 <th aria-sort={column.id === by?.columnId ? (by.down ? 'descending' : 'ascending') : undefined}
-                  className={`${CELL} ${index === 0 && !select ? STICKY : ''} ${column.current ? 'bg-chosen-tint' : 'bg-bg'} ${column.align === 'end' ? 'text-end' : 'text-start'} font-semibold`}
+                  className={`${CELL} ${index === 0 ? (select ? 'sticky start-ui-control z-10' : STICKY) : ''} ${column.current ? 'bg-chosen-tint' : 'bg-bg'} ${column.align === 'end' ? 'text-end' : 'text-start'} font-semibold`}
                   data-current={column.current ? '' : undefined} key={column.id} scope="col">
                   {column.onOpen ? <TextLink label={column.label} onClick={column.onOpen} /> : <span>{column.label}</span>}
                   {column.unit && <> ({column.unit})</>}
@@ -187,6 +264,14 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
           </tbody>
         </table>
       </div>}
+      {grid && shown.length > 0 && <label className="mt-2 inline-flex items-center gap-2 text-ui-small">
+        <input checked={edit.headers} className="ui-focus" onChange={event => edit.setHeaders(event.target.checked)} type="checkbox" />
+        {words.includeHeaders}
+      </label>}
+      {edit.pending && <Dialog title={words.confirmPaste(edit.pending.count)} open onClose={edit.dismiss}
+        actions={[{ label: words.cancel, onClick: edit.dismiss }, { label: words.paste, onClick: edit.confirm }]}>
+        <p>{words.confirmPasteBody}</p>
+      </Dialog>}
     </section>
   )
 }
