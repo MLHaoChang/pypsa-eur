@@ -16,6 +16,7 @@ Every line is checked on the new pages by a reader who did not draw them: **G** 
 | O8 | Load over time | Curve is the page and changes at once; example, time blocks (typed and dragged), upload day/week/month/year, template to download; special times (training, maintenance); same shape at 100, 200, 500 MW; "shift" gone | G E |
 | O9 | Two personas | Guided is led; Expert is free; one place per input and action in each mode | G E |
 | O10 | Earlier remarks still hold | Four views in step, click shows and edits parameters, area with margin, assistant with the dot figure everywhere, name GridSpine, simple look, realistic pictures | G E |
+| O11 | Pictures for inputs with many values, changing at once (VISUAL-INPUT-1) | See the table below; single values have no chart; an input redraws its picture without a calculation; what needs a calculation is marked out of date instead | G E |
 
 ## The readers' findings
 
@@ -31,3 +32,24 @@ Site from nothing with four voltage levels and an A and B feed; one transformer 
 ## Five guided jobs, by clicking
 
 Data centre from start to result with 100 MW in 2027 and 150 MW from 2030; a training run in March; own meter file for one load; a second busbar for the cooling; a missed goal, understood and solved.
+
+## Where a picture belongs (VISUAL-INPUT-1)
+
+One test: does the input or result hold many values that a person would have to put together in their head? Then a picture; otherwise the number alone.
+
+| Input | Picture | Where | Changes at once |
+|---|---|---|---|
+| Load growth | Curve per energy carrier and year, points can be dragged | on the page | yes |
+| Load over the day, week, year | Curve, blocks can be dragged | on the page | yes |
+| Split of the site's load | One bar with its parts | on the page | yes |
+| Gas, power, CO2 and other prices | Curve over the years with low and high band, and hours of a day | main price on the page, others by button | yes |
+| Cost of a technology | Curve over the planning years, with the years in which the plan buys | by button "Over the years" on the unit and in the library | yes |
+| Ageing of battery, solar, electrolyser | Capacity left over the years, with replacement | same button, second tab | yes |
+| Solar and wind | Day by month, yearly output | by button | yes |
+| Outages and maintenance | Strip over the year | by button | yes |
+| Network | Diagram | on the page | the drawing yes; loading only after a calculation |
+| Site area | Site plan with space used | on the page | yes |
+| Results | Charts per section | on the page | out of date mark until calculated again |
+| Single values (voltage, efficiency, interest rate, life) | none | | |
+
+Rules: at most one large picture per page; same colour per energy carrier everywhere; the number stays editable beside its picture, and changing either changes both; every picture is drawn from the data, never stored; a picture has a table behind it.
