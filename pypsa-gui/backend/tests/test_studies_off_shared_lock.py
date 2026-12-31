@@ -514,7 +514,7 @@ def test_k1_an_edit_during_the_run_withholds_the_final_apply(
     assert record["base_restore_status"] == FINAL_WITHHELD
     assert record["base_restored"] is True
     assert (
-        "but not applied: your network was edited during the run."
+        "but not applied: your project was edited during the run."
         in (record["verdict"])
     )
     assert "edited during the run" in record["verdict"]
@@ -959,7 +959,7 @@ def test_k1_a_sidecar_save_during_the_run_withholds_the_final_apply(
     assert record["status"] == "met", record.get("error")
     assert record["base_restore_status"] == FINAL_WITHHELD
     assert (
-        "but not applied: your network was edited during the run."
+        "but not applied: your project was edited during the run."
         in (record["verdict"])
     )
     assert seen == [], "the live network was re-solved"

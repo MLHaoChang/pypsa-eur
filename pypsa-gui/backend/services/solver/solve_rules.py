@@ -88,13 +88,15 @@ def _n1_with_stages(n, cfg) -> bool:
 
 def _a_period_sizes_nothing(n) -> bool:
     """Whether a period has no asset to size that comes into service in it: the ones before it are fixed by then."""
+    from services.period_utils import active_assets
+
     sizing: set = set()
     for name in ("Generator", "Link", "Line", "Transformer", "StorageUnit", "Store"):
         c = n.c[name]
         if not len(c.extendables):
             continue
         in_service = pd.DataFrame(
-            {p: c.get_active_assets(p) for p in n.investment_periods}
+            {p: active_assets(n, name, p) for p in n.investment_periods}
         ).loc[c.extendables]
         sizing |= set(in_service[in_service.any(axis=1)].idxmax(axis=1))
     return bool(set(n.investment_periods) - sizing)
@@ -174,6 +176,17 @@ def _converter_period_weights(n, cfg) -> bool:
         and bool(getattr(cfg, "multi_investment_periods", False))
         and any(tagged is not None for tagged in pcs_statcom_tags(n))
     )
+
+
+def _build_years(n, cfg) -> bool:
+    """E1-47, E1-49: a staged solve put an asset that is in service in no period into the first one, and ran one without
+    a build year past its lifetime, or one without a lifetime past the years its cost was worked out over."""
+    from services.period_utils import assumed_life, solved_otherwise
+
+    if not getattr(cfg, "multi_investment_periods", False):
+        return False
+    periods = getattr(cfg, "investment_periods", None) or None
+    return solved_otherwise(n, periods, assumed_life(n, cfg))
 
 
 def _shut_branch_opens_its_ring(n, cfg) -> bool:
@@ -270,6 +283,16 @@ def _fixed_sizes_hold_reserves(n, cfg) -> bool:
     return reaches(n, cfg)
 
 
+def _calendar_step_weights(n, cfg) -> bool:
+    """A weekly or monthly axis: with a step that weighs one hour it was solved with energy, fuel and emissions
+    168 or 730 times too small (`validate_for_run` refuses to solve such an axis again), and with a finer series it
+    was solved from the values at each step's first hour, where the mean is taken now."""
+    from services.snapshot_index import has_unweighed_coarse_step
+    from services.user_timeseries import averages_a_series
+
+    return has_unweighed_coarse_step(n) or averages_a_series(n)
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period, connection schedule or whole-number
 #: decision, so of these only the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -299,6 +322,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "schedule_on_sized_link": (1, _schedule_on_sized_link),
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
+    "build_years": (1, _build_years),
     # A failed run in parts left a mix of its own results and earlier ones (E1-62).
     earlier_results.RULE: (earlier_results.VERSION, earlier_results.touches),
     # E1-52: only the loss of the largest unit and battery was covered, also where it stayed off.
@@ -308,6 +332,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     # Issue 33: the response of a plant of modules counted the whole plant for each module that runs.
     "module_response": (2, scuc.module_response),
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
+    "calendar_step_weights": (1, _calendar_step_weights),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
     "electric_rings_split_by_reactance": (1, _electric_rings_split_by_reactance),

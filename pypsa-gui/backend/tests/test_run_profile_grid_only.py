@@ -173,7 +173,7 @@ def test_belgium_and_ieee39_are_refused_with_a_reason_when_their_source_is_missi
 ):
     out = _setup(monkeypatch, template, exists=False, gridspine=False)
     assert out["verdict"] == "not_evaluated" and (
-        "not built" in out["reason"] or "gridspine" in out["reason"]
+        "not built" in out["reason"] or "grid study engine" in out["reason"]
     )
     # GK B (61) condition 8: the reason names this template, never the other one.
     names = {"belgium": "Belgium", "ieee39": "IEEE 39-bus"}

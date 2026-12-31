@@ -17,6 +17,7 @@ ISSUE_TITLES: dict[str, str] = {
     # Model set-up
     "snapshots_empty": "No time steps defined",
     "buses_empty": "Network has no buses",
+    "calendar_step_unweighed": "Weekly or monthly steps weigh one hour",
     "snapshot_weighting_nan": "Time-step weights are missing",
     "snapshot_weights_nyears_off": "Time-step weights do not add up to a year",
     "solver_unavailable": "Solver not available",
@@ -84,6 +85,9 @@ ISSUE_TITLES: dict[str, str] = {
     "multi_period_no_periods": "Multi-period planning on, but no periods defined",
     "asset_unbuildable_period": "Asset is built after the last investment period",
     "asset_retired_before_periods": "Asset retires before the first investment period",
+    "asset_between_periods": "Asset is in service in no investment period",
+    "asset_lifetime_assumed": "No lifetime entered: the default lifetime is used",
+    "asset_build_year_assumed": "No build year entered: the first period is used",
 
     # Myopic foresight
     "myopic_requires_multi_period": "Myopic foresight needs multi-period planning",

@@ -163,6 +163,24 @@ def test_a_hub_study_is_not_established_and_names_the_unit(side):
     )
 
 
+@pytest.mark.parametrize("side", ["base", "grid_supply"])
+def test_a_sizing_loop_refuses_a_unit_on_either_side_of_the_connection(side):
+    """The loops draw the grid's own outages too (E4-13)."""
+    from services.adequacy.site_shortfall import read_loop
+    from services.solver_service import SolverConfig
+    from tests.test_energy_hub_common_mode import _weak
+
+    n = _weak()
+    fails = ["carrier", "outage_rate_value", "mttr_hours"]
+    n.generators.loc[side, fails] = ["own plant", 0.05, NAN]
+    with pytest.raises(MissingRepairTimeError, match=f"“{side}” has an outage rate"):
+        read_loop(n, SolverConfig(), None)
+    n.generators.at[side, "mttr_hours"] = 24.0
+    frozen, _hub, _scope = read_loop(n, SolverConfig(), None)
+    fleets = [frozen.mc_inputs, *(a.grid for a in frozen.zonal_inputs.areas)]
+    assert side in {u.name for x in fleets if x for u in x.units}
+
+
 def test_the_chain_refuses_what_reaches_it():
     with pytest.raises(MissingRepairTimeError, match="“x”"):
         mc.transition_probs(0.05, NAN, name="x")

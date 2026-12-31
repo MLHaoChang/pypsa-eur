@@ -28,6 +28,8 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from services.period_utils import assume_build_years, life_is_assumed, static_private_copy
+
 
 def _annuity(rate: float, lifetime: float) -> float:
     """
@@ -462,8 +464,6 @@ def _fill_overnight_defaults(n, cfg: "SolverConfig", undo: list, *, for_back_cal
     The `discount_rate` / `lifetime` defaults for overnight-priced assets
     (and, when asked, the back-calculation population). Appends to `undo`.
     """
-    import numpy as np
-
     for comp_attr in ("generators", "storage_units", "stores", "links", "lines", "transformers"):
         df = getattr(n, comp_attr, None)
         if df is None or df.empty or "overnight_cost" not in df.columns:
@@ -488,13 +488,12 @@ def _fill_overnight_defaults(n, cfg: "SolverConfig", undo: list, *, for_back_cal
                 df.loc[idx, "discount_rate"] = rates_in_force(cfg).real()
                 undo.append((comp_attr, "discount_rate", idx, original))
         if "lifetime" in df.columns:
-            lt = df["lifetime"]
             # `has_overnight` ONLY — see the docstring on why the
             # back-calculation population must keep its lifetime.
             # Treat both NaN and inf as "user didn't pick a number" — PyPSA's
             # default lifetime is +inf, so we can't distinguish "explicit
             # perpetuity" from "unset" anyway.
-            missing_lt = has_overnight & (lt.isna() | ~np.isfinite(lt))
+            missing_lt = life_is_assumed(df)
             if missing_lt.any():
                 idx = df.index[missing_lt]
                 original = df.loc[idx, "lifetime"].copy()
@@ -522,39 +521,16 @@ def with_periodized_cost_defaults(
         revert()
 
 
-def _static_private_copy(n):
-    """
-    A copy of `n` whose static (per-asset) frames are its own and whose time
-    series and solver model are `n`'s, shared by reference.
-
-    `copy.deepcopy` with a memo that maps every dynamic frame and `n._model`
-    to itself: those are reused as they are, everything else is copied. A
-    full `n.copy()` also copies every time series, which costs a sizeable
-    fraction of a `n.statistics()` call on a year-long network; this costs
-    only the static frames. The copy must never write a shared frame.
-    """
-    import copy
-
-    memo: dict[int, object] = {}
-    for component in n.components:
-        for frame in component.dynamic.values():
-            memo[id(frame)] = frame
-    model = getattr(n, "_model", None)
-    if model is not None:
-        memo[id(model)] = model
-    return copy.deepcopy(n, memo)
-
-
 def statistics_view(n):
     """
-    A private copy of `n` (`_static_private_copy`) whose `statistics` price a
+    A private copy of `n` (`static_private_copy`) whose `statistics` price a
     start-up or shut-down cost as the solve's objective did
     (`process_uc.weight_starts`). Every reader of `statistics()` or
     `statistics.opex` goes through it, or through `periodized_cost_view`.
     """
     from services.solver.process_uc import weight_starts
 
-    view = _static_private_copy(n)
+    view = static_private_copy(n)
     weight_starts(view)
     return view
 
@@ -575,7 +551,7 @@ def periodized_cost_view(
     report path must read through this view instead (study-harness issue 31).
 
     The copy shares `n`'s time series and solver model (see
-    `_static_private_copy`); the fill and the block must write neither. A view
+    `static_private_copy`); the fill and the block must write neither. A view
     of a network whose costs are already on the per-horizon basis (taken
     inside the solve's own fill, or of another view) inherits that state, so
     the scaling is never applied twice.
@@ -595,6 +571,8 @@ def periodized_cost_view(
             view, cfg, for_back_calculation=for_back_calculation,
         )
         try:
+            # As the solve does after its own fill: PyPSA's statistics on the copy take the assumed years (E1-47).
+            assume_build_years(view)
             yield view
         finally:
             # Drops the copy's scaling registration along with the fill.

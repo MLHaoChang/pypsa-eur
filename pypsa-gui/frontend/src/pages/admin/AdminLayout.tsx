@@ -32,7 +32,7 @@ export default function AdminLayout() {
         <aside className="flex w-full flex-col justify-between gap-8 rounded-[32px] border border-[var(--brand-line)] bg-[var(--brand-band)] p-8 text-[var(--brand-ink)] shadow-[var(--brand-card-shadow)] lg:max-w-[320px]">
           <div className="space-y-6">
             <div className="space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--brand-ink)]">PyPSA Studio</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--brand-ink)]">GridSpine</p>
               <h1 className="text-4xl font-semibold tracking-[-0.03em]">Admin console</h1>
               <p className="text-sm leading-6 text-[var(--brand-ink-dim)]">
                 Manage organizations, onboard users, migrate legacy projects, and verify outbound email delivery.

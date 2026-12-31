@@ -341,7 +341,7 @@ def test_a_database_that_never_starts_is_refused(tmp_path, monkeypatch):
     assert "secret-word" not in str(refused.value)
     assert "postgres on 127.0.0.1" in str(refused.value)
     assert "password and database name in DATABASE_URL" in str(refused.value)
-    assert "Another PyPSA Studio server" not in str(refused.value)
+    assert "Another GridSpine server" not in str(refused.value)
 
 
 def test_a_database_that_fails_is_not_called_in_use(cluster, tmp_path, monkeypatch):

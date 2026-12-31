@@ -38,19 +38,27 @@ def sampled(monkeypatch):
     """The fleet the engine is handed, and the config it was built with."""
     from services.adequacy import link_supply as L
     from services.adequacy import mc as M
+    from services.adequacy import mc_zonal as Z
 
     seen = {}
     real_mc, real_fleet = M.mc_adequacy, L.assemble_fleet
+    real_zonal = Z.zonal_mc_adequacy
 
     def engine(inputs, **kw):
         seen.setdefault("inputs", inputs)
         return real_mc(inputs, **kw)
+
+    def with_grid(site, **kw):
+        # E4-13: the tab draws the grid behind the import Link too.
+        seen.setdefault("inputs", site.hub)
+        return real_zonal(site, **kw)
 
     def fleet(n, *a, **kw):
         seen["cfg"] = kw["cfg"]
         return real_fleet(n, *a, **kw)
 
     monkeypatch.setattr(M, "mc_adequacy", engine)
+    monkeypatch.setattr(Z, "zonal_mc_adequacy", with_grid)
     monkeypatch.setattr(L, "assemble_fleet", fleet)
     return seen
 
