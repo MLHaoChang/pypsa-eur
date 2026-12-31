@@ -669,9 +669,10 @@ def test_F1j_no_replay_call_site_can_forward_the_stop_flag():
     Bites (verified): drop `stop_event=None` from `elcc.metrics_at`, from
     either portfolio call, or from either loop's `evaluate`.
 
-    P11: the Energy Hub study's `mc_certify` stage is the second baseline
-    that MAY carry the live flag (it is the study the user is aborting); it
-    is exempted by function in its own file, like `start_mc`.
+    P11, E4-13: `site_shortfall.draw`, the one simulation of the Energy Hub
+    study's `mc_certify` stage, the `/mc` run and both loops, is the second
+    baseline that MAY carry the live flag (it is the study the user is
+    aborting); it is exempted by function in its own file, like `start_mc`.
     """
     import ast
     import pathlib
@@ -681,7 +682,7 @@ def test_F1j_no_replay_call_site_can_forward_the_stop_flag():
     # ``start_mc`` after the MC study router lift.
     ALLOWED_BY_FILE = {
         "services/adequacy/mc_loop_runner.py": ("start_mc",),
-        "services/adequacy/eh_study.py": ("_stage_mc_certify",),
+        "services/adequacy/site_shortfall.py": ("draw",),
     }
 
     offenders: list[str] = []
@@ -712,6 +713,7 @@ def test_F1j_no_replay_call_site_can_forward_the_stop_flag():
     for rel in ("services/adequacy/elcc.py", "services/adequacy/portfolio.py",
                 "routers/results.py", "services/adequacy/mc_loop_runner.py",
                 "services/adequacy/eh_study.py",
+                "services/adequacy/site_shortfall.py",
                 "services/adequacy/rare_outages.py"):
         src = pathlib.Path(rel).read_text()
         scan(rel, src, ast.parse(src), ())
