@@ -510,6 +510,7 @@ COUNT_NOTES = (
 PLUG_NOTE = ("kWh per km is at the plug: the charging loss is included (the "
              "vehicle's own use per km is about a tenth lower).")
 
+_STAMP = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:?\d{2})?")
 _HHMM = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 
 
@@ -657,7 +658,9 @@ def _stamp(raw: Any, timezone: str | None):
     """A row's time as (the moment on the site's clock, the moment in UTC if
     the row states its offset, else NaT); (NaT, NaT) when it is no time."""
     try:
-        ts = pd.Timestamp(raw) if isinstance(raw, str) and len(raw) <= 40 else pd.NaT
+        # A full date and time only: "today" or "06:00" would give another
+        # series on another day.
+        ts = pd.Timestamp(raw) if isinstance(raw, str) and _STAMP.fullmatch(raw) else pd.NaT
     except (ValueError, TypeError, OverflowError):
         ts = pd.NaT
     if ts is pd.NaT or ts.tzinfo is None:
@@ -1086,7 +1089,8 @@ def _count_series(kind: str, params: Mapping[str, Any], year: int):
                        leave_late=out.waited, longest_wait_h=out.longest_wait_h)
     if not need.seeded and seed is None:
         p["seed"] = None   # no draw was made: nothing to record
-    if not float(out.hourly_mwh.sum()) > 0:
+    # the mean, not the sum: it is what the series is divided by
+    if not float(out.hourly_mwh.mean()) > 0:
         raise InvalidArchetypeParamsError(f"{kind}: these counts take no energy")
     counted["notes"] = [*COUNT_NOTES, *counted.pop("notes", [])]
     return p, idx, out, counted
@@ -1105,6 +1109,23 @@ def count_peaks(kind: str, params: Mapping[str, Any], year: int,
     factor = 1.0 if scale_mw is None else float(scale_mw) / float(out.hourly_mwh.mean())
     return pd.DataFrame({"mw": out.hourly_mwh * factor,
                          "peak_within_hour_mw": out.peak_mw * factor}, index=idx)
+
+
+#: Inputs that are rows (stored beside the series; shortened in an answer).
+_ROW_PARAMS = ("log",)
+
+
+def answer_record(record: Mapping[str, Any]) -> Mapping[str, Any]:
+    """``record`` as an answer may carry it: a count kind's rows (a gate log
+    can have 100,000) are given as their number and the first few. The stored
+    record keeps them all; the series is made again from that one."""
+    params = record.get("params")
+    if record.get("archetype") not in COUNT_KINDS or not isinstance(params, Mapping):
+        return record
+    cut = {key: {"rows": len(rows), "first": list(rows[:_ROWS_SHOWN])}
+           for key in _ROW_PARAMS
+           if isinstance(rows := params.get(key), (list, tuple)) and len(rows) > _ROWS_SHOWN}
+    return {**record, "params": {**params, **cut}} if cut else record
 
 
 def _count_frame(ids: list[str], kind: str, params: Mapping[str, Any],

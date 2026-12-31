@@ -920,3 +920,88 @@ def test_a_series_edited_by_hand_drops_the_peaks_of_the_counts():
     assert counts["edited_after"] is True and counts["stops_per_year"] == 7300
     assert not [k for k in counts if k.startswith("peak_")]
     assert "scale_mw" not in out.meta
+
+
+def test_the_rows_of_a_log_stay_in_the_stored_record_and_are_short_in_the_answers(
+    client, depot_project, session_ctx
+):
+    import json
+    from pathlib import Path
+
+    log = [f"2023-03-{d:02d} 18:00" for d in range(1, 9)]
+    short = {"rows": 8, "first": log[:5]}
+    params = {**LOG, "km": 100, "log": log, "timezone": "Europe/Amsterdam"}
+    body = _post(client, depot_project, params=params).json()
+    assert body["params"]["log"] == short
+    assert body["counts"]["stops_per_year"] == 8
+    # the stored record keeps every row: the series is made again from it
+    stored = [
+        json.loads(p.read_text())
+        for p in Path(session_ctx(client).storage_dir).rglob(f"{body['job_id']}.json")
+    ]
+    assert len(stored) == 1 and stored[0]["params"]["log"] == log
+    pending = client.get(f"/api/projects/{depot_project}/profiles/pending").json()[
+        "pending"
+    ]
+    assert [r["params"]["log"] for r in pending if r["job_id"] == body["job_id"]] == [
+        short
+    ]
+    refined = client.post(
+        f"/api/projects/{depot_project}/profiles/refine",
+        json={
+            "job_id": body["job_id"],
+            "component": "depot",
+            "ops": [{"op": "scale_window", "hours": [18, 20], "factor": 0.5}],
+        },
+    )
+    assert refined.status_code == 200, refined.text
+    assert refined.json()["params"]["log"] == short
+
+
+def test_an_answer_shortens_only_long_rows_of_a_count_kind():
+    answer = load_archetypes.answer_record
+    few = {"archetype": "vehicles", "params": {"log": ["a"] * 5, "km": 3}}
+    assert answer(few) is few
+    many = {
+        "archetype": "vehicles",
+        "params": {"log": list("abcdefg"), "km": 3},
+        "x": 1,
+    }
+    assert answer(many) == {
+        "archetype": "vehicles",
+        "params": {"log": {"rows": 7, "first": list("abcde")}, "km": 3},
+        "x": 1,
+    }
+    assert many["params"]["log"] == list("abcdefg")
+    other = {"archetype": "industrial", "params": {"log": list("abcdefg")}}
+    assert answer(other) is other
+    assert answer({"archetype": "vehicles"}) == {"archetype": "vehicles"}
+
+
+@pytest.mark.parametrize(
+    "stamp", ["now", "today", "06:00", "2023-03-01", "1 March 2023 18:00"]
+)
+def test_a_log_time_is_a_full_date_and_time(stamp):
+    # "today" would give another series on another day
+    text = _refused({**LOG, "km": 100, "log": [stamp]}, year=pd.Timestamp.now().year)
+    assert "log row 1 (1 in all) is not an arrival time" in text
+
+
+@pytest.mark.parametrize(
+    "stamp",
+    [
+        "2023-03-01 18:00",
+        "2023-03-01T18:00:30",
+        "2023-03-01T18:00Z",
+        "2023-03-01 18:00+0100",
+    ],
+)
+def test_the_usual_ways_to_write_a_log_time_are_taken(stamp):
+    assert (
+        _gen({**LOG, "km": 100, "log": [stamp]}).meta["counts"]["stops_per_year"] == 1
+    )
+
+
+def test_an_energy_too_small_to_hold_is_refused_not_divided_by():
+    text = _refused({**_without("km", "kwh_per_km"), "kwh_per_stop": 5e-320})
+    assert "these counts take no energy" in text
