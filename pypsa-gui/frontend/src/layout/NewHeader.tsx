@@ -38,7 +38,7 @@ export function NewHeader({ save, saveNow, saving, running }: Pick<UseSave, 'sav
   const mode = useUIStore(s => s.uiMode)
   const readOnly = useUIStore(s => s.readOnly)
   const assistantOpen = useUIStore(s => s.assistantDockOpen)
-  const { setSlidePanel, setUiMode, setAssistantDockOpen, setAssistantEntry } = useUIStore.getState()
+  const { setSlidePanel, setUiMode, setAssistantDockOpen, setAssistantEntry, setPaletteMode } = useUIStore.getState()
   // `save` is null for a network without a name and without edits; it can still be saved under one.
   // While the server has another project open it cannot be saved either; the line below says so.
   const toSave = save
@@ -55,6 +55,7 @@ export function NewHeader({ save, saveNow, saving, running }: Pick<UseSave, 'sav
         onModeAgain={() => setUiMode(mode, { explicit: true })}
         onMode={next => { setUiMode(next, { explicit: true }); toast.success(uiModeToast(next)) }}
         onOpenProject={() => setSlidePanel('scenarios')}
+        onSearch={() => setPaletteMode('all')}
         onSettings={() => setSlidePanel('settings')}
         project={project}
         saved={<SavedState onOpenVersions={() => setSlidePanel('snapshots')} onSave={toSave && !saving && !running && !readOnly ? saveNow : undefined} save={save} />}

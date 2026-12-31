@@ -7,7 +7,7 @@ import { BLOCKED, useNotifyPermission } from '../components/runStatus/NotifyOptI
 import { useUIStore } from '../store/uiStore'
 import { GeneralSettings } from './GeneralSettings'
 
-beforeEach(() => useUIStore.setState({ theme: 'light', paletteMode: null, shortcutsOpen: false }))
+beforeEach(() => useUIStore.setState({ theme: 'light', density: 'comfortable', paletteMode: null, shortcutsOpen: false }))
 
 describe('GeneralSettings', () => {
   it('switches the notifications, says why when the browser blocks them, and is silent where there are none', async () => {
@@ -23,6 +23,14 @@ describe('GeneralSettings', () => {
     expect(useUIStore.getState().browserNotify).toBe(true)
     act(() => useNotifyPermission.setState({ permission: null }))
     expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
+  it('changes the spacing', async () => {
+    render(<GeneralSettings />)
+    expect((screen.getByRole('radio', { name: 'Comfortable' }) as HTMLInputElement).checked).toBe(true)
+    await userEvent.click(screen.getByRole('radio', { name: 'Compact' }))
+    expect(useUIStore.getState().density).toBe('compact')
+    expect(screen.getByText(/tables under the diagram, in Expert/)).toBeTruthy()
   })
 
   it('changes the colours and opens the search and the keys', async () => {

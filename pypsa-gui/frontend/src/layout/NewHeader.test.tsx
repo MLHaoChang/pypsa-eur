@@ -58,7 +58,7 @@ beforeEach(() => {
   vi.mocked(projectsApi.list).mockResolvedValue([])
   undoInfo(true)
   useSaveActivity.setState({ saving: [], refused: null })
-  useUIStore.setState({ currentProject: 'demo', projectName: 'demo', uiMode: 'guided', projectMismatch: null, activeSlidePanel: null, assistantDockOpen: false })
+  useUIStore.setState({ currentProject: 'demo', projectName: 'demo', uiMode: 'guided', projectMismatch: null, activeSlidePanel: null, assistantDockOpen: false, paletteMode: null })
   useUIStore.getState().setLockState(WRITABLE)
   useSimulationStore.setState({ status: 'idle', logLines: [] })
 })
@@ -69,6 +69,10 @@ describe('the new header', () => {
     const user = userEvent.setup()
     const panel = () => useUIStore.getState().activeSlidePanel
     expect(screen.getAllByRole('banner')).toHaveLength(1)
+    // The old row under it has no second button for it.
+    expect(screen.queryByTitle(/^Command palette/)).toBeNull()
+    await user.click(button('Search')!)
+    expect(useUIStore.getState().paletteMode).toBe('all')
     await user.click(button('Library')!)
     expect(panel()).toBe('library')
     await user.click(button(/project and scenarios/)!)

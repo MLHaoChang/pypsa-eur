@@ -747,6 +747,7 @@ export interface HeaderProps {
   onOpenProject: () => void
   /** A `SavedState`. */
   saved: ReactNode
+  onSearch: () => void
   onLibrary: () => void
   /** Absent when this person has no settings to open. */
   onSettings?: () => void

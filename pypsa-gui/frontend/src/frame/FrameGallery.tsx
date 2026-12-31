@@ -90,6 +90,7 @@ export function FrameGallery({ mode, asked }: { mode: Mode; asked: URLSearchPara
           onLibrary={noop}
           onMode={noop}
           onOpenProject={noop}
+          onSearch={() => setSearch('')}
           onSettings={noop}
           project={{ id: 'project', name: 'A project', scenario: { id: 'scenario', name: 'A scenario' } }}
           saved={<SavedState onOpenVersions={noop} onSave={['unsaved', 'refused', 'interrupted', 'unknown'].includes(save.state) ? noop : undefined} save={save} />}

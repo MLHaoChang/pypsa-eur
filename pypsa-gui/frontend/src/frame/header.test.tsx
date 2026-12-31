@@ -13,22 +13,25 @@ import { UI_MODE_TITLES } from '../utils/uiMode'
 const button = (name: string | RegExp) => screen.queryByRole('button', { name })
 
 function header(props: Partial<HeaderProps> = {}) {
-  const calls = { onHome: vi.fn(), onOpenProject: vi.fn(), onLibrary: vi.fn(), onSettings: vi.fn(), onMode: vi.fn(), onModeAgain: vi.fn() }
+  const calls = { onHome: vi.fn(), onOpenProject: vi.fn(), onSearch: vi.fn(), onLibrary: vi.fn(), onSettings: vi.fn(), onMode: vi.fn(), onModeAgain: vi.fn() }
   const assistant = { label: 'Assistant', onClick: vi.fn() }
   render(<Header assistant={assistant} mode="guided" project={{ id: 'p', name: 'Port', scenario: { id: 's', name: 'With battery' } }} saved={<p>saved here</p>} {...calls} {...props} />)
   return { ...calls, assistant }
 }
 
 describe('Header', () => {
-  it('leads home, to the project, the library, the settings, the assistant and the other mode', async () => {
+  it('leads home, to the project, the search, the library, the settings, the assistant and the other mode', async () => {
     const calls = header()
+    const names = screen.getAllByRole('button').map(b => b.textContent)
+    expect(names.indexOf('Search')).toBe(names.indexOf('Library') - 1)
     const user = userEvent.setup()
     await user.click(button('GridSpine, your projects')!)
     await user.click(button(/^Port.*project and scenarios.*With battery$/)!)
+    await user.click(button('Search')!)
     await user.click(button('Library')!)
     await user.click(button('Settings')!)
     await user.click(button('Assistant')!)
-    for (const call of [calls.onHome, calls.onOpenProject, calls.onLibrary, calls.onSettings, calls.assistant.onClick]) expect(call).toHaveBeenCalledTimes(1)
+    for (const call of [calls.onHome, calls.onOpenProject, calls.onSearch, calls.onLibrary, calls.onSettings, calls.assistant.onClick]) expect(call).toHaveBeenCalledTimes(1)
     expect((screen.getByRole('radio', { name: 'Guided' }) as HTMLInputElement).checked).toBe(true)
     await user.click(screen.getByRole('radio', { name: 'Expert' }))
     expect(calls.onMode).toHaveBeenCalledWith('expert')

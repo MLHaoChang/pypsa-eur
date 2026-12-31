@@ -505,14 +505,14 @@ export default function AppHeader({ inNewFrame = false }: { inNewFrame?: boolean
           panel/asset, theme/density) was previously keyboard-only (Ctrl/Cmd+K),
           so non-power-users never found it. This visible affordance teaches the
           shortcut via the kbd chip. */}
-      <button
+      {!inNewFrame && <button
         onClick={() => setPaletteMode('all')}
         title={`Command palette — switch projects, open panels, jump to assets (${cmdKey}+K)`}
         className="flex items-center gap-1.5 px-2 py-1.5 rounded text-[11px] font-medium border border-border text-muted hover:text-text hover:bg-border/30 transition-colors shrink-0"
       >
         <Command size={12} />
         <kbd className="text-[9px] font-mono bg-bg-2 border border-border rounded px-1 py-px leading-none">{cmdKey} K</kbd>
-      </button>
+      </button>}
 
       {/* Undo */}
       <button aria-label="Undo"
