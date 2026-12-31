@@ -61,6 +61,7 @@ const dcForm = async page => { await page.getByTestId('dc-form-create').click() 
 
 /** The allowed shortfall is stored once and edited in the card "Goal of the integrated design": its old places in
  *  Guided's section 8 (`hub`) and Expert's Solver settings (`solver`) show the value with a link to that card. */
+const GOAL_CHECK_MS = 90000
 const GOAL_ROW = '[id="integrated-goal-row-lole/all_load//any"]'
 const sharedGoal = (page, place) => page.getByTestId(`${place}-goal-lole-shared`)
 /** The hours a year the old place shows, as text ("2"); null where it shows no limit. */
@@ -85,11 +86,13 @@ async function saveGoalInCard(page, place, hours) {
   await input.waitFor({ timeout: UI_WAIT_MS })
   await input.fill(hours)
   // Wait on the write itself: the card's "Saved." also stands there after an earlier save.
-  // The card's own button: the reliability card beside it has a "Save goal" too.
+  // The card's own button: the reliability card beside it has a "Save goal" too. It stays disabled while the card
+  // checks the typed value against the project, which takes longer on a large site than a click waits.
+  const save = page.getByTestId('integrated-goal').getByRole('button', { name: 'Save goal', exact: true })
   const [stored] = await Promise.all([
     page.waitForResponse(r => r.request().method() === 'PUT'
-      && new URL(r.url()).pathname === '/api/simulation/solver_config', { timeout: UI_WAIT_MS }),
-    page.getByTestId('integrated-goal').getByRole('button', { name: 'Save goal', exact: true }).click(),
+      && new URL(r.url()).pathname === '/api/simulation/solver_config', { timeout: GOAL_CHECK_MS + UI_WAIT_MS }),
+    save.click({ timeout: GOAL_CHECK_MS }),
   ])
   assert.ok(stored.ok(), 'Save goal did not store the goal')
   await page.locator('#integrated-goal-why').getByText('Saved.', { exact: true }).waitFor({ timeout: UI_WAIT_MS })
