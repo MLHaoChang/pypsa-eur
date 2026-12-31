@@ -348,6 +348,74 @@ def test_a_group_is_bought_for_the_first_period_that_needs_it(
     assert bool(sizing["adequate"])
 
 
+def test_the_bays_of_a_transformer_follow_the_periods_it_stands_in(tmp_path):
+    """
+    TR2 stands from 2040. The 50 MW of 2030 pass TR1 alone, so TR1 needs two 600 A bays at MV1. TR2 carries only
+    its share of the 15 MW of 2040 and needs one. The board is bought once, in the first period, with the bays of
+    both.
+    """
+    from tests.gridspine.test_campus_invest import sg
+
+    spec = rewound_spec()
+    trafos = spec["campus"]["transformers"]
+    trafos["TR1"]["build_year"] = t(0)
+    trafos["TR2"]["build_year"] = t(2040)
+    bay = {**sg("SG_MV", 20.0, 40.0, 30e3), "i_rated_ka": t(0.6)}
+    lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.2e6)], switchgear=[bay])
+    table, sel = dark_hours((2030, 50.0), (2040, 15.0))
+    out = select_assets(
+        spec, table, sel, lib, ReactiveRequirement(100.0, "band", "assumed"), PROFILE
+    )
+    state, entry = out["state"], lib["switchgear"][0]
+    currents = state.study.currents
+    assert 0.0 < currents[("MV1", "TR2")] < 0.5 < currents[("MV1", "TR1")]
+    bays = state.bays.per_feeder(spec["campus"], "MV1", entry, currents)
+    assert (bays["TR1"], bays["TR2"]) == (2, 1)
+    inv = out["investment"]
+    board = inv[(inv["need"] == "switchgear MV1") & (inv["status"] == "chosen")]
+    assert list(board["invest_period"]) == [2030]
+    assert int(board["units"].iloc[0]) >= state.bays.count(
+        spec["campus"], "MV1", entry, currents
+    )
+
+
+@pytest.mark.parametrize("joint", [False, True], ids=["least cost", "joint search"])
+@pytest.mark.parametrize(
+    "outside",
+    [{"build_year": t(2000), "lifetime": t(10)}, {"build_year": t(2050)}],
+    ids=["retired before the first period", "built after the last"],
+)
+def test_a_cable_that_stands_in_no_period_gets_no_bay(tmp_path, outside, joint):
+    """
+    A second cable beside CB1 takes one more 600 A bay at each of its boards. With years outside 2030 and 2040 it
+    takes none, like a unit that is never built: the boards are bought as without it.
+    """
+    from tests.gridspine.test_campus_invest import sg
+
+    bay = {**sg("SG_MV", 20.0, 40.0, 30e3), "i_rated_ka": t(0.6)}
+    lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.2e6)], switchgear=[bay])
+    table, sel = dark_hours((2030, 30.0), (2040, 30.0))
+    hours = list(sel.itertuples(index=False, name=None))
+    req = ReactiveRequirement(100.0, "band", "assumed")
+
+    def bays(second):
+        spec = rewound_spec()
+        cables = spec["campus"]["cables"]
+        if second is not None:
+            cables["CB2"] = {**copy.deepcopy(cables["CB1"]), **second}
+        if joint:
+            out = select_joint(spec, table, hours, hours, lib, req, PROFILE)
+        else:
+            out = select_assets(spec, table, sel, lib, req, PROFILE)
+        inv = out["investment"]
+        boards = inv[(inv["kind"] == "switchgear") & (inv["status"] == "chosen")]
+        return dict(zip(boards["need"], boards["units"]))
+
+    alone = bays(None)
+    assert bays(outside) == alone
+    assert bays({}) == {board: n + 1 for board, n in alone.items()}
+
+
 def test_a_unit_bought_beside_the_existing_ones_stands_as_long_as_they_do(tmp_path):
     spec = existing_campus()
     for unit in spec["campus"]["transformers"].values():

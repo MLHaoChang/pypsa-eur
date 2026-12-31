@@ -23,11 +23,27 @@ their cost are still the ones of a812e21e.
 reactive limit (CAP-RESERVE-1). ``campus_compliance_invested.csv`` too: a purchase is
 judged at every hour, so its rows count 12 hours and no longer say "chosen hours only".
 
+`campus_invest_scope.json` is pinned again since it names the rule that judges cables
+(``cable_judging``), so that a run judged before it reads as out of date.
+
 Issue 24 gave the switchgear row a sentence in place of a Python list. The
 hash is taken with that one sentence put back, so everything else in the
 compliance files is still held to master's pins. The same holds for the
 reason of a cable need that no library cable meets, which now names the
 equipment schedule's checks (engine check E2-10).
+
+E6-10 (one rule for switchgear bays) adds ``campus_feeder_currents.csv`` and
+changes the purchase table: in the hub the transformer (1617 A with the
+margin) and the load (1444 A) need two bays of 1250 A each, 4 -> 6 bays at
+45,800 EUR, and the cost table follows. With the cable the counts and costs
+stay, as its three runs share two bays; only the reason is new. The pins of
+those three files are from that change, everything else is master's.
+
+E6-09 (step B) adds the count ``not_costed`` to ``campus_invest_scope.json``. The hash is taken without it, and the
+count is tested by itself: in the hub every item has a cost. With the cable
+no library cable carries the current, so that need has empty costs where it had
+0: the pin of its purchase table is from that change, and with the 0 put back
+it is the one from before (8f92bcc88f8adfd7).
 
 Changed since: ``campus_short_circuit.csv`` (E2-08) has the minimum at the end
 temperature (``ikss_min_end_ka``), and the cable's own minimum is a little lower.
@@ -46,9 +62,10 @@ import yaml
 
 _CABLE_CHECKS = ", at 80% of its rated current as laid, within the voltage drop and the short-circuit withstand"
 
-#: Files a run gains with the ratings work and with the sizing of every hour; everything else is pinned.
+#: Files a run gains with the ratings work, with the bay rule and with the sizing of every hour; everything else is pinned.
 NEW_FILES = {
     "campus_lf_line.csv",
+    "campus_feeder_currents.csv",
     "campus_hours.json",
     "campus_load_demands.csv",
     "campus_reactive_dispatch.json",
@@ -62,7 +79,8 @@ _VOLATILE = {
         "load_demands",
         "branch_years",
         "years_rule",
-    )
+    ),
+    "campus_invest_scope.json": ("not_costed",),
 }
 
 
@@ -172,14 +190,14 @@ MASTER = {
         "campus.yaml": "84e15adf89828cd6",
         "campus_compliance.csv": "4785df5c51fbf9f5",
         "campus_compliance_invested.csv": "a58ddd191061d464",
-        "campus_cost.csv": "5f7df15c0995d3bc",
+        "campus_cost.csv": "28c22894909ddd5b",
         "campus_hourly.csv": "2e8f3414f964249e",
         "campus_invest_dispatch.csv": "c834807693a8058b",
         "campus_invest_history.csv": "c6078fd66c944338",
-        "campus_invest_scope.json": "9d3981e772c75860",
+        "campus_invest_scope.json": "819a3a5602a87c05",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "6f5a2243bebf5f3b",
-        "campus_investment.csv": "9b693e1f4e16191a",
+        "campus_investment.csv": "7d16bcf204cb9fbb",
         "campus_lf_bus.csv": "df2e20fa4eca9c57",
         "campus_lf_pcc.csv": "3a2eac051788b936",
         "campus_lf_trafo.csv": "a585efe1f5e212c9",
@@ -202,10 +220,10 @@ MASTER = {
         "campus_hourly.csv": "2e8f3414f964249e",
         "campus_invest_dispatch.csv": "c834807693a8058b",
         "campus_invest_history.csv": "c6078fd66c944338",
-        "campus_invest_scope.json": "97f2666efd35c5ae",
+        "campus_invest_scope.json": "6e60f75a13a78b55",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "0cb841bf1d3dbc79",
-        "campus_investment.csv": "4ac4c5344a1f1a95",
+        "campus_investment.csv": "866c30e781fb1dbf",
         "campus_lf_bus.csv": "e1ae3d91122faf5b",
         "campus_lf_pcc.csv": "ea633a0f65b7d384",
         "campus_lf_trafo.csv": "1a73b808b72eb918",
@@ -226,5 +244,7 @@ MASTER = {
 @pytest.mark.parametrize("cabled", [False, True], ids=["hub", "hub_with_cable"])
 def test_the_run_files_are_as_master_wrote_them(tmp_path, cabled):
     got = run_hashes(tmp_path, cabled)
+    scope = json.loads((tmp_path / "run" / "campus_invest_scope.json").read_text())
+    assert scope["not_costed"] == int(cabled)
     assert NEW_FILES <= set(got)
     assert {k: v for k, v in got.items() if k not in NEW_FILES} == MASTER[cabled]

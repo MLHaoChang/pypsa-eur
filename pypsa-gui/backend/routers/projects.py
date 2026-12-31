@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal, NamedTuple
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy.orm import Session as DBSession
 import local_mode
@@ -1782,7 +1783,7 @@ async def import_bundle(
     from services import bundle_manifest
 
     try:
-        allowed, ignored = PC.screen_members(zf)
+        allowed, ignored = await run_in_threadpool(PC.screen_members, zf)
         # The manifest (project-io 02, GK B I7): a damaged or newer bundle is
         # refused here, before anything is unpacked; no manifest is a warning.
         warnings = bundle_manifest.check(zf) + study_warnings

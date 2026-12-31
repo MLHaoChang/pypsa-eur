@@ -2281,7 +2281,7 @@ def _urdb_request(file_id: str, name: str, cyclic_year: bool = False,
     blob = upload_service.get_upload_path(project, file_id)
     try:
         data = json.loads(blob.read_text(encoding="utf-8-sig"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise HTTPException(status_code=422, detail={
             "error_kind": "urdb_upload_unreadable",
             "message": f"upload {file_id!r} is not a JSON file: {type(exc).__name__}"}) from exc
@@ -3163,6 +3163,11 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
             else "none",
             "text": _cut(cf.get("basis"), 300),
             "notes": [_cut(x, 300) for x in (cf.get("notes") or [])[:4]]}
+    # What the campus study left out of its costs, and so out of these figures (E6-09).
+    campus = p.get("campus_study")
+    if isinstance(campus, dict) and campus.get("not_costed") != 0:
+        left_out = campus.get("not_costed")
+        out["campus_items_not_costed"] = _NE if left_out is None else left_out
     be = p.get("island_breakeven")
     if isinstance(be, dict):
         out["island_breakeven"] = {k: _ne(be.get(k), 2) for k in (

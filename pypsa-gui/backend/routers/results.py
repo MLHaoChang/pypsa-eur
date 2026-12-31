@@ -2604,6 +2604,8 @@ def _ic_campus_digest(source_hash, stale, flags, assets, unresolved=(), summary=
         parts["unresolved"] = [dict(u) for u in unresolved]
     if summary is not None and summary.study_method is not None:
         parts["study_method"] = summary.study_method
+    if summary is not None and summary.not_costed is not None:
+        parts["not_costed"] = summary.not_costed
     tags = [[n, p, i] for n, p, i in (summary.assets if summary is not None else ())
             if (p, i) != (None, None)]
     if summary is not None and summary.preliminary is not None:
@@ -2700,6 +2702,13 @@ def _ic_unresolved(resp: dict) -> list[dict] | None:
     return out
 
 
+def _ic_not_costed(resp: dict) -> int | None:
+    """How many items the study left out of its costs; None when it does not say (an older run or producer) or says
+    something that is no count."""
+    n = resp.get("not_costed")
+    return n if type(n) is int and n >= 0 else None
+
+
 def _ic_cost_tags(assets: list) -> list | str:
     """campus-IC 02: each asset's `(name, provenance, illustrative)` from its
     `meta`, a missing key as None; `provenance` is text (cut), `illustrative`
@@ -2732,9 +2741,12 @@ def _ic_campus_summary(resp: dict, tags: list, unresolved: list):
                           for u in unresolved)
     preliminary = resp.get("preliminary")
     preliminary = preliminary if isinstance(preliminary, bool) else None
-    if method is None and not needs and preliminary is None and all((p, i) == (None, None) for _n, p, i in tags):
+    not_costed = _ic_not_costed(resp)
+    if method is None and not needs and preliminary is None and not_costed is None \
+            and all((p, i) == (None, None) for _n, p, i in tags):
         return None
-    return CampusSummary(study_method=method, assets=tuple(tags), unresolved=tuple(needs), preliminary=preliminary)
+    return CampusSummary(study_method=method, assets=tuple(tags), unresolved=tuple(needs), preliminary=preliminary,
+                         not_costed=not_costed)
 
 
 def _ic_asset_label(a, i: int) -> str:
