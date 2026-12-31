@@ -135,7 +135,7 @@ On the first day about half of the 31 BLOCKED messages asked for something this 
 
 | Case | Released when |
 |---|---|
-| **Another open PR touches the same file** | `git fetch origin <its head>` and `git merge-tree --write-tree HEAD FETCH_HEAD` ends with 0. A conflict: BLOCKED. Applies to files your OFFER allows |
+| **Another open PR touches the same file** | `git fetch origin <its head>` and `git merge-tree --write-tree HEAD FETCH_HEAD` ends with 0, **or** shows only conflicts that `git merge-tree --write-tree origin/master FETCH_HEAD` shows too: those belong to the old PR, whose owner repairs them. A new conflict: BLOCKED for that file only. Applies to files your OFFER allows |
 | **An existing test or snapshot fails because of what the OFFER asks for** | You change only the expected value to the new truth. No assertion removed or loosened, no skip, no higher limit |
 | **A list that a guard test wants completed** (`*.d/` fragment, its one expected row) | Only the entries of your own package |
 | **Pictures for the UX reader** | `.scratch/cx-NNN/*.small.png`, at most four, 300 KB each |
