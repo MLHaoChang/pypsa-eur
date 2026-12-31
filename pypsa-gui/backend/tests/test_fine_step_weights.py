@@ -190,6 +190,7 @@ def test_the_reliability_note_names_both_highest_loads(reset_network):
     n = _axis("3h", 16)
     _upload(n, 48)
     note = uts.averaged_load_note(n)
+    assert uts.averaged_load_peaks(n) == pytest.approx((400 / 3, 150.0))
     assert "133.3 MW" in note and "150.0 MW" in note
     assert uts.averaged_load_note(n.copy()) == note
     hourly = _axis("h", 48)

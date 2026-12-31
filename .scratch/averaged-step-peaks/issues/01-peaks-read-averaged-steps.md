@@ -11,3 +11,4 @@ Since uploaded series are averaged onto steps longer than an hour, `loads_t.p_se
 - A fixed dispatch series (`p_set` on a generator, link or store) with blanks inside a step fixes the whole step at the mean of its given hours.
 - Integrated design (`integrated_design/reliability.py`) reads `services.adequacy.mc` but shows no `clock` note beside its hours. Rule (planning lead): a goal cannot read "reached" on averaged steps; it reads "not decided" and gives the reason.
 - An outage or maintenance window in an uploaded `p_max_pu` that starts or ends inside a step is averaged: the unit seems there all step at part power.
+- A series that ends inside the last step gives that step the mean of the hours it has; the step keeps its axis weight (an upload does not change the weights).

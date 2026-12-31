@@ -973,9 +973,9 @@ def averages_a_series(n) -> bool:
     return False
 
 
-def averaged_load_note(n) -> str | None:
-    """What a reliability result says when loads stand on its steps as means of a
-    finer upload: a mean is never above its highest hour, so it can only look better.
+def averaged_load_peaks(n) -> tuple[float, float] | None:
+    """``(highest averaged, highest uploaded)`` total load in MW when loads stand
+    on the steps as means of a finer upload and that hid a peak, else None.
     Told by the values, so a copy of the project's network says it too."""
     ctx = PyPSAService.solve_target_context()
     if ctx is None or not len(n.snapshots):
@@ -996,6 +996,16 @@ def averaged_load_note(n) -> str | None:
     averaged = n.loads_t.p_set[list(loads)].sum(axis=1).max()
     if not uploaded > averaged * (1 + 1e-9):
         return None
+    return float(averaged), float(uploaded)
+
+
+def averaged_load_note(n) -> str | None:
+    """What a reliability result says then: a mean is never above its highest
+    hour, so the figures can only look better."""
+    peaks = averaged_load_peaks(n)
+    if peaks is None:
+        return None
+    averaged, uploaded = peaks
     return (f"Loads are averaged onto these steps: the highest averaged load is "
             f"{averaged:.1f} MW, the highest uploaded one {uploaded:.1f} MW. Hours without "
             "supply, highest load and backup can look better than they are.")
