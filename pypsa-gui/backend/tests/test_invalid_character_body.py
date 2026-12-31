@@ -6,9 +6,11 @@ names the field, on every route.
 
 # ruff: noqa: F811 -- imported pytest fixtures
 
+import gc
 import json
 import re
 import time
+from contextlib import contextmanager
 
 import main
 import pytest
@@ -198,15 +200,30 @@ def test_the_deepest_body_the_parser_accepts_is_searched(small):
     assert _invalid_text(data) == (0,) * 8 + ("…",)
 
 
+@contextmanager
+def _pause_gc():
+    # A full collection here can charge the search for objects left by earlier tests.
+    enabled = gc.isenabled()
+    gc.collect()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if enabled:
+            gc.enable()
+
+
 @pytest.mark.parametrize("item", ["😀", []], ids=["texts", "lists"])
 def test_a_wide_and_deep_body_is_searched_in_a_moment(item):
     """About 0.1 s; writing each place in full would take 1,000 times the work."""
     data = [item] * 200_000
     for _ in range(1_000):
         data = [data]
-    start = time.perf_counter()
-    assert _invalid_text(data) is None
-    assert time.perf_counter() - start < 3
+    with _pause_gc():
+        start = time.perf_counter()
+        assert _invalid_text(data) is None
+        elapsed = time.perf_counter() - start
+    assert elapsed < 3
 
 
 def test_a_refusal_leaves_out_an_input_too_deep_to_repeat(small):
