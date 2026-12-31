@@ -533,6 +533,51 @@ def chosen_hours_only(n: int, hours_of_run) -> str:
         f"Judged at the chosen hours only, {n} of {hours_of_run}."
 
 
+#: Raise it when a stored cable verdict could change. 2: a cable without a loading figure does not pass.
+CABLE_JUDGING_RULE = 2
+
+
+def _open_cables(net) -> set:
+    """The cables of ``net`` that carry nothing as drawn: out of service or behind an open switch."""
+    off = set(net.line.index[~net.line["in_service"].astype(bool)])
+    if len(net.switch):
+        off |= set(net.switch.loc[(net.switch["et"] == "l") & ~net.switch["closed"].astype(bool), "element"])
+    return set(net.line.loc[sorted(off), "name"].astype(str))
+
+
+def _cable_gaps(study) -> dict[str, str]:
+    """``{cable: why}`` for the cables that were not judged: without a loading figure in a case that has a
+    solution and supply at the cable, or in no case at all. A cable on a bus that nothing draws on in that hour
+    carries nothing there; an open one and one no studied period has are left out."""
+    net, line = study.campus.net, study.line
+    if not len(net.line):
+        return {}
+    name_of = net.bus["name"].astype(str)
+    from_bus = {str(n): name_of.at[b] for n, b in zip(net.line["name"], net.line["from_bus"])}
+    periods = sorted({p for p, _ in study.flows})
+    skip = _open_cables(net)
+    skip |= {c for c in from_bus if periods and all(c in outside(study.campus, p) for p in periods)}
+    blank = line[line["loading_pct"].isna() & ~line["cable"].isin(skip)]
+    cases: dict[str, list] = {}
+    for r in blank.itertuples(index=False):
+        flow = study.flows[(r.period, r.hour)][r.case]
+        if from_bus[r.cable] not in flow.not_supplied:
+            cases.setdefault(r.cable, []).append((int(r.period), int(r.hour), str(r.case)))
+    figures = set(line.loc[line["loading_pct"].notna(), "cable"])
+    out = {}
+    for cable in from_bus:
+        if cable in skip:
+            continue
+        if cable not in figures:
+            out[cable] = f"{cable}: no loading figure in any case"
+        elif cable in cases:
+            p, h, case = cases[cable][0]
+            more = len(cases[cable]) - 1
+            out[cable] = (f"{cable}: no loading figure in period {p} hour {h} {case}"
+                          + (f" and {more} more case{'s' if more > 1 else ''}" if more else ""))
+    return out
+
+
 def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
     net = study.campus.net
     out = campus_compliance(
@@ -551,8 +596,9 @@ def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
         out.loc[at, "detail"] = out.loc[at, "detail"].map(
             lambda d: f"{d} {note[0].upper()}{note[1:]}" if d.endswith(".") else f"{d}; {note}")
     line = study.line
-    if len(line):
-        j = line["loading_pct"].astype(float).idxmax()
+    judged_rows = line[line["loading_pct"].notna()]
+    if len(judged_rows):
+        j = judged_rows["loading_pct"].astype(float).idxmax()
         peak = float(line.at[j, "loading_pct"])
         status = "fail" if peak > 100.0 + 1e-9 else "pass"
         where, detail = (int(line.at[j, "period"]), int(line.at[j, "hour"])), \
@@ -569,6 +615,13 @@ def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
         cable["hours_judged"], cable["hours_failing"] = len(judged), len(over)
         cable = count_hours(withdraw_unsolved(cable, unsolved), unsolved)
         del cable["_hours"]
+    gaps = _cable_gaps(study)
+    if gaps:
+        for col in ("status_as_is", "status_with_measures"):
+            if cable[col] == "pass":
+                cable[col] = "unknown"
+        said = f"{cable['detail'].rstrip('.')}. " if cable["detail"] else ""
+        cable["detail"] = f"{said}Not judged: {'; '.join(gaps.values())}."
     return pd.concat([out, pd.DataFrame([cable])], ignore_index=True)
 
 
@@ -1807,9 +1860,14 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                             "detail": detail})
     investment, cost, horizon = _investment(needs, added, spec, study, library, lib_by_id, periods,
                                             ever_built(installed), spans, span_source)
+    gaps = _cable_gaps(study)
+    for name, why in gaps.items():                  # nobody judged it, so nothing here is shown to be enough
+        if not any(n.key == f"cable {name}" for n in needs):
+            needs.append(Need(f"cable {name}", NOT_JUDGED, {"members": [name]}, [], periods[0],
+                              unresolved=f"Not judged: {why}."))
     final = with_measures(as_is, compliance)
     unresolved = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
-    sound = not fails and not any(n.unresolved and n.kind != NOT_JUDGED for n in needs)
+    sound = not fails and not gaps and not any(n.unresolved and n.kind != NOT_JUDGED for n in needs)
     open_limits = study_open_limits(study, req, profile)
     out = {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
             "dispatch": _dispatch_table(study), "spec": spec,

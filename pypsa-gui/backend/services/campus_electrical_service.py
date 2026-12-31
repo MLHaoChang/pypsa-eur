@@ -111,6 +111,7 @@ try:
     from gridspine.drivers import process_chain
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.drivers.freshness import JUDGING_RULES
+    from gridspine.static.campus_invest import CABLE_JUDGING_RULE
     from gridspine.schema.contracts import ContractError
     from gridspine.schema.refusal import clip, load_yaml
     from gridspine.schema.sources import CALCULATED, PROJECT, RESULT
@@ -148,7 +149,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
     CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = clip = load_yaml = RUNNING_RULE = SWITCH_BLOCKS = None
-    EVENT_RULE = HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = FAULT_RULE = UNSOLVED = REACTIVE_NOT_JUDGED = None
+    CABLE_JUDGING_RULE = EVENT_RULE = HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = FAULT_RULE = UNSOLVED = REACTIVE_NOT_JUDGED = None
     NOT_CALCULATED = position_text = short_reason = None
 
     class ContractError(Exception):
@@ -1979,7 +1980,22 @@ def _inputs_changed(project, d: Path) -> bool:
         *_island_rule_pins(d / "run"),
         *_fault_rule_pins(d / "run"),
         *_low_voltage_pins(d / "run"),
+        *_cable_rule_pins(d / "run"),
     ])
+
+
+def _cable_rule_pins(run: Path) -> list[Pin]:
+    """A purchase whose cable verdict is a ``pass`` judged by an older rule than ``CABLE_JUDGING_RULE``, when a
+    cable without a loading figure could pass: stale. No pin for any other run."""
+    rows = _read_csv(run / cs.COMPLIANCE_INVESTED_CSV) or []
+    if not any(r.get("check") == "cable_loading" and "pass" in (r.get("status_as_is"), r.get("status_with_measures"))
+               and r.get("detail") != "no cable" for r in rows):
+        return []
+    try:
+        stored = json.loads((run / cs.INVEST_SCOPE_JSON).read_text()).get("cable_judging")
+    except (OSError, ValueError, AttributeError):
+        stored = None
+    return [Pin("cable_judging", stored, lambda: CABLE_JUDGING_RULE)]
 
 
 def _cable_bought_at_full_current(d: Path) -> bool:
@@ -4265,7 +4281,7 @@ def _milp_solve_rules() -> dict[str, int]:
     network to record them in)."""
     from services.solver import whole_numbers
 
-    return {whole_numbers.RULE: whole_numbers.VERSION}
+    return {whole_numbers.RULE: whole_numbers.VERSION, "cable_judging": CABLE_JUDGING_RULE}
 
 
 def _milp_stale(project, d: Path, *, rules: bool = True) -> bool:

@@ -1,0 +1,1 @@
+* Fix(gridspine, pypsa-gui): a campus cable without a loading figure no longer passes the cable loading check. The verdict reads "unknown" and names the cable, and no cable is bought for it; a failing cable still fails. An earlier purchase whose cable check read "pass" shows as out of date until it is run again.
