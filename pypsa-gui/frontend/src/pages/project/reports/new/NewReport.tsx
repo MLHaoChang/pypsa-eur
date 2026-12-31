@@ -25,7 +25,7 @@ import { reportWriteReason } from './reportAccess'
 
 interface NewReportProps {
   projectId: string
-  result: 'current' | 'outOfDate' | 'missing' | 'unknown' | 'checking'
+  result: 'current' | 'outOfDate' | 'missing' | 'unknown' | 'checking' | 'calculating' | 'uncompared'
   onOpen: (reportId: string) => void
   onEdited?: () => void
   onReadEvidence?: () => void
@@ -130,7 +130,7 @@ function NewReportForProject({ projectId, result, onOpen, onEdited, onReadEviden
   const unusable = written && (health.isPending ? text.modelCheck : health.data?.chat_ready === false || refusal?.model ? text.noModel : undefined)
   const cannotStart = writeReason ?? (starting ? text.starting : job.isRunning ? text.busy :
     status.isPending ? text.jobCheck : status.isError ? text.jobUnavailable :
-    result === 'checking' ? text.checking : result === 'missing' ? text.noResult :
+    result === 'checking' ? text.checking : result === 'calculating' ? text.solving : result === 'missing' ? text.noResult :
     result === 'unknown' ? text.evidenceUnavailable : undefined)
   const formBlocked = cannotStart ?? unusable ?? (written && !language.trim() ? text.languageNeeded : undefined)
 
@@ -187,11 +187,13 @@ function NewReportForProject({ projectId, result, onOpen, onEdited, onReadEviden
       }
       setOpen(false)
     } catch (error) {
+      const inFlight = isReportError(error, 'report_job_in_flight')
       setRefusal({
-        message: isReportError(error, 'report_job_in_flight') ? text.refusedBusy :
+        message: inFlight ? text.refusedBusy :
           written ? reportJobErrorMessage(error, text.makeFailed) : reportErrorMessage(error, text.makeFailed),
         model: isNoLlmRefusal(error),
       })
+      if (inFlight) await status.refetch({ cancelRefetch: false })
     } finally {
       launch.current = false
       setStarting(false)
@@ -232,7 +234,9 @@ function NewReportForProject({ projectId, result, onOpen, onEdited, onReadEviden
       {stopError && <p className="text-failed" role="alert">{stopError}</p>}
       <Dialog title={text.choice} open={open} onClose={() => { if (!launch.current) setOpen(false) }} main={make}>
         <div className="grid gap-3">
-          {result === 'outOfDate' && <Band kind="outOfDate" text={text.staleResult} />}
+          {(result === 'outOfDate' || result === 'uncompared') && (
+            <Band kind="outOfDate" text={result === 'outOfDate' ? text.staleResult : text.uncomparedResult} />
+          )}
           <ChoiceCards label={text.choice}>
             <ChoiceCard title={text.plain} text={text.plainDetail} selected={!written} onSelect={() => { setWritten(false); setRefusal(null) }} />
             <ChoiceCard title={text.written} text={text.writtenDetail} selected={written} onSelect={() => { setWritten(true); setRefusal(null) }} />

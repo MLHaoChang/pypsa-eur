@@ -6,7 +6,7 @@ import {
   deleteReport, exportReport, getEvidenceHash, getReportCapabilities, listReports,
   reportErrorMessage, roundTripErrorMessage, templateErrorMessage, type ExportFormat, type ReportMeta,
 } from '../../../../api/reports'
-import { useResultsOutOfDate } from '../../../../hooks/useResultsOutOfDate'
+import { useProjectFlow } from '../../../../hooks/useProjectFlow'
 import { useUIStore } from '../../../../store/uiStore'
 import { reportsText as text } from '../../../../texts/pages/reports'
 import { Band } from '../../../../ui/Band'
@@ -73,7 +73,8 @@ function ReportsForProject({ projectId, onOpen, onEdited, states }: ReportListPr
   const writeReason = useUIStore(s => reportWriteReason(projectId, s))
   const openHere = useUIStore(s => isOpenReportProject(projectId, s))
   const viewer = useUIStore(s => s.readOnlyReason === 'viewer')
-  const outOfDate = useResultsOutOfDate()
+  const flow = useProjectFlow()
+  const calculation = flow.section('results')?.freshness
   const list = useQuery({ queryKey: REPORTS_LIST_KEY(projectId), queryFn: () => listReports(projectId), retry: false })
   const hash = useQuery({
     queryKey: REPORT_EVIDENCE_HASH_KEY(projectId), queryFn: () => getEvidenceHash(projectId), enabled: openHere, retry: false,
@@ -122,9 +123,11 @@ function ReportsForProject({ projectId, onOpen, onEdited, states }: ReportListPr
     <section aria-label={text.heading} className="grid gap-4 text-ui text-text">
       {viewer ? <Band kind="viewOnly" text={text.viewOnly} /> : (
         <NewReport projectId={projectId} onOpen={onOpen} onEdited={onEdited} states={states} evidenceReportId={evidenceReportId}
-          result={!openHere || hash.isFetching ? 'checking' : !evidence ? 'unknown' :
-            evidence.sections_ok > 0 ? (outOfDate ? 'outOfDate' : 'current') : 'missing'}
-          onReadEvidence={() => { void hash.refetch() }}
+          result={!openHere || flow.isPending || hash.isFetching ? 'checking' :
+            calculation === 'running' ? 'calculating' : calculation === 'not_run' ? 'missing' :
+            flow.isError || flow.flow?.deferred || !calculation || !evidence?.sections_ok ? 'unknown' :
+            calculation === 'stale' ? 'outOfDate' : calculation === 'uncompared' ? 'uncompared' : 'current'}
+          onReadEvidence={() => { void flow.refetch(); void hash.refetch() }}
         />
       )}
       {list.isPending && (states ? <states.Loading state="loading" what={text.listLoading} /> : <p role="status">{text.listLoading}</p>)}

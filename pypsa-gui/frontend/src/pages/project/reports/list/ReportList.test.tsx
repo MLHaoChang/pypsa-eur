@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../../../../api/reports'
+import { useProjectFlow } from '../../../../hooks/useProjectFlow'
 import { useUIStore } from '../../../../store/uiStore'
 import { ReportList } from './ReportList'
 
@@ -14,7 +15,7 @@ vi.mock('../../../reports/ReportViewer', () => ({
   downloadExport: download,
 }))
 vi.mock('../../../../api/reports', { spy: true })
-vi.mock('../../../../hooks/useResultsOutOfDate', () => ({ useResultsOutOfDate: () => false }))
+vi.mock('../../../../hooks/useProjectFlow', () => ({ useProjectFlow: vi.fn() }))
 vi.mock('../../../../api/chat', () => ({ getChatHealth: async () => ({ chat_ready: true }) }))
 
 const project = 'Example project'
@@ -49,13 +50,30 @@ function click(name: string, from: typeof screen | ReturnType<typeof within> = s
 beforeEach(() => {
   vi.resetAllMocks()
   useUIStore.setState({ currentProject: project, projectMismatch: null, readOnlyReason: 'writable' })
+  setProjectFreshness('fresh')
   vi.mocked(api.listReports).mockResolvedValue([changed, unknown, current])
   vi.mocked(api.getEvidenceHash).mockResolvedValue({ evidence_hash: 'current-hash', sections_ok: 2, sections_total: 3 })
   vi.mocked(api.getReportCapabilities).mockResolvedValue({ pdf: true })
   vi.mocked(api.getGenerateStatus).mockResolvedValue(null)
 })
 
+function setProjectFreshness(freshness: 'fresh' | 'not_run' | 'stale' | 'uncompared') {
+  vi.mocked(useProjectFlow).mockReturnValue({
+    flow: null, isError: false, isPending: false, refetch: vi.fn(),
+    section: () => ({ section: 'results', label: 'Results', state: null, required: true, items: [], summary: null, freshness }),
+  })
+}
+
 describe('project reports', () => {
+  it('requires a calculation even when model-only evidence has established sections', async () => {
+    setProjectFreshness('not_run')
+    mount()
+    await screen.findByText('Run a study before making a report.')
+    click('Make a report')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(api.createEvidenceOnlyReport).not.toHaveBeenCalled()
+  })
+
   it('shows newest first, with visible, distinct freshness and literal title text', async () => {
     const { onOpen } = mount()
     await screen.findByText('Inputs or results changed since')
