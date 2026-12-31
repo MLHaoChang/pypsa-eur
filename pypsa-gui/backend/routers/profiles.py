@@ -984,9 +984,9 @@ def generate_load_profiles(
     if year is None and body.archetype.strip().lower() in COUNT_KINDS:
         # Counts run by the weekday: the project's own year, so that its
         # Mondays are Mondays.
-        snaps = ctx.network.snapshots
-        year = int((snaps.get_level_values(-1)[0] if isinstance(snaps, pd.MultiIndex)
-                    else pd.DatetimeIndex(snaps)[0]).year)
+        from services.profile_gen.defaults import _year as project_year
+
+        year = project_year(ctx)
     try:
         result = engine.generate_profile(
             body.loads, body.archetype, params=params,

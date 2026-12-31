@@ -34,9 +34,10 @@ from services.profile_gen.engine import ProfileGenError
 #: Most events in one year; checked before any array is made from a count.
 MAX_EVENTS = 500_000
 WAYS = ("on_arrival", "spread")
-#: Passes of the year the queue may take to repeat; more means the places
-#: are as good as full all year.
-_MAX_PASSES = 25
+#: Passes of the year the queue may take to repeat (fewer for a very long
+#: list, `_passes`); more means the places are as good as full all year.
+_MAX_PASSES = 200
+_PASS_WORK = 5_000_000   # events × passes
 _TOL = 1e-9
 
 
@@ -129,7 +130,7 @@ def _queue(arrive: np.ndarray, stay: np.ndarray, places: int,
     carried = [0.0] * k   # when each place is free, at the start of the year
     arrive_l, stay_l = arrive.tolist(), stay.tolist()
     previous: list[float] | None = None
-    for _ in range(_MAX_PASSES):
+    for _ in range(max(2, min(_MAX_PASSES, _PASS_WORK // len(arrive_l)))):
         free = list(carried)
         heapq.heapify(free)
         starts = []
@@ -152,8 +153,9 @@ def _queue(arrive: np.ndarray, stay: np.ndarray, places: int,
 
 def _pieces(begin: np.ndarray, length: np.ndarray, power: np.ndarray,
             n_hours: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Constant-power pieces [a, b) inside the year; a piece running past the
-    end goes on from hour 0."""
+    """Constant-power pieces [a, b) that start inside the year; a piece
+    running past the end is given again from hour 0 (what lies past the end
+    is not counted by `_hourly` and `_peaks`)."""
     keep = (length > 0) & (power > 0)
     a = np.mod(begin[keep], n_hours)
     a[a >= n_hours] = 0.0   # np.mod can return n_hours itself for a tiny negative
@@ -161,7 +163,6 @@ def _pieces(begin: np.ndarray, length: np.ndarray, power: np.ndarray,
     p = power[keep]
     over = b > n_hours
     a2, b2, p2 = np.zeros(int(over.sum())), b[over] - n_hours, p[over]
-    b = np.minimum(b, float(n_hours))
     return np.concatenate([a, a2]), np.concatenate([b, b2]), np.concatenate([p, p2])
 
 
@@ -189,7 +190,9 @@ def _peaks(a: np.ndarray, b: np.ndarray, p: np.ndarray, n_hours: int) -> np.ndar
     peak = np.zeros(n_hours)
     if not len(a):
         return peak
-    t = np.concatenate([a, b])
+    # On a grid of 1e-9 h: an end and a start a rounding rest apart are one
+    # moment, so stays one after the other on a place never count twice.
+    t = np.round(np.concatenate([a, b]), 9)
     d = np.concatenate([p, -p])
     order = np.lexsort((d, t))   # by time; at one moment ends before starts
     t, level = t[order], np.cumsum(d[order])
@@ -215,7 +218,6 @@ def supply(events: Events, n_hours: int, *, places: int | None = None,
     if places is not None and (isinstance(places, bool) or not isinstance(places, int)
                                or places < 1):
         raise EventsError(f"places must be a whole number of at least 1, got {places!r}")
-    n_hours = int(n_hours)
     _check(events, n_hours)
     n = len(events.arrive_h)
     # Arrival order; the same moment keeps the order given.
@@ -231,7 +233,8 @@ def supply(events: Events, n_hours: int, *, places: int | None = None,
     lead, energy, most = events.lead_h[order], events.energy_mwh[order], events.max_mw[order]
     window = stay - lead - events.tail_h[order]
     if way == "on_arrival":
-        length, power = energy / most, most
+        # never past the supply time: a rounding rest would overlap the next stay
+        length, power = np.minimum(energy / most, np.maximum(window, 0.0)), most
     else:
         length = np.where(energy > 0, window, 0.0)
         power = np.divide(energy, window, out=np.zeros(n), where=window > 0)

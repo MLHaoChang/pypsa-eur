@@ -208,8 +208,17 @@ def _without(*keys: str) -> dict:
     ({**TRUCKS, "places": 0}, "places must be a whole number from 1"),
     ({**TRUCKS, "places": 2.5}, "places must be a whole number from 1"),
     ({**TRUCKS, "places": True}, "places must be a whole number from 1"),
-    ({**TRUCKS, "seed": "7"}, "seed must be an integer"),
-    ({**TRUCKS, "seed": True}, "seed must be an integer"),
+    ({**TRUCKS, "seed": "7"}, "seed must be a whole number from 0"),
+    ({**TRUCKS, "seed": True}, "seed must be a whole number from 0"),
+    ({**TRUCKS, "seed": -1}, "seed must be a whole number from 0"),
+    ({**TRUCKS, "seed": 2**63}, "seed must be a whole number from 0"),
+    ({**TRUCKS, "charger_kw": 10**400}, "charger_kw must be a number"),
+    ({**TRUCKS, "arrivals": [{"time": "18:00", "count": 10**400}]}, "count must be a number"),
+    ({**TRUCKS, "spread": "random"}, "spread goes with a window"),
+    ({**TRUCKS, "spread": float("nan")}, "spread must be even or random"),
+    ({**TRUCKS, "timezone": 5}, "is not an IANA zone"),
+    ({**_without("arrivals"), "window": {"from": "00:00", "to": "00:00"}, "per_day": 5},
+     "window from and to are the same time"),
     ({**TRUCKS, "saturday_factor": -0.5}, "saturday_factor must be in"),
     ({**TRUCKS, "sunday_factor": 11}, "sunday_factor must be in"),
     ({**TRUCKS, "timezone": "Mars/Olympus"}, "is not an IANA zone"),
@@ -562,3 +571,69 @@ def test_the_route_refuses_two_loads_and_bad_counts(client, depot_project):
 def test_the_catalogue_of_ready_shapes_is_unchanged(client):
     names = {a["name"] for a in client.get("/api/profiles/load-archetypes").json()["archetypes"]}
     assert "vehicles" not in names and "industrial" in names
+
+
+# ── found in review ─────────────────────────────────────────────────────────
+
+def test_trucks_one_after_the_other_on_one_charger_never_count_twice():
+    # 35 kWh on 50 kW take 0.7 h: 00:00–00:42, then 00:42–01:24 on the same charger.
+    params = {"log": ["2023-01-01 00:00", "2023-01-01 00:42"], "stay_h": 0.7,
+              "kwh_per_stop": 35, "charger_kw": 50, "places": 1}
+    peaks = count_peaks("vehicles", params, 2023)
+    assert peaks["peak_within_hour_mw"].max() == pytest.approx(0.05)
+    assert peaks["mw"].iloc[:3].to_numpy() == pytest.approx([0.05, 0.02, 0.0])
+    assert _gen(params).meta["counts"]["waited"] == 0
+
+
+def test_the_lines_of_a_day_share_one_carry():
+    half = [{"time": f"{h:02d}:00", "count": 0.5} for h in range(8, 18)]
+    res = _gen({**TRUCKS, "arrivals": half})
+    assert res.meta["counts"]["stops_per_year"] == 1825      # 5 a day, not 1,830
+    assert _mw(res).loc["2023-04-04"].sum() + _mw(res).loc["2023-04-05 00:00":"2023-04-05 05:00"].sum() \
+        == pytest.approx(5 * 0.24)
+    # 120 lines of 0.001 a day are 43.8 a year: 44 stops, not none
+    rare = [{"time": f"{m // 60:02d}:{m % 60:02d}", "count": 0.001} for m in range(120)]
+    assert _gen({**TRUCKS, "arrivals": rare}).meta["counts"]["stops_per_year"] == 44
+
+
+def test_the_field_says_that_kwh_per_km_is_at_the_plug():
+    notes = _gen(TRUCKS).meta["counts"]["notes"]
+    assert load_archetypes.PLUG_NOTE in notes and "charging loss is included" in notes[-1]
+    per_stop = _gen({**_without("km", "kwh_per_km"), "kwh_per_stop": 240})
+    assert load_archetypes.PLUG_NOTE not in per_stop.meta["counts"]["notes"]
+
+
+@pytest.mark.parametrize("extra", [{"holidays": ["05-01"]}, {"saturday_factor": 0.5},
+                                   {"sunday_factor": 0}])
+def test_a_log_carries_its_own_days(extra):
+    assert "a log carries its own days" in _refused(
+        {**LOG, "km": 100, "log": ["2023-03-01 18:00"], **extra})
+
+
+def test_a_bad_zone_is_refused_also_for_a_row_with_an_offset():
+    assert "is not an IANA zone" in _refused(
+        {**LOG, "km": 100, "log": ["2023-01-02T10:00+01:00"], "timezone": "Europe/Berln"})
+
+
+@pytest.mark.parametrize("year", [0, 1677, 1899, 2201, 9999])
+def test_a_source_year_outside_the_calendar_is_refused(year):
+    assert "the source year must be from 1900 to 2200" in _refused(TRUCKS, year=year)
+
+
+def test_many_or_long_unknown_keys_are_named_in_short():
+    text = _refused({**TRUCKS, **{f"k{i}": 1 for i in range(8)}, "x" * 5000: 1})
+    assert "and 4 more" in text and len(text) < 700
+
+
+def test_a_series_edited_by_hand_drops_the_peaks_of_the_counts():
+    from services.profile_gen.refine import refine_series
+
+    _net()
+    res = _gen({**TRUCKS, "timezone": "Europe/Berlin"})
+    out = refine_series(PyPSAService.get_active_context(), res.series["depot"], res.meta,
+                        [{"op": "scale_window", "hours": [18, 20], "factor": 0.5}],
+                        component_type="loads", attribute="p_set")
+    counts = out.meta["counts"]
+    assert counts["edited_after"] is True and counts["stops_per_year"] == 7300
+    assert not [k for k in counts if k.startswith("peak_")]
+    assert "scale_mw" not in out.meta

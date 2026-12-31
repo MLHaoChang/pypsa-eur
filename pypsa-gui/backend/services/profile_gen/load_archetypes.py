@@ -161,9 +161,9 @@ def _num(p: Mapping[str, Any], key: str, lo: float | None = None,
         raise InvalidArchetypeParamsError(f"{key} must be a number, got {raw!r}")
     try:
         v = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise InvalidArchetypeParamsError(
-            f"{key} must be a number, got {raw!r}") from None
+            f"{key} must be a number, got {raw!r:.40}") from None
     too_high = hi is not None and (v >= hi if hi_open else v > hi)
     if not math.isfinite(v) or (lo is not None and v < lo) or too_high:
         bound = (f"[{lo}, {hi}{')' if hi_open else ']'}" if hi is not None
@@ -507,6 +507,9 @@ COUNT_NOTES = (
     "they do not fall on the same moment.",
 )
 
+PLUG_NOTE = ("kWh per km is at the plug: the charging loss is included (the "
+             "vehicle's own use per km is about a tenth lower).")
+
 _HHMM = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 
 
@@ -607,11 +610,12 @@ def _slot_arrivals(days: _Days, p: Mapping[str, Any]) -> tuple[pd.DatetimeIndex,
     if sum(numbers) * float(factors.sum()) > MAX_EVENTS:
         raise InvalidArchetypeParamsError(
             f"these arrivals are more than {MAX_EVENTS} stops a year")
-    stamps = []
-    for clock, number in zip(clocks, numbers):
-        whole = _whole_per_day(number * factors)
-        stamps.append(np.repeat(days.dates.to_numpy(), whole)
-                      + np.timedelta64(round(clock * 60), "m"))
+    # One carry for the site (day by day, line by line): the lines together
+    # give the year's number, also when no line alone reaches one a day.
+    whole = _whole_per_day(np.outer(factors, numbers).ravel()).reshape(len(factors), -1)
+    stamps = [np.repeat(days.dates.to_numpy(), whole[:, k])
+              + np.timedelta64(round(clock * 60), "m")
+              for k, clock in enumerate(clocks)]
     return pd.DatetimeIndex(np.concatenate(stamps)), 0
 
 
@@ -626,6 +630,10 @@ def _window_arrivals(days: _Days, p: Mapping[str, Any], seed: int
         raise InvalidArchetypeParamsError("a window needs per_day, the number a day")
     start = _clock_h(window["from"], "window from")
     length = (_clock_h(window["to"], "window to") - start) % 24.0
+    if length == 0.0:
+        raise InvalidArchetypeParamsError(
+            "window from and to are the same time; for one time of the day "
+            "state arrivals")
     factors = days.factors(p)
     per_day = _count(p, "per_day", MAX_EVENTS)
     if per_day * float(factors.sum()) > MAX_EVENTS:
@@ -635,13 +643,10 @@ def _window_arrivals(days: _Days, p: Mapping[str, Any], seed: int
     total = int(whole.sum())
     if p["spread"] == "random":
         share = _uniforms(seed, total)
-    elif p["spread"] == "even":
+    else:
         # the middle of each of the day's equal parts of the window
         nth = np.arange(total) - np.repeat(np.cumsum(whole) - whole, whole)
         share = (nth + 0.5) / np.repeat(whole, whole)
-    else:
-        raise InvalidArchetypeParamsError(
-            f"spread must be even or random, got {p['spread']!r:.40}")
     minutes = (start + share * length) * 60.0
     stamps = (np.repeat(days.dates.to_numpy(), whole)
               + (minutes * 60e9).astype("timedelta64[ns]"))
@@ -717,6 +722,17 @@ def _vehicles(p: dict[str, Any], year: int, n_hours: int):
     if given != ["window"] and p["per_day"] is not None:
         raise InvalidArchetypeParamsError(
             "per_day goes with a window; arrivals and log carry their own numbers")
+    if p["spread"] not in ("even", "random"):
+        raise InvalidArchetypeParamsError(
+            f"spread must be even or random, got {p['spread']!r:.40}")
+    if given != ["window"] and p["spread"] != "even":
+        raise InvalidArchetypeParamsError("spread goes with a window")
+    days = _Days(year, p["holidays"])
+    by_day = days.factors(p)
+    if given == ["log"] and (p["holidays"] or not (by_day == 1.0).all()):
+        raise InvalidArchetypeParamsError(
+            "a log carries its own days: holidays, saturday_factor and "
+            "sunday_factor do not go with it")
     if p["charging"] == "cheap_hours":
         raise InvalidArchetypeParamsError(
             "charging in cheap hours by a price comes later; "
@@ -734,7 +750,6 @@ def _vehicles(p: dict[str, Any], year: int, n_hours: int):
     stay = _num(p, "stay_h", 0.0, float(n_hours))
     charger_mw = _count(p, "charger_kw", 100_000.0) / 1000.0
     places = _whole(p, "places", MAX_EVENTS)
-    days = _Days(year, p["holidays"])
 
     row_km = None
     if given == ["log"]:
@@ -759,7 +774,8 @@ def _vehicles(p: dict[str, Any], year: int, n_hours: int):
             km = np.where(np.isnan(km), _num(p, "km", 0.0, 5000.0), km)
         kwh = km * rate
     events = load_events.make_events(hours, stay, kwh / 1000.0, charger_mw)
-    counted = {"stops_per_year": int(len(hours)),
+    counted = {"notes": [] if per_stop else [PLUG_NOTE],
+               "stops_per_year": int(len(hours)),
                # an exactly rounded sum: the order of the rows changes nothing
                "energy_per_stop_kwh": math.fsum(kwh) / len(kwh)}
     return events, places, p["charging"], counted, bool(seeded), given == ["log"]
@@ -791,14 +807,31 @@ def _count_series(kind: str, params: Mapping[str, Any], year: int):
     unknown = sorted(set(params) - set(allowed))
     if unknown:
         scale = [k for k in unknown if k in ("peak_mw", "annual_mwh")]
+        named = ", ".join(str(k)[:40] for k in unknown[:_ROWS_SHOWN])
+        if len(unknown) > _ROWS_SHOWN:
+            named += f" and {len(unknown) - _ROWS_SHOWN} more"
         raise InvalidArchetypeParamsError(
-            f"{kind} does not take {', '.join(unknown)}"
+            f"{kind} does not take {named}"
             + ("; its counts give the peak and the energy" if scale else "")
             + f"; it takes {', '.join(sorted(allowed))}")
     p = {**allowed, **dict(params)}
     seed = p["seed"]
-    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int)):
-        raise InvalidArchetypeParamsError(f"seed must be an integer, got {seed!r:.40}")
+    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int)
+                             or not 0 <= seed < 2**63):
+        raise InvalidArchetypeParamsError(
+            f"seed must be a whole number from 0 to 2^63 - 1, got {seed!r:.40}")
+    if not 1900 <= int(year) <= 2200:
+        raise InvalidArchetypeParamsError(
+            f"the source year must be from 1900 to 2200, got {int(year)}")
+    zone = p["timezone"]
+    if zone is not None:
+        try:
+            if not isinstance(zone, str):
+                raise TypeError(zone)
+            pd.Timestamp("2000-01-01", tz=zone)
+        except Exception:  # noqa: BLE001 — as in `_Clock`
+            raise InvalidArchetypeParamsError(
+                f"timezone {zone!r:.40} is not an IANA zone") from None
     if seed is None:
         p["seed"] = zlib.crc32(f"{kind}|{year}".encode())
     idx = pd.date_range(f"{year}-01-01T00:00", f"{year}-12-31T23:00", freq="h")
@@ -814,7 +847,8 @@ def _count_series(kind: str, params: Mapping[str, Any], year: int):
     energy = float(out.hourly_mwh.sum())
     if not energy > 0:
         raise InvalidArchetypeParamsError(f"{kind}: these counts take no energy")
-    counted = {**counted, "energy_mwh": math.fsum(events.energy_mwh),
+    notes = [*COUNT_NOTES, *counted.pop("notes", [])]
+    counted = {**counted, "notes": notes, "energy_mwh": math.fsum(events.energy_mwh),
                "waited": out.waited, "leave_late": out.waited,
                "longest_wait_h": out.longest_wait_h}
     return p, idx, out, counted
@@ -857,8 +891,7 @@ def _count_frame(ids: list[str], kind: str, params: Mapping[str, Any],
             "counts": {**counted,
                        "peak_hourly_per_unit": float(out.hourly_mwh.max()) / mean,
                        "peak_within_hour_per_unit": float(out.peak_mw[at]) / mean,
-                       "peak_within_hour_at": idx[at].isoformat(),
-                       "notes": list(COUNT_NOTES)}}
+                       "peak_within_hour_at": idx[at].isoformat()}}
     return frame, meta
 
 

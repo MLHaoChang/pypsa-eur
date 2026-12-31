@@ -153,8 +153,8 @@ def test_stays_that_need_more_than_the_places_have_are_refused_with_both_numbers
 
 
 def test_waiting_that_does_not_settle_is_refused(monkeypatch):
-    monkeypatch.setattr(load_events, "_MAX_PASSES", 1)
-    with pytest.raises(EventsError, match="does not settle"):
+    monkeypatch.setattr(load_events, "_PASS_WORK", 2)   # one pass for two events ...
+    with pytest.raises(EventsError, match="does not settle"):   # ... at least two are run
         supply(make_events([5.0, 90.0], 50.0, 1.0, 1.0), 100, places=1)
 
 
@@ -264,3 +264,28 @@ def test_events_with_a_value_missing_are_refused():
                                 np.zeros(2), np.ones(2), np.ones(2))
     with pytest.raises(EventsError, match="all six values"):
         supply(events, YEAR)
+
+
+def test_stays_one_after_the_other_on_a_place_are_never_two_at_once():
+    # 35 kWh on 50 kW take 0.7 h; the second starts when the first leaves,
+    # a rounding rest apart.
+    out = supply(make_events([0.0, 0.7], 0.7, 0.035, 0.05), YEAR, places=1)
+    assert out.waited == 0
+    assert out.peak_mw[:3] == pytest.approx([0.05, 0.05, 0.0])
+    lead = supply(make_events([0.0, 0.9], 0.9, 0.035, 0.05, lead_h=0.1, tail_h=0.1),
+                  YEAR, places=1)
+    assert lead.peak_mw.max() == pytest.approx(0.05)
+
+
+def test_charging_never_runs_past_the_supply_time_by_a_rounding_rest():
+    out = supply(make_events([0.0], 0.7, 0.035, 0.05), YEAR)
+    assert out.hourly_mwh[0] == pytest.approx(0.035) and out.hourly_mwh[1] == 0.0
+
+
+def test_a_nearly_full_place_with_unequal_stays_settles():
+    # A 4 h year, one place, 3.5 h of stays: every pass moves the wait a
+    # little; it repeats after a few.
+    out = supply(make_events([0.5, 1.0, 3.0], [1.5, 1.2, 0.8], 0.1, 1.0), 4, places=1)
+    assert out.hourly_mwh.sum() == pytest.approx(0.3)
+    held = np.sort(np.mod(out.start_h, 4))
+    assert out.waited >= 1 and len(held) == 3
