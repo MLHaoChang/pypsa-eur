@@ -1385,11 +1385,10 @@ def _stands(ctx: Ctx):
 
     if ctx.source != "ac_pf" or not flow_periods.by_period(ctx.n):
         return None
-    if ctx.component_class == "Bus":
-        stands = flow_periods.buses_standing(ctx.n, ctx.sns)
-    else:
-        stands = flow_periods.standing(ctx.n, ctx.component_class, ctx.sns)
-    return stands[ctx.name] if ctx.name in stands else None
+    if ctx.name not in ctx.n.c[ctx.component_class].static.index:
+        return None
+    # for the one asset: the table of every part and snapshot is not built for one column of it
+    return flow_periods.standing(ctx.n, ctx.component_class, ctx.sns, [ctx.name])[ctx.name]
 
 
 def _hours_standing(ctx: Ctx) -> float:

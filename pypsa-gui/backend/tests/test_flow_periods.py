@@ -226,3 +226,16 @@ def test_periods_it_cannot_read_are_no_notes(periods):
 def test_a_part_with_a_period_it_cannot_read_is_no_notes():
     part = {"bus": "b", "buses": 2, "max_mw": 1.5, "period": None}
     assert stored_flow.notes({**NOTES, "without_generator": [part]}) is None
+
+
+def test_standing_for_one_name_is_that_column_of_the_whole_table():
+    from tests.test_ac_pf_stages import run, two_lines
+
+    n = two_lines()
+    assert run(n)[0][0] == "ok"
+    whole = flow_periods.standing(n, "Line")
+    one = flow_periods.standing(n, "Line", names=["new"])
+    assert list(one.columns) == ["new"]
+    assert one["new"].equals(whole["new"]) and not one["new"].all()
+    bus = flow_periods.buses_standing(n, names=["a"])
+    assert list(bus.columns) == ["a"] and bus["a"].all()

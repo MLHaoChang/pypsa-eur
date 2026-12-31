@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from services.results.stored_flow import MAX_REASON, number, reason, text
 from services.solver import pf_stages
 from services.solver.pf_stages import BY_PERIOD
 
@@ -25,54 +26,108 @@ def by_period(n) -> bool:
     return bool(n.meta.get(BY_PERIOD)) and pf_stages.periods(n) is not None
 
 
+def _slack(value) -> dict | None:
+    if not isinstance(value, dict) or value.get("over_size") not in (True, False, None):
+        return None
+    bus, generator = text(value.get("bus")), text(value.get("generator"))
+    figures = {key: number(value.get(key)) for key in ("mw", "mvar")}
+    if bus is None or generator is None:
+        return None
+    if any(figures[key] is None and value.get(key) is not None for key in figures):
+        return None
+    return {
+        "bus": bus,
+        "generator": generator,
+        "over_size": value.get("over_size"),
+        **figures,
+    }
+
+
+def _period(one, period: int, hours: int, buses: int) -> dict | None:
+    """One period of the record with its values checked, or None."""
+    if not isinstance(one, dict):
+        return None
+    for key, wanted in (("period", period), ("snapshots", hours)):
+        if (
+            isinstance(one.get(key), bool)
+            or not isinstance(one.get(key), int)
+            or one[key] != wanted
+        ):
+            return None
+    refused, failed, first = (
+        one.get("refused"),
+        one.get("unconverged"),
+        one.get("first_unconverged"),
+    )
+    if refused is not None and text(refused) is None:
+        return None
+    if (
+        isinstance(failed, bool)
+        or not isinstance(failed, int)
+        or not 0 <= failed <= hours
+    ):
+        return None
+    if first is not None and (text(first) is None or len(first) > MAX_REASON):
+        return None
+    slacks = one.get("slacks")
+    if not isinstance(slacks, list) or len(slacks) > buses:
+        return None
+    slacks = [_slack(s) for s in slacks]
+    if None in slacks:
+        return None
+    return {
+        "period": period,
+        "refused": refused and reason(refused),
+        "snapshots": hours,
+        "unconverged": failed,
+        "first_unconverged": first,
+        "slacks": slacks,
+    }
+
+
+def _parts(n, parts) -> dict | None:
+    """What was out in one period, with every name a text and no more names than the network has parts."""
+    if not isinstance(parts, dict):
+        return None
+    known = {c.name for c in n.components}
+    for component, names in parts.items():
+        if component not in known:
+            return None
+        if not isinstance(names, list) or len(names) > len(n.c[component].static.index):
+            return None
+        if any(text(name) is None for name in names):
+            return None
+    return {component: list(names) for component, names in parts.items()}
+
+
 def record(n) -> dict | None:
     """The flow's own record of its periods (`pf_stages._record`), stored with the network after a solve and after
     a flow alone. Whole or not at all: None when it is missing or cannot be read, which every reader takes as
-    "not known", never as "every period calculated"."""
+    "not known", never as "every period calculated".
+
+    The record comes with the project file, which may be an imported one, and what it says goes into answers. So
+    every value is checked (as `stored_flow` checks the flow's notes), and its size is that of the network: the
+    periods are exactly the network's, each with its snapshots and what was out in it. A record that lacks a
+    period, or is of a network that has since got another one, is not known either."""
     stored = n.meta.get(BY_PERIOD)
-    if not isinstance(stored, dict) or not isinstance(stored.get("out"), dict):
-        return None
-    if not isinstance(stored.get("alone"), bool):
-        return None
-    periods = stored.get("periods")
-    if not isinstance(periods, list) or not periods:
-        return None
-    for one in periods:
-        if (
-            not isinstance(one, dict)
-            or isinstance(one.get("period"), bool)
-            or not isinstance(one.get("period"), int)
-        ):
-            return None
-        if not (
-            one.get("refused") is None
-            or (isinstance(one["refused"], str) and one["refused"])
-        ):
-            return None
-        if not all(
-            isinstance(one.get(key), int) and one[key] >= 0
-            for key in ("snapshots", "unconverged")
-        ):
-            return None
-        if not isinstance(one.get("slacks"), list) or not all(
-            isinstance(s, dict) for s in one["slacks"]
-        ):
-            return None
-    for parts in stored["out"].values():
-        if not isinstance(parts, dict) or not all(
-            isinstance(names, list) for names in parts.values()
-        ):
-            return None
-    # The record is of this network's periods, each with its snapshots and what was out: one that lacks a period
-    # (or is of fewer snapshots, or of a network that has since got another period) does not say "all calculated".
     mine = pf_stages.periods(n)
-    if mine is None or [(one["period"], one["snapshots"]) for one in periods] != [
-        (period, len(hours)) for period, hours in mine
-    ]:
+    if not isinstance(stored, dict) or mine is None:
         return None
-    if set(stored["out"]) != {str(period) for period, _hours in mine}:
+    periods, out = stored.get("periods"), stored.get("out")
+    if not isinstance(stored.get("alone"), bool) or not isinstance(out, dict):
         return None
-    return stored
+    if not isinstance(periods, list) or len(periods) != len(mine):
+        return None
+    if set(out) != {str(period) for period, _hours in mine}:
+        return None
+    checked = [
+        _period(one, period, len(hours), len(n.buses))
+        for one, (period, hours) in zip(periods, mine)
+    ]
+    gone = {key: _parts(n, parts) for key, parts in out.items()}
+    if None in checked or None in gone.values():
+        return None
+    return {"alone": stored["alone"], "periods": checked, "out": gone}
 
 
 def _periods(index) -> list:
@@ -91,21 +146,21 @@ def _out(n, component: str, index, names) -> pd.DataFrame:
     return table
 
 
-def standing(n, component: str, index=None) -> pd.DataFrame:
+def standing(n, component: str, index=None, names=None) -> pd.DataFrame:
     """Per snapshot of ``index`` and part of ``component``: whether the part was in service in that snapshot's
     period, as the flow recorded it (out of its years, or switched off). All true when the flow did not run per
-    period."""
+    period. ``names``: only these parts, for a reader of one asset (the whole table is parts x snapshots)."""
     return _out(
         n,
         component,
         n.snapshots if index is None else index,
-        n.c[component].static.index,
+        n.c[component].static.index if names is None else pd.Index(names),
     )
 
 
-def buses_standing(n, index=None) -> pd.DataFrame:
+def buses_standing(n, index=None, names=None) -> pd.DataFrame:
     """The same for the buses: a bus stands where a part on it stands. The flow gives the others no voltage."""
-    return _out(n, "Bus", n.snapshots if index is None else index, n.buses.index)
+    return standing(n, "Bus", index, names)
 
 
 #: The parts whose loading, power or voltage a page shows.

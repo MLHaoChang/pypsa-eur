@@ -10,6 +10,8 @@ import queue
 import re
 import threading
 
+import pytest
+
 
 from routers.results import _PERIOD_READERS
 from services.solver.pf_stages import BY_PERIOD
@@ -178,3 +180,86 @@ def test_only_a_flow_alone_with_a_gap_is_guarded():
     assert flow_periods.partial(n) is None
     del n.meta[BY_PERIOD]["alone"]  # not readable: nothing says whose tables these are
     assert flow_periods.partial(n)["not_calculated"] is None
+
+
+HALF = "\ud83d"  # half a surrogate pair: cannot be written as UTF-8
+HUGE = "a whole number of 5000 digits"
+
+
+def _odd(record, what):
+    first = record["periods"][0]
+    if what == "many periods":
+        record["periods"] = [dict(first, period=2000 + i) for i in range(100_000)]
+    elif what == "many names":
+        record["out"]["2040"] = {"Line": ["x"] * 100_000}
+    elif what == "many slacks":
+        record["periods"][1]["slacks"] = record["periods"][1]["slacks"] * 100_000
+    elif what == "an unknown component":
+        record["out"]["2040"] = {"Thing": ["x"]}
+    else:
+        key, value = what
+        value = 10**5000 if value == HUGE else value
+        if key in ("bus", "generator", "mw", "over_size"):
+            record["periods"][1]["slacks"][0][key] = value
+        elif key == "out":
+            record["out"]["2040"] = {"Line": [value]}
+        else:
+            first[key] = value
+
+
+@pytest.mark.parametrize(
+    "what",
+    [
+        "many periods",
+        "many names",
+        "many slacks",
+        "an unknown component",
+        ("refused", "why " + HALF),
+        ("refused", 7),
+        ("first_unconverged", HALF),
+        ("first_unconverged", float("inf")),
+        ("first_unconverged", "x" * 10_000),
+        ("unconverged", HUGE),
+        ("unconverged", 2),
+        ("unconverged", -1),
+        ("snapshots", HUGE),
+        ("period", HUGE),
+        ("bus", HALF),
+        ("bus", float("nan")),
+        ("generator", float("inf")),
+        ("generator", HALF),
+        ("mw", HUGE),
+        ("mw", float("nan")),
+        ("over_size", "yes"),
+        ("out", HALF),
+        ("out", 3),
+    ],
+    ids=lambda what: (
+        what if isinstance(what, str) else f"{what[0]}: {ascii(what[1])[:24]}"
+    ),
+)
+def test_an_odd_record_reads_as_not_known_and_breaks_no_answer(
+    client, install_network, session_ctx, what
+):
+    """The record comes with a project file, which may be an imported one."""
+    ctx = flow_alone(client, install_network, session_ctx, site_fed_by_a_link())
+    _odd(ctx.network.meta[BY_PERIOD], what)
+    got = client.get("/api/results/carrier_kpis")
+    assert got.status_code == 409, got.text[:300]
+    assert len(got.content) < 5_000
+    detail = got.json()["detail"]
+    assert detail["periods"]["not_calculated"] is None
+    assert "are not recorded" in detail["message"]
+    status = client.get("/api/results/ac_pf/status")
+    assert status.status_code == 200, status.text[:300]
+    # after a flow alone the status has no stored flow to show: it gives no figure, and it can be written
+    assert "not_in_service" not in status.json()
+    assert status.json().get("periods", {}).get("not_calculated") is None
+
+
+def test_a_long_reason_is_cut(client, install_network, session_ctx):
+    ctx = flow_alone(client, install_network, session_ctx, site_fed_by_a_link())
+    ctx.network.meta[BY_PERIOD]["periods"][0]["refused"] = "x" * 100_000
+    got = client.get("/api/results/carrier_kpis")
+    assert got.status_code == 409 and len(got.content) < 5_000
+    assert got.json()["detail"]["periods"]["without"] == "without 2030"
