@@ -48,3 +48,4 @@ RESULT-REDESIGN-1, issue 13
 - [ ] Beside the verdict: which hours were calculated, which units can't fail for lack of data, which stops don't count yet (tasks 82, 83, 85 give the facts).
 
 Size: no change of size.
+- [ ] A button takes a used design back after the project was closed (task 09 stores it and gives the route). With it the sentence "One undo still takes all of it back, until you save again or close the project" (`integrated_design/take.py`) changes, not before. The assistant's card for it comes in the same PR.
