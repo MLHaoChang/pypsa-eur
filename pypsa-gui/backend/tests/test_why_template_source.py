@@ -126,6 +126,69 @@ def test_a_field_without_a_ledger_row_answers_with_the_template_line_only(
     assert "may have been edited since" in out["message"]
 
 
+def _rewrite(**changes):
+    """Replace parts of the bound project's marker, as an imported one may."""
+    ctx = chat_tools.PyPSAService.get_active_context()
+    path = template_marker.own_path(
+        chat_tools._authorized_project(ctx.loaded_project).directory
+    )
+    path.write_text(json.dumps({**json.loads(path.read_text()), **changes}))
+
+
+def _row(gen, field, **values):
+    return {"component": "Generator", "entity": gen, "field": field, **values}
+
+
+@pytest.mark.parametrize(
+    "field, value", [("carrier", 5.0), ("marginal_cost", 10**400)]
+)
+def test_values_that_cannot_be_compared_give_no_comparison(
+    template_project, field, value
+):
+    _ctx, gen = template_project
+    _rewrite(ledger=[_row(gen, field, value=value)])
+
+    row = _why(gen, field)["ledger_row"]
+
+    assert "matches_current_value" not in row
+    assert row["value"] == (None if value == 10**400 else value)
+
+
+@pytest.mark.parametrize("ledger", [5, "rows", {"a": 1}])
+def test_a_ledger_that_is_no_list_counts_as_empty(template_project, ledger):
+    _ctx, gen = template_project
+    _rewrite(ledger=ledger)
+
+    assert _why(gen, "marginal_cost")["ledger_row"] is None
+
+
+def test_the_fields_of_the_marker_are_given_only_as_short_text(template_project):
+    _ctx, gen = template_project
+    long = "x" * 100_000
+    _rewrite(
+        id=["a"],
+        name=long,
+        provenance={"b": 1},
+        ledger=[
+            _row(gen, "marginal_cost", label=long, unit=7, source=long, note=[long],
+                 value={"c": long})
+        ],
+    )
+
+    out = _why(gen, "marginal_cost")
+
+    assert out["template"] == {"id": None, "name": "x" * 300}
+    assert out["provenance"] is None
+    assert out["ledger_row"] == {
+        "label": "x" * 300,
+        "unit": None,
+        "source": "x" * 300,
+        "note": None,
+        "value": None,
+    }
+    assert len(json.dumps(out)) < 3000
+
+
 def test_an_unknown_component_or_field_is_still_refused(template_project):
     _ctx, gen = template_project
     for name, field in (("no_such_unit", "marginal_cost"), (gen, "no_such_field")):
