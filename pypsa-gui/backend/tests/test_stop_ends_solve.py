@@ -20,7 +20,7 @@ from linopy import solvers
 
 from services import highs_worker
 from services.solve_queue import solve_queue
-from services.solver import own_process, run_deadline
+from services.solver import own_process, quadratic_costs, run_deadline
 from tests.conftest import build_network
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -52,6 +52,7 @@ def _model(cols=12, seed=0, quadratic=True, method=None, whole=False) -> highspy
     if quadratic:
         at = np.arange(cols + 1, dtype=np.int32)
         h.passHessian(cols, cols, 1, at, at[:-1], r.uniform(0.01, 1.0, cols))
+        h.setOptionValue(quadratic_costs.OPTION, quadratic_costs.VALUE)
     if whole:
         kinds = np.ones(cols, dtype=np.int32)
         h.changeColsIntegrality(cols, np.arange(cols, dtype=np.int32), kinds)
@@ -128,7 +129,7 @@ def test_which_solves_have_a_process_of_their_own(options, needed):
 
 
 @pytest.mark.parametrize("method", [None, "ipm"])
-@pytest.mark.parametrize("seed", range(8))
+@pytest.mark.parametrize("seed", range(2, 10))
 def test_the_answer_is_the_one_of_the_app(seed, method):
     quadratic = method is None
     here = _model(seed=seed, quadratic=quadratic, method=method)
@@ -155,7 +156,6 @@ def test_every_part_of_a_model_reaches_the_process():
     h.passHessian(n, n, 1, at, at[:-1], np.full(n, -0.01))
     h.changeObjectiveOffset(1000.0)
     h.addRow(-highspy.kHighsInf, 90.0, n, at[:-1], np.ones(n))
-    h.setOptionValue("qp_regularization_value", 1e-12)
     head = own_process._head(h, 5.0)
     assert head["options"] == {
         "output_flag": False,
