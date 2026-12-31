@@ -1212,7 +1212,8 @@ def test_a_stored_custom_endpoint_without_a_base_url_says_why_it_is_not_used(
     settings = super_admin_client.get("/api/chat/settings/llm").json()
     by_id = {p["id"]: p for p in settings["profiles"]}
     assert by_id["old-one"]["problem"] == (
-        "Not used: enter a Base URL. A custom endpoint has no default address."
+        "Cannot be used: enter a Base URL. A custom endpoint has no default address. "
+        "Delete it and add it again with a Base URL."
     )
     assert by_id["anthropic-sonnet"]["problem"] is None
     from harness.providers import wiring

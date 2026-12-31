@@ -447,7 +447,9 @@ def _profile_out(profile: llm_config.LLMProfile) -> dict[str, Any]:
         "key_present": key_present,
         "key_hint": key_hint,
         # Why no client is built for this stored profile, for its card.
-        "problem": None if problem is None else f"Not used: {problem}.",
+        "problem": None
+        if problem is None
+        else f"Cannot be used: {problem}. Delete it and add it again with a Base URL.",
     }
 
 

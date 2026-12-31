@@ -92,7 +92,8 @@ function verdictCopy(
         ? 'Could not reach the endpoint — it may not be running. Start it and test again.'
         : 'Could not reach the endpoint. Check that it is online and reachable from this machine.'
     case 'unauthorized':
-      return `The endpoint rejected the key of "${ctx.label}". Check it in Settings, Assistant model.`
+      // The chat's sentence ends "Check it in Settings, Assistant model."; the reader is here already.
+      return `The endpoint rejected the key of "${ctx.label}". Check that it is correct and has not expired.`
     case 'model_not_found':
       return "The endpoint doesn't recognize this model id. Check the spelling, or pick a suggested model."
     case 'invalid_request':

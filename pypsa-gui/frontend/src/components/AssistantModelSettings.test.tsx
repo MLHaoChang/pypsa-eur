@@ -308,7 +308,7 @@ describe('AssistantModelSettings', () => {
 
   it.each([
     ['ok', { verdict: 'ok', latency_ms: 42, models: null }, /connected/i],
-    ['unauthorized', { verdict: 'unauthorized', latency_ms: null, models: null }, /^The endpoint rejected the key of ".+"\. Check it in Settings, Assistant model\.$/],
+    ['unauthorized', { verdict: 'unauthorized', latency_ms: null, models: null }, /^The endpoint rejected the key of ".+"\. Check that it is correct and has not expired\.$/],
     ['model_not_found', { verdict: 'model_not_found', latency_ms: null, models: null }, /doesn.t recognize this model/i],
     ['invalid_request', { verdict: 'invalid_request', latency_ms: null, models: null }, /malformed/i],
   ] as const)('renders fix-oriented copy for the %s verdict', async (_name, result, matcher) => {
@@ -326,11 +326,11 @@ describe('AssistantModelSettings', () => {
     const base = payload()
     vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue({
       ...base,
-      profiles: base.profiles.map((p, i) => (i === 0 ? { ...p, problem: 'Not used: the reason.' } : p)),
+      profiles: base.profiles.map((p, i) => (i === 0 ? { ...p, problem: 'Cannot be used: the reason.' } : p)),
     })
     renderSection()
     const line = await screen.findByTestId(`assistant-model-problem-${base.profiles[0].id}`)
-    expect(line.textContent).toBe('Not used: the reason.')
+    expect(line.textContent).toBe('Cannot be used: the reason.')
   })
 
   it('shows a stored entry that is kept but not used, with the server\'s reason', async () => {
