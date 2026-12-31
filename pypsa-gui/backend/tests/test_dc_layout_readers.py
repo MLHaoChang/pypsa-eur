@@ -242,6 +242,43 @@ def test_a_no_layout_report_keeps_its_evidence_hash():
     assert C.CAMPUS_LAYOUT not in ev.tables
 
 
+def _without_the_bay_rule(out):
+    """The schedule as it was before E6-10, each difference checked on the way."""
+    count = next(
+        a for a in out["assumptions"] if str(a["value"]).startswith("one per conn")
+    )
+    assert count["value"] == (
+        "one per connection, more where its current is above the bay's rated current"
+    )
+    count["value"] = "one per connection at the bus"
+    # three prices: 110 kV, and at 20 kV the switchgear for 25 and for 31.5 kA
+    new = (
+        *["bay_rated_current"] * 2,
+        *["bay_price"] * 3,
+        "capacitor_overcurrent",
+    )
+    assert tuple(a["name"] for a in out["assumptions"] if a["name"] in new) == new
+    out["assumptions"] = [a for a in out["assumptions"] if a["name"] not in new]
+
+    bus = {
+        r["location"].split()[0]: r for r in out["rows"] if r["kind"] == "switchgear"
+    }
+    assert {b: r["quantity"] for b, r in bus.items()} == {
+        "PCC": 3,  # two transformers and the grid connection
+        "MV1": 5,  # two transformers, the cable, the battery, the compensation
+        "MV2": 4,  # the cable, the genset, two for the load
+    }
+    assert bus["PCC"]["capex_eur"] == 1_030_800.0
+    bus["PCC"] |= {"quantity": 2, "capex_eur": 687_200.0}
+    for b, said in {
+        "MV1": " 1 of the bays is for the compensation in this schedule.",
+        "MV2": " “DC_LOAD” has 2 bays: 1,800 A with the 20 % margin, above the 1,250 A of one bay. Bays side by side "
+        "share the current only when each has its own cable.",
+    }.items():
+        assert bus[b]["governing"].endswith(said)
+        bus[b]["governing"] = bus[b]["governing"].removesuffix(said)
+
+
 def test_a_no_layout_schedule_keeps_its_json_and_workbook(tmp_path):
     out = es.build(_run(tmp_path))
     # DC review 08: a run with no filter design says so (es.FILTER_NOT_RUN); the only change from the
@@ -258,6 +295,10 @@ def test_a_no_layout_schedule_keeps_its_json_and_workbook(tmp_path):
             a["label"], a["value"] = then[a["name"]]
             a["unit"] = ""
     # E2-06: plus the two assumption rows naming the motors in the fault current (motor_fault_current).
+    # E6-10: the bays follow one rule (`gridspine.static.campus_bays`): the grid connection has a bay, the runs of a
+    # cable share one, a load above a bay's rated current gets a second. The assumptions behind it are shown,
+    # and the reasons; nothing else changed.
+    _without_the_bay_rule(out)
     # E9-01: the cables are judged at every hour, so the sentence on their design cases changed; nothing else did.
     now, then = "Every hour of the study, intact", "The study's selected hours, intact"
     text = json.dumps(out, sort_keys=True)

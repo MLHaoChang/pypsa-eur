@@ -226,15 +226,27 @@ def test_the_bays_at_two_halves_are_marked_as_drawn(open_run):
         ends & bought
         and {r["need"] for r in rows if r.get("bays_as_drawn")} == ends & bought
     )
-    drawn = "Bays are counted for the links as drawn; there can be fewer once this is stated"
-    for r in (r for r in rows if r.get("bays_as_drawn")):
-        # the row's other note follows: what the stated motors alone would need
-        motors = r["bays_as_drawn"].removeprefix(drawn)
-        assert motors == "." or (
-            motors.startswith("; chosen for the whole load as motors; with the stated")
-            and motors.endswith(" 0 for no motors).")
-        )
-        assert r["bays_as_drawn"].startswith(drawn)
+    # E6-10: at one of the two ends some feeders have two bays, and why stands behind the note.
+    note = "Bays are counted for the links as drawn; there can be fewer once this is stated"
+    two = "“{}” has 2 bays: {} A with the 20 % margin, above the 1,250 A of one bay."
+    feeders = [
+        two.format(*f)
+        for f in [
+            ("GRID_IMPORT", "1,667"),
+            ("GRID_EXPORT", "1,667"),
+            ("DC_LOAD", "1,497"),
+        ]
+    ]
+    own = "Bays side by side share the current only when each has its own cable"
+    # E2-06: and what the stated motors alone would need.
+    motors = (
+        "; chosen for the whole load as motors; with the stated motors alone 31.5 kA would do, EUR 60,800 less. To settle "
+        "it, state the total motor power of the load in the campus file (motors_total_kw, in kW; 0 for no motors)."
+    )
+    assert {r["bays_as_drawn"] for r in rows if r.get("bays_as_drawn")} == {
+        f"{note}.",
+        f"{note}; {' '.join([*feeders, own])}{motors}",
+    }
     said = [r for r in es.for_project(project)["rows"] if r["kind"] == "switchgear"]
     marked = [r for r in said if r.get("bays_as_drawn")]
     assert (
@@ -248,11 +260,20 @@ def test_the_bays_at_two_halves_are_marked_as_drawn(open_run):
     )
     assert all(
         r["links_note"].endswith(
-            "The normal current of a bay is not checked. Bays are counted for the links as "
-            "drawn; there can be fewer once this is stated."
+            " Bays are counted for the links as drawn; there can be fewer once this is stated."
         )
         for r in marked
     )
+    # The bays follow their current since E6-10; the schedule no longer says that nothing checks it. E2-06: with the
+    # motors one place needs more than the largest rating, so it has no bay whose current could be checked.
+    unrated = [r for r in said if "not checked" in r["governing"]]
+    assert all(
+        r["rating"] is None
+        and r["governing"].startswith("Above the largest standard rating")
+        and r["governing"].endswith("no switchgear rating is chosen.")
+        for r in unrated
+    )
+    assert len(unrated) == 1 < len(said)
     assert not any(
         ce.cs.SPLIT_BAYS_NOTE in r["governing"] for r in said if r not in marked
     )

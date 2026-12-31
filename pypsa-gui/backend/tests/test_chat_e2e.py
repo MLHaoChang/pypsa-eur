@@ -631,6 +631,32 @@ def fake_anthropic_module():
         sys.modules["anthropic"] = prev
 
 
+def test_a_rejected_key_names_the_model_and_where_to_check_it(
+    tmp_projects_dir, fake_anthropic_module, install_network
+):
+    import types
+
+    import pypsa
+    from harness.loop import rejected_key_message
+
+    n = pypsa.Network(); n.add("Bus", "B1"); install_network(n, name=None)
+    client = FakeAnthropicClient(
+        [], raise_on_stream=fake_anthropic_module.AuthenticationError("bad key"),
+    )
+    events = list(chat_service.run_turn(chat_service.ChatSession(), "hi", client=client))
+    (message,) = [p["message"] for ev, p in events if ev == "error"]
+    assert message.startswith("The endpoint rejected the key")
+    assert message.endswith(". Check it in Settings, Assistant model.")
+    # Not a variable's name, and not a company the user may not have chosen.
+    assert "ANTHROPIC_API_KEY" not in message and "Anthropic API" not in message
+    assert rejected_key_message(types.SimpleNamespace(label="My server")) == (
+        'The endpoint rejected the key of "My server". Check it in Settings, Assistant model.'
+    )
+    assert rejected_key_message(None) == (
+        "The endpoint rejected the key. Check it in Settings, Assistant model."
+    )
+
+
 def test_sdk_authentication_error_emits_unauthorized_frame(tmp_projects_dir, fake_anthropic_module, install_network):
     import pypsa
     n = pypsa.Network(); n.add("Bus", "B1"); install_network(n, name=None)

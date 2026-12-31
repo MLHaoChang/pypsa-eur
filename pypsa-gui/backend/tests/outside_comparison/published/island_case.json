@@ -1,0 +1,31 @@
+{
+  "source": "Sizes, costs, losses and power curve: Microgrids.py, commit 289da9f, MIT, examples/Microgrid_Wind-Solar.ipynb, a demonstration notebook with real load and round-number costs, not a published design study. PV and wind series: PVGIS (c) European Union, CC BY 4.0, 2016, as shipped with that notebook. Load: made up, by our script from its own formula, with the measured year's peak, lowest hour and energy; the notebook's measured load is not stored (its licence was not found). Electrical data: pandapower's standard type library (BSD-3). Layout and lengths: ours, made for this comparison.",
+  "discount_rate": 0.05,
+  "diesel_usd_per_mwh": 260.0,
+  "diesel_usd_per_mwh_note": "0.240 l/kWh at 1 $/l, plus O&M 0.02 $/kW per running hour, charged per MWh of output (an LP has no running hours)",
+  "ceiling_mw": 20.0,
+  "units": {
+    "diesel": {"capex_usd_per_mw": 400000, "fom_usd_per_mw_year": 0, "life_years": 25},
+    "pv": {"capex_usd_per_mw": 1200000, "fom_usd_per_mw_year": 20000, "life_years": 25},
+    "wind": {"capex_usd_per_mw": 3500000, "fom_usd_per_mw_year": 100000, "life_years": 25},
+    "battery": {"capex_usd_per_mw": 350000, "fom_usd_per_mw_year": 10000, "life_years": 15, "hours": 1.0, "efficiency_store": 0.95, "efficiency_dispatch": 0.9523809523809523}
+  },
+  "units_note": "battery: 350 $/kWh and 10 $/kWh per year, one hour at full power, loss factor 0.05 each way. The diesel life of 25 years is ours (the notebook gives running hours)",
+  "notebook_sizes_mw": {"diesel": 1.8, "pv": 3.0, "wind": 0.9, "battery": 5.0},
+  "network": {
+    "kv": 20.0, "lv_kv": 0.4, "slack_bus": "plant", "load_power_factor": 0.95,
+    "cable": {"type": "NA2XS2Y 1x150 RM/25 12/20 kV", "r_ohm_per_km": 0.206, "x_ohm_per_km": 0.116, "c_nf_per_km": 250.0},
+    "cables": [["plant", "town", 3.0], ["plant", "pv", 2.0], ["plant", "wind", 4.0], ["plant", "battery", 0.3]],
+    "transformer": {"type": "0.63 MVA 20/0.4 kV", "sn_mva": 0.63, "vk_percent": 6.0, "vkr_percent": 1.206},
+    "transformers": {"town": 3, "pv": 5, "wind": 2, "battery": 8},
+    "note": "The load, PV, wind and battery each sit on a 0.4 kV bus behind their transformers; the diesel plant holds its 20 kV busbar at 1.0 pu. The magnetising branch and the vector group's phase shift are left out on both sides."
+  },
+  "allowed": {
+    "cost_rel": 0.0001,
+    "size_rel": 0.005, "size_abs_mw": 0.01,
+    "energy_rel": 0.005, "unserved_rel": 0.00001, "unserved_abs_mwh": 0.1,
+    "v_pu": 0.0001,
+    "flow_rel": 0.001, "flow_abs_mw": 0.001,
+    "loss_rel": 0.005
+  }
+}

@@ -141,8 +141,16 @@ def _carrier_label(n, carrier: str) -> str:
     return _plain(carrier) if carrier else "Unnamed carrier"
 
 
-def _range_row(component: str, name: str, found) -> dict:
-    """One unit on an assumed range (ASSUMED-RANGE-1): both cases of it."""
+def _range_row(component: str, names: list[str], choice: str, found) -> dict:
+    """The units of one kind on one assumed range (ASSUMED-RANGE-1): both cases of it. ``choice``: their class, or
+    "own" where the cases are typed on the asset."""
+    from services.adequacy.assumed_ranges import CLASSES, OWN
+
+    own = choice == OWN
+    who = ", ".join(f"“{x}”" for x in names[:5]) + (
+        f" and {len(names) - 5} more" if len(names) > 5 else ""
+    )
+    kind = CLASSES[choice].label if choice in CLASSES else None
 
     def case(end) -> str:
         return f"{_number(end.failures_per_year)} failures a year, {_number(end.hours_to_repair)} h to repair each"
@@ -153,20 +161,44 @@ def _range_row(component: str, name: str, found) -> dict:
         bad = "no bad case" if found.bad is None else f"bad case {case(found.bad)}"
         shown = f"good case {case(found.good)}; {bad}"
     return _row(
-        f"outage_range:{component}:{name}",
-        f"Failure data of {name}",
+        f"outage_range:{component}:{names[0]}",
+        f"Failure data, {kind[:1].lower()}{kind[1:]} ({who})"
+        if kind
+        else f"Failure data of {who}",
         None if found is None or found.bad is None else found.bad.out,
         shown,
         RANGE_SOURCE,
-        "no failure data was entered, so both cases are simulated",
+        f"a good and a bad case are entered on {'it' if len(names) == 1 else 'them'}, and both are simulated"
+        if own
+        else "no failure data was entered, so both cases are simulated",
         ASSET_SECTION,
         component=component,
-        entity=name,
+        entity=", ".join(names),
         field="outage_range",
     )
 
 
+def _range_repair_row(component: str, name: str, hours: float, ends) -> dict:
+    """A unit with an outage rate of its own whose repair time comes from its assumed range ``ends``."""
+    return _row(
+        f"mttr:{component}:range:{name}",
+        f"Repair time of “{name}”",
+        hours,
+        f"{_number(hours)} h",
+        RANGE_SOURCE,
+        "an outage rate but no repair time was entered, and it has no bad case, "
+        "so the hours of the good case are used"
+        if ends.bad is None
+        else "an outage rate but no repair time was entered, so the hours of the bad case are used",
+        ASSET_SECTION,
+        component=component,
+        entity=name,
+        field="mttr_hours",
+    )
+
+
 def _outage_rows(n) -> list[dict]:
+    from services.adequacy.assumed_ranges import OWN, range_of
     from services.adequacy.occurrence import (
         CARRIER_DEFAULTS,
         STORAGES,
@@ -189,6 +221,8 @@ def _outage_rows(n) -> list[dict]:
         carriers = df["carrier"].astype(str).str.strip().str.lower()
         groups: dict[tuple[str, str], list[str]] = {}
         no_basis: list[str] = []
+        # One row per kind and pair of cases: units with other values have a row of their own.
+        ranged: dict[tuple, list[str]] = {}
         unused_basis: set[str] = set()
         for name in df.index:
             src = params.at[name, "source"]
@@ -197,7 +231,11 @@ def _outage_rows(n) -> list[dict]:
             if params.at[name, "outages_in_availability"]:
                 continue
             if src == RANGE_SOURCE:
-                out.append(_range_row(component, str(name), params.at[name, "range"]))
+                choice = str(df.at[name, "outage_range"]).strip()
+                same = (choice, carriers[name] if choice == OWN else "")
+                ranged.setdefault((*same, params.at[name, "range"]), []).append(
+                    str(name)
+                )
             elif src == "carrier_default":
                 # The rate alone where the repair time is the asset's own.
                 own = params.at[name, "mttr_source"] == "asset"
@@ -210,6 +248,15 @@ def _outage_rows(n) -> list[dict]:
                     unused_basis.add(str(name))
             # Otherwise the unit has its own rate (source "asset") or none at
             # all, and then its carrier has no default either.
+            elif params.at[name, "mttr_source"] == RANGE_SOURCE:
+                out.append(
+                    _range_repair_row(
+                        component,
+                        str(name),
+                        params.at[name, "mttr_hours"],
+                        range_of(df.loc[name]),
+                    )
+                )
             elif (
                 not _is_set(
                     df.at[name, "mttr_hours"] if "mttr_hours" in df.columns else None
@@ -223,6 +270,8 @@ def _outage_rows(n) -> list[dict]:
                 else None
             ):
                 no_basis.append(str(name))
+        for (choice, _carrier, found), names in ranged.items():
+            out.append(_range_row(component, names, choice, found))
         for (kind, carrier), names in groups.items():
             d = CARRIER_DEFAULTS[carrier]
             what = _carrier_label(n, carrier)
@@ -479,8 +528,8 @@ def fuel_supply_rows(n) -> list[dict]:
                 "not counted",
                 "not_modelled",
                 f"{does} would stop {stops}. The reliability diagram counts it, "
-                f"with {row.failure_rate_per_year:g} failures a year of "
-                f"{row.mttr_hours:g} h each (assumed). This study does not, so its "
+                f"with {row.failure_rate_per_year:.3g} failures a year of "
+                f"{row.mttr_hours:.3g} h each (assumed). This study does not, so its "
                 "shortfall can be too low.",
                 "",
             )
@@ -507,7 +556,10 @@ def unit_size_rows(n, cfg: Any, island: dict | None) -> list[dict]:
         for g, cap, _series, row in _membership_walk(
             n, electric_buses(n), keep_zero_capacity=True
         )
-        if row["source"] != "missing" and row["rate"] > 0.0
+        if row["source"] != "missing"
+        and row["rate"] > 0.0
+        # Assumed failure data of a park bring the size of a machine along.
+        and not row["machine_mw"] > 0.0
     }
     try:
         sizes = unit_sizes(n, "Generator", list(mw), mw, cfg, island)

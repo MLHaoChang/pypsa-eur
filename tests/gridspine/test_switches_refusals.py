@@ -174,6 +174,12 @@ GRID_METHODS = {
     "static/planning_criteria.py:_Handles.of",
     "static/voltage_stability.py:_Probe._set_load",
 }
+#: The outage screen within the machines' reactive limits: ``gridmodel_for`` refuses a closed coupler by name.
+GRID_METHODS |= {
+    f"static/contingency.py:_LimitedModel.{f}" for f in ("__init__", "outcome")
+}
+#: Its own ``solve`` has the name of ``q_limits``'s.
+GRID_METHODS |= {"static/voltage_stability.py:_Probe.v_poc"}
 
 #: The two ways to read a run's campus, both behind the gate.
 RUN = ("load_run_campus", "_run_campus_spec")

@@ -126,3 +126,22 @@ describe('the Results header while the source is being read', () => {
     expect(screen.getByTestId('results-solve-pill').textContent).toBe('loading…')
   })
 })
+
+describe('the averaged-loads line', () => {
+  const loads_note = 'Uploaded loads are averaged onto the time steps.'
+  const solved = { running: false, status: 'ok', condition: 'optimal', objective: 100, solve_time: 1.5, loads_note }
+
+  it('stands over fresh results', async () => {
+    status.current = { ...solved, dispatch: 'fresh' }
+    decomposition.current = { n_objective: 100, served_from: 'live' }
+    await renderRead()
+    expect(screen.getByTestId('results-loads-note').textContent).toBe(loads_note)
+  })
+
+  it('is not said over out-of-date results, whose loads may have changed', async () => {
+    status.current = { ...solved, dispatch: 'stale' }
+    decomposition.current = { n_objective: 100, served_from: 'live' }
+    await renderRead()
+    expect(screen.queryByTestId('results-loads-note')).toBeNull()
+  })
+})
