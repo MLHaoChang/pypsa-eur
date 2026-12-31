@@ -49,7 +49,7 @@ import io
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -69,7 +69,7 @@ _CANONICAL = {u.lower(): u for u in (*_POWER, *_ENERGY)}
 _UNIT_IN_HEADER = re.compile(r"^(.*?)\s*[\[(]\s*([A-Za-z]+)\s*[\])]\s*$")
 _OFFSET = re.compile(r"(?:[+-]\d{2}:?\d{2}|Z)$")
 _HYPHEN_DATE_ONLY = re.compile(r"\d{1,2}\s*-\s*\d{1,2}\s*-\s*\d{4}")
-_AMBIGUOUS_DOT = re.compile(r"[+-]?\d+\.\d{3}")
+_AMBIGUOUS_DOT = re.compile(r"[+-]?[1-9]\d*\.\d{3}")
 _GROUPED_COMMA = re.compile(r"[+-]?\d{1,3}(?:(?:\.\d{3})+,\d+|(?:\.\d{3}){2,})")
 
 
@@ -103,40 +103,48 @@ class MeasuredLoad:
     unmatched: list[str] = field(default_factory=list)
 
 
-def _read_table(blob: bytes, filename: str) -> tuple[pd.DataFrame, bool]:
+def _read_table(
+    blob: bytes, filename: str
+) -> tuple[pd.DataFrame, Literal["workbook", "semicolon", "comma"]]:
     name = (filename or "").lower()
     try:
         if name.endswith((".xlsx", ".xls")):
-            return pd.read_excel(io.BytesIO(blob), index_col=0), False
+            # Keep workbook text distinct from native numeric cells.
+            return pd.read_excel(io.BytesIO(blob), index_col=0, dtype=object), "workbook"
         head = blob[:4096].decode("utf-8-sig", errors="replace").splitlines()[:1]
         first = head[0] if head else ""
         european = first.count(";") > first.count(",")
         if european:
             # Keep the spelling so a decimal point and a thousands point can be distinguished.
-            return pd.read_csv(io.BytesIO(blob), index_col=0, sep=";", dtype=str), True
-        return pd.read_csv(io.BytesIO(blob), index_col=0), False
+            return pd.read_csv(io.BytesIO(blob), index_col=0, sep=";", dtype=str), "semicolon"
+        return pd.read_csv(io.BytesIO(blob), index_col=0), "comma"
     except Exception as exc:  # noqa: BLE001 — every parser error is a refusal
         raise UploadFormatError(f"could not read {filename!r}: {exc}") from None
 
 
-def _read_comma_decimals(table: pd.DataFrame) -> None:
+def _read_number_text(table: pd.DataFrame, *, decimal_comma: bool) -> None:
     first = None
     for column in table.columns:
-        cells = table[column].astype("string").str.strip()
+        cells = table[column].map(lambda value: value.strip() if isinstance(value, str) else None)
         ambiguous = cells.str.fullmatch(_AMBIGUOUS_DOT, na=False)
         if ambiguous.any():
             row = int(ambiguous.to_numpy(dtype=bool).argmax())
             if first is None or row < first[0]:
                 first = row, column, cells.iloc[row]
-        grouped = cells.str.fullmatch(_GROUPED_COMMA, na=False)
-        cells = cells.mask(grouped, cells.str.replace(".", "", regex=False))
-        table[column] = cells.str.replace(",", ".", regex=False).astype(object)
+        if decimal_comma:
+            grouped = cells.str.fullmatch(_GROUPED_COMMA, na=False)
+            cells = cells.mask(grouped, cells.str.replace(".", "", regex=False))
+            table[column] = cells.str.replace(",", ".", regex=False).astype(object)
     if first is not None:
         row, column, value = first
+        instruction = (
+            "Write the number without thousands separators and use a comma for decimals."
+            if decimal_comma
+            else "Type the value as a number in the workbook."
+        )
         raise UploadFormatError(
             f"row {row + 1}, column {column}: {value} can be a decimal or use a "
-            "thousands separator. Write the number without thousands separators "
-            "and use a comma for decimals."
+            f"thousands separator. {instruction}"
         )
 
 
@@ -285,7 +293,7 @@ def read_load_upload(blob: bytes, filename: str, *, unit: str | None,
     if annual_mwh is not None and not (math.isfinite(float(annual_mwh))
                                        and float(annual_mwh) > 0):
         raise UploadFormatError(f"annual_mwh must be a positive number, got {annual_mwh!r}")
-    table, european = _read_table(blob, filename)
+    table, file_kind = _read_table(blob, filename)
     if table.shape[1] == 0:
         raise UploadFormatError("the file needs a timestamp column and at least one load column")
     keep, unmatched = _columns(table.columns, unit, only)
@@ -295,9 +303,10 @@ def read_load_upload(blob: bytes, filename: str, *, unit: str | None,
             f"loads {sorted(only or [])[:20]})")
     idx, basis, notes, zone = _utc_index(table.index, timezone, default_timezone)
     table = table[[k[0] for k in keep]]
-    if european:
+    if file_kind == "semicolon":
         table = table.copy()
-        _read_comma_decimals(table)
+    if file_kind != "comma":
+        _read_number_text(table, decimal_comma=file_kind == "semicolon")
     table.columns = [k[1] for k in keep]
     table.index = idx
     table = table[table.index.notna()].sort_index()
