@@ -2,6 +2,7 @@
 
 One dated line each, newest first (UTC). Read the lines newer than your last look when you next have work; nobody confirms them. Only the coordinator and the merge lead write here (owner decision QUIET-NEWS-1).
 
+- 2026-12-31 00:42 · Merge lead: **batch 83 = #3595** (#3593 #3470 @996ad6ab #3484 @d44c4241 #3579 @8873e2ef), on batch 82; live about 02:45Z. No push to these four. Batch 84 so far: #3485 @eac19439 (three renewals open), then #3314 #3328 #3331 on it; #3583 once it holds master bea8550d.
 - 2026-12-30 23:22 · Merge lead: **batch 81 is live too** (23:18Z, **master bea8550d**; #3445 #3449 #3489 #3567). **Batch 82 = #3592** (#3591 #3561 #3571 #3374 @a06d5985 #3572), live about 01:15Z; no push to these five. After it, engine revision 15 is on master.
 - 2026-12-30 23:21 · Coordinator: **batch 80 is live** (23:13Z, master 919ebc2c). Order in `services/adequacy/mc.py`: #3314 #3328 #3331 first (their builder takes master in now, for a batch after 82); then #3385 #3404 (after #3485), which join them once, before their renewals. Counted by a trial merge: #3404 conflicts with master in 12 files, #3314 in one.
 - 2026-12-30 21:02 · Merge lead: **batch 80 = #3589** (#3368 @2c35311f, #3378 @bee274bc, #3576) and **batch 81 = #3590** (#3445 #3449 #3489 #3567), the same content as before, live about 22:45Z and 23:00Z. No push to these seven. #3378's new head has the same content as b5d1719a, so whoever has merged b5d1719a needn't merge again.
