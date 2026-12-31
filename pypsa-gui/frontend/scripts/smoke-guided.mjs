@@ -1016,6 +1016,14 @@ async function readinessFor(templateId, archetype) {
   return api('GET', `/api/results/eh_readiness?${q}`)
 }
 
+/** Waits for the Goal step's line to show `hours` ('' = no limit set). The limit itself is changed in the goal of the integrated design. */
+async function waitGoal(page, hours) {
+  await page.waitForFunction(v => {
+    const text = document.querySelector('[data-testid="hub-goal-lole-shared"]')?.textContent ?? ''
+    return v === '' ? text.includes('No limit set') : text.match(/([\d.]+) h a year/)?.[1] === v
+  }, hours, { timeout: 30_000 })
+}
+
 async function checkSiteRows(page, templateId, archetype) {
   const byId = id => page.locator(`[data-testid="${id}"]`)
   const textOf = async id => ((await byId(id).textContent()) ?? '').trim()
@@ -1063,9 +1071,7 @@ async function phaseP24(browser) {
 
   async function runStudy(label, { expectLole, tourWhileRunning = false }) {
     await byId('hub-rail-step-goal').click()
-    await byId('hub-goal-lole').waitFor({ state: 'visible', timeout: 15_000 })
-    await page.waitForFunction(v =>
-      document.querySelector('[data-testid="hub-goal-lole"]')?.value === v, expectLole, { timeout: 30_000 })
+    await waitGoal(page, expectLole)
     ok(`Goal shows the pack default "${expectLole}"`)
     await page.waitForFunction(() => /€[\d,]+ per MWh/.test(
       document.querySelector('[data-testid="hub-goal-voll"]')?.textContent ?? ''), null, { timeout: 15_000 })
@@ -1432,8 +1438,7 @@ async function phaseP25(browser) {
 
     step('Goal → Run → done → Results')
     await byId('hub-rail-step-goal').click()
-    await page.waitForFunction(() =>
-      document.querySelector('[data-testid="hub-goal-lole"]')?.value === '3', null, { timeout: 30_000 })
+    await waitGoal(page, '3')
     await page.waitForFunction(() => !document.querySelector('[data-testid="hub-goal-run"]')?.disabled,
       null, { timeout: 30_000 })
     const before = await snapshotTables()
@@ -1818,9 +1823,7 @@ async function p26Template(browser, tpl) {
     // 5. Goal → Run → running → done → Results
     step(`[${tpl.id}] "Next: Goal" → Goal shows the default → Run → running → done → rail at Results`)
     await byId('hub-next-site').click()
-    await byId('hub-goal-lole').waitFor({ state: 'visible', timeout: 15_000 })
-    await page.waitForFunction(v =>
-      document.querySelector('[data-testid="hub-goal-lole"]')?.value === v, tpl.lole, { timeout: 30_000 })
+    await waitGoal(page, tpl.lole)
     ok(`Goal shows the default "${tpl.lole}"`)
     await page.waitForFunction(() => !document.querySelector('[data-testid="hub-goal-run"]')?.disabled,
       null, { timeout: 30_000 })

@@ -72,6 +72,8 @@ class MembersRequest(BaseModel):
     # Optional role per user id (project-viewer-role 01). A member with no
     # entry keeps the stored role; a new member defaults to editor.
     roles: dict[str, Literal["editor", "viewer"]] = {}
+    # An empty snapshot means the page saw no members. Older clients omit it.
+    read_roles: dict[str, Literal["editor", "viewer"]] = {}
 
 
 # The FLAT legacy store: <root>/<display-name>/network.nc. Distinct from
@@ -2671,6 +2673,9 @@ def _materialise_from_template(template_id: str, name: str | None, params: dict 
         meta[META_KEY] = dc[1]
         atomic_write_text(meta_path, json.dumps(meta, indent=2, sort_keys=True) + "\n")
 
+    from services import example_site
+
+    example_site.apply(dest, template_key)
     return _Materialised(_created_project, target_name, dest, template_id, template_series)
 
 
@@ -6525,14 +6530,25 @@ def put_project_members(
         user_ids = [_uuid.UUID(str(uid)) for uid in body.user_ids]
     except (ValueError, TypeError) as exc:
         raise HTTPException(400, "user_ids must be valid UUID strings") from exc
-    try:
-        roles = {_uuid.UUID(str(uid)): role for uid, role in body.roles.items()}
-    except (ValueError, TypeError) as exc:
-        raise HTTPException(400, "roles keys must be valid UUID strings") from exc
-    if len(roles) != len(body.roles):
-        raise HTTPException(400, "roles names the same user more than once")
 
-    return project_registry.set_root_members(db, user, project, user_ids, roles)
+    def parse_roles(
+        field: str, entries: dict[str, Literal["editor", "viewer"]]
+    ) -> dict[_uuid.UUID, str]:
+        try:
+            parsed = {_uuid.UUID(uid): role for uid, role in entries.items()}
+        except ValueError as exc:
+            raise HTTPException(400, f"{field} keys must be valid UUID strings") from exc
+        if len(parsed) != len(entries):
+            raise HTTPException(400, f"{field} names the same user more than once")
+        return parsed
+
+    roles = parse_roles("roles", body.roles)
+    read_roles = (
+        parse_roles("read_roles", body.read_roles) if "read_roles" in body.model_fields_set else None
+    )
+    return project_registry.set_root_members(
+        db, user, project, user_ids, roles, read_roles=read_roles
+    )
 
 
 @router.get("/{name}/statistics")
