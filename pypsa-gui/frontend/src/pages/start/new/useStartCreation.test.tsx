@@ -106,6 +106,7 @@ it('retries identifying a created project without creating it again', async () =
 })
 
 it('uses the legacy reset and save path for an empty project', async () => {
+  mocks.list.mockResolvedValueOnce([])
   const { result, onOpened } = fixture()
   await act(() => result.current.start({ name: request.name }))
   expect(mocks.reset).toHaveBeenCalledTimes(1)
@@ -114,6 +115,7 @@ it('uses the legacy reset and save path for an empty project', async () => {
   expect(mocks.open).not.toHaveBeenCalled()
   expect(mocks.template).not.toHaveBeenCalled()
   expect(onOpened).toHaveBeenCalledExactlyOnceWith('example-project-id')
+  expect(useUIStore.getState()).toMatchObject({ currentProject: request.name, lastProjectId: 'example-project-id' })
 })
 
 it('does not create after the active workspace changes while confirmation is shown', async () => {
@@ -152,4 +154,56 @@ it('refuses to write while offline and allows the same choice after reconnecting
   } finally {
     online.mockRestore()
   }
+})
+
+it('does not apply the returned ID after the workspace changes during identification', async () => {
+  let finish!: (rows: { id: string; name: string }[]) => void
+  mocks.list.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const { result, onOpened } = fixture()
+  let pending!: Promise<void>
+  act(() => { pending = result.current.start(request) })
+  await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(1))
+  useUIStore.setState({ currentProject: 'Example different workspace', lastProjectId: 'example-other-id' })
+  await act(async () => {
+    finish([{ id: 'example-project-id', name: request.name }])
+    await pending
+  })
+  expect(onOpened).not.toHaveBeenCalled()
+  expect(useUIStore.getState().lastProjectId).toBe('example-other-id')
+  expect(result.current.error).toMatch(/open project changed/i)
+})
+
+it('does not let a delayed opening retry replace a workspace selected after a failed lookup', async () => {
+  mocks.list.mockRejectedValueOnce(new Error('Example list failed'))
+  const { result, onOpened } = fixture()
+  await act(() => result.current.start(request))
+  useUIStore.setState({ currentProject: 'Example different workspace', lastProjectId: 'example-other-id' })
+  await act(() => result.current.retry())
+  expect(mocks.list).toHaveBeenCalledTimes(1)
+  expect(mocks.template).toHaveBeenCalledTimes(1)
+  expect(onOpened).not.toHaveBeenCalled()
+  expect(useUIStore.getState().lastProjectId).toBe('example-other-id')
+})
+
+it('refuses a blank name found in the fresh list before resetting the open network', async () => {
+  const { result, onOpened } = fixture()
+  await act(() => result.current.start({ name: request.name }))
+  expect(mocks.reset).not.toHaveBeenCalled()
+  expect(mocks.save).not.toHaveBeenCalled()
+  expect(onOpened).not.toHaveBeenCalled()
+  expect(result.current.error).toMatch(/already exists/i)
+})
+
+it('reflects a detached workspace when blank reset succeeds and the save is refused', async () => {
+  useUIStore.setState({ currentProject: 'Example active', lastProjectId: 'active-id', projectName: 'Example active' })
+  mocks.list.mockResolvedValueOnce([])
+  mocks.save.mockRejectedValueOnce(new Error('Example save refused'))
+  const { result, onOpened } = fixture()
+  await act(() => result.current.start({ name: request.name }))
+  expect(mocks.reset).toHaveBeenCalledTimes(1)
+  expect(onOpened).not.toHaveBeenCalled()
+  expect(useUIStore.getState().currentProject).toBeNull()
+  expect(useUIStore.getState().lastProjectId).toBe('active-id')
+  expect(useUIStore.getState().projectName).toBe('Untitled')
+  expect(result.current.error).toContain('Example save refused')
 })
