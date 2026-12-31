@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 31 December 2026, 11:40 UTC; don't edit by hand. 121 open, 17 old drafts. PR_SUBMITTED 66, IN_REVIEW 15, AWAITING_CI 15, CHANGES_REQUESTED 14, AWAITING_MERGE 6, APPROVED 4, OWNER_DECISION 1.
+Written by `tools/register.py` on 31 December 2026, 11:42 UTC; don't edit by hand. 122 open, 17 old drafts. PR_SUBMITTED 67, IN_REVIEW 15, AWAITING_CI 15, CHANGES_REQUESTED 14, AWAITING_MERGE 6, APPROVED 4, OWNER_DECISION 1.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -123,10 +123,11 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3672](https://github.com/MLHaoChang/pypsa-eur/pull/3672) | Estimate available solve slots from memory, CPU and project demand (draft) | `codex/cx-002-run-slots` @91b145f5d3 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3673](https://github.com/MLHaoChang/pypsa-eur/pull/3673) | Check saved results across concurrent runs and measure template memory (draft) | `codex/cx-004-run-memory` @1a6cc1e4cb | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3674](https://github.com/MLHaoChang/pypsa-eur/pull/3674) | refactor(gui): run controls and asset palette move out of the header and sidebar (order 14 slice 1b) | `claude/design-frame-moves` @9d55a3e331 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3675](https://github.com/MLHaoChang/pypsa-eur/pull/3675) | Template journeys set the reliability goal in its card | `claude/journeys-goal-card` @cd572cd48b | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3675](https://github.com/MLHaoChang/pypsa-eur/pull/3675) | Template journeys set the reliability goal in its card | `claude/journeys-goal-card` @c7af43bb61 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3676](https://github.com/MLHaoChang/pypsa-eur/pull/3676) | Merge batch 88: six PRs (off-grid frequency, campus service years, electric buses) | `claude/batch-1228-171` @8b2c2d61fe | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3677](https://github.com/MLHaoChang/pypsa-eur/pull/3677) | Weak-grid study: share the connection cap by each link's size | `claude/checks-weak-split` @5cc7a5c66b | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3678](https://github.com/MLHaoChang/pypsa-eur/pull/3678) | Page frame, slice 2a: one way to save, and "saved" means the file holds the work | `claude/design-frame-save` @2e4ac7927a | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3679](https://github.com/MLHaoChang/pypsa-eur/pull/3679) | GUI: Search visible projects and group matching scenarios (draft) | `codex/cx-043-project-search` @31b6e56be6 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 

@@ -765,15 +765,6 @@
    "last_update": "2026-12-31T11:16Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
-  },
-  "tour step 8": {
-   "status": "RESERVED_CODEX",
-   "platform": "codex",
-   "codex": "RESERVED",
-   "why": "CX-073-r1 (Every step of the guided tours points at something that is on the page) reserved for CODEX-B",
-   "last_update": "2026-12-31T11:39Z",
-   "remaining": "the rest stays with Claude and waits for what the issue names",
-   "if_handed_on": "-"
   }
  },
  "prs": {
@@ -3421,7 +3412,7 @@
    "platform": "codex",
    "pr": null,
    "depends": [],
-   "task": "tour step 8",
+   "task": "44",
    "part": "a small repair",
    "title": "Every step of the guided tours points at something that is on the page",
    "branch": "codex/cx-073-tour-targets",

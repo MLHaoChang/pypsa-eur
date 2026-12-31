@@ -1,4 +1,7 @@
 pr	file
+#3679	doc/release-notes.d/codex-cx-043-project-search.md
+#3679	pypsa-gui/frontend/src/utils/projectSearch.test.ts
+#3679	pypsa-gui/frontend/src/utils/projectSearch.ts
 #3678	.scratch/design-frame/dark.small.png
 #3678	.scratch/design-frame/expert-beside-62.small.png
 #3678	.scratch/design-frame/guided-beside-08.small.png
@@ -280,6 +283,7 @@ pr	file
 #3676	tests/gridspine/test_switches_refusals.py
 #3676	tests/gridspine/test_year_study.py
 #3675	.scratch/handover/work/claude-journeys-goal-card.md
+#3675	doc/release-notes.d/claude-journeys-goal-card.md
 #3675	pypsa-gui/frontend/scripts/template-journeys.mjs
 #3674	.scratch/design-frame/dark.small.png
 #3674	.scratch/design-frame/expert-beside-62.small.png

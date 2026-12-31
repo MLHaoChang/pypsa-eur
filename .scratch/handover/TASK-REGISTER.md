@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 11:40 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
+Written by `tools/register.py` on 31 December 2026, 11:42 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
 
-**112 tasks**, and 104 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 105 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -70,7 +70,7 @@ Written by `tools/register.py` on 31 December 2026, 11:40 UTC; don't edit by han
 | CX-070-r1 | 86 part 1: the gap in cooling, as a pure rule with sourced times | `codex/cx-070-cooling-gap` | `gridspine/static/cooling_gap.py`, `tests/gridspine/test_cooling_gap.py`, `doc/release-notes.d/codex-cx-070-cooling-gap.md` | OFFERED |
 | CX-071-r1 | 82 part 1: how long the fuel lasts, and in which month it is shortest | `codex/cx-071-fuel-days` | `pypsa-gui/backend/services/fuel_days.py`, `pypsa-gui/backend/tests/test_fuel_days.py`, `doc/release-notes.d/codex-cx-071-fuel-days.md` | OFFERED |
 | CX-072-r1 | 97 a fault repaired ahead of it | `codex/cx-072-sizing-loop-stages` | `pypsa-gui/backend/services/adequacy/sizing_loop_runner.py`, `pypsa-gui/backend/tests/test_sizing_loop_stages.py`, `doc/release-notes.d/codex-cx-072-sizing-loop-stages.md` | OFFERED |
-| CX-073-r1 | tour step 8 a small repair | `codex/cx-073-tour-targets` | `pypsa-gui/backend/data/guides/eh_fmea_guide.json`, `pypsa-gui/backend/tests/test_guides.py`, `pypsa-gui/frontend/src/pages/hubDesign/HubDesignPanel.flow.test.tsx`, `pypsa-gui/frontend/src/pages/tourTargets.test.tsx`, `doc/release-notes.d/codex-cx-073-tour-targets.md` | OFFERED |
+| CX-073-r1 | 44 a small repair | `codex/cx-073-tour-targets` | `pypsa-gui/backend/data/guides/eh_fmea_guide.json`, `pypsa-gui/backend/tests/test_guides.py`, `pypsa-gui/frontend/src/pages/hubDesign/HubDesignPanel.flow.test.tsx`, `pypsa-gui/frontend/src/pages/tourTargets.test.tsx`, `doc/release-notes.d/codex-cx-073-tour-targets.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

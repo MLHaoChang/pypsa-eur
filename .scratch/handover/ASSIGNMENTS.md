@@ -55,7 +55,7 @@ In work: 0. Waiting in the queue: 19.
 | CX-060-r1 | Guided 2a: which years, and how much load: years, chart and table | 46 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-061-r1 | Guided 2b: one load in detail, what must never stop, all kinds of energy | 46 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-062-r1 | Project pages 1: the tab row, versions, people | 43 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-073-r1 | Every step of the guided tours points at something that is on the page | tour step 8 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-073-r1 | Every step of the guided tours points at something that is on the page | 44 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
