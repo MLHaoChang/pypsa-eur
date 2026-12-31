@@ -78,7 +78,8 @@ export function YearPlot({ label, unit, points, other, years, today, stageYears,
     <>
       {editAvailable && <p id={instructionsId} className="sr-only">{yearText.instructions}</p>}
       <svg ref={ref} viewBox={`0 0 ${width} ${HEIGHT}`} width="100%" height={HEIGHT}
-        role="group" aria-label={label} className="block overflow-visible text-ui-small tabular-nums">
+        role="group" aria-label={label}
+        className={`block overflow-visible text-ui-small tabular-nums ${editAvailable ? 'touch-none' : ''}`}>
         {yTicks.map(value => (
           <g key={value} aria-hidden="true">
             <line x1={LEFT} x2={right} y1={scale.toY(value)} y2={scale.toY(value)} stroke="var(--color-line)" />
@@ -139,7 +140,7 @@ export function YearPlot({ label, unit, points, other, years, today, stageYears,
                 <title>{`${year}: ${value} ${unit} (${words})`}</title>
               </circle>
               {editable && <circle cx={x} cy={y} r={11} fill="transparent" stroke="transparent"
-                className="cursor-ns-resize touch-none focus-visible:stroke-ring"
+                className="cursor-ns-resize focus-visible:stroke-ring"
                 role="slider" tabIndex={0} aria-label={yearText.edit(label, year)}
                 aria-describedby={instructionsId} aria-orientation="vertical"
                 aria-valuemin={Math.min(value, limits?.min ?? yRange[0])}

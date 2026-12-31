@@ -101,6 +101,31 @@ describe('ValueOverYears', () => {
     expect(onMove.mock.calls).toEqual([[2025, 80], [2025, 74]])
   })
 
+  it('keeps an out-of-range prefix editable until the number is complete', () => {
+    const { onMove, onMoving } = renderYears({ limits: { min: 40 } })
+    const box = screen.getByRole('spinbutton') as HTMLInputElement
+    const handle = screen.getByRole('slider', { name: /2025/ })
+    fireEvent.change(box, { target: { value: '1' } })
+    expect(box.value).toBe('1')
+    expect(box.getAttribute('aria-invalid')).toBe('true')
+    expect(handle.getAttribute('aria-valuenow')).toBe('60')
+    expect(onMoving).not.toHaveBeenCalled()
+    fireEvent.change(box, { target: { value: '105' } })
+    expect(handle.getAttribute('aria-valuenow')).toBe('105')
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(onMove.mock.calls).toEqual([[2025, 105]])
+  })
+
+  it('draws only provided range intervals and advances by steps without filling their gaps', () => {
+    const { container } = renderYears({
+      form: 'steps',
+      points: example.points.map((point, index) => index === 3 ? point : { ...point, low: 5, high: 250 }),
+    })
+    const path = container.querySelector('[data-year-band]')?.getAttribute('d')
+    expect(path?.split('Z').filter(Boolean)).toHaveLength(2)
+    expect(path).toMatch(/H.+V.+L.+V.+H/)
+  })
+
   it('preserves the source, uses a dashed held segment and breaks the line at null', () => {
     const toggle = vi.fn()
     const { container } = renderYears({ table: { open: true, onToggle: toggle } })

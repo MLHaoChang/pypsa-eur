@@ -13,10 +13,10 @@ interface BoxProps {
 }
 
 function YearBox({ label, year, value, edit, limits }: BoxProps) {
-  const [blank, setBlank] = useState(false)
+  const [unaccepted, setUnaccepted] = useState<string | null>(null)
   const reset = (save: boolean) => {
-    setBlank(false)
-    edit.finishYear(year, save && !blank)
+    setUnaccepted(null)
+    edit.finishYear(year, save && unaccepted === null)
   }
   return (
     <label className="flex flex-col text-ui-small text-text">
@@ -24,16 +24,22 @@ function YearBox({ label, year, value, edit, limits }: BoxProps) {
       <input type="number" aria-label={yearText.edit(label, year)}
         className="ui-focus w-ui-unit min-h-ui-control rounded-ui border border-control bg-bg px-ui-field-x text-ui tabular-nums"
         min={limits?.min} max={limits?.max} step={edit.step}
-        value={blank && !edit.draft?.pointer ? '' : value}
+        aria-invalid={Boolean(unaccepted) || undefined}
+        value={edit.draft?.pointer ? value : unaccepted ?? value}
         onChange={e => {
           const next = e.currentTarget.valueAsNumber
-          setBlank(!Number.isFinite(next))
-          if (Number.isFinite(next)) edit.write(year, value, next)
+          if (!Number.isFinite(next) || next < (limits?.min ?? -Infinity) || next > (limits?.max ?? Infinity)) {
+            setUnaccepted(e.currentTarget.value)
+            return
+          }
+          setUnaccepted(null)
+          edit.write(year, value, next)
         }}
         onBlur={() => reset(true)}
         onKeyDown={e => {
           if (e.key !== 'Enter' && e.key !== 'Escape') return
           e.preventDefault()
+          if (e.key === 'Escape') e.stopPropagation()
           reset(e.key === 'Enter')
         }}
       />
