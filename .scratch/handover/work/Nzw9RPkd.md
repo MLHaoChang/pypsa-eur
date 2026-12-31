@@ -1,4 +1,4 @@
-# Builder that lands finished changes, session_01G7qCunEoU4EQ21Nzw9RPkd (as of 18:45Z)
+# Builder that lands finished changes, session_01G7qCunEoU4EQ21Nzw9RPkd (as of 19:55Z)
 
 Owner orders (16:52Z, via coordinator): this session closes once its PRs are with the merge lead; stop on "STOP 97".
 No new package. Verdicts for the PRs below currently come to this session.
@@ -7,17 +7,14 @@ No new package. Verdicts for the PRs below currently come to this session.
 
 | PR | Full head | Missing |
 |---|---|---|
-| #3665 | 7aa66a9a0ea9a9fc802ee3428a47c38c82fd18a2 (pushed) | renewals asked: GK A2, Security, second pass; then merge lead. Later button PR: UX points 3-5, the new sentence in the window, remove the two "no button yet" notes |
-| #3724 (draft, ONE-READER-1) | 4273d6bb1871434d16e31f93e280628a0e1dacbe | coordinator asked to call GK merge rules, Security, second pass; then owner's yes to the exact version |
-| #3613 | test-only commit e406d15da763be002ced273fb265be7e4732f163 (pushing) | GK A2 renewal (tests only), merge lead |
-| #3649 | code moved to price_outlook/outlook.py (pushing) | renewals, merge lead |
-| #3723 | 5860aa0cd4cf352daea20062b42f7da3cbcc7a4c | GK app, Security, second pass 17 asked. Pictures in a report's text show as their description |
-| #3677 | c38a0868b564d6941e42bd4db55f0e4f9f07f244 on claude/checks-weak-split-wip (pushing to the PR) | then renewals: GK A2, second pass, Security, UX; PR text still to update |
-| #3667 | d9bcd2f25a0e61b6f1d7c5b25c0e8c01193e8e00 (pushed) | asked: GK A2, GK app, Security, SP18. GK's ruling (d) (comment 8252830411): the island check and island study do not pass the "not placed" lines on, fine for now; put it into the issue. mp-code-review and mutants on this head (GK's (f)) not run |
+| #3665 | 7aa66a9a0ea9a9fc802ee3428a47c38c82fd18a2 | all verdicts in; CI: one backend test job failed on a thread-name test, rerun; then merge lead. Later button PR: UX points 3-5, the new sentence in the window, remove the two "no button yet" notes |
+| #3677 | c38a0868b564d6941e42bd4db55f0e4f9f07f244 (pushed) | Security renewal; then merge lead |
+| #3667 (draft) | 66a1e76b64a82cbbb8cd6b28233d783ad465f4fb on claude/planned-stops-asks-wip (checks running, then pushed to the PR) | PR text (with mp-code-review, mutants, what is not covered), renewals GK app, GK A2, Security. GK's ruling (d), comment 8252830411: put into the issue |
+| #3724 (draft, ONE-READER-1) | d08806e223c1b90a3f41c6a98da08d68070a8b96 on claude/one-reader-unused-wip | pre-push checks, push to the PR, PR text, renewals GK app, Security, second pass; then owner's yes to the exact version |
 | #3650 | pushed 645558b449e88164d16c996a2062e640f4c33d96; newer 09f2389443e3cc74bc953ad0c16b668d978d89bf on claude/new-battery-four-hours-wip | merge lead: do NOT push until the design batch (95) is in and the merge lead names the master commit; merge it once, one round of renewals. #3629 (ec76f2aef22897bf29541ea5d73b28b55be2fbf4) then lands unchanged |
 
 ## All approvals on the head (merge lead lands them)
-#3653 dcc9481cf1 (sent),
+#3613 e406d15da7, #3649 6d0ca920f6, #3723 5860aa0cd4 (all sent), #3653 dcc9481cf1 (sent),
 #3701 1d821e6dd5, #3655 2a5184d58e, #3668 15727a329c (only after or with #3224), #3617 670f69e4ad, #3622 4851ff3a9c, #3626 e739251fdd,
 #3633 fef1226a3b, #3634 77e0a377ba, #3640 7bb771d3be, #3642 9663b7e1ec, #3644 0acea20ce6, #3648 03f6c94f68,
 #3639 f7fb0d3d86, #3643 d4ab2b1d07, #3671 d8afdc04ce, #3690 e7182faba4, #3629 ec76f2aef2, #3631 1717495647,
