@@ -1,6 +1,6 @@
 # Builder, task 26 (load flow for every stage)
 
-- Role: builder. Session `session_01G7qCunZf3A2sevoXUbTB8R`. Written 2026-12-31 about 08:50Z.
+- Role: builder. Session `session_01G7qCunZf3A2sevoXUbTB8R`. Written 2026-12-31 about 08:50Z (heads as of then).
 - Order: integrated-design issue 43 (`.scratch/integrated-design/issues/43-*.md` on `claude/reliability-network-spec`), STAGED-AC-1. Both PRs land in one batch (issue point 8).
 
 ## Tasks and PRs
@@ -8,8 +8,8 @@
 | PR | Branch | Head | State |
 |---|---|---|---|
 | #3601, first PR (the flow per period) | `claude/ac-pf-per-stage` | `4bc584b40634bf455374c1c64585e117851365a9` | GK OK (GK GridSpine), SECOND PASS OK (comment 8245890593), SECURITY renewal (comment 8245736691), all on this head. Waits for #3615. |
-| #3615, second PR, slice a (readers) | `claude/ac-pf-per-stage-readers` | `c5b48524606803a72ddba60a50588c27ea29282c` | GK, SECOND PASS and SECURITY were NOT OK on `285bdfcc`, SECOND PASS again on `a9300e0c` (one point); all asks are answered in the four commits after `285bdfcc`. New verdicts asked from all three on this head at 08:18Z. Full prepush on it running. |
-| #3632, second PR, slice "outside" (readers outside the results routes) | `claude/ac-pf-per-stage-outside` | `b42bbf2b333823041491be1788b44600c52b58fc` | Sits on #3615. Opened 08:45Z, no review asked yet (prepush running). Same batch as #3601 and #3615 (GK GridSpine's condition). |
+| #3615, second PR, slice a (readers) | `claude/ac-pf-per-stage-readers` | `e6794b4a9ab8c31fc755a4e7a5b00289d4b26562` | (GK NOT OK on `c5b48524`, one ask: a request resolved its run twice; fixed in `e6794b4a9`.) GK, SECOND PASS and SECURITY were NOT OK on `285bdfcc`, SECOND PASS again on `a9300e0c` (one point); all asks are answered in the four commits after `285bdfcc`. New verdicts asked from all three on `e6794b4a9` at 08:47Z. Full prepush on it running. |
+| #3632, second PR, slice "outside" (readers outside the results routes) | `claude/ac-pf-per-stage-outside` | `8115e3abf23da8cc9b7279d3483009eabbc96bbf` | Sits on #3615 (merged its `e6794b4a9`, `routers/results.py` by hand). Opened 08:15Z, no review asked yet (prepush running). Same batch as #3601 and #3615 (GK GridSpine's condition). |
 
 ## Done
 
