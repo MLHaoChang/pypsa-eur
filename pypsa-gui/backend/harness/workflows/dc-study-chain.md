@@ -104,6 +104,7 @@ raw against the smoothed series for one window, then the battery
 requirement rows (power, energy, ramp, cycles, state-of-charge band). The
 smoothing is the battery's job: the load itself stays as the user gave it.
 Check the stage with `study_chain_gate` (stage load).
+When it reads "Does not apply", say so with its reason and go on; never call it done.
 
 Stage 2 of the site study: the load and the load-side battery.
 

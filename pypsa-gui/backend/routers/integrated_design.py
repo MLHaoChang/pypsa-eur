@@ -5,7 +5,8 @@ The integrated design of a project (P0): ``GET /api/projects/{name}/integrated-d
 
 The read is for everyone who may see the project. It gives the stored result in the words that the page, the report
 and the assistant share (``services.integrated_design.words``), and whether it still fits the project. It writes
-nothing, opens nothing and waits for no lock: a project that is not open, or is being changed, reads "unknown".
+nothing, opens nothing and waits at most ``QUIET_WAIT_S`` for one that is being changed: it then reads "unknown", as
+one that is not open does.
 
 A stored file that is damaged is no error. The answer is then a fixed sentence, and the log has the kind of the
 failure without anything from the file.
@@ -29,6 +30,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import time
 import traceback
 import uuid
 
@@ -72,9 +74,29 @@ MOST_FILE_BYTES = 20_000_000
 
 
 def _now(ctx, directory) -> store.Now:
-    return dataclasses.replace(
-        inputs.now(directory, ctx), inputs=input_values.now(ctx, directory)
-    )
+    """The project as it is now. A page sends its reads together and each holds the project's lock for a moment, so a
+    busy project is read again for up to ``QUIET_WAIT_S``: "it cannot be checked" would stay on the page."""
+
+    def read() -> store.Now:
+        return dataclasses.replace(
+            inputs.now(directory, ctx), inputs=input_values.now(ctx, directory)
+        )
+
+    deadline = time.monotonic() + study_chain.QUIET_WAIT_S
+    since = study_chain.replacements(ctx)
+    now = read()
+    while (
+        ctx is not None
+        and inputs.was_busy(now)
+        and study_chain._may_wait(ctx, deadline)
+    ):
+        time.sleep(study_chain._QUIET_POLL_S)
+        if study_chain._quiet(ctx) is not None:
+            now = read()
+    # Another project state took its place meanwhile: what was read is of the old one.
+    if ctx is not None and study_chain.superseded(ctx, since):
+        return store.Now()
+    return now
 
 
 def stored_design(proj: AuthorizedProject, most_inputs: int = words.MOST_ROWS) -> dict:

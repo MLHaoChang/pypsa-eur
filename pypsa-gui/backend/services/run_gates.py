@@ -259,10 +259,10 @@ def _capped_words(granted, wanted):
 # gate shows: the verdict, what it cost, how the network was left, and the
 # goal it was judged against with where each part came from.
 LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restored", "base_restore_status",
-               "target_lole_h", "horizon_years", "draws", "basis", "goal_sources", "lever_star", "eps_star", "confident",
+               "target_lole_h", "horizon_years", "draws", "draws_limit", "basis", "goal_sources", "lever_star", "eps_star", "confident",
                "started_at", "finished_at", "error", "network_revision",
                # Adequacy loops 04 (D3): the goal verdict's numbers.
-               "event_h", "settle_draws", "settle_reason",
+               "event_h", "settle_draws", "settle_reason", "range_h",
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
                "fleet_notes",
                # E4-14: the import Links whose site side was assumed.
@@ -295,18 +295,25 @@ def _loop_note(loop):
     return " ".join(w for w in (average, _assumption_words(loop)) if w)
 
 
-# Adequacy loops 04 (D3, GK A (25)): a loop whose nearest plan sits at or
-# below the goal without confidence, within one more sampled draw of it.
+# Adequacy loops 04 (D3, GK A (25)); E4-27: a loop whose nearest plan could
+# not be decided against the goal.
 # Read as not evaluated with words, like the budget cut: never met, never a
 # pass.
 LOOP_NOT_CONFIDENT = "not_confident"
 
 
 def _not_confident_words(loop):
-    from services.adequacy.lole_verdict import settle_text
-    return ("the loop's nearest plan estimates LOLE at or below the goal, but not confidently, and one "
-            "more sampled draw as heavy as the heaviest seen would put it above, so the rule is not evaluated; "
-            f"it never counts as met; {settle_text(loop)}"
+    from services.adequacy.lole_verdict import range_text, settle_text
+    if loop.get("draws_limit"):
+        # E4-27: drawn up to the limit; the estimate may lie above the goal too.
+        why = (f"after {int(loop['draws_limit']):,} draws, the most for one plan, the loop couldn't decide whether "
+               "its nearest plan meets the goal")
+        where = range_text(loop, float(loop.get("horizon_years") or 1.0))
+        why += f": its shortfall is {where}" if where else ""
+    else:
+        why = ("the loop's nearest plan estimates LOLE at or below the goal, but not confidently, and one "
+               "more sampled draw as heavy as the heaviest seen would put it above")
+    return (f"{why}, so the rule is not evaluated; it never counts as met; {settle_text(loop)}"
             + (f"; {_assumption_words(loop)}" if _assumption_words(loop) else ""))
 
 
@@ -826,6 +833,7 @@ def _electrolyser_utilisation(env, rule):
     period over the Links active in it, each with its verdict against the
     rule's band; the value the period furthest outside it."""
     from harness.calculations import solve_matches_inputs
+    from services.period_utils import active_assets
     lo, hi = rule["value"]
 
     def read(ctx):
@@ -839,7 +847,7 @@ def _electrolyser_utilisation(env, rule):
             return _utilisation(n, fleet, None, n.snapshot_weightings["generators"].reindex(n.snapshots))
 
         def one(mask, w, period):
-            active = n.get_active_assets("Link", period)
+            active = active_assets(n, "Link", period)
             u = _utilisation(n, [link for link in fleet if active.get(link, False)], mask, w)
             if u is None or isinstance(u, NoEvidence):
                 return u
@@ -1164,7 +1172,7 @@ CHAIN_SKIPPABLE = ("dynamics",)
 
 def _chain_settled(row) -> bool:
     from services.study_chain import record as R
-    return row["status"] == R.DONE or (row["status"] == R.SKIPPED and row["stage"] in CHAIN_SKIPPABLE)
+    return R.settled(row["status"]) and (row["status"] != R.SKIPPED or row["stage"] in CHAIN_SKIPPABLE)
 
 
 def _chain_rows(env) -> dict[str, dict]:
@@ -1183,8 +1191,11 @@ def _chain_rows(env) -> dict[str, dict]:
 
 def _chain_status(stage):
     def read(env):
+        from services.study_chain import marking
         from services.study_chain import record as R
         row = _chain_rows(env)[stage]
+        if R.unread(row):
+            return NoEvidence(row["status"], marking.APPLIES[R.UNREAD])
         if row["status"] in R.RECORD_STATUSES and row["freshness"] == R.UNKNOWN:
             return NoEvidence(row["status"], "the record's inputs could not be compared with the "
                                              "current network or ledger")
@@ -1208,8 +1219,13 @@ def _chain_depends_on(stage) -> list[str]:
 
 def _chain_upstream_open(stage):
     def read(env):
+        from services.study_chain import marking
+        from services.study_chain import record as R
         rows = _chain_rows(env)
-        return [f"{up}: {rows[up]['status']}" for up in _chain_depends_on(stage) if not _chain_settled(rows[up])]
+        still_open = [up for up in _chain_depends_on(stage) if not _chain_settled(rows[up])]
+        if still_open and all(R.unread(rows[up]) for up in still_open):
+            return NoEvidence(R.NOT_RUN, marking.APPLIES[R.UNREAD])
+        return [f"{up}: {rows[up]['status']}" for up in still_open]
     return read
 
 
@@ -1468,7 +1484,7 @@ def _grid_template_source(env):
         return NoEvidence("source_missing", f"the Belgium grid's source {source.name} is not built here")
     if importlib.util.find_spec("gridspine") is not None:
         return "available"
-    return NoEvidence("source_missing", "the IEEE 39-bus network needs gridspine, which is not installed here")
+    return NoEvidence("source_missing", "the IEEE 39-bus network needs the grid study engine, which is not installed here")
 
 
 def _grid_pf(read_fact):

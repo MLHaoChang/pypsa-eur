@@ -25,7 +25,7 @@ from harness import durable
 from services import app_workers
 from tests._server_process import BACKEND
 
-IN_USE = "Another PyPSA Studio server"
+IN_USE = "Another GridSpine server"
 
 
 @pytest.fixture(autouse=True)

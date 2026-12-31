@@ -28,7 +28,7 @@ export default function StudyChainStepper() {
   const openBasis = () => (mode === 'expert' ? openStudyBasis('Study chain') : openSectionInGuided('scenarios'))
   const { shown, folded } = foldStages(data.stages)
   const item = (row: StageRow) => {
-    const note = stageNote(row, label)
+    const note = stageNote(row, label, mode)
     return (
       <li key={row.stage} data-testid={`stage-${row.stage}`} data-status={row.status}
         className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -37,7 +37,7 @@ export default function StudyChainStepper() {
           <span className="w-4 text-right text-muted">{data.stages.indexOf(row) + 1}</span>
           <span className="font-medium">{row.label}</span>
           <StagePill row={row} />
-          {row.stage === next && !STAGE_INPUT_HOME[row.stage] && (
+          {row.stage === next && !STAGE_INPUT_HOME[row.stage] && !row.next_run && (
             <span data-testid={`stage-${row.stage}-next`} className="text-[11px] text-muted whitespace-nowrap">Next</span>
           )}
           {showsAssumed(row, assumed) && (
@@ -48,7 +48,7 @@ export default function StudyChainStepper() {
           )}
         </span>
         {note && (
-          <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="block">{l}</span>)}</span>
+          <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="mt-1 block first:mt-0">{l}</span>)}</span>
         )}
         <StageNoResult row={row} mode={mode} holds={holds} />
         <StageOpeners row={row} next={next} mode={mode} controlInScope={controlInScope} holds={holds} />

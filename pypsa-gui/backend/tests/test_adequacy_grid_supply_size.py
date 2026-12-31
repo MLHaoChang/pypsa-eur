@@ -93,6 +93,14 @@ def test_the_study_counts_what_the_grid_has_left(case):
     if by_hand is not None:
         assert hours == pytest.approx(by_hand, abs=0.1)
     frozen = _freeze(_site(**site))
+    if case == "shut at peak":
+        # E4-38: the Link itself counts only while something can feed it, and what is left then fills it.
+        assert frozen.zonal_inputs is None
+        got = frozen.copt_metrics
+        assert (got["lole_hours"], got["eue_mwh"]) == pytest.approx((hours, mwh))
+        (note,) = [x for x in frozen.mc_inputs.fleet_notes if "tie" in x]
+        assert "not counted in 3 of 6 time steps" in note
+        return
     exact = frozen.copt_metrics["import_exact"]
     assert (exact["lole_hours"], exact["eue_mwh"]) == pytest.approx((hours, mwh))
     drawn = mc_adequacy(
@@ -137,12 +145,18 @@ def test_a_grid_with_enough_changes_nothing(supply):
 
 
 def test_a_supply_whose_size_nobody_knows_is_not_taken_for_none():
+    def model():
+        frozen = _freeze(n)
+        assert frozen.zonal_inputs is None
+        return frozen.scope["import_model"]
+
     n = _site(0.0)
-    assert _freeze(n).zonal_inputs is not None  # a fixed 0 MW brings nothing
+    assert model() == "islanded"  # a fixed 0 MW brings nothing
     n.generators.loc["grid_supply", "p_nom_extendable"] = True
-    assert _freeze(n).zonal_inputs is None  # its size waits for a solve
-    n.generators_t.p["engine"] = 0.0
-    assert _freeze(n).zonal_inputs is not None  # solved, and nothing was built
+    assert model() != "islanded"  # its size waits for a solve
+    n.generators_t.p["grid_supply"] = 0.0
+    n.generators["p_nom_opt"], n._objective = [5.0, 0.0], 1.0
+    assert model() == "islanded"  # solved, and nothing was built
 
 
 def test_a_grid_fed_by_a_converter_is_not_taken_for_its_generators_alone():
@@ -191,7 +205,7 @@ def test_a_battery_beside_the_supply_does_not_lift_the_limit():
 
 def test_a_grid_with_no_supply_at_all_brings_nothing():
     # As in the solve: there is nothing there to import.
-    exact = _freeze(_site(None)).copt_metrics["import_exact"]
+    exact = _freeze(_site(None)).copt_metrics
     assert exact["lole_hours"] == pytest.approx(_counted(np.zeros(6))[0])
 
 
@@ -205,7 +219,8 @@ def test_a_site_where_nothing_can_fail_is_still_refused():
 # ── Which stored studies are marked ────────────────────────────────────────
 
 
-def _record(n, made_with=4, verdict="fail", **payload):
+def _record(n, made_with=4, verdict=None, **payload):
+    """A study without a goal: one with a verdict is marked whatever its grid is (E4-32)."""
     if n is not None:
         payload["fleet_scope"] = _freeze(n).scope
     pay = {"verdict": verdict, **payload}
@@ -246,7 +261,9 @@ def test_a_study_with_such_a_grid_is_out_of_date_and_one_without_stays(
     scope = _old_scope(n)
     assert scope["import_model"] == "sampled_unit"
     rec = _record(None, verdict=verdict, fleet_scope=scope)
-    assert R.outdated(rec, n) is old
+    assert R.outdated(rec, n) is (
+        old or verdict is not None
+    )  # E4-32 marks each verdict
     assert R.outdated(rec, None) is True  # no network at hand proves nothing
     rec[R.ENGINE_KEY] = R.ENGINE_REVISION
     assert R.outdated(rec, n) is False
@@ -266,6 +283,12 @@ def test_what_the_report_itself_proves_needs_no_network():
     assert grid_may_bind(_record(shut)) is False
     # A grid with outage data was always counted at its size.
     assert grid_may_bind(_record(_site(10.0, rate=0.1))) is False
+    # The network at hand, whose own grid is too small, only shows that no storage is there (revision 10, E4-35).
+    small = _site(10.0)
+    whole = {"mode": "whole_network"}
+    assert R.outdated(_record(None, fleet_scope=whole), small) is False
+    assert R.outdated(_record(shut), small) is False
+    assert R.outdated(_record(_site(10.0, rate=0.1)), small) is False
 
 
 @pytest.mark.parametrize("scope", ["text", 3, [1], {}, {"mode": "hub_side"},
@@ -280,6 +303,9 @@ def test_a_study_without_a_stored_scope_is_spared_only_without_links():
     n = _site(500.0)
     assert R.outdated(rec, n) is R.outdated(rec, None) is True
     n.remove("Link", "tie")
+    n.remove(
+        "Generator", "grid_supply"
+    )  # behind no Link it would supply nothing (E4-38)
     assert R.outdated(rec, n) is False
 
 

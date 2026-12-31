@@ -55,6 +55,34 @@ availability is marked too.
 Revision 9 (E4-28, E4-29, E4-37): what such a bus and its Links give the hub is
 limited too, and Links inside the hub that carry too little take a "pass" away.
 The same studies are marked as for revisions 3 and 4.
+
+Revision 10 (E4-35): where a week stands for the year, storage enters it as the
+outages before left it (``run_up``), not full. An older study is spared only
+when its network has no storage, or none of its hours stand for others.
+
+Revision 11 (E4-39): outages that rarely come together count in the range. It can
+only take a "pass" away, as revision 3.
+
+Revision 12 (E4-32): the study draws until the whole range lies on one side of
+the goal. Older verdicts were taken after a fixed number of draws and with a
+narrower range, so every one of them is marked. Without a goal nothing was
+judged, and the study stays valid.
+
+Revision 13 (E4-38): a supply counts only while an open branch path joins it to
+a load, loads that nothing open joins hold a pass back, and stores that reach
+only some loads give no more than those need. An older study is marked when that
+is so for some supply or load of its network
+(``link_supply.reach_matters``), or when that network is not at hand.
+
+Revision 14 (E4-52): a load that no branch joins to the hub or to the grid, or
+one on a part of the site with an import of its own, used to drop out of the
+certification. An older study is marked when its network has one
+(``archetypes.unconnected_refusal``) or is not at hand.
+
+Revision 15 (E1-47, E1-49): a unit is in service in the periods the solve has it
+in. One without a build year and with a lifetime was in none, and one without a
+lifetime never ended. An older study of a staged plan is marked, whatever it
+says, unless its network shows that no unit is in other periods now.
 """
 
 from __future__ import annotations
@@ -63,7 +91,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 9
+ENGINE_REVISION = 15
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -128,19 +156,40 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
     made = _made_with(record)
     if made >= ENGINE_REVISION:
         return False
-    if made < 8 and n is not None and (_plants_split(n, ctx) or _table_averaged(n)):
+    report = record["report"]
+    return (
+        (made < 2 and not _proved(_unaffected, n))
+        or (
+            made < 8 and n is not None and (_plants_split(n, ctx) or _table_averaged(n))
+        )
+        or (made < 5 and n is not None and _loads_read_differently(n))
+        or (made < 12 and _has_verdict(report))
+        or (made < 9 and _has_critical_feeders(report))
+        # After ``_has_verdict``: the report is readable from here on.
+        or (made < 5 and _firm_grid_may_bind(report, n))
+        or (made < 7 and (_battery_rule_may_matter(n) or _joins_links(n)))
+        or (made < 10 and not _proved(_no_run_up, n))
+        or (made < 13 and not _proved(_reach_does_not_matter, n))
+        or (made < 14 and not _proved(_every_load_is_connected, n))
+        # The one place beside `ENGINE_REVISION` that holds this correction's number.
+        or (made < 15 and _units_moved(report, n))
+    )
+
+
+def _units_moved(report, n) -> bool:
+    """Whether the plan has a unit that an older study had in other periods than the solve. Without the network,
+    whether the study may be of a plan with several periods."""
+    if n is None:
+        return (
+            not isinstance(report, dict)
+            or report.get("period_basis") != "single_period"
+        ) and _stage_count(report) != 1
+    from services.period_utils import reads_otherwise
+
+    try:
+        return reads_otherwise(n)
+    except Exception:  # noqa: BLE001  unreadable proves nothing
         return True
-    if made < 5 and n is not None and _loads_read_differently(n):
-        return True
-    if made < 9 and (
-        _may_have_passed(record["report"]) or _has_critical_feeders(record["report"])
-    ):
-        return True
-    if made < 5 and _firm_grid_may_bind(record["report"], n):
-        return True
-    if made < 7 and (_battery_rule_may_matter(n) or _joins_links(n)):
-        return True
-    return made < 2 and not _unaffected(n)
 
 
 def battery_cause(record, n) -> str:
@@ -204,6 +253,18 @@ def battery_note_field(n, text: str) -> dict:
     return (
         {"battery_note": text} if n is not None and _battery_rule_may_matter(n) else {}
     )
+
+
+def _reach_does_not_matter(n) -> bool:
+    from services.adequacy.link_supply import reach_matters
+
+    return not reach_matters(n)
+
+
+def _every_load_is_connected(n) -> bool:
+    from services.adequacy.archetypes import unconnected_refusal
+
+    return unconnected_refusal(n) is None
 
 
 def corrected_fields(payload) -> dict:
@@ -277,15 +338,28 @@ def _has_mc_figures(report) -> bool:
 
 
 def _may_have_passed(report) -> bool:
-    """Whether the certification says "pass"; a damaged one that cannot be read may have."""
+    """Whether the certification said "pass"; a damaged one that cannot be read may have."""
+    return _verdict_of(report) in ("pass", _UNREADABLE)
+
+
+def _has_verdict(report) -> bool:
+    """Whether the certification judged a goal; a damaged one that cannot be read may have."""
+    return _verdict_of(report) is not None
+
+
+_UNREADABLE = object()
+
+
+def _verdict_of(report):
+    """The certification's stored word, None without one, ``_UNREADABLE`` in a damaged report."""
     part = report
     for key in ("sections", "certification", "payload", "verdict"):
         if part is None:
-            return False
+            return None
         if not isinstance(part, dict):
-            return True
+            return _UNREADABLE
         part = part.get(key)
-    return part == "pass"
+    return part
 
 
 def _stage_count(report: dict) -> int | None:
@@ -299,7 +373,7 @@ def _stage_count(report: dict) -> int | None:
 
 def _has_critical_feeders(report) -> bool:
     """Whether the certification lists feeders of a must-stay-on bus; only
-    asked where its payload was readable (``_may_have_passed``)."""
+    asked where its payload was readable (``_has_verdict``)."""
     part = report
     for key in ("sections", "certification", "payload"):
         part = (part or {}).get(key)
@@ -366,21 +440,41 @@ def _grid_has_enough(n, caps: dict, grid_buses: set) -> bool:
     return all(bool(np.all(have[c] >= need[c] - 1e-9)) for c in need)
 
 
-def _unaffected(n) -> bool:
+def _proved(claim, n) -> bool:
     if n is None:
         return False
     try:
-        return _hourly(n) and _whole_mw(n)
+        return claim(n)
     except Exception:  # noqa: BLE001  unreadable proves nothing
         return False
 
 
-def _hourly(n) -> bool:
+def _unaffected(n) -> bool:
+    return _step_h(n) is None and _whole_mw(n)
+
+
+def _no_run_up(n) -> bool:
+    """No storage, or every period's hours are a year or only themselves."""
+    from types import SimpleNamespace
+
+    from services.adequacy.activity import period_blocks
+    from services.adequacy.run_up import repeated
+
+    if not len(n.storage_units) and not len(n.stores):
+        return True
+    weights = n.snapshot_weightings["generators"].to_numpy(dtype=float)
+    hours = SimpleNamespace(
+        periods=period_blocks(n.snapshots), weights=weights, step_h=_step_h(n)
+    )
+    return not any(repeated(hours))
+
+
+def _step_h(n):
     from services.adequacy.activity import period_blocks
     from services.adequacy.mc import step_clock
 
     weights = n.snapshot_weightings["stores"].to_numpy(dtype=float)
-    return step_clock(n.snapshots, weights, period_blocks(n.snapshots))[0] is None
+    return step_clock(n.snapshots, weights, period_blocks(n.snapshots))[0]
 
 
 def _whole_mw(n) -> bool:

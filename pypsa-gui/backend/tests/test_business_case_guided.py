@@ -1493,3 +1493,12 @@ def test_21_lines_without_capex_show_no_terminal_row(bc, template):
     _with_terminal("none")
     card = preset_apply.plan(_args(rows=["Product sales", "Staff"]))
     assert "Terminal value" not in _rows(card)
+
+
+def test_the_verdict_quotes_the_npv_without_end_value_beside_the_npv():
+    """END-VALUE-1: worth building only because of the end value is visible in the verdict itself."""
+    bare = {"status": "ok", "value": -5.0}
+    npv = {"status": "ok", "value": 3.0}
+    v = verdict({"kpis": {"project_npv": npv, "project_npv_without_end_value": bare}})
+    assert v["status"] == "worth_building"
+    assert v["figures"]["project_npv_without_end_value"]["value"] == -5.0

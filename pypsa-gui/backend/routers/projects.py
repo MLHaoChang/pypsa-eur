@@ -4134,7 +4134,7 @@ def _access_denied(path: pathlib.Path) -> HTTPException:
         detail = (
             f"macOS is blocking access to '{path.name}' in {path.parent}. "
             "Grant access in System Settings → Privacy & Security → Files and "
-            "Folders → PyPSA Studio (enable 'Documents Folder'), or give it "
+            "Folders → GridSpine (enable 'Documents Folder'), or give it "
             "Full Disk Access, then reopen the project. Note that rebuilding "
             "or replacing the app resets this permission."
         )

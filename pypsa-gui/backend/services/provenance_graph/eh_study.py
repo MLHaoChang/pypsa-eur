@@ -279,7 +279,12 @@ def normalise(raw: Any) -> Record:
         list(ci)
         if isinstance(ci, list)
         and len(ci) == 2
-        and all(not isinstance(_number({"v": x}, "v"), Unrecorded) for x in ci)
+        and all(
+            not isinstance(_number({"v": x}, "v"), Unrecorded)
+            # E4-32: a missed goal's range is open at the top.
+            or (x is None and k == 1 and payload.get("goal"))
+            for k, x in enumerate(ci)
+        )
         else Unrecorded("lole_ci: not a pair of numbers")
     )
     verdict = (
@@ -546,7 +551,7 @@ _LABELS = {
     "goal/basis": "goal basis",
     "goal/unit": "goal unit",
     "site_archetype": "site type",
-    "mc/draws": "MC draws",
+    "mc/draws": "Draws at the first look",
     "mc/horizon_years": "horizon years",
     "mc/seed": "MC seed",
     "mc/cov_target": "MC convergence target",
@@ -673,6 +678,8 @@ def study_graph(r: StudyRead) -> StudyGraph:
         ok = isinstance(row, dict)
         if ok and row.get("source") == "not_modelled":
             continue  # what the run leaves out is no input of it
+        if ok and row.get("source") == "derived" and not row.get("field"):
+            continue  # read from the network, whose own fields are the inputs
         name = str(row.get("key")) if ok and row.get("key") is not None else f"#{i}"
         key = f"assumption/{name}" if name not in seen else f"assumption/{name}#{i}"
         seen.add(name)
