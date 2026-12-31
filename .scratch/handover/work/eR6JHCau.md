@@ -11,7 +11,17 @@ Successor of KKejDsvN. Order: slice 2, slice 1, the losses (DC-LOSSES-1), #3447,
 | #3447 | @0782fc2b4e | waits for the merge lead's word on #3560's new head; then join once and renew GK app, second pass app, Security |
 | Issue 53 | `claude/loops-judge-every-stage` @f20f38bccb (tests only) | waits until #3317 has taken in master; GK A2's conditions are in `KKejDsvN.md` |
 
-## State 31 December 17:15Z (newer than everything below)
+## State 31 December 18:00Z (newer than everything below)
+
+On "STOP 97": push, note, end the turn. No new package. Unchanged since 17:15Z: #3692, #3661, #3296, #3336.
+
+- **#3392**: joined with master c0985aa59a (batch 90) by hand in `campus_study.py`, `claude/rating-names-assumed-fault-level-wip` @43721bc5. #3383's years in service made one fix necessary: the assumed level is calculated in each period with the branches that stand in it; three tests. Tests and prepush running. Then push to the pull request's branch (it has 45db82e0), new text, out of draft, `lands-in-batch`, reviews: GK, second pass, UX, Security.
+- **#3680**: all six templates with an island measured, no verdict, cost or size moves; table with the coordinator and in the pull request. Joined with master 68114034 without a conflict: `claude/unit-trip-every-source-wip` @6fd2bb37; all of tests/gridspine running there. Then prepush, push, out of draft, `lands-in-batch`, reviews: GK GridSpine, GK A2, second pass, UX.
+- **#3408**: island tests pass on `-wip` @9c13d1f8, prepush running. The NPV shift of the staged microgrid (27,584,505 to 27,525,581) is #3635's own, measured with #3635 alone (@9011d06b); the coordinator knows.
+- **Template values**: locks written anew and held at `claude/dc-losses-template-wip` @ce764592; only the staged data centre moves, exactly as in the approved table. Waits for #3661.
+- **#3455**: #3383 is live, so its one merge can be made; not started.
+
+## State 31 December 17:15Z
 
 On "STOP 97": push, note, end the turn. No new package.
 
