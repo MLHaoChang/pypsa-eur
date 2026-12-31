@@ -5,6 +5,8 @@ Blocked by: 14, 20
 
 Package C5 of `../plan.md`, step 4 of its order. Builder track: **Expert**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check.
 
+Build order (files, slices, tests): `../orders/60-expert-diagram-tree-and-properties.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Fixed areas, one control row, tree in five groups, add, connect, delete, tables; no card while the properties are open.

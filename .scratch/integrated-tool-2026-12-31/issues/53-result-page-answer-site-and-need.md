@@ -5,6 +5,8 @@ Blocked by: 20, 81, 12
 
 Package C4 of `../plan.md`, step 5 of its order. Builder track: **Results**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check.
 
+Build order (files, slices, tests): `../orders/53-result-page-answer-site-and-need.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Headline with the worst year, site picture with the slider, before and after against the goal, three figures, energy flow, closed rows.

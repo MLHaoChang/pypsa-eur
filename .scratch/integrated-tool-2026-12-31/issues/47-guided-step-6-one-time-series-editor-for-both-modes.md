@@ -5,6 +5,8 @@ Blocked by: 14, 08
 
 Package C2 of `../plan.md`, step 4 of its order. Builder track: **Guided steps 1 to 8**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check, Security (file upload).
 
+Build order (files, slices, tests): `../orders/47-guided-step-6-one-time-series-editor-for-both-modes.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Flat, hourly, daily, weekly or uploaded, for load, sun, wind, prices, outages, maintenance; opened from every view and back.

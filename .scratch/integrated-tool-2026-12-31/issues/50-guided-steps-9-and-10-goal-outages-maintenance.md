@@ -5,6 +5,8 @@ Blocked by: 14, 29
 
 Package C3 of `../plan.md`, step 4 of its order. Builder track: **Guided steps 9 to 14**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check.
 
+Build order (files, slices, tests): `../orders/50-guided-steps-9-and-10-goal-outages-maintenance.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Goal per need, how long the site must last, failures, maintenance, grid outages.
