@@ -5,6 +5,8 @@ Blocked by: 53, 37
 
 Package C4 of `../plan.md`, step 5 of its order. Builder track: **Results**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check, Security.
 
+Build order (files, slices, tests): `../orders/58-reports-and-the-result-workbook.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Word, PDF, versions, comments, workbook with scenarios.

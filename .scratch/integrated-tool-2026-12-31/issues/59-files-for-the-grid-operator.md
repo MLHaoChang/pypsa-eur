@@ -5,6 +5,8 @@ Blocked by: 56
 
 Package C4 of `../plan.md`, step 5 of its order. Builder track: **Grid hand-over**. Led by: page lead. Reviewed by: GridSpine, SP18, Design check.
 
+Build order (files, slices, tests): `../orders/59-files-for-the-grid-operator.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 PSS/E and PowerFactory cases, operator comments, compliance pack, frozen study data.

@@ -5,6 +5,8 @@ Blocked by: 14
 
 Package C1 of `../plan.md`, step 3 of its order. Builder track: **Start and projects**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check, Security.
 
+Build order (files, slices, tests): `../orders/44-settings-help-sign-in-and-desktop-app.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Same style as the rest.
