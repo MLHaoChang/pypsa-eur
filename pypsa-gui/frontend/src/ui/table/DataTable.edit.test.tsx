@@ -101,6 +101,19 @@ it('fills five cells selected by keyboard and supports one value per selected ro
   expect(onEdit).toHaveBeenNthCalledWith(2, rows.slice(0, 5).map((row, i) => ({ rowId: row.name, columnId: 'size', text: String(i + 31) })))
 })
 
+it('keeps totals outside a keyboard range and its clipboard contents', async () => {
+  const user = userEvent.setup()
+  const onEdit = vi.fn()
+  render(<DataTable {...defaults} rows={[...rows.slice(0, 2), { name: 'Example total', size: 21 }]}
+    onEdit={onEdit} rowKind={row => row.name === 'Example total' ? 'total' : undefined} />)
+  focus(cell('10'))
+  await user.keyboard('{Shift>}{ArrowDown}{ArrowDown}{/Shift}')
+  expect(document.activeElement).toBe(cell('11'))
+  const setData = vi.fn()
+  fireEvent.copy(document.activeElement!, { clipboardData: { setData } })
+  expect(setData).toHaveBeenCalledExactlyOnceWith('text/plain', '10\r\n11')
+})
+
 it('rejects an entire paste across locked, invalid or out-of-bounds cells', () => {
   const onEdit = vi.fn()
   const sample = [{ ...rows[0], locked: true }, ...rows.slice(1)]
@@ -142,6 +155,18 @@ it('copies with optional headers, guards formulas, and leaves numeric negatives 
   focus(cell('-12'))
   fireEvent.copy(document.activeElement!, { clipboardData: { setData } })
   expect(setData).toHaveBeenLastCalledWith('text/plain', "Name\tSize\r\n'=Example\t-12")
+})
+
+it('copies a plain table through a keyboard-accessible action with headers and guarded text', async () => {
+  const user = userEvent.setup()
+  render(<DataTable {...defaults} rows={[{ name: '=Example', size: -12 }]} />)
+  expect(screen.getByRole('table', { name: 'Example assets' })).toBeTruthy()
+  await user.click(screen.getByRole('checkbox', { name: 'Include column headers' }))
+  const copy = screen.getByRole('button', { name: 'Copy table' })
+  focus(copy)
+  await user.keyboard('{Enter}')
+  expect(await navigator.clipboard.readText()).toBe("Name\tSize\r\n'=Example\t-12")
+  expect(document.activeElement).toBe(copy)
 })
 
 it('prompts with the cell count above 200, supports cancellation, and commits once on confirmation', () => {

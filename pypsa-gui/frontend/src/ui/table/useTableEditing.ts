@@ -25,6 +25,7 @@ export function useTableEditing<Row>(
   const [anchor, setAnchor] = useState<Position | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [notice, setNotice] = useState<string>()
+  const [copied, setCopied] = useState(false)
   const [pending, setPending] = useState<{ edits: CellEdit[]; count: number } | null>(null)
   const [headers, setHeaders] = useState(false)
   const requestFocus = useRef(false)
@@ -49,8 +50,11 @@ export function useTableEditing<Row>(
   })
 
   const move = (position: Position, extend = false) => {
+    const extendRegular = extend && activeRow < regularCount
+    const rowIndex = indices.get(position.rowId)
+    if (extendRegular && rowIndex !== undefined && rowIndex >= regularCount) return
     requestFocus.current = true
-    setAnchor(extend ? anchor ?? active : null)
+    setAnchor(extendRegular ? anchor ?? active : null)
     setCursor(position)
   }
   const focusCell = (position: Position) => {
@@ -134,24 +138,42 @@ export function useTableEditing<Row>(
     return changes
   }
 
+  const checked = useMemo(() => {
+    if (!select?.ids.length) return []
+    const ids = new Set(select.ids)
+    return ordered.filter(row => ids.has(rowId(row)))
+  }, [ordered, rowId, select?.ids])
+  const hasSelection = ranged || checked.length > 0
+  const copyTsv = (wholeTable: boolean) => {
+    const copyRows = ranged ? shown.slice(rowStart, rowEnd + 1) : checked.length ? checked : wholeTable ? shown : [shown[activeRow]]
+    const copyColumns = ranged ? columns.slice(columnStart, columnEnd + 1) : checked.length || wholeTable ? columns : [columns[activeColumn]]
+    const matrix = copyRows.map(row => copyColumns.map(column => clipboardText(column.value(row))))
+    if (headers) matrix.unshift(copyColumns.map(column => clipboardText(column.unit ? `${column.label} (${column.unit})` : column.label)))
+    return serialiseTsv(matrix)
+  }
+  const copyTable = async () => {
+    setNotice(undefined)
+    setCopied(false)
+    try {
+      await navigator.clipboard.writeText(copyTsv(true))
+      setCopied(true)
+    } catch {
+      setNotice(words.copyFailed)
+    }
+  }
+
   const clipboard = useRef({ copy: (_event: ClipboardEvent) => {}, paste: (_event: ClipboardEvent) => {} })
   clipboard.current = {
     copy(event) {
       if (!active || draft || !event.clipboardData) return
-      const checked = select?.ids.length ? ordered.filter(row => select.ids.includes(rowId(row))) : []
-      const copyRows = ranged ? shown.slice(rowStart, rowEnd + 1) : checked.length ? checked : [shown[activeRow]]
-      const copyColumns = ranged ? columns.slice(columnStart, columnEnd + 1) : checked.length ? columns : [columns[activeColumn]]
-      const matrix = copyRows.map(row => copyColumns.map(column => clipboardText(column.value(row))))
-      if (headers) matrix.unshift(copyColumns.map(column => clipboardText(column.unit ? `${column.label} (${column.unit})` : column.label)))
       event.preventDefault()
-      event.clipboardData.setData('text/plain', serialiseTsv(matrix))
+      event.clipboardData.setData('text/plain', copyTsv(false))
     },
     paste(event) {
       if (!active || draft || pending || !event.clipboardData || !onEdit) return
       event.preventDefault()
       setNotice(undefined)
       if (readOnly) { setNotice(readOnly); return }
-      const checked = select?.ids.length ? ordered.filter(row => select.ids.includes(rowId(row))) : []
       const matrix = parseTsv(event.clipboardData.getData('text/plain'))
       const start = ranged ? columnStart : activeColumn
       const targets = ranged ? shown.slice(rowStart, Math.min(rowEnd + 1, regularCount))
@@ -206,5 +228,6 @@ export function useTableEditing<Row>(
     active, activeRow, scroller, rowStart, rowEnd, columnStart, columnEnd, ranged,
     draft, setDraft, cancel, commit, locked, enter, navigate, move, focusCell,
     notice, pending, dismiss: () => setPending(null), confirm, headers, setHeaders,
+    copyTable, hasSelection, copied,
   }
 }
