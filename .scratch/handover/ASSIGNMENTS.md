@@ -23,7 +23,7 @@ In work: 4. Waiting in the queue: 12.
 | CX-024-r1 | an electrolyser with smallest load, standby, part load and stack change | 90 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-025-r1 | the site's area as a soft limit in the least-cost calculation | 40 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-028-r1 | steam in tonnes per hour, energy and let-down between two pressures | 70 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-065-r1 | Calculation settings: how the years are planned, which hours, what the run contains | 103 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-065-r1 | Calculation settings: how the years are planned, which hours, what the run contains | 103 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
@@ -43,11 +43,11 @@ In work: 0. Waiting in the queue: 17.
 | CX-050-r1 | ValueOverYears: past, projection, band, stage years, points that can be dragged | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-051-r1 | SeriesOverTime: year, week, day and sorted, with the peaks kept | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-056-r1 | Start page 1: your projects, with menu, rename, copy and delete | 42 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-057-r1 | States: empty, loading, calculating, partly finished, failed, out of date, goal missed, not decided, view only, no map, small window | 15 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-058-r1 | Start page 2: eight kinds of site, how to begin, create the project | 42 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-059-r1 | Guided 1: the shell of every step, and the place of the site | 45 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-060-r1 | Guided 2a: which years, and how much load: years, chart and table | 46 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-061-r1 | Guided 2b: one load in detail, what must never stop, all kinds of energy | 46 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-057-r1 | States: empty, loading, calculating, partly finished, failed, out of date, goal missed, not decided, view only, no map, small window | 15 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-058-r1 | Start page 2: eight kinds of site, how to begin, create the project | 42 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-059-r1 | Guided 1: the shell of every step, and the place of the site | 45 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-060-r1 | Guided 2a: which years, and how much load: years, chart and table | 46 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-061-r1 | Guided 2b: one load in detail, what must never stop, all kinds of energy | 46 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 

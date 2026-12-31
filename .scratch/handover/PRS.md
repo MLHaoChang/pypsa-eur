@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 31 December 2026, 09:47 UTC; don't edit by hand. 95 open, 17 old drafts. PR_SUBMITTED 29, IN_REVIEW 22, CHANGES_REQUESTED 17, AWAITING_CI 15, AWAITING_MERGE 6, APPROVED 5, OWNER_DECISION 1.
+Written by `tools/register.py` on 31 December 2026, 09:47 UTC; don't edit by hand. 96 open, 17 old drafts. PR_SUBMITTED 30, IN_REVIEW 22, CHANGES_REQUESTED 17, AWAITING_CI 15, AWAITING_MERGE 6, APPROVED 5, OWNER_DECISION 1.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -101,6 +101,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3648](https://github.com/MLHaoChang/pypsa-eur/pull/3648) | Fix(pypsa-gui): the profile card's energy row names the hours it covers (ALT-03) | `claude/alt-03-energy-period` @03f6c94f68 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3649](https://github.com/MLHaoChang/pypsa-eur/pull/3649) | Library: price outlook data for gas, CO2 and power, and the joining rule | `claude/library-price-outlook-data` @9426dc967d | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3650](https://github.com/MLHaoChang/pypsa-eur/pull/3650) | New battery: 4 hours everywhere, efficiency from the library (task 89, part 2) | `claude/new-battery-four-hours` @fc898a2caf, base `claude/one-default-per-parameter` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3651](https://github.com/MLHaoChang/pypsa-eur/pull/3651) | Fix(pypsa-gui): very large workbooks are refused sooner, with a clear message | `claude/workbook-size` @83ef40ea94 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 

@@ -2842,9 +2842,9 @@
     "pypsa-gui/frontend/src/texts/parts/states.ts",
     "doc/release-notes.d/codex-cx-057-ui-states.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:46Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:47:41Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -2860,7 +2860,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first; every part in every form; the points above. Mutants: \"unknown time shown as 0 minutes\", \"not decided drawn as passed\", \"saved sentence without confirmation\", \"out of date with a tick\". Commands: `VALIDATION.md`, `npx vitest run src/ui/states/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". ",
-   "reviewers": "GK app, second pass, UX."
+   "reviewers": "GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-058-r1",
@@ -2876,9 +2877,9 @@
     "pypsa-gui/frontend/src/texts/pages/startNew.ts",
     "doc/release-notes.d/codex-cx-058-start-new.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:46Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:47:43Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -2893,7 +2894,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first; each way, each state, the points above. Mutants: \"kind without example opens another\", \"two projects from a double click\", \"unsaved work not asked\", \"name problem ignored\". Commands: `VALIDATION.md`, `npx vitest run src/pages/start/new/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or \"next package\". ",
-   "reviewers": "GK app, second pass, UX."
+   "reviewers": "GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-059-r1",
@@ -2911,9 +2913,9 @@
     "pypsa-gui/frontend/src/texts/fields/place.ts",
     "doc/release-notes.d/codex-cx-059-guided-place.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:46Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:47:46Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -2930,7 +2932,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first; the shell alone with a made-up step; each state; the points above. Mutants: \"default sent as the user's value\", \"lat and lng swapped\", \"refused revision overwritten\", \"tick for a step never opened\". Commands: `VALIDATION.md`, `npx vitest run src/pages/guided/place/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or \"next package\".  Functions here: A54, B41, F05.",
-   "reviewers": "GK app, second pass, UX."
+   "reviewers": "GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-060-r1",
@@ -2947,9 +2950,9 @@
     "pypsa-gui/frontend/src/texts/fields/years.ts",
     "doc/release-notes.d/codex-cx-060-guided-years.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:46Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:47:49Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -2965,7 +2968,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first, most on `yearsLoad.ts` (with random tables: the sum always holds, locks never move); each state. Mutants: \"locked row moves\", \"carriers added\", \"sum off by rounding\", \"year removed with its values unsaid\". Commands: `VALIDATION.md`, `npx vitest run src/pages/guided/years/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or \"next package\".  Functions here: B01 to B07, B09 to B12; what has no control yet: \"next package\".",
-   "reviewers": "GK app, GK A2 (the figures per year), second pass, UX."
+   "reviewers": "GK app, GK A2 (the figures per year), second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-061-r1",
@@ -2982,9 +2986,9 @@
     "pypsa-gui/frontend/src/texts/fields/load.ts",
     "doc/release-notes.d/codex-cx-061-guided-load.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:46Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:47:51Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3000,7 +3004,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first; the pure part with random loads (parts always add up); each state. Mutants: \"critical above the load accepted\", \"% written as MW\", \"unknown shown as 0 critical\", \"order reversed\". Commands: `VALIDATION.md`, `npx vitest run src/pages/guided/load/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or \"next package\".  Functions here: A12, A16, A20, B08, C08, D38, D62, E16.",
-   "reviewers": "GK app, GK A2 (critical load and order), second pass, UX."
+   "reviewers": "GK app, GK A2 (critical load and order), second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-065-r1",
@@ -3017,9 +3022,9 @@
     "pypsa-gui/frontend/src/texts/fields/calculation.ts",
     "doc/release-notes.d/codex-cx-065-calculation-settings.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:46Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:47:38Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -3035,7 +3040,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first, most on `calcSettings.ts`; each state; the points above. Mutants: \"look ahead saved as stage by stage\", \"opening rewrites an old combination\", \"rolling offered with several years\", \"own code dropped by a save\". Commands: `VALIDATION.md`, `npx vitest run src/pages/settings-calculation/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or \"next package\".  Functions here: the solver settings' functions in `functions.tsv` (D rows) and B15; D44 only where it has a safe field.",
-   "reviewers": "**GK A2 (the words of the ways)**, GK app, second pass, UX."
+   "reviewers": "**GK A2 (the words of the ways)**, GK app, second pass, UX.",
+   "offer": "posted"
   }
  ]
 }

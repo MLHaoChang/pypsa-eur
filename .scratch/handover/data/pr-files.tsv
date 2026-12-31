@@ -1,4 +1,7 @@
 pr	file
+#3651	doc/release-notes.d/workbook-size.md
+#3651	pypsa-gui/backend/services/equipment_table.py
+#3651	pypsa-gui/backend/tests/test_equipment_table.py
 #3650	.scratch/claude-new-battery-four-hours/affected-tests.txt
 #3650	.scratch/defaults-disagree/list.md
 #3650	doc/release-notes.d/claude-new-battery-four-hours.md
