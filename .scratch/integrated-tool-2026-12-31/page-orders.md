@@ -27,6 +27,7 @@ A page imports from `ui/`, `frame/`, `texts/` and `views/`; none of these import
 9. **Pictures in the PR:** Guided and Expert, light and dark, 1440 × 900 and 1024 × 700; phone 390 × 844 where the page can be read on a phone; each state of rule 5; words and controls in view counted before and after. Real mouse and keyboard in a browser test wherever something is dragged.
 10. **Tests to run before "ready":** the page's own, `theme.contrast`, the colour, text and copy guards, `exportsSayOutOfDate.guard`, the input test of task 16, and the source scanners the merge lead names in NEWS.
 11. **Security** (hand-over rule 6 of `who.md`): a slice that adds or changes a route, an upload or import, an export, a stored file or access rights names Security as a reader. Of the orders so far: task 14 slice 2 (save, lock), task 16 slice 1 (the server's input list), task 19 slices 4 and 5 (imports, export), task 20 slice 2 if the save call changes.
+12. **Guided and Expert are one set of fields.** A step page and its Expert area draw the same fields of `texts/fields.ts` with the same `ui/` parts; only size and arrangement differ. A Guided slice that deletes an old page which Expert still uses brings, in the same slice, the same fields under their node of the Expert tree as a plain list, so Expert never loses a function. The Expert tasks (60 to 64) then arrange the workbench; they add no field and no second store.
 
 ## Old parts that live on until their last user is replaced
 
