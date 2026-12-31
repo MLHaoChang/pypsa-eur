@@ -78,6 +78,8 @@ class _Part:
         self.names: set[str] = set()
         self.sheets = 0
         self.row = self.col = self.height = self.width = 0
+        self.cells_seen = 0
+        self.rows_seen = 0
         self.cell: tuple[int, int] | None = None
         self.formulas: set[tuple[int, int]] | None = set() if formulas else None
 
@@ -111,9 +113,11 @@ class _Part:
         self.depth += 1
         if self.depth > _MAX_XML_DEPTH:
             raise L.ImportFormatError("The workbook contains XML nested too deeply.")
-        self.name(qualified)
+        if qualified not in self.names:
+            self.name(qualified)
         for key in attrs:
-            self.name(key)
+            if key not in self.names:
+                self.name(key)
         if self.depth == 1:
             ns, _, tag = qualified.rpartition("|")
             if ns in _SHEET_NAMESPACES:
@@ -123,7 +127,9 @@ class _Part:
             if qualified == self.prefix + "sheet":
                 self.sheets += 1
                 _limit("sheets", self.sheets)
-        elif self.kind == "worksheet":
+        elif self.kind == "worksheet" and (
+            self.depth <= 4 or (self.depth == 5 and self.formulas is not None)
+        ):
             self.worksheet_element(qualified, attrs)
 
     def worksheet_element(self, qualified: str, attrs: dict[str, str]) -> None:
@@ -137,14 +143,20 @@ class _Part:
                 raise L.ImportFormatError(
                     "The workbook contains an invalid row reference."
                 )
+            self.rows_seen += 1
+            _limit("rows", self.rows_seen)
             self.row = int(raw) if raw is not None else self.row + 1
             self.col = 0
             self.bounds(self.row, self.width)
         elif self.depth == 4 and qualified == self.prefix + "c":
             ref = attrs.get("r")
             row, self.col = _coordinates(ref) if ref else (self.row, self.col + 1)
-            self.bounds(row, self.col)
-            self.cell = (row, self.col)
+            self.cells_seen += 1
+            _limit("cells", self.cells_seen)
+            if row > self.height or self.col > self.width:
+                self.bounds(row, self.col)
+            if self.formulas is not None:
+                self.cell = (row, self.col)
         elif self.depth == 5 and qualified == self.prefix + "f":
             if self.formulas is not None and self.cell is not None:
                 self.formulas.add(self.cell)
@@ -207,7 +219,7 @@ def check_xlsx(
                 if part.kind != "worksheet":
                     continue
                 sheets += 1
-                cells += part.height * part.width
+                cells += max(part.cells_seen, part.height * part.width)
                 _limit("sheets", sheets)
                 _limit("workbook_cells", cells)
                 if part.formulas:
