@@ -487,6 +487,13 @@ def test_search_preview_contains_match_across_more_than_600_spaced_characters():
     assert hit["omitted_chars"] == len(line) - len(hit["text"])
 
 
+def test_search_preview_stays_bounded_after_casefold_expands_the_phrase():
+    line = "x" * 800 + "s" * 1200 + "y" * 800
+    hit = u.find(line.encode(), "a.txt", "ß" * 600)["hits"][0]
+    assert hit["text"] == "s" * 600
+    assert hit["omitted_chars"] == len(line) - 600
+
+
 def test_repetitive_word_table_under_unpacked_floor_is_read():
     row = f"<w:tr><w:tc>{_p('120.00')}</w:tc></w:tr>"
     blob = _zip(_body("<w:tbl>" + row * 3_000 + "</w:tbl>"), compression=ZIP_DEFLATED)

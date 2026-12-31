@@ -464,8 +464,8 @@ def _preview(text, match, wanted):
     end = _source_index(text, match + len(wanted) - 1) + 1
     spare = _PREVIEW_CHARS - (end - start)
     if spare < 0:
-        # Here the matched phrase only fits once its whitespace is collapsed.
-        return _SPACE.sub(" ", text[start:end])
+        # Compact whitespace first. A casefolded match may still exceed the limit.
+        return _SPACE.sub(" ", text[start:end])[:_PREVIEW_CHARS]
     left = max(0, min(start - spare // 2, len(text) - _PREVIEW_CHARS))
     return text[left : left + _PREVIEW_CHARS]
 
