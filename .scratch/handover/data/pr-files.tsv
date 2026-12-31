@@ -1,4 +1,19 @@
 pr	file
+#3650	.scratch/claude-new-battery-four-hours/affected-tests.txt
+#3650	.scratch/defaults-disagree/list.md
+#3650	doc/release-notes.d/claude-new-battery-four-hours.md
+#3650	pypsa-gui/backend/harness/outcomes.py
+#3650	pypsa-gui/backend/models/schemas.py
+#3650	pypsa-gui/backend/routers/io.py
+#3650	pypsa-gui/backend/routers/network.py
+#3650	pypsa-gui/backend/services/asset_schema/new_unit_defaults.py
+#3650	pypsa-gui/backend/services/excel_workbook.py
+#3650	pypsa-gui/backend/services/new_unit_fill.py
+#3650	pypsa-gui/backend/tests/test_new_unit_defaults.py
+#3650	pypsa-gui/frontend/src/api/assetSchema.ts
+#3650	pypsa-gui/frontend/src/layout/CreationForm.shellPolish.test.tsx
+#3650	pypsa-gui/frontend/src/layout/PropertiesPanel.tsx
+#3650	pypsa-gui/frontend/src/test/fixtures/newUnitDefaults.json
 #3649	LICENSES/LicenseRef-DEA-phone-approval-2026-12-31.txt
 #3649	LICENSES/LicenseRef-ECB-free-use-with-source.txt
 #3649	doc/release-notes.d/claude-library-price-outlook-data.md
@@ -983,6 +998,7 @@ pr	file
 #3607	pypsa-gui/backend/services/shapes/common.py
 #3607	pypsa-gui/backend/services/shapes/source.py
 #3607	pypsa-gui/backend/services/shapes/unit.py
+#3607	pypsa-gui/backend/smoke/family_manifest.d/claude-shape-unit.json
 #3607	pypsa-gui/backend/tests/fixtures/route_inventory_phase0.txt
 #3607	pypsa-gui/backend/tests/test_shapes.py
 #3606	.scratch/campus-build-years/form-build-years.small.png

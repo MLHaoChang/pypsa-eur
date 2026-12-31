@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 09:40 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
+Written by `tools/register.py` on 31 December 2026, 09:47 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
 
-**112 tasks**, and 77 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 78 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -54,6 +54,12 @@ Written by `tools/register.py` on 31 December 2026, 09:40 UTC; don't edit by han
 | CX-054-r1 | 78 slice 1: library home, search, shelves | `codex/cx-054-library-home` | `pypsa-gui/frontend/src/pages/library/api.ts`, `pypsa-gui/frontend/src/pages/library/libraryStore.ts`, `pypsa-gui/frontend/src/pages/library/home/**`, `pypsa-gui/frontend/src/pages/library/shelf/**`, `pypsa-gui/frontend/src/texts/pages/library.ts`, `doc/release-notes.d/codex-cx-054-library-home.md` | OFFERED |
 | CX-055-r1 | 58 slice 1 and a part of 2: the list of reports and a new report | `codex/cx-055-reports-page` | `pypsa-gui/frontend/src/pages/project/reports/list/**`, `pypsa-gui/frontend/src/pages/project/reports/new/**`, `pypsa-gui/frontend/src/texts/pages/reports.ts`, `doc/release-notes.d/codex-cx-055-reports-page.md` | OFFERED |
 | CX-056-r1 | 42 slice 1: your projects | `codex/cx-056-start-projects` | `pypsa-gui/frontend/src/pages/start/projects/**`, `pypsa-gui/frontend/src/texts/pages/startProjects.ts`, `doc/release-notes.d/codex-cx-056-start-projects.md` | OFFERED |
+| CX-057-r1 | 15 slice 1: the states as shared parts (without the phone page) | `codex/cx-057-ui-states` | `pypsa-gui/frontend/src/ui/states/**`, `pypsa-gui/frontend/src/texts/parts/states.ts`, `doc/release-notes.d/codex-cx-057-ui-states.md` | RESERVED_CODEX |
+| CX-058-r1 | 42 slice 2: what do you want to plan, and how to begin | `codex/cx-058-start-new` | `pypsa-gui/frontend/src/pages/start/new/**`, `pypsa-gui/frontend/src/texts/pages/startNew.ts`, `doc/release-notes.d/codex-cx-058-start-new.md` | RESERVED_CODEX |
+| CX-059-r1 | 45 slice 1: the step shell and step 1, Place | `codex/cx-059-guided-place` | `pypsa-gui/frontend/src/pages/guided/shell/**`, `pypsa-gui/frontend/src/pages/guided/place/**`, `pypsa-gui/frontend/src/texts/pages/guidedPlace.ts`, `pypsa-gui/frontend/src/texts/fields/place.ts`, `doc/release-notes.d/codex-cx-059-guided-place.md` | RESERVED_CODEX |
+| CX-060-r1 | 46 part 1 of step 2: the years, the chart and the table | `codex/cx-060-guided-years` | `pypsa-gui/frontend/src/pages/guided/years/**`, `pypsa-gui/frontend/src/texts/pages/guidedYears.ts`, `pypsa-gui/frontend/src/texts/fields/years.ts`, `doc/release-notes.d/codex-cx-060-guided-years.md` | RESERVED_CODEX |
+| CX-061-r1 | 46 part 2 of step 2: one load opened, and what must never stop | `codex/cx-061-guided-load` | `pypsa-gui/frontend/src/pages/guided/load/**`, `pypsa-gui/frontend/src/texts/pages/guidedLoad.ts`, `pypsa-gui/frontend/src/texts/fields/load.ts`, `doc/release-notes.d/codex-cx-061-guided-load.md` | RESERVED_CODEX |
+| CX-065-r1 | 103 slice 1: the page "Calculation settings" for Guided and Expert | `codex/cx-065-calculation-settings` | `pypsa-gui/frontend/src/pages/settings-calculation/**`, `pypsa-gui/frontend/src/texts/pages/calculationSettings.ts`, `pypsa-gui/frontend/src/texts/fields/calculation.ts`, `doc/release-notes.d/codex-cx-065-calculation-settings.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -64,7 +70,7 @@ Written by `tools/register.py` on 31 December 2026, 09:40 UTC; don't edit by han
 | Status | Tasks | Meaning |
 |---|---|---|
 | UNASSIGNED_READY | 0 | nobody has it, can start |
-| RESERVED_CODEX | 21 | given to Codex, not acknowledged yet |
+| RESERVED_CODEX | 25 | given to Codex, not acknowledged yet |
 | ASSIGNED_WAITING | 6 | given to someone, not started |
 | IN_DEVELOPMENT | 10 | being built |
 | UNPUBLISHED_WORK | 0 | being built, code not on GitHub yet |
@@ -75,19 +81,22 @@ Written by `tools/register.py` on 31 December 2026, 09:40 UTC; don't edit by han
 | AWAITING_CI | 1 | tests are running |
 | AWAITING_MERGE | 1 | approved and planned for the next batch |
 | MERGED | 1 | live on master |
-| BLOCKED | 62 | waits for other work, nobody has started |
+| BLOCKED | 58 | waits for other work, nobody has started |
 | OWNER_DECISION | 0 | waits for the owner |
 
-## RESERVED_CODEX (21)
+## RESERVED_CODEX (25)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
 | [14](../../.scratch/integrated-tool-2026-12-31/issues/14-page-frame-step-list-header-mode-switch-undo-lock.md) | Page frame: step list, header, mode switch, undo, lock | codex CX-042-r1 | - | - | 13, 09 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-046-r1 (The same data asked for twice: an audit script and its list) reserved for CODEX-B | - |
+| [15](../../.scratch/integrated-tool-2026-12-31/issues/15-states-as-shared-parts-small-window-and-phone.md) | States as shared parts, small window and phone | codex CX-057-r1 | - | - | 13 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-057-r1 (States: empty, loading, calculating, partly finished, failed, out of date, goal missed, not decided, view only, no map, small window) reserved for CODEX-B | - |
 | [27](../../.scratch/integrated-tool-2026-12-31/issues/27-remove-the-limits-that-stop-large-sites.md) | Remove the limits that stop large sites | codex CX-027-r1 | - | - | 25 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-027-r1 (seven expansion years and 100 MW: what stops, what works (the one package with real solves)) reserved for CODEX-A | - |
 | [33](../../.scratch/integrated-tool-2026-12-31/issues/33-growth-and-the-hardest-year-of-each-stage.md) | Growth and the hardest year of each stage | codex CX-021-r1 | - | - | 25, 30 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-021-r1 (growth between the years, and which years of a stage must be judged) reserved for CODEX-A | - |
 | [34](../../.scratch/integrated-tool-2026-12-31/issues/34-existing-equipment-retire-replace-convert-overhaul.md) | Existing equipment: retire, replace, convert, overhaul | codex CX-022-r1 | - | - | 25 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-022-r1 (keep, overhaul, convert, replace or retire an existing unit: years and cost) reserved for CODEX-A | - |
 | [40](../../.scratch/integrated-tool-2026-12-31/issues/40-site-area-as-a-soft-limit-in-the-optimisation.md) | Site area as a soft limit in the optimisation | codex CX-025-r1 | - | - | 06, 25, 34 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-025-r1 (the site's area as a soft limit in the least-cost calculation) reserved for CODEX-A | - |
-| [42](../../.scratch/integrated-tool-2026-12-31/issues/42-start-page.md) | Start page | codex CX-043-r1 | - | - | 14 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-056-r1 (Start page 1: your projects, with menu, rename, copy and delete) reserved for CODEX-B | - |
+| [42](../../.scratch/integrated-tool-2026-12-31/issues/42-start-page.md) | Start page | codex CX-043-r1 | - | - | 14 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-058-r1 (Start page 2: eight kinds of site, how to begin, create the project) reserved for CODEX-B | - |
+| [45](../../.scratch/integrated-tool-2026-12-31/issues/45-guided-steps-1-to-3-place-years-site-today.md) | Guided steps 1 to 3: place, years, site today | codex CX-059-r1 | - | - | 20, 25, 34 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-059-r1 (Guided 1: the shell of every step, and the place of the site) reserved for CODEX-B | - |
+| [46](../../.scratch/integrated-tool-2026-12-31/issues/46-guided-steps-4-and-5-needs-products-growth.md) | Guided steps 4 and 5: needs, products, growth | codex CX-060-r1 | - | - | 45, 33, 36 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-061-r1 (Guided 2b: one load in detail, what must never stop, all kinds of energy) reserved for CODEX-B | - |
 | [47](../../.scratch/integrated-tool-2026-12-31/issues/47-guided-step-6-one-time-series-editor-for-both-modes.md) | Guided step 6: one time series editor for both modes | codex CX-040-r1 | - | - | 14, 08 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-033-r1 (A time series from twelve months and a typical day) reserved for CODEX-C | - |
 | [49](../../.scratch/integrated-tool-2026-12-31/issues/49-import-from-a-grid-code-a-workbook-or-a-diagram.md) | Import from a grid code, a workbook or a diagram | codex CX-031-r1 | - | - | 45, 47 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-036-r1 (Read a single line diagram drawn in draw.io) reserved for CODEX-C | - |
 | [58](../../.scratch/integrated-tool-2026-12-31/issues/58-reports-and-the-result-workbook.md) | Reports and the result workbook | codex CX-055-r1 | - | - | 53, 37 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-055-r1 (Reports page 1: list, make a report, follow the job, download) reserved for CODEX-C | - |
@@ -99,6 +108,7 @@ Written by `tools/register.py` on 31 December 2026, 09:40 UTC; don't edit by han
 | [91](../../.scratch/integrated-tool-2026-12-31/issues/91-wind-and-solar-with-battery-as-a-lender-reads-it.md) | Wind and solar with battery, as a lender reads it | codex CX-020-r1 | - | - | 25 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-020-r1 (a poor year's yield (P90) and the debt it carries) reserved for CODEX-A | - |
 | [101](../../.scratch/integrated-tool-2026-12-31/issues/101-one-check-before-a-run-every-engine-in-the-one-list.md) | One check before a run: every engine in the one list | codex CX-010-r1 | - | - | - | part 1: new files; part 2 after the open PRs in flow_service.py | RESERVED: CX-010-r1 (Engine checks as items of the one list) reserved for CODEX-C | part 1: later candidate for Codex, by OFFER only |
 | [102](../../.scratch/integrated-tool-2026-12-31/issues/102-an-unusual-value-is-confirmed-before-the-run.md) | An unusual value is confirmed before the run | codex CX-011-r1 | - | - | 101 | everything; the owner has decided: one button confirms all | RESERVED: CX-011-r1 (Kinds of findings and the confirmation rule) reserved for CODEX-C | after 101 |
+| [103](../../.scratch/integrated-tool-2026-12-31/issues/103-the-page-calculation-settings-directly-before-calculate.md) | The page "Calculation settings", directly before Calculate | codex CX-065-r1 | - | - | 14, 16, 93, 94 | everything; also after 14, 16, 93, 94 | RESERVED: CX-065-r1 (Calculation settings: how the years are planned, which hours, what the run contains) reserved for CODEX-A | after the yes and its blockers |
 | [107](../../.scratch/integrated-tool-2026-12-31/issues/107-calculate-all-one-check-one-confirmation.md) | Calculate all: one check, one confirmation, every scenario | codex CX-012-r1 | - | - | 105, 106, 101, 102 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-012-r1 (What "calculate all" starts, skips and shows once) reserved for CODEX-A | - |
 | [108](../../.scratch/integrated-tool-2026-12-31/issues/108-a-scenario-does-not-calculate-again-what-its-change-cannot-reach.md) | A scenario doesn't calculate again what its change can't reach | codex CX-013-r1 | - | - | 28, 37, 107 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-013-r1 (Which stages a scenario can take from its parent) reserved for CODEX-A | - |
 | [109](../../.scratch/integrated-tool-2026-12-31/issues/109-compare-every-scenario-table-charts-differences-export.md) | Compare every scenario: table, charts, differences to the base, export | codex CX-014-r1 | - | - | 12 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-014-r1 (Compare any number of results, with differences to the base) reserved for CODEX-C | - |
@@ -173,12 +183,11 @@ Written by `tools/register.py` on 31 December 2026, 09:40 UTC; don't edit by han
 |---|---|---|---|---|---|---|---|---|
 | [01](../../.scratch/integrated-tool-2026-12-31/issues/01-plan-specs-function-list-and-owner-decisions-on-master.md) | Plan, specs, function list and owner decisions on master | claude | `EycvVWxS` | [#3597](https://github.com/MLHaoChang/pypsa-eur/pull/3597) | - | - | WAIT: finished | nothing to do |
 
-## BLOCKED (62)
+## BLOCKED (58)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
 | [12](../../.scratch/integrated-tool-2026-12-31/issues/12-shape-one-result-record.md) | Shape: one result record | claude | `FysThY9J` | - | 05, 10 | everything; also after issue 37 slice 3 and issue 39 PR 1 | WAIT: waits for 05 and 10 | free to take after 05 and 10 |
-| [15](../../.scratch/integrated-tool-2026-12-31/issues/15-states-as-shared-parts-small-window-and-phone.md) | States as shared parts, small window and phone | none | - | - | 13 | everything | WAIT: waits for 13 | free to take when they are live |
 | [16](../../.scratch/integrated-tool-2026-12-31/issues/16-every-engine-input-has-a-screen-texts-in-one-place.md) | Every engine input has a screen; texts in one place | none | - | - | 13 | everything | WAIT: waits for 13 | free to take when they are live |
 | [18](../../.scratch/integrated-tool-2026-12-31/issues/18-diagram-and-map-as-two-views-of-one-site.md) | Diagram and Map as two views of one site | none | - | - | 04, 07, 14, 17 | everything | WAIT: waits for 04, 07, 14, 17 | free to take when they are live |
 | [19](../../.scratch/integrated-tool-2026-12-31/issues/19-site-plan-and-3d-move-units-change-the-site-area.md) | Site plan and 3D, move units, change the site area | none | - | - | 18 | everything | WAIT: waits for 18 | free to take when they are live |
@@ -200,8 +209,6 @@ Written by `tools/register.py` on 31 December 2026, 09:40 UTC; don't edit by han
 | [41](../../.scratch/integrated-tool-2026-12-31/issues/41-site-area-in-the-search-and-in-the-verdict.md) | Site area in the search and in the verdict | none | - | - | 40, 81 | everything | WAIT: waits for 40, 81 | free to take when they are live |
 | [43](../../.scratch/integrated-tool-2026-12-31/issues/43-project-pages-scenarios-versions-calculations-files-people.md) | Project pages: scenarios, versions, calculations, files, people | none | - | - | 14, 37 | everything | WAIT: waits for 14, 37 | free to take when they are live |
 | [44](../../.scratch/integrated-tool-2026-12-31/issues/44-settings-help-sign-in-and-desktop-app.md) | Settings, help, sign-in and desktop app | none | - | - | 14 | everything | WAIT: waits for 14 | free to take when they are live |
-| [45](../../.scratch/integrated-tool-2026-12-31/issues/45-guided-steps-1-to-3-place-years-site-today.md) | Guided steps 1 to 3: place, years, site today | none | - | - | 20, 25, 34 | everything | WAIT: waits for 20, 25, 34 | free to take when they are live |
-| [46](../../.scratch/integrated-tool-2026-12-31/issues/46-guided-steps-4-and-5-needs-products-growth.md) | Guided steps 4 and 5: needs, products, growth | none | - | - | 45, 33, 36 | everything | WAIT: waits for 45, 33, 36 | free to take when they are live |
 | [48](../../.scratch/integrated-tool-2026-12-31/issues/48-guided-steps-7-and-8-what-may-be-built-prices.md) | Guided steps 7 and 8: what may be built, prices | none | - | - | 46, 40, 22 | everything | WAIT: waits for 46, 40, 22 | free to take when they are live |
 | [50](../../.scratch/integrated-tool-2026-12-31/issues/50-guided-steps-9-and-10-goal-outages-maintenance.md) | Guided steps 9 and 10: goal, outages, maintenance | none | - | - | 14, 29 | everything | WAIT: waits for 14, 29 | free to take when they are live |
 | [51](../../.scratch/integrated-tool-2026-12-31/issues/51-guided-steps-11-to-13-technical-limits-co2-money.md) | Guided steps 11 to 13: technical limits, CO2, money | none | - | - | 50, 39 | everything | WAIT: waits for 50, 39 | free to take when they are live |
@@ -236,7 +243,6 @@ Written by `tools/register.py` on 31 December 2026, 09:40 UTC; don't edit by han
 | [98](../../.scratch/integrated-tool-2026-12-31/issues/98-load-flow-after-a-stage-by-stage-plan.md) | Load flow after a stage-by-stage plan | none | - | - | 26 | everything | WAIT: waits for 26 | free to take when they are live |
 | [99](../../.scratch/integrated-tool-2026-12-31/issues/99-the-integrated-design-plans-in-each-of-the-three-ways.md) | The integrated design plans in each of the three ways | none | - | - | 30, 97 | everything | WAIT: waits for 30, 97 | free to take when they are live |
 | [100](../../.scratch/integrated-tool-2026-12-31/issues/100-the-result-says-how-the-years-were-planned.md) | The result says how the years were planned, and no figure is missing | none | - | - | 93 | everything | WAIT: waits for 93 | free to take when they are live |
-| [103](../../.scratch/integrated-tool-2026-12-31/issues/103-the-page-calculation-settings-directly-before-calculate.md) | The page "Calculation settings", directly before Calculate | none | - | - | 14, 16, 93, 94 | everything; also after 14, 16, 93, 94 | WAIT: design approved; waits for the shared parts (task 13) and its engine part | after the yes and its blockers |
 | [110](../../.scratch/integrated-tool-2026-12-31/issues/110-pages-the-scenario-table-also-as-scenario-calculate-all.md) | Pages: the scenario table, "also as scenario", calculate all | none CX-041-r1 | - | - | 14, 43, 105, 107, 109 | everything; also after 14, 43, 105, 107, 109 | WAIT: design approved; waits for the shared parts (task 13) and its engine part | after the yes and its blockers |
 | [111](../../.scratch/integrated-tool-2026-12-31/issues/111-the-assistant-makes-calculates-and-compares-scenarios.md) | The assistant makes, calculates and compares scenarios | none | - | - | 23, 24, 105, 107, 109 | everything | WAIT: waits for 23, 24, 105, 107, 109 | free to take when they are live |
 

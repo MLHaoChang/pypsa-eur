@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 31 December 2026, 09:40 UTC; don't edit by hand. 94 open, 17 old drafts. PR_SUBMITTED 28, IN_REVIEW 22, CHANGES_REQUESTED 17, AWAITING_CI 15, AWAITING_MERGE 6, APPROVED 5, OWNER_DECISION 1.
+Written by `tools/register.py` on 31 December 2026, 09:47 UTC; don't edit by hand. 95 open, 17 old drafts. PR_SUBMITTED 29, IN_REVIEW 22, CHANGES_REQUESTED 17, AWAITING_CI 15, AWAITING_MERGE 6, APPROVED 5, OWNER_DECISION 1.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -8,7 +8,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 |---|---|---|---|---|---|---|---|---|---|---|
 | [#3598](https://github.com/MLHaoChang/pypsa-eur/pull/3598) | chore(ci): spread the backend tests evenly over the shards again | `claude/shard-times-spread` @a657a9cfa9 | - | `WrneW1KV` | AWAITING_CI (batch 87) | GK: ok | own tests skipped, needs the batch's full test | - | in batch 87: push nothing | - |
 | [#3306](https://github.com/MLHaoChang/pypsa-eur/pull/3306) | GridSpine: keep every generator within its reactive power limits in the outage studies | `claude/outage-screens-reactive-limits` @08db73d8da | - | `KrcsCAq3` | AWAITING_CI (batch 87) | GK: ok, SECOND PASS: ok, SECURITY: ok, UX: ok | own tests skipped, needs the batch's full test | - | in batch 87: push nothing | - |
-| [#3607](https://github.com/MLHaoChang/pypsa-eur/pull/3607) | feat(pypsa-gui): the shared shapes read, and its first shape: unit | `claude/shape-unit` @62ee431839 | 04 | `dZnKQeaV` | AWAITING_CI (batch 87) | GK: ok, SECOND PASS: ok, SECURITY: ok | nothing here; run premerge.sh | - | in batch 87: push nothing | - |
+| [#3607](https://github.com/MLHaoChang/pypsa-eur/pull/3607) | feat(pypsa-gui): the shared shapes read, and its first shape: unit | `claude/shape-unit` @abb8749ae9 | 04 | `dZnKQeaV` | AWAITING_CI (batch 87) | - | reviews of this version not read yet | - | in batch 87: push nothing | - |
 | [#3556](https://github.com/MLHaoChang/pypsa-eur/pull/3556) | test(outside-comparison): the island against oemof.solph and OpenDSS (OUTSIDE-CHECK-1, package 2) | `claude/outside-check-1-island` @45a68b639c | - | `7ea2SRSk` | AWAITING_CI (batch 87) | GK: ok, SECOND PASS: ok | nothing here; run premerge.sh | - | in batch 87: push nothing | - |
 | [#3603](https://github.com/MLHaoChang/pypsa-eur/pull/3603) | chore(ci): run the backend test shards with four workers | `claude/shard-four-workers` @a4c3cfba03 | - | `WrneW1KV` | AWAITING_CI (batch 87) | GK: ok, SECOND PASS: ok, SECURITY: ok | CI failed: GUI template journeys (browser) | - | in batch 87: push nothing; one of its own test runs is red (page tests of the templates): the batch's full test decides | contained in #3609 |
 | [#3609](https://github.com/MLHaoChang/pypsa-eur/pull/3609) | CI: Keep the Swiss energy file in a cache keyed by its MD5; retry the download | `claude/swiss-file-cache` @1bd096dbc9 | - | `TZxjhsx4` | AWAITING_CI (batch 87) | GK: ok, SECOND PASS: ok, SECURITY: ok | own tests skipped, needs the batch's full test | - | in batch 87: push nothing | contains #3603 |
@@ -87,7 +87,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3630](https://github.com/MLHaoChang/pypsa-eur/pull/3630) | Docs: where another tool finds the state of the work | `claude/coordinator-v100-1797821935` @8be44e44a9 | - | `EycvVWxS` | OWNER_DECISION | - | reviews of this version not read yet | - | the owner's yes, then a batch | - |
 | [#3633](https://github.com/MLHaoChang/pypsa-eur/pull/3633) | Test(pypsa-gui): live assistant runner with a shared spend cap | `claude/assistant-live-runner` @1d20d9f4b4 | - | `Qhez9caU` | PR_SUBMITTED | - | reviews of this version not read yet | - | first reviews; the paid runs themselves go on beside it | - |
 | [#3634](https://github.com/MLHaoChang/pypsa-eur/pull/3634) | Fix(pypsa-gui): the parameter search finds load growth by a planner's words (ALT-07) | `claude/alt-07-growth-words` @77e0a377ba | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3635](https://github.com/MLHaoChang/pypsa-eur/pull/3635) | Fix(pypsa-gui): the off-grid plan keeps the frequency in range after a loss (issue 49) | `claude/island-settled-frequency` @021f1872b2 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3635](https://github.com/MLHaoChang/pypsa-eur/pull/3635) | Fix(pypsa-gui): the off-grid plan keeps the frequency in range after a loss (issue 49) | `claude/island-settled-frequency` @9011d06ba2 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3636](https://github.com/MLHaoChang/pypsa-eur/pull/3636) | feat(pypsa-gui): sourced failure data for all nine templates, with a good and a bad case | `claude/assumed-range-values-2` @75d02ed177 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3637](https://github.com/MLHaoChang/pypsa-eur/pull/3637) | refactor(pypsa-gui): one way to ask how many investment periods a project has | `claude/one-predicate-for-stages` @e13131d036 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3638](https://github.com/MLHaoChang/pypsa-eur/pull/3638) | Fix: a turn that ends on a preview gets the card or says nothing changed | `claude/preview-needs-apply` @f9b94b2f00 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
@@ -100,6 +100,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3647](https://github.com/MLHaoChang/pypsa-eur/pull/3647) | Merge batch 88: monthly demand charge over the full year, reliability of clashing names, and four more | `claude/batch-1228-170` @8943df7c3b | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3648](https://github.com/MLHaoChang/pypsa-eur/pull/3648) | Fix(pypsa-gui): the profile card's energy row names the hours it covers (ALT-03) | `claude/alt-03-energy-period` @03f6c94f68 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3649](https://github.com/MLHaoChang/pypsa-eur/pull/3649) | Library: price outlook data for gas, CO2 and power, and the joining rule | `claude/library-price-outlook-data` @9426dc967d | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3650](https://github.com/MLHaoChang/pypsa-eur/pull/3650) | New battery: 4 hours everywhere, efficiency from the library (task 89, part 2) | `claude/new-battery-four-hours` @fc898a2caf, base `claude/one-default-per-parameter` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 
@@ -141,7 +142,7 @@ Is its test or text still missing on master? Then a new small PR takes it over; 
 | `claude/fuel-tank-in-simulation` | f98abd2d48 | Assumed fuel tank in the reliability simulation; which template's plan it changes. Base for task 82. |
 | `claude/fuel-tank-runs-empty-join` | 40ca3dabc2 | Hand-over note for joining #3324 with master. |
 | `claude/gas-tank-on-site` | 3fc32e8245 | Price and size of a gas tank on the site (GAS-TANK-PRICE-1). |
-| `claude/island-settled-frequency` | 021f1872b2 | The off-grid plan keeps the settled frequency after a loss (issue 49). |
+| `claude/island-settled-frequency` | 9011d06ba2 | The off-grid plan keeps the settled frequency after a loss (issue 49). |
 | `claude/must-stay-on-loads-wip` | 0b35ee7150 | Notes on loads that must stay on. |
 | `wip/one-list-of-carriers` | 03baf9b22e | One list of energy carriers in place of several. |
 | `wip/stage-capital-build-year` | a47096dcdf | Capital cost of a stage by build year. |

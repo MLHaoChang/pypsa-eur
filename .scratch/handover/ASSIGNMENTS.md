@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A (`gridspine-pilot-root`)
 
-In work: 4. Waiting in the queue: 11.
+In work: 4. Waiting in the queue: 12.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -23,10 +23,11 @@ In work: 4. Waiting in the queue: 11.
 | CX-024-r1 | an electrolyser with smallest load, standby, part load and stack change | 90 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-025-r1 | the site's area as a soft limit in the least-cost calculation | 40 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-028-r1 | steam in tonnes per hour, energy and let-down between two pressures | 70 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-065-r1 | Calculation settings: how the years are planned, which hours, what the run contains | 103 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 12.
+In work: 0. Waiting in the queue: 17.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -42,6 +43,11 @@ In work: 0. Waiting in the queue: 12.
 | CX-050-r1 | ValueOverYears: past, projection, band, stage years, points that can be dragged | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-051-r1 | SeriesOverTime: year, week, day and sorted, with the peaks kept | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-056-r1 | Start page 1: your projects, with menu, rename, copy and delete | 42 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-057-r1 | States: empty, loading, calculating, partly finished, failed, out of date, goal missed, not decided, view only, no map, small window | 15 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-058-r1 | Start page 2: eight kinds of site, how to begin, create the project | 42 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-059-r1 | Guided 1: the shell of every step, and the place of the site | 45 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-060-r1 | Guided 2a: which years, and how much load: years, chart and table | 46 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-061-r1 | Guided 2b: one load in detail, what must never stop, all kinds of energy | 46 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
@@ -773,3 +779,111 @@ In work: 0. Waiting in the queue: 17.
 - **Depends on:** nothing
 - **Tests and mutants:** written first; each state; the points above. `tests-replaced.md` rows S1 and S5 name today's tests: list for each where it is proven now. Mutants: "error shown as no projects", "viewer gets the full menu", "missing project has a link", "a finished study counts as goal reached". Commands: `VALIDATION.md`, `npx vitest run src/pages/start/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or "next package". 
 - **Reviewers outside Codex:** GK app, second pass, UX.
+
+### CX-057-r1: States: empty, loading, calculating, partly finished, failed, out of date, goal missed, not decided, view only, no map, small window
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/orders/15-*.md`
+- **Accepted when:**
+  - No part shows 0, a tick or green for something unknown, failed or out of date.
+  - State is said by a word and a sign, never by colour only; contrast 4.5:1 in light and dark.
+  - A change of state is announced once for screen readers (polite; `Failed` as an alert); the progress bar has its name and value, and no value when the time is not known.
+  - The same part in Guided and Expert, sizes from the frame's attribute only.
+  - A server sentence is shown as text; HTML in it stays text. A very long reason wraps.
+  - If the contracts file already gives a prop another name or shape, the contracts file wins.
+- **Allowed files:** `pypsa-gui/frontend/src/ui/states/**`, `pypsa-gui/frontend/src/texts/parts/states.ts`, `doc/release-notes.d/codex-cx-057-ui-states.md`
+- **Not allowed:** everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. 
+- **Branch and base:** `codex/cx-057-ui-states` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; every part in every form; the points above. Mutants: "unknown time shown as 0 minutes", "not decided drawn as passed", "saved sentence without confirmation", "out of date with a tick". Commands: `VALIDATION.md`, `npx vitest run src/ui/states/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example". 
+- **Reviewers outside Codex:** GK app, second pass, UX.
+
+### CX-058-r1: Start page 2: eight kinds of site, how to begin, create the project
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/orders/42-*.md` (slice 2)
+- **Accepted when:**
+  - One click creates one project; a double click or Enter while it runs creates none.
+  - After a failure nothing half made is opened, the typed name stays, "Try again" works.
+  - The request for each example is the same as today's wizard sends (one test compares both).
+  - A user without the right to create sees why instead of the cards' action.
+  - Keyboard: every card is reached and chosen; one h1 per view; focus goes to the heading after each step.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/start/new/**`, `pypsa-gui/frontend/src/texts/pages/startNew.ts`, `doc/release-notes.d/codex-cx-058-start-new.md`
+- **Not allowed:** everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. 
+- **Branch and base:** `codex/cx-058-start-new` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; each way, each state, the points above. Mutants: "kind without example opens another", "two projects from a double click", "unsaved work not asked", "name problem ignored". Commands: `VALIDATION.md`, `npx vitest run src/pages/start/new/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or "next package". 
+- **Reviewers outside Codex:** GK app, second pass, UX.
+
+### CX-059-r1: Guided 1: the shell of every step, and the place of the site
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/orders/45-*.md` (slice 1)
+- **Accepted when:**
+  - The step reads from the project, never from a form default; only values the user changed are sent, one change per value.
+  - "Use the defaults and go on" writes nothing and the values stay marked "Template" or "Assumed".
+  - A bad value is refused at its own field in plain words, with the allowed range; it isn't sent.
+  - Longitude and latitude can't be swapped silently: out of range is refused, a place far from the example's country is said.
+  - A failed save keeps the typed value and never shows "saved". A change marks an existing result out of date (it comes from the server's answer, not from you).
+  - The search sends only the typed text, after a pause, and never on each key.
+  - Keyboard: the whole step without the map; one h1; "Next" doesn't lose a value still being typed.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/guided/shell/**`, `pypsa-gui/frontend/src/pages/guided/place/**`, `pypsa-gui/frontend/src/texts/pages/guidedPlace.ts`, `pypsa-gui/frontend/src/texts/fields/place.ts`, `doc/release-notes.d/codex-cx-059-guided-place.md`
+- **Not allowed:** everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. 
+- **Branch and base:** `codex/cx-059-guided-place` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the shell alone with a made-up step; each state; the points above. Mutants: "default sent as the user's value", "lat and lng swapped", "refused revision overwritten", "tick for a step never opened". Commands: `VALIDATION.md`, `npx vitest run src/pages/guided/place/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or "next package".  Functions here: A54, B41, F05.
+- **Reviewers outside Codex:** GK app, second pass, UX.
+
+### CX-060-r1: Guided 2a: which years, and how much load: years, chart and table
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/orders/46-*.md`, `.scratch/integrated-tool-2026-12-31/orders/45-*.md` (step 2)
+- **Accepted when:**
+  - What is written, read again, gives the same table (round trip for one, three and seven years).
+  - Energy types are never added: electricity in MW and e-methanol in t a day have own totals.
+  - Years are sorted, whole and unique; changing them keeps the values of the years that stay; a new year gets a suggestion marked "Assumed".
+  - One user step is one request; a refused one leaves the table as it was before and says why.
+  - An empty cell is "not set", never 0. 0 is allowed and stays 0.
+  - Works with the keyboard alone like a table; each cell is named "load, year, unit" for screen readers.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/guided/years/**`, `pypsa-gui/frontend/src/texts/pages/guidedYears.ts`, `pypsa-gui/frontend/src/texts/fields/years.ts`, `doc/release-notes.d/codex-cx-060-guided-years.md`
+- **Not allowed:** everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. 
+- **Branch and base:** `codex/cx-060-guided-years` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first, most on `yearsLoad.ts` (with random tables: the sum always holds, locks never move); each state. Mutants: "locked row moves", "carriers added", "sum off by rounding", "year removed with its values unsaid". Commands: `VALIDATION.md`, `npx vitest run src/pages/guided/years/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or "next package".  Functions here: B01 to B07, B09 to B12; what has no control yet: "next package".
+- **Reviewers outside Codex:** GK app, GK A2 (the figures per year), second pass, UX.
+
+### CX-061-r1: Guided 2b: one load in detail, what must never stop, all kinds of energy
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/orders/46-*.md`
+- **Accepted when:**
+  - MW and % are two views of one value: changing one changes the other, and reading back gives the typed one.
+  - "Must stay on" can't be more than the load of any year; the first year where it is gets named.
+  - Nothing is called critical because a field is empty: unknown says "not set".
+  - From GPUs to MW: the formula and its assumptions stand beside the result; it is taken only by a click.
+  - Removing a load sends one request after the question; focus is on "Keep".
+  - The order can be changed with the keyboard and is read out ("Truck charging goes first").
+- **Allowed files:** `pypsa-gui/frontend/src/pages/guided/load/**`, `pypsa-gui/frontend/src/texts/pages/guidedLoad.ts`, `pypsa-gui/frontend/src/texts/fields/load.ts`, `doc/release-notes.d/codex-cx-061-guided-load.md`
+- **Not allowed:** everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. 
+- **Branch and base:** `codex/cx-061-guided-load` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the pure part with random loads (parts always add up); each state. Mutants: "critical above the load accepted", "% written as MW", "unknown shown as 0 critical", "order reversed". Commands: `VALIDATION.md`, `npx vitest run src/pages/guided/load/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or "next package".  Functions here: A12, A16, A20, B08, C08, D38, D62, E16.
+- **Reviewers outside Codex:** GK app, GK A2 (critical load and order), second pass, UX.
+
+### CX-065-r1: Calculation settings: how the years are planned, which hours, what the run contains
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/issues/103-*.md`, `.scratch/integrated-tool-2026-12-31/solve-years.md`, `.scratch/integrated-tool-2026-12-31/orders/52-*.md`
+- **Accepted when:**
+  - Guided and Expert send the same request for the same change (one test compares them); only the changed fields are sent; opening and closing sends nothing.
+  - All three ways, and each odd old combination, survive read, show, save, read unchanged.
+  - Every field of `SolverConfigSchema` is on this page, or in a list in your test with the place it has or "no screen today". **The field for own code (`extra_functionality_code`) and free solver options get no control here; they are neither shown for editing nor changed by a save. Same behaviour for them as today, tested.**
+  - Changing the way marks a result out of date (from the server's answer).
+  - Limits come from the schema; a value outside is refused at its field and not sent.
+  - No default is changed. Which way is recommended waits for the measurements of task 94: no "recommended" here.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/settings-calculation/**`, `pypsa-gui/frontend/src/texts/pages/calculationSettings.ts`, `pypsa-gui/frontend/src/texts/fields/calculation.ts`, `doc/release-notes.d/codex-cx-065-calculation-settings.md`
+- **Not allowed:** everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. 
+- **Branch and base:** `codex/cx-065-calculation-settings` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first, most on `calcSettings.ts`; each state; the points above. Mutants: "look ahead saved as stage by stage", "opening rewrites an old combination", "rolling offered with several years", "own code dropped by a save". Commands: `VALIDATION.md`, `npx vitest run src/pages/settings-calculation/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or "next package".  Functions here: the solver settings' functions in `functions.tsv` (D rows) and B15; D44 only where it has a safe field.
+- **Reviewers outside Codex:** **GK A2 (the words of the ways)**, GK app, second pass, UX.
