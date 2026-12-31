@@ -5121,9 +5121,9 @@
     "pypsa-gui/backend/services/user_timeseries.py",
     "doc/release-notes.d/codex-cx-115-dates-second-part.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T19:23Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T19:24:06Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5135,7 +5135,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "each form in 1 once; the mixed column; a column of real dates only (accepted); the two number cases and \"1.250\" alone (still refused); the row number. Faults: \"refusal only for the first cell\", \"a mixed column passes when the first 200 rows are alike\".",
-   "reviewers": "GK app, second pass 17, Security (short)."
+   "reviewers": "GK app, second pass 17, Security (short).",
+   "offer": "posted"
   }
  ]
 }

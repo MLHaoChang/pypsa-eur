@@ -124,7 +124,7 @@ In work: 0. Waiting in the queue: 35.
 | CX-112-r1 | Dates with the day first are read right, or refused | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-113-r1 | All Excel readers share one check of the file's size | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-114-r1 | A new project never lands on an existing one | 24 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-115-r1 | The last dates that are read with day and month swapped | 49 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-115-r1 | The last dates that are read with day and month swapped | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 

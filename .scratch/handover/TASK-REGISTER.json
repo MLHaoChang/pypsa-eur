@@ -1,5 +1,5 @@
 {
- "written": "31 December 2026, 19:23 UTC",
+ "written": "31 December 2026, 19:24 UTC",
  "master": "c0985aa59a13c614ed1c2207dd3ffd4695943fe7",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -3730,9 +3730,9 @@
     "pypsa-gui/backend/services/user_timeseries.py",
     "doc/release-notes.d/codex-cx-115-dates-second-part.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T19:23Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T19:24:06Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3744,7 +3744,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "each form in 1 once; the mixed column; a column of real dates only (accepted); the two number cases and \"1.250\" alone (still refused); the row number. Faults: \"refusal only for the first cell\", \"a mixed column passes when the first 200 rows are alike\".",
-   "reviewers": "GK app, second pass 17, Security (short)."
+   "reviewers": "GK app, second pass 17, Security (short).",
+   "offer": "posted"
   }
  ],
  "task_counts": {
@@ -8797,12 +8798,12 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-063-r1",
-   "last_update": "2026-12-31T18:37:26Z",
+   "last_update": "2026-12-31T19:24:03Z",
    "assigned_to": "",
    "branch": "codex/cx-063-library-entry",
    "sha": "e12c3725b70f9a6eaa1f7ba091af3ebb4e7daf88",
-   "base": "codex/cx-054-library-home",
-   "draft": true,
+   "base": "master",
+   "draft": false,
    "batch": "",
    "verdicts": {},
    "missing": "reviews of this version not read yet",
@@ -8810,7 +8811,7 @@
    "next_step": "see what is missing",
    "overlap": "",
    "landing_place": 1000,
-   "files_changed": 13,
+   "files_changed": 114,
    "codex": "CONTINUE",
    "codex_why": "Codex's own assignment",
    "if_handed_on": "continue from its branch, never write it again"
@@ -8823,12 +8824,12 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-031-r1",
-   "last_update": "2026-12-31T19:07:27Z",
+   "last_update": "2026-12-31T19:23:48Z",
    "assigned_to": "",
    "branch": "codex/cx-031-workbook-scan",
    "sha": "71e24bc88d28544da0bff5ffb6756f0d923dea03",
    "base": "master",
-   "draft": true,
+   "draft": false,
    "batch": "",
    "verdicts": {},
    "missing": "reviews of this version not read yet",
