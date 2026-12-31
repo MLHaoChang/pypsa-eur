@@ -944,6 +944,32 @@ def test_a_way_counts_with_the_size_it_has():
     assert _arrives(n) == 1.0
 
 
+def test_a_line_counts_with_the_share_of_its_size_it_may_carry():
+    from services.results.finance_case import FinanceRefused
+
+    n = _lossy_f6(1.0, 0.9)
+    n.add("Line", "beside", bus0="poc", bus1="site", x=0.1, s_nom=2.0)
+    assert _arrives(n) == 1.0
+    n.lines.loc["beside", "s_max_pu"] = 0.5             # 1 MW, less than the load
+    with pytest.raises(FinanceRefused, match="'site' depends on the way"):
+        _arrives(n)
+
+
+def test_a_load_that_only_a_conversion_or_a_dead_link_reaches_is_refused():
+    from services.results.finance_case import FinanceRefused
+
+    n = _lossy_f6(1.0, 0.0)
+    with pytest.raises(FinanceRefused, match="'site' depends on the way"):
+        _arrives(n)
+    n = _lossy_f6()
+    n.add("Bus", "tank", carrier="hydrogen")
+    n.remove("Link", "poc_site")
+    n.add("Link", "electrolyser", bus0="poc", bus1="tank", p_nom=5.0, efficiency=0.7)
+    n.add("Link", "fuel_cell", bus0="tank", bus1="site", p_nom=5.0, efficiency=0.5)
+    with pytest.raises(FinanceRefused, match="'site' depends on the way"):
+        _arrives(n)
+
+
 def test_the_owners_part_without_losses_counts_where_nothing_else_leads():
     n = _lossy_f6()
     n.add("Bus", "mid", carrier="AC")
