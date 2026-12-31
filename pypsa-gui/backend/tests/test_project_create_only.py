@@ -135,3 +135,81 @@ def test_concurrent_creates_commit_one_project(
         else:
             assert _binding(session_local, tab) is None
             assert response.json()["detail"] == REFUSAL
+
+
+def test_create_only_solver_refusal_leaves_name_ready_for_retry(
+    client, session_ctx, _auth_db, monkeypatch
+):
+    from routers import simulation
+
+    _, session_local = _auth_db
+    ctx = session_ctx(client)
+    ctx.network.add("Bus", "Draft")
+    with monkeypatch.context() as simulated:
+        simulated.setattr(simulation, "_solver_in_flight_ctx", lambda ctx: True)
+        response = _save(client, create_only=True)
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["error_kind"] == "solver_in_flight"
+    with session_local() as db:
+        assert db.query(Project).filter_by(name="Example").first() is None
+    assert _binding(session_local, client) is None
+    assert session_ctx(client) is ctx
+
+    retry = _save(client, create_only=True)
+    assert retry.status_code == 200, retry.text
+
+
+def test_create_only_late_write_failure_restores_draft_and_preserves_other_files(
+    client, session_ctx, _auth_db, seeded_identity, monkeypatch
+):
+    from routers import projects
+
+    _, session_local = _auth_db
+    ctx = session_ctx(client)
+    ctx.network.add("Bus", "Draft")
+    root = get_settings().projects_root
+    if project_registry.use_org_segment():
+        root = root / str(seeded_identity["org_id"])
+    existing = root / "Example"
+    existing.mkdir(parents=True)
+    existing.joinpath("note.txt").write_text("Existing files")
+
+    attempted = []
+
+    def fail_metadata(folder, *_args, **_kwargs):
+        assert folder.joinpath("network.nc").is_file()
+        attempted.append(folder)
+        raise OSError("Simulated metadata write failure")
+
+    with monkeypatch.context() as simulated:
+        simulated.setattr(projects, "_write_meta", fail_metadata)
+        with pytest.raises(OSError, match="Simulated metadata write failure"):
+            _save(client, create_only=True)
+    assert attempted and not attempted[0].exists()
+    assert _files(existing) == {"note.txt": b"Existing files"}
+    with session_local() as db:
+        assert db.query(Project).filter_by(name="Example").first() is None
+    assert _binding(session_local, client) is None
+    assert session_ctx(client) is ctx
+    assert list(ctx.network.buses.index) == ["Draft"]
+
+    retry = _save(client, create_only=True)
+    assert retry.status_code == 200, retry.text
+    assert _files(existing) == {"note.txt": b"Existing files"}
+
+
+def test_project_id_cannot_be_used_as_a_new_project_name(
+    client, session_ctx, _auth_db
+):
+    _, session_local = _auth_db
+    session_ctx(client).network.add("Bus", "Draft")
+    assert _save(client, create_only=True).status_code == 200
+    project = _project(session_local)
+    folder = project_registry.project_dir(project)
+    before = _files(folder)
+
+    response = client.post(f"/api/projects/{project.id}", params={"create_only": True})
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == REFUSAL
+    assert _files(folder) == before
+    assert _binding(session_local, client) == project.id
