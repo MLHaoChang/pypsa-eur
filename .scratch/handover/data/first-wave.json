@@ -1,22 +1,45 @@
 [
  {
-  "id": "W1",
-  "title": "Bring in what is finished",
-  "task": "merge lead's work",
-  "start": "at the cutover, first of all",
-  "new": [],
+  "id": "W3",
+  "title": "The scenario table, part 1 (task 105)",
+  "task": 105,
+  "start": "reserved for Codex; starts with its acknowledgement",
+  "new": [
+   "pypsa-gui/backend/services/scenario_table/**",
+   "pypsa-gui/backend/tests/test_scenario_table.py",
+   "doc/release-notes.d/codex-cx-001-scenario-table.md"
+  ],
   "files": [],
-  "depends": "the tests of batch 87",
-  "tests": "`scripts/coord/premerge.sh <pr>` from a new checkout of master; the full test of the batch",
-  "reviewers": "none new: every member is approved",
-  "size": "batches 87 and 88",
-  "why": "Everything else waits for it. Land #3624 when all parts are green, then batch 88 (#3315 #3327 #3301 #3600 #3608), then #3383 and #3602 with their fixes. Only one process merges."
+  "depends": "-",
+  "tests": "new unit tests; a stored set of three futures becomes a table and comes back unchanged",
+  "reviewers": "GK app, second pass",
+  "size": "about 600 lines",
+  "why": "No route and nothing stored, so it touches nothing that exists.",
+  "who": "CX-001-r1"
+ },
+ {
+  "id": "W4",
+  "title": "How many runs at once, part 1 (task 106)",
+  "task": 106,
+  "start": "reserved for Codex; starts with its acknowledgement",
+  "new": [
+   "pypsa-gui/backend/services/run_slots.py",
+   "pypsa-gui/backend/tests/test_run_slots.py",
+   "doc/release-notes.d/codex-cx-002-run-slots.md"
+  ],
+  "files": [],
+  "depends": "-; its figures come from W2 later",
+  "tests": "given readings, also none at all; mutant: ignore the reserve",
+  "reviewers": "GK app, GK A2, second pass",
+  "size": "about 400 lines",
+  "why": "A pure function; the queue uses it in part 2, after the open changes in `solve_queue.py`.",
+  "who": "CX-002-r1"
  },
  {
   "id": "W2",
   "title": "Measure a run's memory; side by side gives the same figures (task 104)",
   "task": 104,
-  "start": "at once",
+  "start": "later, by OFFER only",
   "new": [
    "pypsa-gui/backend/tests/test_side_by_side_same_figures.py",
    "pypsa-gui/backend/smoke/memory_per_run.py",
@@ -27,46 +50,14 @@
   "tests": "the new test with the queue at 1 and at 4, real solver",
   "reviewers": "GK A2, GK app, second pass",
   "size": "about 400 lines",
-  "why": "The other scenario tasks rest on its figures. Agree on one table with task 85, which measures full years."
- },
- {
-  "id": "W3",
-  "title": "The scenario table, part 1 (task 105)",
-  "task": 105,
-  "start": "at once",
-  "new": [
-   "pypsa-gui/backend/services/scenario_table/__init__.py",
-   "pypsa-gui/backend/services/scenario_table/table.py",
-   "pypsa-gui/backend/tests/test_scenario_table.py"
-  ],
-  "files": [],
-  "depends": "-",
-  "tests": "new unit tests; a stored set of three futures becomes a table and comes back unchanged",
-  "reviewers": "GK app, second pass",
-  "size": "about 600 lines",
-  "why": "No route and nothing stored, so it touches nothing that exists."
- },
- {
-  "id": "W4",
-  "title": "How many runs at once, part 1 (task 106)",
-  "task": 106,
-  "start": "at once",
-  "new": [
-   "pypsa-gui/backend/services/run_slots.py",
-   "pypsa-gui/backend/tests/test_run_slots.py"
-  ],
-  "files": [],
-  "depends": "-; its figures come from W2 later",
-  "tests": "given readings, also none at all; mutant: ignore the reserve",
-  "reviewers": "GK app, GK A2, second pass",
-  "size": "about 400 lines",
-  "why": "A pure function; the queue uses it in part 2, after the open changes in `solve_queue.py`."
+  "why": "The other scenario tasks rest on its figures. Agree on one table with task 85, which measures full years.",
+  "who": "candidate"
  },
  {
   "id": "W5",
   "title": "The three ways to plan years in one place, with a test of every engine (task 93)",
   "task": 93,
-  "start": "after the cutover: given to a session that has not started",
+  "start": "later, by OFFER only: a Claude session has it and has not started",
   "new": [
    "pypsa-gui/backend/services/solver/planning_way.py",
    "pypsa-gui/backend/tests/test_planning_way_matrix.py"
@@ -76,13 +67,14 @@
   "tests": "every row of `solve-years.md` has a test; known gaps are strict expected failures",
   "reviewers": "GK A2, second pass",
   "size": "about 500 lines",
-  "why": "New files only; tasks 95 to 100 build on it."
+  "why": "New files only; tasks 95 to 100 build on it.",
+  "who": "candidate"
  },
  {
   "id": "W6",
   "title": "One check before a run, part 1 (task 101)",
   "task": 101,
-  "start": "after W5",
+  "start": "later, by OFFER only, after W5",
   "new": [
    "pypsa-gui/backend/services/flow_engine_checks.py",
    "pypsa-gui/backend/tests/test_flow_engine_checks.py"
@@ -92,43 +84,14 @@
   "tests": "each engine's own refusal appears once, with its text",
   "reviewers": "GK app, GK A2, second pass",
   "size": "about 500 lines",
-  "why": "New file only. Part 2 changes `flow_service.py` and waits for the open changes there."
- },
- {
-  "id": "W7",
-  "title": "The site lasts the outage asked: finish #3594",
-  "task": "open change #3594",
-  "start": "after the cutover: its builder rests",
-  "new": [],
-  "files": [
-   "branch claude/issue50-outage-check only"
-  ],
-  "depends": "#3352, live",
-  "tests": "its own tests, then the test gaps in `island.py` and four modules",
-  "reviewers": "GK GridSpine, second pass, Security, UX",
-  "size": "open PR",
-  "why": "Take master in once, close the test gaps, ask for reviews. Tasks 82 and 86 wait for it. It shares files with #3606 and #3224: they land first."
- },
- {
-  "id": "W8",
-  "title": "Open changes whose builder rests: #3279, #3335, #3238, #3392",
-  "task": "open changes",
-  "start": "after the cutover, one at a time",
-  "new": [],
-  "files": [
-   "their own branches only"
-  ],
-  "depends": "#3335 on #3295; #3238 and #3392 after #3224",
-  "tests": "`scripts/coord/prepush.sh`; the tests that are red today",
-  "reviewers": "as the merge check names them",
-  "size": "four open PRs",
-  "why": "Written long ago, not looked after now. Bring each to a version that can be reviewed."
+  "why": "New file only. Part 2 changes `flow_service.py` and waits for the open changes there.",
+  "who": "candidate"
  },
  {
   "id": "W9",
   "title": "Cooling that stops in a transfer: the plan (task 86)",
   "task": 86,
-  "start": "at once, plan only",
+  "start": "later, by OFFER only, plan only",
   "new": [
    ".scratch/integrated-tool-2026-12-31/plans/86-cooling-in-a-transfer.md"
   ],
@@ -137,13 +100,14 @@
   "tests": "-",
   "reviewers": "GK GridSpine, GK A2 read the plan",
   "size": "one page",
-  "why": "The plan is needed before the code and touches nothing."
+  "why": "The plan is needed before the code and touches nothing.",
+  "who": "candidate"
  },
  {
   "id": "W10",
   "title": "Old drafts: check, then close (17 pull requests)",
   "task": "old drafts",
-  "start": "at once",
+  "start": "later, by OFFER only",
   "new": [],
   "files": [
    "new small test files only, where a test is still missing on master"
@@ -152,6 +116,53 @@
   "tests": "each test that is taken over fails without what it guards",
   "reviewers": "GK app or GK A2",
   "size": "small",
-  "why": "The owner decided \"check, then close\". List at the end of PRS.md."
+  "why": "The owner decided \"check, then close\". List at the end of PRS.md.",
+  "who": "candidate"
+ },
+ {
+  "id": "W1",
+  "title": "Bring in what is finished",
+  "task": "merge lead's work",
+  "start": "stays with Claude: one process merges",
+  "new": [],
+  "files": [],
+  "depends": "the tests of batch 87",
+  "tests": "`scripts/coord/premerge.sh <pr>` from a new checkout of master; the full test of the batch",
+  "reviewers": "none new: every member is approved",
+  "size": "batches 87 and 88",
+  "why": "Everything else waits for it. Land #3624 when all parts are green, then batch 88 (#3315 #3327 #3301 #3600 #3608), then #3383 and #3602 with their fixes. Only one process merges.",
+  "who": "Claude"
+ },
+ {
+  "id": "W7",
+  "title": "The site lasts the outage asked: finish #3594",
+  "task": "open change #3594",
+  "start": "stays with Claude",
+  "new": [],
+  "files": [
+   "branch claude/issue50-outage-check only"
+  ],
+  "depends": "#3352, live",
+  "tests": "its own tests, then the test gaps in `island.py` and four modules",
+  "reviewers": "GK GridSpine, second pass, Security, UX",
+  "size": "open PR",
+  "why": "Take master in once, close the test gaps, ask for reviews. Tasks 82 and 86 wait for it. It shares files with #3606 and #3224: they land first.",
+  "who": "Claude"
+ },
+ {
+  "id": "W8",
+  "title": "Open changes whose builder rests: #3279, #3335, #3238, #3392",
+  "task": "open changes",
+  "start": "stays with Claude, one at a time",
+  "new": [],
+  "files": [
+   "their own branches only"
+  ],
+  "depends": "#3335 on #3295; #3238 and #3392 after #3224",
+  "tests": "`scripts/coord/prepush.sh`; the tests that are red today",
+  "reviewers": "as the merge check names them",
+  "size": "four open PRs",
+  "why": "Written long ago, not looked after now. Bring each to a version that can be reviewed.",
+  "who": "Claude"
  }
 ]

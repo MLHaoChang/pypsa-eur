@@ -26,3 +26,19 @@ def test_new_for_one_side_leaves_out_its_own_and_older_ones():
     e = [ev("ACK", "CX-001-r1", at="1"), ev("STATUS", "CX-001-r1", at="3"), ev("OFFER", "CX-002-r1", "Claude", "4", "Codex")]
     assert [x["at"] for x in c.new_for(e, "Claude", "2")] == ["3"]
     assert [x["at"] for x in c.new_for(e, "Codex", "2")] == ["4"]
+
+
+def ack(session):
+    return c.parse({"created_at": "2", "body": f"Event: ACK\nSender: Codex\nSession: {session}\nAssignment ID: CX-001-r1"})
+
+
+def test_the_first_ack_holds_and_a_second_session_is_refused():
+    e, held = [ev("OFFER", "CX-001-r1", "Claude"), ack("a"), ack("a"), ack("b")], {}
+    c.standings(e, held)
+    assert held == {"CX-001-r1": "a"}
+    assert not e[2]["problems"] and e[3]["problems"] == ["already held by session a"]
+
+
+def test_a_handoff_without_an_ack_is_refused():
+    e = [ev("OFFER", "CX-001-r1", "Claude"), ev("HANDOFF", "CX-001-r1")]
+    assert c.standings(e)["CX-001-r1"].startswith("offered") and e[1]["problems"]

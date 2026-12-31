@@ -46,9 +46,12 @@ def parse(comment):
     return out
 
 
-def standings(events):
-    """Assignment id -> state. An older revision is void once a newer one is offered."""
-    state = {}
+def standings(events, holders=None):
+    """Assignment id -> state. An older revision is void once a newer one is offered.
+
+    The first valid ACK holds the assignment; ``holders`` receives its Session line. A second ACK from another
+    session is a problem and changes nothing."""
+    state, holders = {}, {} if holders is None else holders
     for e in events:
         aid = e.get("assignment id")
         if e["problems"] or not aid:
@@ -64,6 +67,10 @@ def standings(events):
             e["problems"].append("names an assignment that was never offered")
         elif state[aid].startswith(("void", "ended")):
             e["problems"].append("names an assignment that is " + state[aid])
+        elif kind == "ACK" and holders.setdefault(aid, e.get("session", "")) != e.get("session", ""):
+            e["problems"].append("already held by session " + (holders[aid] or "(not named)"))
+        elif kind != "ACK" and state[aid].startswith("offered") and kind in ("HANDOFF", "RELEASE"):
+            e["problems"].append(kind + " without an ACK")
         elif kind in NEXT:
             state[aid] = NEXT[kind]
     return state

@@ -1,6 +1,6 @@
 # Builder: studies that read a campus with switches (open-parts part 5, and part 3)
 
-Role: builder, session_01G7qCuk8xvhhwBkrQwSDUeG. State of 2026-12-31 07:55 UTC.
+Role: builder, session_01G7qCuk8xvhhwBkrQwSDUeG.
 
 ## Tasks and PRs
 - Part 5 of `.scratch/switches-leftover/open-parts.md` in its order 5a to 5f, part 3 between 5b and 5c. One PR at a time.
@@ -20,11 +20,21 @@ Role: builder, session_01G7qCuk8xvhhwBkrQwSDUeG. State of 2026-12-31 07:55 UTC.
 Nothing. Both branches are pushed; the main checkout is clean.
 
 ## Next step, and what I wait for
-- #3617 at ea6c7530: GK GridSpine gave OK at f79e783c (posted); asked to look at ea6c7530 (Security's fix on top).
-  Security: NOT OK at 7017b061 (comment 8247644258, three asks); fix is the one commit ea6c7530, sent to them.
-  UX: NOT OK at 7017b061 (comment 8247417559, two text points); fixed in f79e783c; re-check asked, plus the new
-  line "N more rows are not shown…". Then second pass engine, then `scripts/coord/premerge.sh 3617` and
-  "ready for batch <sha>" to the merge lead. No push after that.
+State of 2026-12-31 08:55 UTC.
+- #3617 at ea6c7530: GK GridSpine OK, Security OK, UX OK, all posted on the PR at this head. Second pass engine
+  asked, open. CI has no failure.
+- The merge lead put #3617 behind #3383 and #3606 in batch 89; they clash in `gridspine/drivers/campus_study.py`,
+  `gridspine/static/harmonic_scan.py` and `tests/gridspine/test_switches_refusals.py`. I join (merge once, push)
+  only when the merge lead names #3606's final commit. Until then no push.
+- Resolution tried locally against #3606 @d72399c1c25c82711a45a33d1c9e90467730b812, not pushed (268 engine
+  tests pass on it): in `harmonic_scan_campus` take #3606's `states(...)` and `merge_states`, with
+  `hs.campus_scan(here, ..., should_stop=should_stop, most=hs.MAX_SCANS // len(found))` in place of
+  `impedance_scan(here.net, ...)`; in `harmonic_scan.py` keep both blocks, `campus_cases` without
+  `refuse_built(campus, all_periods=True)`, new keyword `most` on `campus_scan` and `_not_scanned` so that the
+  sentence names the real limit; in the guard test the union of `KNOWS`, and `campus_cases` out of `ALL_PERIODS`.
+  Still to add then: a test for build years beside switches. GK GridSpine is told and must see the result.
+- UX points that can wait (next slice): keep the notes that "(the notes say why)" points to first in the
+  50-note cut; say where all rows can be found.
 - Then 5b-1b (harmonic filter and emissions read the positions), 5b-2 (sub-synchronous scan, unit interaction
   factor), part 3, 5c to 5f. 5a code only once #3336, #3224, #3383, #3606 and #3239 are on master.
 - For the owner, through the coordinator, with my next message: list GK's bay assumption for 5a (a tie has one

@@ -1,5 +1,5 @@
 {
- "_read": "Kept by hand: who has which task and open change. Session names are keys of \"sessions\". Run tools/register.py after a change.",
+ "_read": "Kept by hand: who has which task and open change. Session names are keys of \"sessions\". \"assignments\" are the packages given to Codex, by OFFER in the private coordination issue; state RESERVED_CODEX until Codex acknowledges. Before an OFFER: tools/check_assignment.py. After a change: tools/register.py.",
  "as_of": "2026-12-31 08:40Z",
  "sessions": {
   "shapes1": "session_01G7qCukVNm96BpDdZnKQeaV",
@@ -80,7 +80,9 @@
    ],
    "codex": "WAIT",
    "why": "finished",
-   "after_cutover": "nothing to do"
+   "if_handed_on": "nothing to do",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "2": {
    "status": "IN_REVIEW",
@@ -94,16 +96,20 @@
    ],
    "done": "fault 1 of 5 (cable without a loading figure) is #3606; fault 5 (every source trips) is written on claude/unit-trip-every-source by the builder of wave 3 (grid), no PR yet, one test fails",
    "remaining": "faults 2, 3, 4 (weak loads by size, backup proof per period, recording gap); finish fault 5",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "why": "two builders of this team are on it",
-   "after_cutover": "finish #3606 first, then fault 5 from its branch, then 2 to 4"
+   "if_handed_on": "finish #3606 first, then fault 5 from its branch, then 2 to 4",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "3": {
    "status": "IN_DEVELOPMENT",
    "remaining": "collects the changes that were open when the plan was made; every one has its own entry (kind open-change)",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "why": "each open change has its own builder",
-   "after_cutover": "see the entries of kind open-change and PRS.md"
+   "if_handed_on": "see the entries of kind open-change and PRS.md",
+   "platform": "none",
+   "last_update": "2026-12-31T08:20Z"
   },
   "4": {
    "status": "AWAITING_CI",
@@ -116,7 +122,9 @@
    ],
    "codex": "WAIT",
    "why": "in batch 87, nobody pushes to it",
-   "after_cutover": "nothing, if the batch lands"
+   "if_handed_on": "nothing, if the batch lands",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "5": {
    "status": "AWAITING_MERGE",
@@ -130,7 +138,9 @@
    "remaining": "planned for batch 88",
    "codex": "WAIT",
    "why": "approved, planned for batch 88",
-   "after_cutover": "merge it with batch 88"
+   "if_handed_on": "merge it with batch 88",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "6": {
    "status": "IN_DEVELOPMENT",
@@ -138,11 +148,13 @@
    "remaining": "pull request and reviews after #3600; then the follow-up for sites with more than 120 units (not started)",
    "codex": "WAIT",
    "why": "reserved: the map builder has it, that is why \"Ready\" was wrong; waits for #3600",
-   "after_cutover": "open the pull request from its branch once #3600 is live",
+   "if_handed_on": "open the pull request from its branch once #3600 is live",
    "branches": [
     "claude/unit-space"
    ],
-   "done": "the size of one unit per kind is written on its branch; the pull request is opened when #3600 is live"
+   "done": "the size of one unit per kind is written on its branch; the pull request is opened when #3600 is live",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "7": {
    "status": "ASSIGNED_WAITING",
@@ -150,7 +162,9 @@
    "remaining": "everything; starts when 04 is live",
    "codex": "WAIT",
    "why": "second shape of the same builder",
-   "after_cutover": "free to take when 04 is live"
+   "if_handed_on": "free to take when 04 is live",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "8": {
    "status": "ASSIGNED_WAITING",
@@ -158,7 +172,9 @@
    "remaining": "everything; plan answered by GK A2; waits for #3602",
    "codex": "WAIT",
    "why": "same builder as 05",
-   "after_cutover": "free to take when #3602 is live"
+   "if_handed_on": "free to take when #3602 is live",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "9": {
    "status": "ASSIGNED_WAITING",
@@ -166,7 +182,9 @@
    "remaining": "everything; plan answered by GK A2, second pass and Security (their points are in the notes in work/)",
    "codex": "WAIT",
    "why": "same builder as 04; starts on 04",
-   "after_cutover": "free to take when 04 is live; read the reviewers' points first"
+   "if_handed_on": "free to take when 04 is live; read the reviewers' points first",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "10": {
    "status": "ASSIGNED_WAITING",
@@ -174,7 +192,9 @@
    "remaining": "everything; waits for #3607",
    "codex": "WAIT",
    "why": "same builder as 05",
-   "after_cutover": "free to take when 04 is live"
+   "if_handed_on": "free to take when 04 is live",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "11": {
    "status": "APPROVED",
@@ -188,7 +208,9 @@
    "remaining": "join #3608, renew what the join touches, then a batch",
    "codex": "WAIT",
    "why": "approved; one join left",
-   "after_cutover": "join #3608, then merge"
+   "if_handed_on": "join #3608, then merge",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "12": {
    "status": "BLOCKED",
@@ -196,7 +218,9 @@
    "remaining": "everything; also after issue 37 slice 3 and issue 39 PR 1",
    "codex": "WAIT",
    "why": "waits for 05 and 10",
-   "after_cutover": "free to take after 05 and 10"
+   "if_handed_on": "free to take after 05 and 10",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "13": {
    "status": "OWNER_DECISION",
@@ -204,7 +228,9 @@
    "owner": "the owner's yes to the new pages",
    "codex": "WAIT",
    "why": "no page is built before the owner approves the design",
-   "after_cutover": "first page task after the yes"
+   "if_handed_on": "first page task after the yes",
+   "platform": "none",
+   "last_update": "2026-12-31T08:20Z"
   },
   "17": {
    "status": "IN_REVIEW",
@@ -220,7 +246,9 @@
    "owner": "the owner's yes to the new pages for the part on pages",
    "codex": "WAIT",
    "why": "#3600 is planned for batch 88; the rest waits for the owner",
-   "after_cutover": "after the yes: rest of the task, with 06"
+   "if_handed_on": "after the yes: rest of the task, with 06",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "25": {
    "status": "IN_DEVELOPMENT",
@@ -231,9 +259,11 @@
    ],
    "done": "plan written and corrected; two failing tests for \"loops judge every stage\" (issue 53)",
    "remaining": "issue 53 on #3317 after #3295; slices 1 to 7 of the plan; slice 3 waits for the planning lead's word; losses of the staged data centre: the owner has said yes, same builder",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "why": "builder at work; code waits for #3317 and #3295",
-   "after_cutover": "take over both branches; plan first"
+   "if_handed_on": "take over both branches; plan first",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "26": {
    "status": "IN_REVIEW",
@@ -250,16 +280,20 @@
    ],
    "done": "#3601 approved",
    "remaining": "reviews of #3615 and #3632; all three land in one batch; then exports and the load flow page",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "why": "builder at work",
-   "after_cutover": "drive #3615, then the next slice"
+   "if_handed_on": "drive #3615, then the next slice",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "29": {
    "status": "BLOCKED",
    "remaining": "everything; also holds E4-23 (losses of the site network)",
    "codex": "WAIT",
    "why": "waits for 07, 08 and the reliability changes",
-   "after_cutover": "after #3497 and 07, 08"
+   "if_handed_on": "after #3497 and 07, 08",
+   "platform": "none",
+   "last_update": "2026-12-31T08:20Z"
   },
   "76": {
    "status": "IN_REVIEW",
@@ -278,9 +312,11 @@
    "remaining": "the new values themselves: old and new table with the effect on ten templates, then the owner",
    "findings": "figures of some sources may not be published; they are kept in the private repository",
    "owner": "sees old and new values and the effect on the templates before anything goes live",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "why": "builder at work",
-   "after_cutover": "drive the three PRs; the values need the private repository"
+   "if_handed_on": "drive the three PRs; the values need the private repository",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "77": {
    "status": "IN_DEVELOPMENT",
@@ -289,7 +325,9 @@
    "owner": "same table as 76",
    "codex": "WAIT",
    "why": "same builder as 76",
-   "after_cutover": "continue after 76"
+   "if_handed_on": "continue after 76",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "80": {
    "status": "PR_SUBMITTED",
@@ -302,9 +340,11 @@
    ],
    "done": "part 1: the store nearest to the delivery fills first",
    "remaining": "reviews; lands after the reliability changes that share its files; then the rest of the issue",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "why": "builder at work",
-   "after_cutover": "drive #3631"
+   "if_handed_on": "drive #3631",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "82": {
    "status": "BLOCKED",
@@ -318,7 +358,9 @@
    "remaining": "everything; #3324 (approved) and #3594 (no review yet) must be live first",
    "codex": "WAIT",
    "why": "\"Ready\" was wrong: two of its three bases are still open",
-   "after_cutover": "free to take when #3324 and #3594 are live"
+   "if_handed_on": "free to take when #3324 and #3594 are live",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "83": {
    "status": "IN_REVIEW",
@@ -331,9 +373,11 @@
    ],
    "done": "part 1: planned stops in the product simulation",
    "remaining": "part 1b: planned stops in the plan; part 2: restart time after a failure",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "why": "builder at work; \"waits for a machine\" is out of date",
-   "after_cutover": "drive #3625, then 1b and 2"
+   "if_handed_on": "drive #3625, then 1b and 2",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "84": {
    "status": "ASSIGNED_WAITING",
@@ -341,7 +385,9 @@
    "remaining": "everything; after #3295 or #3231, whichever changes eh_staged_hubs.py first",
    "codex": "WAIT",
    "why": "same builder as 89",
-   "after_cutover": "free to take after its blocker"
+   "if_handed_on": "free to take after its blocker",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "85": {
    "status": "IN_DEVELOPMENT",
@@ -351,14 +397,18 @@
    "owner": "decides with the figures if full year and real starts exclude each other; sees every moved result",
    "codex": "WAIT",
    "why": "long runs on the builder's machine; nothing pushed yet",
-   "after_cutover": "continue from its notes"
+   "if_handed_on": "continue from its notes",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "86": {
    "status": "BLOCKED",
    "remaining": "plan first (free to write), code after fault 5 of 02 and #3594",
    "codex": "WAIT",
    "why": "same file as 02 and #3594",
-   "after_cutover": "the plan can be written at once"
+   "if_handed_on": "the plan can be written at once",
+   "platform": "none",
+   "last_update": "2026-12-31T08:20Z"
   },
   "87": {
    "status": "IN_REVIEW",
@@ -373,9 +423,11 @@
    ],
    "done": "both parts written; \"Ready\" was out of date",
    "remaining": "reviews",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "why": "builder at work",
-   "after_cutover": "drive both PRs, #3622 first"
+   "if_handed_on": "drive both PRs, #3622 first",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "89": {
    "status": "PR_SUBMITTED",
@@ -389,9 +441,11 @@
    "done": "part 1: one place for the defaults, no value moves",
    "remaining": "reviews; part 2: the owner's values (planned branch claude/new-battery-four-hours, not there yet)",
    "owner": "sees old and new values before part 2 goes live",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "why": "builder at work",
-   "after_cutover": "drive #3629, then part 2"
+   "if_handed_on": "drive #3629, then part 2",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "92": {
    "status": "PR_SUBMITTED",
@@ -404,21 +458,11 @@
    ],
    "done": "part 1: tax credits, minimum bill, gas price units; \"Ready\" was out of date",
    "remaining": "reviews; 1b input fields; 2a region names (after 77); 2b US voltages; 3 US start (after 45)",
-   "codex": "CONTINUE",
-   "why": "builder at work",
-   "after_cutover": "drive #3620, then 1b"
-  },
-  "93": {
-   "status": "ASSIGNED_WAITING",
-   "assigned": "t93",
-   "remaining": "everything, new files only",
    "codex": "WAIT",
-   "why": "given to a session that has not started: no machine free",
-   "after_cutover": "free at once: first wave",
-   "files": [
-    "pypsa-gui/backend/services/solver/planning_way.py",
-    "pypsa-gui/backend/tests/test_planning_way_matrix.py"
-   ]
+   "why": "builder at work",
+   "if_handed_on": "drive #3620, then 1b",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "94": {
    "status": "ASSIGNED_WAITING",
@@ -427,22 +471,28 @@
    "owner": "picks the default way with the table",
    "codex": "WAIT",
    "why": "with 85's builder",
-   "after_cutover": "with 85"
+   "if_handed_on": "with 85",
+   "platform": "claude",
+   "last_update": "2026-12-31T08:20Z"
   },
   "101": {
-   "status": "ASSIGNED_WAITING",
-   "assigned": "t93",
+   "status": "BLOCKED",
+   "assigned": "",
    "remaining": "part 1: new files; part 2 after the open PRs in flow_service.py",
    "codex": "WAIT",
-   "why": "given to the same session as 93, which has not started; its dependencies alone make it look free",
-   "after_cutover": "part 1 free at once: first wave"
+   "why": "part 1 reads the table of 93 (CX-003); free to give out after it",
+   "if_handed_on": "part 1: later candidate for Codex, by OFFER only",
+   "platform": "none",
+   "last_update": "2026-12-31T08:42Z"
   },
   "102": {
    "status": "BLOCKED",
    "remaining": "everything; the owner has decided: one button confirms all",
    "codex": "WAIT",
    "why": "waits for 101",
-   "after_cutover": "after 101"
+   "if_handed_on": "after 101",
+   "platform": "none",
+   "last_update": "2026-12-31T08:20Z"
   },
   "103": {
    "status": "OWNER_DECISION",
@@ -450,28 +500,36 @@
    "owner": "the owner's yes to the new pages",
    "codex": "WAIT",
    "why": "a page",
-   "after_cutover": "after the yes and its blockers"
+   "if_handed_on": "after the yes and its blockers",
+   "platform": "none",
+   "last_update": "2026-12-31T08:20Z"
   },
   "104": {
-   "status": "UNASSIGNED_READY",
+   "status": "RESERVED_CODEX",
    "remaining": "everything, new files only",
-   "codex": "MAY_START",
-   "why": "nobody has it, new files only",
-   "after_cutover": "first wave"
+   "codex": "ACKNOWLEDGE",
+   "why": "reserve: offered to Codex; starts when fewer than two Codex packages are in work",
+   "if_handed_on": "-",
+   "platform": "codex",
+   "last_update": "2026-12-31T08:42Z"
   },
   "105": {
-   "status": "UNASSIGNED_READY",
+   "status": "IN_DEVELOPMENT",
    "remaining": "part 1: new files; part 2 after 11 and 37",
-   "codex": "MAY_START",
-   "why": "part 1: nobody has it, new package only",
-   "after_cutover": "part 1: first wave"
+   "codex": "ACKNOWLEDGE",
+   "why": "part 1 acknowledged by Codex 08:35Z, in work",
+   "if_handed_on": "-",
+   "platform": "codex",
+   "last_update": "2026-12-31T08:42Z"
   },
   "106": {
-   "status": "UNASSIGNED_READY",
+   "status": "IN_DEVELOPMENT",
    "remaining": "part 1: new file; part 2 after 104 and the open PRs in solve_queue.py; part 3 after 29, 30",
-   "codex": "MAY_START",
-   "why": "part 1: nobody has it, new file only",
-   "after_cutover": "part 1: first wave"
+   "codex": "ACKNOWLEDGE",
+   "why": "part 1 acknowledged by Codex 08:36Z, in work",
+   "if_handed_on": "-",
+   "platform": "codex",
+   "last_update": "2026-12-31T08:20Z"
   },
   "110": {
    "status": "OWNER_DECISION",
@@ -479,409 +537,499 @@
    "owner": "the owner's yes to the new pages",
    "codex": "WAIT",
    "why": "pages",
-   "after_cutover": "after the yes and its blockers"
+   "if_handed_on": "after the yes and its blockers",
+   "platform": "none",
+   "last_update": "2026-12-31T08:20Z"
+  },
+  "93": {
+   "status": "RESERVED_CODEX",
+   "remaining": "everything, new files only",
+   "codex": "ACKNOWLEDGE",
+   "why": "reserve: offered to Codex; starts when fewer than two Codex packages are in work",
+   "if_handed_on": "-",
+   "platform": "codex",
+   "last_update": "2026-12-31T08:42Z"
   }
  },
  "prs": {
   "3157": {
    "builder": "words",
-   "next": "second pass, Security; failed tests first"
+   "next": "second pass, Security; failed tests first",
+   "platform": "claude"
   },
   "3170": {
    "builder": "starts",
    "next": "take master in (conflicts); engine gatekeeper, Security, UX",
-   "codex": "CONTINUE"
+   "platform": "claude"
   },
   "3186": {
    "builder": "wave1",
-   "next": "renewals"
+   "next": "renewals",
+   "platform": "claude"
   },
   "3224": {
    "builder": "wave3a",
    "next": "five renewals; a batch of its own",
    "waits": "#3383",
-   "overlap": "changes the same lines as #3606 (campus purchases)"
+   "overlap": "changes the same lines as #3606 (campus purchases)",
+   "platform": "claude"
   },
   "3231": {
    "builder": "finread",
    "next": "second pass; its base branch is not master",
-   "overlap": "before task 84 or folded into it"
+   "overlap": "before task 84 or folded into it",
+   "platform": "claude"
   },
   "3238": {
    "builder": "wave3a",
    "next": "not started: take master in, Security",
-   "codex": "CONTINUE"
+   "platform": "claude"
   },
   "3243": {
    "builder": "wave3b",
    "next": "Security",
-   "waits": "task 02"
+   "waits": "task 02",
+   "platform": "claude"
   },
   "3256": {
    "builder": "wave3a",
    "next": "join #3224's version, renewals",
    "waits": "#3224",
-   "overlap": "built on #3224"
+   "overlap": "built on #3224",
+   "platform": "claude"
   },
   "3269": {
    "builder": "wave3b",
    "next": "grid gatekeeper waits for the nine-template rows",
-   "overlap": "holds the withdrawn version 072d2cda of #3560"
+   "overlap": "holds the withdrawn version 072d2cda of #3560",
+   "platform": "claude"
   },
   "3272": {
    "builder": "wave3a",
    "next": "its tests, then renewals",
    "waits": "#3256",
-   "overlap": "built on #3256"
+   "overlap": "built on #3256",
+   "platform": "claude"
   },
   "3273": {
    "builder": "wave2a",
    "next": "UX has asks; after #3269",
    "waits": "#3269",
-   "codex": "CONTINUE"
+   "platform": "claude"
   },
   "3276": {
    "builder": "relay",
    "next": "Security; engine revision 19",
-   "waits": "#3497"
+   "waits": "#3497",
+   "platform": "claude"
   },
   "3279": {
    "builder": "wave2a",
    "next": "first review; failed tests first",
-   "codex": "CONTINUE"
+   "platform": "claude"
   },
   "3295": {
    "builder": "failure",
    "next": "gets closed; a new pull request from its earlier version 61aa7d59, joined with batch 87 (#3624), replaces it",
    "status": "CHANGES_REQUESTED",
-   "overlap": "gets closed when its successor is open; its head contains a closed batch"
+   "overlap": "gets closed when its successor is open; its head contains a closed batch",
+   "platform": "claude"
   },
   "3296": {
    "builder": "wave3b",
-   "next": "second pass again"
+   "next": "second pass again",
+   "platform": "claude"
   },
   "3301": {
    "builder": "wave2a",
    "next": "planned for batch 88, engine revision 17: push nothing",
-   "status": "AWAITING_MERGE"
+   "status": "AWAITING_MERGE",
+   "platform": "claude"
   },
   "3304": {
    "builder": "island",
    "next": "limit asked by Security; engine revision 20",
-   "waits": "#3276"
+   "waits": "#3276",
+   "platform": "claude"
   },
   "3306": {
    "builder": "wave3b",
-   "next": "in batch 87: push nothing"
+   "next": "in batch 87: push nothing",
+   "platform": "claude"
   },
   "3314": {
    "builder": "counts",
    "next": "new version after #3295",
-   "waits": "#3295"
+   "waits": "#3295",
+   "platform": "claude"
   },
   "3315": {
    "builder": "wave4",
    "next": "planned for batch 88 with #3327: push nothing",
-   "status": "AWAITING_MERGE"
+   "status": "AWAITING_MERGE",
+   "platform": "claude"
   },
   "3317": {
    "builder": "wave1",
    "next": "take master and #3295 in; then #3390",
    "waits": "#3295",
-   "overlap": "base of \"loops judge every stage\" (claude/loops-judge-every-stage)"
+   "overlap": "base of \"loops judge every stage\" (claude/loops-judge-every-stage)",
+   "platform": "claude"
   },
   "3324": {
    "builder": "wave2a",
    "next": "approved; join notes on claude/fuel-tank-runs-empty-join",
    "waits": "#3331",
-   "overlap": "base of task 82"
+   "overlap": "base of task 82",
+   "platform": "claude"
   },
   "3327": {
    "builder": "wave4",
    "next": "planned for batch 88 with #3315: push nothing",
-   "status": "AWAITING_MERGE"
+   "status": "AWAITING_MERGE",
+   "platform": "claude"
   },
   "3328": {
    "builder": "counts",
    "next": "new version after #3295",
-   "waits": "#3314"
+   "waits": "#3314",
+   "platform": "claude"
   },
   "3331": {
    "builder": "counts",
    "next": "new version after #3295; the two gatekeepers have read it",
-   "waits": "#3328"
+   "waits": "#3328",
+   "platform": "claude"
   },
   "3335": {
    "builder": "wave1",
    "next": "reviews; no one works on it now",
    "waits": "#3295",
-   "codex": "CONTINUE"
+   "platform": "claude"
   },
   "3336": {
    "builder": "wave3a",
    "waits": "#3272",
-   "overlap": "built on #3272"
+   "overlap": "built on #3272",
+   "platform": "claude"
   },
   "3343": {
    "builder": "counts",
-   "waits": "#3331"
+   "waits": "#3331",
+   "platform": "claude"
   },
   "3383": {
    "builder": "small",
-   "next": "UX looks again; then batch 89"
+   "next": "UX looks again; then batch 89",
+   "platform": "claude"
   },
   "3385": {
    "builder": "starts",
    "next": "a failed start counts on top of the outage rate; final table to the owner; not this version",
    "waits": "#3295",
    "status": "CHANGES_REQUESTED",
-   "overlap": "stays closed to landing; the new model is on claude/gensets-fail-to-start-wip"
+   "overlap": "stays closed to landing; the new model is on claude/gensets-fail-to-start-wip",
+   "platform": "claude"
   },
   "3390": {
    "builder": "wave1",
-   "waits": "#3317"
+   "waits": "#3317",
+   "platform": "claude"
   },
   "3391": {
    "builder": "wave2b",
    "next": "Security, UX",
-   "waits": "#3343"
+   "waits": "#3343",
+   "platform": "claude"
   },
   "3392": {
    "builder": "wave3a",
    "next": "one ask of the grid gatekeeper",
-   "codex": "CONTINUE"
+   "platform": "claude"
   },
   "3401": {
    "builder": "wave2b",
    "next": "wait for the new version of #3560 or take the old one out; its base branch is not master",
    "waits": "#3560",
-   "overlap": "holds the withdrawn version 072d2cda of #3560"
+   "overlap": "holds the withdrawn version 072d2cda of #3560",
+   "platform": "claude"
   },
   "3404": {
    "builder": "starts",
    "next": "stays out of the queue",
    "waits": "#3385",
    "status": "CHANGES_REQUESTED",
-   "overlap": "not this version; joined work is on claude/losses-in-outage-simulation-wip"
+   "overlap": "not this version; joined work is on claude/losses-in-outage-simulation-wip",
+   "platform": "claude"
   },
   "3408": {
    "builder": "wave3b",
-   "next": "engine gatekeeper and second pass; table of changed sizes to the owner before it lands"
+   "next": "engine gatekeeper and second pass; table of changed sizes to the owner before it lands",
+   "platform": "claude"
   },
   "3416": {
    "builder": "wave1",
    "next": "fix the four faults the reviewers named; the full year and real starts may exclude each other (task 85 measures it)",
-   "overlap": "base of 85 part 2 and 90"
+   "overlap": "base of 85 part 2 and 90",
+   "platform": "claude"
   },
   "3430": {
    "builder": "wave2b",
    "next": "Security has two asks; take #3560's old version out or wait",
    "waits": "#3560",
-   "overlap": "holds the withdrawn version 072d2cda of #3560"
+   "overlap": "holds the withdrawn version 072d2cda of #3560",
+   "platform": "claude"
   },
   "3437": {
    "builder": "wave1",
-   "waits": "#3390"
+   "waits": "#3390",
+   "platform": "claude"
   },
   "3439": {
    "builder": "wave3b",
    "next": "Security",
-   "waits": "task 02"
+   "waits": "task 02",
+   "platform": "claude"
   },
   "3447": {
    "builder": "wave4",
    "next": "joins the new version of #3560 once, then renewals",
    "waits": "#3560",
-   "overlap": "holds the withdrawn version 072d2cda of #3560"
+   "overlap": "holds the withdrawn version 072d2cda of #3560",
+   "platform": "claude"
   },
   "3448": {
    "builder": "wave3b",
-   "waits": "task 02"
+   "waits": "task 02",
+   "platform": "claude"
   },
   "3455": {
    "builder": "wave3b",
    "next": "one merge of master, then UX",
-   "waits": "#3383"
+   "waits": "#3383",
+   "platform": "claude"
   },
   "3473": {
    "builder": "wave2b",
    "next": "join the battery order (branch claude/missing-repair-time-join helps)",
-   "waits": "#3331"
+   "waits": "#3331",
+   "platform": "claude"
   },
   "3497": {
    "builder": "wave2b",
    "next": "engine revision 18",
-   "waits": "#3473"
+   "waits": "#3473",
+   "platform": "claude"
   },
   "3508": {
    "builder": "wave2b",
    "next": "engine gatekeeper",
-   "waits": "#3497"
+   "waits": "#3497",
+   "platform": "claude"
   },
   "3547": {
    "builder": "wave2b",
    "next": "wait for the new version of #3560 or take the old one out",
    "waits": "#3560",
-   "overlap": "holds the withdrawn version 072d2cda of #3560"
+   "overlap": "holds the withdrawn version 072d2cda of #3560",
+   "platform": "claude"
   },
   "3556": {
    "builder": "outside",
-   "next": "in batch 87: push nothing"
+   "next": "in batch 87: push nothing",
+   "platform": "claude"
   },
   "3560": {
    "builder": "ageing",
    "next": "reuse the extra solves where a step cannot change how the site runs; finance reads which steps; then new reviews",
    "status": "CHANGES_REQUESTED",
-   "overlap": "many PRs hold its withdrawn version: see the hand-written part of FILE-OWNERS.md"
+   "overlap": "many PRs hold its withdrawn version: see the hand-written part of FILE-OWNERS.md",
+   "platform": "claude"
   },
   "3594": {
    "builder": "i50",
    "next": "its base #3352 is live: take master in, close the test gaps, then ask for reviews",
-   "codex": "CONTINUE"
+   "platform": "claude"
   },
   "3598": {
    "builder": "speed",
-   "next": "in batch 87: push nothing"
+   "next": "in batch 87: push nothing",
+   "platform": "claude"
   },
   "3600": {
    "builder": "map",
    "next": "planned for batch 88: push nothing",
-   "status": "AWAITING_MERGE"
+   "status": "AWAITING_MERGE",
+   "platform": "claude"
   },
   "3601": {
    "builder": "flow",
    "next": "approved; lands in one batch with #3615 and #3632",
    "waits": "",
-   "status": "APPROVED"
+   "status": "APPROVED",
+   "platform": "claude"
   },
   "3602": {
    "builder": "steps",
    "next": "one fix: the finance package may not load the solver (tests/test_investment_case_tripwires.py)",
-   "status": "CHANGES_REQUESTED"
+   "status": "CHANGES_REQUESTED",
+   "platform": "claude"
   },
   "3603": {
    "builder": "speed",
    "next": "in batch 87: push nothing; one of its own test runs is red (page tests of the templates): the batch's full test decides",
-   "overlap": "contained in #3609"
+   "overlap": "contained in #3609",
+   "platform": "claude"
   },
   "3604": {
    "builder": "library",
    "next": "one ask of the second pass (three clauses are binding, not indicative)",
-   "status": "CHANGES_REQUESTED"
+   "status": "CHANGES_REQUESTED",
+   "platform": "claude"
   },
   "3605": {
    "builder": "library",
-   "next": "second pass, finance again; failed tests first"
+   "next": "second pass, finance again; failed tests first",
+   "platform": "claude"
   },
   "3606": {
    "builder": "checks",
    "next": "second pass, Security, UX; join after #3383",
    "waits": "#3383",
-   "overlap": "changes the same lines as #3224 (campus purchases)"
+   "overlap": "changes the same lines as #3224 (campus purchases)",
+   "platform": "claude"
   },
   "3607": {
    "builder": "shapes1",
-   "next": "in batch 87: push nothing"
+   "next": "in batch 87: push nothing",
+   "platform": "claude"
   },
   "3608": {
    "builder": "shapes2",
    "next": "planned for batch 88: push nothing",
-   "status": "AWAITING_MERGE"
+   "status": "AWAITING_MERGE",
+   "platform": "claude"
   },
   "3609": {
    "builder": "five",
    "next": "in batch 87: push nothing",
-   "overlap": "contains #3603"
+   "overlap": "contains #3603",
+   "platform": "claude"
   },
   "3611": {
    "builder": "five",
-   "next": "in batch 87: push nothing; afterwards one macOS run by hand"
+   "next": "in batch 87: push nothing; afterwards one macOS run by hand",
+   "platform": "claude"
   },
   "3612": {
    "builder": "assistant",
-   "next": "in batch 87: push nothing"
+   "next": "in batch 87: push nothing",
+   "platform": "claude"
   },
   "3613": {
    "builder": "shapes1",
    "next": "join #3608, then a batch",
-   "waits": "#3608"
+   "waits": "#3608",
+   "platform": "claude"
   },
   "3614": {
    "builder": "five",
    "next": "all reviews are in and the owner has said yes to exactly this version: next batch, push nothing",
-   "status": "AWAITING_MERGE"
+   "status": "AWAITING_MERGE",
+   "platform": "claude"
   },
   "3615": {
    "builder": "flow",
    "next": "new verdicts on the new version; lands together with #3601",
-   "waits": "#3601"
+   "waits": "#3601",
+   "platform": "claude"
   },
   "3617": {
    "builder": "switches",
    "next": "second pass, UX",
-   "overlap": "5a (purchases) waits for #3224 #3383 #3606 #3336"
+   "overlap": "5a (purchases) waits for #3224 #3383 #3606 #3336",
+   "platform": "claude"
   },
   "3618": {
    "builder": "five",
    "next": "app gatekeeper",
-   "overlap": "the measuring script of all template tables; land it early"
+   "overlap": "the measuring script of all template tables; land it early",
+   "platform": "claude"
   },
   "3619": {
    "builder": "five",
-   "next": "app gatekeeper, Security, UX and second pass on the new version"
+   "next": "app gatekeeper, Security, UX and second pass on the new version",
+   "platform": "claude"
   },
   "3620": {
    "builder": "t92",
-   "next": "fix what its tests show, then ask finance, engine gatekeeper, second reader"
+   "next": "fix what its tests show, then ask finance, engine gatekeeper, second reader",
+   "platform": "claude"
   },
   "3622": {
    "builder": "t87",
-   "next": "engine gatekeeper and second pass"
+   "next": "engine gatekeeper and second pass",
+   "platform": "claude"
   },
   "3623": {
    "builder": "coordinator",
    "next": "second pass is in: next batch",
-   "overlap": "replaces #3616 and #3621, both closed: never merge their heads"
+   "overlap": "replaces #3616 and #3621, both closed: never merge their heads",
+   "platform": "claude"
   },
   "3624": {
    "builder": "mergelead",
-   "next": "batch 87 in test: land it when every part is green"
+   "next": "batch 87 in test: land it when every part is green",
+   "platform": "claude"
   },
   "3625": {
    "builder": "t83",
-   "next": "reviews; parts 1b and 2 follow"
+   "next": "reviews; parts 1b and 2 follow",
+   "platform": "claude"
   },
   "3626": {
    "builder": "t87",
    "next": "engine gatekeeper, second pass, Security",
-   "waits": "#3622"
+   "waits": "#3622",
+   "platform": "claude"
   },
   "3627": {
    "builder": "library",
-   "next": "reviews; no value moves; then the values"
+   "next": "reviews; no value moves; then the values",
+   "platform": "claude"
   },
   "3628": {
    "builder": "money",
-   "next": "reviews: finance, app, UX; then the engine second pass"
+   "next": "reviews: finance, app, UX; then the engine second pass",
+   "platform": "claude"
   },
   "3629": {
    "builder": "t8489",
-   "next": "reviews of the app gatekeeper, engine gatekeeper, second reader; ask Security about the new read route"
+   "next": "reviews of the app gatekeeper, engine gatekeeper, second reader; ask Security about the new read route",
+   "platform": "claude"
   },
   "3630": {
    "builder": "coordinator",
    "next": "the owner's yes, then a batch",
-   "status": "OWNER_DECISION"
+   "status": "OWNER_DECISION",
+   "platform": "claude"
   },
   "3632": {
    "builder": "flow",
    "next": "first reviews; lands in one batch with #3601 and #3615",
    "waits": "#3615",
-   "overlap": "built on #3615, which is built on #3601"
+   "overlap": "built on #3615, which is built on #3601",
+   "platform": "claude"
   },
   "3631": {
    "builder": "t80",
-   "next": "first reviews; lands after the reliability changes in the same files"
+   "next": "first reviews; lands after the reliability changes in the same files",
+   "platform": "claude"
+  },
+  "3633": {
+   "builder": "livetest",
+   "next": "first reviews; the paid runs themselves go on beside it",
+   "platform": "claude"
   }
  },
  "landing_order": [
@@ -964,7 +1112,8 @@
   3627,
   3628,
   3629,
-  3630
+  3630,
+  3633
  ],
  "branches_without_pr": {
   "claude/unit-trip-every-source": [
@@ -1032,5 +1181,79 @@
    "campus",
    "the joint choice by default, after the one above"
   ]
- }
+ },
+ "assignments": [
+  {
+   "id": "CX-001-r1",
+   "platform": "codex",
+   "task": 105,
+   "part": "part 1",
+   "title": "The scenario table, part 1",
+   "state": "IN_DEVELOPMENT",
+   "branch": "codex/cx-001-scenario-table",
+   "pr": null,
+   "depends": [],
+   "files": [
+    "pypsa-gui/backend/services/scenario_table/**",
+    "pypsa-gui/backend/tests/test_scenario_table.py",
+    "doc/release-notes.d/codex-cx-001-scenario-table.md"
+   ],
+   "last_update": "2026-12-31T08:42Z",
+   "acknowledged": "2026-12-31T08:35Z"
+  },
+  {
+   "id": "CX-002-r1",
+   "platform": "codex",
+   "task": 106,
+   "part": "part 1",
+   "title": "How many runs at once, part 1",
+   "state": "IN_DEVELOPMENT",
+   "branch": "codex/cx-002-run-slots",
+   "pr": null,
+   "depends": [],
+   "files": [
+    "pypsa-gui/backend/services/run_slots.py",
+    "pypsa-gui/backend/tests/test_run_slots.py",
+    "doc/release-notes.d/codex-cx-002-run-slots.md"
+   ],
+   "last_update": "2026-12-31T08:40Z",
+   "acknowledged": "2026-12-31T08:36Z"
+  },
+  {
+   "id": "CX-003-r1",
+   "platform": "codex",
+   "task": 93,
+   "part": "all",
+   "title": "The three ways to plan years in one place, with a test of every engine",
+   "state": "RESERVED_CODEX",
+   "branch": "codex/cx-003-planning-way",
+   "pr": null,
+   "depends": [],
+   "files": [
+    "pypsa-gui/backend/services/solver/planning_way.py",
+    "pypsa-gui/backend/tests/test_planning_way_matrix.py",
+    "doc/release-notes.d/codex-cx-003-planning-way.md"
+   ],
+   "last_update": "2026-12-31T08:42Z",
+   "start": "reserve: when fewer than two Codex packages are in work"
+  },
+  {
+   "id": "CX-004-r1",
+   "platform": "codex",
+   "task": 104,
+   "part": "all",
+   "title": "Measure a run's memory; side by side gives the same figures",
+   "state": "RESERVED_CODEX",
+   "branch": "codex/cx-004-run-memory",
+   "pr": null,
+   "depends": [],
+   "files": [
+    "pypsa-gui/backend/tests/test_side_by_side_same_figures.py",
+    "pypsa-gui/backend/smoke/memory_per_run.py",
+    ".scratch/integrated-tool-2026-12-31/research/memory-per-run.md"
+   ],
+   "last_update": "2026-12-31T08:42Z",
+   "start": "reserve: when fewer than two Codex packages are in work"
+  }
+ ]
 }

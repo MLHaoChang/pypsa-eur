@@ -5,7 +5,7 @@
 
 ## Tasks and PRs
 
-- Task 89, PR 1 of 2 (no value moves): branch `claude/one-default-per-parameter`, head `0b0368a2b0c4f956e04b1da695bc18e6af26e752`. PR #3629, open; its CI runs; an independent review and the mutant run are under way, the review requests follow.
+- Task 89, PR 1 of 2 (no value moves): branch `claude/one-default-per-parameter`, head `dcd7acbb18b8330dfa0350c778fe5a5b7c653f6e`. PR #3629, open; CI runs on that head. An independent review found no changed value; its findings are fixed in the third commit (pinned values, tighter guards, failure messages). Review asked of GK app 2 (stored, session had not started), GK A2, SP20, and Security's word; no verdict yet.
 - Task 89, PR 2 (the owner's values, LIBRARY-BATTERY-3): not started. Planned branch `claude/new-battery-four-hours`, built on PR 1.
 - Task 84 (MISSED-HYDROGEN-1): not started. Blocked by #3295 or #3231, whichever changes `pypsa-gui/backend/project_templates/eh_staged_hubs.py` first; both were open at 07:30 UTC.
 
@@ -14,12 +14,12 @@
 - `pypsa-gui/backend/services/asset_schema/new_unit_defaults.py` is the one place: `CLASS` (request schema, so the assistant and any request), `FORM` (palette items of the creation form), `WAYS` (quick add on a bus, connect dialogs), `disagreements()`.
 - `models/schemas.py` reads it (`_new(cls, col)`); `GET /api/network/new_unit_defaults` serves it; the assistant reads it with `get_asset_reference`, view `new_unit_defaults`.
 - Frontend: `hooks/useNewUnitDefaults.ts`, `hooks/useConnectDefaults.ts`; `CreationForm.tsx`, `PropertiesPanel.tsx` (AddForm), `MapConnectDialog.tsx` and `TopologyCanvas.tsx` (NewConnectionDialog) hold no number of their own.
-- `tests/test_new_unit_defaults.py` (11 tests): guards against a second copy, the pinned list of 17 disagreeing columns, and the same new battery by form, assistant, quick add and a workbook with empty cells.
+- `tests/test_new_unit_defaults.py` (28 tests): guards against a second copy, the pinned list of 17 disagreeing columns, and the same new battery by form, assistant, quick add and a workbook with empty cells.
 - The list for the owner: `.scratch/defaults-disagree/list.md` on the PR branch. Release note: `doc/release-notes.d/claude-one-default-per-parameter.md`.
 
 ## Unpublished
 
-Nothing: both commits are pushed.
+Nothing: all three commits are pushed.
 
 ## Next step
 

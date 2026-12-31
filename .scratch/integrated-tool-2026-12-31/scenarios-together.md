@@ -35,9 +35,9 @@ Yes. The parts exist, but each has a narrow limit: three scenarios, one kind of 
 
 | Memory | Full year, small site (1 GB, measured) | Full year, large site in stages (6 GB, estimated) | Sample weeks |
 |---|---|---|---|
-| 16 GB | 8 | 2 | cores decide |
-| 32 GB | 20 | 4 | cores decide |
-| 64 GB | 48 | 9 | cores decide |
+| 16 GB | 12 | 2 | cores decide |
+| 32 GB | 28 | 4 | cores decide |
+| 64 GB | 60 | 10 | cores decide |
 
 With 4 GB kept for the app and the system. Cores cap all of these: with one solver thread a run, 8 cores carry 7 at once, 16 cores 15. More at once than cores makes all of them slower.
 
