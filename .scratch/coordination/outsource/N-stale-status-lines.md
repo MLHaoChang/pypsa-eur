@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-Status: ready-for-agent — written 2026-10-23; docs only, no review gate beyond CI
+Status: done (#703); merged 2026-10-23, checked against master 2026-12-30
 
 # Outsourced task N: Fix stale `Status:` lines in `.scratch/`
 

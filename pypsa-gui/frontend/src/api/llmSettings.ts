@@ -36,6 +36,11 @@ export interface LLMProfileOut {
   auth: 'bearer' | 'none'
   fallback_model: string | null
   max_output_tokens: number | null
+  /** EUR per million tokens; a background run keeps its cost limit with them. */
+  input_price_eur: number | null
+  output_price_eur: number | null
+  /** This price, or one the server has for the model. */
+  price_known: boolean
   /**
    * The NAME of the environment variable this profile's key lives in, or
    * `null` when it has no key concept (`auth === 'none'`). Never the value.
@@ -75,6 +80,8 @@ export interface LLMProfileIn {
   auth: 'bearer' | 'none'
   fallback_model?: string | null
   max_output_tokens?: number | null
+  input_price_eur?: number | null
+  output_price_eur?: number | null
 }
 
 /** A catalogue entry — data shipped with the app, not user-authored. */
@@ -99,7 +106,8 @@ export interface LLMSettingsPayload {
    *  `active_profile_id` is then null. */
   active_profile_problem?: string | null
   /** Optional roles (`memory_analyzer`): the profile a task runs on instead of
-   * the active one. Absent or unset means the active profile. */
+   * the active one. Unset means the active profile; an id that is none of
+   * `profiles` (empty after a deletion) means that none is chosen. */
   roles?: Partial<Record<ProfileRole, string>>
   presets: PresetOut[]
 }
@@ -188,7 +196,7 @@ export async function putLLMProfile(
 
 export async function deleteLLMProfile(
   id: string,
-): Promise<{ ok: boolean; active_profile_id: string }> {
+): Promise<{ ok: boolean; active_profile_id: string | null }> {
   const r = await client.delete(`/chat/settings/llm/profiles/${id}`)
   return r.data
 }

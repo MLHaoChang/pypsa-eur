@@ -571,6 +571,7 @@ NOT_READ_BY_A_SOLVE = {
             "flow_acks.json",
             "flow_scope.json",
             "import_report.json",
+            "reliability_exchange.json",
             "solve_snapshot.nc",
             *project_contents.IMPORTER_SIDECARS,
         ),
@@ -620,6 +621,7 @@ NOT_CARRIED_NOT_READ = frozenset(
         ".adequacy_ram_inputs.lock",
         "install.json",
         "HARMONIC_FILTER_NOT_EXPORTED.txt",
+        "OUT_OF_DATE.txt",
         "secret-key",
         "live-fetch-audit.key",
         "chat.jsonl",
@@ -649,6 +651,7 @@ NOT_CARRIED_NOT_READ = frozenset(
         "judgment_source.json",
         "market_prices.json",
         "island_differences.json",
+        "island_reserves_kept.json",
         "solve_check.json",
     }
 )

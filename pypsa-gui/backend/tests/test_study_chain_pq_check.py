@@ -626,7 +626,7 @@ def test_a_build_without_gridspine_is_a_named_problem(case, monkeypatch):
     import sys
 
     monkeypatch.setitem(sys.modules, "gridspine.static", None)
-    with pytest.raises(Q.PqCheckError, match="need gridspine"):
+    with pytest.raises(Q.PqCheckError, match="need the grid study engine"):
         _check(case, STRONG)
 
 

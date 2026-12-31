@@ -89,6 +89,7 @@ import pandas as pd
 from services import flow_scope as S
 from services import flow_sections as F
 from services import site_location
+from services.finance.money_text import CURRENCY_YEAR
 from services.issue_titles import ISSUE_TITLES
 from services.validation_service import STAGE2_CODES
 from services.adequacy.run_assumptions import run_assumptions
@@ -1284,6 +1285,7 @@ _STAGE_WORDS = {
     "running": ("info", "running."),
     "done": ("info", "done."),
     "skipped": ("info", "skipped: {reason}."),
+    "not_applicable": ("info", "does not apply."),
     "unreadable": ("warning", "its stored record cannot be read. Run it again."),
     "failed": ("warning", "failed: {reason}. Run it again."),
     "out_of_date": ("warning", "out of date: an input it used has changed. "
@@ -1320,16 +1322,19 @@ def study_chain_items(project_dir, *, name: str | None = None,
                          "study_chain", "readiness", value="|".join(state["problems"])))
     if not state["readable"]:
         return out
-    for i, row in enumerate(marking.shown(project_dir, state["stages"]), start=1):
+    diagram = marking.open_diagram(name, cache_key) if name and cache_key else None
+    for i, row in enumerate(marking.shown(project_dir, state["stages"], diagram), start=1):
         status = row["status"]
         severity, words = _STAGE_WORDS[status]
         reason = ((row["attempt"] or {}).get("reason")
                   or (row["record"] or {}).get("reason") or "")
         if row["state"]:  # a step the app does not track is not one the user forgot
             words = f"{row['state'][0].lower()}{row['state'][1:]}."
-        elif marking.needs_optimisation(row):
-            words = words.replace("Run it again.", marking.RUN_AGAIN)
+        elif (row["next_run"] or {}).get("text"):
+            words = words.replace("Run it again.", row["next_run"]["text"])
         message = f"Study step {i}, {row['label']}: " + words.format(reason=reason)
+        if row.get("applies") and row["covers"]:
+            message += f" {row['covers']}"
         if row["freshness"] == "unknown":
             if probe.note:
                 message += " Not yet checked against the current network."
@@ -1506,8 +1511,9 @@ def _money_year_items(facts: _Facts) -> list[dict]:
     hand = (f" {typed} cost{'s' if typed != 1 else ''} typed by hand: money year not "
             "recorded." if typed else "")
     return [_item("asset_cost_money_years_mixed", "warning",
-                  f"Asset costs use different money years ({listed}), not adjusted for "
-                  f"inflation.{hand}", "flow", "assets", component=klass, entity=asset,
+                  f"Asset costs use different money years ({listed}). The sizing does not adjust "
+                  f"them for inflation. The investment case converts them if its {CURRENCY_YEAR} is "
+                  f"set.{hand}", "flow", "assets", component=klass, entity=asset,
                   fld=cost_field, value=years)]
 
 

@@ -3,7 +3,7 @@
 
 # 09 — In a ring of lines the reserve margin counts more than the power flow delivers
 
-Status: ready-for-human
+Status: done (#3308); merged 2026-12-25, checked against master 2026-12-30
 Rank: A
 Blocked by: 07
 Gated: GK A; the plan goes to the gatekeeper first

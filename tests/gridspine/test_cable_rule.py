@@ -161,6 +161,33 @@ def test_the_withstand_is_checked_again_at_the_fault_levels_after_the_purchases(
         )
 
 
+@pytest.mark.parametrize(
+    "use, by_current",
+    [
+        ({"ampacity": 1.2, "voltage drop": 0.5, CI.WITHSTAND: 0.5}, 1),
+        ({"ampacity": 0.9, "voltage drop": 1.2, CI.WITHSTAND: 0.5}, 1),
+        ({"ampacity": 1.1, "voltage drop": 0.5, CI.WITHSTAND: 1.3}, 1),
+        ({"ampacity": 1.0, "voltage drop": 1.0, CI.WITHSTAND: 1.3}, 0),
+    ],
+)
+def test_the_re_check_tells_a_current_that_is_too_large_from_a_fault_level(
+    tmp_path, monkeypatch, use, by_current
+):
+    """The joint choice adds an hour for a current; a fault level has none."""
+    seen, real = [], CI._failures
+
+    def failures(*args):
+        with monkeypatch.context() as m:
+            m.setattr(CI, "cable_checks", lambda *a, **kw: use)
+            out = real(*args)
+        seen.extend(f[3] for f in out if f[1] == "cable_rule")
+        return out
+
+    monkeypatch.setattr(CI, "_failures", failures)
+    _bought(tmp_path, *THREE)
+    assert seen and set(seen) == {by_current}
+
+
 def test_a_failed_check_reads_as_before_and_the_cable_rule_as_a_sentence():
     assert (
         CI._finding("cable_loading", "CB1: loading up to 120 %")

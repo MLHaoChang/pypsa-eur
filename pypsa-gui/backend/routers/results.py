@@ -628,6 +628,10 @@ def get_objective_decomposition():
     """
     run = _results_run()
     n = PyPSAService.get_network() if run is None else run.network
+    if run is None and "X-Results-State" in (withheld := _not_solved()).headers:
+        # The cost of a run every other reader withholds as out of date (its last run ended without a
+        # plan, E8-43). With nothing to withhold this route still answers.
+        return withheld
     # The breakdown of the SAME run (one `_results_run` per response); nothing solved → no breakdown.
     # A raising cost breakdown still yields a partial payload rather than a 500.
     try:
@@ -636,11 +640,15 @@ def get_objective_decomposition():
         cb = None
     out = compute_objective_decomposition(n, cb, _state.get('solver_config') if run is None else run.cfg)
     # The study's figure (template-e2e 58): the objective less the shortfall cost this run captured,
-    # the same function the study's `cost_at_target` is (`report.cost_before_shortfall`).
-    from services.adequacy.report import cost_before_shortfall, old_shortfall_capture
+    # the same function the study's `cost_at_target` is (`solve_basis.study_cost`).
+    from services.adequacy.report import old_shortfall_capture
+    from services.adequacy.solve_basis import reason_text, study_cost
 
     captured = None if run is None else run.state.get("last_lost_load")
-    out["cost_before_shortfall_eur"] = None if run is None else cost_before_shortfall(n, captured)
+    cost, why = (None, None) if run is None else study_cost(n, captured)
+    out["cost_before_shortfall_eur"] = cost
+    # Why it has no value, in words; None when it has one or nothing is solved.
+    out["cost_before_shortfall_reason"] = reason_text(why)
     out["cost_before_shortfall_out_of_date"] = old_shortfall_capture(n, captured)
     return out
 
@@ -901,7 +909,8 @@ def _load_table(value) -> dict | None:
     if (table := stored_flow.load_table(value)) is None:
         return None
     rows = [{**r, "load": stored_flow.names([r["load"]])[0]} for r in table["rows"]]
-    return {**table, "rows": rows, "links": stored_flow.names(table["links"])}
+    cut = {k: stored_flow.names(table[k]) for k in ("links", "shared_names")}
+    return {**table, "rows": rows, **cut}
 
 
 @results_router.get("/ac_pf/status")
@@ -2162,8 +2171,8 @@ def post_coupling_loop_abort():
     """
     Ask a running coupling loop to stop (spec §3, plan [S8]).
 
-    200 sets the record's stop event; the controller checks it before each
-    solve, so an abort costs at most the iterate already in flight; the loop
+    200 sets the record's stop event; it is read before each solve and while
+    outages are drawn, so an abort costs at most the solve in flight; the loop
     runs on a copy, so the user's network is not touched. IDEMPOTENT and 200 even when the run is
     already finishing or finished: "stop" on something that has stopped is
     satisfied, and a 409 there would make the button flicker into an error at
@@ -2257,8 +2266,8 @@ def post_margin_loop_abort():
     """
     Ask a running margin loop to stop (the coupling loop's contract, §2).
 
-    200 sets the record's stop event; the controller checks it before each
-    solve, so an abort costs at most the iterate already in flight; the loop
+    200 sets the record's stop event; it is read before each solve and while
+    outages are drawn, so an abort costs at most the solve in flight; the loop
     runs on a copy, so the user's network is not touched. IDEMPOTENT and 200 even when the run is
     already finishing: "stop" on something that has stopped is satisfied.
     404 only when no run has ever been recorded.
@@ -2570,12 +2579,13 @@ class CampusSource:
 
 
 def _ic_campus_digest(source_hash, stale, flags, assets, unresolved=(), summary=None,
-                      lineage=()) -> str:
+                      lineage=(), price_year=None) -> str:
     """The `extra_assets` staleness part. The study's own statements (campus-IC
     02/05: `unresolved` as given; the summary's `study_method` and each asset's
     cost tag, after the cut; campus-IC 04: each asset's `lineage`, `purchase`,
-    `replaces` and `service_to`) join only when stated, so a study that states
-    none of them keeps its digest from before (GK plan condition 1)."""
+    `replaces` and `service_to`; MONEY-YEAR-2: the `price_year` the case converts
+    from, with the method's version) join only when stated, so a study that states none of them keeps its
+    digest from before (GK plan condition 1)."""
     from services.finance.investment_case_runner import json_digest
 
     parts = {"source_hash": source_hash, "stale": stale, "flags": list(flags), "assets": assets}
@@ -2585,10 +2595,17 @@ def _ic_campus_digest(source_hash, stale, flags, assets, unresolved=(), summary=
         parts["study_method"] = summary.study_method
     tags = [[n, p, i] for n, p, i in (summary.assets if summary is not None else ())
             if (p, i) != (None, None)]
+    if summary is not None and summary.preliminary is not None:
+        parts["preliminary"] = summary.preliminary
     if tags:
         parts["cost_tags"] = tags
     if lineage:
         parts["lineage"] = [list(x) for x in lineage]
+    if price_year is not None:
+        from services.results.case_money import METHOD
+
+        parts["price_year"] = price_year
+        parts["money_method"] = METHOD
     return json_digest(parts)
 
 
@@ -2702,9 +2719,11 @@ def _ic_campus_summary(resp: dict, tags: list, unresolved: list):
     method = method if method in _IC_STUDY_METHODS else None
     needs = dict.fromkeys((u["need"][:_IC_NEED_CUT], u["reason"][:_IC_REASON_CUT])
                           for u in unresolved)
-    if method is None and not needs and all((p, i) == (None, None) for _n, p, i in tags):
+    preliminary = resp.get("preliminary")
+    preliminary = preliminary if isinstance(preliminary, bool) else None
+    if method is None and not needs and preliminary is None and all((p, i) == (None, None) for _n, p, i in tags):
         return None
-    return CampusSummary(study_method=method, assets=tuple(tags), unresolved=tuple(needs))
+    return CampusSummary(study_method=method, assets=tuple(tags), unresolved=tuple(needs), preliminary=preliminary)
 
 
 def _ic_asset_label(a, i: int) -> str:
@@ -2716,9 +2735,9 @@ def _ic_asset_label(a, i: int) -> str:
 
 
 def _ic_money_year_problem(assets: list, fin) -> str | None:
-    """R-3: every asset states `meta.currency` and `meta.price_year`, they agree,
-    the currency is the case's and, when the case states its currency year, so
-    is the price year (otherwise G2's `extra_asset_money_year_unstated`). `fin`
+    """R-3: every asset states `meta.currency` and a whole-year `meta.price_year`, they
+    agree and the currency is the case's. Another price year than the case's is no
+    problem: the case builder converts it (`_ic_price_year`, MONEY-YEAR-2). `fin`
     None (no valid finance inputs): the runner refuses first, nothing to compare.
     The detail names assets and the case's own money only; the assets' values
     are logged."""
@@ -2728,44 +2747,42 @@ def _ic_money_year_problem(assets: list, fin) -> str | None:
         if not isinstance(meta, dict) or meta.get("currency") is None \
                 or meta.get("price_year") is None:
             return f"{_ic_asset_label(a, i)} states no currency and price year"
-        years.add((str(meta["currency"]).upper(), meta["price_year"]))
+        year = meta["price_year"]
+        if isinstance(year, bool) or not isinstance(year, int) or not 1900 <= year <= 2200:
+            logger.warning("investment_case: campus asset %s priced in %r money",
+                           _ic_asset_label(a, i), year)
+            return f"{_ic_asset_label(a, i)} states a price year that is not a year"
+        years.add((str(meta["currency"]).upper(), year))
     if len(years) > 1:
         logger.warning("investment_case: campus assets priced in %s", sorted(map(str, years)))
         return "the campus assets are priced in different currencies or price years"
     if fin is None or not years:
         return None
-    ((currency, year),) = years
+    ((currency, _year),) = years
     if currency != fin.currency.upper():
         logger.warning("investment_case: campus assets priced in %r, the case in %s",
                        currency, fin.currency)
         return (f"the campus assets are not priced in the case currency {fin.currency}; "
-                + _IC_ONE_MONEY.format(conv="exchange rate", what="currency", case=fin.currency))
-    if fin.currency_year is not None and year != fin.currency_year:
-        logger.warning("investment_case: campus assets priced in %r money, the case in %s",
-                       year, fin.currency_year)
-        # the library's year is named only when it is a plain year (a detail
-        # carries no free-form asset value)
-        theirs = (f"{year} money (the campus asset library's price_year)"
-                  if isinstance(year, int) and not isinstance(year, bool) else "another money year")
-        return (f"the campus assets are priced in {theirs}, the case's price data are "
-                f"{fin.currency_year} (the finance inputs' currency_year); "
-                + _IC_ONE_MONEY.format(conv="price index", what="money year", case=fin.currency_year))
+                "no exchange rate converts between them, so a case with the campus assets needs the "
+                "asset library and the finance inputs in one currency: reprice the campus asset "
+                f"library in {fin.currency}, or state the finance inputs in the library's currency")
     return None
 
 
-#: What a money-year refusal asks for (owner, 2026-10-16: keep the refusal, say
-#: what to change). Nothing converts one money into the other.
-_IC_ONE_MONEY = ("no {conv} converts between them, so a case with the campus assets needs the "
-                 "asset library and the finance inputs in one {what}: reprice the campus asset library "
-                 "in {case}, or state the finance inputs in the library's {what}")
+def _ic_price_year(assets: list, fin) -> int | None:
+    """The one price year of the campus assets (`_ic_money_year_problem` checked it) when it
+    is not the case's stated money year, so the case converts from it; else None."""
+    year = assets[0]["meta"]["price_year"] if assets else None
+    return year if fin is not None and year != fin.currency_year else None
 
 
 def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
     """R-1 steps 5 … 7 on the producer's `{"assets", "source_hash", "stale",
-    "study_method", "unresolved"}`. A run without a purchase or a hash (no
+    "study_method", "unresolved", "preliminary"}`. A run without a purchase or a hash (no
     investment run) is no study. Unmet needs (campus-IC 05, owner 2026-10-13)
     flag an applying study `campus_needs_unresolved` and are listed in the
-    report; the case is still built. A stale study is not flagged for them (its
+    report; the case is still built. A cost no joint optimisation confirms is
+    flagged `campus_cost_preliminary` (MILP-FRESH-2). A stale study is not flagged for them (its
     list is not the study the case would use)."""
     from services.finance.case import ExtraOwnerAsset
 
@@ -2792,17 +2809,21 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
         return CampusSource.refused("campus_assets_invalid", tags)
     stale = bool(resp.get("stale"))
     flags = ("campus_study_stale",) if stale else \
-        (("campus_needs_unresolved",) if unresolved else ())
+        ((("campus_needs_unresolved",) if unresolved else ())
+         + (("campus_cost_preliminary",) if assets and resp.get("preliminary") is not False else ()))
     bare = [{k: v for k, v in a.items() if k != "meta"} for a in assets]
     summary = _ic_campus_summary(resp, tags, unresolved)
+    price_year = _ic_price_year(assets, fin)
     digest = _ic_campus_digest(source_hash, stale, flags, bare, unresolved, summary,
-                               _ic_lineage_meta(assets))
+                               _ic_lineage_meta(assets),
+                               price_year if fin is not None and fin.currency_year else None)
     if stale:                             # GK plan condition 5: no summary for a stale study
         return CampusSource(flags=flags, unsaved=unsaved, digest=digest)
     folded = _ic_fold_lineages(assets)
     if isinstance(folded, str):
         return CampusSource.refused("campus_assets_invalid", folded)
-    apart = {"renewals", "service_to", "existing_renewal", "voltage_kv", "only_plant", "stands_for"}
+    apart = {"renewals", "service_to", "existing_renewal", "voltage_kv", "only_plant", "stands_for",
+             "money_year"}
     names = [f.name for f in dataclasses.fields(ExtraOwnerAsset) if f.name not in apart]
     extras = []
     for i, a, renewals in folded:         # one at a time: the refused asset is known
@@ -2813,7 +2834,7 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
             if meta.get("lineage") is not None:
                 kw.update(_ic_lineage_fields(meta, renewals))
             kw["stands_for"] = tuple(meta.get("stands_for") or ())
-            extras.append(ExtraOwnerAsset(**kw))
+            extras.append(ExtraOwnerAsset(**kw, money_year=price_year))
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             logger.warning("investment_case: campus asset %s refused: %s",
                            _ic_asset_label(a, i), type(exc).__name__)
@@ -3093,6 +3114,7 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
     from models.finance import FinanceInputs
     from services.dispatch_status import dispatch_digest
     from services.finance.investment_case_runner import assumptions_digest, pack_versions
+    from services.results.case_money import money_years_digest
     from services.results.finance_case import degradation_digest, network_rules, owner_assets_digest
 
     raw = getattr(cfg, "finance", None)
@@ -3110,13 +3132,15 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
         energization = schedule_digest(n)
         # DC chain 45: the degradation curve, when it can reach the case.
         degradation = degradation_digest(n, commercial)
+        # MONEY-YEAR-2, -3: the costs the case converts to its money year, when there are any.
+        money_years = money_years_digest(n, commercial, fin)
         rules = network_rules(n, commercial, raw)
     return assumptions_digest(finance=raw, commercial=commercial,
                               dispatch=dispatch_digest(n, result_df or _result_df,
                                                        recorded=recorded_dispatch), packs=pack_versions(fin),
                               solver=solver, owner_assets=owner_assets,
                               extra_assets=extra_assets, energization=energization,
-                              degradation=degradation, run_source=run_source,
+                              degradation=degradation, money_years=money_years, run_source=run_source,
                               network_rules=rules)
 
 
@@ -4615,13 +4639,15 @@ def get_eh_levers():
     """
     from services.adequacy.eh_report import record_report
 
+    from services.request_text import sendable
+
     table = _state.get("eh_lever_comparison")
     if table:
-        return table
+        return sendable(table)  # what an imported project stored can hold anything
     kept = record_report(_state.get("eh_study"))
     for key in ("sections", "levers", "payload"):      # a stored record: any step may be damaged
         kept = kept.get(key) if isinstance(kept, dict) else None
-    return {**kept, "stale": True} if kept and isinstance(kept, dict) else Response(status_code=204)
+    return {**sendable(kept), "stale": True} if kept and isinstance(kept, dict) else Response(status_code=204)
 
 
 

@@ -3,7 +3,7 @@
 
 # 77 Torsional bands: unread resonance, assumed names, plain name for the shaping toggle
 
-Status: needs-triage
+Status: needs-triage; partly done (#3053), checked 2026-12-30; left: Several shaft-oscillation checks remain (follow-up points 2 to 5 and 10 to 12), including a mode outside the bands being judged against a power limit.
 Review: GK A
 Blocked by: none (DC 08 engine #2995 and UI #3006 are merged)
 Size: S

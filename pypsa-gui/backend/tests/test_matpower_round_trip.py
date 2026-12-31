@@ -136,8 +136,8 @@ def test_the_chats_check_sees_a_lost_voltage_control_or_state():
 
     assert holds(text) is True
     grid, off = (
-        "\t1  50.0  0  999  -999  1.05  100  1  ",
-        "\t2  25.0  0  999  -999  1.0  100  0  ",
+        "\t1  50.0  0  Inf  -Inf  1.05  100  1  ",
+        "\t2  25.0  0  Inf  -Inf  1.0  100  0  ",
     )
     end = "\t4  1  0.0"
     for old, new in (
@@ -361,6 +361,8 @@ def test_the_case_is_the_first_snapshot_of_the_highest_demand(client):
         "assumed_ratings": 0,
         "unrated": 0,
         "extendable": False,
+        "solved_sizes": False,
+        "not_built": 0,
     }
     assert "%% Snapshot: 2030-01-01 01:00:00. Demand, fixed generation" in got.text
     assert _rows(got.text, "bus")[3][2:4] == [12, 4]
@@ -495,9 +497,10 @@ def test_the_answer_says_that_a_solve_may_choose_other_sizes(cls, size):
     n = _hours()
     n.static(cls).loc[n.static(cls).index[0], f"{size}_extendable"] = True
     at, hour = io_router._matpower_hour(n)
-    assert hour["extendable"]
+    assert (hour["extendable"], hour["solved_sizes"]) == (True, False)
     text = io_router._matpower_text(n, at)
-    assert "%% Sizes are the ones entered in the network" in text
+    said = "%% Sizes are the ones entered in the network: there is no up-to-date run"
+    assert said in text
     assert "without the capacitor banks and corrections of a campus grid study" in text
 
 

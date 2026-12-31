@@ -61,6 +61,7 @@ from gridspine.producers.pypsa_nodal import (
     to_loads_table,
     to_pypsa,
 )
+from gridspine.producers.service_years import YEARS_RULE
 from gridspine.ranking.metrics import snapshot_metrics
 from gridspine.ranking.severity import SEVERITY_LEDGER, n1_severity_dc
 from gridspine.ranking.select import select_snapshots, validate_selection
@@ -453,7 +454,7 @@ def dispatch_from_network(src, outdir, *, progress=NULL_PROGRESS, network_sha256
             "commitment": record["commitment"],
             **_write_balance(
                 outdir, record["balance"], record["notes"], record["unchecked"],
-                {"network_sha256": digest},
+                {"network_sha256": digest, "years_rule": YEARS_RULE},
             ),
         }
         progress.tick("dispatch", 1, 1)

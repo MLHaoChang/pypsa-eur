@@ -42,6 +42,7 @@ from typing import Any, NamedTuple
 from collections.abc import Callable, Iterable, Mapping
 
 from harness.guards import fingerprint
+from services.adequacy.lole_verdict import finite
 from services.study_chain import basis as B
 
 SCHEMA_VERSION = 1
@@ -134,10 +135,23 @@ OUT_OF_DATE = "out_of_date"
 FAILED = "failed"
 SKIPPED = "skipped"
 UNREADABLE = "unreadable"
+#: The site has nothing for the stage to study. Worked out on every read, never stored as a record.
+NOT_APPLICABLE = "not_applicable"
 #: Every status a reader sees.
-STATUSES = (NOT_RUN, RUNNING, DONE, OUT_OF_DATE, FAILED, SKIPPED, UNREADABLE)
+STATUSES = (
+    NOT_RUN,
+    RUNNING,
+    DONE,
+    OUT_OF_DATE,
+    FAILED,
+    SKIPPED,
+    UNREADABLE,
+    NOT_APPLICABLE,
+)
 #: A record's own status: written only on success.
 RECORD_STATUSES = (DONE, SKIPPED)
+#: On a failed attempt whose run went well but could not settle its stage: what the user runs next, in order.
+NEXT_RUNS = "next_runs"
 #: An attempt's status: a stage under way or one whose last run failed.
 ATTEMPT_STATUSES = (RUNNING, FAILED)
 
@@ -184,6 +198,123 @@ def ledger_key(row: Mapping) -> str | None:
     return None
 
 
+#: ``inputs`` key of what the project's own reliability study read beside its network (``study_pins``).
+STUDY_PINS = "study"
+#: ``stale_because`` codes of it: the sizes it studied, its settings files, and an app update to its calculation.
+#: ``study_settings:<which>`` names the setting (``study_record.setting_of``), bare when it has no name.
+SIZES_CODE, SETTINGS_CODE, STUDY_CODE = "sizes", "study_settings", "study_rules"
+#: ``verdict``: the study's own answer on the goal, which stands beside the record's figures and wins; its ``note`` says
+#: how the network the study worked with differs from the project's.
+VERDICTS = ("reached", "missed", "not_decided")
+#: Two sizes are the same within this share of the larger one, and never less than this many MW.
+SAME_SIZE_SHARE = SAME_SIZE_MW = 1e-6
+
+
+#: ``inputs`` key of the load profile's run (``load_record``), in place of the network, and its ``stale_because`` codes:
+#: something the run read has changed, or the project does not hold the run.
+LOAD_PINS, LOAD_CODE, LOAD_GONE_CODE = "load_run", "load_run", "load_run_gone"
+
+
+def waits_on(code: str) -> str | None:
+    """The stage before it that a ``stale_because`` code names as open: not one that ran again or does not apply."""
+    kind, _, rest = code.partition(":")
+    stage, _, status = rest.partition(":")
+    return (
+        stage
+        if kind == "upstream" and status not in ("changed", NOT_APPLICABLE)
+        else None
+    )
+
+
+def pins_network(record: Any) -> bool:
+    """Whether a stored record is compared with the network's own fingerprint."""
+    inputs = record.get("inputs") if isinstance(record, Mapping) else None
+    return not (isinstance(inputs, Mapping) and inputs.get(LOAD_PINS) is not None)
+
+
+def from_own_study(record: Mapping) -> bool:
+    """Whether the project's own reliability study wrote this record, and not a "Three futures" copy's run."""
+    return STUDY_PINS in record["inputs"]
+
+
+def same_sizes(a: Mapping[str, float], b: Mapping[str, float]) -> bool:
+    """Whether two designs hold the same assets at the same sizes."""
+    return a.keys() == b.keys() and all(
+        math.isclose(a[k], b[k], rel_tol=SAME_SIZE_SHARE, abs_tol=SAME_SIZE_MW)
+        for k in a
+    )
+
+
+def _plain_number(value: Any) -> bool:
+    """A number that is neither NaN nor too long for a float."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and abs(value) < 1e300
+    )
+
+
+def _calculation(raw: Any) -> dict:
+    """What says which calculation a study was made with (``study_record._engine``)."""
+    from services.adequacy import assumed_ranges, engine_revision, study_rules
+
+    message = "the study's calculation cannot be read"
+    _need(isinstance(raw, Mapping), message)
+    readable = {
+        engine_revision.ENGINE_KEY: lambda v: _plain_number(v) and isinstance(v, int),
+        study_rules.KEY: lambda v: (
+            isinstance(v, list) and all(isinstance(rule, str) for rule in v)
+        ),
+        assumed_ranges.RECORD_KEY: lambda v: (
+            isinstance(v, Mapping)
+            and all(
+                isinstance(name, str)
+                and isinstance(ends, list)
+                and all(end is None or _plain_number(end) for end in ends)
+                for name, ends in v.items()
+            )
+        ),
+    }
+    _need(all(k in readable and readable[k](v) for k, v in raw.items()), message)
+    return dict(raw)
+
+
+def _study_pins(raw: Any) -> dict:
+    _need(isinstance(raw, Mapping), f"inputs.{STUDY_PINS} must be an object")
+    sizes, files, engine = (raw.get(k) for k in ("sizes", "files", "engine"))
+    _need(
+        isinstance(sizes, Mapping)
+        and all(isinstance(k, str) and _plain_number(v) for k, v in sizes.items()),
+        "the study's sizes must map an asset to its size",
+    )
+    _need(
+        isinstance(files, Mapping)
+        and all(isinstance(v, str) for kv in files.items() for v in kv),
+        "the study's settings files must map a name to a digest",
+    )
+    return {
+        "sizes": dict(sorted(sizes.items())),
+        "files": dict(sorted(files.items())),
+        "engine": _calculation(engine),
+    }
+
+
+def _verdict(raw: Any) -> dict:
+    _need(
+        isinstance(raw, Mapping) and raw.get("state") in VERDICTS,
+        f"a verdict must be one of {', '.join(VERDICTS)}",
+    )
+    return {
+        "state": raw["state"],
+        "line": _text(raw.get("line"), "a verdict's sentence"),
+        **(
+            {"note": _text(raw.get("note"), "a verdict's note")}
+            if raw.get("note") is not None
+            else {}
+        ),
+    }
+
+
 def same_content(a: Mapping | None, b: Mapping | None) -> bool:
     """Whether two valid records say the same, apart from when they ran."""
     return (
@@ -213,6 +344,11 @@ SCHEDULE_CODE = "connection_schedule"
 #: The mark, on a RAM record or file and on a mix's availability figure, that
 #: the schedule was counted.
 SCHEDULE_KEY = "connection_schedule"
+#: ``stale_because`` code of the RAM record of a network with a connection or feeder
+#: limited below its rating, written before availability counted that limit (E4-07).
+LIMITS_CODE = "branch_limits"
+#: The mark, where ``SCHEDULE_KEY`` stands, that the limits were counted.
+LIMITS_KEY = "branch_limits"
 #: The one RAM skip that reads no diagram, so it needs no periods.
 RAM_NO_TARGET = (
     "No firm floor is held: the study basis and the scenario give no "
@@ -246,6 +382,29 @@ def _need(cond: bool, message: str) -> None:
         raise StageRecordError(message)
 
 
+#: Far above any text a study writes; a record of an imported project can hold anything.
+MAX_TEXT = 20_000
+
+
+def _shown(value: Any) -> Any:
+    """``value``, refused when a text or a key in it is too long, or holds half of a surrogate pair, which no answer
+    can carry."""
+    held = [value]
+    while held:
+        x = held.pop()
+        if isinstance(x, str):
+            _need(len(x) <= MAX_TEXT, f"a text is longer than {MAX_TEXT:,} characters")
+            try:
+                x.encode()
+            except UnicodeEncodeError:
+                raise StageRecordError("a text holds an invalid character") from None
+        elif isinstance(x, Mapping):
+            held += [*x.keys(), *x.values()]
+        elif isinstance(x, (list, tuple)):
+            held += x
+    return value
+
+
 def _text(value: Any, what: str) -> str:
     _need(
         isinstance(value, str) and value.strip() != "",
@@ -275,6 +434,8 @@ def _artefact(raw: Any) -> dict:
     out = {"kind": kind, "id": _text(raw.get("id"), "artefact id")}
     if raw.get("label") is not None:
         out["label"] = _text(raw.get("label"), "artefact label")
+    if raw.get("sha256") is not None:
+        out["sha256"] = _text(raw.get("sha256"), "artefact digest")
     return out
 
 
@@ -310,11 +471,8 @@ def _floor_periods(raw: Any) -> list[dict]:
             f"{what} needs each row's period, got {period}",
         )
         _need(
-            isinstance(value, (int, float))
-            and not isinstance(value, bool)
-            and math.isfinite(value)
-            and value >= 0,
-            f"{what} needs a cover in MW >= 0 for {period}, got {value}",
+            finite(value) is not None and value >= 0,
+            f"{what} needs a cover in MW >= 0 for {period}, got {str(value)[:40]}",
         )
         _need(
             k is None or (isinstance(k, int) and not isinstance(k, bool) and k >= 0),
@@ -449,7 +607,7 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
     inputs = raw.get("inputs")
     _need(isinstance(inputs, Mapping), "inputs must be an object")
     network = inputs.get("network")
-    if stage in group.reads_network and status == DONE:
+    if stage in group.reads_network and status == DONE and pins_network(raw):
         _text(network, f"the {stage} stage's network fingerprint")
     elif network is not None:
         _text(network, "the network fingerprint")
@@ -472,6 +630,13 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             pinned = _fp_map(_or_empty(inputs.get(name)), f"inputs.{name}")
             if pinned:
                 more[name] = pinned
+    if inputs.get(STUDY_PINS) is not None:
+        _need(stage == "ram", f"the {stage} stage pins no reliability study")
+        more[STUDY_PINS] = _study_pins(inputs[STUDY_PINS])
+    if (run := inputs.get(LOAD_PINS)) is not None:
+        _need(stage == "load", f"the {stage} stage pins no load profile")
+        _need(isinstance(run, Mapping), f"inputs.{LOAD_PINS} must be an object")
+        more[LOAD_PINS] = {"digest": _text(run.get("digest"), "the run's digest")}
     if inputs.get(ALL_ROWS) is not None:
         _need(inputs[ALL_ROWS] is True, f"inputs.{ALL_ROWS} must be true or left out")
         more[ALL_ROWS] = True
@@ -486,7 +651,7 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             "upstream": _fp_map(
                 _or_empty(inputs.get("upstream")),
                 "inputs.upstream",
-                group.upstream[stage],
+                _upstream(stage, group, MAY_NOT_APPLY),
             ),
             **({"basis": judged} if judged else {}),
             **({"solve_rules": rules} if rules else {}),
@@ -505,7 +670,12 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             if raw.get("by_period") is not None
             else {}
         ),
-        **({SCHEDULE_KEY: True} if raw.get(SCHEDULE_KEY) is True else {}),
+        **{k: True for k in (SCHEDULE_KEY, LIMITS_KEY) if raw.get(k) is True},
+        **(
+            {"verdict": _verdict(raw["verdict"])}
+            if raw.get("verdict") is not None
+            else {}
+        ),
     }
     if group.pins_inputs:
         # NaN and infinity are read from a file as numbers and have no fingerprint.
@@ -513,24 +683,33 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             fingerprint(out)
         except ValueError:
             raise StageRecordError("the record holds a number that is not finite")
-    return out
+    return _shown(out)
 
 
 def validate_attempt(raw: Any) -> dict:
-    """A running or failed attempt; a failed one names its reason."""
+    """A running or failed attempt; a failed one names its reason. Whether an answer can carry the reason is not checked
+    here: who sends it out must see to that (``evaluate`` checks it, ``job._clean`` of the design cleans it)."""
     _need(isinstance(raw, Mapping), "an attempt must be an object")
     status = raw.get("status")
     _need(
         status in ATTEMPT_STATUSES,
         f"an attempt's status must be one of {', '.join(ATTEMPT_STATUSES)}, not {status}",
     )
-    reason = raw.get("reason")
+    reason, runs = raw.get("reason"), raw.get(NEXT_RUNS)
     if status == FAILED:
         _text(reason, "a failed stage's reason")
+    if runs is not None:
+        _need(
+            status == FAILED and isinstance(runs, list) and bool(runs),
+            "an attempt's next runs must be a list of names on a failed one",
+        )
+        for run in runs:
+            _text(run, "a next run")
     return {
         "status": status,
         "reason": reason if status == FAILED else None,
         "at": _when(raw.get("at"), "an attempt's time"),
+        **({NEXT_RUNS: list(runs)} if runs is not None else {}),
     }
 
 
@@ -560,11 +739,16 @@ def build_record(
     criteria: Iterable[str] = (),
     by_period: Mapping | None = None,
     schedule_counted: bool = False,
+    limits_counted: bool = False,
     solve_rules: Mapping[str, int] | None = None,
     group: StageGroup = STUDY,
     files: Mapping[str, str] | None = None,
     pins: Mapping[str, str] | None = None,
     all_rows: bool = False,
+    study: Mapping | None = None,
+    verdict: Mapping | None = None,
+    load: Mapping | None = None,
+    absent: Iterable[str] = (),
 ) -> dict:
     """A record for ``stage`` that has just succeeded, pinned to the ledger rows
     it read (by ``ledger_key``), the network it ran on, the current upstream
@@ -573,8 +757,11 @@ def build_record(
     reached a stage that solves; a record that none reached has no such key. A
     step of the integrated design also pins the ``files`` it read and its other
     inputs (``pins``). ``all_rows``: the stage read the whole ``ledger``, so every
-    row is pinned and a row added later marks it out of date too."""
+    row is pinned and a row added later marks it out of date too. ``study``
+    (``STUDY_PINS``) and ``verdict`` come from the project's own reliability study,
+    ``load`` (``LOAD_PINS``) from its load profile. An upstream stage in ``absent`` does not apply to the site and is pinned as that, whatever is stored of it."""
     _in_group(stage, group)
+    absent = set(absent)
     _need(
         group.pins_inputs or not (files or pins),
         "only a step of the integrated design pins files and other inputs",
@@ -599,30 +786,56 @@ def build_record(
                 },
                 "network": network_fingerprint,
                 "upstream": {
-                    up: record_fingerprint(records[up], group)
-                    for up in group.upstream[stage]
-                    if up in records
+                    up: NOT_APPLICABLE
+                    if up in absent
+                    else record_fingerprint(records[up], group)
+                    for up in _upstream(stage, group, absent)
+                    if up in absent or up in records
                 },
                 "basis": {c: B.criterion_fingerprint(judged[c]) for c in criteria},
                 "solve_rules": solve_rules,
                 "files": files,
                 "pins": pins,
                 **({ALL_ROWS: True} if all_rows else {}),
+                STUDY_PINS: study,
+                LOAD_PINS: load,
             },
             "artefacts": list(artefacts),
             "assumptions": list(assumptions),
             "constraints_out": list(constraints_out),
             "by_period": by_period,
             SCHEDULE_KEY: schedule_counted,
+            LIMITS_KEY: limits_counted,
+            "verdict": verdict,
         },
         group,
     )
 
 
 def build_attempt(
-    status: str, *, reason: str | None = None, now: _dt.datetime | None = None
+    status: str,
+    *,
+    reason: str | None = None,
+    next_runs: list[str] | None = None,
+    now: _dt.datetime | None = None,
 ) -> dict:
-    return validate_attempt({"status": status, "reason": reason, "at": _now(now)})
+    """``next_runs``: the stage's run itself went well, and these are what it still needs."""
+    return _shown(
+        validate_attempt(
+            {"status": status, "reason": reason, "at": _now(now), NEXT_RUNS: next_runs}
+        )
+    )
+
+
+#: The stages that a site can lack, and what ``evaluate`` is told of one (``applies``) where it is not known to apply:
+#: the site lacks it, the app can't tell, or the network cannot be read now.
+MAY_NOT_APPLY = ("load",)
+ABSENT, UNDECIDED, UNREAD = "absent", "undecided", "unread"
+
+
+def settled(status: str) -> bool:
+    """Whether a stage with this ``status`` holds up no stage after it."""
+    return status in RECORD_STATUSES or status == NOT_APPLICABLE
 
 
 def _row(
@@ -649,6 +862,20 @@ def _row(
     }
 
 
+def unread(row: Mapping[str, Any]) -> bool:
+    """Whether a stage is open only because the app can't check now that the site needs it."""
+    return row["status"] == NOT_RUN and row.get("applies") == UNREAD
+
+
+def _upstream(stage: str, group: StageGroup, absent: Iterable[str]) -> list[str]:
+    """What ``stage`` follows: its upstream stages, and past one that the site does not need, those of that one."""
+    ups = list(group.upstream[stage])
+    for up in ups:
+        if up in absent:
+            ups += [u for u in group.upstream[up] if u not in ups]
+    return ups
+
+
 def evaluate(
     records: Mapping[str, Any],
     ledger: Iterable[Any] | None,
@@ -660,11 +887,16 @@ def evaluate(
     basis: Mapping | None = None,
     staged: bool = False,
     scheduled: bool = False,
+    limited: bool = False,
     solve_rules: Mapping[str, int] | None = None,
-    floor_rules: Mapping[str, int] | None = None,
+    floor_rules: Callable[[], Mapping[str, int]] = dict,
     group: StageGroup = STUDY,
     files: Mapping[str, str | None] | None = None,
     pins: Mapping[str, str | None] | None = None,
+    study: Callable[[Mapping], tuple[list[str], bool]] | None = None,
+    load: Callable[[Mapping], tuple[list[str], bool]] | None = None,
+    lost: Mapping[str, str] | None = None,
+    applies: Mapping[str, str] | None = None,
 ) -> list[dict]:
     """Every stage, in order, with its effective status and freshness.
 
@@ -678,6 +910,15 @@ def evaluate(
     None for one that cannot be read now; a changed one is ``file:<name>`` or
     ``pin:<name>``, and one that is None or not given reads ``unknown``.
 
+    ``study(pinned)`` compares what the project's own reliability study read (``STUDY_PINS``): the codes of what
+    changed, and whether something could not be compared. ``load(pinned)`` does the same for ``LOAD_PINS``. ``lost`` names, by stage, why the table that a record
+    cites cannot stand behind it: the stage is then ``unreadable``.
+
+    ``applies`` holds ``ABSENT``, ``UNDECIDED`` or ``UNREAD`` for a stage that is not known to apply; its row says so.
+    An absent one is ``not_applicable`` whatever is stored of it. A stage recorded while it was absent pins that in
+    place of a record, and follows what comes before it instead (``_upstream``); while that is unread, it reads
+    ``unknown``. A record that does not pin it so was made before the app could tell, and reads as it did then.
+
     - No record and no attempt: ``not_run``. A record or attempt that does not
       validate: ``unreadable``, with the problem named.
     - An attempt (running or failed) is the status; the last record stays.
@@ -686,7 +927,7 @@ def evaluate(
       them all (``ALL_ROWS``), a study-basis criterion it
       judged fingerprints differently (``basis:<id>``), the network it pinned differs
       from the current one, a stage that solves (``SOLVES``) ran before a rule
-      that reaches the network today (``solve_rules``; ``floor_rules`` too when
+      that reaches the network today (``solve_rules``; ``floor_rules``, called for them, too when
       the RAM stage handed on a firm floor), an upstream record differs from the one it pinned,
       or an upstream stage is not settled (not run, running, failed, out of
       date or unreadable). A skipped upstream is settled.
@@ -698,6 +939,8 @@ def evaluate(
     - ``scheduled`` (one period and a connection schedule): the same for a RAM
       record without ``SCHEDULE_KEY`` (``SCHEDULE_CODE``), written when the
       diagram left the schedule out.
+    - ``limited`` (a connection or feeder below its rating in some hour): the same
+      for a RAM record without ``LIMITS_KEY`` (``LIMITS_CODE``).
     - Otherwise its own status, ``done`` or ``skipped``, with freshness
       ``fresh`` only when every compare was made: a pinned network with no
       current fingerprint, a pinned ledger row with no readable ledger, a
@@ -718,6 +961,7 @@ def evaluate(
     fresh_of: dict[str, str | None] = {}
     has_floor = False
     out: list[dict] = []
+    applies = applies or {}
     for stage in group.stages:
         raw, raw_attempt = records.get(stage), attempts.get(stage)
         rec, attempt, problem = None, None, None
@@ -729,8 +973,10 @@ def evaluate(
             problem = "the stored record does not fit the stage-record schema"
         if rec is not None and rec["stage"] != stage:
             rec, problem = None, "the stored record is filed under another stage"
+        problem = problem or (lost or {}).get(stage)
         try:
-            attempt = validate_attempt(raw_attempt) if raw_attempt is not None else None
+            if raw_attempt is not None:
+                attempt = _shown(validate_attempt(raw_attempt))
         except StageRecordError:
             problem = problem or "the stored attempt does not fit the attempt schema"
         if problem is not None:
@@ -800,11 +1046,21 @@ def evaluate(
         if scheduled and stage == "ram" and rec["reason"] != RAM_NO_TARGET:
             if not rec.get(SCHEDULE_KEY):
                 because.append(SCHEDULE_CODE)
-        if stage in SOLVES and rec["status"] == DONE:
+        if limited and stage == "ram" and rec["reason"] != RAM_NO_TARGET:
+            if not rec.get(LIMITS_KEY):
+                because.append(LIMITS_CODE)
+        studied = rec["inputs"].get(STUDY_PINS)
+        for held, compare in ((studied, study), (rec["inputs"].get(LOAD_PINS), load)):
+            if held is None:
+                continue
+            moved, unread = compare(held) if compare else ([], True)
+            because += moved
+            unknown = unknown or unread
+        if (stage in SOLVES or studied is not None) and rec["status"] == DONE:
             held = rec["inputs"].get("solve_rules", {})
             reached = {
                 **(solve_rules or {}),
-                **((floor_rules or {}) if has_floor else {}),
+                **(floor_rules() if has_floor and stage in SOLVES else {}),
             }
             if stage != "planning":  # the only stage that keeps a cost (`COST_RULES`)
                 # Imported here: at import time it would load the solve stack.
@@ -817,18 +1073,26 @@ def evaluate(
         if (
             staged
             and stage == "ram"
+            and "solve_rules" not in because
             and any(
                 c["key"] == FIRM_FLOOR and "by_period" not in c
                 for c in rec["constraints_out"]
             )
         ):
             because.append("solve_rules")
-        for up in group.upstream[stage]:
+        held = rec["inputs"]["upstream"]
+        past = [
+            up
+            for up, pinned in held.items()
+            if pinned == NOT_APPLICABLE and applies.get(up) in (ABSENT, UNREAD)
+        ]
+        unknown = unknown or any(applies[up] == UNREAD for up in past)
+        for up in _upstream(stage, group, past):
+            if up in past:
+                continue
             if status_of[up] not in RECORD_STATUSES:
                 because.append(f"upstream:{up}:{status_of[up]}")
-            elif rec["inputs"]["upstream"].get(up) != record_fingerprint(
-                records[up], group
-            ):
+            elif held.get(up) != record_fingerprint(records[up], group):
                 because.append(f"upstream:{up}:changed")
             elif fresh_of[up] == UNKNOWN:
                 unknown = True
@@ -840,4 +1104,11 @@ def evaluate(
         out.append(
             _row(stage, status, freshness, because, rec, None, labels=group.labels)
         )
+    for i, row in enumerate(out):
+        if row["stage"] in applies:
+            if applies[row["stage"]] == ABSENT:
+                out[i] = row = _row(
+                    row["stage"], NOT_APPLICABLE, None, [], None, None, labels=group.labels
+                )  # fmt: skip
+            row["applies"] = applies[row["stage"]]
     return out

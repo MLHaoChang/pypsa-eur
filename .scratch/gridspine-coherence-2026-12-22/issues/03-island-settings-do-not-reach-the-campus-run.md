@@ -3,7 +3,7 @@
 
 # 03 Island settings edited after the draft never reach frequency or short circuit
 
-Status: ready-for-agent
+Status: done (#3167); merged 2026-12-24, checked against master 2026-12-30
 Size: M
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555

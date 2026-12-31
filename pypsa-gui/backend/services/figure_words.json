@@ -30,6 +30,16 @@
       "unit": "{currency}",
       "basis": "Net present value of the project's cash before tax and before financing, discounted at the WACC"
     },
+    "project_npv_no_end_value": {
+      "name": "Project NPV after tax, without end value",
+      "unit": "{currency}",
+      "basis": "The project NPV with nothing counted for equipment that still has years left at the end of the study"
+    },
+    "project_npv_pre_tax_no_end_value": {
+      "name": "Project NPV before tax, without end value",
+      "unit": "{currency}",
+      "basis": "The project NPV before tax with nothing counted for equipment that still has years left at the end of the study"
+    },
     "project_irr": {
       "name": "Project IRR, after tax (unlevered)",
       "unit": "%",

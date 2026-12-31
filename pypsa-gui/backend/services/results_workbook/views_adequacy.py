@@ -107,10 +107,13 @@ def _adequacy(run) -> ViewData | None:
                 "default_eur_per_mwh"))):
         keys.append(Key(label, unit, {HORIZON: _num(v)}))
     # MW and ratios: per period only, never summed over the horizon.
+    # A period with no margin asked for (E4-61) didn't miss one: the page's words.
+    rows = [{**r, "met": "none asked for"}
+            if not r.get("met") and r.get("required_mw") == 0 < (r.get("peak_mw") or 0) else r
+            for r in margin.get("by_period") or []]
     for label, unit, field in (("Firm capacity at peak", "MW", "firm_mw"),
                                ("Required capacity at peak", "MW", "required_mw"),
                                ("Reserve margin achieved", "fraction", "margin_achieved")):
-        rows = margin.get("by_period") or []
         if rows:
             keys.append(Key(label, unit, {str(r.get("period")): _num(r.get(field)) for r in rows}))
     status = {"engine": p.get("engine"), "fidelity": p.get("fidelity"),
@@ -122,7 +125,7 @@ def _adequacy(run) -> ViewData | None:
                  ["period", "binding", "cap_mwh", "achieved_ens_mwh"]),
         _records("ENS target by zone", "MWh (over the horizon)", target.get("zones") or [],
                  ["zone", "binding", "cap_mwh", "achieved_ens_mwh"]),
-        _records("Reserve margin by period", "MW", margin.get("by_period") or [],
+        _records("Reserve margin by period", "MW", rows,
                  ["period", "met", "binding", "peak_mw", "required_mw", "firm_mw",
                   "margin_achieved", "max_achievable_mw", "n_peak_hours"]),
         Table("Report", "", pd.DataFrame([{k: _scalar(v) for k, v in status.items()}]),
@@ -132,10 +135,10 @@ def _adequacy(run) -> ViewData | None:
              "lp_proxy: a deterministic proxy, not comparable to a statutory standard). "
              "ENS per period sums to the horizon; MW and the margin are per period only.",
              _horizon_note(run.network)]
-    if cost.get("total_system_cost_reason"):
+    from services.adequacy.solve_basis import reason_text
+    if why := reason_text(cost.get("total_system_cost_reason")):
         # AA 21: the cell reads not established; the note says why, never 0.
-        notes.append("System cost excluding shed is not established: the solve recorded "
-                     "no finite objective.")
+        notes.append(f"System cost excluding shed is not established: {why}.")
     if cost.get("period_basis") != "npv_multi_period":
         notes.append("System cost excluding shed is the objective less the shed cost: "
                      "annualised capex plus the horizon's opex. It is per year only when "

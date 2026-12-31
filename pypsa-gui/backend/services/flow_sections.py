@@ -90,6 +90,9 @@ CODE_SECTION: Final[dict[str, str]] = {
     "dsr_unknown_bus": "loads",
     "dsr_zero_volume": "loads",
     # 5 Assets & sizing: units, their sizing, UC and outage data.
+    "asset_between_periods": "assets",
+    "asset_build_year_assumed": "assets",
+    "asset_lifetime_assumed": "assets",
     "asset_retired_before_periods": "assets",
     "asset_unbuildable_period": "assets",
     "assumed_range_unreadable": "assets",
@@ -203,6 +206,8 @@ CODE_SECTION: Final[dict[str, str]] = {
     "operational_rolling_sclopf": "scenarios",
     "scuc_contingency_switched_off": "scenarios",
     "scuc_contingency_unknown": "scenarios",
+    "scuc_nothing_covers_a_loss": "scenarios",
+    "reserve_nothing_holds_it": "scenarios",
     "scuc_response_time": "scenarios",
     "operational_still_sizeable": "scenarios",
     "fixed_sizes_pf_mode": "scenarios",

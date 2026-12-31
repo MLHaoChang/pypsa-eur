@@ -40,6 +40,7 @@ from openpyxl.utils import get_column_letter
 
 from services.finance.investment_case_runner import changed_words
 from services.finance.irr_note import note_of
+from services.finance.without_owner import without_owner_words
 from services.results_workbook import charts
 from services.results_workbook.cells import formula, heading, put, width
 
@@ -273,6 +274,13 @@ def _payload(report, section: str) -> dict:
     return (st.payload or {}) if st is not None else {}
 
 
+def _without_end_value(report, key: str):
+    """The NPV without any end value (END-VALUE-1): the NPV itself when the case counts none."""
+    p = _payload(report, "project")
+    none = (p.get("terminal_value") or {}).get("method") == "none"
+    return p.get(f"{key}_without_end_value", p.get(key) if none else None)
+
+
 #: The rows whose note `irr_notes` may hold, by its key there.
 IRR_ROWS = {"irr_project_pre_tax": "project_pre_tax", "irr_project_post_tax": "project_post_tax",
             "irr_equity_pre_tax": "equity_pre_tax", "irr_equity_post_tax": "equity_post_tax"}
@@ -283,6 +291,10 @@ CASE_ROWS: tuple[tuple[str, str, str, Any], ...] = (
      lambda r: r.npv_at_wacc),
     ("npv_project_pre_tax", "NPV, project pre-tax at the WACC", "EUR",
      lambda r: _payload(r, "project").get("project_pre_tax_npv")),
+    ("npv_project_post_tax_no_end_value", "NPV, project post-tax, without end value", "EUR",
+     lambda r: _without_end_value(r, "project_post_tax_npv")),
+    ("npv_project_pre_tax_no_end_value", "NPV, project pre-tax, without end value", "EUR",
+     lambda r: _without_end_value(r, "project_pre_tax_npv")),
     ("irr_project_pre_tax", "IRR, project pre-tax", "per unit", lambda r: r.project_irr_pre_tax),
     ("irr_project_post_tax", "IRR, project post-tax", "per unit", lambda r: r.project_irr_post_tax),
     ("irr_equity_pre_tax", "IRR, equity pre-tax", "per unit",
@@ -495,6 +507,11 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
         put(ws, r, 1, "NPV in the stored report")
         _num(ws, r, 2, _finite(report.npv_at_wacc))
         put(ws, r, 3, "static: does not move when the rate or a cash flow is edited")
+        if left_out := without_owner_words(((report.sections["project"].payload or {}).get("flags"))
+                                           if "project" in report.sections else None):
+            r += 1
+            put(ws, r, 1, "Caveat")
+            put(ws, r, 2, left_out)
         formula(ws, case_rows["npv_project_post_tax"], 2, f"=B{npv_row}")
         put(ws, case_rows["npv_project_post_tax"], 4,
             f"{src}: live formula over the cash flow below")

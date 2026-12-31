@@ -27,6 +27,7 @@ from services import campus_island_cuts as cic
 from gridspine.drivers import campus_study as D
 from gridspine.static import frequency as F
 from services import project_registry
+from services.solver import held_reserves
 from tests.test_campus_island_service import _config, project, user_and_db  # noqa: F401
 
 
@@ -97,6 +98,7 @@ def _propose(project, rows, events=None, bridge=(), planned=(), losses=(), tie_o
         "hours_judged": len(hours) - left_out, "hours_total": len(hours), "reserve_short": list(reserve_short)}))
     (run / D.CAMPUS_YAML).write_text(json.dumps({"campus": {"island": {      # JSON is YAML
         "pickup_blocks": {"value": list(blocks), "source": "template"}}}}))
+    (run / held_reserves.RUN_FILE).write_text(json.dumps({"state": held_reserves.HELD}))
 
 
 @pytest.fixture
@@ -1757,3 +1759,80 @@ def test_a_trial_records_what_it_refreshed(saved):
     script.rerun = lambda p: (real(p), [{"unit": "BESS", "field": "p_mw", "from": 10.0, "to": 20.0}])[1]
     out = _loop(saved, script)
     assert out["trials"][0]["refreshed"] == [{"unit": "BESS", "field": "p_mw", "from": 10.0, "to": 20.0}]
+
+
+# with "ups_bridged" studied, whose restart (E4) judges the time after it
+@pytest.mark.parametrize("mark, told", [
+    ({"state": "not_held", "why": "x"}, f". {held_reserves.NOT_HELD_TEXT} Why: X"),
+    (None, f". {held_reserves.UNKNOWN_TEXT.rstrip('.')}")])
+@pytest.mark.parametrize("ok, head", [(True, "pass"), (False, "fails in 1 hour. No new cut is proposed for: load step (E2) at hour 5 of 2030")])
+def test_the_verdict_says_when_the_hours_it_judged_are_run_without_the_reserves(saved, mark, told, ok, head):
+    """FIXED-RESERVES-1. It opens and fails nothing: the hours are judged as they are run."""
+    from services import campus_island_verdict
+
+    _propose(saved, [], events=[_event("E2", hour=5, ok=ok), _event("E4", hour=5, scenario="ups_bridged", ok=True)])
+    run = ce.campus_dir(saved) / "run"
+    (run / held_reserves.RUN_FILE).write_text(json.dumps(mark))
+    found = campus_island_verdict.judge(run)
+    assert found.verdict == head + told
+    assert found.passes is ok
+
+
+def _with_time(project, mark, fuel=None, **kw):
+    """The verdict of a run whose plan has ``mark``, for 24 h without the grid."""
+    from services import campus_island_verdict
+
+    _propose(project, [], **kw)
+    run = ce.campus_dir(project) / "run"
+    (run / held_reserves.RUN_FILE).write_text(json.dumps(mark))
+    settings = _config()
+    settings["requirements"]["sustained_h"]["value"] = 24.0
+    if fuel is not None:
+        settings["requirements"]["fuel_autonomy_h"] = {"value": fuel, "source": "assumed"}
+    (run / "island_config.json").write_text(json.dumps(settings))
+    return campus_island_verdict.judge(run)
+
+
+SEAMLESS = {"events": [_event("E1", hour=5, ok=True)]}
+PLANNED = {"events": [], "planned": [{"hour": 5, "feasible": True}]}
+OPEN_TIME = "whether the site can run without the grid for the 24 h asked is not checked"
+SWITCH_ON = (". To have the time checked, switch on “Island limits in the optimisation” (Solver settings › Off-grid "
+             "constraints, in Expert), then run the optimisation and this check again")
+
+
+@pytest.mark.parametrize("kw", [SEAMLESS, PLANNED])
+@pytest.mark.parametrize("mark", [{"state": "not_held", "why": "x"}, {"state": "wrong_settings"}, {"state": "off"}, None])
+def test_how_long_the_site_runs_without_the_grid_is_left_open_without_the_reserves(saved, mark, kw):
+    """No event of these scenarios asks for it, and nothing in the plan holds it."""
+    found = _with_time(saved, mark, **kw)
+    # what helps: the switch only where it is off
+    told = OPEN_TIME + (SWITCH_ON if mark == {"state": "off"} else "")
+    assert not found.passes and found.unjudged == [told] and not found.fails
+    assert not found.verdict.startswith("pass") and told[1:] in found.verdict
+    assert found.record["not_judged"] == [told]
+
+
+def test_the_open_time_names_the_fuel_store(saved):
+    found = _with_time(saved, None, fuel=48.0, **SEAMLESS)
+    assert found.unjudged == ["whether the site can run without the grid for the 24 h asked, and whether its fuel lasts "
+                              "for the 48 h asked, is not checked. This check does not look at the fuel; Readiness › Grid "
+                              "readiness says what is known about it"]
+
+
+def test_the_open_time_is_said_without_hours_where_the_runs_settings_cannot_be_read(saved):
+    from services import campus_island_verdict
+
+    _with_time(saved, None, **SEAMLESS)
+    run = ce.campus_dir(saved) / "run"
+    for write in (lambda p: p.write_text("{"), lambda p: p.unlink()):
+        write(run / "island_config.json")
+        assert campus_island_verdict.judge(run).unjudged == [
+            "whether the site can run without the grid for the time asked is not checked"]
+
+
+@pytest.mark.parametrize("mark, kw", [
+    ({"state": "held"}, SEAMLESS), ({"state": "held"}, PLANNED),
+    ({"state": "not_held", "why": "x"},
+     {"events": [_event("E1", hour=5, ok=True), _event("E4", hour=5, scenario="ups_bridged", ok=True)]})])
+def test_the_time_without_the_grid_is_not_open_where_the_plan_holds_it_or_a_restart_judges_it(saved, mark, kw):
+    assert _with_time(saved, mark, **kw).passes

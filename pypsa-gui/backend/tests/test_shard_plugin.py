@@ -261,8 +261,10 @@ def test_the_check_names_what_is_wrong_with_a_split(damage, expected):
     assert expected in check_shards.problems(records, on_disk)
 
 
-def _write_artifacts(root: pathlib.Path, selected: list[list[str]], minutes) -> None:
-    collected = dict.fromkeys(sorted(check_shards.test_files()), 1)
+def _write_artifacts(
+    root: pathlib.Path, selected: list[list[str]], minutes, collected=None
+) -> None:
+    collected = dict.fromkeys(collected or sorted(check_shards.test_files()), 1)
     for k, files in enumerate(selected):
         folder = root / f"gui-backend-shard-{k + 1}-of-{len(selected)}"
         folder.mkdir()
@@ -279,11 +281,11 @@ def _write_artifacts(root: pathlib.Path, selected: list[list[str]], minutes) -> 
         )
 
 
-def _run_check(root: pathlib.Path) -> subprocess.CompletedProcess:
+def _run_check(root: pathlib.Path, *files) -> subprocess.CompletedProcess:
     # As CI runs it: a plain script, `-I` keeping this environment's path out.
     script = _BACKEND / "tools" / "check_shards.py"
     return subprocess.run(
-        [sys.executable, "-I", str(script), str(root)],
+        [sys.executable, "-I", str(script), str(root), *map(str, files)],
         capture_output=True,
         text=True,
         timeout=60,
@@ -309,6 +311,24 @@ def test_the_check_fails_when_a_file_on_disk_ran_nowhere(tmp_path):
     proc = _run_check(tmp_path)
     assert proc.returncode == 1
     assert f"::error::{files[0]} is in no shard" in proc.stdout
+
+
+def test_the_check_holds_affected_tests_to_the_list_of_selected_files(tmp_path):
+    # `GUI backend (affected tests only)`: pytest was given only the listed files.
+    ran = ["tests/test_a.py", "tests/test_b.py"]
+    shards = tmp_path / "shards"
+    shards.mkdir()
+    _write_artifacts(shards, [ran[:1], ran[1:]], (1, 1), collected=ran)
+    listed = tmp_path / "files.txt"
+    listed.write_text("".join(f"{f}\n" for f in ran))
+    proc = _run_check(shards, listed)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "2 tests in 2 files" in proc.stdout
+    # pytest passes over a file without tests in silence when others have some.
+    listed.write_text(listed.read_text() + "tests/test_empty.py\n")
+    proc = _run_check(shards, listed)
+    assert proc.returncode == 1
+    assert "::error::tests/test_empty.py is in no shard" in proc.stdout
 
 
 def test_the_check_exits_non_zero_without_records(tmp_path, capsys):
@@ -405,7 +425,7 @@ def test_ci_keeps_one_check_named_gui_backend():
     Sessions and premerge.sh look for the exact check "GUI backend". With the
     suite sharded, that name belongs to the aggregate job, which must wait on
     every shard and on the QA job, or it could go green ahead of them. The job
-    has the name only when the suite ran (test/test_ci_backend_filter.py).
+    has the name only on a full run (test/test_ci_full_suite.py).
 
     Text, not YAML, for the reason given in test_qa_driver_coverage.py.
     """
@@ -413,8 +433,8 @@ def test_ci_keeps_one_check_named_gui_backend():
     job = text.split("\n  gui-backend:\n", 1)
     assert len(job) == 2, "the aggregate `gui-backend` job is gone from test.yaml"
     body = job[1].split("\n\n  ", 1)[0]
-    assert "gui_backend == 'true' && 'GUI backend'\n" in body
-    assert "needs: [changes, gui-backend-tests, gui-backend-qa]" in body
+    assert "      || 'GUI backend' }}\n" in body
+    assert "needs: [changes, gui-backend-tests, gui-backend-qa, " in body
     assert text.count("'GUI backend'") == 1
     assert "name: GUI backend\n" not in text
     assert "--num-shards=8" in text
@@ -434,3 +454,37 @@ def test_ci_starts_all_eight_shards_and_checks_the_split():
         "\n  gui-frontend-tests:", 1
     )[0]
     assert "tools/check_shards.py" in aggregate
+
+
+# ── the gridspine suite's shards use the same plugin and tools ──
+
+
+def test_another_times_file_can_be_named_and_the_default_is_unchanged(tmp_path):
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    for name in ("a", "b", "c"):
+        (tmp_path / f"test_{name}.py").write_text("def test_0():\n    pass\n")
+    times = tmp_path / "times.json"
+    times.write_text(json.dumps({"test_a.py": 1, "test_b.py": 1, "test_c.py": 9}))
+    split = ("--shard-id=0", "--num-shards=2")
+    named = _collect(tmp_path, *split, f"--shard-times={times}")
+    assert named == ["test_c.py::test_0"]
+    # Without the option the backend's committed times: none of these files is in
+    # it, so by test count.
+    assert _collect(tmp_path, *split) == ["test_a.py::test_0", "test_c.py::test_0"]
+
+
+def test_the_check_can_compare_with_another_folder_s_files(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "suite").mkdir()
+    (tmp_path / "suite" / "test_x.py").write_text("")
+    assert check_shards.test_files(pathlib.Path("suite")) == {"suite/test_x.py"}
+    shards = tmp_path / "shards"
+    shards.mkdir()
+    _write_artifacts(shards, [["suite/test_x.py"]], (1,), ["suite/test_x.py"])
+    assert check_shards.main(shards, tests=pathlib.Path("suite")) == 0
+
+
+def test_the_check_fails_on_a_folder_without_test_files(tmp_path, capsys):
+    _write_artifacts(tmp_path, [[]], (1,))
+    assert check_shards.main(tmp_path, tests=tmp_path / "typo") == 1
+    assert "no test files to check in" in capsys.readouterr().out

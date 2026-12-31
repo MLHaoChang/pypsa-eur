@@ -15,8 +15,10 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from services.finance.end_value_words import end_value_words
 from services.finance.investment_case_runner import changed_words
 from services.finance.tax_layers import write_off_notes
+from services.finance.without_owner import without_owner_words
 from services.results_workbook.cells import heading, put, width
 from services.run_actions import _display_name
 
@@ -43,6 +45,7 @@ KPI_WORDS = {
     "revenue_per_capacity_gross": "Revenue per capacity (gross)",
     "revenue_per_capacity_net": "Revenue per capacity (net of pass-through)",
     "project_npv": "Project NPV",
+    "project_npv_without_end_value": "Project NPV without end value",
     "project_irr": "Project IRR",
     "equity_npv": "Equity NPV",
     "equity_irr": "Equity IRR",
@@ -56,6 +59,7 @@ _REASON_WORDS = {
     "not_established": NOT_ESTABLISHED_WORDS,
     "capacity_not_stated": "the capacity is not stated",
     "not_requested": "not run",
+    "no_end_value": "the case counts no end value",
 }
 
 #: Abbreviations a spelled-out code keeps in capitals.
@@ -88,6 +92,8 @@ def reason_words(code: str | None) -> str:
     if not code:
         return NOT_ESTABLISHED_WORDS
     head, sep, items = code.partition(": ")
+    if words := end_value_words(items.split(", ")):
+        return f"{NOT_ESTABLISHED_WORDS}: {words}"
     out = _code_words(head)
     if sep:
         out += ": " + ", ".join(_code_words(i) for i in items.split(", ") if i)
@@ -186,6 +192,8 @@ def write_business_case_sheet(wb, report: dict | None, state: dict | None) -> st
     for name, cls in (pnl.get("volume_class") or {}).items():
         # BC 18: each typed line's stated class, in the edit card's words (UX 30).
         rows.append((f"{VOLUME_CLASS_LABEL}: {name}", VOLUME_CLASS_WORDS.get(cls, cls)))
+    if left_out := without_owner_words(report.get("flags") or []):
+        rows.append(("Caveat", left_out))
     # The page shows the same notes on a write-off that is not open to a line's purchase (E5-07).
     rows += [("Caveat", w) for w in write_off_notes(report.get("flags") or [])]
     r = 3

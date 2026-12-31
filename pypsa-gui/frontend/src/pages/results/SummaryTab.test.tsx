@@ -235,6 +235,12 @@ describe('the Summary tab (M3)', () => {
     await waitFor(() => expect(screen.getByTestId('summary-cost').textContent).toContain('of which new build'))
   })
 
+  it('says what is loading while the figures are still being read (UX-EASIER-1)', async () => {
+    for (const f of [api.getCostBreakdown, api.getEmissions, api.getStatistics, api.getLostLoad]) f.mockImplementation(() => new Promise(() => {}))
+    renderTab()
+    expect((await screen.findByTestId('summary-loading')).textContent).toContain('Loading the costs')
+  })
+
   it('before any solve it says there is nothing yet', async () => {
     for (const f of [api.getCostBreakdown, api.getEmissions, api.getStatistics, api.getLostLoad]) f.mockResolvedValue(null)
     renderTab()
@@ -500,7 +506,7 @@ describe('the Summary card rows (W10 R1)', () => {
     return text
   }
 
-  it.each([['fail', 'Not certified'], ['pass', 'Certified'], ['inconclusive', 'Not decided']])(
+  it.each([['fail', 'Reliability goal not reached'], ['pass', 'Reliability goal reached'], ['inconclusive', 'Reliability goal not decided']])(
     'a %s verdict leads the reliability row, before the solve\'s unserved energy', async (verdict, word) => {
       const text = await row(verdict)
       expect(text()).toMatch(new RegExp(`${word}: expected shortfall 44\\.4 h/yr, goal 3 h/yr, from the study · In the dispatch solve: .* unserved of .* allowed`))
@@ -631,7 +637,7 @@ describe('SummaryTab source run (control-strategy 06)', () => {
     useUIStore.setState({ requestDispatchSolve: run })
     renderTab()
     const verdict = await screen.findByTestId('summary-study-verdict')
-    expect(verdict.textContent).toMatch(/^Certified/)
+    expect(verdict.textContent).toMatch(/^Reliability goal reached/)
     expect(screen.getByTestId('summary-source-from').textContent).toMatch(/^From the reliability study, 2026-11-1[78] \d\d:\d\d$/)
     expect(screen.getByTestId('summary-source-missing').textContent).toBe('The dispatch solve has not run·Run the solve')
     expect(screen.queryByTestId('summary-empty')).toBeNull()
@@ -811,6 +817,16 @@ describe('SummaryTab from the study solve (template-e2e 58)', () => {
     api.getObjectiveDecomposition.mockResolvedValue({ n_objective: 7.7e6, lp_total: 7.7e6, cost_breakdown_total: 1e7,
       cost_before_shortfall_eur: STUDY_COST, served_from: 'study' })
   }
+
+  it('says why the study has no cost in the figure\'s place', async () => {
+    studyDone()
+    api.getObjectiveDecomposition.mockResolvedValue({ n_objective: 7.7e6, lp_total: 7.7e6, cost_breakdown_total: 1e7,
+      cost_before_shortfall_eur: null, cost_before_shortfall_reason: 'solved one period at a time', served_from: 'study' })
+    renderTab()
+    expect((await screen.findByTestId('summary-study-cost-reason')).textContent)
+      .toBe('Study cost not established: solved one period at a time.')
+    expect(screen.queryByTestId('summary-study-cost')).toBeNull()
+  })
 
   it('names the study\'s solve and shows Guided\'s cost tile, word for word and the same number', async () => {
     studyDone()

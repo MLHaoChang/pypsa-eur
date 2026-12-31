@@ -764,6 +764,7 @@ def run_queued(
             run_id,
             driver,
             network_fingerprint=bound,
+            network=ctx.network,
             solve_rules=rules,
             settings=settings,
             lease=lease,

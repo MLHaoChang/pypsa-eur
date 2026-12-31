@@ -59,11 +59,11 @@ logger = logging.getLogger(__name__)
 # takes the single-instance lock. OBSERVED on 2026-08-03: a live process whose
 # argv was
 #
-#   PyPSA Studio -B -S -I -c from multiprocessing.resource_tracker import main;main(4)
+#   GridSpine -B -S -I -c from multiprocessing.resource_tracker import main;main(4)
 #
 # had become the whole application, orphaned to launchd, with the real parent
 # gone — and while the parent was still alive it was that child which raised
-# "PyPSA GUI is already running" during every solve.
+# "GridSpine is already running" during every solve.
 #
 # PyInstaller ships `pyi_rth_multiprocessing`, which targets exactly this and
 # IS present in the bundle, but it only diverts when
@@ -102,7 +102,7 @@ def multiprocessing_helper_command(argv: list[str]) -> str | None:
     return command if command.startswith(_MP_HELPER_PREFIXES) else None
 
 
-WINDOW_TITLE = "PyPSA Studio"
+WINDOW_TITLE = "GridSpine"
 INITIAL_SIZE = (1440, 900)
 # Below roughly this the workbench's side panels and canvas overlap. Enforced
 # rather than advisory, because a window dragged smaller is indistinguishable
@@ -292,7 +292,7 @@ def _bootstrap(state: dict) -> None:
         logger.exception("the launch failed")
         release_socket()
         report_failure(
-            "PyPSA GUI could not start. See pypsa-gui.log in your application "
+            "GridSpine could not start. See pypsa-gui.log in your application "
             "data folder."
         )
 
@@ -323,7 +323,7 @@ def _wire_close_handler(state: dict) -> None:
         # macOS. The shutdown sequence guards this call regardless: if it
         # raises we flush anyway rather than quit clean.
         return bool(window.create_confirmation_dialog(
-            "Quit PyPSA GUI?",
+            "Quit GridSpine?",
             f"A solve is still running ({names}). Quitting will stop it.{detail}",
         ))
 
@@ -441,7 +441,7 @@ def _tell_user_already_running() -> None:
     window = webview.create_window(
         WINDOW_TITLE,
         html=_message_html(
-            "PyPSA GUI is already running",
+            "GridSpine is already running",
             "Switch to the window that is already open. If you cannot find "
             "it, quit that copy first and try again.",
         ),
@@ -455,7 +455,7 @@ def _tell_user_lock_failed() -> None:
     webview.create_window(
         WINDOW_TITLE,
         html=_message_html(
-            "PyPSA GUI could not start",
+            "GridSpine could not start",
             "The application data folder could not be locked. If it is on a "
             "network drive, try a local folder instead. Details are in "
             "pypsa-gui.log.",
@@ -472,7 +472,7 @@ def _message_html(title: str, body: str) -> str:
     This used to be string surgery on `splash.HTML` — `split("<script>")[0]`
     plus three `.replace()` calls against exact markup. That has no failure
     mode: redesign the splash and the replacements stop matching, so the user
-    sees the splash's own text instead of "PyPSA GUI is already running", with
+    sees the splash's own text instead of "GridSpine is already running", with
     nothing raised and nothing logged. It broke the moment the splash was
     rebranded, which is when the tests for it were finally written.
     """

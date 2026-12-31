@@ -6,13 +6,17 @@ the campus study. 20 MW at power factor 0.95 draw 6.574 Mvar, worked out by hand
 
 import json
 import math
+import queue
 
 import pandas as pd
 import pytest
+import yaml
 
 from gridspine.producers.campus import draft_campus
-from services import load_reactive
+from services import ac_pf_service, load_reactive
+from services.results import stored_flow
 from services.solver import pf_parts, pf_seed
+from services.solver_service import SolverConfig
 from tests.test_load_reactive import _campus, _flow, _net, ctx  # noqa: F401
 from tests.test_load_reactive_sizing import _digests, _write, folder  # noqa: F401
 from tests.test_load_reactive_sizing import _net as _site
@@ -105,6 +109,21 @@ def test_the_helper_load_never_reaches_the_project(ctx, monkeypatch):  # noqa: F
     pd.testing.assert_frame_equal(n.loads, names)
     pd.testing.assert_frame_equal(n.loads_t.q_set, demand)
     assert "pf stand-in" not in " ".join(n.generators.index)
+
+
+def test_the_chosen_slack_bus_balances_a_flow_with_drawing_links():
+    """The flow then runs on a copy: the slack chosen on the project's network holds there too."""
+
+    def at_b(n):
+        n.add("Generator", "at b", bus="b", p_nom=100.0, marginal_cost=500.0)
+        n.optimize(solver_name="highs", log_to_console=False)
+        cfg = SolverConfig(run_ac_pf_after_lopf=True, ac_pf_slack_bus="b")
+        return ac_pf_service.run_ac_pf_stage(n, cfg, queue.SimpleQueue())
+
+    out = at_b(_with_electrolyser(_net(q_set=20.0)))
+    assert out["ac_pf_slack_bus_used"] == "b"
+    _same_flow(out, at_b(_as_a_load(Q20)))
+    assert out["ac_pf_results"]["generators_t.q"]["at b"].iloc[0] > 1.0
 
 
 def test_a_flow_without_drawing_links_is_not_copied(monkeypatch):
@@ -296,3 +315,83 @@ def test_the_flow_counts_a_link_where_each_part_has_its_own_generator(ctx):  # n
         return _flow(n)[0]
 
     _same_flow(flow(0.8), _flow(_as_a_load(15.0))[0])
+
+
+def _write_both(ctx, **pfs):  # noqa: F811
+    """The campus file with a load unit per project name; several of one name are given as ``mill``, ``mill_2``."""
+    _campus(ctx, 0.95, "assumed")
+    path = ctx.storage_dir.joinpath(*load_reactive.CAMPUS_PATH)
+    units = {
+        uid.upper(): {
+            "kind": "load",
+            "pypsa_name": uid.split("_")[0],
+            "p_mw": {"value": 20.0, "source": "project"},
+            "pf": {"value": pf, "source": "user"},
+        }
+        for uid, pf in pfs.items()
+    }
+    path.write_text(yaml.safe_dump({"campus": {"units": units}}))
+
+
+def test_a_load_and_a_link_of_one_name_count_at_their_defaults_and_the_flow_says_so(
+    ctx,  # noqa: F811
+):
+    n = _with_electrolyser(_net(), name="mill")
+    ctx.network = n
+    _write_both(ctx, mill=0.9, mill_2=0.8)
+    out, said = _flow(n)
+    table = out["ac_pf_load_mvar"]
+    assert {(r.get("component"), r["pf"], r["source"]) for r in table["rows"]} == {
+        (None, 0.95, "assumed"),
+        ("Link", 0.95, "assumed"),
+    }
+    assert table["shared_names"] == ["mill"]
+    assert stored_flow.load_table(table)["shared_names"] == ["mill"]
+    line = "the campus file's power factor for “mill” is not used, because a load and a link have that name"
+    assert line in said
+    # it does not read as out of date for ever, and does once one of them has a new name
+    assert load_reactive.campus_changed(ctx, out) == []
+    n.links = n.links.rename(index={"mill": "ely"})
+    assert load_reactive.campus_changed(ctx, out) == ["mill"]
+
+
+def test_a_flow_that_mixed_the_two_numbers_is_out_of_date(ctx):  # noqa: F811
+    n = _with_electrolyser(_net(), name="mill")
+    ctx.network = n
+    out, _ = _flow(n)
+    _write_both(ctx, mill=0.9, mill_2=0.8)
+    for r in out["ac_pf_load_mvar"]["rows"]:
+        r.update(pf=0.85, source="campus file")
+    assert load_reactive.campus_changed(ctx, out) == ["mill"]
+
+
+def test_the_sizing_says_it_too(folder):  # noqa: F811
+    n = _site()
+    load = n.loads.index[0]
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Link", load, bus0=n.loads.at[load, "bus"], bus1="h2", p_nom=20.0)
+    _write(folder, load, 0.8)
+    _, rows, unused = load_reactive.behind(n, "trafo")
+    assert {r["pf"] for r in rows if r["load"] == load} == {0.95}
+    assert unused.startswith(f"the campus file's power factor for “{load}” is not used")
+    assert unused[1:] in load_reactive.sizing_note(n, "trafo", rows, unused)
+    # and nothing of a pair that is not behind this connection
+    n.loads.loc[load, "bus"] = n.links.loc[load, "bus0"] = n.links.at["trafo", "bus0"]
+    assert load_reactive.behind(n, "trafo")[2] is None
+
+
+def test_the_sizing_says_what_to_rename():
+    assert load_reactive._shared_line(["e"]).endswith(
+        "because a load and a link have that name. Rename one of the two in the project, "
+        "and give its unit in the campus file the same new name"
+    )
+    assert load_reactive._shared_line(["e", "f"]).endswith(
+        "because a load and a link have each of these names. For each name, rename one of the two in the project, "
+        "and give its unit in the campus file the same new name"
+    )
+
+
+def test_a_table_from_before_the_shared_names_can_still_be_read(ctx):  # noqa: F811
+    table = _flow(_net(q_set=20.0))[0]["ac_pf_load_mvar"]
+    del table["shared_names"]
+    assert stored_flow.load_table(table)["shared_names"] == []

@@ -21,6 +21,7 @@ from services.study_chain import feedback_run as FR
 from services.study_chain import feedback_store as S
 from services.study_chain import feedback_template as FT
 from services.study_chain import record as R
+from tests.held_lock import held_never_waited
 
 FP = "fp-bound"
 ME = "replica-me"
@@ -108,11 +109,14 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(slr, "SizingInputs", lambda **kw: kw)
     from services.pypsa_service import PyPSAService
 
+    bind = PyPSAService.solving_context
+
     @contextlib.contextmanager
     def solving(ctx):
         contexts.append(("in", ctx))
         try:
-            yield
+            with bind(ctx):
+                yield
         finally:
             contexts.append(("out", ctx))
 
@@ -208,7 +212,7 @@ def test_the_planning_record_keeps_the_solve_rules_of_its_run(env, monkeypatch, 
                 **solve_rules.touching_in(ctx),
                 **solve_rules.cost_touching_in(ctx),
             },
-            floor_rules=solve_rules.touching_with_a_margin(ctx),
+            floor_rules=lambda: solve_rules.touching_with_a_margin(ctx),
         )
         state = study_chain.chain_state(env.dir, probe)
         return next(s for s in state["stages"] if s["stage"] == "planning")[
@@ -225,7 +229,10 @@ def test_the_planning_record_keeps_the_solve_rules_of_its_run(env, monkeypatch, 
 def test_the_whole_driver_runs_in_the_private_context(env):
     FakeTemplate.during_plan = lambda s: env.contexts.append(("plan", s["round"]))
     _, ctx = env.run()
-    assert env.contexts == [("in", ctx), ("plan", 1), ("out", ctx)]
+    # Before it, the rules of the stored solve are asked about the same project, one at a time.
+    asked, driver = env.contexts[:-3], env.contexts[-3:]
+    assert driver == [("in", ctx), ("plan", 1), ("out", ctx)]
+    assert asked == [("in", ctx), ("out", ctx)] * (len(asked) // 2)
     assert FakeTemplate.seen["network"] is ctx.network
 
 
@@ -648,20 +655,16 @@ def test_a_probe_that_raises_ends_unverified_and_keeps_the_saved_round(env):
 
 def test_the_probe_reads_busy_on_a_real_held_mutation_lock(monkeypatch, tmp_path):
     """K4 with the real context, `_quiet` and `settled_digest_set`: the writer lock held here reads busy at once."""
-    import time
-
     from services import ic_sensitivity as ics
     from services.pypsa_service import PyPSAService
 
     ctx = PyPSAService.build_context()
     ctx.loaded_project = "p"
     monkeypatch.setattr(study_chain, "_resident", lambda name, key: ctx)
-    with ctx.mutation_lock:
-        t0 = time.monotonic()
+    with held_never_waited(ctx):
         out = FR.inputs_now(
             "p", "o:p", FP, str(tmp_path), ics._saved_stamp(str(tmp_path))
         )
-        assert time.monotonic() - t0 < 1.0
     assert out == "inputs_unverified"
 
 

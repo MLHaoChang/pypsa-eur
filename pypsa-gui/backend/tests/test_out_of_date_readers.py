@@ -22,6 +22,8 @@ import pypsa
 import pytest
 import yaml
 
+from gridspine.static.every_hour import HOURS_RULE
+
 from services import campus_electrical_service as ce
 from services import campus_judgment as cj
 from services import grid_code_setting, project_registry
@@ -608,6 +610,7 @@ def _older(project, monkeypatch, what):
             "links_unchecked": "unstated_not_recorded",
             "unit_not_built": "_counted_unbuilt",
             "cable_full_current": "_cable_bought_at_full_current",
+            "other_years": "_units_in_other_years",
         }[what]
         monkeypatch.setattr(ce, check, lambda _: True)
 
@@ -760,7 +763,9 @@ def test_the_investment_case_leaves_out_equipment_of_another_grid_code(
                     }
                 )
             )
-            (milp / ce.MILP_SUMMARY_FILE).write_text(json.dumps({"fallback": None}))
+            (milp / ce.MILP_SUMMARY_FILE).write_text(
+                json.dumps({"summary": {"hours_rule": HOURS_RULE}, "fallback": None})
+            )
         assert ce._owner_source(row)[0] == method
         IC._put_fin(client, IC._s2_inputs(currency="EUR", currency_year=2025))
         body = IC._run(client)

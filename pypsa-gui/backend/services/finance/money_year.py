@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 
 def in_money_of(
     v: float | None, money_year: int, to_year: int, rate: float | None
@@ -16,6 +18,45 @@ def in_money_of(
     if rate is None:
         return None
     return v * (1.0 + rate) ** (to_year - money_year)
+
+
+def real_rate(nominal: float, inflation: float) -> float | None:
+    """The rate for amounts in constant money (Fisher), as the sizing's `Rates.real` gives it; None where the
+    inflation leaves none (below 0 an annuity has no meaning). Without inflation it is the nominal rate."""
+    if inflation == 0:
+        return float(nominal)
+    if not inflation > -1:
+        return None
+    rate = (1.0 + nominal) / (1.0 + inflation) - 1.0
+    return rate if 0 <= rate < float("inf") else None
+
+
+@dataclass(frozen=True)
+class MoneyConversion:
+    """One recorded cost of the case and what became of it. ``converted`` None = used as recorded, and
+    ``note`` says why:
+
+    * ``other_currency``: its currency is not the case's; read first, whatever its year;
+    * ``no_money_year``: the cost records no money year (a person typed it, or its source states none);
+    * ``no_currency``: its currency is not recorded;
+    * ``no_case_year``: the case states no money year.
+
+    On a converted cost ``note`` is None, or ``year_from_investment``: upkeep that records no year of its
+    own, taken in the money year of the same asset's investment cost."""
+
+    asset: str
+    item: str
+    amount: float
+    currency: str | None
+    money_year: int | None
+    to_year: int | None
+    rate: float | None = None
+    converted: float | None = None
+    note: str | None = None
+    #: A cost in another currency: its unit price as the cost field shows it, and what it is per ("per kW").
+    price: tuple[float, str] | None = None
+    #: The operating template (period) a yearly amount belongs to; None when it holds in every one.
+    period: str | None = None
 
 
 def typed_close_kept(fin, tl) -> bool:
