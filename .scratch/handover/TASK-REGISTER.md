@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 08:51 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
+Written by `tools/register.py` on 31 December 2026, 08:57 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
 
-**112 tasks**, and 70 open pull requests that belong to no task, 13 branches without a pull request, 17 old drafts.
+**112 tasks**, and 71 open pull requests that belong to no task, 13 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -14,6 +14,12 @@ Written by `tools/register.py` on 31 December 2026, 08:51 UTC; don't edit by han
 | CX-002-r1 | 106 part 1 | `codex/cx-002-run-slots` | `pypsa-gui/backend/services/run_slots.py`, `pypsa-gui/backend/tests/test_run_slots.py`, `doc/release-notes.d/codex-cx-002-run-slots.md` | IN_DEVELOPMENT |
 | CX-003-r1 | 93 all | `codex/cx-003-planning-way` | `pypsa-gui/backend/services/solver/planning_way.py`, `pypsa-gui/backend/tests/test_planning_way_matrix.py`, `doc/release-notes.d/codex-cx-003-planning-way.md` | IN_DEVELOPMENT |
 | CX-004-r1 | 104 all | `codex/cx-004-run-memory` | `pypsa-gui/backend/tests/test_side_by_side_same_figures.py`, `pypsa-gui/backend/smoke/memory_per_run.py`, `.scratch/integrated-tool-2026-12-31/research/memory-per-run.md` | IN_DEVELOPMENT |
+| CX-011-r1 | 102 server rules as pure functions | `codex/cx-011-finding-kinds` | `pypsa-gui/backend/services/finding_kinds.py`, `pypsa-gui/backend/tests/test_finding_kinds.py`, `doc/release-notes.d/codex-cx-011-finding-kinds.md` | RESERVED_CODEX |
+| CX-014-r1 | 109 part 1 (server, pure) | `codex/cx-014-compare-many` | `pypsa-gui/backend/services/compare/many.py`, `pypsa-gui/backend/tests/test_compare_many.py`, `doc/release-notes.d/codex-cx-014-compare-many.md` | RESERVED_CODEX |
+| CX-012-r1 | 107 the planner, pure | `codex/cx-012-scenario-runs-plan` | `pypsa-gui/backend/services/scenario_runs/__init__.py`, `pypsa-gui/backend/services/scenario_runs/plan.py`, `pypsa-gui/backend/tests/test_scenario_runs_plan.py`, `doc/release-notes.d/codex-cx-012-scenario-runs-plan.md` | RESERVED_CODEX |
+| CX-013-r1 | 108 the decision, pure | `codex/cx-013-stage-reuse` | `pypsa-gui/backend/services/stage_reuse.py`, `pypsa-gui/backend/tests/test_stage_reuse.py`, `doc/release-notes.d/codex-cx-013-stage-reuse.md` | RESERVED_CODEX |
+| CX-010-r1 | 101 part 1 (cut: without the row of the three ways) | `codex/cx-010-engine-checks` | `pypsa-gui/backend/services/flow_engine_checks.py`, `pypsa-gui/backend/tests/test_flow_engine_checks.py`, `doc/release-notes.d/codex-cx-010-engine-checks.md` | RESERVED_CODEX |
+| CX-015-r1 | 112 whole task (script and note) | `codex/cx-015-one-model-futures` | `pypsa-gui/backend/smoke/one_model_futures.py`, `.scratch/integrated-tool-2026-12-31/research/one-model-for-several-futures.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -24,7 +30,7 @@ Written by `tools/register.py` on 31 December 2026, 08:51 UTC; don't edit by han
 | Status | Tasks | Meaning |
 |---|---|---|
 | UNASSIGNED_READY | 0 | nobody has it, can start |
-| RESERVED_CODEX | 0 | given to Codex, not acknowledged yet |
+| RESERVED_CODEX | 6 | given to Codex, not acknowledged yet |
 | ASSIGNED_WAITING | 6 | given to someone, not started |
 | IN_DEVELOPMENT | 9 | being built |
 | UNPUBLISHED_WORK | 0 | being built, code not on GitHub yet |
@@ -35,8 +41,19 @@ Written by `tools/register.py` on 31 December 2026, 08:51 UTC; don't edit by han
 | AWAITING_CI | 1 | tests are running |
 | AWAITING_MERGE | 1 | approved and planned for the next batch |
 | MERGED | 1 | live on master |
-| BLOCKED | 81 | waits for other work, nobody has started |
+| BLOCKED | 75 | waits for other work, nobody has started |
 | OWNER_DECISION | 3 | waits for the owner |
+
+## RESERVED_CODEX (6)
+
+| No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
+|---|---|---|---|---|---|---|---|---|
+| [101](../../.scratch/integrated-tool-2026-12-31/issues/101-one-check-before-a-run-every-engine-in-the-one-list.md) | One check before a run: every engine in the one list | codex CX-010-r1 | - | - | - | part 1: new files; part 2 after the open PRs in flow_service.py | RESERVED: CX-010-r1 (Engine checks as items of the one list) reserved for CODEX-A | part 1: later candidate for Codex, by OFFER only |
+| [102](../../.scratch/integrated-tool-2026-12-31/issues/102-an-unusual-value-is-confirmed-before-the-run.md) | An unusual value is confirmed before the run | codex CX-011-r1 | - | - | 101 | everything; the owner has decided: one button confirms all | RESERVED: CX-011-r1 (Kinds of findings and the confirmation rule) reserved for CODEX-C | after 101 |
+| [107](../../.scratch/integrated-tool-2026-12-31/issues/107-calculate-all-one-check-one-confirmation.md) | Calculate all: one check, one confirmation, every scenario | codex CX-012-r1 | - | - | 105, 106, 101, 102 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-012-r1 (What "calculate all" starts, skips and shows once) reserved for CODEX-A | - |
+| [108](../../.scratch/integrated-tool-2026-12-31/issues/108-a-scenario-does-not-calculate-again-what-its-change-cannot-reach.md) | A scenario doesn't calculate again what its change can't reach | codex CX-013-r1 | - | - | 28, 37, 107 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-013-r1 (Which stages a scenario can take from its parent) reserved for CODEX-A | - |
+| [109](../../.scratch/integrated-tool-2026-12-31/issues/109-compare-every-scenario-table-charts-differences-export.md) | Compare every scenario: table, charts, differences to the base, export | codex CX-014-r1 | - | - | 12 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-014-r1 (Compare any number of results, with differences to the base) reserved for CODEX-C | - |
+| [112](../../.scratch/integrated-tool-2026-12-31/issues/112-one-design-for-several-futures-as-one-model.md) | One design for several futures, as one model: check and prototype | codex CX-015-r1 | - | - | 104, 25 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-015-r1 (One design for several futures as one model: prototype and note) reserved for CODEX-A | - |
 
 ## ASSIGNED_WAITING (6)
 
@@ -106,7 +123,7 @@ Written by `tools/register.py` on 31 December 2026, 08:51 UTC; don't edit by han
 |---|---|---|---|---|---|---|---|---|
 | [01](../../.scratch/integrated-tool-2026-12-31/issues/01-plan-specs-function-list-and-owner-decisions-on-master.md) | Plan, specs, function list and owner decisions on master | claude | `EycvVWxS` | [#3597](https://github.com/MLHaoChang/pypsa-eur/pull/3597) | - | - | WAIT: finished | nothing to do |
 
-## BLOCKED (81)
+## BLOCKED (75)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -184,13 +201,7 @@ Written by `tools/register.py` on 31 December 2026, 08:51 UTC; don't edit by han
 | [98](../../.scratch/integrated-tool-2026-12-31/issues/98-load-flow-after-a-stage-by-stage-plan.md) | Load flow after a stage-by-stage plan | none | - | - | 26 | everything | WAIT: waits for 26 | free to take when they are live |
 | [99](../../.scratch/integrated-tool-2026-12-31/issues/99-the-integrated-design-plans-in-each-of-the-three-ways.md) | The integrated design plans in each of the three ways | none | - | - | 30, 97 | everything | WAIT: waits for 30, 97 | free to take when they are live |
 | [100](../../.scratch/integrated-tool-2026-12-31/issues/100-the-result-says-how-the-years-were-planned.md) | The result says how the years were planned, and no figure is missing | none | - | - | 93 | everything | WAIT: waits for 93 | free to take when they are live |
-| [101](../../.scratch/integrated-tool-2026-12-31/issues/101-one-check-before-a-run-every-engine-in-the-one-list.md) | One check before a run: every engine in the one list | none | - | - | - | part 1: new files; part 2 after the open PRs in flow_service.py | WAIT: part 1 reads the table of 93 (CX-003); free to give out after it | part 1: later candidate for Codex, by OFFER only |
-| [102](../../.scratch/integrated-tool-2026-12-31/issues/102-an-unusual-value-is-confirmed-before-the-run.md) | An unusual value is confirmed before the run | none | - | - | 101 | everything; the owner has decided: one button confirms all | WAIT: waits for 101 | after 101 |
-| [107](../../.scratch/integrated-tool-2026-12-31/issues/107-calculate-all-one-check-one-confirmation.md) | Calculate all: one check, one confirmation, every scenario | none | - | - | 105, 106, 101, 102 | everything | WAIT: waits for 105, 106, 101, 102 | free to take when they are live |
-| [108](../../.scratch/integrated-tool-2026-12-31/issues/108-a-scenario-does-not-calculate-again-what-its-change-cannot-reach.md) | A scenario doesn't calculate again what its change can't reach | none | - | - | 28, 37, 107 | everything | WAIT: waits for 28, 37, 107 | free to take when they are live |
-| [109](../../.scratch/integrated-tool-2026-12-31/issues/109-compare-every-scenario-table-charts-differences-export.md) | Compare every scenario: table, charts, differences to the base, export | none | - | - | 12 | everything | WAIT: waits for 12 | free to take when they are live |
 | [111](../../.scratch/integrated-tool-2026-12-31/issues/111-the-assistant-makes-calculates-and-compares-scenarios.md) | The assistant makes, calculates and compares scenarios | none | - | - | 23, 24, 105, 107, 109 | everything | WAIT: waits for 23, 24, 105, 107, 109 | free to take when they are live |
-| [112](../../.scratch/integrated-tool-2026-12-31/issues/112-one-design-for-several-futures-as-one-model.md) | One design for several futures, as one model: check and prototype | none | - | - | 104, 25 | everything | WAIT: waits for 104, 25 | free to take when they are live |
 
 ## OWNER_DECISION (3)
 

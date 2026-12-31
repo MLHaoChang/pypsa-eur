@@ -4,6 +4,7 @@ Is a package free to be given out or started?
 
     python3 .scratch/handover/tools/check_assignment.py CX-001-r1
     python3 .scratch/handover/tools/check_assignment.py 'pypsa-gui/backend/services/new/**' tests/x.py
+    ... --team CODEX-B   # refuses a package of another Codex team
     ... --prs prs.json   # no network: {"open": {"123": {"branch": "...", "files": ["..."]}}, "merged": [3352]}
     ... --data <folder>  # another handover folder (tests)
 
@@ -11,7 +12,8 @@ Exit code 0: free. 1: not free, one reason per line. 2: the check could not be
 made, which is no permission either. A path may end in ``/**`` (a whole folder)
 or hold ``*``. It looks at open pull requests, other assignments, files that
 tasks reserve, pushed branches without a pull request (data/branch-files.tsv,
-as fresh as the last register.py run) and the parts of the notes in work/ on
+as fresh as the last register.py run), files that only the coordinator hands
+out (data/shared-files.json) and the parts of the notes in work/ on
 unpublished work, next steps and files.
 """
 
@@ -81,8 +83,17 @@ def github():
     import register as r
 
     prs = [p for p in r.h.open_prs()]
+    # one GitHub account has one limit for all of us: the files of a head that didn't change are kept on this machine
+    store = Path.home() / ".cache" / "gridspine-pr-files.json"
+    try:
+        old = json.loads(store.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old = {}
+    key = {p["number"]: f"{p['number']} {p['head']['sha']} {p['base']['sha']}" for p in prs}
     with ThreadPoolExecutor(8) as pool:
-        files = list(pool.map(lambda p: r.files_of(p["number"]), prs))
+        files = list(pool.map(lambda p: old.get(key[p["number"]]) or r.files_of(p["number"]), prs))
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text(json.dumps({key[p["number"]]: f for p, f in zip(prs, files)}), encoding="utf-8")
     return {"open": {str(p["number"]): {"branch": p["head"]["ref"], "files": f} for p, f in zip(prs, files)}, "merged": None}
 
 
@@ -96,7 +107,7 @@ def pr_merged(number, prs):
     return bool(r.gh(f"pulls/{number}")["merged"])
 
 
-def reasons(targets, kept, prs, folder):
+def reasons(targets, kept, prs, folder, team=None):
     """Every reason why the package is not free; an empty list when it is."""
     known = {a["id"]: a for a in kept["assignments"]}
     me = known.get(targets[0]) if len(targets) == 1 else None
@@ -106,13 +117,28 @@ def reasons(targets, kept, prs, folder):
     found = []
     if me and me["state"] == "RELEASED":
         found.append(f"{me['id']} has been released")
+    if me and team and me.get("team", "CODEX-A") != team.upper():
+        found.append(f"{me['id']} belongs to {me.get('team', 'CODEX-A')}, not to {team.upper()}")
+    if me:
+        base, rev = me["id"].rsplit("-r", 1)
+        for other in known.values():
+            same, newer = other["id"].rsplit("-r", 1)
+            if same == base and int(newer) > int(rev):
+                found.append(f"{other['id']} has replaced it")
+            if other is not me and me["branch"].startswith("codex/") and other["branch"] == me["branch"] and same != base:
+                found.append(f"assignment {other['id']} has the same branch")
+    table = folder / "data" / "shared-files.json"
+    shared = json.loads(table.read_text(encoding="utf-8")) if table.exists() else {}
+    for pattern, how in shared.items():
+        if pattern not in (me or {}).get("shared", []) and overlaps(wanted, [pattern]):
+            found.append(f"{pattern} is a shared file: {how}")
     for number, pr in prs["open"].items():
         if me and pr["branch"] == me["branch"]:
             continue
         if hit := overlaps(wanted, pr["files"]):
             found.append(f"open pull request #{number} changes {', '.join(hit[:5])}")
     for other in known.values():
-        if other is me or other["state"] == "RELEASED":
+        if other is me or other["state"] == "RELEASED" or (me and other["id"].rsplit("-r", 1)[0] == me["id"].rsplit("-r", 1)[0]):
             continue
         if hit := overlaps(wanted, other["files"]):
             found.append(f"assignment {other['id']} has {', '.join(hit[:5])}")
@@ -142,6 +168,7 @@ def reasons(targets, kept, prs, folder):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Is a package free to be given out or started?")
     parser.add_argument("target", nargs="+", help="one assignment id, or paths")
+    parser.add_argument("--team", help="the Codex team that asks: CODEX-A, CODEX-B or CODEX-C")
     parser.add_argument("--prs", help="file with the open pull requests; then no network is used")
     parser.add_argument("--data", default=str(HERE), help="handover folder")
     args = parser.parse_args(argv)
@@ -149,7 +176,7 @@ def main(argv=None):
     try:
         kept = json.loads((folder / "data" / "assignments.json").read_text(encoding="utf-8"))
         prs = json.loads(Path(args.prs).read_text(encoding="utf-8")) if args.prs else github()
-        found = reasons(args.target, kept, prs, folder)
+        found = reasons(args.target, kept, prs, folder, args.team)
     except Exception as err:  # noqa: BLE001 - whatever went wrong, the answer must not read as "free"
         print(f"NOT CHECKED: {type(err).__name__}: {err}", file=sys.stderr)
         return 2

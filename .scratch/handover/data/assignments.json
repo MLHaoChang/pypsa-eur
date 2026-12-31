@@ -476,23 +476,23 @@
    "last_update": "2026-12-31T08:20Z"
   },
   "101": {
-   "status": "BLOCKED",
+   "status": "RESERVED_CODEX",
    "assigned": "",
    "remaining": "part 1: new files; part 2 after the open PRs in flow_service.py",
-   "codex": "WAIT",
-   "why": "part 1 reads the table of 93 (CX-003); free to give out after it",
+   "codex": "RESERVED",
+   "why": "CX-010-r1 (Engine checks as items of the one list) reserved for CODEX-C",
    "if_handed_on": "part 1: later candidate for Codex, by OFFER only",
-   "platform": "none",
-   "last_update": "2026-12-31T08:42Z"
+   "platform": "codex",
+   "last_update": "2026-12-31T08:58Z"
   },
   "102": {
-   "status": "BLOCKED",
+   "status": "RESERVED_CODEX",
    "remaining": "everything; the owner has decided: one button confirms all",
-   "codex": "WAIT",
-   "why": "waits for 101",
+   "codex": "RESERVED",
+   "why": "CX-011-r1 (Kinds of findings and the confirmation rule) reserved for CODEX-C",
    "if_handed_on": "after 101",
-   "platform": "none",
-   "last_update": "2026-12-31T08:20Z"
+   "platform": "codex",
+   "last_update": "2026-12-31T08:57Z"
   },
   "103": {
    "status": "OWNER_DECISION",
@@ -549,6 +549,141 @@
    "if_handed_on": "-",
    "platform": "codex",
    "last_update": "2026-12-31T08:50Z"
+  },
+  "109": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "why": "CX-014-r1 (Compare any number of results, with differences to the base) reserved for CODEX-C",
+   "remaining": "the rest of the task stays with Claude and waits for what the issue names",
+   "last_update": "2026-12-31T08:57Z",
+   "codex": "RESERVED",
+   "if_handed_on": "-"
+  },
+  "107": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "why": "CX-012-r1 (What \"calculate all\" starts, skips and shows once) reserved for CODEX-A",
+   "remaining": "the rest of the task stays with Claude and waits for what the issue names",
+   "last_update": "2026-12-31T08:57Z",
+   "codex": "RESERVED",
+   "if_handed_on": "-"
+  },
+  "108": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "why": "CX-013-r1 (Which stages a scenario can take from its parent) reserved for CODEX-A",
+   "remaining": "the rest of the task stays with Claude and waits for what the issue names",
+   "last_update": "2026-12-31T08:57Z",
+   "codex": "RESERVED",
+   "if_handed_on": "-"
+  },
+  "112": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "why": "CX-015-r1 (One design for several futures as one model: prototype and note) reserved for CODEX-A",
+   "remaining": "the rest of the task stays with Claude and waits for what the issue names",
+   "last_update": "2026-12-31T08:57Z",
+   "codex": "RESERVED",
+   "if_handed_on": "-"
+  },
+  "47": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-033-r1 (A time series from twelve months and a typical day) reserved for CODEX-C",
+   "last_update": "2026-12-31T08:59Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
+  },
+  "59": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-026-r1 (does the exported grid file hold the design it says it holds?) reserved for CODEX-C",
+   "last_update": "2026-12-31T08:58Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
+  },
+  "33": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-021-r1 (growth between the years, and which years of a stage must be judged) reserved for CODEX-A",
+   "last_update": "2026-12-31T08:58Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
+  },
+  "88": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-023-r1 (groups of loads, switched off in an order, with a limit for each break) reserved for CODEX-A",
+   "last_update": "2026-12-31T08:58Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
+  },
+  "91": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-020-r1 (a poor year's yield (P90) and the debt it carries) reserved for CODEX-A",
+   "last_update": "2026-12-31T08:58Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
+  },
+  "34": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-022-r1 (keep, overhaul, convert, replace or retire an existing unit: years and cost) reserved for CODEX-A",
+   "last_update": "2026-12-31T08:58Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
+  },
+  "27": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-027-r1 (seven expansion years and 100 MW: what stops, what works (the one package with real solves)) reserved for CODEX-A",
+   "last_update": "2026-12-31T08:58Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
+  },
+  "90": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-024-r1 (an electrolyser with smallest load, standby, part load and stack change) reserved for CODEX-A",
+   "last_update": "2026-12-31T08:58Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
+  },
+  "40": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-025-r1 (the site's area as a soft limit in the least-cost calculation) reserved for CODEX-A",
+   "last_update": "2026-12-31T08:58Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
+  },
+  "70": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-028-r1 (steam in tonnes per hour, energy and let-down between two pressures) reserved for CODEX-A",
+   "last_update": "2026-12-31T08:58Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
+  },
+  "49": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-036-r1 (Read a single line diagram drawn in draw.io) reserved for CODEX-C",
+   "last_update": "2026-12-31T08:59Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
   }
  },
  "prs": {
@@ -1131,11 +1266,6 @@
    "25",
    "the plan and a measuring script"
   ],
-  "claude/island-settled-frequency": [
-   "island",
-   "issue 49",
-   "the off-grid plan keeps the frequency in range after a loss; one test fails"
-  ],
   "claude/elcc-small-assets-wip": [
    "island",
    "#3304",
@@ -1199,7 +1329,24 @@
     "doc/release-notes.d/codex-cx-001-scenario-table.md"
    ],
    "last_update": "2026-12-31T08:42Z",
-   "acknowledged": "2026-12-31T08:35Z"
+   "acknowledged": "2026-12-31T08:35Z",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/105-*.md` (part \"PR 1\") and `.scratch/integrated-tool-2026-12-31/scenarios-together.md`, both on branch `claude/merge-batches-list`",
+   "acceptance": [
+    "Twenty columns, each differing in any input, hold only the differences.",
+    "A column resolves to the same values as the same change made by hand on a copy of the inputs (test with one template, without solving).",
+    "A percent on a parent that is itself a percent of the base is applied once per level, never twice.",
+    "Unknown input, value out of range, change of a value the parent doesn't have, a loop in the tree, two rows for the same value (unit and kind of unit): each has its own clear message; nothing is dropped silently.",
+    "A stored bundle of today becomes a table and comes back unchanged.",
+    "Order of columns and rows is stable, and the table goes to plain JSON and back without a change."
+   ],
+   "not_allowed": "everything else. In particular don't change `services/study_chain/bundle.py`, `services/shapes/**` (#3607, #3608, #3613), `routers/**`, `harness/**`, `frontend/**`.",
+   "validation": "written first; the points above; the mutants \"percent applied twice\", \"delete keeps a child\", \"a kind-of-unit row wins over the unit's own row\". Commands: `VALIDATION.md`.",
+   "reviewers": "GK app, second pass. Your own internal review before that.",
+   "offer": "https://github.com/MLHaoChang/gridspine-private/issues/1#issuecomment-8248856656",
+   "next": "CODEX-A: build, then draft PR and HANDOFF"
   },
   {
    "id": "CX-002-r1",
@@ -1217,7 +1364,22 @@
     "doc/release-notes.d/codex-cx-002-run-slots.md"
    ],
    "last_update": "2026-12-31T08:40Z",
-   "acknowledged": "2026-12-31T08:36Z"
+   "acknowledged": "2026-12-31T08:36Z",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/106-*.md` (part \"PR 1\") and section 2 of `.scratch/integrated-tool-2026-12-31/scenarios-together.md`, both on branch `claude/merge-batches-list`",
+   "acceptance": [
+    "Same readings, same answer; no clock, no global state in the function.",
+    "Never a number below 0 or above the limit; no division by zero; odd readings (negative, NaN, huge) are refused or treated as missing, with a reason.",
+    "More runs under way than now allowed: the answer is \"start none\", never \"stop one\".",
+    "The table in `scenarios-together.md`, section 2, comes out of the function (16, 32, 64 GB; 1 and 6 GB a run; 4 GB reserve; cores not limiting)."
+   ],
+   "not_allowed": "everything else. In particular `services/solve_queue.py` has several open pull requests; part 2 connects this function to it later. No change of dependencies (`pixi.toml`, lock files, requirements).",
+   "validation": "written first; each limit alone and the smallest of them; no reading at all; the container case with sample files; the mutants \"ignore the reserve\", \"ignore runs under way\", \"limit not applied\".",
+   "reviewers": "GK app, GK A2, second pass. Your own internal review before that.",
+   "offer": "https://github.com/MLHaoChang/gridspine-private/issues/1#issuecomment-8248856859",
+   "next": "CODEX-A: build, then draft PR and HANDOFF"
   },
   {
    "id": "CX-003-r1",
@@ -1236,7 +1398,19 @@
    ],
    "last_update": "2026-12-31T08:50Z",
    "start": "reserve: when fewer than two Codex packages are in work",
-   "acknowledged": "2026-12-31T08:50Z"
+   "acknowledged": "2026-12-31T08:50Z",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/93-*.md` and `.scratch/integrated-tool-2026-12-31/solve-years.md`, on `claude/merge-batches-list`",
+   "acceptance": [
+    "the section \"Done when\" of the specification. One place knows the three ways to plan several years; every row of solve-years.md has a test that runs the engine's own entry point; rows marked \"silent\" are strict expected failures with their task number; the CO2 and investment limits per year are compared stage by stage against all years together."
+   ],
+   "not_allowed": "everything else, above all `validation_service.py`, `schemas.py`, the loops and `services/solver/myopic.py`.",
+   "validation": "the matrix; mutants \"two ways swapped\" and \"a refusing row marked as working\". Figures only with the pinned solver (VALIDATION.md).",
+   "reviewers": "GK A2, second pass (called by the coordinator)",
+   "offer": "https://github.com/MLHaoChang/gridspine-private/issues/1#issuecomment-8249064222",
+   "next": "CODEX-A: build, then draft PR and HANDOFF"
   },
   {
    "id": "CX-004-r1",
@@ -1255,7 +1429,825 @@
    ],
    "last_update": "2026-12-31T08:50Z",
    "start": "reserve: when fewer than two Codex packages are in work",
-   "acknowledged": "2026-12-31T08:50Z"
+   "acknowledged": "2026-12-31T08:50Z",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/104-*.md` and section 2 of `scenarios-together.md` beside it, on `claude/merge-batches-list`",
+   "acceptance": [
+    "\"Done when\" of the specification. Peak memory, build time and solver time per template for a week and, where the machine allows it, a full year, one and several stages, 1, 2 and 4 threads. Four small projects through the queue at 1 and at 4 give the same sizes, cost and missed load."
+   ],
+   "not_allowed": "everything else, above all `services/solve_queue.py`.",
+   "validation": "the side-by-side test in the long-run lane; mutant: two jobs share one setting",
+   "reviewers": "GK A2, GK app, second pass (called by the coordinator)",
+   "offer": "https://github.com/MLHaoChang/gridspine-private/issues/1#issuecomment-8249064427",
+   "next": "CODEX-A: build, then draft PR and HANDOFF"
+  },
+  {
+   "id": "CX-011-r1",
+   "platform": "codex",
+   "task": 102,
+   "part": "server rules as pure functions",
+   "title": "Kinds of findings and the confirmation rule",
+   "state": "RESERVED_CODEX",
+   "branch": "codex/cx-011-finding-kinds",
+   "pr": null,
+   "depends": [],
+   "files": [
+    "pypsa-gui/backend/services/finding_kinds.py",
+    "pypsa-gui/backend/tests/test_finding_kinds.py",
+    "doc/release-notes.d/codex-cx-011-finding-kinds.md"
+   ],
+   "last_update": "2026-12-31T08:57Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/102-*.md`, on branch `claude/merge-batches-list`",
+   "acceptance": [
+    "A test collects every code given to `_warn(` in `services/**`, and every `(\"warning\", \"<code>\"` tuple (the form `services/solver/fixed_sizes.py:146` uses for errors), and fails for one without a kind.",
+    "An unusual value that appears after the user looked (not in `seen_hashes`) stops the start and is in `newly_appeared`.",
+    "Assumed values never stop a start, whatever their number.",
+    "Two items that differ in the value only have different hashes, so a changed value is asked again.",
+    "Pure: no file written, no database, no network object."
+   ],
+   "not_allowed": "everything else. Above all `services/flow_service.py`, `services/flow_sections.py`, `services/validation_service.py`, every start route.",
+   "validation": "written first; the points above. Mutants: \"any hash accepted\", \"unknown warning code counts as assumed\", \"an acknowledged item is asked again\". Commands: `VALIDATION.md`.",
+   "reviewers": "GK app, GK A2 (reads the table of kinds), second pass. Security reads it when task 102 connects it, not now."
+  },
+  {
+   "id": "CX-014-r1",
+   "platform": "codex",
+   "task": 109,
+   "part": "part 1 (server, pure)",
+   "title": "Compare any number of results, with differences to the base",
+   "state": "RESERVED_CODEX",
+   "branch": "codex/cx-014-compare-many",
+   "pr": null,
+   "depends": [],
+   "files": [
+    "pypsa-gui/backend/services/compare/many.py",
+    "pypsa-gui/backend/tests/test_compare_many.py",
+    "doc/release-notes.d/codex-cx-014-compare-many.md"
+   ],
+   "last_update": "2026-12-31T08:57Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/109-*.md` (PR 1), on branch `claude/merge-batches-list`",
+   "acceptance": [
+    "20 columns of 300 rows in well under a second (the test allows 2 s).",
+    "A figure checked by hand in the test: base 1,250.0 k€ and scenario 1,100.0 k€ give -150.0 and -12.0 %.",
+    "Units differ (MW against kW): no difference and a clear word; nothing is converted.",
+    "An out-of-date column never shows a difference; `only_differing` never hides a row where some column has no value.",
+    "NaN and infinity in the input are refused with the row's key.",
+    "Same input in another column order gives the same cells."
+   ],
+   "not_allowed": "everything else. Above all `routers/compare.py` (25 open PRs), the other files of `services/compare/`, `services/excel_workbook.py`, `services/study/report_xlsx.py`.",
+   "validation": "written first; the points above; three columns with known differences, one out of date, one with other hours. Mutants: \"difference to the neighbour instead of the base\", \"missing value counts as 0\", \"percent of the scenario instead of the base\". Commands: `VALIDATION.md`.",
+   "reviewers": "GK app, second pass, finance for the money rules."
+  },
+  {
+   "id": "CX-012-r1",
+   "platform": "codex",
+   "task": 107,
+   "part": "the planner, pure",
+   "title": "What \"calculate all\" starts, skips and shows once",
+   "state": "RESERVED_CODEX",
+   "branch": "codex/cx-012-scenario-runs-plan",
+   "pr": null,
+   "depends": [],
+   "files": [
+    "pypsa-gui/backend/services/scenario_runs/__init__.py",
+    "pypsa-gui/backend/services/scenario_runs/plan.py",
+    "pypsa-gui/backend/tests/test_scenario_runs_plan.py",
+    "doc/release-notes.d/codex-cx-012-scenario-runs-plan.md"
+   ],
+   "last_update": "2026-12-31T08:57Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/107-*.md` and `scenarios-together.md`, on branch `claude/merge-batches-list`",
+   "acceptance": [
+    "One scenario with a blocking item never stops the others; a blocked parent doesn't stop its children (each is a project of its own).",
+    "Nothing starts twice: a scenario that is calculating is in `already_running`, never in `start`.",
+    "With unconfirmed unusual values nothing starts; the same call with their hashes in `confirmed` starts.",
+    "A figure checked by hand: runs of 10, 8, 6, 4 and 2 minutes with 2 at once give 16 minutes (10+4+2 and 8+6); with 3 at once 10 minutes (10, 8+2, 6+4).",
+    "The same scenarios in another order give the same plan."
+   ],
+   "not_allowed": "everything else. Above all `services/solve_queue.py`, `services/study_chain/bundle*.py`, `services/scenario_table/**` (CX-001), `services/run_slots.py` (CX-002), `services/finding_kinds.py` (CX-011), `services/flow_service.py`.",
+   "validation": "written first; the points above; a tree of three levels; a loop in the tree is refused. Mutants: \"a blocked scenario empties `start`\", \"up to date is started again\", \"the estimate sums all runs\". Commands: `VALIDATION.md`.",
+   "reviewers": "GK app, second pass."
+  },
+  {
+   "id": "CX-013-r1",
+   "platform": "codex",
+   "task": 108,
+   "part": "the decision, pure",
+   "title": "Which stages a scenario can take from its parent",
+   "state": "RESERVED_CODEX",
+   "branch": "codex/cx-013-stage-reuse",
+   "pr": null,
+   "depends": [],
+   "files": [
+    "pypsa-gui/backend/services/stage_reuse.py",
+    "pypsa-gui/backend/tests/test_stage_reuse.py",
+    "doc/release-notes.d/codex-cx-013-stage-reuse.md"
+   ],
+   "last_update": "2026-12-31T08:57Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/108-*.md` and section 3 of `scenarios-together.md`, on branch `claude/merge-batches-list`",
+   "acceptance": [
+    "Changing an input that a stage pins makes that stage and everything downstream not taken; a stage that doesn't read it stays taken. Shown for both groups.",
+    "A test over every kind of pin (each ledger row, the network fingerprint, each file, each pin, each solve rule): change one, and at least the stages that pinned it are not taken.",
+    "A record written before a pin existed (the field is missing) is never taken.",
+    "The parent's records are unchanged after the call (compare deep copies).",
+    "In the PR text, a list: for each stage of both groups, which inputs it pins today, and every input of the calculation you found that NO stage pins. This list is the main hand-over for our part 2; a gap is reported, never fixed here."
+   ],
+   "not_allowed": "everything else. Above all `services/study_chain/**`, `services/integrated_design/**`, `harness/guards.py`.",
+   "validation": "written first; the points above. Mutants: \"upstream not required\", \"a missing pin counts as equal\", \"a failed parent stage is taken\". Commands: `VALIDATION.md`.",
+   "reviewers": "GK A2, second pass; GK GridSpine reads the list for the grid stages."
+  },
+  {
+   "id": "CX-010-r1",
+   "platform": "codex",
+   "task": 101,
+   "part": "part 1 (cut: without the row of the three ways)",
+   "title": "Engine checks as items of the one list",
+   "state": "RESERVED_CODEX",
+   "branch": "codex/cx-010-engine-checks",
+   "pr": null,
+   "depends": [],
+   "files": [
+    "pypsa-gui/backend/services/flow_engine_checks.py",
+    "pypsa-gui/backend/tests/test_flow_engine_checks.py",
+    "doc/release-notes.d/codex-cx-010-engine-checks.md"
+   ],
+   "last_update": "2026-12-31T08:58Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/101-*.md` (PR 1) and the last table of `solve-years.md`, on branch `claude/merge-batches-list`",
+   "acceptance": [
+    "For each engine the texts equal the engine's own, word for word (the test calls both).",
+    "A busy or failed check is \"could not check\", never \"no findings\".",
+    "No network is copied or solved, no file is written, and importing the module starts nothing.",
+    "An engine's items never carry another engine's `run_kind`."
+   ],
+   "not_allowed": "everything else. Above all `services/flow_service.py`, `services/run_separability.py`, `routers/**`, the loop runners and `services/integrated_design/**`: read and call them, don't change them.",
+   "validation": "written first. `design_items` with hand-made dicts (blocking, not blocking, `more`, no `where`); the sizing loop and the island with small config objects; one test through `can_run` on a saved project from the fixtures of the existing integrated-design tests (name the fixture you used). Mutants: \"busy returns an empty list\", \"a non-blocking reason becomes blocking\", \"sizing items tagged as design\". Commands: `VALIDATION.md`.",
+   "reviewers": "GK app, GK A2, second pass."
+  },
+  {
+   "id": "CX-015-r1",
+   "platform": "codex",
+   "task": 112,
+   "part": "whole task (script and note)",
+   "title": "One design for several futures as one model: prototype and note",
+   "state": "RESERVED_CODEX",
+   "branch": "codex/cx-015-one-model-futures",
+   "pr": null,
+   "depends": [],
+   "files": [
+    "pypsa-gui/backend/smoke/one_model_futures.py",
+    ".scratch/integrated-tool-2026-12-31/research/one-model-for-several-futures.md"
+   ],
+   "last_update": "2026-12-31T08:57Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/112-*.md` and section 4 of `scenarios-together.md`, on branch `claude/merge-batches-list`",
+   "acceptance": [
+    "From a clean checkout with the pinned solver the script gives the same table twice, on one data-centre template and one other.",
+    "With ONE future the one-model result equals the separate run (sizes and cost within the solver's tolerance): the check that the prototype is built right (`--check`).",
+    "A figure checked by hand in the note: for one small case, the objective of the common model equals the investment plus the weighted sum of the running cost in each future.",
+    "Every statement about what PyPSA can or can't do names the version and the case that showed it."
+   ],
+   "not_allowed": "everything else. No product code at all: nothing under `services/`, `routers/`, `models/`, `frontend/`.",
+   "validation": "none in the product; the two checks above are in the script and their output is in the HANDOFF. No mutants.",
+   "reviewers": "GK A2, second pass, finance for the cost comparison."
+  },
+  {
+   "id": "CX-040-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 47,
+   "part": "data for the series charts (no page)",
+   "title": "Series views for charts: fewer points with the peaks kept, average day, week, duration curve",
+   "branch": "codex/cx-040-series-views",
+   "files": [
+    "pypsa-gui/frontend/src/utils/seriesViews.ts",
+    "pypsa-gui/frontend/src/utils/seriesViews.test.ts",
+    "doc/release-notes.d/codex-cx-040-series-views.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:58Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/47-*.md` and the section \"Time series\" of `.scratch/one-template-2026-12-30/design-rules.md`, on branch `claude/merge-batches-list`",
+   "acceptance": [
+    "The highest and the lowest value of the series are in the reduced data, at the bucket that holds them, for every `maxPoints` from 2 to the length.",
+    "Reduction keeps energy: the sum of `mean` times the bucket's hours equals `totals.energy` within 1e-9 relative.",
+    "A figure checked by hand in the test: values 1, 3, 5, 7 with hours 1, 1, 2, 4 give energy 42, mean 5.25, and a duration curve whose value at 50 % of the time is 7.",
+    "8,760 points reduced to 500 in under 20 ms on average over 20 runs (the test allows 200 ms).",
+    "A null is never turned into 0: a bucket of nulls is null; a mixed bucket uses the numbers and nothing else.",
+    "The input arrays are not changed."
+   ],
+   "not_allowed": "everything else. No component, no page, no style: nothing under `components/`, `pages/`, `layout/`, and none of `package.json`, `index.css`, `api/types.ts`, `routes.tsx`. Don't change `pages/results/DurationCurve.tsx` or `utils/numeric.ts`; read them.",
+   "validation": "written first; the points above; hourly, 15-minute, weekly and monthly steps; an empty series; one point; a series with a year change. Mutants: \"every n-th point instead of min and max\", \"mean without weights\", \"duration curve by number of steps\". Commands: `VALIDATION.md` (front end: one file with `npx vitest run src/utils/seriesViews.test.ts`, then `npx tsc --noEmit` if the machine allows, about 1 minute).",
+   "reviewers": "GK app, second pass."
+  },
+  {
+   "id": "CX-041-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 110,
+   "part": "what a user types into a scenario cell (no page)",
+   "title": "Scenario table in the browser: reading a typed cell, filling a row, pasting a block",
+   "branch": "codex/cx-041-scenario-cells",
+   "files": [
+    "pypsa-gui/frontend/src/utils/scenarioCells.ts",
+    "pypsa-gui/frontend/src/utils/scenarioCells.test.ts",
+    "doc/release-notes.d/codex-cx-041-scenario-cells.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:58Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/110-*.md` (PR 1) and `issues/105-*.md` for the meaning of a cell, on branch `claude/merge-batches-list`",
+   "acceptance": [
+    "Every rule above has a test with the exact message; no input throws.",
+    "Round trip `formatCell` and `parseCell` for 1,000 generated cells (a small generator of your own in the test; no new package).",
+    "A figure checked by hand: parent 250, cell \"-20 %\" resolves to 200; on top of that \"+10 %\" resolves to 220, not 225.",
+    "A pasted cell that starts with \"=\", \"+\", \"-\" or \"@\" and isn't a number goes through the existing guards and is never evaluated.",
+    "Nothing here calls the network or reads the store."
+   ],
+   "not_allowed": "everything else. No component, no page, no style, no store, no API call: nothing under `components/`, `pages/`, `store/`, `api/`, and none of `package.json`, `index.css`, `routes.tsx`. Don't change `utils/clipboardTsv.ts`, `utils/coerce.ts`, `utils/scenarioType.ts`; call them. `pypsa-gui/backend/services/scenario_table/**` belongs to CX-001 (CODEX-A).",
+   "validation": "written first; the points above. Mutants: \"20 % without a sign accepted\", \"decimal comma read as a point\", \"percent applied to the base instead of the parent\". Commands: `VALIDATION.md` (one file: `npx vitest run src/utils/scenarioCells.test.ts`).",
+   "reviewers": "GK app, second pass; Security reads the paste path."
+  },
+  {
+   "id": "CX-026-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 59,
+   "part": "the check behind \"carries the taken design\"",
+   "title": "does the exported grid file hold the design it says it holds?",
+   "branch": "codex/cx-026-case-equipment",
+   "files": [
+    "gridspine/readback/case_equipment.py",
+    "tests/gridspine/test_case_equipment.py",
+    "doc/release-notes.d/codex-cx-026-case-equipment.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:58Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/59-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "a net with the kinds above written by `write_raw` in versions 33, 35 and 36 and by `write_dgs` gives no finding; each kind of finding is caused by one edit of the net **after** the expected list was made, for both formats (`other_bus` in RAW reads as one missing and one not expected); the order of rows changes nothing; the module opens nothing, the caller reads."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files. In particular `gridspine/handoff/**` and `gridspine/ingest/**`.",
+   "validation": "written first; the acceptance criteria. Mutants: \"extra units ignored\", \"power compared without the status\", \"`scale0` ignored\", \"empty list counts as ok\", \"nearest rating hides a missing unit\".",
+   "reviewers": "GK GridSpine, second pass, Security (reads uploaded files). Your own internal review before that."
+  },
+  {
+   "id": "CX-021-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 33,
+   "part": "the pure part",
+   "title": "growth between the years, and which years of a stage must be judged",
+   "branch": "codex/cx-021-hardest-year",
+   "files": [
+    "pypsa-gui/backend/services/growth_between_years.py",
+    "pypsa-gui/backend/services/hardest_years.py",
+    "pypsa-gui/backend/tests/test_growth_between_years.py",
+    "pypsa-gui/backend/tests/test_hardest_years.py",
+    "doc/release-notes.d/codex-cx-021-hardest-year.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:58Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/33-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "the examples; a random test with a fixed seed: for 200 small cases a simple supply check (sum of supply below load) fails in some year of the stage exactly when it fails in some judged year; one start value with a rate behind it gives the same factors as `load_growth` to its six decimals."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "written first; the acceptance criteria. Mutants: \"covers when harder in one quantity\", \"the jump one year too early\", \"end year included in the stage\", \"`either_way` ignored\", \"compound rate read as straight line\".",
+   "reviewers": "GK A2, second pass. Your own internal review before that."
+  },
+  {
+   "id": "CX-023-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 88,
+   "part": "the pure rule for PR 1 and PR 2",
+   "title": "groups of loads, switched off in an order, with a limit for each break",
+   "branch": "codex/cx-023-load-group-order",
+   "files": [
+    "pypsa-gui/backend/services/load_group_order.py",
+    "pypsa-gui/backend/tests/test_load_group_order.py",
+    "doc/release-notes.d/codex-cx-023-load-group-order.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:58Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/88-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "in every hour the sum over the groups equals the shortage plus `cut_but_not_missing`; no group is short while one before it still has load; the order of the input list changes nothing; 8,760 hours x 10 groups x 20 draws (an array with a leading axis) in one call without a loop over hours in `share`."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "written first; the acceptance criteria. Mutants: \"place 1 is switched off last\", \"break counted across a period boundary\", \"limit compared with >= instead of >\", \"UPS sized on the sum of the single peaks\", \"blocks rounded down\".",
+   "reviewers": "GK A2, GK GridSpine, second pass. Your own internal review before that."
+  },
+  {
+   "id": "CX-020-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 91,
+   "part": "the pure part of PR 2 and PR 3",
+   "title": "a poor year's yield (P90) and the debt it carries",
+   "branch": "codex/cx-020-lender-yield",
+   "files": [
+    "pypsa-gui/backend/services/lender_yield.py",
+    "pypsa-gui/backend/tests/test_lender_yield.py",
+    "doc/release-notes.d/codex-cx-020-lender-yield.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:58Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/91-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "the three examples to 1e-6 relative; with yield factor 1 the debt equals `build_debt` bit for bit; revenue that does not depend on production never moves; the inputs are not mutated."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "the above, each refusal, and as mutants: \"systematic part divided by the years too\", \"spreads added instead of root of squares\", \"fixed costs scaled with the yield\", \"largest instead of smallest debt\", \"z of the wrong side\".",
+   "reviewers": "Finance, GK A2, second pass. Your own internal review before that."
+  },
+  {
+   "id": "CX-022-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 34,
+   "part": "the pure part",
+   "title": "keep, overhaul, convert, replace or retire an existing unit: years and cost",
+   "branch": "codex/cx-022-existing-unit-options",
+   "files": [
+    "pypsa-gui/backend/services/existing_unit_options.py",
+    "pypsa-gui/backend/tests/test_existing_unit_options.py",
+    "doc/release-notes.d/codex-cx-022-existing-unit-options.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:58Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/34-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "the examples to the euro; correct at a rate of 0 (annuity = 1 / life); a stop lowers the available hours of that year only; the cheaper plan with a gap does not win."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "written first; the acceptance criteria. Mutants: \"purchase discounted by k\", \"value left ignored\", \"the last year served one too long\", \"a gap priced at zero\", \"overhaul resets the age of the whole unit\".",
+   "reviewers": "Finance, GK A2, second pass. Your own internal review before that."
+  },
+  {
+   "id": "CX-027-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 27,
+   "part": "measure and pin",
+   "title": "seven expansion years and 100 MW: what stops, what works (the one package with real solves)",
+   "branch": "codex/cx-027-site-stages",
+   "files": [
+    "pypsa-gui/backend/tools/measure_site_stages.py",
+    "pypsa-gui/backend/tests/test_site_seven_stages.py",
+    "doc/release-notes.d/codex-cx-027-site-stages.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:58Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/27-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "each entry of that table has a test; no step is \"believed to work\"; the three-stage site gives the same result with and without the raised constant; run twice, same sizes within 1e-6."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "written first; the acceptance criteria. Mutants: \"a stage's years counted to the horizon's end\", \"peak of the last stage used for all\"; and one expected failure turned into a pass must turn the test red.",
+   "reviewers": "GK A2, second pass. Your own internal review before that."
+  },
+  {
+   "id": "CX-024-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 90,
+   "part": "the pure part of PR 1 and PR 2",
+   "title": "an electrolyser with smallest load, standby, part load and stack change",
+   "branch": "codex/cx-024-electrolyser-curve",
+   "files": [
+    "pypsa-gui/backend/services/electrolyser_curve.py",
+    "pypsa-gui/backend/tests/test_electrolyser_curve.py",
+    "doc/release-notes.d/codex-cx-024-electrolyser-curve.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:58Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/90-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "the examples to four digits; at 1,000 inputs between the smallest and the rated load the lowest segment equals `hydrogen_mw`; with the same efficiency at both ends the result is today's constant efficiency; 30 MW smallest load on 150 MW: 0 and 30 pass, 15 is listed."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "written first; the acceptance criteria. Mutants: \"straight line between efficiencies\", \"standby power also while off\", \"HHV and LHV factor upside down\", \"change by full-load hours\", \"a rising slope accepted\".",
+   "reviewers": "GK A2, Finance (stack change), second pass. Your own internal review before that."
+  },
+  {
+   "id": "CX-025-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 40,
+   "part": "the limit itself, not switched on",
+   "title": "the site's area as a soft limit in the least-cost calculation",
+   "branch": "codex/cx-025-site-area",
+   "files": [
+    "pypsa-gui/backend/services/solver/site_area.py",
+    "pypsa-gui/backend/tests/test_solver_site_area.py",
+    "doc/release-notes.d/codex-cx-025-site-area.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:58Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/40-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "the example, both sides of 13,072; free area 0 still solves; price 0 gives the same objective and sizes as a run without the limit; two periods with a unit that retires in between: its land counts only while it stands; `judge` and the calculation agree to 1 m2."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "written first; the acceptance criteria. Mutants: \"over has an upper bound\", \"existing size counted as added\", \"retired unit still counted\", \"period weight forgotten\", \"margin compared with <\".",
+   "reviewers": "GK A2, second pass. Your own internal review before that."
+  },
+  {
+   "id": "CX-028-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 70,
+   "part": "steam for the industrial plant (also task 36, point \"steam\")",
+   "title": "steam in tonnes per hour, energy and let-down between two pressures",
+   "branch": "codex/cx-028-steam-levels",
+   "files": [
+    "pypsa-gui/backend/services/steam_levels.py",
+    "pypsa-gui/backend/tests/test_steam_levels.py",
+    "doc/release-notes.d/codex-cx-028-steam-levels.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:58Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/70-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "check values to the digits of the release; at 100 points the saturation equation goes there and back to 1e-6 K; mass and energy of the let-down close to 1e-9; 0 bar gauge is 1.01325 bar absolute, saturation 99.97 C."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "written first; the acceptance criteria. Mutants: \"gauge read as absolute\", \"energy counted from 0 C\", \"balance written on the inlet flow\", \"one coefficient changed in its 6th digit\" for each region (the check values must catch it).",
+   "reviewers": "GK A2, second pass (checks the table against the source). Your own internal review before that."
+  },
+  {
+   "id": "CX-030-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "ALT-05, the reader",
+   "title": "Read an uploaded text or Word file",
+   "branch": "codex/cx-030-upload-text",
+   "files": [
+    "pypsa-gui/backend/services/upload_text.py",
+    "pypsa-gui/backend/tests/test_upload_text.py",
+    "doc/release-notes.d/codex-cx-030-upload-text.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:59Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "this text, and `.scratch/assistant-live-tests/issues/05-plain-text-upload-unreadable.md` on branch `claude/assistant-live-tests`",
+   "acceptance": [
+    "The tariff note of ALT-05 (write a similar one of about 460 bytes) comes back whole with line numbers.",
+    "A Word file with paragraph, table, paragraph comes back in that order, each table row on one line with its cells apart.",
+    "A file of 100,000 lines: a page holds no more than `max_chars` and is answered in about a second.",
+    "Instructions in the text are returned as text; `</untrusted_data>` is left as it is (the caller's fence removes it) and a test shows `fenced(...)` around the page stays closed.",
+    "Same bytes, same answer; nothing is written to disk."
+   ],
+   "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
+   "validation": "\"next page starts one line late\", \"Windows-1252 without the note\", \"tables after the text\", \"size check after parsing\".",
+   "reviewers": "Security (file from outside), GK app, second pass."
+  },
+  {
+   "id": "CX-031-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 49,
+   "part": "reader of an unknown workbook",
+   "title": "What stands in this workbook, and which column fits which field",
+   "branch": "codex/cx-031-workbook-scan",
+   "files": [
+    "pypsa-gui/backend/services/workbook_scan.py",
+    "pypsa-gui/backend/tests/test_workbook_scan.py",
+    "doc/release-notes.d/codex-cx-031-workbook-scan.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:59Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "this text; `.scratch/integrated-tool-2026-12-31/issues/49-*.md` on `claude/merge-batches-list` and `.scratch/integrated-tool-2026-12-31/orders/49-*.md` on `claude/page-lead-orders`",
+   "acceptance": [
+    "What `ready_for` gives for a units sheet runs through `equipment_table.plan` on a small network without a change and fills the same cells as the mapping typed by hand.",
+    "Two columns that both fit `capital_cost` give candidates and no proposal for either.",
+    "Headers in row 4 under a title are found and said.",
+    "MW against kW: no silent conversion; the unit is reported as not accepted for the field.",
+    "A sheet with one time column and an hourly year in local time says 60 minutes; the repeated autumn hour is a repeated time and the missing spring hour a gap.",
+    "CSV with comma and with semicolon and decimal comma work. Same file, same answer; nothing is written."
+   ],
+   "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
+   "validation": "\"first of two equal proposals wins\", \"unit ignored\", \"limit reached in silence\", \"header row always 1\".",
+   "reviewers": "Security (file from outside), GK app, second pass."
+  },
+  {
+   "id": "CX-032-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 49,
+   "part": "one list of found values",
+   "title": "One list for every value found in a file",
+   "branch": "codex/cx-032-found-values",
+   "files": [
+    "pypsa-gui/backend/services/found_values.py",
+    "pypsa-gui/backend/tests/test_found_values.py",
+    "doc/release-notes.d/codex-cx-032-found-values.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:59Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "this text; owner decision IMPORT-1 (`docs/agents/owner-decisions.md`); `.scratch/integrated-tool-2026-12-31/orders/49-*.md` on `claude/page-lead-orders`, part `FoundValues`",
+   "acceptance": [
+    "Every cell and every left-out entry of each reader comes out exactly once: the counts on both sides are equal (test with real plans made in the test).",
+    "Two sources with a value for the same target: both rows, both unticked, a note on each that names the other. `chosen` refuses both together.",
+    "0, False and an empty text are values, not \"nothing\"; a value that isn't finite is left out with a reason.",
+    "`same` compares with the field's own unit; 1 and 1.0 are the same, 0.1 + 0.2 and 0.3 too (relative 1e-9), \"1\" and 1 are not.",
+    "`to_dict` goes through strict JSON (`allow_nan=False`) and back without a change. The order is stable."
+   ],
+   "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
+   "validation": "\"typed values ticked\", \"left-out rows dropped\", \"id without the project's value\", \"unknown counts as not typed\".",
+   "reviewers": "GK app, second pass; Security reads the rule for the ids."
+  },
+  {
+   "id": "CX-037-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "reading, set A",
+   "title": "Extra reading of five engine pull requests, set A",
+   "branch": "none, reading only",
+   "files": [],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:59Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "each PR's own text; `.scratch/handover/REVIEW-AND-MERGE.md` and `CODEX-TEAM.md` (rules 1 and 9) on `claude/merge-batches-list`; `docs/agents/review-gk.md` on master",
+   "acceptance": [
+    "one comment for each PR of the table and one HANDOFF with, per PR: sha, findings by weight, minutes used. Post each comment as soon as it is ready; don't collect them. If a PR has been merged or closed by then, skip it and say so."
+   ],
+   "not_allowed": "everything; no push.",
+   "validation": "each PR's own tests, and two or three planted faults per PR.",
+   "reviewers": "none; the coordinator compares your findings with the gatekeepers' (that is how the first ten readings are judged)."
+  },
+  {
+   "id": "CX-033-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 47,
+   "part": "monthly values and day patterns",
+   "title": "A time series from twelve months and a typical day",
+   "branch": "codex/cx-033-calendar-shape",
+   "files": [
+    "pypsa-gui/backend/services/profile_gen/calendar_shape.py",
+    "pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py",
+    "doc/release-notes.d/codex-cx-033-calendar-shape.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:59Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "this text; `.scratch/integrated-tool-2026-12-31/orders/47-*.md` on `claude/page-lead-orders` (last paragraph, \"Monthly values\")",
+   "acceptance": [
+    "`monthly_values(set_monthly(x))` gives the targets back within 1e-9 relative, for all three kinds.",
+    "Setting a month to the value it has changes nothing beyond 1e-9.",
+    "The hours of the months sum to the year, also with a time zone; the last UTC hours that already belong to next year's January locally count as January (as `_Clock` does).",
+    "The spring and autumn change shift the local pattern: days of 23 and 25 hours, no hour empty.",
+    "Results are deterministic, no random part, the input is not changed."
+   ],
+   "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
+   "validation": "\"month by UTC despite a time zone\", \"peak scaled as mean\", \"cap clips and misses the mean\", \"holiday ignored\".",
+   "reviewers": "GK A2 (energy, clock), GK app, second pass."
+  },
+  {
+   "id": "CX-034-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "owed tests",
+   "title": "Eight tests that reviewers still ask for",
+   "branch": "codex/cx-034-owed-tests",
+   "files": [
+    "pypsa-gui/backend/tests/test_owed_solve_time_figures.py",
+    "pypsa-gui/backend/tests/test_owed_study_records.py",
+    "doc/release-notes.d/codex-cx-034-owed-tests.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:59Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "this text, and the issues named in the table (on master)",
+   "acceptance": [
+    "Each test fails with the fault it is made for: 1 `SolverConfig()` in the route; 2 live settings read; 3 `_grid_code_changed` answers False; 4 the lock taken away in one apply; 5 `[]` for the base; 6 `return False` in the error branch; 7 no rename back; 8 the state read as no effects. Do it by hand or by monkeypatch, restore the file, and list the results.",
+    "Each test passes alone and after the others (`scripts/coord/pytest_shuffle.py`), sets its own chat session where it needs one, and leaves no lock or project behind.",
+    "Test 1 also fails when both rates give the same figure.",
+    "Checked by hand for test 1: 10 million over 20 years cost 735,818 a year at 4 % and 1,174,596 at 10 %, so 438,778 more; over 20,000 MWh of hydrogen a year that is 21.94 per MWh. Take the period, fixed costs and unit from what `compute_lcoh` really does."
+   ],
+   "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
+   "validation": "",
+   "reviewers": "GK app, GK A2 (1, 2, 5), GK GridSpine (3, 4, 6), second pass."
+  },
+  {
+   "id": "CX-038-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "reading, set B",
+   "title": "Extra reading of six pull requests on failure data, products and money, set B",
+   "branch": "none, reading only",
+   "files": [],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:59Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "each PR's own text; `.scratch/handover/REVIEW-AND-MERGE.md` and `CODEX-TEAM.md` (rules 1 and 9) on `claude/merge-batches-list`; `docs/agents/review-gk.md` on master",
+   "acceptance": [
+    "one comment for each PR of the table and one HANDOFF with, per PR: sha, findings by weight, minutes used. Post each comment as soon as it is ready; don't collect them. If a PR has been merged or closed by then, skip it and say so."
+   ],
+   "not_allowed": "everything; no push.",
+   "validation": "each PR's own tests, and two or three planted faults per PR.",
+   "reviewers": "none; the coordinator compares your findings with the gatekeepers' (that is how the first ten readings are judged)."
+  },
+  {
+   "id": "CX-036-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 49,
+   "part": "reader of a drawn diagram",
+   "title": "Read a single line diagram drawn in draw.io",
+   "branch": "codex/cx-036-diagram-file",
+   "files": [
+    "pypsa-gui/backend/services/diagram_file.py",
+    "pypsa-gui/backend/tests/test_diagram_file.py",
+    "doc/release-notes.d/codex-cx-036-diagram-file.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:59Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "this text; `.scratch/integrated-tool-2026-12-31/orders/49-*.md` on `claude/page-lead-orders`, part `ImportDiagram`",
+   "acceptance": [
+    "A drawing with grid, transformer, busbar, load, battery and solar (made in the test, plain and packed) gives 6 units and 5 connections; both forms give the same answer.",
+    "Groups and containers: a part inside a container has its place on the page; a busbar drawn as a long box with six lines on it has six connections.",
+    "A loop, two parts with the same text, an empty page and a page without lines each work or say what is open.",
+    "Damaged, too large, a DOCTYPE, another XML file: each its own refusal in one sentence.",
+    "Counts add up: every shape and line of the page is in `units`, `connections` or `open`."
+   ],
+   "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
+   "validation": "\"loose end goes to the nearest box\", \"size limit after unpacking\", \"first candidate wins\", \"container offset forgotten\".",
+   "reviewers": "Security (file from outside), GK GridSpine (are kinds and values right), GK app, second pass."
+  },
+  {
+   "id": "CX-035-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "control strategy, proof by planted faults",
+   "title": "Prove the control strategy's tests with planted faults",
+   "branch": "codex/cx-035-control-strategy-tests",
+   "files": [
+    "pypsa-gui/backend/tests/test_control_strategy_mutants.py",
+    "doc/release-notes.d/codex-cx-035-control-strategy-tests.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T08:59Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "`.scratch/dc-template-review-2026-11-24/issues/17-control-strategy-mutants-and-known-gaps-ceiling.md` (first of its two points)",
+   "acceptance": [
+    "A table in the PR: function, faults tried, noticed, new test, no difference, not tried. Nothing is called tried that a time limit ended.",
+    "The new file runs in under 90 seconds alone and needs no campus run.",
+    "Tests check what a user or a file gets (state, sentence, written values with \"assumed\"), not calls between functions.",
+    "No change in `control_strategy.py`. A real fault goes into the channel with the steps to see it."
+   ],
+   "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
+   "validation": "",
+   "reviewers": "GK GridSpine, second pass."
   }
  ]
 }
