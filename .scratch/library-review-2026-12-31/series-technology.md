@@ -28,7 +28,7 @@ Files: `series-technology.tsv` (4,642 rows, sources that allow redistribution) a
 
 | Item | Default for the outlook | Reason | History that exists |
 |---|---|---|---|
-| Battery, 2 h and 4 h | DEA storage v0011 parts (energy 65, power 84, other 130 kEUR2020 per MWh or MW in 2030) summed for the chosen hours; NREL ATB 2025 as the second line | DEA is European, CC BY, has bounds; ATB is the only open source that prints 2 h and 4 h directly (2030: 844 and 1,229 USD2023/kW, range 686 to 952 and 941 to 1,425) | pack price 2020 to 2025 (BNEF, private): 140, 132, 151, 139, 115, 108 USD/kWh; IRENA 2010 and 2024 project cost 2,571 and 192 USD/kWh (private, BNEF figure) |
+| Battery, 2 h and 4 h | DEA storage v0011 parts (energy 65, power 84, other 130 kEUR2020 per MWh or MW in 2030) summed for the chosen hours; NREL ATB 2025 as the second line | DEA is European, CC BY, has bounds; ATB is the only open source that prints 2 h and 4 h directly (2030: 844 and 1,229 USD2023/kW, range 686 to 952 and 941 to 1,425) | pack price 2020 to 2025 and project cost 2010, 2024: held privately (BNEF) |
 | Utility PV | DEA v0019 (2025: 595, 2030: 556, 2050: 461 kEUR2025/MW_e; 2025 range 506 to 744) | newest (Aug 2026), European, bounds | IRENA world 2010 to 2024: 5,283 to 691 USD2024/kW; Europe 2015 1,759 and 2024 779 (524 to 1,312) |
 | Rooftop and own-site PV | DEA v0019 commercial and industrial roof (2030: 647) | the size class a 10 to 100 MW site uses; household roof kept as its own row | NREL and Lazard only for the US; Fraunhofer 2018 and 2024 for Germany (private) |
 | Onshore wind | DEA v0019 (2030: 1,147 kEUR2020/MW; 2020 range 872 to 1,308) | European, bounds | IRENA Europe 2010 2,859 and 2024 1,659 USD2024/kW; yearly cost of energy by country 2010 to 2025 |
@@ -43,7 +43,7 @@ Files: `series-technology.tsv` (4,642 rows, sources that allow redistribution) a
 
 ## Past outlooks against what happened (why the user should see more than one line)
 
-- **Electrolysers got dearer, not cheaper.** technology-data v0.1.0 (2020, from DEA): 550 EUR2015/kW for 2030. EU Reference Scenario 2020: alkaline 600 EUR2015 per kW of hydrogen for 2030. IEA 2019: 400 to 850 USD/kW for 2030. Measured 2024: 2,000 to 2,600 USD/kW outside China (IEA 2025); Europe 2025: 2,075 EUR/kW (Observatory). technology-data v0.16.0 now says 1,886 EUR2025/kW for 2030.
+- **Electrolysers got dearer, not cheaper.** technology-data v0.1.0 (2020, from DEA): 550 EUR2015/kW for 2030. EU Reference Scenario 2020: alkaline 600 EUR2015 per kW of hydrogen for 2030. IEA 2019 (terms: all rights reserved): held privately. Measured 2024: 2,000 to 2,600 USD/kW outside China (IEA 2025); Europe 2025: 2,075 EUR/kW (Observatory). technology-data v0.16.0 now says 1,886 EUR2025/kW for 2030.
 - **Batteries in the US cost more than forecast.** NREL ATB 2021 gave a 4 h system 1,119 USD2019/kW for 2023 and 956 for 2025; ATB 2025 reports 1,851 USD2023/kW for 2023 and 1,397 for 2025. Pack prices kept falling (151 USD/kWh in 2022 to 108 in 2025), so the gap is in the rest of the project.
 - **PV fell as fast as the optimistic end.** IRENA 2019: 340 to 834 USD2018/kW by 2030 from 1,210 in 2018. World average 2024: 691 USD2024/kW, inside the 2030 range six years early.
 - **Onshore wind is on the 2019 path; offshore and US wind are not.** IRENA 2019: 800 to 1,350 USD2018/kW by 2030; world 2024: 1,041. ATB 2021 gave US onshore 1,171 USD2019/kW for 2025; ATB 2025 says 1,872 USD2023/kW. ATB offshore for 2025: 2,858 (2021 edition) against 6,058 (2025 edition).
