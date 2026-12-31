@@ -173,7 +173,7 @@ class MCInputs:
     # missing a Link, unequal charge and dispatch power, an untagged
     # Store + Links), one sentence each; `mc_adequacy` reports them.
     storage_notes: tuple = ()
-    # Adequacy loops 01 (`link_supply.sampled_fleet`): what the supplying-
+    # Adequacy loops 01 (`link_supply.assemble_fleet`): what the supplying-
     # Link walk decided (a Link not credited, a grid import taken as never
     # failing), and the Links it considered. Empty on `snapshot_inputs`.
     fleet_notes: tuple = ()
@@ -2805,8 +2805,8 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
     return out
 
 
-def _mixed_blocks(runs, *, seed, pocket_drawn=None, **kw) -> dict:
-    """``_run_blocks`` for ``planned_states`` (E4-10): one of ``runs``, ``(share
+def _mixed_blocks(runs, *, seed, pocket_drawn=None, once=None, **kw) -> dict:
+    """``_run_blocks`` (or ``once``, for a site of two areas) for ``planned_states`` (E4-10): one of ``runs``, ``(share
     of the year, inputs)``, per copy of the modelled hours the maintenance
     windows make, on the same outages, mixed draw by draw by share. The
     feeders' outages are the same in every run, so ``pocket_drawn`` counts them
@@ -2818,8 +2818,8 @@ def _mixed_blocks(runs, *, seed, pocket_drawn=None, **kw) -> dict:
         again = (np.random.SeedSequence(
             seed.entropy, spawn_key=seed.spawn_key, pool_size=seed.pool_size)
             if isinstance(seed, np.random.SeedSequence) else seed)
-        run = _run_blocks(inputs, seed=again,
-                          pocket_drawn=pocket_drawn if k == 0 else None, **kw)
+        run = (once or _run_blocks)(
+            inputs, seed=again, pocket_drawn=pocket_drawn if k == 0 else None, **kw)
         for label, (lole, eue) in run.items():
             a, b = out.get(label, (0.0, 0.0))
             out[label] = (a + share * lole, b + share * eue)

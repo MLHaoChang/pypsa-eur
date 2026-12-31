@@ -28,8 +28,8 @@ name, a neighbouring snapshot) is not it.
   listed before the call, are gone. A bus absent before reads ``failed``
   (``not_present_before``).
 - ``set_snapshots``: the snapshot axis is flat and equals the date range the
-  request gives, and every weighting equals the step length in hours (1.0 for a
-  calendar frequency), as the route defines it (``hours_per_step``).
+  request gives, and the weightings span each step's hours, lowest to highest,
+  as the route defines them (``snapshot_axis``).
 - ``set_multi_period_snapshots``: the axis is a (period, time) index with one
   block per requested period, each the requested range, and the investment
   periods and the rows of ``investment_period_weightings`` are the requested ones.
@@ -77,7 +77,7 @@ carrier a new row adds, shunts on a deleted bus) is not seen. A value equal to
 the old one cannot show the call ran. ``set_snapshots`` and
 ``set_multi_period_snapshots`` do not compare time series, and
 ``set_multi_period_snapshots`` does not compare weightings. The step length is
-the route's own helper (``hours_per_step``), not an independent one. Snapshot
+the route's own helper (``snapshot_axis``), not an independent one. Snapshot
 times are compared in nanoseconds, so a time zone offset is not told apart from
 the same instant. A call that raised reads ``failed`` only when every judged
 fact equals what it was before; otherwise ``uncertain``.
@@ -183,11 +183,12 @@ def _period_list(raw) -> list[int]:
         raise _Unusable("periods") from exc
 
 
-def _range(start, end, freq):
-    import pandas as pd
+def _requested_axis(start, end, freq):
+    """The route's own axis and step hours (`snapshot_axis`)."""
+    from services.snapshot_index import snapshot_axis
 
     try:
-        return pd.date_range(start, end, freq=freq)
+        return snapshot_axis(start, end, freq)
     except (TypeError, ValueError) as exc:
         raise _Unusable("date range") from exc
 
@@ -419,18 +420,17 @@ def _plan_cascade_delete_bus(n, args: dict) -> dict:
 
 
 def _plan_set_snapshots(n, args: dict) -> dict:
-    freq = args.get("freq", "h")
-    sns = _range(args.get("start"), args.get("end"), freq)
+    sns, hours = _requested_axis(
+        args.get("start"), args.get("end"), args.get("freq", "h")
+    )
     if len(sns) == 0:  # the route refuses an empty index
         raise _Unusable("empty range")
-    from services.snapshot_index import hours_per_step
-
-    step = hours_per_step(freq)
-    weight = 1.0 if step is None else float(step)
     columns = sorted(str(c) for c in n.snapshot_weightings)
     want = {
         "/snapshots": ("flat", len(sns), _sha(sns)),
-        "/snapshot_weightings": tuple((c, weight, weight) for c in columns),
+        "/snapshot_weightings": tuple(
+            (c, float(hours.min()), float(hours.max())) for c in columns
+        ),
     }
     probe = {"kind": "axis", "keys": list(want)}
     return _plan(want, _axis_facts(n, probe), probe)
@@ -440,7 +440,7 @@ def _plan_set_multi_period(n, args: dict) -> dict:
     periods = _period_list(args.get("periods"))
     if not periods or len(set(periods)) != len(periods):
         raise _Unusable("periods")
-    block = _range(
+    block, _ = _requested_axis(
         args.get("operational_from"), args.get("operational_to"), args.get("freq", "h")
     )
     if len(block) == 0:

@@ -733,3 +733,39 @@ it('gives Economics and Window an actionable way out at zero investment years, n
   expect(within(windowBody).queryByText('Snapshot constructor (MultiIndex)')).toBeNull()
   expect(within(windowBody).getByRole('button', { name: /Go to Investment years/ })).not.toBeNull()
 })
+
+it('takes the backend word for a monthly axis, whose steps differ in length', async () => {
+  const rows = [{ objective: 744 }, { objective: 672 }]
+  vi.mocked(networkApi.getSnapshots).mockResolvedValue(
+    flatSnapshots({ freq: 'MS', weightings: rows, calendar_weights_default: true }))
+  renderPage()
+  expect((await screen.findAllByText(/default weights/i)).length).toBeGreaterThan(0)
+  expect(screen.queryByText(/custom weights/i)).toBeNull()
+})
+
+it('fills End with the last hour a monthly axis covers, not its last label', async () => {
+  const snapshots = ['2025-11-01T00:00:00', '2025-12-01T00:00:00']
+  vi.mocked(networkApi.getSnapshots).mockResolvedValue(flatSnapshots({
+    freq: 'MS', snapshots, weightings: [{ objective: 1 }, { objective: 1 }],
+    calendar_end: '2025-12-31T23:00:00',
+  }))
+  renderPage()
+  await openStep(/snapshot window/i)
+  expect(await screen.findByDisplayValue('2025-12-31T23:00')).not.toBeNull()
+  expect(screen.queryByDisplayValue('2025-12-01T00:00')).toBeNull()
+  expect(screen.getByDisplayValue('Monthly (MS)')).not.toBeNull()
+})
+
+it('fills End and Resolution of the multi-period form from a weekly axis', async () => {
+  vi.mocked(networkApi.getInvestmentPeriods).mockResolvedValue({
+    periods: [2030, 2050],
+    weightings: [{ period: 2030, years: 1, objective: 1 }, { period: 2050, years: 1, objective: 1 }],
+  })
+  vi.mocked(networkApi.getSnapshots).mockResolvedValue(multiPeriodSnapshots({
+    freq: 'W-SUN', calendar_end: '2024-01-07T23:00:00',
+  }))
+  renderPage()
+  await openStep(/snapshot window/i)
+  expect(await screen.findByDisplayValue('2024-01-07T23:00')).not.toBeNull()
+  expect(screen.getByDisplayValue('Weekly (W)')).not.toBeNull()
+})

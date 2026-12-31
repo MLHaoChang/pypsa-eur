@@ -1080,17 +1080,29 @@ def test_the_resolved_digest_covers_the_settings_and_the_inputs():
 
 
 def test_a_long_run_keeps_its_lease_and_saves_every_round(env, monkeypatch):
+    """The run's own clock is the test's, so a slow machine cannot expire the lease: each plan takes three
+    quarters of a lease (three leases over the four rounds) and ends once the heartbeat has renewed it."""
     import time
 
-    monkeypatch.setattr(FR, "LEASE_S", 0.6)
     monkeypatch.setattr(FR, "RENEW_S", 0.05)
+    now = [1_000_000.0]
+
+    def long_plan(s):
+        now[0] += 0.75 * FR.LEASE_S
+        give_up = time.monotonic() + 30  # only a heartbeat that does not renew
+        while (
+            FR._lease_until(S.read(env.dir)) < now[0] + FR.LEASE_S
+            and time.monotonic() < give_up
+        ):
+            time.sleep(0.01)
+
     FakeTemplate.plans = [_plan(100.0 + k) for k in range(4)]
     FakeTemplate.check_results = [
         *[_ok(cuts={"pst_rhs_mva": 5.0 - k}) for k in range(3)],
         _ok(),
     ]
-    FakeTemplate.during_plan = lambda s: time.sleep(0.3)
-    status, _ = env.run()
+    FakeTemplate.during_plan = long_plan
+    status, _ = env.run(clock=lambda: now[0])
     log = S.read(env.dir)
     assert status == "completed" and log["status"] == "converged"
     assert len(log["rounds"]) == 4

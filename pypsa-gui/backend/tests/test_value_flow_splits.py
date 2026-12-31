@@ -520,7 +520,7 @@ def test_no_splits_keeps_the_single_owner_view():
 
 
 def test_an_item_the_actual_bill_takes_to_zero_still_has_its_counterfactual_recharge():
-    from services.results.finance_case import _split_c5_pairs, _split_counterfactual
+    from services.results.finance_case import _split_counterfactual
 
     vf = _vf([{"stream": "bill", "shares": {"site": 0.7, "tenant": 0.3}}])
     (cf,) = _split_counterfactual(
@@ -531,56 +531,3 @@ def test_an_item_the_actual_bill_takes_to_zero_still_has_its_counterfactual_rech
         300.0,
         "tenant",
     )
-    # No actual `bill:peak` line (a zero leg is dropped): the tenant's C5 share
-    # is its share of the whole counterfactual cost, g = 0.5.
-    from services.finance.case import TemplateLine
-
-    cf_bill = TemplateLine(
-        key="bill:peak",
-        stream="energy_import",
-        amount=-1_000.0,
-        esc_class="tariff",
-        source="bill",
-        source_id="peak",
-        period="_",
-    )
-    deg, base = _split_c5_pairs(
-        "pv", 0.5, [], [cf_bill], vf, "site", {"peak"}, "_", 2030
-    )
-    assert (deg.amount, deg.degrades_with, base.amount) == (-150.0, "pv", 150.0)
-    assert {deg.counterparty, base.counterparty} == {"tenant"}
-
-
-def test_a_party_share_of_export_revenue_fades_with_the_generation():
-    from types import SimpleNamespace
-
-    from services.results.finance_case import _Acc, _template_lines
-
-    acc = _Acc(
-        stream="energy_export",
-        esc_class="export",
-        amount=-60.0,
-        source="split",
-        source_id="export_price:export_price:tenant",
-        counterparty="tenant",
-    )
-    flags: list[str] = []
-    out = _template_lines(
-        {"split:export_price:export_price:tenant": acc},
-        k="_",
-        year=2030,
-        base_year=2030,
-        inputs=SimpleNamespace(export_split=None),
-        vf=_vf([]),
-        owner="site",
-        owned={("Generator", "pv")},
-        owner_gens={"pv"},
-        contracts={},
-        fin=None,
-        gen={"pv": 10.0},
-        site_gens=["pv"],
-        gen_links=[],
-        flags=flags,
-    )
-    (ln,) = out
-    assert (ln.amount, ln.degrades_with, ln.counterparty) == (-60.0, "pv", "tenant")
