@@ -1,0 +1,150 @@
+// SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+// SPDX-License-Identifier: MIT
+import { AxiosError, AxiosHeaders } from 'axios'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { campusApi } from '../../../api/campusElectrical'
+import { geocodeApi } from '../../../api/geocode'
+import { siteSceneApi, type SiteAnchorDoc } from '../../../api/siteScene'
+import { GuidedPlace } from './GuidedPlace'
+import { useUIStore } from '../../../store/uiStore'
+
+vi.mock('../../../api/siteScene', async original => ({
+  ...await original<typeof import('../../../api/siteScene')>(),
+  siteSceneApi: { getAnchor: vi.fn(), putAnchor: vi.fn() },
+}))
+vi.mock('../../../api/geocode', () => ({
+  geocodeApi: { status: vi.fn(), search: vi.fn() },
+}))
+
+vi.mock('../../../api/campusElectrical', async original => {
+  const api = await original<typeof import('../../../api/campusElectrical')>()
+  return { ...api, campusApi: { ...api.campusApi, gridCodeSetting: vi.fn(), setGridCodeSetting: vi.fn(), gridCodes: vi.fn() } }
+})
+
+const exampleCode = { id: 'example', title: 'Example code', source: 'default', missing: false, unreadable: null, process: null, trgc: false } as const
+
+const original: SiteAnchorDoc = {
+  version: 1, revision: 7, anchor: { lat: 41, lng: -112, confirmed: true, source: 'manual' },
+}
+const saved: SiteAnchorDoc = {
+  version: 1, revision: 8, anchor: { lat: 42, lng: -112, confirmed: true, source: 'manual' },
+}
+
+function view() {
+  const next = vi.fn()
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={qc}>
+    <GuidedPlace project="Example" anchorSource="template" onNext={next} />
+  </QueryClientProvider>)
+  return next
+}
+
+function latitude() {
+  return screen.getByLabelText(/^Latitude/i) as HTMLInputElement
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  useUIStore.setState({ currentProject: 'Example', readOnly: false, readOnlyReason: 'writable', projectMismatch: null })
+  vi.mocked(siteSceneApi.getAnchor).mockResolvedValue(original)
+  vi.mocked(siteSceneApi.putAnchor).mockResolvedValue(saved)
+  vi.mocked(campusApi.gridCodeSetting).mockResolvedValue(exampleCode)
+  vi.mocked(campusApi.gridCodes).mockResolvedValue({ shipped: { example: 'Example code', other: 'Example alternative' }, published: [], drafts: [] })
+  vi.mocked(geocodeApi.status).mockResolvedValue({ configured: false, setting: '' })
+})
+
+it('leaves the example provenance and server records alone when proceeding with defaults', async () => {
+  const next = view()
+  await waitFor(() => expect(latitude().value).toBe('41'))
+  expect(screen.getAllByText('Template').length).toBeGreaterThan(0)
+  fireEvent.click(screen.getByRole('button', { name: 'Use the defaults and go on' }))
+  expect(siteSceneApi.putAnchor).not.toHaveBeenCalled()
+  expect(campusApi.setGridCodeSetting).not.toHaveBeenCalled()
+  expect(next).toHaveBeenCalledTimes(1)
+  expect(geocodeApi.search).not.toHaveBeenCalled()
+})
+
+it('saves the value still being typed before keyboard Next, with no map service', async () => {
+  const next = view()
+  const user = userEvent.setup()
+  await waitFor(() => expect(latitude().value).toBe('41'))
+  await user.click(latitude())
+  await user.clear(latitude())
+  await user.type(latitude(), '42')
+  let resolve!: (value: SiteAnchorDoc) => void
+  vi.mocked(siteSceneApi.putAnchor).mockImplementationOnce(() => new Promise(r => { resolve = r }))
+  const nextButton = screen.getByRole('button', { name: 'Next' })
+  while (document.activeElement !== nextButton) {
+    await user.tab()
+    if (document.activeElement === document.body) throw new Error('Next is outside the tab order')
+  }
+  await user.keyboard('{Enter}')
+  expect(siteSceneApi.putAnchor).toHaveBeenCalledExactlyOnceWith('Example', saved.anchor, 7)
+  expect(next).not.toHaveBeenCalled()
+  await act(async () => resolve(saved))
+  expect(next).toHaveBeenCalledTimes(1)
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+})
+
+it('keeps a refused draft and blocks navigation and stale retries', async () => {
+  const next = view()
+  await waitFor(() => expect(latitude().value).toBe('41'))
+  const headers = new AxiosHeaders()
+  const config = { headers }
+  const data = { detail: { error_kind: 'revision_conflict', message: 'Coordinates changed in another tab', current_revision: 8 } }
+  vi.mocked(siteSceneApi.putAnchor).mockRejectedValueOnce(
+    new AxiosError('conflict', 'ERR_BAD_REQUEST', config, null, { status: 409, statusText: '', headers, config, data }),
+  )
+  fireEvent.change(latitude(), { target: { value: '42' } })
+  const button = screen.getByRole('button', { name: 'Next' })
+  fireEvent.click(button)
+  expect(await screen.findByText('Coordinates changed in another tab')).toBeTruthy()
+  expect(latitude().value).toBe('42')
+  expect(next).not.toHaveBeenCalled()
+  fireEvent.click(button)
+  expect(siteSceneApi.putAnchor).toHaveBeenCalledTimes(1)
+  expect(screen.queryByText(/^Coordinates saved/i)).toBeNull()
+})
+
+it('refuses an out-of-range latitude at that field without sending the pair', async () => {
+  const next = view()
+  await waitFor(() => expect(latitude().value).toBe('41'))
+  fireEvent.change(latitude(), { target: { value: '-112' } })
+  fireEvent.change(screen.getByLabelText(/^Longitude/i), { target: { value: '41' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  expect(await screen.findByText(/did you swap latitude and longitude/i)).toBeTruthy()
+  expect(latitude().getAttribute('aria-invalid')).toBe('true')
+  expect(siteSceneApi.putAnchor).not.toHaveBeenCalled()
+  expect(next).not.toHaveBeenCalled()
+})
+
+it('sends just the latest address text after a pause and saves nothing by searching', async () => {
+  vi.mocked(geocodeApi.status).mockResolvedValue({ configured: true, setting: 'Example' })
+  vi.mocked(geocodeApi.search).mockResolvedValue([{ display_name: 'Example place', lat: 42, lon: -113 }])
+  view()
+  const search = await screen.findByRole('searchbox', { name: 'Search for an address' })
+  fireEvent.change(search, { target: { value: 'Example' } })
+  fireEvent.change(search, { target: { value: 'Example place' } })
+  expect(geocodeApi.search).not.toHaveBeenCalled()
+  await waitFor(() => expect(geocodeApi.search).toHaveBeenCalledExactlyOnceWith('Example place'))
+  expect(siteSceneApi.putAnchor).not.toHaveBeenCalled()
+})
+
+it('saves only the changed grid code and waits for the server on Next', async () => {
+  const next = view()
+  const alt = { ...exampleCode, id: 'other', title: 'Example alternative', source: 'set' } as const
+  let resolve!: (code: typeof alt) => void
+  vi.mocked(campusApi.setGridCodeSetting).mockImplementationOnce(() => new Promise(r => { resolve = r }))
+  fireEvent.click(await screen.findByRole('button', { name: /climate and grid rules/i }))
+  fireEvent.change(screen.getByLabelText('Grid code'), { target: { value: 'other' } })
+  expect(campusApi.setGridCodeSetting).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  expect(campusApi.setGridCodeSetting).toHaveBeenCalledExactlyOnceWith('Example', 'other')
+  expect(siteSceneApi.putAnchor).not.toHaveBeenCalled()
+  expect(next).not.toHaveBeenCalled()
+  await act(async () => resolve(alt))
+  expect(next).toHaveBeenCalledTimes(1)
+})
