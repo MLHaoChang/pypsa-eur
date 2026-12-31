@@ -1994,16 +1994,31 @@ def _inputs_changed(project, d: Path) -> bool:
 
 def _cable_rule_pins(run: Path) -> list[Pin]:
     """A purchase whose cable verdict is a ``pass`` judged by an older rule than ``CABLE_JUDGING_RULE``, when a
-    cable without a loading figure could pass: stale. No pin for any other run."""
+    cable without a loading figure could pass: stale. No pin for any other run, and none for a campus without
+    switches or build years, whose cables are all supplied."""
     rows = _read_csv(run / cs.COMPLIANCE_INVESTED_CSV) or []
     if not any(r.get("check") == "cable_loading" and "pass" in (r.get("status_as_is"), r.get("status_with_measures"))
-               and r.get("detail") != "no cable" for r in rows):
+               and r.get("detail") != "no cable" for r in rows) or not _cables_can_lack_supply(run.parent / CAMPUS_FILE):
         return []
     try:
         stored = json.loads((run / cs.INVEST_SCOPE_JSON).read_text()).get("cable_judging")
     except (OSError, ValueError, AttributeError):
         stored = None
     return [Pin("cable_judging", stored, lambda: CABLE_JUDGING_RULE)]
+
+
+def _cables_can_lack_supply(campus_file: Path) -> bool:
+    """The campus has switches, or a branch with a ``build_year``. True for a file that cannot be read."""
+    def built_later(x) -> bool:
+        if isinstance(x, dict):
+            return "build_year" in x or any(map(built_later, x.values()))
+        return isinstance(x, list) and any(map(built_later, x))
+
+    try:
+        spec = yaml.safe_load(campus_file.read_text())["campus"]
+        return bool(spec.get("switches")) or built_later(spec)
+    except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError):
+        return True
 
 
 def _cable_bought_at_full_current(d: Path) -> bool:

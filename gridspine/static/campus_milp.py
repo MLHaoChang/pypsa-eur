@@ -211,7 +211,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_compliance import Q_TOL
 from gridspine.static.campus_flow import SizingCriteria, size_transformers, solve_cases
 from gridspine.static.campus_invest import (
-    COST_TOL, NOT_JUDGED, ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, gap_limits, _pcc_table, ever_built,
+    COST_TOL, NOT_JUDGED, ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, operator_limits, _pcc_table, ever_built,
     leave_open, open_candidates, ranked_annual, reactive_scope,
     select_assets, study_from, study_open_limits, taps_dispatch, with_measures,
 )
@@ -1317,6 +1317,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     if best is None or state.stands_against(frozenset(best_open), best.cost, c8_cost):
         why = ("no AC-feasible point was found" if best is None else
                SET_ASIDE if set_aside < c8_cost - COST_TOL else
+               GAP_ASIDE if best.cost < c8_cost - COST_TOL else
                f"no AC-feasible point is cheaper than the least-cost choice (EUR {best.cost:,.0f} against "
                f"{c8_cost:,.0f} per year)")
         if stop == "cancelled":
@@ -1336,10 +1337,15 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
 SET_ASIDE = ("a cheaper purchase was set aside: it does not keep the operator's curve or power factor limit, which the "
              "joint optimisation cannot take into account yet")
 
+#: Said when the cheaper purchase was set aside for a cable nobody judged, not for a limit of the operator.
+GAP_ASIDE = "a cheaper purchase was set aside: a cable of it has no loading figure, so it is not judged"
+
 
 def _open_cost(prob, point) -> float:
     """The cost of a point that keeps every check but leaves one of the operator's limits open; inf for any other."""
-    return point.cost if point.feasible and _rank(prob, point)[0] else math.inf
+    if not point.feasible or not operator_limits(study_open_limits(point.study, prob.req, prob.st.profile)):
+        return math.inf
+    return point.cost
 
 
 def _key_label(key):
@@ -1398,4 +1404,4 @@ def _result(c8, prob, best, hist, c8_cost, stop, best_open):
             "scope": {**c8["scope"], "horizon": horizon, **reactive_scope(study, prob.req, prob.st.profile)},
             "taps": study.taps,
             "milp_history": hist, "comparison": _comparison(c8, prob, best), "fallback": None, "summary": summary}
-    return leave_open(out, {**gap_limits(study, out["unresolved"]), **(best_open or {})})
+    return leave_open(out, best_open)

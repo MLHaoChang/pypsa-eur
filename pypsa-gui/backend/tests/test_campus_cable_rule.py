@@ -75,3 +75,19 @@ def test_an_optimisation_with_an_older_cable_pass_is_stale(tmp_path, monkeypatch
         json.dumps({"cable_judging": ce.CABLE_JUDGING_RULE})
     )
     assert ce._milp_stale(None, tmp_path, rules=False) is False
+
+
+@pytest.mark.parametrize(
+    "campus,doubted",
+    [
+        ("campus: {cables: {CB1: {}}}", False),
+        ("campus: {cables: {CB1: {build_year: {value: 2030}}}}", True),
+        ("campus: {switches: [{name: S1}]}", True),
+        ("campus: [", True),
+    ],
+)
+def test_only_a_campus_that_can_leave_a_cable_without_supply_is_doubted(
+    tmp_path, campus, doubted
+):
+    (tmp_path / ce.CAMPUS_FILE).write_text(campus)
+    assert ce._cables_can_lack_supply(tmp_path / ce.CAMPUS_FILE) is doubted

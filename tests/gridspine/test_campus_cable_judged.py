@@ -118,9 +118,10 @@ def test_the_optimiser_names_the_unjudged_cable_and_does_not_pass_it(
     )
     assert cable_row(out)["status_with_measures"] == "unknown"
     assert [u["need"] for u in out["unresolved"]].count("cable CB1") == 1
-    assert (
-        out["summary"]["fallback"] is False
-    )  # the optimiser itself, not the rules it falls back to
+    # the same gap on both sides: the costs are compared, and a purchase that is no cheaper does not replace C8's
+    assert out["summary"]["reason"].startswith("no AC-feasible point is cheaper")
+    assert out["summary"]["milp_cost"] == out["summary"]["c8_cost"]
+    assert "set_aside" not in out["summary"]
 
 
 def test_a_failing_cable_stays_failed_and_the_unjudged_one_is_named(
@@ -213,6 +214,10 @@ TAIL = ", although the load flow was solved and supplies it"
             [],
         ),  # a normally open cable
         (fake(["C"], []), ["C"]),  # cables and no result at all
+        (
+            fake(["C"], [], years={"C": (2040, math.inf)}),
+            [],
+        ),  # built after every studied year
     ],
 )
 def test_which_cables_are_not_judged(study, named):
@@ -267,9 +272,16 @@ def test_an_unjudged_cable_stays_in_the_optimisers_overload_checks(
     spec["campus"]["cables"]["CB1"]["max_i_ka"]["value"] = 5.0
     out = run(tmp_path, monkeypatch, lambda call: True, spec)
     assert "CB1" not in out["state"].not_judged
+    state = out[
+        "state"
+    ]  # open like a limit, so the same gap on both sides is compared by cost
     assert (
-        out["state"].feasible is False and out["state"].else_feasible is False
-    )  # not shown to be enough
+        state.feasible is False
+        and state.else_feasible is True
+        and "cable CB1" in state.open_limits
+    )
+    assert state.stands_against(state.open_limits, 100.0, 50.0)
+    assert not state.stands_against(state.open_limits, 40.0, 50.0)
     row = out["investment"].set_index("need").loc["cable CB1"]
     assert (row["status"], row["capex_eur"]) == (
         "unresolved",
@@ -289,9 +301,9 @@ def test_a_gap_that_only_the_recheck_of_every_hour_sees_keeps_the_search_unfinis
         return real(study, *args, **kw)
 
     monkeypatch.setattr(campus_joint, "_compliance", compliance)
-    out = _joint_of(tmp_path, PROFILE)  # the joint choice wins here
-    assert out["fallback"] is None and out["summary"]["finished"] is False
-    assert [u["need"] for u in out["unresolved"]] == ["cable CB1"]
+    out = _joint_of(tmp_path, PROFILE)  # without the gap the joint choice wins here
+    assert out["fallback"] == campus_joint.GAP_ASIDE  # the judged choice stands, though dearer
+    assert out["summary"]["finished"] is False and "set_aside" not in out["summary"]
 
 
 @pytest.mark.parametrize("s_mva,status", [(3.0, "unknown"), (0.0, "pass")])
@@ -319,3 +331,12 @@ def test_a_cable_out_of_service_is_named_apart_and_does_not_turn_the_row_unknown
     assert row["status_with_measures"] == "pass" and row[
         "detail_with_measures"
     ].endswith("Out of service, carries nothing: CB1.")
+
+
+def test_a_cable_already_named_is_not_listed_twice(tmp_path, monkeypatch):
+    out = run(tmp_path, monkeypatch, lambda call: False)
+    out = {**out, "unresolved": [{"need": "cable CB1", "reason": "overloaded"}]}
+    again = ci.leave_open(out, {"cable CB1": ("cable CB1", "Not judged: CB1.")})
+    assert again["unresolved"] == out["unresolved"] and len(again["investment"]) == len(
+        out["investment"]
+    )

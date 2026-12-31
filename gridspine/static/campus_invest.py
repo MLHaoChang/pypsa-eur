@@ -587,12 +587,10 @@ def _cable_gaps(study) -> dict[str, str]:
     return out
 
 
-def gap_limits(study, unresolved) -> dict:
-    """The cables of ``_cable_gaps`` as ``leave_open`` takes them, but for one ``unresolved`` names already.
-    A row beside the purchases: the cable stays in the search and in the costs as it was."""
-    named = {u["need"] for u in unresolved}
-    return {f"cable {n}": (f"cable {n}", f"Not judged: {why}.")
-            for n, why in _cable_gaps(study).items() if f"cable {n}" not in named}
+def gap_limits(study) -> dict:
+    """The cables of ``_cable_gaps`` as ``leave_open`` takes them: left open like a limit of the operator, so
+    choices with the same gap are still compared by cost. The cable stays in the search and in the costs as it was."""
+    return {f"cable {n}": (f"cable {n}", f"Not judged: {why}.") for n, why in _cable_gaps(study).items()}
 
 
 def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
@@ -1711,9 +1709,15 @@ def reactive_scope(study, req, profile) -> dict:
 
 
 def study_open_limits(study, req, profile) -> dict[str, tuple[str, str]]:
-    """``campus_compliance.open_reactive_limits`` of a re-check."""
-    return open_reactive_limits(study.q, _pcc_table(study),
-                                {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}, profile)
+    """What a re-check leaves open: ``campus_compliance.open_reactive_limits`` and the cables nobody judged."""
+    reactive = open_reactive_limits(study.q, _pcc_table(study),
+                                    {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}, profile)
+    return {**reactive, **gap_limits(study)}
+
+
+def operator_limits(open_limits) -> list:
+    """The keys of ``open_limits`` that are the operator's limits, so not ``gap_limits``."""
+    return [k for k in open_limits if not k.startswith("cable ")]
 
 
 def leave_open(out, open_limits) -> dict:
@@ -1722,7 +1726,9 @@ def leave_open(out, open_limits) -> dict:
     ``unresolved`` and as a row of the table, which the app reads. What was
     bought stays bought and priced; a reactive row that says ``not_needed``
     becomes the first limit not met."""
-    inv, left = out["investment"], sorted(open_limits.values(), key=lambda x: x[0] != "reactive")
+    named = {u["need"] for u in out["unresolved"] if u["need"].startswith("cable ")}    # a cable is listed once
+    inv = out["investment"]
+    left = sorted((v for v in open_limits.values() if v[0] not in named), key=lambda x: x[0] != "reactive")
     unresolved = [*out["unresolved"], *({"need": n, "reason": r} for n, r in left)]
     idle = inv.index[(inv["need"] == "reactive") & (inv["status"] == "not_needed")]
     if left and left[0][0] == "reactive" and len(idle):
@@ -1883,7 +1889,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                                             ever_built(installed), spans, span_source)
     final = with_measures(as_is, compliance)
     unresolved = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
-    sound = not fails and not _cable_gaps(study) and not any(n.unresolved and n.kind != NOT_JUDGED for n in needs)
+    sound = not fails and not any(n.unresolved and n.kind != NOT_JUDGED for n in needs)
     open_limits = study_open_limits(study, req, profile)
     out = {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
             "dispatch": _dispatch_table(study), "spec": spec,
@@ -1898,4 +1904,4 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                                     frozenset(open_limits), sound,
                                     frozenset(not_judged).union(*(n.target["members"] for n in needs
                                                                   if n.kind == NOT_JUDGED)), cables)}
-    return leave_open(out, {**gap_limits(study, unresolved), **open_limits})
+    return leave_open(out, open_limits)

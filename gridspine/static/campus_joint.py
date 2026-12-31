@@ -37,18 +37,19 @@ from gridspine.static.campus_invest import (
     _pcc_table,
     _study_hour,
     ever_built,
-    gap_limits,
     leave_open,
     ranked_annual,
     reactive_scope,
     select_assets,
     study_from,
+    operator_limits,
     study_open_limits,
     unsolved_hours,
     with_measures,
 )
 from gridspine.static.campus_milp import (
     HISTORY_COLUMNS,
+    GAP_ASIDE,
     SET_ASIDE,
     select_assets_milp,
 )
@@ -418,12 +419,15 @@ def select_joint(
         mine = ranked_annual(inv)
         left_open = study_open_limits(held.study, req, state.profile)
         aside = min(
-            out.get("set_aside_cost", math.inf), mine if left_open else math.inf
+            out.get("set_aside_cost", math.inf),
+            mine if operator_limits(left_open) else math.inf,
         )
         if state.stands_against(frozenset(left_open), mine, cost):
             why = (
                 SET_ASIDE
                 if aside < cost - COST_TOL
+                else GAP_ASIDE  # fewer limits are open in the least-cost choice, and it is not the cheaper one
+                if mine < cost - COST_TOL
                 else "no purchase that holds at every hour is cheaper than the least-cost choice "
                 f"(EUR {cost:,.0f} per year)"
             )
@@ -450,9 +454,7 @@ def select_joint(
                     **reactive_scope(held.study, req, state.profile),
                 },
             }
-            keep = leave_open(
-                keep, {**gap_limits(held.study, keep["unresolved"]), **left_open}
-            )
+            keep = leave_open(keep, left_open)
     needs = state.needs if held is None else held.needs
     set_aside = aside < (cost if held is None else mine) - COST_TOL
     columns = [*HISTORY_COLUMNS, "round", "hours"]
@@ -466,7 +468,8 @@ def select_joint(
         # stays preliminary. A cheaper purchase set aside for a limit the search does not know is something better.
         "finished": stop in ("converged", "delta_floor")
         and not keep["unresolved"]
-        and not set_aside,
+        and not set_aside
+        and not (held is None and why == GAP_ASIDE),
         **({"set_aside": SET_ASIDE} if set_aside else {}),
         "c8_cost": cost,
         "milp_cost": cost if held is None else mine,
