@@ -26,8 +26,11 @@ world = gate.world
 def mount(monkeypatch, world):
     from routers import project_edit_requests
 
-    monkeypatch.setattr(main.app.router, "routes", main.app.routes.copy())
+    originals = main.app.routes.copy()
+    # Precede the SPA catch-all so GETs reach the test-only API registration.
+    monkeypatch.setattr(main.app.router, "routes", [])
     main.app.include_router(project_edit_requests.router, prefix="/api/projects")
+    main.app.routes.extend(originals)
     root = "/api/projects/{name}/edit-request"
     monkeypatch.setitem(write.RULES, ("POST", root), write.Rule("allow", "Viewer asks"))
     monkeypatch.setitem(
@@ -110,10 +113,11 @@ def test_viewer_asks_manager_accepts_and_next_write_uses_root_role(
     assert (
         requester.post(f"/api/projects/{world['project']}/activate").status_code == 200
     )
-    assert (
-        _kind(requester.patch(f"/api/projects/{world['project']}/settings", json={}))
-        != write.KIND
+    changed = requester.patch(
+        f"/api/projects/{world['project']}/settings",
+        json={"derive_lengths_from_geometry": True},
     )
+    assert changed.status_code == 200, changed.text
 
 
 def test_private_states_and_invalid_ids(
@@ -365,3 +369,61 @@ def test_requests_are_deleted_with_person_or_project(world, mount, as_user, remo
         )
         db.commit()
     assert _stored(world) == []
+
+
+def test_local_mode_uses_same_implicit_identity_as_members(
+    mount, world, anon_client, monkeypatch
+):
+    import local_mode
+
+    monkeypatch.setenv("PYPSAGUI_LOCAL_MODE", "1")
+    with world["session_local"]() as db:
+        owner = local_mode.ensure_local_identity(db)
+        root = Project(
+            org_id=local_mode.LOCAL_ORG_ID,
+            name="Example local project",
+            storage_path="Example local project",
+            created_by=owner.id,
+            created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
+        )
+        db.add(root)
+        db.commit()
+        prefix = f"/api/projects/{root.id}"
+    assert anon_client.get(prefix + "/members").json() == []
+    assert anon_client.get(prefix + "/edit-requests").json()["total"] == 0
+    assert (
+        anon_client.get(prefix + "/edit-request").json()["owner_email"]
+        == local_mode.LOCAL_USER_EMAIL
+    )
+    assert _kind(anon_client.post(prefix + "/edit-request")) == "already_editor"
+
+
+def test_project_lock_protects_the_answer(world, mount, client, as_user):
+    assert as_user(world["viewer"]).post(mount).status_code == 200
+    rid = _request_id(client, mount)
+    editor = as_user(world["editor"])
+    response = editor.post(f"/api/projects/{world['project']}/lock")
+    assert response.status_code == 200, response.text
+    response = _answer(client, mount, rid)
+    assert response.status_code == 409 and _kind(response) == "project_locked", (
+        response.text
+    )
+    assert _stored(world)[0].state == "open"
+
+
+def test_removing_decider_keeps_request_and_clears_private_pointer(
+    world, mount, client, as_user
+):
+    assert as_user(world["viewer"]).post(mount).status_code == 200
+    admin = _member(world["session_local"], _org_of(world), org_role="admin")
+    assert (
+        _answer(as_user(admin), mount, _request_id(client, mount), "refuse").status_code
+        == 200
+    )
+    assert _stored(world)[0].decided_by == admin
+    with world["session_local"]() as db:
+        db.delete(db.get(User, admin))
+        db.commit()
+    result = _stored(world)[0]
+    assert result.state == "refused" and result.decided_by is None

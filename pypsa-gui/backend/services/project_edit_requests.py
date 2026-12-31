@@ -157,11 +157,14 @@ def open_requests(db: DBSession, actor: User, project: Project) -> dict:
             or_(ProjectMembership.role != "editor", ProjectMembership.role.is_(None)),
         )
     )
-    total = db.scalar(select(func.count()).select_from(eligible.subquery()))
-    rows = db.execute(eligible.order_by(request.asked_at, request.id).limit(LIST_LIMIT))
+    rows = db.execute(
+        eligible.add_columns(func.count().over().label("all_requests"))
+        .order_by(request.asked_at, request.id)
+        .limit(LIST_LIMIT)
+    ).all()
     return {
         "project_id": root.id,
-        "total": total,
+        "total": rows[0].all_requests if rows else 0,
         "requests": [
             {"id": row.id, "email": row.email, "asked_at": _utc(row.asked_at)}
             for row in rows

@@ -538,6 +538,15 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
         "the revoked session's revoked_at was disturbed by the upgrade"
     )
 
+    command.downgrade(cfg, predecessor)
+    command.upgrade(cfg, "head")
+    replayed = create_engine(url)
+    try:
+        assert NEW_TABLE_NAME in inspect(replayed).get_table_names()
+        assert _dump_rows(replayed, PRE_EXISTING_TABLES) == before
+    finally:
+        replayed.dispose()
+
 
 def test_ensure_app_dirs_creates_every_writable_root(tmp_path, monkeypatch):
     from local_bootstrap import ensure_app_dirs
