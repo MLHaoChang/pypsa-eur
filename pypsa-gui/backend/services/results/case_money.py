@@ -78,8 +78,14 @@ def _stamp_money(entry: dict | None) -> _Money:
     ):  # "+uk": a regional pack
         currency = "EUR"
     currency = money_text.short(currency, money_text.MAX_CURRENCY)
+    from services.provenance_graph.money import reference_money_year_corrected
+
     return _Money(
-        money_text.year(entry.get("currency_year")), currency and currency.upper()
+        money_text.year(entry.get("currency_year")),
+        currency and currency.upper(),
+        note="reference_year_corrected"
+        if reference_money_year_corrected(entry)
+        else None,
     )
 
 

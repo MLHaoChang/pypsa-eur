@@ -117,6 +117,12 @@ def converted(row: dict, to_year: int) -> str:
             if row.get("year_from_investment")
             else ""
         )
+        + (
+            f". The reference this price came from labelled it {row['money_year']} money by mistake: apply the "
+            "reference again, and it is no longer converted"
+            if row.get("reference_year_corrected")
+            else ""
+        )
     )
 
 
@@ -246,6 +252,7 @@ def stored_block(payload) -> dict | None:
         return {
             "converted": v,
             "year_from_investment": x.get("year_from_investment") is True,
+            "reference_year_corrected": x.get("reference_year_corrected") is True,
         }
 
     def as_recorded(x, row):

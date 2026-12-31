@@ -54,10 +54,10 @@ def extract(power_path: Path, fuels_path: Path) -> dict:
          17, 26, 10, None, "MW_e AC output", "output_electric_ac", "unknown",
          "Commercial/industrial rooftop total system investment; separate from residential PV and from the historical 50/50 blend.",
          ["PV inverter replacement and degradation need separate project treatment", "Do not substitute DC module capacity for AC capacity"]),
-        ("electrolysis-aec-100mw", "fuels", "80 AEC 100 MW", 2020, 27, 38, 23, 15,
+        ("electrolysis-aec-100mw", "fuels", "80 AEC 100 MW", 2025, 27, 38, 23, 15,
          "MW_e total electricity input", "input_electric", "unknown", "100 MW AEC system investment and FOM, source system boundary; published planning estimates, not OEM quotations.",
          ["Stack replacement is excluded from FOM (source note P)", "Water/electricity input prices are excluded", "Operating-hour degradation, heat and water flows need separate modelling"]),
-        ("electrolysis-pem-100mw", "fuels", "80 PEMEC 100 MW", 2020, 27, 38, 23, 15,
+        ("electrolysis-pem-100mw", "fuels", "80 PEMEC 100 MW", 2025, 27, 38, 23, 15,
          "MW_e total electricity input", "input_electric", "unknown", "100 MW PEM system investment and FOM, source system boundary; published planning estimates, not OEM quotations.",
          ["Stack replacement is excluded from FOM (source note P)", "Water/electricity input prices are excluded", "Operating-hour degradation, heat and water flows need separate modelling"]),
     ]
@@ -118,7 +118,7 @@ def extract(power_path: Path, fuels_path: Path) -> dict:
         "licence": "CC-BY-4.0", "licence_url": "https://creativecommons.org/licenses/by/4.0/",
         "licence_evidence": "Both inspected XLSX Intro sheets explicitly state Attribution 4.0 International",
         "attribution": "Danish Energy Agency / Energinet technology catalogues, August 2026; selected cached cells extracted and transformed by GridSpine. No endorsement is implied.",
-        "modifications": "Selected central projection cells only; native reader converts units and derives absolute FOM/capex shares. No interpolation or inflation/FX conversion.",
+        "modifications": "Selected central projection cells only; native reader converts units and derives absolute FOM/capex shares. No interpolation or inflation/FX conversion. Corrected 2026-12-31: the electrolysis entries were labelled 2020 money; the workbook's Intro sheet says 'All cost data is in 2020 EURO. Except the chapters on pyrolysis and electrolysis which are in 2025 EURO', so they now state 2025. No price changed.",
         "status": "curated_benchmark_reference_not_project_defaults",
         "sources": SOURCES, "entries": entries,
     }

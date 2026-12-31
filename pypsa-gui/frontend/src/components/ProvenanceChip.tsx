@@ -84,6 +84,11 @@ export function staleBody(e: Pick<ProvenanceEntry, 'stale'> | undefined, where: 
   const hint = hintFor(where, at)
   const field = labelOf(s.field)
   const now = labelOf(s.current_field)
+  // The reference's own money-year label was corrected after this price was applied (library review T4).
+  const relabelled = /^money year corrected \(.*labelled it (\d{4}) money; its source says (\d{4})/.exec(s.reason)
+  if (relabelled) {
+    return `the reference labelled this price ${relabelled[1]} money; its source says ${relabelled[2]}. The price is the same. ${hint}`
+  }
   if (s.recorded == null || !field) {
     const detail = /\(([^)]*)\)/.exec(s.reason)?.[1]
     const why = s.reason.includes('malformed') ? 'its pricing record is unreadable'

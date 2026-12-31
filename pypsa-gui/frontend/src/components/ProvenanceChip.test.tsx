@@ -102,6 +102,10 @@ describe('out of date (TCU-05)', () => {
   it('names a field that is gone, an unrecorded input and a malformed record', () => {
     expect(staleNote(stale({ current: null, current_field: null, reason: 'cannot be priced now: x' }), 'card'))
       .toContain('Out of date: DC/AC ratio is no longer available. Priced with DC/AC ratio 1.3.')
+    expect(staleNote(stale({ field: null, recorded: null, current_field: null, current: null,
+      reason: 'money year corrected (The reference this price came from labelled it 2020 money; its source says 2025. '
+        + 'The price is the same. Apply the reference again to correct the year.)' }), 'card'))
+      .toMatch(/^Out of date: the reference labelled this price 2020 money; its source says 2025\. The price is the same\. /)
     const unrecorded = staleNote(stale({ field: null, recorded: null, current_field: null, current: null,
       reason: 'scale input not recorded (the applied reference is from another release)' }), 'card')
     expect(unrecorded).toContain('the input it was priced with was not recorded (the applied reference is from another release)')

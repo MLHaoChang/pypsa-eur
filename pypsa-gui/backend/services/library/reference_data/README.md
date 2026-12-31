@@ -33,7 +33,7 @@ Important boundaries:
 - `illustrative=False` denotes a cited source value, not a measured customer fact, country calibration, OEM guarantee or engineering approval. Applicability remains a benchmark.
 - SOEC lifetime ambiguity and H2 tank/cavern O&M unit ambiguities are research findings, not guessed numerical imports.
 
-Extraction: `.scratch/gridspine-library-eu/build_dea_reference.py` accepts only the two exact inspected workbook hashes, reads cached values without evaluating formulas/macros/external links, checks selected row/year labels, and produces deterministic bytes. Raw workbooks are not bundled. A different source release requires a new reference version, fresh assessment and hash pin; do not overwrite this shipped version.
+Extraction: `.scratch/gridspine-library-eu/build_dea_reference.py` accepts only the two exact inspected workbook hashes, reads cached values without evaluating formulas/macros/external links, checks selected row/year labels, and produces deterministic bytes. Raw workbooks are not bundled. A different source release requires a new reference version, fresh assessment and hash pin, in a new file. A label in this file that does not match its source is corrected in place (see Corrections): the earlier pin is then listed in `europe_reference._EARLIER_PINS` with what changed, so a cost applied under it reads fresh where its entry is the same and says what was corrected where it is not.
 
 ## Electrolyser lifecycle boundary (LG-07)
 

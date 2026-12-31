@@ -31,10 +31,10 @@ FIELDS = {  # key -> (row, unit)
     "planned_outage_days": (22, "days/year"),
     "plant_lifetime_years": (23, "years"),
     "stack_replacement_interval_h": (24, "hours"),
-    "investment_eur_per_kw_input": (27, "EUR2020/kW total input_e"),
-    "stack_eur_per_kw_input": (28, "EUR2020/kW total input_e"),
-    "bop_eur_per_kw_input": (30, "EUR2020/kW total input_e"),
-    "compression_eur_per_kw_input": (31, "EUR2020/kW total input_e"),
+    "investment_eur_per_kw_input": (27, "EUR2025/kW total input_e"),
+    "stack_eur_per_kw_input": (28, "EUR2025/kW total input_e"),
+    "bop_eur_per_kw_input": (30, "EUR2025/kW total input_e"),
+    "compression_eur_per_kw_input": (31, "EUR2025/kW total input_e"),
     "fixed_om_pct_of_investment": (38, "% of specific investment/year"),
     "degradation_pct_per_1000h": (52, "%/1000 h"),
 }
@@ -77,7 +77,7 @@ def main(src: str, out: str) -> None:
                               "label": str(ws[f"B{row}"].value).strip(), "unit": unit, "value": v}
             vom = ws[f"{col}{VOM_ROW}"].value
             entries.append({"technology": tech, "projection_year": year, "sheet": sheet,
-                            "currency": "EUR", "currency_year": 2020, "price_basis": "real",
+                            "currency": "EUR", "currency_year": 2025, "price_basis": "real",
                             "cells": cells,
                             "variable_om": {"cell": f"{col}{VOM_ROW}", "label": str(ws[f"B{VOM_ROW}"].value).strip(),
                                             "source_value": str(vom), "established": False},
@@ -89,7 +89,7 @@ def main(src: str, out: str) -> None:
             "licence": "CC-BY-4.0", "licence_url": "https://creativecommons.org/licenses/by/4.0/",
             "licence_evidence": "The renewable-fuels workbook Intro sheet states Attribution 4.0 International; owner clearance DEA-FUELS (common, 2026-10-21)",
             "attribution": "Danish Energy Agency / Energinet technology catalogues, August 2026; selected cached cells extracted and transformed by GridSpine. No endorsement is implied.",
-            "modifications": "Selected cells of two sheets only; no conversion, interpolation, inflation or FX. Stack replacement cost is not published by the source and is not established here.",
+            "modifications": "Selected cells of two sheets only; no conversion, interpolation, inflation or FX. Stack replacement cost is not published by the source and is not established here. Corrected 2026-12-31: the electrolysis entries were labelled 2020 money; the workbook's Intro sheet says 'All cost data is in 2020 EURO. Except the chapters on pyrolysis and electrolysis which are in 2025 EURO', so they now state 2025. No price changed.",
             "status": "display_only_lifecycle_boundary_not_project_defaults",
             "entries": entries}
     Path(out).write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")

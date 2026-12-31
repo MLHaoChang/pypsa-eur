@@ -560,7 +560,8 @@ def _money_conversion_block(case) -> dict[str, Any]:
         "assumed": bool(converted),
         "sized_as_recorded": any(c.asset not in outside for c in converted),
         "converted": [{**row(c), "converted": _num(c.converted),
-                       "year_from_investment": c.note == "year_from_investment"} for c in converted],
+                       "year_from_investment": c.note == "year_from_investment",
+                       "reference_year_corrected": c.note == "reference_year_corrected"} for c in converted],
         "kept": [kept(c) for c in case.money_conversions if c.converted is None],
     }
     return money_text.with_sentences(block)

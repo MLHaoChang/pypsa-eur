@@ -64,7 +64,7 @@ def test_input_priced_electrolyser_overnight_is_written_unscaled(efficiency):
 
 def test_changing_efficiency_after_apply_does_not_move_the_cost():
     n = _net()
-    # 2020 EUR beside the pack's 2025 EUR (MONEY-YEAR-1): confirmed, as the user would
+    # the confirm is still passed, as a user would; since the label is 2025 EUR like the pack, none is asked
     p = A.plan(n, {}, "Link", "electrolyser", "electrolysis-aec-100mw", 2030, confirm=["money_year"])
     A.require_confirmed(p)
     _apply(n, p)

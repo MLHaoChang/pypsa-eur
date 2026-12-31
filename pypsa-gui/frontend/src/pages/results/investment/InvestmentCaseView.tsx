@@ -297,7 +297,9 @@ function CostConversionBlock({ report }: { report: InvestmentCaseReportPayload }
                 <td className="text-left">{c.item}</td>
                 <td className="text-right font-mono whitespace-nowrap">{c.amount}</td>
                 <td className="text-left pl-3">{c.year}
-                  {c.yearAssumed && <>, taken from its investment cost <AssumedChip bare /></>}</td>
+                  {c.yearAssumed && <>, taken from its investment cost <AssumedChip bare /></>}
+                  {c.yearCorrected && <>. The reference labelled this price {c.year} money by mistake: apply the
+                    reference again, and it is no longer converted</>}</td>
                 <td className="text-right font-mono whitespace-nowrap">{c.converted}</td>
               </tr>
             ))}</tbody>
