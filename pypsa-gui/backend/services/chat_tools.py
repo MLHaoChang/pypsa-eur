@@ -1498,7 +1498,14 @@ def _template_source(exc: HTTPException, component: str, name: str, field: str) 
         current = finite(current.item() if hasattr(current, "item") else current)
         theirs = finite(found.get("value"))
         row["value"] = theirs if theirs is not None else _marker_text(found.get("value"))
-        if current is not None and theirs is not None:
+        dynamic = getattr(ctx.network, f"{attr}_t", None)
+        series = dynamic.get(field) if dynamic is not None else None
+        if series is not None and name in series.columns:
+            # the run reads the series, so an unchanged static value says nothing
+            row["series_in_force"] = True
+            edited = ("a time series is in force for this field, so the run does not use "
+                      "the template's value")
+        elif current is not None and theirs is not None:
             row["matches_current_value"] = math.isclose(current, theirs, rel_tol=1e-9)
             edited = ("the value still equals the template's" if row["matches_current_value"]
                       else f"the value now differs from the template's ({theirs:g}), so it was edited since")

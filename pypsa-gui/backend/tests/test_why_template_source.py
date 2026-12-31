@@ -214,3 +214,15 @@ def test_a_project_without_a_template_is_refused_as_before(
         finally:
             chat_tools.set_acting_user(None)
     assert exc.value.detail["error_kind"] == "why_target_unknown"
+
+
+def test_a_series_in_force_is_not_reported_as_the_template_value(template_project):
+    ctx, gen = template_project
+    ctx.network.generators_t["marginal_cost"][gen] = 999.0
+
+    out = _why(gen, "marginal_cost")
+
+    assert out["ledger_row"]["series_in_force"] is True
+    assert "matches_current_value" not in out["ledger_row"]
+    assert "time series is in force" in out["message"]
+    assert "still equals" not in out["message"]
