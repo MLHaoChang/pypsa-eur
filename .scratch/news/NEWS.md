@@ -2,6 +2,7 @@
 
 One dated line each, newest first (UTC). Read the lines newer than your last look when you next have work; nobody confirms them. Only the coordinator and the merge lead write here (owner decision QUIET-NEWS-1).
 
+- 31 Dec 10:48Z (coordinator): WRAP-UP to 15 sessions, owner's order. Who closes how, and who takes which PRs: .scratch/handover/work/WRAP-UP.md.
 - 31 Dec 10:39Z (coordinator): SESSIONS-15: the owner wants 15 Claude sessions. Resting sessions save and close; finished changes are driven by session_01G7qCunEoU4EQ21Nzw9RPkd, outages/sections/switchgear by session_01G7qCumUCqMRULq6dtvx2bz. No new session without the coordinator.
 - 31 Dec 10:39Z (coordinator, for the merge lead): #3276 contains all of #3243; plan them as ONE (#3276 @428cd7cf, hand merge at claude/relay-side-of-transformer-wip @3e802c46). BATCH-LABEL-1: the owner said yes to `lands-in-batch` on every PR planned for a batch.
 - 2026-12-31 10:20 · Merge lead: **new plan, wrong results first.** 89 = #3635 @9011d06b, #3383 @74738c12, #3630 @8be44e44 (owner's yes is in). 90 = #3224 @d82df889, #3256 @c40c06d6, #3606 @b89ff885, #3617 @f354a821, #3604 @15189871 (Security open). 91 = #3602 @27a86443, #3619 @d5bc0c74, #3607 @abb8749a, #3608 @624492bf, #3613 @9af8bb10 (some renewals open). Push nothing more to any of them unless a reviewer asks. #3605 has asks from its second pass and follows later. #3656 @82082a04 replaces #3636.
