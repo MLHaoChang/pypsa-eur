@@ -299,6 +299,10 @@ def unreached(net, poc_bus: int, series, caps, filters=None) -> tuple[set, list]
              for _, x in sh[sh["bus"].isin(away)].iterrows()]
     notes += [said("harmonic filter", k + 1, int(bus)) for k, (bus, _) in enumerate(filters or ())
               if int(bus) in away]
+    if away:
+        names = sorted(str(net.bus.at[b, "name"]) for b in away)
+        notes.append(f"bus{'es' if len(names) > 1 else ''} {', '.join(names)} {'have' if len(names) > 1 else 'has'} "
+                     f"no connection to the PoC{here}: what stands there is not in the scan")
     return away, notes
 
 
@@ -329,13 +333,12 @@ def z_poc(net, poc_bus: int, s_sc_mva: float, rx: float, state: dict, shunts: pd
         if a not in pos:
             continue
         i, j = pos[a], pos[b]
-        y[:, i, i] += 0.5j * hs * bsh
-        y[:, j, j] += 0.5j * hs * bsh
         if i == j:          # a closed switch joins its two ends (``shorted``): its capacitance stays
+            y[:, i, i] += 1j * hs * bsh
             continue
         ys = 1.0 / (r * sq + 1j * hs * x)
-        y[:, i, i] += ys
-        y[:, j, j] += ys
+        y[:, i, i] += ys + 0.5j * hs * bsh
+        y[:, j, j] += ys + 0.5j * hs * bsh
         y[:, i, j] -= ys
         y[:, j, i] -= ys
     for a, b, r, x, _ in caps:
@@ -518,11 +521,15 @@ def _scans(net, poc_bus: int, cases) -> int:
     return len(cap_states(shunts[~shunts["bus"].isin(away)])[0]) * len(cases)
 
 
-def _alone(net, poc_bus: int) -> bool:
-    """True when no cable or transformer of ``net`` is connected to the PoC: nothing to scan."""
+def _alone(net, poc_bus: int, filters=None) -> bool:
+    """True when nothing of the site is connected to the PoC in ``net``: no cable, transformer,
+    series capacitor, shunt or filter (``z_poc``'s). Then there is nothing to scan."""
     series, _ = branches(net, float(net.f_hz))
-    pos, series, _ = poc_component(net, poc_bus, series, SC.series_branches(net))
-    return len(_in_service(net.bus)) > len(pos) and not any(a in pos for a, *_ in series)
+    pos, series, caps = poc_component(net, poc_bus, series, SC.series_branches(net))
+    if len(_in_service(net.bus)) == len(pos):
+        return False
+    shunts = _in_service(net.shunt)["bus"].isin(list(pos)).any()
+    return not (shunts or any(a in pos for a, *_ in series + caps) or any(int(b) in pos for b, _ in filters or ()))
 
 
 #: How many positions that were not scanned are named; the rest is counted.
@@ -577,7 +584,7 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), **kw) -> ScanStu
             said.append(f"{label}: not scanned: {exc}")
             failed.append(label)
             continue
-        if _alone(net, poc_bus):
+        if _alone(net, poc_bus, kw.get("filters")):
             said.append(f"{label}: nothing of the site is connected to the PoC, so there is nothing to scan")
             continue
         if need > room:
@@ -591,10 +598,13 @@ def campus_scan(campus, poc_bus: int, cases: dict, *, notes=(), **kw) -> ScanStu
     all_notes = list(dict.fromkeys(
         [n if n in common else f"{label}: {n}" for label, st in studies for n in st.notes] + said
         + ([open_question] if open_question else [])))
+    if not placed and not open_question:
+        open_question = "Not scanned: no switch position has anything of the site connected to the PoC"
+        all_notes.append(open_question)
     scan = pd.concat([st.scan.assign(**{POSITION: label}) for label, st in studies] or
-                     [pd.DataFrame(columns=list(SCAN_COLUMNS))], ignore_index=True)
+                     [pd.DataFrame(columns=[POSITION, *SCAN_COLUMNS])], ignore_index=True)
     res = pd.concat([st.resonance.assign(**{POSITION: label}) for label, st in studies] or
-                    [pd.DataFrame(columns=list(RESONANCE_COLUMNS))], ignore_index=True)
+                    [pd.DataFrame(columns=[POSITION, *RESONANCE_COLUMNS])], ignore_index=True)
     if open_question and len(res):
         clear = res["verdict"] == "clear"
         res["note"] = res["note"].astype(object)

@@ -199,7 +199,6 @@ def not_calculated(done, total) -> str:
     return f"Not judged: {total - done} of {total} switch positions are not calculated"
 
 
-_in_position = in_position
 
 
 def _utilisation(ik_ka, ip_ka, f_hz):
@@ -299,7 +298,7 @@ def position_fault_levels(campus, installed) -> FaultLevels:
     levels, carried = [], []
 
     def calculate(position, out):
-        placed = _in_position(campus, position, out)
+        placed = in_position(campus, position, out)
         moved = {k: p for k, p in position.items() if p != campus.switches[k]["normal_position"]}
         at = {"moved": json.dumps(moved, sort_keys=True), "out": out}
         found = campus_fault_levels(placed, installed, minimum=not levels)
