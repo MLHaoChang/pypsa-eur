@@ -23,3 +23,6 @@ New building goes to Codex through the coordinator.
 **Changed 31 Dec 11:20Z:** session_01G7qCummeaVkKLjxZdT9vfc closes too (its model is no longer used). Everything this file and the notes hand to it (library, money, prices, template values, claude/wip-first-purchase) waits for a fresh session; the coordinator names it. SP19 has closed: its open second passes are with SP17.
 
 - 31 December 12:01Z: #3336 and #3392 (from ...uPvJ9Jvz, closed) go to session_01G7qCumsBwwr3v9eR6JHCau.
+
+- 31 December 12:08Z, from ...zD1vRTvW (closed; note `zD1vRTvW.md`): E8-10 and #3170 go to session_01G7qCunEoU4EQ21Nzw9RPkd; #3304 (newest work claude/elcc-small-assets-wip-1231 @ea206188) and #3273 (claude/readiness-reactive-row-wip-1231 @d87de651) to session_01G7qCuivkC63sLKhvoffYqe; #3324 with task 82, and #3279: not placed yet, planned for CODEX-A.
+- 31 December 12:04Z, from ...EKrcsCAq3 (closed; note `KrcsCAq3.md`): #3269, #3296, #3408 and #3680 (fault 5) go to session_01G7qCumsBwwr3v9eR6JHCau.
