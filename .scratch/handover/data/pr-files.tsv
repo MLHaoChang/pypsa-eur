@@ -1,4 +1,7 @@
 pr	file
+#3673	.scratch/integrated-tool-2026-12-31/research/memory-per-run.md
+#3673	pypsa-gui/backend/smoke/memory_per_run.py
+#3673	pypsa-gui/backend/tests/test_side_by_side_same_figures.py
 #3672	doc/release-notes.d/codex-cx-002-run-slots.md
 #3672	pypsa-gui/backend/services/run_slots.py
 #3672	pypsa-gui/backend/tests/test_run_slots.py
@@ -139,8 +142,10 @@ pr	file
 #3665	pypsa-gui/backend/routers/shapes.py
 #3665	pypsa-gui/backend/services/chat_dispatchers/shapes.py
 #3665	pypsa-gui/backend/services/chat_tools.py
+#3665	pypsa-gui/backend/services/dc_candidates.py
 #3665	pypsa-gui/backend/services/integrated_design/take.py
 #3665	pypsa-gui/backend/services/integrated_design/taken.py
+#3665	pypsa-gui/backend/services/legacy_import.py
 #3665	pypsa-gui/backend/services/network_table.py
 #3665	pypsa-gui/backend/services/project_contents.py
 #3665	pypsa-gui/backend/services/shapes/__init__.py
@@ -902,6 +907,7 @@ pr	file
 #3627	pypsa-gui/backend/services/library/defaults_pack/regions.json
 #3627	pypsa-gui/backend/services/provenance_graph/explain.py
 #3627	pypsa-gui/backend/tests/test_library_defaults_pack_region_rule.py
+#3627	pypsa-gui/pypsa-gui.spec
 #3626	doc/release-notes.d/claude-needs-from-calls.md
 #3626	doc/release-notes.d/claude-needs-from-counts.md
 #3626	pypsa-gui/backend/routers/profiles.py

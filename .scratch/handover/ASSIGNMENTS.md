@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A (`gridspine-pilot-root`)
 
-In work: 4. Waiting in the queue: 15.
+In work: 4. Waiting in the queue: 17.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -27,6 +27,8 @@ In work: 4. Waiting in the queue: 15.
 | CX-067-r1 | Shape: what a site needs and produces, each with its own goal | 10 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-068-r1 | Shape: one record for all results of a design | 12 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-069-r1 | Shape: the time step, and which study reads the original hours | 8 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-070-r1 | Cooling that stops in a transfer: the gap, by hand and with sources | 86 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-071-r1 | Fuel on site: days without a delivery, shortest month, one long outage by hand | 82 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
@@ -1017,3 +1019,31 @@ In work: 0. Waiting in the queue: 20.
 - **Depends on:** nothing
 - **Tests and mutants:** written first; the points above; route and chat tool once each; no full solve. Mutants: "mean weighted by the yearly count", "step across a period", "peak taken from the averages", "a moment averaged", "study without proof listed as reading the original". Commands: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_shape_time_step.py tests/test_shapes.py tests/test_fine_step_weights.py tests/test_calendar_step_weights.py -q` (`VALIDATION.md`).
 - **Reviewers outside Codex:** GK A2, GK app, SP18, and Security (it reads saved projects). The coordinator calls them.
+
+### CX-070-r1: Cooling that stops in a transfer: the gap, by hand and with sources
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/issues/86-*.md` and `.scratch/handover/work/kvn3ud7Yq.md`. This offer is the first part only and wins where they differ
+- **Accepted when:**
+  - the hand cases; longer restart or later supply never makes a gap shorter; the order of the parts changes nothing; no default time hidden in the code; no existing file changes.
+- **Allowed files:** `gridspine/static/cooling_gap.py`, `tests/gridspine/test_cooling_gap.py`, `doc/release-notes.d/codex-cx-070-cooling-gap.md`
+- **Not allowed:** everything else: every engine, every template, `solve_rules.py`, `models/schemas.py`, stored fields, library values, routes, pages and existing tests are read only. 
+- **Branch and base:** `codex/cx-070-cooling-gap` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the above, plus a property test on random times. Mutants (`scripts/coord/mutants.py`): "gap without the restart", "UPS that ends early counts as enough", "missing hall time counts as met", "shortest gap rules", "overlapping ranges count as met". Command: `$PY -m pytest tests/gridspine/test_cooling_gap.py -q` from the root (`handover/VALIDATION.md`).
+- **Reviewers outside Codex:** GK GridSpine, GK A2, SP18. The coordinator calls them.
+
+### CX-071-r1: Fuel on site: days without a delivery, shortest month, one long outage by hand
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/issues/82-*.md` and `.scratch/handover/work/kvn3ud7Yq.md`. This offer is the first part only and wins where they differ
+- **Accepted when:**
+  - The hand cases; `lasts` equals a plain loop over every start on random series; for one tank, one genset and an outage of fixed length the shortest time equals `lasts_h` within 1e-6 h, or the difference is explained in the PR.
+  - A larger tank never lasts shorter; at a constant burn a later delivery never gives fewer hours without fuel in an outage from a full tank (with a varying burn it can); hours served plus hours without equal the hours in which fuel was needed.
+  - 8,760 steps in under 1 s without a loop over all starts. No existing file changes and no figure in the app moves.
+- **Allowed files:** `pypsa-gui/backend/services/fuel_days.py`, `pypsa-gui/backend/tests/test_fuel_days.py`, `doc/release-notes.d/codex-cx-071-fuel-days.md`
+- **Not allowed:** everything else: every engine, every template, `solve_rules.py`, `models/schemas.py`, stored fields, library values, routes, pages and existing tests are read only. `adequacy/fuel_tank.py`, `site_fuel.py` and `island_fuel.py` too. 
+- **Branch and base:** `codex/cx-071-fuel-days` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the above, also with steps of 3 h. Mutants (`scripts/coord/mutants.py`): "delivery ordered when the tank is empty", "delivery never arrives", "electricity taken for fuel", "outage stops at the end of the year", "assumed time shown as entered". Command: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_fuel_days.py -q` (`handover/VALIDATION.md`).
+- **Reviewers outside Codex:** GK A2, GK GridSpine, SP18, UX for the words. The coordinator calls them.

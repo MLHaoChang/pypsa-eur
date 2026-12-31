@@ -1490,6 +1490,7 @@ pypsa-gui/backend/services/integrated_design/contracts.py	4	#3276	#3276 #3243 #3
 pypsa-gui/backend/services/integrated_design/job.py	4	#3301	#3301 #3600 #3602 #3547
 pypsa-gui/backend/services/integrated_design/reliability.py	4	#3301	#3301 #3600 #3602 #3547
 pypsa-gui/backend/services/integrated_design/run.py	4	#3301	#3301 #3600 #3602 #3547
+pypsa-gui/backend/services/legacy_import.py	4	#3497	#3497 #3508 #3231 #3665
 pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-24/finance.yaml	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-24/load_profiles/commercial_office.csv	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/backend/services/library/defaults_pack/versions/2026-12-24/load_profiles/industrial_two_shift.csv	4	#3276	#3276 #3243 #3231 #3392
@@ -1712,6 +1713,7 @@ pypsa-gui/frontend/src/test/fixtures/contingencyDispatch.json	4	#3439	#3439 #345
 pypsa-gui/frontend/src/test/fixtures/gridCompliance.json	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/frontend/src/utils/correctedStudy.stages.test.ts	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/frontend/src/utils/projectActions.ts	4	#3276	#3276 #3390 #3437 #3243
+pypsa-gui/pypsa-gui.spec	4	#3560	#3560 #3401 #3627 #3649
 templates/agent-coordination/LEARNINGS.md	4	#3276	#3276 #3243 #3231 #3630
 test/test_data_cache.py	4	#3231	#3609 #3231 #3647 #3646
 tests/gridspine/fixed_cable_temperature.py	4	#3439	#3439 #3455 #3385 #3404
@@ -2056,7 +2058,6 @@ pypsa-gui/backend/services/flow_scope.py	3	#3497	#3497 #3508 #3231
 pypsa-gui/backend/services/ic_counterfactual.py	3	#3276	#3276 #3401 #3243
 pypsa-gui/backend/services/integrated_design/curve.py	3	#3276	#3276 #3243 #3335
 pypsa-gui/backend/services/integrated_design/grid_checks.py	3	#3560	#3560 #3401 #3594
-pypsa-gui/backend/services/legacy_import.py	3	#3497	#3497 #3508 #3231
 pypsa-gui/backend/services/legacy_migrate.py	3	#3497	#3497 #3508 #3231
 pypsa-gui/backend/services/process_products.py	3	#3455	#3455 #3385 #3404
 pypsa-gui/backend/services/profile_gen/job.py	3	#3276	#3276 #3243 #3335
@@ -2286,7 +2287,6 @@ pypsa-gui/frontend/src/utils/importNotes.tsx	3	#3276	#3276 #3243 #3335
 pypsa-gui/frontend/tsconfig.node.json	3	#3669	#3669 #3658 #3654
 pypsa-gui/frontend/ui-gallery.html	3	#3669	#3669 #3658 #3654
 pypsa-gui/frontend/vite.gallery.config.ts	3	#3669	#3669 #3658 #3654
-pypsa-gui/pypsa-gui.spec	3	#3560	#3560 #3401 #3649
 pypsa-gui/tool-error-kinds.d/claude-dc72-2a-maintenance-windows.json	3	#3343	#3343 #3391 #3335
 pypsa-gui/tool-error-kinds.d/claude-e4-10-maintenance-share.json	3	#3343	#3343 #3391 #3335
 pypsa-gui/tool-error-kinds.d/claude-shared-fuel-store.json	3	#3276	#3276 #3243 #3231
