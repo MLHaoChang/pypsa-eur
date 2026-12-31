@@ -1,13 +1,13 @@
 # GK GridSpine (12): grid gatekeeper
 
-Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 14:50Z.
+Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 17:00Z.
 
 **Where the verdicts are:** as a comment on each PR, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line `b6KvCYQb`. An OK holds for that head, and over clean merges of master and commits in `.scratch/` only.
 
 ## Queue
 | PR | Head | State |
 |---|---|---|
-| #3635 issue 49, frequency off the grid | 37b8380f7795f959a44fe7b2d930fc486b723b54 | OK posted |
+| #3635 issue 49, frequency off the grid | 70105d206bf4f4bd51ab3f90324f61a76f237650 | OK posted |
 | #3617 harmonic scan, switches | 670f69e4ad9bb278c55d572b1621aeda5b92e9dc | OK posted; holds #3606, #3224, #3256 |
 | #3383 build years of branches | 8f5de15e12f98b5e13002d7215b08f2042deeba4 | OK posted; OKs on PRs that hold 74738c12 carry over its clean merge |
 | #3224 bays, joined with #3383 | d82df88950985aa3f9e49b067be529c923ae0859 | OK posted |
