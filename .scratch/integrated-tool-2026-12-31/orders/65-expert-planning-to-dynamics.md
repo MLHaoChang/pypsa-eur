@@ -4,7 +4,7 @@
 
 Expert only by the owner's decision (STEP-ORDER-1 point 8: the one exception to "every function in both modes").
 
-**Files today:** `pages/GridspinePanel.tsx` (1,238: every stage drawn from the status payload; dispatch source; study hours; run; uploads), its test `GridspinePanel.test.tsx`, the study entry of `layout/NewProjectWizard.tsx` (gone with task 42, whose `StartChoice` keeps the entry "Planning → dynamics study"), `api/gridspine*.ts`, server `routers/gridspine.py` (unchanged).
+**Files today:** `pages/GridspinePanel.tsx` (1,238: every stage drawn from the status payload; dispatch source; study hours; run; uploads), its test `GridspinePanel.test.tsx`, the study entry of `layout/NewProjectWizard.tsx` (gone with task 42, whose `WaysToStart` keeps the entry "Planning → dynamics study"), `api/gridspine*.ts`, server `routers/gridspine.py` (unchanged).
 
 **New in `pages/expert/dynamics/`** (tree group "Studies", node "Planning → dynamics", in a project of that kind)
 
