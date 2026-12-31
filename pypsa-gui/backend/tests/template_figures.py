@@ -145,16 +145,18 @@ def _solve_and_write(tid, n, cfg, start):
     n.export_to_netcdf(pathlib.Path(os.environ["FIGURES_OUT"]) / f"{tid}.nc")
 
 
-def test_study(tid, monkeypatch, tmp_path):
+def test_study(tid, client, tmp_projects_dir, bound_ctx, monkeypatch, tmp_path):
+    start = time.time()
+    with open_as_project(tid, client, bound_ctx, monkeypatch, tmp_path) as (n, cfg):
+        _study_and_write(tid, n, cfg, start)
+
+
+def _study_and_write(tid, n, cfg, start):
     from models import energy_hub as M
     from project_templates import eh_templates as T
     from services.adequacy import eh_study
     from services.pypsa_service import PyPSAService
 
-    from tests.test_eh_staged_hubs import _open
-
-    start = time.time()
-    n, cfg = _open(tid, monkeypatch, tmp_path)
     draws, seed = int(os.environ["FIGURES_DRAWS"]), int(os.environ["FIGURES_SEED"])
     pack = getattr(M, f"default_{T.TEMPLATE_META[tid]['recommended_archetype']}_pack")()
     report = eh_study.run_eh_study(

@@ -6,16 +6,19 @@
 A change that moves a template's figure has to say so: it fails here until the lock file is written anew, and the
 diff of that file is the before and after for the review.
 
-Two locks, each a JSON file under ``tests/fixtures/template_figures/``:
+Three locks, each a JSON file under ``tests/fixtures/template_figures/``:
 
 * ``inputs.json``: what goes into the solve, read from the project the app makes of each template, without a solve.
   It runs with the quick tests.
 * ``solved.json``: cost, CO2, energy and the sizes built, from the solve (``live_solve`` and ``slow``).
+* ``study.json``: the Energy Hub study's verdict, hours without supply and cost, per stage where there are stages
+  (``test_template_study_lock.py``, a file of its own so that the full run can work on both at once).
 
 Write a lock anew, from ``pypsa-gui/backend``::
 
     TEMPLATE_LOCK_WRITE=1 python -m pytest tests/test_template_figures_lock.py -k inputs
     TEMPLATE_LOCK_WRITE=1 python -m pytest tests/test_template_figures_lock.py -k solved
+    TEMPLATE_LOCK_WRITE=1 python -m pytest tests/test_template_study_lock.py
 """
 
 from __future__ import annotations
@@ -126,8 +129,9 @@ def _differences(
     return [] if old == new else [f"{where}: {old!r} -> {new!r}"]
 
 
-def _locked(name: str, tid: str, found: dict, **allowed) -> None:
-    """Hold ``found`` against the lock ``name`` for ``tid``, or write it there (``TEMPLATE_LOCK_WRITE=1``)."""
+def _locked(name: str, tid: str, found: dict, allowed: dict | None = None) -> None:
+    """Hold ``found`` against the lock ``name`` for ``tid``, or write it there (``TEMPLATE_LOCK_WRITE=1``).
+    ``allowed`` gives per top key of ``found`` the ``(rel, slack)`` a figure under it may differ by."""
     path = LOCKS / name
     lock = json.loads(path.read_text()) if path.exists() else {}
     if WRITE:
@@ -138,7 +142,12 @@ def _locked(name: str, tid: str, found: dict, **allowed) -> None:
     assert tid in lock, (
         f"{tid} has no figures in {path.name}: write the lock anew (see this file's head)"
     )
-    moved = _differences(lock[tid], found, **allowed)
+    old = lock[tid]
+    moved = [
+        d
+        for k in sorted({*old, *found})
+        for d in _differences(old.get(k), found.get(k), f"/{k}", *(allowed or {}).get(k, ()))
+    ]  # fmt: skip
     assert not moved, (
         f"{len(moved)} figure(s) of {tid} moved against {path.name}. If that is meant, write the lock anew and "
         "show its diff in the pull request:\n" + "\n".join(moved[:40])
@@ -156,7 +165,12 @@ def test_the_inputs_of_a_template_are_as_locked(
 
 #: A solve may stop at another plan within the solver's gap: 0.01 % of a figure, and what rounding leaves
 #: (energy is kept to 0.1 MWh, a size to 0.001 MW).
-SOLVED_REL, SOLVED_SLACK = 1e-4, 0.2
+SOLVED = {
+    "cost_total": (1e-4, 0.0),
+    "co2_t": (1e-4, 0.0),
+    "mwh": (1e-4, 0.2),
+    "built": (1e-4, 0.002),
+}
 #: What the figures script adds about the run, not about the template.
 RUN_ONLY = ("commit", "changed_files", "seconds")
 
@@ -174,13 +188,17 @@ def test_the_solved_figures_of_a_template_are_as_locked(
     monkeypatch.setenv("FIGURES_OUT", str(out))
     F.test_solve(tid, client, tmp_projects_dir, bound_ctx, monkeypatch, tmp_path)
     found = json.loads((out / f"{tid}.json").read_text())
-    _locked("solved.json", tid, {k: v for k, v in found.items() if k not in RUN_ONLY},
-            rel=SOLVED_REL, slack=SOLVED_SLACK)  # fmt: skip
+    _locked(
+        "solved.json",
+        tid,
+        {k: v for k, v in found.items() if k not in RUN_ONLY},
+        SOLVED,
+    )
 
 
 def test_the_lock_holds_every_template_and_no_other():
     """A new template comes with its figures, and one that is gone takes them along."""
-    for name in ("inputs.json", "solved.json"):
+    for name in ("inputs.json", "solved.json", "study.json"):
         assert sorted(json.loads((LOCKS / name).read_text())) == _templates()
 
 
@@ -197,3 +215,14 @@ def test_a_moved_figure_is_named_with_its_place():
         "/Generator/fixed/p_nom: 40.0 -> 41.0",
         "/Store: None -> {'count': 1}",
     ]
+
+
+def test_a_size_is_held_closer_than_an_energy(tmp_path, monkeypatch):
+    """0.15 MW more of a unit is a moved figure; 0.15 MWh over the years is rounding."""
+    monkeypatch.setattr(f"{__name__}.LOCKS", tmp_path)
+    monkeypatch.setattr(f"{__name__}.WRITE", False)
+    old = {"mwh": {"pv": 1.0}, "built": {"pv": 1.0}}
+    (tmp_path / "solved.json").write_text(json.dumps({"t": old}))
+    _locked("solved.json", "t", {**old, "mwh": {"pv": 1.15}}, SOLVED)
+    with pytest.raises(AssertionError, match="/built/pv: 1.0 -> 1.15"):
+        _locked("solved.json", "t", {**old, "built": {"pv": 1.15}}, SOLVED)
