@@ -183,7 +183,6 @@ def _mapping(raw: Any) -> dict:
 
 def _growth(network, config, years: list[int]) -> tuple[list[Growth], int]:
     from services.adequacy import demand
-    from services.integrated_design.words import _clean
     from services.solver import load_growth
 
     by_type = _mapping(getattr(config, "load_scalers_by_carrier", None))
@@ -204,7 +203,7 @@ def _growth(network, config, years: list[int]) -> tuple[list[Growth], int]:
             continue
         own = common.number(_mapping(by_type.get(energy)).get(str(year)))
         rate = common.number(rates.get(energy)) if start is not None else None
-        name = _clean(energy)
+        name = common.name(energy)
         if rate is not None and own == factor and str(year) in marks.get(energy, ()):
             row = Growth(name, year, factor, RATE, rate_pct=rate, from_year=start)
         else:
@@ -225,7 +224,6 @@ def _loads(
     network, config, years: list[int]
 ) -> tuple[list[Total], list[LoadPart], int]:
     from services.adequacy import demand
-    from services.integrated_design.words import _clean
     from services.solver.assumptions import _canonical_load_carrier_key
 
     frame = demand.with_constant_loads(network, demand.lp_demand_frame(network, config))
@@ -233,7 +231,7 @@ def _loads(
         return [], [], 0
     names = [x for x in demand.loads_in_service(network) if x in frame.columns]
     energy_of = {
-        x: _clean(_canonical_load_carrier_key(network.loads.at[x, "carrier"]))
+        x: common.name(_canonical_load_carrier_key(network.loads.at[x, "carrier"]))
         for x in names
     }
     hours = network.snapshot_weightings["objective"]
@@ -263,7 +261,7 @@ def _loads(
                     LoadPart(
                         energy,
                         year,
-                        _clean(x),
+                        common.name(x),
                         value,
                         share,
                         _finite(power[x].max(skipna=False)),
