@@ -87,10 +87,12 @@ def _figure(value):
         "value": figure_value,
         "unit": _clean_text(value.get("unit")),
         "money_year": value.get("money_year"),
+        "projection_year": value.get("projection_year"),
         "source_year": value.get("source_year"),
         "range": [value.get("low"), value.get("high")]
         if value.get("low") is not None or value.get("high") is not None
         else None,
+        "range_source": value.get("range_source"),
         "source": _clean_text(value.get("source"), _SOURCE_LIMIT)
         if value.get("source")
         else ("no source given" if value.get("value") is not None else None),
