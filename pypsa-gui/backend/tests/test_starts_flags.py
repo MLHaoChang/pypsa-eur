@@ -32,6 +32,22 @@ def test_the_two_gaps_add_up_in_eur():
     assert flags == ["plan_precision_eur:50000"]
 
 
+def test_the_gaps_count_for_every_year_of_the_case():
+    """SP20 on 0823886e: the plan's cost covers the year it models, the NPV counts the case's years."""
+
+    def year(cost, gap):
+        n = _solved(cost, gap)
+        n.snapshot_weightings.loc[:, "objective"] = 8760.0 / len(n.snapshots)
+        return n
+
+    plan, site = year(100e6, 1e-4), _Site(year(200e6, 2e-4))
+    assert F.flags(plan, site) == ["plan_precision_eur:50000"]
+    assert F.flags(plan, site, 20) == ["plan_precision_eur:1000000"]
+    # A plan that models as many years as the case counts, or more, is not scaled.
+    plan.snapshot_weightings.loc[:, "objective"] *= 25
+    assert F.flags(plan, site, 20) == ["plan_precision_eur:810000"]
+
+
 def test_an_unknown_gap_is_never_a_figure():
     assert F.flags(_solved(100e6, None), _Site(_solved(200e6))) == [F.PRECISION_UNKNOWN]
 
