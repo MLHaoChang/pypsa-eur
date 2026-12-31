@@ -192,13 +192,16 @@ describe('ProjectsPage', () => {
   })
 
   it.each([
-    ['example-a@invalid.test', true],
-    ['example-b@invalid.test', false],
-  ])('reconciles a stale cascade for active owner %s', async (activeOwner, closesActive) => {
+    ['example-a@invalid.test', false, true],
+    ['example-b@invalid.test', false, false],
+    ['example-b@invalid.test', true, true],
+  ])('reconciles stale cascade for cached owner %s and reparenting %s', async (activeOwner, reparented, closesActive) => {
     const root = project('Example selected', { id: 'selected', owner_email: 'example-a@invalid.test' })
     const active = project('Example active child', { id: 'active', owner_email: activeOwner,
       parent_project: 'Example previous base' })
-    list().mockResolvedValue([root, active])
+    list().mockResolvedValueOnce([root, active]).mockResolvedValue(
+      [root, reparented ? { ...active, owner_email: root.owner_email, parent_project: root.name } : active],
+    )
     useUIStore.setState({ currentProject: active.name, lastProjectId: 'active' })
     const remove = vi.spyOn(projectActions, 'deleteProjectStoppingItsRun')
       .mockRejectedValueOnce({ response: { status: 409, data: { detail: {
