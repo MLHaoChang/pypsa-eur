@@ -1,10 +1,12 @@
 """SITE-EXAMPLE-1: the example site a new template project starts with.
 
 One table: place, plot size and the bus places in metres from the plot's centre.
+A project's files name only the template; a later change of the table therefore
+leaves what an older project was given where it is.
 ``apply`` writes it into a project that was just made from a template: the bus
 coordinates, the site anchor (source ``example``, which only this module
 writes) and one site. The anchor file also keeps a top-level ``example`` record
-of what was written, so that ``move`` can take the untouched parts along when
+naming the template, so that ``move`` can take the untouched parts along when
 the user sets their own location. Nothing here derives a time zone or an
 ambient temperature, and no component value changes.
 """
@@ -128,38 +130,21 @@ def _metres(lng: float, lat: float, origin: list[float]) -> tuple[float, float]:
     )
 
 
-def _number(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
-
-def _point(v) -> bool:
-    return isinstance(v, list) and len(v) == 2 and all(map(_number, v))
-
-
-def checked(rec) -> dict | None:
-    """The record as ``record`` writes it, or None. It is read back from the
-    project's files, which an imported project brings with it."""
-    try:
-        site = rec["site"]
-        buses = rec["buses"]
-        boundary = site["boundary"]
-        ok = (
-            rec["template"] in SITES
-            and _point(rec["centre"])
-            and abs(rec["centre"][1]) < 90
-            and isinstance(buses, dict)
-            and len(buses) <= 100
-            and all(map(_point, buses.values()))
-            and site["id"] == EXAMPLE_SITE_ID
-            and isinstance(site["name"], str)
-            and isinstance(boundary, list)
-            and 3 <= len(boundary) <= 100
-            and all(map(_point, boundary))
-            and _point([site["origin"]["lng"], site["origin"]["lat"]])
-        )
-    except (KeyError, TypeError):
+def shown(block) -> dict | None:
+    """The one reader of the anchor file's ``example`` block. An imported project
+    brings that file with it, so only the template's id and the ``moved`` mark
+    are taken from it; everything else comes from the table above."""
+    if not isinstance(block, dict) or not isinstance(block.get("template"), str):
         return None
-    return rec if ok else None
+    rec = record(block["template"])
+    if rec is None:
+        return None
+    return {
+        "template": rec["template"],
+        "place": rec["place"],
+        "buses": rec["buses"],
+        "moved": block.get("moved") is True,
+    }
 
 
 def record(template_id: str) -> dict | None:
@@ -238,7 +223,7 @@ def apply(project_dir: pathlib.Path, template_id: str) -> bool:
                         "source": anchor.EXAMPLE,
                         "confirmed": True,
                     },
-                    "example": rec,
+                    "example": {"template": template_id},
                 },
                 sort_keys=True,
             ),
@@ -274,12 +259,9 @@ def move(
     stored = anchor.read_anchor(project_dir).get("example")
     if stored is None:
         return None
-    rec = checked(stored)
-    if rec is None:
-        logger.warning("the example record of %s is not one we wrote", project_name)
-        return None
+    rec = record(stored["template"])
     old = rec["centre"]
-    again = rec.get("moved") is True
+    again = stored["moved"]
 
     def target(p: list[float]) -> list[float]:
         return _offset(lng, lat, *_metres(p[0], p[1], old))
@@ -357,7 +339,7 @@ def move(
             if kept_here:
                 current.pop("example", None)
             else:
-                current["example"] = {**rec, "moved": True}
+                current["example"] = {**stored, "moved": True}
             atomic_write_text(
                 project_dir / anchor.ANCHOR_FILE, json.dumps(current, sort_keys=True)
             )

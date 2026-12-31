@@ -251,37 +251,48 @@ def test_a_record_from_the_files_never_reaches_outside_the_project(
     (victim / "keep.txt").write_text("keep")
     anchor_file = project_dir / "site_anchor.json"
     doc = json.loads(anchor_file.read_text())
-    doc["example"]["site"]["id"] = bad
+    doc["example"]["site"] = {"id": bad}
     anchor_file.write_text(json.dumps(doc))
     sites_file = project_dir / "sites.json"
     sites = json.loads(sites_file.read_text())
     sites["sites"][0]["id"] = bad
     sites_file.write_text(json.dumps(sites))
-    before = _buses(client)
     out = _confirm(client, name, 36.0, 27.0)["site_location"]
-    assert "example" not in out and _buses(client) == before
+    assert out["example"]["site"] == "none"
     assert (victim / "keep.txt").exists() and project_dir.exists()
 
 
 @pytest.mark.parametrize(
-    "path,value",
+    "block",
     [
-        (("template",), "eh_site"),
-        (("centre",), [0, "x"]),
-        (("centre",), [0, 90]),
-        (("buses",), ["grid"]),
-        (("site", "boundary"), [[1e999, 0]] * 4),
-        (("site", "origin"), None),
+        {"template": "eh_datacenter", "place": "\ud800", "centre": [1e200, 0]},
+        {"template": "eh_datacenter", "place": {"a": 1}, "buses": {"grid": [1e200, 0]}},
+        {"template": "eh_datacenter", "site": {"boundary": [[1e999, 0]] * 4}},
+        {"template": "eh_site"},
+        {"template": ["eh_datacenter"]},
+        ["eh_datacenter"],
     ],
 )
-def test_a_record_we_did_not_write_is_refused(path, value):
-    rec = json.loads(json.dumps(example_site.record("eh_datacenter")))
-    assert example_site.checked(rec) is rec
-    at = rec
-    for key in path[:-1]:
-        at = at[key]
-    at[path[-1]] = value
-    assert example_site.checked(rec) is None
+def test_only_the_template_id_is_read_from_the_files(
+    block, client, tmp_projects_dir, monkeypatch
+):
+    made, apply = [], example_site.apply
+    monkeypatch.setattr(
+        example_site, "apply", lambda d, t: made.append(d) or apply(d, t)
+    )
+    name = _create(client, "eh_datacenter", "dc")
+    anchor_file = made[0] / "site_anchor.json"
+    doc = json.loads(anchor_file.read_text())
+    assert doc["example"] == {"template": "eh_datacenter"}
+    doc["example"] = block
+    anchor_file.write_text(json.dumps(doc))
+    shown = _anchor(client, name).get("example")
+    known = isinstance(block, dict) and block["template"] == "eh_datacenter"
+    assert shown == (
+        example_site.shown({"template": "eh_datacenter"}) if known else None
+    )
+    out = _confirm(client, name, 36.0, 27.0)["site_location"]
+    assert out.get("example", {}).get("state") != "failed"
 
 
 def test_a_longitude_stays_within_range():

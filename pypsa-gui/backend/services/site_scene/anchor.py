@@ -83,13 +83,19 @@ def read_anchor(project_dir: pathlib.Path) -> dict[str, Any]:
         return {"version": SCHEMA_VERSION, "revision": 0, "anchor": None}
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-    except ValueError:
+    except (ValueError, RecursionError):
         doc = None
     if not isinstance(doc, dict) or doc.get("version") != SCHEMA_VERSION or not isinstance(doc.get("revision"), int):
         raise SceneError("integrity_error", "Site coordinates: the saved file is not readable, so it was left as it is")
     stored = doc.get("anchor")
     if isinstance(stored, dict) and stored.get("source") not in (*SOURCES, EXAMPLE):
         stored["confirmed"] = False  # an unknown source is never the user's word
+    if "example" in doc:  # SITE-EXAMPLE-1: never hand on what the file says
+        from services import example_site
+
+        example = example_site.shown(doc.pop("example"))
+        if example:
+            doc["example"] = example
     return doc
 
 
