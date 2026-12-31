@@ -835,7 +835,7 @@ def test_a_name_held_twice_gets_the_first_row_alone(client, tmp_path, kind):
 
 
 def test_a_unit_the_csv_reader_renames_is_filled_too(tmp_path):
-    """ "007" is read as 7 and "1" beside "2.0" as 1.0: the empty cells are still found."""
+    """A unit named 007 is read as 7, and 1 beside 2.0 as 1.0: the empty cells are still found."""
     from services import new_unit_fill
 
     for i, written in enumerate((["007"], ["1", "2.0"])):
