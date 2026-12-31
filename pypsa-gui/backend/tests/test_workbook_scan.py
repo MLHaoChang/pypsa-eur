@@ -408,3 +408,29 @@ def test_ambiguous_cost_candidates_still_explain_the_money_confirmation():
     options = result["columns"][1]["candidates"]
     assert len(options) == 2
     assert all("currency and money year" in item["why"] for item in options)
+
+
+def test_calendar_endpoints_do_not_hide_most_of_a_year_missing():
+    blob = (
+        b"Time,Example load [MW]\n2025-01-01T00:00,1\n2025-01-01T01:00,1\n"
+        b"2025-12-31T22:00,1\n2025-12-31T23:00,1\n"
+    )
+    result = first(blob, "example.csv")
+    assert result["series"]["gaps"] == 8756
+    assert result["ready_for"]["kind"] is None
+    assert "coverage" in result["ready_for"]["why"]
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_full_hourly_series_requires_complete_readings_for_readiness(missing):
+    start = datetime(2025, 1, 1)
+    rows = ["Time;Example load [MW]"]
+    for h in range(8760):
+        value = "" if missing and h == 100 else "1,25"
+        rows.append(f"{start + timedelta(hours=h):%Y-%m-%d %H:%M};{value}")
+    ready = first("\n".join(rows).encode(), "example.csv")["ready_for"]
+    assert ready["kind"] == (None if missing else "load_upload")
+    if missing:
+        assert "complete" in ready["why"]
+    else:
+        assert ready["args"] == {"unit": None, "only": ["Example load"]}

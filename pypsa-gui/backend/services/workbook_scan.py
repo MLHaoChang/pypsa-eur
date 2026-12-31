@@ -4,7 +4,7 @@
 from collections import Counter
 from contextlib import closing
 from decimal import DecimalException
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from io import BytesIO, StringIO
 from itertools import chain, islice
 from pathlib import PurePosixPath
@@ -613,13 +613,20 @@ def _ready(sheet, columns, title, component, name_index, delimiter, sheet_index)
         if facts["step_minutes"] == "changes" or facts["step_minutes"] > 60:
             return _unready("The load reader needs hourly or finer timestamps.")
         start, stop = _time(facts["first_time"]), _time(facts["last_time"])
-        if not (
-            start
-            and stop
-            and (start.month, start.day) == (1, 1)
-            and (stop.month, stop.day) == (12, 31)
-        ):
-            return _unready("The load reader needs a full calendar year.")
+        if start is None or stop is None or start.year >= 9999 or facts["gaps"]:
+            return _unready(
+                "The scan cannot confirm uninterrupted calendar-year coverage."
+            )
+        year_start = datetime(start.year, 1, 1, tzinfo=start.tzinfo)
+        year_end = datetime(start.year + 1, 1, 1, tzinfo=start.tzinfo)
+        interval = timedelta(minutes=facts["step_minutes"])
+        # The load reader may recover some holes after it knows the time zone
+        # and values. A preview only says ready for an explicitly complete year.
+        if start != year_start or year_end - stop != interval:
+            return _unready(
+                "The scan cannot confirm uninterrupted calendar-year coverage."
+            )
+
         from services.profile_gen import load_upload
 
         names = set(facts["known_names"].values())
@@ -632,13 +639,12 @@ def _ready(sheet, columns, title, component, name_index, delimiter, sheet_index)
             for col in columns
             for raw, name, _ in matches
             if raw == col["header"].strip()
-            and col["numbers"]
-            and not col["texts"]
+            and col["numbers"] == sheet["rows"]
             and col["lowest"] >= 0
         ]
         if not eligible:
             return _unready(
-                "The load reader needs distinct known load columns with a unit and nonnegative values."
+                "The scan needs a distinct known load column with a unit and complete, nonnegative readings."
             )
         return {
             "kind": "load_upload",
