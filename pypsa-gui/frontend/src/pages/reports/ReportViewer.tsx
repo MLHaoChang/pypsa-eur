@@ -270,7 +270,10 @@ export function ReportViewer({
   })
 
   const exporting = exportDocx.isPending || exportPdf.isPending
-  const versions = Array.from({ length: meta.latest_version }, (_, i) => meta.latest_version - i)
+  const versionLimit = 200
+  const versions = Array.from({ length: Math.min(meta.latest_version, versionLimit) }, (_, i) => meta.latest_version - i)
+  const selectedVersion = version ?? meta.latest_version
+  const selectedInList = versions.includes(selectedVersion)
 
   return (
     <div className="flex flex-col gap-4" data-testid="report-viewer">
@@ -301,22 +304,26 @@ export function ReportViewer({
         right={
           <div className="flex items-center gap-2">
             {meta.latest_version > 1 && (
-              <label className="inline-flex items-center gap-1.5 text-[11px] text-muted">
-                Version
-                <select
-                  aria-label="Version"
-                  className="px-2 py-1 text-[11px] border border-border rounded bg-bg text-text"
-                  value={String(version ?? meta.latest_version)}
-                  onChange={e => {
-                    const v = Number(e.target.value)
-                    setVersion(v === meta.latest_version ? null : v)
-                  }}
-                >
-                  {versions.map(v => (
-                    <option key={v} value={String(v)}>v{v}{v === meta.latest_version ? ' (latest)' : ''}</option>
-                  ))}
-                </select>
-              </label>
+              <div className="grid gap-1 text-[11px] text-muted">
+                <label className="inline-flex items-center gap-1.5">
+                  Version
+                  <select
+                    aria-label="Version"
+                    className="px-2 py-1 text-[11px] border border-border rounded bg-bg text-text"
+                    value={selectedInList ? String(selectedVersion) : ''}
+                    onChange={e => {
+                      const v = Number(e.target.value)
+                      setVersion(v === meta.latest_version ? null : v)
+                    }}
+                  >
+                    {!selectedInList && <option disabled value="">Choose a recent version</option>}
+                    {versions.map(v => (
+                      <option key={v} value={String(v)}>v{v}{v === meta.latest_version ? ' (latest)' : ''}</option>
+                    ))}
+                  </select>
+                </label>
+                {meta.latest_version > versionLimit && <span>Showing the latest 200 versions.</span>}
+              </div>
             )}
             {meta.latest_version > 1 && (
               <Btn
