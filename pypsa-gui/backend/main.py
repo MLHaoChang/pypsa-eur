@@ -99,6 +99,7 @@ from routers import (
     durable_conversation,
     clustering,
     adequacy_worksheet,
+    shapes,
     eh_front,
     firm_power,
     contingency_dispatch,
@@ -1600,6 +1601,10 @@ app.include_router(compare.router, prefix="/api/projects", tags=["compare"])
 _projects_router_guard = [Depends(fs_permission.require_file_access)]
 app.include_router(
     adequacy_worksheet.router, prefix="/api/projects", tags=["adequacy"],
+    dependencies=_projects_router_guard,
+)
+app.include_router(
+    shapes.router, prefix="/api/projects", tags=["shapes"],
     dependencies=_projects_router_guard,
 )
 app.include_router(

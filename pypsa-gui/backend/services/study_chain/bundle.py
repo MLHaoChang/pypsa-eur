@@ -311,10 +311,15 @@ def stress_inputs_row(project_dir) -> tuple[dict | None, str | None]:
         config = stress.load_bundle_config(d)
     except stress.StressValidationError as exc:
         return None, f"the stress bundle settings cannot be read: {exc}"
+    pinned = {"scenarios": scenarios, "bundle": config}
+    if any(stress._multipliers(sc)[1] != 1.0 for sc in scenarios):
+        # E4-48: weak sun or wind now also lowers units with failure data. A
+        # member run before that may be wrong, so it reads out of date.
+        pinned["weak_weather"] = "units with failure data too"
     return {
         "key": STRESS_INPUTS,
         "item": "Scenario stress member inputs",
-        "value": fingerprint({"scenarios": scenarios, "bundle": config}),
+        "value": fingerprint(pinned),
         "source": "stress scenarios",
         "provenance": "user",
     }, None

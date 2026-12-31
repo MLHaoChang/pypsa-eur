@@ -432,7 +432,11 @@ def test_real_gridspine_wait_rank_evidence_and_refinement(client):
     assert readiness["evidence"]["fresh"], readiness
     ranked = chat_tools.get_study_evidence(study["id"], section="ranked_snapshots", limit=50)
     assert ranked["available"] and ranked["total_count"] > 0
-    assert ranked["counts_before_status_filter"] == {"converged": ranked["total_count"]}
+    # an hour with no solution within the generators' reactive power limits is counted apart
+    stages = chat_tools.gridspine_get_stage_status(study["id"])
+    solved, chosen = len(stages["converged_hours"]), len(stages["selected_hours"])
+    assert 0 < solved < chosen == ranked["total_count"]
+    assert ranked["counts_before_status_filter"] == {"converged": solved, "not_converged": chosen - solved}
     assessment = chat_tools.gridspine_assess_connection(study["id"], bus="BUS_16", load_mw=1, load_pf=0.98)
     evidence = chat_tools.get_study_evidence(study["id"], check="connection", assessment_id=assessment["assessment_id"], limit=1)
     expected = [r for r in assessment["rows"] if r["check"] == "connection"]

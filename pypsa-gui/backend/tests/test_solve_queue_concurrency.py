@@ -37,6 +37,13 @@ def _untracked_dispatchers() -> set:
             if t.name.startswith("solve-queue-dispatcher") and t not in solve_queue._dispatchers}
 
 
+def _assert_two_live_workers() -> None:
+    """Both two-worker tests mean nothing with one worker: say so, not pass."""
+    with solve_queue._lock:
+        alive = [t for t in solve_queue._dispatchers if t.is_alive()]
+    assert len(alive) == 2, f"expected two live workers, found {alive}"
+
+
 @pytest.fixture(autouse=True)
 def _no_dispatcher_is_lost():
     """A live worker the queue no longer lists survives `reset_for_tests` and
@@ -117,6 +124,7 @@ def test_two_concurrent_jobs_share_no_context_and_no_mutation_lock(
         while time.time() < deadline and len(seen) < 2:
             time.sleep(0.05)
         assert len(seen) == 2, "the two jobs never ran at the same time"
+        _assert_two_live_workers()
 
         networks = list(seen.keys())
         locks = list(seen.values())
@@ -204,6 +212,7 @@ def test_a_freed_slot_wakes_a_worker_parked_on_the_cap(monkeypatch):
         monkeypatch.setattr(sq, "MAX_CONCURRENT_SOLVES", 2)
         with solve_queue._lock:
             solve_queue._ensure_dispatcher_locked()
+        _assert_two_live_workers()
         # ...then a cap of ONE. More workers than slots is the state that parks
         # the second worker on `_slot_free.wait()`.
         monkeypatch.setattr(sq, "MAX_CONCURRENT_SOLVES", 1)

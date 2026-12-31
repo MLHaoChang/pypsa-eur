@@ -412,12 +412,12 @@ def _validate_preset_wire_lock(profile: LLMProfile) -> None:
     """
     S-M2: a profile may not contradict its preset's declared `wire`.
 
-    `preset="openai", wire="anthropic"` resolved `key_env=OPENAI_API_KEY`
-    (from the preset) and then took the ANTHROPIC branch of
-    `_provider_for_profile`, which builds `anthropic.Anthropic(api_key=...)`
-    and does not read `base_url` at all — so a live OpenAI key went to
-    `api.anthropic.com` on every turn, and Settings displayed a `base_url`
-    that was never contacted, leaving the operator no way to notice.
+    `preset="openai", wire="anthropic"` resolves `key_env=OPENAI_API_KEY`
+    (from the preset) and then takes the Anthropic branch of
+    `_provider_for_profile`, which sends that key in Anthropic's protocol: a
+    live OpenAI key would go to a server that speaks another protocol than
+    the one its preset names. The key comes from the preset, so the protocol
+    has to come from it too.
 
     `preset="custom"` (and any uncatalogued preset id) declares no wire and
     keeps its free choice: it owns a private `PYPSA_GUI_LLM_KEY__<SLUG>` slot,
@@ -460,6 +460,9 @@ def _validate_preset_base_url_lock(profile: LLMProfile) -> None:
     """
     if profile.preset == "custom" or profile.base_url is None:
         return
+    locked = anthropic_address_problem(profile)
+    if locked is not None:
+        raise ProfileValidationError(f"profile {profile.id}: {locked}")
     entry = _preset_catalogue().get(profile.preset)
     if entry is None:
         return
@@ -538,6 +541,74 @@ def _validate_base_url(profile_id: str, base_url: str) -> None:
         )
 
 
+ANTHROPIC_PRESET = "anthropic"
+
+# The two sentences the settings page shows for the Anthropic preset's address.
+ANTHROPIC_ADDRESS_LOCK = "Address: Anthropic's own. This preset has no other."
+ANTHROPIC_ADDRESS_ADVICE = (
+    'For another address, choose "Custom endpoint" and the protocol "Anthropic-compatible".'
+)
+
+
+def anthropic_address_problem(profile: LLMProfile) -> str | None:
+    """Why a profile of the Anthropic preset that names another address than
+    the preset's is refused, or None. Its key is the shared ANTHROPIC_API_KEY,
+    which goes to Anthropic's own address and nowhere else."""
+    if profile.preset != ANTHROPIC_PRESET or profile.base_url is None:
+        return None
+    own = (_preset_catalogue().get(ANTHROPIC_PRESET) or {}).get("base_url")
+    if profile.base_url == own:
+        return None
+    return (
+        "this preset has no address but Anthropic's own. "
+        + ANTHROPIC_ADDRESS_ADVICE.rstrip(".")
+    )
+
+
+def profiles_not_used() -> list[dict[str, str]]:
+    """
+    The stored entries of the Anthropic preset that name another address, for
+    the settings page: `id`, `label`, `model` and the `reason`.
+
+    `load_profiles` skips such an entry, so no client is ever built for it, and
+    `save_profiles` keeps it in the file as it is. Without this list it would
+    be in the file and nowhere on the page. NEVER raises.
+    """
+    entries = (_read_file() or {}).get("profiles")
+    loaded = {p.id for p in load_profiles()[0]}
+    out = []
+    for entry in entries if isinstance(entries, list) else ():
+        # The id first: one that is no text cannot be looked up, nor listed.
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+            continue
+        if entry["id"] in loaded:
+            continue
+        try:
+            profile = _profile_from_dict(entry)
+            _validate_field_types(profile)
+            reason = anthropic_address_problem(profile)
+        except (KeyError, TypeError, ValueError):
+            continue
+        # The file can hold anything: only an id of the usual form is listed.
+        if reason is None or not _SLUG_RE.match(profile.id):
+            continue
+        out.append(
+            {
+                "id": profile.id,
+                "label": _shown(profile.label),
+                "model": _shown(profile.model),
+                "why": reason,
+                "reason": f"Not used: {reason}.",
+            }
+        )
+    return out
+
+
+def _shown(text: str) -> str:
+    """A stored text for the page: at most 80 characters that UTF-8 can write."""
+    return text.encode("utf-8", "replace").decode("utf-8")[:80]
+
+
 def endpoint_problem(profile: LLMProfile) -> str | None:
     """
     Why this profile's endpoint cannot be used, or None.
@@ -546,7 +617,12 @@ def endpoint_problem(profile: LLMProfile) -> str | None:
     an entry that fails on load is skipped, which would move the chat to the
     built-in profile unnoticed.
     """
+    locked = anthropic_address_problem(profile)
+    if locked is not None:
+        return locked
     if profile.base_url is None:
+        if profile.preset == "custom" and profile.wire == "openai":
+            return "enter a Base URL. A custom endpoint has no default address"
         if profile.wire == "anthropic" and profile.auth == "none":
             return (
                 "enter a Base URL. A model without a key has no default endpoint"
@@ -734,6 +810,9 @@ def _why_active_is_unusable(active_id: str) -> str | None:
         return None
     if active_id in {p.id for p in load_profiles()[0]}:
         return None
+    for entry in profiles_not_used():
+        if entry["id"] == active_id:
+            return entry["why"]
     if any(isinstance(e, dict) and e.get("id") == active_id for e in data["profiles"]):
         return "its saved settings are damaged or come from a newer version"
     if active_id == NONE_CHOSEN:
@@ -1055,15 +1134,19 @@ PROFILE_ROLES = ("memory_analyzer",)
 
 
 def load_roles() -> dict[str, str]:
-    """`{role: profile_id}` as stored; unknown roles and non-string ids are
-    ignored. Never raises, like `_read_file`."""
-    data = _read_file() or {}
-    raw = data.get("roles")
+    """`{role: profile_id}` as stored, without unknown roles. A role whose
+    choice can't be read has none chosen, so that a save doesn't turn it into
+    "not marked". Never raises, like `_read_file`."""
+    data = _read_file()
+    if data is None:
+        raw = None if profiles_path().exists() else {}
+    else:
+        raw = data.get("roles", {})
     if not isinstance(raw, dict):
-        return {}
+        return dict.fromkeys(PROFILE_ROLES, NONE_CHOSEN)
     return {
-        role: pid for role, pid in raw.items()
-        if role in PROFILE_ROLES and isinstance(pid, str)
+        role: pid if isinstance(pid, str) else NONE_CHOSEN
+        for role, pid in raw.items() if role in PROFILE_ROLES and pid is not None
     }
 
 

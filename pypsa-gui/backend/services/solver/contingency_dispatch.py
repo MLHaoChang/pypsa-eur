@@ -66,6 +66,7 @@ import pandas as pd
 
 from services.adequacy.slack import slack_generator_mask
 from services.carrier_kind import electric_buses, electric_loads
+from services.period_utils import stage_count
 from services.solver.adequacy import _grid_imports
 from services.solver.operating_reserve import _dense
 from services.solver.runtime import _safe_log
@@ -194,7 +195,7 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
     out: list[str] = []
     if not scenarios:
         return out
-    if len(getattr(n, "investment_periods", [])):
+    if stage_count(n):
         out.append(
             "network: multi-period networks are not supported by contingency co-optimisation"
         )
