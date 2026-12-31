@@ -2237,7 +2237,7 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
 
     run_dir = Path(run_dir)
     n = _unchanged_project(run_dir)
-    campus = load_run_campus(run_dir)
+    campus = load_run_campus(run_dir, harmonic_scan_campus)
     bus, cases, notes = hs.campus_cases(campus)
     spectrum_orders, demo, unseen = set(), False, []
     for u in harmonic_units(n, str(campus.net.bus.at[bus, "name"])).to_dict("records"):
@@ -2253,8 +2253,8 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
     if unseen:
         notes.append(f"no harmonic spectrum for {hm.name_list(unseen)}: a resonance is judged on the characteristic "
                      "orders and the known spectra only")
-    study = hs.impedance_scan(campus.net, bus, cases, spectrum_orders=sorted(spectrum_orders), spectrum_demo=demo,
-                              limit_h=limit, limit_assumed=not_code, notes=notes)
+    study = hs.campus_scan(campus, bus, cases, spectrum_orders=sorted(spectrum_orders), spectrum_demo=demo,
+                           limit_h=limit, limit_assumed=not_code, notes=notes)
     unstated = run_unstated(run_dir)
     if unstated:
         study = dataclasses.replace(study, resonance=_screen_not_judged(study.resonance),
