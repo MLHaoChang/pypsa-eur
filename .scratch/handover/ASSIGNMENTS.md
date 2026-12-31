@@ -86,7 +86,7 @@ In work: 0. Waiting in the queue: 37.
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 33.
+In work: 0. Waiting in the queue: 34.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -123,6 +123,7 @@ In work: 0. Waiting in the queue: 33.
 | CX-111-r1 | Reports page 2: read a report and compare its versions | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-112-r1 | Dates with the day first are read right, or refused | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-113-r1 | All Excel readers share one check of the file's size | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-114-r1 | A new project never lands on an existing one | 24 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1769,3 +1770,17 @@ In work: 0. Waiting in the queue: 33.
 - **Depends on:** nothing
 - **Tests and mutants:** each limit once, at the limit and above it; each reader once with a refused file. Faults: "a reader without the check", "the check after the opening". Name in the HANDOFF, don't change: the other places that open an Excel file (`services/chat_tools.py`, `services/assistant_tools.py`, `services/assurance_artifacts.py`, `services/study_chain/data_request.py`, `routers/io.py`, `harness/`), with the one line each would need. Public words, everywhere: "All Excel readers share one check of the file's size." No numbers of time or memory in the PR.
 - **Reviewers outside Codex:** Security, GK app, GridSpine, second pass.
+
+### CX-114-r1: A new project never lands on an existing one
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer; the question of CODEX-B in 8263290156
+- **Accepted when:**
+  - A refused request leaves the other project's files and the open session as they were (compare before and after).
+  - The refusal comes before the first write.
+- **Allowed files:** `pypsa-gui/backend/routers/projects.py`, `pypsa-gui/backend/tests/test_project_create_only.py`, `pypsa-gui/frontend/src/api/projects.ts`, `doc/release-notes.d/codex-cx-114-create-only.md`
+- **Not allowed:** everything else. In `projects.py` only `save_project` (line 2914): several open pull requests change other parts of that file.
+- **Branch and base:** `codex/cx-114-create-only` from `c0985aa59a13c614ed1c2207dd3ffd4695943fe7`
+- **Depends on:** nothing
+- **Tests and mutants:** free name; taken name; taken by someone else; two at once; the value left out. Faults: "check after create_root", "refusal clears the undo history".
+- **Reviewers outside Codex:** GK app, second pass, Security.

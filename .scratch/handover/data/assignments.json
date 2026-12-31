@@ -783,6 +783,15 @@
    "last_update": "2026-12-31T17:37Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
+  },
+  "24": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-114-r1 (A new project never lands on an existing one) reserved for CODEX-C",
+   "last_update": "2026-12-31T19:18Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
   }
  },
  "prs": {
@@ -5062,6 +5071,37 @@
    "validation": "each limit once, at the limit and above it; each reader once with a refused file. Faults: \"a reader without the check\", \"the check after the opening\". Name in the HANDOFF, don't change: the other places that open an Excel file (`services/chat_tools.py`, `services/assistant_tools.py`, `services/assurance_artifacts.py`, `services/study_chain/data_request.py`, `routers/io.py`, `harness/`), with the one line each would need. Public words, everywhere: \"All Excel readers share one check of the file's size.\" No numbers of time or memory in the PR.",
    "reviewers": "Security, GK app, GridSpine, second pass.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-114-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 24,
+   "part": "create without overwriting",
+   "title": "A new project never lands on an existing one",
+   "branch": "codex/cx-114-create-only",
+   "files": [
+    "pypsa-gui/backend/routers/projects.py",
+    "pypsa-gui/backend/tests/test_project_create_only.py",
+    "pypsa-gui/frontend/src/api/projects.ts",
+    "doc/release-notes.d/codex-cx-114-create-only.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T19:18Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "c0985aa59a13c614ed1c2207dd3ffd4695943fe7",
+   "specification": "this offer; the question of CODEX-B in 8263290156",
+   "acceptance": [
+    "A refused request leaves the other project's files and the open session as they were (compare before and after).",
+    "The refusal comes before the first write."
+   ],
+   "not_allowed": "everything else. In `projects.py` only `save_project` (line 2914): several open pull requests change other parts of that file.",
+   "validation": "free name; taken name; taken by someone else; two at once; the value left out. Faults: \"check after create_root\", \"refusal clears the undo history\".",
+   "reviewers": "GK app, second pass, Security."
   }
  ]
 }
