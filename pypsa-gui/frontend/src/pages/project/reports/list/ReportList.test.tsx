@@ -96,11 +96,27 @@ describe('project reports', () => {
     await screen.findByText('No reports yet.')
   })
 
+  it('refreshes the mounted list and opens a newly made tables report without a reload', async () => {
+    const newReport = { ...current, report_id: 'new', title: 'Example new report', mode: 'evidence_only' as const }
+    vi.mocked(api.createEvidenceOnlyReport).mockImplementation(async () => {
+      vi.mocked(api.listReports).mockResolvedValue([newReport, current])
+      return newReport as Awaited<ReturnType<typeof api.createEvidenceOnlyReport>>
+    })
+    const { onOpen } = mount()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make a report' }).hasAttribute('aria-disabled')).toBe(false))
+    click('Make a report')
+    click('Make the report')
+    await screen.findByText('Example new report')
+    click('Open')
+    expect(onOpen).toHaveBeenCalledWith('new')
+  })
+
   it('shows no writing controls for a viewer while preserving downloads', async () => {
     useUIStore.setState({ readOnlyReason: 'viewer' })
     mount()
     await screen.findByText(current.title)
     expect(screen.queryByRole('button', { name: 'Make a report' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
     expect(row(current.title).getByRole('button', { name: 'Download Word' })).toBeTruthy()
     expect(row(current.title).getByRole('button', { name: 'Download PDF' })).toBeTruthy()
