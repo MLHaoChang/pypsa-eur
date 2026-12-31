@@ -1,6 +1,6 @@
 # Tornado: Capex +15 % raises the NPV (both capex bars are green)
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22 on f11b1555: still there; cause found, see e2e-2026-12-22/ipp-finance 01); partly done (#3213), checked 2026-12-30; left: battery wear is now counted in sizing, but the sensitivity chart still does not say the plant is re-sized at each step.
 Severity: minor
 Area: finance-2 (e2e walkthrough 2026-12-09)
 

@@ -57,3 +57,16 @@ The frontier drew all three stops as points. With the time-limited LP and with t
 3. `prepush.sh` (not run yet), then the PR with `pr-body.md` (fill in `SUITES`, and your session id twice).
 4. Reviewers: GK A2 (14), the successor of session_01G7qCukHXsgV2UEkGxhWdJd (look it up); UX (68); second pass (18) session_01G7qCuo2Nt1LAKgWndJ6jns. Tell them your id.
 5. All OKs and green CI on the current head: `ready for batch <full sha>` to Merge lead (7) session_01G7qCujeeqpxzhbrTjaevGt, which also says when #3081 is on master: tell it your id.
+
+## Comments
+
+2026-12-31, the engine gatekeeper's conditions for this layer as its own PR (plan A, on master's E1-56):
+
+- A1. The PR text names what it replaces: T4 of 22 December (a stopped linear solve always fails) in the main solve, by master's E1-56, and lists every changed T.
+- A2. A study judges a solve on the termination condition. A source test lists every solve call of a study.
+- A3. A refused solve is counted and is never a result. The loop state "unsolved" is tested at runner level, and its readers are listed.
+- A4. The island cost and the operational gap are None with a reason after a stop.
+- A5. One real HiGHS 1.16.1 stop per study, alike on 1 to 4 threads. No figure of a stopped plan is pinned.
+- A6. Dropping the refusal at any call site is killed by that study's own test.
+
+Where they are met: `tests/test_time_limited_solves.py` (A2: `test_every_solve_of_a_study_goes_through_the_refusal`; A5: the `_really_refused` cases; A6: nine of nine dropped refusals killed, run by hand on 31 December). Two studies keep a simulated stop, because their solves read optimal at the first plan: the lever table and the island planning.

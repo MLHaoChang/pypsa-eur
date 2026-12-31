@@ -1,0 +1,6 @@
+{
+  "source": "pandapower, commit 9860f08, BSD-3 (LICENSE.pandapower), test/shortcircuit/test_iec60909_4.py, test_iec_60909_4_3ph. The network and these values are pandapower's test of the IEC TR 60909-4 example (maximum three-phase currents, kappa method C); we have not compared them with the report, which is sold.",
+  "allowed": {"ikss_rel": 0.001, "ip_rel": 0.001},
+  "ikss_ka": [40.6447, 31.7831, 19.6730, 16.2277, 33.1894, 37.5629, 25.5895, 13.5778, 52.4438, 80.5720],
+  "ip_ka": [100.5677, 80.6079, 45.8111, 36.8427, 83.4033, 98.1434, 51.6899, 36.9227]
+}

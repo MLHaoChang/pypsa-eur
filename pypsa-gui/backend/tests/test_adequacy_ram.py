@@ -371,7 +371,10 @@ def test_support_on_a_standby_member_is_refused():
 def dc_model():
     from project_templates import eh_templates as T
 
-    return rbd.template_rbd(T.BUILDERS["eh_datacenter"]())
+    n = T.BUILDERS["eh_datacenter"]()
+    # The servers alone, as pinned; the template marks its cooling too (``test_critical_load``).
+    n.loads["eh_critical"] = False
+    return rbd.template_rbd(n)
 
 
 def test_template_table_ends_with_the_system_row(dc_model):
@@ -381,8 +384,8 @@ def test_template_table_ends_with_the_system_row(dc_model):
     assert sys["inherent_availability"] == pytest.approx(
         rbd.availability(dc_model.root), abs=1e-12
     )
-    # No support data on the template: Ao = Ai = issue 14's pin (48.3 h/yr).
-    assert sys["inherent_availability"] == pytest.approx(0.9944870649760871, abs=1e-12)
+    # No support data on the template: Ao = Ai = issue 14's pin (22.6 h/yr).
+    assert sys["inherent_availability"] == pytest.approx(0.9974228180653114, abs=1e-12)
     assert sys["operational_availability"] == pytest.approx(
         sys["inherent_availability"], abs=1e-15
     )

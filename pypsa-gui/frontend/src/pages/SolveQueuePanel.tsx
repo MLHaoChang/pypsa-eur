@@ -10,7 +10,9 @@ import { useUIStore } from '../store/uiStore'
 import { readOnlyMessage } from '../utils/mutationGuard'
 import { nk } from '../utils/queryKeys'
 import { projectsApi } from '../api/projects'
+import { NOT_SAVED_FOR_RESULTS, storedResultsQuestion } from '../components/StoredResultsDialog'
 import { solveQueueApi, isActive, isTerminal, type SolveJob, type SolveJobStatus, type ResultsBundle } from '../api/solveQueue'
+import { LIVE_LOG_ENDED } from '../api/simulation'
 import {
   useSolveQueue, useEnqueueSolve, useAbortJob, useClearFinished,
   usePauseQueue, useResumeQueue, useCancelQueued, useRequeueJob, useDismissJob,
@@ -81,7 +83,7 @@ function generationMix(b: ResultsBundle): Array<{ carrier: string; total: number
     .sort((a, b2) => b2.total - a.total)
 }
 
-function JobResultsPreview({ name }: { name: string }) {
+export function JobResultsPreview({ name }: { name: string }) {
   const { data, isLoading, isError } = useQuery({
     // Keyed by the QUEUED job's project name (not the active project) — each
     // queue row previews its OWN on-disk results. `nk(name, …)` yields
@@ -95,7 +97,7 @@ function JobResultsPreview({ name }: { name: string }) {
     return <div className="px-3 py-2 text-[11px] text-muted flex items-center gap-1.5"><Loader size={12} className="animate-spin" /> Loading results…</div>
   }
   if (isError) return <div className="px-3 py-2 text-[11px] text-danger">Couldn't read results.</div>
-  if (!data || !data.available) return <div className="px-3 py-2 text-[11px] text-muted">No dispatch on disk for this project.</div>
+  if (!data || !data.available) return <div className="px-3 py-2 text-[11px] text-muted">{data?.unsolved_reason ?? 'No dispatch on disk for this project.'}</div>
 
   const mix = generationMix(data)
   const max = mix.reduce((m, e) => Math.max(m, Math.abs(e.total)), 0) || 1
@@ -186,10 +188,12 @@ export function canExpandJob(job: SolveJob): boolean {
 function JobLogPanel({ jobId, live }: { jobId: string; live: boolean }) {
   const [lines, setLines] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [closed, setClosed] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     setError(null)
+    setClosed(false)
 
     if (!live) {
       // Terminal row: the retained log is a fixed snapshot. One REST read,
@@ -249,6 +253,14 @@ function JobLogPanel({ jobId, live }: { jobId: string; live: boolean }) {
       ))
     }
     es.addEventListener('done', () => { doneReceived = true; es.close() })
+    // The server ended the stream itself: no reconnect, and no banner.
+    es.addEventListener('closed', () => {
+      doneReceived = true
+      es.close()
+      if (cancelled) return
+      setError(null)
+      setClosed(true)
+    })
     es.onerror = () => {
       if (cancelled || doneReceived) return
       if (es.readyState === EventSource.CLOSED) {
@@ -299,8 +311,9 @@ function JobLogPanel({ jobId, live }: { jobId: string; live: boolean }) {
   return (
     <>
       {error && <div className="px-3 py-2 text-[11px] text-danger">{error}</div>}
+      {closed && <div role="status" className="px-3 py-2 text-[11px] text-muted">{LIVE_LOG_ENDED}</div>}
       {lines.length === 0 ? (
-        <div className="px-3 py-2 text-[11px] text-muted">No log lines for this job.</div>
+        !closed && <div className="px-3 py-2 text-[11px] text-muted">No log lines for this job.</div>
       ) : (
         <details className="border-t border-border" data-testid="job-log-details">
           <summary className="px-3 py-1.5 text-[11px] text-muted cursor-pointer hover:text-text">Details ({lines.length} log lines)</summary>
@@ -446,7 +459,7 @@ function JobRow({ job, viewOnly, onAbort, onRequeue, onDismiss }: {
 }
 
 export default function SolveQueuePanel() {
-  const { currentProject, openTabs, markProjectSaved } = useUIStore()
+  const { currentProject, openTabs, markProjectSaved, noteSaveHeldForResults } = useUIStore()
   const viewer = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
   const { data, isLoading, isError } = useSolveQueue()
   const enqueue = useEnqueueSolve()
@@ -513,6 +526,11 @@ export default function SolveQueuePanel() {
         toast.success(`Queued “${name}” to solve`)
       }
     } catch (e) {
+      if (storedResultsQuestion(e, name)) {
+        noteSaveHeldForResults(name)
+        toast.error(NOT_SAVED_FOR_RESULTS)
+        return
+      }
       const resp = (e as { response?: { status?: number; data?: { detail?: string | { error_kind?: string; message?: string } } } })?.response
       const detail = resp?.data?.detail
       if (resp?.status === 409) {

@@ -99,6 +99,11 @@ TABLE: tuple[Entry, ...] = (
         _ALL,
         "name, scenario labels, results flags and the project kind",
     ),
+    _f(
+        "reliability_exchange.json",
+        _ALL,
+        "the firm floor and derates that the study chain's reliability record in metadata.json names",
+    ),
     _f("layout.json", _ALL, "diagram layout"),
     _f("results_state.pkl", _ALL, "side results of the last solve"),
     _f(
@@ -140,12 +145,20 @@ TABLE: tuple[Entry, ...] = (
     ),
     *(_importer(p) for p in IMPORTER_SIDECARS),
     _f("import_report.json", _ALL, "what a model import read, mapped and assumed"),
-    # The campus electrical study (plan C9): bundle only. The grid-code
-    # documents and drafts stay with their licensee.
+    # The campus electrical study (plan C9). A bundle carries the named files; Save As and a scenario carry
+    # these outside `run/`, and both run folders below (E7-05, `services.campus_copy`). A saved snapshot carries none.
+    # The grid-code documents and drafts stay with their licensee, so an uploaded grid code does too.
     *(
-        _f(f"campus_electrical/{p}", {BUNDLE}, "campus electrical study", group=CAMPUS)
+        _f(
+            f"campus_electrical/{p}",
+            {BUNDLE} if p.startswith("run/") else {BUNDLE, SAVE_AS, FORK},
+            "campus electrical study",
+            group=CAMPUS,
+        )
         for p in (
             "campus_input.yaml",
+            # What an edit of the island settings left in the campus file, and the settings it last followed.
+            "island_sync.json",
             # DC 14 S3: the layout the campus file was drafted from, and the
             # one the run took (the layout pin; ``dc_layout``).
             "dc_layout_drafted.json",
@@ -157,8 +170,7 @@ TABLE: tuple[Entry, ...] = (
             "run/campus_compliance_invested.csv",
             "run/campus_invest_scope.json",
             "island_study.json",
-            # The project's grid code (GRID-04). Bundle only like the rest of the campus study: a fork,
-            # Save-As or snapshot falls back to the last run or the default until campus files travel there.
+            # The project's grid code (GRID-04).
             "grid_code.json",
             # The background harmonics measurement the user uploaded, and its record (grid-compliance 29).
             "background/measurement.csv",
@@ -169,6 +181,52 @@ TABLE: tuple[Entry, ...] = (
             "contingency_list/tso.conmap.csv",
             "contingency_list/meta.json",
         )
+    ),
+    _f(
+        "campus_electrical/settings.json",
+        {SAVE_AS, FORK},
+        "the last grid run's settings (N-1, margin, grid code), which the next run starts from",
+        group=CAMPUS,
+    ),
+    _f(
+        "campus_electrical/draft_notes.json",
+        {SAVE_AS, FORK},
+        "what drafting the campus file left out, shown beside it",
+        group=CAMPUS,
+    ),
+    _f(
+        "campus_electrical/gfm_applied.json",
+        {SAVE_AS, FORK},
+        "converter settings applied to this grid model and not solved since",
+        group=CAMPUS,
+    ),
+    _f(
+        "campus_electrical/control_applied.json",
+        {SAVE_AS, FORK},
+        "the converter settings from before the control strategy was applied",
+        group=CAMPUS,
+    ),
+    *(
+        Entry(
+            f"campus_electrical/{d}",
+            DIR,
+            CAMPUS,
+            frozenset({SAVE_AS, FORK}),
+            "a grid run's results, whole, so that the copy can tell whether they are current (E7-05)",
+            skip={
+                op: (
+                    "psse",
+                    "powerfactory",
+                    "psse_status.json",
+                    "powerfactory_status.json",
+                    "compliance",
+                    "judgment_source.json",
+                    ".emt_results",
+                )
+                for op in (SAVE_AS, FORK)
+            },
+        )
+        for d in ("run", "run_milp")
     ),
     Entry("uploads", DIR, FOLDER, _ALL, "chat uploads"),
     Entry("reports", DIR, FOLDER, _ALL, "study reports"),
@@ -223,6 +281,7 @@ NOT_CARRIED: dict[str, str] = {
     ".adequacy_ram_inputs.lock": "a lock file",
     "install.json": "the app install record, not a project file",
     "HARMONIC_FILTER_NOT_EXPORTED.txt": "written only inside a campus bundle download zip (DC review 08), never a project file",
+    "OUT_OF_DATE.txt": "written only inside a grid study or campus bundle download zip, never a project file",
     "secret-key": "the app's session-signing key in the app-data dir (live-voice 18), never a project file",
     "live-fetch-audit.key": "the live-fetch audit HMAC key in the app-data dir (SCU 05 L4, dev/local mode only), never a project file",
     "chat.jsonl": "a per-conversation thread; forks copy it themselves",
@@ -235,6 +294,7 @@ NOT_CARRIED: dict[str, str] = {
     "control_settings.json": "inside control_settings/: the sheet of the user's pick, bound to its chosen.json (DC 10a, GK A (50)); a copy picks its own",
     "control_settings.csv": "inside control_settings/: the sheet of the user's pick, bound to its chosen.json (DC 10a, GK A (50)); a copy picks its own",
     # Inside a folder the table carries whole.
+    "solve_check.json": "inside gridspine/run/ (GridSpine coherence 01); a bundle import drops the network path it names",
     "comments.json": "inside reports/",
     "context.json": "inside sites/",
     "generation.json": "inside sites/",
@@ -244,6 +304,8 @@ NOT_CARRIED: dict[str, str] = {
     "tracker.lock": "inside grid_compliance/; a lock file",
     # Campus electrical files the bundle does not carry (plan C9).
     "campus_cost_basis.json": "campus: derived on every run",
+    "island_differences.json": "campus: derived on every run (island settings against the campus file)",
+    "island_reserves_kept.json": "campus: derived on every run (whether its dispatch keeps the reserves for running without the grid)",
     "campus_milp_basis.json": "campus: derived on every run",
     "campus_milp_summary.json": "campus: derived on every run",
     "campus_profile_used.json": "campus: derived on every run",
@@ -253,9 +315,6 @@ NOT_CARRIED: dict[str, str] = {
     "psse_status.json": "campus: derived on every run (the PSS/E bundle outcome)",
     "powerfactory_status.json": "campus: derived on every run (the PowerFactory bundle outcome)",
     "judgment_source.json": "campus: which EMT bundle a run's judgment came from; stays with that judgment",
-    "draft_notes.json": "campus: a grid-code draft stays with its licensee",
-    "settings.json": "campus: per-install settings",
-    "gfm_applied.json": "campus island tuning: derived from island_config.json",
     "market_prices.json": "the ENTSO-E zone pick: a copy decides again from the site pin",
 }
 
@@ -311,6 +370,9 @@ MANIFEST = "manifest.json"
 MAX_UNPACKED_BYTES = int(
     _os.environ.get("PYPSA_GUI_MAX_BUNDLE_UNPACKED_BYTES", str(4 * 1024**3))
 )
+#: The most a campus file or an asset library of a bundle may hold. The editor keeps at most 1 MB of either; twice
+#: that leaves room for one that the app drafted or wrote with longer line ends.
+MAX_YAML_BYTES = 2_000_000
 
 
 class BundleRefused(ValueError):
@@ -386,6 +448,18 @@ def screen_members(
                 {
                     "error_kind": "bundle_too_large",
                     "message": f"The bundle unpacks to more than {cap // 1024**2} MB. Nothing was imported.",
+                }
+            )
+        if (
+            folded.startswith("campus_electrical/")
+            and folded.endswith(".yaml")
+            and info.file_size > MAX_YAML_BYTES
+        ):
+            raise BundleRefused(
+                {
+                    "error_kind": "bundle_too_large",
+                    "message": f"The bundle's file '{name}' is larger than {MAX_YAML_BYTES // 10**6} MB. "
+                    "Nothing was imported.",
                 }
             )
         if name != MANIFEST:

@@ -43,7 +43,7 @@ export interface SectionChoice { id: string; title: string }
 export const DEFAULT_SECTION_CHOICES: readonly SectionChoice[] = [
   { id: 'executive_summary', title: 'Executive summary' },
   { id: 'target', title: 'Availability target and achieved adequacy' },
-  { id: 'certification', title: 'Certification (sequential Monte Carlo)' },
+  { id: 'certification', title: 'Reliability check (sequential Monte Carlo)' },
   { id: 'cost', title: 'Cost at target' },
   { id: 'frontier', title: 'Cost-vs-availability frontier' },
   { id: 'sizing', title: 'Sizing of the least-cost plan' },
@@ -194,8 +194,11 @@ export function GenerateReportDialog({
     setError(null); setErrorSource(null)
     try {
       const out = await onGenerate(opts)
-      if ((out as { mode?: string } | null)?.mode === 'plain') {
-        toast.success('Plain report built from the stored results: no LLM key needed.')
+      const plain = out as { mode?: string; model_problem?: string } | null
+      if (plain?.mode === 'plain') {
+        toast.success(plain.model_problem
+          ? 'Plain report built from the stored results, without a written summary.'
+          : 'Plain report built from the stored results: no LLM key needed.')
       } else {
         toast.success('Report generation started')
       }

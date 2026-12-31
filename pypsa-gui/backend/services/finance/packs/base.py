@@ -78,11 +78,16 @@ class JurisdictionPack:
     rules: Mapping[str, Rule] = field(default_factory=dict)
     valid_to: date | None = None
     notes: str | None = None
+    # A dated rule's earlier versions, by rule name, for property bought under them. Not in the hash,
+    # which would mark every case with this pack out of date: raise `write_off` in
+    # `investment_case_runner.case_rules` when one changes, and only cases that can use it are marked.
+    earlier: Mapping[str, tuple[Rule, ...]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # Frozen dataclass + read-only mapping: a loaded pack cannot be edited
         # in place (its hash would silently stop describing it).
         object.__setattr__(self, "rules", MappingProxyType(dict(self.rules)))
+        object.__setattr__(self, "earlier", MappingProxyType(dict(self.earlier)))
 
     # -- lookups -----------------------------------------------------------
 

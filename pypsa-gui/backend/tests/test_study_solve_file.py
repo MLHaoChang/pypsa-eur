@@ -555,15 +555,18 @@ def test_hub_cost_prices_the_run_the_campus_reads_and_says_why_not(
     import pypsa
 
     ces, project, state = campus
-    loaded = []
-    monkeypatch.setattr(pypsa, "Network", lambda path: loaded.append(path) or "n")
-    monkeypatch.setattr(ces, "hub_cost_of", lambda n, cfg: {"total": 1.0})
+    loaded, priced, n = [], [], pypsa.Network()
+    monkeypatch.setattr(pypsa, "Network", lambda path: loaded.append(path) or n)
+    monkeypatch.setattr(
+        ces, "hub_cost_of", lambda n, cfg: priced.append(n) or {"total": 1.0}
+    )
     monkeypatch.setattr(ces, "_solver_config", lambda p: None)
     monkeypatch.setattr(ces, "_HUB_COST_CACHE", {})
     state["record"] = REC
     _write(tmp_path)
     assert ces.hub_cost(project) == ({"total": 1.0}, None)
     assert loaded == [str(tmp_path / study_solve.FILE)]
+    assert [m is n for m in priced] == [True]
     (tmp_path / study_solve.FILE).unlink()
     (tmp_path / study_solve.FILE).mkdir()
     with caplog.at_level(logging.WARNING, logger=ces.logger.name):
@@ -594,6 +597,8 @@ def test_a_queued_campus_run_carries_the_study_run_it_was_asked_on(
     monkeypatch.setattr(ces, "campus_dir", lambda p: d)
     monkeypatch.setattr(ces, "profiles", lambda p: {})
     monkeypatch.setattr(ces, "_settings", lambda s, prof, p: dict(s))
+    # The files here are stand-ins, not networks; test_saved_solve_gates.py covers the check.
+    monkeypatch.setattr(ces, "checked_solve", lambda p, nc: None)
     monkeypatch.setattr(ces.project_registry, "registry_key", lambda p: "o:P")
     monkeypatch.setattr(ces.project_registry, "ensure_project_dir", lambda p: tmp_path)
     queued = []

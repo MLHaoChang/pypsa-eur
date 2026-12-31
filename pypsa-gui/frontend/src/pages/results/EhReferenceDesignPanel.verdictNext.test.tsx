@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { resultsApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import {
+  CERTIFICATION_NEXT,
   certificationHeadline, EhReferenceDesignPanel, statusTone,
 } from './EhReferenceDesignPanel'
 
@@ -27,8 +28,8 @@ vi.mock('../../api/simulation', async (importOriginal) => {
 
 const FAIL_NEXT = 'Next: tighten the energy target or add firm capacity — press Ask the assistant for a reviewed recommendation.'
 // W3b-R: the draws and the target are the reliability goal's, linked by the line.
-const INCONCLUSIVE_NEXT = 'Next: raise the MC draws in the reliability goal or tighten the plan; an inconclusive verdict is not a failure.'
-const NO_TARGET_NEXT = 'Next: set an allowed shortfall in the reliability goal to certify.'
+const INCONCLUSIVE_NEXT = 'Next: run the study again: it now draws outages until the goal is decided. Not decided is not a failure.'
+const NO_TARGET_NEXT = 'Next: set an allowed shortfall in the reliability goal to get a verdict.'
 const GOAL_LINK = 'Change in Scenarios & optimisation ›'
 
 function report(payload: Record<string, unknown>) {
@@ -53,12 +54,68 @@ describe('certificationHeadline.next', () => {
     expect(certificationHeadline(report({ verdict, target_lole_h: target }))!.next).toBe(next)
   })
 
+  it('inconclusive held by an outage too rare for the runs → the study\'s own sentence, not more draws', () => {
+    const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,
+      rare_outages_held: { text: 'It would take 3,585 runs.', names: ['grid_import'], draws_needed: 3585 } }))!.next
+    expect(next).toBe('It would take 3,585 runs.')
+  })
+
+  it('an undecided study → its own sentence', () => {
+    const cert = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3, undecided: 'Reliability goal not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.' }))!
+    expect(cert.next).toBe('Reliability goal not decided: after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.')
+  })
+
+  it('a missed goal\'s range has no upper end, per year', () => {
+    expect(certificationHeadline(report({ verdict: 'fail', target_lole_h: 3, lole_h_per_year: 9, horizon_years: 2,
+      lole_ci: [12, null] }))!.ci).toEqual([6, null])
+  })
+
+  it('inconclusive because of how full the storage starts → that reason, not more draws', () => {
+    expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,
+      undecided_by_start: 'the goal is open' }))!.next).toBe('Reliability goal not decided: the goal is open.')
+    expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,
+      undecided_by_start: { a: 1 } }))!.next).toBe(INCONCLUSIVE_NEXT)
+  })
+
+  it('a damaged reason of an imported study → the usual next step, never an object on the page', () => {
+    for (const held of [{}, { text: { a: 1 } }, 'x', 3]) {
+      expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,
+        rare_outages_held: held }))!.next).toBe(INCONCLUSIVE_NEXT)
+    }
+  })
+
+  it('assumed failure data → the study\'s own sentence, whatever the verdict', () => {
+    const said = { text: 'Reliability goal reached even in the bad case.', figure: '8 h a year in the bad case', notes: [] }
+    expect(certificationHeadline(report({ verdict: 'pass', target_lole_h: 13, assumed_ranges: said }))!.next)
+      .toBe('Reliability goal reached even in the bad case. Shortfall: 8 h a year in the bad case.')
+    expect(certificationHeadline(report({ verdict: 'fail', target_lole_h: 13,
+      assumed_ranges: { text: 'Not reached.', figure: '20 h a year even in the good case', notes: [] } }))!.next)
+      .toBe(`Not reached. Shortfall: 20 h a year even in the good case. ${CERTIFICATION_NEXT.fail}`)
+    for (const bad of [{}, 'x', { text: 3, figure: 'y', notes: [{ a: 1 }] }]) {
+      expect(certificationHeadline(report({ verdict: 'pass', target_lole_h: 13, assumed_ranges: bad }))!.next).toBeNull()
+    }
+  })
+
+  it('supply without failure data holds the goal back → that sentence is the next step', () => {
+    const cert = { verdict: 'inconclusive', target_lole_h: 13 }
+    const said = { names: ['Solar 1'], text: 'Reliability goal not decided. No data for Solar 1.' }
+    expect(certificationHeadline(report({ ...cert, no_failure_data: { ...said, holds: true } }))!.next).toBe(said.text)
+    expect(certificationHeadline(report({ ...cert, no_failure_data: said }))!.next).toBe(INCONCLUSIVE_NEXT)
+  })
+
   it('inconclusive held by a feeder bound → the feeder, not more draws (GK A F6\')', () => {
     const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
       feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['site_transformer'],
         bound_h_per_year: 43.8 }], chained: [] } }))!.next
     expect(next).toMatch(/second feeder/)
-    expect(next).not.toMatch(/raise the MC draws/)
+    expect(next).not.toMatch(/run the study again/)
+  })
+
+  it('feeders that can fail together → what the note says, not a second feeder', () => {
+    const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
+      feeder_bound: { pockets: [], chained: ['fa', 'fb'], unbounded: ['fa and fb can fail together'] } }))!.next
+    expect(next).toMatch(/as the note says/)
+    expect(next).not.toMatch(/second feeder/)
   })
 
   it('a feeder without outage data → ask for its data first (GK R2)', () => {
@@ -66,7 +123,7 @@ describe('certificationHeadline.next', () => {
       feeder_bound: { pockets: [{ buses: ['crit'], feeders: ['crit_feeder'],
         bound_h_per_year: 8760, no_data: ['crit_feeder'] }], chained: [] } }))!.next
     expect(next).toMatch(/^Next: add outage data for the must-stay-on bus's feeder/)
-    expect(next).not.toMatch(/raise the MC draws/)
+    expect(next).not.toMatch(/run the study again/)
   })
 
   // template-e2e 21: a goal under the resolution floor names the draws, not
@@ -74,18 +131,24 @@ describe('certificationHeadline.next', () => {
   it('inconclusive below the floor → the minimum draws', () => {
     expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
       below_floor: true, min_draws: 18 }))!.next).toBe(
-      'Next: raise the simulation runs per check to at least 18. With fewer, the smallest shortfall it can show is above your goal, so a tighter plan cannot settle it.')
+      'Next: run the study again: it now draws outages until the goal is decided. With fewer than 18 draws, the smallest shortfall it can show is above your goal, so a tighter plan cannot settle it.')
     expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 0,
       below_floor: true, min_draws: null }))!.next).toBe(
-      'Next: allow some shortfall in the reliability goal. No number of simulation runs can show that a 0 h/yr goal is met.')
+      'Next: allow some shortfall in the reliability goal. No number of draws can show that a 0 h/yr goal is met.')
     expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
       below_floor: false }))!.next).toBe(INCONCLUSIVE_NEXT)
-    // GK A ask 1: past the 2000-run cap no run count is named.
+    // GK A ask 1: past the 256,000-draw limit no count is named.
     expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 0.01,
-      below_floor: true, min_draws: 2001 }))!.next).toBe(
-      'Next: allow more shortfall in the reliability goal. Even 2000 simulation runs (the most allowed) could not show that this goal is met.')
+      below_floor: true, min_draws: 256_001 }))!.next).toBe(
+      'Next: allow more shortfall in the reliability goal. Even 256,000 draws (the most there are) could not show that this goal is met.')
     expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 0.01,
-      below_floor: true, min_draws: 2000 }))!.next).toMatch(/at least 2000\./)
+      below_floor: true, min_draws: 256_000 }))!.next).toMatch(/fewer than 256000 draws/)
+  })
+
+  it('inconclusive below the floor on 3 h steps → names one full time step (E4-03)', () => {
+    expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3, below_floor: true,
+      min_draws: 18, clock: { step_hours: [3], stores_weight_hours: [3], notes: [] } }))!.next).toBe(
+      'Next: run the study again: it now draws outages until the goal is decided. With fewer than 18 draws, one full time step without supply is already above your goal, so a tighter plan cannot settle it.')
   })
 
   it('no target (verdict null) → set a target', () => {
@@ -148,7 +211,7 @@ describe('Expert says the verdict in the words Guided uses (asset-walk 2026-11-1
     await screen.findByTestId('eh-report')
   }
 
-  it.each([['pass', 'Certified'], ['fail', 'Not certified'], ['inconclusive', 'Not decided']])(
+  it.each([['pass', 'Reliability goal reached'], ['fail', 'Reliability goal not reached'], ['inconclusive', 'Reliability goal not decided']])(
     '%s → "%s", as Guided headline says it', async (verdict, words) => {
       await renderWith({ verdict, target_lole_h: 3 })
       expect(screen.getByTestId('eh-certification-verdict').textContent!.startsWith(`${words} (`)).toBe(true)
@@ -159,5 +222,17 @@ describe('Expert says the verdict in the words Guided uses (asset-walk 2026-11-1
       critical_feeder_note: 'Must-stay-on feeders: added in closed form for hospital_feeder: …' })
     expect(screen.getByTestId('eh-certification-feeders').textContent)
       .toBe('Must-stay-on feeders: added in closed form for Hospital feeder: …')
+  })
+
+  it('shows the note on a long repair', async () => {
+    const note = 'The longest repair (1,000 h) is longer than the 168 h modelled at a time. It is cut off at the end.'
+    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1, repair_note: note })
+    const line = screen.getByTestId('eh-certification-repair')
+    expect(line.textContent).toBe(note)
+  })
+
+  it('shows no line without that note', async () => {
+    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1 })
+    expect(screen.queryByTestId('eh-certification-repair')).toBeNull()
   })
 })

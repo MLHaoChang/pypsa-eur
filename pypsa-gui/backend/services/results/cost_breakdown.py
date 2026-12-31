@@ -20,6 +20,7 @@ import logging
 
 from services.period_utils import (
     is_period_only as _is_period_only,
+    in_the_run,
     period_years_map,
     years_for_period,
 )
@@ -92,6 +93,12 @@ def _class_lifetime(by_class: dict[str, float | None], comp_class: str) -> float
     return by_class.get(comp_class, 0.0)
 
 
+#: The component a CO2 price's cost is listed under.
+CO2_COMPONENT = "CO₂ price"
+#: The component of what the CO2 price pays for removed CO2 (below 0), never netted with the cost.
+CO2_REMOVAL_COMPONENT = "CO₂ removal credit"
+
+
 def compute_cost_breakdown(n, cfg):
     """
     CAPEX + OPEX broken out per component class, carrier and period.
@@ -108,9 +115,9 @@ def compute_cost_breakdown(n, cfg):
       - per-carrier breakdown,
       - and a grand total.
 
-    The grand total here is the right thing to call "Total system cost"; the
-    LOPF objective value alone is inferior because it can include additional
-    penalty terms or omit certain costs depending on solver config.
+    The grand total here is the right thing to call "Total system cost": it
+    holds what a CO2 price costs, and leaves out the penalty for unserved
+    energy, which the LOPF objective includes and nobody pays.
 
     Two CAPEX bases, and they are not interchangeable:
 
@@ -214,7 +221,8 @@ def compute_cost_breakdown(n, cfg):
                     capex_expansion_lifetime_by_class[comp_class] = None
                     continue
                 pv_series = _pv_factor_series(df, cfg, reference_year)
-                upfront_pv = upfront_series * pv_series
+                # A switched-off part is not in the run, nor in its CAPEX.
+                upfront_pv = (upfront_series * pv_series).reindex(in_the_run(df).index)
                 nom_col = df[nom] if nom in df.columns else None
                 opt_col = df[f"{nom}_opt"] if f"{nom}_opt" in df.columns else nom_col
                 if opt_col is None:
@@ -230,12 +238,12 @@ def compute_cost_breakdown(n, cfg):
                 cost_unresolved = bool(upfront_pv.isna().any())
                 # Installed: PV-upfront × p_nom_opt across all assets.
                 capex_lifetime_sum = _lifetime_total(
-                    upfront_pv * opt_col, cost_unresolved)
+                    upfront_pv * opt_col.reindex(upfront_pv.index), cost_unresolved)
                 # Expansion only: PV-upfront × positive delta.
                 if nom_col is not None:
                     delta = (opt_col - nom_col).where(lambda s: s > 0, 0)
                     exp_lifetime_sum = _lifetime_total(
-                        upfront_pv * delta, cost_unresolved)
+                        upfront_pv * delta.reindex(upfront_pv.index), cost_unresolved)
                 else:
                     exp_lifetime_sum = None if cost_unresolved else 0.0
                 if capex_lifetime_sum is None or exp_lifetime_sum is None:
@@ -376,7 +384,9 @@ def compute_cost_breakdown(n, cfg):
         # + Link/gas (rare but possible) into a single "gas" row. The
         # frontend already does the same flattening on `cost.by_carrier` for
         # the horizon-wide view.
-        c_bucket = p_entry["by_carrier"].setdefault(carrier or "", {"capex": 0.0, "opex": 0.0, "fom": 0.0})
+        # What the CO2 price pays for removal keeps a row of its own: it never nets the carrier's cost.
+        row = f"{carrier} ({CO2_REMOVAL_COMPONENT})" if comp == CO2_REMOVAL_COMPONENT else carrier or ""
+        c_bucket = p_entry["by_carrier"].setdefault(row, {"capex": 0.0, "opex": 0.0, "fom": 0.0})
         c_bucket["capex"] += capex_v
         c_bucket["opex"]  += opex_v
         c_bucket["fom"]   += fom_v
@@ -459,16 +469,32 @@ def compute_cost_breakdown(n, cfg):
         _yrs = _years_for_period(_period) if _period is not None else 1.0
         _accumulate("Commercial", _label, _period, _cx * _yrs, _ox * _yrs)
 
+    # The CO2 price is taken off the marginal costs after the solve, so `n.statistics()` misses it too
+    # (owner decision CO2-TOTAL-1): its own component, by the carrier that emits.
+    from services.co2_override import co2_cost_items, co2_removal_items, solved_removal
+    _removing, _removal_paid = solved_removal(n, cfg)
+    _co2_totals = {}
+    for _component, _items in ((CO2_COMPONENT, co2_cost_items(n, cfg)),
+                               (CO2_REMOVAL_COMPONENT, co2_removal_items(n, cfg))):
+        # None: the kept price can't be read, so the cost is unknown and missing from the total.
+        _co2_totals[_component] = None if _items is None else 0.0
+        for _carrier, _period, _v in _items or ():
+            _v *= _years_for_period(_period) if _period is not None else 1.0
+            _co2_totals[_component] += _v
+            _accumulate(_component, _carrier.lower(), _period, 0.0, _v)
+
     # AS-12: the PCS oversize and STATCOM capital costs are LP-only terms (the sizes are not components), so
-    # `n.statistics()` misses them. `cost_items` reads the persisted sizes, already x `fom_horizon_factor(n)` as
-    # the objective charged them, so no years weighting here. Each carries the period it is booked in (AS-14),
-    # so it reaches `by_period` on a multi-period network.
+    # `n.statistics()` misses them. `cost_items` reads the persisted sizes, already x `fom_horizon_factor(n)` and,
+    # for one solve over investment periods, x the period's years, so no years weighting here. Each carries the
+    # period it is booked in (AS-14), so it reaches `by_period` on a multi-period network.
     from services.solver.pcs_statcom import cost_items as _pcs_statcom_cost_items
     for _label, _period, _cx in _pcs_statcom_cost_items(n):
         _accumulate("PCS/STATCOM", _label, _period, _cx, 0.0)
     # What those rows leave out (a tagged row with no solved size) or cover in part (rolling/myopic).
     from services.solver.pcs_statcom import cost_notes as _pcs_statcom_cost_notes
     _pcs_statcom_notes = _pcs_statcom_cost_notes(n)
+    from services.solver.built_rings import notes as _ring_notes
+    from services.request_text import sendable
 
     # Materialise by_carrier as a flat list now that all rows have been folded.
     for (comp, carrier), v in by_carrier_dict.items():
@@ -693,6 +719,8 @@ def compute_cost_breakdown(n, cfg):
             "opex": entry["opex"],
             "fom": entry["fom"],
             "total": entry["capex"] + entry["opex"],
+            **{key: None if _co2_totals[comp] is None else entry["by_component"].get(comp, {}).get("opex", 0.0)
+               for key, comp in (("co2_cost", CO2_COMPONENT), ("co2_removal_credit", CO2_REMOVAL_COMPONENT))},
             "by_component": [
                 {"component": c, "capex": v["capex"], "opex": v["opex"], "fom": v["fom"]}
                 for c, v in sorted(entry["by_component"].items())
@@ -712,7 +740,9 @@ def compute_cost_breakdown(n, cfg):
         })
     return {
         "commercial": _commercial["block"],
-        "pcs_statcom_notes": _pcs_statcom_notes,
+        # Both quote what the project file stored.
+        "pcs_statcom_notes": sendable(_pcs_statcom_notes),
+        "ring_notes": sendable(_ring_notes(n)),
         "capex": capex_total,
         "capex_lifetime": capex_lifetime_total,
         "capex_expansion": capex_expansion_total,
@@ -724,6 +754,13 @@ def compute_cost_breakdown(n, cfg):
         # never contain FOM.
         "fom": fom_total,
         "total": capex_total + opex_total,
+        # What the CO2 price costs, already inside `opex` and `total`. The penalty for unserved energy is in
+        # neither: it is no money paid, and `/results/lost_load` carries it.
+        "co2_cost": _co2_totals[CO2_COMPONENT],
+        # What the price pays for removed CO2, 0 or below, inside `opex` and `total` too.
+        "co2_removal_credit": _co2_totals[CO2_REMOVAL_COMPONENT],
+        # The plants that remove CO2 and earned nothing for it, though the solve had a CO2 price.
+        "co2_removal_unpaid": [] if _removal_paid else _removing,
         # Renewable-curtailment penalty (Σ curtailment_t × curtailment_cost).
         # Zero unless the user set curtailment_cost > 0 on at least one
         # renewable generator. Already weighted by snapshot × period years.

@@ -112,6 +112,7 @@ RESULTS_TAB_ENUM = [
     "bill",  # guided-results 08 (Commercial & finance: Bill)
     "contracts_revenue",  # guided-results 08 (Commercial & finance: Contracts & revenue)
     "adequacy", "fmea",
+    "integrated_design",  # integrated design (Reliability: Integrated design)
     "flows",        # site commercial UX A1 (Energy flow)
     "loadshape",    # site commercial UX A2 (Load shape)
     "grid_code",    # W10 R2 (Grid code & connection)
@@ -397,7 +398,8 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _empty(
         "get_vintage_results",
-        "Per-vintage p_nom_opt aggregates from the most recent solve. Safety: read.",
+        "Per-vintage p_nom_opt aggregates from the most recent solve; `study` has the sizes a finished "
+        "Guided study chose. Safety: read.",
     ),
     _t(
         "get_timeseries",
@@ -473,13 +475,14 @@ TOOLS: list[dict[str, Any]] = [
         "via a lookup dict (v4-MAJOR-4). source ('lopf' | 'ac_pf') is "
         "forwarded where the underlying handler accepts it. "
         "Returns (dispatch kinds): {index:[iso], columns:[name], data:[[float]]}; "
-        "(cost_breakdown): {total, capex, opex, by_component, by_carrier, by_period}. "
+        "(cost_breakdown): {total, capex, opex, co2_cost, co2_removal_credit (0 or below, inside opex), "
+        "co2_removal_unpaid (plants), by_component, by_carrier, by_period}. "
         "(billing): {per_period: {'_'|period: {per_item, per_item_sampled, total, "
         "flags, monthly, demand_lines, fixed_lines}}, flags, contracts: {lines: "
         "[{period, contract_id, payer, payee, value_stream, quantity_mwh, amount, "
         "flags}], flags}, gap: {periods, gates, ...}, provenance}; "
         "(cfe_score): {per_period: {'_'|period: {score, load_mwh, clean_mwh, "
-        "matched_mwh, ...}}, flags, notes}; "
+        "matched_mwh, converter_draw_mwh, ...}}, flags, notes, words (what the share counts)}; "
         "(renewable_fraction): {fraction (share of the electricity used on site, load "
         "plus what conversion units draw, from renewables, 0-1, null with reason when "
         "nothing served), renewable_mwh, nonrenewable_mwh, served_mwh, conversion_mwh, "
@@ -981,11 +984,12 @@ TOOLS: list[dict[str, Any]] = [
         "The per-asset outage-rate PROVENANCE ledger for a project, "
         "reconciled against the live network. Returns {entries, version, "
         "provenance: {sourced, unsourced, drifted, orphaned, counts}}. "
-        "`unsourced` is the finding to lead with: those assets carry a rate "
-        "that OVERRIDES the carrier library with no recorded source, so any "
-        "LOLE / COPT / FMEA number resting on them is an unexplained claim. "
-        "`drifted` means the recorded measurement no longer matches what the "
-        "engines will read. `provenance` is null (with a note) when this "
+        "`unsourced` is the finding to lead with: those assets carry a rate, "
+        "basis or repair time of their own (`values`) with no recorded source, "
+        "so any LOLE / COPT / FMEA number resting on them is an unexplained "
+        "claim. `drifted` means a recorded value (`differs`) is not what the "
+        "engines read. `counts` counts assets per list; an asset can be in "
+        "both. `provenance` is null (with a note) when this "
         "project is not the one in the foreground — a reconciliation against "
         "someone else's network would be worse than none. Safety: read.",
         {"name": {"type": "string"}},
@@ -1058,7 +1062,7 @@ TOOLS: list[dict[str, Any]] = [
         "'eh_reference_design' (assembled Energy Hub ReferenceDesignReport "
         "from the last EH study: headline ENS / MC LOLE / cost, a "
         "`certification` verdict, frontier points, fmea_top ranking, TEA "
-        "with LCOE + LCOH flag, and a completeness map — a section that is "
+        "with cost per MWh served + LCOH flag, and a completeness map — a section that is "
         "`not_established` or `skipped` carries its reason in `note`). Returns "
         "{status:'no_data', kind, message} when nothing has been computed — "
         "read `message` for the missing precondition, do NOT report zero "
@@ -1650,9 +1654,11 @@ TOOLS: list[dict[str, Any]] = [
         "All projects on disk as ProjectInfo entries: name, id, created_at, "
         "has_solver_config, bus_count, snapshot_count, objective, "
         "study_finished (a finished Guided study was saved), "
-        "has_orphan_tmp, missing, parent_project, scenario_description, "
+        "has_orphan_tmp, missing, details_unreadable (the project's files "
+        "could not be read, so its counts are 0 and its objective is null), "
+        "parent_project, scenario_description, "
         "scenario_type, project_kind (null = capacity_expansion; "
-        "'planning_dynamics' for a gridspine study), study_owned, "
+        "'planning_dynamics' for a Planning → dynamics project), study_owned, "
         "owner_study_id, owner_study_name (study_owned = a decision study's own "
         "option or tornado fork; leave it to the study), bundle_owned, "
         "owner_bundle_id (bundle_owned = one of a scenario bundle's three forks; "
@@ -1707,12 +1713,15 @@ TOOLS: list[dict[str, Any]] = [
         "force or rebind. force=true over a project that is not the open one "
         "also replaces that project's chat history: tell the user before you "
         "ask for it. After a network import no project is open; to save back "
-        "under the same name and keep its chat, leave force out. "
+        "under the same name and keep its chat, leave force out. A 409 "
+        "stored_results_replaced names stored results this save would remove: "
+        "ask the user, and only on their yes retry with replace_results=true. "
         "Safety: destructive.",
         {
             "name": {"type": "string"},
             "force": {"type": "boolean"},
             "expect": {"type": "string"},
+            "replace_results": {"type": "boolean"},
         },
         ["name"],
     ),
@@ -1776,7 +1785,7 @@ TOOLS: list[dict[str, Any]] = [
         "list_projects filtered to entries where parent_project == name. Each "
         "entry is a ProjectInfo {name, id, created_at, has_solver_config, "
         "bus_count, snapshot_count, objective, study_finished, has_orphan_tmp, "
-        "missing, parent_project, scenario_description, scenario_type, project_kind, "
+        "missing, details_unreadable, parent_project, scenario_description, scenario_type, project_kind, "
         "study_owned, owner_study_id, owner_study_name, bundle_owned, "
         "owner_bundle_id, settings, my_access, "
         "can_manage_members, owner_email (always null here)} per "
@@ -1996,7 +2005,7 @@ TOOLS: list[dict[str, Any]] = [
         "generators, lines, links, storage_units, stores, loads, transformers, "
         "snapshots, report, range_flags, range_flags_total} per "
         "schemas.py:455-464. range_flags is up to 200 values outside the catalogue's range or min-above-max pairs, loaded unchanged; range_flags_total counts them all, null when the check failed. report lists what the file "
-        "held that was not read. The PyPSA Studio input workbook is refused "
+        "held that was not read. The GridSpine input workbook is refused "
         "(import_as_new_project): preview_input_workbook then import_input_workbook "
         "import it as a new project. Safety: destructive.",
         {
@@ -2009,8 +2018,8 @@ TOOLS: list[dict[str, Any]] = [
         "import_matpower",
         "Import a MATPOWER case file (.m). Returns ImportSummary {buses, "
         "generators, lines, links, storage_units, stores, loads, transformers, "
-        "snapshots, range_flags, range_flags_total} per schemas.py:455-464. "
-        "range_flags is up to 200 values outside the catalogue's range or min-above-max pairs, loaded unchanged; range_flags_total counts them all, null when the check failed. Safety: destructive.",
+        "snapshots, range_flags, range_flags_total, notes} per schemas.py:455-464. "
+        "range_flags is up to 200 values outside the catalogue's range or min-above-max pairs, loaded unchanged; range_flags_total counts them all, null when the check failed. notes are what the reader had to assume, in sentences: tell the user. Safety: destructive.",
         {
             "bytes_b64": {"type": "string"},
             "filename": {"type": "string"},
@@ -2045,14 +2054,28 @@ TOOLS: list[dict[str, Any]] = [
         "holds the project lock); the network and the project are unchanged. "
         "Requires a loaded project. Safety: read.",
     ),
-    _empty(
+    _t(
         "export_matpower",
-        "Export the active network in MATPOWER case format and return the new "
-        "file's metadata {file_id, filename, size}. "
+        "Export the active network in MATPOWER case format, at one snapshot, and return the new "
+        "file's metadata {file_id, filename, size, exported_snapshot}. Without `snapshot` it is the one "
+        "with the highest total demand; say which one the file holds, and if `assumed_output` is not 0, "
+        "that so many generators without a fixed output are set to half of what they can deliver, which is "
+        "not a result; if `loads_without_figure` is not 0, that so many loads have a gap in that hour, "
+        "where the missing MW or Mvar count as 0; if `extendable`, whose sizes it has: with `solved_sizes` those the last run chose, and `not_built` parts it did not build are switched off; else the entered ones, because there is no up-to-date run. "
         "Writes the file into the project's uploads (shown in the chat file "
         "strip, counted toward the uploads quota, refused while another user "
         "holds the project lock); the network and the project are unchanged. "
         "Requires a loaded project. Safety: read.",
+        {
+            "snapshot": {
+                "type": "string",
+                "description": "Another snapshot, by its ISO time as in the network.",
+            },
+            "period": {
+                "type": "integer",
+                "description": "Its investment period, where the network has several.",
+            },
+        },
     ),
 
     # ── Audit / Undo (4) ───────────────────────────────────────────────────
@@ -2124,7 +2147,7 @@ TOOLS: list[dict[str, Any]] = [
         "project_readiness",
         "Check project kind, saved/dirty state, network validation, time-series store, solver availability, "
         "and result freshness without running a solve. Defaults to the active project. "
-        "Returns ready, blockers, and next_tools; GridSpine returns run/config/source freshness. "
+        "Returns ready, blockers, and next_tools; a Planning → dynamics run returns run/config/source freshness. "
         "engines lists what this project can run from chat, each {kind, label, tool, ready}; "
         "ask_engine lists the ready kinds when more than one is ready. A bare \"run\" then asks "
         "once with ask_user, one option per listed engine, before any run tool; with one ready "
@@ -2133,7 +2156,7 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _t(
         "wait_for_job",
-        "Wait locally for a solve-queue/GridSpine UUID, foreground simulation/AC-PF "
+        "Wait locally for a solve-queue/Planning → dynamics UUID, foreground simulation/AC-PF "
         "(fg:… from run_simulation / run_ac_pf_stage), adequacy/study job "
         "(ad:… from run_fmea_sweep / frontier / mc / coupling / margin / eh / "
         "investment_case), or report job (rpt:… from generate_report / "
@@ -2150,7 +2173,7 @@ TOOLS: list[dict[str, Any]] = [
         "cancel_job",
         "Cancel one job by the handle you were given: fg:… (run_simulation / "
         "run_ac_pf_stage), ad:… (study jobs), rpt:… (report jobs) or a "
-        "solve-queue/GridSpine UUID. Runs that family's own abort as you and "
+        "solve-queue/Planning → dynamics UUID. Runs that family's own abort as you and "
         "reports only what it verified: `cancel` is cancelled (stopped and the "
         "worker exited), cancel_requested (sent; it stops at its next boundary), "
         "already_finished (nothing sent) or finished_first (it ended another way; "
@@ -2163,7 +2186,7 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _t(
         "get_study_evidence",
-        "Read bounded evidence from a completed GridSpine run: connection, capacity, or ranked_snapshots. "
+        "Read bounded evidence from a completed Planning → dynamics run: connection, capacity, or ranked_snapshots. "
         "Supports check, status, hour, assessment_id, bus filters and offset/limit pagination (default 10, max 50). "
         "Returns items, total_count, has_more, counts_before_status_filter, failed_count_before_status_filter, "
         "run_id/fingerprint and freshness. check='connection' counts overall connection outcomes across ALL "
@@ -3729,7 +3752,8 @@ TOOLS: list[dict[str, Any]] = [
         "Read the investment-case run and its stored report. detail='summary' (default): "
         "{run: {status, stage, error_code}, report: {present, stale, changed}, headlines "
         "(equity and project IRRs as fractions, NPVs, lifecycle NPV, payback, LCOE, "
-        "min/avg DSCR, LLCR, PLCR), solve_ppa, wacc_gate, completeness, reasons, flags} — "
+        "min/avg DSCR, LLCR, PLCR), campus_cost (say these marks with any cost), solve_ppa, wacc_gate, "
+        "completeness, reasons, flags} — "
         "an unknown number reads 'not established': NEVER report it as 0. A stale report "
         "(an input changed since the run) must be called stale. detail='cashflows': the "
         "cashflow lines (year, stream, counterparty, amount, source, contract), one "
@@ -4112,9 +4136,10 @@ TOOLS: list[dict[str, Any]] = [
         "asset's provenance (a part priced only through an annual capital_cost is "
         "back-calculated and flagged); 'asset_schema': the field descriptors an asset card "
         "shows for component (grouped, in order); 'attribute_catalog': PyPSA's attribute "
-        "metadata for component. asset_schema and attribute_catalog need component. "
+        "metadata for component; 'assumed_ranges': each machine an asset's outage_range can name, "
+        "with its good and bad case and their sources. asset_schema and attribute_catalog need component. "
         "Safety: read.",
-        {"view": {"type": "string", "enum": ["asset_costs", "asset_schema", "attribute_catalog"]},
+        {"view": {"type": "string", "enum": ["asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges"]},
          "component": {"type": "string", "enum": COMPONENT_CLASS_ENUM}},
         ["view"],
     ),
@@ -4379,7 +4404,7 @@ TOOLS: list[dict[str, Any]] = [
     # Excel input workbook issue 06 (IMPORT-FLOW-1): download, preview, import as NEW.
     _t(
         "get_input_workbook",
-        "Offer the PyPSA Studio Excel input workbook as a download the user's browser fetches: "
+        "Offer the GridSpine Excel input workbook as a download the user's browser fetches: "
         "with no project, the blank template (plain-named sheets with units and validation lists, "
         "filled in Excel); with project, that project's workbook as last saved (unsaved edits are "
         "not in it). Returns filename and download_url; no bytes, nothing written. Safety: read.",
@@ -4551,8 +4576,8 @@ TOOLS.extend([
        "project's own value (default 0.5, 1, 1.5). action='abort' stops it before its next solve. `project` is "
        "the study's base project. Returns {status, solves_estimated, architectures, axes} at once; poll "
        "get_system_type_map. Refusals: study_running, solver_in_flight, baseline_not_saved, unknown_variable, "
-       "axes_not_different, axis_values_invalid, variable_not_in_network (the project has no such asset or its "
-       "value is zero), campaign_budget_invalid (names the solve count), no_architectures, "
+       "axes_not_different, axis_values_invalid, variable_not_in_network (the message says why the "
+       "factor would change nothing), campaign_budget_invalid (names the solve count), no_architectures, "
        "unknown_architecture, system_type_map_never_run (abort). Safety: execution_long_running.",
        {"project": {"type": "string"},
         "study_id": {"type": "string"},
@@ -4782,7 +4807,8 @@ TOOL_ROUTES: dict[str, list] = {
     # network topology and sites (8) — LV08 B1, in process through `_route`.
     "get_asset_reference": [("GET", "/api/network/asset_costs"),
                             ("GET", "/api/network/asset_schema/{component}"),
-                            ("GET", "/api/network/catalog/{component}")],
+                            ("GET", "/api/network/catalog/{component}"),
+                            ("GET", "/api/network/assumed_ranges")],
     "geocode_place": [("GET", "/api/geocode")],
     "derive_lengths_from_geometry": [("POST", "/api/network/lengths/from_geometry")],
     "rescale_line_impedances": [("POST", "/api/network/lines/rescale_impedances")],

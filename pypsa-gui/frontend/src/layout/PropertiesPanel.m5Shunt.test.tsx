@@ -3,12 +3,15 @@
 // reads out the bus, conductance and susceptance with the descriptors' help,
 // saves the descriptors' patch (a new bus, a rename followed by the
 // selection), and is deleted from the panel header.
+import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import toast from 'react-hot-toast'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { networkApi } from '../api/network'
 import { useUIStore } from '../store/uiStore'
+import { nk } from '../utils/queryKeys'
 import type { Bus, ShuntImpedance } from '../api/types'
 import PropertiesPanel from './PropertiesPanel'
 
@@ -22,6 +25,7 @@ vi.mock('../api/network', async (importOriginal) => {
       getBuses: vi.fn(),
       updateShuntImpedance: vi.fn(async () => ({})),
       deleteShuntImpedance: vi.fn(async () => ({})),
+      undo: vi.fn(async () => ({ remaining: 0 })),
       getCatalog: vi.fn(async (component: string) => ({ component, attributes: [] })),
     },
   }
@@ -31,8 +35,10 @@ const CAP: ShuntImpedance = { name: 'cap1', bus: 'B1', g: 0.001, b: 0.02 }
 const bus = (name: string) => ({ name, v_nom: 20, carrier: 'AC', x: 0, y: 0, country: '', unit: '',
   control: 'PQ', sub_network: '' }) as Bus
 
-function renderPanel() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+const newClient = () =>
+  new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+
+function renderPanel(client = newClient()) {
   return render(<QueryClientProvider client={client}><PropertiesPanel /></QueryClientProvider>)
 }
 
@@ -93,5 +99,20 @@ describe('the shunt impedance card from the asset schema (M5c)', () => {
     await screen.findByText('Susceptance')
     await userEvent.click(screen.getByTitle('Delete ShuntImpedance'))
     await waitFor(() => expect(networkApi.deleteShuntImpedance).toHaveBeenCalledWith('cap1'))
+  })
+
+  it("Undo on the delete toast drops Capacity expansion's unit costs, so an open tab reads them again", async () => {
+    const shown = vi.spyOn(toast, 'custom').mockImplementation(() => '')
+    const client = newClient()
+    client.setQueryData(nk('Demo', 'asset_costs'), {})
+    renderPanel(client)
+    await screen.findByText('Susceptance')
+    await userEvent.click(screen.getByTitle('Delete ShuntImpedance'))
+    await waitFor(() => expect(shown).toHaveBeenCalled())
+    const body = shown.mock.calls[0][0] as (t: { id: string; visible: boolean }) => ReactElement
+    render(body({ id: 't', visible: true }))
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(client.getQueryState(nk('Demo', 'asset_costs'))?.isInvalidated).toBe(true))
+    shown.mockRestore()
   })
 })

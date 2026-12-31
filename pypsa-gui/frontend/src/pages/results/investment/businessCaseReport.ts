@@ -9,7 +9,9 @@ import type {
 } from '../../../api/businessCase'
 import { displayName } from '../../../utils/displayName'
 import { parseField, refusalWords } from './businessCaseModel'
+import { assetLabel } from './financeModel'
 import { fmtAmount } from './valueFlows'
+import END_VALUE_REASONS from './endValueReasons.json'
 
 const words = (id: string) => id.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
 
@@ -179,6 +181,8 @@ export const REASON_CODE_WORDS: Record<string, (args: string[]) => string> = {
   not_established: () => 'an input',
   not_finite: a => `the ${rowLabel(a[0] ?? '')} figure in range`,
   operating_not_established: () => 'the operating section',
+  year_not_priced: a => `the ${a[a.length - 1] ?? ''} amount of ${a[0] === 'contract' && a.length > 3
+    ? `contract “${a.slice(1, -2).join(':')}”` : `the line “${a.slice(0, -1).join(':')}”`}`,
   overnight_cost_missing: a => `an overnight cost${forThe(a)}`,
   pack_rule: () => 'a pack rule',
   part_lifetime_missing: a => `a part lifetime${forThe(a)}`,
@@ -189,16 +193,26 @@ export const REASON_CODE_WORDS: Record<string, (args: string[]) => string> = {
   rate_list_length: () => 'one debt rate per tenor year',
   replacement_outside_axis: () => 'replacements inside the analysis period',
   tax_basis_invalid: () => 'a valid tax basis',
-  tax_input_missing: a => plain(a[0]) || 'a tax input',
+  // A write-off names its asset, and why its class cannot be applied (`tax_layers._class_at`).
+  // ": " ends the name: a name ("campus:CB_33#1") and a reason may each hold a ":".
+  tax_input_missing: a => {
+    if (a[0] !== 'depreciation_class' || !a[1]) return plain(a[0]) || 'a tax input'
+    const [name, ...why] = a.slice(1).join(':').split(': ')
+    return `a depreciation class for “${name.startsWith('campus:') ? assetLabel(name) : displayName(name)}”`
+      + (why.length ? ` (${why.join(': ')})` : '')
+  },
   tax_layers_missing: () => 'the tax layers',
   tax_not_established: () => 'the tax section',
   tax_pack_missing: () => 'a tax pack',
+  terminal_needs_inflation: () => 'an inflation rate for the investment case',
+  terminal_needs_lp_rate: () => 'the discount rate of the optimisation',
   terminal_needs_operating: () => 'the operating section',
   terminal_needs_part_lifetimes: a => `part lifetimes${forThe(a)}`,
   terminal_not_established: () => 'the terminal value',
   // `<asset or line>:<part>`: the remaining-life rule values each part by its cost and life.
   // The remaining-life rule cannot price this part: another terminal-value method can.
   terminal_part_unknown: a => `a terminal-value method that can price ${displayName(a[0] ?? '') || 'each part'}${a[1] ? ` (its ${plain(a[1])} part)` : ''}`,
+  terminal_rate_unusable: () => 'an inflation below the discount rates',
   terminal_value_missing: () => 'a terminal value',
   upfront_only_from_capital_cost: a => `an upfront cost${forThe(a)}`,
 }
@@ -274,7 +288,7 @@ function fixPlace(it: BusinessCaseRowReasonItem): 'finance' | 'lines' {
 /** The first blocker among served items (walk 03, UX 2): the first item that is a
  *  cause, not a section that only waits on another (`capex_not_established` in tax),
  *  with its family merged over items, and where it is set. */
-function firstBlocker(items: BusinessCaseRowReasonItem[]): { phrase: string; place: 'finance' | 'lines' } | null {
+function firstBlocker(items: BusinessCaseRowReasonItem[]): { phrase: string; place: 'finance' | 'lines'; sentence?: string } | null {
   const real = items.filter(it => it.code !== 'not_established' && it.section !== null)
   if (!real.length) return null
   // A section that only waits on another, or the generic "a terminal value" beside the
@@ -282,12 +296,14 @@ function firstBlocker(items: BusinessCaseRowReasonItem[]): { phrase: string; pla
   const generic = (code: string) => {
     const fam = code.split(':', 1)[0]
     return /_not_established$/.test(fam) || (fam === 'terminal_value_missing'
-      && real.some(it => it.code.startsWith('terminal_part_unknown:')))
+      && real.some(it => it.section === 'terminal' && it.code !== 'terminal_value_missing'))
   }
   const first = real.find(it => !generic(it.code)) ?? real[0]
   const fam = first.code.split(':', 1)[0]
   const same = real.filter(it => it.code.split(':', 1)[0] === fam && it.section === first.section)
-  return { phrase: joinAnd(familyWords(same.map(it => it.code))), place: fixPlace(first) }
+  // What the end value lacks reads as one sentence with its field, as in the investment case (END-VALUE-1).
+  const sentence = first.section === 'terminal' ? (END_VALUE_REASONS as Record<string, string>)[first.code] : undefined
+  return { phrase: joinAnd(familyWords(same.map(it => it.code))), place: fixPlace(first), sentence }
 }
 
 /** What to do first for the KPIs that are not established (walk 03, UX 2): one
@@ -373,10 +389,11 @@ export function streamGroups(pnl: BusinessCasePnl): StreamGroup[] {
 
 export const KPI_ORDER: { key: string; label: string; fmt: 'pct' | 'amount' | 'years' | 'ratio' }[] = [
   { key: 'project_npv', label: 'Project NPV', fmt: 'amount' },
+  { key: 'project_npv_without_end_value', label: 'Project NPV without end value', fmt: 'amount' },
   { key: 'project_irr', label: 'Project IRR', fmt: 'pct' },
   { key: 'equity_npv', label: 'Equity NPV', fmt: 'amount' },
   { key: 'equity_irr', label: 'Equity IRR', fmt: 'pct' },
-  { key: 'payback_years', label: 'Payback', fmt: 'years' },
+  { key: 'payback_years', label: 'Payback from financial close', fmt: 'years' },
   { key: 'min_dscr', label: 'Minimum DSCR', fmt: 'ratio' },
   { key: 'avg_dscr', label: 'Average DSCR', fmt: 'ratio' },
   { key: 'ebitda_margin_gross', label: 'EBITDA margin (gross)', fmt: 'pct' },
@@ -412,6 +429,7 @@ export function reasonWords(reason: string | null | undefined): string {
  *  a KPI not established for a section reads that row's served reasons (walk 03). */
 const KPI_ROW: Record<string, string> = {
   project_npv: 'project_post_tax',
+  project_npv_without_end_value: 'project_post_tax',
   project_irr: 'project_post_tax',
   equity_npv: 'equity_post_tax',
   equity_irr: 'equity_post_tax',
@@ -436,7 +454,7 @@ export function kpiText(
   if (!k) return 'Not established: not in this report'
   if (k.status === 'not_established') {
     const b = sectionReason(k.reason) ? firstBlocker(pnl?.row_reason?.[KPI_ROW[key ?? ''] ?? ''] ?? []) : null
-    return b ? `Not established: needs ${b.phrase}` : `Not established: ${reasonWords(k.reason)}`
+    return b?.sentence ? `Not established: ${b.sentence}` : b ? `Not established: needs ${b.phrase}` : `Not established: ${reasonWords(k.reason)}`
   }
   if (k.status === 'n/a' || k.value === null) return `n/a: ${reasonWords(k.reason)}`
   const v = k.value
@@ -483,6 +501,7 @@ export function breakEvenReason(status: string): string {
 const STALE_PART: Record<string, string> = {
   business_case_inputs: 'the business-case lines',
   investment_case: 'the investment case',
+  case_rules: 'how the app works out this case',
 }
 
 /** One out-of-date line (UX 7), or null when the report is current. */
@@ -491,7 +510,12 @@ export function staleText(s: BusinessCaseStudy | null): string | null {
   if (!s?.report || !st) return null
   if (st.stale === null) return `Unconfirmed: ${reasonWords(st.reason ?? null)}.`
   if (!st.stale) return null
-  const parts = (st.changed ?? []).map(c => STALE_PART[c] ?? words(c).toLowerCase())
+  const changed = (st.changed ?? []).filter(c => c !== 'app_update')
+  if (!changed.length && st.changed?.length) {
+    return 'Out of date: an app update now counts links built in stages from their own build year, and a line'
+      + ' of this case uses the size of such a link. Run the business case again for current figures.'
+  }
+  const parts = changed.map(c => STALE_PART[c] ?? words(c).toLowerCase())
   return `Out of date: ${parts.length ? `${parts.join(' and ')} changed` : reasonWords(st.reason ?? null)}`
     + ' since this report was computed. Run the business case again for current figures.'
 }

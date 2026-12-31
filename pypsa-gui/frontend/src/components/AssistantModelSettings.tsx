@@ -38,6 +38,7 @@ import toast from 'react-hot-toast'
 import {
   deleteLLMProfile,
   deleteLLMProfileKey,
+  fetchLLMSettingsOrNull,
   postLLMActive,
   postLLMRole,
   postLLMTest,
@@ -154,12 +155,134 @@ interface ProfileRowProps {
   testState: TestState | undefined
   onTest: () => void
   onDelete: () => void
+  onSavePrice: (price: Price) => Promise<unknown>
+}
+
+type Price = Pick<LLMProfileOut, 'input_price_eur' | 'output_price_eur'>
+
+const MODEL_CHANGED = 'Price not saved: the model was changed or deleted in the meantime. Check it below, then save the price again.'
+const MAX_PRICE = 1_000_000 // the server's own limit (llm_config)
+// "1,500" is 1.5 to one reader and 1500 to another.
+const TWO_WAYS = /^(?!0+[.,])\d+[.,]\d{3}$|[.,].*[.,]/
+
+/** Two typed prices as numbers, both null when both are blank; or what is wrong with them. */
+function readPrice(input: string, output: string): { price: Price; problem?: undefined } | { price?: undefined; problem: string } {
+  const typed = [input.trim(), output.trim()]
+  if (typed.every(t => !t)) return { price: { input_price_eur: null, output_price_eur: null } }
+  if (typed.some(t => TWO_WAYS.test(t))) return { problem: 'Write 1500 or 1.5, without a thousands separator.' }
+  if (!typed.every(t => /^(\d+[.,]?\d*|[.,]\d+)$/.test(t))) return { problem: 'Give both prices as numbers, or leave both blank.' }
+  const [i, o] = typed.map(t => Number(t.replace(',', '.')))
+  if (Math.max(i, o) > MAX_PRICE) return { problem: 'Prices go up to \u20ac1,000,000 per million tokens.' }
+  return { price: { input_price_eur: i, output_price_eur: o } }
+}
+
+/** A stored price as `readPrice` takes it back: 1.125 becomes "1.1250". */
+function priceText(price: number | null): string {
+  const text = price === null ? '' : String(price)
+  return TWO_WAYS.test(text) ? `${text}0` : text
+}
+
+function PriceFields({ input, output, onInput, onOutput, idPrefix }: {
+  input: string; output: string; onInput: (v: string) => void; onOutput: (v: string) => void; idPrefix: string
+}) {
+  const { problem } = readPrice(input, output)
+  const field = (which: 'input' | 'output', value: string, onChange: (v: string) => void) => (
+    <label className="flex items-center gap-2 text-xs text-muted">
+      {which === 'input' ? 'Input' : 'Output'}
+      <input
+        className="w-20 rounded border border-border bg-bg px-2 py-1 text-xs text-text"
+        inputMode="decimal"
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        data-testid={`${idPrefix}-price-${which}`}
+      />
+    </label>
+  )
+  return (
+    <fieldset>
+      <legend className="text-xs text-muted mb-1">Price in EUR per million tokens (0 for a local model)</legend>
+      <div className="flex items-center gap-3">
+        {field('input', input, onInput)}
+        {field('output', output, onOutput)}
+      </div>
+      <p className="mt-1 text-[11px] text-muted">
+        Background runs need a price to keep their cost limit. Leave both blank if you don&apos;t know it: the app
+        then uses its own price for this model, if it has one.
+      </p>
+      {problem && <p className="mt-1 text-[11px] text-warn" role="status">{problem}</p>}
+    </fieldset>
+  )
+}
+
+/** The server's own profiles: it knows their prices and refuses an edit. */
+const BUILT_IN = new Set(['anthropic-sonnet', 'anthropic-opus'])
+
+/** A custom profile's price and its small editor. */
+function PriceRow({ profile, onSave }: { profile: LLMProfileOut; onSave: (price: Price) => Promise<unknown> }) {
+  const [editing, setEditing] = useState(false)
+  const [input, setInput] = useState('')
+  const [output, setOutput] = useState('')
+  const [saving, setSaving] = useState(false)
+  const own = profile.input_price_eur !== null && profile.output_price_eur !== null
+  const { price } = readPrice(input, output)
+  const nothingToSave = !own && price?.input_price_eur === null
+  // The form stays open, with what was typed, until the save has worked.
+  const save = async () => {
+    if (!price) return
+    setSaving(true)
+    try {
+      await onSave(price)
+      setEditing(false)
+    } catch { /* said by the caller */ } finally {
+      setSaving(false)
+    }
+  }
+  if (!editing) {
+    return (
+      <p className={`text-xs ${profile.price_known ? 'text-muted' : 'text-warn'}`} data-testid={`assistant-model-price-${profile.id}`}>
+        {own ? (profile.input_price_eur === 0 && profile.output_price_eur === 0 ? 'Free: €0 per million tokens'
+          : `€${profile.input_price_eur} input, €${profile.output_price_eur} output per million tokens`)
+          : profile.price_known ? 'The app knows this model\u2019s price'
+            : 'No price: background runs can\u2019t use this model'}
+        {own && !profile.price_known
+          && '. Background runs can\u2019t use this model: the model it switches to when overloaded has no price.'}{' '}
+        <button
+          type="button"
+          className="underline text-muted hover:text-text"
+          onClick={() => {
+            setInput(priceText(profile.input_price_eur))
+            setOutput(priceText(profile.output_price_eur))
+            setEditing(true)
+          }}
+        >
+          {own ? 'Change price' : 'Set price'}
+        </button>
+      </p>
+    )
+  }
+  return (
+    <div className="space-y-1">
+      <PriceFields input={input} output={output} onInput={setInput} onOutput={setOutput}
+        idPrefix={`assistant-model-${profile.id}`} />
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          className="rounded border border-border px-2 py-1 text-xs disabled:opacity-50"
+          disabled={!price || nothingToSave || saving}
+          onClick={save}
+        >
+          Save price
+        </button>
+        <button type="button" className="text-xs text-muted underline" onClick={() => setEditing(false)}>Cancel</button>
+      </div>
+    </div>
+  )
 }
 
 function ProfileRow({
   profile, active, onActivate,
   keyDraft, onKeyDraftChange, onSaveKey, onClearKey, savingKey,
-  testState, onTest, onDelete,
+  testState, onTest, onDelete, onSavePrice,
 }: ProfileRowProps) {
   const testing = testState === 'pending'
   return (
@@ -202,6 +325,7 @@ function ProfileRow({
       </div>
 
       <p className="text-xs text-muted">{keyStatusText(profile)}</p>
+      {!BUILT_IN.has(profile.id) && <PriceRow profile={profile} onSave={onSavePrice} />}
 
       {/*
         A8 — a key below the server's redaction floor cannot be blotted out
@@ -303,6 +427,9 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
   const [auth, setAuth] = useState<'bearer' | 'none'>('bearer')
   const [tools, setTools] = useState(true)
   const [vision, setVision] = useState(true)
+  const [inputPrice, setInputPrice] = useState('')
+  const [outputPrice, setOutputPrice] = useState('')
+  const { price } = readPrice(inputPrice, outputPrice)
 
   const preset = presets.find(p => p.id === presetId) ?? null
   const suggestedModels = preset?.suggested_models ?? []
@@ -310,7 +437,16 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
   function applyPreset(id: string) {
     setPresetId(id)
     const p = presets.find(x => x.id === id)
-    if (!p) return
+    if (!p) {
+      // "Custom endpoint": nothing of the preset chosen before may stay behind.
+      setLabel('')
+      setBaseUrl('')
+      setWire('openai')
+      setAuth('bearer')
+      setTools(true)
+      setVision(true)
+      return
+    }
     setLabel(p.label)
     setBaseUrl(p.base_url ?? '')
     setWire(p.wire)
@@ -322,7 +458,7 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
   function submit() {
     const trimmedLabel = label.trim()
     const trimmedModel = model.trim()
-    if (!trimmedLabel || !trimmedModel) return
+    if (!trimmedLabel || !trimmedModel || !price) return
     const id = uniqueId(slugify(trimmedLabel), takenIds)
     const body: LLMProfileIn = {
       label: trimmedLabel,
@@ -333,6 +469,7 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
       tools,
       vision,
       auth,
+      ...price,
     }
     onSubmit(id, body)
   }
@@ -364,9 +501,28 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
         onChange={e => setLabel(e.target.value)}
         data-testid="assistant-model-add-label"
       />
+      {preset === null && (
+        <div>
+          <label className="text-xs text-muted block mb-1" htmlFor="assistant-model-add-wire">
+            Protocol
+          </label>
+          <select
+            id="assistant-model-add-wire"
+            className="w-full rounded border border-border bg-bg px-2 py-1 text-xs"
+            value={wire}
+            onChange={e => setWire(e.target.value === 'anthropic' ? 'anthropic' : 'openai')}
+            data-testid="assistant-model-add-wire"
+          >
+            <option value="openai">OpenAI-compatible</option>
+            <option value="anthropic">Anthropic-compatible</option>
+          </select>
+        </div>
+      )}
       <input
         className="w-full rounded border border-border bg-bg px-2 py-1 text-xs"
-        placeholder="Base URL (leave blank for the wire's default endpoint)"
+        placeholder={wire === 'anthropic' && auth === 'none'
+          ? 'Base URL (needed for a model without a key)'
+          : 'Base URL (leave blank for the default endpoint)'}
         value={baseUrl}
         onChange={e => setBaseUrl(e.target.value)}
         data-testid="assistant-model-add-base-url"
@@ -413,11 +569,14 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
         </label>
       </div>
 
+      <PriceFields input={inputPrice} output={outputPrice} onInput={setInputPrice} onOutput={setOutputPrice}
+        idPrefix="assistant-model-add" />
+
       <div className="flex items-center gap-2">
         <button
           type="button"
           className="rounded border border-border px-2 py-1 text-xs disabled:opacity-50"
-          disabled={pending || !label.trim() || !model.trim()}
+          disabled={pending || !label.trim() || !model.trim() || !price}
           onClick={submit}
           data-testid="assistant-model-add-submit"
         >
@@ -435,6 +594,8 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
     </div>
   )
 }
+
+const NO_MODEL = '?' // no profile has this id
 
 export default function AssistantModelSettings() {
   const { data, isLoading, isError, refetch } = useLLMSettings()
@@ -468,6 +629,7 @@ export default function AssistantModelSettings() {
     void invalidateLLM()
     void qc.invalidateQueries({ queryKey: CHAT_PROFILES_QUERY_KEY })
     void qc.invalidateQueries({ queryKey: ['chat', 'health'] })
+    void qc.invalidateQueries({ queryKey: ['memory', 'dream-settings'] })
   }
 
   const activateMutation = useMutation({
@@ -520,6 +682,29 @@ export default function AssistantModelSettings() {
       toast.success('Model added.')
     },
     onError: () => toast.error('Could not save this profile.'),
+  })
+
+  const priceMutation = useMutation({
+    // The save sends the whole profile, so it starts from the stored one: this page may be older
+    // than another admin's change of the address, which must not come back with the price.
+    mutationFn: async ({ profile: shown, price }: { profile: LLMProfileOut; price: Price }) => {
+      const p = (await fetchLLMSettingsOrNull())?.profiles.find(stored => stored.id === shown.id)
+      if (p?.model !== shown.model) throw new Error(MODEL_CHANGED)
+      return putLLMProfile(p.id, {
+        label: p.label, preset: p.preset, wire: p.wire, base_url: p.base_url, model: p.model, tools: p.tools,
+        vision: p.vision, auth: p.auth, fallback_model: p.fallback_model, max_output_tokens: p.max_output_tokens,
+        ...price,
+      })
+    },
+    onSuccess: (_saved, { price }) => {
+      refreshAll()
+      toast.success(price.input_price_eur === null ? 'Price removed.' : 'Price saved.')
+    },
+    onError: (error) => {
+      const changed = error.message === MODEL_CHANGED
+      if (changed) refreshAll()
+      toast.error(changed ? MODEL_CHANGED : 'Could not save this price.')
+    },
   })
 
   async function runTest(id: string) {
@@ -614,7 +799,13 @@ export default function AssistantModelSettings() {
   // in api/llmSettings.ts.
   if (data == null) return null
 
-  const { profiles, active_profile_id, presets, roles } = data
+  const { profiles, active_profile_id, active_profile_problem, presets, roles } = data
+  const reviewer = roles?.memory_analyzer
+  const reviewsStopped = reviewer !== undefined && !profiles.some(p => p.id === reviewer)
+  // With no model of their own, memory reviews follow the one for all chats and stop with it.
+  const noAnswer = reviewer === undefined
+    ? 'Chats without their own model get no answer, and no past chats are reviewed, until you choose another one'
+    : 'Chats without their own model get no answer until you choose another one'
   const takenIds = new Set(profiles.map(p => p.id))
 
   return (
@@ -625,6 +816,12 @@ export default function AssistantModelSettings() {
           Choose which model answers in the chat assistant, and manage its connection.
         </p>
       </div>
+
+      {active_profile_problem && (
+        <p role="alert" className="text-xs text-warn" data-testid="assistant-model-active-problem">
+          {active_profile_problem}. {noAnswer} below.
+        </p>
+      )}
 
       <ul className="space-y-2">
         {profiles.map(p => (
@@ -641,21 +838,28 @@ export default function AssistantModelSettings() {
             testState={testResults[p.id]}
             onTest={() => runTest(p.id)}
             onDelete={() => setDeleteTarget(p)}
+            onSavePrice={price => priceMutation.mutateAsync({ profile: p, price })}
           />
         ))}
       </ul>
 
+      {reviewsStopped && (
+        <p className="text-xs text-warn" role="status" data-testid="assistant-model-memory-none">
+          The model for memory reviews can&apos;t be used or was deleted. No past chats are reviewed until you choose one below.
+        </p>
+      )}
       <label className="flex items-center gap-2 text-xs text-muted">
         Memory reviews use
         <select
           aria-label="Model for memory reviews"
           data-testid="assistant-model-memory-analyzer"
-          value={roles?.memory_analyzer ?? ''}
+          value={reviewsStopped ? NO_MODEL : reviewer ?? ''}
           disabled={roleMutation.isPending}
           onChange={e => roleMutation.mutate(e.target.value || null)}
           className="h-[22px] text-[10.5px] bg-bg border border-border rounded px-1 text-text"
         >
-          <option value="">{`The active model (${profiles.find(p => p.id === active_profile_id)?.label ?? active_profile_id})`}</option>
+          {reviewsStopped && <option value={NO_MODEL} disabled>None chosen</option>}
+          <option value="">{`The model for all chats (${profiles.find(p => p.id === active_profile_id)?.label ?? 'none chosen'})`}</option>
           {profiles.map(p => <option key={p.id} value={p.id}>{`${p.label} · ${p.model}`}</option>)}
         </select>
       </label>
@@ -682,7 +886,11 @@ export default function AssistantModelSettings() {
       <ConfirmDialog
         open={deleteTarget != null}
         title="Delete model"
-        message={deleteTarget ? `Delete the "${deleteTarget.label}" profile? This cannot be undone.` : ''}
+        message={deleteTarget ? `Delete the profile “${deleteTarget.label}”? ${deleteTarget.id === active_profile_id
+          ? `It is the model for all chats. ${noAnswer}. `
+          : ''}${deleteTarget.id === reviewer
+          ? 'Memory reviews use it. No past chats are reviewed until you choose another model for them. '
+          : ''}This cannot be undone.` : ''}
         confirmLabel="Delete"
         danger
         pending={deleteMutation.isPending}

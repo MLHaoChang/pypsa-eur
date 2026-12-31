@@ -72,8 +72,8 @@ MATRIX: dict[str, Row] = {r.kind: r for r in (
                         "lock; refuses while a study runs (study mesh)",
         implicit_steps="process_uc.binary_check on a private copy after a linearised plan with a "
                        "committable eh_process unit (never changes the plan, never fails the run; "
-                       "skipped when _ic_operational is set); AC power flow Stage 2 when "
-                       "run_ac_pf_after_lopf",
+                       "skipped when _ic_operational is set, and in a study's trial solves); AC power "
+                       "flow Stage 2 when run_ac_pf_after_lopf",
         freshness="dispatch_status (topology shape); dirty_state.revision",
         evidence=(_T + "test_the_optimisation_verdict_is_the_preflights",
                   _T + "test_verdicts_defer_instead_of_waiting_on_a_held_lock",

@@ -427,6 +427,12 @@ def test_a_list_of_like_records_is_a_table_not_json():
 # ── saved Results charts (ui-modern 02 slice 7a) ─────────────────────────
 
 
+def _master_words(text: str) -> str:
+    """GOAL-REACHED-1 renamed the reliability chapter; put master's words back before pinning."""
+    return (text.replace("Reliability check (sequential Monte Carlo)", "Certification (sequential Monte Carlo)")
+            .replace("MC LOLE reliability check of the fixed plan", "MC LOLE certification of the fixed plan"))
+
+
 MASTER_GOLDEN = "bb1ab14d1688d1829471ac1e64bf9565e3e3f958f2eb09730d612c88469cfb4e"
 
 
@@ -440,7 +446,7 @@ def test_only_the_figure_name_moved_the_golden(monkeypatch):
     ev = collect_evidence(study_report=None, eh_report=_populated(), worksheet=_worksheet())
     doc = evidence_only_document(ev, title="Client report", report_id="0123456789abcdef", figure_pngs={})
     text = doc.model_copy(update={"created_at": ""}).model_dump_json()
-    assert hashlib.sha256(text.encode()).hexdigest() == MASTER_GOLDEN
+    assert hashlib.sha256(_master_words(text).encode()).hexdigest() == MASTER_GOLDEN
 
 
 def test_no_saved_charts_leaves_the_document_byte_equal_to_masters():
@@ -455,7 +461,18 @@ def test_no_saved_charts_leaves_the_document_byte_equal_to_masters():
     for pngs in ({}, ReportFigures({}, [])):
         doc = evidence_only_document(ev, title="Client report", report_id="0123456789abcdef", figure_pngs=pngs)
         text = doc.model_copy(update={"created_at": ""}).model_dump_json()
-        assert hashlib.sha256(text.encode()).hexdigest() == golden
+        assert hashlib.sha256(_master_words(text).encode()).hexdigest() == golden
+
+
+def test_the_headline_names_the_battery_wear_inside_the_cost():
+    ev = collect_evidence(
+        study_report=None, eh_report={**_populated(), "battery_wear_eur": 107_455.0}, worksheet=_worksheet())
+    (cost,) = [r[1] for r in ev.tables["headline"].rows if "excludes load-shedding cost" in str(r[1])]
+    assert "107,455" in cost and "the wear of battery cells, not a payment" in cost
+    # An odd value in a stored report counts as absent, as the cost beside it does.
+    ev = collect_evidence(
+        study_report=None, eh_report={**_populated(), "battery_wear_eur": "a lot"}, worksheet=_worksheet())
+    assert "battery cells" not in str(ev.tables["headline"].rows)
 
 
 # ── a plant with no load (template-e2e 27, TE2E-27-RUN-1) ───────────────

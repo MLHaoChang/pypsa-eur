@@ -3,7 +3,7 @@
 
 # 57 BESS capacity fade fed back into the dispatch
 
-Status: needs-triage
+Status: needs-triage; partly done (#3168), checked 2026-12-30; left: Battery wear now lowers the earnings in the investment case, but the hour-by-hour operation still assumes a new battery every year.
 Model tier: opus
 Review: GK A
 Blocked by: 45

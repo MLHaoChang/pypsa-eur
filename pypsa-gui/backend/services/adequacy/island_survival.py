@@ -38,9 +38,6 @@ SURVIVES, FAILS, NOT_EVALUATED, NOT_SOLVED = (
     "not_evaluated",
     "not_solved",
 )
-#: The solver conditions that say the rows cannot be held by the fixed sizes.
-_INFEASIBLE = ("infeasible", "infeasible_or_unbounded")
-
 
 #: The solved dispatch table an asset of each class is in after a solve.
 _DISPATCH = {
@@ -70,6 +67,9 @@ def fix_design(n) -> list[str]:
     LP build a micro-MW) nor ``process_uc._fix_capacities`` (it fixes a
     missing size at 0): the check needs every size off the LP and no guess."""
     fixed = []
+    from services.solver import built_rings
+
+    built_rings.fix(n, built_rings.solved_sizes(n))
     for table, nom in _CAPACITY_ATTRS:
         df = getattr(n, table)
         ext = f"{nom}_extendable"
@@ -110,13 +110,14 @@ def _solved(n) -> bool:
 
 
 def _solve(n, extra_functionality, **kw):
+    from services.solver.committable_ramp import wrap_lp
     from services.solver.link_ports import ensure_link_port_frames
 
     ensure_link_port_frames(n)  # the private copy; study harness #42
     if isinstance(n.snapshots, pd.MultiIndex):
         kw["multi_investment_periods"] = True
     return n.optimize(
-        solver_name="highs", extra_functionality=extra_functionality, **kw
+        solver_name="highs", extra_functionality=wrap_lp(n, extra_functionality), **kw
     )
 
 
@@ -148,8 +149,9 @@ def survival(n, island, *, solve=None) -> dict:
     condition}``, for the caller that charges a solve budget; the function
     opens no solver context and writes neither ``n`` nor ``n.meta``. ``solve(n, extra_functionality, **kw)`` returns
     ``(status, condition)``; HiGHS by default."""
-    from services.adequacy.energization import apply_energization
+    from services.adequacy.energization import apply_energization, wrap_lp
     from services.solver import island as rows
+    from services.solver.candidate_start import not_running
 
     req = island["requirements"]
     out = {
@@ -172,6 +174,11 @@ def survival(n, island, *, solve=None) -> dict:
         c = copy_network(n)
         if isinstance(n.snapshots, pd.MultiIndex):
             c.snapshots.name = "snapshot"  # PyPSA's copy() drops the MultiIndex name
+        c._island_facts = (
+            None  # the plan's own solve left its own: only this check's count
+        )
+        # E1-38: what the plan built started from standstill, also with its size fixed here.
+        not_running(c)
         out["fixed"] = fix_design(c)
         # A fixed-size run: the linearised unit commitment still commits (#448 §3.1),
         # but only the gensets the own solve committed (it never commits one it sizes).
@@ -190,7 +197,9 @@ def survival(n, island, *, solve=None) -> dict:
     try:
         with rows.linearised_uc(c, island) as kw:
             status, condition = (solve or _solve)(
-                c, rows.island_extra_functionality(island, check=True), **kw
+                c,
+                wrap_lp(c, rows.island_extra_functionality(island, check=True)),
+                **kw,
             )
     except rows.IslandRefusal as exc:
         short = getattr(exc, "short", None)
@@ -205,7 +214,7 @@ def survival(n, island, *, solve=None) -> dict:
         return {
             **out,
             "state": FAILS,
-            "reason": f"{exc.row}: the plan as built is short by {short:.4g}",
+            "reason": f"{exc.row}: the plan as built is short by {short:.4g}{exc.missing}",
         }
     except Exception as exc:  # noqa: BLE001 — a solver that broke is no verdict, in words
         return {
@@ -217,19 +226,25 @@ def survival(n, island, *, solve=None) -> dict:
     out.update(
         _facts(facts), solver={"status": str(status), "condition": str(condition)}
     )
+    # a row the storage holds only while it charges is short where the solve failed, never on its own
+    infeasible = str(condition) in rows.INFEASIBLE
     short = [
         {"row": sh["row"], "sentence": rows.shortfall_sentence(sh)}
-        for sh in rows.island_shortfalls(facts)
+        for sh in rows.island_shortfalls(facts, idle=infeasible)
     ]
+    # a tank that is too small has no row in the solve: the arithmetic fails the plan, however the solve ended
+    if fuel := rows.fuel_shortfall(facts):
+        short.append({"row": "Island-fuel", "sentence": f"{rows.capital(fuel)}."})
     if status == "ok" and str(condition) == "optimal" and not short:
-        if (facts or {}).get("skipped") or not facts:
-            return {
-                **out,
-                "state": NOT_EVALUATED,
-                "reason": "the island rows were not added to the solve",
-            }
+        why = rows.not_checked_reason(
+            {"status": str(status), "condition": str(condition), "facts": facts}
+        )
+        if why:
+            return {**out, "state": NOT_EVALUATED, "reason": why}
+        if (facts.get("fuel") or {}).get("status") == "pipeline":
+            return {**out, "state": NOT_EVALUATED, "reason": rows.PIPELINE_WORDS}
         return {**out, "state": SURVIVES, "binding": rows.binding_rows(c)}
-    if short or str(condition) in _INFEASIBLE:
+    if short or infeasible:
         return {
             **out,
             "state": FAILS,
@@ -237,7 +252,15 @@ def survival(n, island, *, solve=None) -> dict:
             "reason": (
                 "; ".join(f"{s['row']}: {s['sentence']}" for s in short)
                 if short
-                else "the plan as built cannot hold the island rows (the solve with them is infeasible)"
+                else ". ".join(
+                    filter(
+                        None,
+                        (
+                            "the plan as built cannot hold the island rows (the solve with them is infeasible)",
+                            rows.fuel_level_words(facts),
+                        ),
+                    )
+                )
             ),
         }
     return {
@@ -609,18 +632,13 @@ def tie_state(n, island) -> dict:
 
 def critical_state(n, island) -> dict:
     """``{state, loads, network_only, sidecar_only}``: ``tagged`` when the
-    loads on the network's critical buses (``eh_critical``) are exactly the
+    loads the network marks critical (``critical_load``) are exactly the
     loads the island sidecar marks critical, and there is one; ``none`` when
     neither names a load; else ``mismatch`` with each side's own."""
+    from services.adequacy import critical_load
     from services.adequacy.dc_backup import critical_loads
-    from services.solver.process_uc import flag_column
 
-    buses = set(n.buses.index[flag_column(n.buses, "eh_critical")].astype(str))
-    net = (
-        {str(i) for i, b in n.loads["bus"].items() if str(b) in buses}
-        if len(n.loads)
-        else set()
-    )
+    net = critical_load.critical_loads(n)
     side = set(critical_loads(island))
     state = "none" if not net and not side else "tagged" if net == side else "mismatch"
     return {

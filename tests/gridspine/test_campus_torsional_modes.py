@@ -44,6 +44,8 @@ def _screens(tmp_path, monkeypatch, spec, clearance=None):
 
     campus = build_campus(spec)
     monkeypatch.setattr(cs, "load_run_campus", lambda run_dir: campus)
+    # no prepared run here to record it: this campus has no links that may be one connection
+    monkeypatch.setattr(cs, "run_unstated", lambda run_dir: {})
     if clearance is not None:
         code = {
             "subsync_torsional_clearance_hz": {

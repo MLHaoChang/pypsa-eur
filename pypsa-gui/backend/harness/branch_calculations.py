@@ -151,9 +151,6 @@ def source(ctx, entity, network, component_class=None, profile=PROFILE):
     weights = period_utils.snapshot_weights(n, "generators")
     if not weights.index.equals(index):
         raise ValueError("misaligned_source")
-    # Matched against the solve's recorded fingerprint under every recipe (FP-OLD-1).
-    fingerprint = workflow_tools.matching_input_fingerprint(
-        ctx, n.meta.get("assistant_solve_input_fingerprint"))
     return {
         "version": 1,
         "profile": NETWORK_PROFILE if network else profile,
@@ -166,10 +163,8 @@ def source(ctx, entity, network, component_class=None, profile=PROFILE):
         "shadowed_branch_classes": shadowed,
         "valid_solve": state.get("status") == "completed"
         and state.get("condition") == "optimal"
-        and n.meta.get("assistant_solve_input_fingerprint") == fingerprint
-        and n.meta.get("assistant_solve_exact_input_fingerprint")
-        == workflow_tools.matching_input_fingerprint(
-            ctx, n.meta.get("assistant_solve_exact_input_fingerprint"), exact=True),
+        and bool(workflow_tools.solve_is_current(ctx))
+        and bool(workflow_tools.solve_is_current(ctx, exact=True)),
     }
 
 

@@ -368,13 +368,14 @@ def test_21_the_ipp_preset_runs_once_only_prices_are_typed():
     assert back is not None
     assert r.metrics["payback_years"] == pytest.approx(back, abs=1e-9)
     # Hand computation: the plant capex (600 000, life 30 y from the pack) is valued at the
-    # horizon on the annuity of its purchase over the years still to run.
+    # horizon on the annuity of its purchase over the years still to run: in the prices of the
+    # last of the 8 years (2 % a year), at the real rate (END-VALUE-1).
     (term,) = [x for x in r.op.terminal_terms if x.asset == "Plant capex"]
-    rate, life, left = 0.06, 30.0, term.remaining_years
+    rate, life, left = 1.06 / 1.02 - 1.0, 30.0, term.remaining_years
     crf = rate / (1.0 - (1.0 + rate) ** -life)
     apf = (1.0 - (1.0 + rate) ** -left) / rate
     assert term.lifetime_years == 30.0 and 0.0 < left < life
-    assert term.value == pytest.approx(600000.0 * crf * apf)
+    assert term.value == pytest.approx(600000.0 * 1.02**7 * crf * apf)
 
 
 def test_21_a_stated_plant_capex_life_is_never_overwritten_by_the_default():

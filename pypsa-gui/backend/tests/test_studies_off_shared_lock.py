@@ -179,10 +179,11 @@ def _fmea_summary(body):
 
 
 # The start is solved at 0.0001 exactly; master solved its float round trip.
+# The hours are master's with E4-27's 500 draws (16 draws gave 0.4375).
 K2_MARGIN = {
     "status": "met",
     "star": 0.0001,
-    "rows": [(0.0001, "ok", 42409.3374, 0.0, 0.4375)],
+    "rows": [(0.0001, "ok", 42409.3375, 0.0, 0.686)],
 }
 K2_COUPLING = {
     "status": "met",
@@ -190,7 +191,7 @@ K2_COUPLING = {
     # first, which is the same plan, and proposes none (E8-06, A6).
     "star": None,
     "rows": [
-        (10000.0, "ok", 42407.3059, 0.0, 0.4375),
+        (10000.0, "ok", 42407.3059, 0.0, 0.686),
     ],
 }
 K2_FRONTIER = {
@@ -524,7 +525,7 @@ def test_k1_an_edit_during_the_run_withholds_the_final_apply(
     assert record["base_restore_status"] == FINAL_WITHHELD
     assert record["base_restored"] is True
     assert (
-        "but not applied: your network was edited during the run."
+        "but not applied: your project was edited during the run."
         in (record["verdict"])
     )
     assert "edited during the run" in record["verdict"]
@@ -969,7 +970,7 @@ def test_k1_a_sidecar_save_during_the_run_withholds_the_final_apply(
     assert record["status"] == "met", record.get("error")
     assert record["base_restore_status"] == FINAL_WITHHELD
     assert (
-        "but not applied: your network was edited during the run."
+        "but not applied: your project was edited during the run."
         in (record["verdict"])
     )
     assert seen == [], "the live network was re-solved"

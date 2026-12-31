@@ -18,15 +18,10 @@ from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
-from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import (
     EPS_FLOOR_PERMYRIAD,
     SEARCH_VERSION,
-    nothing_solved_copy,
-    unsolved_end,
 )
-from services.adequacy.coupling import snapshot_hash as _snapshot_hash
-from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lever_text import format_lever_value
 from services.adequacy.loop_words import (
     CAP,
@@ -38,8 +33,29 @@ from services.adequacy.loop_words import (
     proof_copy,
     undecided_copy,
 )
-from services.adequacy.lole_verdict import goal_fields, not_confident_copy
 from services.adequacy.private_study import FINAL_WITHHELD
+from services.adequacy.demand import with_loads_off
+from services.adequacy.island_config import project_island
+from services.adequacy.joint_ends import at_bad_ends, worse_end
+from services.adequacy.coupling import _is_infeasible, nothing_solved_copy, unsolved_end
+from services.adequacy import site_shortfall
+from services.adequacy.mc_loop_runner import project_outages
+from services.adequacy.eh_study_runner import voll_refusal
+from services.adequacy.lole_verdict import (
+    LOOP_JUDGES_THE_AVERAGE,
+    goal_fields,
+    met_range_text,
+    not_confident_copy,
+)
+from services.adequacy.enough_draws import MAX_LOOP_DRAWS
+from services.adequacy.range_text import (
+    met_condition,
+    missing_note,
+    sizing_note,
+    without_data,
+)
+from services.adequacy.solve_basis import reason_text
+from services.network_lengths import active_project_dir
 from services.pypsa_service import PyPSAService
 from services.solver.assumptions import without_presolve
 
@@ -80,41 +96,45 @@ MULTI_PERIOD_WARNING_V1 = (
 # name is worse than no pointer at all.
 MARGIN_LOOP_PANEL_LABEL = "Reliability-targeted reserve margin loop"
 
+#: Unserved energy up to this is a rounding of the solver: the plan serves all demand.
+SERVED_MWH = 1e-3
+
+# No sentence may say that no plan can reach the goal: this search moves one lever.
+SEARCH_MISSED_COPY = (
+    "This search did not reach the target; a larger plan may. It only tightened "
+    "the limit on unserved energy, and it does not try spare units or a second "
+    "transformer. "
+)
+_NEVER_BOUND = (
+    SEARCH_MISSED_COPY + "The limit never took effect: as long as every "
+    "machine works, the plan already serves all demand, so a tighter limit "
+    "changes nothing. "
+)
+
 NEVER_BOUND_WITH_MARGIN_COPY_V1 = (
-    "The cap never bound. On every iterate that solved, the LP's own shed "
-    "energy stayed under the ceiling, so tightening the cap could not change "
-    "the plan — and no cap can. What DID shape this plan is the firm-capacity "
-    "standard: a reserve margin is already in force, and the loop is reporting "
-    "the cap's failure, not the margin's. The loss of load the MC still sees "
-    "comes from outages beyond what that margin buys. Raise the margin (or "
-    "lower the target) rather than capping harder; the cap has no leverage "
-    'here either way. HOW MUCH to raise it by is what the "'
+    _NEVER_BOUND + "A reserve margin is already in force, and the missing "
+    'hours come from outages beyond what it covers. A higher margin may help: the "'
     + MARGIN_LOOP_PANEL_LABEL
-    + '" on this tab searches for: the same '
-    "target and the same sampler, on the lever that is actually shaping "
-    "this plan."
+    + '" on this tab searches for it, with the same target.'
 )
 
 NEVER_BOUND_COPY_V1 = (
-    "The cap never bound. On every iterate that solved, the LP's own shed "
-    "energy stayed under the ceiling (the binding column reads something "
-    "other than 'system_cap' throughout), so tightening the cap could not "
-    "change the plan — and no cap can. The loss of load the MC reports here "
-    "comes from OUTAGES the LP does not model at all, not from energy the LP "
-    "chose to shed: its deterministic view already covers demand, which is "
-    "exactly why the cap has no leverage. What would move this number is firm "
-    "capacity the LP sees no deterministic reason to build — a planning "
-    "reserve margin, or the candidate unit itself. Capping harder will not. "
-    'You do not have to size that margin by hand: the "'
+    _NEVER_BOUND + "The missing hours come from outages, which the sizing does "
+    "not see. More firm capacity would help: a planning reserve margin or a "
+    'spare unit. The "'
     + MARGIN_LOOP_PANEL_LABEL
-    + '" on this tab runs this same search on '
-    "that lever and certifies what it finds against this same MC-LOLE "
-    "target."
+    + '" on this tab searches for that margin, with the same target.'
+)
+
+NO_SOLUTION_COPY = (
+    "It ended because one of these limits has no solution: "
+    "even with every machine working, the supply and connections you allow "
+    "cannot keep the unserved energy that low. Allow more supply, then run the "
+    "search again."
 )
 
 UNREACHABLE_COPY_V1 = (
-    "No cap this search could reach produced a plan that met the target on "
-    "the MC's own LOLE. Three mechanisms produce this, and they call for "
+    SEARCH_MISSED_COPY + "Three mechanisms can produce this, and they call for "
     "different responses: (a) the LP has perfect FORESIGHT over storage while "
     "the MC dispatches greedily, so a plan that leans on storage looks "
     "adequate to the solver and is not; (b) demand response serves the LP's "
@@ -179,9 +199,9 @@ def ram_floor_copy(status: str, ram, *, unneeded: bool = False) -> str:
     applied = (ram or {}).get("applied") if isinstance(ram, dict) else None
     if status != "met" or not applied:
         return ""
-    text = RAM_FLOOR_HELD_COPY_V2.format(
-        margin=f"{float(applied['reserve_margin']):.3g}",
-    )
+    from services.adequacy.coupling import margin_words
+
+    text = RAM_FLOOR_HELD_COPY_V2.format(margin=margin_words(applied))
     # With no cap to hold, a plain Solve applies neither.
     return (
         text.replace("applies only the cap", "does not apply it") if unneeded else text
@@ -228,10 +248,12 @@ def start_coupling_loop(
     import time
 
     from services.adequacy.coupling import MAX_LOOP_SOLVES, run_coupling_loop
+    from services.adequacy.grid_connection import battery_field, plan_batteries_field
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
-        mc_adequacy,
+        clock_field,
+        fleet_disclosures,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
     from services.adequacy.private_study import (
@@ -284,8 +306,8 @@ def start_coupling_loop(
     if draws > MAX_DRAWS:
         raise HTTPException(
             422,
-            f"draws={draws} exceeds the engine cap of {MAX_DRAWS} draws per "
-            "evaluation — and the loop pays that cost once per iterate",
+            f"draws={draws} is above {MAX_DRAWS}, the most for the first look at "
+            "a plan. The loop draws further by itself until the plan is decided",
         )
     seed = getattr(body, "seed", None)
     seed = 0 if seed is None else int(seed)
@@ -306,7 +328,7 @@ def start_coupling_loop(
             422,
             f"restore must be 'base' or 'final' (got {restore!r}): 'base' "
             "re-solves with your original config, 'final' leaves you holding "
-            "the certified plan at ε*",
+            "the plan the loop found at ε*",
         )
 
     cfg = solver_state.get("solver_config")
@@ -350,33 +372,56 @@ def start_coupling_loop(
         try:
             # Phase 12c-0: the LP's demand basis — the plan the loop
             # certifies was built on it (the fifteenth finding).
-            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg)
+            project_dir = active_project_dir()
+            island = project_island(project_dir)
+            read = site_shortfall.read_loop(n, cfg, island)
+            # E4-22: with the project's common-cause groups and maintenance windows, as the tab's run has them.
+            outages, ram_basis, outages_text = project_outages(
+                n, read[0].mc_inputs, project_dir
+            )
+            read = (
+                site_shortfall.with_fleet(read[0], outages(read[0].mc_inputs)),
+                *read[1:],
+            )
+            inputs = read[0].mc_inputs
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
+        sized_on = (
+            sizing_note(n, read[0])
+            + site_shortfall.counted_text(read[0])
+            + outages_text
+        )
+        no_data = without_data(n, storage=inputs.storage)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
-    _refusal = nothing_to_sample(inputs)
+    _refusal = site_shortfall.nothing_fails(read[0])
+    if _refusal is not None:
+        raise HTTPException(422, _refusal)
+    # E4-13: and no search for a goal that the feeders alone keep out of reach.
+    with PyPSAService.get_lock():
+        _refusal = site_shortfall.out_of_reach(n, read[0], target)
     if _refusal is not None:
         raise HTTPException(422, _refusal)
 
     # [S11] the up-front resolution floor. One shortfall hour in one draw
     # contributes that hour's WEIGHT to the mean, so the smallest non-zero
-    # LOLE these draws can resolve is `min positive weight / draws`. A target
+    # LOLE a loop can resolve is `min positive weight / MAX_LOOP_DRAWS`. A target
     # under it is undecidable: every verdict the run could reach — met or
     # missed — would be an artefact of the sample size, and the study would
     # answer with a confident number that means nothing.
     _w = inputs.weights[inputs.weights > 0]
-    floor_h = (float(_w.min()) / draws) if _w.size else None
+    floor_h = (float(_w.min()) / MAX_LOOP_DRAWS) if _w.size else None
     if floor_h is not None and target < floor_h:
         need = int(math.ceil(float(_w.min()) / target))
         raise HTTPException(
             422,
             f"target_lole_h={target:g} h is below this study's resolution "
-            f"floor of {floor_h:g} h at {draws} draws: a single shortfall "
+            f"floor of {floor_h:g} h at {MAX_LOOP_DRAWS} draws: a single shortfall "
             "hour in a single draw already exceeds it, so no verdict here "
-            "could distinguish a compliant plan from a lucky sample. About "
-            f"{need} draws would resolve it.",
+            "could distinguish a compliant plan from a lucky sample. It would "
+            f"take about {need} draws, and a loop makes at most "
+            f"{MAX_LOOP_DRAWS} for one plan. Allow more shortfall.",
         )
 
     eps0 = getattr(body, "eps0", None)
@@ -403,16 +448,18 @@ def start_coupling_loop(
 
     # ── the bindings (spec §3) ────────────────────────────────────────────
 
-    def _snapshot():
+    def _read() -> tuple:
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
-            return sampled_fleet(n, keep_zero_capacity=True, cfg=base_cfg)
+            return site_shortfall.read_loop(n, base_cfg, island, outages)
 
-    def _hash(mc_inputs) -> str:
-        """sha256 over exactly what the MC reads — the sorted
-        ``(name, capacity_mw)`` unit vector, the sorted
-        ``(name, p_nom_mw, e_nom_mwh)`` storage vector, and the residual bytes.
+    def _ready():
+        return site_shortfall.ready(*_read())
+
+    def _hash(site) -> str:
+        """sha256 over exactly what the MC reads: units, storage and residual
+        of the site and of the grid behind it, and the feeders.
 
         NOT the objective (plan [B3]): degenerate optima give equal cost for
         different plans, and with DSR configured the objective moves (variable
@@ -422,9 +469,18 @@ def start_coupling_loop(
         """
         # Phase 12d: one implementation for both loops, testable
         # (`tests/test_adequacy_activity.py` E8).
-        return _snapshot_hash(mc_inputs)
+        return site_shortfall.fingerprint(site)
 
     _margin_bound_flag = [False]
+
+    # What the plan of each solve has without failure data, by the controller's
+    # coordinate: the loop itself can build such a machine.
+    plan_no_data: dict[float, dict | None] = {}
+
+    def _note_missing(x: float) -> None:
+        storage = _read()[0].mc_inputs.storage
+        with lock:
+            plan_no_data[float(x)] = without_data(n, storage=storage)
 
     def solve_at(eps: float, presolve: bool = True) -> dict:
         """One capped capacity-expansion solve into a PRIVATE sink, read out
@@ -479,11 +535,13 @@ def start_coupling_loop(
                 if rep["cost"].get("total_system_cost_eur") is None
                 else float(rep["cost"]["total_system_cost_eur"])
             ),
+            cost_reason=reason_text(rep["cost"].get("total_system_cost_reason")),
             ens_mwh=float(sysblk["achieved_ens_mwh"]),
             cap_mwh=float(sysblk["cap_mwh"]),
             binding=rep["target"]["binding"],
             same_plan_to=slack_edge(float(eps), rep["target"]),
         )
+        _note_missing(eps)
         return out
 
     if without_presolve(base_cfg) is not None:
@@ -491,35 +549,39 @@ def start_coupling_loop(
 
     # The floor the payload reports, refreshed by every evaluation so the
     # value that ships is the FINAL evaluation's own (spec v1.2 §3) rather
-    # than the up-front estimate. With `draws == max_draws` the sample count
-    # is pinned, so the two agree — which is the point: a drifting n_samples
-    # would mean the floor under the verdict was not the floor that was
-    # validated.
+    # than the up-front estimate, which is for the most draws (E4-27).
     eval_state: dict = {"floor": floor_h}
 
+    # The plan judged last, for what its feeders take.
+    last_site: list = [read[0]]
+
     def evaluate():
-        mc_inputs = _snapshot()
-        # §3's normative call. `max_draws=N` is what PINS the sample count:
-        # merely ignoring cov_target leaves the adaptive 2000-draw cap in play
-        # and n_samples drifts between iterates, which breaks the common
-        # random numbers the plateau reuse rests on.
-        # `stop_event` is NEVER passed here: this is a REPLAY of one batch
-        # sequence (see `mc_adequacy`'s note), and the loop's own abort is
-        # checked between iterates, never inside an evaluation.
-        metrics = mc_adequacy(
-            mc_inputs, draws=draws, seed=seed, max_draws=draws, stop_event=None
-        )
+        site = _ready()
+        # The ends follow from the site, so its hash stands for both.
+        bad = at_bad_ends(site)
+
+        def judged(case):
+            metrics = site_shortfall.draw(
+                case, target, first=draws, seed=seed, stop_event=stop_event,
+                progress=on_drawing)  # fmt: skip
+            return site_shortfall.withheld(case, metrics, target)
+
+        # E4-27: every plan is drawn until it is decided, on the same random
+        # numbers, so two plans share their draws up to the smaller count. A
+        # stop raises: no plan is judged by the draws it left.
+        _, metrics = worse_end(bad, judged)
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:  # noqa: BLE001
             pass
-        return _hash(mc_inputs), metrics
+        last_site[0] = site
+        return _hash(site), metrics
 
     def _plan_hash():
         """The duck-typed probe of spec v1.2 §1. The hash comes from the
         snapshot alone, so the controller can skip an MC on a plateau instead
         of running one and throwing the result away."""
-        return _hash(_snapshot())
+        return _hash(_ready())
 
     evaluate.plan_hash = _plan_hash
 
@@ -529,12 +591,18 @@ def start_coupling_loop(
         "study": "coupling_loop",
         "status": "running",
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
-        **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **fleet_disclosures(inputs),
+        # E4-03: the steps' length, only when a reader needs it.
+        **clock_field(inputs),
+        **battery_field(inputs),
         "target_lole_h": target,
         "goal_sources": goal_sources,
         "basis": basis,
         "horizon_years": nyears,
         "draws": draws,
+        "draws_limit": MAX_LOOP_DRAWS,
+        # Where the plan being priced stands (`enough_draws.PlanDraws.drew`).
+        "drawing": None,
         "seed": seed,
         "eps0": eps0,
         "own_cap": own_cap,
@@ -552,8 +620,12 @@ def start_coupling_loop(
         "iterations": [],
         "final": None,
         "nearest": None,
+        "not_decided": None,
         "verdict": None,
-        "warning": MC_WARNING_V1 + " " + LOOP_WARNING_V1,
+        "warning": with_loads_off(
+            MC_WARNING_V1 + " " + LOOP_WARNING_V1 + sized_on + missing_note(no_data),
+            inputs.loads_off,
+        ),
         "error": None,
         "started_at": time.time(),
         "finished_at": None,
@@ -567,6 +639,9 @@ def start_coupling_loop(
     from services import dirty_state
 
     study_ctx = PyPSAService.get_active_context()
+
+    def on_drawing(at: dict) -> None:
+        write_if_current(study_ctx, KEY, record, drawing=at)
 
     def on_iteration(row: dict) -> None:
         """Grow the record by REBINDING, never by appending in place.
@@ -582,7 +657,7 @@ def start_coupling_loop(
             study_ctx,
             KEY,
             record,
-            update=lambda r: r.update(iterations=r["iterations"] + [row]),
+            update=lambda r: r.update(iterations=r["iterations"] + [row], drawing=None),
         )
 
     # The solver's own word on the closing re-solve, for the payload. A cell
@@ -689,6 +764,7 @@ def start_coupling_loop(
                 target,
                 f"the energy strictness ε = {CAP.value(nearest['eps_permyriad'])}",
                 base_restored=base_restored,
+                years=nyears,
             )
         if status == "unreachable":
             solved_to = proof_copy(CAP, proof, bracket, rows, basis, own=own_cap)
@@ -701,15 +777,26 @@ def start_coupling_loop(
             # already covers demand — and telling that user to check storage
             # foresight and DSR sends them after mechanisms that are not
             # happening. It is diagnosable from the rows, so diagnose it.
+            no_solution = any(
+                _is_infeasible(r.get("solve_status"), r.get("condition"))
+                for r in rows or []
+            )
             solved = [
                 r for r in (rows or []) if r.get("solve_status") in ("ok", "optimal")
             ]
+            bound = any(r.get("binding") == "system_cap" for r in solved)
+            if no_solution and not bound:
+                return solved_to + SEARCH_MISSED_COPY + NO_SOLUTION_COPY
             # Only for a search that reached its strictest cap: a cap that is
             # infeasible, or that bound in one zone, did have leverage.
             if (
                 proof == "tightest_missed"
                 and solved
-                and all(r.get("binding") == "voll" for r in solved)
+                and not bound
+                and all(
+                    r.get("ens_mwh") is not None and r["ens_mwh"] <= SERVED_MWH
+                    for r in solved
+                )
             ):
                 # WHICH never-bound? `report.binding` is computed purely from
                 # the ENS caps, so it reads "voll" even when a reserve margin
@@ -721,7 +808,7 @@ def start_coupling_loop(
                 if _margin_bound:
                     return solved_to + NEVER_BOUND_WITH_MARGIN_COPY_V1
                 return solved_to + NEVER_BOUND_COPY_V1
-            return solved_to + UNREACHABLE_COPY_V1
+            return solved_to + UNREACHABLE_COPY_V1 + (f" {NO_SOLUTION_COPY}" if no_solution else "")
         if unneeded or (
             status == "met" and eps_star is not None and eps_star == own_cap
         ):
@@ -750,7 +837,7 @@ def start_coupling_loop(
             if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
                 return (
                     f"A plan meeting the goal of {goal} was verified at "
-                    f"{at}, but not applied: your network was edited "
+                    f"{at}, but not applied: your project was edited "
                     "during the run. Nothing was written to your solver "
                     "settings and nothing was re-solved. To keep it, set "
                     f"ens_cap_permyriad = {cap_text} and re-solve."
@@ -771,8 +858,7 @@ def start_coupling_loop(
                     f"{at}, and that cap has been APPLIED to your "
                     f"reliability goal's energy strictness (solver settings "
                     f"ens_cap_permyriad = {cap_text}) and "
-                    "re-solved — the network you are holding is the certified "
-                    "plan." + looser
+                    "re-solved — the network you are holding is that plan." + looser
                 )
             return (
                 f"A plan meeting the goal of {goal} was verified at "
@@ -782,7 +868,7 @@ def start_coupling_loop(
             )
         if status == "aborted":
             return (
-                "The study was aborted between iterates. Any iterates "
+                "The study was stopped. Any iterates "
                 "already evaluated are shown; the study ran on a copy, so "
                 "your network is unchanged."
             )
@@ -844,11 +930,25 @@ def start_coupling_loop(
             iterations = (res or {}).get("iterations")
             if iterations is None:
                 iterations = record["iterations"]
-            warning = MC_WARNING_V1 + " " + LOOP_WARNING_V1
-            if any(
+            # The plan the study reports, not the one it started from.
+            told = (res or {}).get("final") or (res or {}).get("nearest")
+            missing = (
+                plan_no_data.get(told["eps_permyriad"], no_data) if told else no_data
+            )
+            warning = with_loads_off(
+                MC_WARNING_V1
+                + " "
+                + LOOP_WARNING_V1
+                + sized_on
+                + missing_note(missing),
+                inputs.loads_off,
+            )
+            staged = any(
                 len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in iterations
-            ):
-                warning += " " + MULTI_PERIOD_WARNING_V1
+            )
+            if staged:
+                warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MULTI_PERIOD_WARNING_V1
+            share = site_shortfall.feeders_share_text(last_site[0], status, target)
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's
@@ -858,6 +958,7 @@ def start_coupling_loop(
                 KEY,
                 record,
                 status=status,
+                drawing=None,
                 iterations=iterations,
                 final=(res or {}).get("final"),
                 nearest=(res or {}).get("nearest"),
@@ -872,6 +973,9 @@ def start_coupling_loop(
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
                 **goal_fields((res or {}).get("nearest"), (res or {}).get("final")),
+                **plan_batteries_field(
+                    record, (res or {}).get("nearest"), (res or {}).get("final")
+                ),
                 eps_star=eps_star,
                 standard_needed=False if unneeded else None,
                 proof=(res or {}).get("proof"),
@@ -883,7 +987,9 @@ def start_coupling_loop(
                 # not put the plan back can be named rather than merely
                 # denied (12e shipped-code review, S1).
                 base_restore_status=_restore_word[0],
-                verdict=_verdict_copy(
+                not_decided=(res or {}).get("not_decided"),
+                verdict=(res or {}).get("not_decided")
+                or _verdict_copy(
                     status,
                     eps_star,
                     (res or {}).get("iterations"),
@@ -894,8 +1000,14 @@ def start_coupling_loop(
                     final=(res or {}).get("final"),
                     unneeded=unneeded,
                 )
+                + met_range_text((res or {}).get("final"), nyears)
+                + share
+                + met_condition(status, missing)
                 + ram_floor_copy(status, record.get("ram"), unneeded=unneeded),
+                feeders_share=share.strip() or None,
+                no_failure_data=missing,
                 warning=warning,
+                judges_the_average=staged,
                 error=err,
                 finished_at=time.time(),
             )
@@ -931,7 +1043,7 @@ def start_coupling_loop(
                     live_n, lock=shared_lock, source_ctx=study_ctx, cleanup=topology
                 )
                 private_revision[0] = preflight_revision
-                mark_basis(record, study_ctx, private, KEY)
+                mark_basis(record, study_ctx, private, KEY, ram_basis=ram_basis)
                 n, lock = private.network, private.lock
                 topology.enter_context(preserve_bus_topology(n, lock))
                 # DC chain 17: the RAM stage's firm floor, from a fresh record

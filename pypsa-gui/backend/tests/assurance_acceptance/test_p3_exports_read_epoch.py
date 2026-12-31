@@ -136,7 +136,7 @@ def _excel(tmp_path, monkeypatch):
 def _matpower(tmp_path, monkeypatch):
     from routers import io as io_routes
 
-    return io_routes._export_matpower_text()
+    return io_routes._export_matpower()[0]
 
 
 def _workbook(tmp_path, monkeypatch):
@@ -335,10 +335,11 @@ def test_a_stable_epoch_reads_once_without_waiting():
     t0 = time.monotonic()
     assert ctx_read(ctx, lambda n: calls.append(n) or "x") == "x"
     assert calls == [ctx.network]
-    assert time.monotonic() - t0 < 0.1
+    assert time.monotonic() - t0 < network_read.WAIT_S
 
 
-def test_the_reader_waits_for_an_odd_epoch_to_end():
+def test_the_reader_waits_for_an_odd_epoch_to_end(monkeypatch):
+    monkeypatch.setattr(network_read, "WAIT_S", 60.0)
     ctx = _ctx()
     # Begun on another thread: on its own thread a read refuses at once (39 (b)).
     writer = threading.Thread(target=ctx.write_epoch.begin)
@@ -347,7 +348,7 @@ def test_the_reader_waits_for_an_odd_epoch_to_end():
     threading.Timer(0.05, ctx.write_epoch.end).start()
     t0 = time.monotonic()
     assert ctx_read(ctx, lambda n: "x") == "x"
-    assert 0.04 < time.monotonic() - t0 < 2
+    assert 0.04 < time.monotonic() - t0 < 30  # woken by end(), not by WAIT_S
 
 
 def test_an_epoch_that_stays_odd_is_refused(monkeypatch):
@@ -398,7 +399,7 @@ def _reader_done(start, bind):
     def run():
         PyPSAService.bind_request_context(bind)
         start.wait(10)
-        io_routes._export_matpower_text()
+        io_routes._export_matpower()[0]
         done.set()
 
     threading.Thread(target=run, daemon=True).start()
@@ -450,7 +451,7 @@ def test_the_exports_are_unchanged_without_contention(baseline):  # noqa: F811
     from routers import io as io_routes
 
     n = PyPSAService.get_network()
-    assert io_routes._export_matpower_text() == io_routes._matpower_text(n)
+    assert io_routes._export_matpower()[0] == io_routes._matpower_text(n)
 
     with tempfile.TemporaryDirectory() as d:
         PyPSAService.export_network_to_netcdf(n, pathlib.Path(d) / "a.nc")
@@ -495,7 +496,7 @@ def test_a_running_solve_refuses_the_workbook_without_waiting(baseline, monkeypa
         t0 = time.monotonic()
         with pytest.raises(HTTPException) as ei:
             results.get_results_workbook(user=_user())
-        assert time.monotonic() - t0 < 1
+        assert time.monotonic() - t0 < network_read.WAIT_S
     finally:
         epoch.end()
     assert ei.value.status_code == 409
@@ -564,7 +565,7 @@ def test_an_export_tool_reports_network_busy_through_dispatch(overlaps, monkeypa
     monkeypatch.setattr(dirty_state, "mark_dirty", lambda: None)
     monkeypatch.setattr(dirty_state, "bump_revision", lambda: None)
     # No database user here: the org restriction read is not what this checks.
-    monkeypatch.setattr(restrictions, "capture", lambda session: None)
+    monkeypatch.setattr(restrictions, "capture", lambda *a, **k: None)
     monkeypatch.setattr(restrictions, "require_allowed", lambda r, tier: None)
     overlaps.left = -1
     session = ChatSession(model="m", owner_user_id=_user().id)

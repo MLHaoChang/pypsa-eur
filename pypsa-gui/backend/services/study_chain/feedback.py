@@ -16,7 +16,7 @@ no pypsa, no route, no lock, and never sleeps. Everything expensive is behind th
   ``evaluated`` counts the comparisons the check made; ``not_run`` names checks the plan's own loop could not
   run (the sizing loop's campus checks without their inputs), which qualify a converged verdict as they qualify
   the sizing loop's; ``cuts`` are sizing-loop cut keys (``CUT_DIRECTIONS``);
-  ``firm`` is a RAM firm floor ``{"value", "k"?}`` (``firm_cover_mw``); ``derates`` are ``{target: factor}``.
+  ``firm`` is a RAM firm floor ``{"value", "k"?, "by_period"?}`` (``firm_cover_mw``); ``derates`` are ``{target: factor}``.
 
 THE CUT SET only tightens (spec §2.4, "never loosen"): sizing cuts merge through the sizing loop's own
 ``merge_cuts``; the firm floor merges by max; a derate (a factor on the generator's ``p_max_pu``) merges by min,
@@ -32,6 +32,10 @@ the plan settles nowhere but its round would otherwise settle (the inner status 
 THE COST-DROP FLAG: cuts only shrink the feasible set, so a plan's cost must not fall between rounds. A fall
 below ``1 - COST_DROP_TOL`` of the previous round's cost is flagged on the row (``cost_drop``) and as a warning,
 never a failure.
+A plan that did not settle can be costed on a reduced year and a settled one on the full year, so next to such a
+round no cost is compared: the row says so (``cost_note``) and has neither ``cost_change`` nor ``cost_drop``.
+The same holds next to a plan that settled before its transformer sizes were frozen: its cost lacks their round-up
+(``library_in_cost`` False).
 
 A STOP is checked before each plan and before each check; it ends the run ``aborted`` with every finished round.
 ``on_round(row)`` sees each finished round, never the round in flight, so the caller persists finished rounds as
@@ -45,6 +49,7 @@ import math
 import time
 from collections.abc import Callable, Mapping
 
+from services.adequacy.lole_verdict import finite
 from services.adequacy.sizing_loop import CUT_DIRECTIONS, merge_cuts
 
 DEFAULT_ROUNDS = 4
@@ -99,10 +104,7 @@ def _budget_s(budget_s):
 
 
 def _finite(value) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    v = float(value)
-    return v if math.isfinite(v) else None
+    return finite(value)
 
 
 def accept_external(rows) -> tuple[dict, dict, list[dict]]:
@@ -155,7 +157,8 @@ def accept_external(rows) -> tuple[dict, dict, list[dict]]:
 
 
 def _merge_firm(held, held_source, proposed, source):
-    """``(firm, source, changed)``: the firm floor by max; an equal or lower value keeps the held one."""
+    """``(firm, source, changed)``: the firm floor by max; an equal or lower value keeps the held one. On a plan
+    built in stages each period keeps its own highest cover and count (E4-57)."""
     if proposed is None:
         return held, held_source, False
     value = _finite(proposed.get("value"))
@@ -163,12 +166,50 @@ def _merge_firm(held, held_source, proposed, source):
         raise FeedbackRefusal(
             f"a firm floor needs a finite value, not {proposed.get('value')} ({source})"
         )
+    if proposed.get("by_period"):
+        return _merge_firm_periods(held, held_source, proposed, source)
     if held is not None and value <= held["value"]:
         return held, held_source, False
     firm = {"value": value}
     if proposed.get("k") is not None:
         firm["k"] = proposed["k"]
     return firm, source, True
+
+
+def _merge_firm_periods(held, held_source, proposed, source):
+    # A period that this round proposes no floor for keeps the held one.
+    by = {str(r["period"]): r for r in (held or {}).get("by_period") or ()}
+    whole = None if by else held  # a floor held without periods holds in every one
+    for r in proposed["by_period"]:
+        if _finite(r["value"]) is None:
+            raise FeedbackRefusal(
+                f"a firm floor needs a finite value for {r['period']}, not {r['value']} ({source})"
+            )
+        h = by.get(str(r["period"])) or whole or r
+        ks = [x["k"] for x in (h, r) if x.get("k") is not None]
+        by[str(r["period"])] = {
+            **r,
+            "value": max(h["value"], r["value"]),
+            "k": max(ks) if ks else None,
+        }
+    rows = list(by.values())
+    if held is not None and rows == held.get("by_period"):
+        return held, held_source, False
+    ks = [r["k"] for r in rows if r["k"] is not None]
+    firm = {"value": max(r["value"] for r in rows), "by_period": rows}
+    if ks:
+        firm["k"] = max(ks)
+    return firm, source, True
+
+
+def _raised(old, new) -> list:
+    """The periods whose cover or count went up from ``old`` to ``new``."""
+    was = {str(r["period"]): r for r in (old or {}).get("by_period") or ()}
+    return [
+        r["period"]
+        for r in new.get("by_period") or ()
+        if was.get(str(r["period"])) != r and (r["value"] or r["k"])
+    ]
 
 
 def _merge_derates(held, sources, proposed, source, targets, refused, k, name):
@@ -334,6 +375,7 @@ def run_feedback(
                 "sizes": dict(p.get("sizes") or {}),
                 "run_id": p.get("run_id"),
                 "settled": status == PLAN_SETTLED,
+                "library_in_cost": p.get("library_in_cost") is not False,
             },
         }
         # GK A F1: the inner loop's final cuts carry into the next round; they are not "added" by a check.
@@ -382,6 +424,9 @@ def run_feedback(
                     "to": firm["value"],
                     "source": source,
                 }
+                raised = _raised(old_firm, firm)
+                if raised:
+                    added["firm_cover_mw"]["periods"] = raised
             old = dict(derates)
             n_refused = len(refused)
             for target in sorted(
@@ -407,7 +452,21 @@ def run_feedback(
             ]
         row.update(checks=results, added=added, seconds=clock() - t)
         prev = rounds[-1] if rounds else None
-        if prev is not None:
+        unsettled = [r["round"] for r in (prev, row) if r and not r["plan"]["settled"]]
+        unrounded = [
+            r["round"] for r in (prev, row) if r and not r["plan"]["library_in_cost"]
+        ]
+        if prev is not None and unsettled:
+            row["cost_note"] = (
+                f"The cost is not compared with round {prev['round']}: the plan of round {unsettled[0]} did not "
+                "settle, so the two costs can cover different hours."
+            )
+        elif prev is not None and unrounded:
+            row["cost_note"] = (
+                f"The cost is not compared with round {prev['round']}: the cost of round {unrounded[0]} does not hold "
+                "the final transformer sizes."
+            )
+        elif prev is not None:
             pc = prev["plan"]["cost_eur"]
             row["cost_change"] = (cost - pc) / max(abs(pc), 1e-9)
             if cost < pc - abs(pc) * COST_DROP_TOL:

@@ -39,7 +39,7 @@ import hashlib
 import json
 import math
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 import numpy as np
@@ -71,7 +71,11 @@ from services.finance.case import (
 )
 from services.finance.cashflow import _templates_by_year, build_operating
 from services.finance.engine import _net, run_case
+from services.finance.irr_note import early_income_irr
+from services.finance.irr_note import note as irr_note
+from services.finance.irr_note import notes as irr_notes
 from services.finance.metrics import npv
+from services.finance.money_year import in_money_of
 from services.finance.report import _fallback_hash
 from services.finance.timeline import Timeline, build_timeline
 
@@ -229,6 +233,18 @@ def _volume_line(ln: LineItem, at: str = "volume_class") -> bool:
     raise VolumeFactorUnclassified(f"linked:{kind}")
 
 
+def _scaled_line(ln: TemplateLine, f: float) -> TemplateLine:
+    """The line × `f` in all its parts; not established when one overflows."""
+    out = ln.scaled(f)
+    parts = [
+        out.amount,
+        out.price_qty_mwh,
+        *(v for _y, v in out.amount_by_year),
+        *(b.amount for b in out.battery),
+    ]
+    return out if all(v is None or math.isfinite(v) for v in parts) else ln.scaled(None)
+
+
 def _ic_scaled(ln: TemplateLine, f: float) -> TemplateLine:
     """An IC row in a year whose volume factor is `f` < 1 (ruling 6)."""
     cls = STREAM_VOLUME_CLASS.get(ln.stream, "undetermined")
@@ -236,15 +252,10 @@ def _ic_scaled(ln: TemplateLine, f: float) -> TemplateLine:
         return ln
     q = ln.price_qty_mwh
     if cls == "scale":
-        # A difference line's quantity is scaled with it, so both legs move together.
-        return dataclasses.replace(
-            ln,
-            amount=_finite(ln.amount * f),
-            price_qty_mwh=None if q is None else _finite(q * f),
-        )
+        return _scaled_line(ln, f)
     # A zero row passes; a difference line nets to zero only in its money year, so its
     # quantity must be zero too.
-    if ln.amount == 0.0 and not q:
+    if ln.inert and not q:
         return ln
     raise VolumeFactorUnclassified(ln.stream)
 
@@ -317,12 +328,13 @@ def _refuse_clashes(ic: FinanceCase, inputs: BusinessCaseInputs, outputs: dict) 
     whose output the IC ledger already prices is `double_count` (G2, C4)."""
     keys = {ln.key for t in ic.templates for ln in t.lines}
     assets = {a.name for a in ic.assets}
-    # A difference line (a CfD, a financial PPA) prices its volume even when it nets to 0.
+    # A difference line (a CfD, a financial PPA) prices its volume even when it nets to 0, and so
+    # does a line with its own yearly amounts.
     valued = {
         ln.stream
         for t in ic.templates
         for ln in t.lines
-        if ln.amount != 0.0 or ln.price_qty_mwh is not None
+        if ln.amount != 0.0 or ln.price_qty_mwh is not None or ln.amount_by_year
     }
     for i, ln in enumerate(inputs.lines):
         if ln.name in keys or (ln.kind == "capex" and ln.name in assets):
@@ -485,12 +497,12 @@ def _drops(
 def _dropped(ln: TemplateLine, f: float | None) -> TemplateLine | None:
     """`ln` less the dropped share `f`: gone at 1, not established at None."""
     if f is None:
-        return dataclasses.replace(ln, amount=None)
+        return ln.scaled(None)
     if f >= 1.0:
         return None
     if ln.amount is None:
         return ln
-    return dataclasses.replace(ln, amount=_finite(ln.amount * (1.0 - f)))
+    return _scaled_line(ln, 1.0 - f)
 
 
 def _locked(ic: FinanceCase, tl: Timeline, drops: dict) -> tuple[LockedRow, ...]:
@@ -522,11 +534,7 @@ def _depreciation_class(ln: LineItem) -> str:
 def _to_base(v: float | None, money_year: int, base: int, r_capex: float | None):
     """Capex in another money year, in base-year money at the capex rate (GK B Q1). A
     missing rate is not established, never 0 %."""
-    if v is None or money_year == base:
-        return v
-    if r_capex is None:
-        return None
-    return v * (1.0 + r_capex) ** (base - money_year)
+    return in_money_of(v, money_year, base, r_capex)
 
 
 def _operating_line(
@@ -1235,6 +1243,7 @@ class Kpi:
     #: None unless `status` is "ok"; never inf or NaN (C5).
     value: float | None
     status: str  # "ok", "n/a", "not_established"
+    #: Why there is no value; beside an "ok" IRR its note (`irr_note.notes`).
     reason: str | None = None
     unit: str | None = None
     basis: dict | None = None
@@ -1255,6 +1264,9 @@ def _missing(result, sections: tuple[str, ...]) -> str:
     for s in sections:
         if result.sections.get(s) != "ok":
             why = result.reasons.get(s) or []
+            # Its end value alone is missing (END-VALUE-1).
+            if s == "operating" and not why:
+                why = result.op.reasons.get("terminal") or []
             return f"{s}_not_established" + (f": {', '.join(why)}" if why else "")
     return "not_established"
 
@@ -1270,6 +1282,7 @@ def _ratio(num: float, den: float, unit=None) -> Kpi:
 #: `pnl.kpi_row`; a test pins its keys to `kpis()` and its rows to `PnL.rows`.
 KPI_ROW: dict[str, str] = {
     "project_npv": "project_post_tax",
+    "project_npv_without_end_value": "project_post_tax",
     "project_irr": "project_post_tax",
     "equity_npv": "equity_post_tax",
     "equity_irr": "equity_post_tax",
@@ -1281,6 +1294,32 @@ KPI_ROW: dict[str, str] = {
     "revenue_per_capacity_gross": "ebitda",
     "revenue_per_capacity_net": "ebitda",
 }
+
+
+def add_irr_notes(stored) -> None:
+    """The IRR notes a business-case report from before IRR-NOTE-1 lacks, in place, from its own yearly rows.
+    The note is an extra: every error ends here, so that no odd report stops a project from opening."""
+    try:
+        rows, k = stored["pnl"]["rows"], stored["kpis"]
+        for owner in ("project", "equity"):
+            irr_kpi, cash = k[f"{owner}_irr"], rows[f"{owner}_post_tax"]
+            if (
+                irr_kpi["status"] != "ok"
+                or irr_kpi.get("reason")
+                or cash is None
+                or None in cash
+            ):
+                continue
+            paid = np.add(rows["capex"], rows["stage_capex"])
+            if owner == "equity":
+                paid = paid - rows["draws"]
+            if found := early_income_irr(cash, paid, irr_kpi["value"]):
+                established = k[f"{owner}_npv"]["status"] == "ok"
+                irr_kpi["reason"] = irr_note(
+                    found, irr_kpi["value"], npv_established=established
+                )
+    except Exception:  # noqa: BLE001 — see above
+        return
 
 
 def kpis(
@@ -1340,6 +1379,21 @@ def kpis(
             else:
                 out[f"revenue_per_capacity_{k}"] = _ok(v / len(ops) / cap, unit, basis)
     m = result.metrics
+    # The project NPV without any end value, always beside it (END-VALUE-1).
+    bare = "project_npv_without_end_value"
+    if result.case.inputs.terminal_value.method == "none":
+        out[bare] = Kpi(None, "n/a", "no_end_value", ccy)
+    elif (without := m.get("project_post_tax_npv_without_end_value")) is not None:
+        out[bare] = _ok(without, ccy)
+    else:
+        no_cash = result.cash.get("project_post_tax") is None
+        why = (
+            _missing(result, ("operating", "incentives", "tax"))
+            if no_cash
+            else "wacc_nominal_missing"
+        )
+        out[bare] = Kpi(None, "not_established", why, ccy)
+    marked = irr_notes(result.flags, m)
     for name, series, sections in (
         ("project", "project_post_tax", ("operating", "incentives", "tax")),
         ("equity", "equity_post_tax", ("operating", "incentives", "debt", "tax")),
@@ -1366,6 +1420,8 @@ def kpis(
             "irr_not_established",
         )
         out[f"{name}_irr"] = _ok(irr_v) if irr_v is not None else Kpi(None, "n/a", why)
+        if note := marked.get(series):
+            out[f"{name}_irr"] = replace(out[f"{name}_irr"], reason=note)
     if result.cash.get("equity_post_tax") is None:
         out["payback_years"] = Kpi(
             None,

@@ -11,7 +11,9 @@ import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvali
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { CHART_GRID, downloadCSV, refLine } from './shared'
-import { solveWords, stopWords } from './solveWords'
+import { CostReasons } from './CostReasons'
+import { csvCost } from './sectionWords'
+import { stopWords } from './solveWords'
 import { signFirstEuro } from '../../utils/format'
 
 // The cost-vs-availability frontier (spec §5.6, Phase 5) — the trade-off the
@@ -27,8 +29,11 @@ import { signFirstEuro } from '../../utils/format'
 export interface FrontierPoint {
   cap_mwh: number
   achieved_ens_mwh: number
+  /** The same shed on the cost's own basis (present value), for the knee only. */
+  ens_on_cost_basis_mwh?: number | null
   achieved_shed_hours: number
-  total_system_cost_eur: number
+  /** Null on a target that solved without an established cost. */
+  total_system_cost_eur: number | null
   engine: string
   fidelity: string
 }
@@ -38,11 +43,16 @@ export interface FrontierRow {
   point: FrontierPoint | null
   binding?: string
   period_basis?: string
+  /** Why the plan's full cost is not established: a code, and in words. */
+  reason?: string | null
+  cost_reason?: string | null
 }
 export interface FrontierPayload {
   status: string
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   points: FrontierRow[]
   error?: string | null
   warning?: string | null
@@ -78,21 +88,6 @@ const eur = (v: number) => {
       : signFirstEuro(v, a.toLocaleString(undefined, { maximumFractionDigits: 0 }))
 }
 
-/** Whether the solver proved that no plan meets the target. */
-const noPlan = (status: string) => /infeasible(?!_or_unbounded)/.test(status)
-
-/** Why a swept target has no point. Only an infeasible solve is an answer. */
-export function noPointWords(status: string): string {
-  if (noPlan(status)) return `no plan meets this target (${status})`
-  if (status === 'cost_not_established') return 'no result: the cost is not established'
-  if (status === 'no_report') return 'no result: the solve reported no reliability figures'
-  if (status.includes('infeasible_or_unbounded')) {
-    return 'no result: the solver found no plan, and did not prove that none exists'
-  }
-  const stop = stopWords(status)
-  return `no result: the solve ${stop ?? `${solveWords(status)} (${status})`}`
-}
-
 /**
  * The economic reading of the curve. `knee` is the index of the step where
  * marginal system cost first exceeds VoLL × marginal ENS avoided. Index 0
@@ -101,6 +96,21 @@ export function noPointWords(status: string): string {
  * saying differently — otherwise a user reads "knee at the first point" as
  * "tighten to here".
  */
+/** Only a solve that ended as infeasible shows that no plan meets the target. */
+export const noPlanFor = (r: FrontierRow): boolean => /infeasible(?!_or_unbounded)/.test(r.status.toLowerCase())
+
+/** Why a target has no figures. */
+export function noPointReason(r: FrontierRow): string {
+  const why = r.cost_reason ?? r.reason
+  if (noPlanFor(r)) return 'no plan with the supply you allow meets this target'
+  if (r.status === 'cost_not_established') return `a plan was found, but not its full cost${why ? `: ${why}` : ''}`
+  if (r.status === 'no_report') return 'a plan was found, but its report is missing'
+  if (r.status.includes('infeasible_or_unbounded')) {
+    return 'not solved: the solver found no plan, and did not prove that none exists'
+  }
+  return `not solved (${r.status.replace(/_/g, ' ')}), so it is open whether a plan meets this target`
+}
+
 /** Whether NO swept target changed the plan's shed energy — the shape a
  *  frontier takes when a standing reserve margin already covers every ε in
  *  the range (IEEE 39-bus review, F3). Measured there: three targets, one
@@ -119,7 +129,7 @@ export function kneeMessage(
   const ok = rows.filter(r => r.status === 'ok' && r.point)
   if (knee == null || ok.length < 2 || !voll) {
     if (ok.length < 2) return null
-    if (rows.some(r => !r.point && !noPlan(r.status))) {
+    if (rows.some(r => !r.point && !noPlanFor(r))) {
       return 'No economic knee among the targets with a result. The targets without a result may hide one.'
     }
     // F3: a flat curve is not "every step still buys more than it costs" —
@@ -137,10 +147,12 @@ export function kneeMessage(
     return 'No economic knee inside the swept range — every step still buys more '
       + 'avoided-shed value than it costs. Sweep tighter targets to find one.'
   }
+  // An ok row has a cost; one without is `cost_not_established`.
   const a = ok[knee].point!, b = ok[knee + 1]?.point
   if (!b) return null
-  const dCost = b.total_system_cost_eur - a.total_system_cost_eur
-  const dEns = a.achieved_ens_mwh - b.achieved_ens_mwh
+  const dCost = b.total_system_cost_eur! - a.total_system_cost_eur!
+  const dEns = (a.ens_on_cost_basis_mwh ?? a.achieved_ens_mwh)
+    - (b.ens_on_cost_basis_mwh ?? b.achieved_ens_mwh)
   const perMwh = dEns > 0 ? dCost / dEns : NaN
   const rate = isFinite(perMwh)
     ? `${eur(perMwh)}/MWh avoided against a VoLL of ${eur(voll)}/MWh`
@@ -186,20 +198,19 @@ export function FrontierPanel({ goalMwh }: {
   const chart = useMemo(
     () => rows.filter(r => r.status === 'ok' && r.point).map(r => ({
       ens: r.point!.achieved_ens_mwh,
-      cost: r.point!.total_system_cost_eur,
+      cost: r.point!.total_system_cost_eur!,
       target: r.target_permyriad,
     })),
     [rows],
   )
   const okRows = rows.filter(r => r.status === 'ok' && r.point)
-  // Only an infeasible solve says that no plan meets the target. Any other
-  // ending (a limit, an error) says nothing about it (E8-10).
-  const unreachable = rows.filter(r => noPlan(r.status))
-  const unsolved = rows.filter(r => r.status !== 'ok' && !noPlan(r.status))
+  const noPlan = rows.filter(noPlanFor)
+  // Any other ending (a limit, an error) says nothing about the target (E8-10).
+  const unsolved = rows.filter(r => r.status !== 'ok' && !noPlanFor(r))
   const knee = payload?.knee
   const kneePt = knee != null && okRows[knee]?.point
     ? { ens: okRows[knee].point!.achieved_ens_mwh,
-        cost: okRows[knee].point!.total_system_cost_eur }
+        cost: okRows[knee].point!.total_system_cost_eur! }
     : null
 
   const exportCsv = () => downloadCSV(
@@ -209,7 +220,7 @@ export function FrontierPanel({ goalMwh }: {
      'engine', 'fidelity'],
     rows.map(r => [r.target_permyriad, r.status, r.point?.cap_mwh ?? '',
       r.point?.achieved_ens_mwh ?? '', r.point?.achieved_shed_hours ?? '',
-      r.point?.total_system_cost_eur ?? '', r.binding ?? '',
+      csvCost(r.point?.total_system_cost_eur, r.cost_reason), r.binding ?? '',
       r.point?.engine ?? '', r.point?.fidelity ?? '']),
   )
 
@@ -221,7 +232,7 @@ export function FrontierPanel({ goalMwh }: {
       >
         <Activity size={11} /> Cost vs availability {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} testId="frontier-edited" />
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.out_of_date_note} testId="frontier-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
@@ -333,26 +344,29 @@ export function FrontierPanel({ goalMwh }: {
                         <>
                           <td className="text-right">{r.point.achieved_ens_mwh.toFixed(2)}</td>
                           <td className="text-right">{r.point.achieved_shed_hours.toFixed(1)}</td>
-                          <td className="text-right">{eur(r.point.total_system_cost_eur)}</td>
+                          <td className={`text-right ${r.point.total_system_cost_eur == null ? 'font-sans text-warn' : ''}`}>
+                            {r.point.total_system_cost_eur == null ? 'not established' : eur(r.point.total_system_cost_eur)}
+                          </td>
                           <td className="pl-3 font-sans">{r.binding ?? '—'}</td>
                         </>
                       ) : (
                         <td colSpan={4} className="pl-3 font-sans text-warn">
-                          {noPointWords(r.status)}
+                          {noPointReason(r)}
                         </td>
                       )}
                     </tr>
                   ))}
                 </tbody>
               </table>
+              {/* A row without a point says its reason itself. */}
+              <CostReasons rows={rows.filter(r => r.point)} testId="frontier-cost-reason" />
             </div>
           )}
 
-          {unreachable.length > 0 && okRows.length > 0 && (
+          {noPlan.length > 0 && okRows.length > 0 && (
             <p className="text-[10px] text-muted">
-              {unreachable.length} target{unreachable.length > 1 ? 's are' : ' is'} unreachable
-              and shown as such rather than interpolated over — a standard no plan can meet
-              is a real answer.
+              No plan with the supply you allow meets {noPlan.length} of these targets. They are shown
+              as such rather than interpolated over: that is a real answer.
             </p>
           )}
 

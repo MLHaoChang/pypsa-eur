@@ -20,12 +20,18 @@ import inspect
 import json
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 from harness import continuation, job_adapters, runner as harness_runner
 from services import dirty_state, run_envelope, run_gates, run_profiles
-from services.adequacy import coupling, coupling_loop_runner, margin_loop_runner
+from services.adequacy import (
+    coupling,
+    coupling_loop_runner,
+    margin_loop_runner,
+    study_rules,
+)
 from services.pypsa_service import PyPSAService
 from tests.test_assistant_tasks_study_brief import (  # noqa: F401
     baseline,
@@ -246,7 +252,7 @@ def loops(monkeypatch):
             t.join(5.0)
 
 
-def go_quickly(runner, path, task, timeout=30.0):
+def go_quickly(runner, path, task, timeout=30.0, done=stopped):
     """`go` with a bounded wait: a mutant that stalls the run fails fast."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -255,7 +261,7 @@ def go_quickly(runner, path, task, timeout=30.0):
         if flight is not None:
             flight[1].join(max(0.0, deadline - time.monotonic()))
         record = record_of(path)
-        if stopped(record):
+        if done(record):
             return record
         time.sleep(0.05)
     raise AssertionError(record_of(path)["run"])
@@ -394,6 +400,22 @@ def test_a_native_margin_loop_rule_never_starts_an_agent_turn(
     assert "loop" not in run or run["loop"]["kind"] != "L2"
 
 
+def test_the_lole_rule_says_that_a_staged_plan_was_judged_on_its_average(
+    granted, ok, loops, monkeypatch
+):
+    """E4-11: the loop's mark reaches the step's copy of the record and the rule's note."""
+    from services.adequacy.lole_verdict import LOOP_JUDGES_THE_AVERAGE
+
+    with_rules(monkeypatch, engine_rule())
+    loops.finish_with(
+        status="met", solves_used=2, probe_solves=1, judges_the_average=True
+    )
+    task, path, _ = granted()
+    record = go(harness_runner.Runner("a", agent_provider=Never()), path, task)
+    row = _engine_row(record)
+    assert (row["verdict"], row["note"]) == ("pass", LOOP_JUDGES_THE_AVERAGE)
+
+
 def test_the_lole_rule_names_a_grid_import_taken_as_never_failing(
     granted, ok, loops, monkeypatch
 ):
@@ -417,6 +439,51 @@ def test_the_lole_rule_names_a_grid_import_taken_as_never_failing(
     assert row["facts"][0]["loop"]["fleet_notes"] == notes
     for note in firm:
         assert note in row["note"]
+
+
+@pytest.mark.parametrize("firm", [False, True])
+@pytest.mark.parametrize(
+    "both", [False, True], ids=["no critical bus", "one on each side"]
+)
+def test_the_lole_rule_names_the_bus_taken_as_the_site(
+    granted, ok, loops, monkeypatch, firm, both
+):
+    """E4-14: a goal met on an assumed site side says which bus was taken, beside
+    any import taken as never failing."""
+    with_rules(monkeypatch, engine_rule())
+    never = "grid import taken as never failing: no outage data for tie"
+    rows = [
+        {
+            "link": "tie",
+            "site_bus": "hub",
+            "grid_bus": "grid",
+            "hub_study_differs": False,
+            "site_critical": ["hub"] if both else [],
+            "grid_critical": ["grid"] if both else [],
+            "reason": "because the link “tie” is drawn from “grid” to “hub”",
+        }
+    ]
+    loops.finish_with(
+        status="met",
+        solves_used=2,
+        probe_solves=1,
+        site_assumed=rows,
+        **({"fleet_notes": [never]} if firm else {}),
+    )
+    task, path, _ = granted()
+    record = go(harness_runner.Runner("a", agent_provider=Never()), path, task)
+    row = _engine_row(record)
+    assert row["verdict"] == "pass"
+    assert row["facts"][0]["loop"]["site_assumed"] == rows
+    assert (
+        "with “hub” taken as the site, because the link “tie” is drawn from “grid” to “hub”"
+        in row["note"]
+    )
+    assert (
+        "take the critical mark off the side that is not the site" in row["note"]
+    ) is both
+    assert ("mark a critical bus on the site's side" in row["note"]) is not both
+    assert (never in row["note"]) is firm
 
 
 @pytest.mark.parametrize(
@@ -669,6 +736,62 @@ def test_a_user_edit_while_the_loop_runs_settles_not_applied(
     assert not [r for r in record["run"].get("ledger", []) if r.get("loop") == "engine"]
 
 
+@pytest.mark.parametrize("cls", ["Link", "Store"])
+@pytest.mark.parametrize("marked", [True, False])
+def test_a_loop_in_a_project_with_stages_is_applied_when_it_ran_under_todays_rules(
+    granted, ok, loops, monkeypatch, cls, marked
+):
+    """E4-26: the step's copy of the loop's record keeps the rules the loop ran
+    under, so a loop of today is applied in a project with a staged link or
+    store, and one from before those rules is not. The step does not store them."""
+    ctx().network.meta["vintage_bounds"] = {cls: {"x": {"2030": {"p_nom_max": 1.0}}}}
+    with_rules(monkeypatch, engine_rule())
+    loops.finish_with(status="met", **(study_rules.mark() if marked else {}))
+    task, path, _ = granted()
+    record = go(harness_runner.Runner("a", agent_provider=Never()), path, task)
+    loop = engine_steps(record)[0]["result"]["loop"]
+    assert loop["applied"] is marked
+    assert study_rules.KEY not in loop
+
+
+@pytest.mark.parametrize("saved", [True, False])
+def test_an_island_setting_saved_while_the_loop_runs_settles_not_applied(
+    granted, ok, loops, monkeypatch, tmp_path, saved
+):
+    """Such a save moves no edit counter: only the basis on the loop's own
+    record tells. The step stores none of it."""
+    from services.adequacy.private_study import PrivateStudy, mark_basis
+
+    island = tmp_path / "island_config.json"
+    island.write_text('{"enabled": false}')
+    with_rules(monkeypatch, engine_rule())
+    loops.hold()
+    task, path, _ = granted()
+    runner = harness_runner.Runner("a", agent_provider=Never())
+    _waiting(runner, path, task)
+    [running], before = loops.records, set(loops.records[0])
+    private = PrivateStudy(
+        ctx=SimpleNamespace(storage_dir=tmp_path),
+        live=None,
+        revision=0,
+        digests=None,
+        project_dir=str(tmp_path),
+    )
+    mark_basis(running, ctx(), private, "margin_loop")  # as the real loop's worker does
+    basis = set(running) - before
+    assert {"project_dir", "sidecar_digests"} <= basis
+    if saved:
+        island.write_text('{"enabled": true}')
+    loops.release_all(status="met")
+    record = go(runner, path, task)
+    loop = engine_steps(record)[0]["result"]["loop"]
+    assert loop["applied"] is not saved
+    assert not basis & loop.keys()
+    if saved:
+        assert record["run"]["status"] == "needs_user"
+        assert stage_of(record)["reason"] == "inputs_changed"
+
+
 def test_restore_defaults_to_base(granted, ok, loops, monkeypatch):
     with_rules(monkeypatch, engine_rule())
     task, path, _ = granted()
@@ -805,6 +928,91 @@ def test_a_goal_less_target_is_a_typed_refusal_and_the_run_needs_the_user(
     )
 
 
+def _reading(record):
+    env = run_gates.Env(task=record, ctx=ctx(), project=None, project_dir=None)
+    return run_gates._loop_converged(env, {"id": "res.adequacy.margin"})
+
+
+@pytest.mark.parametrize("kind", ["goal_out_of_reach", "feeder_hours_unknown"])
+def test_a_search_that_its_feeders_stop_says_why_in_full(
+    granted, ok, loops, monkeypatch, kind
+):
+    """E4-13: a goal that no plan can reach is not met; unknown hours leave it open."""
+    with_rules(monkeypatch, engine_rule())
+    why = "The search did not start: " + "x" * 700 + " What to do."
+    loops.raise_on_start = HTTPException(422, {"error_kind": kind, "message": why})  # fmt: skip
+    task, path, _ = granted()
+    record = go(harness_runner.Runner("a", agent_provider=Never()), path, task)
+    got = _reading(record)
+    if kind == "goal_out_of_reach":
+        assert got == run_gates.Looped(False, {"status": "unreachable", "error": why})
+    else:
+        assert (got.value, got.reason) == (kind, why)
+
+
+def test_a_withheld_pass_says_what_is_not_simulated(monkeypatch):
+    loop = {"status": "not_confident", "feeder_text": "a second feeder would settle it."}  # fmt: skip
+    step = {"status": "succeeded", "result": {"loop": loop}}
+    monkeypatch.setattr(run_gates, "engine_step", lambda task, rule: step)
+    monkeypatch.setattr(run_gates, "_goal_problem", lambda env, loop: None)
+    got = _reading({})
+    assert got.value == "not_confident"
+    assert "never counts as met. A second feeder would settle it." in got.reason
+    assert ";" not in got.reason
+
+
+@pytest.mark.parametrize("status, kind, how", [
+    ("aborted", "search_stopped", "was stopped"), ("failed", "search_failed", "ended with an error"),
+])  # fmt: skip
+def test_an_unfinished_search_finds_nothing_about_a_plan(
+    monkeypatch, status, kind, how
+):
+    loop = {
+        "status": status,
+        "error": "Boom in /srv/x.py",
+        "feeders_share": "Outages of “f” take 2 h/yr.",
+    }
+    step = {"status": "succeeded", "result": {"loop": loop}}
+    monkeypatch.setattr(run_gates, "engine_step", lambda task, rule: step)
+    monkeypatch.setattr(run_gates, "_goal_problem", lambda env, loop: None)
+    env = run_gates.Env(task={}, ctx=None, project=None, project_dir=None)
+    [got] = run_gates.evaluate([engine_rule()], env)
+    assert (got["verdict"], got["facts"][0]["value"]) == ("not_evaluated", kind)
+    assert got["reason"] == (
+        f"The search {how} before it was finished, so it isn't known whether a plan meets the goal. Run it again."
+    )
+
+
+@pytest.mark.parametrize(
+    "loop, said",
+    [
+        (
+            {"status": "unreachable", "feeders_share": "Outages of “f” take 2 h/yr. Add a second supply path."},
+            "No plan that the search tried meets the goal. Outages of “f” take 2 h/yr. Add a second supply path.",
+        ),
+        (
+            {"status": "budget_exhausted", "feeders_share": None},
+            "The search used up its solves before a plan met the goal. More firm capacity would lower the shortfall: a "
+            "planning reserve margin or a spare unit.",
+        ),
+        ({"status": "unreachable", "error": "The search did not start: why."}, "The search did not start: why."),
+        ({"status": "met"}, None),
+    ],
+)  # fmt: skip
+def test_a_missed_goal_names_the_way_on(monkeypatch, loop, said):
+    monkeypatch.setitem(
+        run_gates.FACTS,
+        run_gates.LOOP_FACT,
+        dataclasses.replace(
+            run_gates.FACTS[run_gates.LOOP_FACT],
+            read=lambda env, rule: run_gates.Looped(loop["status"] == "met", loop),
+        ),
+    )
+    [got] = run_gates.evaluate([engine_rule()], None)
+    assert got["verdict"] == ("fail" if said else "pass")
+    assert got.get("reason") == said
+
+
 # ── Condition 6: the catch is the 422 set only (#1020) ──────────────────────
 
 
@@ -935,7 +1143,7 @@ def test_a_loop_still_running_after_a_takeover_is_followed_to_its_end(
     second = _lease_to(path, "b")
     second.tick(path)
     loops.release_all(status="met", solves_used=1, probe_solves=1)
-    record = go(second, path, task)
+    record = go_quickly(second, path, task, timeout=120)
     assert len(loops.calls) == 1  # never re-started
     assert record["run"]["status"] == "completed"
 
@@ -981,7 +1189,7 @@ def test_a_loop_lost_with_the_process_is_never_re_started(
     with PyPSAService.get_solver_state_lock():
         ctx().solver_state.pop("margin_loop", None)
     job_adapters._ACTIVITY_BINDINGS.clear()
-    record = go(second, path, task)
+    record = go_quickly(second, path, task, timeout=120)
     assert len(loops.calls) == 1
     step = engine_steps(record)[0]
     assert step["status"] == "uncertain" and step["job"]["outcome"] == "lost"
@@ -1608,3 +1816,14 @@ def test_a_held_loop_writes_its_ledger_row_only_when_the_final_solve_ran(
     }
     assert run_loops.engine_applied("task.json", ctx, step, loop) is True
     assert len(updates) == rows
+
+
+def test_a_loop_is_judged_by_its_own_project_not_the_open_one():
+    from harness import run_loops
+
+    staged = SimpleNamespace(meta={"vintage_bounds": {"Link": {"x": {}}}})
+    step = {"tool": "run_margin_loop", "job": {"revision": 5}}
+    loop = {"status": "met", "restore": "base", "network_revision": 5}
+    for network, applied in ((staged, False), (SimpleNamespace(meta={}), True)):
+        ctx = SimpleNamespace(network_revision=5, network=network)
+        assert run_loops.engine_applied("task.json", ctx, step, loop) is applied

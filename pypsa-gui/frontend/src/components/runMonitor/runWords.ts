@@ -77,7 +77,7 @@ export const FACT_WORDS: Record<string, string> = {
   // Study harness 12b: the microgrid's island facts.
   'mg.island.survival': 'The island check finds the plan rides through losing the grid tie',
   'mg.island.critical_served': 'The critical load is served in each islanding contingency the study solves',
-  'mg.island.frequency': 'The island keeps its frequency in every island hour the campus run judges',
+  'mg.island.frequency': 'The island keeps its frequency in every hour the campus run judges',
   'mg.tie.open': 'The grid tie is open when the site runs as an island',
   'mg.critical.tagged': 'The critical load is marked in the model',
   'mg.fuel.autonomy': 'The genset fuel lasts as long as the island must run alone',
@@ -242,6 +242,9 @@ export function stopWords(reason: string | undefined, stage: string): { words: s
     case 'exhausted': return { words: 'The assistant used all its rounds: the run waits for you', fix: 'resume', fixWords: 'Resume' }
     case 'no_progress': return { words: 'The assistant stopped making progress: the run waits for you', fix: 'resume', fixWords: 'Resume' }
     case 'unverified_write': return { words: 'The assistant made a change that could not be verified: the run waits for you', fix: 'review', fixWords: 'Review the step' }
+    case 'model_unusable':
+    case 'model_no_price':
+      return { words: 'The model of this run can\u2019t be used: the run waits for you', fix: null, fixWords: '' }
     case 'locked': return { words: 'Another user is editing this project', fix: 'resume', fixWords: 'Try again' }
     case 'access': return { words: 'You can no longer edit this project', fix: null, fixWords: '' }
     case 'restarts':
@@ -283,6 +286,7 @@ export const DRAFT_NOT_APPLIED = 'Not applied'
 export const DRAFT_REASON_WORDS: Record<string, string> = {
   no_edit_target: 'The comment names a whole section, not one paragraph, bullet list or table, so no edit can address it.',
   outside_edit_set: 'The comment names a part a revision may not edit: a disclosure, gap or not-established box, a figure or a field.',
+  calculated_text: 'The app writes this chapter from the stored design, so a comment cannot change it. Run the design again and make a new report.',
   edit_kind_mismatch: "The edit's kind does not fit the commented block.",
   changes_number: 'The edit changes a number. A revision may re-spell a number to an equal value, never round, convert, move or change it.',
   drops_number: 'The edit drops a number the report states.',
@@ -295,6 +299,7 @@ export const DRAFT_REASON_WORDS: Record<string, string> = {
   changes_table_shape: "The edit changes a table's shape.",
   edit_outside_anchor: 'The edit changes something outside the commented block.',
   draft_budget: "The run's model budget cannot cover a draft for this comment.",
+  draft_no_model: "The run's model can't be used, and no other model was asked.",
   draft_unavailable: 'No draft could be made for this comment last time.',
   draft_unreadable: "The model's reply could not be read as an edit.",
   draft_truncated: "The model's reply was cut off before the edit ended.",

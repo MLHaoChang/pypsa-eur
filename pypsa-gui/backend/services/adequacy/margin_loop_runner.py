@@ -18,9 +18,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
-from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
-from services.adequacy.coupling import SEARCH_VERSION, nothing_solved_copy, unsolved_end
-from services.adequacy.coupling import snapshot_hash as _snapshot_hash
+from services.adequacy.coupling import SEARCH_VERSION
 from services.adequacy.loop_words import (
     MARGIN,
     answer_copy,
@@ -32,7 +30,22 @@ from services.adequacy.loop_words import (
     proof_copy,
     undecided_copy,
 )
-from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.demand import with_loads_off
+from services.adequacy.island_config import project_island
+from services.adequacy.joint_ends import at_bad_ends, worse_end
+from services.adequacy.coupling import nothing_solved_copy, unsolved_end
+from services.adequacy.enough_draws import MAX_LOOP_DRAWS
+from services.adequacy import site_shortfall
+from services.adequacy.mc_loop_runner import project_outages
+from services.adequacy.lole_verdict import (
+    LOOP_JUDGES_THE_AVERAGE,
+    goal_fields,
+    met_range_text,
+    not_confident_copy,
+)
+from services.adequacy.range_text import met_condition, missing_note, sizing_note, without_data
+from services.adequacy.solve_basis import reason_text
+from services.network_lengths import active_project_dir
 from services.pypsa_service import PyPSAService
 from services.solver.assumptions import without_presolve
 
@@ -139,10 +152,12 @@ def start_margin_loop(
         to_margin,
         to_x,
     )
+    from services.adequacy.grid_connection import battery_field, plan_batteries_field
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
-        mc_adequacy,
+        clock_field,
+        fleet_disclosures,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
     from services.adequacy.private_study import (
@@ -196,8 +211,8 @@ def start_margin_loop(
     if draws > MAX_DRAWS:
         raise HTTPException(
             422,
-            f"draws={draws} exceeds the engine cap of {MAX_DRAWS} draws per "
-            "evaluation — and the loop pays that cost once per iterate")
+            f"draws={draws} is above {MAX_DRAWS}, the most for the first look at "
+            "a plan. The loop draws further by itself until the plan is decided")
     seed = getattr(body, "seed", None)
     seed = 0 if seed is None else int(seed)
 
@@ -217,7 +232,7 @@ def start_margin_loop(
             422,
             f"restore must be 'base' or 'final' (got {restore!r}): 'base' "
             "re-solves with your original config, 'final' leaves you holding "
-            "the certified plan at m*")
+            "the plan the loop found at m*")
 
     cfg = solver_state.get("solver_config")
     if cfg is None:
@@ -256,31 +271,45 @@ def start_margin_loop(
         try:
             # Phase 12c-0: the LP's demand basis — the plan the loop
             # certifies was built on it (the fifteenth finding).
-            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg)
+            project_dir = active_project_dir()
+            island = project_island(project_dir)
+            read = site_shortfall.read_loop(n, cfg, island)
+            # E4-22: with the project's common-cause groups and maintenance windows, as the tab's run has them.
+            outages, ram_basis, outages_text = project_outages(n, read[0].mc_inputs, project_dir)
+            read = (site_shortfall.with_fleet(read[0], outages(read[0].mc_inputs)), *read[1:])
+            inputs = read[0].mc_inputs
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
+        sized_on = sizing_note(n, read[0]) + site_shortfall.counted_text(read[0]) + outages_text
+        no_data = without_data(n, storage=inputs.storage)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
-    _refusal = nothing_to_sample(inputs)
+    _refusal = site_shortfall.nothing_fails(read[0])
+    if _refusal is not None:
+        raise HTTPException(422, _refusal)
+    # E4-13: and no search for a goal that the feeders alone keep out of reach.
+    with PyPSAService.get_lock():
+        _refusal = site_shortfall.out_of_reach(n, read[0], target)
     if _refusal is not None:
         raise HTTPException(422, _refusal)
 
     # The up-front resolution floor. One shortfall hour in one draw
     # contributes that hour's WEIGHT to the mean, so the smallest non-zero
-    # LOLE these draws can resolve is `min positive weight / draws`. A target
+    # LOLE a loop can resolve is `min positive weight / MAX_LOOP_DRAWS`. A target
     # under it is undecidable.
     _w = inputs.weights[inputs.weights > 0]
-    floor_h = (float(_w.min()) / draws) if _w.size else None
+    floor_h = (float(_w.min()) / MAX_LOOP_DRAWS) if _w.size else None
     if floor_h is not None and target < floor_h:
         need = int(math.ceil(float(_w.min()) / target))
         raise HTTPException(
             422,
             f"target_lole_h={target:g} h is below this study's resolution "
-            f"floor of {floor_h:g} h at {draws} draws: a single shortfall "
+            f"floor of {floor_h:g} h at {MAX_LOOP_DRAWS} draws: a single shortfall "
             "hour in a single draw already exceeds it, so no verdict here "
-            "could distinguish a compliant plan from a lucky sample. About "
-            f"{need} draws would resolve it.")
+            "could distinguish a compliant plan from a lucky sample. It would "
+            f"take about {need} draws, and a loop makes at most "
+            f"{MAX_LOOP_DRAWS} for one plan. Allow more shortfall.")
 
     base_cfg = cfg
     basis = resolve_time_basis(nyears)
@@ -385,22 +414,24 @@ def start_margin_loop(
 
     # ── the bindings (§2.1) ───────────────────────────────────────────────
 
-    def _snapshot():
+    def _read() -> tuple:
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
-            return sampled_fleet(n, keep_zero_capacity=True, cfg=base_cfg)
+            return site_shortfall.read_loop(n, base_cfg, island, outages)
 
-    def _hash(mc_inputs) -> str:
-        """sha256 over exactly what the MC reads — the sorted
-        ``(name, capacity_mw)`` unit vector, the sorted
-        ``(name, p_nom_mw, e_nom_mwh)`` storage vector, and the residual
-        bytes. NOT the objective: degenerate optima give equal cost for
+    def _ready():
+        return site_shortfall.ready(*_read())
+
+    def _hash(site) -> str:
+        """sha256 over exactly what the MC reads: units, storage and residual
+        of the site and of the grid behind it, and the feeders.
+        NOT the objective: degenerate optima give equal cost for
         different plans. Equal hash ⇒ bit-identical MC under the same seed and
         draw count, so the controller's plateau reuse is exact."""
         # Phase 12d: one implementation for both loops, testable
         # (`tests/test_adequacy_activity.py` E8).
-        return _snapshot_hash(mc_inputs)
+        return site_shortfall.fingerprint(site)
 
     def _margin_out_of_reach(m: float) -> str | None:
         """Is THIS margin impossible from the candidate set — the same
@@ -440,6 +471,15 @@ def start_margin_loop(
                     f"{required:,.1f} MW of derated firm capacity and the "
                     f"whole fleet tops out at {reach:,.1f} MW")
         return None
+
+    # What the plan of each solve has without failure data, by the controller's
+    # coordinate: the loop itself can build such a machine.
+    plan_no_data: dict[float, dict | None] = {}
+
+    def _note_missing(x: float) -> None:
+        storage = _read()[0].mc_inputs.storage
+        with lock:
+            plan_no_data[float(x)] = without_data(n, storage=storage)
 
     def solve_at(x: float, presolve: bool = True) -> dict:
         """One capacity-expansion solve at the margin ``x`` stands for, read
@@ -512,6 +552,7 @@ def start_margin_loop(
             # the controller ranks a None cost last.
             cost_eur=(None if rep["cost"].get("total_system_cost_eur") is None
                       else float(rep["cost"]["total_system_cost_eur"])),
+            cost_reason=reason_text(rep["cost"].get("total_system_cost_reason")),
             ens_mwh=ens,
             # §2.2: a margin-only report emits its cap as an initialised zero,
             # and this lever has no energy cap.
@@ -522,31 +563,38 @@ def start_margin_loop(
             same_plan_to=(None if binding == "system_cap" or (held := _held_margin(rep)) is None
                           else to_x(max(held, m))),
         )
+        _note_missing(x)
         return out
 
     eval_state: dict = {"floor": floor_h}
 
+    # The plan judged last, for what its feeders take.
+    last_site: list = [read[0]]
+
     def evaluate():
-        """IDENTICAL to the coupling loop's (§2.1): the same snapshot with
-        `keep_zero_capacity=True`, the same pinned
-        `mc_adequacy(inputs, draws=N, seed=S, max_draws=N)` call — merely
-        ignoring `cov_target` would leave the adaptive cap in play and
-        `n_samples` would drift between iterates, breaking the common random
-        numbers the plateau reuse rests on — and the same plan hash."""
-        mc_inputs = _snapshot()
-        # `stop_event` is NEVER passed here: this is a REPLAY of one batch
-        # sequence (see `mc_adequacy`'s note), and the loop's own abort is
-        # checked between iterates, never inside an evaluation.
-        metrics = mc_adequacy(mc_inputs, draws=draws, seed=seed,
-                              max_draws=draws, stop_event=None)
+        """As the coupling loop's (§2.1): the snapshot with
+        `keep_zero_capacity=True`, drawn until the plan is decided on the same
+        random numbers for every plan (E4-27), and the same plan hash."""
+        site = _ready()
+        # The ends follow from the site, so its hash stands for both.
+        bad = at_bad_ends(site)
+
+        def judged(case):
+            metrics = site_shortfall.draw(
+                case, target, first=draws, seed=seed, stop_event=stop_event,
+                progress=on_drawing)  # fmt: skip
+            return site_shortfall.withheld(case, metrics, target)
+
+        _, metrics = worse_end(bad, judged)
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:                                # noqa: BLE001
             pass
-        return _hash(mc_inputs), metrics
+        last_site[0] = site
+        return _hash(site), metrics
 
     def _plan_hash():
-        return _hash(_snapshot())
+        return _hash(_ready())
 
     evaluate.plan_hash = _plan_hash
 
@@ -608,6 +656,7 @@ def start_margin_loop(
             "solve_status": row["solve_status"],
             "condition": row["condition"],
             "cost_eur": row["cost_eur"],
+            "cost_reason": row["cost_reason"],
             "ens_mwh": row["ens_mwh"],
             "cap_mwh": row["cap_mwh"],
             "binding": row["binding"],
@@ -622,7 +671,10 @@ def start_margin_loop(
         "study": "margin_loop",
         "goal_sources": goal_sources,
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
-        **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **fleet_disclosures(inputs),
+        # E4-03: the steps' length, only when a reader needs it.
+        **clock_field(inputs),
+        **battery_field(inputs),
         # The frontend discriminator (spec §3): the column header, the badge
         # suffix and `restoreSentence`'s CONFIG FIELD NAME all come off these,
         # so a margin run can never tell the user to set the cap's field.
@@ -634,6 +686,9 @@ def start_margin_loop(
         "basis": basis,
         "horizon_years": nyears,
         "draws": draws,
+        "draws_limit": MAX_LOOP_DRAWS,
+        # Where the plan being priced stands (`enough_draws.PlanDraws.drew`).
+        "drawing": None,
         "seed": seed,
         "margin0": None,
         "margin_tight": None,
@@ -674,8 +729,9 @@ def start_margin_loop(
         "iterations": [],
         "final": None,
         "nearest": None,
+        "not_decided": None,
         "verdict": None,
-        "warning": MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1,
+        "warning": with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1 + sized_on + missing_note(no_data), inputs.loads_off),
         "error": None,
         "started_at": time.time(),
         "finished_at": None,
@@ -688,6 +744,9 @@ def start_margin_loop(
     from services import dirty_state
     study_ctx = PyPSAService.get_active_context()
 
+    def on_drawing(at: dict) -> None:
+        write_if_current(study_ctx, KEY, record, drawing=at)
+
     def on_iteration(row: dict) -> None:
         """Grow the record by REBINDING, never by appending in place.
 
@@ -699,7 +758,7 @@ def start_margin_loop(
         """
         translated = _translate(row)
         write_if_current(study_ctx, KEY, record, update=lambda r: r.update(
-            iterations=r["iterations"] + [translated]))
+            iterations=r["iterations"] + [translated], drawing=None))
 
     def on_start(row: dict) -> None:
         write_if_current(study_ctx, KEY, record, start=_translate(row), probe_solves=1)
@@ -778,7 +837,7 @@ def start_margin_loop(
         return (
             f" Your energy cap (ens_cap_permyriad = {cap:g}‱) was left in "
             "force for every iterate and was never rewritten, so the "
-            "certified plan meets BOTH standards.")
+            "plan the loop verified meets BOTH standards.")
 
     def _verdict_copy(status: str, m_star, rows=None, nearest=None,
                       base_restored: bool = True, *, proof=None, bracket=None,
@@ -790,7 +849,7 @@ def start_margin_loop(
             return not_confident_copy(
                 nearest["mc"], target,
                 f"a reserve margin of {percent(nearest['lever_value'])}",
-                base_restored=base_restored)
+                base_restored=base_restored, years=nyears)
         if unneeded or (status == "met" and m_star is not None and m_star == own_margin):
             return own_setting_copy(
                 MARGIN, final, target, basis, own=own_margin, restore=restore,
@@ -803,7 +862,7 @@ def start_margin_loop(
             if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
                 return (
                     f"A plan meeting the goal of {goal} was verified at a reserve "
-                    f"margin of {at}, but not applied: your network "
+                    f"margin of {at}, but not applied: your project "
                     "was edited during the run. Nothing was written to your "
                     "solver settings and nothing was re-solved. To keep it, set "
                     f"reserve_margin = {format_lever_value(m_star)} and "
@@ -826,7 +885,7 @@ def start_margin_loop(
                     f"APPLIED to your solver settings (reserve_margin = "
                     f"{format_lever_value(m_star)}) and re-solved — the "
                     "network you are holding "
-                    "is the certified plan." + looser
+                    "is that plan." + looser
                     + _both_standards_clause())
             return (
                 f"A plan meeting the goal of {goal} was verified at a reserve "
@@ -869,7 +928,7 @@ def start_margin_loop(
                 "by_period rows, then consider raising a p_nom_max, adding "
                 "candidate capacity, or lowering the target.")
         if status == "aborted":
-            return ("The study was aborted between iterates. Any iterates "
+            return ("The study was stopped. Any iterates "
                     "already evaluated are shown; the study ran on a copy, so "
                     "your network is unchanged.")
         if status == "budget_exhausted" and proof == "undecided":
@@ -951,10 +1010,14 @@ def start_margin_loop(
             if bracket is not None:
                 bracket = {k: _margin_at(v) if k in ("tight", "loose") and v is not None
                            else v for k, v in bracket.items()}
-            warning = MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1
-            if any(len((r.get("mc") or {}).get("by_period") or {}) > 1
-                   for r in all_rows):
-                warning += " " + MARGIN_MULTI_PERIOD_WARNING_V1
+            # The plan the study reports, not the one it started from.
+            told = (res or {}).get("final") or (res or {}).get("nearest")
+            missing = plan_no_data.get(told["eps_permyriad"], no_data) if told else no_data
+            warning = with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1 + sized_on + missing_note(missing), inputs.loads_off)
+            staged = any(len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in all_rows)
+            if staged:
+                warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MARGIN_MULTI_PERIOD_WARNING_V1
+            share = site_shortfall.feeders_share_text(last_site[0], status, target)
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's
@@ -962,6 +1025,7 @@ def start_margin_loop(
             write_if_current(
                 study_ctx, KEY, record,
                 status=status,
+                drawing=None,
                 iterations=rows_out,
                 start=start_out,
                 final=final_out,
@@ -974,6 +1038,7 @@ def start_margin_loop(
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
                 **goal_fields(nearest_out, final_out),
+                **plan_batteries_field(record, nearest_out, final_out),
                 lever_star=m_star,
                 standard_needed=False if unneeded else None,
                 proof=(res or {}).get("proof"),
@@ -982,12 +1047,20 @@ def start_margin_loop(
                 resolution_floor_h=eval_state["floor"],
                 base_restored=bool(base_restored),
                 base_restore_status=_restore_word[0],
-                verdict=_verdict_copy(
+                not_decided=(res or {}).get("not_decided"),
+                verdict=(res or {}).get("not_decided")
+                or _verdict_copy(
                     status, m_star, all_rows,
                     nearest_out, base_restored=bool(base_restored),
                     proof=(res or {}).get("proof"), bracket=bracket, final=final_out,
-                    unneeded=unneeded),
+                    unneeded=unneeded)
+                + met_range_text(final_out, nyears)
+                + share
+                + met_condition(status, missing),
+                feeders_share=share.strip() or None,
+                no_failure_data=missing,
                 warning=warning,
+                judges_the_average=staged,
                 error=err,
                 finished_at=time.time(),
             )
@@ -1019,7 +1092,7 @@ def start_margin_loop(
                     live_n, lock=shared_lock, source_ctx=study_ctx,
                     cleanup=topology)
                 private_revision[0] = preflight_revision
-                mark_basis(record, study_ctx, private, KEY)
+                mark_basis(record, study_ctx, private, KEY, ram_basis=ram_basis)
                 n, lock = private.network, private.lock
                 topology.enter_context(preserve_bus_topology(n, lock))
             except BaseException as exc:                      # noqa: BLE001

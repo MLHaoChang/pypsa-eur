@@ -199,6 +199,30 @@ def machine_records(net):
     return _machines(net)
 
 
+def source_reactances(lines) -> dict:
+    """``{(bus number, machine ID): X''d}``, pu on MBASE, of every GENROU and
+    GENSAL record in ``lines``, the lines of the .dyr itself: the ``xdpp``
+    ``raw_writer.write_raw`` writes as ZX, so the two files cannot differ.
+    GENCLS is no part of it: it has no reactance, and takes the RAW's own ZX."""
+    # the reader takes its layouts from this module
+    from gridspine.ingest.psse_dyr_parse import read_dyr_text
+
+    out = {}
+    for rec in read_dyr_text("\n".join(lines)):
+        names = DYR_CONS.get(rec.model)
+        if names is None:
+            continue
+        who = f"{rec.model} at bus {rec.bus}, id {rec.machine!r}"
+        if "xd_pp" not in names:
+            raise ContractError(f"{who}: the record has no X''d for the RAW's ZX")
+        if len(rec.values) != len(names):
+            raise ContractError(f"{who}: {len(rec.values)} values, not {len(names)}")
+        if (rec.bus, rec.machine) in out:
+            raise ContractError(f"bus {rec.bus}, id {rec.machine!r}: two synchronous records")
+        out[rec.bus, rec.machine] = float(rec.values[names.index("xd_pp")])
+    return out
+
+
 def format_record(num, mid, model, values, version=35):
     """One record of a ``DYR_CONTROLS`` model: ``values`` maps each ICON and
     CON field to its number; a missing one raises (a zero is a plausible

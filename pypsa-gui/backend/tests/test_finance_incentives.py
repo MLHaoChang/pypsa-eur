@@ -52,7 +52,7 @@ def _case(incentives, *, carrier="solar", cod=date(2026, 6, 1), close=date(2025,
                         capex_phasing=[1.0 / max(cod.year - close.year, 1)] * max(
                             cod.year - close.year, 1),
                         contingency_share=0.1, analysis_years=years,
-                        escalation={"ppa": 0.0}, degradation_by_asset={"pv": 0.0, "bess": 0.0, "x": 0.0},
+                        escalation={"ppa": 0.0, "capex": 0.0}, degradation_by_asset={"pv": 0.0, "bess": 0.0, "x": 0.0},
                         construction_start=start, pwa_met=pwa, inflation=inflation,
                         incentives=incentives)
     assets = assets or (AssetFinance("pv", "Generator", 1_000_000.0, 40.0, carrier=carrier),)

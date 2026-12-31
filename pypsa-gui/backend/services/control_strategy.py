@@ -33,6 +33,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import threading
 
 import yaml
@@ -40,6 +41,7 @@ from fastapi import HTTPException
 
 from services import campus_electrical_service as ce
 from services import campus_island_tuning as cit
+from services import control_strategy_loss as csl
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +50,7 @@ logger = logging.getLogger(__name__)
 try:
     from gridspine.drivers import campus_study as gcd
     from gridspine.schema import island as island_schema
+    from gridspine.schema.sources import is_assumed
     from gridspine.producers import campus as campus_draft
     from gridspine.static import control_strategy as gcs
     from gridspine.static.strength_outages import FULL_N1
@@ -83,8 +86,8 @@ LINE_POC = (
     "the campus file's grid S_k''min ({sk:g} MVA), its filters' Q_c not deducted"
 )
 LINE_CUT_OFF = (
-    "bus {bus}: the outage of {outages} cuts it off from the grid; these settings are not checked "
-    "for island operation"
+    "bus {bus}: the outage of {outages} cuts it off from the grid; these settings are for the "
+    "connected case"
 )
 LINE_INTACT = (
     "bus {bus}: no outage leaves it connected with a lower fault level to judge, so its fault level "
@@ -102,9 +105,14 @@ LINE_START = (
 )
 
 #: Why a finished run has no strength table (state ``not_evaluated``): per ``cause``, one sentence.
+#: ``no_connection``, ``unmarked_connection`` and ``open_connection`` also stand on ``not_run``, where a run would not help.
 #: The study's own failure text is an exception's, so it is not repeated here: the grid readiness
 #: rows carry it. The page has the same sentences (``controlStrategyWords.ts``, parity-tested).
 NO_STRENGTH = {
+    "no_connection": "Does not apply: this project has no connection to the grid, so there is no "
+    "grid strength to base this control on.",
+    "unmarked_connection": "Not yet available: no bus is marked as the point of connection to the grid. "
+    "Mark it, then run the campus study.",
     "open_connection": "Does not apply: the connection to the grid is normally open, so there is "
     "no grid strength to base this control on.",
     "no_converter": "Nothing to propose: the campus file has no converter.",
@@ -128,7 +136,7 @@ def _run(project):
 
 
 def _spec(project) -> dict:
-    return yaml.safe_load((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())
+    return ce.load_yaml((ce.campus_dir(project) / ce.CAMPUS_FILE).read_bytes())
 
 
 def fingerprint(project) -> dict:
@@ -155,6 +163,59 @@ def _no_strength(project, run) -> str:
         units, _, _ = _units(_spec(project)["campus"])
         return "failed" if units else "no_converter"
     return "open_connection" if verdict == ce.STRENGTH_NOT_EVALUATED else "no_results"
+
+
+#: A name or carrier that says grid; a site's own ("microgrid", "off-grid", "grid-forming") does not.
+_GRID_WORD = re.compile(
+    r"(?<!micro)(?<!micro[ _-])(?<!off)(?<!off[ _-])grid(?![ _-]?form)", re.I
+)
+
+
+def _points_to_a_grid(n) -> bool:
+    """Whether anything in the network says it is a grid: a role, or a bus, generator or link by its name
+    or carrier (``commercial.binding._grid_like`` reads buses so, for a hint about direction)."""
+    tables = (n.buses, n.generators, n.links)
+    return any(
+        _GRID_WORD.search(str(word))
+        for t in tables
+        for word in (*t.index, *t["carrier"])
+    ) or any(
+        t["eh_role"].isin(["grid_supply", "grid_import"]).any()
+        for t in tables
+        if "eh_role" in t
+    )
+
+
+def _without_grid(project) -> str | None:
+    """Why no campus run can give a grid strength, before one ran: ``no_connection`` (nothing in
+    the network points to a grid), ``unmarked_connection`` (a grid, but no bus marked as the connection point) or
+    ``open_connection`` (every link there is held open); None otherwise, and when the project's network cannot be read."""
+    import pypsa
+    from models.energy_hub import ImportOverlaySpec
+    from services.adequacy.archetypes import select_import_links
+
+    try:
+        nc = ce._network(project)
+        with ce._netcdf_lock():
+            n = pypsa.Network(str(nc))
+        marked = n.buses["eh_poc"] if "eh_poc" in n.buses.columns else ()
+        poc = [b for b, v in zip(n.buses.index, marked) if campus_draft._marked(v)]
+        if not poc:
+            if _points_to_a_grid(n):
+                return "unmarked_connection"
+            # A plain AC or DC link may be an import too: the run then names what is missing.
+            plain = select_import_links(n, ImportOverlaySpec())
+            return None if plain else "no_connection"
+        return (
+            "open_connection"
+            if len(poc) == 1 and campus_draft._open_tie_rating(n, poc[0])
+            else None
+        )
+    except Exception:  # noqa: BLE001 - the page then asks for a run, whose own refusal names the fault
+        logger.warning(
+            "whether %s has a grid connection is not known", project.name, exc_info=True
+        )
+        return None
 
 
 def _mva(cell) -> float:
@@ -213,6 +274,16 @@ def _strength(run, buses):
     return out, missing, no_row, lines, cut_off
 
 
+def _not_judged(run):
+    """Why the strength study judged no bus: two links that may be one connection
+    (``strength_campus``); "" when it did, or the run does not say."""
+    try:
+        said = json.loads((run / ce.STRENGTH_META).read_text()).get(ce.cs.UNSTATED)
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return str(said.get("reason") or "") if isinstance(said, dict) else ""
+
+
 def _profile(project, pid):
     """12a's ``Profile`` from the grid-code profile: its Q(V) slope as the droop when it states
     one. No Q mode: R8 keeps the Q control of a moderate or strong bus's units as it is."""
@@ -243,7 +314,7 @@ def _units(spec):
         # every unit propose() may credit as GFM: a BESS (R5/R6) or any island GFM unit (R7)
         gfm_able = u["kind"] == "bess" or block.get("control") in GFM_MODES
         if gfm_able and (
-            k is None or (isinstance(k, dict) and k.get("source") == "assumed")
+            k is None or (isinstance(k, dict) and is_assumed(k.get("source")))
         ):
             assumed.append((uid, 1.0 if k is None else float(_value(k))))
         units.append(
@@ -360,7 +431,7 @@ def _unreadable(exc) -> HTTPException:
             # its kind is in pypsa-gui/tool-error-kinds.d/claude-dc12b2-strength-rerun.json
             "error_kind": "control_strategy_input_unreadable",
             "message": "the campus file, the campus run or its strength results cannot be "
-            f"read: {exc}",
+            f"read: {ce.clip(exc)}",
         },
     )
 
@@ -371,7 +442,7 @@ def _rerun_failed(exc) -> HTTPException:
         status_code=422,
         detail={
             "error_kind": "control_strategy_rerun_failed",
-            "message": f"the short-circuit rerun failed: {exc}",
+            "message": f"the short-circuit rerun failed: {ce.clip(exc)}",
         },
     )
 
@@ -403,10 +474,8 @@ def _rerun(run, units, pcc):
     # run's manifest (ce._stale), and the key carries the manifest's digest.
     if hit is None:
         try:
-            with (
-                ce._netcdf_lock()
-            ):  # the run's network is read to check it is unchanged
-                one, lines = gcd.strength_rerun_campus(run, units, buses)
+            # No lock here: the driver takes it for its one read, not for the solves.
+            one, lines = gcd.strength_rerun_campus(run, units, buses)
         except gcd.RerunUnavailable as exc:
             one, lines = None, [LINE_NO_RERUN.format(why=exc)]
         except ce.ContractError:
@@ -438,11 +507,13 @@ def _rerun(run, units, pcc):
 
 def proposal(project) -> dict:
     """``{state, reason, cause, label, rows, poc, escr_eff, reachable, ledger, missing,
-    k_gfm_assumed, cut_off, basis}``. ``state``, the first that holds: ``not_run`` (no campus run), ``unknown`` (the
+    k_gfm_assumed, cut_off, loss, applied, basis}``. ``state``, the first that holds: ``not_run`` (no campus run;
+    ``cause`` says when the project has no grid connection to judge), ``unknown`` (the
     run has no manifest, so its freshness cannot be told), ``stale`` (the campus
     file, network, library or profile changed since that run), ``not_evaluated`` (the run has no
     strength table: ``cause`` is why, a key of ``NO_STRENGTH``, from the run's record), ``incomplete`` (a converter bus or
-    the PoC has no finite worst-case S_k'': ``missing`` names them), or ``ready``."""
+    the PoC has no finite worst-case S_k'': ``missing`` names them, and ``not_judged`` is there
+    with the reason when two links may be one connection), or ``ready``."""
     ce.require_capacity_expansion(project)
     out = {
         "state": "not_run",
@@ -457,15 +528,24 @@ def proposal(project) -> dict:
         "missing": [],
         "k_gfm_assumed": [],
         "cut_off": [],
+        "loss": None,
+        "applied": None,
         "basis": None,
     }
     run, d = _run(project), ce.campus_dir(project)
+    if closed := ce.closed_now(run):
+        out["reason"] = closed["error"]
+        return out
     manifest = run / ce.cs.CAMPUS_MANIFEST
     table = run / ce.cs.STRENGTH_CSV
     kept = (manifest, table, run / ce.STRENGTH_META, run / ce.STRENGTH_ERROR)
     if not any(f.is_file() for f in kept):
-        out["reason"] = (
-            "Run the campus study first: the control strategy reads its grid-strength results"
+        cause = _without_grid(project)
+        out.update(
+            cause=cause,
+            reason=NO_STRENGTH[cause]
+            if cause
+            else "Run the campus study first: the control strategy reads its grid-strength results",
         )
         return out
     if (
@@ -489,6 +569,7 @@ def proposal(project) -> dict:
         )
         return out
     try:
+        spec = _spec(project)  # an unreadable file is refused, not called stale
         used = ce._profile_used(run)
         stale = (
             used is None or ce._stale(project, d) or ce._grid_code_changed(project, d)
@@ -498,7 +579,7 @@ def proposal(project) -> dict:
     if stale:
         out.update(
             state="stale",
-            reason="The campus file, the network, the library or the grid-code profile "
+            reason="The campus file, the island settings, the network, the library or the grid-code profile "
             "changed since the campus run; run the campus study again",
         )
         return out
@@ -514,7 +595,7 @@ def proposal(project) -> dict:
             "campus_sha256": m.get("campus_sha256"),
             "network_sha256": m.get("network_sha256"),
         }
-        spec = _spec(project)["campus"]
+        spec = spec["campus"]
         units, island, assumed = _units(spec)
         pcc = str(spec["pcc"]["bus"])
         strength, missing, no_row, islanded, cut_off = _strength(
@@ -530,12 +611,17 @@ def proposal(project) -> dict:
             missing.remove(pcc)
             lines.append(LINE_POC.format(bus=pcc, sk=float(sk)))
     if missing:
+        why = _not_judged(run)
         out.update(
             state="incomplete",
             missing=missing,
-            reason=f"No finite worst-case fault level at {', '.join(missing)}: the strength study "
+            reason=f"Grid strength not judged: {why}"
+            if why
+            else f"No finite worst-case fault level at {', '.join(missing)}: the strength study "
             "did not judge these buses, so their control cannot be proposed",
         )
+        if why:
+            out["not_judged"] = why
         return out
     profile, _ = _profile(project, used["profile"])
     lines.append(LINE_NO_SERVICES)
@@ -565,6 +651,13 @@ def proposal(project) -> dict:
     )
     for r in rows:
         r.update(pypsa_name=names[r["unit"]], component=classes.get(names[r["unit"]]))
+    try:
+        lost = csl.loss(run, cut_off, bool(cut_off) and _changes_control(project, rows))
+        applied = csl.old_values(project, run, spec["units"], lost, _value)
+        if applied:
+            applied["rows"] = [_typed_row(c) for c in applied.pop("changes")]
+    except UNREADABLE as exc:
+        raise _unreadable(exc) from exc
     k_lines = [LINE_K_GFM.format(unit=uid, k=k) for uid, k in assumed]
     out.update(
         state="ready",
@@ -574,6 +667,8 @@ def proposal(project) -> dict:
         reachable=bool(prop.reachable),
         ledger=[*prop.ledger, *lines, *k_lines],
         cut_off=cut_off,
+        loss=lost,
+        applied=applied,
         k_gfm_assumed=[uid for uid, _ in assumed],
         basis=basis,
     )
@@ -633,7 +728,7 @@ def _new_block(uid, unit, block, row, deadband_pct, lines) -> dict | None:
         try:
             sized = island_schema.ffr_sizing(rating)
         except ce.ContractError as exc:
-            raise HTTPException(status_code=422, detail=f"unit {uid}: {exc}")
+            raise HTTPException(status_code=422, detail=ce.clip(f"unit {uid}: {exc}"))
         plain = island_schema.PRESETS["fast_frequency_response"]["converter"]
         new = {
             "control": "gfl_fw",
@@ -687,31 +782,16 @@ def _changes(uid, name, old: dict, new: dict) -> list:
     return out
 
 
-def _plan(project) -> dict:
-    """Everything ``apply`` decides before it writes: the proposal, the new texts (validated) and
-    the changes. Refuses as ``apply`` does, except for a busy project."""
-    from services.adequacy.island_config import validate
-
-    prop = proposal(project)
-    if prop["state"] in ("not_run", "stale", "unknown"):
-        raise HTTPException(status_code=409, detail=prop["reason"])
-    if prop["state"] != "ready":
-        raise HTTPException(status_code=422, detail=prop["reason"])
-    campus_path = ce.campus_dir(project) / ce.CAMPUS_FILE
-    sidecar_path, study_path = ce._island_paths(project)
-    old_sidecar = sidecar_path.read_text() if sidecar_path.is_file() else None
-    if old_sidecar is None:
-        raise HTTPException(
-            status_code=422, detail="the project has no island sidecar to write into"
-        )
-    spec, config = _spec(project), json.loads(old_sidecar)
+def _pending(project, rows, spec, config) -> tuple[list, list]:
+    """``(changes, lines)`` of the proposal's ``rows``, written into ``spec`` (the campus file) and
+    ``config`` (the island sidecar). 422 when the two disagree on a unit's control."""
     units = spec["campus"]["units"]
     used = ce._profile_used(_run(project)) or {}
     _, code = _profile(project, used.get("profile"))
     band = code.get("voltage_deadband_pct")
     deadband = float(_value(band)) if band is not None else DEADBAND_PCT
     changes, lines = [], []
-    for row in prop["rows"]:
+    for row in rows:
         uid = row["unit"]
         unit = units[uid]
         block = dict(unit.get("island") or {})
@@ -734,6 +814,38 @@ def _plan(project) -> dict:
         if config.get("preset"):
             side["preset"] = None  # its own block, not the project preset's
         config.setdefault("units", {})[unit["pypsa_name"]] = side
+    return changes, lines
+
+
+def _changes_control(project, rows) -> bool:
+    """Whether the apply of ``rows`` would change a unit's control; one it would refuse counts as a change."""
+    sidecar = ce._island_paths(project)[0]
+    config = json.loads(sidecar.read_text()) if sidecar.is_file() else {}
+    try:
+        return bool(_pending(project, rows, _spec(project), config)[0])
+    except HTTPException:
+        return True
+
+
+def _plan(project) -> dict:
+    """Everything ``apply`` decides before it writes: the proposal, the new texts (validated) and
+    the changes. Refuses as ``apply`` does, except for a busy project."""
+    from services.adequacy.island_config import validate
+
+    prop = proposal(project)
+    if prop["state"] in ("not_run", "stale", "unknown"):
+        raise HTTPException(status_code=409, detail=prop["reason"])
+    if prop["state"] != "ready":
+        raise HTTPException(status_code=422, detail=prop["reason"])
+    campus_path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    sidecar_path, study_path = ce._island_paths(project)
+    old_sidecar = sidecar_path.read_text() if sidecar_path.is_file() else None
+    if old_sidecar is None:
+        raise HTTPException(
+            status_code=422, detail="the project has no island sidecar to write into"
+        )
+    spec, config = _spec(project), json.loads(old_sidecar)
+    changes, lines = _pending(project, prop["rows"], spec, config)
     if not changes:
         raise HTTPException(
             status_code=422,
@@ -760,6 +872,7 @@ def _plan(project) -> dict:
         raise ce._unprocessable(exc)
     return {
         "proposal": prop,
+        "units": _spec(project)["campus"]["units"],
         "changes": changes,
         "ledger": [*prop["ledger"], *lines],
         "campus_path": campus_path,
@@ -790,14 +903,27 @@ def apply(project) -> dict:
             detail=f"{busy}; wait for it before applying the control strategy",
         )
     plan = _plan(project)
-    cit.write_island_files(
-        plan["sidecar_path"],
-        plan["campus_path"],
-        plan["study_path"],
-        plan["old_sidecar"],
-        plan["sidecar_text"],
-        plan["campus_text"],
+    lost = plan["proposal"]["loss"]
+    put_back = csl.keep_old(
+        project,
+        _run(project),
+        plan["changes"],
+        plan["units"],
+        lost and lost["current"],
+        _value,
     )
+    try:
+        cit.write_island_files(
+            plan["sidecar_path"],
+            plan["campus_path"],
+            plan["study_path"],
+            plan["old_sidecar"],
+            plan["sidecar_text"],
+            plan["campus_text"],
+        )
+    except BaseException:
+        put_back()
+        raise
     record = cit.record_applied(project, plan["changes"], ledger=plan["ledger"])
     return {
         "changes": plan["changes"],
@@ -821,6 +947,21 @@ _MODE_WORDS = {
 }
 
 
+def _typed_row(change) -> dict:
+    label, unit = _MODE_WORDS.get(change["field"], (change["field"], ""))
+    return {
+        "component_class": "Settings",
+        "name": change["unit"],
+        "field": change["field"],
+        "label": label,
+        "says_name": f"{change['unit']} {label}",
+        "old": change["from"],
+        "new": change["to"],
+        "unit": unit,
+        "role": "typed",
+    }
+
+
 def card_rows(project) -> list[dict]:
     """The edit card's rows: one typed row per field the apply changes, then the ledger as notes.
     Writes nothing; refuses as ``apply`` would (``campus_island_tuning._card_refusal``'s kinds)."""
@@ -828,22 +969,7 @@ def card_rows(project) -> list[dict]:
         plan = _plan(project)
     except HTTPException as exc:
         raise cit._card_refusal(exc) from exc
-    rows = []
-    for c in plan["changes"]:
-        label, unit = _MODE_WORDS.get(c["field"], (c["field"], ""))
-        rows.append(
-            {
-                "component_class": "Settings",
-                "name": c["unit"],
-                "field": c["field"],
-                "label": label,
-                "says_name": f"{c['unit']} {label}",
-                "old": c["from"],
-                "new": c["to"],
-                "unit": unit,
-                "role": "typed",
-            }
-        )
+    rows = [_typed_row(c) for c in plan["changes"]]
     notes = [
         "Control strategy: screening, confirm in EMT/RMS; values a preset fills are written tagged "
         "assumed to the island data and the campus file.",
@@ -865,9 +991,14 @@ def card_rows(project) -> list[dict]:
             "new": None,
             "unit": "",
             "role": "note",
-            "note": text,
+            **note,
         }
-        for i, text in enumerate(notes)
+        for i, note in enumerate(
+            [
+                *csl.card_notes(plan["proposal"]["loss"], plan["changes"]),
+                *({"note": n} for n in notes),
+            ]
+        )
     ]
     return rows
 

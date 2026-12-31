@@ -33,9 +33,6 @@ const RULES: [RegExp, string][] = [
   [/\b(?:the )?fmea_top\b/g, 'the top-risk check'],
   [/\bSCR\b/g, 'grid-strength ratio'],
   [/\bMC\b/g, 'simulation'],
-  // P26: the inconclusive re-run effect ("… with 1000 draws … confidence interval").
-  [/\b(\d+) draws\b/g, '$1 runs'],
-  [/\b1 draw\b/g, '1 run'],
   [/\bconfidence interval\b/g, 'range of the estimate'],
   [/\bstages?\b/g, 'step'],
   // P30 (C12): an amount of energy ("… is lost: 12.5 MWh"); a price per MWh
@@ -59,7 +56,7 @@ export function plainWords(text: string): string {
   for (const [re, plain] of RULES) out = out.replace(re, plain)
   // A pass held back by a feeder bound names the bus and the feeder by id
   // (GK A F6'): shown as the project names them.
-  if (out.startsWith('Certification not decided: ')) out = plainIds(out)
+  if (out.startsWith('Reliability goal not decided: ')) out = plainIds(out)
   return out
 }
 

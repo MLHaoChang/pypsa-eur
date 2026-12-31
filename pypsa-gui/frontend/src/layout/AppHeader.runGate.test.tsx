@@ -107,6 +107,18 @@ describe('AppHeader — the Run gate', () => {
     expect((screen.getByRole('button', { name: /Run/ }) as HTMLButtonElement).disabled).toBe(false)
   })
 
+  it('never blames the inputs when only a corrected solve rule made the results out of date', async () => {
+    const results = { section: 'results', label: 'Results', state: null, required: false, items: [], summary: null,
+      freshness: 'stale', freshness_by_kind: { optimisation: 'stale', study: null, loadflow: 'stale' },
+      only_rules_changed: true }
+    vi.mocked(flowApi.getProjectFlow).mockResolvedValue(flow({
+      sections: [results], run_request: { optimisation: true, study: false, loadflow: true },
+    }))
+    renderHeader()
+    expect((await screen.findByTestId('run-stale')).title)
+      .toBe('The app now solves this project more accurately. Run it again.')
+  })
+
   it('counts the requested kinds whose results are stale beside Run', async () => {
     const results = { section: 'results', label: 'Results', state: null, required: false, items: [], summary: null,
       freshness: 'stale', freshness_by_kind: { optimisation: 'stale', study: 'stale', loadflow: 'stale' } }
@@ -130,6 +142,18 @@ describe('AppHeader — the Run gate', () => {
     expect(screen.getByTestId('run-unchecked').textContent).toBe('1 unchecked')
     expect(screen.getByTestId('run-stale').title).toBe(
       'Optimisation results came with the project and were not checked against its inputs. Run to check them.')
+  })
+
+  it('says why the last run could not be checked, when its own record falls short', async () => {
+    const reason = "the last run did not record its island settings, so the app can't tell whether they changed"
+    const results = { section: 'results', label: 'Results', state: null, required: false, items: [], summary: null,
+      freshness: 'uncompared', freshness_by_kind: { optimisation: 'uncompared', study: null, loadflow: 'fresh' },
+      unchecked_reason: reason }
+    vi.mocked(flowApi.getProjectFlow).mockResolvedValue(flow({
+      sections: [results], run_request: { optimisation: true, study: false, loadflow: true },
+    }))
+    renderHeader()
+    expect((await screen.findByTestId('run-stale')).title).toBe(`Out of date: ${reason}. Run again.`)
   })
 
   it('shows out of date and unchecked in one count', async () => {

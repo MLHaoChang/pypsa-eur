@@ -1,4 +1,5 @@
 import type { IslandSource } from '../api/campusElectrical'
+import { islandScenarioLabel } from '../plainNames'
 // The island requirements in the user's words, shared by the Expert island
 // editor (`CampusIslandSection`) and Guided's Island requirements card, so
 // both modes name a field the same way (parity test in islandWords.test.ts).
@@ -9,14 +10,47 @@ export const ISLAND_REQUIREMENT_LABELS = {
   sustained_h: 'Sustained ride-through (h)',
   bridge_s: 'UPS bridge (s)',
   fuel_autonomy_h: 'Fuel autonomy (h)',
+  fuel_delivery_h: 'Time until a fuel delivery (h)',
   genset_redundancy_n: 'Genset redundancy (N+k)',
+  island_loss_mw: 'Losses of the island (MW)',
+  battery_reserve_s: 'Battery must last after an outage (s)',
 } as const
+
+/** The numbers that have a rule of their own while they are not set, so an empty field is a choice: what the plan
+ *  then uses. The battery's time matters only to a "Seamless" site; the losses also count in the fuel needed. */
+export const ISLAND_REQUIREMENT_DEFAULTS: Partial<Record<string, string>> = {
+  island_loss_mw: '1 % of the largest load is assumed',
+  fuel_delivery_h: 'a delivery is shown for comparison only, never counted',
+  battery_reserve_s: 'the longer of two times is used: until the event settles, or until the slowest genset has '
+    + 'started and synchronised',
+}
+
+/** The user's statement about a fuel pipeline, set beside the delivery time (section 5). */
+export const PIPELINE_HOLDS_LABEL = 'The fuel pipeline holds during a grid outage'
+/** What the statement, or its absence, means for the fuel check. */
+export const pipelineHoldsWords = (holds: boolean | undefined) => (holds ? 'yes' : 'no (fuel by pipeline is not checked)')
+
+/** "not set", and what that means for `field` with these scenarios. */
+export function notSetWords(field: string, scenarios: readonly string[]): string {
+  const rule = ISLAND_REQUIREMENT_DEFAULTS[field]
+  if (!rule) return 'not set'
+  return field !== 'battery_reserve_s' || scenarios.includes('seamless') ? `not set: ${rule}`
+    : `not set (used only for the ${islandScenarioLabel('seamless')} scenario)`
+}
 
 /** A backup number's source in words (the card and the read-only lines). Typed on the API's source union,
  *  so a new source without words fails to compile. */
 export const ISLAND_SOURCE_WORDS: Record<IslandSource, string> = {
-  measured: 'Measured', datasheet: 'Datasheet', assumed: 'Assumed',
+  measured: 'Measured', datasheet: 'Datasheet', assumed: 'Assumed', user: 'Entered by hand',
 }
+
+/** The sources of a value in the campus file. `ONLY_THE_APP` can say the last three, so nobody picks them. */
+export const CAMPUS_SOURCE_WORDS: Record<IslandSource, string> = { ...ISLAND_SOURCE_WORDS, user: 'Entered in the campus file' }
+export const ONLY_THE_APP: Record<string, string> = {
+  result: 'Size chosen by the solve', project: 'From the project (entered or imported)', calculated: 'Calculated from assumed values',
+}
+/** What a draft wrote: a number typed over one of these is the user's own. */
+export const WRITTEN_BY_DRAFT = new Set(['assumed', ...Object.keys(ONLY_THE_APP)])
 
 export type IslandRequirementNumber = keyof typeof ISLAND_REQUIREMENT_LABELS
 

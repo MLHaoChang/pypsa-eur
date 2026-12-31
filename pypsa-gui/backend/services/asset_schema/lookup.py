@@ -190,6 +190,10 @@ def asset_type_of(
                 carrier
             ):
                 continue
+            if m.name is not None and not re.compile(m.name, re.I).search(
+                str(row.get("name", ""))
+            ):
+                continue
             if m.has_bus2 and not has_bus2:
                 continue
             if m.far_carrier is not None:
