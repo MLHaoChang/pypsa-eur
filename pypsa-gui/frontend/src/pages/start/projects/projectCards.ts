@@ -63,8 +63,8 @@ function findProjects(projects: readonly ProjectInfo[], text: string): Hit[] {
   })
 }
 
-const owner = (project: ProjectInfo) => project.owner_email?.trim().toLowerCase() ?? ''
-export const cardKey = (project: ProjectInfo) => project.id ?? JSON.stringify([owner(project), project.name])
+export const ownerKey = (project: ProjectInfo) => project.owner_email?.trim().toLowerCase() ?? ''
+export const cardKey = (project: ProjectInfo) => project.id ?? JSON.stringify([ownerKey(project), project.name])
 
 export interface ProjectCardRow {
   project: ProjectInfo
@@ -81,7 +81,7 @@ export function projectCards(projects: readonly ProjectInfo[], term: string, rec
   ], projects)[0]?.base)
   const owners = new Map<string, ProjectInfo[]>()
   for (const project of projects) {
-    const key = owner(project)
+    const key = ownerKey(project)
     const sameOwner = owners.get(key)
     if (sameOwner) sameOwner.push(project)
     else owners.set(key, [project])
@@ -95,11 +95,11 @@ export function projectCards(projects: readonly ProjectInfo[], term: string, rec
   const first = recentRoot ? rows.findIndex(row => row.project === recentRoot) : -1
   if (first > 0) rows.unshift(...rows.splice(first, 1))
   return rows.map(row => ({
-    ...row, scenarios: countScenarios(owners.get(owner(row.project)) ?? [], row.project.name),
+    ...row, scenarios: countScenarios(owners.get(ownerKey(row.project)) ?? [], row.project.name),
   }))
 }
 
 export function takenName(project: ProjectInfo, projects: readonly ProjectInfo[], wanted: string) {
-  return projects.some(other => owner(other) === owner(project)
+  return projects.some(other => ownerKey(other) === ownerKey(project)
     && cardKey(other) !== cardKey(project) && other.name === wanted)
 }

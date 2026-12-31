@@ -32,8 +32,9 @@ function Location() {
   return <output aria-label="Example location">{pathname + search}</output>
 }
 
-function show(props: Partial<Parameters<typeof ProjectsPage>[0]> = {}) {
+function show(props: Partial<Parameters<typeof ProjectsPage>[0]> = {}, seed?: ProjectInfo[]) {
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  if (seed) query.setQueryData(['projects'], seed)
   const onNew = vi.fn()
   const result = render(
     <MemoryRouter><QueryClientProvider client={query}>
@@ -70,7 +71,7 @@ describe('ProjectsPage', () => {
       .mockResolvedValueOnce([project('Example recovered')])
     const user = userEvent.setup()
     show()
-    expect(screen.getByRole('status').textContent).toMatch(/loading/i)
+    expect(screen.getByText(/loading your projects/i)).toBeTruthy()
     reject(new Error('Example read failed'))
     const retry = await screen.findByRole('button', { name: /try again/i })
     expect(screen.queryByText(/no projects yet/i)).toBeNull()
@@ -134,7 +135,7 @@ describe('ProjectsPage', () => {
     } : undefined })
     expect(await screen.findByText(/interrupted save/i)).toBeTruthy()
     expect(screen.getByText(/details could not be read/i)).toBeTruthy()
-    expect(screen.getByText('Example place')).toBeTruthy()
+    expect(screen.getByText(/Example place/)).toBeTruthy()
     expect(screen.getByText('Out of date')).toBeTruthy()
     expect(screen.queryByText(/goal reached/i)).toBeNull()
   })
@@ -180,13 +181,53 @@ describe('ProjectsPage', () => {
     await user.click(await screen.findByRole('button', { name: /more for Example original/i }))
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
     expect(remove).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Delete', exact: true }))
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
     expect(await screen.findByText(/Example child/)).toBeTruthy()
     expect(remove.mock.calls).toEqual([['source', false, true]])
-    await user.click(screen.getByRole('button', { name: 'Delete all', exact: true }))
+    await user.click(screen.getByRole('button', { name: 'Delete all' }))
     await waitFor(() => expect(useUIStore.getState().currentProject).toBeNull())
     expect(remove.mock.calls).toEqual([['source', false, true], ['source', true, true]])
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Open Example next' })))
+  })
+
+  it('does not reset a different owner’s open workspace when deleting the selected same-name row', async () => {
+    list().mockResolvedValue([
+      project('Example shared', { id: 'selected', owner_email: 'example-a@invalid.test' }),
+      project('Example shared', { id: 'active', owner_email: 'example-b@invalid.test', my_access: 'view' }),
+    ])
+    useUIStore.setState({ currentProject: 'Example shared', lastProjectId: 'active' })
+    const remove = vi.spyOn(projectActions, 'deleteProjectStoppingItsRun')
+      .mockResolvedValue({ deleted: ['Example shared'], failed: [] })
+    const user = userEvent.setup()
+    show()
+    await user.click(await screen.findByRole('button', { name: /more for Example shared/i }))
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(remove.mock.calls).toEqual([['selected', false, false]]))
+    expect(networkApi.resetNetwork).not.toHaveBeenCalled()
+    expect(useUIStore.getState().currentProject).toBe('Example shared')
+  })
+
+  it('does not rename a different owner’s open workspace when renaming the selected same-name row', async () => {
+    const selected = project('Example shared', { id: 'selected', owner_email: 'example-a@invalid.test' })
+    const active = project('Example shared', { id: 'active', owner_email: 'example-b@invalid.test', my_access: 'view' })
+    list().mockResolvedValue([selected, active])
+    useUIStore.setState({ currentProject: active.name, lastProjectId: 'active' })
+    const post = vi.spyOn(client, 'post').mockImplementation(async () => {
+      const renamed = { ...selected, name: 'Example renamed' }
+      list().mockResolvedValue([renamed, active])
+      return { data: renamed }
+    })
+    const user = userEvent.setup()
+    show()
+    await user.click(await screen.findByRole('button', { name: /more for Example shared/i }))
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const field = screen.getByRole('textbox', { name: /new name for Example shared/i })
+    await user.clear(field)
+    await user.type(field, 'Example renamed{Enter}')
+    expect(await screen.findByRole('link', { name: 'Open Example renamed' })).toBeTruthy()
+    expect(post.mock.calls[0][0]).toMatch(/selected\/rename$/)
+    expect(useUIStore.getState().currentProject).toBe(active.name)
   })
 
   it('hands Copy the selected project identity and uses the shared download action', async () => {
@@ -218,10 +259,21 @@ describe('ProjectsPage', () => {
     expect([...card.querySelectorAll('mark')].map(mark => mark.textContent)).toEqual(['Øresu\u0301nd', 'Łódź', 'Straße'])
   })
 
+  it('draws 200 cards in one list within the allowed local timing bound', () => {
+    const examples = Array.from({ length: 200 }, (_, i) => project('Example ' + i))
+    const beginning = performance.now()
+    const { container } = show({}, examples)
+    expect(performance.now() - beginning).toBeLessThan(2_000)
+    expect(container.querySelectorAll('ul > li')).toHaveLength(200)
+  })
+
   it('shows web claims only where present and calls the optional desktop folder entry', async () => {
     const folder = vi.fn()
     mode.authEnabled = true
-    vi.mocked(projectsApi.listUnclaimed).mockResolvedValue([{ name: 'Example legacy' } as never])
+    vi.mocked(projectsApi.listUnclaimed).mockResolvedValue([{
+      name: 'Example legacy', parent_project: null, scenario_description: null,
+      scenario_type: null, has_network: true, descendant_names: [],
+    }])
     const user = userEvent.setup()
     show({ onFolder: folder })
     await user.click(await screen.findByRole('button', { name: /older projects/i }))

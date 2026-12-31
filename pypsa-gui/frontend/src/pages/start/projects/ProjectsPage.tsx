@@ -16,7 +16,7 @@ import { Empty } from '../../../ui/states/Empty'
 import { Loading } from '../../../ui/states/Loading'
 import { downloadProjectBundle } from '../../../utils/projectActions'
 import { isRootProject, sortUnclaimedRows } from '../../projectsHome'
-import { DeleteProjectDialog } from '../../projectsHome/ProjectCardMenu'
+import { RemoveProject } from './ProjectEdits'
 import { ProjectCard, type CardDetails } from './ProjectCard'
 import { cardKey, projectCards } from './projectCards'
 
@@ -91,11 +91,12 @@ export function ProjectsPage({ onNew, cardOf, pictureOf, onFolder }: ProjectsPag
   useEffect(() => {
     if (!focus || deleting || renaming || copy) return
     const preferred = cards.current.get(focus.primary)
-    const alternate = focus.alternate && cards.current.get(focus.alternate)
+    const alternate = focus.alternate ? cards.current.get(focus.alternate) : undefined
     const target = (preferred || alternate)?.querySelector<HTMLElement>(
       preferred && focus.menu ? '[data-project-more]' : '[data-project-open], [data-project-more]',
     )
-    ;(target ?? wrapper.current?.querySelector<HTMLElement>('[data-main-button]'))?.focus()
+    const destination = target ?? wrapper.current?.querySelector<HTMLElement>('[data-main-button]')
+    destination?.focus()
     if (queryClient.getQueryState(PROJECTS)?.fetchStatus !== 'fetching') setFocus(undefined)
   }, [copy, deleting, focus, listing.fetchStatus, queryClient, renaming, rows])
 
@@ -191,7 +192,7 @@ export function ProjectsPage({ onNew, cardOf, pictureOf, onFolder }: ProjectsPag
           <Button label={words.openFolder} onClick={onFolder} />
         </ClosedRow>
       )}
-      {deleting && <DeleteProjectDialog project={deleting} onClose={finishDelete} />}
+      {deleting && <RemoveProject project={deleting} projects={projects} onClose={finishDelete} />}
       {copy && (
         <Suspense fallback={<Loading state="loading" shape="form" what={words.copy} />}>
           <NewProjectWizard existingProjects={[...projects]} initialTab="clone" initialCloneSource={copy.id ?? copy.name}
