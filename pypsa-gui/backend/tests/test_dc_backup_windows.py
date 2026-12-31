@@ -74,7 +74,9 @@ def test_a_period_too_short_for_the_outage_is_named_and_blocks_a_pass():
         **_run(),
     )
     proof = out["proofs"]["genset"]
-    note = "Not tried: period 2030, because it has fewer modelled hours than the outage."
+    note = (
+        "Not tried: period 2030, because it has fewer modelled hours than the outage."
+    )
     assert proof["not_tried_note"] == note
     assert (proof["verdict"], proof["reason"]) == ("not_shown", note)
     assert out["verdict"] == "not_shown"
