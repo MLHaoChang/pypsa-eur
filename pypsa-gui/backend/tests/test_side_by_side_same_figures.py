@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import threading
+from copy import deepcopy
+from pathlib import Path
 
 import pypsa
 import pytest
@@ -87,16 +89,142 @@ def test_four_saved_solves(
     assert batch(1) == batch(4)
 
 
+def _without_run_metadata(value):
+    if isinstance(value, dict):
+        return {
+            key: _without_run_metadata(item)
+            for key, item in value.items()
+            if key
+            not in {
+                "artefact_id",
+                "run_id",
+                "started_at",
+                "finished_at",
+                "elapsed_s",
+                "wall_time_s",
+            }
+        }
+    if isinstance(value, list):
+        return [_without_run_metadata(item) for item in value]
+    return value
+
+
+def _mixed_figures(campus_state, comparison, fork_results, fork_solves, metrics):
+    return _without_run_metadata(
+        {
+            "campus": campus_state["results"],
+            "hub_cost": campus_state["hub_cost"],
+            "investment_case": metrics,
+            "bundle_comparison": comparison,
+            "bundle_results": fork_results,
+            "bundle_solves": fork_solves,
+        }
+    )
+
+
+def _solved_figures(network, state):
+    from services.serialization import clean_scalar
+
+    nominal = {
+        "generators": "p_nom_opt",
+        "links": "p_nom_opt",
+        "lines": "s_nom_opt",
+        "storage_units": "p_nom_opt",
+        "stores": "e_nom_opt",
+        "transformers": "s_nom_opt",
+    }
+    lost = state["last_lost_load"]
+    return {
+        "sizes": {
+            component: {
+                name: clean_scalar(float(size))
+                for name, size in network.components[component].static[attr].items()
+            }
+            for component, attr in nominal.items()
+        },
+        "objective": network.objective,
+        "lost_load": {
+            key: lost[key] for key in ("lost_load_total_mwh", "lost_load_cost_eur")
+        },
+    }
+
+
+def test_mixed_figure_comparison_preserves_financial_and_physical_outputs():
+    campus = {
+        "results": {"transformers": [{"size": 25}], "compliance": {"unserved": 1}},
+        "hub_cost": {"total": 300},
+    }
+    comparison = {"rows": [{"option_id": "future-1", "cost": 250}], "judged": 1}
+    forks = [
+        {
+            "run_id": "first",
+            "artefact_id": "table#first",
+            "lifecycle_cost": {"total": 250, "opex": 100},
+        }
+    ]
+    solves = [{"sizes": {"grid": 20}, "lost_load": {"mwh": 2}}]
+    metrics = {"npv": {"value": 2}}
+    original = _mixed_figures(campus, comparison, forks, solves, metrics)
+
+    next_forks = deepcopy(forks)
+    next_campus = deepcopy(campus)
+    next_campus["results"]["elapsed_s"] = 8
+    next_forks[0].update(run_id="second", artefact_id="table#second")
+    assert (
+        _mixed_figures(next_campus, comparison, next_forks, solves, metrics) == original
+    )
+    assert _mixed_figures(campus, comparison, next_forks, solves, metrics) == original
+
+    next_campus["results"]["compliance"]["unserved"] = 3
+    assert _mixed_figures(next_campus, comparison, forks, solves, metrics) != original
+    next_forks[0]["lifecycle_cost"]["opex"] = 101
+    assert _mixed_figures(campus, comparison, next_forks, solves, metrics) != original
+    next_solves = deepcopy(solves)
+    next_solves[0]["lost_load"]["mwh"] = 4
+    assert _mixed_figures(campus, comparison, forks, next_solves, metrics) != original
+    next_solves[0]["lost_load"]["mwh"] = 2
+    next_solves[0]["sizes"]["grid"] = 21
+    assert _mixed_figures(campus, comparison, forks, next_solves, metrics) != original
+
+
+def test_ipp_memory_input_binds_the_shipped_hourly_prices():
+    from project_templates import eh_templates
+    from routers.projects import _solver_config_from_dict
+    from services.validation_service import validate_for_run
+    from smoke.memory_per_run import _bind_ipp_prices
+
+    template = "eh_ipp_hybrid"
+    network = eh_templates.BUILDERS[template]()
+    settings = eh_templates.solver_config(template)
+    _bind_ipp_prices(network, settings)
+    errors = [
+        issue
+        for issue in validate_for_run(network, _solver_config_from_dict(settings))
+        if issue.severity == "error"
+    ]
+    assert not errors, errors
+
+
 def test_mixed_job_figures(client, made, hub, user_and_db, bound_ctx, monkeypatch):
     """Compare native outputs of three other queue kinds under contention.
 
     Each chain stays serial internally. Let its first job meet the other
     projects in the dispatchers, without replacing any solve or result.
     """
+    from routers import projects
     from services import campus_electrical_service as campus
     from services import ic_sensitivity, run_evidence
+    from services.study_chain import bundle_chain, bundle_run
     from tests.test_ic_sensitivity_e2e import _run_case, _solve
     from tests.test_scenario_bundle_routes import URL, _wait_run
+
+    # Save a tight supply limit so the high-growth fork actually sheds load.
+    for slot, directory in enumerate(made.dirs, 1):
+        fork = f"Tool Baseline-future-{slot}"
+        ctx = ic_sensitivity._load_saved(str(directory), fork)
+        ctx.network.generators.at["G1", "p_nom"] = 7.0
+        ctx.solver_state["solver_config"].voll = 1000.0
+        projects._save_context(ctx, fork, storage_dir=directory)
 
     _, user = user_and_db
     campus.draft(hub)
@@ -117,6 +245,8 @@ def test_mixed_job_figures(client, made, hub, user_and_db, bound_ctx, monkeypatc
         seen = set()
         lock = threading.Lock()
         together = threading.Barrier(min(3, workers), timeout=180)
+        fork_solves = {}
+        run_queued = bundle_run.run_queued
 
         def synchronized(job):
             with lock:
@@ -126,9 +256,29 @@ def test_mixed_job_figures(client, made, hub, user_and_db, bound_ctx, monkeypatc
                 together.wait()
             return real(job)
 
+        def record_fork_solve(job, stop_event):
+            def observe(config, network, *args, state_update, **kwargs):
+                captured = {}
+
+                def record_state(**state):
+                    captured.update(state)
+                    state_update(**state)
+
+                result = solver_service.run_simulation(
+                    config, network, *args, state_update=record_state, **kwargs
+                )
+                if result[0] in ("ok", "optimal"):
+                    fork_solves[Path(job.storage_dir).resolve()] = _solved_figures(
+                        network, captured
+                    )
+                return result
+
+            return run_queued(job, stop_event, solve=observe)
+
         with monkeypatch.context() as mp:
             mp.setattr(sq, "MAX_CONCURRENT_SOLVES", workers)
             mp.setattr(queue, "_run_job", synchronized)
+            mp.setattr(bundle_run, "run_queued", record_fork_solve)
             queue.reset_for_tests()
             try:
                 with bound_ctx(client):
@@ -148,15 +298,38 @@ def test_mixed_job_figures(client, made, hub, user_and_db, bound_ctx, monkeypatc
                     sq.KIND_CAMPUS,
                     sq.KIND_SCENARIO_BUNDLE,
                 }
-                result = campus.get_state(hub)["results"]
-                assert result["transformers"]
+                campus_state = campus.get_state(hub)
+                assert campus_state["results"]["transformers"]
                 evidence = run_evidence._load_run(root, project_id, step["run_id"])
                 metrics = evidence["metrics"]
                 assert metrics["npv"]["value"] is not None
                 comparison = client.get(URL).json()["comparison"]
                 costs = {row["option_id"]: row["cost"] for row in comparison["rows"]}
                 assert comparison["judged"] == 3 and len(set(costs.values())) == 3
-                return result["transformers"], metrics, costs
+                fork_results = [
+                    bundle_chain.read_result(directory) for directory in made.dirs
+                ]
+                assert all(
+                    row and row["lifecycle_cost"] and row["figures"]
+                    for row in fork_results
+                )
+                solves = [
+                    fork_solves[Path(directory).resolve()] for directory in made.dirs
+                ]
+                assert all(
+                    solve["sizes"]["generators"] and solve["objective"] is not None
+                    for solve in solves
+                )
+                # Two hours at 5, 6 and 7.5 MW against a 7 MW generator.
+                assert [
+                    solve["lost_load"]["lost_load_total_mwh"] for solve in solves
+                ] == [0, 0, 1]
+                assert [
+                    solve["lost_load"]["lost_load_cost_eur"] for solve in solves
+                ] == [0, 0, 1000]
+                return _mixed_figures(
+                    campus_state, comparison, fork_results, solves, metrics
+                )
             finally:
                 together.abort()
                 queue.reset_for_tests()
