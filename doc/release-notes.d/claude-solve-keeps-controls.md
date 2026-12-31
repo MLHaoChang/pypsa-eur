@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A change to a generator's "AC control", or to a bus's Sub-network label or Control, that you save while a run is ending is no longer overwritten by the run. Clustering by region leaves the control types as you set them.

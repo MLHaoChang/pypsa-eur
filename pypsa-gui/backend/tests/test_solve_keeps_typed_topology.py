@@ -206,3 +206,65 @@ def test_the_check_with_n1_security_leaves_what_was_typed(client, monkeypatch):
     for was, now in zip(before, (n.buses, n.generators, n.lines)):
         assert now.equals(was)
     assert n.sub_networks.empty
+
+
+class _EditsWaiting:
+    """A lock with one edit in line: it comes the moment the lock is free."""
+
+    def __init__(self, edit):
+        self._lock, self._edit = threading.Lock(), edit
+        self.locked, self.acquire = self._lock.locked, self._lock.acquire
+
+    def release(self):
+        self._lock.release()
+        edit, self._edit = self._edit, lambda: None
+        edit()
+
+    def __enter__(self):
+        return self.acquire()
+
+    def __exit__(self, *_):
+        self.release()
+
+
+@pytest.mark.parametrize("ends", ["ok", "infeasible", "raises"])
+def test_an_edit_that_waits_for_the_run_stays(ends, monkeypatch):
+    def fails(m, _):
+        m.determine_network_topology()
+        raise RuntimeError("no flow")
+
+    monkeypatch.setattr(pf_parts, "solve", fails)
+    n = _two_regions()
+    if ends == "infeasible":
+        n.loads.loc["town", "p_set"] = 900.0
+
+    def edit():
+        n.generators.loc["dear", "control"] = "Slack"
+        n.buses.loc["c", "sub_network"] = "South"
+
+    status, _ = run_simulation(
+        SolverConfig(mode="pf" if ends == "raises" else "lopf"),
+        n,
+        _EditsWaiting(edit),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **_: None,
+    )
+    assert (status == "ok") == (ends == "ok")
+    assert n.generators.control.tolist() == ["Slack", "PV"]
+    assert n.buses.sub_network.tolist() == ["North", "North", "South", ""]
+    assert n.buses.control["b"] == "PV"
+
+
+def test_grouping_by_region_leaves_the_controls_alone():
+    n = _two_regions()
+    before = T.typed_topology(n)
+    busmap = _build_busmap(n, ClusterRequest(mode="region"))
+    assert busmap.to_dict() == {
+        "a": "North",
+        "b": "North",
+        "c": "auto:0",
+        "d": "auto:0",
+    }
+    after = T.typed_topology(n)
+    assert all(after[table].equals(before[table]) for table in before)

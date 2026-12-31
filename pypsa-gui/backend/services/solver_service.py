@@ -128,7 +128,7 @@ from services.solver.island import (  # noqa: F401  (re-exported)
 )
 from services.solver.island import solve_uc as _island_solve_uc
 from services.solver.split_storage import _wrap_with_split_storage
-from services.solver.typed_topology import put_back, typed_topology
+from services.solver.typed_topology import kept, put_back
 from services.solver.bess_roles import _wrap_with_bess_roles
 from services.solver.envelope_floors import _wrap_with_envelope_floors
 from services.solver.pcs_statcom import _wrap_with_pcs_statcom
@@ -930,7 +930,6 @@ def run_simulation(
     release_inputs = lambda: None  # noqa: E731 — issue 30; bound under the lock below
     # One time limit for all solves of this run. Not as a decorator: `run_simulation` stays its own code object.
     _one_time_limit = _run_deadline.begin()
-    typed = None
     # Keeps the results before this run until it has a plan. From the first solution written until then, no recorded
     # solve describes the dispatch (coherence 01).
     _writes = _partial_dispatch.Watch(network)
@@ -945,7 +944,8 @@ def run_simulation(
             target=_tail_log_file, args=(tmp_log, log_queue, tail_stop), daemon=True
         )
         tail_thread.start()
-        with lock, _writes:
+        # Only a run that ends with a plan has an answer to keep beside what was typed.
+        with lock, _writes, kept(network, lambda: status in ("ok", "optimal")) as typed:
             # Under the lock: it clears records of the last run, and an aborted solve may still be winding down.
             extra_fn = build_lp_chain(network, config, log_queue)
             # SP-1: held before the first lasting normalisation, so a reader
@@ -957,7 +957,6 @@ def run_simulation(
             # What the project's own run reads at this same moment (`study_chain.run_record`).
             if (on_inputs := getattr(state_update, "on_inputs", None)) is not None:
                 on_inputs()
-            typed = typed_topology(network)
             _writes.retype = lambda: put_back(network, typed, {})  # a run that failed has no answer
             # Study harness #42: a resident network misses the Link port frames
             # another network's multi-port Link added to PyPSA's shared table.
@@ -2280,9 +2279,6 @@ def run_simulation(
         _heartbeat.shutdown()
         if _writes.said:
             log_queue.put(f"[PHASE] {_writes.said}")
-        if typed is not None and status in ("ok", "optimal"):
-            with lock:
-                put_back(network, typed)
         release_inputs()  # issue 30: after every handler's restore; idempotent
         root_logger.removeHandler(queue_handler)
         tail_stop.set()

@@ -7,6 +7,9 @@ user can type into: ``buses.sub_network`` (the label of the region clustering), 
 ``<column>_solved``.
 """
 
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
 import pandas as pd
 
 #: The columns the user can type into and a solve writes.
@@ -45,6 +48,24 @@ def put_back(n, typed: dict, answer: dict | None = None) -> None:
                 df[f"{col}{SOLVED}"] = answer[table][col]
             df.loc[rows, col] = old.loc[rows, col]
     n.remove("SubNetwork", list(n.sub_networks.index))
+
+
+@contextmanager
+def kept(n, answered: Callable[[], bool] = lambda: True) -> Iterator[dict]:
+    """
+    ``typed_topology`` of ``n``, put back when the block ends, however it ends.
+
+    Enter it with the lock of ``n`` held: an edit that waits for that lock then comes after the write. The solver's
+    answer is kept beside it only when the block ends without an error and ``answered()`` holds: a run that failed
+    has no answer.
+    """
+    typed = typed_topology(n)
+    whole = False
+    try:
+        yield typed
+        whole = True
+    finally:
+        put_back(n, typed, None if whole and answered() else {})
 
 
 def _as_typed(n, typed: dict) -> bool:
