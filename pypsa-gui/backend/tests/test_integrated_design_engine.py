@@ -1104,6 +1104,28 @@ def test_the_rule_is_that_of_the_frequency_of_the_site(tmp_path):
     assert normal_operation.NO_RESERVE in limit.reason
 
 
+@pytest.mark.parametrize("both", [False, True])
+def test_a_limit_with_two_values_holds_no_set_as_it_holds_no_solve_of_the_project(tmp_path, both):  # fmt: skip
+    """These units cannot settle within 0.01 Hz. Where the campus file still says 1 Hz, no check judges the band, so the
+    project's own solve leaves it out, and so do the dispatch and the check of a set."""
+    import yaml
+
+    n, own, folder = _rule_site(tmp_path, 1, "eh_microgrid")
+    needs = own["requirements"]
+    needs["frequency_limits"]["steady_island"]["values"].update(qss_band_hz=0.01)
+    held = json.loads(json.dumps(json.loads((folder / SIDECAR_NAME).read_text())["requirements"]))  # fmt: skip
+    if not both:
+        held["frequency_limits"]["steady_island"]["qss_band_hz"]["value"] = 0.01
+    file = grid_checks.own_model(folder)
+    file.parent.mkdir(exist_ok=True)
+    file.write_text(yaml.safe_dump({"campus": {"f_hz": 50, "island": held}}))
+    got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
+    limit = normal_operation.holds_island(got, own, folder)
+    assert (got.without_rule is None, limit.state) == ((True, C.HELD) if both else (False, C.BROKEN)), limit.reason  # fmt: skip
+    # Their droop is what is short, so no reason may say that their free power is.
+    assert both or got.without_rule.startswith("No way to run these units serves every load"), got.without_rule  # fmt: skip
+
+
 def test_a_rule_that_cannot_be_read_or_ends_without_an_answer_proves_nothing(tmp_path, monkeypatch):  # fmt: skip
     from services.solver import island as rows
 

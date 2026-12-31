@@ -290,6 +290,16 @@ def _fixed_sizes_hold_reserves(n, cfg) -> bool:
     return reaches(n, cfg)
 
 
+def _settled_frequency(n, cfg) -> bool:
+    """Issue 49: after a loss without the grid, the reserves did not say how far the frequency settles."""
+    if not getattr(cfg, "island_constraints", False):
+        return False
+    from services.solver import island
+
+    settings = island._settings_of(n)
+    return settings is not None and "seamless" in settings["requirements"]["scenarios"]
+
+
 def _calendar_step_weights(n, cfg) -> bool:
     """Steps of another length than an hour: where the weights do not count their hours (a week that weighs one,
     which `validate_for_run` refuses to solve again; a daily or quarter-hour axis left at 1.0; 3 h weights kept on an
@@ -357,6 +367,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "hourly_removal_unpaid": (1, _hourly_removal_unpaid),
     "smoothing_per_period": (1, _smoothing_per_period),
     "fixed_sizes_hold_reserves": (1, _fixed_sizes_hold_reserves),
+    "settled_frequency": (1, _settled_frequency),
 }
 
 
