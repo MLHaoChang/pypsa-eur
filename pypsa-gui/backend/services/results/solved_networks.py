@@ -3,10 +3,9 @@
 # SPDX-License-Identifier: MIT
 """Solved networks kept in memory, so that reading a case again doesn't solve it again.
 
-A stored network counts only for the same project and the same inputs: `key` takes the project's folder and the exact
-input fingerprint (`workflow_tools`), which holds all that a solve reads, also from the project's files. Costs that the
-solve can't read, since the size is fixed, stay out of the key; `Store.get` puts today's on the stored network, with
-the columns and notes that no solve reads."""
+A stored network counts only for the same project and the same inputs: `key` takes the project's folder, the exact
+input fingerprint (`workflow_tools`) and every column PyPSA doesn't know, since the app's own rows read some of them.
+Only the yearly costs of an asset whose size is fixed stay out: `Store.get` puts today's on the stored network."""
 
 from __future__ import annotations
 
@@ -41,7 +40,7 @@ MAX_BYTES = 1_000_000_000
 def _meta(n) -> dict:
     meta = {k: v for k, v in n.meta.items() if k not in SOLVE_STAMPS}
     record = meta.get("sizing_record")
-    if (not isinstance(record, dict)):
+    if isinstance(record, dict):
         meta["sizing_record"] = {
             k: v for k, v in record.items() if k not in ("solved_at", "revision")
         }
@@ -49,7 +48,7 @@ def _meta(n) -> dict:
 
 
 def _own_columns(component) -> list[str]:
-    """The columns that no key holds in full: `FIXED_COSTS`, and those PyPSA doesn't know."""
+    """`FIXED_COSTS` and the columns PyPSA doesn't know."""
     return [
         c
         for c in component.static.columns
@@ -68,7 +67,9 @@ def _without_fixed_costs(n):
         )
         if flag is None:
             continue
-        fixed = ~c.static[flag].astype(bool)
+        # Limits per period let the solve choose the size of a row that says it is fixed (`vintage_service`).
+        limited = (n.meta.get("vintage_bounds") or {}).get(c.name) or {}
+        fixed = ~c.static[flag].astype(bool) & ~c.static.index.isin(list(limited))
         for col in list(c.static.columns):
             if col in FIXED_COSTS:
                 c.static.loc[fixed, col] = 0.0
@@ -82,18 +83,27 @@ def _without_fixed_costs(n):
 def key(n, cfg, storage, **more) -> str | None:
     """What a solve of ``n`` with ``cfg`` in the project folder ``storage`` depends on. ``more``: what else the caller
     puts in. None without a folder, or where the inputs can't be read: then nothing is stored."""
-    from services.workflow_tools import _network_input_fingerprint
+    from services.solver.battery_wear import replaces_worn_cells
+    from services.workflow_tools import _exact_frame_json, _network_input_fingerprint
 
     if not storage:
         return None
+    read = _without_fixed_costs(n)
     ctx = SimpleNamespace(
-        network=_without_fixed_costs(n),
+        network=read,
         storage_dir=storage,
         solver_state={"solver_config": cfg},
         user_ts={},
     )
     try:
         inputs = _network_input_fingerprint(ctx, exact=True)
+        own = {
+            c.name: _exact_frame_json(
+                c.static[sorted(x for x in _own_columns(c) if x not in FIXED_COSTS)]
+            )
+            for c in read.components
+            if len(c.static)
+        }
     except Exception:  # noqa: BLE001 - the solve itself says what it can't read
         logger.warning(
             "the inputs of a solve can't be read, so its result is not kept",
@@ -103,6 +113,8 @@ def key(n, cfg, storage, **more) -> str | None:
     blob = {
         "project": str(Path(storage).resolve()),
         "inputs": inputs,
+        "own_columns": own,
+        "cells_wear": replaces_worn_cells(cfg),
         "meta": _meta(n),
         **more,
     }
@@ -174,7 +186,7 @@ class Store:
                 self._kept.pop(next(iter(self._kept)))
 
     def get(self, at: str | None, today) -> tuple | None:
-        """``(a copy of the stored network, more)`` or None. What no key holds in full is that of ``today``, the same
+        """``(a copy of the stored network, more)`` or None. Its own columns and notes are those of ``today``, the same
         network before its solve, but for what the solve wrote."""
         with self._lock:
             found = None if at is None else self._kept.pop(at, None)
@@ -197,7 +209,7 @@ class Store:
                 if x not in wrote:
                     c.static[x] = now.static[x].reindex(c.static.index)
         net.meta = {**copy.deepcopy(dict(today.meta)), **copy.deepcopy(found.notes)}
-        return net, found.more
+        return net, copy.deepcopy(found.more)
 
     def clear(self) -> None:
         with self._lock:
