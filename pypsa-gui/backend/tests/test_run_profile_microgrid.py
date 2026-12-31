@@ -1794,8 +1794,8 @@ def goal_granted(session, site, detached):
 def test_a_run_on_the_shipped_failure_data_stops_at_the_goal(
     goal_granted, rated, fake_report, template, seeded, failure_data, goal_h
 ):
-    """ASSUMED-RANGE-1: with the bad case of each machine and of the hospital's feeder, both microgrids miss even
-    the 3 h/yr they propose, so no run may hand one off as met."""
+    """ASSUMED-RANGE-1: with the bad case of each machine and of the hospital's feeder, neither microgrid can
+    be shown to reach even the 3 h/yr it proposes, so no run may hand one off as met."""
     from tests.test_harness_run_loops import go
     from tests.test_harness_run_report_handoff import runner as run_runner
     from tests.test_harness_runner import Clicks
@@ -1806,9 +1806,13 @@ def test_a_run_on_the_shipped_failure_data_stops_at_the_goal(
     assert (run["stage"], run["status"]) == ("result_gate", "needs_user")
     rules = {r["rule"]: r for r in run["stages"]["result_gate"]["gate"]["rules"]}
     lole = rules["eh.adequacy.lole"]
-    assert lole["verdict"] in ("fail", "not_evaluated")
-    assert lole["facts"][0]["value"] is not True
-    assert lole["facts"][0]["loop"]["status"] != "met"
+    # The feeder takes 1.95 h/yr in its good case and 5.83 in its bad one, so the search leaves the goal open.
+    assert (lole["verdict"], lole["facts"][0]["value"]) == (
+        "not_evaluated",
+        "goal_undecided",
+    )
+    assert "“hospital_feeder” (5.83 h/yr)" in lole["reason"]
+    assert "In the good case they take 1.95 h/yr" in lole["reason"]
 
 
 @pytest.mark.live_solve

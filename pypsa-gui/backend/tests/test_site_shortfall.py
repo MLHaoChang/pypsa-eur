@@ -452,6 +452,28 @@ def test_a_loops_plan_holds_the_feeders_hours(client, install_network, loop):
     assert n.links.at["crit_feeder", "p_nom"] > 0
 
 
+@pytest.mark.parametrize("assumed, most", [(True, 64_000), (False, 256_000)])
+@pytest.mark.parametrize("loop", LOOPS)
+def test_a_plan_on_assumed_data_stops_at_a_cases_draws(
+    client, install_network, monkeypatch, loop, assumed, most
+):
+    """As the study and the tab do for one case. A plan without a decision by then doesn't count as one that meets the
+    goal. A site without assumed data keeps the full limit."""
+    asked, draw = [], site_shortfall.draw
+
+    def spy(*args, **kw):
+        asked.append(kw["limit"])
+        return draw(*args, **kw)
+
+    monkeypatch.setattr(site_shortfall, "draw", spy)
+    n = _hub(1e-9)
+    install_network(_assumed(n, "crit_feeder") if assumed else n)
+    _set_goal(voll=1000.0)
+    out = _loop(client, loop, target_lole_h=300.0, max_solves=2)
+    assert set(asked) == {most}
+    assert out["draws_limit"] == most
+
+
 @pytest.mark.parametrize("loop", LOOPS)
 def test_no_search_for_a_goal_the_feeder_keeps_out_of_reach(
     client, install_network, loop

@@ -470,6 +470,16 @@ def case_limits(first: int, verdicts: list, side: bool = True) -> dict:
     }
 
 
+def loop_limit(n, frozen, first: int) -> int | None:
+    """The most draws of one plan in a search on the site ``frozen``: a case's where it has assumed failure data, None
+    (``MAX_LOOP_DRAWS``) without any. Read under the network's lock."""
+    if site_ranges(n, frozen)[0] or any(
+        u.joint for side in joint_ends.sides(frozen) for u in side.units
+    ):
+        return case_limits(first, [])["limit"]
+    return None
+
+
 def _certify(st, once, fixed_plan) -> None:
     """``once(st)`` when no simulated unit is on a range; else every case, and one section from them all.
     ``fixed_plan(st)`` gives the hub's boundary and its frozen inputs."""
