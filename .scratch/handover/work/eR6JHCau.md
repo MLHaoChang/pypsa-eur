@@ -11,7 +11,16 @@ Successor of KKejDsvN. Order: slice 2, slice 1, the losses (DC-LOSSES-1), #3447,
 | #3447 | @0782fc2b4e | waits for the merge lead's word on #3560's new head; then join once and renew GK app, second pass app, Security |
 | Issue 53 | `claude/loops-judge-every-stage` @f20f38bccb (tests only) | waits until #3317 has taken in master; GK A2's conditions are in `KKejDsvN.md` |
 
-## State 31 December 13:00Z (newer than everything below)
+## State 31 December 14:20Z (newer than everything below)
+
+- **#3692** (finance slice of DC-LOSSES-1, opened against master, stacked on #3327): GK A2, Finance and UX OK @ecb8339e; Security NOT OK (search time on a large site, infinite efficiency). Both fixed with UX's six wording points in a local commit; finance tests and prepush running, then push and five renewals.
+- **#3392**: one red test named and fixed locally (the new column "unsettled" in the value marks test); all of tests/gridspine running, then prepush, push, label, reviews.
+- **#3336**: #3272 @19abce53 joined locally without a conflict, not tested yet.
+- **#3408**: tests of the repair 90 % through, no failure; template sizes being solved.
+- **Template values** `claude/dc-losses-template`: on hold until #3661 has its new head (after #3656 is live).
+- Everything else as at 13:00Z.
+
+## State 31 December 13:00Z
 
 - **#3327** @06a4343e: reported ready for batch.
 - **#3296** @0098d7d6: all four OKs; reported ready for batch, after batch 171. Run premerge again when 171 is on master.
