@@ -128,7 +128,7 @@ In work: 0. Waiting in the queue: 38.
 | CX-115-r1 | The last dates that are read with day and month swapped | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-117-r1 | A report's versions come from the files that exist | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-118-r1 | Library: the addresses for values over the years and by region | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-119-r1 | The assistant reads the Library: shelves, search and what fits the site | 78 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-119-r1 | The assistant reads the Library: shelves, search and what fits the site | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 

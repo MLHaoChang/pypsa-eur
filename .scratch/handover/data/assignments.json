@@ -5262,9 +5262,9 @@
     "doc/release-notes.d/codex-cx-119-assistant-reads-library.md",
     ".scratch/library-pages/issues/01-the-assistant-reads-the-library.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T22:17Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T22:18:43Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5275,7 +5275,8 @@
    ],
    "not_allowed": "everything else. The tool list, route check and control matrix are built in memory: nothing to regenerate.",
    "validation": "the odd inputs, walk of all shelves and of `pack:sofc` (longest entry), viewer equals route, other organisation sees nothing, and one scripted chat (`FakeProvider`, no paid call): list, search, fit, answer. Faults: \"left_out counts only this page\", \"a missing value reads 0\", \"fit takes the project from the text\".",
-   "reviewers": "GK app, second pass, Security."
+   "reviewers": "GK app, second pass, Security.",
+   "offer": "posted"
   }
  ]
 }
