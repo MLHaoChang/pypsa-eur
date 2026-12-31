@@ -221,6 +221,17 @@ def _flag_cost(row: dict, unfrozen: dict) -> None:
     row["cost_note"] = f"Not the cost of the final sizes: the last round was solved before {names}."
 
 
+def cost_basis(network) -> str | None:
+    """The LP cost horizon, when the network supplies investment periods."""
+    periods = getattr(network, "investment_periods", None)
+    if isinstance(periods, (str, bytes)):
+        return None
+    try:
+        return "staged" if len(periods) > 1 else "annual"
+    except TypeError:
+        return None
+
+
 def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_after: int = FREEZE_AFTER,
                     cost_tol: float = COST_TOL, capacity_tol: float = CAPACITY_TOL, final_solve=None,
                     closing_solve=None, stop_event=None, on_iteration=None, initial_cuts=None) -> dict:
@@ -290,7 +301,7 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
         # The LP cost alone: a filter cost may fall for its own reasons. Rounds with other frozen sizes are other plans.
         if prev is not None and row["frozen"] == prev["frozen"] and row["cost_eur"] < prev["cost_eur"] * (1 - 1e-9) - 1e-9:
             before, after = two_figures(prev["cost_eur"], row["cost_eur"])
-            staged = len(getattr(result.get("network"), "investment_periods", ())) > 1
+            staged = cost_basis(result.get("network")) == "staged"
             basis = "over all stages" if staged else "a year"
             warnings.append(f"The cost fell from {before} to {after} EUR {basis} in round {k}, which should not happen: "
                             "a limit may have been lost. Don't rely on this row.")

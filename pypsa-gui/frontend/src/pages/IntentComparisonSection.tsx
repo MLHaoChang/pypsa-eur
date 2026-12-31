@@ -385,14 +385,12 @@ function Progress({ progress }: { progress: Record<string, string> }) {
 function ResultTable({ rows, name, jobId }: { rows: IntentRow[]; name: string; jobId: string | undefined }) {
   const sheet = useControlSettings(name)
   const pick = useChooseRow(name)
-  const periods = useQuery({
-    queryKey: nk(name, 'investmentPeriods'), queryFn: networkApi.getInvestmentPeriods,
-    enabled: rows.some(r => r.cost_eur != null), staleTime: 30_000, retry: false,
-  })
-  const count = periods.isSuccess ? periods.data.periods.length : undefined
-  const costLabel = count == null ? 'Total cost (€)' : count > 1 ? 'Total cost over all stages (€)' : 'Total cost (€ per year)'
-  const costBasis = count == null ? 'capital and operating costs'
-    : count > 1 ? 'capital and operating costs weighted across all stages' : 'capex plus yearly opex'
+  const bases = new Set(rows.filter(r => r.cost_eur != null).map(r => r.cost_basis))
+  const basis = bases.size === 1 ? bases.values().next().value : undefined
+  const costLabel = basis === 'staged' ? 'Total cost over all stages (€)'
+    : basis === 'annual' ? 'Total cost (€ per year)' : 'Total cost (€)'
+  const costBasis = basis === 'staged' ? 'capital and operating costs weighted across all stages'
+    : basis === 'annual' ? 'capex plus yearly opex' : 'capital and operating costs'
   return (
     <div className="space-y-2" data-testid="intent-table">
       {byIntent(rows, r => r.intent).filter(r => gridWarnings(r).length > 0).map(r => (

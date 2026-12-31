@@ -105,19 +105,25 @@ describe('IntentComparisonSection', () => {
     expect(screen.getByTestId('intent-basis').textContent).toContain('UC/MIP')
   })
 
+  const staged = row('A', { cost_basis: 'staged', cost_eur: 0 })
+  const annual = row('B', { cost_basis: 'annual' })
+  const failed = row('C', { cost_eur: null, status: 'failed', outcome: 'failed' })
+  const neutral = { label: 'Total cost (€)', basis: 'capital and operating costs' }
   it.each([
-    { periods: [2030, 2040], label: 'Total cost over all stages (€)', basis: 'capital and operating costs weighted across all stages' },
-    { periods: [], label: 'Total cost (€ per year)', basis: 'capex plus yearly opex' },
-    { periods: null, label: 'Total cost (€)', basis: 'capital and operating costs' },
-  ])('labels the total cost as $label and explains the cost in the tooltip', async ({ periods, label, basis }) => {
+    { rows: [staged, failed], label: 'Total cost over all stages (€)', basis: 'capital and operating costs weighted across all stages' },
+    { rows: [annual, failed], label: 'Total cost (€ per year)', basis: 'capex plus yearly opex' },
+    { rows: [annual, staged], ...neutral },
+    { rows: [staged, row('B')], ...neutral },
+    { rows: [row('A'), row('B')], ...neutral },
+    { rows: [failed, row('D', { cost_eur: null })], ...neutral },
+  ])('uses the saved cost basis for $label (case %#)', async ({ rows, label, basis }) => {
     stored()
-    if (periods) net.getInvestmentPeriods.mockResolvedValue({ periods, weightings: [] })
-    else net.getInvestmentPeriods.mockRejectedValue(new Error('Periods unavailable'))
-    api.get.mockResolvedValue(job([row('A'), row('B')]))
+    api.get.mockResolvedValue(job(rows))
     renderIt()
     const heading = await screen.findByText(label)
     expect(heading.title).toBe(`LP total: ${basis}, not capex alone`)
     expect(screen.getByTestId('intent-basis').textContent).toContain(`LP total (${basis})`)
+    expect(net.getInvestmentPeriods).not.toHaveBeenCalled()
   })
 
   it('disables Compare with a visible reason under two intents', async () => {

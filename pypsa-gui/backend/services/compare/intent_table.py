@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 
 from models.design_intent import DesignIntentSpec
+from services.adequacy.sizing_loop import cost_basis
 from services.design_intent import backup_energy_mwh, grid_code_warnings
 
 #: Loop statuses that are never a pass, whatever the checks of their last round say.
@@ -162,13 +163,17 @@ def compare_intents(
             continue
         note(spec.intent, "running", None)
         link = None
+        basis = None
         try:
             network, config, inputs = prepare(spec)
+            basis = cost_basis(network)
             link = getattr(inputs, "link", None)
             result = runner(network, config, inputs, stop_event=stop_event)
         except Exception as exc:  # one intent's refusal must not hide the others
             result = {"status": "failed", "verdict": f"failed: {exc}", "final": None}
         row = build_row(spec, result, critical_mw, profile, link)
+        if row["cost_eur"] is not None and basis is not None:
+            row["cost_basis"] = basis
         rows.append(row)
         note(spec.intent, "done", row)
     return {"rows": rows}

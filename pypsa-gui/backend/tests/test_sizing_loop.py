@@ -89,7 +89,7 @@ def test_a_falling_cost_is_flagged_since_cuts_only_shrink_the_feasible_set():
                     [[_check("pst", False, cut={"pst_rhs_mva": 5.0})], [_check("pst", True)]])
     out = run_sizing_loop(script.solve, script.forward)
     assert out["status"] == "converged"
-    assert any("fell" in w for w in out["warnings"])
+    assert any("fell" in w and "EUR a year" in w for w in out["warnings"])
 
 
 def test_a_falling_staged_cost_is_reported_over_all_stages():
@@ -98,6 +98,15 @@ def test_a_falling_staged_cost_is_reported_over_all_stages():
                     [[_check("pst", False, cut={"pst_rhs_mva": 5.0})], [_check("pst", True)]])
     out = run_sizing_loop(script.solve, script.forward)
     assert "100 to 99 EUR over all stages in round 2" in out["warnings"][0]
+
+
+@pytest.mark.parametrize("periods", [None, 2030])
+def test_unknown_cost_basis_does_not_break_a_falling_cost_warning(periods):
+    network = SimpleNamespace(investment_periods=periods)
+    script = Script([{**_ok(cost), "network": network} for cost in (100, 99)],
+                    [[_check("pst", False, cut={"pst_rhs_mva": 5.0})], [_check("pst", True)]])
+    out = run_sizing_loop(script.solve, script.forward)
+    assert "The cost fell" in out["warnings"][0]
 
 
 # ── the revised stopping rule ───────────────────────────────────────────────

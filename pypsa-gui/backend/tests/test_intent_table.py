@@ -1,4 +1,6 @@
 """AS-10: the preference comparison table (one sizing loop per design intent)."""
+from types import SimpleNamespace
+
 import pytest
 
 from models.design_intent import DesignIntentSpec
@@ -36,6 +38,24 @@ def test_two_intents_run_two_scenarios_and_give_two_rows():
                              critical_mw=80.0, profile={}, runner=runner)
     assert calls == ["A", "B"]
     assert [r["intent"] for r in out["rows"]] == ["A", "B"]
+
+
+def test_cost_basis_uses_each_prepared_network_even_for_zero_cost():
+    def prepare(spec):
+        if spec.intent == "B":
+            raise ValueError("invalid scenario")
+        periods = {"A": [2030, 2040], "C": [], "D": None, "E": 2030}[spec.intent]
+        return SimpleNamespace(investment_periods=periods), None, None
+
+    def run(network, config, inputs, stop_event=None):
+        network.investment_periods = []
+        return _result(cost=0)
+
+    specs = [DesignIntentSpec(intent=i) for i in "ABCDE"]
+    rows = it.compare_intents(prepare, specs, critical_mw=80.0, profile={}, runner=run)["rows"]
+    assert [r["cost_eur"] for r in rows] == [0, None, 0, 0, 0]
+    assert rows[1]["status"] == "failed"
+    assert [r.get("cost_basis") for r in rows] == ["staged", None, "annual", None, None]
 
 
 def test_requires_two_distinct_intents():
@@ -91,7 +111,6 @@ def test_intent_a_autonomy_and_intent_d_warning():
 
 def test_the_transformer_size_shows_whatever_the_link_is_called():
     """E8-04: the loop files the size under the grid link's own name."""
-    from types import SimpleNamespace
 
     result = _result() | {"library": {"trafo": 125.0}}
     out = it.compare_intents(lambda spec: (None, None, SimpleNamespace(link="trafo")),
