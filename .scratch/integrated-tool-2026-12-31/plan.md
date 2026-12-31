@@ -4,7 +4,7 @@ Status: **approved on 31 December 2026 by five independent readers** (flow from 
 
 Owner, 31 December 2026: build the integrated tool with all approved design and engine changes, merged into one coherent plan, so that nothing is done twice or changed and then reverted.
 
-**This file sets the order.** What each part must do stays in its own spec; where an order there differs, this file holds:
+**This file sets the order.** The tasks are in `issues/`, who does them in `who.md`, where each open change goes in `open-changes.md`. What each part must do stays in its own spec; where an order there differs, this file holds:
 
 | Spec | Holds |
 |---|---|
@@ -104,7 +104,7 @@ Read each one's state when its package starts; one that is still open is that pa
 
 Within a step, everything without an arrow runs side by side. "→" means: the second starts when the first is on master.
 
-1. **Now, until the usage reset (4 January, 17:00Z):** package 0 only.
+1. **Now:** package 0. Owner, 31 December: with 56 % of the week used, some packages start before the reset: A0, A1, D2 a, and D1 once the design pages are approved (`who.md`).
 2. **First:** A0 → A2's PRs in the same files; A2's other PRs; D1 → C6 a; A1 → D2 a.
    A0 goes before the PRs that share its files, and they take master in once: `gridspine/static/frequency.py` (#3296 #3439 #3594), `campus_invest.py` (#3224 #3238 #3256 #3269 #3272 #3336), the engine backup proof (#3186 #3243 #3276), the PSS/E pack (#3448).
 3. **Second:** B1 (its 78 and 10 after B5 a's issue 02); B5 a; B6; D2 b → D3; C1.
