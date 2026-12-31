@@ -22,7 +22,7 @@ export interface CampusSettings {
   n_minus_1: boolean
   /** Buy the electrical assets from the library after sizing (plan C9). */
   invest: boolean
-  /** The grid operator owns the PCC switchgear: it is not bought or costed. */
+  /** The grid operator pays the bay of the grid connection: it is not bought or costed; the site's own bays are. */
   pcc_switchgear_by_operator: boolean
   /** Who moves the PCC transformer's on-load taps (plan C15); absent in a run
    *  saved before it existed, which means the campus. */
@@ -391,7 +391,7 @@ export interface BandDistance {
   band_mvar: number
 }
 
-/** Who buys the PCC switchgear, and (plan C13; absent in older runs) the rules
+/** Who pays the bay of the grid connection, and (plan C13; absent in older runs) the rules
  *  for adding units in parallel, (plan C15; absent in older runs) who moves
  *  the PCC transformer's taps, and (plan C14; absent in older runs) the study
  *  horizon. */
@@ -1048,6 +1048,19 @@ export const isActiveRun = (j: CampusRunJob | null | undefined): boolean =>
 
 /** The asset library: the project's copy, else the shipped default. */
 export interface AssetLibrary { yaml: string; is_default: boolean }
+
+/** A switchgear bay of the library at one voltage level (`services/campus_bay_ratings.py`). */
+export interface BayLevel {
+  vn_kv: number
+  /** Null: not set, or not the same in every entry of this voltage (`differs`). */
+  i_rated_a: number | null
+  source: string | null
+  differs: boolean
+  price_eur_per_bay: [number, number]
+  /** The prices are still the shipped ones, for a rated current that is now higher or lower; null otherwise. */
+  price_unchanged: 'higher' | 'lower' | null
+}
+export interface SwitchgearBays { levels: BayLevel[]; not_priced_kv: number[] }
 
 // ── the project's own grid codes (plan C10) ─────────────────────────────────
 // `/api/campus-electrical/{name}/grid-codes/*`, wrapping
@@ -2177,6 +2190,14 @@ export const campusApi = {
   /** Delete the project's copy; the shipped default is used again. */
   resetLibrary: (project: string) =>
     client.post<AssetLibrary>(`${base(project)}/library/reset`, undefined, quiet).then(r => r.data),
+
+  /** The rated current and price of a switchgear bay per voltage level. */
+  switchgearBays: (project: string) =>
+    client.get<SwitchgearBays>(`${base(project)}/switchgear-bays`, quiet).then(r => r.data),
+
+  /** Keep the user's rated current per bay (A) in the project's library. 422 says which value is wrong. */
+  saveSwitchgearBays: (project: string, levels: { vn_kv: number; i_rated_a: number | null }[]) =>
+    client.put<SwitchgearBays>(`${base(project)}/switchgear-bays`, { levels }, quiet).then(r => r.data),
 
   /** The stored measurement of the background harmonics at the PCC. */
   backgroundHarmonics: (project: string) =>

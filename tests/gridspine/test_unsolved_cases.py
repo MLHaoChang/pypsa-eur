@@ -19,6 +19,7 @@ from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.static import campus_flow as F
 from gridspine.static import campus_invest as I
+from gridspine.static.campus_bays import BayRule
 from gridspine.static.campus_reactive import ReactiveRequirement, size_compensation
 from gridspine.templates.campus_assets import load_asset_library
 from gridspine.templates.grid_codes import load_grid_code
@@ -75,7 +76,8 @@ def transformer_needs(spec, got, margin=0.0):
     by_id = {
         r["id"]: r for rows in LIBRARY.values() if isinstance(rows, list) for r in rows
     }
-    needs = I._needs(spec, got, LIBRARY, F.SizingCriteria(margin=margin), [2030], by_id)
+    criteria, bays = F.SizingCriteria(margin=margin), BayRule(frozenset(), margin)
+    needs = I._needs(spec, got, LIBRARY, criteria, [2030], by_id, bays)
     return [n for n in needs if n.kind == "transformer"]
 
 
