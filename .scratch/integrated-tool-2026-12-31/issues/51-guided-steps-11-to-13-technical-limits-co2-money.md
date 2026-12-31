@@ -5,6 +5,8 @@ Blocked by: 50, 39
 
 Package C3 of `../plan.md`, step 5 of its order. Builder track: **Guided steps 9 to 14**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check, Finance.
 
+Build order (files, slices, tests): `../orders/51-guided-steps-11-to-13-technical-limits-co2-money.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Grid rules, control strategy, CO2 and sustainability limits, budget, money settings.

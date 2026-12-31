@@ -5,6 +5,8 @@ Blocked by: 14
 
 Package C1 of `../plan.md`, step 3 of its order. Builder track: **Start and projects**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check.
 
+Build order (files, slices, tests): `../orders/42-start-page.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Templates with pictures, your projects, empty project, from a single line diagram, from a filled workbook, "Do I need a battery?".

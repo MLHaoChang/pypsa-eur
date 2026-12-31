@@ -5,6 +5,8 @@ Blocked by: 45, 33, 36
 
 Package C2 of `../plan.md`, step 4 of its order. Builder track: **Guided steps 1 to 8**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check.
 
+Build order (files, slices, tests): `../orders/46-guided-steps-4-and-5-needs-products-growth.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Load size in step 4, growth in step 5; every energy type the template offers.

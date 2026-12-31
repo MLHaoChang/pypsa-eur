@@ -5,6 +5,8 @@ Blocked by: 46, 40, 22
 
 Package C2 of `../plan.md`, step 5 of its order. Builder track: **Guided steps 1 to 8**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check, Finance for price fields.
 
+Build order (files, slices, tests): `../orders/48-guided-steps-7-and-8-what-may-be-built-prices.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Units on offer, connection, area for new equipment with its margin; prices and contracts. One setting for the projection of all prices, with exceptions per value (LIBRARY-YEARS-1).

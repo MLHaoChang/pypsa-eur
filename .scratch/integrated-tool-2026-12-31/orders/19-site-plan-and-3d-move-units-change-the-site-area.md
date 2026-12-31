@@ -1,6 +1,6 @@
-# Order for task 19: Site plan and 3D, move units, change the site area
+# Site plan and 3D, move units, change the site area
 
-Page lead, 31 December 2026; read on master afd1f0c6. Task: `../issues/19-site-plan-and-3d-move-units-change-the-site-area.md`. Shared rules: `../page-orders.md`.
+## Order (page lead, 31 December 2026; read on master afd1f0c6; shared rules in `../page-orders.md`)
 
 **Files today:** `pages/SiteCanvas.tsx` (1,394) and `site3d/` (about 80 modules: `SiteScenePanel`, `SiteCreationPanel`, `SiteCompanion`, `AssociationPanel`, `PlacedEquipment`, `NativeBuildings`, `LayoutImport`, `SceneResultsPanel`, `WalkControls`, `scene.ts`, `layout.ts`, `boundary.ts`, `placementCheck.ts`, `groupEdit.ts`, `siteDistances.ts`, `sitesStore.ts`, `assetLibrary.ts`, `heroes.ts`, `sceneExport.ts`, …), `components/SiteEmptyNotice.tsx`, `hooks/useSiteLocationGate.ts`; address search and route import inside `MapCanvas.tsx` (gone with task 18, their functions move here). Sample: `sample-realistic/` (`main.js`, `test.js`).
 
@@ -24,3 +24,5 @@ Reused unchanged, with their tests: `site3d/` geometry, layout, placement checks
 **Pictures:** each template in Site plan and 3D, both modes, light and dark; the site filling up over the years; each state.
 
 **Slices:** (1) `Scene`, `SitePlan`, `Site3D` drawing today's site; deletes `SiteCanvas.tsx`, about 1,500; (2) `MoveUnit` with undo, about 1,200; (3) `Boundary` and area in all views, about 1,300; (4) `SiteTools` part 1: surroundings, buildings, link, findings, about 1,500; (5) `SiteTools` part 2: imports, address, routes, lengths, export, upgrade, about 1,400; (6) results at an hour, about 800. Slices 2 and 3 need task 09; slice 1 needs tasks 17 and 18.
+
+**Where each function goes:** `ViewSwitch` (task 18) completed with Site plan and 3D: A45. `MapView` placing busbars: A46. `Site3D` with walk and fit problems: A56, C64. `MoveUnit`: A57. `Boundary`: A55. `SiteTools`: A48 to A52, A58 to A62, A64, A65. Kept stores: H19 (site design and thumbnails), H21 (routes). A29: task 22. N03: task 21. N04: task 20.

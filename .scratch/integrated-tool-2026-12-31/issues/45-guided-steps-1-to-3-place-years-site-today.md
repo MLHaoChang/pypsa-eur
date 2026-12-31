@@ -5,6 +5,8 @@ Blocked by: 20, 25, 34
 
 Package C2 of `../plan.md`, step 4 of its order. Builder track: **Guided steps 1 to 8**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check.
 
+Build order (files, slices, tests): `../orders/45-guided-steps-1-to-3-place-years-site-today.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 "What is on your site?" with the four views, build it yourself, units already there.

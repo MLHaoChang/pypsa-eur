@@ -1,6 +1,6 @@
-# Order for task 18: Diagram and Map as two views of one site
+# Diagram and Map as two views of one site
 
-Page lead, 31 December 2026; read on master afd1f0c6. Task: `../issues/18-diagram-and-map-as-two-views-of-one-site.md`. Shared rules: `../page-orders.md`.
+## Order (page lead, 31 December 2026; read on master afd1f0c6; shared rules in `../page-orders.md`)
 
 **Files today:** `pages/TopologyCanvas.tsx` (3,636: diagram, drag, connect, results, time), `pages/MapCanvas.tsx` (2,213: map, satellite, hybrid, routes), `pages/topologyLayoutStore.ts`, `components/MapModeSwitcher.tsx`, `MapConnectDialog.tsx`, `MapLegend.tsx`, `MapMiniMap.tsx`, `CanvasLegend.tsx`, `CanvasLensChip.tsx`, `CanvasResultsContext.tsx`, `canvas/` (marks, glyphs, `visuals.ts`, `assetStates.ts`), `hooks/useAssetDrag.ts`, `layout/CreationForm.tsx` (968), the palette moved by task 14, `utils/assetTypes.ts`. Sample: `.scratch/map-3d-2026-12-30/sample-realistic/` (`views.js`, `four.js`).
 
@@ -27,3 +27,5 @@ Page lead, 31 December 2026; read on master afd1f0c6. Task: `../issues/18-diagra
 **Pictures:** each template in Diagram and Map, Guided and Expert, light and dark; today and result with new units; five busbars; each state.
 
 **Slices:** (1) `viewStore`, `ViewSwitch`, `ViewBar`, `YearSlider` around today's canvases, about 1,200; (2) `useSiteUnits`, `Diagram` drawing and selection, about 1,500; (3) `Diagram` editing: add, connect, delete, layout kept; deletes `TopologyCanvas.tsx`, about 1,500; (4) `MapView` with units, site picture, "not placed yet"; deletes `MapCanvas.tsx`, about 1,500; (5) `AddUnit`; deletes `CreationForm.tsx`, about 1,300; (6) `RouteDraw` and the confirmation, results and loadings on both views, about 1,200. Slice 1 needs only task 14; slices 2 to 5 need task 04; slice 6 needs tasks 07 and 12.
+
+**Where each function goes:** `AddUnit`: A14. `Diagram`: A41, H18. `Connect`: A42. `RouteDraw`: A47, N05. Results on both views and at a chosen hour: A43, A63, G09 (slice 6; in 3D with task 19). `YearSlider` and the hour control in "Show": A44.

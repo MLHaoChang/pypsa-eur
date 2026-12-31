@@ -5,6 +5,8 @@ Blocked by: 50, 81
 
 Package C3 of `../plan.md`, step 5 of its order. Builder track: **Guided steps 9 to 14**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check.
 
+Build order (files, slices, tests): `../orders/52-guided-step-14-check-and-calculate.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 One check page with each step's values; only missing or wrong inputs block; one Calculate for the whole chain, stop, progress, cause of a failure.
