@@ -518,9 +518,11 @@ def test_the_data_centre_with_a_large_battery_and_hardly_any_genset(p_min, hours
     # E4-32: the goal is missed at the first look, here of 2,000 draws; the engine
     # before it gives these hours for the same draws. With 32,000: 64.2 and 59.2 h.
     from project_templates import eh_templates as T
+    from tests._outage_data_before import with_former_outage_data
     from tests.test_energy_hub_critical_feeder import _dc_pack
 
-    n = T.BUILDERS["eh_datacenter"]()
+    # Its own failure data, so that the hours don't move with the template's.
+    n = with_former_outage_data(T.BUILDERS["eh_datacenter"]())
     n.add(
         "StorageUnit",
         "fixed_bess",
@@ -532,9 +534,6 @@ def test_the_data_centre_with_a_large_battery_and_hardly_any_genset(p_min, hours
         efficiency_dispatch=0.95,
     )
     n.links.at["site_transformer", "p_min_pu"] = p_min
-    # Its own failure data, so that the hours don't move with the template's.
-    transformer = ["outage_rate_value", "mttr_hours"]
-    n.links.loc["site_transformer", transformer] = 0.005, 72.0
     sets = [x for x in n.generators.index if x.startswith("genset")]
     n.generators.loc[sets[1:], "active"] = False
     n.generators.loc[sets[:1], ["p_nom", "p_nom_extendable"]] = [1.0, False]

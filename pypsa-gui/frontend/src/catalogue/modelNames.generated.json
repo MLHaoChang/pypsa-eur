@@ -78,6 +78,7 @@
     "rated_mva": "Rated apparent power",
     "repair_hours_bad": "Bad case: hours to repair",
     "repair_hours_good": "Good case: hours to repair",
+    "replacement_hours": "Hours until the transformer is replaced",
     "rx_max": "R/X ratio at maximum short circuit",
     "rx_min": "R/X ratio at minimum short circuit",
     "shut_down_cost": "Shut-down cost",
@@ -175,6 +176,7 @@
     "rated_mva": "Rated apparent power",
     "repair_hours_bad": "Bad case: hours to repair",
     "repair_hours_good": "Good case: hours to repair",
+    "replacement_hours": "Hours until the transformer is replaced",
     "restart_time_h": "Restart time",
     "ride_through_curve": "Ride-through curve",
     "single_phase_share": "Single-phase share",
@@ -255,6 +257,7 @@
     "relief_source": "Source",
     "repair_hours_bad": "Bad case: hours to repair",
     "repair_hours_good": "Good case: hours to repair",
+    "replacement_hours": "Hours until the transformer is replaced",
     "standing_loss": "Standing loss",
     "state_of_charge_initial": "Initial state of charge"
   },
@@ -290,6 +293,7 @@
     "relief_source": "Source",
     "repair_hours_bad": "Bad case: hours to repair",
     "repair_hours_good": "Good case: hours to repair",
+    "replacement_hours": "Hours until the transformer is replaced",
     "standing_loss": "Standing loss"
   },
   "Transformer": {

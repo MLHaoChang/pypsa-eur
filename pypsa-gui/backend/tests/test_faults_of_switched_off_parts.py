@@ -1,5 +1,6 @@
 """E1-48: a fault of a switched-off part becomes a note that names it; the run goes on without the part."""
 
+import inspect
 import queue
 import threading
 
@@ -303,8 +304,9 @@ def test_canary_pypsa_alone_still_reads_the_quadratic_cost_of_every_part(monkeyp
     """Fails once PyPSA fixes this itself: then delete ``inactive_parts._objective``."""
     from pypsa.optimization import optimize
 
+    # Every layer: another test installs a second time, which wraps it again for the whole process.
     monkeypatch.setattr(
-        optimize, "define_objective", optimize.define_objective.__wrapped__
+        optimize, "define_objective", inspect.unwrap(optimize.define_objective)
     )
     n = _net()
     n.generators["marginal_cost_quadratic"] = 0.1

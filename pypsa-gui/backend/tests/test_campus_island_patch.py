@@ -368,3 +368,28 @@ def test_a_number_with_a_rule_of_its_own_can_be_cleared(island, field):
     }
     ce.patch_island(island, {"requirements": {field: None}})  # already not set
     assert field not in _stored(island)["requirements"]
+
+
+def test_the_tank_can_be_cleared(island):
+    """By name: the test above takes its fields from the list it checks."""
+    ce.patch_island(island, {"requirements": {"fuel_tank_mwh": 600.0}})
+    assert "fuel_tank_mwh" in _stored(island)["requirements"]
+    ce.patch_island(island, {"requirements": {"fuel_tank_mwh": None}})
+    assert "fuel_tank_mwh" not in _stored(island)["requirements"]
+
+
+def test_get_says_which_gensets_the_fuel_tank_serves(island):
+    """``g`` burns gas in the saved network, so an entered tank is not used."""
+    from services.project_registry import project_dir
+
+    nc = project_dir(island) / ce.NETWORK_FILE
+    import pypsa
+
+    for carrier, said in (
+        ("gas", "Not used. Your generators run on gas, which counts as a supply line."),
+        ("diesel", None),
+    ):
+        n = pypsa.Network(nc)
+        n.generators.loc["g", "carrier"] = carrier
+        n.export_to_netcdf(nc)
+        assert ce.get_island(island)["fuel_tank_use"] == said

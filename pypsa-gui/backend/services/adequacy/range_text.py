@@ -7,6 +7,7 @@ once here; the study's review, the Guided headline and the reliability check sho
 
 from __future__ import annotations
 
+from services.adequacy.assumed_ranges import CLASSES
 from services.adequacy.lole_verdict import FAULT_NEXT
 from services.adequacy.rare_outages import quoted
 
@@ -89,6 +90,22 @@ def _basis(said: dict) -> str:
     return " and ".join(parts)
 
 
+def _settles(said: dict) -> str:
+    """Whether the named machines' own data can settle a goal; a record between the two cases may still miss it."""
+    if said.get("deciding_plants"):
+        return "That alone may not settle it."  # nobody can enter how often units fail together
+    if said["settles"]:
+        return "That can settle it."
+    others = said["matter_too"]
+    plants = said.get("matter_too_plants") or []
+    if not others and not plants:
+        return "That alone may not settle it."
+    too = [quoted(others)] if others else []
+    too += [together(plants)] if plants else []
+    one = len(others) + bool(plants) == 1
+    return f"That alone doesn't settle it: {' and '.join(too)} {'matters' if one else 'matter'} too."
+
+
 def verdict_text(verdict: str | None, said: dict) -> str | None:
     """The verdict and what it rests on; None where the ranges are not what it says something about: without a goal,
     and where a single case is not decided by itself."""
@@ -98,17 +115,22 @@ def verdict_text(verdict: str | None, said: dict) -> str | None:
         return f"Reliability goal reached even in the bad case. This rests on {_basis(said)}."
     if verdict == "fail":
         of = " of the assumed failure data" if names else ""
-        return f"Reliability goal not reached, even in the good case{of}."
+        order = said.get("store_order")
+        return f"Reliability goal not reached, even in the good case{of}." + (
+            f" This is {order}." if order else ""
+        )
     named = [x for group in said["deciding"] for x in group]
     if said["cause"] == "units":
         joint = said.get("deciding_plants") or []
         on = [quoted(named)] if named else []
         on += [together(joint)] if joint else []
-        settle = f"{_enter(named)} to settle it." if named else _SPARE
-        return (
-            f"Reliability goal not decided. It depends on {' and on '.join(on)}: in the good case the goal is reached, in the bad case "
-            f"it is not reached. {settle}"
+        settle = f"{_enter(named)}. {_settles(said)}" if named else _SPARE
+        how = (
+            "some cases reach the goal and others miss it"
+            if said.get("crossed")
+            else "in the good case the goal is reached, in the bad case it is not reached"
         )
+        return f"Reliability goal not decided. It depends on {' and on '.join(on)}: {how}. {settle}"
     if said["cause"] == "several" and not names:
         return (
             f"Reliability goal not decided. It depends on {together(plants)}. {_SPARE}"
@@ -163,6 +185,7 @@ def notes(verdict: str | None, said: dict, *, shared: bool) -> list[str]:
             "Failures that hit several of the machines with assumed failure data at once are not counted, so the real "
             "shortfall can be higher."
         )
+    out += _park_notes(said["units"])
     if verdict == "pass" and not said["every_mix"]:
         out.append(
             "With several different batteries, not every mix of good and bad cases was simulated; in rare cases a mix "
@@ -170,6 +193,25 @@ def notes(verdict: str | None, said: dict, *, shared: bool) -> list[str]:
         )
     if plants := said.get("plants"):
         out.append(plant_note(plants))
+    return out
+
+
+def _park_notes(units: list[dict]) -> list[str]:
+    """What the simulation makes of wind farms and solar parks (GK A2)."""
+    parks = [u for u in units if getattr(CLASSES.get(u["class"]), "machine_mw", None)]
+    out = []
+    if parks:
+        out.append(
+            "The park's transformer and cable are not counted."
+            if len(parks) == 1
+            else "The transformers and cables of the parks are not counted."
+        )
+    if any(u.get("machines", 1) > 1 for u in parks):
+        out.append(
+            "A standstill of the whole park at once is not simulated, so the shortfall can last longer than shown."
+            if len(parks) == 1
+            else "A standstill of a whole park at once is not simulated, so the shortfall can last longer than shown."
+        )
     return out
 
 
@@ -220,12 +262,18 @@ def met_condition(status: str, no_data: dict | None) -> str:
     )
 
 
-def sizing_note(n, inputs) -> str:
+def sizing_note(n, frozen) -> str:
     """The loops sample the bad ends of assumed failure data, and say so; "" without any."""
-    from services.adequacy.range_certificate import fleet_ranges
+    from services.adequacy.joint_ends import sides
+    from services.adequacy.range_certificate import site_ranges
 
-    units, _alike = fleet_ranges(n, inputs)
-    plants = [str(u.name).removeprefix("link:") for u in inputs.units if u.joint]
+    units, _alike = site_ranges(n, frozen)
+    plants = [
+        str(u.name).removeprefix("link:")
+        for side in sides(frozen)
+        for u in side.units
+        if u.joint
+    ]
     joint = (
         f" For {together(plants)}, the bad case is used throughout." if plants else ""
     )
@@ -299,3 +347,108 @@ def without_data(n, *, buses=None, storage=()) -> dict | None:
         "text": f"{quoted(names)} {'has' if one else 'have'} no failure data and {'is' if one else 'are'} counted as "
         "never failing, so the real shortfall can be higher.",
     }
+
+
+def _on_gas(n, fleets) -> list[str]:
+    """The simulated units of ``fleets`` that burn gas."""
+    from services.adequacy.bop import fuel_kind
+
+    out = []
+    for u in (u for fleet in fleets for u in fleet.units if u.capacity_mw > 0):
+        name = str(u.name).removeprefix("link:")
+        if name == str(u.name):
+            carrier = n.generators.at[name, "carrier"]
+        else:
+            carrier = n.buses["carrier"].get(n.links.at[name, "bus0"])
+        if fuel_kind(carrier) == "gas_supply_line":
+            out.append(name)
+    return out
+
+
+def not_counted(
+    n, *, storage=(), buses=None, gas_counted=(), cfg=None, grids=()
+) -> list[str]:
+    """What the hours without electricity leave out at any site, whatever the verdict: a failure of the gas supply, and
+    the output of process machines and the failures of a battery as a whole. ``storage`` are the simulated stores; ``buses`` limits the machines
+    to one side; ``gas_counted`` are the units whose shared gas supply the simulation does let fail; ``cfg`` holds the
+    demand growth; ``grids`` are the simulated fleets behind the grid connection, whose gas comes over other lines."""
+    from services.adequacy.activity import active_mask, period_blocks
+    from services.adequacy.bop import fuel_kind
+    from services.adequacy.copt import _membership_walk, solved_capacity
+    from services.adequacy.demand import demand_frame_for, loads_in_service
+    from services.adequacy.metrics import electrical_columns
+    from services.solver.assumptions import _canonical_load_carrier_key
+    from services.solver.process_uc import process_mask
+
+    electric = set(electrical_columns(n, list(n.buses.index)))
+    side = electric if buses is None else electric & {str(b) for b in buses}
+    gens, links = n.generators, n.links
+    gas = [
+        g
+        for g, *_ in _membership_walk(n, electric)
+        if str(gens.at[g, "bus"]) in side
+        and fuel_kind(gens.at[g, "carrier"]) == "gas_supply_line"
+    ]
+    stages = [p for p, *_ in period_blocks(n.snapshots)]
+    on = {x for p in stages for x in links.index[active_mask(n, "links", p)]}
+    built = [x for x, row in links.iterrows() if x in on and solved_capacity(row) > 0]
+    ports = [c for c in links.columns if c.startswith("bus") and c[3:].isdigit()]
+    process = process_mask(links)
+    makers = []
+    for name in built:
+        at = {
+            c: str(links.at[name, c])
+            for c in ports
+            if str(links.at[name, c]) in n.buses.index
+        }
+        if not side.intersection(at.values()):
+            continue
+        carriers = {c: n.buses.at[b, "carrier"] for c, b in at.items()}
+        if (
+            at.get("bus1") in side
+            and fuel_kind(carriers.get("bus0")) == "gas_supply_line"
+        ):
+            gas.append(name)
+        elif process[name] or (
+            at.get("bus0") in side
+            and _canonical_load_carrier_key(carriers.get("bus1")) == "hydrogen"
+        ):
+            makers.append(name)
+    gas = [x for x in gas if x not in gas_counted]
+    out = []
+    if gas:
+        out.append(
+            f"A failure of the gas supply line is not counted. It would stop {quoted(gas)}"
+            f"{' at once' if len(gas) > 1 else ''}, so the real shortfall can be higher."
+        )
+    behind = [x for x in _on_gas(n, grids) if x not in gas_counted]
+    if behind:
+        out.append(
+            "A failure of the gas supply behind the grid connection is not counted. It would stop "
+            f"{quoted(behind)}{' at once' if len(behind) > 1 else ''}, so the real shortfall can be higher."
+        )
+    stores = [*storage, *(s for grid in grids for s in grid.storage)]
+    batteries = [str(s.name) for s in stores if s.q > 0 and s.p_nom_mw > 0]
+    if batteries:
+        one = len(batteries) == 1
+        out.append(
+            f"The failures of {quoted(batteries)} are counted on average only: a part of {'its' if one else 'their'} power "
+            f"and energy is always taken off, but {'it never stops' if one else 'none of them ever stops'} altogether. The "
+            "real shortfall can therefore be higher."
+        )
+    if makers:
+        loads = [
+            x
+            for x in electrical_columns(n, list(loads_in_service(n)))
+            if str(n.loads.at[x, "bus"]) in side
+        ]
+        served = n.get_switchable_as_dense("Load", "p_set")[loads]
+        scaled = demand_frame_for(n, cfg, demand_scaled_in_place=False)
+        for x in scaled.columns.intersection(served.columns):
+            served[x] = scaled[x]
+        peak = float(served.sum(axis=1).max()) if loads else 0.0
+        out.append(
+            f"The hours without electricity cover only the site's fixed electricity demand, at most {peak:,.4g} MW. "
+            f"Lost production of {quoted(makers)} is not counted."
+        )
+    return out

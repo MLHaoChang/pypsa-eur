@@ -119,7 +119,7 @@ def design(folder, n, *targets, cfg=None, run=None):
 ASKED = []
 
 
-def checked(n, cfg, island, folder, code, pin, of, *, stop):
+def checked(n, cfg, island, folder, code, pin, of, *, stop, **_):
     ASKED.append(types.SimpleNamespace(network=n, code=code, island=island))
     rule = C.Pinned("a test", "x")
     passed = C.Check("one", "One", C.PASS, "", "a test", ASSUMED, assumed=())
@@ -227,7 +227,7 @@ def test_every_set_runs_as_the_projects_rule_asks(tmp_path, monkeypatch, on):
     (tmp_path / SIDECAR_NAME).write_text(json.dumps({"units": units, "requirements": needs}))  # fmt: skip
     asked, dispatch = {}, normal_operation.dispatch
 
-    def seen(n, *a, island=None, stop=None):
+    def seen(n, *a, island=None, stop=None, **_):
         there = {x for x in n.generators.index if "spare" in x}
         asked[len(there)] = island and set(island["units"]) == there | {"plant"}
         why = None if there or not on else "WHY"
@@ -239,7 +239,9 @@ def test_every_set_runs_as_the_projects_rule_asks(tmp_path, monkeypatch, on):
     # The site of today keeps no reserve, and the yearly difference says so.
     assert ("reserve_cost" in {x.id for x in r.left_out}) is on
     assert bool(r.baseline.result.breaks) is on
-    assert asked == dict.fromkeys(asked, True if on else None) and {0, 1} <= set(asked)
+    assert bool(r.upgrade.row.limits) is on
+    # With the rows off the settings still go to the dispatch: they say which units are equal and share the work.
+    assert asked == dict.fromkeys(asked, True) and {0, 1} <= set(asked)
 
 
 @pytest.mark.parametrize(
@@ -906,6 +908,17 @@ def test_the_critical_load_has_its_own_hours_and_the_worst_end_of_the_whole_site
     assert critical(none).low > 100 and none.goal_state == C.NOT_REACHED
 
 
+def test_who_is_switched_off_first_is_asked_only_beside_a_critical_load(tmp_path):
+    asked = [
+        "others_first" in {x.id for x in design(tmp_path, n, goal).result.left_out}
+        for n, goal in (
+            (with_critical(4.0), hours(100.0)),
+            (with_critical(10.0), hours(100.0, C.CRITICAL_LOAD)),
+        )
+    ]
+    assert asked == [False, False]
+
+
 def with_a_hall(**feeder):
     """``with_critical``, and 2 MW of the plant in a hall of its own that nobody marked as critical."""
     n = with_critical(4.0, q=0.0)
@@ -980,6 +993,20 @@ def test_the_inputs_say_what_changed_since(plain, tmp_path):
         "%",
     )
     assert store._changed(r, Now(inputs=input_values.of(site(), tmp_path))) == ()
+
+
+def test_assumed_repair_hours_of_the_sites_own_machine_are_told_as_assumed(tmp_path):
+    """The share is the project's; the hours are those of a gas engine's bad case."""
+    n = site()
+    n.links.loc["tie", "outage_range"] = "gas_engine"
+    n.links.loc["tie", "mttr_hours"] = float("nan")
+    shown = {i.id: i for i in input_values.of(n, tmp_path)}
+    assert shown["links:tie:rate"].source == C.Source(
+        "user", "outage data of the project"
+    )
+    assert shown["links:tie:repair"].source == C.Source(
+        C.ASSUMED, "bad case of the assumed failure data"
+    )
 
 
 # --- without the grid -----------------------------------------------------------------------------------------------
@@ -1151,3 +1178,18 @@ def test_every_limit_that_can_refuse_fixed_units_has_words_of_its_own():
         assert any(text.startswith(start) for start, *_ in normal_operation._LIMITS), (
             text
         )
+
+
+def test_the_cost_shown_is_that_of_the_dispatch_the_checks_are_of(
+    tmp_path, monkeypatch, plain
+):
+    def dearer(*a, normal=None, kept=None, **k):
+        if kept is not None:
+            kept["normal"] = dataclasses.replace(normal, running_eur=normal.running_eur + 1_000.0)  # fmt: skip
+        return checked(*a, **k)
+
+    monkeypatch.setattr(grid_checks, "run", dearer)
+    was, got = plain[0].result, design(tmp_path, site()).result
+    was, got = was.upgrade.row, got.upgrade.row
+    assert got.annual_parts[C.OPERATION] == pytest.approx(was.annual_parts[C.OPERATION] + 1_000.0)  # fmt: skip
+    assert got.annual_cost_eur == pytest.approx(was.annual_cost_eur + 1_000.0)

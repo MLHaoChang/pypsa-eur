@@ -8,6 +8,7 @@ import itertools
 import math
 
 import pypsa
+import numpy as np
 import pytest
 
 from services.adequacy import assumed_ranges as A
@@ -113,7 +114,96 @@ def test_a_goal_between_the_ends_names_the_unit_that_decides():
     out, seen = _bracket(_series, units, 100.0)
     assert (out.verdict, out.cause) == ("inconclusive", "units")
     assert out.deciding == (("mill",),)
-    assert len(seen) == 6  # two ends, and each unit turned both ways
+    # The two ends, only the pump bad (reached) and only the mill bad (missed): each is a turn of both of them.
+    assert len(seen) == 4
+    assert out.settles and out.matter_too == ()
+
+
+def _hub(ends):
+    """A feeder of 2 or 6 h; two diesels that are short only when both are at their bad end; a mill of 0 or 0.5 h."""
+    diesels = 7.0 if ends["diesel 1"] == ends["diesel 2"] == HIGH else 0.0
+    feeder = 6.0 if ends["feeder"] == HIGH else 2.0
+    return feeder + diesels + (0.5 if ends["mill"] == HIGH else 0.0)
+
+
+def test_a_unit_whose_own_data_cannot_settle_it_names_the_others_that_matter():
+    units = {x: _rng() for x in ("feeder", "diesel 1", "diesel 2", "mill")}
+    out, seen = _bracket(_hub, units, 3.0, alike=lambda name: name.split()[0])
+    # The feeder alone misses 3 h in its bad case; with the feeder good and the rest bad it is 2 + 7 + 0.5.
+    assert out.deciding == (("feeder",),)
+    assert not out.settles
+    # Feeder and diesels good: 2 + 0.5, reached. Feeder and mill good: 2 + 7, missed.
+    assert out.matter_too == ("diesel 1", "diesel 2")
+
+
+def test_where_no_single_other_unit_completes_it_all_others_are_named():
+    units = {x: _rng() for x in ("feeder", "a", "b")}
+
+    def model(ends):
+        hours = {"feeder": (2.0, 6.0), "a": (0.0, 5.0), "b": (0.0, 5.0)}
+        bad = [u for u in ends if ends[u] == HIGH]
+        short = sum(hours[u][u in bad] for u in ends)
+        # Either of the two alone at its bad end still fits.
+        return short - 5.0 if bad in (["a"], ["b"]) else short
+
+    out, _ = _bracket(model, units, 3.0)
+    assert out.deciding == (("feeder",),) and not out.settles
+    assert out.matter_too == ("a", "b")
+
+
+MISSED, OPEN, REACHED = [12.0, 12.0], [0.0, 12.0], [2.0, 2.0]
+
+
+@pytest.mark.parametrize(
+    ("all_three", "pairs", "named"),
+    [
+        (MISSED, {}, ("a", "b", "c")),
+        (OPEN, {}, ()),  # whether the feeder's own data settle it is open
+        (MISSED, {"bc": OPEN, "ac": OPEN, "ab": OPEN}, ()),
+        (MISSED, {"ac": OPEN}, ()),
+        (MISSED, {"bc": REACHED, "ac": OPEN}, ("a",)),
+    ],
+)
+def test_others_matter_too_only_where_their_cases_are_decided(all_three, pairs, named):
+    """The feeder decides alone. With it at its good end: all of a, b and c bad, then each pair of them bad."""
+
+    def run(ends):
+        bad = "".join(u for u in ends if ends[u] == HIGH)
+        if "feeder" in bad:
+            ci = MISSED
+        elif bad == "abc":
+            ci = all_three
+        else:
+            ci = pairs.get(bad, MISSED) if len(bad) == 2 else REACHED
+        return {"lole_ci": ci, "eue_ci": ci}
+
+    units = {x: _rng() for x in ("feeder", "a", "b", "c")}
+    harms = dict.fromkeys(units, False)
+    out = A.bracket(run, units, judge=_judge(3.0), failing_helps=harms)
+    assert out.deciding == (("feeder",),) and not out.settles and not out.crossed
+    assert out.matter_too == named
+
+
+@pytest.mark.parametrize(
+    ("mixes", "cause", "deciding"),
+    [(OPEN, "not_looked", ()), (MISSED, "units", (("a",), ("b",), ("c",)))],
+)
+def test_ends_the_other_way_round_say_nothing_of_the_mixes(mixes, cause, deciding):
+    """Unlike stores: the bad ends reach the goal and the good ones miss it. Every unit is turned from both ends."""
+    seen = []
+
+    def run(ends):
+        seen.append(ends)
+        ci = {0: MISSED, 3: REACHED}.get(sum(e == HIGH for e in ends.values()), mixes)
+        return {"lole_ci": ci, "eue_ci": ci}
+
+    units = {x: _rng() for x in "abc"}
+    harms = dict.fromkeys(units, False)
+    out = A.bracket(run, units, judge=_judge(3.0), failing_helps=harms, turn_all=True)
+    assert len(seen) == 2 + 2 * 3
+    assert (out.verdict, out.cause, out.deciding) == ("inconclusive", cause, deciding)
+    assert out.crossed is bool(deciding)
+    assert (out.settles, out.matter_too) == (False, ())
 
 
 def test_two_units_that_only_change_it_together_are_several():
@@ -130,7 +220,10 @@ def test_two_units_that_only_change_it_together_are_several():
 def test_alike_units_are_turned_once_and_named_together():
     units = {"mill 1": _rng(), "mill 2": _rng(), "pump": _rng(bad=A.End(1.0, 11.0))}
     out, seen = _bracket(_series, units, 500.0, alike=lambda name: name.split()[0])
-    assert len(seen) == 2 + 2 * 2
+    # The two ends; both mills bad with a good pump, which is also only the pump good; one mill good; one mill bad;
+    # only the pump bad follows from "one mill good", which has a bad pump too. A mill is out 400 h a year, so one bad
+    # mill reaches 500 h and two miss it.
+    assert len(seen) == 5
     assert out.deciding == (("mill 1", "mill 2"),)
 
 
@@ -159,10 +252,58 @@ def test_a_turn_that_is_not_decided_by_itself_blames_nobody():
 
 def test_turns_that_do_not_fit_the_time_name_nobody():
     units = {"mill": _rng(), "pump": _rng(bad=A.End(1.0, 11.0))}
-    left = itertools.chain([True, True], itertools.repeat(False))
+    left = itertools.chain([True], itertools.repeat(False))
     out, seen = _bracket(_series, units, 100.0, time_left=lambda: next(left))
-    assert len(seen) == 4
+    assert len(seen) == 3
     assert (out.verdict, out.cause, out.deciding) == ("inconclusive", "not_looked", ())
+
+
+def test_the_search_ends_where_most_cases_stay_undecided():
+    """Ten equal machines of 400 h, all bad 3,271 h, all good 99 h, and a figure is known to 1,500 h: with nine (3,015 h)
+    or one (485 h) of them bad a goal of 1,700 h stays open."""
+    units = {f"u{i}": _rng() for i in range(10)}
+    out, seen = _bracket(_series, units, 1700.0, spread=1500.0)
+    assert (out.verdict, out.cause, out.deciding) == ("inconclusive", "not_looked", ())
+    assert len(seen) == 2 + A.MAX_OPEN
+
+
+def test_a_turn_that_follows_from_another_is_not_run():
+    """Eight pumps and a mill that decides alone: its two turns settle those of every pump after it."""
+    units = {"mill": _rng()} | {f"u{i}": _rng(bad=A.End(1.0, 11.0)) for i in range(8)}
+    out, seen = _bracket(_series, units, 200.0)
+    assert (out.cause, out.deciding, out.settles) == ("units", (("mill",),), True)
+    assert len(seen) == 4
+
+
+def test_what_decides_is_what_turning_every_unit_finds():
+    """Made-up fleets, hours adding up: against the definition, each unit turned alone from both ends."""
+    rng, found = np.random.default_rng(3), set()
+    for _ in range(300):
+        names = [f"u{i}" for i in range(int(rng.integers(1, 7)))]
+        extra = dict(zip(names, rng.integers(1, 9, len(names)) * 40.0))
+        units = {
+            u: _rng(good=A.End(0.0, 0.0), bad=A.End(1.0, h)) for u, h in extra.items()
+        }
+        goal = float(rng.uniform(0.0, sum(extra.values()))) + 0.5
+
+        def hours(bad):
+            return sum(extra[u] for u in bad)
+
+        out, seen = _bracket(
+            lambda ends: sum(e.hours_to_repair for e in ends.values()), units, goal
+        )
+        total = hours(names)
+        if total <= goal:
+            assert out.verdict == "pass"
+            continue
+        want = {u for u in names if total - extra[u] <= goal or extra[u] > goal}
+        assert {u for g in out.deciding for u in g} == want
+        assert out.cause == ("units" if want else "several")
+        if want:
+            assert out.settles == (hours(set(names) - want) <= goal)
+        assert len(seen) <= 2 + 2 * len(names) + 3 + len(names)
+        found.add((out.cause, out.settles, len(want) > 1))
+    assert len(found) >= 4  # one, several and none that decide were all among them
 
 
 def test_a_unit_without_a_bad_end_is_not_decided_however_good_the_rest():
@@ -205,9 +346,11 @@ def test_unlike_stores_turn_every_unit_and_the_range_takes_all_runs():
         return 300.0 if ends["a"] == LOW and ends["b"] == HIGH else 100.0
 
     out, seen = _bracket(model, units, 200.0, turn_all=True)
-    assert len(seen) == 6
+    # Two ends, and each unit bad alone, which is the other one good alone: both decide.
+    assert len(seen) == 4
     assert out.result["lole_ci"] == [100.0, 300.0]
     assert (out.verdict, out.cause) == ("inconclusive", "units")
+    assert out.crossed and not out.settles  # both ends reach it, a mix misses it
     out, _ = _bracket(model, units, 500.0, turn_all=True)
     assert out.verdict == "pass" and out.proven is False
     assert _bracket(model, units, 500.0)[0].proven is True
@@ -263,6 +406,22 @@ def test_a_typed_rate_wins_and_the_range_wins_over_the_library(mill):
         assert _resolved(outage_range=blank)["source"] == "missing"
 
 
+def test_a_typed_rate_without_a_repair_time_takes_the_hours_of_the_bad_case(mill):
+    """No unit is refused for the repair time that nobody gave: the library's where it has one, else the range's."""
+
+    def repair(*carrier, **own):
+        row = _resolved(*carrier, outage_rate_value=0.02, **own)
+        assert (row["source"], row["rate"], row["range"]) == ("asset", 0.02, None)
+        return row["mttr_hours"], row["mttr_source"]
+
+    assert repair(outage_range="ball_mill") == (100.0, A.SOURCE)
+    assert repair(outage_range="ball_mill", mttr_hours=5.0) == (5.0, "asset")
+    assert repair("ocgt", outage_range="ball_mill")[1] == "carrier_default"
+    assert repair(outage_range="tank") == (LOW.hours_to_repair, A.SOURCE)
+    for none in ("", "no such class"):
+        assert repair(outage_range=none)[1] == "missing"
+
+
 def test_a_class_without_a_bad_end_resolves_to_its_good_end(mill):
     row = _resolved(outage_range="tank")
     assert row["rate"] == LOW.out and row["range"].bad is None
@@ -304,13 +463,28 @@ HOURS_OUT = {
     "fuel_cell": (8760 * 67 / 2763, 8760 * 1687 / 3104),
     "battery": (10.0, 1008.0),
     "ammonia_synthesis": (43.04, 143.915),
+    "electrolyser": (350.4, 2920.0),
+    "hydrogen_store": (103.6, 2116.8),
+    "wind_farm": (26.6, 237.0),
+    "solar_park": (2.97, 473.36),
+    "diesel_engine": (0.5827 * 25.74, 1080.28),
+    "gas_engine": (50.245, 1080.28),
+    "gas_turbine": (47.402, 1339.6725),
+    "combined_cycle": (72.93, 792.765),
+    # 1/65 x 1,178.5 + 1/48 x 15, and 0.0283 x 3,311 + 1/24 x 95.
+    "grid_connection": (1178.5 / 65 + 15 / 48, 93.7013 + 95 / 24),
+    # The example its note names, 192 h.
+    "grid_connection_with_spare_transformer": (192 / 65 + 15 / 48, 5.4336 + 95 / 24),
+    "grid_connection_without_transformer": (15 / 48, 95 / 24),
 }
 
 
 def test_every_class_has_both_ends_and_says_what_they_rest_on():
     assert set(A.CLASSES) == set(HOURS_OUT)
     for key, c in A.CLASSES.items():
-        assert c.label and c.good_source and c.bad_source and not c.published, key
+        assert c.label and c.good_source and c.bad_source, key
+    # Two surveys of this very machine; the others lean on a comparable machine, one site or numbers worked out.
+    assert [k for k, c in A.CLASSES.items() if c.published] == ["wind_farm"]
 
 
 @pytest.mark.parametrize("key", HOURS_OUT)
@@ -321,6 +495,70 @@ def test_the_chain_an_engine_builds_is_out_for_the_share_of_the_table(key, which
     t = transition_probs(end.out, end.hours_to_repair)
     out = t.p_fail / (t.p_fail + t.p_repair)
     assert out == pytest.approx(HOURS_OUT[key][which] / 8760, rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("key", "typical"),
+    [
+        ("diesel_engine", "6.5 %"),
+        ("gas_engine", "6.5 %"),
+        ("gas_turbine", "10.6 %"),
+        ("combined_cycle", "5.0 %"),
+    ],
+)
+def test_an_engine_says_where_typical_fleets_lie_and_which_records_to_enter(
+    key, typical
+):
+    said = {r["key"]: r["note"] for r in A.class_rows()}[key]
+    assert typical in said and "failures a year and the mean repair time" in said
+    r = A.CLASSES[key].range
+    assert r.good.out < float(typical.split()[0]) / 100 < r.bad.out
+
+
+SPARE = "grid_connection_with_spare_transformer"
+
+
+@pytest.mark.parametrize(
+    ("hours", "good", "bad"),
+    [
+        (24.0, 24 / 65 + 15 / 48, 0.0283 * 24 + 95 / 24),
+        # Twelve months until delivery: the good case keeps the survey's repair of 1,178.5 h.
+        (8760.0, 1178.5 / 65 + 15 / 48, 0.0283 * 8760 + 95 / 24),
+    ],
+)
+def test_the_users_replacement_time_sets_both_cases(hours, good, bad):
+    r = A.range_of({A.CLASS_COL: SPARE, A.REPLACEMENT_COL: hours})
+    assert r.good.out * 8760 == pytest.approx(good)
+    assert r.bad.out * 8760 == pytest.approx(bad)
+
+
+@pytest.mark.parametrize("hours", [None, "", float("nan"), 0.0, -5.0])
+def test_a_connection_with_a_spare_needs_the_users_hours(hours):
+    with pytest.raises(A.AssumedRangeError, match="hours until the transformer"):
+        A.range_of({A.CLASS_COL: SPARE, A.REPLACEMENT_COL: hours})
+
+
+def test_a_connection_without_a_stated_spare_says_what_a_new_one_takes():
+    rows = {r["key"]: r for r in A.class_rows()}
+    said = rows["grid_connection"]["note"]
+    assert (
+        "12 to 24 months" in said
+        and "line or cable" in said
+        and A.CLASSES[SPARE].label in said
+    )
+    # No hours of the app's own: the example is words, not a case.
+    assert rows[SPARE]["good"] is None and rows[SPARE]["bad"] is None
+    assert rows[SPARE]["asks_replacement_hours"] and "192 h" in rows[SPARE]["note"]
+    # With the user's hours: 1/65 x 48 and 1/48 x 15; 0.0283 x 48 and 1/24 x 95 h a year.
+    row = {r["key"]: r for r in A.class_rows(48.0)}[SPARE]
+    good, bad = (
+        row[k]["failures_per_year"] * row[k]["repair_hours"] for k in ("good", "bad")
+    )
+    assert good == pytest.approx(48 / 65 + 15 / 48, rel=1e-3)
+    assert bad == pytest.approx(0.0283 * 48 + 95 / 24, rel=1e-3)
+    assert "table 3, p. 7" in row["good"]["source"] and "FNN" in row["bad"]["source"]
+    # Hours that make no case show none.
+    assert {r["key"]: r for r in A.class_rows(-1.0)}[SPARE]["good"] is None
 
 
 def test_long_repairs_do_not_make_a_bad_end_look_better():

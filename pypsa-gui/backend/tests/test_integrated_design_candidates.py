@@ -10,10 +10,16 @@ from pathlib import Path
 import pytest
 
 import project_templates.eh_templates as T
-from services.adequacy.unit_sizes import UnitSizeError
+from services.adequacy.assumed_ranges import CLASSES
 from services.adequacy import bop
 from services.integrated_design import contracts as C
-from services.integrated_design.candidates import offer, round_size, upfront_per_mw
+from services.integrated_design.candidates import (
+    Unusable,
+    _unusable,
+    offer,
+    round_size,
+    upfront_per_mw,
+)
 from services.solver_service import SolverConfig
 
 DC = "eh_datacenter"
@@ -44,13 +50,12 @@ def test_the_offer_reads_generator_battery_and_second_transformer(dc):
     assert (by["genset_new"].unit_size, by["genset_new"].max_units) == (10.0, 4)
     assert (by["bess_new"].unit_size, by["bess_new"].max_units) == (5.0, 6)
     assert by[TR2].kind == "transformer" and by[TR2].max_units == 1
-    first = T.BUILDERS[DC]().links.loc["site_transformer"]
-    assert by[TR2].unavailability == first.outage_rate_value > 0
-    assert by[TR2].repair_h == first.mttr_hours and by[TR2].failures_per_year is None
-    assert by[TR2].sources["repair_h"].text == "outage data of the project"
-    assert by["genset_new"].unavailability == pytest.approx(
-        T.BUILDERS[DC]().generators.at["genset_new", "outage_rate_value"]
-    )
+    # The bad cases: 0.0283 failures a year of 3,311 h, and 2.26 of 478 h.
+    assert by[TR2].unavailability == pytest.approx(0.0283 * 3311.0 / 8760.0)
+    assert by[TR2].repair_h == 3311.0 and by[TR2].failures_per_year is None
+    assert by[TR2].sources["repair_h"].kind == C.ASSUMED
+    assert by[TR2].sources["repair_h"].text == "bad case of the assumed failure data"
+    assert by["genset_new"].unavailability == pytest.approx(2.26 * 478.0 / 8760.0)
     assert by[TR2].sources["capex_eur"].kind == C.ASSUMED
     assert "stops at 40 MVA" in by[TR2].sources["capex_eur"].text
     assert by[TR2].capex_eur == pytest.approx(1_034_500 * 2)
@@ -87,7 +92,7 @@ def test_the_second_transformer_equals_the_first_and_the_offer_says_so(dc):
 def test_a_unit_without_outage_data_is_offered_and_has_none():
     """It is no unit that never fails: the records hold back every set with it."""
     n = T.BUILDERS[DC]()
-    n.generators.loc["genset_new", ["outage_rate_value", "mttr_hours"]] = math.nan
+    n.generators.loc["genset_new", "outage_range"] = ""
     n.generators["carrier"] = n.generators.carrier.where(
         n.generators.index != "genset_new", "a carrier without a default"
     )
@@ -98,7 +103,7 @@ def test_a_unit_without_outage_data_is_offered_and_has_none():
 
 def bare_transformer():
     n = T.BUILDERS[DC]()
-    n.links.loc["site_transformer", ["outage_rate_value", "mttr_hours"]] = math.nan
+    n.links.loc["site_transformer", "outage_range"] = ""
     return n
 
 
@@ -112,12 +117,16 @@ def test_the_library_gives_the_outage_data_only_when_the_first_transformer_has_n
     assert link.outage_rate_value == pytest.approx(0.0020655, rel=1e-3)
     assert link.mttr_hours == 1178.5 and link.outage_rate_basis == "FOR"
     row = bop.BopDefault("t", 1 / 7, 100.0, "another survey", "the same survey")
-    own = offer(T.BUILDERS[DC](), SolverConfig(), island(DC), transformer=row)
+    typed = bare_transformer()
+    typed.links.loc["site_transformer", ["outage_rate_value", "mttr_hours"]] = (
+        0.01,
+        90.0,
+    )
+    own = offer(typed, SolverConfig(), island(DC), transformer=row)
     c = next(c for c in own.candidates if c.id == TR2)
-    first = T.BUILDERS[DC]().links.loc["site_transformer"]
-    assert (c.unavailability, c.repair_h) == (first.outage_rate_value, first.mttr_hours)
-    assert c.failures_per_year is None
-    assert own.network.links.at[TR2, "outage_rate_value"] == first.outage_rate_value
+    assert (c.unavailability, c.repair_h, c.failures_per_year) == (0.01, 90.0, None)
+    assert c.sources["repair_h"].text == "outage data of the project"
+    assert own.network.links.at[TR2, "outage_rate_value"] == 0.01
 
 
 def test_the_shipped_library_row_is_the_default():
@@ -126,15 +135,31 @@ def test_the_shipped_library_row_is_the_default():
     assert (c.failures_per_year, c.repair_h) == (0.0062, 336.0)
 
 
-def test_a_rate_without_a_repair_time_is_no_outage_data():
+def typed_rate_alone(outage_range):
     n = T.BUILDERS[DC]()
     n.generators.loc["genset_new", "mttr_hours"] = math.nan
     n.generators.loc["genset_new", "outage_rate_value"] = 0.03
     n.generators["carrier"] = n.generators.carrier.where(
         n.generators.index != "genset_new", "a carrier without a default"
     )
+    n.generators.loc["genset_new", "outage_range"] = outage_range
     got = {c.id: c for c in offer(n, SolverConfig(), island(DC)).candidates}
-    assert got["genset_new"].unavailability is None
+    return got["genset_new"]
+
+
+def test_a_rate_without_a_repair_time_is_no_outage_data():
+    assert typed_rate_alone("").unavailability is None
+
+
+def test_a_rate_without_a_repair_time_names_the_assumed_hours_as_assumed():
+    """The rate is the project's; the hours are those of a gas engine's bad case."""
+    c = typed_rate_alone("gas_engine")
+    assert c.unavailability == 0.03
+    assert c.repair_h == CLASSES["gas_engine"].range.bad.hours_to_repair
+    assert c.sources["unavailability"] == C.Source("user", "outage data of the project")
+    assert c.sources["repair_h"] == C.Source(
+        C.ASSUMED, "bad case of the assumed failure data"
+    )
 
 
 def test_a_unit_without_a_price_is_offered_without_one_and_never_free():
@@ -317,7 +342,7 @@ def test_a_unit_on_offer_has_the_size_the_user_entered():
     assert (c.unit_size, c.max_units, c.sources["unit_size"].kind) == (8.0, 5, "user")
     assert "the Unit size field" in c.sources["unit_size"].text
     n.generators.loc["genset_new", "p_nom_mod"] = 7.0
-    with pytest.raises(UnitSizeError, match="Make them equal"):
+    with pytest.raises(Unusable, match="Make them equal"):
         offer(n, cfg, island(DC))
 
 
@@ -503,3 +528,23 @@ def test_a_build_without_the_asset_library_says_that_it_offers_no_transformer(
     more = {x.id: x.text for x in got.left_out if x not in dc.left_out}
     assert list(more) == ["not_offered:a second transformer"]
     assert "no asset library" in more["not_offered:a second transformer"]
+
+
+@pytest.mark.parametrize(
+    "values, about",
+    [
+        ((None, 0.0, 0.0), []),
+        ((0.0, 5.0, 0.0), []),
+        ((-1.0, 0.0, 0.0), ["Failure data"]),
+        ((math.inf, 0.0, 0.0), ["Failure data"]),
+        ((1.0, -1.0, 5.0), ["Investment cost"]),
+        ((1.0, 5.0, -1.0), ["Investment cost"]),
+        ((1.0, math.inf, 5.0), ["Investment cost"]),
+        ((1.0, 5.0, math.inf), ["Investment cost"]),
+        ((-1.0, -1.0, 5.0), ["Failure data", "Investment cost"]),
+    ],
+)
+def test_a_value_of_a_unit_on_offer_that_cannot_be_used_is_named(values, about):
+    found = _unusable("spare", *values)
+    assert [x for x, _ in found] == about
+    assert all("“spare”" in why for _, why in found)

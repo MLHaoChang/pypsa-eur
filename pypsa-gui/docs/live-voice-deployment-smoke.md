@@ -3,7 +3,7 @@
 
 # Durable conversation deployment smoke
 
-This procedure checks that a deployed PyPSA Studio backend keeps durable
+This procedure checks that a deployed GridSpine backend keeps durable
 assistant conversations (`/api/durable-conversations`) under one authoritative
 worker. It covers ownership, restart takeover, rebind and profile switching.
 It needs no speech, LiveKit or model credentials. Run it after each
@@ -93,7 +93,7 @@ equal to `owner_replica_id`.
    `WEB_CONCURRENCY=2`) against a scratch data directory. Expect it to stop with
    "2 worker processes were requested". Then start the app twice as separate
    single-worker processes on the same data directory. Expect the second to stop
-   with "Another PyPSA Studio server … is already using …", while the first
+   with "Another GridSpine server … is already using …", while the first
    keeps answering.
 
 Record the deployment, the commit and each step's status in the release

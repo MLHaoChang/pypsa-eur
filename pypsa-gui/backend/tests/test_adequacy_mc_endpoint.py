@@ -977,9 +977,9 @@ def test_a_fleet_at_other_ends():
     from services.adequacy.assumed_ranges import End
     from services.adequacy.link_supply import sampled_fleet
 
-    fleet = sampled_fleet(_ranged("g1", "g2"))
+    n = _ranged("g1", "g2")
     ends = {("generators", "g1"): End(1.0, 10.0), ("generators", "g2"): None}
-    at = {u.name: u for u in RC.fleet_at(fleet, ends).units}
+    at = {u.name: u for u in sampled_fleet(RC.network_at(n, ends)).units}
     assert (at["g1"].q, at["g1"].mttr_hours) == (10 / 8760, 10.0)
     assert at["g2"].q == 0.0 and at["g2"].mttr_hours > 0.0
 
@@ -1002,7 +1002,7 @@ def test_the_other_ends_keep_the_projects_common_cause_groups(tmp_path):
 
     end = End(1.0, 10.0)
     keys = [("generators", "g1"), ("generators", "g2")]
-    case = steps(RC.fleet_at(fleet, dict.fromkeys(keys, end)))
+    case = steps(sampled_fleet(RC.network_at(n, dict.fromkeys(keys, end))))
     assert case.units[0].q < end.out
     assert case.common_cause[0].q < as_run.common_cause[0].q
 
@@ -1045,6 +1045,52 @@ def test_an_outage_no_draw_holds_keeps_the_check_from_saying_reached(
     assert [r["name"] for r in metrics["rare_outages"]] == ["connection"]
     assert goal["verdict"] == "not_confident" and goal["confident"] is False
     assert goal["held_by"] == ["connection"]
+
+
+def test_the_cases_of_the_check_stop_at_the_draws_of_the_studys_cases(
+    client, install_network, monkeypatch
+):
+    """At most 64,000 for the two cases and 4,000 for those that say which unit decides, or once the goal is missed.
+    A site without assumed data keeps the full 256,000."""
+    from services.adequacy import range_certificate as R
+    from services.adequacy import site_shortfall
+
+    asked, draw = [], site_shortfall.draw
+
+    def spy(*args, **kw):
+        asked.append((kw.get("limit"), kw.get("miss_limit")))
+        return draw(*args, **kw)
+
+    monkeypatch.setattr(site_shortfall, "draw", spy)
+    result = _check(client, install_network, _ranged("g1", "g2"), target=100.0)
+    assert result["assumed_ranges"]["cause"] == "units"
+    assert asked[:2] == [(64_000, 4_000)] * 2
+    assert asked[2:] and set(asked[2:]) == {(4_000, 4_000)}
+    assert (R.CASE_DRAWS, R.SIDE_DRAWS, R.MISS_DRAWS) == (64_000, 4_000, 4_000)
+    assert result["draws"]["max"] == 64_000
+    asked.clear()
+    assert _check(client, install_network, _ranged())["draws"]["max"] == 256_000
+    assert asked == [(None, None)]
+
+
+def test_a_case_that_ends_at_its_limit_without_a_decision_is_not_decided(
+    client, install_network, monkeypatch
+):
+    """The goal lies on the hours themselves, so no number of draws tells: 500 are too few, and the tab says so."""
+    from services.adequacy import range_certificate as R
+
+    monkeypatch.setattr(R, "CASE_DRAWS", 500)
+    n = _ranged("g1", bad=(20.0, 60.0))
+    n.generators.loc["g1", ["failures_per_year_good", "repair_hours_good"]] = 20.0, 60.0
+    n.remove("Generator", "g2")
+    goal = 20.0 * 60.0  # hours out of service a year
+    result = _check(client, install_network, n, target=goal)
+    assert result["metrics"]["n_samples"] <= 500 == result["draws"]["max"]
+    assert result["goal"]["verdict"] == "not_confident"
+    assert result["goal"]["confident"] is False
+    assert result["assumed_ranges"]["cause"] == "draws"
+    low, high = (x * 365 for x in result["metrics"]["lole_ci"])
+    assert low < goal < high
 
 
 def test_every_case_of_the_check_is_simulated_as_the_first_one(
@@ -1106,9 +1152,8 @@ def test_the_other_ends_keep_the_projects_maintenance_windows(tmp_path, monkeypa
     window = {"component": "g1", "start_h": 0, "end_h": 2}
     ram_inputs.save_windows(tmp_path, 0, [window], lambda w: None)
     n = _ranged("g1")
-    fleet = sampled_fleet(n)
     ends = {("generators", "g1"): End(1.0, 10.0)}
-    case = M._ram_steps(n, str(tmp_path))(RC.fleet_at(fleet, ends))
+    case = M._ram_steps(n, str(tmp_path))(sampled_fleet(RC.network_at(n, ends)))
     ((unit, out),) = case.planned_out
     assert case.units[unit].name == "g1" and out[:2].all() and not out[2:].any()
 
