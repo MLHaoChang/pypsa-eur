@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 10:47 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
+Written by `tools/register.py` on 31 December 2026, 10:48 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
 
 **112 tasks**, and 94 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -63,7 +63,7 @@ Written by `tools/register.py` on 31 December 2026, 10:47 UTC; don't edit by han
 | CX-062-r1 | 43 slices 1 and 2 in part: tab row, Versions, People | `codex/cx-062-project-tabs` | `pypsa-gui/frontend/src/pages/project/shell/**`, `pypsa-gui/frontend/src/pages/project/versions/**`, `pypsa-gui/frontend/src/pages/project/people/**`, `pypsa-gui/frontend/src/texts/pages/projectVersions.ts`, `pypsa-gui/frontend/src/texts/pages/projectPeople.ts`, `doc/release-notes.d/codex-cx-062-project-tabs.md` | OFFERED |
 | CX-063-r1 | 78 slice 2: one entry, and use it in this project | `codex/cx-063-library-entry` | `pypsa-gui/frontend/src/pages/library/entry/**`, `pypsa-gui/frontend/src/texts/pages/libraryEntry.ts`, `doc/release-notes.d/codex-cx-063-library-entry.md` | OFFERED |
 | CX-064-r1 | 49 slice 1: the list of found values | `codex/cx-064-found-values` | `pypsa-gui/frontend/src/imports/FoundValues/**`, `pypsa-gui/frontend/src/texts/parts/foundValues.ts`, `doc/release-notes.d/codex-cx-064-found-values.md` | OFFERED |
-| CX-066-r1 | 42 speed: shipped template files are parsed once (before the HANDOFF of `CX-053`) | `codex/cx-066-shipped-yaml-once` | `gridspine/templates/yaml_read.py`, `tests/gridspine/test_shipped_yaml_once.py`, `pypsa-gui/backend/tests/test_design_read_speed.py`, `doc/release-notes.d/codex-cx-066-shipped-yaml-once.md` | RESERVED_CODEX |
+| CX-066-r1 | 42 speed: shipped template files are parsed once (before the HANDOFF of `CX-053`) | `codex/cx-066-shipped-yaml-once` | `gridspine/templates/yaml_read.py`, `tests/gridspine/test_shipped_yaml_once.py`, `pypsa-gui/backend/tests/test_design_read_speed.py`, `doc/release-notes.d/codex-cx-066-shipped-yaml-once.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

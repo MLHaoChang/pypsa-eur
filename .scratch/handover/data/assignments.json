@@ -3177,9 +3177,9 @@
     "pypsa-gui/backend/tests/test_design_read_speed.py",
     "doc/release-notes.d/codex-cx-066-shipped-yaml-once.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T10:47Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T10:48:28Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3195,7 +3195,8 @@
    ],
    "not_allowed": "everything else. In particular `grid_codes.py`, `templates/data/**`, `store.py`, everything under `services/`, and the existing tests: read only. No stored field, no value, no result changes. ",
    "validation": "written first; the points above; eight threads at once. Mutants, each must turn a test red: \"the kept object is given out without a copy\", \"own files are kept too\", \"the text isn't compared, so a changed shipped file goes unnoticed\", \"the loader isn't part of the comparison\". Commands: `VALIDATION.md`; from the root `$PY -m pytest tests/gridspine/test_shipped_yaml.py tests/gridspine/test_shipped_yaml_once.py -q`; from `pypsa-gui/backend` `$PY -m pytest tests/test_design_read_speed.py tests/test_integrated_design_store.py tests/test_grid_code_byte_identity.py -q`. In the PR: ms per read before and after, both loaders.",
-   "reviewers": "GK app, GK GridSpine, second pass. The coordinator calls them."
+   "reviewers": "GK app, GK GridSpine, second pass. The coordinator calls them.",
+   "offer": "posted"
   }
  ]
 }

@@ -75,7 +75,7 @@ In work: 0. Waiting in the queue: 20.
 | CX-055-r1 | Reports page 1: list, make a report, follow the job, download | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-063-r1 | Library pages 2: the page of one entry, and "Use in this project" | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-064-r1 | Fill from a file 1: the list of found values with the choice what to use | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-066-r1 | Shipped template files (grid codes and others) are parsed once per process | 42 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-066-r1 | Shipped template files (grid codes and others) are parsed once per process | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
