@@ -7,7 +7,7 @@ import re
 import time
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 from pathlib import Path
 
 # Populate `os.environ` before ANY module reads it — `settings.get_settings()`
@@ -160,11 +160,7 @@ _UNDO_PREFIXES = ("/api/network/", "/api/io/")
 # Exact paths that must never trigger a snapshot (the undo endpoint itself,
 # and the info probe which is a GET anyway but listed for safety). Taking an
 # integrated design over makes its own step, which it cannot do without.
-_UNDO_EXCLUDE = {
-    "/api/network/undo",
-    "/api/network/undo/info",
-    "/api/network/integrated-design/take",
-}
+_UNDO_EXCLUDE = {"/api/network/undo", "/api/network/undo/info", "/api/network/integrated-design/take"}
 
 
 def _authentication_required() -> JSONResponse:
@@ -190,7 +186,6 @@ def _bump_request_inputs() -> None:
         dirty_state.bump_inputs(box[0] if box else None)
     except Exception:  # noqa: BLE001
         logger.exception("could not bump the inputs stamp")
-
 
 # Prefixes gated by the foreign-lock check (project-write-safety Task 6),
 # below. These are exactly the routes that mutate the resident PyPSA network
@@ -300,41 +295,39 @@ _FOREIGN_LOCK_GATE_PREFIXES = _UNDO_PREFIXES + ("/api/simulation/", "/api/result
 #     caller's own QUEUED jobs, each authorized by `_may_abort` against the
 #     JOB. Like abort it only ever STOPS work, so it writes nothing to any
 #     project and needs no holder check of its own.
-_FOREIGN_LOCK_GATE_EXEMPT_EXACT = frozenset(
-    {
-        "/api/simulation/queue",
-        "/api/simulation/queue/clear_finished",
-        "/api/simulation/queue/pause",
-        "/api/simulation/queue/resume",
-        "/api/simulation/queue/cancel_queued",
-        "/api/simulation/preflight",
-        # The six adequacy-study ABORTS. Gated prefix `/api/results/` below covers
-        # the study STARTS, which re-solve the shared network; an abort only ever
-        # STOPS a running study, so it writes nothing and needs no holder check —
-        # the same reason `queue/{id}/abort` and `dismiss` are exempt. Gating an
-        # abort would be actively harmful: a foreign lock acquired while a study
-        # runs would trap it with no way to stop it.
-        "/api/results/frontier/abort",
-        "/api/results/mc/abort",
-        "/api/results/fmea_sweep/abort",
-        "/api/results/margin_loop/abort",
-        "/api/results/coupling_loop/abort",
-        # Added later than the five above, and missed by this list: this comment
-        # said "the five" when the Energy Hub study shipped. Its abort calls the
-        # SAME `_abort_study` helper and its docstring says "Same contract as the
-        # other study abort POSTs" — it only sets a stop event — so every word of
-        # the reasoning above applies, and an EH study could be trapped by a
-        # foreign lock exactly as described. The chat gate mirrors this set and
-        # `tests/test_chat_tools_lock_gate_parity.py` now holds the two together.
-        "/api/results/eh_study/abort",
-        "/api/results/investment_case/abort",  # same `_abort_study` stop event (LV08 B2a)
-        "/api/results/business_case/abort",  # same `_abort_study` stop event (BC 08b)
-        "/api/results/front/abort",  # same `_abort_study` stop event (DC 01)
-        # Stops the chained sensitivity steps (business-case 20): a foreign lock
-        # must not trap a run of queued re-solves either.
-        "/api/results/investment_case/sensitivities/abort",
-    }
-)
+_FOREIGN_LOCK_GATE_EXEMPT_EXACT = frozenset({
+    "/api/simulation/queue",
+    "/api/simulation/queue/clear_finished",
+    "/api/simulation/queue/pause",
+    "/api/simulation/queue/resume",
+    "/api/simulation/queue/cancel_queued",
+    "/api/simulation/preflight",
+    # The six adequacy-study ABORTS. Gated prefix `/api/results/` below covers
+    # the study STARTS, which re-solve the shared network; an abort only ever
+    # STOPS a running study, so it writes nothing and needs no holder check —
+    # the same reason `queue/{id}/abort` and `dismiss` are exempt. Gating an
+    # abort would be actively harmful: a foreign lock acquired while a study
+    # runs would trap it with no way to stop it.
+    "/api/results/frontier/abort",
+    "/api/results/mc/abort",
+    "/api/results/fmea_sweep/abort",
+    "/api/results/margin_loop/abort",
+    "/api/results/coupling_loop/abort",
+    # Added later than the five above, and missed by this list: this comment
+    # said "the five" when the Energy Hub study shipped. Its abort calls the
+    # SAME `_abort_study` helper and its docstring says "Same contract as the
+    # other study abort POSTs" — it only sets a stop event — so every word of
+    # the reasoning above applies, and an EH study could be trapped by a
+    # foreign lock exactly as described. The chat gate mirrors this set and
+    # `tests/test_chat_tools_lock_gate_parity.py` now holds the two together.
+    "/api/results/eh_study/abort",
+    "/api/results/investment_case/abort",  # same `_abort_study` stop event (LV08 B2a)
+    "/api/results/business_case/abort",  # same `_abort_study` stop event (BC 08b)
+    "/api/results/front/abort",  # same `_abort_study` stop event (DC 01)
+    # Stops the chained sensitivity steps (business-case 20): a foreign lock
+    # must not trap a run of queued re-solves either.
+    "/api/results/investment_case/sensitivities/abort",
+})
 #
 # The job-scoped patterns are anchored to the canonical dashed-UUID shape, not
 # "any non-slash segment": `_parse_job_id` (`routers/solve_queue.py`) only ever
@@ -375,7 +368,6 @@ def _foreign_lock_gate_exempt(path: str) -> bool:
     if path in _FOREIGN_LOCK_GATE_EXEMPT_EXACT:
         return True
     return any(p.match(path) for p in _FOREIGN_LOCK_GATE_EXEMPT_PATTERNS)
-
 
 # Path prefixes whose write methods (POST/PUT/PATCH/DELETE) are refused with
 # 409 while the LP worker is alive. These touch the in-memory network
@@ -458,7 +450,6 @@ def _solver_blocking_exempt(path: str) -> bool:
         return True
     return any(p.match(path) for p in _SOLVER_BLOCKING_EXEMPT_PATTERNS)
 
-
 # P27a (A1): the prefixes whose writes a LIVE-NETWORK study refuses (the
 # component, profile, time-axis, cluster, vintage and import routes). A
 # separate tuple, and deliberately NOT `/api/projects/`: the project routes
@@ -484,11 +475,8 @@ _SHUTDOWN_GATE_EXEMPT: set[str] = {"/api/simulation/abort"}
 _DISPATCH_INVALIDATE_PREFIXES = ("/api/network/",)
 # A value edit of one of these through `PUT /api/network/<route>/<name>` keeps the last run's dispatch when its
 # shape still matches the network: the run reads stale by its input fingerprint instead of vanishing (pg 13).
-_VALUE_EDIT_ROUTES = frozenset(
-    {"generators", "loads", "lines", "links", "storage_units", "stores"}
-)
+_VALUE_EDIT_ROUTES = frozenset({"generators", "loads", "lines", "links", "storage_units", "stores"})
 from services.dispatch_status import VALUE_EDIT_CLASSES as _VALUE_EDIT_CLASSES  # noqa: E402 — the Expert table's `PATCH /_bulk`; the chat seam reads it too (pg15)
-
 _DISPATCH_INVALIDATE_EXCLUDE = {"/api/network/undo", "/api/network/undo/info"}
 _AUTH_PUBLIC_PATHS = {
     "/api/auth/forgot-password",
@@ -536,7 +524,7 @@ def _persist_import_report(report, source) -> None:
     try:
         payload = {
             "source": str(source),
-            "at": datetime.now(tz=UTC).isoformat(),
+            "at": datetime.now(tz=timezone.utc).isoformat(),
             "imported": report.imported,
             "already_imported": report.already_imported,
             "skipped": report.skipped,
@@ -620,17 +608,14 @@ def run_first_run_import() -> None:
             # rollback simply does not exist on the path a real user takes.
             import app_paths
 
-            stamp = datetime.now(tz=UTC)
+            stamp = datetime.now(tz=timezone.utc)
             manifest = (
-                app_paths.app_data_dir() / f"import-manifest-{stamp:%Y%m%dT%H%M%S}.json"
+                app_paths.app_data_dir()
+                / f"import-manifest-{stamp:%Y%m%dT%H%M%S}.json"
             )
             report = legacy_import.import_all(
-                db,
-                source,
-                local_mode.LOCAL_ORG_ID,
-                user.id,
-                apply=True,
-                manifest_path=manifest,
+                db, source, local_mode.LOCAL_ORG_ID, user.id,
+                apply=True, manifest_path=manifest,
             )
             if not report.records:
                 manifest.unlink(missing_ok=True)
@@ -661,11 +646,8 @@ def _load_skills_at_startup() -> None:
         loaded = skills.registry()
         user = sum(1 for s in loaded.values() if s.source == "user")
         if user or skills.refusals():
-            logger.info(
-                "startup: %d user skill(s) loaded, %d refused",
-                user,
-                len(skills.refusals()),
-            )
+            logger.info("startup: %d user skill(s) loaded, %d refused",
+                        user, len(skills.refusals()))
     except Exception:  # noqa: BLE001 — a missing catalogue beats a dead app
         logger.exception("startup: skill registry failed to load; continuing")
 
@@ -673,9 +655,7 @@ def _load_skills_at_startup() -> None:
 async def lifespan(app: FastAPI):
     # Before the schema, the queue and every sweep: a second server on this
     # store must stop here (ONE-PROCESS-1).
-    app_workers.hold_project_store(
-        get_settings().database_url, get_settings().projects_root
-    )
+    app_workers.hold_project_store(get_settings().database_url, get_settings().projects_root)
     if local_mode.is_local_mode():
         # First run on a fresh machine has no app-data directory, no database
         # and no identity. Order matters: the directories must exist before
@@ -700,12 +680,9 @@ async def lifespan(app: FastAPI):
         # for an agent on this machine. Never fails boot.
         try:
             from harness import mcp_server
-
             mcp_server.write_endpoint_file()
         except Exception:  # noqa: BLE001 — no endpoint file costs MCP clients, not the app
-            logging.getLogger("pypsa_gui").exception(
-                "could not write the MCP endpoint file"
-            )
+            logging.getLogger("pypsa_gui").exception("could not write the MCP endpoint file")
     elif local_bootstrap.is_default_sqlite(get_settings().database_url):
         # Web mode with no DATABASE_URL: a fresh dev checkout. Nothing else
         # creates the app-data directory, the schema or a sign-in. Never
@@ -727,11 +704,8 @@ async def lifespan(app: FastAPI):
         with db_session_module.SessionLocal() as db:
             swept = study_forks.sweep_leftover_forks(db)
         if swept:
-            logger.info(
-                "startup: swept %d leftover decision-study fork(s): %s",
-                len(swept),
-                ", ".join(swept),
-            )
+            logger.info("startup: swept %d leftover decision-study fork(s): %s",
+                        len(swept), ", ".join(swept))
     except Exception:  # noqa: BLE001 — a sweep that fails leaves forks, not a dead app
         logger.exception("decision-study fork sweep failed; continuing without it")
     # Solve-queue boot reconciliation. Placed AFTER `ensure_schema` (which runs
@@ -869,13 +843,13 @@ async def _request_validation_as_422(request: Request, exc: RequestValidationErr
     errors = [_typed_tariff_stamp_error(e) for e in exc.errors()]
     try:
         return JSONResponse(
-            status_code=422, content={"detail": _json_safe(jsonable_encoder(errors))}
-        )
+            status_code=422,
+            content={"detail": _json_safe(jsonable_encoder(errors))})
     except RecursionError:
         errors = [{k: v for k, v in e.items() if k != "input"} for e in errors]
         return JSONResponse(
-            status_code=422, content={"detail": _json_safe(jsonable_encoder(errors))}
-        )
+            status_code=422,
+            content={"detail": _json_safe(jsonable_encoder(errors))})
 
 
 def _typed_tariff_stamp_error(err: dict) -> dict:
@@ -982,9 +956,7 @@ def _csrf_rejection(request: Request) -> JSONResponse | None:
 # it, and leaves every other route alone. Inside the auth gate, so an
 # unauthenticated request is still answered 401 first.
 app.add_middleware(StudyBodyLimitMiddleware)
-app.add_middleware(
-    ResultsSourceMiddleware
-)  # X-Results-Source on a study-solve read (template-e2e 58)
+app.add_middleware(ResultsSourceMiddleware)  # X-Results-Source on a study-solve read (template-e2e 58)
 
 
 @app.middleware("http")
@@ -1112,11 +1084,9 @@ async def undo_snapshot_middleware(request: Request, call_next):
     #
     # GETs pass: the window is still visible during the confirm dialog and a
     # blank workbench behind it would be alarming for no benefit.
-    if (
-        is_write
-        and shutdown_service.mutations_gated()
-        and path not in _SHUTDOWN_GATE_EXEMPT
-    ):
+    if (is_write
+            and shutdown_service.mutations_gated()
+            and path not in _SHUTDOWN_GATE_EXEMPT):
         return JSONResponse(
             status_code=503,
             content={
@@ -1134,18 +1104,13 @@ async def undo_snapshot_middleware(request: Request, call_next):
     # local mode too. Same paths and exemptions as the foreign-lock gate
     # below; reads and the chat routes (stop, resume) stay open. Before the
     # solver gate: during a run's solve the user is told the run holds it.
-    if (
-        is_write
-        and any(path.startswith(p) for p in _FOREIGN_LOCK_GATE_PREFIXES)
-        and not _foreign_lock_gate_exempt(path)
-    ):
+    if (is_write
+            and any(path.startswith(p) for p in _FOREIGN_LOCK_GATE_PREFIXES)
+            and not _foreign_lock_gate_exempt(path)):
         from services import harness_locks
-
         if harness_locks.refuses_active():
-            return JSONResponse(
-                status_code=409,
-                content={"detail": harness_locks.detail(), "code": "project_locked"},
-            )
+            return JSONResponse(status_code=409, content={"detail": harness_locks.detail(),
+                                                          "code": "project_locked"})
 
     # ── Solver-in-flight gate ─────────────────────────────────────────
     # Refuse writes to /api/network/* and /api/io/* while the LP worker
@@ -1155,13 +1120,10 @@ async def undo_snapshot_middleware(request: Request, call_next):
     # axios times out at 30 s. Endpoint-level gates on save + preflight
     # cover those two routes with context-specific messages; this is the
     # catch-all for everything else.
-    if (
-        is_write
-        and any(path.startswith(p) for p in _SOLVER_BLOCKING_PREFIXES)
-        and not _solver_blocking_exempt(path)
-    ):
+    if (is_write
+            and any(path.startswith(p) for p in _SOLVER_BLOCKING_PREFIXES)
+            and not _solver_blocking_exempt(path)):
         from routers.simulation import _solver_in_flight
-
         if _solver_in_flight():
             return JSONResponse(
                 status_code=409,
@@ -1190,12 +1152,9 @@ async def undo_snapshot_middleware(request: Request, call_next):
             from services.project_context import LIVE_NETWORK_STUDIES
             from services.pypsa_service import PyPSAService
             from services.study_state import study_in_flight_detail
-
             detail = study_in_flight_detail(
-                PyPSAService.get_solver_state(),
-                "edit the network",
-                keys=LIVE_NETWORK_STUDIES,
-            )
+                PyPSAService.get_solver_state(), "edit the network",
+                keys=LIVE_NETWORK_STUDIES)
             if detail:
                 return JSONResponse(
                     status_code=409,
@@ -1218,11 +1177,9 @@ async def undo_snapshot_middleware(request: Request, call_next):
     # commit on that path — so this still needs the same fail-open handling
     # every other DB access in this middleware gets (see the auth block
     # above), not a bare unguarded call.
-    if (
-        is_write
-        and any(path.startswith(p) for p in _FOREIGN_LOCK_GATE_PREFIXES)
-        and not _foreign_lock_gate_exempt(path)
-    ):
+    if (is_write
+            and any(path.startswith(p) for p in _FOREIGN_LOCK_GATE_PREFIXES)
+            and not _foreign_lock_gate_exempt(path)):
         gate_user = getattr(request.state, "auth_user", None)
         if gate_user is not None and not local_mode.is_local_mode():
             binding_uuid = None
@@ -1249,7 +1206,10 @@ async def undo_snapshot_middleware(request: Request, call_next):
                     try:
                         with db_session_module.SessionLocal() as gate_db:
                             lock = project_locks.get_lock(gate_db, lock_project_id)
-                            if lock is not None and lock.holder_user_id != gate_user.id:
+                            if (
+                                lock is not None
+                                and lock.holder_user_id != gate_user.id
+                            ):
                                 return JSONResponse(
                                     status_code=409,
                                     content={
@@ -1329,11 +1289,9 @@ async def undo_snapshot_middleware(request: Request, call_next):
         # window so we skip the (100ms+) export. The timer state lives in
         # undo_service so it travels with the undo subsystem.
         from services import undo_service
-
         if undo_service.claim_push_slot():
             try:
                 from routers.network import _push_undo_snapshot
-
                 # _push_undo_snapshot does an n.export_to_netcdf() round-trip which
                 # can take seconds on a large network. Running it directly here
                 # would freeze the event loop and starve concurrent GETs (notably
@@ -1363,9 +1321,7 @@ async def undo_snapshot_middleware(request: Request, call_next):
         # leaves no shape mismatch to see, so a rename never keeps the run (pg13).
         try:
             new_name = (await request.json()).get("name")
-            renamed = (
-                new_name is not None and new_name != path.rstrip("/").rsplit("/", 1)[-1]
-            )
+            renamed = new_name is not None and new_name != path.rstrip("/").rsplit("/", 1)[-1]
         except Exception:
             renamed = False
     will_check_dispatch = (
@@ -1377,7 +1333,6 @@ async def undo_snapshot_middleware(request: Request, call_next):
         try:
             from services.dispatch_status import dispatch_status
             from services.pypsa_service import PyPSAService
-
             pre_dispatch = dispatch_status(PyPSAService.get_network())
         except Exception:
             pre_dispatch = None  # treat as "unknown" → don't clear
@@ -1406,7 +1361,6 @@ async def undo_snapshot_middleware(request: Request, call_next):
         try:
             from services import dirty_state
             from services.pypsa_service import PyPSAService
-
             box = PyPSAService._request_ctx_box.get()
             dirty_state.bump_revision(box[0] if box else None)
         except Exception:  # noqa: BLE001 — never fail an applied edit
@@ -1425,7 +1379,6 @@ async def undo_snapshot_middleware(request: Request, call_next):
     if pushed and response.status_code >= 400:
         try:
             from services import undo_service
-
             undo_service.pop()
         except Exception:
             pass
@@ -1450,16 +1403,11 @@ async def undo_snapshot_middleware(request: Request, call_next):
             from services import change_log_service
             from services.dispatch_status import clear_dispatch, dispatch_status
             from services.pypsa_service import PyPSAService
-
             with PyPSAService.get_lock():
                 parts = path.strip("/").split("/")
                 kept = (
-                    (
-                        request.method == "PUT"
-                        and len(parts) == 4
-                        and parts[2] in _VALUE_EDIT_ROUTES
-                        or bulk_class in _VALUE_EDIT_CLASSES
-                    )
+                    (request.method == "PUT" and len(parts) == 4 and parts[2] in _VALUE_EDIT_ROUTES
+                     or bulk_class in _VALUE_EDIT_CLASSES)
                     and not renamed
                     and pre_dispatch == "fresh"
                     and dispatch_status(PyPSAService.get_network()) == "fresh"
@@ -1475,7 +1423,6 @@ async def undo_snapshot_middleware(request: Request, call_next):
                 # `status="completed"` paired with `objective=None` mid-write.
                 try:
                     from routers.simulation import _state_update
-
                     _state_update(
                         status="idle",
                         condition=None,
@@ -1485,9 +1432,7 @@ async def undo_snapshot_middleware(request: Request, call_next):
                 except ImportError:
                     pass
                 change_log_service.log(
-                    "dispatch_invalidated",
-                    "Network",
-                    "",
+                    "dispatch_invalidated", "Network", "",
                     f"Solver dispatch cleared after mutation: {request.method} {path}",
                 )
         except Exception:
@@ -1533,13 +1478,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
     # The results pages read which solve they show and whether it is out of date (template-e2e 58).
-    expose_headers=[
-        security.REPLICA_HEADER,
-        RESULTS_SOURCE_HEADER,
-        "X-Results-State",
-        io.NOT_CARRIED_HEADER,
-        io.SNAPSHOT_HEADER,
-    ],
+    expose_headers=[security.REPLICA_HEADER, RESULTS_SOURCE_HEADER, "X-Results-State", io.NOT_CARRIED_HEADER,
+                    io.SNAPSHOT_HEADER],
 )
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
@@ -1568,13 +1508,9 @@ app.include_router(
 # Edge Investment Case (P1 WP1.1b): the org-scoped Library.
 app.include_router(library.router, prefix="/api/library", tags=["library"])
 # SCU06 S1: the ENTSO-E token (super-admin) and the project's day-ahead fetch.
-app.include_router(
-    market_prices.router, prefix="/api/market-prices", tags=["market-prices"]
-)
+app.include_router(market_prices.router, prefix="/api/market-prices", tags=["market-prices"])
 # The shipped (common) cost references: read-only, the same for every org.
-app.include_router(
-    library_references.router, prefix="/api/library/references", tags=["library"]
-)
+app.include_router(library_references.router, prefix="/api/library/references", tags=["library"])
 # The Parameter catalogue (expert-catalogue 01a): project-free, the same for every org and caller.
 app.include_router(catalogue.router, prefix="/api/catalogue", tags=["catalogue"])
 app.include_router(network.router, prefix="/api/network", tags=["network"])
@@ -1588,9 +1524,7 @@ app.include_router(vintage.router, prefix="/api/network", tags=["vintage"])
 # analysis changes nothing and sits outside it.
 app.include_router(spectrum.router, prefix="/api/network", tags=["spectrum"])
 # "Use this design" (issue 45) edits the network, so it is behind every gate of this prefix; it makes its own undo step.
-app.include_router(
-    integrated_design.network_router, prefix="/api/network", tags=["integrated-design"]
-)
+app.include_router(integrated_design.network_router, prefix="/api/network", tags=["integrated-design"])
 app.include_router(spectrum.analysis_router, prefix="/api/spectrum", tags=["spectrum"])
 app.include_router(changelog.router, prefix="/api/changelog", tags=["changelog"])
 app.include_router(simulation.router, prefix="/api/simulation", tags=["simulation"])
@@ -1615,18 +1549,12 @@ app.include_router(party_scenarios.router, prefix="/api/results", tags=["results
 # the more specific /api/results/asset/... prefix registers without being
 # shadowed; the two routers don't share any literal path segments in practice
 # but this keeps the ordering convention consistent with the rest of the file.
-app.include_router(
-    asset_results.router, prefix="/api/results/asset", tags=["asset-results"]
-)
+app.include_router(asset_results.router, prefix="/api/results/asset", tags=["asset-results"])
 # Assistant-assurance 06 (A5.2): results tabs' payloads with their displayed-data binding.
-app.include_router(
-    results_displayed.router, prefix="/api/results/displayed", tags=["results"]
-)
+app.include_router(results_displayed.router, prefix="/api/results/displayed", tags=["results"])
 # Sequential multi-project solve queue (Phase A / C1). Sits under /api/simulation
 # so it's adjacent to the foreground solve lifecycle it shares (_state, log_stream).
-app.include_router(
-    solve_queue.router, prefix="/api/simulation/queue", tags=["solve-queue"]
-)
+app.include_router(solve_queue.router, prefix="/api/simulation/queue", tags=["solve-queue"])
 app.include_router(io.router, prefix="/api/io", tags=["io"])
 # The Excel input workbook (IMPORTS-1): outside /api/io, since it never touches the open network.
 app.include_router(workbook.router, prefix="/api/workbook", tags=["io"])
@@ -1634,42 +1562,26 @@ app.include_router(workbook.router, prefix="/api/workbook", tags=["io"])
 # /api/network so it takes no undo snapshot and clears no results.
 from routers.network_equipment_table import preview_router as _equipment_table_preview  # noqa: E402
 
-app.include_router(
-    _equipment_table_preview, prefix="/api/equipment_table", tags=["network"]
-)
+app.include_router(_equipment_table_preview, prefix="/api/equipment_table", tags=["network"])
 # The import dialog's preview of values cited from a PDF (data-to-model slice 2): a read too.
 from routers.network_document_values import preview_router as _document_values_preview  # noqa: E402
 
-app.include_router(
-    _document_values_preview, prefix="/api/document_values", tags=["network"]
-)
+app.include_router(_document_values_preview, prefix="/api/document_values", tags=["network"])
 # The cost-reference card's preview of one shipped reference on one asset: a read too.
-from routers.network_library_reference import (
-    preview_router as _library_reference_preview,
-)  # noqa: E402
+from routers.network_library_reference import preview_router as _library_reference_preview  # noqa: E402
 
-app.include_router(
-    _library_reference_preview, prefix="/api/library_reference", tags=["network"]
-)
+app.include_router(_library_reference_preview, prefix="/api/library_reference", tags=["network"])
 # Its import tariff and PPA write: a solver-config write, so under the gated `/api/simulation/`.
-from routers.network_document_values import (
-    commercial_router as _document_values_commercial,
-)  # noqa: E402
+from routers.network_document_values import commercial_router as _document_values_commercial  # noqa: E402
 
-app.include_router(
-    _document_values_commercial,
-    prefix="/api/simulation/document_values",
-    tags=["simulation"],
-)
+app.include_router(_document_values_commercial, prefix="/api/simulation/document_values", tags=["simulation"])
 # Path-scoped per-project READ endpoints (B6). Mounted BEFORE projects/snapshots
 # so its `{project_id}/network/...` routes (static `network` segment) resolve
 # first — they don't collide with projects.py's `{name}/<static>` routes, but
 # registering ahead keeps the more-specific path templates unambiguous. These
 # reads resolve a SPECIFIC project's context via ProjectDep WITHOUT moving the
 # active foreground; GETs aren't gated by the write-middleware.
-app.include_router(
-    project_network.router, prefix="/api/projects", tags=["project-network"]
-)
+app.include_router(project_network.router, prefix="/api/projects", tags=["project-network"])
 # Compare/results-summary analytics (specific `/{name}/compare-state` +
 # `/{name}/results-summary` paths) — registered before projects.router for
 # clarity; the extra path segment means the `/{name}` catch-all never shadows it.
@@ -1688,21 +1600,15 @@ app.include_router(compare.router, prefix="/api/projects", tags=["compare"])
 # overlays only; computed rows come from /results/copt and merge client-side.
 _projects_router_guard = [Depends(fs_permission.require_file_access)]
 app.include_router(
-    adequacy_worksheet.router,
-    prefix="/api/projects",
-    tags=["adequacy"],
+    adequacy_worksheet.router, prefix="/api/projects", tags=["adequacy"],
     dependencies=_projects_router_guard,
 )
 app.include_router(
-    shapes.router,
-    prefix="/api/projects",
-    tags=["shapes"],
+    shapes.router, prefix="/api/projects", tags=["shapes"],
     dependencies=_projects_router_guard,
 )
 app.include_router(
-    market_prices.project_router,
-    prefix="/api/projects",
-    tags=["market-prices"],
+    market_prices.project_router, prefix="/api/projects", tags=["market-prices"],
     dependencies=_projects_router_guard,
 )
 # Study reports (WP1): `/{name}/reports…` — same posture as the worksheet
@@ -1711,57 +1617,43 @@ app.include_router(
 # projects.router for the same reason. The `reports/` directory is in
 # `projects._BUNDLE_DIRS`, so it travels with save-as, copy and snapshots.
 app.include_router(
-    reports.router,
-    prefix="/api/projects",
-    tags=["reports"],
+    reports.router, prefix="/api/projects", tags=["reports"],
     dependencies=_projects_router_guard,
 )
 # The project flow (project-workflow B1): `/{name}/flow` and `/{name}/flow/ack`,
 # the section states over the existing checks. Same guard; before the catch-all.
 app.include_router(
-    flow.router,
-    prefix="/api/projects",
-    tags=["flow"],
+    flow.router, prefix="/api/projects", tags=["flow"],
     dependencies=_projects_router_guard,
 )
 # The DC study chain (DC chain 01): `/{name}/study-chain`, the stage records
 # and their freshness, read only. Same guard; before the catch-all.
 app.include_router(
-    study_chain.router,
-    prefix="/api/projects",
-    tags=["study-chain"],
+    study_chain.router, prefix="/api/projects", tags=["study-chain"],
     dependencies=_projects_router_guard,
 )
 # The integrated design (P0): `/{name}/integrated-design`, the stored result in
 # words, read only. Same guard; before the catch-all.
 app.include_router(
-    integrated_design.router,
-    prefix="/api/projects",
-    tags=["integrated-design"],
+    integrated_design.router, prefix="/api/projects", tags=["integrated-design"],
     dependencies=_projects_router_guard,
 )
 # Time-base fidelity (DC chain 12): `/{name}/time-base-fidelity`, read only.
 # Same guard; before the catch-all.
 app.include_router(
-    time_base_fidelity.router,
-    prefix="/api/projects",
-    tags=["time-base-fidelity"],
+    time_base_fidelity.router, prefix="/api/projects", tags=["time-base-fidelity"],
     dependencies=_projects_router_guard,
 )
 # Report generation (WP3): `/{name}/reports/generate…` and the per-section
 # regenerate — the LLM job over the same evidence, same guard, same lock check.
 app.include_router(
-    report_jobs.router,
-    prefix="/api/projects",
-    tags=["reports"],
+    report_jobs.router, prefix="/api/projects", tags=["reports"],
     dependencies=_projects_router_guard,
 )
 # Charts saved from Results for the report (ui-modern 02 slice 7a): same guard and
 # ProjectAccessDep as the reports; the writes are lock-checked and human-only.
 app.include_router(
-    report_charts.router,
-    prefix="/api/projects",
-    tags=["reports"],
+    report_charts.router, prefix="/api/projects", tags=["reports"],
     dependencies=_projects_router_guard,
 )
 # The renewable profile generator (profile_gen Tasks 6–7). Global
@@ -1771,9 +1663,7 @@ app.include_router(
 # projects.router so its `/{name}/profiles/...` paths beat the catch-all.
 app.include_router(profiles.router, prefix="/api/profiles", tags=["profiles"])
 app.include_router(
-    profiles.project_router,
-    prefix="/api/projects",
-    tags=["profiles"],
+    profiles.project_router, prefix="/api/projects", tags=["profiles"],
     dependencies=_projects_router_guard,
 )
 # Decision studies (guided investment study MVP-1, S1). Path-scoped under the
@@ -1784,31 +1674,23 @@ app.include_router(
 # list (review v2 BC-3). In auth mode every route refuses until OPEN-ITEMS 1
 # closes (BC-6); the refusal is the router's own dependency.
 app.include_router(
-    studies.router,
-    prefix="/api/projects/{name}/studies",
-    tags=["decision-studies"],
-    dependencies=_projects_router_guard,
+    studies.router, prefix="/api/projects/{name}/studies",
+    tags=["decision-studies"], dependencies=_projects_router_guard,
 )
 # The grid-extension break-even read (homer-parity 03d): its own router module,
 # same prefix and guard as the studies; writes nothing.
 app.include_router(
-    grid_extension.router,
-    prefix="/api/projects/{name}/studies",
-    tags=["decision-studies"],
-    dependencies=_projects_router_guard,
+    grid_extension.router, prefix="/api/projects/{name}/studies",
+    tags=["decision-studies"], dependencies=_projects_router_guard,
 )
 # The Site 3D native scene (SC-01a): the site anchor and a Site's scene,
 # adoption and proposals. Same guard; before the `/{name}` catch-all.
 app.include_router(
-    site_scene.router,
-    prefix="/api/projects",
-    tags=["site-scene"],
+    site_scene.router, prefix="/api/projects", tags=["site-scene"],
     dependencies=_projects_router_guard,
 )
 app.include_router(
-    projects.router,
-    prefix="/api/projects",
-    tags=["projects"],
+    projects.router, prefix="/api/projects", tags=["projects"],
     dependencies=_projects_router_guard,
 )
 app.include_router(snapshots.router, prefix="/api/projects", tags=["snapshots"])
@@ -1819,16 +1701,10 @@ app.include_router(snapshots.router, prefix="/api/projects", tags=["snapshots"])
 app.include_router(gridspine.router, prefix="/api/gridspine", tags=["gridspine"])
 # The campus electrical study of a hub project (gridspine campus engine, plan
 # C6): its own prefix, like gridspine's, for the same reason.
-app.include_router(
-    campus_electrical.router,
-    prefix="/api/campus-electrical",
-    tags=["campus-electrical"],
-)
+app.include_router(campus_electrical.router, prefix="/api/campus-electrical", tags=["campus-electrical"])
 # The grid-compliance workflow (GC-09): TRGC deliverable tracker, data list,
 # TSO revision log and report pack.
-app.include_router(
-    grid_compliance.router, prefix="/api/grid-compliance", tags=["grid-compliance"]
-)
+app.include_router(grid_compliance.router, prefix="/api/grid-compliance", tags=["grid-compliance"])
 # Chatbot file uploads (Phase A) — per-project file storage at
 # `projects/<name>/uploads/`. Mounted under the same /api/projects prefix
 # so its routes (`/{name}/uploads`, `/{name}/uploads/{file_id}/...`) follow
@@ -1858,9 +1734,7 @@ app.include_router(guides.router, prefix="/api/guides", tags=["guides"])
 app.include_router(geocode.router, prefix="/api/geocode", tags=["geocode"])
 # Desktop-only. Every route 404s in web mode; see routers/local_settings.py.
 app.include_router(
-    local_settings.router,
-    prefix="/api/local-settings",
-    tags=["local-settings"],
+    local_settings.router, prefix="/api/local-settings", tags=["local-settings"],
 )
 # Assistant memory (plan §4): the Memory page's API. Not a project route;
 # every item is checked against its owner scope in services/memory_store.py.
@@ -1875,7 +1749,6 @@ def _speech_boot_sweep() -> None:
     the sweep can also delete the rooms it settles. Nothing runs with speech off.
     """
     from services import live_speech
-
     if not live_speech.enabled():
         return
     try:
@@ -1895,7 +1768,6 @@ def _chatbot_startup_check() -> None:
     (chat_health() reports `anthropic_api_key_present`).
     """
     import logging
-
     log = logging.getLogger("pypsa_gui.chat")
     if os.environ.get("ANTHROPIC_API_KEY"):
         log.info("chatbot: ANTHROPIC_API_KEY present — chat panel enabled.")
@@ -1973,9 +1845,7 @@ class _DistAssets(StaticFiles):
             # Only reachable as an encoding of the asset, never as a file.
             raise HTTPException(status_code=404)
         response = None
-        if static_gate.accepts_gzip(
-            ", ".join(Headers(scope=scope).getlist("accept-encoding"))
-        ):
+        if static_gate.accepts_gzip(", ".join(Headers(scope=scope).getlist("accept-encoding"))):
             try:
                 # Content-Type comes out as the asset's own: `guess_type` reads
                 # `spa.js.gz` as JavaScript, gzip-encoded.
@@ -1991,11 +1861,7 @@ class _DistAssets(StaticFiles):
         return response
 
     def file_response(
-        self,
-        full_path: str | Path,
-        stat_result: os.stat_result,
-        scope: Scope,
-        status_code: int = 200,
+        self, full_path: str | Path, stat_result: os.stat_result, scope: Scope, status_code: int = 200
     ) -> Response:
         # Set here because this is the stat the response's length comes from.
         response = super().file_response(full_path, stat_result, scope, status_code)
@@ -2069,7 +1935,7 @@ def _entry_under(root: Path, relative: str) -> Path | None:
     try:
         resolved = current.resolve()
         if not resolved.is_relative_to(root.resolve()):
-            return None  # a symlink out of the tree
+            return None          # a symlink out of the tree
     except (OSError, ValueError):
         return None
     return resolved if resolved.is_file() else None
@@ -2083,9 +1949,7 @@ app.mount("/assets", _dist_assets, name="assets")
 def serve_spa(full_path: str, request: Request):
     dist = _dist()
     if not dist.is_dir():
-        raise HTTPException(
-            status_code=503, detail="Frontend not built. Run `npm run build`."
-        )
+        raise HTTPException(status_code=503, detail="Frontend not built. Run `npm run build`.")
 
     path = "/" + full_path
     if static_gate.is_static_asset(path):
@@ -2095,9 +1959,7 @@ def serve_spa(full_path: str, request: Request):
         # These names carry no hash, so without a header a browser may keep the
         # previous version's brand.css and pair it with this version's app. The
         # assets app's `file_response` is used for its 304 answers.
-        response = _dist_assets.file_response(
-            candidate, candidate.stat(), request.scope
-        )
+        response = _dist_assets.file_response(candidate, candidate.stat(), request.scope)
         response.headers["Cache-Control"] = static_gate.unhashed_cache_control(path)
         return response
 
