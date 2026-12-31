@@ -658,6 +658,7 @@ def test_an_open_link_without_a_minimum_leaves_and_comes_back(client, opened):
         p_nom_extendable=True,
         capital_cost=1.0,
         eh_role="",
+        outage_range="",
     )
     n.add("Store", "tank", bus=a, e_nom_extendable=True, capital_cost=1.0)
     before, told = everything(ctx), listed(client, name)
