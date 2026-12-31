@@ -11,7 +11,20 @@ Successor of KKejDsvN. Order: slice 2, slice 1, the losses (DC-LOSSES-1), #3447,
 | #3447 | @0782fc2b4e | waits for the merge lead's word on #3560's new head; then join once and renew GK app, second pass app, Security |
 | Issue 53 | `claude/loops-judge-every-stage` @f20f38bccb (tests only) | waits until #3317 has taken in master; GK A2's conditions are in `KKejDsvN.md` |
 
-## State 31 December 16:45Z (newer than everything below)
+## State 31 December 17:15Z (newer than everything below)
+
+On "STOP 97": push, note, end the turn. No new package.
+
+- **#3692** @2f13be35: all five OKs; batch 94, right after #3327 and before #3560 (merge lead, 17:11Z). Push nothing on it. #3560 takes over the join in `finance_case.py`: `metered` stays in bill, commodity, CO2 and capacity also with an aged network; one test with a lossy import link and an ageing plant; Finance renews. Follow-up of UX, not in #3692: a site refused only for more than 200 searches gets its own reason, "the site has too many connections to follow where its losses arise".
+- **#3661** @b005ffdd: GK OK, reported. Push nothing: it waits for #3635, #3301, #3695, #3186, #3690, perhaps #3560. The merge lead then names the master commit; write the three lock files anew on it once, short renewal by GK A2.
+- **Template values**: `claude/dc-losses-template-wip` @603dea0d holds #3692 and #3661; its lock run is going. The pull request opens after #3661 is live.
+- **#3408**: `claude/island-ride-through-follows-the-site-wip` @9c13d1f8 = repair joined with #3635 @70105d20 (clean); island tests running. Push to the pull request's branch when the merge lead names #3635's head, then GK A2, second pass, Security, UX. Size table of all nine templates is with the coordinator: no cost, size or verdict moves.
+- **#3296**: joins the same head of #3635 at the same moment.
+- **#3392**: `claude/rating-names-assumed-fault-level-wip` @45db82e0: all of tests/gridspine pass; backend files and prepush running; then push to `claude/rating-names-assumed-fault-level`, label `lands-in-batch`, GK, second pass, UX, Security.
+- **#3680** @0e4d1983 (draft): no verdict moves on eh_microgrid, eh_microgrid_staged, eh_datacenter, eh_h2_hub; the staged data centre and hydrogen hub are being measured.
+- **#3336**: `claude/standing-boards-wip` @ce9a7dca, #3272 joined, not tested.
+
+## State 31 December 16:45Z
 
 - **#3661** @b005ffdd1fa89a9a88999243632ed64e8c44d33f: pushed, joined with master 68114034, all three locks written anew and held; `study.json` table sent to the coordinator. Waits for GK A2's short renewal, then premerge and the merge lead. A later pull request that moves a template's figure writes the locks anew itself.
 - **#3692** @2f13be3583dca37629304702ce0f1faba2f87c33: UX, GK A2, Finance OK; Security and second pass asked. Lands after #3560: join in `finance_case.py`, `metered` stays in bill, commodity, CO2 and capacity also with an aged network, one test with a lossy import link and an ageing plant, own reason for a site with too many connections to follow (UX), then Finance again.
