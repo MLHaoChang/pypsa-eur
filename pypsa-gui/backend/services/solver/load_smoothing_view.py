@@ -159,9 +159,10 @@ def _snapshot(
 
 
 def run_unit(n) -> str | None:
-    """The load-side unit a run is made for: the first unit that takes the smoothing schedule, else None."""
-    units = bess_roles.scheduled(n)
-    return units[0] if units else None
+    """The load-side unit a run is made for: the first unit that takes the smoothing schedule and is not switched
+    off, else None."""
+    on = n.storage_units["active"]
+    return next((s for s in bess_roles.scheduled(n) if bool(on[s])), None)
 
 
 def _hires_rows(project_dir) -> list[dict]:

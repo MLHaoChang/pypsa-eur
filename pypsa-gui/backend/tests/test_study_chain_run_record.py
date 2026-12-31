@@ -494,7 +494,12 @@ def test_a_project_that_is_solved_and_nothing_else_reads_as_no_fault(case):
     }
     assert set(items) == {f"study_chain_{s}" for s in R.STAGES}
     assert {i["severity"] for i in items.values()} == {"info"}
-    for stage in R.STAGES[1:]:
+    load = items.pop("study_chain_load")["message"]
+    assert load.endswith(
+        ": not tracked yet. The app can't tell whether this project has a data-centre load, so this step stays open. "
+        "If it has none, there is nothing to do here."
+    )
+    for stage in R.STAGES[2:]:
         assert items[f"study_chain_{stage}"]["message"].endswith(": not tracked yet.")
 
 
@@ -502,7 +507,7 @@ def test_the_report_says_that_the_app_does_not_track_a_stage_and_not_to_run_it(c
     """The study may have run on its own page: neither "Not run yet" nor "Run" is known."""
     case.run("direct")
     chain = study_chain.chain_state(case.folder)
-    chain["stages"] = marking.shown(case.folder, chain["stages"])
+    chain["stages"] = marking.shown(case.folder, chain["stages"], False)
     stages = chapters.study_stages_payload(chain)
     table = chapters.study_method_table(stages, "/x")
     assert [r[1] for r in table.rows] == ["Done"] + ["Not tracked yet"] * 7

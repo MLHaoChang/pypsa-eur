@@ -89,14 +89,14 @@ def test_reached_has_to_survive_the_bad_end():
     _m, goal, said = _check((low + high) / 2, inputs)
     assert goal["verdict"] == "not_confident"
     assert said["text"] == (
-        "Not decided. It depends on how often several units of “plant” fail at the same time: in the good case the goal "
-        "is reached, in the bad case it is missed. Plan spare supply on the site to settle it."
+        "Reliability goal not decided. It depends on how often several units of “plant” fail at the same time: in the good case the goal "
+        "is reached, in the bad case it is not reached. Plan spare supply on the site to settle it."
     )
     assert said["units"] == []
     metrics, goal, said = _check(high * 1.2, inputs)
     assert goal["verdict"] == "pass"
     assert said["text"] == (
-        "Reached even in the bad case. This rests on an assumption on how often several units of “plant” fail at the "
+        "Reliability goal reached even in the bad case. This rests on an assumption on how often several units of “plant” fail at the "
         "same time."
     )
     assert metrics["lole_ci"][0] < low + 20 and metrics["lole_ci"][1] > high - 20
