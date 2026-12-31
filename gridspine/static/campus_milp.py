@@ -211,7 +211,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_compliance import Q_TOL
 from gridspine.static.campus_flow import SizingCriteria, size_transformers, solve_cases
 from gridspine.static.campus_invest import (
-    COST_TOL, NOT_JUDGED, ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, _pcc_table, ever_built,
+    COST_TOL, NOT_JUDGED, ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, gap_limits, _pcc_table, ever_built,
     leave_open, open_candidates, ranked_annual, reactive_scope,
     select_assets, study_from, study_open_limits, taps_dispatch, with_measures,
 )
@@ -1398,4 +1398,4 @@ def _result(c8, prob, best, hist, c8_cost, stop, best_open):
             "scope": {**c8["scope"], "horizon": horizon, **reactive_scope(study, prob.req, prob.st.profile)},
             "taps": study.taps,
             "milp_history": hist, "comparison": _comparison(c8, prob, best), "fallback": None, "summary": summary}
-    return leave_open(out, best_open)
+    return leave_open(out, {**gap_limits(study, out["unresolved"]), **(best_open or {})})

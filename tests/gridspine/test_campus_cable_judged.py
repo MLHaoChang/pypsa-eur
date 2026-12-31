@@ -11,6 +11,7 @@ import pytest
 
 from gridspine.static import campus_invest as ci
 
+from tests.gridspine.test_campus_open_limits import _joint_of
 from tests.gridspine.test_campus_invest import (  # noqa: F401
     H7,
     PROFILE,
@@ -123,11 +124,13 @@ def fake(cables, rows, dead=(), open_=(), years=None):
     )
     line = pd.DataFrame([{"period": 2030, "hour": h, "case": "intact", "cable": c, "loading_pct": v}
                          for h, c, v in rows], columns=["period", "hour", "case", "cable", "loading_pct"])
-    flows = {(2030, h): {"intact": SimpleNamespace(not_supplied=("A",) if h in dead else ())} for h in (1, 2)}
-    return SimpleNamespace(campus=SimpleNamespace(net=net, branch_years=years or {}), line=line, flows=flows)
+    flows = {(2030, h): {"intact": SimpleNamespace(converged=True, not_supplied=("A",) if h in dead else ())} for h in (1, 2)}
+    return SimpleNamespace(campus=SimpleNamespace(net=net, branch_years=years or {}), line=line, flows=flows,
+                           reactive={k: SimpleNamespace(converged=True) for k in flows})
 
 
 NAN = math.nan
+TAIL = ", although the load flow was solved and supplies it"
 
 
 @pytest.mark.parametrize("study,named", [
@@ -146,10 +149,49 @@ def test_no_cable_is_not_a_gap():
 
 
 @pytest.mark.parametrize("hours,said", [
-    ((1,), "C: no loading figure in period 2030 hour 1 intact"),
-    ((1, 2), "C: no loading figure in period 2030 hour 1 intact and 1 more case"),
-    ((1, 2, 2), "C: no loading figure in period 2030 hour 1 intact and 2 more cases"),
+    ((1,), "C: no loading figure in period 2030 hour 1 intact" + TAIL),
+    ((1, 2), "C: no loading figure in period 2030 hour 1 intact and 1 more case" + TAIL),
+    ((1, 2, 2), "C: no loading figure in period 2030 hour 1 intact and 2 more cases" + TAIL),
 ])
 def test_the_reason_counts_the_cases(hours, said):
     study = fake(["C"], [(1, "C", 50.0), *((h, "C", NAN) for h in hours)])
     assert ci._cable_gaps(study) == {"C": said}
+
+
+def test_an_unsolved_hour_is_not_named_a_second_time():
+    study = fake(["C"], [(1, "C", NAN)])
+    study.flows[(2030, 1)]["intact"].converged = False
+    assert ci._cable_gaps(study) == {}
+
+
+@pytest.mark.parametrize("study,why", [
+    (fake(["C"], [(1, "C", NAN)], dead=(1,)), "its bus is never supplied"),
+    (fake(["C"], []), "the load flow gave no result for it"),
+])
+def test_a_cable_without_any_figure_says_why(study, why):
+    assert ci._cable_gaps(study) == {"C": f"C: no loading figure in any case, {why}"}
+
+
+def test_an_unjudged_cable_stays_in_the_optimisers_overload_checks(tmp_path, monkeypatch):
+    """One hour without a figure does not take the cable out of the search's limits or the other hours' verdicts."""
+    spec = campus_spec()
+    spec["campus"]["cables"]["CB1"]["max_i_ka"]["value"] = 5.0
+    out = run(tmp_path, monkeypatch, lambda call: True, spec)
+    assert "CB1" not in out["state"].not_judged
+    row = out["investment"].set_index("need").loc["cable CB1"]
+    assert (row["status"], row["capex_eur"]) == ("unresolved", 0.0) and "Not judged: CB1" in row["reason"]
+
+
+def test_a_gap_that_only_the_recheck_of_every_hour_sees_keeps_the_search_unfinished(tmp_path, monkeypatch):
+    from gridspine.static import campus_joint
+
+    real = campus_joint._compliance
+
+    def compliance(study, *args, **kw):
+        study.line.loc[study.line["cable"] == "CB1", "loading_pct"] = math.nan
+        return real(study, *args, **kw)
+
+    monkeypatch.setattr(campus_joint, "_compliance", compliance)
+    out = _joint_of(tmp_path, PROFILE)                      # the joint choice wins here
+    assert out["fallback"] is None and out["summary"]["finished"] is False
+    assert [u["need"] for u in out["unresolved"]] == ["cable CB1"]

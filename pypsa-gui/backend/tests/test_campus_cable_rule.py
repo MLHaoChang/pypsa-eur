@@ -40,3 +40,18 @@ def test_only_a_stored_cable_pass_is_doubted(tmp_path, rows, pinned):
 def test_the_cable_rule_marker_is_not_shown():
     assert ce._shown_scope({"cable_judging": 2, "pcc_switchgear": "campus"}) == {"pcc_switchgear": "campus"}
     assert ce._shown_scope(None) is None
+
+
+def test_an_optimisation_with_an_older_cable_pass_is_stale(tmp_path, monkeypatch):
+    milp = tmp_path / ce.MILP_SUBDIR
+    milp.mkdir()
+    (milp / ce.MILP_SUMMARY_FILE).write_text('{"summary": {}}')
+    (milp / ce.cs.COMPLIANCE_INVESTED_CSV).write_text(
+        "check,status_as_is,status_with_measures,detail\ncable_loading,pass,pass,CB1: 40 %\n")
+    monkeypatch.setattr(ce, "_stale", lambda project, d: False)
+    monkeypatch.setattr(ce, "hours_out_of_date", lambda summary: False)
+    (milp / ce.MILP_BASIS_FILE).write_text(json.dumps({"settings": {}, "inputs": {}}))
+    (tmp_path / ce.SETTINGS_FILE).write_text("{}")
+    assert ce._milp_stale(None, tmp_path, rules=False) is True
+    (milp / ce.cs.INVEST_SCOPE_JSON).write_text(json.dumps({"cable_judging": ce.CABLE_JUDGING_RULE}))
+    assert ce._milp_stale(None, tmp_path, rules=False) is False

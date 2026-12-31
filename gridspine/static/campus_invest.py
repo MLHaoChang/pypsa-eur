@@ -561,21 +561,32 @@ def _cable_gaps(study) -> dict[str, str]:
     cases: dict[str, list] = {}
     for r in blank.itertuples(index=False):
         flow = study.flows[(r.period, r.hour)][r.case]
-        if from_bus[r.cable] not in flow.not_supplied:
+        if flow.converged and from_bus[r.cable] not in flow.not_supplied:      # unsolved hours are named as such
             cases.setdefault(r.cable, []).append((int(r.period), int(r.hour), str(r.case)))
     figures = set(line.loc[line["loading_pct"].notna(), "cable"])
+    unsolved = bool(unsolved_hours(study))
     out = {}
     for cable in from_bus:
         if cable in skip:
             continue
-        if cable not in figures:
-            out[cable] = f"{cable}: no loading figure in any case"
-        elif cable in cases:
+        if cable in cases:
             p, h, case = cases[cable][0]
             more = len(cases[cable]) - 1
             out[cable] = (f"{cable}: no loading figure in period {p} hour {h} {case}"
-                          + (f" and {more} more case{'s' if more > 1 else ''}" if more else ""))
+                          + (f" and {more} more case{'s' if more > 1 else ''}" if more else "")
+                          + ", although the load flow was solved and supplies it")
+        elif cable not in figures and not unsolved:
+            why = "its bus is never supplied" if cable in set(blank["cable"]) else "the load flow gave no result for it"
+            out[cable] = f"{cable}: no loading figure in any case, {why}"
     return out
+
+
+def gap_limits(study, unresolved) -> dict:
+    """The cables of ``_cable_gaps`` as ``leave_open`` takes them, but for one ``unresolved`` names already.
+    A row beside the purchases: the cable stays in the search and in the costs as it was."""
+    named = {u["need"] for u in unresolved}
+    return {f"cable {n}": (f"cable {n}", f"Not judged: {why}.")
+            for n, why in _cable_gaps(study).items() if f"cable {n}" not in named}
 
 
 def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
@@ -1860,14 +1871,9 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                             "detail": detail})
     investment, cost, horizon = _investment(needs, added, spec, study, library, lib_by_id, periods,
                                             ever_built(installed), spans, span_source)
-    gaps = _cable_gaps(study)
-    for name, why in gaps.items():                  # nobody judged it, so nothing here is shown to be enough
-        if not any(n.key == f"cable {name}" for n in needs):
-            needs.append(Need(f"cable {name}", NOT_JUDGED, {"members": [name]}, [], periods[0],
-                              unresolved=f"Not judged: {why}."))
     final = with_measures(as_is, compliance)
     unresolved = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
-    sound = not fails and not gaps and not any(n.unresolved and n.kind != NOT_JUDGED for n in needs)
+    sound = not fails and not _cable_gaps(study) and not any(n.unresolved and n.kind != NOT_JUDGED for n in needs)
     open_limits = study_open_limits(study, req, profile)
     out = {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
             "dispatch": _dispatch_table(study), "spec": spec,
@@ -1882,4 +1888,4 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                                     frozenset(open_limits), sound,
                                     frozenset(not_judged).union(*(n.target["members"] for n in needs
                                                                   if n.kind == NOT_JUDGED)), cables)}
-    return leave_open(out, open_limits)
+    return leave_open(out, {**gap_limits(study, unresolved), **open_limits})

@@ -4294,7 +4294,7 @@ def _milp_solve_rules() -> dict[str, int]:
     network to record them in)."""
     from services.solver import whole_numbers
 
-    return {whole_numbers.RULE: whole_numbers.VERSION, "cable_judging": CABLE_JUDGING_RULE}
+    return {whole_numbers.RULE: whole_numbers.VERSION}
 
 
 def _milp_stale(project, d: Path, *, rules: bool = True) -> bool:
@@ -4308,6 +4308,8 @@ def _milp_stale(project, d: Path, *, rules: bool = True) -> bool:
     try:
         if hours_out_of_date(json.loads((d / MILP_SUBDIR / MILP_SUMMARY_FILE).read_text())["summary"]):
             return True                                        # an older result: checked at the critical hours only
+        if pin_stale(f"campus_milp_cable:{d}", _cable_rule_pins(d / MILP_SUBDIR)):
+            return True
         basis = json.loads((d / MILP_SUBDIR / MILP_BASIS_FILE).read_text())
 
         def digest(name):

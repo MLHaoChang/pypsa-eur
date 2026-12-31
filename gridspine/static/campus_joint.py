@@ -26,6 +26,7 @@ from gridspine.static.campus_flow import SizingCriteria, size_transformers
 from gridspine.static.campus_invest import (
     COST_TOL,
     NOT_JUDGED,
+    gap_limits,
     CableAssumptions,
     HourRun,
     ParallelRules,
@@ -449,7 +450,7 @@ def select_joint(
                     **reactive_scope(held.study, req, state.profile),
                 },
             }
-            keep = leave_open(keep, left_open)
+            keep = leave_open(keep, {**gap_limits(held.study, keep["unresolved"]), **left_open})
     needs = state.needs if held is None else held.needs
     set_aside = aside < (cost if held is None else mine) - COST_TOL
     columns = [*HISTORY_COLUMNS, "round", "hours"]
