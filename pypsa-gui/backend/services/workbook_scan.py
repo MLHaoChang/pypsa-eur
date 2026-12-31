@@ -654,7 +654,63 @@ def _ready(sheet, columns, title, component, name_index, delimiter, sheet_index)
     return _unready("No confirmed reader fits this sheet.")
 
 
-def _sheet(raw, indices, known, sheet_index):
+def _verify_equipment_rows(sheet, rows, columns, name_index, native_names):
+    """Prove there is something to plan, using the native exact-name rule."""
+    from harness.edit_card import _check_rating
+
+    ready = sheet["ready_for"]
+    mapping = ready["args"]["columns"]
+    positions = [
+        (c, mapping[col["header"].strip()]["field"])
+        for c, col in enumerate(columns)
+        if col["header"].strip() in mapping
+    ]
+    known = set(native_names)
+
+    def raw(row, index):
+        return row[index] if index < len(row) else None
+
+    def applicable(row, name, index, field):
+        number = _number(raw(row, index), ",")
+        if number is None:
+            return False
+        try:
+            _check_rating(name, field, number, None)
+        except HTTPException:
+            return False
+        return True
+
+    names = [str(raw(row, name_index) or "").strip() for row in rows]
+    seen = Counter(names)
+    accepted, unresolved = 0, []
+    for r, (row, name) in enumerate(zip(rows, names, strict=True), 2):
+        if not name and not any(value not in (None, "") for value in row):
+            continue
+        if not name:
+            kind = "name_missing"
+        elif seen[name] > 1:
+            kind = "duplicate_entity"
+        elif name not in known:
+            kind = "component_not_found"
+        else:
+            mapped = sum(
+                applicable(row, name, index, field) for index, field in positions
+            )
+            accepted += bool(mapped)
+            if mapped == len(positions):
+                continue
+            kind = "some_values_not_applicable" if mapped else "no_applicable_value"
+        unresolved.append({"cell": f"{_letter(name_index + 1)}{r}", "kind": kind})
+
+    sheet["unresolved_rows"] = unresolved[:12]
+    sheet["unresolved_rows_omitted"] = max(0, len(unresolved) - 12)
+    if not accepted:
+        sheet["ready_for"] = _unready(
+            "No exact, unique asset name has an applicable mapped value."
+        )
+
+
+def _sheet(raw, indices, known, sheet_index, native_names):
     title, hidden, extent, native, delimiter, iterator = raw
     rows, cols = (
         min(extent.bottom, _MAX_ROWS + _HEADER_SEARCH),
@@ -693,6 +749,13 @@ def _sheet(raw, indices, known, sheet_index):
     time_columns = [i for i, key in enumerate(keys) if key in _TIMES]
     time_index = time_columns[0] if len(time_columns) == 1 else None
     times = []
+    equipment_rows = []
+    may_map = (
+        header == 0
+        and extent.right <= table.MAX_COLUMNS
+        and sheet["rows"] <= table.MAX_ROWS
+        and delimiter == ","
+    )
     oversized = any(
         isinstance(v, str)
         and (len(v) > table.MAX_CELL_CHARS or _CONTROLS.search(v) is not None)
@@ -703,6 +766,8 @@ def _sheet(raw, indices, known, sheet_index):
         min(sheet["rows_looked_at"], rows - first_data),
     )
     for row, (values, flags) in enumerate(scan_rows, first_data + 1):
+        if may_map:
+            equipment_rows.append(values)
         for c, column in enumerate(columns):
             raw_value = values[c] if c < len(values) else None
             if isinstance(raw_value, str):
@@ -787,6 +852,10 @@ def _sheet(raw, indices, known, sheet_index):
             "kind": None,
             "why": "A cell is longer than the equipment reader accepts.",
         }
+    if sheet["ready_for"]["kind"] == "equipment_table":
+        _verify_equipment_rows(
+            sheet, equipment_rows, columns, name_index, native_names.get(component, ())
+        )
     return sheet
 
 
@@ -855,7 +924,8 @@ def scan(
             {
                 "filename": _safe(filename.replace("\\", "/").rsplit("/", 1)[-1], 200),
                 "sheets": [
-                    _sheet(raw, indices, known, i) for i, raw in enumerate(rows)
+                    _sheet(raw, indices, known, i, names or {})
+                    for i, raw in enumerate(rows)
                 ],
             }
         )
