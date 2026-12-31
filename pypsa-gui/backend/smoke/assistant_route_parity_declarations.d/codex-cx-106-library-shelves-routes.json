@@ -1,7 +1,7 @@
 {
-  "needs_tool": [
-    {"method": "GET", "path": "/api/library/shelves", "family": "economics-investment"},
-    {"method": "GET", "path": "/api/library/shelves/search", "family": "economics-investment"},
-    {"method": "GET", "path": "/api/library/shelves/fit/{project_id}", "family": "economics-investment"}
+  "limitations": [
+    {"method": "GET", "path": "/api/library/shelves", "reason": "held-by-spec", "issue": ".scratch/library-pages/issues/01-the-assistant-reads-the-library.md"},
+    {"method": "GET", "path": "/api/library/shelves/search", "reason": "held-by-spec", "issue": ".scratch/library-pages/issues/01-the-assistant-reads-the-library.md"},
+    {"method": "GET", "path": "/api/library/shelves/fit/{project_id}", "reason": "held-by-spec", "issue": ".scratch/library-pages/issues/01-the-assistant-reads-the-library.md"}
   ]
 }
