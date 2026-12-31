@@ -50,6 +50,7 @@ One session per track. It takes the track's tasks in number order and starts the
 3. The PR names its task file; the task's `Status:` becomes `done (#PR)` in the same PR.
 4. Reviewers answer once per version, all points together. The merge lead takes a PR when every named reviewer said OK to this version, or an OK carries to it by the merge rules (APPROVAL-CARRY-1). Gate files need the exact head.
 5. A finished track closes its session with a short hand-off in its task file.
+6. Security also reads every PR that adds or changes a route, an upload or import, an export, a stored file or access rights, whether the task names it or not. A page that only calls existing routes with the same data needs no such reading.
 
 ## Usage until the reset (5 January, 01:00 local time)
 
