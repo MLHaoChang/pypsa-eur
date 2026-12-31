@@ -334,3 +334,13 @@ def test_inputs_that_cannot_be_read_are_solved_and_not_kept(monkeypatch, tmp_pat
         "services.workflow_tools._network_input_fingerprint", unreadable
     )
     assert S.key(_site(), SolverConfig(), tmp_path) is None
+
+
+def test_the_price_of_a_plant_held_at_nothing_is_no_reason_to_solve_again(tmp_path):
+    def key(cost, most):
+        n = _site()
+        n.generators.loc["new", ["p_nom_max", "capital_cost"]] = [most, cost]
+        return S.key(n, SolverConfig(), tmp_path)
+
+    assert key(1.0, 1e-9) == key(2.0, 1e-9)
+    assert key(1.0, 0.1) != key(2.0, 0.1)

@@ -33,6 +33,9 @@ SOLVE_STAMPS = (
     "solve_snapshot_tag",
 )
 
+#: MW (MWh of a store): no size.
+NOTHING = 1e-6
+
 #: The most memory one store takes, about.
 MAX_BYTES = 1_000_000_000
 
@@ -73,7 +76,9 @@ def _without_fixed_costs(n):
         # Limits per period let the solve choose the size of a row that says it is fixed (`vintage_service`).
         limits = n.meta.get("vintage_bounds")
         limited = limits.get(c.name) if isinstance(limits, dict) else None
-        fixed = ~c.static[flag].astype(bool)
+        # A row held at 0 may say it is sized: its largest size is next to nothing (`baseline.baseline_network`).
+        largest = c.static[flag.removesuffix("_extendable") + "_max"]
+        fixed = ~c.static[flag].astype(bool) | (largest <= NOTHING)
         if isinstance(limited, dict):
             fixed &= ~c.static.index.isin(list(limited))
         for col in list(c.static.columns):
