@@ -156,3 +156,6 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 
 ### Design review of the values by region (#3725), for the PR that connects it
 - "Assumed range" in words; equipment and grid connection once per region; no equipment line where the source gives only a code ("TR_132_33_20").
+
+### For CX-058, which uses "create only" (#3731, CX-114; GK app, 31 December)
+- When the first save fails after the name was reserved (disk full), the empty entry is removed again, or the page offers to open or delete it; the next try must not say "taken" because of it.
