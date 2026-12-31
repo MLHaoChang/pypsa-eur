@@ -1,0 +1,45 @@
+# UX reviewer, UX (68): state on 31 December 2026, 09:25 UTC
+
+Session: session_01G7qCujqkKtcD8jjoJiBoJm. Role: judges words, layout and flow of plans and PRs. Pushes no code, only this note.
+
+## Where the verdicts are
+
+Every verdict is a comment on its PR: `UX OK @<sha>` or `UX NOT OK @<sha>`, ending "Reviewer: joJiBoJm". The newest one counts. None is unpublished, and nothing is read halfway.
+
+## Latest verdicts (31 December)
+
+- OK: #3617 @ea6c7530747a982b1d0903c38f3aabc08bd14a85
+- OK: #3224 @d82df88950985aa3f9e49b067be529c923ae0859
+- OK: #3619 @f1e66a1b077f72cc8af5cc108a980988888af076
+- OK: #3383 @74738c125a201988a49896d5270737a2e77ce0f5
+- OK: #3606 @b89ff885ec19156843d18e7db4b4a0268b030ed6
+- OK: #3256 @c40c06d6c93ce115b544417f19d97cb66ec8d894
+- OK: #3272 @cbcac7aabdce3dd16784ca9f88d4f60be4ad0949
+- OK: #3628 @f29bd74846aee090ca80a1862c475878387d6ec3
+- OK: #3605 @1010b0a4968e9e8116b48399751dc0bd3fb0d390
+- OK: #3186 @6dc9ceeb04164c575ddebc043e21413de6559956
+- OK: #3635 @021f1872b25890483a8220dceb982fdd98557b10
+- OK: #3636 @75d02ed1773715daa277ac65c3a63da084cbf47b (replaces #3295)
+- OK: #3602 @27a8644308c35ae3582f1fc689992d98e1d38cfa
+- OK: #3336 @2e26931e290ac2fadf8ad286e5d577c9d8b68fe4
+- OK: #3629 @b44085b9377c4d016eda6d33b6402f9b70a5aa6e
+- OK: #3620 @2b3aaa68c9fb808c9617c319224e9c387b619ee2
+- NOT OK, waits for a new head: #3273 @05406e16aa5cdd7d2e59924f410674dcdb6cae2c
+
+## Waiting for
+
+- Renewals of #3314, #3328 and #3331 after they join #3484.
+- New heads of #3385 and #3404.
+- #3560, being reworked; #3401, #3447 and #3547 carry its old pages and get no verdict before that.
+- Task 89, part 2: the initial state of charge in %; its words are agreed by message.
+- The library's "Site region" field, with a picture; its words are agreed by message.
+- The three PRs that put the answer first (UX-EASIER-1, issue 01).
+- The harmonic filter and emissions with switches (follows #3617).
+
+## Points that can wait
+
+They stand under "Can wait" or "follow-up" in each verdict comment.
+
+## Files only this session changes
+
+None.
