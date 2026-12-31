@@ -4,7 +4,7 @@
 """Solved networks kept in memory, so that reading a case again doesn't solve it again.
 
 A stored network counts only for the same project and the same inputs: `key` takes the project's folder, the exact
-input fingerprint (`workflow_tools`) and every column PyPSA doesn't know, since the app's own rows read some of them.
+input fingerprint (`workflow_tools`) and every column and time series PyPSA doesn't know, since the app's own rows read some of them.
 Only the yearly costs of an asset whose size is fixed stay out: `Store.get` puts today's on the stored network."""
 
 from __future__ import annotations
@@ -110,6 +110,12 @@ def key(n, cfg, storage, **more) -> str | None:
             for c in read.components
             if len(c.static) and c.name != "SubNetwork"
         }
+        own_series = {
+            f"{c.name}.{name}": _exact_frame_json(table)
+            for c in read.components
+            for name, table in c.dynamic.items()
+            if name not in c.defaults.index and len(table.columns)
+        }
     except Exception:  # noqa: BLE001 - the solve itself says what it can't read
         logger.warning(
             "the inputs of a solve can't be read, so its result is not kept",
@@ -120,6 +126,7 @@ def key(n, cfg, storage, **more) -> str | None:
         "project": str(Path(storage).resolve()),
         "inputs": inputs,
         "own_columns": own,
+        "own_series": own_series,
         "cells_wear": replaces_worn_cells(cfg),
         "meta": _meta(n),
         **more,
