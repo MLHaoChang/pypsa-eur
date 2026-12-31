@@ -169,5 +169,7 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 
 ### For the pull request that runs scenarios side by side (after #3672 and #3734; GK A2, 31 December)
 - Pass `helper_bytes` of about 0.5 GB for full-year runs of the mining concentrator; the default 0.4 GB fits ammonia only.
+- 0.4 GB a helper is too low in general (#3673 measured 0.49 GB; second pass on #3734): count 0.5 GB.
+- Helper processes stay when the app itself is killed, on master too: they end by themselves when their parent is gone.
 - A run with a share of 1 stops only after the solve at hand; say so where the run is stopped.
 - Each run enters `given(...)` in its own thread, with a test.
