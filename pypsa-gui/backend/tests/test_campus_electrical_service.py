@@ -536,8 +536,10 @@ def _summary(text):
     from gridspine.static.every_hour import HOURS_RULE
     from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
     from gridspine.static.island_sc import FAULT_RULE
+    from gridspine.static.outage_check import RULE as OUTAGE_RULE
 
-    now = {"running_rule": RUNNING_RULE, "fault_rule": FAULT_RULE, "event_rule": EVENT_RULE, "hours_rule": HOURS_RULE}
+    now = {"running_rule": RUNNING_RULE, "fault_rule": FAULT_RULE, "event_rule": EVENT_RULE, "hours_rule": HOURS_RULE,
+           "outage_rule": OUTAGE_RULE}
     if "_rule" not in text:
         return text
     return json.dumps({**now, **{k: now[k] if v == "%s" else v for k, v in json.loads(text).items()}})

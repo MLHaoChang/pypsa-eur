@@ -168,7 +168,11 @@ def judge_loss(run, outages) -> dict:
     if not found.passes:
         return answer("gaps")
     open_time = held_reserves.time_unchecked(run, summary["scenarios"])
-    also = f"{open_time[:1].upper()}{open_time[1:]}." if open_time else None
+    also = (
+        f"{open_time[:1].upper()}{open_time[1:]}."
+        if open_time
+        else civ.outage_left(run)
+    )
     return answer("passes", covers, _NOT_COVERED, also)
 
 

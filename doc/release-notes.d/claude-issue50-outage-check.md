@@ -1,0 +1,3 @@
+* Feat(pypsa-gui): The campus study now checks, in every hour of the plan, that the critical load is carried for the time asked without the grid, with the largest gensets out. An hour that cannot be carried fails and says how much energy or power is missing; an hour that cannot be judged says so and is not a pass. The fuel for that time is checked too.
+
+* Fix(pypsa-gui): The plan now holds, in the batteries' lowest charge level, the energy the ride-through needs. The plan also holds the site's losses there for a site that only opens the tie with warning. A stored plan with island limits that either change reaches is marked out of date; solve it again and run the campus study again.

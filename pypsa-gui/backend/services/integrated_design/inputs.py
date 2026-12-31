@@ -156,6 +156,7 @@ CAMPUS_DATA = ("campus_assets.yaml", "wecc_generic.yaml")
 ALSO_PINNED = (
     "services.adequacy.dc_backup",
     "services.adequacy.front",
+    "services.adequacy.fuel_source",
     "services.adequacy.process_loss",
     "services.adequacy.ram_inputs",
     "services.adequacy.site_peak",

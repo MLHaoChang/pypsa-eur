@@ -3548,9 +3548,12 @@ def get_investment_case_export():
     # ("investment_case_investment_case.xlsx") told the user nothing.
     project = PyPSAService.get_active_context().loaded_project
     stem = re.sub(r"[^A-Za-z0-9_-]", "_", project or report.case_id)[:40]
+    from services.solver import cut_origin
+
     # Same helper as the other download routes (test_download_headers forbids interpolating).
     return Response(
-        content=build_workbook(report, project=project, state=get_investment_case()["report"]),
+        content=build_workbook(report, project=project, state=get_investment_case()["report"],
+                               cuts_note=cut_origin.note(PyPSAService.get_active_context())),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": content_disposition(f"investment_case_{stem}.xlsx")})
 
@@ -4396,6 +4399,13 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     freshness = (solve_freshness() if study is None
                  else _kept_run_freshness() if kept
                  else {"inputs_changed_since_solve": False, "results_current": True})
+    if study is not None:       # `solve_freshness` speaks of the project's own solve
+        from services.solver import cut_origin
+
+        ctx = PyPSAService.get_active_context()
+        cuts_note = (cut_origin.note_of(n, study["cfg"], getattr(ctx, "storage_dir", None)) if kept
+                     else cut_origin.note(ctx))
+        freshness |= {"frequency_cuts_note": cuts_note} if cuts_note else {}
     if not freshness.get("results_current") and not stored:
         message = (WORKBOOK_RULES_CHANGED_MESSAGE if freshness.get("only_rules_changed")
                    else WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")

@@ -60,6 +60,7 @@ from gridspine.schema.switches import refuse_built
 from gridspine.static import parallel
 from gridspine.static import every_hour
 from gridspine.static.every_hour import alike_hours, judge_hours
+from gridspine.static.outage_check import RULE as OUTAGE_RULE
 
 #: Which gensets count in E2, E3 and E5 (owner, 2026-12-22: OFFGRID-DIESEL-1,
 #: GRID-DIESEL-RUNNING-1). A stored summary that does not name this rule was
@@ -79,7 +80,9 @@ def rule_changed(summary):
     names both rules."""
     if summary.get("running_rule") != RUNNING_RULE:
         return "which gensets count"
-    return None if summary.get("event_rule") == EVENT_RULE else "how an event is judged"
+    if summary.get("event_rule") != EVENT_RULE:
+        return "how an event is judged"
+    return None if summary.get("outage_rule") == OUTAGE_RULE else "how long the site lasts an outage"
 
 
 LABEL = "frequency screening (single-bus aggregate; no voltage dynamics)"
@@ -1991,15 +1994,22 @@ def passed(ok) -> bool:
     return str(ok).strip().lower() in ("true", "1", "1.0")
 
 
-def hour_verdicts(study, plan, scenarios, tie_open):
+def hour_verdicts(study, plan, scenarios, tie_open, outage=None):
     """What ``study`` says of the hours of ``plan``: ``({"events": hours,
-    "energy": hours, "planned": hours}, {hour: why it is not judged})``. The
-    first are the failing hours, by an event, by a battery or UPS that runs
-    empty and by a planned islanding; the second those with a result that is
+    "energy": hours, "planned": hours, "outage": hours}, {hour: why it is not
+    judged})``. The first are the failing hours, by an event, by a battery or
+    UPS that runs empty, by a planned islanding and by the time asked
+    (``outage``, the rows of ``outage_check``); the second those with a result that is
     neither a pass nor a failure, or without one. An hour can be in both. A
     Q8 rerun (``i_max_pu``) is a sensitivity and counts in neither. The rules
     are those of pypsa-gui's ``campus_island_verdict.judge``."""
-    fails, open_ = {"events": set(), "energy": set(), "planned": set()}, {}
+    fails, open_ = {"events": set(), "energy": set(), "planned": set(), "outage": set()}, {}
+    for r in ([] if outage is None else outage.to_dict("records")):
+        hour = int(r["period"]), int(r["hour"])
+        if r["verdict"] == "fail":
+            fails["outage"].add(hour)
+        elif r["verdict"] == "not judged":
+            open_.setdefault(hour, f"how long the site lasts is not judged: {r['why']}")
     ran, failed_events = {s: set() for s in scenarios}, set()
     reached, asked = {}, {}                                         # E4's blocks, per hour
     for r in study.events.to_dict("records"):

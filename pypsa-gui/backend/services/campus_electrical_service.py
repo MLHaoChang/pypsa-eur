@@ -135,6 +135,7 @@ try:
     from gridspine.static.every_hour import HOURS_RULE, judged_every_hour
     from gridspine.static.every_hour import out_of_date as hours_out_of_date
     from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
+    from gridspine.static.outage_check import RULE as OUTAGE_RULE
     from gridspine.static.frequency import out_of_date as frequency_out_of_date
     from gridspine.static.island_sc import FAULT_RULE
     from gridspine.static.switches import position_text, short_reason
@@ -148,7 +149,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
     CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = clip = load_yaml = RUNNING_RULE = SWITCH_BLOCKS = None
-    EVENT_RULE = HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = FAULT_RULE = UNSOLVED = REACTIVE_NOT_JUDGED = None
+    EVENT_RULE = OUTAGE_RULE = HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = FAULT_RULE = UNSOLVED = REACTIVE_NOT_JUDGED = None
     NOT_CALCULATED = position_text = short_reason = None
 
     class ContractError(Exception):
@@ -1972,7 +1973,8 @@ def _island_rule_pins(run: Path) -> list[Pin]:
     it was made under another rule, or names none, or cannot be read."""
     pins = []
     for name, rules in ((cs.FREQ_SUMMARY_JSON,
-                         {"running_rule": RUNNING_RULE, "event_rule": EVENT_RULE, "hours_rule": HOURS_RULE}),
+                         {"running_rule": RUNNING_RULE, "event_rule": EVENT_RULE, "hours_rule": HOURS_RULE,
+                          "outage_rule": OUTAGE_RULE}),
                         (cs.ISLAND_STATIC_SUMMARY_JSON, {"running_rule": RUNNING_RULE})):
         if (run / name).is_file():
             try:
@@ -3016,6 +3018,39 @@ def _study_refusal(exc) -> dict:
     return {"error_kind": "island_study_multi_period_unsupported", "message": str(exc), "years": exc.years}
 
 
+@functools.lru_cache(maxsize=32)
+def _tank_use_of(key: tuple, gensets: tuple[str, ...]) -> str | None:
+    """``fuel_source.tank_words`` for the saved network ``_file_key`` names, from its unit names and carriers alone."""
+    from types import SimpleNamespace
+
+    import xarray as xr
+
+    from services.adequacy.fuel_source import tank_words
+
+    def frame(ds, comp):
+        if f"{comp}_i" not in ds.variables:
+            return pd.DataFrame({"carrier": []})
+        names = ds[f"{comp}_i"].values
+        carrier = ds[f"{comp}_carrier"].values if f"{comp}_carrier" in ds.variables else ""
+        return pd.DataFrame({"carrier": carrier}, index=names)
+
+    with _netcdf_lock(), xr.open_dataset(key[0]) as ds:
+        n = SimpleNamespace(generators=frame(ds, "generators"), links=frame(ds, "links"))
+    present = [g for g in gensets if g in n.generators.index or g in n.links.index]
+    return tank_words(n, present) if present else None
+
+
+def _tank_use(project, valid) -> str | None:
+    """Which of the site's gensets burn from the tank of ``requirements.fuel_tank_mwh``, in words; None where all do or
+    the saved network cannot be read."""
+    gensets = tuple(u for u, block in valid["units"].items() if block["kind"] == "genset")
+    try:
+        return _tank_use_of(_file_key(_network(project)), gensets)
+    except (HTTPException, OSError, ValueError, KeyError) as exc:
+        logger.info("island: the gensets of %s could not be read: %s", project.name, exc)
+        return None
+
+
 def get_island(project) -> dict:
     """``{config, study, study_refusal, presets, services, warnings}``: the project's island
     sidecar as written (None when it has none), the last island study (None
@@ -3050,7 +3085,7 @@ def get_island(project) -> dict:
     if config is not None and not isinstance(config.get("requirements"), dict):
         config = None
     refusal = island_study_refusal(project)
-    services, warnings, unit_controls = None, [], None
+    services, warnings, unit_controls, tank_use = None, [], None, None
     if config is not None:
         try:
             valid = validate(config)
@@ -3059,6 +3094,7 @@ def get_island(project) -> dict:
         if valid is not None:
             services, warnings = offered_services(valid), island_warnings(valid)
             unit_controls = _unit_controls(config, valid)
+            tank_use = _tank_use(project, valid)
     # As written: ``settled_study`` says which variants cannot be read.
     stored = _object_as_written(study.read_bytes()) if study.is_file() else None
     refused = multi_period_reason(refusal["years"]) if refusal else island_study_outdated(sidecar.parent, stored)
@@ -3073,6 +3109,8 @@ def get_island(project) -> dict:
             "revision": _revision(raw),
             "study": settled_study(stored, refused=refused),
             "study_refusal": refusal,
+            # FUEL-TANK-1: which gensets the tank size counts for; null when it is all of them.
+            "fuel_tank_use": tank_use,
             # When the study was written (UTC, ISO 8601): the Results tab says "run <date>".
             "study_at": (datetime.fromtimestamp(study.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
                          if study.is_file() else None),
@@ -3328,7 +3366,7 @@ def _switch_control(where: str, unit: dict, change: dict, project_preset: str | 
 
 
 #: The requirements that have a rule of their own when they are not set (E3-10, E4-19), so a PATCH can clear them.
-CLEARABLE_REQUIREMENTS = ("island_loss_mw", "battery_reserve_s", "fuel_delivery_h")
+CLEARABLE_REQUIREMENTS = ("island_loss_mw", "battery_reserve_s", "fuel_delivery_h", "fuel_tank_mwh")
 
 
 def merge_island_patch(config: dict, patch: dict) -> None:
@@ -3468,12 +3506,13 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path, settings:
         load_island_config,
     )
     from services.solver import held_reserves
-    from services.solver.island import RESERVE_META, IslandRefusal, campus_f_hz, island_hourly
+    from services.solver.island import RESERVE_META, IslandRefusal, campus_f_hz, fuel_check, island_hourly
 
     paths = (run_dir / ISLAND_UNIT_HOURLY_CSV, run_dir / ISLAND_HOURLY_CSV, run_dir / ISLAND_RESERVE_JSON)
     kept, differ = run_dir / SIDECAR_NAME, run_dir / campus_island_sync.DIFFERENCES_FILE
     differ.unlink(missing_ok=True)
     (run_dir / held_reserves.RUN_FILE).unlink(missing_ok=True)
+    (run_dir / cs.ISLAND_FUEL_JSON).unlink(missing_ok=True)
     if settings is None:
         for path in (*paths, kept):
             path.unlink(missing_ok=True)
@@ -3486,6 +3525,7 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path, settings:
         differences = campus_island_sync.compare_at_run(n, load_island_config(kept), spec["campus"], layout)
         island["f_hz"] = campus_f_hz(project_registry.project_dir(project))
         tables = island_hourly(n, island, unit_ids=ids)
+        fuel = fuel_check(n, island, tables)
     except IslandRefusal as exc:
         raise ContractError(str(exc)) from exc
     for path, df in zip(paths, tables):
@@ -3496,6 +3536,7 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path, settings:
     else:
         paths[2].write_text(json.dumps(held))
     (run_dir / held_reserves.RUN_FILE).write_text(json.dumps(n.meta.get(held_reserves.META_KEY)))
+    (run_dir / cs.ISLAND_FUEL_JSON).write_text(json.dumps(fuel))
     if differences:
         differ.write_text(json.dumps(differences, indent=2))
     return differences
@@ -3507,7 +3548,7 @@ def _island_hours_files() -> tuple:
     return (*cs.ISLAND_STATIC_CSV.values(), cs.ISLAND_STATIC_SUMMARY_JSON,
             "campus_freq_e1_hourly.csv",         # an earlier version's table
             cs.FREQ_EVENTS_CSV, cs.FREQ_LOSSES_CSV, cs.FREQ_BRIDGE_CSV,
-            cs.FREQ_PLANNED_CSV, cs.FREQ_UPS_CSV, cs.FREQ_WHOLE_GENSET_CSV, cs.FREQ_SUMMARY_JSON, cs.FREQ_CUTS_CSV,
+            cs.FREQ_PLANNED_CSV, cs.FREQ_UPS_CSV, cs.ISLAND_OUTAGE_CSV, cs.FREQ_WHOLE_GENSET_CSV, cs.FREQ_SUMMARY_JSON, cs.FREQ_CUTS_CSV,
             cs.WORKERS_JSON, cs.GFM_SETTINGS_JSON)
 
 
@@ -4606,6 +4647,8 @@ def _model_assignment(bundle: Path, root: Path) -> list | None:
 
 #: The lists of failing hours in the frequency check's summary.
 FREQUENCY_LISTS = ("failing_hours", "bridge_failing_hours", "planned_infeasible_hours")
+#: The list of the hours that cannot be carried for the time asked, which is no frequency failure.
+OUTAGE_LIST = "outage_failing_hours"
 
 
 #: What does not cover the failing hours outside the critical ones, with ``{them}`` for those hours.

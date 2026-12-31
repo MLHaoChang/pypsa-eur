@@ -479,6 +479,24 @@ def test_running_without_the_grid_is_judged_in_every_hour(monkeypatch, tmp_path)
     assert (got.status, got.detail) == (C.PASS, "Pass")
 
 
+def test_a_failure_no_hour_names_is_a_fail_without_the_grid(monkeypatch, tmp_path):
+    from services import campus_island_verdict as V
+
+    found = V.Judgement(
+        set(),
+        [],
+        [],
+        [],
+        [],
+        3,
+        [],
+        short=["the fuel for the 24 h asked is not enough"],
+    )
+    monkeypatch.setattr(V, "judge", lambda _: found)
+    got = G._island(tmp_path, CAMPUS)
+    assert got.status == C.FAIL and "fuel" in got.detail
+
+
 @pytest.mark.parametrize("alone", [True, False])
 def test_the_moment_the_grid_is_lost_is_named_as_not_covered(alone):
     """It never reads as judged where the project has no settings for running without the grid."""
@@ -676,8 +694,10 @@ def test_a_stopped_run_ends_between_two_parts_of_the_study(project, monkeypatch)
         run(project, FOUR, None, stop=stop)
 
 
-@pytest.mark.parametrize("skip_rule", [False, True])
-def test_four_generators_run_the_data_centre_without_the_grid(project, monkeypatch, skip_rule):  # fmt: skip
+@pytest.mark.parametrize(
+    "skip_rule,tick", [(False, False), (True, False), (False, True)]
+)
+def test_four_generators_run_the_data_centre_without_the_grid(project, monkeypatch, skip_rule, tick):  # fmt: skip
     """Its dispatch keeps the UPS battery charged, as the project's rule asks. Without the rule the battery stands empty,
     and the design would seem to fail."""
     if skip_rule:
@@ -685,9 +705,17 @@ def test_four_generators_run_the_data_centre_without_the_grid(project, monkeypat
         monkeypatch.setattr(
             normal_operation, "dispatch", lambda *a, island, **k: solve(*a, **k)
         )
+    if tick:
+        island = project[2]
+        island["requirements"]["fuel_pipeline_holds"] = True
+        (project[3] / "island_config.json").write_text(json.dumps(island))
     got, _ = run(project, FOUR, I.grid_code(project[3]))
     (alone,) = [x for x in got.checks if x.id == G.ISLAND]
-    assert alone.status == (C.FAIL if skip_rule else C.PASS), alone.detail
+    # its gensets run on gas by a pipeline nobody drew: open until the user says it holds, never a pass
+    assert alone.status == (C.FAIL if skip_rule else C.PASS if tick else C.OPEN), (
+        alone.detail
+    )
+    assert skip_rule or tick or "only the fuel is open" in alone.detail, alone.detail
 
 
 @pytest.mark.parametrize("on,normal,was,status,says", [

@@ -91,7 +91,7 @@ _LOAD_OPTIONAL = ("f_trip_hz",)
 _REQ_REQUIRED = ("bridge_s", "sustained_h", "rocof_window_ms", "gfm_margin")
 _REQ_OPTIONAL = ("fuel_autonomy_h", "genset_redundancy_n", "pickup_blocks", "i_max_sensitivity_pu",
                  "relay_sensitivity", "gfm_tuning_margin", "island_loss_mw", "battery_reserve_s",
-                 "fuel_delivery_h")
+                 "fuel_delivery_h", "fuel_tank_mwh")
 _REQ_STRUCTURAL = ("scenarios", "frequency_limits", "ride_through_storage", "linearised_uc", "gfl_min_case",
                    "fuel_pipeline_holds")
 _LIMIT_FIELDS = ("rocof_hz_per_s", "f_min_hz", "f_max_hz", "qss_band_hz")
@@ -154,6 +154,7 @@ _SCALAR = {
     "sustained_h": (_pos, "positive"),
     "fuel_autonomy_h": (_pos, "positive"),
     "fuel_delivery_h": (_pos, "positive"),
+    "fuel_tank_mwh": (_pos, "positive"),
     "rocof_window_ms": (_pos, "positive"),
     "gfm_margin": (_nonneg, "non-negative"),
     "island_loss_mw": (_nonneg, "non-negative"),
@@ -225,6 +226,7 @@ FIELD_USERS = {
     "sustained_h": ("I2a",),
     "fuel_autonomy_h": ("I2a",),
     "fuel_delivery_h": ("I2a",),                # shown beside the hours the fuel lasts, never counted
+    "fuel_tank_mwh": ("I2a",),                  # usable fuel on site, for gensets drawn as Generators on oil
     "fuel_pipeline_holds": ("I2a",),            # the user's statement: a pipeline runs on during a grid outage
     "genset_redundancy_n": ("I2a", "I2b"),
     "ride_through_storage": ("I2a",),
@@ -826,8 +828,14 @@ def select_preset(raw, preset, ratings=None) -> tuple[dict, list[str]]:
 #: loss (``energy_out_mwh`` alone); empty on other units, and
 #: on every unit of a table written before them (``ISLAND_ENERGY_COLUMNS``).
 ISLAND_ENERGY_COLUMNS = ("energy_out_mwh", "energy_in_mwh")
+#: What the check "does the site last the outage asked" reads of a ride-through
+#: battery (``static/outage_check.py``): what it can deliver from e(t−1) above
+#: its lowest level, its rating in the hour, and its share of the start bridge.
+#: Empty on every other unit, and in a table written before them.
+ISLAND_OUTAGE_UNIT_COLUMNS = ("outage_mwh", "outage_mw", "outage_bridge_share")
 ISLAND_UNIT_HOURLY_COLUMNS = ("period", "hour", "unit_id", "soc_start_mwh", "online",
-                              "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw", *ISLAND_ENERGY_COLUMNS)
+                              "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw", *ISLAND_ENERGY_COLUMNS,
+                              *ISLAND_OUTAGE_UNIT_COLUMNS)
 #: One row per (period, hour, scenario): the steps ΔP⁺ and ΔP⁻ (MW, positive
 #: when there is a step that way), M (MW·s), ΣK (MW/Hz) and the critical load.
 #: ``shortfall_mw`` is what the critical load asks beyond the gensets at N+k,
@@ -837,8 +845,14 @@ ISLAND_UNIT_HOURLY_COLUMNS = ("period", "hour", "unit_id", "soc_start_mwh", "onl
 #: of the solve's ride-through row, for the start from a dead bus. Empty in a
 #: table written before them, and where the solve's row does not apply.
 ISLAND_RIDE_COLUMNS = ("shortfall_mw", "shortfall_mwh", "ride_through_mwh")
+#: The hourly side of the same check: the critical load and the island's losses
+#: beyond the gensets at N+k, the energy grid-forming batteries give while the
+#: gensets start, the snapshot's length in hours and whether a window wraps
+#: (1) or stops at the period's end (0).
+ISLAND_OUTAGE_COLUMNS = ("outage_lacks_mw", "outage_bridge_mwh", "outage_step_h", "outage_wraps")
 ISLAND_HOURLY_COLUMNS = ("period", "hour", "scenario", "dp_up_mw", "dp_down_mw",
-                         "inertia_mws", "k_mw_per_hz", "critical_load_mw", *ISLAND_RIDE_COLUMNS)
+                         "inertia_mws", "k_mw_per_hz", "critical_load_mw", *ISLAND_RIDE_COLUMNS,
+                         *ISLAND_OUTAGE_COLUMNS)
 ISLAND_UNIT_HOURLY_CSV = "island_unit_hourly.csv"
 ISLAND_HOURLY_CSV = "island_hourly.csv"
 #: What the plan held for the losses and in each battery, beside the hourly tables:
@@ -902,8 +916,9 @@ def validate_island_unit_hourly(df):
     headroom on every row but a UPS's (the rows that carry ``p_ups_it_mw``).
     A table written before ``ISLAND_ENERGY_COLUMNS`` gets them empty."""
     where = "island unit hourly table"
-    if not set(ISLAND_ENERGY_COLUMNS) & {str(c) for c in df.columns}:
-        df = df.assign(**dict.fromkeys(ISLAND_ENERGY_COLUMNS, math.nan))
+    for added in (ISLAND_ENERGY_COLUMNS, ISLAND_OUTAGE_UNIT_COLUMNS):
+        if not set(added) & {str(c) for c in df.columns}:
+            df = df.assign(**dict.fromkeys(added, math.nan))
     out = _fixed_columns(df, ISLAND_UNIT_HOURLY_COLUMNS, where)
     if any(_empty(v) for v in out["unit_id"].tolist()):
         raise ContractError(f"{where}: null unit_id")
@@ -911,7 +926,7 @@ def validate_island_unit_hourly(df):
     _keys(out, ("period", "hour", "unit_id"), where)
     ups = [not _empty(v) for v in out["p_ups_it_mw"].tolist()]
     _numbers(out, "p_ups_it_mw", where, required=lambda i: False)
-    for col in ("soc_start_mwh", *ISLAND_ENERGY_COLUMNS):
+    for col in ("soc_start_mwh", *ISLAND_ENERGY_COLUMNS, *ISLAND_OUTAGE_UNIT_COLUMNS):
         _numbers(out, col, where, required=lambda i: False)
     for col in ("headroom_up_mw", "headroom_down_mw"):
         _numbers(out, col, where, required=lambda i: not ups[i])
@@ -926,13 +941,14 @@ def validate_island_hourly(df):
     (period, hour, scenario), a known scenario, and every value finite. A
     table written before ``ISLAND_RIDE_COLUMNS`` gets them empty."""
     where = "island hourly table"
-    if not set(ISLAND_RIDE_COLUMNS) & {str(c) for c in df.columns}:
-        df = df.assign(**dict.fromkeys(ISLAND_RIDE_COLUMNS, math.nan))
+    for added in (ISLAND_RIDE_COLUMNS, ISLAND_OUTAGE_COLUMNS):
+        if not set(added) & {str(c) for c in df.columns}:
+            df = df.assign(**dict.fromkeys(added, math.nan))
     out = _fixed_columns(df, ISLAND_HOURLY_COLUMNS, where)
     bad = sorted({str(v) for v in out["scenario"].tolist() if v not in SCENARIOS})
     if bad:
         raise ContractError(f"{where}: scenario must be one of {list(SCENARIOS)}, got {bad}")
     _keys(out, ("period", "hour", "scenario"), where)
     for col in ISLAND_HOURLY_COLUMNS[3:]:
-        _numbers(out, col, where, required=lambda i, col=col: col not in ISLAND_RIDE_COLUMNS)
+        _numbers(out, col, where, required=lambda i, col=col: col not in (*ISLAND_RIDE_COLUMNS, *ISLAND_OUTAGE_COLUMNS))
     return out

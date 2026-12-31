@@ -2190,7 +2190,11 @@ def mg_frequency(project, task, revision) -> dict:
         }
     try:
         hours = sorted(
-            {(int(p), int(h)) for key in ce.FREQUENCY_LISTS for p, h in summary[key]}
+            {
+                (int(p), int(h))
+                for key in (*ce.FREQUENCY_LISTS, ce.OUTAGE_LIST)
+                for p, h in summary[key]
+            }
         )
         # SH 40: hours whose solved tie is open, where E1 and the
         # bridge were not judged; a summary written before them has none.
@@ -2228,6 +2232,16 @@ def mg_frequency(project, task, revision) -> dict:
             if 0 < n <= total
             else "How many hours were judged cannot be read"
         }
+    fuel = summary.get("fuel")
+    fuel_said = None
+    if isinstance(fuel, dict) and fuel.get("verdict") in ("fail", "not judged"):
+        word = "is not enough" if fuel["verdict"] == "fail" else "is not judged"
+        fuel_said = f"The fuel for the time asked {word}: {fuel.get('why')}"
+        if not hours:
+            return {
+                "state": "not_judged",
+                "reason": ". ".join([*left.values(), fuel_said]),
+            }
     if two_values:
         unclear = "; ".join(two_values)
         if not hours:
@@ -2256,6 +2270,13 @@ def mg_frequency(project, task, revision) -> dict:
         if not hours:
             return {"state": "not_judged", "reason": said}
         left["not_judged"] = ". ".join(filter(None, [left.get("not_judged"), said]))
+    if fuel_said and fuel["verdict"] == "fail":
+        # A known failure that no hour names, not something left unjudged.
+        left["fuel_short"] = fuel_said
+    elif fuel_said:
+        left["not_judged"] = ". ".join(
+            filter(None, [left.get("not_judged"), fuel_said])
+        )
     return {
         "hours": hours,
         "tie_open_hours": tie_open,

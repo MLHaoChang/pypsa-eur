@@ -30,9 +30,10 @@ try:
     from gridspine.schema.island import SCENARIOS
     from gridspine.schema.refusal import load_yaml
     from gridspine.static import frequency as F
+    from gridspine.static import outage_check
     from gridspine.static.every_hour import judged_every_hour
 except ImportError:  # a build without gridspine: ``judge`` answers 503
-    cs = F = judged_every_hour = load_yaml = None
+    cs = F = judged_every_hour = load_yaml = outage_check = None
     SCENARIOS = ()
 
 #: The events in the words of the panel (``CampusIslandCutsSection``).
@@ -99,16 +100,19 @@ class Judgement:
     no_result: list
     beyond_running: bool = False
     beside: list = dataclasses.field(default_factory=list)
+    #: Failures of the run as a whole, which no hour names: the fuel for the time asked.
+    short: list = dataclasses.field(default_factory=list)
 
     @property
     def passes(self) -> bool:
         """Nothing fails and nothing is left open."""
-        return not (self.fails or self.gaps or self.unjudged)
+        return not (self.fails or self.short or self.gaps or self.unjudged)
 
     @property
     def verdict(self) -> str:
-        if self.fails:
+        if self.fails or self.short:
             rest = [
+                *self.short,
                 *self._no_cut,
                 *self.no_result,
                 *self.gaps,
@@ -116,7 +120,8 @@ class Judgement:
                 *self.limited,
                 *self.beside,
             ]
-            return _sentences(f"fails in {_count(len(self.fails))}", *rest)
+            head = f"fails in {_count(len(self.fails))}" if self.fails else "fails"
+            return _sentences(head, *rest)
         if self.gaps:
             return _sentences("not judged", *self.gaps)
         head = "pass" if self.passes else ALL_JUDGED
@@ -125,6 +130,8 @@ class Judgement:
     @property
     def stopped(self) -> str:
         """Why the loop ends when nothing it judged fails."""
+        if self.short:
+            return _sentences(*self.short)
         if self.gaps:
             return _sentences(*self.gaps)
         return "all pass" if self.passes else _sentences(ALL_JUDGED, *self.unjudged)
@@ -141,8 +148,8 @@ class Judgement:
     @property
     def refusal(self) -> str:
         """What follows "no new cut that the hub solve can take"."""
-        if self.fails:
-            return f". It {self.verdict}. {NEXT_STEP if self.no_cut else CALCULATION_FAILED}"
+        if self.fails or self.short:
+            return f". It {self.verdict}. {NEXT_STEP if self.no_cut or self.short else CALCULATION_FAILED}"
         if self.gaps:
             parts = _sentences("It was not judged", *self.gaps)
             return f". {parts}. Run the campus study again."
@@ -341,6 +348,52 @@ def idle_growth_end(idle) -> str:
     )
 
 
+def missing_words(asked_h, missing) -> str:
+    """What the hours that cannot be carried for the time asked lack at the most, and what would close it.
+    ``missing``: ``(hour, MWh short, MW short, cause)`` of each."""
+    energy, power = max(m[1] for m in missing), max(m[2] for m in missing)
+    lacks = [
+        f"{energy:.3g} MWh" if energy > 0 else "",
+        f"{power:.3g} MW" if power > 0 else "",
+    ]
+    asked = f"the {asked_h:g} h asked" if asked_h else "the time asked"
+    together = next((m[3] for m in missing if m[3]), "")
+    why = (
+        f" (the plan counts the batteries together, and {together})" if together else ""
+    )
+    return (
+        f"carrying the critical load for {asked}, short by up to {' and '.join(filter(None, lacks))}{why}; "
+        "more stored energy, another genset or a shorter time would close it, fails"
+    )
+
+
+def outage_left(run) -> str | None:
+    """For a reader that judged only single losses: what the run's check of the time asked and of the fuel
+    did not pass, in a sentence; None where both pass, or the run holds no such check."""
+    try:
+        summary = json.loads((run / cs.FREQ_SUMMARY_JSON).read_text())
+        asked, fuel = summary["outage"], summary["fuel"]
+        said = []
+        if asked["failing"]:
+            said.append(
+                f"The site does not last the {asked['sustained_h']:g} h asked in "
+                f"{_count(len(asked['failing']))}."
+            )
+        if any(
+            str(why).startswith("how long the site lasts")
+            for *_, why in summary["not_judged_hours"]
+        ):
+            said.append("How long the site lasts is not judged in every hour.")
+        if fuel["verdict"] in ("fail", "not judged"):
+            said.append(
+                f"The fuel for the time asked {'is not enough' if fuel['verdict'] == 'fail' else 'is not judged'}: "
+                f"{fuel['why']}."
+            )
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return " ".join(said) or None
+
+
 def old_rule(run) -> bool:
     """Whether the run's frequency check was made under another rule; a summary that is missing or cannot be read says nothing."""
     from services.campus_electrical_service import require_engine
@@ -388,7 +441,7 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
     except (OSError, ValueError, KeyError, TypeError, OverflowError):
         gaps.append("the summary of the frequency check is missing or cannot be read")
         scenarios, judged, total, whole = set(SCENARIOS), 0, 0, True  # the gap says it
-        short = []
+        short, summary = [], {}
     if only is not None and not scenarios <= set(only):
         scenarios &= set(only)
         # the count is of all scenarios; an hour that is open in one of these has a row that says so, or none
@@ -601,6 +654,58 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
                 else:
                     _add(as_island, because, hour)
 
+    # The time asked (``gridspine.static.outage_check``) is no event: no cut answers it.
+    # its hours are not among the ``results``, which say whether the run judged any event
+    missing = []
+    fuel_short, fuel_open = [], []
+    if only is None:
+        asked = summary.get("outage") or {}
+        hours_asked = asked.get("sustained_h")
+        for row in table(
+            cs.ISLAND_OUTAGE_CSV, "the check of the time asked", outage_check.COLUMNS
+        ):
+            hour = _hour(row)
+            if row["verdict"] == outage_check.FAIL:
+                fails.add(hour)
+                missing.append(
+                    (
+                        hour,
+                        float(row["mwh_short"]),
+                        float(row["mw_short"]),
+                        row["cause"] if isinstance(row["cause"], str) else "",
+                    )
+                )
+            elif row["verdict"] == outage_check.NOT_JUDGED:
+                _add(unjudged, ("how long the site lasts", str(row["why"])), hour)
+            elif row["verdict"] == outage_check.PASS:
+                if hours_asked and row["window_h"] < hours_asked - 1e-9:
+                    why = f"the period ends before the {hours_asked:g} h asked are over, so only the time left was tried"
+                    _add(beside, ("how long the site lasts", why), hour)
+        fuel = summary.get("fuel") or {}
+        if fuel.get("verdict") == "fail":
+            fuel_short.append(
+                f"the fuel for the {fuel['hours']:g} h asked is not enough: {fuel.get('why')}"
+            )
+        elif fuel.get("verdict") == "not judged":
+            said = (
+                fuel["why"].rstrip(".")
+                if fuel.get("assumed")  # an assumed tank says it in its own words
+                else f"the fuel for the {fuel['hours']:g} h asked is not judged: {str(fuel.get('why')).rstrip('.')}"
+            )
+            time_passes = (
+                hours_asked
+                and not missing
+                and not any(
+                    what == "how long the site lasts" for what, _why in unjudged
+                )
+            )
+            if time_passes:  # only the fuel is open, and the reader sees that
+                said = f"the critical load is carried for the {hours_asked:g} h asked, and only the fuel is open: {said}"
+            fuel_open.append(said)
+    if missing:
+        words = missing_words((summary.get("outage") or {}).get("sustained_h"), missing)
+        for hour, *_ in missing:
+            _add(no_cut, words, hour)
     if not unreadable:
         gaps += _not_covered(
             scenarios, {_hour(r) for r in pcc}, events, planned, losses
@@ -635,6 +740,8 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
         f"operation as an island was not judged {_at(hours)}, because {why}"
         for why, hours in as_island.items()
     ]
+    # the fuel alone is open: it stands beside what else was not judged, and hides none of it
+    notes += fuel_open
     # ``only`` asks about the events of a scenario, not about the time after them
     if only is None and (open_time := time_unchecked(run, scenarios)):
         notes.append(open_time)
@@ -653,5 +760,6 @@ def judge(run, proposed=(), new=(), only=None) -> Judgement:
             *([told.rstrip(".")] if (told := said_of_run(run)) else []),
             *(f"{words} {_at(hours)}: {why}" for (words, why), hours in beside.items()),
         ],
+        short=fuel_short,
         beyond_running=not no_cut.keys() <= {EVENT_WORDS[e] for e in FLOW_EVENTS},
     )

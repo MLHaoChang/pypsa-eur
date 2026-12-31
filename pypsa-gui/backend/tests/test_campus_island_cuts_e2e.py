@@ -88,7 +88,7 @@ def _solve(project):
     d = project_registry.project_dir(project)
     n = pypsa.Network(str(d / "network.nc"))
     island = load_island_config(d / "island_config.json")
-    island["cuts"] = load_applied_cuts(d)
+    island["cuts"] = load_applied_cuts(d, n.snapshots)
     assert n.optimize(solver_name="highs", extra_functionality=island_extra_functionality(island)) == \
         ("ok", "optimal")
     n.meta[held_reserves.META_KEY] = {"state": held_reserves.HELD}  # as the app's own solve marks it

@@ -34,6 +34,7 @@ def campus_spec(scenarios=("seamless",), island=True):
         req = requirements()
         lim = limits()
         lim["transition"]["rocof_hz_per_s"] = t(100.0)              # the nadir decides, not RoCoF
+        req["sustained_h"] = t(1.0)  # these studies have three hours; the plan refuses a time longer than the period
         req.update(scenarios=list(scenarios), genset_redundancy_n=t(0), pickup_blocks=t([2.0, 2.0]),
                    frequency_limits=lim)
         s["campus"]["island"] = req
@@ -55,7 +56,10 @@ def write_run(run, s, dp_up=(2.0, 2.0, 40.0), selected=((0, "max_island_dp_up"),
         run / "campus_pcc.csv", index=False)
     if island_tables:
         pd.DataFrame({"period": 2030, "hour": list(HOURS), "scenario": "seamless", "dp_up_mw": list(dp_up),
-                      "dp_down_mw": -1.0, "inertia_mws": 1.0, "k_mw_per_hz": 1.0, "critical_load_mw": 1.0}).to_csv(
+                      "dp_down_mw": -1.0, "inertia_mws": 1.0, "k_mw_per_hz": 1.0, "critical_load_mw": 1.0,
+                      # the gensets carry the load alone, so the time asked needs no battery
+                      "outage_lacks_mw": 0.0, "outage_bridge_mwh": 0.0, "outage_step_h": 1.0,
+                      "outage_wraps": 0.0}).to_csv(
             run / ISLAND_HOURLY_CSV, index=False)
         unit = [{"period": 2030, "hour": h, "unit_id": u, "soc_start_mwh": soc, "online": on,
                  "headroom_up_mw": hr, "headroom_down_mw": hr, "p_ups_it_mw": it}
@@ -187,3 +191,25 @@ def test_psse_takes_given_hours_and_refuses_one_the_run_lacks(tmp_path):
     assert [b.path.name for b in D.psse_campus(run, hours=[(2030, 1)])] == [f"{name}_p2030_h1"]
     with pytest.raises(ContractError, match="no hour 7"):
         D.psse_campus(run, hours=[(2030, 7)])
+
+
+def test_a_time_asked_with_two_values_is_not_judged_hour_by_hour(tmp_path):
+    run = write_run(tmp_path / "run", campus_spec())
+    out = D.island_frequency_campus(run, differences={"sustained_h": (4.0, 1.0)})
+    assert not out["outage"]["failing"]
+    assert set(pd.read_csv(run / D.ISLAND_OUTAGE_CSV)["verdict"]) == {"not judged"}
+
+
+def test_fuel_hours_with_two_values_are_not_judged_even_where_the_campus_file_asks_none(tmp_path):
+    # the settings ask for 24 h and the campus file for none: never "not asked"
+    run = write_run(tmp_path / "run", campus_spec())
+    out = D.island_frequency_campus(run, differences={"fuel_autonomy_h": (24.0, None)})["fuel"]
+    assert out["verdict"] == "not judged" and out["hours"] == 24.0, out
+
+
+def test_an_hour_the_site_does_not_last_is_among_the_runs_failing_hours(tmp_path):
+    run = write_run(tmp_path / "run", campus_spec())
+    hourly = pd.read_csv(run / ISLAND_HOURLY_CSV)
+    hourly.assign(outage_lacks_mw=500.0).to_csv(run / ISLAND_HOURLY_CSV, index=False)
+    out = D.island_frequency_campus(run)
+    assert [tuple(h) for h in out["outage_failing_hours"]] == [(2030, h) for h in HOURS], out["outage"]

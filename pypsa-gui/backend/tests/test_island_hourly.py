@@ -402,7 +402,8 @@ def test_results_without_a_stored_energy_say_so_and_do_not_call_a_battery_empty(
 
 # ── DC 14b: an element a deployment-unit layout splits over several units ────
 
-_ADDITIVE = ("soc_start_mwh", "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw", "energy_out_mwh", "energy_in_mwh")
+_ADDITIVE = ("soc_start_mwh", "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw", "energy_out_mwh", "energy_in_mwh",
+             "outage_mwh", "outage_mw", "outage_bridge_share")
 _STATE = ("online",)
 
 

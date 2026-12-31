@@ -112,8 +112,13 @@ def solve(
     kept = (
         "Every size is fixed. The plan keeps the reserves for running without the grid"
     )
-    fuel = rows.fuel_shortfall(getattr(n, "_island_facts", None))
-    say(f"{kept}, but not the fuel: {fuel}." if fuel else f"{kept}.")
+    facts = getattr(n, "_island_facts", None)
+    if fuel := rows.fuel_shortfall(facts):
+        say(f"{kept}, but not the fuel: {fuel}.")
+    elif assumed := rows.fuel_if_assumed(facts):
+        say(f"{kept}. Fuel: {assumed}")
+    else:
+        say(f"{kept}.")
     return ended
 
 
@@ -292,6 +297,11 @@ def time_unchecked(run_dir, scenarios: Iterable[str]) -> str | None:
     reserves in the plan hold that time, and in the campus check only what follows a restart from the UPS (E4)."""
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
+    try:
+        if "outage" in json.loads((run_dir / "campus_freq_summary.json").read_text()):
+            return None  # the run checks it itself (``gridspine.static.outage_check``)
+    except (OSError, ValueError, TypeError):
+        pass
     mark = _of_run(run_dir)
     held = isinstance(mark, Mapping) and mark.get("state") == HELD
     if held or "ups_bridged" in scenarios:

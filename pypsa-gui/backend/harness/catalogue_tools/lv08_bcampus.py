@@ -40,6 +40,7 @@ _ISLAND_TABLE_IDS = (
     "freq_planned",
     "freq_ups",
     "freq_whole_genset",
+    "freq_outage",
 )
 
 TOOLS = [

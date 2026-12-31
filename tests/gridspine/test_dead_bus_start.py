@@ -484,6 +484,10 @@ def tables(load, shortfall=0.0, held=0.0):
         shortfall_mw=0.0,
         shortfall_mwh=shortfall,
         ride_through_mwh=held,
+        outage_lacks_mw=0.0,
+        outage_bridge_mwh=0.0,
+        outage_step_h=1.0,
+        outage_wraps=1.0,
     )
     return validate_island_hourly(ih[list(ISLAND_HOURLY_COLUMNS)]), iu
 
