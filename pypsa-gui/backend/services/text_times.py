@@ -4,9 +4,9 @@
 import re
 from collections.abc import Iterable
 from datetime import date
+from functools import cache
 
 import pandas as pd
-from dateutil.parser import parserinfo
 
 _YEAR_LAST = re.compile(
     r"^([0-9]{1,2})\s*([./-])\s*([0-9]{1,2})\s*\2\s*([0-9]{4}|[0-9]{2})(?=$|[Tt\s,])"
@@ -14,12 +14,17 @@ _YEAR_LAST = re.compile(
 _AMBIGUOUS = (
     "The dates can be read in two ways (day or month first). Write them as 2025-02-01."
 )
-# Match pandas/dateutil’s existing two-digit-year window.
-_PARSER_INFO = parserinfo()
 
 
 class TextTimeError(ValueError):
     """An uploaded timestamp or date order could not be read."""
+
+
+@cache
+def _expand_legacy_year(text: str) -> int:
+    # Month and day agree here so pandas supplies its usual two-digit-year window.
+    # Only two-digit tokens reach this function, so the cache holds at most 100 years.
+    return pd.to_datetime(f"01/01/{text}", format="mixed").year
 
 
 def _calendar_date(year: int, month: int, day: int) -> date | None:
@@ -47,7 +52,7 @@ def read_times(values: Iterable[object], *, utc: bool = False) -> pd.DatetimeInd
         if not match:
             continue
         first, separator, second, year_text = match.groups()
-        year = _PARSER_INFO.convertyear(int(year_text), len(year_text) == 4)
+        year = int(year_text) if len(year_text) == 4 else _expand_legacy_year(year_text)
         first, second = int(first), int(second)
         suffix = text[match.end() :]
         if suffix.startswith(","):

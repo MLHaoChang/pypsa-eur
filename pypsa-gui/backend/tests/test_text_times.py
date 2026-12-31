@@ -118,6 +118,8 @@ def test_shared_parser_uses_whole_file_and_reports_where_order_breaks():
     assert european[0] == pd.Timestamp("2025-02-01 12:00")
     assert european[1] == pd.Timestamp("2025-02-15 13:01")
     assert pd.isna(european[2])
+    legacy_year = pd.to_datetime("01/01/75", format="mixed").year
+    assert read_times(["01.02.75"])[0] == pd.Timestamp(legacy_year, 2, 1)
     with pytest.raises(TextTimeError, match="row 3"):
         read_times(["01/02/2025", "15/02/2025", "02-26-2025"])
     with pytest.raises(TextTimeError, match="row 2"):
