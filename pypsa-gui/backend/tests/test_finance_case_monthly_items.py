@@ -313,3 +313,56 @@ def test_twelve_labels_with_january_twice_and_no_december_state_no_figure(reset_
     n, cfg = _flat_site(idx, np.full(288, 10.0), "UTC")
     assert _lines(_case(n, cfg).templates[0])["bill:demand"].amount is None
     assert _marked(n, cfg) and _marked(n, cfg, annualise=True)
+
+
+@pytest.mark.live_solve
+def test_the_aged_solves_of_both_sides_count_the_months_by_the_same_shares(
+        reset_backend, monkeypatch):
+    """A sampled week over two months, solar that stands today and ages, a new
+    battery, a monthly demand charge (E1-07 with E5-21): every case built from
+    an aged solve bills each side's own peak of a month times 9 €/kW times the
+    months that month stands for: 12 × (4/31, 3/28) / (4/31 + 3/28)."""
+    import routers.results as R
+    from datetime import date
+
+    from services.results import ageing as A
+    from services.results import baseline as B
+    from services.results import finance_case as FC
+
+    A.clear_cache()
+    n = _build("2030-01-28 00:00")
+    n.generators.loc["pv", "overnight_cost"] = 0.0      # stands today, on both sides
+    state: dict = {}
+    n, cfg = _solve(n, _commercial(), state=state)
+    fin = _fin(annualise=True, analysis_years=10, cod_by_asset=dict.fromkeys(("pv", "bess"), date(2030, 1, 1)),
+               degradation_by_asset={"pv": 0.02})
+    plan = FC.baseline_plan(n, cfg, None)
+    base = B.solve_baseline(n, cfg, plan)
+
+    built, real = [], FC._build_finance_case
+
+    def spy(network, *a, **kw):
+        out = real(network, *a, **kw)
+        built.append((network, kw.get("baseline"), out))
+        return out
+
+    monkeypatch.setattr(FC, "_build_finance_case", spy)
+    case = FC.build_finance_case(n, cfg, fin, result_df=R._result_df, baseline=base,
+                                 lost_load=state.get("last_lost_load"))
+    assert "ageing_on_both_sides" in case.flags
+    cover = np.array([4 / 31, 3 / 28])
+    shares = dict(zip(("2030-01", "2030-02"), 12 * cover / cover.sum()))
+
+    def year_of_charges(network) -> float:
+        kw = network.links_t.p0["import"] * 1000.0
+        return sum(f * 9.0 * kw[kw.index.strftime("%Y-%m") == m].max() for m, f in shares.items())
+
+    aged = [(net, other, out) for net, other, out in built if net is not n and other]
+    assert len(aged) >= 2                               # one per loss point
+    for net, other, out in aged:
+        assert other.network is not base.network        # the comparison side was aged too
+        (t,), (cf,) = out.templates, out.counterfactual
+        assert _lines(t)["bill:demand"].amount == pytest.approx(-year_of_charges(net), abs=0.01)
+        assert _lines(cf)["bill:demand"].amount == pytest.approx(
+            -year_of_charges(other.network), abs=0.01)
+        assert "template_annualised_monthly:demand:2030-01=6.56,2030-02=5.44" in out.flags
