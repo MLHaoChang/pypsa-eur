@@ -68,6 +68,7 @@ _ENERGY = {"Wh": 1e-6, "kWh": 1e-3, "MWh": 1.0, "GWh": 1e3}
 _CANONICAL = {u.lower(): u for u in (*_POWER, *_ENERGY)}
 _UNIT_IN_HEADER = re.compile(r"^(.*?)\s*[\[(]\s*([A-Za-z]+)\s*[\])]\s*$")
 _OFFSET = re.compile(r"(?:[+-]\d{2}:?\d{2}|Z)$")
+_HYPHEN_DATE_ONLY = re.compile(r"\d{1,2}\s*-\s*\d{1,2}\s*-\s*\d{4}")
 _AMBIGUOUS_DOT = re.compile(r"[+-]?\d+\.\d{3}")
 _GROUPED_COMMA = re.compile(r"[+-]?\d{1,3}(?:(?:\.\d{3})+,\d+|(?:\.\d{3}){2,})")
 
@@ -144,7 +145,7 @@ def _utc_index(raw: pd.Index, timezone: str | None, default_timezone: str | None
     """The timestamps as naive UTC, the basis in words, notes, and the zone
     actually used to read a wall clock."""
     as_text = pd.Index(raw).astype(str).str.strip()
-    has_offset = as_text.str.contains(_OFFSET)
+    has_offset = as_text.str.contains(_OFFSET) & ~as_text.str.fullmatch(_HYPHEN_DATE_ONLY)
     if has_offset.any():
         if not has_offset.all():
             raise UploadFormatError(
