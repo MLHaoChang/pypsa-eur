@@ -59,7 +59,7 @@ MAX_XLSX_INFLATED = 100 * 1024 * 1024
 MAX_XLSX_RATIO = 100
 # What openpyxl may be given to parse, over the whole workbook (a row: in any sheet). A reader that takes a larger
 # table than this one gives `_check_xlsx` its own cells, elements and attributes, up to 2,000,000, 5,000,000 and 10,000,000.
-MAX_XLSX_ROW_CELLS = 200
+MAX_XLSX_ROW_CELLS = 16_384  # Excel's own
 MAX_XLSX_CELLS = 500_000
 MAX_XLSX_ELEMENTS = 1_500_000
 MAX_XLSX_ATTRIBUTES = 2_000_000
@@ -67,6 +67,7 @@ MAX_XLSX_ELEMENT_ATTRIBUTES = 40_000  # a text of Excel's longest cell counts he
 MAX_XLSX_TEXTS = 1_000_000
 MAX_XLSX_TEXT_BYTES = 20 * 1024 * 1024
 MAX_XLSX_SHEET_ROWS = 1_048_576  # Excel's own
+MAX_XLSX_SHEET_CELLS = 20_000_000  # with the empty places before a row's cells
 
 CSV_SHEET = "(csv)"
 CONFIRMATIONS = ("money_year",)
@@ -245,15 +246,16 @@ def _read_xlsx(blob: bytes, sheet: str | None) -> tuple[str, list[str], list[str
     try:
         # Read-only sheets parse lazily: a malformed sheet fails here, not at load, and nothing past the limits
         # is parsed. Blank rows at the end are not kept.
-        vrows, frows = [], []
+        vrows, frows, width, places = [], [], 0, 0
         for r, (v, f) in enumerate(zip(values[name].iter_rows(values_only=True),
                                        formulas[name].iter_rows(values_only=True), strict=True)):
-            if r >= MAX_XLSX_SHEET_ROWS:
-                _refuse("table_too_large", f"The sheet has more than {MAX_XLSX_SHEET_ROWS:,} rows.",
-                        limits={"sheet_rows": MAX_XLSX_SHEET_ROWS})
-            blank = all(c is None for c in v) and all(c is None for c in f)
-            if len(v) > MAX_COLUMNS or (r > MAX_ROWS and not blank):
-                _check_size(r, len(v))
+            width, places = max(width, len(v)), places + len(v)
+            if r >= MAX_XLSX_SHEET_ROWS or places > MAX_XLSX_SHEET_CELLS:
+                _refuse("table_too_large", f"The sheet has more than {MAX_XLSX_SHEET_ROWS:,} rows or "
+                        f"{MAX_XLSX_SHEET_CELLS:,} cells.",
+                        limits={"sheet_rows": MAX_XLSX_SHEET_ROWS, "sheet_cells": MAX_XLSX_SHEET_CELLS})
+            if v.count(None) < len(v) or f.count(None) < len(f):
+                _check_size(r, width)
             if r <= MAX_ROWS:
                 vrows.append(list(v))
                 frows.append(list(f))

@@ -402,8 +402,8 @@ def _rows(*rows: bytes) -> dict[str, bytes]:
 
 
 @pytest.mark.parametrize(("parts", "limit"), [
-    (_rows(_CELL * 201), "row_cells"),
-    (_rows(_CELL.replace(b"<", b"<x:").replace(b"<x:/", b"</x:") * 201), None),
+    (_rows(_CELL * 16_385), "row_cells"),
+    (_rows(_CELL.replace(b"<", b"<x:").replace(b"<x:/", b"</x:") * 16_385), None),
     (_rows(*[b"<c/>" * 200] * 2_501), "cells"),
     ({_SHEET: b"<worksheet>" + b"<a/>" * 1_500_001 + b"</worksheet>"}, "elements"),
     ({"xl/sharedStrings.xml": b"<sst>" + b"<si/>" * 1_000_001 + b"</sst>"}, "texts"),
@@ -449,17 +449,50 @@ def test_et14d_the_counts_hold_wherever_the_file_is_cut():
     b"<row><c><v>1</v></c></row>" * 502,
 ], ids=list("abc"))
 def test_et14e_reading_stops_at_the_first_row_past_the_limits(sheet):
+    with pytest.raises(HTTPException) as exc:
+        T._read_xlsx(_workbook(sheet), None)
+    assert exc.value.detail["error_kind"] == "table_too_large"
+
+
+def _workbook(*sheets: bytes) -> bytes:
+    """A workbook of these sheets' data, without the `<dimension>` entry some programs leave out."""
     import zipfile
 
-    buf, out = io.BytesIO(), io.BytesIO()
-    Workbook().save(buf)
+    book, buf, out = Workbook(), io.BytesIO(), io.BytesIO()
+    for _ in sheets[1:]:
+        book.create_sheet()
+    book.save(buf)
     head = b'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
     with zipfile.ZipFile(buf) as src, zipfile.ZipFile(out, "w") as dst:
         for item in src.infolist():
-            data = head + sheet + b"</sheetData></worksheet>" if item.filename == _SHEET else src.read(item)
+            data = src.read(item)
+            for k, sheet in enumerate(sheets, 1):
+                if item.filename == f"xl/worksheets/sheet{k}.xml":
+                    data = head + sheet + b"</sheetData></worksheet>"
             dst.writestr(item.filename, data)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("rest", [
+    (b'<row r="9"><c r="NB9" s="0"/></row>',),
+    (b'<row r="900"><c r="A900" s="0"/><c r="XFD900" s="0"/></row>',),
+    (b"", b"<row>" + _CELL * 366 + b"</row>"),
+    (b"", b"<row>" + _CELL * 8_760 + b"</row>"),
+], ids=list("abcd"))
+def test_et14h_what_lies_beside_a_table_does_not_refuse_it(rest):
+    table = b"<row>" + _CELL * 2 + b"</row>"
+    _, _, headers, rows = T._read_xlsx(_workbook(table * 3 + rest[0], *rest[1:]), None)
+    assert headers == ["1", "1"] or headers[:2] == ["1", "1"] and not any(headers[2:])
+    assert len(rows) == 2
+
+
+@pytest.mark.parametrize("sheet", [
+    b'<row><c r="NB1" s="0"/></row><row r="2"><c r="A2"><v>1</v></c></row>',
+    b"".join(b'<row r="%d"><c r="XFD%d" s="0"/></row>' % (r, r) for r in range(1, 1_300)),
+], ids=list("ab"))
+def test_et14i_a_wide_row_above_the_last_one_counts(sheet):
     with pytest.raises(HTTPException) as exc:
-        T._read_xlsx(out.getvalue(), None)
+        T._read_xlsx(_workbook(sheet), None)
     assert exc.value.detail["error_kind"] == "table_too_large"
 
 
