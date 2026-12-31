@@ -30,7 +30,9 @@ def with_mill(dc_network):  # noqa: F811
     return n
 
 
-def test_the_process_units_are_the_marked_links_outside_the_diagram(with_mill, dc_network):  # noqa: F811
+def test_the_process_units_are_the_marked_links_outside_the_diagram(
+    with_mill, dc_network
+):  # noqa: F811
     assert R.process_units(with_mill) == {"mill"}
     assert R.process_units(dc_network) == frozenset()
 
@@ -60,7 +62,9 @@ def test_the_electricity_simulation_lists_it_as_not_sampled():
     assert same.planned_out == fleet.planned_out
 
 
-def test_a_stop_of_a_mill_can_be_saved_and_read(client, install_network, with_mill, ram_dir):  # noqa: F811
+def test_a_stop_of_a_mill_can_be_saved_and_read(
+    client, install_network, with_mill, ram_dir
+):  # noqa: F811
     _install(client, install_network, with_mill)
     names = [c["name"] for c in client.get(URL).json()["candidates"]]
     assert "mill" in names and "conveyor" not in names
@@ -75,7 +79,9 @@ def test_a_stop_of_a_mill_can_be_saved_and_read(client, install_network, with_mi
     assert "process_unit_windows" in f.json() and f.json()["maintenance"]["windows"] == 1  # fmt: skip
 
 
-def test_a_name_that_is_no_unit_is_still_refused(client, install_network, with_mill, ram_dir):  # noqa: F811
+def test_a_name_that_is_no_unit_is_still_refused(
+    client, install_network, with_mill, ram_dir
+):  # noqa: F811
     _install(client, install_network, with_mill)
     r = _put(client, [_w("conveyor", 100, 340)])
     assert r.status_code in (409, 422), r.text

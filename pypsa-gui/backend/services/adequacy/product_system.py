@@ -644,7 +644,9 @@ def read_system(
     )
     if not windows:
         return system
-    return _with_stops(system, windows, named, _hours_of_the_year(n, start, steps, year))
+    return _with_stops(
+        system, windows, named, _hours_of_the_year(n, start, steps, year)
+    )
 
 
 def _hours_of_the_year(n, start: int, steps, year) -> np.ndarray | str:
@@ -695,7 +697,9 @@ def _each_hour_of_the_year(system: ProductSystem) -> ProductSystem:
     )
 
 
-def _with_stops(system: ProductSystem, windows, named: Sequence[str], hours) -> ProductSystem:
+def _with_stops(
+    system: ProductSystem, windows, named: Sequence[str], hours
+) -> ProductSystem:
     """``system`` with the planned stops ``windows`` (task 83). ``named``: each flow's own machine, before links of one
     connection were joined. ``hours``: ``_hours_of_the_year``.
 
@@ -718,7 +722,9 @@ def _with_stops(system: ProductSystem, windows, named: Sequence[str], hours) -> 
                 if f"store:{name}" in stores
                 else "is not a unit of this simulation"
             )
-            not_counted.append(f"The planned stop of “{name}” is not counted: “{name}” {what}.")
+            not_counted.append(
+                f"The planned stop of “{name}” is not counted: “{name}” {what}."
+            )
             continue
         out[flows[machine]] = on_steps(spans[name], hours, np.ones(hours.size))
         planned.append((machine, int(out[flows[machine]].sum())))
@@ -728,7 +734,9 @@ def _with_stops(system: ProductSystem, windows, named: Sequence[str], hours) -> 
     stopped = list(system.flows)
     for k, off in out.items():
         f = stopped[k]
-        stopped[k] = replace(f, low=np.where(off, 0.0, f.low), high=np.where(off, 0.0, f.high))
+        stopped[k] = replace(
+            f, low=np.where(off, 0.0, f.low), high=np.where(off, 0.0, f.high)
+        )
     return replace(
         system,
         flows=tuple(stopped),

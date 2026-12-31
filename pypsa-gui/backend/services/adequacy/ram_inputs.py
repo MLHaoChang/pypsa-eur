@@ -913,7 +913,6 @@ def apply_windows_to_fleet(
     every run. The block then has ``runs``, how many there are."""
     from dataclasses import replace
 
-    import numpy as np
 
     from services.adequacy.maintenance import MaintenanceError
 
