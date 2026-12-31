@@ -60,3 +60,16 @@ it('keeps a readable status for a section with an unfamiliar change', async () =
   expect(await screen.findByText('Example section')).toBeTruthy()
   expect(screen.getByText('Change not known')).toBeTruthy()
 })
+
+it('lists the latest 200 versions in both menus and keeps the pinned comparison', async () => {
+  vi.mocked(getVersionDiff).mockResolvedValue({ a: 2, b: 205, sections: [] })
+  mount(2, 205)
+  expect(screen.getByText('Showing the latest 200 versions.')).toBeTruthy()
+  for (const name of ['Compare from', 'Compare with']) {
+    const options = within(screen.getByRole('combobox', { name })).getAllByRole('option', { name: /^Version / })
+    expect(options).toHaveLength(200)
+    expect(options[0].textContent).toBe('Version 205')
+    expect(options[199].textContent).toBe('Version 6')
+  }
+  expect(getVersionDiff).toHaveBeenCalledWith(projectId, reportId, 2, 205)
+})

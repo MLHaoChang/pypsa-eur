@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+export const REPORT_VERSION_LIMIT = 200
+
 export const reportViewWords = {
   title: 'Report',
   back: 'Back to reports',
@@ -9,6 +11,7 @@ export const reportViewWords = {
   empty: 'This report has no sections.',
   contents: 'Contents',
   dateUnknown: 'Date not known',
+  versionLimit: 'Showing the latest 200 versions.',
   version: (n: number) => `Version ${n}`,
   versions: 'Report version',
   compare: 'Compare versions',

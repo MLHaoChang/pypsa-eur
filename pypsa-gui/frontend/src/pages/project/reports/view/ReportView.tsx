@@ -6,7 +6,7 @@ import {
   reportErrorMessage, type ExportFormat, type ReportDocument,
 } from '../../../../api/reports'
 import { useUIStore } from '../../../../store/uiStore'
-import { reportViewWords as w } from '../../../../texts/pages/reportView'
+import { reportViewWords as w, REPORT_VERSION_LIMIT } from '../../../../texts/pages/reportView'
 import { Button } from '../../../../ui/Button'
 import { SelectBox } from '../../../../ui/Choice'
 import { Heading } from '../../../../ui/Heading'
@@ -84,7 +84,7 @@ function ReportActions({ projectId, report, latest, onVersion, historical }: {
   const capabilities = useQuery({
     queryKey: REPORT_CAPABILITIES_KEY(projectId), queryFn: () => getReportCapabilities(projectId), retry: false,
   })
-  const versions = Array.from({ length: latest }, (_, i) => latest - i)
+  const versions = Array.from({ length: Math.min(latest, REPORT_VERSION_LIMIT) }, (_, i) => latest - i)
     .map(version => ({ id: String(version), label: w.version(version) }))
 
   async function download(format: ExportFormat) {
@@ -116,6 +116,7 @@ function ReportActions({ projectId, report, latest, onVersion, historical }: {
         {historical && <p className="basis-full text-ui-small text-ink-600">{w.downloadFigureHistory}</p>}
       </div>
     </div>
+    {latest > REPORT_VERSION_LIMIT && <p className="text-ui-small text-ink-600">{w.versionLimit}</p>}
     {error && <p role="alert" className="text-ui text-failed">{error}</p>}
     {compare && <VersionCompare projectId={projectId} reportId={report.report_id} a={Math.max(1, latest - 1)} b={latest} />}
   </div>
