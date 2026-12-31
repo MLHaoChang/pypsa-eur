@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { yearText } from '../../../texts/parts/valueOverYears'
 import { parseEnteredNumber } from '../../../utils/parseEnteredNumber'
 import type { useYearEdit } from './useYearEdit'
@@ -27,10 +27,19 @@ function read(text: string, unit: string, limits: BoxProps['limits']): { value: 
 function YearBox({ label, unit, year, value, edit, limits }: BoxProps) {
   const faultId = useId()
   const [typed, setTyped] = useState<string | null>(null)
-  const reading = typed === null ? undefined : read(typed, unit, limits)
+  const { chartCommit } = edit
+  const chartEdit = edit.draft?.year === year && edit.draft.origin === 'chart'
+  const shown = chartEdit ? null : typed
+  const reading = shown === null ? undefined : read(shown, unit, limits)
   const fault = reading && 'fault' in reading ? reading.fault : undefined
 
+  // A different control can replace this year's value while rejected text is still visible.
+  useEffect(() => {
+    if (chartCommit?.year === year) setTyped(null)
+  }, [chartCommit, year])
+
   function commit() {
+    if (chartEdit) return
     if (fault) {
       edit.finishYear(year, false)
       return
@@ -51,7 +60,7 @@ function YearBox({ label, unit, year, value, edit, limits }: BoxProps) {
         className={`ui-focus w-ui-unit min-h-ui-control rounded-ui border bg-bg px-ui-field-x text-ui tabular-nums
           ${fault ? 'border-failed' : 'border-control'}`}
         aria-invalid={fault ? true : undefined} aria-describedby={fault ? faultId : undefined}
-        value={edit.draft?.pointer ? String(value) : typed ?? String(value)}
+        value={shown ?? String(value)}
         onChange={e => {
           const text = e.currentTarget.value
           setTyped(text)

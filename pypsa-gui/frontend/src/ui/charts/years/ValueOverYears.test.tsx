@@ -136,6 +136,26 @@ describe('ValueOverYears', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('replaces stale invalid box text with a valid same-year chart edit', () => {
+    const onMove = vi.fn()
+    const view = { ...example, step: 1, onMove, editableYears: [2025] }
+    const { rerender } = render(<ValueOverYears {...view} />)
+    const box = screen.getByRole('textbox', { name: /2025/ }) as HTMLInputElement
+    fireEvent.change(box, { target: { value: '1,234' } })
+    fireEvent.blur(box)
+    expect(box.value).toBe('1,234')
+    const handle = screen.getByRole('slider', { name: /2025/ })
+    fireEvent.keyDown(handle, { key: 'ArrowUp' })
+    expect(box.value).toBe('61')
+    fireEvent.keyDown(handle, { key: 'Enter' })
+    expect(onMove.mock.calls).toEqual([[2025, 61]])
+    rerender(<ValueOverYears {...view} points={example.points.map(point =>
+      point.year === 2025 ? { ...point, value: 61 } : point
+    )} />)
+    expect(box.value).toBe('61')
+    expect(box.hasAttribute('aria-invalid')).toBe(false)
+  })
+
   it('uses a text control so a mouse wheel over a focused box cannot increment or save it', () => {
     const { container, onMove, onMoving } = renderYears()
     const box = container.querySelector('input')!
