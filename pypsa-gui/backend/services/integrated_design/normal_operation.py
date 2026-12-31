@@ -259,7 +259,9 @@ def _not_kept(found: Normal) -> tuple[str, bool]:
     told = found.ended.removeprefix(_REFUSED)
     from services.solver import island_site
 
-    return plain_reason(told), _SHORT.match(told) is not None or island_site.cannot_serve(told)
+    return plain_reason(told), _SHORT.match(
+        told
+    ) is not None or island_site.cannot_serve(told)
 
 
 def _dispatch(n, cfg, folder, rule: bool, stop) -> Normal:
