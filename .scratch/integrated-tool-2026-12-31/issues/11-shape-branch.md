@@ -7,7 +7,7 @@ Package A1 of `../plan.md`, step 2 of its order. Builder track: **Shapes**. Led 
 
 ## What
 
-Only what differs from the parent; a parent's change marks the result out of date; a unit deleted in the parent but changed in the branch is a conflict. With one read tool and one proposal card for the assistant.
+Only what differs from the parent; a parent's change marks the result out of date; a unit deleted in the parent but changed in the branch is a conflict. With one read tool and one proposal card for the assistant. Reads today's stores only: no new store and no moved field; those come with the package that switches. Before and after for all templates only where an engine reads from it. The description and the rules only; storing differences is B6.
 
 ## Done when
 

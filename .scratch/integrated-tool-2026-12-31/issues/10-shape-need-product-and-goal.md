@@ -7,13 +7,12 @@ Package A1 of `../plan.md`, step 2 of its order. Builder track: **Shapes**. Led 
 
 ## What
 
-One description for every energy type needed or produced, with its own goal. Extends `goal` (#3313). With one read tool and one proposal card for the assistant.
+One description for every energy type needed or produced, with its own goal. Extends `goal` (#3313). With one read tool and one proposal card for the assistant. Reads today's stores only: no new store and no moved field; those come with the package that switches. Before and after for all templates only where an engine reads from it.
 
 ## Done when
 
 No figure changes: all templates give the same result before and after. Old projects open without repair.
 
-## Functions (2, `../../one-template-2026-12-30/functions.tsv`)
+## Functions (1, `../../one-template-2026-12-30/functions.tsv`)
 
 - C40: State design goal: what to minimise and targets
-- N02: Space of one unit: width, length, height, free space

@@ -1,6 +1,6 @@
 # Page orders: what holds for every C and D task
 
-Page lead, 31 December 2026. Read on master afd1f0c6. Each task file has its own "Order" section; this file holds what they share. Where a task's order and this file differ, the task's order holds. No page code is written before the owner has approved the redrawn design pages.
+Page lead, 31 December 2026. Read on master afd1f0c6. Each task has its order in `orders/<NN>-<name>.md`; this file holds what they share. Where a task's order and this file differ, the task's order holds. No page code is written before the owner has approved the redrawn design pages.
 
 ## Where new code goes (paths under `pypsa-gui/frontend/src/`)
 

@@ -7,7 +7,7 @@ Package C2 of `../plan.md`, step 5 of its order. Builder track: **Guided steps 1
 
 ## What
 
-Units on offer, connection, area for new equipment with its margin; prices and contracts.
+Units on offer, connection, area for new equipment with its margin; prices and contracts. One setting for the projection of all prices, with exceptions per value (LIBRARY-YEARS-1).
 
 ## Done when
 

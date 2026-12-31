@@ -16,3 +16,7 @@ Every template can run every step or says why not.
 ## Takes in
 
 issues 78, 10
+
+## Functions (1, `../../one-template-2026-12-30/functions.tsv`)
+
+- N16: Study steps "Load and load-side BESS" and "Reliability (RAM)": done, does not apply with its reason, out of date
