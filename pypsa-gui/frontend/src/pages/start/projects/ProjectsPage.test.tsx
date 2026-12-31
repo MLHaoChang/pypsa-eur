@@ -147,7 +147,8 @@ describe('ProjectsPage', () => {
       return { data: project(name, { id: 'source' }) }
     })
     const user = userEvent.setup()
-    list().mockResolvedValue([project('Example source', { id: 'source' }), project('Example taken')])
+    list().mockResolvedValue([project('Example source', { id: 'source', owner_email: 'example-a@invalid.test' }),
+      project('Example taken', { owner_email: 'example-b@invalid.test' })])
     show()
     await user.click(await screen.findByRole('button', { name: /more for Example source/i }))
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
@@ -188,6 +189,37 @@ describe('ProjectsPage', () => {
     await waitFor(() => expect(useUIStore.getState().currentProject).toBeNull())
     expect(remove.mock.calls).toEqual([['source', false, true], ['source', true, true]])
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Open Example next' })))
+  })
+
+  it.each([
+    ['example-a@invalid.test', true],
+    ['example-b@invalid.test', false],
+  ])('reconciles a stale cascade for active owner %s', async (activeOwner, closesActive) => {
+    const root = project('Example selected', { id: 'selected', owner_email: 'example-a@invalid.test' })
+    const active = project('Example active child', { id: 'active', owner_email: activeOwner,
+      parent_project: 'Example previous base' })
+    list().mockResolvedValue([root, active])
+    useUIStore.setState({ currentProject: active.name, lastProjectId: 'active' })
+    const remove = vi.spyOn(projectActions, 'deleteProjectStoppingItsRun')
+      .mockRejectedValueOnce({ response: { status: 409, data: { detail: {
+        error_kind: 'descendants_exist', descendants: [active.name],
+      } } } })
+      .mockImplementationOnce(async () => {
+        list().mockResolvedValue(closesActive ? [] : [active])
+        return { deleted: [active.name, root.name], failed: [] }
+      })
+    const user = userEvent.setup()
+    show()
+    await user.click(await screen.findByRole('button', { name: /more for Example selected/i }))
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await screen.findByRole('button', { name: 'Delete all' })
+    expect(screen.getByRole('dialog').textContent?.includes('The open project will close')).toBe(closesActive)
+    await user.click(screen.getByRole('button', { name: 'Delete all' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(remove.mock.calls).toEqual([['selected', false, false], ['selected', true, closesActive]])
+    expect(useUIStore.getState().currentProject).toBe(closesActive ? null : active.name)
+    expect(networkApi.resetNetwork).toHaveBeenCalledTimes(Number(closesActive))
   })
 
   it('does not reset a different owner’s open workspace when deleting the selected same-name row', async () => {

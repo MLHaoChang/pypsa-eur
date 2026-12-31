@@ -24,9 +24,18 @@ function activeProject(projects: readonly ProjectInfo[]) {
       ? matching[0] : undefined)
 }
 
-function takesActive(project: ProjectInfo, active: ProjectInfo, projects: readonly ProjectInfo[], cascade: boolean) {
+type CascadeScope = { text: string; descendants?: readonly string[] }
+
+function takesActive(project: ProjectInfo, active: ProjectInfo, projects: readonly ProjectInfo[], scope?: CascadeScope) {
   if (cardKey(project) === cardKey(active)) return true
-  if (!cascade || ownerKey(project) !== ownerKey(active)) return false
+  const owner = ownerKey(project)
+  if (!scope || owner !== ownerKey(active)) return false
+  if (scope.descendants && !scope.descendants.includes(active.name)) return false
+  // The server knows the current descendant graph but sends names only.
+  // Use the tree-root owner and the stable active ID to corroborate a stale edge.
+  if (scope.descendants && owner && active.id && active.id === useUIStore.getState().lastProjectId) {
+    return true
+  }
   const seen = new Set<string>()
   let parent = active.parent_project
   while (parent && !seen.has(parent)) {
@@ -109,22 +118,22 @@ export function RemoveProject({ project, projects, onClose }: {
   project: ProjectInfo; projects: readonly ProjectInfo[]; onClose: () => void
 }) {
   const qc = useQueryClient()
-  const [scope, setScope] = useState<string>()
+  const [scope, setScope] = useState<CascadeScope>()
   const [error, setError] = useState<string>()
   const pending = useRef(false)
   const cascade = scope !== undefined
   const active = activeProject(projects)
-  const closesActive = !!active && takesActive(project, active, projects, cascade)
+  const closesActive = !!active && takesActive(project, active, projects, scope)
   const remove = useMutation({
     mutationFn: (withChildren: boolean) => {
       const now = activeProject(projects)
       return deleteProjectStoppingItsRun(project.id ?? project.name, withChildren,
-        !!now && takesActive(project, now, projects, withChildren))
+        !!now && takesActive(project, now, projects, withChildren ? scope : undefined))
     },
     onSuccess: async ({ deleted, failed }, withChildren) => {
       void qc.invalidateQueries({ queryKey: ['projects'] })
       const open = activeProject(projects)
-      if (open && deleted.includes(open.name) && takesActive(project, open, projects, withChildren)) {
+      if (open && deleted.includes(open.name) && takesActive(project, open, projects, withChildren ? scope : undefined)) {
         try { await networkApi.resetNetwork() } catch { /* Clear the binding even if the network was already removed. */ }
         const current = activeProject(projects)
         if (current && cardKey(current) === cardKey(open)) {
@@ -144,7 +153,10 @@ export function RemoveProject({ project, projects, onClose }: {
     onError: (failure, withChildren) => {
       const response = (failure as { response?: { status?: number; data?: { detail?: unknown } } }).response
       if (!withChildren && response?.status === 409 && isDescendantsRefusal(response.data?.detail)) {
-        setScope(describeDescendants(response.data?.detail, project.name))
+        const detail = response.data?.detail as { descendants?: unknown }
+        const descendants = Array.isArray(detail.descendants)
+          ? detail.descendants.filter((name): name is string => typeof name === 'string') : undefined
+        setScope({ text: describeDescendants(detail, project.name), descendants })
       } else {
         setError(apiError(failure, words.deleteFailed))
       }
@@ -154,7 +166,7 @@ export function RemoveProject({ project, projects, onClose }: {
   return <ConfirmDialog open title={cascade ? words.deleteChildrenTitle : words.deleteTitle} danger
     confirmLabel={cascade ? words.deleteAll : words.delete} pending={remove.isPending}
     message={<>
-      <p>{scope ?? (project.missing ? words.removeMissing(project.name) : words.confirmDelete(project.name))}</p>
+      <p>{scope?.text ?? (project.missing ? words.removeMissing(project.name) : words.confirmDelete(project.name))}</p>
       {closesActive && <p>{words.closesOpen}</p>}
       {error && <p role="alert">{error}</p>}
     </>}
