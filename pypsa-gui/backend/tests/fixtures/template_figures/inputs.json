@@ -1,0 +1,1282 @@
+{
+ "eh_ammonia_staged": {
+  "snapshots": 504,
+  "periods": [
+   2027,
+   2030,
+   2035
+  ],
+  "hours": {
+   "objective": 26280.0,
+   "stores": 504.0,
+   "generators": 26280.0
+  },
+  "period_weights": {
+   "objective": [
+    3.0,
+    5.0,
+    10.0
+   ],
+   "years": [
+    3.0,
+    5.0,
+    10.0
+   ]
+  },
+  "Bus": {
+   "count": 4,
+   "names": "957eeff7d3409573",
+   "fixed": {
+    "eh_critical": 1.0,
+    "eh_ibr_mva": 180.0,
+    "eh_poc": 1.0,
+    "eh_sk_mva": 5900.0,
+    "mwh_per_t": 5.166,
+    "product_value": 97.0,
+    "v_mag_pu_max:endless": 4,
+    "v_mag_pu_set": 4.0,
+    "v_nom": 332.0
+   },
+   "by_time_step": {}
+  },
+  "Carrier": {
+   "count": 12,
+   "names": "d8d70e11c83b4e64",
+   "fixed": {
+    "co2_emissions": 0.35,
+    "max_growth:endless": 12
+   },
+   "by_time_step": {}
+  },
+  "Generator": {
+   "count": 11,
+   "names": "576ebcc0d51dcfd2",
+   "fixed": {
+    "active": 11.0,
+    "build_year": 12184.0,
+    "discount_rate": 0.56,
+    "e_sum_max:endless": 11,
+    "e_sum_min:endless": 11,
+    "efficiency": 11.0,
+    "fom_cost": 86326.2093,
+    "lifetime": 210.0,
+    "lifetime:endless": 5,
+    "marginal_cost": 251.858691,
+    "overnight_cost": 5597353.2,
+    "p_max_pu": 11.0,
+    "p_nom": 1414.575,
+    "p_nom_extendable": 6.0,
+    "p_nom_max": 690.0,
+    "p_nom_max:endless": 5,
+    "sign": 11.0,
+    "up_time_before": 11.0,
+    "weight": 11.0
+   },
+   "by_time_step": {
+    "marginal_cost": 104033.638,
+    "p_max_pu": 1971.66129
+   }
+  },
+  "Load": {
+   "count": 2,
+   "names": "9742d5b5110d29fd",
+   "fixed": {
+    "active": 2.0,
+    "sign": -2.0
+   },
+   "by_time_step": {
+    "p_set": 30923.9219
+   }
+  },
+  "Link": {
+   "count": 6,
+   "names": "678e621819bd9755",
+   "fixed": {
+    "active": 6.0,
+    "build_year": 6092.0,
+    "committable": 1.0,
+    "discount_rate": 0.35,
+    "down_time_before": 8.0,
+    "efficiency": 7.76367165,
+    "efficiency2": 0.358309542,
+    "eh_process": 1.0,
+    "fom_cost": 226320.228,
+    "lifetime": 75.0,
+    "lifetime:endless": 3,
+    "min_down_time": 8.0,
+    "min_up_time": 24.0,
+    "mttr_hours": 204.0,
+    "outage_rate_value": 0.162,
+    "overnight_cost": 5658005.7,
+    "p_max_pu": 6.0,
+    "p_min_pu": 0.4,
+    "p_nom": 238.517012,
+    "p_nom_extendable": 3.0,
+    "p_nom_max": 120.0,
+    "p_nom_max:endless": 3,
+    "ramp_limit_down": 0.2,
+    "ramp_limit_up": 0.2,
+    "specific_energy_kwh_per_t": 1277.5518,
+    "terrain_factor": 6.0,
+    "up_time_before": 5.0
+   },
+   "by_time_step": {}
+  },
+  "StorageUnit": {
+   "count": 4,
+   "names": "342797aea2da7c7e",
+   "fixed": {
+    "active": 4.0,
+    "build_year": 6092.0,
+    "capital_cost": 242787.173,
+    "cyclic_state_of_charge": 4.0,
+    "cyclic_state_of_charge_per_period": 4.0,
+    "discount_rate": 0.28,
+    "efficiency_dispatch": 3.8,
+    "efficiency_store": 3.8,
+    "fom_cost": 2166.01999,
+    "inv_energy_lifetime": 75.0,
+    "inv_energy_overnight": 569583.0,
+    "inv_power_fom_share": 0.010125,
+    "inv_power_lifetime": 30.0,
+    "inv_power_overnight": 641783.7,
+    "lifetime": 75.0,
+    "lifetime:endless": 1,
+    "max_hours": 14.0,
+    "p_max_pu": 4.0,
+    "p_min_pu": -4.0,
+    "p_nom": 20.0,
+    "p_nom_extendable": 3.0,
+    "p_nom_max": 240.0,
+    "p_nom_max:endless": 1,
+    "sign": 4.0
+   },
+   "by_time_step": {}
+  },
+  "Store": {
+   "count": 3,
+   "names": "a533ff62ecadbae0",
+   "fixed": {
+    "active": 3.0,
+    "build_year": 6081.0,
+    "discount_rate": 0.21,
+    "e_cyclic": 3.0,
+    "e_cyclic_per_period": 3.0,
+    "e_max_pu": 3.0,
+    "e_nom": 258.3,
+    "e_nom_extendable": 2.0,
+    "e_nom_max": 16000.0,
+    "e_nom_max:endless": 1,
+    "fom_cost": 672.73865,
+    "lifetime": 50.0,
+    "lifetime:endless": 1,
+    "overnight_cost": 60258.7256,
+    "sign": 3.0
+   },
+   "by_time_step": {}
+  }
+ },
+ "eh_concentrator_staged": {
+  "snapshots": 3090,
+  "periods": [
+   2027,
+   2030,
+   2035
+  ],
+  "hours": {
+   "objective": 26280.0,
+   "stores": 3090.0,
+   "generators": 26280.0
+  },
+  "period_weights": {
+   "objective": [
+    3.0,
+    5.0,
+    10.0
+   ],
+   "years": [
+    3.0,
+    5.0,
+    10.0
+   ]
+  },
+  "Bus": {
+   "count": 6,
+   "names": "b46b1e120ea5a3e8",
+   "fixed": {
+    "eh_critical": 1.0,
+    "eh_ibr_mva": 120.0,
+    "eh_poc": 1.0,
+    "eh_sk_mva": 285.0,
+    "product_value": 1300.0,
+    "v_mag_pu_max:endless": 6,
+    "v_mag_pu_set": 6.0,
+    "v_nom": 147.0
+   },
+   "by_time_step": {}
+  },
+  "Carrier": {
+   "count": 11,
+   "names": "62f8b5e2e336f7a2",
+   "fixed": {
+    "co2_emissions": 0.35,
+    "max_growth:endless": 11
+   },
+   "by_time_step": {}
+  },
+  "Generator": {
+   "count": 6,
+   "names": "cc2013ed57f5c71f",
+   "fixed": {
+    "active": 6.0,
+    "build_year": 6092.0,
+    "discount_rate": 0.28,
+    "e_sum_max:endless": 6,
+    "e_sum_min:endless": 6,
+    "efficiency": 6.0,
+    "fom_cost": 35834.1607,
+    "lifetime": 120.0,
+    "lifetime:endless": 3,
+    "marginal_cost": 1300.0,
+    "overnight_cost": 1447435.5,
+    "p_max_pu": 6.0,
+    "p_nom": 2035.84874,
+    "p_nom_extendable": 3.0,
+    "p_nom_max": 120.0,
+    "p_nom_max:endless": 3,
+    "sign": 6.0,
+    "up_time_before": 6.0,
+    "weight": 6.0
+   },
+   "by_time_step": {
+    "marginal_cost": 230405.347,
+    "p_max_pu": 4259.66961
+   }
+  },
+  "Load": {
+   "count": 2,
+   "names": "33e6b97d44a4f5fe",
+   "fixed": {
+    "active": 2.0,
+    "p_set": 3.0,
+    "sign": -2.0
+   },
+   "by_time_step": {
+    "p_set": 58301.8487
+   }
+  },
+  "Link": {
+   "count": 7,
+   "names": "001e68b57c42376f",
+   "fixed": {
+    "active": 7.0,
+    "build_year": 10151.0,
+    "committable": 5.0,
+    "discount_rate": 0.42,
+    "down_time_before": 12.0,
+    "efficiency": 1457.35714,
+    "efficiency2": -2436.5,
+    "eh_process": 6.0,
+    "lifetime:endless": 7,
+    "min_down_time": 12.0,
+    "min_up_time": 36.0,
+    "motor_kw": 18000.0,
+    "mttr_hours": 12.0,
+    "outage_rate_value": 0.002,
+    "p_max_pu": 7.0,
+    "p_min_pu": 2.8,
+    "p_nom": 66.044,
+    "p_nom_max:endless": 7,
+    "restart_time_h": 12.0,
+    "specific_energy_kwh_per_t": 52.8,
+    "terrain_factor": 7.0,
+    "up_time_before": 2.0
+   },
+   "by_time_step": {
+    "eh_energization_mw": 87550.0,
+    "p_max_pu": 5370.71429
+   }
+  },
+  "StorageUnit": {
+   "count": 3,
+   "names": "3cb0c9673cd7c9df",
+   "fixed": {
+    "active": 3.0,
+    "build_year": 6092.0,
+    "capital_cost": 242787.173,
+    "cyclic_state_of_charge": 3.0,
+    "cyclic_state_of_charge_per_period": 3.0,
+    "discount_rate": 0.21,
+    "efficiency_dispatch": 2.85,
+    "efficiency_store": 2.85,
+    "fom_cost": 2166.01999,
+    "inv_energy_lifetime": 75.0,
+    "inv_energy_overnight": 569583.0,
+    "inv_power_fom_share": 0.010125,
+    "inv_power_lifetime": 30.0,
+    "inv_power_overnight": 641783.7,
+    "lifetime": 75.0,
+    "max_hours": 12.0,
+    "p_max_pu": 3.0,
+    "p_min_pu": -3.0,
+    "p_nom_extendable": 3.0,
+    "p_nom_max": 60.0,
+    "sign": 3.0
+   },
+   "by_time_step": {}
+  },
+  "Store": {
+   "count": 5,
+   "names": "f176e84b0bb33bfe",
+   "fixed": {
+    "active": 5.0,
+    "build_year": 6092.0,
+    "delivery_interval_h": 504.0,
+    "discount_rate": 0.35,
+    "e_cyclic": 5.0,
+    "e_cyclic_per_period": 5.0,
+    "e_max_pu": 5.0,
+    "e_nom": 59200.0,
+    "e_nom_extendable": 3.0,
+    "e_nom_max": 180000.0,
+    "e_nom_max:endless": 2,
+    "lifetime": 75.0,
+    "lifetime:endless": 2,
+    "overnight_cost": 75.0,
+    "sign": 5.0
+   },
+   "by_time_step": {}
+  }
+ },
+ "eh_datacenter": {
+  "snapshots": 168,
+  "periods": [],
+  "hours": {
+   "objective": 8760.0,
+   "stores": 168.0,
+   "generators": 8760.0
+  },
+  "Bus": {
+   "count": 3,
+   "names": "70753128cf3fbb85",
+   "fixed": {
+    "eh_critical": 1.0,
+    "eh_poc": 1.0,
+    "eh_sk_mva": 470.0,
+    "v_mag_pu_max:endless": 3,
+    "v_mag_pu_set": 3.0,
+    "v_nom": 176.0
+   },
+   "by_time_step": {}
+  },
+  "Carrier": {
+   "count": 5,
+   "names": "7a64c7b98610ebb0",
+   "fixed": {
+    "co2_emissions": 0.55,
+    "max_growth:endless": 5
+   },
+   "by_time_step": {}
+  },
+  "Generator": {
+   "count": 7,
+   "names": "c6eae68fcc43c6e9",
+   "fixed": {
+    "active": 7.0,
+    "discount_rate": 0.42,
+    "e_sum_max:endless": 7,
+    "e_sum_min:endless": 7,
+    "efficiency": 4.4,
+    "fom_cost": 8348.98885,
+    "lifetime": 25.0,
+    "lifetime:endless": 6,
+    "marginal_cost": 744.7615,
+    "mttr_hours": 120.487,
+    "outage_rate_value": 0.150007506,
+    "overnight_cost": 633170.7,
+    "p_max_pu": 7.0,
+    "p_nom": 544.0,
+    "p_nom_extendable": 1.0,
+    "p_nom_max": 40.0,
+    "p_nom_max:endless": 6,
+    "sign": 7.0,
+    "up_time_before": 7.0,
+    "weight": 7.0
+   },
+   "by_time_step": {
+    "marginal_cost": 13147.5802,
+    "p_max_pu": 46.4445933
+   }
+  },
+  "Load": {
+   "count": 3,
+   "names": "b6029e4bb1450227",
+   "fixed": {
+    "active": 3.0,
+    "eh_critical": 1.0,
+    "sign": -3.0
+   },
+   "by_time_step": {
+    "p_set": 7986.85819
+   }
+  },
+  "Link": {
+   "count": 2,
+   "names": "413c507710f7ab2f",
+   "fixed": {
+    "active": 2.0,
+    "discount_rate": 0.07,
+    "efficiency": 1.985,
+    "efficiency2": 2.0,
+    "lifetime:endless": 2,
+    "mttr_hours": 1190.5,
+    "outage_rate_value": 0.004065448,
+    "p_max_pu": 2.0,
+    "p_nom": 120.0,
+    "p_nom_max:endless": 2,
+    "terrain_factor": 2.0,
+    "up_time_before": 2.0
+   },
+   "by_time_step": {}
+  },
+  "StorageUnit": {
+   "count": 3,
+   "names": "ddc981c8c0759b18",
+   "fixed": {
+    "active": 3.0,
+    "capital_cost": 121840.991,
+    "cyclic_state_of_charge": 3.0,
+    "discount_rate": 0.21,
+    "efficiency_dispatch": 2.85,
+    "efficiency_store": 2.85,
+    "fom_cost": 1444.01333,
+    "inv_energy_lifetime": 50.0,
+    "inv_energy_overnight": 379722.0,
+    "inv_power_fom_share": 0.00675,
+    "inv_power_lifetime": 20.0,
+    "inv_power_overnight": 427855.8,
+    "lifetime": 50.0,
+    "lifetime:endless": 1,
+    "max_hours": 5.25,
+    "p_max_pu": 3.0,
+    "p_min_pu": -3.0,
+    "p_nom": 40.0,
+    "p_nom_extendable": 2.0,
+    "p_nom_max": 60.0,
+    "p_nom_max:endless": 1,
+    "sign": 3.0,
+    "smoothing_tier": 1.0
+   },
+   "by_time_step": {}
+  }
+ },
+ "eh_datacenter_staged": {
+  "snapshots": 504,
+  "periods": [
+   2027,
+   2030,
+   2035
+  ],
+  "hours": {
+   "objective": 26280.0,
+   "stores": 504.0,
+   "generators": 26280.0
+  },
+  "period_weights": {
+   "objective": [
+    3.0,
+    5.0,
+    10.0
+   ],
+   "years": [
+    3.0,
+    5.0,
+    10.0
+   ]
+  },
+  "Bus": {
+   "count": 3,
+   "names": "70753128cf3fbb85",
+   "fixed": {
+    "eh_critical": 1.0,
+    "eh_poc": 1.0,
+    "eh_sk_mva": 470.0,
+    "v_mag_pu_max:endless": 3,
+    "v_mag_pu_set": 3.0,
+    "v_nom": 176.0
+   },
+   "by_time_step": {}
+  },
+  "Carrier": {
+   "count": 5,
+   "names": "7a64c7b98610ebb0",
+   "fixed": {
+    "co2_emissions": 0.55,
+    "max_growth:endless": 5
+   },
+   "by_time_step": {}
+  },
+  "Generator": {
+   "count": 9,
+   "names": "ee27a0973b0b7157",
+   "fixed": {
+    "active": 9.0,
+    "build_year": 6092.0,
+    "discount_rate": 0.56,
+    "e_sum_max:endless": 9,
+    "e_sum_min:endless": 9,
+    "efficiency": 5.36,
+    "fom_cost": 25046.9666,
+    "lifetime": 75.0,
+    "lifetime:endless": 6,
+    "marginal_cost": 1042.6661,
+    "mttr_hours": 168.487,
+    "outage_rate_value": 0.210007506,
+    "overnight_cost": 1899512.1,
+    "p_max_pu": 9.0,
+    "p_nom": 544.0,
+    "p_nom_extendable": 3.0,
+    "p_nom_max": 120.0,
+    "p_nom_max:endless": 6,
+    "sign": 9.0,
+    "up_time_before": 9.0,
+    "weight": 9.0
+   },
+   "by_time_step": {
+    "eh_co2_t_per_mwh": 146.16,
+    "marginal_cost": 39442.7406,
+    "p_max_pu": 139.33378
+   }
+  },
+  "Load": {
+   "count": 3,
+   "names": "b6029e4bb1450227",
+   "fixed": {
+    "active": 3.0,
+    "eh_critical": 1.0,
+    "sign": -3.0
+   },
+   "by_time_step": {
+    "p_set": 16104.0788
+   }
+  },
+  "Link": {
+   "count": 2,
+   "names": "413c507710f7ab2f",
+   "fixed": {
+    "active": 2.0,
+    "discount_rate": 0.07,
+    "efficiency": 2.0,
+    "efficiency2": 2.0,
+    "lifetime:endless": 2,
+    "mttr_hours": 1190.5,
+    "outage_rate_value": 0.004065448,
+    "p_max_pu": 2.0,
+    "p_nom": 135.0,
+    "p_nom_max:endless": 2,
+    "terrain_factor": 2.0,
+    "up_time_before": 2.0
+   },
+   "by_time_step": {
+    "eh_energization_mw": 21000.0
+   }
+  },
+  "StorageUnit": {
+   "count": 5,
+   "names": "acc335c18f92519a",
+   "fixed": {
+    "active": 5.0,
+    "build_year": 8119.0,
+    "capital_cost": 283699.106,
+    "cyclic_state_of_charge": 5.0,
+    "cyclic_state_of_charge_per_period": 5.0,
+    "discount_rate": 0.35,
+    "efficiency_dispatch": 4.75,
+    "efficiency_store": 4.75,
+    "fom_cost": 2888.02665,
+    "inv_energy_lifetime": 100.0,
+    "inv_energy_overnight": 759444.0,
+    "inv_power_fom_share": 0.0135,
+    "inv_power_lifetime": 40.0,
+    "inv_power_overnight": 855711.6,
+    "lifetime": 100.0,
+    "lifetime:endless": 1,
+    "max_hours": 13.25,
+    "p_max_pu": 5.0,
+    "p_min_pu": -5.0,
+    "p_nom": 40.0,
+    "p_nom_extendable": 4.0,
+    "p_nom_max": 120.0,
+    "p_nom_max:endless": 1,
+    "sign": 5.0,
+    "smoothing_tier": 1.0
+   },
+   "by_time_step": {}
+  }
+ },
+ "eh_h2_hub": {
+  "snapshots": 168,
+  "periods": [],
+  "hours": {
+   "objective": 8760.0,
+   "stores": 168.0,
+   "generators": 8760.0
+  },
+  "Bus": {
+   "count": 3,
+   "names": "952061c771435bf8",
+   "fixed": {
+    "eh_critical": 1.0,
+    "eh_ibr_mva": 180.0,
+    "eh_poc": 1.0,
+    "eh_sk_mva": 5900.0,
+    "v_mag_pu_max:endless": 3,
+    "v_mag_pu_set": 3.0,
+    "v_nom": 331.0
+   },
+   "by_time_step": {}
+  },
+  "Carrier": {
+   "count": 8,
+   "names": "e1fcb95793c73647",
+   "fixed": {
+    "co2_emissions": 0.35,
+    "max_growth:endless": 8
+   },
+   "by_time_step": {}
+  },
+  "Generator": {
+   "count": 5,
+   "names": "e276a51e49c626cb",
+   "fixed": {
+    "active": 5.0,
+    "discount_rate": 0.28,
+    "e_sum_max:endless": 5,
+    "e_sum_min:endless": 5,
+    "efficiency": 5.0,
+    "fom_cost": 28775.4031,
+    "lifetime": 70.0,
+    "lifetime:endless": 3,
+    "overnight_cost": 1865784.4,
+    "p_max_pu": 5.0,
+    "p_nom": 1200.0,
+    "p_nom_extendable": 2.0,
+    "p_nom_max": 450.0,
+    "p_nom_max:endless": 3,
+    "sign": 5.0,
+    "up_time_before": 5.0,
+    "weight": 5.0
+   },
+   "by_time_step": {
+    "marginal_cost": 11444.21,
+    "p_max_pu": 216.610215
+   }
+  },
+  "Load": {
+   "count": 2,
+   "names": "1c913b5f09333784",
+   "fixed": {
+    "active": 2.0,
+    "p_set": 25.0,
+    "sign": -2.0
+   },
+   "by_time_step": {
+    "p_set": 6691.77398
+   }
+  },
+  "Link": {
+   "count": 3,
+   "names": "745223c39efcb25b",
+   "fixed": {
+    "active": 3.0,
+    "discount_rate": 0.14,
+    "efficiency": 2.175,
+    "efficiency2": 3.0,
+    "fom_cost": 36734.585,
+    "lifetime": 10.0,
+    "lifetime:endless": 2,
+    "mttr_hours": 96.0,
+    "outage_rate_value": 0.092,
+    "overnight_cost": 734691.7,
+    "p_max_pu": 3.0,
+    "p_nom": 270.0,
+    "p_nom_extendable": 1.0,
+    "p_nom_max": 80.0,
+    "p_nom_max:endless": 2,
+    "p_nom_min": 10.0,
+    "terrain_factor": 3.0,
+    "up_time_before": 3.0
+   },
+   "by_time_step": {}
+  },
+  "StorageUnit": {
+   "count": 2,
+   "names": "9ec7d2332423a301",
+   "fixed": {
+    "active": 2.0,
+    "capital_cost": 107607.14,
+    "cyclic_state_of_charge": 2.0,
+    "discount_rate": 0.14,
+    "efficiency_dispatch": 1.9,
+    "efficiency_store": 1.9,
+    "fom_cost": 722.006663,
+    "inv_energy_lifetime": 25.0,
+    "inv_energy_overnight": 189861.0,
+    "inv_power_fom_share": 0.003375,
+    "inv_power_lifetime": 10.0,
+    "inv_power_overnight": 213927.9,
+    "lifetime": 25.0,
+    "lifetime:endless": 1,
+    "max_hours": 8.0,
+    "p_max_pu": 2.0,
+    "p_min_pu": -2.0,
+    "p_nom": 20.0,
+    "p_nom_extendable": 1.0,
+    "p_nom_max": 200.0,
+    "p_nom_max:endless": 1,
+    "sign": 2.0
+   },
+   "by_time_step": {}
+  },
+  "Store": {
+   "count": 1,
+   "names": "11ed8d581b2542d1",
+   "fixed": {
+    "active": 1.0,
+    "discount_rate": 0.07,
+    "e_cyclic": 1.0,
+    "e_max_pu": 1.0,
+    "e_nom": 2000.0,
+    "e_nom_max:endless": 1,
+    "lifetime:endless": 1,
+    "sign": 1.0
+   },
+   "by_time_step": {}
+  }
+ },
+ "eh_h2_hub_staged": {
+  "snapshots": 504,
+  "periods": [
+   2027,
+   2030,
+   2035
+  ],
+  "hours": {
+   "objective": 26280.0,
+   "stores": 504.0,
+   "generators": 26280.0
+  },
+  "period_weights": {
+   "objective": [
+    3.0,
+    5.0,
+    10.0
+   ],
+   "years": [
+    3.0,
+    5.0,
+    10.0
+   ]
+  },
+  "Bus": {
+   "count": 3,
+   "names": "952061c771435bf8",
+   "fixed": {
+    "eh_critical": 1.0,
+    "eh_ibr_mva": 180.0,
+    "eh_poc": 1.0,
+    "eh_sk_mva": 5900.0,
+    "v_mag_pu_max:endless": 3,
+    "v_mag_pu_set": 3.0,
+    "v_nom": 331.0
+   },
+   "by_time_step": {}
+  },
+  "Carrier": {
+   "count": 8,
+   "names": "e1fcb95793c73647",
+   "fixed": {
+    "co2_emissions": 0.35,
+    "max_growth:endless": 8
+   },
+   "by_time_step": {}
+  },
+  "Generator": {
+   "count": 9,
+   "names": "0b54b8337f949860",
+   "fixed": {
+    "active": 9.0,
+    "build_year": 12184.0,
+    "discount_rate": 0.56,
+    "e_sum_max:endless": 9,
+    "e_sum_min:endless": 9,
+    "efficiency": 9.0,
+    "fom_cost": 86326.2093,
+    "lifetime": 210.0,
+    "lifetime:endless": 3,
+    "overnight_cost": 5597353.2,
+    "p_max_pu": 9.0,
+    "p_nom": 1200.0,
+    "p_nom_extendable": 6.0,
+    "p_nom_max": 690.0,
+    "p_nom_max:endless": 3,
+    "sign": 9.0,
+    "up_time_before": 9.0,
+    "weight": 9.0
+   },
+   "by_time_step": {
+    "marginal_cost": 34332.6301,
+    "p_max_pu": 1299.66129
+   }
+  },
+  "Load": {
+   "count": 2,
+   "names": "1c913b5f09333784",
+   "fixed": {
+    "active": 2.0,
+    "sign": -2.0
+   },
+   "by_time_step": {
+    "p_set": 28979.3219
+   }
+  },
+  "Link": {
+   "count": 6,
+   "names": "a776894dbe23c397",
+   "fixed": {
+    "active": 6.0,
+    "build_year": 6092.0,
+    "discount_rate": 0.35,
+    "efficiency": 4.22,
+    "efficiency2": 6.0,
+    "fom_cost": 263054.813,
+    "lifetime": 75.0,
+    "lifetime:endless": 3,
+    "mttr_hours": 240.0,
+    "outage_rate_value": 0.212,
+    "overnight_cost": 5658005.7,
+    "p_max_pu": 6.0,
+    "p_nom": 240.0,
+    "p_nom_extendable": 3.0,
+    "p_nom_max": 200.0,
+    "p_nom_max:endless": 2,
+    "p_nom_min": 10.0,
+    "terrain_factor": 6.0,
+    "up_time_before": 6.0
+   },
+   "by_time_step": {}
+  },
+  "StorageUnit": {
+   "count": 4,
+   "names": "342797aea2da7c7e",
+   "fixed": {
+    "active": 4.0,
+    "build_year": 6092.0,
+    "capital_cost": 242787.173,
+    "cyclic_state_of_charge": 4.0,
+    "cyclic_state_of_charge_per_period": 4.0,
+    "discount_rate": 0.28,
+    "efficiency_dispatch": 3.8,
+    "efficiency_store": 3.8,
+    "fom_cost": 2166.01999,
+    "inv_energy_lifetime": 75.0,
+    "inv_energy_overnight": 569583.0,
+    "inv_power_fom_share": 0.010125,
+    "inv_power_lifetime": 30.0,
+    "inv_power_overnight": 641783.7,
+    "lifetime": 75.0,
+    "lifetime:endless": 1,
+    "max_hours": 14.0,
+    "p_max_pu": 4.0,
+    "p_min_pu": -4.0,
+    "p_nom": 20.0,
+    "p_nom_extendable": 3.0,
+    "p_nom_max": 240.0,
+    "p_nom_max:endless": 1,
+    "sign": 4.0
+   },
+   "by_time_step": {}
+  },
+  "Store": {
+   "count": 1,
+   "names": "11ed8d581b2542d1",
+   "fixed": {
+    "active": 1.0,
+    "discount_rate": 0.07,
+    "e_cyclic": 1.0,
+    "e_cyclic_per_period": 1.0,
+    "e_max_pu": 1.0,
+    "e_nom": 2000.0,
+    "e_nom_max:endless": 1,
+    "lifetime:endless": 1,
+    "sign": 1.0
+   },
+   "by_time_step": {}
+  }
+ },
+ "eh_ipp_hybrid": {
+  "snapshots": 8760,
+  "periods": [],
+  "hours": {
+   "objective": 8760.0,
+   "stores": 8760.0,
+   "generators": 8760.0
+  },
+  "Bus": {
+   "count": 2,
+   "names": "9123ebe87a2bff34",
+   "fixed": {
+    "eh_poc": 1.0,
+    "v_mag_pu_max:endless": 2,
+    "v_mag_pu_set": 2.0,
+    "v_nom": 220.0
+   },
+   "by_time_step": {
+    "ic_ref_price": 1327226.8
+   }
+  },
+  "Carrier": {
+   "count": 5,
+   "names": "3aebd2b67e23ca86",
+   "fixed": {
+    "max_growth:endless": 5
+   },
+   "by_time_step": {}
+  },
+  "Generator": {
+   "count": 3,
+   "names": "a174d443b89d18bd",
+   "fixed": {
+    "active": 3.0,
+    "dc_ac_ratio": 1.2,
+    "discount_rate": 0.14,
+    "e_sum_max:endless": 3,
+    "e_sum_min:endless": 3,
+    "efficiency": 3.0,
+    "fom_cost": 28775.4031,
+    "lifetime": 70.0,
+    "lifetime:endless": 1,
+    "overnight_cost": 1865784.4,
+    "p_max_pu": 3.0,
+    "p_min_pu": -1.0,
+    "p_nom": 601.666667,
+    "p_nom_extendable": 2.0,
+    "p_nom_max": 101.666667,
+    "p_nom_max:endless": 1,
+    "p_nom_min": 101.666667,
+    "sign": 3.0,
+    "up_time_before": 3.0,
+    "weight": 3.0
+   },
+   "by_time_step": {
+    "p_max_pu": 4377.49814
+   }
+  },
+  "Link": {
+   "count": 2,
+   "names": "a42fc6ff9ab5f6c4",
+   "fixed": {
+    "active": 2.0,
+    "efficiency": 2.0,
+    "efficiency2": 2.0,
+    "lifetime:endless": 2,
+    "mttr_hours": 24.0,
+    "outage_rate_value": 0.004,
+    "p_max_pu": 2.0,
+    "p_nom": 90.0,
+    "p_nom_max:endless": 2,
+    "terrain_factor": 2.0,
+    "up_time_before": 2.0
+   },
+   "by_time_step": {
+    "ic_export_price": 663613.4,
+    "ic_import_price": 663613.4
+   }
+  },
+  "StorageUnit": {
+   "count": 1,
+   "names": "220e74213bd759ae",
+   "fixed": {
+    "active": 1.0,
+    "capital_cost": 54250.9751,
+    "cyclic_state_of_charge": 1.0,
+    "discount_rate": 0.07,
+    "efficiency_dispatch": 0.938,
+    "efficiency_store": 0.938,
+    "fom_cost": 722.006663,
+    "inv_energy_lifetime": 25.0,
+    "inv_energy_overnight": 189861.0,
+    "inv_power_fom_share": 0.003375,
+    "inv_power_lifetime": 10.0,
+    "inv_power_overnight": 213927.9,
+    "lifetime": 25.0,
+    "max_hours": 2.0,
+    "p_max_pu": 1.0,
+    "p_min_pu": -1.0,
+    "p_nom_extendable": 1.0,
+    "p_nom_max": 50.0,
+    "sign": 1.0
+   },
+   "by_time_step": {}
+  }
+ },
+ "eh_microgrid": {
+  "snapshots": 168,
+  "periods": [],
+  "hours": {
+   "objective": 8760.0,
+   "stores": 168.0,
+   "generators": 8760.0
+  },
+  "Bus": {
+   "count": 3,
+   "names": "92568aac5520bd9c",
+   "fixed": {
+    "eh_critical": 1.0,
+    "eh_ibr_mva": 20.0,
+    "eh_poc": 1.0,
+    "eh_sk_mva": 45.0,
+    "v_mag_pu_max:endless": 3,
+    "v_mag_pu_set": 3.0,
+    "v_nom": 55.0
+   },
+   "by_time_step": {}
+  },
+  "Carrier": {
+   "count": 6,
+   "names": "90df6e22277045c3",
+   "fixed": {
+    "co2_emissions": 0.62,
+    "max_growth:endless": 6
+   },
+   "by_time_step": {}
+  },
+  "Generator": {
+   "count": 7,
+   "names": "cd30b02da0f1fbef",
+   "fixed": {
+    "active": 7.0,
+    "discount_rate": 0.42,
+    "e_sum_max:endless": 7,
+    "e_sum_min:endless": 7,
+    "efficiency": 4.4,
+    "fom_cost": 11284.9857,
+    "lifetime": 25.0,
+    "lifetime:endless": 6,
+    "marginal_cost": 1150.0,
+    "mttr_hours": 192.0,
+    "outage_rate_value": 0.2,
+    "overnight_cost": 458180.5,
+    "p_max_pu": 7.0,
+    "p_nom": 127.0,
+    "p_nom_extendable": 1.0,
+    "p_nom_max": 12.0,
+    "p_nom_max:endless": 6,
+    "sign": 7.0,
+    "up_time_before": 7.0,
+    "weight": 7.0
+   },
+   "by_time_step": {
+    "p_max_pu": 102.312754
+   }
+  },
+  "Load": {
+   "count": 2,
+   "names": "60379327f2d39fd2",
+   "fixed": {
+    "active": 2.0,
+    "sign": -2.0
+   },
+   "by_time_step": {
+    "p_set": 1061.45172
+   }
+  },
+  "Link": {
+   "count": 2,
+   "names": "3c1e7a18e248f0b6",
+   "fixed": {
+    "active": 2.0,
+    "discount_rate": 0.07,
+    "efficiency": 1.95,
+    "efficiency2": 2.0,
+    "lifetime:endless": 2,
+    "mttr_hours": 93.4506,
+    "outage_rate_value": 0.000222365,
+    "p_max_pu": 1.0,
+    "p_nom": 30.0,
+    "p_nom_max:endless": 2,
+    "terrain_factor": 2.0,
+    "up_time_before": 2.0
+   },
+   "by_time_step": {}
+  },
+  "StorageUnit": {
+   "count": 2,
+   "names": "6a5b0623a01dbb0a",
+   "fixed": {
+    "active": 2.0,
+    "capital_cost": 80929.0575,
+    "cyclic_state_of_charge": 2.0,
+    "discount_rate": 0.14,
+    "efficiency_dispatch": 1.88,
+    "efficiency_store": 1.88,
+    "fom_cost": 722.006663,
+    "inv_energy_lifetime": 25.0,
+    "inv_energy_overnight": 189861.0,
+    "inv_power_fom_share": 0.003375,
+    "inv_power_lifetime": 10.0,
+    "inv_power_overnight": 213927.9,
+    "lifetime": 25.0,
+    "lifetime:endless": 1,
+    "max_hours": 8.0,
+    "p_max_pu": 2.0,
+    "p_min_pu": -2.0,
+    "p_nom": 6.0,
+    "p_nom_extendable": 1.0,
+    "p_nom_max": 15.0,
+    "p_nom_max:endless": 1,
+    "sign": 2.0
+   },
+   "by_time_step": {}
+  }
+ },
+ "eh_microgrid_staged": {
+  "snapshots": 504,
+  "periods": [
+   2027,
+   2030,
+   2035
+  ],
+  "hours": {
+   "objective": 26280.0,
+   "stores": 504.0,
+   "generators": 26280.0
+  },
+  "period_weights": {
+   "objective": [
+    3.0,
+    5.0,
+    10.0
+   ],
+   "years": [
+    3.0,
+    5.0,
+    10.0
+   ]
+  },
+  "Bus": {
+   "count": 3,
+   "names": "92568aac5520bd9c",
+   "fixed": {
+    "eh_critical": 1.0,
+    "eh_ibr_mva": 20.0,
+    "eh_poc": 1.0,
+    "eh_sk_mva": 45.0,
+    "v_mag_pu_max:endless": 3,
+    "v_mag_pu_set": 3.0,
+    "v_nom": 55.0
+   },
+   "by_time_step": {}
+  },
+  "Carrier": {
+   "count": 6,
+   "names": "90df6e22277045c3",
+   "fixed": {
+    "co2_emissions": 0.62,
+    "max_growth:endless": 6
+   },
+   "by_time_step": {}
+  },
+  "Generator": {
+   "count": 15,
+   "names": "05ffdd6da199aca0",
+   "fixed": {
+    "active": 15.0,
+    "build_year": 18276.0,
+    "discount_rate": 0.98,
+    "e_sum_max:endless": 15,
+    "e_sum_min:endless": 15,
+    "efficiency": 11.1,
+    "fom_cost": 120181.166,
+    "lifetime": 285.0,
+    "lifetime:endless": 6,
+    "marginal_cost": 1670.0,
+    "mttr_hours": 288.0,
+    "outage_rate_value": 0.3,
+    "overnight_cost": 6971894.7,
+    "p_max_pu": 15.0,
+    "p_nom": 127.0,
+    "p_nom_extendable": 9.0,
+    "p_nom_max": 72.0,
+    "p_nom_max:endless": 6,
+    "sign": 15.0,
+    "up_time_before": 15.0,
+    "weight": 15.0
+   },
+   "by_time_step": {
+    "p_max_pu": 1227.75305
+   }
+  },
+  "Load": {
+   "count": 2,
+   "names": "60379327f2d39fd2",
+   "fixed": {
+    "active": 2.0,
+    "sign": -2.0
+   },
+   "by_time_step": {
+    "p_set": 3745.6262
+   }
+  },
+  "Link": {
+   "count": 2,
+   "names": "3c1e7a18e248f0b6",
+   "fixed": {
+    "active": 2.0,
+    "discount_rate": 0.07,
+    "efficiency": 1.97,
+    "efficiency2": 2.0,
+    "lifetime:endless": 2,
+    "mttr_hours": 93.4506,
+    "outage_rate_value": 0.000222365,
+    "p_max_pu": 1.0,
+    "p_nom": 30.0,
+    "p_nom_max:endless": 2,
+    "terrain_factor": 2.0,
+    "up_time_before": 2.0
+   },
+   "by_time_step": {}
+  },
+  "StorageUnit": {
+   "count": 4,
+   "names": "a0d33b49b60a5123",
+   "fixed": {
+    "active": 4.0,
+    "build_year": 6092.0,
+    "capital_cost": 242787.173,
+    "cyclic_state_of_charge": 4.0,
+    "cyclic_state_of_charge_per_period": 4.0,
+    "discount_rate": 0.28,
+    "efficiency_dispatch": 3.76,
+    "efficiency_store": 3.76,
+    "fom_cost": 2166.01999,
+    "inv_energy_lifetime": 75.0,
+    "inv_energy_overnight": 569583.0,
+    "inv_power_fom_share": 0.010125,
+    "inv_power_lifetime": 30.0,
+    "inv_power_overnight": 641783.7,
+    "lifetime": 75.0,
+    "lifetime:endless": 1,
+    "max_hours": 16.0,
+    "p_max_pu": 4.0,
+    "p_min_pu": -4.0,
+    "p_nom": 6.0,
+    "p_nom_extendable": 3.0,
+    "p_nom_max": 30.0,
+    "p_nom_max:endless": 1,
+    "sign": 4.0
+   },
+   "by_time_step": {}
+  }
+ }
+}
