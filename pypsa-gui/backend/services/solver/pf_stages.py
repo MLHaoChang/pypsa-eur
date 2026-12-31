@@ -159,18 +159,35 @@ def _say_slacks(n, one: Period, sized_by_solve: bool, say) -> None:
             if sized_by_solve and row["p_nom_extendable"]
             else row["p_nom"]
         )
-        p = float(n.generators_t.p[name].loc[hours].abs().max())
-        q = float(n.generators_t.q[name].loc[hours].abs().max())
-        slack["over_size"] = p > size * (1 + 1e-6)
+        # A figure only where the flow wrote one: a unit may have no column in a table.
+        p, q = (_most(getattr(n.generators_t, attr), name, hours) for attr in "pq")
+        slack["over_size"] = p is not None and p > size * (1 + 1e-6)
+        given = " and ".join(
+            f"{value:.4g} {unit}"
+            for value, unit in ((p, "MW"), (q, "Mvar"))
+            if value is not None
+        )
         say(
-            f"AC PF: investment period {one.period}: generator “{name}” balances the flow at bus “{slack['bus']}”, "
-            f"giving up to {p:.4g} MW and {q:.4g} Mvar."
+            f"AC PF: investment period {one.period}: generator “{name}” balances the flow at bus “{slack['bus']}”"
+            + (
+                f", giving up to {given}."
+                if given
+                else "; the flow wrote no figure for it."
+            )
             + (
                 f" That is more than its size of {size:.4g} MW."
                 if slack["over_size"]
                 else ""
             )
         )
+
+
+def _most(table: pd.DataFrame, name: str, hours) -> float | None:
+    """The largest magnitude of ``name`` in ``hours``; None where the flow wrote no figure."""
+    if name not in table.columns:
+        return None
+    most = table[name].reindex(hours).abs().max()
+    return None if pd.isna(most) else float(most)
 
 
 def _idle_buses(n) -> pd.Index:
@@ -256,9 +273,19 @@ def solve(
                     if one.refused is None:
                         say(f"AC PF: investment period {period}.")
                         picked = None if slack is None else slack(period)
-                        (result, seeded), one.parts, balanced = pf_parts.solve(
-                            n, lambda m: pf(m, hours), drawn, hours=hours
-                        )
+                        try:
+                            (result, seeded), one.parts, balanced = pf_parts.solve(
+                                n, lambda m: pf(m, hours), drawn, hours=hours
+                            )
+                        except inactive_parts.Unserved as exc:
+                            # Line charging or a shunt on a part whose generators are all out in this period: this
+                            # period has no result, the others keep theirs.
+                            one.refused = (
+                                f"Generator “{exc.generator}” and every other generator on the part of the network "
+                                f"around bus “{exc.bus}” are not in service, but {exc.parts} would need up to "
+                                f"{exc.figures} from them."
+                            )
+                    if one.refused is None:
                         one.ok = converged(result, hours)
                         failed = [
                             str(hour)

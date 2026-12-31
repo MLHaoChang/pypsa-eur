@@ -601,6 +601,8 @@ def _name_lines_without_size(n, stages, phase) -> None:
 def _stage_notes(n, stages, lp_p: pd.DataFrame, converged: list[bool | None]) -> list[dict]:
     """Per investment period: why it was not calculated, and per part of the grid the slack bus and generator, with
     the most MW it added to the optimisation's dispatch and the most Mvar it gave, in the hours that solved."""
+    from services.solver import pf_stages
+
     ok = n.snapshots[np.array([x is True for x in converged])]
     out = []
     for one in stages.periods:
@@ -608,11 +610,13 @@ def _stage_notes(n, stages, lp_p: pd.DataFrame, converged: list[bool | None]) ->
         slacks = []
         for slack in one.slacks:
             name = slack["generator"]
-            p, q = n.generators_t.p[name].loc[hours], n.generators_t.q[name].loc[hours]
-            before = lp_p[name].loc[hours] if name in lp_p else 0.0
-            change = (p - before).abs()
-            slacks.append({**slack, "max_mw": float(change.max()) if len(hours) else None,
-                           "max_mvar": float(q.abs().max()) if len(hours) else None})
+            # A figure only where the flow wrote one (`pf_stages._most`): a unit may have no column in a table.
+            change = None
+            if name in n.generators_t.p.columns and len(hours):
+                before = lp_p[name].loc[hours] if name in lp_p else 0.0
+                change = float((n.generators_t.p[name].loc[hours] - before).abs().max())
+            slacks.append({**slack, "max_mw": None if change is None or np.isnan(change) else change,
+                           "max_mvar": pf_stages._most(n.generators_t.q, name, hours) if len(hours) else None})
         out.append({"period": one.period, "refused": one.refused, "slacks": slacks})
     return out
 
