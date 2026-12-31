@@ -86,8 +86,8 @@ TOOLS = [
         "electrical assets from the project's asset library at least cost, "
         "re-checked by AC load flow at every hour of the project: read the purchase "
         "with campus_get_investment. pcc_switchgear_by_operator (default "
-        "false) says the grid operator owns the PCC switchgear, so it is "
-        "neither bought nor costed: ask the user who owns it before assuming. "
+        "false) says the grid operator pays the bay of the grid connection, so it is "
+        "neither bought nor costed (the site's own bays are): ask the user who owns it before assuming. "
         "pcc_tap_control (campus|grid_operator, default campus) says who moves "
         "the on-load taps of the transformers at the PCC; with grid_operator "
         "they stay at the campus file's position. "
@@ -353,7 +353,9 @@ TOOLS = [
         "reference value from a cited publication, not a quote), is_default}. is_default is true "
         "until the user saves a copy for the project. The shipped library's costs "
         "are reference values, not quotes: literature (a cited public source, "
-        "2025 EUR) or assumed where none was found. 409 for a project of another kind. "
+        "2025 EUR) or assumed where none was found. A switchgear entry's i_rated_ka is "
+        "the rated current of one bay in kA (the user's field is in A): a feeder above it "
+        "gets more bays. 409 for a project of another kind. "
         "Safety: read.",
         {"project_id": {"type": "string"}},
         ["project_id"],
@@ -369,7 +371,8 @@ TOOLS = [
         "asked, and keep every value's source tag honest: a price from a quote "
         "is datasheet or measured, a cost read from a cited publication is "
         "literature (only a cost may be; say the reference in its note), a "
-        "guess stays assumed. You must ask before replacing "
+        "guess stays assumed. The rated current per switchgear bay alone is set with "
+        "campus_set_switchgear_bays. You must ask before replacing "
         "a library the user already edited (is_default false), because that "
         "discards their copy. Results of an earlier run turn stale. "
         "Safety: write.",
@@ -392,8 +395,8 @@ TOOLS = [
         "quote value_with_measures with its own worst_period_with_measures, "
         "worst_hour_with_measures and worst_case_with_measures, not the as-is "
         "worst hour), "
-        "scope ({pcc_switchgear: campus|grid_operator}: whether the PCC switchgear "
-        "was costed to the campus or left to the grid operator, say which; "
+        "scope ({pcc_switchgear: campus|grid_operator}: whether the bay of the "
+        "grid connection was costed to the campus or left to the grid operator, say which; "
         "pcc_tap_control: campus|grid_operator, who moves the PCC transformer's "
         "taps; hours_total and hours_judged: the hours of the project and those "
         "the purchases were checked at), investment_out_of_date (true for an older run that checked "

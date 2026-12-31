@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { RotateCcw, Save } from 'lucide-react'
 import { campusApi, errorText, type AssetLibrary } from '../api/campusElectrical'
 import { Btn, PageSection, Tag } from '../components/PageKit'
+import CampusBayRatings, { BAYS_KEY } from './CampusBayRatings'
 
 export const LIBRARY_KEY = (name: string) => ['campusElectrical', 'library', name] as const
 
@@ -28,7 +29,11 @@ export default function CampusLibrarySection({ name, onChanged }: {
   const [refusal, setRefusal] = useState<string | null>(null)
   useEffect(() => { if (data) setText(data.yaml) }, [data?.yaml])   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const kept = (d: AssetLibrary) => { qc.setQueryData(LIBRARY_KEY(name), d); onChanged() }
+  const kept = (d: AssetLibrary) => {
+    qc.setQueryData(LIBRARY_KEY(name), d)
+    void qc.invalidateQueries({ queryKey: BAYS_KEY(name) })
+    onChanged()
+  }
   const save = useMutation({
     mutationFn: () => campusApi.saveLibrary(name, text),
     onMutate: () => setRefusal(null),
@@ -62,6 +67,8 @@ export default function CampusLibrarySection({ name, onChanged }: {
         </p>
         {library.isError && <p className="text-[12px] text-danger mb-2">{errorText(library.error)}</p>}
         {refusal && <p className="text-[12px] text-danger mb-2">{refusal}</p>}
+        <CampusBayRatings name={name} blocked={dirty ? 'Save your changes to the library text below first.' : undefined}
+          onChanged={() => { void qc.invalidateQueries({ queryKey: LIBRARY_KEY(name) }); onChanged() }} />
         <textarea
           aria-label="Equipment library"
           className={`${INPUT} w-full font-mono text-[11.5px] h-[260px]`}
