@@ -8,7 +8,7 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 | PR | Head | State |
 |---|---|---|
 | #3635 issue 49, frequency off the grid | 9011d06ba29af61bd8f8583eb5f6de62b5e34121 | OK posted |
-| #3617 harmonic scan, switches | f354a82155bbe4a07641de479fb7e9329090af7a | OK posted; holds #3606, #3224, #3256 |
+| #3617 harmonic scan, switches | 670f69e4ad9bb278c55d572b1621aeda5b92e9dc | OK posted; holds #3606, #3224, #3256 |
 | #3224 bays, joined with #3383 | d82df88950985aa3f9e49b067be529c923ae0859 | OK posted |
 | #3256 bay prices | c40c06d6c93ce115b544417f19d97cb66ec8d894 | OK posted; only with #3224 or after it |
 | #3606 cables without a loading | b89ff885ec19156843d18e7db4b4a0268b030ed6 | OK posted; holds #3256 |
