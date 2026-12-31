@@ -98,6 +98,9 @@ def test_taken_name_keeps_folder_binding_and_undo(
     assert _binding(session_local, draft) is None
     assert session_ctx(draft) is ctx
     assert tuple(ctx.undo.stack) == stack
+    if access == "viewer":
+        assert response.status_code == 403, response.text
+        return
     assert response.status_code == 409, response.text
     assert response.json()["detail"] == REFUSAL
 
