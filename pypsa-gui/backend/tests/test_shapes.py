@@ -271,20 +271,21 @@ def test_costs_years_and_their_sources():
     assert got["cost"]["capital_cost"] == {
         "value": 3.0,
         "source": {"kind": "imported", "text": "capital_cost in the network"},
+        "money": {"year": "not recorded"},
     }
     assert (
         got["cost"]["overnight_cost"]["value"] == 4.0
         and got["cost"]["purchase_year"]["value"] == 2025
     )
     assert got["cost"]["marginal_cost"]["value"] == "0 or not set"
-    assert got["cost"]["money_year"]["value"] == 2024
+    assert got["cost"]["case_money_year"]["value"] == 2024
     for bad in (True, "2024", 10**30, None):
         other = _by_name(
             _hub(), config=SimpleNamespace(finance={"currency_year": bad})
         )["gas"]
-        assert other["cost"]["money_year"]["value"] == "not set"
+        assert other["cost"]["case_money_year"]["value"] == "not set"
     lost = _by_name(_hub(), problems={"solver settings": True})["gas"]
-    assert lost["cost"]["money_year"]["value"] == "cannot be read"
+    assert lost["cost"]["case_money_year"]["value"] == "cannot be read"
     assert lost["cost"]["marginal_cost"]["value"] == 9.0
 
 
@@ -448,3 +449,190 @@ def test_a_name_loses_its_control_characters_and_line_breaks():
 
     assert name("steam\x00\x1b[31m\nnow") == "steam[31m now"
     assert len(name("y" * 500)) == 100
+
+
+@pytest.mark.parametrize("template", sorted(NETWORKS))
+def test_every_recorded_cost_shows_its_record(template):
+    from services.asset_schema import provenance
+    from services.results.case_money import _stamp_money
+
+    n = NETWORKS[template]()
+    for u in _all_units(n):
+        record = provenance.get(n, u["component"], u["name"])
+        cost = u["cost"]
+        shown = {
+            f: cost[f]
+            for f in ("overnight_cost", "capital_cost", "fom_cost")
+            if f in cost
+        }
+        for part, fields in cost.get("priced_in_parts", {}).items():
+            prefix = f"inv_{part}"
+            shown.update({f"{prefix}_{f}": entry for f, entry in fields.items()})
+        for column, entry in shown.items():
+            if column not in record or not isinstance(entry["value"], float):
+                continue
+            assert entry["source"]["kind"] != "imported", (u["name"], column)
+            if entry["source"]["kind"] != "calculated":
+                assert entry["source"]["text"] == record[column]["source"]
+            if "money" in entry and column != "fom_cost":
+                assert entry["money"]["year"] == (
+                    _stamp_money(record[column]).year or "not recorded"
+                )
+
+
+def test_a_battery_priced_in_parts_shows_them_its_upkeep_and_its_energy():
+    n = NETWORKS["eh_microgrid"]()
+    got = _by_name(n)["bess_new"]
+    cost = got["cost"]
+    assert cost["priced_in_parts"]["power"]["overnight"]["value"] == 213927.9
+    assert cost["priced_in_parts"]["energy"]["overnight"]["money"]["year"] == 2025
+    assert (
+        cost["capital_cost"]["source"]["kind"] == "calculated"
+        and cost["fom_cost"]["value"] > 0
+    )
+    assert cost["overnight_cost"]["value"] == "priced in parts"
+    n.storage_units.loc["bess_new", "p_nom_extendable"] = False
+    n.storage_units.loc["bess_new", "p_nom"] = 3.0
+    assert _by_name(n)["bess_new"]["size"][0]["energy_mwh"] == 12.0
+
+
+def test_an_hourly_price_is_said_with_its_mean_and_ends():
+    n = _hub()
+    n.set_snapshots([0, 1])
+    n.generators_t.marginal_cost = n.generators_t.marginal_cost.reindex(
+        n.snapshots
+    ).assign(gas=[10.0, 30.0])
+    got = _by_name(n)["gas"]["cost"]["marginal_cost"]
+    assert (got["value"], got["mean"], got["lowest"], got["highest"]) == (
+        "changes by the hour",
+        20.0,
+        10.0,
+        30.0,
+    )
+
+
+def _retired_first_step():
+    n = _hub()
+    n.set_investment_periods([2030, 2040, 2050])
+    n.add(
+        "Generator",
+        "steps",
+        bus="e",
+        p_nom_extendable=True,
+        build_year=2030,
+        lifetime=15,
+    )
+    n.generators.loc["steps", "p_nom_opt"] = 60.0
+    n.meta["vintage_results"] = {
+        "Generator": {
+            "steps": {
+                "initial_capacity": 0.0,
+                "periods": [
+                    {"build_year": 2030, "p_nom_opt": 10.0},
+                    {"build_year": 2040, "p_nom_opt": 20.0},
+                    {"build_year": 2050, "p_nom_opt": 30.0},
+                ],
+            }
+        }
+    }
+    return n
+
+
+def test_later_building_steps_count_after_the_first_has_retired():
+    from services.adequacy.activity import ActivityContext
+
+    n = _retired_first_step()
+    got = next(u for u in _all_units(n, solved=True) if u["name"] == "steps")
+    assert [s["value"] for s in got["size"]] == [10.0, 30.0, 50.0]
+    assert got["years"]["in_service"] == [2030, 2040, 2050]
+    blocks = tuple((p, 0, 0) for p in (2030, 2040, 2050))
+    engines = ActivityContext(n, "generators", blocks, cls="Generator")
+    assert engines.capacity_by_period("steps", n.generators.loc["steps"]) == [
+        10.0,
+        30.0,
+        50.0,
+    ]
+
+
+def test_hours_that_cannot_be_read_are_not_zero_energy():
+    n = _hub()
+    n.storage_units.loc["psh", "max_hours"] = float("nan")
+    got = _by_name(n)["psh"]["size"][0]
+    assert got["energy_mwh"] == "cannot be read" and got["value"] != "cannot be read"
+
+
+def test_outages_already_in_the_availability_series_are_said():
+    n = _hub()
+    n.generators.loc["gas", "outage_rate_value"] = 0.05
+    n.generators.loc["gas", "p_max_pu"] = 0.9
+    n.generators["p_max_pu_includes_outages"] = n.generators.index == "gas"
+    got = _by_name(n)["gas"]["failures"]
+    assert got["rate"] == 0.0 and "already holds the outages" in got["why"]
+
+
+def test_an_assumed_rate_shows_both_ends():
+    n = _hub()
+    n.generators["outage_range"] = ""
+    n.generators.loc["gas", "outage_range"] = "own"
+    from services.adequacy.assumed_ranges import BAD_COLS, GOOD_COLS
+
+    for column, value in zip((*GOOD_COLS, *BAD_COLS), (2.0, 10.0, 4.0, 20.0)):
+        n.generators.loc["gas", column] = value
+    got = _by_name(n)["gas"]["failures"]
+    assert got["source"]["kind"] == "assumed"
+    good, bad = got["ends"]["good"], got["ends"]["bad"]
+    assert (good["hours_to_repair"], bad["hours_to_repair"]) == (10.0, 20.0)
+    assert 0 < good["rate"] < bad["rate"]
+
+
+@pytest.mark.parametrize("template", sorted(NETWORKS))
+def test_every_size_is_the_engines(template):
+    from services.adequacy.activity import ActivityContext
+
+    n = NETWORKS[template]()
+    periods = (
+        [int(p) for p in n.investment_periods] if len(n.investment_periods) else ["ALL"]
+    )
+    blocks = tuple((p, 0, 0) for p in periods)
+    for u in _all_units(n, solved=True):
+        if "parts" in u:
+            continue
+        frame = n.components[u["component"]].list_name
+        ctx = ActivityContext(n, frame, blocks, cls=u["component"])
+        engines = ctx.capacity_by_period(u["name"], getattr(n, frame).loc[u["name"]])
+        shown = [s["value"] for s in u["size"]]
+        assert len(shown) == len(engines), u["name"]
+        assert all(a == b for a, b in zip(shown, engines) if isinstance(a, float)), u[
+            "name"
+        ]
+
+
+def test_energy_too_large_to_hold_cannot_be_read():
+    n = _hub()
+    n.storage_units.loc["psh", ["p_nom", "max_hours"]] = [1e308, 10.0]
+    got = _by_name(n)["psh"]["size"][0]
+    assert got["energy_mwh"] == "cannot be read"
+
+
+def test_a_link_with_many_ports_lists_the_first():
+    n = _hub()
+    n.add("Link", "many", bus0="e", bus1="h")
+    for i in range(2, 60):
+        n.links[f"bus{i}"] = ""
+        n.links.loc["many", f"bus{i}"] = "e"
+    got = _by_name(n)["many"]
+    assert (len(got["buses"]), len(got["energy"]), got["buses_left_out"]) == (
+        50,
+        50,
+        10,
+    )
+
+
+def test_a_value_typed_over_a_source_is_not_quoted_as_it():
+    from services.shapes.unit import _origin
+
+    typed = _origin({"status": "customised", "source": "dea#x"}, "capital_cost")
+    assert typed == {"kind": "typed by the user", "text": "before: dea#x"}
+    applied = {"status": "customised", "source": "dea#x", "approved_at": "2026"}
+    assert _origin(applied, "c")["kind"] == "applied reference, approved"
+    assert _origin({**applied, "status": "measured"}, "c")["kind"] == "measured"
