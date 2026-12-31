@@ -1213,18 +1213,35 @@ def test_save_profiles_refuses_an_unknown_role_or_a_non_id(appdata):
     {"memory_analyzer": {"id": "anthropic-opus"}},
 ])
 def test_a_malformed_roles_map_fails_by_name_never_the_active_profile(appdata, roles):
-    # GK B T7d: load_roles reads these as "no role", but resolving must not
-    # fall back to the active profile.
+    # GK B T7d: resolving must not fall back to the active profile, and no save
+    # may turn such a role into "not marked"; only choosing for it does.
     from services import llm_config
     llm_config.profiles_path().write_text(json.dumps({
         "version": 1, "active_profile_id": "anthropic-opus", "profiles": [],
         "roles": roles,
     }), encoding="utf-8")
-    with pytest.raises(llm_config.ProfileNotConfiguredError):
-        llm_config.resolve_role("memory_analyzer")
+    _stays_without_a_model_until_one_is_chosen(llm_config)
 
 
-@pytest.mark.parametrize("roles", [None, {}, {"other": 5}])
+def _stays_without_a_model_until_one_is_chosen(llm_config):
+    for save in (lambda: None, lambda: llm_config.set_active("anthropic-sonnet"),
+                 lambda: llm_config.save_profiles([_local_profile()], "anthropic-sonnet")):
+        save()
+        assert llm_config.load_roles() == {"memory_analyzer": llm_config.NONE_CHOSEN}
+        with pytest.raises(llm_config.ProfileNotConfiguredError):
+            llm_config.resolve_role("memory_analyzer")
+    llm_config.set_role("memory_analyzer", None)
+    assert llm_config.resolve_role("memory_analyzer").id == "anthropic-sonnet"
+
+
+@pytest.mark.parametrize("content", [b"{", b"[]", b"\xff"])
+def test_a_file_that_cannot_be_read_leaves_none_for_the_role(appdata, content):
+    from services import llm_config
+    llm_config.profiles_path().write_bytes(content)
+    _stays_without_a_model_until_one_is_chosen(llm_config)
+
+
+@pytest.mark.parametrize("roles", [None, {}, {"other": 5}, {"memory_analyzer": None}])
 def test_no_roles_or_an_absent_role_still_resolves_to_the_active_profile(appdata, roles):
     from services import llm_config
     data = {"version": 1, "active_profile_id": "anthropic-opus", "profiles": []}
@@ -1232,6 +1249,8 @@ def test_no_roles_or_an_absent_role_still_resolves_to_the_active_profile(appdata
         data["roles"] = roles
     llm_config.profiles_path().write_text(json.dumps(data), encoding="utf-8")
     assert llm_config.resolve_role("memory_analyzer").id == "anthropic-opus"
+    llm_config.set_active("anthropic-sonnet")  # and a save keeps it so
+    assert llm_config.resolve_role("memory_analyzer").id == "anthropic-sonnet"
 
 
 # ────────────────────────────────────────────────

@@ -1134,15 +1134,19 @@ PROFILE_ROLES = ("memory_analyzer",)
 
 
 def load_roles() -> dict[str, str]:
-    """`{role: profile_id}` as stored; unknown roles and non-string ids are
-    ignored. Never raises, like `_read_file`."""
-    data = _read_file() or {}
-    raw = data.get("roles")
+    """`{role: profile_id}` as stored, without unknown roles. A role whose
+    choice can't be read has none chosen, so that a save doesn't turn it into
+    "not marked". Never raises, like `_read_file`."""
+    data = _read_file()
+    if data is None:
+        raw = None if profiles_path().exists() else {}
+    else:
+        raw = data.get("roles", {})
     if not isinstance(raw, dict):
-        return {}
+        return dict.fromkeys(PROFILE_ROLES, NONE_CHOSEN)
     return {
-        role: pid for role, pid in raw.items()
-        if role in PROFILE_ROLES and isinstance(pid, str)
+        role: pid if isinstance(pid, str) else NONE_CHOSEN
+        for role, pid in raw.items() if role in PROFILE_ROLES and pid is not None
     }
 
 
