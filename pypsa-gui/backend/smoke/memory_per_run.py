@@ -10,7 +10,6 @@ import argparse
 import json
 import os
 import queue
-import resource
 import secrets
 import sys
 import tempfile
@@ -22,6 +21,8 @@ from unittest.mock import patch
 
 
 def _peak_mib():
+    import resource
+
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return round(peak / (2**20 if sys.platform == "darwin" else 1024), 1)
 
