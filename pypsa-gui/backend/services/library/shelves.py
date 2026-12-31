@@ -29,7 +29,7 @@ from services.library.europe_reference import (
 from services.library.reference_catalogue import list_references
 
 Shelf = Literal["equipment", "prices", "series", "rules"]
-Mark = Literal["sourced", "assumed", "yours"]
+Mark = Literal["sourced", "assumed", "yours", "missing"]
 _SHELVES = ("equipment", "prices", "series", "rules")
 _ITEM_KINDS = ("tariff", "contract", "connection_agreement")
 
@@ -89,6 +89,9 @@ def _entry(
         if f.value is not None and (f.assumed or f.source == "assumed")
     )
     assumed = _unique((*assumed_because, *flagged))
+    mark = "assumed" if assumed else "sourced"
+    if figures and all(f.value is None for f in figures):
+        mark = "missing"
     years = {f.source_year for f in figures if f.source_year is not None}
     fields.setdefault("source_year", next(iter(years)) if len(years) == 1 else None)
     sources = sorted({f.source for f in figures if f.source})
@@ -99,7 +102,7 @@ def _entry(
         kind,
         name,
         figures,
-        mark="yours" if yours else "assumed" if assumed else "sourced",
+        mark="yours" if yours else mark,
         missing=_unique(f.label for f in figures if f.value is None),
         assumed_because=assumed,
         **fields,
@@ -394,7 +397,14 @@ def _stored(kind, name, version, *, ours=True, unreadable=False, **fields):
     return _entry(id, shelf, label, title, **fields)
 
 
+def _check_number(value):
+    # A stored number must be usable as is, without coercing text or a boolean.
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise ValueError("The stored figure is not a finite number")
+
+
 def _commercial_figures(kind, payload, meta, source):
+    model = item_store.validate_payload(kind, payload)
     notes = meta.get("notes", ())
     annotations = dict(n.split(":", 1) for n in notes if ":" in n)
     origin = meta.get("source")
@@ -403,26 +413,36 @@ def _commercial_figures(kind, payload, meta, source):
     year = annotations.get("currency_year", "")
     money_year = int(year) if re.fullmatch(r"[0-9]{4}", year) else None
     if kind == "tariff":
-        tariff = item_store.validate_payload(kind, payload)
-        for charge in tariff.items:
+        for charge, raw in zip(model.items, payload["items"], strict=True):
             unit = charge.unit
-            if tariff.currency:
-                unit = _ic_unit_label(tariff.currency, unit)
-            for period in charge.periods:
+            if model.currency:
+                unit = _ic_unit_label(model.currency, unit)
+            for period, stored in zip(charge.periods, raw["periods"], strict=True):
+                _check_number(stored["rate"])
                 label = f"{charge.id} · {period.name}"
                 yield Figure(label, period.rate, unit, money_year, **flags)
     elif kind == "connection_agreement":
-        yield Figure("Import capacity", payload.get("import_cap_mw"), "MW", **flags)
+        _check_number(payload["import_cap_mw"])
+        yield Figure("Import capacity", payload["import_cap_mw"], "MW", **flags)
     else:
         currency = annotations.get("currency")
         energy_price = payload.get("type") in {"ppa", "cfd"}
         unit = f"{currency}/MWh" if currency and energy_price else ""
         for key, label in (("strike", "Strike price"), ("price", "Contract price")):
             if key in payload:
+                _check_number(payload[key])
                 yield Figure(label, payload[key], unit, money_year, **flags)
 
 
-_READ_ERRORS = (LookupError, OSError, ValueError, TypeError, AttributeError)
+_READ_ERRORS = (
+    LookupError,
+    OSError,
+    ValueError,
+    TypeError,
+    AttributeError,
+    OverflowError,
+    RecursionError,
+)
 
 
 def _read_saved(db, org_id, kind, ref):
@@ -499,7 +519,7 @@ def load(db: Session, org_id: UUID, region: str | None = None) -> list[Entry]:
 
 
 def counts(entries: Iterable[Entry]) -> dict[Shelf, dict[str, int]]:
-    fields = ("total", "sourced", "assumed", "yours")
+    fields = ("total", "sourced", "assumed", "yours", "missing")
     result = {shelf: dict.fromkeys(fields, 0) for shelf in _SHELVES}
     for entry in entries:
         result[entry.shelf]["total"] += 1
@@ -514,10 +534,12 @@ _UNITS = {
         ("power", "kw", "mw"),
         ("apparent power", "kva", "mva"),
         ("energy", "kwh", "mwh"),
+        ("current", "a", "ka"),
     )
     for unit in (small, large)
 }
-_NUMBER = r"(?:\d+(?:\.\d+)?|\.\d+)"
+_GROUPED = r"[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?"
+_NUMBER = rf"(?:{_GROUPED}|\d+(?:[.,]\d+)?|\.\d+)"
 _UNIT = "|".join(sorted(_UNITS, key=len, reverse=True))
 _QUERY = re.compile(
     rf"(?<![\w.])(?P<first>{_NUMBER})\s*(?P<first_unit>kv|v)?\s*(?:\bto\b|[/→])\s*"
@@ -528,9 +550,27 @@ _QUERY = re.compile(
 _WORD = re.compile(r"[^\W_]+")
 
 
+def _number(text):
+    """Treat groups of three as thousands, and 40,5 or 0,300 as decimals."""
+    return text.replace(",", "" if re.fullmatch(_GROUPED, text) else ".")
+
+
 def _quantity(number, unit):
     dimension, scale = _UNITS[unit.casefold()]
+    if isinstance(number, str):
+        number = _number(number)
     return dimension, float(number) * scale
+
+
+def _terms(text):
+    terms = set()
+    for word in _WORD.findall(text.casefold()):
+        if word.endswith("ies"):
+            word = word[:-3] + "y"
+        elif len(word) > 3 and not word.endswith(("ss", "us", "is")):
+            word = word.removesuffix("s")
+        terms.add(word)
+    return terms
 
 
 def _query(text):
@@ -547,10 +587,11 @@ def _query(text):
         elif match["unit"]:
             quantities.append((match[0], *_quantity(match["number"], match["unit"])))
         else:
-            bare.append(match["number"])
+            bare.append(_number(match["number"]))
         return " "
 
-    words = set(_WORD.findall(_QUERY.sub(consume, text[:200]).casefold()))
+    words = _terms(_QUERY.sub(consume, text[:200]))
+    words.difference_update(("a", "with", "from", "and", "for", "to"))
     return words, quantities, bare
 
 
@@ -565,12 +606,12 @@ def search(entries: Iterable[Entry], text: str, limit: int = 50) -> list[Hit]:
     words, quantities, bare = _query(text)
     hits = []
     for entry in entries:
-        terms = set(
-            _WORD.findall(f"{entry.name} {entry.kind} {entry.source or ''}".casefold())
-        )
+        names = _terms(f"{entry.name} {entry.kind}")
+        terms = names | _terms(entry.source or "")
         if not words <= terms:
             continue
-        score = float(len(words))
+        score = float(len(words) + len(words & names))
+        has_match = bool(words) or not (quantities or bare)
         reasons = ["Words matched"] if words else []
         size = entry.size
         rating = _quantity(*size) if size and size[1].casefold() in _UNITS else None
@@ -578,9 +619,11 @@ def search(entries: Iterable[Entry], text: str, limit: int = 50) -> list[Hit]:
             if dimension == "voltage" and any(
                 _matches(v, target) for v in entry.voltages_kv
             ):
+                has_match = True
                 score += 2
                 reasons.append(f"{label}: voltage matches")
             elif rating and dimension != "voltage" and dimension == rating[0]:
+                has_match = True
                 distance = abs(rating[1] - target) / max(abs(target), 1e-9)
                 score += 1 / (1 + distance)
                 reasons.append(f"{label}: rated {entry.size[0]:g} {entry.size[1]}")
@@ -589,11 +632,13 @@ def search(entries: Iterable[Entry], text: str, limit: int = 50) -> list[Hit]:
                 reasons.append(f"{label}: no matching {dimension}")
         for number in bare:
             matched = number in terms
+            has_match |= matched
             score += 1 if matched else -1
             reasons.append(
                 f"{number}: {'matches' if matched else 'no matching number'}"
             )
-        hits.append(Hit(entry, score, tuple(reasons)))
+        if has_match:
+            hits.append(Hit(entry, score, tuple(reasons)))
     return sorted(hits, key=lambda hit: (-hit.score, *_order(hit.entry)))[:limit]
 
 

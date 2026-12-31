@@ -1,8 +1,11 @@
 """Behavior of the combined Library catalogue, without routes or solves."""
 
+import hashlib
+import json
 from collections import Counter
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import FrozenInstanceError, asdict, replace
 from time import perf_counter
+from unittest.mock import patch
 from uuid import UUID
 
 import pandas as pd
@@ -15,6 +18,7 @@ from services.library import common, items, series_store, shelves
 from services.library.defaults_pack.loader import available_regions, load_defaults_pack
 from services.library.europe_reference import load_europe_technology_reference
 from services.library.reference_catalogue import list_references
+from tests.test_library_items import AGREEMENT, PPA, TARIFF
 
 
 def _collect(pack, *, types=None, references=(), rules=()):
@@ -85,18 +89,19 @@ def test_pack_technologies_and_figures_are_present_once_without_conversion():
 
 
 def test_counts_balance_in_base_and_every_regional_pack():
+    marks = ("sourced", "assumed", "yours", "missing")
     for region in (None, *available_regions()):
         pack = load_defaults_pack(region=region)
         entries = _collect(pack, types=load_asset_library())
+        for e in entries:
+            no_values = bool(e.figures) and all(f.value is None for f in e.figures)
+            assert (e.mark == "missing") == no_values
         counts = shelves.counts(entries)
         assert set(counts) == {"equipment", "prices", "series", "rules"}
-        assert counts["rules"] == {"total": 0, "sourced": 0, "assumed": 0, "yours": 0}
+        assert counts["rules"] == dict.fromkeys(("total", *marks), 0)
         assert sum(values["total"] for values in counts.values()) == len(entries)
         for shelf, values in counts.items():
-            assert (
-                sum(values[mark] for mark in ("sourced", "assumed", "yours"))
-                == values["total"]
-            )
+            assert sum(values[mark] for mark in marks) == values["total"]
             assert values["total"] == sum(entry.shelf == shelf for entry in entries)
         assert not shelves.left_out(pack, entries)
         if region:
@@ -261,7 +266,10 @@ def test_load_scopes_both_stores_and_preserves_unreadable_entries(
                 series_store.library_file(tmp_path, own_org, row.path).unlink()
         db.commit()
 
-        ours = {entry.id: entry for entry in shelves.load(db, own_org)}
+        with patch.object(items, "latest_ref", wraps=items.latest_ref) as retry:
+            ours = {entry.id: entry for entry in shelves.load(db, own_org)}
+            names = {call.args[-1] for call in retry.call_args_list}
+            assert "invalid-hash" in names and "other-agreement" not in names
         other = {entry.id: entry for entry in shelves.load(db, other_org)}
 
     broken_ids = {f"item:{kind}:{name}" for name in bad_items}
@@ -284,3 +292,146 @@ def test_load_scopes_both_stores_and_preserves_unreadable_entries(
             assert ours[key].mark == mark
             if mark == "assumed":
                 assert ours[key].assumed_because == (ours[key].figures[0].label,)
+
+
+@pytest.mark.parametrize("damage", ["name", "figure"])
+def test_bad_stored_fields_leave_one_searchable_unreadable_entry_each(
+    _auth_db, seeded_identity, tmp_path, monkeypatch, damage
+):
+    monkeypatch.setattr(items, "_default_root", lambda: tmp_path)
+    org = UUID(str(seeded_identity["org_id"]))
+    _, session = _auth_db
+    broken, good = set(), set()
+    cases = [
+        ("tariff", TARIFF, "rate"),
+        ("contract", PPA, "price"),
+        ("contract", common.payload("contract", "eu-cfd"), "strike"),
+        ("connection_agreement", AGREEMENT, "import_cap_mw"),
+    ]
+    with session() as db:
+        for kind, payload, field in cases:
+            valid = f"valid-{field}"
+            items.put_item(db, org, kind, valid, payload)
+            good.add(f"item:{kind}:{valid}")
+            wrong_type = 123 if damage == "name" else "unpriced"
+            bad = (wrong_type, True, float("nan"), float("inf"), 10**400, [], {})
+            for i, value in enumerate(bad):
+                name = f"broken-{field}-{i}"
+                items.put_item(db, org, kind, name, payload)
+                row = db.scalar(
+                    select(LibraryItem).where(
+                        LibraryItem.org_id == org, LibraryItem.name == name
+                    )
+                )
+                # Keep the digest valid so a malformed payload reaches the reader.
+                path = items.library_file(tmp_path, org, row.path)
+                data = json.loads(path.read_bytes())
+                if damage == "name":
+                    data["name"] = value
+                elif field == "rate":
+                    data["items"][0]["periods"][0][field] = value
+                else:
+                    data[field] = value
+                raw = json.dumps(data).encode()
+                path.write_bytes(raw)
+                row.hash = hashlib.sha256(raw).hexdigest()
+                broken.add(f"item:{kind}:{name}")
+        db.commit()
+        entries = shelves.load(db, org)
+
+    ours = {e.id: e for e in entries if e.mark == "yours"}
+    tariff = ours["item:tariff:valid-rate"]
+    assert tariff.country == TARIFF["jurisdiction"]
+    assert [(f.value, f.unit) for f in tariff.figures] == [
+        (period["rate"], "EUR/kWh") for period in TARIFF["items"][0]["periods"]
+    ]
+    assert set(ours) == broken | good
+    assert {key for key, e in ours.items() if e.unreadable} == broken
+    assert all(ours[key].figures[0].value is None for key in broken)
+    assert all(ours[key].figures[0].value is not None for key in good)
+    assert shelves.counts(entries)["prices"]["yours"] == len(ours)
+    assert {h.entry.id for h in shelves.search(entries, "unreadable")} == broken
+    json.dumps([asdict(e) for e in ours.values()], allow_nan=False)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("1,000 kVA", 1),
+        ("40,5 MVA", 40.5),
+        ("1,000,000 VA", None),
+        ("1,000,000 kVA", 1000),
+    ],
+)
+def test_numeric_queries_read_the_whole_rating(text, expected):
+    entries = [_entry(n) for n in (0, 1, 5, 40.5, 1000)]
+    hits = shelves.search(entries, text)
+    if expected is None:
+        assert not hits
+    else:
+        assert hits[0].entry.size == (expected, "MVA")
+        assert hits[0].why == (f"{text}: rated {expected:g} MVA",)
+
+
+def test_numeric_queries_drop_unrelated_entries_but_keep_partial_matches():
+    transformer = _entry(40)
+    real = _entry(3, "MW")
+    assert not shelves.search([transformer], "2 MW")
+    assert not shelves.search([transformer], "907")
+    assert not shelves.search([transformer], "20 kV")
+    assert [h.entry for h in shelves.search([transformer, real], "2 MW")] == [real]
+    partial = shelves.search([transformer], "110 kV 2 MW")
+    assert partial[0].entry == transformer
+    assert partial[0].score < shelves.search([transformer], "110 kV")[0].score
+    assert "2 MW: no matching power" in partial[0].why
+    assert shelves.search([transformer], "")[0].entry == transformer
+
+
+def test_cable_current_in_amperes_and_kiloamperes():
+    entries = _collect(load_defaults_pack(), types=load_asset_library())
+    hits = shelves.search(entries, "cable 20 kV 300 A")
+    assert hits and hits[0].entry.kind == "Cable"
+    assert 20 in hits[0].entry.voltages_kv
+    assert "300 A: rated" in " ".join(hits[0].why)
+    for rating in ("0.3 kA", "0,300 kA"):
+        other = shelves.search(entries, f"cable 20 kV {rating}")
+        assert [(h.entry, h.score) for h in hits] == [(h.entry, h.score) for h in other]
+
+
+def test_campus_prices_keep_the_library_year():
+    types = load_asset_library()
+    pack = load_defaults_pack().model_copy(update={"cost_values": []})
+    entries = _collect(pack, types=types)
+    campus = (e for e in entries if e.id.startswith("type:"))
+    costs = [f for e in campus for f in e.figures if f.unit.startswith("EUR")]
+    assert costs and {f.money_year for f in costs} == {types["price_year"]}
+
+
+def test_search_matches_plurals_and_ignores_joining_words():
+    entries = _collect(load_defaults_pack(), types=load_asset_library())
+    for plural, singular in (
+        ("transformers", "transformer"),
+        ("batteries", "battery"),
+        ("cables", "cable"),
+        ("gensets", "genset"),
+    ):
+        hits = shelves.search(entries, singular)
+        assert hits and hits == shelves.search(entries, plural)
+    for words, plain in (
+        ("a transformer with 40 MVA", "transformer 40 MVA"),
+        ("transformer from 110 kV to 33 kV", "transformer 110/33 kV"),
+        ("cable for 20 kV and 300 A", "cable 20 kV 300 A"),
+    ):
+        assert shelves.search(entries, words) == shelves.search(entries, plain)
+
+
+def test_name_or_kind_outranks_a_source_mention():
+    real = _entry(1.6)
+    source = replace(real, name="A converter", kind="Converter", source="Transformers")
+    hits = shelves.search([source, real], "transformers")
+    assert [h.entry for h in hits] == [real, source]
+    assert hits[0].score > hits[1].score
+    assert (
+        shelves.search([_entry(16), real], "transformer 110/33 kV 1,600 kVA")[0].entry
+        == real
+    )
