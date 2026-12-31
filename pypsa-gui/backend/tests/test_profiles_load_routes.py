@@ -743,3 +743,12 @@ def test_a_peak_too_large_for_the_mean_is_refused_before_anything_is_stored(
     pending = client.get(f"/api/projects/{load_project}/profiles/pending")
     assert pending.status_code == 200, pending.text
     assert pending.json()["pending"] == []
+
+
+def test_counts_that_give_an_infinite_load_are_refused(client, load_project):
+    resp = _generate(client, load_project, archetype="reefers",
+                     params={"plugs_in_use": 10**6, "kw_per_plug": 1e308,
+                             "kw_per_plug_max": 1e308})
+    assert resp.status_code == 422, resp.text
+    pending = client.get(f"/api/projects/{load_project}/profiles/pending")
+    assert pending.json()["pending"] == []

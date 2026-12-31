@@ -1111,8 +1111,11 @@ def _count_series(kind: str, params: Mapping[str, Any], year: int):
     # the mean, not the sum: it is what the series is divided by, and so is the
     # peak inside the hour, which must stay a number
     mean = float(out.hourly_mwh.mean())
-    if not mean >= _MIN_MEAN_MW or not math.isfinite(
-            float(np.max(out.peak_mw)) / mean):
+    peak = float(np.max(out.peak_mw))
+    if not math.isfinite(mean) or not math.isfinite(peak):
+        raise InvalidArchetypeParamsError(
+            f"{kind}: these counts give a load that is not a finite number")
+    if not mean >= _MIN_MEAN_MW or not math.isfinite(peak / mean):
         raise InvalidArchetypeParamsError(f"{kind}: these counts take no energy")
     counted["notes"] = [*COUNT_NOTES, *counted.pop("notes", [])]
     return p, idx, out, counted
