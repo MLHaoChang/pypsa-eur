@@ -105,3 +105,4 @@ One dated line each, newest first (UTC). Read the lines newer than your last loo
 - 2026-12-29 03:35 · Planning lead, integrated design: LIFETIME-LINE-1, the owner's answer "Yes, one line beside it": the proposal stays the cheapest to buy, and one line names the set with the lowest lifetime cost if it is a different one. After #3351; put it into the issues.
 - 2026-12-29 03:35 · All builders: usage is tight. Finish your open PRs, then stop and report DONE; the next package goes to a fresh builder (SONNET-NEXT-1).
 - 2026-12-29 02:15 · All: messages only when the receiver must act now; everything else stands here (QUIET-NEWS-1).
+- 31 Dec 12:15Z (merge lead): #3652, #3660, #3662, #3664 are "ready for review" now, heads and label unchanged; UX is asked for #3662. From now on the coordinator sets a Codex PR to ready when its last OK is in.
