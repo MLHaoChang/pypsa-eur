@@ -97,13 +97,14 @@ def test_the_shipped_plan_survives_with_the_facts_of_its_own_rows(solved, tid):
     assert (
         out["critical_loads"] == ["hospital_load"] and out["seamless_bridge"] == "held"
     )
-    unfed = out["fuel"].pop("unchecked")
-    assert unfed and set(unfed) <= set(n.generators.index)
-    assert out["fuel"] == {
-        "status": "not checked",
-        "reason": "the gensets have no fuel bus",
-    }
-    out["fuel"]["unchecked"] = unfed
+    # FUEL-TANK-1: the template's tank is an assumed one, so it holds but proves nothing.
+    fuel = out["fuel"]
+    assert (fuel["status"], fuel["unchecked"]) == ("not checked", [])
+    [(tank, row)] = fuel["buses"].items()
+    assert tank == I.SITE_TANK and row["status"] == "pass"
+    size = _island(tid)["requirements"]["values"]["fuel_tank_mwh"]
+    assert fuel["tank"] == {"mwh": size, "holds": True}
+    assert 0 < row["need_mwh"] < row["have_mwh"] == size
     assert sorted(out["fixed"]) == sorted(left) and left
     periods = [str(int(p)) for p in n.investment_periods] or ["None"]
     assert list(out["periods"]) == periods

@@ -1256,6 +1256,8 @@ export interface IslandState {
   study_refusal?: { error_kind: string; message: string; years: number[] } | null
   /** That the stored settings hold nothing the app can read; `config` is then null. */
   config_unreadable?: string | null
+  /** Which gensets the site's fuel tank serves, in words, where that is not all of them; null otherwise. */
+  fuel_tank_use?: string | null
   /** The sidecar's revision, sent back as `base` on a PATCH; null without one. */
   revision?: string | null
 }
@@ -1311,6 +1313,8 @@ export type RefreshedRating =
 export interface CutTrial {
   trial: number
   added: AppliedCut[]
+  /** The round a new search starts with: solved without the cuts of before. */
+  without_cuts?: boolean
   objective: number | null
   refreshed?: RefreshedRating[]
   verdict: string
@@ -1454,6 +1458,10 @@ export interface IslandCuts {
   proposed: ProposedCut[]
   applied: AppliedCut[]
   trials: CutTrial[]
+  /** Which site the applied cuts were found for; null without cuts. `note` is the server's sentence. */
+  origin?: { state: 'this_site' | 'earlier_site' | 'unknown', changed: string[], note: string | null } | null
+  /** Applying starts a new search: the site is first solved without the applied cuts. */
+  new_search?: boolean
   /** Why a campus with switches gets no proposed cuts. */
   not_calculated?: string | null
 }
@@ -1462,6 +1470,8 @@ export type CutJobState = 'running' | 'done' | 'cancelled' | 'failed'
 
 export interface CutJobRecord {
   state: CutJobState
+  /** A new search is in its first round, which solves without the earlier cuts. */
+  without_cuts?: boolean
   started_at: number
   finished_at: number | null
   trials: number

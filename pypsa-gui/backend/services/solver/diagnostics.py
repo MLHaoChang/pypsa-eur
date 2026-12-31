@@ -293,6 +293,11 @@ def _diagnose_infeasibility(network, config, log_queue,
                  "lost) with what it can build; solve with island_constraints off to check, "
                  "or raise the candidates' p_nom_max.")
             hints += 1
+        from services.solver import cut_origin
+        if line := cut_origin.infeasible_line(n, config):
+            emit(f"[INFEASIBLE]   • {line}")
+            add_constraint_hint(cut_origin.LABEL, line, "island")
+            hints += 1
         from services.solver.island import island_shortfalls, shortfall_line
         for sh in island_shortfalls(getattr(n, "_island_facts", None), idle=True):
             emit(f"[INFEASIBLE]   • {shortfall_line(sh)}")

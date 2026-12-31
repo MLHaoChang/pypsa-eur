@@ -256,6 +256,32 @@ def _not_kept(found: Normal) -> tuple[str, bool]:
     return plain_reason(told), _SHORT.match(told) is not None
 
 
+def _own(cfg, rule: bool):
+    return dataclasses.replace(
+        cfg,
+        run_ac_pf_after_lopf=False,
+        island_constraints=rule,
+        design_goal=None,
+    )
+
+
+def problems(n, cfg) -> list[tuple[str, str]]:
+    """What the check before a solve finds wrong with ``n``: each in the words that ``Normal.refused`` has, and the kind
+    of the element, empty for the whole network. Nothing is solved."""
+    from services.validation_service import validate_for_run
+
+    found = []
+    for x in validate_for_run(n, _own(cfg, False)):
+        if x.severity == "error":
+            of = f"{x.component_class} '{x.name}'" if x.component_class else "(network)"
+            found.append((_sentence(f"{of} — {x.message}"), x.component_class or ""))
+    return found
+
+
+def _sentence(text: str) -> str:
+    return f"{text.rstrip('.')}."
+
+
 def _dispatch(n, cfg, folder, rule: bool, stop) -> Normal:
     """One solve of ``n``. ``rule``: with the settings for running without the grid that ``n`` carries."""
     from services.adequacy.front import _objective_years
@@ -263,12 +289,7 @@ def _dispatch(n, cfg, folder, rule: bool, stop) -> Normal:
     from services.pypsa_service import PyPSAService
     from services.solver import battery_wear
 
-    own = dataclasses.replace(
-        cfg,
-        run_ac_pf_after_lopf=False,
-        island_constraints=rule,
-        design_goal=None,
-    )
+    own = _own(cfg, rule)
     ctx = PyPSAService.build_context()
     ctx.storage_dir, ctx.network = str(folder), n
     ctx.solver_state["solver_config"] = own
@@ -317,7 +338,7 @@ def _first_refusal(log) -> str:
             r"\[VALIDATION\] ERROR: (.*) \[\w+\]", str(log.get()), re.S
         )
         if found:
-            return f"{found[1].rstrip('.')}."
+            return _sentence(found[1])
     return NO_REASON
 
 

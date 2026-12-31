@@ -63,10 +63,11 @@ export default function SiteOverlay({ periods, sites, site, onPickSite, assetCou
       <span
         data-testid="fit-status"
         className={fit.over ? 'text-accent font-semibold' : 'text-muted'}
-        title="Sum of every asset's land take from its parameters, against the plot area inside the boundary"
+        title="Land take from each asset's parameters, against the plot area inside the boundary"
       >
         land {formatHa(fit.landM2)}{optimised ? ' (optimised)' : ''} · plot {formatHa(fit.plotM2)}{fit.over ? ' · does not fit' : ''}
       </span>
+      {fit.awayM2 > 0 && <span className="text-muted" data-testid="fit-away">· away from the plot {formatHa(fit.awayM2)}</span>}
       {fit.outside.length > 0 && <span className="text-accent" title={fit.outside.join(', ')}>· {fit.outside.length} outside</span>}
       {unplacedMembers.length > 0 && (
         <span className="text-accent" title={unplacedMembers.join(', ')}>· {unplacedMembers.length} member bus{unplacedMembers.length === 1 ? '' : 'es'} not placed</span>
@@ -91,6 +92,11 @@ export default function SiteOverlay({ periods, sites, site, onPickSite, assetCou
         // The library, not the model, is the limit (S4): said once, in words.
         <span data-testid="library-gaps" className="text-muted" title="The asset library has no specific type for this carrier, so its class's generic shape stands in. The model is fine; add a type to the library to draw it (src/site3d/library/README.md).">
           · {libraryGaps}
+        </span>
+      )}
+      {fit.awayM2 > 0 && (
+        <span className="w-full text-muted">
+          Wind and solar this large normally stand away from the plant. They are drawn here only to show their size; the calculation doesn&apos;t include a line to them.
         </span>
       )}
       {dispatchFresh && (

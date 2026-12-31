@@ -21,6 +21,7 @@ from pydantic import ConfigDict, StrictInt
 
 from models.schemas import Finite as _Finite
 from services.adequacy import study_rules
+from services.period_utils import stage_count
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -301,7 +302,6 @@ def _apply_rows(
 ) -> dict:
     """``{component_class: [{"name", "updates"}]}`` for the point, or the
     refusal, before any write (no partial apply)."""
-    import pandas as pd
 
     from services import dirty_state
     from services.adequacy.sweep import _CAPACITY_ATTRS
@@ -347,7 +347,7 @@ def _apply_rows(
     caps = p["point"].get("capacities") or {}
 
     n = PyPSAService.get_network()
-    if isinstance(n.snapshots, pd.MultiIndex):
+    if stage_count(n):
         raise HTTPException(
             422,
             "a front point holds one size per asset; applying it to a "

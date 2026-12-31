@@ -1590,6 +1590,7 @@ def get_maintenance():
         RamInputError,
         load_windows,
         member_candidates,
+        process_units,
         simulation_note,
         window_dicts,
     )
@@ -1605,13 +1606,16 @@ def get_maintenance():
 
     def read(n):
         with PyPSAService.get_lock():
-            return member_candidates(
-                rbd.template_rbd(n), for_windows=True
-            ), simulation_note(
+            # Task 83: a process unit can have a window too; the product
+            # simulation takes it out.
+            return [
+                *member_candidates(rbd.template_rbd(n), for_windows=True),
+                *({"name": x, "why": None} for x in sorted(process_units(n))),
+            ], simulation_note(
                 windows,
                 n.snapshots,
                 n.snapshot_weightings.generators,
-                {*n.generators.index, *n.links.index},
+                {*n.generators.index, *n.links.index} - process_units(n),
                 stores=bool(len(n.storage_units) or len(n.stores)),
             )
 
@@ -1658,7 +1662,9 @@ def put_maintenance(body: MaintenancePut):
         RamInputError,
         load_groups,
         missing_components,
+        process_units,
         save_windows,
+        without_process_units,
         window_dicts,
         windows_map,
     )
@@ -1682,9 +1688,14 @@ def put_maintenance(body: MaintenancePut):
                     raise RamInputError("mw_no_diagram", rbd.plain_refusal(exc)) from exc
                 try:
                     root, refused = common_cause.diagram_root(model)
-                    missing_components(windows, {c.name for c in rbd.components(root)}, refused)
+                    # Task 83: a window on a process unit is checked by its
+                    # name alone; the diagram does not hold it.
+                    units = process_units(n)
+                    missing_components(
+                        windows, {c.name for c in rbd.components(root)} | units, refused)
                     maintenance.calendar_availability(
-                        model, windows_map(windows), groups, hours=YEAR_H, support={}
+                        model, windows_map(without_process_units(windows, units)),
+                        groups, hours=YEAR_H, support={}
                     )
                 except (maintenance.MaintenanceError, common_cause.CommonCauseError):
                     # Both are ValueErrors with their own kind: pass them on
@@ -3548,9 +3559,12 @@ def get_investment_case_export():
     # ("investment_case_investment_case.xlsx") told the user nothing.
     project = PyPSAService.get_active_context().loaded_project
     stem = re.sub(r"[^A-Za-z0-9_-]", "_", project or report.case_id)[:40]
+    from services.solver import cut_origin
+
     # Same helper as the other download routes (test_download_headers forbids interpolating).
     return Response(
-        content=build_workbook(report, project=project, state=get_investment_case()["report"]),
+        content=build_workbook(report, project=project, state=get_investment_case()["report"],
+                               cuts_note=cut_origin.with_meaning(cut_origin.note(PyPSAService.get_active_context()))),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": content_disposition(f"investment_case_{stem}.xlsx")})
 
@@ -4396,6 +4410,13 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     freshness = (solve_freshness() if study is None
                  else _kept_run_freshness() if kept
                  else {"inputs_changed_since_solve": False, "results_current": True})
+    if study is not None:       # `solve_freshness` speaks of the project's own solve
+        from services.solver import cut_origin
+
+        ctx = PyPSAService.get_active_context()
+        cuts_note = (cut_origin.note_of(n, study["cfg"], getattr(ctx, "storage_dir", None)) if kept
+                     else cut_origin.note(ctx))
+        freshness |= {"frequency_cuts_note": cuts_note} if cuts_note else {}
     if not freshness.get("results_current") and not stored:
         message = (WORKBOOK_RULES_CHANGED_MESSAGE if freshness.get("only_rules_changed")
                    else WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")

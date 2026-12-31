@@ -17,6 +17,8 @@ the same page with what the user changed on it. Neither stores anything: the ans
 
 ``POST /{name}/integrated-design/run`` starts a run as a job of the solve queue (202 with the body of the ``GET``),
 ``GET`` on the same path says where it is (``services.integrated_design.run.view``), and ``POST .../run/abort`` stops it.
+``GET .../run/check`` says before a start whether it would be accepted, and everything that stops it or leaves its
+answer open, with the place that puts it right (``services.integrated_design.run.can_run``).
 A refusal has an ``error_kind``: ``integrated_design_busy``, ``_unsaved`` or ``_not_running`` (409), or
 ``integrated_design_refused`` (422: the project or its goal cannot be designed).
 
@@ -227,6 +229,16 @@ def _refused(kind: str, message: str) -> HTTPException:
 @router.get("/{name}/integrated-design/run")
 def get_integrated_design_run(proj: AuthorizedProject = ProjectAccessDep) -> dict:
     return run.view(proj.directory, proj.registry_key)
+
+
+@router.get("/{name}/integrated-design/run/check")
+def check_integrated_design_run(proj: AuthorizedProject = ProjectAccessDep) -> dict:
+    try:
+        return run.can_run(
+            proj.name, project_dir=proj.directory, project_key=proj.registry_key
+        )
+    except run.StartError as exc:
+        raise _refused(exc.kind, str(exc)) from exc
 
 
 @router.post("/{name}/integrated-design/run", status_code=202)

@@ -1,0 +1,265 @@
+"""SITE-EXAMPLE-1: the example site a new template project starts with.
+
+The table (place, plot size and the bus places in metres from the plot's centre)
+is data in ``project_templates/example_sites.py``.
+A project's files name only the template; a later change of the table therefore
+leaves what an older project was given where it is.
+``apply`` writes it into a project that was just made from a template: the bus
+coordinates, the site anchor (source ``example``, which only this module
+writes) and one site. The anchor file also keeps a top-level ``example`` record
+naming the template, so that ``move`` can take the untouched parts along when
+the user sets their own location. Nothing here derives a time zone or an
+ambient temperature, and no component value changes.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import os
+import pathlib
+import shutil
+
+from project_templates.example_sites import AWAY, SITES
+from services.atomic_io import atomic_write_text
+
+logger = logging.getLogger(__name__)
+
+M_PER_DEG = 111_320.0
+EXAMPLE_SITE_ID = "example-site"
+
+
+def _offset(lng: float, lat: float, east: float, north: float) -> list[float]:
+    x = lng + east / (M_PER_DEG * math.cos(math.radians(lat)))
+    if not -180 <= x <= 180:
+        x = (x + 180) % 360 - 180
+    return [
+        round(x, 7),
+        round(lat + north / M_PER_DEG, 7),
+    ]
+
+
+def _metres(lng: float, lat: float, origin: list[float]) -> tuple[float, float]:
+    return (
+        (lng - origin[0]) * M_PER_DEG * math.cos(math.radians(origin[1])),
+        (lat - origin[1]) * M_PER_DEG,
+    )
+
+
+def shown(block) -> dict | None:
+    """The one reader of the anchor file's ``example`` block. An imported project
+    brings that file with it, so only the template's id and the ``moved`` mark
+    are taken from it; everything else comes from the table of example sites."""
+    if not isinstance(block, dict) or not isinstance(block.get("template"), str):
+        return None
+    rec = record(block["template"])
+    if rec is None:
+        return None
+    return {
+        "template": rec["template"],
+        "place": rec["place"],
+        "buses": rec["buses"],
+        "moved": block.get("moved") is True,
+    }
+
+
+def record(template_id: str) -> dict | None:
+    """What a new project of this template is given, or None."""
+    if template_id not in SITES:
+        return None
+    (place, lat, lng), (width, depth), buses = SITES[template_id]
+    w, h = width / 2, depth / 2
+    boundary = [
+        _offset(lng, lat, e, n) for e, n in ((-w, -h), (w, -h), (w, h), (-w, h))
+    ]
+    site_away = {}
+    if template_id in AWAY:
+        # `boundary`: the mark holds only while the plot is still this one.
+        site_away["away"] = {
+            "units": [f"Generator:{n}" for n in AWAY[template_id]],
+            "boundary": [list(v) for v in boundary],
+        }
+    return {
+        "template": template_id,
+        "place": place,
+        "centre": [lng, lat],
+        "buses": {b: _offset(lng, lat, e, n) for b, (e, n) in buses.items()},
+        "site": {
+            "id": EXAMPLE_SITE_ID,
+            "name": "Site 1",
+            "buses": list(buses),
+            "boundary": boundary,
+            "origin": {"lng": lng, "lat": lat},
+            "placements": {},
+            **site_away,
+        },
+    }
+
+
+def apply(project_dir: pathlib.Path, template_id: str) -> bool:
+    """Write the example into a just-made project. A failure leaves the project
+    as the template made it."""
+    rec = record(template_id)
+    if rec is None:
+        return False
+    import pypsa
+
+    from services import site_service
+    from services.pypsa_service import PyPSAService
+    from services.site_scene import anchor
+
+    nc = project_dir / "network.nc"
+    tmp = project_dir / "network.nc.example"
+    written = (project_dir / anchor.ANCHOR_FILE, project_dir / "sites.json")
+    try:
+        with PyPSAService.get_netcdf_io_lock():
+            n = pypsa.Network(str(nc))
+            names = [b for b in rec["buses"] if b in n.buses.index]
+            if len(names) != len(n.buses):
+                raise ValueError(
+                    f"the example site does not name every bus of {template_id}"
+                )
+            for b in names:
+                n.buses.loc[b, ["x", "y"]] = rec["buses"][b]
+            n.export_to_netcdf(str(tmp))
+        site_service.write_sites(
+            project_dir,
+            {"version": site_service.SCHEMA_VERSION, "sites": [rec["site"]]},
+        )
+        lng, lat = rec["centre"]
+        atomic_write_text(
+            written[0],
+            json.dumps(
+                {
+                    "version": anchor.SCHEMA_VERSION,
+                    "revision": 1,
+                    "anchor": {
+                        "lat": lat,
+                        "lng": lng,
+                        "source": anchor.EXAMPLE,
+                        "confirmed": True,
+                    },
+                    "example": {"template": template_id},
+                },
+                sort_keys=True,
+            ),
+        )
+        os.replace(tmp, nc)
+    except Exception:  # noqa: BLE001 - a project without an example site is still a project
+        logger.exception("writing the example site of %s failed", template_id)
+        for path in (tmp, *written):
+            path.unlink(missing_ok=True)
+        return False
+    return True
+
+
+def move(
+    project_name: str, project_dir: pathlib.Path, lat: float, lng: float, step
+) -> dict | None:
+    """After the user confirmed (lat, lng): move what is still exactly where the
+    example put it, by the same metres. None when there is nothing to say;
+    ``{"state": "not_loaded"}`` when the project is not the open one.
+
+    A bus is found by its place, so a renamed one moves too. The record stays
+    after a move (``moved``), since an undo, or closing without saving, puts the
+    buses back where the example put them. The site is moved with the first
+    move; confirming the example's own place ends the record.
+
+    ``step`` is the caller's undo step. The network lock is taken before the
+    scene lock, as `put_sites` does."""
+    from services import dirty_state, site_service
+    from services.pypsa_service import PyPSAService
+    from services.site_scene import anchor
+    from services.site_scene.store import enabled_site_ids, project_lock
+
+    stored = anchor.read_anchor(project_dir).get("example")
+    if stored is None:
+        return None
+    rec = record(stored["template"])
+    old = rec["centre"]
+    again = stored["moved"]
+
+    def target(p: list[float]) -> list[float]:
+        return _offset(lng, lat, *_metres(p[0], p[1], old))
+
+    def same(a, b) -> bool:
+        return math.isclose(a[0], b[0], abs_tol=1e-9) and math.isclose(
+            a[1], b[1], abs_tol=1e-9
+        )
+
+    kept_here = same([lng, lat], old)
+    out: dict = {"state": "done", "moved": [], "stayed": [], "site": "none"}
+    with PyPSAService.get_lock():
+        ctx = PyPSAService.get_active_context()
+        if ctx.loaded_project != project_name or ctx.network is None:
+            return {"state": "not_loaded"}
+        buses = ctx.network.buses
+        todo = {}
+        for name in [] if kept_here else list(buses.index):
+            here = [float(buses.x[name]), float(buses.y[name])]
+            for was in rec["buses"].values():
+                if same(here, was):
+                    todo[name] = target(was)
+                    break
+        if not (again or kept_here):
+            out["stayed"] = [
+                name
+                for name, was in rec["buses"].items()
+                if name in buses.index
+                and name not in todo
+                and not same([float(buses.x[name]), float(buses.y[name])], target(was))
+            ]
+        if todo:
+            step.take()
+            for name, to in todo.items():
+                ctx.network.buses.loc[name, ["x", "y"]] = to
+            dirty_state.bump_inputs(ctx)
+            dirty_state.bump_revision(ctx)
+            dirty_state.mark_dirty(ctx)
+            out["moved"] = list(todo)
+
+        with project_lock(project_dir):
+            made = rec["site"]
+            doc = site_service.read_sites(project_dir)
+            site = next((s for s in doc["sites"] if s.get("id") == made["id"]), None)
+            if site is not None and not kept_here:
+                out["site_name"] = site.get("name", made["name"])
+                boundary = [target(v) for v in made["boundary"]]
+                if (
+                    again
+                    or made["id"] in enabled_site_ids(project_dir)
+                    or site.get("boundary") != made["boundary"]
+                ):
+                    out["site"] = (
+                        "moved" if site.get("boundary") == boundary else "stays"
+                    )
+                    if again and out["site"] == "moved":
+                        out["site"] = "none"
+                else:
+                    folder = site_service.site_dir(project_dir, made["id"])
+                    site["boundary"] = boundary
+                    if (
+                        isinstance(site.get("away"), dict)
+                        and site["away"].get("boundary") == made["boundary"]
+                    ):
+                        site["away"]["boundary"] = [list(v) for v in boundary]
+                    if site.get("origin") == made["origin"]:
+                        o = target([made["origin"]["lng"], made["origin"]["lat"]])
+                        site["origin"] = {"lng": o[0], "lat": o[1]}
+                    site.pop("context_fetched_at", None)
+                    site_service.write_sites(project_dir, doc)
+                    # Fetched map context belongs to the old place.
+                    shutil.rmtree(folder, ignore_errors=True)
+                    out["site"] = "moved"
+            current = anchor.read_anchor(project_dir)
+            if kept_here:
+                current.pop("example", None)
+            else:
+                current["example"] = {**stored, "moved": True}
+            atomic_write_text(
+                project_dir / anchor.ANCHOR_FILE, json.dumps(current, sort_keys=True)
+            )
+    if again and not out["moved"]:
+        return None
+    return out

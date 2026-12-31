@@ -160,6 +160,7 @@ def test_no_merge_drops_a_rule():
         "reserve_buses",
         "module_response",
         "stopped_solve_needs_a_valid_plan",
+        "calendar_step_weights",
         "battery_wear",
         "shut_branch_opens_its_ring",
         "electric_rings_split_by_reactance",

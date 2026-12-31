@@ -52,6 +52,7 @@ vi.mock('../api/network', () => ({
   },
 }))
 
+vi.mock('../components/FrequencyCutsNote', () => stub('cuts-note-stub'))
 vi.mock('../hooks/useOpenProjectKind', () => ({ useOpenProjectKind: () => kindState.kind }))
 
 import Results from './Results'
@@ -131,6 +132,17 @@ describe('Results in Guided mode', () => {
     localStorage.setItem('results:active-tab', 'fmea')
     await renderResults()
     expect(screen.getByTestId('fmea-stub')).toBeTruthy()
+  })
+
+  it('says the frequency cuts of the last solve above its figures, not above the integrated design', async () => {
+    localStorage.setItem('results:active-tab', 'flows')
+    const { unmount } = await renderResults()
+    expect(screen.getByTestId('cuts-note-stub')).toBeTruthy()
+    unmount()
+    localStorage.setItem('results:active-tab', 'integrated_design')
+    await renderResults()
+    expect(screen.getByTestId('results-cardtab-integrated_design').className).toContain('border-accent')
+    expect(screen.queryByTestId('cuts-note-stub')).toBeNull()
   })
 
   it('switching back to Expert restores the stored tab', async () => {

@@ -10,8 +10,8 @@ import { AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../components/AssumedChip'
 import { PageBody } from '../../components/PageKit'
 import ResultState, { StatePill, failedReadState } from '../../components/ResultState'
 import { useDesignRun, useIntegratedDesign } from '../../hooks/useIntegratedDesign'
-import { openDesignGoal, openSectionInExpert, openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
+import { goToSection, openPlace } from '../hubDesign/designPlaces'
 import { IntegratedRunSteps, RUN_READ_FAILED, RunEnded } from '../hubDesign/IntegratedRun'
 import { IntegratedDesignCurve } from './IntegratedDesignCurve'
 import { IntegratedDesignTables, More, figuresTitle } from './IntegratedDesignTables'
@@ -41,17 +41,13 @@ export function markTone(id: MarkId, current: boolean): string {
 const ROW_TONE: Record<GoalRow['state'], string> = { reached: 'text-success', not_reached: 'text-danger', not_decided: 'text-text' }
 
 export function openSection(id: FlowSectionId, back = INTEGRATED_DESIGN_TITLE): void {
-  withReturnFrom(() => (useUIStore.getState().uiMode === 'guided' ? openSectionInGuided(id) : openSectionInExpert(id)), back)
+  goToSection(id, back)
 }
-const OPEN: Record<PlaceId, () => void> = {
-  assets: () => openSection('assets'),
-  goal: () => openDesignGoal('', INTEGRATED_DESIGN_TITLE),
-  solver: () => openSection('scenarios'),
-}
+const open = (id: PlaceId) => openPlace(id, INTEGRATED_DESIGN_TITLE)
 
 function Line({ line }: { line: DesignLine }) {
   return <>{line.text}{line.places.map(p => (
-    <Fragment key={p.id}>{' '}<button type="button" className={link} onClick={OPEN[p.id]}>{p.name} ›</button></Fragment>
+    <Fragment key={p.id}>{' '}<button type="button" className={link} onClick={() => open(p.id)}>{p.name} ›</button></Fragment>
   ))}</>
 }
 
@@ -264,7 +260,7 @@ export function IntegratedDesignView({ design, take }: { design: IntegratedDesig
     <>
       <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12px] text-text" data-testid="design-goal">
         <span><span className="font-semibold">{state === 'current' ? 'Goal' : 'Goal of this run'}: </span>{answer.goal}</span>
-        <button type="button" className={link} onClick={OPEN.goal}>{noGoal ? 'Set a goal' : 'Change the goal'} ›</button>
+        <button type="button" className={link} onClick={() => open('goal')}>{noGoal ? 'Set a goal' : 'Change the goal'} ›</button>
       </p>
       {state !== 'current' && <Changed of={design} />}
       <Answer answer={answer} current={state === 'current'} />
