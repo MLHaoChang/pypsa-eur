@@ -16,7 +16,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from services import shapes
-from services.dispatch_status import dispatch_status
+from services.dispatch_status import dispatch_status, edit_kept
+from services.solver import partial_dispatch
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +71,7 @@ def open_or_saved(registry_key: str, directory: Path):
     try:
         with ctx.solver_state_lock:
             config = ctx.solver_state.get("solver_config")
-        yield _source(ctx.network, config, Path(directory), OPEN, {})
+        yield _source(ctx.network, config, Path(directory), OPEN, {}, ctx)
     finally:
         ctx.mutation_lock.release()
 
@@ -107,7 +108,7 @@ def _saved(directory: Path) -> Source:
     return _source(n, config, directory, SAVED, problems)
 
 
-def _source(n, config, directory: Path, state: str, problems: dict) -> Source:
+def _source(n, config, directory: Path, state: str, problems: dict, ctx=None) -> Source:
     from services.adequacy.island_config import ContractError, project_island
 
     island = None
@@ -120,8 +121,27 @@ def _source(n, config, directory: Path, state: str, problems: dict) -> Source:
     try:
         status = dispatch_status(n, transient={})
         solved = status != "none" and getattr(n, "_objective", None) is not None
-        out_of_date = status == "stale"
+        out_of_date = status != "none" and _is_out_of_date(n, status, ctx)
     except Exception as exc:  # noqa: BLE001
         logger.warning("shapes: whether the project is solved cannot be read (%s)", type(exc).__name__)
         problems["results"] = True
     return Source(n, config, island, state, solved, out_of_date, problems)
+
+
+def _is_out_of_date(n, status: str, ctx) -> bool:
+    """``runs.kept_run_stale`` without its write: a value edit that kept the last dispatch leaves the columns
+    matching, so the run's own verdict decides, and one that cannot be read counts as out of date."""
+    if status == "stale" or partial_dispatch.is_partial(n):
+        return True
+    if not edit_kept(n):
+        return False
+    if ctx is None:
+        return True
+    from services.provenance_graph.runs import read_runs, results_verdicts
+
+    try:
+        read = read_runs(ctx)
+        state = results_verdicts(read)["optimisation"].state
+    except Exception:  # noqa: BLE001
+        return True
+    return not (state == "fresh" or (read.island_unrecorded and state != "stale"))

@@ -241,3 +241,71 @@ def test_one_row_by_name_and_a_page_from_an_offset():
     assert (len(first["units"]), first["left_out"], first["total"]) == (50, 13, 63)
     assert (len(rest["units"]), rest["left_out"], rest["offset"]) == (13, 0, 50)
     assert [u["name"] for u in unit.read(_source(n), only="psh")["units"]] == ["psh"]
+
+
+def _split(**kwargs):
+    from services.solver.split_storage import add_split_storage
+
+    n = _hub()
+    add_split_storage(n, "bat", "e", "energy_bess", p_nom=8.0, hours=(2.0, 4.0), **kwargs)
+    return n
+
+
+def test_a_split_storage_shows_the_power_and_cost_of_its_two_links():
+    n = _split(power_capital_cost=6.0, efficiency_discharge=0.9)
+    got = _by_name(n)["bat"]
+    assert set(got["parts"]) == {"charger", "discharger"}
+    discharger = n.links.loc[got["parts"]["discharger"]]
+    assert got["power"]["charger"][0]["value"] == n.links.at[got["parts"]["charger"], "p_nom"]
+    assert got["power"]["discharger"][0]["value"] == pytest.approx(discharger["p_nom"] * 0.9)
+    assert set(got["parts_cost"]) == set(got["power_unit_size"]) == {"charger", "discharger"}
+    assert got["parts_cost"]["charger"]["capital_cost"]["value"] == 6.0
+
+
+def test_a_store_built_in_steps_has_its_size_per_year():
+    n = _hub()
+    n.set_investment_periods([2030, 2040])
+    n.add("Bus", "s", carrier="battery")
+    n.add("Store", "tank", bus="s", e_nom=0.0, e_nom_extendable=True, build_year=2030, lifetime=40)
+    n.stores.loc["tank", "e_nom_opt"] = 30.0
+    n.meta["vintage_results"] = {"Store": {"tank": {
+        "initial_capacity": 0.0,
+        "periods": [{"build_year": 2030, "p_nom_opt": 10.0}, {"build_year": 2040, "p_nom_opt": 20.0}],
+    }}}
+    got = next(u for u in _all_units(n, solved=True) if u["name"] == "tank")
+    assert [s["value"] for s in got["size"]] == [10.0, 30.0]
+
+
+def test_an_entered_unit_size_counts_and_an_assumed_one_does_not_make_a_conflict():
+    from types import SimpleNamespace
+
+    n = _hub()
+    island = {"units": {"psh": {}, "electrolyser": {"unit_mw": {"value": 2.0, "source": "assumed"}}}}
+    config = SimpleNamespace(firm_power_unit_mw={"electrolyser": 5.0})
+    got = _by_name(n, config=config, island=island)["electrolyser"]["unit_size"]
+    assert (got["value"], got["assumed"], got.get("conflict")) == (5.0, False, None)
+    assert [p["assumed"] for p in got["places"]] == [False, True]
+
+
+def test_no_unit_size_says_a_study_counts_one_unit():
+    got = _by_name(_hub())["psh"]["unit_size"]
+    assert (got["value"], got["assumed"]) == ("not set", True) and "one unit" in got["why"]
+
+
+def test_a_failure_rate_a_study_refuses_says_so():
+    n = _hub()
+    n.generators["outage_rate_value"] = 1.5
+    n.generators["outage_rate_basis"] = "FOR"
+    n.generators["mttr_hours"] = 6.0
+    got = _by_name(n)["gas"]["failures"]
+    assert got["rate"] == 1.5 and "refuses" in got["cannot_be_used"]
+
+
+def test_a_value_edit_that_kept_the_results_makes_them_out_of_date(tmp_path):
+    from services.dispatch_status import EDIT_KEPT_KEY
+    from services.shapes.source import _is_out_of_date
+
+    n = _hub()
+    assert _is_out_of_date(n, "fresh", None) is False
+    n.meta[EDIT_KEPT_KEY] = True
+    assert _is_out_of_date(n, "fresh", None) is True
