@@ -1,10 +1,10 @@
-# PyPSA GUI
+# GridSpine
 
 **A full graphical workbench for [PyPSA](https://pypsa.org) — build, edit,
 solve and analyse energy-system networks entirely in your browser, no Python
 scripting required.**
 
-PyPSA is normally driven by hand-written Python and YAML. **PyPSA GUI** puts a
+PyPSA is normally driven by hand-written Python and YAML. **GridSpine** puts a
 complete interactive layer on top of it: draw the grid on a canvas or a map,
 attach generators / storage / sector-coupling links, set up a multi-year
 investment problem, press **Run**, and watch the solver stream its progress —
@@ -47,7 +47,7 @@ code, manage time-series in DataFrames, wire up the optimisation, and
 post-process results yourself. That is great for reproducible studies and
 hard for quick exploration, teaching, or stakeholder demos.
 
-PyPSA GUI keeps the full modelling power of PyPSA while removing the scripting
+GridSpine keeps the full modelling power of PyPSA while removing the scripting
 barrier. Every action in the UI maps onto a real operation on a live
 `pypsa.Network` on the server — so what you build in the browser is exactly
 what gets optimised, and what you see in the result views is read straight
@@ -646,7 +646,7 @@ All under `http://localhost:8000` (browse at `/docs`):
 
 ## Attribution & licence
 
-PyPSA GUI is built on and distributed alongside
+GridSpine is built on and distributed alongside
 [**PyPSA-Eur**](https://github.com/PyPSA/pypsa-eur) and the
 [**PyPSA**](https://github.com/PyPSA/PyPSA) framework by the PyPSA developers.
 Please retain their upstream licences and citations. This `pypsa-gui`

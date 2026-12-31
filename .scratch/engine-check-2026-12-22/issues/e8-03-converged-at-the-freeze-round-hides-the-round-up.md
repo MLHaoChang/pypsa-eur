@@ -3,7 +3,7 @@
 
 # E8-03 (A): converged exactly in the freeze round, the round-up is not in the cost and nothing says so
 
-Status: ready-for-agent
+Status: done (#3096); merged 2026-12-22, checked against master 2026-12-30
 
 **What is wrong.** With `reduce` off, a run that converges in round 2 (the default freeze round) reports the cost of the unrounded transformer beside the rounded size, without the warning the loop has for this case.
 

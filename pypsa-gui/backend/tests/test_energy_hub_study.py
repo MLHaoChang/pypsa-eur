@@ -106,7 +106,7 @@ def test_run_marks_not_established_when_required_mc_missing():
     # P11: missing required certification is reported on its own section;
     # `gates` is the SCR dynamics gate only (skipped outside weak_flexible).
     assert report.completeness["certification"] == "not_established"
-    assert "required" in (report.sections["certification"].note or "")
+    assert "requires" in (report.sections["certification"].note or "")
     assert report.certified is None
     assert report.completeness["gates"] == "skipped"
 

@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { icSensitivitiesApi, type SensitivitiesPayload } from '../../../api/icSensitivities'
 import { useUIStore } from '../../../store/uiStore'
 import SensitivitiesSection, {
-  BLOCKED_TEXT, IRR_FORMAT, NOT_MODELLED, WORDS, npvFormat, stepStateText, tornadoRows,
+  BLOCKED_TEXT, IRR_FORMAT, NOT_MODELLED, WORDS, irrStepNotes, npvFormat, stepStateText, tornadoRows,
 } from './SensitivitiesSection'
 
 vi.mock('../../../api/icSensitivities', async (importOriginal) => {
@@ -117,17 +117,36 @@ describe('a partial run', () => {
 describe('the figures', () => {
   it('writes NPV as money with the minus first, and IRR in % with changes in pp', () => {
     const f = npvFormat('EUR')
-    expect(f.value(-1_200_000)).toMatch(/^−€\s?1\.2\s?m$/)
+    expect(f.value(-1_200_000)).toMatch(/^-€\s?1\.2\s?m$/)
     expect(f.value(7_900_000)).toMatch(/^€\s?7\.9\s?m$/)
     expect(f.axis).toBe('NPV (€)')
-    // The change is the step minus the base: above the base reads "+", below "−" (GK B #2288).
+    // The change is the step minus the base: above the base reads "+", below "-" (GK B #2288).
     expect(f.delta(8e6, 7e6)).toMatch(/^\+/)
-    expect(f.delta(6e6, 7e6)).toMatch(/^−/)
+    expect(f.delta(6e6, 7e6)).toMatch(/^-/)
     expect(IRR_FORMAT.value(0.0712)).toBe('7.12\u00a0%')
-    expect(IRR_FORMAT.value(-0.005)).toBe('−0.50\u00a0%')
+    expect(IRR_FORMAT.value(-0.005)).toBe('-0.50\u00a0%')
     expect(IRR_FORMAT.delta(0.081, 0.0712)).toBe('+0.98\u00a0pp')
-    expect(IRR_FORMAT.delta(0.062, 0.0712)).toBe('−0.92\u00a0pp')
+    expect(IRR_FORMAT.delta(0.062, 0.0712)).toBe('-0.92\u00a0pp')
     expect(IRR_FORMAT.axis).toBe('IRR (%)')
+  })
+
+  it('names the base case and the steps whose IRR hangs on its early income, on the IRR view only', async () => {
+    show(payload({ ...PARTIAL.steps, 'ppa_price:high': { status: 'done', npv: 9_100_000, irr: 0.081, irr_note: 'Why.', irr_note_figures: '4.3 % instead of 8.1 %' } },
+      { base: { npv: 1, irr: 0.07, irr_note: 'Base why.', currency: 'EUR', owner: 'ipp' } }))
+    await screen.findByTestId('ic-sens-measure-irr')
+    expect(screen.queryByTestId('ic-sens-irr-note')).toBeNull()
+    fireEvent.click(screen.getByTestId('ic-sens-measure-irr'))
+    expect(screen.getAllByTestId('ic-sens-irr-note').map(n => n.textContent)).toEqual(['Base case: Base why.', expect.stringMatching(/^The same holds for: PPA price \+10.*: 4\.3 % instead of 8\.1 %\.$/)])
+  })
+
+  it('says the first note in full where only steps have one', () => {
+    const step = (figures: string) => ({ status: 'done' as const, npv: 1, irr: 0.08, irr_note: `Why ${figures}.`, irr_note_figures: figures })
+    const rec = payload({ ...PARTIAL.steps, 'ppa_price:low': step('A'), 'ppa_price:high': step('B') })
+    const [first, others, ...more] = irrStepNotes(rec)
+    expect(first).toMatch(/^PPA price .*: Why A\.$/)
+    expect(others).toMatch(/^The same holds for: PPA price \+10.*: B\.$/)
+    expect(more).toEqual([])
+    expect(irrStepNotes(PARTIAL)).toEqual([])
   })
 
   it('the IRR toggle draws IRR bars from the same steps', async () => {

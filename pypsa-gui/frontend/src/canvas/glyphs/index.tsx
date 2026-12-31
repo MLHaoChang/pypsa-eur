@@ -5,19 +5,19 @@
 // the record is typed exhaustively, glyphs.test.ts pins it to the JSON list, and
 // backend/tests/test_catalogue_glyphs.py pins the catalogue to the same list.
 import type React from 'react'
-import { Box, Factory, Sun, Waypoints } from 'lucide-react'
+import { Box, Factory, Server, Sun, Waypoints } from 'lucide-react'
 import { PALETTE_GLYPHS } from './palette'
 import { IEC_GLYPHS } from './iec'
 
 export type GlyphId =
   | keyof typeof PALETTE_GLYPHS
   | keyof typeof IEC_GLYPHS
-  | 'sun' | 'box' | 'factory' | 'waypoints'
+  | 'sun' | 'box' | 'factory' | 'server' | 'waypoints'
 
 export const GLYPHS: Readonly<Record<GlyphId, React.ReactNode>> = {
   ...PALETTE_GLYPHS,
   ...IEC_GLYPHS,
-  sun: <Sun size={14} />, box: <Box size={14} />, factory: <Factory size={14} />, waypoints: <Waypoints size={14} />,
+  sun: <Sun size={14} />, box: <Box size={14} />, factory: <Factory size={14} />, server: <Server size={14} />, waypoints: <Waypoints size={14} />,
 }
 
 /** The glyph a type falls back to when its id is not in the set (a catalogue newer than this build). */

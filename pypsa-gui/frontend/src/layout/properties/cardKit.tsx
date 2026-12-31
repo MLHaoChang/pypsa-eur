@@ -4,7 +4,7 @@
 // MiniProfileChart, VintageCloneButton. Extracted verbatim from PropertiesPanel
 // (Step 1 of the card-split) — pure leaf helpers; the Edit cards stay in
 // PropertiesPanel and import these. No back-dependency on PropertiesPanel.
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useCatalog } from '../../hooks/useCatalog'
 import { useGuideField } from '../../components/GuidedTour'
@@ -549,17 +549,21 @@ export function discountRatePct(rate: number | null | undefined): string {
   return (rate * 100).toString()
 }
 
-export function TxtInput({ label, k, fs, set, tip, badge }: {
+export function TxtInput({ label, k, fs, set, tip, badge, suggest }: {
   label: string; k: string; fs: FS; set: SetFS; tip?: string; badge?: React.ReactNode
+  /** Texts offered while typing; any other text stays allowed. */
+  suggest?: readonly string[]
 }) {
+  const listId = useId()
   return (
     <label className="col-span-2 flex flex-col justify-end gap-0.5">
       <FieldLabel className="text-[9px] text-muted" badge={badge}>
         <InfoTip text={tip}>{label}</InfoTip>
       </FieldLabel>
-      <input type="text" value={fs[k] ?? ''}
+      <input type="text" value={fs[k] ?? ''} list={suggest?.length ? listId : undefined}
         onChange={e => set(p => ({ ...p, [k]: e.target.value }))}
         className="bg-bg border border-border rounded px-1.5 py-0.5 text-xs focus:outline-none focus:border-accent" />
+      {!!suggest?.length && <datalist id={listId}>{suggest.map(t => <option key={t} value={t} />)}</datalist>}
     </label>
   )
 }
@@ -1055,6 +1059,21 @@ export function ehBusPayload(fs: FS, current: object): Record<string, unknown> {
   return out
 }
 
+/** The critical mark of a Load: its form seed and its part of a PUT (same send-only-when-meaningful rule). */
+export const ehLoadFS = (load: object): FS =>
+  ({ eh_critical: (load as Record<string, unknown>).eh_critical === true ? 'true' : 'false' })
+export const ehLoadPayload = (fs: FS, current: object): Record<string, unknown> =>
+  fs.eh_critical === 'true' || 'eh_critical' in current ? { eh_critical: fs.eh_critical === 'true' } : {}
+
+export function EhLoadInputs({ fs, set }: { fs: FS; set: SetFS }) {
+  const tip = useGuideField('eh_critical_load', 'This load must not be lost. Mark also what a critical load cannot run without, such as the cooling of servers.')
+  return (
+    <div data-testid="eh-load-fields">
+      <ChkInput label="Critical load" k="eh_critical" fs={fs} set={set} tip={tip} />
+    </div>
+  )
+}
+
 /** The EH part of a Link PUT (same send-only-when-meaningful rule). */
 export function ehLinkPayload(fs: FS, current: object): Record<string, unknown> {
   const role = (fs.eh_role ?? '').trim()
@@ -1071,7 +1090,7 @@ export function EhBusInputs({ fs, set, poc = false }: { fs: FS; set: SetFS; poc?
   // Hover text comes from the guide catalogue (P21) — the same wording the
   // tour and the assistant use; the literals are the offline fallback.
   const tip = {
-    poc: useGuideField('eh_poc', 'Energy Hub: the GRID-side bus of the import boundary. The hub is everything on the other side of the import Links (used for MC certification and the SCR gate).'),
+    poc: useGuideField('eh_poc', 'Energy Hub: the GRID-side bus of the import boundary. The hub is everything on the other side of the import Links (used for the MC reliability check and the SCR gate).'),
     crit: useGuideField('eh_critical', 'Energy Hub: demand here must be served under islanding (DtC stress/planning).'),
     sk: useGuideField('eh_sk_mva', 'Energy Hub SCR gate: grid short-circuit capacity at this PoC.'),
     ibr: useGuideField('eh_ibr_mva', 'Energy Hub SCR gate: inverter-based capacity at this PoC (defaults to installed IBR generators when blank).'),

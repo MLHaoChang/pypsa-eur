@@ -1,14 +1,19 @@
 # Gatekeeper: standing rules
 
+A reviewer takes one PR, from plan to merge, then ends with "DONE, safe to archive" (owner decision REVIEWER-PER-PR-1).
+
 What the engine gatekeeper applies to every review, so a successor reads this file instead of a hand-off note's rule list. To add a rule, send it to the coordinator, which lands it here in the next docs PR.
 
-Post each verdict as a PR comment, with the attribution footer: `GK OK @<full sha>: <what was checked>` or `GK NOT OK @<sha>: <what to fix>` (owner decision VERDICT-PR). Plan verdicts go straight to the builder (its session id is in the plan message), because there is no PR yet. The verdict must be the first line of the comment; the attribution footer goes last. The PR comment is the verdict. Also `send_message` each verdict (plan GO, NOT OK with its asks, OK) to the builder named on the PR body's `Session: <id>` line; a missing line goes to the coordinator. The builder sends plans and re-review requests to you directly. Message the coordinator only for a NO-GO or NOT OK the builder disputes and you hold, your hand-off at 300k, a standing ruling to record, or a PERMISSION request; never an informational OK, since premerge reads verdicts from the PR. A clean master merge (its tree equals `git merge-tree --write-tree <old-head> <master>`) carries the OK: reviewers skip it, and builders don't ask for it.
+Post each verdict as a PR comment, with the attribution footer: `GK OK @<full sha>: <what was checked>` or `GK NOT OK @<sha>: <what to fix>` (owner decision VERDICT-PR). Plan verdicts go straight to the builder (its session id is in the plan message), because there is no PR yet. The verdict must be the first line of the comment; the attribution footer goes last, and the comment's last line names the session that wrote the verdict: `Session: <id>`. The PR comment is the verdict. Also `send_message` each verdict (plan GO, NOT OK with its asks, OK) to the builder named on the PR body's `Session: <id>` line; a missing line goes to the coordinator. The builder sends plans and re-review requests to you directly. Message the coordinator only for a NO-GO or NOT OK the builder disputes and you hold, a wrong result found outside the PR, a standing ruling to record, or a PERMISSION request; never an informational OK, since premerge reads verdicts from the PR. An OK that premerge prints as `carries` (steward step 5) needs nothing from you; under a `stale` one it lists what changed, so review only that.
 
 Area rulings live in their own files: [`review-gk-a.md`](review-gk-a.md) for GK A and A2, [`review-gk-b.md`](review-gk-b.md) for GK B, B2 and B3. Read this file and your own area's file; a ruling recorded by one gatekeeper for its area goes in that area's file.
 
 ## Review setup
 
+- A PR that changes a gate file (the list is in `scripts/coord/gate_files.py`) needs your OK and a SECURITY OK on its exact head (owner decision GATE-FILES-1). A clean base-branch merge does not carry it, so expect to be asked again after one.
+- A batch PR (branch `claude/batch-*`) needs no OK: `scripts/coord/batch_check.py` reads yours from the member PRs. A NOT OK you post on the batch PR blocks it.
 - Read a PR with `git diff --stat` first, then one hunk or file at a time, each capped with `| head -c 6000`. Whole-file or cross-file reads go to an Explore subagent that returns file:line findings only.
+- For a PR built on another PR or batch that has not landed, also read `git diff <that head> <head>`, not only the diff against master. When premerge.sh prints a `git diff` command under "compared:", read that one.
 - Fetch `refs/pull/N/head:refs/gk/N`, `git worktree add --detach` under the scratchpad, and remove the worktree afterwards.
 - Backend tests: `PYTHONPATH=<wt>:<wt>/pypsa-gui/backend /root/.venv-pypsa-gui/bin/python -m pytest -p no:warnings -q -rfE <files>`, no xdist. Check the exit code. Keep each run under 590 s and split files (`test_pilot_evaluation` and broad finance sweeps time out).
 - pytest `-k` filters every path collected in the same invocation, so explicit node ids from another file are silently deselected. Run node ids in their own invocation.
@@ -40,7 +45,7 @@ Area rulings live in their own files: [`review-gk-a.md`](review-gk-a.md) for GK 
 - Byte-identity against master's tests: copy master's test file into the PR worktree and run it there (a recording pytest plugin can capture rows). Running it from the master worktree imports master's code even with PYTHONPATH on the PR, because the rootdir wins.
 - A merge commit M has no hand resolution when `git merge-tree --write-tree M^1 M^2` equals `M^{tree}`.
 - A delta that only adds a test can still collide in CI order. Run the colliding files in CI's order without randomisation: red with the old file, then green at the head (#1311).
-- A test-only delta that "carries the OK" still gets a check of the files its PR renamed or moved code out of: grep the tests for frame names and monkeypatch targets of the moved functions (#1345: CI found `test_project_settings_autonomy` keyed on `_save_context`).
+- A re-check of a test-only delta includes the files its PR renamed or moved code out of: grep the tests for frame names and monkeypatch targets of the moved functions (#1345: CI found `test_project_settings_autonomy` keyed on `_save_context`).
 
 ## Known container-only failures
 
@@ -252,7 +257,7 @@ Pydantic `Field(ge=…)` refuses NaN but accepts inf. Check every unbounded floa
 - `flag_column` and the link-flag readers share one function, `process_chain.truthy`: "true", "1", "1.0" and "yes" are truthy, each string pinned by its own test. `process_uc` keeps a short fallback (`_fallback_truthy`) for a build without gridspine only, pinned to the same strings by a test. The bus-flag copies (`eh_stages`, `grid_readiness` eh_poc, `scr_gate`) are still separate (grid-to-process issue 27).
 - Removing a duplicated caveat needs a positive test that the caveat now appears exactly once, not only that the copy is gone.
 - A transient LP component removed after the solve: check the post-solve readers (energy flows, load shape, CFE) for served-load accounting, and require its series persisted with axis_hash (#1225).
-- A solve record in n.meta is cleared at solve start, whatever the strategy, so a failed run never keeps the previous record (#1225, DC-07 S3 C25).
+- A solve record in n.meta is cleared at solve start, whatever the strategy, so a failed run never keeps the previous record (#1225, DC-07 S3 C25). Exception (GK A2, GridSpine coherence 01): when the solve writes nothing at all, the kept run's results, sizes and records all stay as they were, together.
 - A floating-point total that a PR re-expresses through new sub-totals needs a committed test with order-sensitive values (e.g. [1e16, 1.0] + [1.0, 1.0]); an ad-hoc compare outside the suite does not count (#1249 M5).
 - A message that states a numeric limit the user can enter rounds toward the feasible side, and each case has a test that builds at the stated value (#1252).
 - A lookback or window search over weighted snapshots is mutated with a fractional duration; a whole-hour duration on unit weights hides boundary bugs (#1243 Mback).

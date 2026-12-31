@@ -223,10 +223,13 @@ def test_the_margin_loop_steps_to_the_cheapest_verified_margin(seam, load):
         assert it['cost_eur'] == pytest.approx(capex * x + ML_HOURS * load * 10.0, abs=EUR_TOL)
         lole = copt_lole(x, load)
         lo, hi = it['mc']['lole_ci']
-        assert lo <= lole <= hi, (m, x, lole, it['mc'])
-        half = (hi - lo) / 2
-        assert abs(lole - ML_TARGET_H) > half, (m, lole, half)
         met = lole <= ML_TARGET_H
+        if met:
+            assert lo <= lole <= hi, (m, x, lole, it['mc'])
+            half = (hi - lo) / 2
+            assert abs(lole - ML_TARGET_H) > half, (m, lole, half)
+        else:  # a miss is decided by its lower end alone and has no upper one
+            assert ML_TARGET_H < lo <= lole and hi is None, (m, x, lole, it['mc'])
         assert (it['mc']['lole_hours'] <= ML_TARGET_H) == met, it
         verdicts.append((m, met, it['cost_eur']))
     # Not met -> every later margin is higher; met -> every later margin is lower.

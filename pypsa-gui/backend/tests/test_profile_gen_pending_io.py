@@ -5,14 +5,16 @@ PermissionError or crashed the process before, and a pending write must not
 run beside a project save/load either."""
 from __future__ import annotations
 
+import os
 import threading
 import uuid
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pypsa
 
-from services.profile_gen.job import write_pending
+from services.profile_gen.job import KEEP_PENDING, write_pending
 from services.pypsa_service import PyPSAService
 
 
@@ -54,6 +56,31 @@ def test_pending_writes_beside_each_other_and_a_network_save_load_all_land(tmp_p
         t.join()
     assert errors == []
     assert len(written) == 24
+
+
+def test_a_file_that_another_write_evicts_does_not_fail_this_write(tmp_path, monkeypatch):
+    """Two writes evict at once: one deletes an old file after the other has listed it."""
+    frame = pd.DataFrame({"x": [1.0]}, index=pd.date_range("2025-01-01", periods=1, freq="h"))
+    pending = tmp_path / "profiles_pending"
+    pending.mkdir()
+    for i in range(KEEP_PENDING + 2):
+        for end in ("nc", "json"):
+            (pending / f"old{i:02d}.{end}").touch()
+            os.utime(pending / f"old{i:02d}.{end}", (i, i))
+    listed = Path.glob
+
+    def glob_then_evicted(self, pattern):
+        found = list(listed(self, pattern))
+        (pending / "old00.nc").unlink(missing_ok=True)
+        return iter(found)
+
+    monkeypatch.setattr(Path, "glob", glob_then_evicted)
+    nc, record = write_pending(tmp_path, "new", frame, {"points": ["x"]})
+    monkeypatch.undo()
+    assert nc.is_file() and record.is_file()
+    # The newest are kept, this one included.
+    kept = sorted(p.stem for p in pending.glob("*.nc"))
+    assert kept == ["new", *(f"old{i:02d}" for i in range(3, KEEP_PENDING + 2))]
 
 
 def test_cutout_month_merges_beside_a_network_save_load(tmp_path):

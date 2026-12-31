@@ -86,6 +86,8 @@ def _config(bess, genset=None, *, rocof=1e6, qss=1e6, scenarios=("ups_bridged", 
                              "rocof_window_ms": t(500.0), "gfm_margin": t(0.0),
                              "genset_redundancy_n": t(0), "pickup_blocks": t([1.0]),
                              "scenarios": list(scenarios),
+                             # off here, so that each case is its own hand sum; test_island_reserve_rows has theirs
+                             "island_loss_mw": t(0.0), "battery_reserve_s": t(1e-9),
                              "frequency_limits": {"transition": dict(limits),
                                                   "steady_island": dict(limits)}}}
 
@@ -97,7 +99,7 @@ def hub(_auth_db, seeded_identity):
         user = db.get(User, seeded_identity["user_id"])
         project = project_registry.create_root(db, user, P)
         folder = project_registry.ensure_project_dir(project)
-        _hub(load=10.0, gensets=[("g", 20.0)]).export_to_netcdf(str(folder / "network.nc"))
+        _hub(load=9.0, crit=1.0, gensets=[("g", 20.0)]).export_to_netcdf(str(folder / "network.nc"))
         yield folder
 
 
@@ -266,10 +268,19 @@ def test_a_droop_genset_adds_its_gain_to_the_qss_row(hub):
 
 
 @pytest.mark.parametrize("control", [c for c in CONTROLS if c.startswith("gfl_")])
-def test_a_grid_following_bess_does_not_enter_the_gfm_rows(hub, control):
-    """A gfl BESS forms nothing, so no import may step off at the instant:
-    the genset (1000/MWh) carries the 10 MW for 4 h, 40,000, and only the
-    headroom row binds (the gfm_droop baseline is the next test)."""
+def test_a_grid_following_bess_does_not_enter_the_gfm_rows(hub, control, monkeypatch):
+    """A gfl BESS forms nothing: with 1 MW of critical load the instant is
+    refused. With none, no import may step off at the instant: the genset
+    (1000/MWh) carries the 10 MW for 4 h, 40,000, and only the headroom row
+    binds (the gfm_droop baseline is the next test). The study reads a site
+    without a critical load as Not checked, so that one is read before the rule."""
+    refused = _seamless(_config(MODELS[control]))["variants"]["seamless"]
+    assert refused["status"] == "refused" and "grid-forming MVA" in refused["reason"]
+
+    from services.solver import island as island_mod
+
+    _hub(load=10.0, gensets=[("g", 20.0)]).export_to_netcdf(str(hub / "network.nc"))
+    monkeypatch.setattr(island_mod, "settled_study", lambda study, **_: study)
     out = _seamless(_config(MODELS[control]))
     seamless = out["variants"]["seamless"]
     assert seamless["status"] == "ok"

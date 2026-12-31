@@ -489,7 +489,9 @@ def test_a_capex_line_is_an_owner_asset_on_its_own_depreciation_class():
     assert cls["plant"] == "slm_10" and cls["kit"] == "db_0.25_8"
     assert cls["pv"] == "slm_20"
     assert r.sections["tax"] == "ok"
-    assert float(r.op.capex.sum()) == pytest.approx(1000 + 400 + 600 + 600)
+    assert float(r.op.capex.sum()) == pytest.approx(
+        (1000 + 400 + 600 + 600) / 1.02
+    )  # paid a year before the case's year (E5-24)
 
 
 @pytest.mark.parametrize("money_year", [2028, 2034])
@@ -2190,6 +2192,7 @@ def test_bc15_v1_c3_the_display_keys_state_the_basis_and_the_ignored_years():
 
 RLA = {"method": "remaining_life_annuity"}
 RULES = ["fixed", "part_lifetimes"]
+REAL = 1.06 / 1.02 - 1.0  # the sizing's 6 % without the case's 2 % inflation
 
 
 def _rla_ic(rule="fixed", rate=0.06):
@@ -2230,8 +2233,9 @@ def test_a_capex_line_is_valued_by_the_remaining_life_rule_over_its_life(rule):
     t = _term(r, "plant")
     # Bought at COD 2031, serves 10 y, the horizon is 2036: 5 y remain.
     assert (t.lifetime_years, t.start_year, t.remaining_years) == (10.0, 2031, 5.0)
-    assert t.base == 600.0
-    assert t.value == pytest.approx(600.0 * _crf(0.06, 10) * _apf(0.06, 5))
+    # In the last study year's prices (paid 2031, last year 2035), at the real rate (END-VALUE-1).
+    assert t.base == pytest.approx(600.0 * 1.02**4)
+    assert t.value == pytest.approx(t.base * _crf(REAL, 10) * _apf(REAL, 5))
     k = kpis(r, pnl(r))
     assert k["project_npv"].value is not None and k["project_irr"].value is not None
 
@@ -2241,9 +2245,9 @@ def test_a_staged_capex_line_is_valued_from_its_stage_purchase(rule):
     _bc, r = _run(_inputs(_capex(start_year=2033)), ic=_rla_ic(rule))
     t = _term(r, "plant")
     ((_name, _cod, paid, amount),) = r.op.stage_items
-    assert t.base == pytest.approx(amount) and paid == 2032
+    assert t.base == pytest.approx(amount * 1.02**3) and paid == 2032
     assert (t.start_year, t.remaining_years) == (2033, 7.0)
-    assert t.value == pytest.approx(amount * _crf(0.06, 10) * _apf(0.06, 7))
+    assert t.value == pytest.approx(t.base * _crf(REAL, 10) * _apf(REAL, 7))
 
 
 @pytest.mark.parametrize("rule", RULES)
@@ -2255,7 +2259,7 @@ def test_a_refreshed_capex_line_is_valued_from_the_refresh_the_case_pays(rule):
     assert (t.start_year, t.remaining_years) == (2036, 10.0)
     paid = r.op.replacement[_at(r, 2035)]
     assert paid > 600.0 and t.base == pytest.approx(paid)
-    assert t.value == pytest.approx(paid * _crf(0.06, 10) * _apf(0.06, 10))
+    assert t.value == pytest.approx(paid * _crf(REAL, 10) * _apf(REAL, 10))
 
 
 def test_a_capex_line_whose_life_ends_inside_the_horizon_is_worth_nothing():
@@ -2354,3 +2358,84 @@ def test_the_terminal_life_enters_the_digests_only_where_the_rule_reads_it():
         == "20735455cae9629c5d4532dcb3ede0b8"
     )
     assert bc.hash != "c1aad8d6e0ff781c03b54164a89de607"
+
+
+def test_the_npv_without_end_value_stands_beside_the_npv():
+    """END-VALUE-1: the KPI is the case's own NPV with no end value counted, and n/a where it counts none."""
+    _bc, r = _run(_inputs(_capex()), ic=_rla_ic())
+    _bc, bare = _run(
+        _inputs(_capex()),
+        ic=dataclasses.replace(_ic(), lp_basis=LpBasis(discount_rate=0.06)),
+    )
+    k, none = kpis(r, pnl(r)), kpis(bare, pnl(bare))
+    assert none["project_npv_without_end_value"].reason == "no_end_value"
+    assert k["project_npv_without_end_value"].value == pytest.approx(
+        none["project_npv"].value
+    )
+    assert k["project_npv"].value > k["project_npv_without_end_value"].value
+
+
+def test_an_npv_without_end_value_that_is_missing_says_why():
+    ic = _rla_ic()
+    unrated = ic.inputs.model_copy(update={"wacc_nominal": None})
+    _bc, r = _run(_inputs(_capex()), ic=dataclasses.replace(ic, inputs=unrated))
+    assert kpis(r, pnl(r))["project_npv_without_end_value"] == Kpi(
+        None, "not_established", "wacc_nominal_missing", "USD"
+    )
+    bill = TemplateLine("bill", "energy_import", None, "tariff")
+    _bc, r = _run(
+        _inputs(_capex()),
+        ic=dataclasses.replace(ic, templates=_ic(lines=(bill,)).templates),
+    )
+    k = kpis(r, pnl(r))
+    assert k["project_npv_without_end_value"].status == "not_established"
+    assert (
+        k["project_npv_without_end_value"].reason
+        == k["project_npv"].reason
+        != "wacc_nominal_missing"
+    )
+
+
+# ── a contract line with its own yearly amounts (market plus premium, E5-08) ──
+
+
+def _premium(**kw):
+    return TemplateLine(
+        "ppa",
+        **{
+            "stream": "ppa_settlement",
+            "amount": 100.0,
+            "esc_class": "contract",
+            "indexation": 0.0,
+            "amount_by_year": tuple((2031 + i, 100.0 + i) for i in range(30)),
+            **kw,
+        },
+    )
+
+
+def test_a_dropped_share_takes_its_part_of_every_yearly_amount():
+    left = bcm._dropped(_premium(), 0.25)
+    assert left.amount == 75.0
+    assert dict(left.amount_by_year)[2040] == pytest.approx(0.75 * 109.0)
+
+
+def test_a_yearly_amount_that_overflows_is_not_established():
+    out = bcm._scaled_line(_premium(amount_by_year=((2031, 1e308),)), 10.0)
+    assert out.amount is None and out.amount_by_year == ()
+
+
+def test_a_line_that_nets_to_zero_in_the_modelled_year_is_not_a_zero_row():
+    line = _premium(amount=0.0)
+    with pytest.raises(VolumeFactorUnclassified):
+        bcm._ic_scaled(line, 0.6)
+    nothing = _premium(amount=0.0, amount_by_year=())
+    assert bcm._ic_scaled(nothing, 0.6) is nothing
+
+
+def test_a_premium_line_prices_its_volume_even_when_it_nets_to_zero(monkeypatch):
+    seen = []
+    monkeypatch.setattr(bcm, "ledger_clash", lambda _id, valued: seen.append(valued))
+    line = _line(name="linked", quantity=None, quantity_source="linked:served@main")
+    ic = _ic(lines=(_premium(amount=0.0),))
+    bcm._refuse_clashes(ic, _inputs(line), {"linked": 1.0})
+    assert seen == [{"ppa_settlement"}]

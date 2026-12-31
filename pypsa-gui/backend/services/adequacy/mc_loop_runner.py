@@ -16,6 +16,8 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
+from services.adequacy import study_rules
+from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
     FRESHNESS_KEY,
@@ -94,6 +96,7 @@ def start_mc(
     # re-implementing the name lookup here to keep the import public would fork
     # the very mapping (kind → removal semantics) the 404/422 split depends on.
     from services.adequacy.elcc import _resolve as _resolve_elcc_asset
+    from services.adequacy.enough_draws import MAX_LOOP_DRAWS
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
@@ -116,8 +119,9 @@ def start_mc(
         # deeper budgets by calling the engine directly (spec §7).
         raise HTTPException(
             422,
-            f"draws={draws} exceeds the engine cap of {MAX_DRAWS} draws per "
-            "study — the adaptive batching stops at that budget anyway")
+            f"draws={draws} exceeds {MAX_DRAWS}, the most for the first look: "
+            f"the study draws on by itself, up to {MAX_LOOP_DRAWS:,}, until the "
+            "goal is decided")
     seed = getattr(body, "seed", None)
     seed = 0 if seed is None else int(seed)
     cov_target = getattr(body, "cov_target", None)
@@ -137,30 +141,17 @@ def start_mc(
     # so the network is free the moment the lock is released.
     from services.adequacy.activity import activity_summary as _activity_summary
 
-    n = PyPSAService.get_network()
-    population = None
-    snapshot_fp = None
-    margin_payload = None
-    from services import dirty_state
-    with PyPSAService.get_lock():
-        # STUDY-GATE-1 (issue 48): the gate reads the network this snapshot is
-        # taken from, inside the same hold; the worker only reads the arrays.
-        from services import site_location
-        from services.network_lengths import active_project_dir
+    from services import dirty_state, study_solve
+    from services.adequacy import range_certificate
 
-        _no_location = site_location.refusal(n, active_project_dir())
-        if _no_location:
-            raise HTTPException(422, _no_location)
-        # LC-37: the edit counter of the network this snapshot reads, as the
-        # EH study keeps it; `edited_since_study` compares it.
-        network_revision = dirty_state.revision()
-        # template-e2e 59 (2): and the solve sidecars this network goes with,
-        # snapshotted in the same hold, as the freshness basis the record
-        # carries (`study_state.edited_since`); the snapshot itself is not
-        # needed past the hold.
-        study_ctx = PyPSAService.get_active_context()
-        project_dir = getattr(study_ctx, "storage_dir", None)
-        sidecar_basis = _sidecar_basis(project_dir)
+    def snapshot(pair):
+        # dc-expert 02 (GK A M1, M2): everything the run takes from the network
+        # or its solve, from the one solve the COPT stands on. `read_pair` may
+        # call this twice, so it only reads and returns.
+        n = pair.network
+        population = None
+        snapshot_fp = None
+        margin_payload = margin_missing = None
         vre_names = [nm for kind, nm in assets if kind == "vre"]
         # Walkthrough asset-investment 01: the goal's LOLE on this horizon,
         # by the loops' one conversion, for the verdict the result carries.
@@ -181,6 +172,7 @@ def start_mc(
         # (`link_supply`): split at a trusted import Link, the hub side is
         # the fleet and the demand, the Link a sampled unit; the grid side
         # drops out instead of being netted as must-take on a copper plate.
+        from services.adequacy.island_config import project_island
         from services.adequacy.link_supply import (
             assemble_fleet,
             fleet_side,
@@ -215,19 +207,30 @@ def start_mc(
         try:
             inputs = assemble_fleet(
                 n, scope, side=side, vre_assets=vre_names,
-                cfg=solver_state.get("solver_config"))
+                cfg=pair.cfg,
+                island=project_island(project_dir))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         # DC chain 72: the project's common-cause groups, applied to the
         # fleet before anything else reads it; the bytes read are the run's
         # RAM-input basis, so an edit after this reads the run stale.
+        fleet = inputs
         inputs, common_cause_block, ram_inputs_basis = _common_cause(
             n, inputs, project_dir)
         # DC chain 72 PR 2a: and its maintenance windows, from the same hold
         # (the frozen basis): each on a fleet unit is that unit's planned
         # outage; their bytes join the basis only when the file is there.
         inputs, maintenance_block, ram_inputs_basis = _maintenance(
-            n, inputs, project_dir, ram_inputs_basis)
+            n, inputs, project_dir, ram_inputs_basis,
+            capacity_credit=bool(assets) or want_portfolio)
+        # Units on an assumed range: the same two steps on the fleet at other
+        # ends, with the files of this hold.
+        from services.adequacy.range_text import without_data
+
+        ranged, alike = range_certificate.fleet_ranges(n, inputs)
+        no_data = without_data(side, storage=inputs.storage)
+        several = any(u.joint for u in inputs.units)
+        fleet_with = _ram_steps(n, project_dir) if ranged or several else None
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
         # disclosure is not in the fleet (shipped-code review, finding 1).
@@ -253,7 +256,42 @@ def start_mc(
             )
             population = portfolio_population(side, inputs)
             snapshot_fp = network_fingerprint(n)
-            margin_payload = _copy.deepcopy(solver_state.get("last_reserve_margin"))
+            margin_payload = _copy.deepcopy(pair.state.get("last_reserve_margin"))
+            if margin_payload is None and study_ctx.solver_state.get("last_reserve_margin"):
+                margin_missing = (
+                    "The project's last reserve margin was calculated for another solve than the "
+                    "one this run measures. There is nothing to compare the portfolio credit with, "
+                    "so the ELCC rows stand alone.")
+        return (study_solve.solve_name(pair.state), pair.left_out, mc_goal, target_horizon, installed,
+                grid_side, inputs, common_cause_block, ram_inputs_basis, maintenance_block,
+                activity_block, has_process, population, snapshot_fp, margin_payload,
+                margin_missing, fleet, ranged, alike, no_data, several, fleet_with)
+
+    with PyPSAService.get_lock():
+        # STUDY-GATE-1 (issue 48): the gate reads the project's network inside
+        # the hold the snapshot is taken in; the worker only reads the arrays.
+        from services import site_location
+        from services.network_lengths import active_project_dir
+
+        study_ctx = PyPSAService.get_active_context()
+        project_dir = getattr(study_ctx, "storage_dir", None)
+        n = PyPSAService.get_network()
+        _no_location = site_location.refusal(n, active_project_dir())
+        if _no_location:
+            raise HTTPException(422, _no_location)
+        # LC-37: the edit counter of the network this snapshot reads, as the
+        # EH study keeps it; `edited_since_study` compares it.
+        network_revision = dirty_state.revision()
+        # template-e2e 59 (2): and the solve sidecars this network goes with,
+        # snapshotted in the same hold, as the freshness basis the record
+        # carries (`study_state.edited_since`); the snapshot itself is not
+        # needed past the hold.
+        sidecar_basis = _sidecar_basis(project_dir)
+        (solve_source, left_out, mc_goal, target_horizon, installed, grid_side, inputs,
+         common_cause_block, ram_inputs_basis, maintenance_block, activity_block,
+         has_process, population, snapshot_fp, margin_payload,
+         margin_missing, fleet, ranged, alike, no_data, several,
+         fleet_with) = study_solve.read_pair(study_ctx, snapshot, network=n)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = nothing_to_sample(inputs)
@@ -285,32 +323,58 @@ def start_mc(
     # project context, and a worker thread has no request context — it would
     # resolve a different dict and write its result where no reader looks.
     stop_event = _threading.Event()
-    record: dict = {"status": "running", "result": None, "error": None,
+    record: dict = {"status": "running", "result": None, "error": None, "drawing": None,
                     "goal_sources": goal_sources,
                     "network_revision": network_revision,
+                    "solve_source": solve_source,
                     "project_dir": project_dir,
                     "sidecar_digests": sidecar_basis,
                     "ram_inputs_basis": ram_inputs_basis,
                     "common_cause_not_in_fleet": common_cause_block["not_in_fleet"],
                     FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
+                    **study_rules.mark(),
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
+    if left_out is not None:  # what this fleet leaves out of the last study's (dc-expert 02)
+        record["left_out"] = left_out
+
+    def on_drawing(at: dict) -> None:
+        """Where the drawing is, how far it may go and how long that takes."""
+        write_if_current(study_ctx, KEY, record, drawing=at)
 
     def worker():
         # Phase 12h: the rule that decides which profiled units had no
         # outages sampled. Imported from the COPT so `/mc`'s lists and
         # `split_fleet`'s buckets cannot disagree about the same fleet.
         from services.adequacy.copt import is_flag_deterministic as _is_flag_deterministic, rate_is_zero as _rate_is_zero
+        from services.adequacy.battery_relief import BatteryOrderUnknown
         from services.adequacy.occurrence import RAM_NOTE, provenance_entry
         try:
-            # The ONLY call in the codebase that may carry the flag: this
-            # is the study's own baseline, not a replay of one. Every ELCC
-            # and loop call passes `stop_event=None` (see `mc_adequacy`).
-            metrics = mc_adequacy(inputs, draws=draws, seed=seed,
-                                  cov_target=cov_target, stop_event=stop_event)
-            # Phase 12c: the headline metrics ARE the baseline every ELCC
-            # row needs, argument for argument; injected with a content key
-            # the callee recomputes (the N+1 baseline, closed with CRN kept).
+            # E4-32: drawn until the goal is decided, by the rule of the energy
+            # hub study and the sizing loops; a stop keeps the last look.
+            from services.adequacy.enough_draws import draw_plan, study_seed
+
+            def decided(case):
+                return draw_plan(
+                    lambda hub, _areas, *, stop_event, **kw: mc_adequacy(hub, stop_event=stop_event, **kw),
+                    case, target_horizon, first=draws, seed=seed, seeded=study_seed, stop_event=stop_event,
+                    keep_stopped=True, cov_target=cov_target, progress=on_drawing,
+                    # E4-11 and B5: every stage, and both results where the app
+                    # cannot tell which connection limits.
+                    every_stage=True, either=True)
+
+            metrics = decided(inputs)
+            # Phase 12c: ELCC compares runs of the same draws, so its rows keep
+            # a baseline of their own, at most MAX_DRAWS draws; injected with a
+            # content key the callee recomputes (the N+1 baseline, closed with
+            # CRN kept). The flag may stop this one: it is no replay.
+            baseline = None
+            if (assets or want_portfolio) and not stop_event.is_set():
+                try:
+                    baseline = mc_adequacy(inputs, draws=draws, seed=seed,
+                                           cov_target=cov_target, stop_event=stop_event)
+                except BatchStopped:
+                    pass  # stopped in its first batch: the headline stays
             from services.adequacy.elcc import baseline_key as _baseline_key
             from services.adequacy.mc import MAX_DRAWS as _MAX_DRAWS
             key = _baseline_key(inputs, draws=draws, seed=seed,
@@ -321,12 +385,12 @@ def start_mc(
                 # Between assets: a stopped study keeps the rows it priced and
                 # never starts another. The bisection inside each asset is
                 # checked too, so the worst case is one probe, not one asset.
-                if stop_event.is_set():
+                if baseline is None or stop_event.is_set():
                     break
                 try:
                     rows.append(elcc_for_asset(
                         inputs, kind, name, seed=seed, draws=draws,
-                        cov_target=cov_target, baseline=metrics,
+                        cov_target=cov_target, baseline=baseline,
                         baseline_key=key, stop_event=stop_event))
                 except KeyError as exc:
                     # Belt-and-braces for the 404 the POST already raised
@@ -343,24 +407,41 @@ def start_mc(
                               f"(kind {kind!r}): {msg}")
                     return
             portfolio = None
-            if want_portfolio:
+            if want_portfolio and baseline is not None:
                 from services.adequacy.portfolio import portfolio_block
                 portfolio = portfolio_block(
                     inputs, population, margin_payload=margin_payload,
                     snapshot_fingerprint=snapshot_fp, seed=seed, draws=draws,
-                    cov_target=cov_target, baseline=metrics, baseline_key=key,
-                    stop_event=stop_event, grid_side=grid_side)
-            # The rows above replay the simulation's own figures; the goal is
-            # judged, and the range shown, with the outages it drew too rarely
-            # on the upper end.
-            from services.adequacy.rare_outages import against_goal
+                    cov_target=cov_target, baseline=baseline, baseline_key=key,
+                    stop_event=stop_event, grid_side=grid_side,
+                    margin_missing=margin_missing)
+            def goal_of(m):
+                return _goal_block(m, mc_goal["target_lole_h"], target_horizon, inputs)
 
-            metrics = against_goal(metrics, inputs, target_horizon, seed=seed,
-                                   stop_event=stop_event, skip_miss=False)
+            goal, assumed = goal_of(metrics), None
+            if ranged or several:
+                cases, same = range_certificate.with_plants(ranged, alike, inputs)
+
+                def at(ends):
+                    return decided(fleet_with(range_certificate.fleet_at(fleet, ends)))
+
+                # The run above has the average joint failures of a plant's
+                # units, which the capacity credits start from; its hours are
+                # shown, the bad end decides.
+                shown = metrics if several else None
+                try:
+                    if several:
+                        metrics = at({k: r.bad or r.good for k, (r, _key) in cases.items()})
+                    metrics, goal, assumed = range_certificate.check(
+                        metrics, at, cases, alike=same, goal_of=goal_of,
+                        inputs=inputs, stop_event=stop_event, shown=shown)
+                except BatchStopped:
+                    metrics, goal = range_certificate.stopped_short(metrics, shown, goal_of)
+            goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
-                error=None, finished_at=time.time(),
+                error=None, finished_at=time.time(), drawing=None,
                 result={
                     # A SIBLING payload, deliberately not folded into
                     # AdequacyReport: the MC is an engine-local study (like the
@@ -375,15 +456,18 @@ def start_mc(
                     # Walkthrough 01/08: the goal this run is judged against
                     # (the ONE LOLE-vs-goal rule) and the draws it may take.
                     "goal": _with_maintenance(_with_common_cause(
-                        _goal_block(metrics, mc_goal["target_lole_h"], target_horizon),
-                        common_cause_block), maintenance_block),
-                    "draws": {"first_batch": draws, "max": MAX_DRAWS,
+                        goal, common_cause_block), maintenance_block),
+                    **({"assumed_ranges": assumed} if assumed else {}),
+                    **({"no_failure_data": missing} if missing else {}),
+                    "draws": {"first_batch": draws, "max": MAX_LOOP_DRAWS,
                               "cov_target": cov_target},
+                    # The runs behind the ELCC figures, a simulation of their own.
+                    **({"elcc_draws": baseline["n_samples"]} if baseline else {}),
                     "elcc": rows,
                     "elcc_installed": installed,
                     # Phase 12c: a SIBLING of `elcc`, never a row in it.
                     "elcc_portfolio": portfolio,
-                    "warning": MC_WARNING_V1,
+                    "warning": with_loads_off(MC_WARNING_V1, inputs.loads_off),
                     # Phase 12c-pre: the units whose outages were sampled ON
                     # their availability series rather than at nameplate.
                     #
@@ -424,6 +508,7 @@ def start_mc(
                             name=u.name,
                             rate_source=u.source or "missing",
                             citation=getattr(u, "library_citation", None) or None,
+                            mttr_source=getattr(u, "mttr_source", None),
                         )
                         for u in inputs.units
                     ],
@@ -444,6 +529,10 @@ def start_mc(
         except BatchStopped as exc:
             write_if_current(study_ctx, KEY, record, status="aborted",
                              result=None, error=str(exc),
+                             finished_at=time.time())
+        except BatteryOrderUnknown as exc:
+            write_if_current(study_ctx, KEY, record, status="done",
+                             result=None, not_decided=str(exc),
                              finished_at=time.time())
         except Exception as exc:                              # noqa: BLE001
             write_if_current(study_ctx, KEY, record, status="failed",
@@ -480,13 +569,31 @@ def _with_maintenance(goal: dict | None, block: dict) -> dict | None:
     return {**goal, "maintenance_modelled": block["summary"]}
 
 
-def _maintenance(n, inputs, project_dir, basis) -> tuple:
+def _ram_steps(n, project_dir):
+    """``fleet -> fleet`` with the project's common-cause groups and maintenance windows, both read now; the worker
+    applies it to the fleet at the ends of the assumed ranges."""
+    from services.adequacy import ram_inputs as R
+
+    if not project_dir:
+        return lambda fleet: fleet
+    groups, windows = R.load_groups(project_dir).groups, R.load_windows(project_dir).windows
+    snapshots, names = n.snapshots.copy(), _diagram_names(n)
+
+    def steps(fleet):
+        fleet, _block = R.apply_to_fleet(fleet, groups, names)
+        return R.apply_windows_to_fleet(fleet, windows, snapshots, names)[0]
+
+    return steps
+
+
+def _maintenance(n, inputs, project_dir, basis, *, capacity_credit=False) -> tuple:
     """``(inputs, block, basis)``: the fleet with the project's maintenance
     windows as planned outages (``ram_inputs.apply_windows_to_fleet``), the
     result's block, and ``basis`` with the windows file's digest when there
     is one (else ``basis`` as given, byte-identical; GK A (55) M4). A file
     that cannot be read, or a window the network refuses, is its kind's
-    409/422: never a run without the windows."""
+    409/422: never a run without the windows. So is ``capacity_credit``
+    on hours that stand for the whole year (E4-10)."""
     from services.adequacy.maintenance import MaintenanceError
     from services.adequacy.ram_inputs import (
         MW_FILE, RamInputError, apply_windows_to_fleet, load_windows)
@@ -497,6 +604,13 @@ def _maintenance(n, inputs, project_dir, basis) -> tuple:
         stored = load_windows(project_dir)
         inputs, block = apply_windows_to_fleet(
             inputs, stored.windows, n.snapshots, _diagram_names(n))
+        if capacity_credit and inputs.planned_states:
+            raise MaintenanceError(
+                "mw_capacity_credit_needs_full_year",
+                "Capacity credit (ELCC) with maintenance windows needs a full "
+                "modelled year. The modelled hours stand for the whole year, so a "
+                "window has no dates in them. Model a full year, or run the study "
+                "without capacity credit.")
     except RamInputError as exc:
         raise HTTPException(exc.status, exc.detail()) from exc
     except MaintenanceError as exc:
@@ -564,22 +678,25 @@ def _sidecar_basis(project_dir) -> dict | None:
         shutil.rmtree(snap, ignore_errors=True)
 
 
-def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:
-    """``lole_verdict`` of this run against the project's goal, with the goal
-    in h/yr and where it came from (``default`` = the site type's assumed
-    goal); None when no goal applies. Stored with the result, so a later
-    goal change never re-labels it."""
-    if target_horizon is None:
+def _goal_block(metrics: dict, target: dict, target_horizon: float | None, inputs=None) -> dict | None:
+    """How ``enough_draws`` decided this run against the project's goal, with
+    the goal in h/yr and where it came from (``default`` = the site type's
+    assumed goal); None when no goal applies. Stored with the result, so a
+    later goal change never re-labels it."""
+    if metrics.get("goal") is None:
         return None
-    from services.adequacy.lole_verdict import lole_verdict
-    from services.adequacy.mc import MAX_DRAWS
+    from services.adequacy.connected import STORE_ORDER
+    from services.adequacy.lole_verdict import ONE_OF_TWO, OTHER_MISSING, undecided_text
 
-    return {"target_lole_h": float(target["value"]),
-            "target_source": target["source"],
-            **lole_verdict(metrics["lole_hours"], metrics.get("lole_ci"),
-                           target_horizon, metrics.get("event_h"),
-                           metrics["n_samples"], MAX_DRAWS,
-                           metrics.get("rare_outages"))}
+    goal, target_h = metrics["goal"], float(target["value"])
+    return {"target_lole_h": target_h, "target_source": target["source"], **goal,
+            **({"undecided": undecided_text(metrics, target_horizon, target_horizon / target_h)}
+               if goal["verdict"] == "not_confident" else {}),
+            # B5: the connection's data settles it, no draw count does.
+            **({"undecided_by_battery": True}
+               if goal.get("settle_reason") in (ONE_OF_TWO, OTHER_MISSING) else {}),
+            **({"store_order": STORE_ORDER}
+               if goal["verdict"] == "miss" and getattr(inputs, "stores_differ", False) else {})}
 
 
 def _installed(n, name: str) -> dict | None:

@@ -69,8 +69,20 @@ def profile_dirs(project_dir) -> tuple:
 def _read_json(path: Path):
     try:
         return json.loads(path.read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
+
+
+def _profile_id(raw) -> str | None:
+    """The profile id a settings file names; None when it is no text that an answer can carry."""
+    value = raw.get("profile") if isinstance(raw, dict) else None
+    if not isinstance(value, str):
+        return None
+    try:
+        value.encode()
+    except UnicodeEncodeError:  # half a surrogate pair
+        return None
+    return value or None
 
 
 class SettingUnreadable(ValueError):
@@ -95,11 +107,11 @@ def _stored_in(d: Path) -> str | None:
         return None
     try:
         raw = json.loads(path.read_text())
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         reason = f"it is not valid JSON ({type(exc).__name__})"
     else:
-        value = raw.get("profile") if isinstance(raw, dict) else None
-        if isinstance(value, str) and value:
+        value = _profile_id(raw)
+        if value:
             return value
         reason = "it names no grid code"
     raise SettingUnreadable(
@@ -156,8 +168,7 @@ def _resolve_in(d: Path) -> dict:
             "trgc": False,
         }
     if profile_id is None:
-        saved = _read_json(d / ce.SETTINGS_FILE)
-        last = saved.get("profile") if isinstance(saved, dict) else None
+        last = _profile_id(_read_json(d / ce.SETTINGS_FILE))
         profile_id, source = (
             (last, "last_run") if last else (ce.DEFAULTS["profile"], "default")
         )

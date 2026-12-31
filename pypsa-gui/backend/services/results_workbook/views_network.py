@@ -18,6 +18,7 @@ from collections.abc import Callable
 
 import pandas as pd
 
+from services.period_utils import active_assets, period_years_map, years_for_period
 from services.results_workbook.registry import register
 from services.results_workbook.scenarios import run_price_limit
 from services.results_workbook.views import HORIZON, Key, Table, ViewData, write_view
@@ -168,7 +169,7 @@ def _capacity_by_period(n) -> pd.DataFrame | None:
         if static.empty or attr not in static:
             continue
         for p in _periods(n):
-            active = n.components[comp].get_active_assets(p).reindex(static.index).fillna(False)
+            active = active_assets(n, comp, p)
             mw = static.loc[active.astype(bool), attr].groupby(
                 static.loc[active.astype(bool), "carrier"].astype(str)).sum()
             for carrier, v in mw.items():
@@ -187,7 +188,8 @@ def _capex(run) -> ViewData | None:
         return None
     d = ViewData(notes=["Costs as the Capacity expansion tab reads them (cost breakdown and "
                         "economics by carrier); capacity is each asset's optimal size, counted in "
-                        "the periods it is active.", *_mip_note(run, ebc.get("unavailable_reason"))])
+                        "the periods it is active.", *_mip_note(run, ebc.get("unavailable_reason")),
+                        *((cb or {}).get("pcs_statcom_notes") or [])])
     if cb is not None:
         by_period = cb.get("by_period") or []
         for key, label in (("capex", "Capex (annualised)"), ("opex", "Opex"),
@@ -292,10 +294,13 @@ def _flows(run) -> ViewData | None:
         return ViewData(notes=notes) if notes else None
     d = ViewData(notes=["Source → via → destination MWh per period, as the Energy flow tab "
                         "reads them; each period's energy per modelled "
-                        "year of that period.", *notes])
+                        "year of that period, the horizon figure over all years.", *notes])
+
+    years = period_years_map(n)
 
     def tot(x):
-        return sum(v for v in x.values() if v is not None) if all(
+        """Over every year of the horizon: a period stands for all of its years."""
+        return sum(v * years_for_period(years, p) for p, v in x.items()) if all(
             v is not None for v in x.values()) else None
     for label, x in (("Generation", gen), ("Delivered to destinations", dest),
                      ("Conservation residual", resid)):
@@ -364,15 +369,24 @@ def _storage(run) -> ViewData | None:
         return None
     d = ViewData(notes=["Equivalent full cycles = throughput ÷ (2 × energy capacity), the "
                         "Storage cycling tab's convention: per solved year of each period, the "
-                        "horizon figure is the mean over the periods."])
+                        "horizon figure is the mean over the periods. Throughput over the horizon "
+                        "counts all years."])
+    years = period_years_map(n)
+
+    def whole(x):
+        """MWh over every year of the horizon."""
+        if not x.by_period or not years:
+            return x.total
+        return sum(v * years_for_period(years, p) for p, v in x.by_period.items())
+
     for u in cyc.by_unit:
         d.keys.append(Key(f"Cycles — {u.name}", "cycles",
                           {**u.cycles.by_period, HORIZON: u.cycles.total}))
         d.keys.append(Key(f"Throughput — {u.name}", "MWh",
-                          {**u.throughput_mwh.by_period, HORIZON: u.throughput_mwh.total}))
+                          {**u.throughput_mwh.by_period, HORIZON: whole(u.throughput_mwh)}))
     rows = [{"name": u.name, "carrier": u.carrier, "p_nom_mw": u.p_nom_mw,
              "energy_mwh": u.energy_mwh, "cycles": u.cycles.total,
-             "throughput_mwh": u.throughput_mwh.total} for u in cyc.by_unit]
+             "throughput_mwh": whole(u.throughput_mwh)} for u in cyc.by_unit]
     if rows:
         d.tables.append(_rows("Storage units", "MW, MWh, cycles", rows, ["name", "carrier"]))
     if _periods(n) and cyc.by_unit:
@@ -522,7 +536,7 @@ def _prices(run) -> ViewData | None:
 # ── Economics ────────────────────────────────────────────────────────────
 
 _ASSET_VALUES = ("p_nom_opt_mw", "energy_mwh", "capacity_factor", "revenue_eur",
-                 "vom_cost_eur", "fixed_cost_eur", "fom_cost_eur", "net_profit_eur",
+                 "vom_cost_eur", "wear_cost_eur", "fixed_cost_eur", "fom_cost_eur", "net_profit_eur",
                  "lcoe_eur_per_mwh", "avg_price_eur_per_mwh")
 
 
@@ -567,7 +581,8 @@ def _emissions(run) -> ViewData | None:
     e = compute_emissions(n, "lopf", result_df=run.result_df)
     if e is None:
         return None
-    d = ViewData(notes=["Emissions as the Emissions tab reads them."])
+    notes = ["Emissions as the Emissions tab reads them.", e.get("efficiency_note")]
+    d = ViewData(notes=[x for x in notes if x])
     per = {b["period"]: b.get("total_tCO2") for b in e.get("by_period") or []}
     d.keys.append(Key("Total emissions", "tCO2", _by(n, per, e.get("total_tCO2"))))
     for c in e.get("by_carrier") or []:

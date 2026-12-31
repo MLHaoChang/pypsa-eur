@@ -35,6 +35,8 @@ import logging
 import math
 import queue
 
+from services.adequacy.battery_relief import BatteryOrderUnknown
+
 logger = logging.getLogger(__name__)
 
 # A point is one capacity-expansion solve. The budget counts every LP solve
@@ -260,24 +262,26 @@ def _periods(n):
     return [None]
 
 
-def apply_co2_cap(n, cap_t_per_yr: float | None) -> list[str]:
+def apply_co2_cap(n, cap_t_per_yr: float | None, cfg) -> list[str]:
     """Replace every CO2 cap on ``n`` (a working copy) with the study's.
 
     ``None`` leaves no CO2 cap. Otherwise one ``primary_energy`` constraint
-    per investment period, constant = cap × the period's modelled years (the
-    same weighting PyPSA's constraint sums emissions with)."""
-    from services.adequacy.metrics import horizon_years
+    per investment period, constant = cap × the years PyPSA's constraint counts
+    the period's emissions for: the period's own, or once when ``cfg`` solves
+    without multi-investment."""
     from services.fuel_curve import co2_caps
+    from services.solver.co2_cap import row_scale, year_fraction
 
     for name in co2_caps(n):
         n.remove("GlobalConstraint", name)
     if cap_t_per_yr is None:
         return []
+    scale = row_scale if cfg.multi_investment_periods else year_fraction
     names = []
     for p in _periods(n):
+        years = scale(n, p)
         if p is None:
             name = CO2_CAP_NAME
-            years = horizon_years(n)
             n.add(
                 "GlobalConstraint",
                 name,
@@ -288,9 +292,6 @@ def apply_co2_cap(n, cap_t_per_yr: float | None) -> list[str]:
             )
         else:
             name = f"{CO2_CAP_NAME}_{p}"
-            years = horizon_years(
-                n, sns=n.snapshots[n.snapshots.get_level_values(0) == p]
-            )
             n.add(
                 "GlobalConstraint",
                 name,
@@ -392,21 +393,17 @@ _CAPACITY_VARS = ("p_nom", "e_nom", "s_nom")
 _CAPEX_CONSTANT_VAR = "objective_constant"
 
 
-def _objective_years(n) -> float:
-    """The years the LP objective counts: Σ snapshot objective weights (hours)
-    / HOURS_PER_YEAR, each period's share times its (discounted) objective weighting. Dividing
-    an objective total by this gives an equivalent annual cost; on one
-    period it is the modelled share of a year."""
-    import pandas as pd
+COST_NOTE = "Cost per year is the average over the plan's years, in constant money."
 
-    from services.adequacy.metrics import HOURS_PER_YEAR
 
-    sw = n.snapshot_weightings.objective
-    if isinstance(n.snapshots, pd.MultiIndex):
-        per = sw.groupby(level=0).sum() / HOURS_PER_YEAR
-        ipw = n.investment_period_weightings["objective"]
-        return float(sum(per[p] * float(ipw.get(p, 1.0)) for p in per.index))
-    return float(sw.sum()) / HOURS_PER_YEAR
+def _objective_years(n) -> float | None:
+    """The years the LP objective counts, on the period weights it charged
+    (`solve_basis`, None when not known). Dividing an objective total by this
+    gives an equivalent annual cost; on one period it is the modelled share of
+    a year."""
+    from services.adequacy.solve_basis import objective_years
+
+    return objective_years(n)
 
 
 def _lp_capex_share(n) -> float | None:
@@ -452,7 +449,8 @@ def _annual_costs(n, rep: dict | None) -> tuple[float, float, float]:
     shed cost (the frontier's CostBlock basis), divided by the objective's
     years. ``capex`` is the objective's capacity terms (annualised capital
     and fixed O&M as the LP counts them) on the same basis; ``opex`` is the
-    rest: dispatch, fuel, import tariff, CO2 price. ``None`` when unreadable,
+    rest: dispatch, fuel, import tariff, CO2 price and the battery wear the
+    point names on its own (`battery_wear_eur_per_yr`). ``None`` when unreadable,
     never NaN (an unjudged value reads None and the result stays JSON)."""
     years = _objective_years(n)
     try:
@@ -460,7 +458,7 @@ def _annual_costs(n, rep: dict | None) -> tuple[float, float, float]:
         n_obj = float(n.objective)
     except (KeyError, TypeError, ValueError, AttributeError):
         return None, None, None
-    total = _finite(total_obj / years) if years > 0 else None
+    total = _finite(total_obj / years) if years and years > 0 else None
     share = _lp_capex_share(n)
     if total is None or share is None or not math.isfinite(n_obj):
         return None, None, total
@@ -468,6 +466,14 @@ def _annual_costs(n, rep: dict | None) -> tuple[float, float, float]:
     if capex is None:
         return None, None, total
     return capex, total - capex, total
+
+
+def _wear_per_year(n) -> float | None:
+    """The part of ``opex`` that is the wear of battery cells, no payment; None without any."""
+    from services.adequacy.report import battery_wear_eur
+
+    wear, years = battery_wear_eur(n), _objective_years(n)
+    return _finite(wear / years) if wear and years and years > 0 else None
 
 
 def _finite(x) -> float | None:
@@ -520,13 +526,26 @@ def _co2(n, names: list[str]) -> tuple[float | None, float | None, bool | None]:
     return t_per_yr, shadow, binding
 
 
-def _period_shadow_factor(n, gc, name: str) -> float:
+def _period_shadow_factor(n, gc, name: str, charged: dict | None = None) -> float:
+    """``years / F`` of the period a CO2 row covers; 1 on a row over the horizon and on
+    a solve without multi-investment, where PyPSA counts a period's cost and its tonnes once.
+    ``charged``: the weights ``{period: F}`` while the solve still holds them on the
+    network, before its stamp is written."""
     p = gc.at[name, "investment_period"] if "investment_period" in gc.columns else None
     if p is None or (isinstance(p, float) and math.isnan(p)):
         return 1.0
-    ipw = n.investment_period_weightings
+    from services.adequacy.solve_basis import period_weights
+    from services.period_utils import period_years_map
+    from services.solver.assumptions import solve_multi_investment
+
+    if charged is None:
+        if solve_multi_investment(n) is False:
+            return 1.0
+        charged = period_weights(n)
+    if charged is None:
+        return math.nan
     try:
-        years, obj = float(ipw.at[p, "years"]), float(ipw.at[p, "objective"])
+        years, obj = period_years_map(n)[int(p)], charged[int(p)]
     except (KeyError, TypeError, ValueError):
         return 1.0
     return years / obj if obj > 0 and math.isfinite(years) else 1.0
@@ -559,10 +578,12 @@ def _cfg_for(cfg, lever: str, level: float):
 def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
     """One full re-optimisation on a fresh copy of ``base``. Returns
     ``(record, solved_copy_or_None)``."""
+    from services.adequacy.solve_basis import reason_text
     from services.adequacy.sweep import _solve_once
+    from services.solver.held_reserves import state
 
     work = base.copy()
-    names = apply_co2_cap(work, cap)
+    names = apply_co2_cap(work, cap, cfg)
     sink: dict = {}
     _solve_once(_cfg_for(cfg, lever, level), work, lock, log_queue, sink)
     status = sink.get("_status")
@@ -580,10 +601,17 @@ def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
     metrics = (rep or {}).get("metrics") or {}
     rec.update(
         status="ok",
+        island_reserves=state(work),
         point={
             "capex_eur_per_yr": capex,
             "opex_eur_per_yr": opex,
             "total_eur_per_yr": total,
+            "cost_reason": reason_text(
+                (rep.get("cost") or {}).get("total_system_cost_reason")
+            )
+            if total is None and rep
+            else None,
+            "battery_wear_eur_per_yr": None if total is None else _wear_per_year(work),
             "lp_ens_mwh": _finite(metrics.get("ens_mwh")),
             "reliability_binding": _reliability_binding(lever, rep),
             "co2_t_per_yr": co2,
@@ -603,23 +631,47 @@ def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
 
 
 def _mc_point(
-    work, cfg, lock, pack, draws: int, seed, cov_target: float = FRONT_COV_TARGET
+    work,
+    cfg,
+    lock,
+    pack,
+    draws: int,
+    seed,
+    cov_target: float = FRONT_COV_TARGET,
+    island=None,
 ) -> tuple[dict | None, str | None]:
     """Sampled-outage LOLE/EUE of the fleet ``work`` built, pinned draws."""
     from services.adequacy import eh_stages
     from services.adequacy import mc as mc_mod
     from services.adequacy import mc_zonal
 
+    hub_buses = None
     try:
         if pack is not None:
             from services.adequacy import archetypes as arch
 
             _mc_net, boundary = arch.hub_boundary_copy(work, pack)
             frozen = eh_stages.freeze_fixed_plan(
-                work, cfg, lock, overlay=pack.import_overlay, boundary=boundary
+                work,
+                cfg,
+                lock,
+                overlay=pack.import_overlay,
+                boundary=boundary,
+                island=island,
             )
+            hub_buses = set(boundary["hub_buses"])
         else:
-            frozen = eh_stages.freeze_fixed_plan(work, cfg, lock)
+            # E7-02: without a pack the site is read as the Monte Carlo tab
+            # reads it, never the supply behind the grid link in full.
+            from models.energy_hub import ImportOverlaySpec
+
+            frozen = eh_stages.freeze_fixed_plan(
+                work,
+                cfg,
+                lock,
+                overlay=ImportOverlaySpec(import_carriers=[]),
+                island=island,
+            )
     except Exception as exc:  # noqa: BLE001
         logger.exception("front: freezing the fleet failed")
         return None, f"fleet could not be frozen: {exc}"
@@ -644,19 +696,41 @@ def _mc_point(
                 seed=seed,
                 cov_target=cov_target,
             )
+    except BatteryOrderUnknown as exc:
+        return None, exc.short
     except Exception as exc:  # noqa: BLE001
         logger.exception("front: MC failed")
         return None, f"MC failed: {exc}"
     try:
         rec = _mc_record(res, cov_target)
-        from services.adequacy.rare_outages import left_out
+        from services.adequacy.rare_outages import joint_line, left_out
 
         zonal = frozen.zonal_inputs
         hub, areas = (
             (frozen.mc_inputs, ()) if zonal is None else (zonal.hub, tuple(zonal.areas))
         )
-        if left_out(hub, rec["n_samples"], areas=areas):
+        if left_out(
+            hub, rec["n_samples"], areas=areas, states=res.get("pocket_states_drawn")
+        ) or joint_line(res, hub, areas):
             rec["rare_outages_left_out"] = True
+        if any(
+            getattr(x, "hidden", None) is not None
+            for x in (hub, *(a.grid for a in areas))
+        ):
+            rec["loads_apart"] = True
+        from services.adequacy.range_certificate import fleet_ranges
+
+        ranged = {
+            name: r.bad is not None
+            for side in (hub, *(a.grid for a in areas))
+            for (_c, name), (r, _key) in fleet_ranges(work, side)[0].items()
+        }
+        if ranged:
+            rec["assumed_failure_data"] = ranged
+        from services.adequacy.range_text import without_data
+
+        if missing := without_data(work, buses=hub_buses, storage=hub.storage):
+            rec["no_failure_data"] = missing["names"]
         return rec, None
     except Exception as exc:  # noqa: BLE001  one malformed result fails this point only
         logger.exception("front: MC result unreadable")
@@ -689,6 +763,7 @@ def _mc_record(res: dict, cov_target: float) -> dict:
         "time_basis": res.get("time_basis"),
         # E4-03: the steps' length, only when a reader needs it.
         **({"clock": res["clock"]} if "clock" in res else {}),
+        **({"batteries": res["batteries"]} if "batteries" in res else {}),
     }
 
 
@@ -1130,6 +1205,8 @@ def run_front_study(
     # read off the private copy: no lock, and the same state the points start from
     outage_model = lp_has_outage_model(base)
     points: list[dict] = []
+    from services.fuel_efficiency import efficiency_note, fuel_units_without_efficiency
+
     currency, currency_assumed = _currency(cfg)
     result = {
         "lever": lever_used,
@@ -1146,15 +1223,18 @@ def run_front_study(
             "pinned": True,
             "note": (
                 "every point is sampled with the same seed and the "
-                "same number of draws; certify the chosen point "
+                "same number of draws; check the chosen point "
                 "with the full MC"
             ),
             "unit_note": (
-                "each asset row is sampled as one unit at its "
-                "built size, so an extendable block fails as "
-                "one unit"
+                "each plant is sampled as the units it is made of, at "
+                "its built size, and as one unit where no unit size is "
+                "entered; how often units of one plant fail together is "
+                "the average of a published survey"
             ),
         },
+        # On a plan over several periods only: a figure per year is then an average.
+        "cost_note": COST_NOTE if base.has_investment_periods else None,
         "cost_basis": (
             "equivalent annual cost: the LP objective less shed cost, "
             "divided by the years the objective counts; capex is its "
@@ -1166,6 +1246,7 @@ def run_front_study(
         "currency_assumed": currency_assumed,
         "reference_co2_t_per_yr": None,
         "warning": non_convexity_warning(base, cfg),
+        "efficiency_note": efficiency_note(fuel_units_without_efficiency(base)),
         "aborted": False,
     }
     try:
@@ -1213,6 +1294,17 @@ def _sweep(
     """Every grid point, then the uncapped reference when no column is
     uncapped. Runs inside the study's solving context, so the solver's
     transient marks land on the private base, never the foreground."""
+    from services.adequacy.island_config import project_island
+    from services.pypsa_service import PyPSAService
+
+    # Unreadable settings stop no solve, only the count of a plant's units.
+    island, unread = None, None
+    try:
+        island = project_island(PyPSAService.solve_target_context().storage_dir)
+    except ValueError as exc:
+        unread = (
+            f"the island settings, which can name unit sizes, could not be read: {exc}"
+        )
     for idx, (lv, cap) in enumerate(itertools.product(lvls, caps)):
         if stop_event is not None and stop_event.is_set():
             result["aborted"] = True
@@ -1221,9 +1313,11 @@ def _sweep(
         result["solves"] += 1
         rec["index"] = idx
         rec["mc"], rec["mc_error"] = (None, "point not solved")
-        if work is not None:
+        if work is not None and unread:
+            rec["mc_error"] = unread
+        elif work is not None:
             rec["mc"], rec["mc_error"] = _mc_point(
-                work, cfg, lock, pack, int(mc_draws), seed
+                work, cfg, lock, pack, int(mc_draws), seed, island=island
             )
         points.append(rec)
 
@@ -1258,15 +1352,47 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
         else "Sampled-outage reliability was not available for every point, so the "
         "whole front is ranked on the dispatch model's ENS instead."
     )
+    undecided = [
+        e
+        for p in ok
+        if (e := p.get("mc_error") or "").startswith("Reliability goal not decided: ")
+    ]
+    if undecided:
+        result["reliability_basis_note"] += " " + undecided[0]
     rare = [
         f"#{p['index'] + 1}"
         for p in ok
         if (p.get("mc") or {}).get("rare_outages_left_out")
     ]
+    notes = []
     if rare:
-        result["range_note"] = (
+        notes.append(
             f"Rare outages are not in the simulated ranges of {', '.join(rare)}, so their upper ends can be too low."
         )
+    apart = [f"#{p['index'] + 1}" for p in ok if (p.get("mc") or {}).get("loads_apart")]
+    if apart:
+        notes.append(
+            f"Some supply can't reach every load in {', '.join(apart)}, so their shortfall can be higher than shown."
+        )
+    from services.adequacy.range_text import front_note, front_note_without_data
+
+    ranged: dict[str, bool] = {}
+    for p in ok:
+        ranged.update((p.get("mc") or {}).get("assumed_failure_data") or {})
+    if ranged:
+        notes.append(front_note(ranged))
+    # In the order the designs name them, each once.
+    missing = dict.fromkeys(
+        x for p in ok for x in (p.get("mc") or {}).get("no_failure_data") or ()
+    )
+    if missing:
+        notes.append(front_note_without_data(list(missing)))
+    if notes:
+        result["range_note"] = " ".join(notes)
+    from services.solver.held_reserves import said_of_costs
+
+    told = said_of_costs((f"#{p['index'] + 1}", p.get("island_reserves")) for p in ok)
+    result["warning"] = " ".join(filter(None, (result.get("warning"), told))) or None
     mark_dominance(points, basis)
     _flag_indistinct(points, basis)
     result["degenerate"] = degenerate_findings(

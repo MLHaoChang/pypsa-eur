@@ -3,7 +3,7 @@
 
 # 53 Ramp and start-up ramp rows for a committable unit
 
-Status: needs-triage
+Status: needs-triage; partly done (#2372), checked 2026-12-30; left: The underlying ramp calculation is fixed, but the data-centre combined-cycle turbine still has no ramp limit, so it can reach full power in its start hour.
 Review: GK A
 Blocked by: 02
 Size: M

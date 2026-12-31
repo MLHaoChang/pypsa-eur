@@ -17,6 +17,7 @@ import { CAMPUS_KEY } from '../CampusElectricalPanel'
 import { GRID_CODES_KEY } from '../CampusGridCodeSection'
 import { buildScenarioForest, collectSubtree } from '../ScenariosPanel'
 import { openFlowTarget, openSectionInExpert, withReturnFrom } from '../../layout/flowNavigation'
+import { fmtPrice } from '../../utils/format'
 
 // The fields of a Guided section that only Expert edits (design §3.5): each is
 // named with its value, and one "Open in Expert ›" per Expert place goes there,
@@ -175,7 +176,7 @@ function useLoadsLines(): ExpertOnlyLine[] {
       value: read(cfg, d => (on(d)
         ? `${+((d!.dsr_share_of_load ?? 0) * 100).toFixed(1)}% of bus peak · ${names(d!.dsr_buses ?? [])}` : null)) },
     { key: 'dsr_price_eur_per_mwh', label: fieldWord('dsr_price_eur_per_mwh', 'demand_response')!, home,
-      value: read(cfg, d => (on(d) && (d!.dsr_price_eur_per_mwh ?? 0) > 0 ? `${d!.dsr_price_eur_per_mwh} €/MWh` : null)) },
+      value: read(cfg, d => (on(d) && (d!.dsr_price_eur_per_mwh ?? 0) > 0 ? fmtPrice(d!.dsr_price_eur_per_mwh!) : null)) },
   ]
 }
 

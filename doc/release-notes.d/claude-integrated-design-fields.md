@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The records of an integrated design now keep the source of every input, or say that it is not known, name the effect of faults in the shared switchgear by a fixed id, and hold three more lines on what is not modelled, which apply only to some studies. No run produces these records yet.

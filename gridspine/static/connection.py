@@ -186,7 +186,7 @@ def assess_connection(net, fac: Facility, contingencies, profile: dict, criteria
     trial = _evaluate(copy.deepcopy(connected), cset)
     found = [("ac_divergence", None, None, math.inf, False)] if trial is None else _breaches(base, trial, crit, ids, names)
     worst = max(found, key=lambda x: x[3]) if found else None
-    unsolved, cut = _left_out(base, "without the site")
+    unsolved, cut = _left_out(net, cset, base, "without the site")
     if worst:
         said = [_words(worst), unsolved and f"Not judged: {unsolved}", cut]
     elif unsolved:

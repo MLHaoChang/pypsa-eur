@@ -148,17 +148,24 @@ def test_multi_period_activity_follows_the_snapshot_periods():
     n.transformers.loc["T2", ["build_year", "lifetime"]] = [2040, 20]
     assert phase_shift_transformers(n, n.snapshots[:1]) == []
     assert phase_shift_transformers(n, n.snapshots[1:]) == ["T2"]
+    n.transformers.loc["T2", ["build_year", "lifetime"]] = [0, 5]
+    assert phase_shift_transformers(n, n.snapshots[:1]) == ["T2"]
+    assert phase_shift_transformers(n, n.snapshots[1:]) == []
+    assert phase_shift_transformers(n) == ["T2"]
 
 
 def test_call_sites_use_run_pf():
-    """Both app pf calls go through the seeding helper."""
+    """Both app pf calls go through the seeding helper, inside the step that keeps the reactive limits."""
     import inspect
 
     from services import ac_pf_service, solver_service
 
     acpf = inspect.getsource(ac_pf_service)
-    assert "pf_result, seeded_by = run_pf(" in acpf and "network.pf(" not in acpf
-    assert "_run_pf(network, phase)" in inspect.getsource(solver_service.run_simulation)
+    call = "pf_parts.solve(network, lambda m: run_pf("
+    assert call in acpf and "kept=kept_limits" in acpf and "network.pf(" not in acpf
+    solver = inspect.getsource(solver_service.run_simulation)
+    call = "pf_parts.solve(network, lambda m: _run_pf(m, phase, kept=kept_limits))"
+    assert call in solver and "network.pf(" not in solver
     assert pf_seed.run_pf is run_pf
 
 

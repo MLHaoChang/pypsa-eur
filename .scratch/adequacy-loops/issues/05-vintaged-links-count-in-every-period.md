@@ -3,7 +3,7 @@
 
 # 05 — A split battery's charger and discharger count in full in every investment period
 
-Status: ready-for-agent
+Status: done (#3177)
 Model tier: opus
 Size: S
 Blocked by: none
@@ -27,3 +27,11 @@ The other callers of `ActivityContext(n, "links", …)` read the same rule: the 
 - A split battery with vintaged Links gives the same Monte Carlo result as the StorageUnit it was split from.
 - Before and after for every shipped multi-period template. A changed verdict goes to the owner before the OK.
 - Check whether a Store built in steps needs the same (its energy, in `mc.py`); fix it here or file it.
+
+## Comments
+
+2026-12-25: fixed on master by #3177 (E4-26, `services/adequacy/study_rules.py`), which was built separately. It covers Links and Stores, and marks older studies out of date with the reason.
+
+Checked against the hand-calculated cases of this issue: a grid import of 10 MW from 2030 plus 20 MW from 2040 reads `[10, 30]`, a retired parent's later steps stay in service, and the business case pays each period's own capacity. No shipped template has a Link built in steps.
+
+What #3177 left, closed with this issue: a run dropped the result of its reliability loop in a project with such a Link or Store. Issue 12 (the electrolyser utilisation) is still open.

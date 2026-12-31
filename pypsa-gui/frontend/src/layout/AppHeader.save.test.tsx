@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import toast from 'react-hot-toast'
 import AppHeader from './AppHeader'
 import { projectsApi } from '../api/projects'
@@ -46,11 +46,14 @@ const reject409 = (detail: unknown) => Object.assign(new Error('Request failed w
   response: { status: 409, data: { detail } },
 })
 
+// A save loads this page on demand. The first load can take longer than `waitFor` waits.
+beforeAll(async () => { await import('../pages/TopologyCanvas') }, 60_000)
+
 beforeEach(() => {
   vi.clearAllMocks()
   useUIStore.setState({ currentProject: 'demo', projectName: 'demo', uiMode: 'expert', projectMismatch: null })
   useUIStore.getState().setLockState(WRITABLE)
-  useSimulationStore.setState({ status: 'idle' })
+  useSimulationStore.setState({ status: 'idle', logLines: [] })
 })
 
 describe('header Save refusals', () => {
@@ -87,5 +90,40 @@ describe('header Save refusals', () => {
     renderHeader()
     await userEvent.click(screen.getByRole('button', { name: 'Save project' }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Cannot save: network is empty. Load the project first.'))
+  })
+})
+
+describe('what a finished header Save says', () => {
+  it.each([[undefined, undefined, 1], [undefined, 'the notice about the grid study', 1], ['the notice of the save', undefined, 0], ['the notice of the save', 'the notice about the grid study', 0]])('with side_files_warning %j and grid_study_warning %j: %i success toast', async (side_files_warning, grid_study_warning, toasts) => {
+    vi.mocked(projectsApi.save).mockResolvedValue({ saved: 'demo', bus_count: 3, ts_columns_saved: 0, side_files_warning, grid_study_warning } as never)
+    renderHeader()
+    await userEvent.click(screen.getByRole('button', { name: 'Save project' }))
+    await waitFor(() => expect(useSimulationStore.getState().logLines.some(l => l.includes("Save 'demo'"))).toBe(true))
+    expect(toast.success).toHaveBeenCalledTimes(toasts)
+  })
+
+  it('stored results: asks; Cancel saves nothing, a yes saves with replaceResults', async () => {
+    vi.mocked(projectsApi.save).mockRejectedValue(reject409({
+      error_kind: 'stored_results_replaced', message: 'Saving under this name removes them.' }))
+    renderHeader()
+    await userEvent.click(screen.getByRole('button', { name: 'Save project' }))
+    expect(await screen.findByText('Saving under this name removes them.')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(projectsApi.save).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(toast.error).mock.calls.flat().join(' ')).not.toContain('Saving under this name')
+    await userEvent.click(screen.getByRole('button', { name: 'Save project' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Save and remove results' }))
+    await waitFor(() => expect(projectsApi.save).toHaveBeenLastCalledWith('demo', false, true, 'demo', true, false, true))
+  })
+
+  it('stored results: saves under another free name instead', async () => {
+    vi.spyOn(projectsApi, 'list').mockResolvedValue([])
+    vi.mocked(projectsApi.save).mockRejectedValueOnce(reject409({
+      error_kind: 'stored_results_replaced', message: 'Saving under this name removes them.' }))
+    renderHeader()
+    await userEvent.click(screen.getByRole('button', { name: 'Save project' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Save under another name…' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(projectsApi.save).toHaveBeenLastCalledWith('demo_copy', false, true, undefined, true))
   })
 })

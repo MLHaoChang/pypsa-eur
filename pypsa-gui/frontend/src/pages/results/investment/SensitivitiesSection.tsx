@@ -12,9 +12,9 @@ import {
 } from '../../../api/icSensitivities'
 import { nk } from '../../../utils/queryKeys'
 import { useUIStore } from '../../../store/uiStore'
-import { SYMBOL } from '../../../utils/money'
+import { signedChange, signedMoney, SYMBOL } from '../../../utils/money'
 import TornadoChart, {
-  deltaMoney, signedMoney, tickText, type TornadoBar, type TornadoFormat,
+  tickText, type TornadoBar, type TornadoFormat,
 } from '../TornadoChart'
 
 const MINUS = '−'
@@ -96,18 +96,32 @@ export function tornadoRows(rec: SensitivitiesPayload, measure: Measure): Tornad
   return rows.sort((x, y) => (y.swing ?? -1) - (x.swing ?? -1))
 }
 
+/** The base case and the steps whose IRR hangs on its early income (IRR-NOTE-1): the first note in full, of
+ *  the others the figures alone. */
+export function irrStepNotes(rec: SensitivitiesPayload): string[] {
+  const marked = [
+    { name: 'Base case', ...rec.base },
+    ...rec.drivers.flatMap(d => (['low', 'high'] as const).map(side => (
+      { name: `${d.label} ${stepText(d, side === 'low' ? MINUS : '+')}`, ...rec.steps[`${d.key}:${side}`] }))),
+  ].filter(c => c.irr_note)
+  if (!marked.length) return []
+  const [first, ...rest] = marked
+  return [`${first.name}: ${first.irr_note}`,
+    ...(rest.length ? [`The same holds for: ${rest.map(c => `${c.name}: ${'irr_note_figures' in c ? c.irr_note_figures : ''}`).join('; ')}.`] : [])]
+}
+
 export const finishedSteps = (rec: SensitivitiesPayload) =>
   Object.values(rec.steps).filter(s => s.status === 'done').length
 
 /** An IRR in %, a change in pp. */
-const pct = (v: number) => `${v < 0 ? MINUS : ''}${Math.abs(v * 100).toFixed(2)}${' '}%`
+const pct = (v: number) => `${v < 0 ? '-' : ''}${Math.abs(v * 100).toFixed(2)}${' '}%`
 export const IRR_FORMAT: TornadoFormat = {
   value: pct,
-  delta: (v, b) => `${v - b < 0 ? MINUS : '+'}${Math.abs((v - b) * 100).toFixed(2)}${' '}pp`,
+  delta: (v, b) => `${v - b < 0 ? '-' : '+'}${Math.abs((v - b) * 100).toFixed(2)}${' '}pp`,
   swing: v => `${Math.abs(v * 100).toFixed(2)}${' '}pp`,
   tick: (t, step) => {
     const digits = Math.min(3, Math.max(0, Math.ceil(-Math.log10(step * 100) - 1e-9)))
-    return t === 0 ? '0' : `${t < 0 ? MINUS : ''}${Math.abs(t * 100).toFixed(digits)}`
+    return t === 0 ? '0' : `${t < 0 ? '-' : ''}${Math.abs(t * 100).toFixed(digits)}`
   },
   axis: 'IRR (%)',
   unit: 'pct',
@@ -116,7 +130,7 @@ export const IRR_FORMAT: TornadoFormat = {
 export function npvFormat(currency: string): TornadoFormat {
   return {
     value: v => signedMoney(v, currency),
-    delta: (v, b) => deltaMoney(v, b, currency),
+    delta: (v, b) => signedChange(v - b, currency),
     swing: v => signedMoney(Math.abs(v), currency),
     tick: tickText,
     axis: `NPV (${SYMBOL[currency] ?? currency})`,
@@ -215,6 +229,9 @@ export default function SensitivitiesSection({ blocked }: { blocked: Blocked }) 
               Each end of a bar names its step (low, high).{' '}
               {done < STEPS_TOTAL ? `${done} of ${STEPS_TOTAL} steps finished.` : `All ${STEPS_TOTAL} steps finished.`}
             </p>
+            {measure === 'irr' && irrStepNotes(rec).map(n => (
+              <p key={n} className="text-[11px] text-muted" data-testid="ic-sens-irr-note">{n}</p>
+            ))}
             <p className="text-[11px] text-muted" data-testid="ic-sens-not-modelled">{NOT_MODELLED}</p>
           </TornadoChart>
         </>

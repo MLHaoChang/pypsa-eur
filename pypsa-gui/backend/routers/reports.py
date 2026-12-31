@@ -87,9 +87,10 @@ from db.session import get_db
 from deps import optional_user
 from models.report import FIGURES_FORMAT, ReportDocument
 from routers.deps import AuthorizedProject, ProjectAccessDep
+from routers.integrated_design import stored_design
 from services import project_write_gate
 from services.http_filenames import content_disposition
-from services.reports import pdf, roundtrip_service, store, templates
+from services.reports import integrated_design_chapter, pdf, roundtrip_service, store, templates
 from services.reports.docx_reader import TemplateOutline
 from services.reports.report_job import assistant_strict_active, disclosure_texts, missing_disclosures
 
@@ -211,8 +212,11 @@ def get_report_version(report_id: str, version: int,
 
 @router.get("/{name}/reports/{report_id}/figures/{figure_id}")
 def get_report_figure(report_id: str, figure_id: str,
-                      project: AuthorizedProject = ProjectAccessDep) -> FileResponse:
+                      project: AuthorizedProject = ProjectAccessDep,
+                      db: DBSession = Depends(get_db)) -> FileResponse:
     """The figure PNG, inline — the viewer's `<img src>` and nothing else."""
+    # The client may read slowly; the answer holds no connection meanwhile.
+    db.close()
     try:
         path = store.figure_path(project.directory, report_id, figure_id)
     except store.ReportStoreError as exc:
@@ -345,16 +349,19 @@ def _current_study_report() -> dict | None:
 
 def _render_figures(eh_report: dict | None,
                     project_dir: pathlib.Path | None = None, *,
-                    charts: bool = True) -> dict[str, bytes]:
+                    charts: bool = True, evidence: Evidence | None = None) -> dict[str, bytes]:
     """
     WP4's three PNGs from the EH sections that are established, each may be
     absent; plus the 3D site view's capture (`sites/<id>/thumb.png`, plan 3
     S5) when `project_dir` is given and a site has one. With `charts` and a
     `project_dir`, the result is a `ReportFigures`: the charts the user saved
     from Results (`chart_snapshots`) ride on its `.charts`, and their PNGs sit
-    in the dict. A strict (assistant) report passes `charts=False`.
+    in the dict. A strict (assistant) report passes `charts=False`. With
+    `evidence`, the picture of its integrated design too.
     """
     out = _base_figures(eh_report, project_dir)
+    if evidence is not None and (picture := integrated_design_chapter.png(evidence)):
+        out[integrated_design_chapter.FIGURE_ID] = picture
     if not charts or project_dir is None:
         return out
     from services.reports import chart_snapshots
@@ -498,7 +505,7 @@ def _study_ram_source(project: AuthorizedProject) -> dict[str, Any]:
             out["sweep_finished_at"] = before[2][0]
         return {"ram": out}
     except FmecaRefusal as exc:
-        return {"ram": {"state": "refused", "message": str(exc)}}
+        return {"ram": {"state": "refused", "message": exc.plain}}
     except HTTPException as exc:
         d = exc.detail if isinstance(exc.detail, dict) else {}
         logger.warning("reports: reliability model not read: %s", exc.detail)
@@ -515,11 +522,24 @@ def _study_ram_source(project: AuthorizedProject) -> dict[str, Any]:
         return {"ram": {"state": "unreadable", "message": ""}}
 
 
-def _study_record_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str, Any]:
+def _staged(chain: dict[str, Any]) -> bool | None:
+    """Whether the network behind ``study_chain.chain_state`` has investment periods; None when it was not read."""
+    from services import study_chain
+
+    network = chain.get("network")
+    if not network or network.get("note") == study_chain.NOT_OPEN:
+        return None
+    return bool(network.get("staged"))
+
+
+def _study_record_sources(project: AuthorizedProject, d: pathlib.Path, *, staged: bool | None = False,
+                          scheduled: bool = False, limited: bool = False) -> dict[str, Any]:
     """The two stored records the study chapters print as stored (DC chain 33): the latest intent comparison's
     BESS requirement table (one locked read of the in-memory record, keyed on this project; nothing is started or
     recomputed) and the study-chain RAM stage record file. No file is no source; one that cannot be read is
-    ``{"record": None}``, which the chapter says in words."""
+    ``{"record": None}``, which the chapter says in words. ``staged``: the network has investment periods, so a RAM
+    record without them reads as out of date; ``scheduled``: it has one period and a connection schedule, so one
+    that did not count it does; ``limited``: the same for a limited connection or feeder."""
     import json
 
     from services.compare import intent_jobs
@@ -532,7 +552,10 @@ def _study_record_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[s
         except (OSError, ValueError, RecursionError):   # UnicodeDecodeError is a ValueError; deep nesting recurses
             logger.warning("reports: RAM stage record not read", exc_info=True)
             record = None
-        out["ram_record"] = {"record": record if isinstance(record, dict) else None}
+        out["ram_record"] = {"record": record if isinstance(record, dict) else None,
+                             **({} if staged is False else {"staged": staged}),
+                             **({"scheduled": True} if scheduled else {}),
+                             **({"limited": True} if limited else {})}
     return out
 
 
@@ -565,13 +588,10 @@ def _study_load_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str
     row = SimpleNamespace(name=project.name, storage_path=str(d), project_kind=None,
                           org_id=project.org_id, id=project.uuid)
     try:
-        ramp = connection_ramp(row)
+        out["dc_load"] = campus_electrical._quiet_read(
+            ctx, lambda n, tz: v.state_view(d, n, connection_ramp(row), timezone=tz))
     except RampUnreadable as exc:
         out["dc_load"] = {"message": f"The load run was not checked. {exc}"}
-        return out
-    try:
-        out["dc_load"] = campus_electrical._quiet_read(
-            ctx, lambda n, tz: v.state_view(d, n, ramp, timezone=tz))
     except CoolingPlantUnreadable as exc:
         logger.warning("reports: load run not read, cooling plant unreadable: %s", exc, exc_info=True)
         out["dc_load"] = {"message": "The load run could not be checked: the cooling plant's figures "
@@ -663,6 +683,8 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
         # The Study chain's stages, as GET /study-chain returns them (DC chain 33); a chain that cannot be
         # read is a chapter stated not established.
         from services import study_chain
+        from routers.study_chain import draws_diagram
+        from services.study_chain import marking
 
         try:
             out["study_chain"] = study_chain.chain_state(
@@ -672,10 +694,16 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
             # not established, with its cause in the log. Any other error is a bug and surfaces.
             logger.warning("reports: study chain not read", exc_info=True)
             out["study_chain"] = {}
+        else:
+            out["study_chain"]["stages"] = marking.shown(
+                d, out["study_chain"]["stages"], draws_diagram(project))
         out.update(_study_load_sources(project, d))
         out.update(_study_time_base_source(project))
         out.update(_study_ram_source(project))
-        out.update(_study_record_sources(project, d))
+        network = out["study_chain"].get("network") or {}
+        out.update(_study_record_sources(project, d, staged=_staged(out["study_chain"]),
+                                         scheduled=bool(network.get("scheduled")),
+                                         limited=bool(network.get("limited"))))
     if (d / "island_config.json").is_file() \
             or (d / "campus_electrical" / "run" / "campus_freq_events.csv").is_file():
         import importlib
@@ -710,6 +738,7 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
     risk = _grid_risk_source(project, d)
     if risk is not None:
         out["grid_risk"] = risk
+    out["integrated_design"] = _design_source(project)
     from services.network_read import NetworkBusy
     from services.reports import network_chapters
 
@@ -723,6 +752,25 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
     if network is not None:
         out["network"] = network
     return out
+
+
+def _design_source(project: AuthorizedProject) -> dict:
+    """The stored integrated design. Its read waits only briefly, and "unknown" can only mean that a change was in flight:
+    then once more after it (``NetworkBusy`` when it does not end)."""
+    from services import study_chain
+    from services.network_read import WAIT_S, NetworkBusy, ctx_read
+
+    most = integrated_design_chapter.MOST_INPUTS
+    found = stored_design(project, most_inputs=most)
+    if found["state"] == "unknown":
+        ctx = study_chain._resident(project.name, project.registry_key)
+        if ctx is not None:
+            if not ctx.mutation_lock.acquire(timeout=WAIT_S):
+                raise NetworkBusy()
+            ctx.mutation_lock.release()
+            ctx_read(ctx, lambda _: None)
+            found = stored_design(project, most_inputs=most)
+    return found
 
 
 def _grid_risk_source(project: AuthorizedProject, d: pathlib.Path) -> dict | None:
@@ -837,7 +885,8 @@ def create_report(body: CreateReportBody,
 
     with open_project_view(project):
         evidence, eh_report = _current_evidence(project)
-        figure_pngs = _render_figures(eh_report, project.directory, charts=not assistant_strict_active())
+        figure_pngs = _render_figures(eh_report, project.directory, charts=not assistant_strict_active(),
+                                      evidence=evidence)
     return store_evidence_only_report(project, evidence, figure_pngs, body.title)
 
 

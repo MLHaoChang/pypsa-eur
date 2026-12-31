@@ -1,6 +1,6 @@
 # Assistant dock takes about 40% of the width with no API key set — for UX/UI general
 
-Status: needs-triage
+Status: needs-triage; not confirmed (checked 2026-12-30): Cannot tell without running the app whether the assistant panel still takes too much width.
 Severity: polish
 Area: dc (walkthrough e2e-2026-12-09), step: Layout at 1440 px
 
