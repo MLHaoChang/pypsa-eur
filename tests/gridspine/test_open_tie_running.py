@@ -426,7 +426,10 @@ def test_the_loss_of_the_whole_genset_decides_nothing(tmp_path):
     assert whole["ok"].map(F.failed).all()
     # those hours pass: no list, no cut and no "keep running" knows of the separate case.
     # The open hour fails on the trip of the battery, a case of E3 itself.
-    assert (unit.at[0, "unit"], unit.at[0, "tried"]) == ("BESS1", "fails for 1 of 2 sources")
+    assert (unit.at[0, "unit"], unit.at[0, "tried"]) == (
+        "BESS1",
+        "fails for 1 of 2 sources",
+    )
     assert out["failing_hours"] == [[2030, 0]] and out["not_viable_hours"] == []
     assert [k[:2] for k in out["keep_running"]] == [[2030, 0]]
     cuts = D.cuts_campus(run)
