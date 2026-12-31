@@ -263,23 +263,51 @@ def fingerprint(
 
 
 def _held_note(reading: Reading, first_year: int) -> str:
-    return (
-        f"Held at the value of {reading.year_used} "
-        f"for {first_year} to {reading.requested_year}."
+    years = (
+        str(first_year)
+        if first_year == reading.requested_year
+        else f"{first_year} to {reading.requested_year}"
     )
+    return f"Held at the value of {reading.year_used} for {years}."
 
 
-def _reading_details(reading: Reading) -> list[str]:
-    lines = []
-    if reading.missing_case:
-        lines.append(
-            f"The requested case has no value for {reading.year_used}; the middle value is used."
-        )
-    lines.append(
+def _provenance_details(reading: Reading) -> list[str]:
+    lines = [
         f"{reading.kind} for {reading.year_used}; sources: {', '.join(reading.sources) or 'none named'}."
-    )
+    ]
     if reading.assumptions:
         lines.append(f"Assumptions: {', '.join(reading.assumptions)}.")
+    return lines
+
+
+def _year_ranges(years: Iterable[int]) -> str:
+    ordered = sorted(set(years))
+    if not ordered:
+        return ""
+    ranges = []
+    start = previous = ordered[0]
+    for year in ordered[1:]:
+        if year != previous + 1:
+            ranges.append(str(start) if start == previous else f"{start} to {previous}")
+            start = year
+        previous = year
+    ranges.append(str(start) if start == previous else f"{start} to {previous}")
+    return ", ".join(ranges)
+
+
+def _period_details(readings: tuple[Reading, ...]) -> list[str]:
+    lines = []
+    missing = _year_ranges(r.requested_year for r in readings if r.missing_case)
+    if missing:
+        lines.append(
+            f"The requested case has no value for {missing}; the middle value is used."
+        )
+
+    seen = set()
+    for reading in readings:
+        if reading.year_used not in seen:
+            lines.extend(_provenance_details(reading))
+            seen.add(reading.year_used)
     return lines
 
 
@@ -300,14 +328,17 @@ def sentences(
         lines.append(
             f"Mean over {len(reading.per_year)} years, without weighting or discounting."
         )
-        for item in reading.per_year:
-            lines.extend(_reading_details(item))
+        lines.extend(_period_details(reading.per_year))
         if reading.held_years:
             lines.append(_held_note(reading.per_year[-1], reading.held_years[0]))
     elif isinstance(reading, Reading):
         if reading.held:
             lines.append(_held_note(reading, reading.year_used + 1))
-        lines.extend(_reading_details(reading))
+        if reading.missing_case:
+            lines.append(
+                f"The requested case has no value for {reading.year_used}; the middle value is used."
+            )
+        lines.extend(_provenance_details(reading))
     else:
         raise PricePathError("sentences requires a price reading")
     return lines

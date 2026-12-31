@@ -289,11 +289,16 @@ def test_period_provenance_groups_path_years_sources_assumptions_and_fallbacks()
     ]
     period = over_period(path, 2027, 4, "low")
     lines = sentences(period, "EUR/MWh", 2025)
-    assert "projection for 2027 to 2028; sources: alpha." in lines
-    assert "Assumptions for 2027 to 2028: same." in lines
-    assert "The requested case has no value for 2029 to 2030; the middle value is used." in lines
-    assert "Assumptions for 2029 to 2030: other." in lines
-    assert "Held at the value of 2029 for 2030." in lines
+    assert lines[2:] == [
+        "The requested case has no value for 2029 to 2030; the middle value is used.",
+        "projection for 2027; sources: alpha.",
+        "Assumptions: same.",
+        "projection for 2028; sources: alpha.",
+        "Assumptions: same.",
+        "projection for 2029; sources: beta.",
+        "Assumptions: other.",
+        "Held at the value of 2029 for 2030.",
+    ]
 
 
 def test_single_held_year_uses_singular_year_wording():
@@ -305,7 +310,10 @@ def test_single_held_year_uses_singular_year_wording():
 @pytest.mark.parametrize("field", ["value", "low", "high", "kind"])
 def test_fingerprint_changes_for_each_displayed_path_field(field):
     base = fingerprint("power", 2, "middle", PATH, None, "EUR/MWh", 2025)
-    changed = [dict(PATH[0], **{field: "changed" if field == "kind" else 99.0}), *PATH[1:]]
+    changed = [
+        dict(PATH[0], **{field: "changed" if field == "kind" else 99.0}),
+        *PATH[1:],
+    ]
     assert fingerprint("power", 2, "middle", changed, None, "EUR/MWh", 2025) != base
 
 
