@@ -61,7 +61,7 @@ __all__ = [
 ]
 
 #: Raised with every change that can move a figure; every result carries it.
-PRODUCT_ENGINE_REVISION = 1
+PRODUCT_ENGINE_REVISION = 2
 
 #: The spawn key of the machines' streams, past any index ``spawn`` gives (as ``mc._POCKET_STREAM_KEY``).
 _STREAM_KEY = 0x0B0DC7

@@ -440,7 +440,7 @@ def islands(campus) -> bool:
     Whether the campus is screened islanded: its PCC tie is normally open, or it declares island
     requirements (``campus.island["requirements"]``), so it can run with the grid out (GC-08e).
     """
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     island = getattr(campus, "island", None) or {}
     return bool(campus.tie_normally_open) or island.get("requirements") is not None
 
