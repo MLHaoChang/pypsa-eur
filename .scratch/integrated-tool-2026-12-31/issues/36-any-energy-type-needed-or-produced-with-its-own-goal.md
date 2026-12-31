@@ -7,7 +7,7 @@ Package B4 of `../plan.md`, step 4 of its order. Builder track: **Years and ener
 
 ## What
 
-Heat, cooling, hydrogen, ammonia, e-methanol, products. Issue 16 (concentrator slice first); boilers, heat pumps and heat stores on offer.
+Heat, cooling, hydrogen, ammonia, e-methanol, products. Issue 16 (its concentrator slice is task 80); boilers, heat pumps and heat stores on offer.
 
 ## Done when
 

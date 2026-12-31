@@ -1,6 +1,6 @@
 # Design rules (ONE-STYLE-1, SIMPLE-UI-1, EXPERT-WORKBENCH-1, NOTHING-LEFT-OUT-1, TIME-SERIES-1, END-TO-END-1, GUIDED-PATH-1)
 
-For every page of GridSpine: start, parameters, calculation, results, reports, assistant, sign-in, in Guided and in Expert. The clickable prototype's source is in `prototype/` (`flow.py`, `ext.py`, `ext.js`; test `fchk.sh`); the owner holds the page itself. `functions.tsv` gives every function its place (binding; `feature-map.md` is an old draft). These rules replace DENSITY-1 (dense 9 to 11 px text).
+For every page of GridSpine: start, parameters, calculation, results, reports, assistant, sign-in, in Guided and in Expert. The clickable prototype's source is in `prototype/` on branch `claude/merge-batches-list` (this folder there; not on master) (`flow.py`, `ext.py`, `ext.js`; test `fchk.sh`); the owner holds the page itself. `functions.tsv` gives every function its place (binding; `feature-map.md` is an old draft). These rules replace DENSITY-1 (dense 9 to 11 px text).
 
 ## Nothing that influences the result is left out (both modes)
 
@@ -53,13 +53,17 @@ One project, one set of data, the same steps, words, colours and pictures; Exper
 - Red `#d0021b` for the main button and the mark. Data in blue `#27466b`; energy types keep their carrier colours in charts with several types. Green, orange and red-brown only for passed, attention and failed, always with a word. One exception: units added by the calculation have a thin green outline and the word "New" in their name. If such a unit is selected, the blue outline stands around the green one.
 - Corners 8 (buttons, fields), 14 to 16 (pictures, choices). No shadows, no coloured header bands, no gradients, no emoji.
 - Guided: buttons and fields at least 44 px high, 52 px for the main step. Expert: 30 px, corners 4. Visible keyboard focus, contrast as in `theme.contrast.test.ts`. The dark theme gets the same parts.
-- Pictures are ours (`pictures/`): on the start page, projects, site and result.
+- Pictures are ours (`pictures/`, same branch): on the start page, projects, site and result.
+
+## Which pictures are approved
+
+None yet: the owner sees the redrawn pages first (`../integrated-tool-2026-12-31/who.md`). Until then only these rules count, and no page is built. After the approval this section names the commit with the approved pictures.
 
 ## How it gets into the code
 
 1. Shared parts first, one PR: page frame with the step list at the side (PROGRESS-1) and the mode switch, heading, closed row, choice cards, figure row, list with values, table, bars, chart frame, status word, buttons, fields. Values live as tokens in `index.css`; a page brings no colours or sizes of its own, and a test checks that.
 2. Then page by page, each PR replacing the old page, never beside it: start and projects; site and growth; goal; calculate; result; the Expert workbench area by area; reports, assistant, sign-in, settings.
-3. Each PR shows Guided and Expert pictures and counts words and controls in view before and after. The UX reviewer rejects a Guided page that breaks "simple first" and any page that leaves out an input that influences the result, also when everything works.
+3. Each PR shows Guided and Expert pictures and counts words and controls in view before and after. The Design check rejects a Guided page that breaks "simple first" and any page that leaves out an input that influences the result, also when everything works.
 4. Before the first page, list every existing function and where it goes. Nothing is dropped silently.
 
 ## Review first (REVIEW-FIRST-1, 30 Dec 2026)

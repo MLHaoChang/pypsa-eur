@@ -1,4 +1,4 @@
-# Search and one run for every site
+# Search: goal, prices and least cost for every site
 
 Status: ready-for-agent
 Blocked by: 29, 25
@@ -7,15 +7,15 @@ Package B5 b of `../plan.md`, step 4 of its order. Builder track: **Search**. Le
 
 ## What
 
-In this order: issues 39, 05, 06, 38, 44, 08, 09, 07, 42, 41 (slice 3 after B4); issue 29; lifetime cost as an option. Stop rule as in the plan.
+In this order: issues 39, 29 (money year, before the prices the search ranks by), 05, 06, 38, 44; lifetime cost as an option. Stop rule as in the plan. The first PR of issue 39 needs neither B1 nor the rest of B5 a and starts before them (it opens the staged sites). "Validated" stays unreachable until task 81.
 
 ## Done when
 
-Every template: goal, search, best passing design, grid checks and one result in one run below 24 hours.
+Every template: goal, search and the best passing design in one run.
 
 ## Takes in
 
-issues 39 05 06 38 44 08 09 07 42 41 29
+issues 39 29 05 06 38 44
 
 ## Functions (17, `../../one-template-2026-12-30/functions.tsv`)
 

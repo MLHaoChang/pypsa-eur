@@ -1,6 +1,6 @@
 # Who does what, and when
 
-31 December 2026. The coordinator keeps this file. The tasks are in `issues/` (79, each with what, done when, functions, builder track and reviewers), the open changes in `open-changes.md`, the order in `plan.md`.
+31 December 2026. The coordinator keeps this file. The tasks are in `issues/` (81, each with what, done when, functions, builder track and reviewers), the open changes in `open-changes.md`, the order in `plan.md`.
 
 ## Roles
 
@@ -11,7 +11,7 @@
 | **Page lead (new)** | Orders for all C and D tasks; one owner for the shared page parts; compares `functions.tsv` with master before a page is built | own session since **31 December** |
 | Merge lead | Landing order inside the waves of `open-changes.md`; batches | as today |
 | Engine, app, grid, finance, security reviewers and second readers | as today, plus a second engine gatekeeper (GK A3) and a second reader (SP20) since 31 December; each task names its own | as today |
-| **Design check (new)** | Every new page against the approved pictures and `design-rules.md`: look, one place per input, nothing left out, both modes, the assistant's part. Replaces the UX reading for these PRs, so that no PR is read twice for the same thing. The UX reviewer keeps the pages of today | starts with the first page PR |
+| **Design check (new)** | Every new page against the approved pictures and `design-rules.md`: look, one place per input, nothing left out, both modes, the assistant's part. Replaces the UX reading for these PRs, so that no PR is read twice for the same thing, and posts its verdict as `UX OK @<full sha>` or `UX NOT OK @<full sha>`, because the merge check knows no other word for a page. The UX reviewer keeps the pages of today | starts with the first page PR |
 | **Proof runner (new)** | After each step of the order: one template from the start page to the report in both modes, and the long case. Writes faults into the owning task, builds nothing | starts with step 3 |
 
 ## Builder tracks
@@ -31,9 +31,9 @@ One session per track. It takes the track's tasks in number order and starts the
 | Start and projects | 42 to 44 | 5 January; needs 14 |
 | Templates engine | 25 to 28 | 5 January; 26 starts **31 December** with a new session |
 | Reliability | 29 | 5 January; issues 37, 47, 49, 04 and 51 stay with their builders of today |
-| Search | 30, 32 | after 29 and 25 |
+| Search | 30, 81, 32 (the first PR of issue 39 on 5 January, before 25 and 29) | after 29 and 25 |
 | Existing equipment | 34, 35 | after 25 |
-| Years and energy | 33, 36 | after 25; with issues 05 and 06 |
+| Years and energy | 80, 33, 36 | after 25; with issues 05 and 06 |
 | Guided steps 1 to 8 | 45 to 49 | 47 after 14 and 8; the rest after 20, 25 and 34 |
 | Guided steps 9 to 14 | 50 to 52 | after 14 and 29 |
 | Site area | 40, 41 | after 6, 25 and 34 |
@@ -48,7 +48,7 @@ One session per track. It takes the track's tasks in number order and starts the
 1. A builder reads `plan.md`, its task file, the spec it names and `design-rules.md` for pages, then writes a plan of at most one page. The lead and the named reviewers answer it before code is written.
 2. Before opening a PR the builder checks `open-changes.md`: a listed change in the same files lands first or is folded in.
 3. The PR names its task file; the task's `Status:` becomes `done (#PR)` in the same PR.
-4. Reviewers answer once per version, all points together. The merge lead takes a PR when every named reviewer said OK to exactly this version.
+4. Reviewers answer once per version, all points together. The merge lead takes a PR when every named reviewer said OK to this version, or an OK carries to it by the merge rules (APPROVAL-CARRY-1). Gate files need the exact head.
 5. A finished track closes its session with a short hand-off in its task file.
 
 ## Usage until the reset (5 January, 01:00 local time)

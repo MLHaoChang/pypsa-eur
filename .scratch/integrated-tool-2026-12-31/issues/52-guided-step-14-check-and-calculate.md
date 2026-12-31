@@ -1,7 +1,7 @@
 # Guided step 14: check and calculate
 
 Status: ready-for-agent
-Blocked by: 50, 30
+Blocked by: 50, 81
 
 Package C3 of `../plan.md`, step 5 of its order. Builder track: **Guided steps 9 to 14**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check.
 

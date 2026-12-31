@@ -12,3 +12,7 @@ Width, length, height, free space and source per kind of unit; the numbers of `a
 ## Done when
 
 No figure changes: all templates give the same result before and after. Old projects open without repair.
+
+## Functions (1, `../../one-template-2026-12-30/functions.tsv`)
+
+- N02: Space of one unit: width, length, height, free space
