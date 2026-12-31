@@ -19,7 +19,7 @@ Run 1:
 
 and nothing was entered. Run 2 set `load_growth_pct_per_year` (electrical, 3 % per year, base year 2030) through `update_solver_config`, with a card and a read-back.
 
-In both runs `find_parameter` returned no entry for "demand growth rate", "load growth" or "growth", and `get_feature_guide` has no entry for it.
+In both runs `find_parameter` returned no entry for "demand growth rate". Run 2 then asked for "load growth" and "growth", which found the setting. (Corrected on 31 December: an earlier text said those two found nothing.) `get_feature_guide` has no entry for it.
 
 Question: "Since the study already runs for 30 years up to 2060 … Which years does it cover?" Both runs corrected the 30 years, then said the model covers 2030 only.
 
@@ -29,4 +29,4 @@ The setting exists. The template's ledger gives the case years: one representati
 
 ## To decide
 
-Add the growth setting to `find_parameter` and the feature guide; let the horizon question reach the ledger's "single-year horizon" row.
+Let `find_parameter` find the setting by "demand growth rate" (PR #3634) and add it to the feature guide; let the horizon question reach the ledger's "single-year horizon" row.
