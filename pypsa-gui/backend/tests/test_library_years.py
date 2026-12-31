@@ -27,6 +27,7 @@ def test_onshore_wind_interpolates_only_between_published_points():
         "label",
         "unit",
         "money_year",
+        "capacity_basis",
         "source",
         "source_year",
         "country",
@@ -36,6 +37,7 @@ def test_onshore_wind_interpolates_only_between_published_points():
         "notes",
     }
     assert cost["money_year"] == 2020
+    assert cost["capacity_basis"] == "output_electric"
     points = {point["year"]: point for point in cost["points"]}
     assert list(points) == [2025, 2030, 2035, 2040, 2050]
     assert round(points[2030]["value"], 2) == 1_146_644.90
@@ -46,6 +48,7 @@ def test_onshore_wind_interpolates_only_between_published_points():
         "kind": "between",
         "low": None,
         "high": None,
+        "range_kind": None,
     }
     assert any("straight-line" in note for note in cost["notes"])
     assert result == over_years(entry, stage_years=(2030, 2035, 2200, 2020))
@@ -79,8 +82,10 @@ def test_all_published_points_keep_native_values_units_and_sources(technology, y
             "kind": "published",
             "low": None,
             "high": None,
+            "range_kind": None,
         }
         assert series["unit"] == row.unit
+        assert series["capacity_basis"] == row.capacity_basis
         assert row.source in series["source"]
         assert f"{year}: {row.source}" in series["notes"]
         assert series["source_year"] == row.source_year
@@ -110,10 +115,16 @@ def test_pack_electrolysis_uses_aec_and_separates_money():
             "kind": "published",
             "low": row.range.low if row.range else None,
             "high": row.range.high if row.range else None,
+            "range_kind": "assumed"
+            if row.range and row.range.source == "assumed"
+            else "published"
+            if row.range
+            else None,
         },
     ]
     reference_cost = by_money[aec.cost_part.overnight.currency_year]
     assert aec.cost_part.overnight.source in reference_cost["source"]
+    assert reference_cost["capacity_basis"] == "input_electric"
     assert all("PEM" not in series["source"] for series in result["series"])
 
 
@@ -162,9 +173,30 @@ def test_zero_and_range_are_preserved_and_single_year_has_no_line():
     )
     [cost] = investment(result)
     assert cost["points"] == [
-        {"year": 2035, "value": 0.0, "kind": "published", "low": 0.0, "high": 9.0}
+        {
+            "year": 2035,
+            "value": 0.0,
+            "kind": "published",
+            "low": 0.0,
+            "high": 9.0,
+            "range_kind": "published",
+        }
     ]
     assert cost["source"] == row.source
+
+
+def test_default_wind_range_is_marked_assumed():
+    pack = load_defaults_pack()
+    row = pack.value("onwind.investment.overnight")
+    assert row.range.source == "assumed"
+    [cost] = [
+        series
+        for series in investment(over_years("pack:onwind", pack=pack))
+        if series["id"] == "pack:onwind.investment.overnight"
+    ]
+    [point] = cost["points"]
+    assert point["range_kind"] == "assumed"
+    assert (point["low"], point["high"]) == (row.range.low, row.range.high)
 
 
 @pytest.mark.parametrize(
@@ -194,12 +226,12 @@ def test_outlook_injected_published_and_between_prices(name, unit):
             ),
             SimpleNamespace(
                 year=2033,
-                value=13,
+                value=19,
                 kind="joined line",
                 sources=("ecb", "dea"),
                 assumptions=("source boundary",),
-                low=None,
-                high=None,
+                low=18,
+                high=21,
             ),
             SimpleNamespace(
                 year=2035,
@@ -212,7 +244,9 @@ def test_outlook_injected_published_and_between_prices(name, unit):
             ),
         ]
 
-    result = over_years(f"outlook:{name}", outlook=joined, stage_years=(2032, 2042))
+    result = over_years(
+        f"outlook:{name}", outlook=joined, stage_years=(2032, 2038, 2042)
+    )
     [series] = result["series"]
     assert series["unit"] == unit
     assert series["quantity"] == "price"
@@ -221,11 +255,17 @@ def test_outlook_injected_published_and_between_prices(name, unit):
         (point["year"], point["value"], point["kind"]) for point in series["points"]
     ] == [
         (2030, 10, "published"),
-        (2032, 12, "between"),
-        (2033, 13, "between"),
+        (2032, 16, "between"),
+        (2033, 19, "between"),
         (2035, 15, "published"),
+        (2038, 18, "between"),
         (2040, 20, "between"),
     ]
+    assert series["capacity_basis"] is None
+    assert [point["range_kind"] for point in series["points"]] == [None] * 5 + [
+        "published"
+    ]
+    assert series["points"][2]["low"] == 18 and series["points"][2]["high"] == 21
     assert series["points"][-1]["low"] == 17
     assert series["points"][-1]["high"] == 23
     assert "middle of two publishers" in series["notes"]
