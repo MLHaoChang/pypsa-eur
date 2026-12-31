@@ -16,8 +16,8 @@
 
 import type { Geometry, ParamValue, TemplateId } from './templates'
 import { TEMPLATE_IDS } from './templates'
-import { HERO_IDS, type HeroModel } from './heroes'
 import { UNIT_SPACE } from './unitSpace.generated'
+import { HERO_IDS, type HeroModel } from './heroes'
 import {
   ASSET_TYPES, deepFreeze, labelOf, matchType as matchTypeIn, validateAssetTypes,
   type AssetTypeSpec, type MatchComponent, type MatchContext, type MatchResult as MatchResultOf, type PyPSAClass,
@@ -174,7 +174,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
     // The Generator fallback: engine gensets, or a generic plant block named by its carrier (the shared label says which).
     hero: 'container', zone: 'west',
     size: { Generator: { param: 'p_nom', unit: 'MW' } },
-    geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.thermal.params, perRow: 6, gap: 3, extra: 'stack', extraColor: '--color-scene-stack', heroable: true, anchor: 'emissive' } },
+    geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.thermal.params, perRow: 6, extra: 'stack', extraColor: '--color-scene-stack', heroable: true, anchor: 'emissive' } },
     // 30 m from a data hall: genset noise and exhaust separation from an occupied building (placeholder; NFPA 37 §4.1.4 asks only 1.5 m — the owner's norm sets this).
     placement: { ...UNIT_SPACE.thermal.placement },
     summary: s => `${typeLabel('thermal', s.carrier)}: ${fmt(s.amount, 'MW')} in ${plural(s.count, 'enclosure')}${eachBox(s.each)}`,
@@ -184,7 +184,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
   flywheel: {
     zone: 'east',
     size: { StorageUnit: { param: 'p_nom', unit: 'MW' } },
-    geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.flywheel.params, perRow: 10, gap: 1.5, shape: 'cylinder', anchor: 'fill' } },
+    geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.flywheel.params, perRow: 10, shape: 'cylinder', anchor: 'fill' } },
     summary: s => `Flywheels: ${fmt(s.amount, 'MW')} in ${plural(s.count, 'unit')}${eachBox(s.each)}`,
   },
   pumpedHydro: {
@@ -202,7 +202,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
   h2store: {
     hero: 'tank', zone: 'east',
     size: { Store: { param: 'e_nom', unit: 'MWh' }, StorageUnit: { param: 'mwh', unit: 'MWh' } },
-    geometry: { template: 'tankArray', params: { ...UNIT_SPACE.h2store.params, axis: 'north', perRow: 6, maxRows: 6, gap: 2, heroable: true } },
+    geometry: { template: 'tankArray', params: { ...UNIT_SPACE.h2store.params, axis: 'north', perRow: 6, maxRows: 6, heroable: true } },
     // 50 m from everything: above the largest bulk gaseous H₂ separation distance in NFPA 2 / EIGA Doc 15 tables (~30 m); deliberately conservative placeholder.
     placement: { ...UNIT_SPACE.h2store.placement },
     summary: s => `H₂ storage: ${fmt(s.amount, 'MWh')} in ${plural(s.count, 'bullet tank')}${s.each > 1 ? ` (each = ${s.each})` : ''}`,
@@ -210,14 +210,14 @@ const APPEARANCE: Record<string, SiteAppearance> = {
   thermalStore: {
     zone: 'east',
     size: { Store: { param: 'e_nom', unit: 'MWh' }, StorageUnit: { param: 'mwh', unit: 'MWh' } },
-    geometry: { template: 'tankArray', params: { ...UNIT_SPACE.thermalStore.params, axis: 'up', perRow: 4, gap: 4 } },
+    geometry: { template: 'tankArray', params: { ...UNIT_SPACE.thermalStore.params, axis: 'up', perRow: 4 } },
     summary: s => `Thermal store: ${fmt(s.amount, 'MWh')} in ${plural(s.count, 'tank')}${eachBox(s.each, 'tank')}`,
   },
   bess: {
     // The StorageUnit fallback: battery containers (Phase 1 drew every StorageUnit so).
     hero: 'container', zone: 'east',
     size: { StorageUnit: { param: 'mwh', unit: 'MWh' }, Store: { param: 'e_nom', unit: 'MWh' } },
-    geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.bess.params, perRow: 8, gap: 1.5, extra: 'pcs', extraColor: '--color-scene-pcs', heroable: true, anchor: 'fill' } },
+    geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.bess.params, perRow: 8, extra: 'pcs', extraColor: '--color-scene-pcs', heroable: true, anchor: 'fill' } },
     // Next to its transformer, else the yard: a BESS connects through its own MV transformer and short cable runs (owner decision O1; placeholder order).
     placement: { adjacentTo: ['transformer', 'switchyard'] },
     summary: s => `Battery storage: ${fmt(s.amount, 'MWh')}${s.mw != null ? ` / ${fmt(s.mw, 'MW')}` : ''} in ${plural(s.count, 'container')}${eachBox(s.each)}`,
@@ -234,19 +234,19 @@ const APPEARANCE: Record<string, SiteAppearance> = {
   electrolyser: {
     hero: 'container', zone: 'west',
     size: { Link: { param: 'p_nom', unit: 'MW' } },
-    geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.electrolyser.params, perRow: 4, gap: 3, extra: 'bop', extraColor: '--color-scene-bop', heroable: true, anchor: 'emissive' } },
+    geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.electrolyser.params, perRow: 4, extra: 'bop', extraColor: '--color-scene-bop', heroable: true, anchor: 'emissive' } },
     summary: s => `Electrolyser: ${fmt(s.amount, 'MW')} in ${plural(s.count, 'skid')}${eachBox(s.each)}`,
   },
   fuelCell: {
     hero: 'container', zone: 'west',
     size: { Link: { param: 'p_nom', unit: 'MW' } },
-    geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.fuelCell.params, perRow: 6, gap: 2, heroable: true, anchor: 'emissive' } },
+    geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.fuelCell.params, perRow: 6, heroable: true, anchor: 'emissive' } },
     summary: s => `Fuel cells: ${fmt(s.amount, 'MW')} in ${plural(s.count, 'container')}${eachBox(s.each)}`,
   },
   heatPump: {
     hero: 'container', zone: 'west',
     size: { Link: { param: 'p_nom', unit: 'MW' } },
-    geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.heatPump.params, perRow: 6, gap: 2, extra: 'coolers', extraColor: '--color-scene-cooler', heroable: true, anchor: 'emissive' } },
+    geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.heatPump.params, perRow: 6, extra: 'coolers', extraColor: '--color-scene-cooler', heroable: true, anchor: 'emissive' } },
     summary: s => `${/resistive|boiler/i.test(s.carrier) ? 'Electric boiler' : 'Heat pumps'} (${s.carrier}): ${fmt(s.amount, 'MW')} in ${plural(s.count, 'skid')}${eachBox(s.each)}`,
   },
   chp: {
@@ -260,7 +260,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
   offtake: {
     zone: 'northeast',
     size: { Load: { param: 'p_set', unit: 'MW' } },
-    geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.offtake.params, perRow: 4, gap: 2, anchor: 'emissive' } },
+    geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.offtake.params, perRow: 4, anchor: 'emissive' } },
     summary: s => `Offtake (${s.carrier}): ${fmt(s.amount, 'MW')} peak`,
   },
   dataHall: {
@@ -326,7 +326,7 @@ const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourTok
     look: {
       zone: 'northeast',
       size: { Load: { param: 'p_set', unit: 'MW' } },
-      geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.dcCooling.params, perRow: 4, gap: 2, extra: 'coolers', extraColor: '--color-scene-pcs', anchor: 'fill' } },
+      geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.dcCooling.params, perRow: 4, extra: 'coolers', extraColor: '--color-scene-pcs', anchor: 'fill' } },
       summary: s => `Cooling plant (placeholder size): ${fmt(s.amount, 'MW')} cooling load, ${plural(s.count, 'chiller')}`,
     },
   },
@@ -369,7 +369,7 @@ const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourTok
     look: {
       zone: 'east',
       size: { StorageUnit: { param: 'mwh', unit: 'MWh' } },
-      geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.dcUps.params, perRow: 6, gap: 1.5, anchor: 'fill' } },
+      geometry: { template: 'unitGrid', params: { ...UNIT_SPACE.dcUps.params, perRow: 6, anchor: 'fill' } },
       placement: { adjacentTo: ['transformer', 'switchyard'] },
       summary: s => `UPS battery room (placeholder size): ${fmt(s.amount, 'MWh')}${s.mw != null ? ` / ${fmt(s.mw, 'MW')}` : ''}`,
     },

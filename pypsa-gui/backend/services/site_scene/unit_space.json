@@ -1,25 +1,27 @@
 {
   "about": [
-    "Space of one unit per kind of the 3D site view. The one place for these numbers: edit here, then run services/site_scene/unit_space.py.",
-    "unit_capacity is the size of the typical unit the dimensions belong to. It is not the capacity of a user's unit (services/adequacy/unit_sizes.py).",
-    "free_space is kept around one object, on all sides. clearance_m: two neighbours share it (the larger of the two counts, not the sum). keep_out: the distance from the named kinds, '*' for all. clearance_in_footprint_m is already inside the footprint.",
-    "width_m is east-west and length_m north-south as drawn; for upright tanks width_m is the diameter and length_m the height.",
-    "source: where the number comes from, or 'assumed'."
+    "Space per kind of the 3D site view, one place for these numbers: edit here, then run services/site_scene/unit_space.py.",
+    "drawn_unit_size is the size this space belongs to. It is not the capacity of a unit of the user's project, which has its own place (services/adequacy/unit_sizes.py and the unit size stated on the project).",
+    "width_m, length_m, height_m: one drawn unit; east-west and north-south. Upright tanks: width_m is the diameter, length_m the height. Kinds drawn by area have no single unit: width and length read 'not set' and the area per MW or MWh is given.",
+    "free_space, with its own source: between_units_m is the gap between drawn units; clearance_m and keep_out ('from' the named kinds, '*' for all) are kept round the whole object, and two neighbours share them (the larger counts, not the sum). clearance_in_footprint_m is already inside the footprint.",
+    "Drawing rules (units per row, side buildings, colours) stay in frontend/src/site3d/assetLibrary.ts.",
+    "drawn_unit_size is a typical unit. A footprint typed by a user is the envelope of the whole asset, not of one unit, and never changes this table.",
+  "source: where the number comes from, or 'assumed'."
   ],
   "columns": {
     "unitGrid": {
-      "unit_capacity": "per",
+      "drawn_unit_size": "per",
       "width_m": "unitW",
       "length_m": "unitD",
       "height_m": "unitH"
     },
     "tankArray": {
-      "unit_capacity": "per",
+      "drawn_unit_size": "per",
       "width_m": "diameter",
       "length_m": "length"
     },
     "turbineArray": {
-      "unit_capacity": "per",
+      "drawn_unit_size": "per",
       "height_m": "hubHeight",
       "rotor_diameter_m": "rotorDiameter",
       "spacing_rotor_diameters": "spacingD",
@@ -66,22 +68,28 @@
   "kinds": {
     "pvRoof": {
       "template": "pvRoof",
+      "width_m": "not set",
+      "length_m": "not set",
       "area_m2_per_mw": 6000,
       "free_space": null,
       "source": "assumed"
     },
     "pv": {
       "template": "pvField",
+      "width_m": "not set",
+      "length_m": "not set",
       "area_ha_per_mw": 2.5,
       "free_space": {
-        "clearance_m": 10
+        "clearance_m": 10,
+        "source": "assumed",
+        "note": "Placeholder. Where NFPA or EIGA are named in the code it is for comparison only, with smaller distances."
       },
       "source": "assumed"
     },
     "wind": {
       "template": "turbineArray",
-      "unit_capacity_unit": "MW",
-      "unit_capacity": 5,
+      "drawn_unit_size_unit": "MW",
+      "drawn_unit_size": 5,
       "height_m": 100,
       "rotor_diameter_m": 140,
       "spacing_rotor_diameters": 4,
@@ -91,6 +99,8 @@
     },
     "gasTurbine": {
       "template": "plant",
+      "width_m": "not set",
+      "length_m": "not set",
       "area_m2_per_mw": 12,
       "min_area_m2": 600,
       "height_m": 20,
@@ -103,7 +113,9 @@
             ],
             "m": 30
           }
-        ]
+        ],
+        "source": "assumed",
+        "note": "Placeholder. Where NFPA or EIGA are named in the code it is for comparison only, with smaller distances."
       },
       "source": "assumed"
     },
@@ -117,8 +129,8 @@
     },
     "thermal": {
       "template": "unitGrid",
-      "unit_capacity_unit": "MW",
-      "unit_capacity": 2.5,
+      "drawn_unit_size_unit": "MW",
+      "drawn_unit_size": 2.5,
       "width_m": 12.2,
       "length_m": 2.44,
       "height_m": 2.9,
@@ -131,22 +143,30 @@
             ],
             "m": 30
           }
-        ]
+        ],
+        "between_units_m": 3,
+        "source": "assumed",
+        "note": "Placeholder. Where NFPA or EIGA are named in the code it is for comparison only, with smaller distances."
       },
       "source": "assumed"
     },
     "flywheel": {
       "template": "unitGrid",
-      "unit_capacity_unit": "MW",
-      "unit_capacity": 0.5,
+      "drawn_unit_size_unit": "MW",
+      "drawn_unit_size": 0.5,
       "width_m": 2.5,
       "length_m": 2.5,
       "height_m": 3,
-      "free_space": null,
+      "free_space": {
+        "between_units_m": 1.5,
+        "source": "assumed"
+      },
       "source": "assumed"
     },
     "pumpedHydro": {
       "template": "reservoir",
+      "width_m": "not set",
+      "length_m": "not set",
       "area_m2_per_mwh": 80,
       "min_area_m2": 2500,
       "height_m": 6,
@@ -155,6 +175,8 @@
     },
     "caes": {
       "template": "plant",
+      "width_m": "not set",
+      "length_m": "not set",
       "area_m2_per_mw": 10,
       "min_area_m2": 400,
       "height_m": 15,
@@ -163,8 +185,8 @@
     },
     "h2store": {
       "template": "tankArray",
-      "unit_capacity_unit": "MWh",
-      "unit_capacity": 20,
+      "drawn_unit_size_unit": "MWh",
+      "drawn_unit_size": 20,
       "width_m": 3,
       "length_m": 20,
       "free_space": {
@@ -175,37 +197,49 @@
             ],
             "m": 50
           }
-        ]
+        ],
+        "between_units_m": 2,
+        "source": "assumed",
+        "note": "Placeholder. Where NFPA or EIGA are named in the code it is for comparison only, with smaller distances."
       },
       "source": "assumed"
     },
     "thermalStore": {
       "template": "tankArray",
-      "unit_capacity_unit": "MWh",
-      "unit_capacity": 250,
+      "drawn_unit_size_unit": "MWh",
+      "drawn_unit_size": 250,
       "width_m": 12,
       "length_m": 20,
-      "free_space": null,
+      "free_space": {
+        "between_units_m": 4,
+        "source": "assumed"
+      },
       "source": "assumed"
     },
     "dcUps": {
       "template": "unitGrid",
-      "unit_capacity_unit": "MWh",
-      "unit_capacity": 2,
+      "drawn_unit_size_unit": "MWh",
+      "drawn_unit_size": 2,
       "width_m": 6.1,
       "length_m": 2.44,
       "height_m": 2.9,
-      "free_space": null,
+      "free_space": {
+        "between_units_m": 1.5,
+        "source": "assumed"
+      },
       "source": "assumed"
     },
     "bess": {
       "template": "unitGrid",
-      "unit_capacity_unit": "MWh",
-      "unit_capacity": 4,
+      "drawn_unit_size_unit": "MWh",
+      "drawn_unit_size": 4,
       "width_m": 6.1,
       "length_m": 2.44,
       "height_m": 2.9,
-      "free_space": null,
+      "free_space": {
+        "between_units_m": 1.5,
+        "source": "assumed"
+      },
       "source": "assumed"
     },
     "store": {
@@ -216,36 +250,47 @@
     },
     "electrolyser": {
       "template": "unitGrid",
-      "unit_capacity_unit": "MW",
-      "unit_capacity": 5,
+      "drawn_unit_size_unit": "MW",
+      "drawn_unit_size": 5,
       "width_m": 12.2,
       "length_m": 2.44,
       "height_m": 2.9,
-      "free_space": null,
+      "free_space": {
+        "between_units_m": 3,
+        "source": "assumed"
+      },
       "source": "assumed"
     },
     "fuelCell": {
       "template": "unitGrid",
-      "unit_capacity_unit": "MW",
-      "unit_capacity": 2,
+      "drawn_unit_size_unit": "MW",
+      "drawn_unit_size": 2,
       "width_m": 6.1,
       "length_m": 2.44,
       "height_m": 2.9,
-      "free_space": null,
+      "free_space": {
+        "between_units_m": 2,
+        "source": "assumed"
+      },
       "source": "assumed"
     },
     "heatPump": {
       "template": "unitGrid",
-      "unit_capacity_unit": "MW",
-      "unit_capacity": 5,
+      "drawn_unit_size_unit": "MW",
+      "drawn_unit_size": 5,
       "width_m": 6.1,
       "length_m": 2.44,
       "height_m": 2.9,
-      "free_space": null,
+      "free_space": {
+        "between_units_m": 2,
+        "source": "assumed"
+      },
       "source": "assumed"
     },
     "chp": {
       "template": "plant",
+      "width_m": "not set",
+      "length_m": "not set",
       "area_m2_per_mw": 20,
       "min_area_m2": 300,
       "height_m": 10,
@@ -254,26 +299,34 @@
     },
     "offtake": {
       "template": "unitGrid",
-      "unit_capacity_unit": "MW",
-      "unit_capacity": 100,
+      "drawn_unit_size_unit": "MW",
+      "drawn_unit_size": 100,
       "width_m": 6,
       "length_m": 4,
       "height_m": 3,
-      "free_space": null,
+      "free_space": {
+        "between_units_m": 2,
+        "source": "assumed"
+      },
       "source": "assumed"
     },
     "dcCooling": {
       "template": "unitGrid",
-      "unit_capacity_unit": "MW",
-      "unit_capacity": 2,
+      "drawn_unit_size_unit": "MW",
+      "drawn_unit_size": 2,
       "width_m": 8,
       "length_m": 3,
       "height_m": 3.5,
-      "free_space": null,
+      "free_space": {
+        "between_units_m": 2,
+        "source": "assumed"
+      },
       "source": "assumed"
     },
     "dataHall": {
       "template": "hall",
+      "width_m": "not set",
+      "length_m": "not set",
       "area_m2_per_mw": 800,
       "min_area_m2": 200,
       "height_m": 12,
@@ -282,6 +335,8 @@
     },
     "load": {
       "template": "hall",
+      "width_m": "not set",
+      "length_m": "not set",
       "area_m2_per_mw": 800,
       "min_area_m2": 200,
       "height_m": 12,

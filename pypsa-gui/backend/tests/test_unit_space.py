@@ -13,4 +13,5 @@ def test_every_row_has_its_columns_and_a_source():
         assert row["source"], kind
         assert set(data["columns"][row["template"]]) <= set(row), kind
         assert "free_space" in row, kind
-        assert ("unit_capacity" in row) == ("unit_capacity_unit" in row), kind
+        assert ("drawn_unit_size" in row) == ("drawn_unit_size_unit" in row), kind
+        assert row["free_space"] is None or row["free_space"]["source"], kind

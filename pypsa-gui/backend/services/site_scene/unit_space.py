@@ -22,8 +22,14 @@ def table() -> dict:
 
 def view_values(row: dict, columns: dict) -> dict:
     """One row under the names the view's template uses."""
-    params = {name: row[column] for column, name in columns[row["template"]].items()}
+    params = {
+        name: row[column]
+        for column, name in columns[row["template"]].items()
+        if row[column] != "not set"
+    }
     free = row.get("free_space") or {}
+    if "between_units_m" in free:
+        params["gap"] = free["between_units_m"]
     placement = {}
     if "clearance_m" in free:
         placement["clearanceM"] = free["clearance_m"]
