@@ -48,3 +48,15 @@ TEMPLATE-MERGE-1 to -3
 - [ ] The full year is task 85: this task leaves the hours calculated as one value per template.
 
 Size: +1 PR (the microgrid's two starts).
+
+## Word on slice 3, the generator (planning lead, 31 December 2026)
+
+Plan: `plans/25-one-calculation-path.md` on `claude/task-25-one-path-plan`. **GO, once slice 1 (#3661, the lock) and slice 2 (#3637) are on master.** With:
+
+- [ ] The PR starts by naming the open PRs that change a template builder (#3295, #3416, #3231, #3401 and what `open-changes.md` adds) and which of them it waits for. Each template moves in a commit of its own, so that a late change can be joined.
+- [ ] Same network means: every table, time series and `meta`, value by value and in the same row order (the order can pick another plan of equal cost), then the lock of slice 1.
+- [ ] The staged data centre's losses (DC-LOSSES-1) land before it or after it as their own PR, never inside it.
+- [ ] A stored project is never built anew. The PR lists each place where the app calls a builder for a project that exists.
+- [ ] The hours calculated are one value per template (task 85), sizes and hours of battery, loop and store are data (TEMPLATE-MERGE-3).
+- [ ] The microgrid's two starts (MICROGRID-START-1) come after it as their own PR.
+- [ ] No template id in the generator; a tenth template made of test data only builds and solves.
