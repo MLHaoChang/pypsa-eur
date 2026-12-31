@@ -238,7 +238,7 @@ def _read_xlsx(blob: bytes, sheet: str | None) -> tuple[str, list[str], list[str
         for r, (v, f) in enumerate(zip(values[name].iter_rows(values_only=True),
                                        formulas[name].iter_rows(values_only=True), strict=True)):
             if r >= MAX_XLSX_SHEET_ROWS:
-                _refuse("table_too_large", f"Sheet {name!r} has more than {MAX_XLSX_SHEET_ROWS:,} rows.",
+                _refuse("table_too_large", f"The sheet has more than {MAX_XLSX_SHEET_ROWS:,} rows.",
                         limits={"sheet_rows": MAX_XLSX_SHEET_ROWS})
             blank = all(c is None for c in v) and all(c is None for c in f)
             if len(v) > MAX_COLUMNS or (r > MAX_ROWS and not blank):
