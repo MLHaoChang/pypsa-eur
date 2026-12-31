@@ -24,7 +24,7 @@ TOOLS = [
             "text": {"type": "string", "description": "Search text."},
             "entry": {
                 "type": "string",
-                "description": "Entry id; with list, read figures; with fit, show this entry's fit.",
+                "description": "Use the returned entry ID as written. List reads figures. Fit checks the entry.",
             },
             "offset": {
                 "type": "integer",
