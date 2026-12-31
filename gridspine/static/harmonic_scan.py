@@ -677,7 +677,7 @@ def states_scan(states: list, poc_bus: int, cases: dict, *, notes=(), should_sto
     is scanned in the switch positions of its own campus (``campus_scan``), and ``MAX_SCANS`` is shared
     among the states, at least one scan each; a state beyond that is not scanned. While a position of
     one state, or a state, is not scanned no resonance of any state reads clear, and the row that says
-    so names the state. The notes are capped once, over all states, and stand on the envelope's first row."""
+    so names the state, as does every note that holds for one state only. The notes are capped once, over all states, and stand on the envelope's first row."""
     f0 = float(states[0][1].net.f_hz)
     if not any(here.switches for _, here in states):
         return merge_states([(state, impedance_scan(here.net, poc_bus, cases, notes=notes, **kw))
@@ -693,6 +693,8 @@ def states_scan(states: list, poc_bus: int, cases: dict, *, notes=(), should_sto
     def said(state, text):
         return f"{state[0].upper()}{state[1:]}: {text}"
 
+    given = set(notes)
+
     scans, rows, all_notes, open_questions = [], [], [], []
     for state, st in studies:
         scan, res = st.scan.copy(), st.resonance.copy()
@@ -704,8 +706,8 @@ def states_scan(states: list, poc_bus: int, cases: dict, *, notes=(), should_sto
         res["note"] = res["note"].astype(object)
         res.loc[open_row, "note"] = [said(state, n) for n in res.loc[open_row, "note"]]
         open_questions += list(res.loc[open_row, "note"])
-        own = set(st.resonance.loc[st.resonance[POSITION] == UNSCANNED, "note"])
-        all_notes += [said(state, n) if n in own else n for n in st.notes]
+        # what the scan of this state says holds for this state only; the notes handed in hold for all
+        all_notes += [n if n in given else said(state, n) for n in st.notes]
         scans.append(scan)
         rows.append(res)
     if left_out:

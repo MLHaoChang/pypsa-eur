@@ -844,3 +844,17 @@ def test_the_notes_of_several_states_are_capped_once_and_counted_right(monkeypat
     kept = hs.states_scan(found, bus, CASES, notes=given).notes
     assert len(kept) == 5 and kept[:4] == full[:4]
     assert kept[-1] == f"{len(full) - 4} more notes of this kind are left out"
+
+
+def test_a_note_of_one_state_names_that_state():
+    campus, found = states_of(staged())
+    bus = int(campus.net.ext_grid["bus"].iloc[0])
+    study = hs.states_scan(found, bus, CASES, notes=["a note for all"])
+    early, late = (f"{text[0].upper()}{text[1:]}: " for text, _ in found)
+    assert "a note for all" in study.notes
+    own = [n for n in study.notes if n != "a note for all"]
+    assert own and all(n.startswith((early, late)) for n in own)
+    # the bank behind the open coupler is out of the scan in the first state's normal position only
+    away = [n for n in own if "CAP3" in n and "no connection to the PoC" in n]
+    assert away and all(n.startswith(early) or "closed" in n for n in away)
+    assert not any(n.startswith(f"{late}{hs.NORMAL}: capacitor bank") for n in own)
