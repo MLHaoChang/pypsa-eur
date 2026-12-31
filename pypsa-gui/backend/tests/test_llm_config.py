@@ -1241,7 +1241,7 @@ def test_a_file_that_cannot_be_read_leaves_none_for_the_role(appdata, content):
     _stays_without_a_model_until_one_is_chosen(llm_config)
 
 
-@pytest.mark.parametrize("roles", [None, {}, {"other": 5}])
+@pytest.mark.parametrize("roles", [None, {}, {"other": 5}, {"memory_analyzer": None}])
 def test_no_roles_or_an_absent_role_still_resolves_to_the_active_profile(appdata, roles):
     from services import llm_config
     data = {"version": 1, "active_profile_id": "anthropic-opus", "profiles": []}
@@ -1249,3 +1249,5 @@ def test_no_roles_or_an_absent_role_still_resolves_to_the_active_profile(appdata
         data["roles"] = roles
     llm_config.profiles_path().write_text(json.dumps(data), encoding="utf-8")
     assert llm_config.resolve_role("memory_analyzer").id == "anthropic-opus"
+    llm_config.set_active("anthropic-sonnet")  # and a save keeps it so
+    assert llm_config.resolve_role("memory_analyzer").id == "anthropic-sonnet"
