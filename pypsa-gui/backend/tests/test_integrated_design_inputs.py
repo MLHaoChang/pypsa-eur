@@ -156,6 +156,9 @@ CHANGES_NO_FIGURE = {
     },
     "services.results.cost_breakdown": {"compute_cost_breakdown": _OWN_STUDY},
     "services.run_actions": {"_display_name": "writes a name in a sentence"},
+    "services.solver.cut_origin": {
+        "time_digest": "whether applied frequency cuts fit the time steps; a design is held to none"
+    },
     "services.study.findings": {"copy_network": "copies a network"},
     "services.study_chain.record": {"PROVENANCES": "the kinds of a source"},
     "services.workflow_tools": {"solve_freshness": _OWN_STUDY},
@@ -205,6 +208,9 @@ CHANGES_NO_FIGURE = {
         "has_unsolved_hours": "refuses the study's hub cost, which a design doesn't read"
     },
     "services.study_chain": {"record": "names the run of a sizing setting"},
+    "services.validation_service": {
+        "validate_for_run": "refuses what the solve itself refuses, and gives no figure"
+    },
 }
 TEMPLATES = (
     "eh_ammonia_staged",

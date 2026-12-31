@@ -348,6 +348,16 @@ def store_limits(n, seen: Connected, stores) -> dict[str, tuple]:
 STORE_ORDER = (
     "with the fullest battery used first; another order can give fewer hours short"
 )
+#: The same where a battery has an automatic control (E4-60): ``grid_connection``'s note says which order that is.
+CONTROL_ORDER = "with the order in which the batteries are used here; another order can give fewer hours short"
+
+
+def store_order(inputs) -> str | None:
+    """What a missed goal says about the order of ``inputs``' batteries; None where they are alike."""
+    if not getattr(inputs, "stores_differ", False):
+        return None
+    controlled = any(s.control is not None and s.p_nom_mw > 0 for s in inputs.storage)
+    return CONTROL_ORDER if controlled else STORE_ORDER
 
 
 def stores_differ(n, seen: Connected | None, stores, aside=()) -> bool:
