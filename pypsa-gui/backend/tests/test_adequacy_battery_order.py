@@ -296,7 +296,9 @@ def test_with_losses_a_limit_together_counts_what_arrives(out, step, in_part):
     wide = np.full(n, 1e4)
     pocket = M.PocketSpec(name="p", feeders=(("f", 0.0, 24.0),), load=np.zeros(n), units=(), stores=("held",),
                           feeder_mw=(wide,), back_mw=(wide,))  # fmt: skip
-    site = dataclasses.replace(site, storage=stores, pockets=(pocket,) if in_part else ())
+    site = dataclasses.replace(
+        site, storage=stores, pockets=(pocket,) if in_part else ()
+    )
     assert _short(site) == pytest.approx((0.0, 0.0))
 
 

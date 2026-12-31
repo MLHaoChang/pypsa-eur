@@ -438,9 +438,17 @@ def test_a_miss_with_unlike_batteries_names_their_order(kind):
     # E4-60: with a control, the fullest does not always go first.
     first, *others = fleet.storage
     control = ReliefControl(protects=("way",), response_s=1.0, failure_on_demand=0.0)
-    ruled = dataclasses.replace(fleet, storage=(dataclasses.replace(first, control=control), *others))
-    said = _goal_block({**metrics, "goal": {"verdict": "miss"}}, goal, 3.0, ruled).get("store_order")
-    assert said == (None if same else "with the order in which the batteries are used here; another order can give fewer hours short")
+    ruled = dataclasses.replace(
+        fleet, storage=(dataclasses.replace(first, control=control), *others)
+    )
+    said = _goal_block({**metrics, "goal": {"verdict": "miss"}}, goal, 3.0, ruled).get(
+        "store_order"
+    )
+    assert said == (
+        None
+        if same
+        else "with the order in which the batteries are used here; another order can give fewer hours short"
+    )
     assert sampled_fleet(_site()).stores_differ is False
 
 
