@@ -452,16 +452,19 @@ async function journey(t) {
         assert.equal(jobs.filter(job => job.project_id === name).length, 0, 'a refused solve left a queue job')
       })
     } else {
-      await L.step(ctx, 'section 1 reads complete: the template starts with an example location', async () => {
-        const anchor = await (await L.api(ctx, 'GET', `/api/projects/${encodeURIComponent(name)}/site-anchor`)).json()
+      await L.step(ctx, 'the template starts with an example location, and nothing asks for one', async () => {
+        const project = `/api/projects/${encodeURIComponent(name)}`
+        const anchor = await (await L.api(ctx, 'GET', `${project}/site-anchor`)).json()
         assert.equal(anchor.anchor?.source, 'example')
-        await L.goSection(ctx, 'Project & site')
-        assert.equal(await page.getByTestId('section-state-project').getAttribute('data-state'), 'complete')
+        const flow = await L.api(ctx, 'GET', `${project}/flow`)
+        assert.ok(flow.ok(), `flow: ${flow.status()}`)
+        const body = await flow.text()
+        assert.ok(body.includes('"sections"') && !body.includes('site_location_missing'), 'the flow asks for a location')
       })
       await L.resetOverlays(ctx)
     }
-    // Once per run: this template is the quickest, and its project still shows why Run is blocked.
-    if (t.id === 'eh_ipp_hybrid') await L.step(ctx, 'the header controls keep their places while the page loads', () => headerKeepsItsPlaces(page))
+    // Once per run: this project still shows why Run is blocked (the header places are read with that reason).
+    if (t.noSite) await L.step(ctx, 'the header controls keep their places while the page loads', () => headerKeepsItsPlaces(page))
     await L.resetOverlays(ctx)
     // A missing site location blocks Run (template-e2e 01): confirm the site coordinates, as the drawer does.
     await L.step(ctx, 'confirm the site coordinates so Run is no longer blocked', async () => {
