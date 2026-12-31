@@ -1,6 +1,8 @@
 """The readers of what real starts store with a project take any value of an uploaded project without an error
 (Security on #3416): a number too large for a float, infinity, text, a list, half a surrogate pair."""
 
+import math
+
 import pytest
 
 from harness import solve_validity as V
@@ -44,6 +46,23 @@ def test_a_damaged_gap_of_a_stored_option_leaves_the_ranking_open(value):
     assert RS.too_close(a | {"reached_gap": 0.05}, b) is True
     assert RS.too_close(a | {"reached_gap": None}, b) is False
     assert RS.too_close(b, {"cost_at_target_eur": 100.0}) is False
+
+
+@pytest.mark.parametrize("cost, bound", [(0.0, -1.0), (math.nan, 0.0), (1.0, -math.inf)])  # fmt: skip
+def test_the_record_keeps_no_gap_that_is_no_number(cost, bound):
+    """SP20 on 0823886e: the record is written with the same check it is read with."""
+    plan = RS.Plan("ok", "optimal", RS.REAL, "binary", {}, RS.Gap(cost, bound), None, "time_limit")  # fmt: skip
+    rec = V.applied_record("highs", {"mip_rel_gap": 1e-4}, {}, "binary", plan)
+    assert "reached_gap" not in rec and rec["plan_why"] == "time_limit"
+
+
+def test_the_gap_the_solver_reached_is_read_before_the_one_that_was_asked():
+    plan = RS.Plan("ok", "optimal", RS.REAL, "binary", {}, RS.Gap(100.0, 97.0), None, None)  # fmt: skip
+    n = _process_net()
+    n.meta[V.APPLIED_KEY] = V.applied_record("highs", {"mip_rel_gap": 1e-4}, {}, "binary", plan)  # fmt: skip
+    assert V.applied_gap(n, None) == pytest.approx(0.03)
+    n.meta[V.APPLIED_KEY].pop("reached_gap")
+    assert V.applied_gap(n, None) == 1e-4
 
 
 def test_a_plan_stopped_more_than_its_cost_from_its_bound_keeps_its_gap():

@@ -322,17 +322,21 @@ UNKNOWN_GAP = 1.0
 
 def reached_gap(n) -> float | None:
     """The gap a plan with real starts on ``n`` was stopped at, or None for any other plan, whose cost is exact.
-    Where the solver reports none: the one asked of ranked options for a finished plan, and `UNKNOWN_GAP` for a
-    stopped one."""
+    Where the solver reports none: the gap that was asked of that solve for a finished plan, and `UNKNOWN_GAP` for a
+    stopped one, or where what was asked can't be read."""
+    from harness.solve_validity import _gap_in, _is_gap
+
     rec = plan_record(n)
     if _planned_as(rec) != "binary" or rec.get("plan_method") is None:
         return None
-    return float(
-        rec.get(
-            "reached_gap",
-            process_uc.RANKED_GAP if rec.get("plan_why") is None else UNKNOWN_GAP,
-        )
-    )
+    if "reached_gap" in rec:
+        gap = rec["reached_gap"]
+        return float(gap) if _is_gap(gap) else UNKNOWN_GAP
+    if rec.get("plan_why") is not None:
+        return UNKNOWN_GAP
+    solver, options = rec.get("solver"), rec.get("options")
+    asked = _gap_in(solver, options) if isinstance(solver, str) and isinstance(options, dict) else None  # fmt: skip
+    return UNKNOWN_GAP if asked is None else asked
 
 
 def too_close(a: dict, b: dict, cost: str = "cost_at_target_eur") -> bool:

@@ -115,7 +115,7 @@ def test_solves_ranked_against_each_other_never_mix_methods():
     assert RS.one_method(chosen) is chosen
 
 
-def _sealed(method=None, why=None, mode="binary"):
+def _sealed(method=None, why=None, mode="binary", options=None):
     n = _process_net()
     plan = (
         SimpleNamespace(method=method, why=why, priced=False, gap=None)
@@ -124,7 +124,7 @@ def _sealed(method=None, why=None, mode="binary"):
     )
     n.meta[V.APPLIED_KEY] = V.applied_record(
         "highs",
-        {},
+        options or {},
         {"linearized_unit_commitment": mode == "linearised"},
         mode,
         plan=plan,
@@ -369,17 +369,32 @@ def test_no_knee_where_the_step_is_within_the_gaps():
 
 
 @pytest.mark.parametrize(
-    "mode, method, why, gap",
+    "mode, method, why, asked, gap",
     [
-        ("binary", RS.REAL, None, 1e-3),
-        ("binary", RS.REAL, "time_limit", RS.UNKNOWN_GAP),
-        ("linearised", RS.RELAXED, "time_limit", None),
+        # SP20 on 0823886e: the gap asked of that solve, never a constant.
+        ("binary", RS.REAL, None, 0.05, 0.05),
+        ("binary", RS.REAL, None, 1e-3, 1e-3),
+        ("binary", RS.REAL, None, None, RS.UNKNOWN_GAP),
+        ("binary", RS.REAL, "time_limit", 0.05, RS.UNKNOWN_GAP),
+        ("linearised", RS.RELAXED, "time_limit", 0.05, None),
     ],
 )
 def test_a_plan_without_a_reported_gap_counts_as_the_one_asked_for_only_when_it_finished(
-    mode, method, why, gap
+    mode, method, why, asked, gap
 ):
-    assert RS.reached_gap(_sealed(method, why, mode)) == gap
+    options = {} if asked is None else {"mip_rel_gap": asked}
+    assert RS.reached_gap(_sealed(method, why, mode, options)) == gap
+
+
+def test_two_options_inside_the_gap_that_was_asked_are_not_ranked():
+    """At a chosen gap of 5 % a cost 3 % lower is not known to be lower; at 0.1 % it is."""
+
+    def row(cost, asked):
+        n = _sealed(RS.REAL, None, "binary", {"mip_rel_gap": asked})
+        return _gap(_option("x", cost), RS.reached_gap(n))
+
+    assert RS.too_close(row(100.0, 0.05), row(103.0, 0.05))
+    assert not RS.too_close(row(100.0, 1e-3), row(103.0, 1e-3))
 
 
 def test_a_stopped_plan_at_an_unknown_gap_decides_nothing():
