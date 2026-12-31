@@ -33,12 +33,13 @@ from fastapi import HTTPException
 from services.pypsa_service import PyPSAService
 from services.snapshot_index import (
     _build_period_multiindex,
-    COARSE_STEP,
     has_coarse_step,
+    has_multi_hour_step,
     has_unweighed_coarse_step,
     index_step_hours,
     is_coarse_axis,
     objective_weights,
+    typical_step_hours,
 )
 
 
@@ -903,7 +904,8 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
         no_overlap = len(per_period_idx.intersection(new_idx)) == 0
         # A weekly or monthly axis keeps its steps: a finer series is averaged
         # onto them (`_step_means`), not a reason to replace them.
-        if not no_overlap and (len(new_idx) <= per_period_now or _keeps_calendar_axis(n)):
+        if not no_overlap and (len(new_idx) <= per_period_now
+                               or _keeps_axis(n, per_period_idx, new_idx)):
             return False
         # Grow / realign the per-period operational range to the uploaded
         # series' extent, keeping the same periods. _t tables are MultiIndex →
@@ -915,9 +917,8 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
         # → silently dropped by _reapply). See _rebase_flat_user_ts.
         _rebase_flat_user_ts(new_idx)
         mi = _build_period_multiindex(periods, [new_idx] * len(periods))
-        coarse = has_coarse_step(n)
         n.set_snapshots(mi)
-        _weigh_adopted_axis(n, [new_idx] * len(periods), coarse)
+        _weigh_adopted_axis(n, [new_idx] * len(periods))
         return True
 
     # Flat → flat.
@@ -927,8 +928,8 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
     # network's current snapshots; adopt the uploaded range so the data the
     # user gave actually drives the optimisation (see docstring).
     realign = len(cur.intersection(new_idx)) == 0
-    # As above: on a weekly or monthly axis only a range elsewhere replaces it.
-    if not realign and (not grew or _keeps_calendar_axis(n)):
+    # As above: an axis of longer steps keeps them (`_keeps_axis`).
+    if not realign and (not grew or _keeps_axis(n, cur, new_idx)):
         return False
     # Preserve network-side _t tables (e.g. from a freshly imported netcdf)
     # into _user_ts before set_snapshots reindexes them — otherwise rows that
@@ -940,19 +941,23 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
     # the non-uploaded columns stranded in the old year — which would reindex
     # to all-NaN and be silently dropped by _reapply. See _rebase_flat_user_ts.
     _rebase_flat_user_ts(new_idx)
-    coarse = has_coarse_step(n)
     n.set_snapshots(new_idx)
-    _weigh_adopted_axis(n, [new_idx], coarse)
+    _weigh_adopted_axis(n, [new_idx])
     return True
 
 
 def averages_a_series(n) -> bool:
     """Whether an uploaded series of the project this thread works on (a queued
-    solve's own, else the open one) is finer than the weeks or months of its
-    axis, so its means stand on the network."""
+    solve's own, else the open one) is finer than the steps of its axis, which
+    are longer than an hour, so its means stand on the network."""
     ctx = PyPSAService.solve_target_context()
-    if ctx is None or n is not ctx.network or not has_coarse_step(n):
+    if ctx is None or n is not ctx.network or not has_multi_hour_step(n):
         return False
+    first = n.snapshots
+    if isinstance(first, pd.MultiIndex):
+        first = first.get_level_values(1)[
+            first.get_level_values(0) == first.get_level_values(0)[0]]
+    axis_hours = typical_step_hours(first) or float(objective_weights(n).iloc[0])
     with _user_ts_lock:
         items = list(ctx.user_ts.items())
     for (comp, attr, col), series in items:
@@ -963,31 +968,34 @@ def averages_a_series(n) -> bool:
         if isinstance(idx, pd.MultiIndex):
             idx = idx.get_level_values(1)
         idx = pd.DatetimeIndex(idx).unique().sort_values()
-        if len(idx) > 1 and (idx[1:] - idx[:-1]).to_series().median() < COARSE_STEP:
+        if 0 < typical_step_hours(idx) < axis_hours:
             return True
     return False
 
 
-def _keeps_calendar_axis(n) -> bool:
-    """Whether a finer series must leave the axis as it is: it is one of weeks
-    or months that weigh their real hours. One that still weighs an hour is from
-    before, and grows to the series' own steps as it always has."""
-    return has_coarse_step(n) and not has_unweighed_coarse_step(n)
+def _keeps_axis(n, cur: pd.DatetimeIndex, new: pd.DatetimeIndex) -> bool:
+    """Whether a longer series must leave the axis as it is and be averaged onto
+    it (`_step_means`). Weekly and monthly steps that weigh their real hours
+    stay; one that still weighs an hour is from before and grows as it always
+    has. Steps of some hours or days stay where the series lies within them: a
+    series that runs beyond the axis still replaces it, at its own step."""
+    if has_coarse_step(n):
+        return not has_unweighed_coarse_step(n)
+    step = typical_step_hours(cur)
+    if not step > 1.0 or not typical_step_hours(new) < step:
+        return False
+    return new[0] >= cur[0] and new[-1] < cur[-1] + pd.Timedelta(hours=step)
 
 
-def _weigh_adopted_axis(n, blocks, was_coarse: bool) -> None:
-    """Weigh an axis taken from an uploaded series by its own steps, where it or
-    the axis it replaces has steps of a week or longer: `set_snapshots` keeps a
-    surviving row's weight and gives a new one 1.0, so a monthly upload weighed
-    one hour a month, and an hourly upload over a monthly axis kept 744 on the
-    first of each."""
-    coarse = is_coarse_axis(blocks[0], index_step_hours(blocks[0]))
-    if not (was_coarse or coarse):
-        return
-    if coarse:
+def _weigh_adopted_axis(n, blocks) -> None:
+    """Weigh an axis taken from an uploaded series by its own steps:
+    `set_snapshots` keeps a surviving row's weight and gives a new one 1.0, so
+    a daily axis weighed one hour a day, and an hourly upload over a 3 h axis
+    kept 3 on every third hour."""
+    if is_coarse_axis(blocks[0], index_step_hours(blocks[0])):
         hours = _np.concatenate([index_step_hours(blk) for blk in blocks])
-    else:  # a finer axis: its typical step, so a gap in the data weighs nothing
-        hours = float(_np.median(index_step_hours(blocks[0])))
+    else:  # its typical step, so a gap in the data weighs nothing
+        hours = typical_step_hours(blocks[0]) or 1.0
     for col in n.snapshot_weightings.columns:
         n.snapshot_weightings[col] = hours
 
@@ -1037,9 +1045,9 @@ _POINT_IN_TIME_ATTRS = frozenset({"state_of_charge_set", "e_set"})
 
 
 def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> _np.ndarray | None:
-    """`series` averaged over each step of a week or longer, so mean power × the
+    """`series` averaged over each step longer than an hour, so mean power × the
     step's hours is the series' own energy. None where this does not apply (the
-    axis is finer, or the series is no finer than the axis): the caller then
+    axis is hourly or finer, or the series is no finer than it): the caller then
     aligns it label by label.
 
     A step runs up to the next label; the last one for the hours it weighs. A
@@ -1047,8 +1055,10 @@ def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> _np.ndarray
     """
     try:
         src = pd.DatetimeIndex(series.index)
-        if len(src) < 2 or len(axis) == 0 or not axis.is_monotonic_increasing \
-                or not is_coarse_axis(axis, hours):
+        if len(src) < 2 or len(axis) == 0 or not axis.is_monotonic_increasing:
+            return None
+        coarse = is_coarse_axis(axis, hours)
+        if not coarse and not typical_step_hours(axis) > 1.0:
             return None
         src_step = (src.sort_values()[1:] - src.sort_values()[:-1]).to_series().median()
         last_hours = float(hours[-1])
@@ -1071,6 +1081,8 @@ def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> _np.ndarray
         stop = axis[-1] + last_step
         step_of = axis.searchsorted(src, side="right") - 1
         inside = (step_of >= 0) & (src < stop)
+        if not coarse:  # a gap between days is no part of the step before it
+            inside &= _np.asarray(src - axis[_np.maximum(step_of, 0)] < axis_step)
     except (TypeError, ValueError):  # not a time axis, or tz-aware vs naive
         return None
     out = _np.full(len(axis), _np.nan, dtype=float)
@@ -1231,7 +1243,7 @@ def _reapply_user_ts_to_network(n=None, store: dict | None = None) -> None:
         return cached is None or attr_name in cached
 
     grouped: dict[tuple[str, str], dict[str, pd.Series]] = defaultdict(dict)
-    coarse_axis = has_coarse_step(n)  # once: a finer axis skips the averaging
+    long_steps = has_multi_hour_step(n)  # once: an hourly axis skips the averaging
     for (comp, attr, col), series in store.items():
         ts_store = getattr(n, f"{comp}_t", None)
         if ts_store is None:
@@ -1244,7 +1256,7 @@ def _reapply_user_ts_to_network(n=None, store: dict | None = None) -> None:
             _log.debug("_reapply: skipping %s/%s/%s — component not in network", comp, attr, col)
             continue
         series_is_multi = isinstance(series.index, pd.MultiIndex)
-        averaged = _average_onto(n, attr, series) if coarse_axis else None
+        averaged = _average_onto(n, attr, series) if long_steps else None
         if averaged is not None:
             aligned = averaged
         elif series_is_multi and is_multi:

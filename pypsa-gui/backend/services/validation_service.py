@@ -28,6 +28,7 @@ import pandas as pd
 
 from services import period_utils
 from services.snapshot_index import has_unweighed_coarse_step
+from services.user_timeseries import averages_a_series
 from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
 from services.solver import inactive_parts, minimum_times
@@ -208,6 +209,11 @@ def _check_network_level(n) -> list[Issue]:
             "emissions would come out far too small. Apply the time steps again "
             "in Model Horizon › Snapshot window. You can keep the same dates and "
             "resolution."))
+    if len(n.snapshots) and averages_a_series(n):
+        out.append(_warn("series_averaged_to_steps", "", "",
+            "Uploaded series are finer than the time steps, so each step uses "
+            "their average. Short peaks are not in this run: it does not show "
+            "that the system meets the peak."))
     return out
 
 

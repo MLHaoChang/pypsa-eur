@@ -1,0 +1,178 @@
+"""Steps of some hours or days, and axes replaced by an upload: each step weighs
+its real hours and a finer series is averaged onto it."""
+
+import numpy as np
+import pandas as pd
+import pypsa
+import pytest
+
+from services import user_timeseries as uts
+from services import validation_service
+from services.pypsa_service import PyPSAService
+from services.snapshot_index import has_miscounted_step
+from services.solver import solve_rules
+from services.solver_service import SolverConfig
+
+
+@pytest.fixture
+def reset_network():
+    uts._user_ts.clear()
+    yield
+    uts._user_ts.clear()
+
+
+def _axis(freq: str, periods: int) -> pypsa.Network:
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.add("Load", "d", bus="b")
+    n.set_snapshots(pd.date_range("2025-01-01", periods=periods, freq=freq))
+    hours = pd.Timedelta(pd.tseries.frequencies.to_offset(freq)).total_seconds() / 3600
+    n.snapshot_weightings.loc[:, :] = hours
+    PyPSAService.set_network(n)
+    return n
+
+
+def _upload(n, hours: int, freq: str = "h", start: str = "2025-01-01") -> pd.Series:
+    """100 and 150 MW in turn, then applied as an upload is."""
+    idx = pd.date_range(start, periods=hours, freq=freq)
+    series = pd.Series(100.0 + 50.0 * (np.arange(hours) % 2), index=idx)
+    uts._user_ts[("loads", "p_set", "d")] = series
+    uts._ensure_snapshots_cover_user_ts(n)
+    uts._reapply_user_ts_to_network(n)
+    return series
+
+
+def _energy(n) -> float:
+    return float((n.loads_t.p_set["d"] * n.snapshot_weightings.objective).sum())
+
+
+@pytest.mark.parametrize("freq,steps", [("3h", 16), ("6h", 8), ("D", 2)])
+def test_48_hourly_values_on_longer_steps_keep_48_hours(reset_network, freq, steps):
+    n = _axis(freq, steps)
+    _upload(n, 48)
+    assert len(n.snapshots) == steps
+    assert n.snapshot_weightings.sum().tolist() == [48.0] * 3
+    assert _energy(n) == pytest.approx(6000.0)  # 24 h at 100 and 24 h at 150 MW
+
+
+def test_a_year_of_daily_steps_weighs_8760_hours(reset_network):
+    n = _axis("D", 365)
+    _upload(n, 8760)
+    assert n.snapshot_weightings.objective.sum() == 8760.0
+    assert _energy(n) == pytest.approx(125.0 * 8760)
+
+
+def test_a_series_beyond_the_axis_replaces_it_and_weighs_its_own_steps(reset_network):
+    n = _axis("3h", 8)
+    _upload(n, 48)
+    assert len(n.snapshots) == 48
+    assert n.snapshot_weightings.sum().tolist() == [48.0] * 3
+
+
+def test_quarter_hours_adopted_by_an_hourly_day_weigh_a_quarter(reset_network):
+    n = _axis("h", 24)
+    _upload(n, 96, "15min")
+    assert len(n.snapshots) == 96
+    assert n.snapshot_weightings.sum().tolist() == [24.0] * 3
+
+
+def test_an_upload_that_leaves_the_axis_keeps_weights_set_by_hand(reset_network):
+    n = _axis("3h", 16)
+    n.snapshot_weightings.loc[:, :] = 547.5  # two representative days of a year
+    _upload(n, 48)
+    assert n.snapshot_weightings.objective.tolist() == [547.5] * 16
+
+
+def test_a_gap_between_days_is_not_averaged_into_the_day_before(reset_network):
+    n = _axis("3h", 8)
+    n.set_snapshots(n.snapshots.append(n.snapshots + pd.Timedelta(days=7)))
+    idx = pd.date_range("2025-01-01", periods=8 * 24, freq="h")
+    uts._user_ts[("loads", "p_set", "d")] = pd.Series(
+        np.where((idx.day == 1) | (idx.day == 8), 100.0, 900.0), index=idx
+    )
+    uts._reapply_user_ts_to_network(n)
+    assert n.loads_t.p_set["d"].tolist() == [100.0] * 16
+
+
+def test_averaging_is_said_and_marks_older_results(reset_network):
+    n = _axis("3h", 16)
+    _upload(n, 48)
+    codes = [i.code for i in validation_service.validate_for_run(n, SolverConfig())]
+    assert "series_averaged_to_steps" in codes
+    assert "calendar_step_weights" in solve_rules.outdated(n, None)
+
+
+def test_a_result_from_a_daily_axis_left_at_one_hour_is_marked(reset_network):
+    n = _axis("D", 30)
+    assert "calendar_step_weights" not in solve_rules.outdated(n, None)
+    n.snapshot_weightings.loc[:, :] = 1.0
+    assert "calendar_step_weights" in solve_rules.outdated(n, None)
+
+
+def test_an_hourly_axis_is_neither_averaged_nor_marked(reset_network):
+    n = _axis("h", 48)
+    series = _upload(n, 48)
+    assert n.loads_t.p_set["d"].tolist() == series.tolist()
+    assert "calendar_step_weights" not in solve_rules.outdated(n, None)
+
+
+@pytest.mark.parametrize("freq,periods", [("D", 30), ("15min", 96), ("3h", 16)])
+def test_a_longer_or_shorter_step_left_at_one_hour_is_miscounted(freq, periods):
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2025-01-01", periods=periods, freq=freq))
+    assert has_miscounted_step(n)
+
+
+def test_three_hour_weights_kept_on_an_hourly_axis_are_miscounted():
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2025-01-01", periods=48, freq="h"))
+    assert not has_miscounted_step(n)
+    n.snapshot_weightings.iloc[0:48:3] = 3.0
+    n.snapshot_weightings.iloc[24:48:3] = 1.0  # the first 8 of 16 kept rows
+    assert has_miscounted_step(n)
+    n.snapshot_weightings.loc[:, :] = 52.0  # representative hours
+    assert not has_miscounted_step(n)
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_an_import_without_weighting_columns_weighs_each_step(tmp_path, native):
+    import openpyxl
+    from gridspine.ingest import excel_import
+
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.set_snapshots(pd.date_range("2025-01-01", periods=365, freq="D"))
+    path = tmp_path / "daily.xlsx"
+    if native:
+        n.export_to_excel(str(path))
+        wb = openpyxl.load_workbook(path)
+        ws = wb["snapshots"]
+        for c in range(ws.max_column, 0, -1):
+            if ws.cell(1, c).value in ("objective", "stores", "generators"):
+                ws.delete_cols(c)
+    else:
+        from services import excel_workbook
+
+        solver = {"multi_investment_periods": False, "investment_periods": []}
+        path.write_bytes(
+            excel_workbook._write(n, {"solver_config.json": solver}, template=False)
+        )
+        wb = openpyxl.load_workbook(path)
+        ws = wb["Time series"]
+        for c in range(ws.max_column, 0, -1):
+            if str(ws.cell(3, c).value).endswith("weighting"):
+                ws.delete_cols(c)
+    wb.save(path)
+    got = excel_import.read_excel(path).network
+    assert got.snapshot_weightings.sum().tolist() == [8760.0] * 3
+
+
+def test_going_back_to_hourly_returns_the_uploaded_series_exactly(reset_network):
+    n = _axis("3h", 16)
+    series = _upload(n, 48)
+    assert n.loads_t.p_set["d"].tolist() == pytest.approx([350 / 3, 400 / 3] * 8)
+    n.set_snapshots(series.index)
+    n.snapshot_weightings.loc[:, :] = 1.0
+    uts._reapply_user_ts_to_network(n)
+    assert n.loads_t.p_set["d"].tolist() == series.tolist()
+    assert uts._user_ts[("loads", "p_set", "d")].tolist() == series.tolist()
