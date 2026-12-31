@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The new page frame, still behind a switch that is off, has its own header: the project and its scenarios, whether the work is saved and why not, the library, the settings, the assistant, and Guided or Expert. Below it one line says who is editing the project, that it can only be viewed, or that the app has another project open.

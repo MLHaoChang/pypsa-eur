@@ -9,74 +9,16 @@
 //                    and Switch stays available.
 //   Switch to <backend> — `switchToProject(backend)` (`POST …/activate`,
 //                    allowlisted), adopting what the backend has.
-import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
-import { projectsApi } from '../api/projects'
-import { useUIStore } from '../store/uiStore'
-import { appLog } from '../store/simulationStore'
-import { blockerMessage } from '../utils/blockerMessage'
-import {
-  acquireProjectLock, invalidateNetworkQueries, lastHeldLockProject, switchToProject,
-} from '../utils/projectActions'
-import { authEnabled } from '../auth/config'
+import { useOtherProject } from '../frame/useOtherProject'
 import { mismatchSentence } from '../utils/projectMismatch'
-import { nk } from '../utils/queryKeys'
 import { AbortAndSwitchButton } from '../utils/studySwitchToast'
 
 export default function ProjectMismatchBanner() {
-  const mismatch = useUIStore(s => s.projectMismatch)
-  const qc = useQueryClient()
-  const [busy, setBusy] = useState<'reload' | 'switch' | null>(null)
-  const [reloadError, setReloadError] = useState<string | null>(null)
-  // The running study's label when the switch was refused for it: the error
-  // line then offers "Abort and switch" (template-e2e 59 item 3).
-  const [studyLabel, setStudyLabel] = useState<string | null>(null)
-  const [switchError, setSwitchError] = useState<string | null>(null)
-  if (!mismatch) return null
+  const other = useOtherProject()
+  if (!other) return null
+  const { mismatch, busy, reload, adopt, reloadError, switchError, studyLabel } = other
   const { tab, backend } = mismatch
-
-  const reload = async () => {
-    setBusy('reload'); setReloadError(null); setSwitchError(null)
-    try {
-      await projectsApi.load(tab)
-      useUIStore.getState().setProjectMismatch(null)
-      // Auth mode (P27b gate B1): take back the edit lock this tab held on
-      // its project — a mismatch can outlive the lock (it expires, or a
-      // heartbeat was lost). Acquire is idempotent for the holder; a lock
-      // another user took meanwhile leaves the tab read-only, as it should.
-      if (authEnabled && lastHeldLockProject() === tab) await acquireProjectLock(tab)
-      invalidateNetworkQueries(qc, tab)
-      void qc.invalidateQueries({ queryKey: nk(tab, 'results') })
-      appLog('INFO', `Reloaded '${tab}' — the backend was on '${backend}'`)
-    } catch (e) {
-      setReloadError(blockerMessage(e))
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const adopt = async () => {
-    setBusy('switch'); setReloadError(null); setSwitchError(null); setStudyLabel(null)
-    const ui = useUIStore.getState()
-    ui.setProjectSwitchInProgress(true)
-    try {
-      const r = await switchToProject(backend, qc)
-      if (r?.status === 'switched' || r?.status === 'noop') {
-        useUIStore.getState().setProjectMismatch(null)
-        appLog('INFO', `Switched this tab to '${backend}' (the backend's project)`)
-      } else if (r?.status !== 'stayed') {
-        setSwitchError(r?.status === 'busy-study' ? r.message
-          : `Could not switch to ${backend} (${r?.status ?? 'error'}).`)
-        if (r?.status === 'busy-study' && r.label) setStudyLabel(r.label)
-      }
-    } catch (e) {
-      setSwitchError(blockerMessage(e))
-    } finally {
-      useUIStore.getState().setProjectSwitchInProgress(false)
-      setBusy(null)
-    }
-  }
 
   return (
     <div data-testid="project-mismatch" role="alert"

@@ -52,8 +52,8 @@ describe('the new folders use tokens only', () => {
     expect(files.flatMap(f => faults(readFileSync(f, 'utf8')).map(x => `${relative(SRC, f)}: ${x}`))).toEqual([])
   })
 
-  it('only Button.tsx draws the red of the main button', () => {
+  it('only the main button and the logo are red', () => {
     const red = files.filter(f => /\b(?:bg|text|border)-accent\b/.test(readFileSync(f, 'utf8')))
-    expect(red.map(f => relative(SRC, f))).toEqual(['ui/Button.tsx'])
+    expect(red.map(f => relative(SRC, f))).toEqual(['ui/Button.tsx', 'ui/LogoMark.tsx'])
   })
 })
