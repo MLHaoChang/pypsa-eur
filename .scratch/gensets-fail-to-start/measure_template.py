@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 #
 # SPDX-License-Identifier: MIT
-"""A template's reliability figures through the app's own path: project from the template, its settings, its study.
+"""
+A template's reliability figures through the app's own path: project from the template, its settings, its study.
 
 Run from pypsa-gui/backend: ``PYTHONPATH=../..:. python tests/measure_template.py eh_datacenter_staged 1``
 (template, seed, 0 if left out; ``--goal 3`` sets a goal of 3 h a year for a template without one).
@@ -114,6 +115,7 @@ def test_measure(client, tmp_path, monkeypatch, tmp_projects_dir, capsys):
     from services import flow_service
     from services.adequacy import critical_feeders as cf
     from services.adequacy import eh_stages, mc, mc_zonal
+
     try:
         from services.adequacy import enough_draws as E
     except ImportError:
@@ -124,6 +126,7 @@ def test_measure(client, tmp_path, monkeypatch, tmp_projects_dir, capsys):
     tid, seed, target = json.loads(os.environ["MEASURE_TEMPLATE"])
     own = json.loads(os.environ.get("MEASURE_SETS", "{}"))
     from tests.test_dc_load_profile import T as _t
+
     if tid == "eh_site":
         from project_templates.eh_site import _T as _t
     try:
@@ -136,7 +139,11 @@ def test_measure(client, tmp_path, monkeypatch, tmp_projects_dir, capsys):
     plain, changed = _t._outage, []
 
     def outage(n, component, name, rate, mttr_h):
-        if "q" in own and component == "generators" and n.generators.at[name, "carrier"] in sf.CARRIERS:
+        if (
+            "q" in own
+            and component == "generators"
+            and n.generators.at[name, "carrier"] in sf.CARRIERS
+        ):
             changed.append((name, rate, mttr_h))
             rate, mttr_h = own["q"], own["mttr"]
         plain(n, component, name, rate, mttr_h)
@@ -176,7 +183,13 @@ def test_measure(client, tmp_path, monkeypatch, tmp_projects_dir, capsys):
     if os.environ.get("MEASURE_FIRST"):
         E.MAX_LOOP_DRAWS = max(E.MAX_LOOP_DRAWS, int(os.environ["MEASURE_FIRST"]))
         plan = E.draw_plan
-        monkeypatch.setattr(E, "draw_plan", lambda *x, **k: plan(*x, **{**k, "first": int(os.environ["MEASURE_FIRST"])}))
+        monkeypatch.setattr(
+            E,
+            "draw_plan",
+            lambda *x, **k: plan(
+                *x, **{**k, "first": int(os.environ["MEASURE_FIRST"])}
+            ),
+        )
     got, simulated = {"pockets": []}, []
     pockets, specs = eh_stages._critical_pockets, cf.mc_pocket_specs
     zonal, one = mc_zonal.simulate_zonal_blocks, mc._simulate_blocks
@@ -229,8 +242,22 @@ def test_measure(client, tmp_path, monkeypatch, tmp_projects_dir, capsys):
             )
     p = certification.get("payload") or {}
     if os.environ.get("MEASURE_JSON"):
-        json.dump(p, open(os.environ["MEASURE_JSON"], "w"), default=str, indent=1, sort_keys=True)
-        json.dump({"study": state, "review": client.get("/api/results/eh_review").json(), "template": meta}, open(os.environ["MEASURE_JSON"] + ".all", "w"), default=str)
+        json.dump(
+            p,
+            open(os.environ["MEASURE_JSON"], "w"),
+            default=str,
+            indent=1,
+            sort_keys=True,
+        )
+        json.dump(
+            {
+                "study": state,
+                "review": client.get("/api/results/eh_review").json(),
+                "template": meta,
+            },
+            open(os.environ["MEASURE_JSON"] + ".all", "w"),
+            default=str,
+        )
     lines.append(f"  changed: {changed}")
     lines.append(f"  worst: {str(p.get('worst_starts'))[:700]}")
     with capsys.disabled():
@@ -246,4 +273,6 @@ if __name__ == "__main__":
     ask.add_argument("--goal", type=float)
     a = ask.parse_args()
     os.environ["MEASURE_TEMPLATE"] = json.dumps([a.template, a.seed, a.goal])
-    sys.exit(pytest.main(["-q", "-s", "-W", "ignore", "-p", "no:cacheprovider", __file__]))
+    sys.exit(
+        pytest.main(["-q", "-s", "-W", "ignore", "-p", "no:cacheprovider", __file__])
+    )
