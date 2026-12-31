@@ -22,9 +22,13 @@ function compare(left: Cell, right: Cell, down: boolean) {
   const missingLeft = isMissing(left)
   const missingRight = isMissing(right)
   if (missingLeft || missingRight) return Number(missingLeft) - Number(missingRight)
-  const order = typeof left === 'number' && typeof right === 'number'
+  const leftNumber = typeof left === 'number'
+  const rightNumber = typeof right === 'number'
+  const order = leftNumber && rightNumber
     ? Number(left > right) - Number(left < right)
-    : String(left).localeCompare(String(right))
+    : leftNumber !== rightNumber
+      ? Number(rightNumber) - Number(leftNumber)
+      : String(left).localeCompare(String(right))
   return down ? -order : order
 }
 
@@ -124,10 +128,11 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
     const key = rowId(row)
     const kind = rowKind?.(row)
     const rowLabel = String(columns[0]?.value(row) ?? key)
+    const rowIndex = kind === 'total' ? rowCount + index - shownCount : index
     const cellRole = grid ? 'gridcell' : undefined
     const tint = kind === 'different' ? 'bg-attention-tint' : selected.has(key) ? 'bg-chosen-tint' : ''
     return (
-      <tr aria-rowindex={index + 2} className={kind === 'total' ? 'font-semibold' : undefined}
+      <tr aria-rowindex={rowIndex + 2} className={kind === 'total' ? 'font-semibold' : undefined}
         data-index={index} key={key} ref={virtual ? viewport.measureElement : undefined}>
         {select && <td className={`${TICK} ${tint || 'bg-bg'}`} role={cellRole}>
           {kind !== 'total' && <input aria-label={words.select(rowLabel)} className="ui-focus"

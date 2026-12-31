@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest'
 import type { Column, DataTableProps } from '../contracts'
 import { DataTable } from './DataTable'
 
-type Row = { id: string; name: string; size: number | null; stage?: number; own?: string }
+type Row = { id: string; name: string; size: number | string | null; stage?: number; own?: string }
 const rows: Row[] = [
   { id: 'a', name: 'Example A', size: 10, stage: 12, own: 'Yours' },
   { id: 'b', name: 'Example B', size: 9, stage: 15, own: 'Followed' },
@@ -60,6 +60,29 @@ it('sorts numbers stably with missing last in both directions and retains header
   expect(order()).toEqual(['Example D', 'Example A', 'Example E', 'Example B', '<b>x</b>'])
   expect(button.closest('th')?.getAttribute('aria-sort')).toBe('descending')
   expect(document.activeElement).toBe(button)
+})
+
+it('orders mixed cell types consistently and retains real zero and negative numbers', () => {
+  const examples: Row[] = [
+    { id: 'a', name: 'Example text', size: '19' },
+    { id: 'b', name: 'Example two', size: 2 },
+    { id: 'c', name: 'Example ten', size: 10 },
+    { id: 'd', name: 'Example zero', size: 0 },
+    { id: 'e', name: 'Example negative', size: -2 },
+    { id: 'f', name: 'Example missing', size: null },
+  ]
+  render(<DataTable {...defaults} rows={examples} />)
+  fireEvent.click(screen.getByRole('button', { name: /sort by size/i }))
+  const order = screen.getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell')[0].textContent)
+  expect(order).toEqual(['Example negative', 'Example zero', 'Example two', 'Example ten', 'Example text', 'Example missing'])
+  expect(screen.getByRole('cell', { name: '0' })).toBeTruthy()
+})
+
+it('treats a negative cap as zero and reports the number of hidden rows', () => {
+  render(<DataTable {...defaults} cap={-1} />)
+  expect(screen.getByText(/showing 0 of 5 rows/i)).toBeTruthy()
+  expect(screen.queryByRole('table')).toBeNull()
+  expect(screen.queryByText('No examples yet')).toBeNull()
 })
 
 it('draws caller-controlled sorting and gives the linked stage its own action', () => {
