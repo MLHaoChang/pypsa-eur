@@ -14,7 +14,7 @@ Owner's words: "Let's wrap up the implementation so that we have in total 15 ses
 | --- | --- |
 | Engines: reliability, sizing, failure data, outages, sections, periods, grid protection | session_01G7qCuivkC63sLKhvoffYqe |
 | Money, library, prices, sites, values of templates | session_01G7qCummeaVkKLjxZdT9vfc |
-| Data centre, grid connection sizing (task 25) | session_01G7qCumsBwwr3v9eR6JHCau |
+| Data centre, grid connection sizing (task 25), grid studies (#3269, #3296, #3408, #3455, unit trip) | session_01G7qCumsBwwr3v9eR6JHCau |
 | New design, its shared parts | session_01G7qCumSMiqpaxtQz9F9YXk |
 | Everything else (app, imports, checks, shared project data, planned stops) | session_01G7qCunEoU4EQ21Nzw9RPkd |
 
