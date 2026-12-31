@@ -229,8 +229,12 @@ export const HEADLINES: HeadlineSpec[] = [
     top: 'project_irr_post_tax', section: 'project', keys: ['project_post_tax_irr'] },
   { id: 'project_npv_pre_tax', label: figureName('project_npv_pre_tax'), kind: 'money', optional: true,
     section: 'project', keys: ['project_pre_tax_npv'], asks: SIZED_BEFORE_TAX },
+  { id: 'project_npv_pre_tax_no_end_value', label: figureName('project_npv_pre_tax_no_end_value'), kind: 'money', optional: true,
+    section: 'project', keys: ['project_pre_tax_npv_without_end_value'] },
   { id: 'npv_at_wacc', label: figureName('project_npv'), kind: 'money',
     top: 'npv_at_wacc', section: 'project', keys: ['project_post_tax_npv'] },
+  { id: 'project_npv_no_end_value', label: figureName('project_npv_no_end_value'), kind: 'money', optional: true,
+    section: 'project', keys: ['project_post_tax_npv_without_end_value'] },
   { id: 'equity_irr_pre_tax', label: figureName('equity_irr_pre_tax'), kind: 'pct',
     section: 'project', keys: ['equity_pre_tax_irr', 'equity_irr_pre_tax'] },
   { id: 'equity_irr_post_tax', label: figureName('equity_irr'), kind: 'pct',
@@ -266,6 +270,11 @@ function dividesAdded(payload: Obj): boolean {
   return 'lcoe_not_established' in payload && payload.has_counterfactual === true
 }
 
+/** The line under an NPV that only the end value lifts above 0 (END-VALUE-1): both signs are then told apart. */
+export const ABOVE_ZERO_BY_END_VALUE = 'Above 0 only because equipment still has value after the last study year.'
+export const endValueCarries = (npv: number | null | undefined, bare: number | null | undefined): string | undefined =>
+  npv != null && bare != null && npv > 0 && bare < 0 ? ABOVE_ZERO_BY_END_VALUE : undefined
+
 export function headlines(report: InvestmentCaseReportPayload): Headline[] {
   const top = report as Obj
   const out: Headline[] = []
@@ -280,6 +289,8 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
     // fills only a headline the export view does not carry.
     const raw = hasTop ? top[h.top!] : key ? payload[key] : null
     const value = established(raw)
+    // An NPV without end value that is missing too says nothing more than the NPV above it (END-VALUE-1).
+    if (value === null && h.id.endsWith('_no_end_value')) continue
     let note: string | null = null
     if (value === null) {
       const sec = h.section ? sectionOf(report, h.section) : null
@@ -306,7 +317,8 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
   if (isObj(cf) && cf.co2_priced === true) {
     const v = Array.isArray(cf.avoided_co2_cost) && cf.avoided_co2_cost.every(x => typeof x === 'number')
       ? (cf.avoided_co2_cost as number[]).reduce((a, x) => a + x, 0) : null
-    const at = out.findIndex(h => h.id === 'npv_at_wacc')
+    const bareAt = out.findIndex(h => h.id === 'project_npv_no_end_value')
+    const at = bareAt < 0 ? out.findIndex(h => h.id === 'npv_at_wacc') : bareAt
     out.splice(at < 0 ? out.length : at + 1, 0, {
       id: 'avoided_co2', label: 'Of which avoided CO2 cost (undiscounted, whole horizon)',
       kind: 'money', value: v, note: v === null ? 'a CO2 line is not established' : null })
@@ -319,6 +331,11 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
   if (lc && eq && lc.value !== null && eq.value !== null && hasNoCounterfactual(report)
       && Math.abs(lc.value - eq.value) < 0.5) {
     lc.aside = SAME_AS_EQUITY_NPV
+  }
+  for (const [id, bareId] of [['project_npv_pre_tax', 'project_npv_pre_tax_no_end_value'], ['npv_at_wacc', 'project_npv_no_end_value']]) {
+    const npv = out.find(h => h.id === id)
+    const line = endValueCarries(npv?.value, out.find(h => h.id === bareId)?.value)
+    if (npv && line) npv.aside = line
   }
   // An IRR that hangs on its early income (IRR-NOTE-1) stands with its note below the other figures, never as the headline.
   const marked = out.filter(h => h.value !== null && irrNote(report, h.id) !== null)
@@ -369,6 +386,8 @@ const LCOS_REASON_WORDS: Record<string, (tail: string) => string> = {
     return `the lifetime of ${assetLabel(v.slice(0, split))}, ${v.slice(split + 1).replace(/_/g, ' ')}, is not known`
   },
   terminal_needs_lp_rate: () => "the value at the end of the case needs the optimisation's discount rate",
+  terminal_needs_inflation: () => 'the value at the end of the case needs an inflation rate',
+  terminal_rate_unusable: () => 'the inflation is above the discount rate, so the value at the end of the case has no usable rate',
   no_discharge: v => `${assetLabel(v)} does not discharge in the solved dispatch`,
   real_not_established: v => v === 'inflation_missing' ? 'the real figure needs an inflation rate' : UNDESCRIBED_REASON,
 }

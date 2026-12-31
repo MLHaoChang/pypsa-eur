@@ -3,7 +3,7 @@
 
 # RP-11 — QA gate, live probe, docs
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done, checked 2026-12-30; left: Screenshots and release notes exist, but the glossary terms and a record of the live trial are missing.
 Type: task
 Baseline: master `5d5bf26b83aa18c9a2a0a3418d3beeecccc8d086`
 Blocked by: RP-01…RP-10

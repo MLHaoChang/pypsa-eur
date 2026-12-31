@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-Status: ready-for-agent — GK triage 2026-10-23: G1–G7 (a); UX 2026-10-23: G2 (a), G3 (a), G6 (a)
+Status: done (#700); merged 2026-10-26, checked against master 2026-12-30
 
 # Outsourced task I: chat reaches the snapshot, the Properties panel, the edit card and every canvas view
 

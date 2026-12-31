@@ -85,7 +85,7 @@ _GRID_SVG = """
 
 HTML = f"""<!doctype html>
 <meta charset="utf-8">
-<title>PyPSA Studio</title>
+<title>GridSpine</title>
 <style>
 {_STYLE}
   .top {{ display:flex; align-items:center; gap:10px; }}
@@ -150,8 +150,8 @@ HTML = f"""<!doctype html>
 {_GRID_SVG}
 <div class="wrap">
   <div class="top">
-    <div class="logo">P</div>
-    <div class="word"><span>PyPSA</span> Studio</div>
+    <div class="logo">G</div>
+    <div class="word"><span>Grid</span>Spine</div>
   </div>
 
   <div class="body">
@@ -230,7 +230,7 @@ def message_html(title: str, body: str) -> str:
     """
     return f"""<!doctype html>
 <meta charset="utf-8">
-<title>PyPSA Studio</title>
+<title>GridSpine</title>
 <style>
 {_STYLE}
   .wrap {{ justify-content:center; padding:32px 36px; }}
@@ -248,8 +248,8 @@ def message_html(title: str, body: str) -> str:
 {_GRID_SVG}
 <div class="wrap">
   <div class="top">
-    <div class="logo">P</div>
-    <div class="word"><span>PyPSA</span> Studio</div>
+    <div class="logo">G</div>
+    <div class="word"><span>Grid</span>Spine</div>
   </div>
   <h1>{_html.escape(title)}</h1>
   <p>{_html.escape(body)}</p>

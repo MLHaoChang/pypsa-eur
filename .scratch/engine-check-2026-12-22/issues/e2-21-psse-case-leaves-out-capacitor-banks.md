@@ -3,7 +3,7 @@
 
 # E2-21 The campus PSS/E case leaves out capacitor banks and shunt reactors without a word
 
-Status: ready-for-agent
+Status: done (#3285); merged 2026-12-24, checked against master 2026-12-30
 Rank: A
 Size: S
 

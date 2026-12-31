@@ -154,6 +154,15 @@ def _mc_disclosure(payload: dict) -> str | None:
     converged = metrics.get("converged")
     samples = metrics.get("n_samples")
     ci = metrics.get("lole_ci")
+    if metrics.get("goal") is not None and isinstance(ci, (list, tuple)) and len(ci) == 2:
+        # E4-32: drawn until the goal was decided; a miss has no upper end.
+        ends = (f"above {ci[0]} h" if ci[1] is None else f"{ci[0]} to {ci[1]} h")
+        decided = metrics["goal"].get("verdict") != "not_confident"
+        return (
+            f"the Monte-Carlo LOLE was drawn until the reliability goal "
+            f"{'was decided' if decided else 'could not be decided further'}, "
+            f"{samples} draws; quote its range ({ends} over the horizon) beside "
+            "the mean" + ("" if decided else ", and never say whether the goal is met"))
     if converged is False:
         return (
             f"the Monte-Carlo LOLE did NOT converge in {samples} samples — "

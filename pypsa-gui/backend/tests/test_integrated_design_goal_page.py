@@ -110,7 +110,7 @@ def test_a_site_is_asked_only_for_what_it_can_be_judged_on():
     assert [g["part"] for g in v["groups"]] == ["reliability"] * 5 + ["sustainability"]
     references = [g["reference"] for g in v["groups"]]
     assert references[3] == "Contract: 9,000 t a year."
-    assert "first sized" in references[4] and not any(references[:3])
+    assert "as it is today" in references[4] and not any(references[:3])
     assert [g["make_up"] is not None for g in v["groups"]] == [False] * 3 + [True] + [False] * 2  # fmt: skip
     assert v["not_yet"] == [P.INTERRUPTIONS]
     assert page(offer=G.Offer(frozenset({C.WHOLE_SITE})))["not_yet"] == []
@@ -571,6 +571,11 @@ def test_the_contract_of_each_period_is_shown():
     assert said(y2027=94279.5, y2030=0.123456) == "Contract: 94,280 t a year in 2027 and 0.1235 in 2030."  # fmt: skip
     assert said(y2027=876.0000000000001, y2030=876.0) == "Contract: 876 t a year."
     assert said(y2027=9000.0, y2030=9000.0) == "Contract: 9,000 t a year."
+
+
+def test_products_beyond_the_most_are_counted_without_quotes():
+    offer = dataclasses.replace(LOAD, left_out=(("3 more products", "a project can have at most 50"),))  # fmt: skip
+    assert page(offer=offer)["notes"] == ["3 more products cannot have a goal: a project can have at most 50."]  # fmt: skip
 
 
 def test_a_product_left_out_says_why():

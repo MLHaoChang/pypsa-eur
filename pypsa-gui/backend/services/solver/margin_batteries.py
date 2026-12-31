@@ -15,7 +15,7 @@ the solve the asset is read as if it already stood as them.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -24,10 +24,13 @@ from services.adequacy.grid_connection import (
     CONTROLLED,
     HELD,
     NOTES_MAX,
+    CHECK_FEED,
+    NOT_FED,
     OFF_GRID,
     UNKNOWN,
     BatteryUse,
     battery_uses,
+    not_fed,
     unknown_causes,
 )
 from services.adequacy.grid_connection import _cause_text as cause_text
@@ -133,6 +136,10 @@ class MarginBatteries:
                 if len(off_grid) == 1
                 else "the batteries count"
             )
+            if why := next((u.reason for u in uses if u.code == NOT_FED), None):
+                return [
+                    f"{why} The site is treated as off the grid, so {what} in full. {CHECK_FEED}"
+                ]
             return [
                 f"No grid connection in use: treated as off the grid, so {what} in full. "
                 "If the site has a grid connection, add it or enter its capacity."
@@ -247,10 +254,15 @@ class _Components:
     def __getattr__(self, name):
         return getattr(self._components, name)
 
+    def __getitem__(self, name):
+        return self.links if name in ("Link", "links") else self._components[name]
+
 
 @dataclass(frozen=True)
 class _Active:
     by_period: dict
+    #: Without build years: `by_period` has them counted already (`period_utils.active_assets`).
+    static: pd.DataFrame = field(default_factory=pd.DataFrame)
 
     def get_active_assets(self, period="ALL"):
         return self.by_period[period]
@@ -383,6 +395,7 @@ def margin_batteries(n, names, periods) -> MarginBatteries | None:
     ]
     counted = {b.name for b in fleet}
     known = of(scope.import_links or ())
+    idle = {link_stages.get(x, x): why for x, why in not_fed(scope).items()}
     # One cable or transformer drawn as several links goes by the first one's name, as in the simulation.
     delivered = [
         (
@@ -397,7 +410,7 @@ def margin_batteries(n, names, periods) -> MarginBatteries | None:
         in_use = of(
             lead for lead, mw in delivered if mw[start:end].max(initial=0.0) > 0
         )
-        _specs, found = battery_uses(n, n, fleet, in_use, known, causes)
+        _specs, found = battery_uses(n, n, fleet, in_use, known, causes, idle)
         uses[label] = {u.battery: u for u in found if u.battery in counted}
     return MarginBatteries({P: uses[P] for P in periods}, causes, stages, serves)
 

@@ -1,6 +1,6 @@
 # Shared walk 20: Small wording and layout findings
 
-Status: needs-triage
+Status: needs-triage; partly done (#3055), checked 2026-12-30; left: The duplicate warning is fixed; raw Python errors in Guided chat, silent renaming in the new-project dialog and the pre-ticked reports crowding the message box remain.
 Severity: polish
 Area: shared layer (e2e-2026-12-22)
 

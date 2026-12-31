@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import toast from 'react-hot-toast'
 import AppHeader from './AppHeader'
 import { projectsApi } from '../api/projects'
@@ -45,6 +45,9 @@ function renderHeader() {
 const reject409 = (detail: unknown) => Object.assign(new Error('Request failed with status code 409'), {
   response: { status: 409, data: { detail } },
 })
+
+// A save loads this page on demand. The first load can take longer than `waitFor` waits.
+beforeAll(async () => { await import('../pages/TopologyCanvas') }, 60_000)
 
 beforeEach(() => {
   vi.clearAllMocks()

@@ -1355,7 +1355,7 @@ class SolveQueue:
             # One line per event, machine-readable prefix first: the AppHeader
             # and the chat SSE bridge both read this stream, and a stage line
             # that needs parsing prose would break the moment the wording did.
-            log_queue.put(f"gridspine {stage} {done}/{total}")
+            log_queue.put(f"Planning → dynamics {stage} {done}/{total}")
 
         status, error = "failed", None
         try:
@@ -1365,23 +1365,23 @@ class SolveQueue:
             # anything streaming the job's log waited for an end-of-stream
             # sentinel that was never sent.
             if not job.storage_dir:
-                error = "gridspine job has no authorized storage directory"
+                error = "Planning → dynamics job has no authorized storage directory"
                 return
-            log_queue.put(f"gridspine study starting for {job.project_id!r}")
+            log_queue.put(f"Planning → dynamics run starting for {job.project_id}")
             gridspine_service.run_study_dir(
                 pathlib.Path(job.storage_dir) / gridspine_service.GRIDSPINE_SUBDIR,
                 progress=progress,
                 stop_event=stop_event,
             )
             status = "completed"
-            log_queue.put("gridspine study completed")
+            log_queue.put("Planning → dynamics run completed")
         except BaseException as exc:  # noqa: BLE001 - recorded, never re-raised
             if type(exc).__name__ == "StudyAborted":
                 status = "aborted"
-                log_queue.put("gridspine study aborted")
+                log_queue.put("Planning → dynamics run aborted")
             else:
                 error = saved_solve.sentence(exc)
-                log_queue.put(f"gridspine study failed: {error}")
+                log_queue.put(f"Planning → dynamics run failed: {error}")
                 logger.exception("solve_queue: gridspine job %s failed", job.id)
         finally:
             log_queue.put(None)          # close the SSE stream, as a solve does
@@ -2019,6 +2019,7 @@ class SolveQueue:
             from services.project_context import (
                 STUDY_LABELS as _STUDY_LABELS,
                 cleared_result_state,
+                result_state_after_no_plan,
                 running_study_key as _running_study_key,
             )
             with ctx.solver_state_lock:
@@ -2034,6 +2035,7 @@ class SolveQueue:
                 # after this block had released it, and a study POST landing
                 # in that gap was admitted and then solved over. One
                 # acquisition, check and claim.
+                _earlier_state = {key: ctx.solver_state.get(key) for key in cleared_result_state()}
                 ctx.solver_state.update(dict(
                 status="running", condition=None, objective=None, solve_time=None,
                 last_failure=None,
@@ -2112,6 +2114,8 @@ class SolveQueue:
                 condition = "superseded"
                 error = "Superseded by a newer run on the same project"
             else:
+                if final_status != "completed":
+                    ctx_state_update(**result_state_after_no_plan(_earlier_state, ctx.solver_state))
                 ctx_state_update(
                     status=final_status, condition=condition,
                     objective=objective, solve_time=solve_time, thread=None,

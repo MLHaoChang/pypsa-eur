@@ -638,7 +638,8 @@ def test_the_whole_study_on_exactly_the_units_of_the_design(project, monkeypatch
     # says about the rate of change is told beside.
     alone = found[G.ISLAND]
     assert alone.status == C.OPEN and "for another frequency" in alone.detail
-    assert "is not kept: RoCoF" in alone.detail
+    assert "the frequency changes too fast" in alone.detail
+    assert "RoCoF" not in alone.detail and "N+k" not in alone.detail
     named = [x for x in found[G.ISLAND].assumed if "genset_new" in x]
     assert len(named) == 4
     # An engine that trips leaves more to the import than its transformer carries, in some hour.
@@ -691,9 +692,9 @@ def test_four_generators_run_the_data_centre_without_the_grid(project, monkeypat
 
 @pytest.mark.parametrize("on,normal,was,status,says", [
     (True, {}, C.PASS, C.PASS, ""),
-    (True, {"without_rule": "WHY", "impossible": True}, C.PASS, C.FAIL, "is not kept: WHY"),
-    (True, {"without_rule": "WHY"}, C.PASS, C.OPEN, "is not kept: WHY"),
-    (True, {"without_rule": "WHY"}, C.FAIL, C.FAIL, "is not kept: WHY"),
+    (True, {"without_rule": "WHY", "impossible": True}, C.PASS, C.FAIL, "WHY. So the project's rule"),
+    (True, {"without_rule": "WHY"}, C.PASS, C.OPEN, "WHY. So the project's rule"),
+    (True, {"without_rule": "WHY"}, C.FAIL, C.FAIL, "WHY. So the project's rule"),
     (False, {}, C.PASS, C.PASS, "does not ask its optimisation"),
     (False, {}, C.FAIL, C.FAIL, "does not ask its optimisation"),
 ])  # fmt: skip
@@ -765,3 +766,47 @@ def test_a_model_that_cannot_be_drafted_says_why(project, monkeypatch):
     got, _ = run(project, FOUR, None)
     assert (got.status, got.checks) == (C.OPEN, ())
     assert "the run/x.nc: the network has no bus voltage" in got.reason
+
+
+def checks(project, folder, **kept):
+    from services.adequacy.island_config import SIDECAR_NAME, load_island_config
+
+    offered, cfg, raw, _ = project
+    held = normal_operation.island_of(
+        load_island_config(folder / SIDECAR_NAME), offered.members, FOUR
+    )
+    n = built(offered, FOUR)
+    normal = normal_operation.dispatch(
+        n.copy(), cfg, folder, island=held, room=G.room_of(n, folder)[0]
+    )
+    own = normal_operation.island_of(raw, offered.members, FOUR)
+    got, _ = G.run(n, cfg, own, folder, I.grid_code(folder), "pin", DESIGN, stop=threading.Event(), normal=normal, **kept)  # fmt: skip
+    return normal, got
+
+
+def test_the_chosen_set_keeps_the_room_its_engines_share_and_no_check_fails(project):
+    folder = project[3]
+    kept = {}
+    normal, got = checks(project, folder, kept=kept)
+    assert normal.room and normal.without_room is None
+    assert [c.id for c in got.checks if c.status == C.FAIL] == []
+    assert [c.id for c in got.checks if c.status == C.OPEN]  # still not decided
+    assert kept["normal"] is normal
+
+
+def test_a_limit_the_load_flow_finds_too_high_is_corrected_once(project, monkeypatch):
+    folder = project[3]
+    real = G.room_of
+
+    def too_high(n, at):
+        parts, untold = real(n, at)
+        return tuple(
+            dataclasses.replace(p, limit=p.limit + 20.0) for p in parts
+        ), untold
+
+    monkeypatch.setattr(G, "room_of", too_high)
+    kept = {}
+    normal, got = checks(project, folder, kept=kept)
+    assert kept["normal"] is not normal
+    assert kept["normal"].room[0].limit.max() < normal.room[0].limit.max()
+    assert [c.id for c in got.checks if c.status == C.FAIL] == []

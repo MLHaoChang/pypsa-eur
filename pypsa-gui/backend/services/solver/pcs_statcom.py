@@ -59,7 +59,7 @@ import numpy as np
 import pandas as pd
 
 from services import load_reactive
-from services.period_utils import period_years_map, years_for_period
+from services.period_utils import active_assets, period_years_map, years_for_period
 from services.solver.periodized_costs import fom_horizon_factor
 from services.solver.runtime import _safe_log
 
@@ -243,8 +243,8 @@ def hours_in(index, period) -> np.ndarray:
 
 
 def stands(n, component: str, name: str, period) -> bool:
-    """Whether the asset is built and not retired in `period`, by PyPSA's own activity rule."""
-    return bool(n.components[component].get_active_assets(period).get(name, False))
+    """Whether the asset is built and not retired in `period`, by the solve's rule (`period_utils.active_assets`)."""
+    return bool(active_assets(n, component, period).get(name, False))
 
 
 def store_stands(n, store: str, period) -> bool:
@@ -676,8 +676,8 @@ def cost_notes(n: "pypsa.Network") -> list[str]:
                      "myopic periods), Q_ss and Q_dyn each on its own, so the pair can come from two LPs; "
                      f"{counted}. Each LP charged the size it chose for its own window or period, so this total "
                      "differs from the sum of the window objectives")
-        skipped = n.meta.get(SKIPPED_KEY) or []
-        if len(skipped):
+        skipped = n.meta.get(SKIPPED_KEY)
+        if isinstance(skipped, list) and skipped and all(isinstance(i, (int, float)) and abs(i) < 1e6 for i in skipped):
             notes.append(f"PCS/STATCOM: {len(skipped)} LP(s) built with no solution (LP "
                          f"{', '.join(str(int(i)) for i in skipped)}, a build the solver retried) are not in the max")
     return notes

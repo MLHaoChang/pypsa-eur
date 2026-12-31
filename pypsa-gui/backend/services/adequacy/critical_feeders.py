@@ -94,7 +94,7 @@ CAVEAT = (
 )
 LOOP_CAVEAT = (
     "this view does not sample the feeders of must-stay-on buses inside the "
-    "hub ({names}); the reliability study's certification does"
+    "hub ({names}); the reliability study's check does"
 )
 
 
@@ -1045,18 +1045,23 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
                 "lole_hours": res["lole_hours"],
                 "lole_ci": list(res["lole_ci"]),
                 "eue_mwh": res.get("eue_mwh"),
+                "from_full": res.get("from_full"),
             }
         }
     else:
         by_period_in = by_period
     tot_l = tot_lo = tot_hi = tot_e = tot_p = tot_pe = overlap = 0.0
     new_by: dict = {}
+    starts: list = []
     for lab, sl in blocks:
         cur = by_period_in[lab]
         p, e = pocket_terms(pockets, w, sl)
         h = float(np.sum(w[sl]))
         lole = _union(float(cur["lole_hours"]), p, h)
         lo, hi = (_union(float(x), p, h) for x in cur["lole_ci"])
+        # The hours from full stores (``run_up.over_both_starts``) hold the pocket too.
+        full = (cur.get("from_full") or {}).get("lole_hours")
+        starts.append(None if full is None else _union(float(full), p, h))
         eue = float(cur.get("eue_mwh") or 0.0) + e
         overlap += float(cur.get("eue_mwh") or 0.0) * (p / h if h > 0 else 0.0)
         tot_l += lole
@@ -1072,6 +1077,11 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
                 "lole_ci": [lo, hi],
                 "eue_mwh": eue,
             }
+            if cur.get("from_full"):
+                new_by[lab]["from_full"] = {
+                    **cur["from_full"],
+                    "lole_hours": starts[-1],
+                }
             # The interval moves with the value, as the total's does (GK R4).
             if cur.get("eue_ci"):
                 new_by[lab]["eue_ci"] = [float(x) + e for x in cur["eue_ci"]]
@@ -1083,6 +1093,11 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
         tot_hi = max(tot_l, min(hi, float(np.sum(w))))
     out["lole_hours"] = tot_l
     out["lole_ci"] = [tot_lo, tot_hi]
+    if res.get("from_full"):
+        out["from_full"] = {
+            **res["from_full"],
+            "lole_hours": None if None in starts else sum(starts),
+        }
     out["eue_mwh"] = tot_e
     if res.get("eue_ci"):
         out["eue_ci"] = [float(x) + tot_pe for x in res["eue_ci"]]
@@ -1235,8 +1250,12 @@ def bound_undrawn(
         added = pocket_terms(undrawn, w)[0]
         if by_period:
             out["by_period"] = _noted(by_period, BOUND_NOT_PER_STAGE)
-    lo, hi = (float(x) for x in res["lole_ci"])
-    out["lole_ci"] = [lo, min(hi + added, float(np.sum(w)))]
+    lo, hi = res["lole_ci"]
+    # A missed goal's range has no upper end (E4-32), and nothing raises that.
+    out["lole_ci"] = [
+        float(lo),
+        None if hi is None else min(float(hi) + added, float(np.sum(w))),
+    ]
     return out
 
 
@@ -1447,7 +1466,7 @@ def bounded_verdict(
     if chained:
         parts.append(
             f"{', '.join(chained)} feeds a must-stay-on bus through another "
-            "bus with no supply of its own, which this certification cannot "
+            "bus with no supply of its own, which this reliability check cannot "
             "bound. A feeder straight from a bus with supply would settle it"
         )
     if not parts and not unbounded:

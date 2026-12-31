@@ -38,6 +38,7 @@ const PROPOSAL: ControlStrategyState = {
     pypsa_name: 'bess', component: 'StorageUnit',
   }],
   poc: null, escr_eff: { B1: 3.41 }, reachable: true, ledger: [], missing: [], k_gfm_assumed: [], cut_off: [],
+  loss: null, applied: null,
 }
 
 function mount() {

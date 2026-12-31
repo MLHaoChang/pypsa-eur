@@ -5,6 +5,7 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+import numpy as np
 import pypsa
 
 # Installs the PyPSA load-warning filter for the `ic:` reference frames at
@@ -984,6 +985,16 @@ class PyPSAService:
         # its components as a set, in another order after every restart, and puts
         # the columns of a result in the order of the components only at a load.
         ds = n.export_to_netcdf()
+        # PyPSA adds every plain attribute of the network, also the marks that code sets on it for a while, and netCDF
+        # refuses a True: one such mark must not cost the user the save.
+        from services.solver.partial_dispatch import RESULT_ATTRS
+
+        for key, value in list(ds.attrs.items()):
+            if isinstance(value, bool) and key.removeprefix("network_") in RESULT_ATTRS:
+                ds.attrs[key] = int(value)  # as PyPSA writes it itself after a solve
+            elif isinstance(value, bool) or not isinstance(value, (str, int, float, np.integer, np.floating)):
+                del ds.attrs[key]
+                logging.getLogger(__name__).warning("left out of the file, which cannot hold it: %r", key)
         lists = []
         for name in sorted(n.all_components):
             c = n.components[name]
@@ -1040,6 +1051,9 @@ class PyPSAService:
         from services.network_global_constraints import repair_carrier_scoped_limits
 
         repair_carrier_scoped_limits(n)
+        from services.solver.earlier_results import drop_a_plan_with_gaps
+
+        drop_a_plan_with_gaps(n)  # E1-62: a first run that failed was saved as if it had a plan
 
     # ── Active-context solver state ──────────────────────────────────────────
     # The solver lifecycle + result state of the ACTIVE project. The simulation

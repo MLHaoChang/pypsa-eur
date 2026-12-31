@@ -58,6 +58,10 @@ RULE_MODULES = {
     "services.adequacy.critical_feeders",
     "services.adequacy.critical_load",
     "services.adequacy.link_supply",
+    "services.adequacy.connected",
+    "services.adequacy.supply_reach",
+    "services.adequacy.surplus",
+    "services.adequacy.aside",
     "services.adequacy.lole_verdict",
     "services.adequacy.occurrence",
     "services.adequacy.rare_outages",
@@ -67,7 +71,10 @@ RULE_MODULES = {
     "services.adequacy.unit_sizes",
     "services.adequacy.one_unit",
     "services.adequacy.hub_parts",
+    "services.adequacy.run_up",
+    "services.adequacy.joint_outages",
     "services.adequacy.assumed_ranges",
+    "services.adequacy.enough_draws",
     "services.adequacy.range_certificate",
     "services.adequacy.range_text",
     "services.adequacy.common_cause",
@@ -101,6 +108,9 @@ CHANGES_NO_FIGURE = {
         "saved_flow_only": _OWN_STUDY,
     },
     "routers.results": {"_results_run": _OWN_STUDY},
+    "services.reports.chapters": {
+        "fmt_money_short": "writes a sum of money into a sentence"
+    },
     "services": {
         "atomic_io": "writes a file",
         "emt_playback": _OWN_STUDY,
@@ -123,6 +133,7 @@ CHANGES_NO_FIGURE = {
     "services.gridspine_service": {
         "CAPACITY_EXPANSION": "the kind of a project",
         "kind_of": "the kind of a project",
+        "years_read_otherwise": "says whether a stored run is out of date",
     },
     "services.integrated_design": {
         "inputs": "makes the pins themselves",
@@ -140,6 +151,9 @@ CHANGES_NO_FIGURE = {
         "SavedRun": "whether a solve still fits its project"
     },
     "services.pypsa_service": {"PyPSAService": "holds the open network and its locks"},
+    "services.request_text": {
+        "sendable": "of a study's result only the scope of its purchases, which no design reads"
+    },
     "services.results.cost_breakdown": {"compute_cost_breakdown": _OWN_STUDY},
     "services.run_actions": {"_display_name": "writes a name in a sentence"},
     "services.study.findings": {"copy_network": "copies a network"},
@@ -152,8 +166,7 @@ CHANGES_NO_FIGURE = {
     "services.adequacy.eh_review": {"_fmt": "writes a number in a sentence"},
     "services.adequacy.island_config": {
         "ContractError": "the electrical model's file, for that sentence",
-        "SIDECAR_NAME": "the electrical model's file, for that sentence",
-        "load_island_config": "the electrical model's file, for that sentence",
+        "project_island": "the electrical model's file, for that sentence",
     },
     "services.adequacy.ram_exchange": {
         "RamExchangeError": "a refusal",
@@ -164,6 +177,7 @@ CHANGES_NO_FIGURE = {
     },
     "services.adequacy.scope_statements": {
         "scope_statements": "the sentences beside a figure on what it leaves out",
+        "shown_name": "a name as a sentence can hold it",
         "with_rounding": "the sentence on the step the import is counted in",
     },
     "services.adequacy.worksheet": {"zero_reason": "the words beside a zero"},
@@ -171,7 +185,14 @@ CHANGES_NO_FIGURE = {
         "eh_custom_columns": "the names of the tag columns, whose values are pinned"
     },
     "services.process_products": {"bus_unit": "refuses a grid side not in MW"},
-    "services.solver": {"firm_power": "a sizing setting, which no design runs"},
+    "services.solver": {
+        "firm_power": "a sizing setting, which no design runs",
+        "held_reserves": "marks what a dispatch holds; a design's holds the reserves itself",
+    },
+    "services.solver.dc_curtailment": {"IT_LOAD": "the name of a load of the network"},
+    "services.solver.held_reserves": {
+        "said_of_run": "the sentence beside an answer on what the dispatch holds"
+    },
     "services.solver.partial_dispatch": {
         "FINGERPRINTS": "the names of a solve's record of its project, which is no figure"
     },
@@ -179,6 +200,9 @@ CHANGES_NO_FIGURE = {
     "services.solver_service": {
         "SolverConfig": "the settings, whose values are pinned",
         "_canonical_load_carrier_key": "passes on the one of services.solver.assumptions",
+    },
+    "services.solver.unsolved_hours": {
+        "has_unsolved_hours": "refuses the study's hub cost, which a design doesn't read"
     },
     "services.study_chain": {"record": "names the run of a sizing setting"},
 }
@@ -587,7 +611,8 @@ def test_the_rules_hold_the_whole_campus_study():
 @pytest.mark.parametrize("name", [
     "gridspine.static.campus_compliance", "gridspine.schema.campus", "services.integrated_design.grid_checks",
     "services.integrated_design.search", "services.campus_electrical_service", "services.adequacy.board_faults",
-    "services.adequacy.island_survival", "services.solver.island", "services.campus_island_verdict",
+    "services.adequacy.island_survival", "services.solver.island", "services.solver.island_fuel",
+    "services.campus_island_verdict",
     "services.adequacy.island_config", "services.site_facts", "services.solver.periodized_costs",
     "services.asset_schema.derive",
 ])  # fmt: skip

@@ -7,8 +7,9 @@ plans need no such search, so the solve goes in stages:
 2. The starts and stops of that plan are given to single modules: the one that ran longest stops, the one that stood
    longest starts. With these fixed, the solve plans the outputs again, now with the limits of each module. The modules
    can run this plan. If it costs no more than the bound and the allowed gap, it is as good as asked for, and done.
-3. Otherwise the solve is free to choose for each module. It runs until the allowed gap, the user's time limit or
-   `LONGEST`; the plan of stage 2 stays if it finds none that is cheaper.
+3. Otherwise the solve is free to choose for each module. It runs until the allowed gap, the user's time limit or the
+   end of the run (`run_deadline`), which all its windows and periods share. The plan of stage 2 stays if stage 3 finds
+   none that is cheaper. After the end of the run a window still gets stages 1 and 2.
 
 `install` does this in ``linopy.Model.solve``, which every solve of the backend calls, for the models that
 `committable_ramp` has given to `later`.
@@ -18,7 +19,6 @@ from __future__ import annotations
 
 import functools
 import logging
-import time
 import weakref
 from dataclasses import dataclass
 from typing import Any
@@ -28,12 +28,10 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from services.solver import module_units
+from services.solver import module_units, run_deadline, window_state
 
 logger = logging.getLogger(__name__)
 
-#: The seconds after which stage 3 stops without a time limit of the user.
-LONGEST = 24 * 3600.0
 #: Key of ``n.meta``: the plan of the last solve may cost more than the allowed gap above the best one.
 META_KEY = "module_plan_gap"
 #: Each solver's options for the relative gap and the time limit.
@@ -56,12 +54,59 @@ class _Plants:
     rows: dict[str, Any]
 
 
+#: The modules of the plants by hour, as the last window left them: (network, {(component, plant): (their hours,
+#: each module on, its output, its hours on or off)}) by the network's id. Not kept on the network: it would go into
+#: its file.
+_states: dict[int, tuple[weakref.ref, dict]] = {}
+
+
+def forget(n) -> None:
+    _states.pop(id(n), None)
+
+
+def _kept(n) -> dict:
+    ref, held = _states.get(id(n), (None, None))
+    if ref is None or ref() is not n:
+        held = {}
+        _states[id(n)] = (
+            weakref.ref(n, lambda _r, k=id(n): _states.pop(k, None)),
+            held,
+        )
+    return held
+
+
+def carried(n, comp, attr, on, status) -> dict[str, window_state.Carried]:
+    """Each module of the plants ``on`` (plant: its modules on) the hour before the window of ``status``. From the
+    window before where that planned them one by one, else from the number of modules on in the hours before."""
+    i = n.snapshots.get_loc(status.indexes["snapshot"][0]) - 1
+    hour, held, found = n.snapshots[i], _kept(n), {}
+    c = n.c[comp]
+    for u in on.index:
+        if (comp, u) in held:
+            hours, runs, p, moved = held[comp, u]
+            if hour in hours and runs[at := hours.get_loc(hour)].sum() == on[u]:
+                down = int(c.static.at[u, "min_down_time"])
+                found[u] = window_state.Carried.of(runs[at], p[at], moved[at], down)
+    rest = on.index.difference(found, sort=False)
+    if len(rest):
+        found |= window_state.modules_before(n, c, attr, rest, i)
+    return found
+
+
 _later: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_beside: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def later(n, m, comp, limit, sized, **rows) -> None:
     """Plan the modules of these plants one by one when ``m`` is solved."""
     _later.setdefault(m, []).append(_Plants(weakref.ref(n), comp, limit, sized, rows))
+
+
+def beside(n, m, write, read=None) -> None:
+    """Rows that need the modules' own outputs. ``write(n, m)`` adds them each time after `module_units.add`; every name
+    starts with `module_units.label`, so they go with the modules. ``read(n, m)`` reads the plan of the solve, also of
+    one without such modules. Neither may hold on to ``n`` or ``m``."""
+    _beside.setdefault(m, []).append((weakref.ref(n), write, read))
 
 
 def install() -> None:
@@ -71,11 +116,18 @@ def install() -> None:
 
     @functools.wraps(plain)
     def solve(self, solver_name=None, *args, **kwargs):
-        plants = _later.pop(self, None)
+        plants, rows = _later.pop(self, None), _beside.pop(self, [])
         run = functools.partial(plain, self, solver_name, *args)
         if not plants or args or kwargs.get("mock_solve") or kwargs.get("remote"):
-            return run(**kwargs)
-        return _Stages(self, plants, run, str(solver_name or "highs"), kwargs).solve()
+            status = run(**kwargs)
+        else:
+            name = str(solver_name or "highs")
+            status = _Stages(self, plants, run, name, kwargs, rows).solve()
+        for network, _write, read in rows:
+            n = network()
+            if read is not None and n is not None and _has_plan(self, status):
+                read(n, self)
+        return status
 
     solve.plans_modules = True
     linopy.Model.solve = solve
@@ -98,16 +150,24 @@ def plan_caveat(n) -> str | None:
 
 
 class _Stages:
-    def __init__(self, m, plants, run, solver, options):
+    def __init__(self, m, plants, run, solver, options, beside=()):
+        self.beside = beside
         self.m, self.plants, self.run, self.options = m, plants, run, options
         self.solver = solver.lower()
         self.gap_key, self.time_key = _OPTIONS.get(self.solver, (None, None))
         self.gap = float(options.get(self.gap_key, 1e-4) or 0.0)
         limit = options.get(self.time_key)
         self.asked = float(limit) if limit else None
-        self.ends = time.monotonic() + (self.asked or LONGEST)
+        longest = min(run_deadline.left(), self.asked or run_deadline.LONGEST_S)
+        self.ends = run_deadline._now() + longest
 
     def solve(self) -> tuple[str, str]:
+        status = self._plan()
+        if self._has_plan(status):
+            self._keep()
+        return status
+
+    def _plan(self) -> tuple[str, str]:
         status = self.run(**self.options)
         if not self._has_plan(status):
             return status
@@ -163,19 +223,11 @@ class _Stages:
         while True:
             self._write(counts)
             status = self.run(**self._options())
-            if kept is not None and self._cost(status) > kept[0]:
-                # Out of time with more modules: the plan with fewer.
-                for c, number in zip(counts, kept[1], strict=True):
-                    c["number"] = number
-                self._write(counts)
-                free = self._hold(self._given(kept[2]))
-                status = self.run(**self._untimed())
-                self._hold(free)
-                return status, False
             found, more = self._has_plan(status), False
-            if found:
+            if found and (kept is None or self._cost(status) <= kept[0]):
                 numbers = [c["number"] for c in counts]
                 kept = self._cost(status), numbers, self._whole_numbers()
+            tried = [c["number"] for c in counts]
             for x, c in zip(self.plants, counts, strict=True):
                 if not x.sized.any():
                     continue
@@ -188,8 +240,21 @@ class _Stages:
                 twice = np.minimum(2 * c["number"], x.limit)
                 c["number"] = c["number"].where(~full, twice).astype(int)
                 more |= bool(full.any())
-            if not more or self._left() < 1.0:
-                return status, status[1] == "optimal" and not more
+            if more and self._left() >= 1.0 and (found or kept is None):
+                continue
+            best = status[1] == "optimal" and not more
+            if kept is not None and self._cost(status) > kept[0]:
+                # The plan with fewer modules is the cheaper one: the time ended, or both are within the allowed gap.
+                for c, number in zip(counts, kept[1], strict=True):
+                    c["number"] = number
+                self._write(counts)
+                free = self._hold(self._given(kept[2]))
+                status = self.run(**self._untimed())
+                self._hold(free)
+            else:
+                for c, number in zip(counts, tried, strict=True):
+                    c["number"] = number
+            return status, best
 
     # ── the plan of stage 1 ───────────────────────────────────────────────────
 
@@ -216,7 +281,9 @@ class _Stages:
         last = {u: max(int(x.rows["times"]["down"][u]), 1) for u in names}
         held = {u: stopped[u].rolling(last[u], min_periods=1).sum() for u in names}
         busy = (on + pd.DataFrame(held)).max()
-        used = pd.concat([busy, built, before], axis=1).max(axis=1)
+        off = {u: s.held for u, s in x.rows["carried"].items()}
+        away = pd.Series(off, dtype=int).reindex(names).fillna(0).astype(int)
+        used = pd.concat([busy + away, built, before + away], axis=1).max(axis=1)
         # Some to spare: modules planned one by one may need more than the plant as a whole.
         number = np.minimum(x.limit, np.maximum(used + 2, np.ceil(1.5 * used)))
         return {
@@ -235,6 +302,8 @@ class _Stages:
         for x, c in zip(self.plants, counts, strict=True):
             module_units.remove(self.m, x.comp)
             module_units.add(self.m, x.comp, c["number"], x.sized, **x.rows)
+        for network, write, _read in self.beside:
+            write(network(), self.m)
 
     def _whole_numbers(self) -> dict[str, Any]:
         """The plan's value of every whole-number decision of the model."""
@@ -254,9 +323,6 @@ class _Stages:
             starts = begun.sum(axis=2)
             for bound in found[f"{x.comp}-start_up"]:
                 ours = {"name": x.limit.index}
-                if f"{x.comp}-window_start_up" in self.m.variables:
-                    # PyPSA books the first hour of a later window by itself (`committable_ramp._started_first`).
-                    starts[0] = bound.sel(**ours).transpose("snapshot", "name")[0]
                 known = bound.sel(**ours).transpose("snapshot", "name")
                 bound.loc[ours] = known.copy(data=starts).where(known.notnull())
             before = np.minimum(c["before"].to_numpy(), on.shape[2])[None, :]
@@ -264,7 +330,7 @@ class _Stages:
             stops = begun.sum(axis=2) - np.diff(running, axis=0)
             for bound in found[f"{x.comp}-shut_down"]:
                 known = bound.sel(**ours).transpose("snapshot", "name")
-                # In the first hour of a window PyPSA may not know of the module that stops.
+                # The plant as a whole may count a stop more, with a start in its place.
                 bound.loc[ours] = known.where(known.isnull() | (known > stops), stops)
             name = module_units.label(x.comp, "built")
             if name in self.m.variables:
@@ -303,14 +369,13 @@ class _Stages:
         return {k: v for k, v in self.options.items() if k != self.time_key}
 
     def _left(self) -> float:
-        return self.ends - time.monotonic()
+        return self.ends - run_deadline._now()
 
     def _read(self, variable: str) -> pd.Series:
         return self.m.variables[variable].solution.to_pandas()
 
     def _has_plan(self, status) -> bool:
-        cost = self.m.objective.value
-        return status[0] == "ok" and cost is not None and bool(np.isfinite(cost))
+        return _has_plan(self.m, status)
 
     def _cost(self, status) -> float:
         return float(self.m.objective.value) if self._has_plan(status) else np.inf
@@ -328,6 +393,40 @@ class _Stages:
         return bool(np.isfinite(cost)) and (
             cost - bound <= max(self.gap * abs(cost), 1e-6)
         )
+
+    def _keep(self) -> None:
+        """Each module by hour, for the window that starts after one of these hours."""
+        n = self.plants[0].network()
+        if n is None:
+            return
+        kept = _kept(n)
+        for x in self.plants:
+            on, p = (
+                self.m.variables[module_units.label(x.comp, k)]
+                .solution.transpose("snapshot", "name", "module")
+                .fillna(0.0)
+                for k in ("status", "p")
+            )
+            hours = on.indexes["snapshot"]
+            for u in x.limit.index:
+                runs = on.sel(name=u).to_numpy() > 0.5
+                number = runs.shape[1]
+                state = x.rows["carried"].get(u)
+                if state is None:
+                    up, down = x.rows["initial"].loc[u]
+                    was = np.arange(number) < (up > 0)
+                    since = np.where(
+                        was, up, down if up <= 0 and down > 0 else window_state.LONG
+                    )
+                else:
+                    was, _p, since = state.modules(number)
+                moved = np.empty(runs.shape, dtype=np.int64)
+                for t in range(len(hours)):
+                    since = np.where(
+                        runs[t] == was, np.minimum(since + 1, window_state.LONG), 1
+                    )
+                    was, moved[t] = runs[t], since
+                kept[x.comp, u] = hours, runs, p.sel(name=u).to_numpy(), moved
 
     # ── what the user reads ───────────────────────────────────────────────────
 
@@ -354,6 +453,11 @@ class _Stages:
         n.meta[META_KEY] = {"plants": self._names(), "gap": gap}
 
 
+def _has_plan(m, status) -> bool:
+    cost = m.objective.value
+    return status[0] == "ok" and cost is not None and bool(np.isfinite(cost))
+
+
 def _share(cost: float, bound: float) -> float:
     """How much of its cost a plan may at most be too dear."""
     return (cost - bound) / max(abs(cost), 1e-9)
@@ -372,6 +476,11 @@ def _by_module(c, x) -> tuple[np.ndarray, np.ndarray]:
         ran = min(int(c["before"][u]), have)
         runs = np.arange(have) < ran
         since = np.full(have, -np.inf)  # the hour of its last start or stop
+        state = x.rows.get("carried", {}).get(u)
+        if state is not None:
+            runs, _p, hours = state.modules(have)
+            since = np.where(hours < window_state.LONG, -1.0 * hours, -np.inf)
+            ran += state.held
         wanted = c["on"][u].to_numpy()
         starts, stops = c["started"][u].to_numpy(), c["stopped"][u].to_numpy()
         here = c["here"][u].to_numpy()

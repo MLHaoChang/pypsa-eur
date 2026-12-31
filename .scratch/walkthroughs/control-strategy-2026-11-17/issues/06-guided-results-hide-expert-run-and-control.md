@@ -3,7 +3,7 @@
 
 # 06: After an Expert solve, Guided Results say "Not run yet" and show no Control card
 
-Status: ready-for-agent
+Status: done (#1700); merged 2026-11-21, checked against master 2026-12-30
 Impact: high
 Templates: Island Microgrid, Green Ammonia Hub (staged growth); likely every template
 Found by: control-strategy walkthrough, 2026-11-17 (master 9491878d). Shots: `../shots/06-guided-results-not-run.png`, `../shots/dark-guided-results.png`

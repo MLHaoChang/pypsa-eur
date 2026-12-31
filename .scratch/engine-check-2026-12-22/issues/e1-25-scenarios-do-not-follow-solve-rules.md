@@ -3,7 +3,7 @@
 
 # E1-25 · A scenario solved before a corrected solve rule keeps its place in the ranking
 
-Status: ready-for-agent
+Status: done (#3221); merged 2026-12-24, checked against master 2026-12-30
 
 Rank A. Found in the review of E1-22.
 

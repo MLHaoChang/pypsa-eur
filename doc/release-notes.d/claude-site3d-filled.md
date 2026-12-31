@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A new 3D site now starts with the project's buses inside its boundary and their equipment, arranged; buses that share one point stand apart. A site with no equipment says so and offers to add it. The grid connection is drawn as a substation and no longer counted as equipment, and solar named as on a roof is drawn on the roof.

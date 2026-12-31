@@ -15,6 +15,7 @@ from services.adequacy.run_assumptions import (
     loads_off_rows,
     maintenance_row,
     voll_is_set,
+    supply_reach_rows,
     voll_missing_row,
 )
 from services.adequacy.worksheet import mark_legacy_delta_eue
@@ -134,6 +135,7 @@ def build_copt_payload(
         exact = exact_import_metrics(zonal)
         metrics = exact_headline(metrics, exact)
         statements = with_rounding(statements, exact)
+    said = {text for _kind, text in inputs.reach}  # the assumptions name them
     rows, _ranking = _rank_import_links_once(
         analysis["rows"], {"import_units": _supply_link_of(inputs)})
     split = analysis["split"]
@@ -178,7 +180,8 @@ def build_copt_payload(
             for r in rows
         ],
         # What the screening assumed: VOLL not set (template-e2e 08).
-        "assumptions": ([] if priced else [voll_missing_row()]) + off_rows + _cc_rows(project_dir),
+        "assumptions": ([] if priced else [voll_missing_row()]) + off_rows + _cc_rows(project_dir)
+        + supply_reach_rows(inputs.reach),
         "fleet": {
             "units": len(units),
             "must_take": n_must_take,
@@ -235,7 +238,7 @@ def build_copt_payload(
             "left_out_feeders": left_out,
             "import_model": scope.import_model(),
             "statements": statements,
-            "notes": [*inputs.fleet_notes, *([note] if note else [])],
+            "notes": [*(x for x in inputs.fleet_notes if x not in said), *([note] if note else [])],
         },
         "fidelity_note": analysis["fidelity_note"],
         # Phase 12d: which units the engines masked in which period, by
@@ -426,13 +429,14 @@ def _sweep_out_of_date(sweep: dict | None) -> dict:
 
 
 def _sweep_refused(sweep: dict | None) -> dict:
-    """LG-13c: the Links a finished sweep did not evaluate (a refused outage
-    basis), as ``sweep_basis_refused``; empty when there is none, so the
+    """LG-13c: the Links a finished sweep did not evaluate: a refused outage
+    basis as ``sweep_basis_refused``, no capacity as ``sweep_left_out``;
+    empty when there is none, so the
     payload keeps master's keys (GK A (38))."""
     if not sweep or sweep.get("status") not in ("done", "aborted"):
         return {}
-    refused = sweep.get("basis_refused")
-    return {"sweep_basis_refused": refused} if refused else {}
+    return {f"sweep_{k}": sweep[k] for k in ("basis_refused", "left_out")
+            if sweep.get(k)}
 
 
 def _sweep_fields(sweep: dict | None) -> dict:
@@ -479,8 +483,8 @@ def _study_fmea_modes(
             **_sweep_fields(sweep),
             **helped_everywhere_field(batteries),
             # LG-13c: the Links the study's own class-B sweep did not evaluate.
-            **({"study_basis_refused": payload["basis_refused"]}
-               if payload.get("basis_refused") else {}),
+            **{f"study_{k}": payload[k] for k in ("basis_refused", "left_out")
+               if payload.get(k)},
             # E7-02: what the class-A rows count (a study from before has none).
             **({"scope": counted} if (counted := (payload.get("class_a") or {}).get("scope")) else {}),
             "study_finished_at": finished_at,
