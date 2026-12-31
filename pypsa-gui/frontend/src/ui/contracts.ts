@@ -595,6 +595,8 @@ export interface Step {
   modes: readonly Mode[]
   /** The panel of today it leads to, until its page is rebuilt. */
   oldPanel?: string
+  /** The sections of today it shows, the one it opens first. */
+  oldSections?: readonly string[]
 }
 
 /** What the server says about a step. */
@@ -616,10 +618,8 @@ export interface OpenProject {
 /** Sets the size attribute, the skip link and the one main landmark. The page brings its h1. */
 export interface FrameProps {
   mode: Mode
-  /** Null on the start page and the project list: the header then shows the logo only. */
-  project: OpenProject | null
   header: ReactNode
-  /** A `StepList`; absent = no list and no gap. */
+  /** A `StepList`; absent = no list and no gap. A folded one stands in the page, above its title. */
   steps?: ReactNode
   /** `Band`s under the header. */
   bands?: ReactNode
@@ -629,6 +629,8 @@ export interface FrameProps {
   statusBar?: ReactNode
   /** An `AssistantPlace`. */
   assistant?: ReactNode
+  /** The page fills the window and scrolls inside itself, as today's pages do. */
+  fill?: boolean
   children: ReactNode
 }
 
@@ -645,6 +647,7 @@ export interface StepListProps {
 }
 
 export interface HeaderProps {
+  /** Null on the start page and the project list: the header then shows the logo only. */
   project: OpenProject | null
   onOpenProject: () => void
   onOpenScenarios: () => void

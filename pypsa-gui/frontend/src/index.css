@@ -236,6 +236,9 @@
   --spacing-ui-unit: var(--ui-unit);
   --spacing-ui-source: var(--ui-source);
   --spacing-ui-card: var(--ui-card);
+  --spacing-ui-steps: var(--ui-steps);
+  --spacing-ui-assistant: 340px;
+  --spacing-ui-page: 1240px; /* widest page */
   --radius-ui: var(--ui-radius);
   --radius-ui-card: var(--ui-radius-card);
 }
@@ -265,6 +268,7 @@
   --ui-radius: 8px;
   --ui-card: 18px; /* inner edge of a card */
   --ui-radius-card: 14px;
+  --ui-steps: 346px;
 }
 
 [data-size="expert"] {
@@ -290,6 +294,7 @@
   --ui-radius: 4px;
   --ui-card: 10px;
   --ui-radius-card: 4px;
+  --ui-steps: 250px;
 }
 
 /* The keyboard focus of every shared part. */
