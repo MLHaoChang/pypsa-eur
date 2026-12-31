@@ -25,7 +25,9 @@ KIND_BY_CODE: dict[str, str] = {
     "profile_and_outage_modelled": UNUSUAL,
     "profile_location_missing": ASSUMED,  # Weather profile setup note.
     "safety_tier_off_critical_bus": UNUSUAL,
+    "series_averaged_to_steps": UNUSUAL,  # Short peaks and dips are absent from the run.
     "snapshot_weights_nyears_off": UNUSUAL,
+    "time_step_weights_miscounted": UNUSUAL,  # Mismatched weights distort energy and cost.
     "timeseries_all_zero": UNUSUAL,
     "timeseries_frozen": UNUSUAL,
     "timeseries_negative": UNUSUAL,
