@@ -807,6 +807,11 @@ export function McPanel() {
                   {m.worst_starts.text}
                 </span>
               )}
+              {m.starts_made && (
+                <span data-testid="mc-starts-made" className="text-[10px] text-muted self-end">
+                  {m.starts_made.text}
+                </span>
+              )}
               {result?.assumed_ranges && (
                 <span data-testid="mc-assumed-figure" className="text-[10px] text-muted self-end">
                   Shortfall: {result.assumed_ranges.figure}.

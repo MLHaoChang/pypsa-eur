@@ -237,6 +237,12 @@ describe('Expert says the verdict in the words Guided uses (asset-walk 2026-11-1
     expect(screen.getByTestId('eh-certification-starts').textContent).toBe(text)
   })
 
+  it('says how often each generator starts', async () => {
+    const text = 'Starts a year in this simulation: “diesel” 320.'
+    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1, starts_made: { per_year: { diesel: 320 }, text } })
+    expect(screen.getByTestId('eh-certification-starts-made').textContent).toBe(text)
+  })
+
   it('shows no line without that note', async () => {
     await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1 })
     expect(screen.queryByTestId('eh-certification-repair')).toBeNull()

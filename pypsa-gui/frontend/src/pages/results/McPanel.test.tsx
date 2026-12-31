@@ -541,6 +541,14 @@ describe('McPanel ELCC table', () => {
       .toBe('These credits use the assumed chance that a generator fails to start, not the worst one measured.')
   })
 
+  it('says how often each generator starts', async () => {
+    const text = 'Starts a year in this simulation: “diesel” 320.'
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!,
+      metrics: { ...METRICS, starts_made: { per_year: { diesel: 320 }, text } } } })
+    await openPanel()
+    expect((await screen.findByTestId('mc-starts-made')).textContent).toBe(text)
+  })
+
   it('states that credits do not add up', async () => {
     vi.mocked(resultsApi.getMc).mockResolvedValue(DONE)
     await openPanel()
