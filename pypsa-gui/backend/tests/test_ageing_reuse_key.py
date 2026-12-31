@@ -186,3 +186,44 @@ def test_a_limit_per_stage_builds_nothing_in_the_aged_solve(tmp_path):
     assert got.links_t.p0["k"].max() == pytest.approx(5.0)
     assert got.meta["vintage_results"] == built
     assert get_all_bounds(n)["Link"]["k"] == limits
+
+
+def test_a_reused_solve_bills_the_same_demand_charge_as_a_new_one(tmp_path):
+    """One day of each month, weighted to a year: a charge per kW and month, which only the solve's peaks give."""
+    from services.commercial import billing
+    from services.results.cost_breakdown import compute_cost_breakdown
+    from tests.test_demand_charge_full_year import _flat, _item
+    from tests.test_lp_bindings_peak_demand import _commercial, _solve, _tariff
+
+    days = pd.date_range("2030-01-01", periods=12, freq="MS")
+    hours = pd.DatetimeIndex(
+        [d + pd.Timedelta(hours=h) for d in days for h in range(24)]
+    )
+    n = _flat(index=hours)
+    n.add("Generator", "sun", bus="site", p_nom=6.0, p_nom_extendable=False)
+    n.generators_t.p_max_pu["sun"] = [float(8 <= h.hour <= 16) for h in hours]
+    n.loads_t.p_set["load"] = [
+        6.0 + 4.0 * (h.hour == 12) + 0.1 * h.month for h in hours
+    ]
+    _, cfg = _solve(n, _commercial(_tariff(_item())))
+    points = [{"sun": 0.5}]
+
+    def bills(network):
+        got = A.solve_aged(network, cfg, points, tmp_path)
+        rows = compute_cost_breakdown(got.network, cfg)["commercial"]
+        site = billing.bill_site(got.network, cfg.commercial)
+        return got.solves, rows["demand_charge"], str(site)
+
+    A.clear_cache()
+    first = bills(n)
+    n.generators["capital_cost"] = 7.0  # an own cost, which moves no peak
+    reused = bills(n)
+    A.clear_cache()
+    again = bills(n)
+    A.clear_cache()
+    assert [first[0], reused[0], again[0]] == [1, 0, 1]
+    assert first[1:] == reused[1:] == again[1:]
+    # At noon the aged sun covers 3 MW instead of 6, so the peak of a month is 7 MW and a tenth per month.
+    assert first[1] == pytest.approx(
+        12_000.0 * sum(7.0 + 0.1 * m for m in range(1, 13))
+    )
