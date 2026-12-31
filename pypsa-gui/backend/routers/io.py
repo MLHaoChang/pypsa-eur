@@ -930,11 +930,13 @@ async def import_excel(
     flagged = ranges.import_flags(n)
     with PyPSAService.get_lock():
         _replace_with(n)
-    summary = ExcelImportSummary(**_build_summary(n, flagged).model_dump(), report=prep.report.to_dict())
+    summary = ExcelImportSummary(
+        **_build_summary(n, flagged).model_dump(), report=prep.report.to_dict(), notes=prep.notes
+    )
     change_log_service.log(
         "import", "Network", file.filename or "network.xlsx",
         f"Imported Excel '{file.filename}': {summary.buses} buses, {summary.generators} generators"
-        + _rederived_note(prep.rederived),
+        + _rederived_note(prep.rederived) + "".join(f" {line}" for line in prep.notes),
     )
     _unbind_session(db, session)
     return summary

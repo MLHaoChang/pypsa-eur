@@ -1102,6 +1102,8 @@ class ExcelImportSummary(ImportSummary):
     """/api/io/import/excel: the summary, and what the reader could not read or assumed (an ImportReport)."""
 
     report: dict
+    #: the storage units' empty cells that were filled, in sentences (also in the report's warnings)
+    notes: list[str] = []
 
 
 class CsvImportSummary(ImportSummary):

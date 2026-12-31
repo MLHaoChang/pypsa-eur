@@ -143,12 +143,13 @@ def _in_network(n, name: str) -> str | None:
 
 
 def fill(n, cells: EmptyCells) -> list[str]:
-    """Fill the open cells on the read network and say what was done, one line per unit and one for the columns the
-    file lacks. Nothing is written for a unit the network does not hold."""
-    said: list[str] = []
+    """Fill the open cells on the read network and say what was done: one line for the units that got the same
+    values, and one for the columns the file lacks. Nothing is written for a unit the network does not hold."""
     frame = n.storage_units
     engine = new_unit_defaults.engine_defaults()
     done: set[str] = set()
+    #: (battery, the values written) -> the units that got them
+    same: dict[tuple, list[str]] = {}
     for written_as, columns in cells.by_unit.items():
         name = _in_network(n, written_as)
         if name is None or name in done:
@@ -169,29 +170,63 @@ def fill(n, cells: EmptyCells) -> list[str]:
                 n, "StorageUnit", name, col, status="default", source=source
             )
         if written:
-            parts = ", ".join(f"{col} = {_shown(v)}" for col, v in written.items())
-            kind = (
-                "a new battery"
-                if battery
-                else "a new storage unit that is not a battery"
-            )
-            said.append(
-                f"Storage · “{name}”: empty cells filled with what {kind} gets: {parts}."
-            )
+            same.setdefault((battery, tuple(written.items())), []).append(name)
+    said = [_filled_line(battery, written, names) for (battery, written), names in same.items()]
     units = len(frame.index)
     if cells.missing and units:
-        kept = ", ".join(
-            f"{col} = {_shown(engine[('StorageUnit', col)])}" for col in cells.missing
+        one = len(cells.missing) == 1
+        columns = " and ".join(
+            [", ".join(f"{_CARD[c]} ({c})" for c in cells.missing[:-1])] * (not one)
+            + [f"{_CARD[cells.missing[-1]]} ({cells.missing[-1]})"]
         )
+        kept = [(c, engine[("StorageUnit", c)]) for c in cells.missing]
+        held = _on_card(*kept[0], name=False) if one else ", ".join(_on_card(c, v) for c, v in kept)
+        holds = "Its 1 storage unit therefore holds" if units == 1 else f"Its {units} storage units therefore hold"
         said.append(
-            f"Storage: the file has no column for {', '.join(cells.missing)}, so its {units} storage unit(s) keep the "
-            f"engine's values ({kept}). To get the app's values for a new unit, add the column and leave its cells "
-            "empty."
+            f"The file has no column for {columns}. {holds} {held}. For the values of a new unit, add the "
+            f"{'column and leave its' if one else 'columns and leave their'} cells empty."
         )
     return said
 
 
-def _shown(v: Any) -> str:
-    if isinstance(v, bool):
-        return "on" if v else "off"
-    return f"{float(v):g}" if isinstance(v, (int, float)) else str(v)
+#: The columns as the unit's card names them.
+_CARD = {
+    "max_hours": "duration",
+    "efficiency_store": "charging efficiency",
+    "efficiency_dispatch": "discharging efficiency",
+    "cyclic_state_of_charge": "cyclic state of charge",
+    "state_of_charge_initial": "initial charge",
+}
+_NAMES_SHOWN = 5
+
+
+def _on_card(column: str, value: Any, *, name: bool = True) -> str:
+    """A column and its value with the card's name and unit; `name=False` gives the value alone."""
+    if column == "cyclic_state_of_charge":
+        shown = "on" if value else "off"
+    elif column == "max_hours":
+        shown = f"{float(value):g} h"
+    elif column.startswith("efficiency"):
+        shown = f"{float(value) * 100:.3g} %"
+    else:
+        shown = f"{float(value):g} MWh"
+    if name:
+        return f"{_CARD[column]} {shown}"
+    return f"cyclic state of charge {shown}" if column == "cyclic_state_of_charge" else shown
+
+
+def _filled_line(battery: bool, written: tuple, names: list[str]) -> str:
+    kind, one, many = (
+        ("battery", "battery", "batteries")
+        if battery
+        else ("storage unit", "storage unit", "storage units")
+    )
+    listed = ", ".join(f"“{n}”" for n in names[:_NAMES_SHOWN])
+    if len(names) > _NAMES_SHOWN:
+        listed += f" and {len(names) - _NAMES_SHOWN} more"
+    values = ", ".join(_on_card(col, v) for col, v in written)
+    head = one if len(names) == 1 else many
+    return (
+        f"Empty cells of {len(names)} {head} were filled with the values of a new {kind}: {values}. "
+        f"{head.capitalize()}: {listed}."
+    )

@@ -22,7 +22,7 @@ import logging
 import pathlib
 import shutil
 import tempfile
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -385,6 +385,8 @@ class Prepared:
     solver_config: object = None
     user_ts_json: str = ""
     user_ts_count: int = 0
+    #: What was filled in the file's empty storage cells, for the answer and the log.
+    notes: list[str] = field(default_factory=list)
 
     @property
     def suggested_name(self) -> str:
@@ -545,7 +547,8 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
         )
     _refuse_reserved_buses(n)
     _refuse_invalid_names(n)
-    res.report.warnings.extend(new_unit_fill.fill(n, open_cells))
+    notes = new_unit_fill.fill(n, open_cells)
+    res.report.warnings.extend(notes)
     # The reader said of each of these cells "left empty: the model default"; they hold the app's value now.
     filled = {
         (unit, open_cells.labels.get(col))
@@ -584,6 +587,7 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
         input_workbook,
         filename,
         *checked,
+        notes=notes,
     )
 
 

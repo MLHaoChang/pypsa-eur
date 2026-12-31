@@ -605,13 +605,13 @@ def test_the_report_names_every_filled_cell_and_every_column_the_file_lacks(
     assert cells.by_unit == {"a": ["max_hours"]}
     assert cells.missing == [c for c in N.CLASS["StorageUnit"] if c != "max_hours"]
     said = json.dumps(_read_xlsx(client, body), ensure_ascii=False)
-    assert "“a”" in said and "max_hours = 4" in said
+    assert "“a”" in said and "duration 4 h" in said
     assert "“b”" not in said
     # A column the file lacks keeps the engine's value, and the report says for how many units and what to do.
-    assert "has no column for efficiency_store" in said
-    assert "2 storage unit(s) keep the engine's values" in said
-    assert "efficiency_store = 1" in said and "cyclic_state_of_charge = off" in said
-    assert "add the column and leave its cells empty" in said
+    assert "has no column for charging efficiency (efficiency_store)" in said
+    assert "Its 2 storage units therefore hold" in said
+    assert "charging efficiency 100 %" in said and "cyclic state of charge off" in said
+    assert "add the columns and leave their cells empty" in said
     rows = _storage_rows(client)
     assert rows["a"]["max_hours"] == 4.0 and rows["a"]["efficiency_store"] == 1.0
     assert (
@@ -690,8 +690,11 @@ def test_a_csv_folder_s_empty_cells_are_filled_and_the_answer_says_so(
     # The file has no column for these two: the engine's value stays.
     assert rows["a"]["cyclic_state_of_charge"] is False
     notes = " ".join(r.json()["notes"])
-    assert "“a”" in notes and "max_hours = 4" in notes and "“b”" in notes
-    assert "has no column for cyclic_state_of_charge, state_of_charge_initial" in notes
+    assert "“a”" in notes and "duration 4 h" in notes and "“b”" in notes
+    assert (
+        "has no column for cyclic state of charge (cyclic_state_of_charge) and initial charge "
+        "(state_of_charge_initial)"
+    ) in notes
 
 
 def test_the_assistant_s_read_back_of_a_csv_folder_fills_as_the_import_does(client):
@@ -731,7 +734,7 @@ def test_a_repeated_name_s_first_row_counts_as_it_does_for_the_reader(client, tm
 
     said = new_unit_fill.fill(Net, cells)
     assert list(Net.storage_units["max_hours"]) == [1.0, 4.0, 4.0]
-    assert len(said) == 2
+    assert len(said) == 1 and "Batteries: “=t”, “u”." in said[0]
 
 
 def test_the_input_workbook_s_report_does_not_say_two_things_about_one_cell(client):
@@ -779,6 +782,26 @@ def test_the_input_workbook_s_report_does_not_say_two_things_about_one_cell(clie
                 for s in said
                 if s[1] == labels[col] and s[0] in ("s1", "s2", "2 storage")
             }, col
-    assert any("“s1”" in w and "max_hours = 4" in w for w in res.report.warnings)
+    assert any("“s1”" in w and "duration 4 h" in w for w in res.report.warnings)
     # Blank cells of other columns of the sheet keep their line.
     assert any(asset in ("s1", "s2", "2 storage") for asset, _ in said)
+
+
+def test_units_with_the_same_values_share_one_line_and_both_imports_answer_and_log_it(
+    client,
+):
+    head = ["name", "bus", "carrier", "p_nom", "max_hours"]
+    body = _workbook(
+        *[[f"B{i}", "B1", "battery", 10.0, None] for i in range(1, 8)], head=head
+    )
+    r = client.post("/api/io/import/excel", files={"file": ("x.xlsx", body)})
+    assert r.status_code == 200, r.text
+    filled = [line for line in r.json()["notes"] if line.startswith("Empty cells")]
+    assert filled == [
+        "Empty cells of 7 batteries were filled with the values of a new battery: duration 4 h. "
+        "Batteries: “B1”, “B2”, “B3”, “B4”, “B5” and 2 more."
+    ]
+    assert any("has no column for" in line for line in r.json()["notes"])
+    assert filled[0] in json.dumps(
+        client.get("/api/changelog/").json(), ensure_ascii=False
+    )
