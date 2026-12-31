@@ -17,11 +17,11 @@ from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
 from services.library.defaults_pack.loader import CostPart, DefaultsPack, DefaultsPackError, PackValue
 
 _DATA_FILE = Path(__file__).with_name("reference_data") / "eu-dea-2026-08.json"
-_EXPECTED_SHA256 = "902258be6632a18bc050b604eae1275b3c181124e88af6a6e9bcd3f67a18a11c"
+_EXPECTED_SHA256 = "6135ea4ad612564461db1d516b003a638170fa819a3209d52ad1c1753867c6fa"
 # LG-07: the display-only electrolyser lifecycle boundary has its own file and its own pin, so
 # a wrong or missing file refuses only that loader, never the reference above (C3).
 _LIFECYCLE_FILE = Path(__file__).with_name("reference_data") / "eu-dea-2026-08-h2-lifecycle.json"
-_LIFECYCLE_SHA256 = "2a6290fb7919dd74cdd4bd1e7dbf270803573dedc6689716bd5a9f177c3ab8c6"
+_LIFECYCLE_SHA256 = "b9423023aaac5126621c61d9162293ff563edcb3fa6f1edf679871ff2c00fe23"
 # LG-06: the display-only utility Li-ion battery reference; own file, own pin (a wrong or
 # missing file refuses only the battery loader).
 _BATTERY_FILE = Path(__file__).with_name("reference_data") / "eu-dea-2026-08-storage-battery.json"
