@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 18:09 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `c0985aa59a13`.
+Written by `tools/register.py` on 31 December 2026, 18:10 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `c0985aa59a13`.
 
 **112 tasks**, and 119 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -109,7 +109,7 @@ Written by `tools/register.py` on 31 December 2026, 18:09 UTC; don't edit by han
 | CX-110-r1 | 0 ALT-08, slice 1, and the selection as a model | `codex/cx-110-offer-token-count` | `pypsa-gui/backend/tools/count_offer_tokens.py`, `pypsa-gui/backend/tests/test_count_offer_tokens.py`, `doc/release-notes.d/claude-offer-token-count.md`, `pypsa-gui/backend/tools/model_offer_selection.py`, `pypsa-gui/backend/tests/test_model_offer_selection.py` | OFFERED |
 | CX-106-r1 | 78 the routes for shelves, search and fit | `codex/cx-106-library-shelves-routes` | `pypsa-gui/backend/routers/library_shelves.py`, `pypsa-gui/backend/services/library/project_fit.py`, `pypsa-gui/backend/tests/test_library_shelves_routes.py`, `pypsa-gui/backend/tests/test_library_project_fit.py`, `doc/release-notes.d/codex-cx-106-library-shelves-routes.md` | OFFERED |
 | CX-111-r1 | 58 slices 3 and 4, the reading part | `codex/cx-111-report-view` | `pypsa-gui/frontend/src/pages/project/reports/view/**`, `pypsa-gui/frontend/src/pages/project/reports/versions/**`, `pypsa-gui/frontend/src/texts/pages/reportView.ts`, `doc/release-notes.d/codex-cx-111-report-view.md` | OFFERED |
-| CX-112-r1 | 49 dates with the day first | `codex/cx-112-day-first-dates` | `pypsa-gui/backend/services/text_times.py`, `pypsa-gui/backend/tests/test_text_times.py`, `pypsa-gui/backend/services/profile_gen/load_upload.py`, `pypsa-gui/backend/tests/test_profile_gen_load_upload.py`, `pypsa-gui/backend/services/study/packs.py`, `pypsa-gui/backend/services/user_timeseries.py`, `doc/release-notes.d/codex-cx-112-day-first-dates.md` | RESERVED_CODEX |
+| CX-112-r1 | 49 dates with the day first | `codex/cx-112-day-first-dates` | `pypsa-gui/backend/services/text_times.py`, `pypsa-gui/backend/tests/test_text_times.py`, `pypsa-gui/backend/services/profile_gen/load_upload.py`, `pypsa-gui/backend/tests/test_profile_gen_load_upload.py`, `pypsa-gui/backend/services/study/packs.py`, `pypsa-gui/backend/services/user_timeseries.py`, `doc/release-notes.d/codex-cx-112-day-first-dates.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

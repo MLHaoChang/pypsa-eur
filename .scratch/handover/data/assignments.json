@@ -5006,9 +5006,9 @@
     "pypsa-gui/backend/services/user_timeseries.py",
     "doc/release-notes.d/codex-cx-112-day-first-dates.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T18:08Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T18:09:52Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5022,7 +5022,8 @@
    ],
    "not_allowed": "everything else; shared files stay closed.",
    "validation": "the table above through each of the three readers. Use readings that differ from day to day; a constant load hides a mix-up. Faults: \"month first for points\", \"both orders fit and it guesses\", \"1.250 becomes 1.25\".",
-   "reviewers": "GK app, second pass, Security (file from outside)."
+   "reviewers": "GK app, second pass, Security (file from outside).",
+   "offer": "posted"
   }
  ]
 }

@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 31 December 2026, 18:09 UTC; don't edit by hand. 132 open, 17 old drafts. PR_SUBMITTED 96, IN_REVIEW 12, CHANGES_REQUESTED 12, AWAITING_CI 5, AWAITING_MERGE 4, APPROVED 3.
+Written by `tools/register.py` on 31 December 2026, 18:10 UTC; don't edit by hand. 132 open, 17 old drafts. PR_SUBMITTED 96, IN_REVIEW 12, CHANGES_REQUESTED 12, AWAITING_CI 5, AWAITING_MERGE 4, APPROVED 3.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -132,11 +132,11 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3713](https://github.com/MLHaoChang/pypsa-eur/pull/3713) | Build the library home, search and shelves | `codex/cx-054-library-home` @de57da8dce, base `claude/design-frame-save` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3714](https://github.com/MLHaoChang/pypsa-eur/pull/3714) | Show integrated design, sizing and island checks as project findings (draft) | `codex/cx-010-engine-checks` @54128d161e | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3715](https://github.com/MLHaoChang/pypsa-eur/pull/3715) | List, generate and download reports from the open project | `codex/cx-055-reports-page` @651e920447, base `claude/design-frame-save` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3716](https://github.com/MLHaoChang/pypsa-eur/pull/3716) | Let project viewers request edit access from a member manager (draft) | `codex/cx-074-edit-requests` @a9b5e1a7cf, base `codex/cx-082-members-save-rules` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3716](https://github.com/MLHaoChang/pypsa-eur/pull/3716) | Let project viewers request edit access from a member manager (draft) | `codex/cx-074-edit-requests` @99d65f4e1c, base `codex/cx-082-members-save-rules` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3717](https://github.com/MLHaoChang/pypsa-eur/pull/3717) | Add shared loading, error and status components | `codex/cx-057-ui-states` @23e0510cee, base `claude/design-table-props` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3718](https://github.com/MLHaoChang/pypsa-eur/pull/3718) | Merge batch 92: comparing scenarios, project and library search, file names | `claude/batch-1228-177` @645292c7b8 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3719](https://github.com/MLHaoChang/pypsa-eur/pull/3719) | Inspect workbooks and suggest native import mappings (draft) | `codex/cx-031-workbook-scan` @956be26214 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3720](https://github.com/MLHaoChang/pypsa-eur/pull/3720) | Show Library source details and preview reference values before use (draft) | `codex/cx-063-library-entry` @f55ac42f89, base `codex/cx-054-library-home` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3720](https://github.com/MLHaoChang/pypsa-eur/pull/3720) | Show Library source details and preview reference values before use (draft) | `codex/cx-063-library-entry` @a037032f83, base `codex/cx-054-library-home` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3721](https://github.com/MLHaoChang/pypsa-eur/pull/3721) | Read published Library values and disclosed estimates by year (draft) | `codex/cx-104-library-years` @7712e74a05 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close

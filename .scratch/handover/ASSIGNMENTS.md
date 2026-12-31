@@ -121,7 +121,7 @@ In work: 0. Waiting in the queue: 32.
 | CX-110-r1 | What one assistant request carries, and what a smaller tool list would save | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-106-r1 | The library's shelves over HTTP, with what fits a project | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-111-r1 | Reports page 2: read a report and compare its versions | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-112-r1 | Dates with the day first are read right, or refused | 49 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-112-r1 | Dates with the day first are read right, or refused | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
