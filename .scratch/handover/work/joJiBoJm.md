@@ -1,4 +1,4 @@
-# UX reviewer, UX (68): state on 31 December 2026, 15:40 UTC
+# UX reviewer, UX (68): state on 31 December 2026, 15:45 UTC
 
 Session: session_01G7qCujqkKtcD8jjoJiBoJm. Role: judges words, layout and flow of plans and PRs. Pushes no code, only this note.
 
@@ -31,6 +31,7 @@ Every verdict is a comment on its PR: `UX OK @<sha>` or `UX NOT OK @<sha>`, endi
 - OK: #3682 @9073d7c7d231fa3847997772abc29565c331511e (five points before the new frame is switched on)
 - OK: #3691 @b9483422322283f9b7d630d02a971bdef3562121 (four points before the new frame is switched on)
 - OK: #3693 @4aba41a6353c486265b972891eeeaa62b6803eee (answers #3691; two points before the switch goes on)
+- OK: #3696 @c3e94a5f83223b4ccb3871f864fb771fc051a77a (server code only)
 - OK: #3692 @ecb8339e54648e782fd52db15966b2bd9f1a5e50 (six word points can wait)
 - OK: #3301 @eea40d941e22dc45e7f0b76854705bc593b94ca3; #3560 @e0d3eabe04fe9598c9e782600500c58e46c9f831 (not the texts of #3622, which it joins)
 - OK: #3296 @0098d7d6fd0457c177c811b03d6c3638434a4132
