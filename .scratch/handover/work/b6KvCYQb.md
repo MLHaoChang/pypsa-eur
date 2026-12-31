@@ -1,6 +1,6 @@
 # GK GridSpine (12): grid gatekeeper
 
-Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 10:05Z.
+Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 11:13Z.
 
 **Where the verdicts are:** as a comment on each PR, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line `b6KvCYQb`. An OK holds for that head, and over clean merges of master and commits in `.scratch/` only.
 
@@ -13,9 +13,10 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 | #3256 bay prices | c40c06d6c93ce115b544417f19d97cb66ec8d894 | OK posted; only with #3224 or after it |
 | #3606 cables without a loading | b89ff885ec19156843d18e7db4b4a0268b030ed6 | OK posted; holds #3256 |
 | #3604 EU grid code sources | 15189871fbbb0717409b9e959629edcb70ca04f2 | OK posted; holds #3256 |
-| #3615 results per investment period | 6a3adc086a0a3402deb4b7d17378366b793bc640 | OK posted; one batch with #3601 and #3632 |
-| #3632 its readers outside the results routes | 2eec021eb74dc6d88d04be1e2b4c857ae86a253f | OK posted; one batch with #3601 and #3615 |
-| #3272 what the study does not cost | be7d20923467d1c05f887734756f7b174bbb7cd2 | OK posted; with #3224 and #3256 or after them; its join with #3606 comes to me |
+| #3615 results per investment period | 34b60ecac0c2b054541ac11fcb529ecf1070d2be | OK posted; one batch with #3601 and #3632 |
+| #3632 its readers outside the results routes | 1d506119091fcd8c021681e09b9bf8c957cd07f1 | OK posted; one batch with #3601 and #3615 |
+| #3272 what the study does not cost | 667624dd45ccc6670f0ae8343e0099b0c14a997f | OK posted; holds #3617, #3606, #3224, #3256 |
+| #3238 fault currents with motors, on master | 47a9c2ccbd2ba957b313322912072558b3d0e5af | read, no ask; OK follows when the tests end |
 | #3269 generating plants | fae7f4f722087e0aecdddff4ac6174064fee041b | code asks met; five of the nine template comparisons are missing, four show no changed result |
 | #3392 | 94c65c29b85e6df9a7aa0d9841a53abd33c8c432 | NOT OK, posted earlier |
 
@@ -39,6 +40,7 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 **Not in a PR yet, plan to me first:** CAP-RESERVE-2, E6-27.
 
 **#3617 joined with #3606:** GO for states x positions with a shared limit. A position not scanned in one state keeps every state from reading clear. A branch that is not in service counts as already out for the interlocks, listed once. The same state has the same positions in every study, or the gap gets its own issue.
+**Track Checks, recording gap:** a time from a known event to the first sample inside passes without the gap added; a start read from samples adds its gap; a time over the limit by less than a coarse gap (a tenth of the limit or more) is unknown.
 **Issue 54** (a genset of several units off the grid, upward): plan to me first.
 
 ## Joins that come back to me
@@ -56,6 +58,6 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 - Verdict and marks come from the stored table, never from the words of a sentence.
 
 ## Next step and waits
-No review is open. Waiting for: templates of #3269, the joins and slices named above.
+Post #3238 when its tests end. Waiting for: templates of #3269, the joins and slices named above.
 
 Unpublished: nothing else. Files only I should change: none. Tests: `python -m pytest -q <files>` with HiGHS 1.16.1, gridspine from the root, backend from `pypsa-gui/backend`.
