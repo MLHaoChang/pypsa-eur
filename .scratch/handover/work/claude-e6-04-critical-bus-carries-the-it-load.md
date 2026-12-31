@@ -19,7 +19,7 @@ This PR stays with builder UVN6b8zK (`session_01G7qCumW1EjKMH9VUN6b8zK`) to its 
 
 0. Built on GK A2's ask on 94447b33: with a critical load that is too small, the row "Fuel on site" no longer says "Reached, if the tank holds …" for an assumed tank (`grid_readiness._island_rows`, read from the study's facts through `island.assumed_tank_holds`); a tank that is too small keeps its own reason. GK A2 reads only this change.
 1. Verdicts on the head with the fix for a staged plan (`McPanel.tsx` `stagedGoalText` names the held-back critical load; the one ask of the app gatekeeper and of the second pass on 94447b33): app gatekeeper, second pass (18), UX (one new sentence), Security (not answered yet on any head since the merges), engine gatekeeper GK A2 (a carry of GK OK @6dc9ceeb over the join with #3600: `grid_readiness.py` and `site_location_apply.py` were merged by git, no hand work in the backend).
-2. #3600 has moved on to a42376cb (joined with #3656); this branch holds c1dc3027. Do not merge again now; join once #3600 is on master, as the coordinator said.
+2. #3600's final head a42376cb is merged in (merge lead, 31 December 13:43Z). One file by hand, both sides kept: `services/adequacy/mc_loop_runner.py` (the study's snapshot carries the note of the critical load and what the study does not count). The gate's test builds the finding with the engine's own type. Prepush fails only on ruff D213 in `.scratch/template-outage-data/measure.py`, a file of #3600.
 3. `scripts/coord/premerge.sh 3186`, then "ready for batch <head>" to the merge lead.
 4. The five false-pass fixes of another session join this PR's batch later (coordinator's decision).
 5. UX, can wait: `eh_review.py:382` says "Certification not decided".
