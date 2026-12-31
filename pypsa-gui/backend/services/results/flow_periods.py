@@ -11,6 +11,7 @@ after a solve and after a flow alone, so an edit of a build year after the flow 
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from services.results.stored_flow import MAX_REASON, number, reason, text
@@ -136,14 +137,13 @@ def _periods(index) -> list:
 
 def _out(n, component: str, index, names) -> pd.DataFrame:
     stored = record(n) if by_period(n) else None
-    table = pd.DataFrame(True, index=index, columns=names)
-    if stored is None or not len(names):
-        return table
-    level = index.get_level_values(0)
-    for period in _periods(index):
-        gone = stored["out"].get(str(int(period)), {}).get(component, [])
-        table.loc[level == period, :] = ~names.astype(str).isin(gone)
-    return table
+    stands = np.ones((len(index), len(names)), dtype=bool)
+    if stored is not None and len(names):
+        level = np.asarray(index.get_level_values(0))
+        for period in _periods(index):
+            gone = stored["out"].get(str(int(period)), {}).get(component, [])
+            stands[level == period] = ~names.astype(str).isin(gone)
+    return pd.DataFrame(stands, index=index, columns=names)
 
 
 def standing(n, component: str, index=None, names=None) -> pd.DataFrame:

@@ -228,14 +228,17 @@ def test_a_part_with_a_period_it_cannot_read_is_no_notes():
     assert stored_flow.notes({**NOTES, "without_generator": [part]}) is None
 
 
-def test_standing_for_one_name_is_that_column_of_the_whole_table():
+@pytest.mark.parametrize("hours", [1, 2, 24])
+def test_standing_for_one_name_is_that_column_of_the_whole_table(hours):
+    from tests.test_ac_pf_stages import PERIODS as STAGES
     from tests.test_ac_pf_stages import run, two_lines
 
     n = two_lines()
     assert run(n)[0][0] == "ok"
-    whole = flow_periods.standing(n, "Line")
-    one = flow_periods.standing(n, "Line", names=["new"])
-    assert list(one.columns) == ["new"]
-    assert one["new"].equals(whole["new"]) and not one["new"].all()
-    bus = flow_periods.buses_standing(n, names=["a"])
+    steps = pd.MultiIndex.from_product([STAGES, range(hours)])
+    whole = flow_periods.standing(n, "Line", steps)
+    one = flow_periods.standing(n, "Line", steps, names=["new"])
+    assert list(one.columns) == ["new"] and len(one) == hours * len(STAGES)
+    assert one["new"].equals(whole["new"]) and not one["new"].all() and one["new"].any()
+    bus = flow_periods.buses_standing(n, steps, names=["a"])
     assert list(bus.columns) == ["a"] and bus["a"].all()

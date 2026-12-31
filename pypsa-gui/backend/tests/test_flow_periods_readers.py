@@ -319,6 +319,24 @@ def test_an_assets_own_loading_is_of_the_hours_in_which_it_stands(staged):
     assert compute.br_mean_loading(new) == pytest.approx(33.4 / 2, abs=0.02)
 
 
+def test_an_assets_loading_with_several_hours_in_a_period(monkeypatch):
+    import functools
+
+    from tests import test_ac_pf_stages as stages
+
+    monkeypatch.setattr(stages, "_staged", functools.partial(stages._staged, hours=3))
+    n = stages.two_lines()
+    assert stages.run(n)[0] == ("ok", "ok") and len(n.snapshots) == 6
+    n.lines["s_nom_opt"] = n.lines["s_nom"]
+    new = compute.build_ctx(n, "Line", "new", source="ac_pf", sns=n.snapshots)
+    load = compute.br_loading(new)
+    assert np.isnan(load.loc[2030]).all() and len(load.loc[2040]) == 3
+    assert compute.br_max_loading(new) == pytest.approx(33.4, abs=0.02)
+    assert compute.br_mean_loading(new) == pytest.approx(33.4, abs=0.02)
+    old = compute.build_ctx(n, "Line", "old", source="ac_pf", sns=n.snapshots)
+    assert compute.br_max_loading(old) == pytest.approx(66.91, abs=0.02)
+
+
 def test_the_report_names_the_period_of_each_loading_and_the_one_left_out(staged):
     install(staged, refused=2030)
     chapter = network_chapters._load_flow(
