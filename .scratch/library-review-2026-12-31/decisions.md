@@ -51,3 +51,10 @@ Charger price holds a share of the grid connection: a template must not add that
 - Example weeks for hospital, office and warehouse (ComStock, CC BY 4.0) are US buildings; the hospital curve rests on 20 models and is not to be offered as typical.
 
 - **LIBRARY-REGION-1 (owner):** US and Europe first, other regions later. A value from the other region is never used silently.
+
+## US values and stand-ins (owner, 31 December 2026)
+
+- LIBRARY-US-CO2-1: CO2 of US grid power, default without the 2024 power plant rule: 338 g/kWh in 2025, 262 / 203 / 204 in 2030 / 2040 / 2050 (EIA Annual Energy Outlook 2026, case "Alternative Electricity"). Low case: the agency's baseline with the rule, 249 / 122 / 145. This replaces "default" and "high" of the CO2 rows in us-table.md.
+- LIBRARY-FALLBACK-1: a region's own value where one exists; otherwise a worldwide one, and the page says which region a value comes from.
+- Gas and power prices for the US: us-table.md (default = the agency's baseline, low = high oil and gas supply, high = low oil and gas supply). "Power as paid" already contains grid charges; "wholesale plus grid charge" is the other way to enter the same cost. Never both.
+- Euro values hold 1.13 USD per EUR for all years: fine for money of 2025, not for nominal euros.
