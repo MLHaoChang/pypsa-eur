@@ -77,6 +77,10 @@ async function showsGoal(page, place, hours) {
 /** Follows the link from the old place to the card, types the hours there and saves, as a user does. */
 async function saveGoalInCard(page, place, hours) {
   await sharedGoal(page, place).getByRole('button', { name: /^Change it in/ }).click()
+  // A site with a delivery goal proposes no hours: the row is there, unticked, and the user ticks it to type.
+  const tick = page.locator(`${GOAL_ROW} input[type="checkbox"]`)
+  await tick.waitFor({ timeout: UI_WAIT_MS })
+  await tick.check()
   const input = page.locator(`${GOAL_ROW} input[type="number"]`)
   await input.waitFor({ timeout: UI_WAIT_MS })
   await input.fill(hours)
