@@ -670,6 +670,8 @@ def mw_note_field(note: str | None) -> dict:
 
 _MW_NOTE_RE = re.compile(
     r"^(\d+ maintenance windows?|maintenance windows) stored, not modelled here"
+    # Task 83: the plan's own lines, where no other window is stored.
+    r"|^(Planned stops of process units are not in this plan|The saved planned stops cannot be read)"
 )
 
 

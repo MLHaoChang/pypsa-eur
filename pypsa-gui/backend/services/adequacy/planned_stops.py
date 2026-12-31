@@ -38,11 +38,13 @@ __all__ = [
     "causes",
     "carry_from",
     "fingerprint_part",
+    "lines_of_plan",
     "moved",
     "placed",
     "read_now",
     "result_notes",
     "stops_of",
+    "study_note",
     "wrap_lp",
 ]
 
@@ -346,6 +348,28 @@ def result_notes(n) -> list[str]:
         except UnicodeEncodeError:
             pass
     return [UNREADABLE]
+
+
+def lines_of_plan(n, folder) -> str | None:
+    """The ``result_notes`` a plan of ``n`` in ``folder`` will carry for stops it cannot place, without a solve;
+    None when it places them all. A stop rounded up to whole steps is placed."""
+    if not folder:
+        return None
+    copy = n.copy()
+    carry_from(copy, folder)
+    apply(copy)
+    return " ".join(x for x in result_notes(copy) if x != WHOLE_STEPS) or None
+
+
+def study_note(n, folder) -> str | None:
+    """The maintenance note of a study that solves the plan of ``n``: the stored windows it does not count (those of
+    process units are in the plan), and what the plan says of stops it cannot place."""
+    from services.adequacy import ram_inputs as R
+
+    counted = R.maintenance_note(folder, R.process_units(n))
+    return (
+        ". ".join(x for x in (counted, lines_of_plan(n, folder)) if x) or None
+    )
 
 
 def status_rows(n, snapshots) -> None:

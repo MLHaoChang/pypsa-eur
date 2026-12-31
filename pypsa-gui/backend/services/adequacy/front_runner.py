@@ -240,7 +240,6 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
         import shutil
 
         from services.adequacy.ram_inputs import (
-            maintenance_note,
             mw_note_field,
             not_modelled_note,
             note_field,
@@ -254,7 +253,11 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
 
             record["planned_stops_read"] = planned_stops.read_now(n, project_dir)
             cc_note = not_modelled_note(project_dir)
-            mw_note = maintenance_note(project_dir)
+            from services.adequacy.redundancy import _detach_solver_model
+
+            with lock:
+                _detach_solver_model(n)
+                mw_note = planned_stops.study_note(n, project_dir)
             res = run_front_study(
                 n, lock, cfg, stop_event=stop_event, storage_dir=snap, **kw
             )

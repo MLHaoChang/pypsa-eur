@@ -49,6 +49,8 @@ class PrivateStudy:
     maintenance_note: str | None = None
     #: ``planned_stops.read_now``, taken in the same hold.
     stops_read: dict | None = None
+    #: ``planned_stops.lines_of_plan``: said even by a study that counts the windows itself.
+    stop_lines: str | None = None
 
     @property
     def network(self):
@@ -93,7 +95,7 @@ def enter_private_study(
     from services.adequacy import front_runner
     from services.adequacy.redundancy import _detach_solver_model
     from services.project_context import ProjectContext
-    from services.adequacy.ram_inputs import maintenance_note, not_modelled_note
+    from services.adequacy.ram_inputs import not_modelled_note
     from services.pypsa_service import PyPSAService
 
     with lock:
@@ -105,10 +107,10 @@ def enter_private_study(
         # Task 83: the copy solves in a snapshot folder, so it carries the
         # planned stops with it; its plan counts those of process units.
         from services.adequacy import planned_stops
-        from services.adequacy.ram_inputs import process_units
 
         planned_stops.carry_from(copy, project_dir)
-        mw_note = maintenance_note(project_dir, process_units(copy))
+        mw_note = planned_stops.study_note(copy, project_dir)
+        stop_lines = planned_stops.lines_of_plan(copy, project_dir)
         stops_read = planned_stops.read_now(copy, project_dir)
         if snap:
             cleanup.callback(shutil.rmtree, snap, ignore_errors=True)
@@ -130,6 +132,7 @@ def enter_private_study(
         common_cause_note=cc_note,
         maintenance_note=mw_note,
         stops_read=stops_read,
+        stop_lines=stop_lines,
     )
 
 
@@ -217,7 +220,7 @@ def mark_basis(record: dict, ctx, private: PrivateStudy, key: str, *, ram_basis:
                 **mw_note_field(private.maintenance_note),
             }
             if ram_basis is None
-            else {"ram_inputs_basis": ram_basis}
+            else {"ram_inputs_basis": ram_basis, **mw_note_field(private.stop_lines)}
         ),
     )
 

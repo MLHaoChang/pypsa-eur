@@ -134,3 +134,33 @@ def test_a_private_study_reads_out_of_date_after_a_stop_is_added(ctx, tmp_path):
     assert marked() is True
     _save(tmp_path)
     assert marked() is False
+
+
+@pytest.mark.parametrize("weight", [1.0, 365.0])
+def test_a_study_says_of_a_stop_what_its_plan_will_say(ctx, tmp_path, weight):
+    import contextlib
+    import threading
+
+    from services.adequacy import private_study as P
+    from services.adequacy.ram_inputs import recorded_maintenance_note
+
+    n = ctx.network
+    n.snapshot_weightings.loc[:, :] = weight  # 365: hours that stand for the year
+    _save(tmp_path, ("mill", 10, 20))
+    placed = weight == 1.0
+    front = S.study_note(n, tmp_path)
+    with contextlib.ExitStack() as cleanup:
+        private = P.enter_private_study(
+            n, lock=threading.RLock(), source_ctx=ctx, cleanup=cleanup
+        )
+    assert private.maintenance_note == front and private.stop_lines == front
+    if placed:
+        assert front is None  # in the plan: nothing to say
+    else:
+        assert front.startswith("Planned stops of process units are not in this plan")
+        assert recorded_maintenance_note([front]) == front
+    _save(tmp_path, ("mill", 10, 20), ("genset", 0, 24))
+    both = S.study_note(n, tmp_path)
+    assert both.startswith("1 maintenance window stored, not modelled here")
+    assert ("not in this plan" in both) is not placed
+    assert "mill" not in n.links_t.p_max_pu.columns and S.NOT_PLACED_KEY not in n.meta
