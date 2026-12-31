@@ -22,17 +22,31 @@ branch over on 31 December; the former builder pushes nothing more here.
 - Per period, an empty generator `p_set` is read as 0 during the flow, so the balancing unit has MW. A flow
   without stages still leaves it empty (PyPSA; also on master): file it.
 
-## PR 2: not started
-Readers to change (paths under pypsa-gui/):
-- backend/services/results/stored_flow.py `notes()` drops `periods` and `without_generator[].period` (main gap).
-- services/loadflow_summary.py: a line not in service reads 0 % and dilutes the mean; no period named.
-- services/retained_results.py, reports/network_chapters.py (decision report): no period.
-- services/results/losses.py: sums over periods; refused hours are only in `hours.left_out`.
-- services/asset_results/compute.py: not in service reads 0 %.
-- services/run_grid_pf.py: peak loading leaves refused periods out silently; an idle bus's NaN voltage may give
-  `voltage_not_finite` (check that the gate can be reached).
-- frontend: pages/results/LoadFlow.tsx (notes, KPIs, losses, tables), BranchLoading.tsx, canvas and site3d
-  loading show 0 % for not in service; api/simulation.ts `AcPfNotes` lacks `periods` and part `period`.
+## PR 2, slice a (branch claude/ac-pf-per-stage-readers, on top of PR 1 = #3601): backend readers built
+- `services/results/flow_periods.py`: the one place that says which part stands in which snapshot (`standing`,
+  `buses_standing`, `out_of_service`), which periods have no result (`missing`, `without`, `not_calculated`).
+- `stored_flow.notes()` keeps `periods` and `without_generator[].period`.
+- `loadflow_summary`: no loading where a branch does not stand (not in the mean, skipped as `not_in_service` when it
+  stands nowhere in the window); rows carry `peak_period` and `not_in_service`; `ac_pf.periods` = worst, not
+  calculated, "without 2030".
+- `results/losses.py` (`periods`), `run_grid_pf.voltage` (an idle bus is not judged, not `voltage_not_finite`),
+  `asset_results/compute.py` (loading, mean loading, utilisation), `reports/network_chapters.py` (period per row,
+  "without 2030" as a disclosure), `/results/ac_pf/status` (`not_in_service` per period, for the pages).
+- Not changed, with the reason: `run_grid_pf.loading` (a refused period's snapshots are not converged, so the
+  convergence rule already fails; 0 MW never raises a peak); the harness calculations (`ac_branch_calculations`,
+  `losses_calculations`, `branch_calculations`) refuse a project with investment periods; the result workbook's
+  Load Flow sheet reads the optimisation only; `retained_results` stores the summary as it is.
+- To file: the optimisation's own loading (source `lopf`) has the same 0 % for a link or line that is not built
+  yet; masking it would move the mean loading of the staged templates' links. The report chapter reads the key
+  `max_loading_pct`, which the summary's rows do not have (`util_pct`).
+- Tests: `tests/test_flow_periods.py`, `tests/test_flow_periods_readers.py`.
+- Open: plan GO of GK GridSpine (asked 31 December); then mutants, `mp-code-review`, the PR.
+
+## PR 2, slice b (N-1 screen and the three exports name their period or refuse): not started
+## PR 2, slice c (the page): waits for the coordinator's answer on how much of the old page changes (plan rule 4)
+Frontend files: pages/results/LoadFlow.tsx (notes, KPIs, losses, tables), BranchLoading.tsx, canvas and site3d
+loading show 0 % for not in service; api/simulation.ts `AcPfNotes` lacks `periods` and part `period`. The status
+route now gives `not_in_service` per period.
 
 ## UX verdict on placement (UX reviewer, 2026-12-30): build with these
 1. The page's own Horizon filter, no second control. All periods: the worst with its period. One period chosen:
