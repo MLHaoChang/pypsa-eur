@@ -33,7 +33,7 @@ In work: 4. Waiting in the queue: 18.
 
 ## CODEX-B (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 20.
+In work: 0. Waiting in the queue: 23.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -57,6 +57,9 @@ In work: 0. Waiting in the queue: 20.
 | CX-062-r1 | Project pages 1: the tab row, versions, people | 43 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-073-r1 | Every step of the guided tours points at something that is on the page | 44 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-075-r1 | Ask for permission: the button in the header and the open requests in People | 14 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-076-r1 | Result tables can be sorted and their rows opened with the keyboard | 13 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-077-r1 | Every field has a name: a shared check, and 21 fields in eight files repaired | 13 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-078-r1 | What the app does when nobody touches it: requests and redraws in one minute, page by page | 14 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
@@ -1111,3 +1114,51 @@ In work: 0. Waiting in the queue: 21.
 - **Depends on:** nothing
 - **Tests and mutants:** written first; each state; the points above; the three reasons of the band. Mutants: "button also shown when someone else is editing", "list shown to a viewer", "own copy shown after a refused answer", "no question before letting someone edit", "address put into the link", "cached list shown to the next person who signs in". Commands: `VALIDATION.md`, `npx vitest run src/pages/project/editRequests/<file>`, type check.
 - **Reviewers outside Codex:** Security, GK app, second pass, UX (look and sentences). The coordinator calls them.
+
+### CX-076-r1: Result tables can be sorted and their rows opened with the keyboard
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** none; this offer is complete. Rules for tests and pictures: `.scratch/handover/VALIDATION.md` on `claude/merge-batches-list`
+- **Accepted when:**
+  - Tab reaches each sortable head, Enter and Space sort it: ascending, descending, original order, in a normal build and inside `<StrictMode>`.
+  - Empty and not finite values stay last in both directions; equal values keep their order; the search and the sort work together. Today's result for the same clicks doesn't change.
+  - Each row of the two tables can be opened with Enter; the action runs exactly once by mouse, by key, and on a click beside the button.
+  - No button inside a button in any of the five result tables (the check is a test that renders `SortHeader` with a `<Term>` label).
+  - The snapshot of the Expert table changes only in its column heads (its test calls it "unchanged" on purpose: give the reason in the PR text).
+- **Allowed files:** `pypsa-gui/frontend/src/pages/results/useFilterableTable.tsx`, `pypsa-gui/frontend/src/pages/results/useFilterableTable.test.tsx`, `pypsa-gui/frontend/src/pages/results/__snapshots__/FmeaTab.expertUnchanged.test.tsx.snap`, `pypsa-gui/frontend/src/pages/economics/AssetCostsTable.tsx`, `pypsa-gui/frontend/src/pages/economics/AssetCostsTable.keyboard.test.tsx`, `pypsa-gui/frontend/src/pages/TimeSeriesManager.tsx`, `pypsa-gui/frontend/src/pages/TimeSeriesManager.keyboard.test.tsx`, `doc/release-notes.d/codex-cx-076-tables-by-keyboard.md`
+- **Not allowed:** everything else. The five result pages that use `SortHeader` are read only; `BottomPanel.tsx`, `Economics.tsx` and `BranchLoading.tsx` belong to open pull requests. 
+- **Branch and base:** `codex/cx-076-tables-by-keyboard` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the hook as a table of cases, `SortHeader` by keyboard, both row tables by keyboard, written first. Mutants: "empty values first when descending", "the row acts twice", "`setSortDir` back inside the updater" (killed by the StrictMode test), "`aria-sort` on the button". Commands from `pypsa-gui/frontend`: your files, then `npx vitest run src/pages/results/CapacityExpansion.test.tsx src/pages/results/LostLoadTab.test.tsx src/pages/results/StorageCycling.test.tsx src/pages/economics src/pages/TimeSeriesManager` and every `FmeaTab.*` and `Dispatch*` test, and the type check.
+- **Reviewers outside Codex:** UX (focus ring, no change of look), GK app. The coordinator calls them.
+
+### CX-077-r1: Every field has a name: a shared check, and 21 fields in eight files repaired
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** none; this offer is complete. Rules for tests: `.scratch/handover/VALIDATION.md` on `claude/merge-batches-list`
+- **Accepted when:**
+  - `expectAllFieldsNamed` holds for: each step of the Model horizon with one year and with several years, the dialog for limits per year, the size limits table with two assets, the Profile studio with the expert part open, and the settings page.
+  - In each of these every name is there only once: two rows never have the same name (a test compares the list with its set).
+  - No visible text, order, size or behaviour changes; saving still happens at the same moment. The script gives the same output twice and changes no file.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/modelHorizon/StepYears.tsx`, `pypsa-gui/frontend/src/pages/modelHorizon/StepPeriodEconomics.tsx`, `pypsa-gui/frontend/src/pages/modelHorizon/StepWindow.tsx`, `pypsa-gui/frontend/src/pages/modelHorizon/StepWeights.tsx`, `pypsa-gui/frontend/src/components/VintagePeriodBoundsModal.tsx`, `pypsa-gui/frontend/src/pages/CapacityBoundsEditor.tsx`, `pypsa-gui/frontend/src/pages/ProfileStudioSection.tsx`, `pypsa-gui/frontend/src/pages/LocalSettings.tsx`, `pypsa-gui/frontend/src/test-utils/accessibleName.ts`, `pypsa-gui/frontend/src/test-utils/accessibleName.test.tsx`, `pypsa-gui/frontend/src/pages/modelHorizon/fieldNames.test.tsx`, `pypsa-gui/frontend/src/pages/fieldNames.test.tsx`, `pypsa-gui/frontend/scripts/unnamed-fields.mjs`, `doc/release-notes.d/codex-cx-077-fields-have-names.md`
+- **Not allowed:** everything else, in particular `SolverSettings.tsx`, `CreationForm.tsx`, `BottomPanel.tsx`, `FmeaTab.tsx`, `ChatPanel.tsx`. 
+- **Branch and base:** `codex/cx-077-fields-have-names` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the two test files, written first and seen failing; the helper's own test with: a label around the field, a label by `for`, `aria-labelledby`, only a placeholder, only a dash, hidden, disabled. Mutants: "row left out of the name", "the helper accepts a placeholder", "the helper skips `select`". Models for the mocks: `pypsa-gui/frontend/src/pages/ModelHorizon.render.test.tsx`, `CapacityBoundsEditor.test.tsx`, `ProfileStudioSection.test.tsx`, `LocalSettings.test.tsx`; run these four too, with every test that imports `accessibleName`, `src/uiCopyGuard.test.ts` and the type check.
+- **Reviewers outside Codex:** UX (the words), GK app. The coordinator calls them.
+
+### CX-078-r1: What the app does when nobody touches it: requests and redraws in one minute, page by page
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/news/to-file/quiet-app-when-idle.md` (five lines); this offer is complete
+- **Accepted when:**
+  - The script leaves no project behind (it deletes the one it made, also after a failure) and never touches another one; it refuses a base address that isn't 127.0.0.1 or localhost.
+  - Requests per minute of the two runs differ by at most 10 percent per view, or the note says why.
+  - For three addresses the count is checked by hand against the server's own log.
+  - A chart that is drawn again by the test itself (one planted change) is counted once: proof that the counter works.
+- **Allowed files:** `pypsa-gui/frontend/scripts/idle-app.mjs`, `pypsa-gui/frontend/scripts/idle-app-count.mjs`, `pypsa-gui/frontend/src/test-utils/idleAppCount.test.ts`, `.scratch/integrated-tool-2026-12-31/research/idle-app.md`, `doc/release-notes.d/codex-cx-078-idle-app.md`
+- **Not allowed:** everything else; every existing file is read only. 
+- **Branch and base:** `codex/cx-078-idle-app` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** `idleAppCount.test.ts` for the pure part: two intervals mixed, ids in addresses, equal and different answers, an empty minute. Mutants: "counts the first answer as unchanged", "ids not replaced". No password, key or project name in the output or the note.
+- **Reviewers outside Codex:** GK app, second pass. The coordinator calls them.
