@@ -159,6 +159,22 @@ Owner decisions SOLVE-YEARS-1, SOLVE-YEARS-2, FINAL-SETTINGS-1, PRE-RUN-CHECK-1.
 
 Task 103 takes over the part "More" of task 52 and the solver settings of task 63; task 102 changes task 52's rule for Calculate for unusual values only (rule 6: both say "Replaces").
 
+## Added on 31 December: many scenarios, calculated together and compared
+
+Owner, 31 December. What is there, what is safe side by side, what can be shared, and one model for several futures: `scenarios-together.md`. **Nine new tasks, 104 to 112.** They extend tasks 37 (differences, more than two) and 43 (tree and compare pages) and repeat neither; the runner is the existing queue, the check is task 101's list.
+
+| Place | Task | PRs | Waits for | Reviewers | Starts |
+|---|---|---|---|---|---|
+| 1 | 104 measure a run's memory; side by side gives the same figures | 1 | - (new files only) | GK A2, GK app, SP18 | now |
+| 1 | 105 the scenario table | 2 | PR 1: -; PR 2: 11, 37 | GK app, SP17, Security | PR 1 now |
+| 1 | 106 as many at once as the machine holds | 3 | PR 1: -; PR 2: 104, the open PRs in `solve_queue.py`; PR 3: 29, 30 | GK app, GK A2, SP18, Security | PR 1 now |
+| 1 | 112 one design for several futures as one model: check and prototype | 1 | 104 | GK A2, SP18, Finance | after 104 |
+| 2 | 109 compare every scenario, export | 2 | 12 | GK app, SP17, Finance, Security | after 12 |
+| 2 | 107 calculate all: one check, one confirmation | 2 | 105, 106, 101, 102 | GK app, SP18, Security | later |
+| 3 | 108 no second calculation of what a change can't reach | 2 | 28, 37, 107 | GK A2, SP18, GridSpine | later |
+| 3 | 111 the assistant makes, calculates and compares scenarios | 2 | 23, 24, 105, 107, 109 | GK app, SP17, Security | later |
+| 4 | 110 pages: table, "also as scenario", calculate all | 3 | the owner's yes to the design; 14, 43, 105, 107, 109 | GK app, SP17, Design check | with task 43 |
+
 ## Before a page is built
 
 `functions.tsv` was read on master 87926ac9. Before C1 to C5 start, compare it with master again and add what landed since then (for example fuel tank, issue 50's check, weekly steps, board sections). The 19 functions without a place get theirs in these packages: C1: C19 H13; C2: A69 B39 A72; C3: F02 D50 F16 F44 D17 D12 D07 D44 H52; C4: F53; C5: F03 A38 F65, and the Expert side of the rest; D2: A49. Where this file and `functions.tsv` differ, `functions.tsv` holds. Start page questions (C05, C17) fill the same stored values as the steps. Doubles become one field: E29 and E31 (CO2 price), B27 and D49 (maintenance windows), E41 and the grid's failure data, A51 and "use the drawn length".
