@@ -42,6 +42,7 @@ STAMP_KEYS = (
     "currency_year",
     "currency",
     "fallback",
+    "region",
     "approved_by",
     "approved_at",
     "replaces",
