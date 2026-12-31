@@ -30,3 +30,5 @@ New building goes to Codex through the coordinator.
 - 31 December 12:19Z, from ...xZdT9vfc (closed; note `xZdT9vfc.md`): #3604, #3605, #3627 and #3649 go to session_01G7qCunEoU4EQ21Nzw9RPkd; #3663 and everything not started in the library wait for the new library and money session. CO2 for 2030 is the Danish value, 103.3; the average applies from then on.
 
 - 31 December 12:25Z: ...jcyBPvaQ closed (idle, all pushed; note `jcyBPvaQ.md`). #3628 @85417b32717dbf5ac2965e54b14199a59cb8822e waits for #3327, then joins it; it goes to the new library and money session.
+
+- 31 December 12:38Z: ...Kis2Nu95 closed (note `Kis2Nu95.md`). #3385 (newest work claude/gensets-fail-to-start-wip2 @9c5c111f541d9830b6005d1303d791d3cf8ebbe4) goes to session_01G7qCuivkC63sLKhvoffYqe; the two campus branches, E4-59 and E4-53 are planned for CODEX-A.
