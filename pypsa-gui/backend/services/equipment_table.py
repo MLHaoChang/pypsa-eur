@@ -232,7 +232,15 @@ def _check_xlsx(blob: bytes, cells: int = MAX_XLSX_CELLS, elements: int = MAX_XL
 def _read_xlsx(blob: bytes, sheet: str | None) -> tuple[str, list[str], list[str], list[list[dict]]]:
     import openpyxl
 
+    from gridspine.ingest import excel_layout, xlsx_safe
+
     _check_xlsx(blob)
+    try:
+        xlsx_safe.check_xlsx(blob)
+    except excel_layout.ImportLimitError as exc:
+        _refuse("table_too_large", str(exc))
+    except excel_layout.ImportFormatError as exc:
+        _refuse("unreadable_table", str(exc))
     try:
         # Two inert reads of the same bytes: cached values, and which cells hold a formula.
         values = openpyxl.load_workbook(io.BytesIO(blob), read_only=True, data_only=True, keep_links=False)

@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: MIT
+"""Every XLSX upload reader applies the same bound before a native open."""
+
+from io import BytesIO
+
+import openpyxl
+import pandas as pd
+import pytest
+from fastapi import HTTPException
+
+from gridspine.ingest import excel_layout as layout
+from services import equipment_table, user_timeseries
+from services.library import series_io
+from services.profile_gen import load_upload
+
+
+@pytest.mark.parametrize(
+    ("reader", "error"),
+    [
+        ("equipment", HTTPException),
+        ("library", series_io.SeriesInputError),
+        ("measured", load_upload.UploadFormatError),
+        ("user", HTTPException),
+    ],
+)
+def test_reader_refuses_ordinary_workbook_above_a_small_shared_row_limit(
+    monkeypatch, reader, error
+):
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.append(["timestamp", "value"])
+    sheet.append(["2025-01-01 00:00", 11])
+    output = BytesIO()
+    book.save(output)
+    data = output.getvalue()
+    monkeypatch.setitem(layout.LIMITS, "rows", 1)
+
+    def native_open(*args, **kwargs):
+        pytest.fail("The worksheet reader opened the workbook before checking its size")
+
+    monkeypatch.setattr(openpyxl, "load_workbook", native_open)
+    monkeypatch.setattr(pd, "read_excel", native_open)
+    with pytest.raises(error) as caught:
+        if reader == "equipment":
+            equipment_table._read_xlsx(data, None)
+        elif reader == "library":
+            series_io.parse_upload(data, "Example.xlsx")
+        elif reader == "measured":
+            load_upload.read_load_upload(data, "Example.xlsx", unit="MW")
+        else:
+            user_timeseries._parse_upload(data, "Example.xlsx")
+    if isinstance(caught.value, HTTPException):
+        assert caught.value.status_code == (422 if reader == "equipment" else 400)
