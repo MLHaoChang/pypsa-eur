@@ -207,6 +207,13 @@ def _worst_hours(cand: _Candidate) -> list:
     return out
 
 
+#: Why a search that ended by itself does not confirm its cost: it counted fewer bays than every hour needs.
+UNSEARCHED = (
+    "a feeder's largest current lies outside the hours the search used, so the switchgear bays cost more "
+    "than the search counted, and a cheaper purchase may exist"
+)
+
+
 def _bay_hours(full: dict, chosen: list) -> list:
     """
     The hours of a feeder's largest current, where the least-cost board has
@@ -425,7 +432,7 @@ def select_joint(
             f"the search limit ({limit.words()}) was reached before a purchase held "
             "at every hour"
         )
-    keep, aside = full, math.inf
+    keep, aside, mine = full, math.inf, None
     if held is not None:
         inv, costs, horizon = _investment(
             held.needs,
@@ -480,6 +487,23 @@ def select_joint(
     # a feeder's largest current may lie outside the search's hours: its bays then cost more at every hour
     # than the search counted, and a purchase between the two costs was never looked for
     unsearched = searched is not None and searched < stands - COST_TOL
+    # said only where that is the cause: the search's own purchase costs more at every hour than it counted
+    undercounted = (
+        unsearched
+        and stop in ("converged", "delta_floor")
+        and mine is not None
+        and searched < mine - COST_TOL
+    )
+    if undercounted and held is None:
+        why = f"{why}; {UNSEARCHED}"
+    not_confirmed = [
+        text
+        for text, applies in (
+            (SET_ASIDE, set_aside),
+            (UNSEARCHED, undercounted and held is not None),
+        )
+        if applies
+    ]
     columns = [*HISTORY_COLUMNS, "round", "hours"]
     summary = {
         "method": "milp",
@@ -493,7 +517,7 @@ def select_joint(
         and not keep["unresolved"]
         and not set_aside
         and not unsearched,
-        **({"set_aside": SET_ASIDE} if set_aside else {}),
+        **({"set_aside": "; ".join(not_confirmed)} if not_confirmed else {}),
         "c8_cost": cost,
         "milp_cost": stands,
         "c8_feasible": bool(state.feasible),

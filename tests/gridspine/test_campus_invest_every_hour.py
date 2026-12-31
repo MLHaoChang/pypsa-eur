@@ -792,8 +792,12 @@ def test_a_cost_that_the_search_saw_lower_than_it_stands_is_not_finished(
     monkeypatch.setattr(
         campus_joint, "_bay_hours", lambda full, chosen: [], raising=False
     )
-    s = _joint(run, library=library)["summary"]
+    out = _joint(run, library=library)
+    s = out["summary"]
     assert s["stop"] in ("converged", "delta_floor") and not s["finished"]
+    # the page shows this reason, so "converged" and "preliminary" do not stand there without a word
+    assert s["fallback"] and s["reason"].endswith(campus_joint.UNSEARCHED)
+    assert out["fallback"] == s["reason"] and "set_aside" not in s
 
 
 def test_a_search_that_counted_the_same_bays_as_every_hour_is_finished(
