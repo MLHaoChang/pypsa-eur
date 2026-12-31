@@ -22,7 +22,8 @@ vi.mock('../../api/flow', async (importOriginal) => ({
 }))
 vi.mock('../../api/campusElectrical', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/campusElectrical')>()
-  return { ...actual, campusApi: { ...actual.campusApi, state: vi.fn(), gfmSettings: vi.fn(), gridReadiness: vi.fn() } }
+  return { ...actual, campusApi: { ...actual.campusApi, state: vi.fn(), gfmSettings: vi.fn(), gridReadiness: vi.fn(),
+    switchgearBays: vi.fn() } }
 })
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
@@ -97,6 +98,26 @@ describe('ChaptersSection', () => {
     expect(requestRunSolve).toHaveBeenCalled()
   })
 
+  it('the rated current per switchgear bay can be changed under the grid checks (BAY-RATING-1)', async () => {
+    vi.mocked(campusApi.state).mockResolvedValue({ results: null, stale: false } as never)
+    vi.mocked(campusApi.gfmSettings).mockResolvedValue({ state: 'not_run', reason: 'x', recommendation: null } as never)
+    vi.mocked(campusApi.gridReadiness).mockResolvedValue({ count: countFixture() } as never)
+    vi.mocked(campusApi.switchgearBays).mockResolvedValue({ not_priced_kv: [], price_year: 2025, currency: 'EUR', levels: [{ vn_kv: 11, i_rated_a: 1250,
+      source: 'assumed', differs: false, prices: [] }] })
+    const user = mount()
+    await waitFor(() => expect(kpi('grid_plan').getAttribute('data-state')).toBe('not_run'))
+    const fold = await screen.findByTestId('hub-switchgear-bays')
+    await user.click(screen.getByText('Switchgear bays'))
+    expect((await screen.findByLabelText('Rated current per switchgear bay (A), 11 kV') as HTMLInputElement).value).toBe('1250')
+    expect(fold.textContent).toContain('Assumed')
+  })
+
+  it('no bay settings for a project without a hub', async () => {
+    mount()
+    await waitFor(() => expect(kpi('grid_plan').getAttribute('data-state')).toBe('not_applicable'))
+    expect(screen.queryByTestId('hub-switchgear-bays')).toBeNull()
+  })
+
   it('no grid-forming line when Control is out of scope (control-strategy 06)', async () => {
     const value = { version: 1, groups: ['capacity'], options: { capacity: ['x'] } }
     vi.mocked(getFlowScope).mockResolvedValue({ scope: { ...value, source: 'project', preset_id: 'p' }, cards: [],
@@ -117,6 +138,7 @@ describe('ChaptersSection', () => {
     mount()
     await waitFor(() => expect(kpi('grid_plan').getAttribute('data-state')).toBe('read_failed'))
     expect(screen.getByTestId('hub-run-grid-checks-button')).toBeTruthy()
+    expect(screen.getByTestId('hub-switchgear-bays')).toBeTruthy()   // the run's own input stays beside it
   })
 
   it.each([['is still on its way', () => new Promise(() => {}), 'running'],

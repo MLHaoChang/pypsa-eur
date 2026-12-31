@@ -270,7 +270,7 @@ def load_pf_cases(spec, hourly, metrics, selection, req, profile, criteria: Sizi
         checks += [_with_unsolved(_judged(r, unsolved), unsolved)
                    for r in (_voltage(case, study, compliance, profile), _exchange(case, study, req))]
         for r in whole.itertuples(index=False):
-            if r.check == "cable_loading" and study.line.empty:
+            if r.check == "cable_loading" and r.detail == "no cable":
                 continue                                # no cable, so nothing that could hold
             # as is: this study is of the equipment in place, and a larger size on offer is no pass
             checks.append(_with_unsolved(_row(case, r.check, None, r.status_as_is, r.value, r.limit, r.unit,

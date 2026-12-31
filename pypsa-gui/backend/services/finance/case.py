@@ -651,6 +651,8 @@ class CampusSummary:
     `(name, provenance, illustrative)` (the campus library's tag; `illustrative`
     is true for an `assumed` cost), and the needs the same run could not meet as
     `(need, reason)` (flagged `campus_needs_unresolved`; the case is still built).
+    `not_costed` is how many items the study left out of its costs, None when it
+    does not say.
     Plain, already-cut strings from the route; never interpreted here."""
 
     study_method: str | None = None
@@ -659,6 +661,7 @@ class CampusSummary:
     #: No joint optimisation confirms the equipment's cost (MILP-FRESH-2); None when the study does not say,
     #: which a reader shows as preliminary, never as final.
     preliminary: bool | None = None
+    not_costed: int | None = None
 
 
 @dataclass(frozen=True)
