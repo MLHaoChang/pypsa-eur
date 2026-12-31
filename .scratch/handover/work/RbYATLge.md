@@ -1,4 +1,4 @@
-# Views track (map and 3D), state 31 December, 08:10Z
+# Views track (map and 3D), state 31 December, 09:00Z
 
 Role: builder. Session `session_01G7qCundVyF5BHkRbYATLge`.
 
@@ -8,14 +8,14 @@ Role: builder. Session `session_01G7qCundVyF5BHkRbYATLge`.
 - Task 06 (space of one unit per kind): `claude/unit-space`, head `bebce17e4587fc6f2b26274c537c10a1fc8309e9`. Pushed, no PR yet.
 
 ## Done
-- #3600: GK app, UX, second pass and Security OK, all current at `c1dc30277` (premerge, 08:10Z).
+- #3600: all four OKs current at `c1dc30277`; reported `ready for batch` to the merge lead at 09:00Z (checks red only from the 120-minute cut, run 52916739514, noted on the PR).
 - Task 06: table, test and release note written; one-page plan sent to the planning lead and GK A2, their points applied.
 
 ## Unpublished
 - Nothing. The fix for more than 120 units is **not started**: there is no local code for it.
 
 ## Next step, and waiting for
-1. #3600: wait for CI (4 checks running at 08:10Z), run `scripts/coord/premerge.sh 3600`, report `ready for batch` to the merge lead.
+1. #3600: wait for its batch to land (merge lead). Keep the head still.
 2. After #3600 lands: merge master into `claude/unit-space`, open the task 06 PR. The PR text must say: no engine reads the table yet; task B8 must add staleness when the area becomes an input.
 3. Then the more-than-120-units fix, its own PR (see below).
 4. Task 17 (realistic models): only when the coordinator says the owner approved the redrawn design pages.
