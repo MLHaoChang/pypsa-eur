@@ -131,7 +131,7 @@ The row that `pypsa-gui/backend/tests/test_not_via_chat.py` expects for such an 
 
 ## Go on without asking (retrospective of 31 December)
 
-On the first day 20 of 31 BLOCKED messages asked for something that was allowed every time or that only the machine decided. These are released for every package; name each use in the HANDOFF.
+On the first day about half of the 31 BLOCKED messages asked for something this table now settles. These are released for every package; name each use in the HANDOFF.
 
 | Case | Released when |
 |---|---|
