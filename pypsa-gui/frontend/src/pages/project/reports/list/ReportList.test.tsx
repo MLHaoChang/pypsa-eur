@@ -15,7 +15,6 @@ vi.mock('../../../reports/ReportViewer', () => ({
   downloadExport: download,
 }))
 vi.mock('../../../../api/reports', { spy: true })
-vi.mock('../../../../hooks/useResultsOutOfDate', () => ({ useResultsOutOfDate: () => false }))
 vi.mock('../../../../hooks/useProjectFlow', () => ({ useProjectFlow: vi.fn() }))
 vi.mock('../../../../api/chat', () => ({ getChatHealth: async () => ({ chat_ready: true }) }))
 

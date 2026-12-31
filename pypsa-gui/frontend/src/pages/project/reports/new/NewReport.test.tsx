@@ -63,7 +63,7 @@ describe('new project report', () => {
     const { onEdited, onOpen } = mount({ result: 'outOfDate' })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Make a report' }).hasAttribute('aria-disabled')).toBe(false))
     click('Make a report')
-    expect(screen.getByText('Inputs changed after the calculation. This report uses the earlier results.')).toBeTruthy()
+    expect(screen.getByText('This report uses results from an out-of-date calculation.')).toBeTruthy()
     const make = screen.getByRole('button', { name: 'Make the report' })
     act(() => { make.click(); make.click() })
     expect(api.createEvidenceOnlyReport).toHaveBeenCalledTimes(1)
@@ -96,10 +96,25 @@ describe('new project report', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Make the report' }).hasAttribute('aria-disabled')).toBe(false))
     click('Make the report')
     await screen.findByText('A report is already being written. Try again when it finishes.')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' }).hasAttribute('aria-disabled')).toBe(false))
     vi.mocked(api.getGenerateStatus).mockResolvedValue(running)
     click('Try again')
     await screen.findByText('Writing the report')
     expect(api.generateReport).toHaveBeenNthCalledWith(2, project, { language: 'en', instruction: 'Style: Example style\nReaders: Example readers' })
+  })
+
+  it('rechecks the caller’s job on a busy refusal and prevents retry while it is running', async () => {
+    vi.mocked(api.generateReport).mockImplementation(async () => {
+      vi.mocked(api.getGenerateStatus).mockResolvedValue(running)
+      throw new api.ReportsError({ error_kind: 'report_job_in_flight', message: 'Example refusal' }, 409)
+    })
+    mount()
+    await written()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the report' }).hasAttribute('aria-disabled')).toBe(false))
+    click('Make the report')
+    await screen.findByText('Writing the report')
+    expect(screen.getByRole('button', { name: 'Try again' }).getAttribute('aria-disabled')).toBe('true')
+    expect(api.generateReport).toHaveBeenCalledTimes(1)
   })
 
   it('finds a running job after returning, stops it, and shows partial progress', async () => {
