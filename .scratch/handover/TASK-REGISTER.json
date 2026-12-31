@@ -1,5 +1,5 @@
 {
- "written": "31 December 2026, 17:41 UTC",
+ "written": "31 December 2026, 17:42 UTC",
  "master": "6811403487fa5f2070b373b5ed1d0807d6333775",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -3341,9 +3341,9 @@
     "pypsa-gui/backend/tests/test_library_years.py",
     "doc/release-notes.d/codex-cx-104-library-years.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:40Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:41:54Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3357,7 +3357,8 @@
    ],
    "not_allowed": "everything else; shared files stay closed.",
    "validation": "the points above, outlook with a hand-made list (no real price). Faults: \"money years mixed in one series\", \"missing becomes 0\", \"a point after the last year\".",
-   "reviewers": "GK A2 (values), GK app, second pass."
+   "reviewers": "GK A2 (values), GK app, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-105-r1",
@@ -3373,9 +3374,9 @@
     "pypsa-gui/frontend/src/texts/pages/libraryYears.ts",
     "doc/release-notes.d/codex-cx-105-library-years-page.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:40Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:41:59Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3391,7 +3392,8 @@
    ],
    "not_allowed": "everything else; shared files stay closed.",
    "validation": "the points above. Faults: \"two money years on one axis\", \"between shown as published\", \"read error shown as empty\".",
-   "reviewers": "GK app, second pass, UX."
+   "reviewers": "GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-107-r1",
@@ -3407,9 +3409,9 @@
     "pypsa-gui/frontend/src/texts/pages/libraryCompare.ts",
     "doc/release-notes.d/codex-cx-107-library-compare.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:40Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:42:05Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3425,7 +3427,8 @@
    ],
    "not_allowed": "everything else; shared files stay closed.",
    "validation": "the points above, `crossover` with parallel, touching and twice-crossing lines (twice: the year after which it stays cheaper). Faults: \"money years compared\", \"missing counts as 0\", \"line drawn beyond the last year\".",
-   "reviewers": "GK app, second pass, UX."
+   "reviewers": "GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-108-r1",
@@ -3443,9 +3446,9 @@
     "pypsa-gui/frontend/src/texts/pages/libraryRegion.ts",
     "doc/release-notes.d/codex-cx-108-library-regions.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:40Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:42:10Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3459,7 +3462,8 @@
    ],
    "not_allowed": "everything else; shared files stay closed.",
    "validation": "the points above for all technologies of the packs. Faults: \"European marked own\", \"none becomes the European value\", \"currency lost\".",
-   "reviewers": "GK A2 (which value is shown as whose), GK app, second pass, UX."
+   "reviewers": "GK A2 (which value is shown as whose), GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-109-r1",
@@ -3475,9 +3479,9 @@
     "pypsa-gui/backend/tests/test_library_price_path.py",
     "doc/release-notes.d/codex-cx-109-price-path-reader.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:40Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:42:15Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3492,7 +3496,8 @@
    ],
    "not_allowed": "everything else; shared files stay closed.",
    "validation": "the points above, only made-up paths. No price of a publisher in code, test or PR text. Faults: \"held value not named\", \"typed 0 ignored\", \"mean over the path's years instead of the period's\", \"case missing without a word\".",
-   "reviewers": "GK A2, finance, second pass."
+   "reviewers": "GK A2, finance, second pass.",
+   "offer": "posted"
   }
  ],
  "task_counts": {
@@ -8301,7 +8306,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-074-r1",
-   "last_update": "2026-12-31T17:34:26Z",
+   "last_update": "2026-12-31T17:41:12Z",
    "assigned_to": "",
    "branch": "codex/cx-074-edit-requests",
    "sha": "a9b5e1a7cffb293d3c883150776ec8dbbd4f3a0d",
@@ -8457,7 +8462,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-048-r1",
-   "last_update": "2026-12-31T17:40:29Z",
+   "last_update": "2026-12-31T17:42:16Z",
    "assigned_to": "",
    "branch": "codex/cx-048-data-table",
    "sha": "3277ce6d76e49c9610b7ac7ec70d3af7d3312c5c",
@@ -8535,7 +8540,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-030-r1",
-   "last_update": "2026-12-31T17:37:04Z",
+   "last_update": "2026-12-31T17:41:11Z",
    "assigned_to": "",
    "branch": "codex/cx-030-upload-text",
    "sha": "1461cbd4149e47c4d3a7e0c75527c143e0625f23",
@@ -9237,10 +9242,10 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T11:41:39Z",
+   "last_update": "2026-12-31T17:41:41Z",
    "assigned_to": "",
    "branch": "claude/checks-weak-split",
-   "sha": "5cc7a5c66befdc6fa28740252f49f8b58c15f76b",
+   "sha": "1f63443c218356a22664f1310b739aef2139d039",
    "base": "master",
    "draft": false,
    "batch": "",
@@ -9250,7 +9255,7 @@
    "next_step": "see what is missing",
    "overlap": "",
    "landing_place": 1000,
-   "files_changed": 6,
+   "files_changed": 241,
    "codex": "WAIT",
    "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
    "if_handed_on": "continue from its branch, never write it again"

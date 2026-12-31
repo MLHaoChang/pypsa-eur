@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 31 December 2026, 17:41 UTC; don't edit by hand. 134 open, 17 old drafts. PR_SUBMITTED 96, IN_REVIEW 13, CHANGES_REQUESTED 13, AWAITING_CI 5, AWAITING_MERGE 4, APPROVED 3.
+Written by `tools/register.py` on 31 December 2026, 17:42 UTC; don't edit by hand. 134 open, 17 old drafts. PR_SUBMITTED 96, IN_REVIEW 13, CHANGES_REQUESTED 13, AWAITING_CI 5, AWAITING_MERGE 4, APPROVED 3.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -103,7 +103,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3673](https://github.com/MLHaoChang/pypsa-eur/pull/3673) | Check saved results across concurrent runs and measure template memory | `codex/cx-004-run-memory` @05a6f23560 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3674](https://github.com/MLHaoChang/pypsa-eur/pull/3674) | refactor(gui): run controls and asset palette move out of the header and sidebar (order 14 slice 1b) | `claude/design-frame-moves` @9d55a3e331 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3675](https://github.com/MLHaoChang/pypsa-eur/pull/3675) | Template journeys set the reliability goal in its card | `claude/journeys-goal-card` @54ca31d6f7 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3677](https://github.com/MLHaoChang/pypsa-eur/pull/3677) | Weak-grid study: share the connection cap by each link's size | `claude/checks-weak-split` @5cc7a5c66b | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3677](https://github.com/MLHaoChang/pypsa-eur/pull/3677) | Weak-grid study: share the connection cap by each link's size | `claude/checks-weak-split` @1f63443c21 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3678](https://github.com/MLHaoChang/pypsa-eur/pull/3678) | Page frame, slice 2a: one way to save, and "saved" means the file holds the work | `claude/design-frame-save` @63ccec4e86 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3679](https://github.com/MLHaoChang/pypsa-eur/pull/3679) | GUI: Search visible projects and group matching scenarios | `codex/cx-043-project-search` @31b6e56be6 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3680](https://github.com/MLHaoChang/pypsa-eur/pull/3680) | The unit trip (E3) tries every source and the worst decides (draft) | `claude/unit-trip-every-source` @0e4d19838c | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |

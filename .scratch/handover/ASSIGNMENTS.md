@@ -113,11 +113,11 @@ In work: 0. Waiting in the queue: 28.
 | CX-074-r1 | A person who may only view a project asks to edit it; who manages the people answers | 14 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-082-r1 | Saving the people of a project keeps the roles you did not change | 14 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-084-r1 | The server says that a report is being written for this project, without saying by whom | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-104-r1 | The values of one library entry over the years | 78 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-105-r1 | Library pages 3: a value over the years | 78 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-107-r1 | Library pages 4: compare entries side by side | 78 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-108-r1 | The same value in Europe, the UK, the US and Canada | 77 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-109-r1 | Read a price path by year and by period | 77 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-104-r1 | The values of one library entry over the years | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-105-r1 | Library pages 3: a value over the years | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-107-r1 | Library pages 4: compare entries side by side | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-108-r1 | The same value in Europe, the UK, the US and Canada | 77 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-109-r1 | Read a price path by year and by period | 77 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 

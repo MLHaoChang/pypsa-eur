@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 17:41 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `6811403487fa`.
+Written by `tools/register.py` on 31 December 2026, 17:42 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `6811403487fa`.
 
 **112 tasks**, and 120 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -101,11 +101,11 @@ Written by `tools/register.py` on 31 December 2026, 17:41 UTC; don't edit by han
 | CX-101-r1 | 50 slice 1: step 7, the goal | `codex/cx-101-guided-reliability` | `pypsa-gui/frontend/src/pages/guided/reliability/**`, `pypsa-gui/frontend/src/texts/pages/guidedReliability.ts`, `pypsa-gui/frontend/src/texts/fields/reliability.ts`, `doc/release-notes.d/codex-cx-101-guided-reliability.md` | OFFERED |
 | CX-102-r1 | 50 slice 3: step 8, failures and repair per kind of equipment | `codex/cx-102-guided-outages` | `pypsa-gui/frontend/src/pages/guided/outages/kinds/**`, `pypsa-gui/frontend/src/texts/pages/guidedOutages.ts`, `pypsa-gui/frontend/src/texts/fields/outages.ts`, `doc/release-notes.d/codex-cx-102-guided-outages.md` | OFFERED |
 | CX-103-r1 | 50 slice 4, first part: maintenance windows and common causes | `codex/cx-103-guided-maintenance` | `pypsa-gui/frontend/src/pages/guided/outages/planned/**`, `pypsa-gui/frontend/src/texts/pages/guidedOutagesPlanned.ts`, `doc/release-notes.d/codex-cx-103-guided-maintenance.md` | OFFERED |
-| CX-104-r1 | 78 slice 3, server half | `codex/cx-104-library-years` | `pypsa-gui/backend/services/library/years.py`, `pypsa-gui/backend/tests/test_library_years.py`, `doc/release-notes.d/codex-cx-104-library-years.md` | RESERVED_CODEX |
-| CX-105-r1 | 78 slice 3, page half | `codex/cx-105-library-years-page` | `pypsa-gui/frontend/src/pages/library/years/**`, `pypsa-gui/frontend/src/texts/pages/libraryYears.ts`, `doc/release-notes.d/codex-cx-105-library-years-page.md` | RESERVED_CODEX |
-| CX-107-r1 | 78 slice 4, compare | `codex/cx-107-library-compare` | `pypsa-gui/frontend/src/pages/library/compare/**`, `pypsa-gui/frontend/src/texts/pages/libraryCompare.ts`, `doc/release-notes.d/codex-cx-107-library-compare.md` | RESERVED_CODEX |
-| CX-108-r1 | 77 values by region, read and shown | `codex/cx-108-library-regions` | `pypsa-gui/backend/services/library/regional_values.py`, `pypsa-gui/backend/tests/test_library_regional_values.py`, `pypsa-gui/frontend/src/pages/library/region/**`, `pypsa-gui/frontend/src/texts/pages/libraryRegion.ts`, `doc/release-notes.d/codex-cx-108-library-regions.md` | RESERVED_CODEX |
-| CX-109-r1 | 77 price outlook, the reader only | `codex/cx-109-price-path-reader` | `pypsa-gui/backend/services/library/price_path.py`, `pypsa-gui/backend/tests/test_library_price_path.py`, `doc/release-notes.d/codex-cx-109-price-path-reader.md` | RESERVED_CODEX |
+| CX-104-r1 | 78 slice 3, server half | `codex/cx-104-library-years` | `pypsa-gui/backend/services/library/years.py`, `pypsa-gui/backend/tests/test_library_years.py`, `doc/release-notes.d/codex-cx-104-library-years.md` | OFFERED |
+| CX-105-r1 | 78 slice 3, page half | `codex/cx-105-library-years-page` | `pypsa-gui/frontend/src/pages/library/years/**`, `pypsa-gui/frontend/src/texts/pages/libraryYears.ts`, `doc/release-notes.d/codex-cx-105-library-years-page.md` | OFFERED |
+| CX-107-r1 | 78 slice 4, compare | `codex/cx-107-library-compare` | `pypsa-gui/frontend/src/pages/library/compare/**`, `pypsa-gui/frontend/src/texts/pages/libraryCompare.ts`, `doc/release-notes.d/codex-cx-107-library-compare.md` | OFFERED |
+| CX-108-r1 | 77 values by region, read and shown | `codex/cx-108-library-regions` | `pypsa-gui/backend/services/library/regional_values.py`, `pypsa-gui/backend/tests/test_library_regional_values.py`, `pypsa-gui/frontend/src/pages/library/region/**`, `pypsa-gui/frontend/src/texts/pages/libraryRegion.ts`, `doc/release-notes.d/codex-cx-108-library-regions.md` | OFFERED |
+| CX-109-r1 | 77 price outlook, the reader only | `codex/cx-109-price-path-reader` | `pypsa-gui/backend/services/library/price_path.py`, `pypsa-gui/backend/tests/test_library_price_path.py`, `doc/release-notes.d/codex-cx-109-price-path-reader.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
