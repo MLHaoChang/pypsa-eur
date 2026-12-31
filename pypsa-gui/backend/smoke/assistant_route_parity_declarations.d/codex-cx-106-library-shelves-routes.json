@@ -1,6 +1,0 @@
-{
-  "needs_tool": [
-    {"method": "GET", "path": "/api/library/shelves", "family": "economics-investment"},
-    {"method": "GET", "path": "/api/library/shelves/search", "family": "economics-investment"}
-  ]
-}
