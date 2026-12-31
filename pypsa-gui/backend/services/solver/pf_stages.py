@@ -241,10 +241,16 @@ def _record(done: list[Period], out: dict) -> dict:
                 "snapshots": len(one.hours),
                 "unconverged": 0 if one.refused else len(failed),
                 "first_unconverged": None if one.refused or not failed else failed[0],
+                # plain values: the record is written into the network file as JSON
                 "slacks": [
                     {
-                        key: slack.get(key)
-                        for key in ("bus", "generator", "over_size", "mw", "mvar")
+                        "bus": str(slack["bus"]),
+                        "generator": str(slack["generator"]),
+                        "over_size": bool(slack.get("over_size")),
+                        "mw": None if slack.get("mw") is None else float(slack["mw"]),
+                        "mvar": None
+                        if slack.get("mvar") is None
+                        else float(slack["mvar"]),
                     }
                     for slack in one.slacks
                 ],
