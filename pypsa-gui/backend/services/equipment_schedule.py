@@ -51,9 +51,9 @@ try:
         value,
     )
 except ImportError:  # pragma: no cover - build-shape branch
-    cs = hf = campus_bays = library_entries = load_yaml = load_asset_library = value = stands = (
-        LAYOUT_CLASS_TAG
-    ) = None
+    cs = hf = campus_bays = library_entries = load_yaml = load_asset_library = value = (
+        stands
+    ) = LAYOUT_CLASS_TAG = None
 
 COLUMNS = [
     "kind",
