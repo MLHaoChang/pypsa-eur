@@ -680,8 +680,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-113-r1 (All Excel readers share one check of the file's size) reserved for CODEX-C",
-   "last_update": "2026-12-31T18:18Z",
+   "why": "CX-115-r1 (The last dates that are read with day and month swapped) reserved for CODEX-C",
+   "last_update": "2026-12-31T19:23Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -5103,6 +5103,39 @@
    "validation": "free name; taken name; taken by someone else; two at once; the value left out. Faults: \"check after create_root\", \"refusal clears the undo history\".",
    "reviewers": "GK app, second pass, Security.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-115-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 49,
+   "part": "second half of the date repair",
+   "title": "The last dates that are read with day and month swapped",
+   "branch": "codex/cx-115-dates-second-part",
+   "files": [
+    "pypsa-gui/backend/services/text_times.py",
+    "pypsa-gui/backend/tests/test_text_times.py",
+    "pypsa-gui/backend/services/profile_gen/load_upload.py",
+    "pypsa-gui/backend/tests/test_profile_gen_load_upload.py",
+    "pypsa-gui/backend/services/user_timeseries.py",
+    "doc/release-notes.d/codex-cx-115-dates-second-part.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T19:23Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "d18cddf06309d8d0626d329078e89419f44ead8a",
+   "specification": "this offer; the second reader's comment on https://github.com/MLHaoChang/pypsa-eur/pull/3729 @d18cddf0 (table and four points)",
+   "acceptance": [
+    "Every row of the second reader's table keeps its result.",
+    "1 February reads 201 or the file is refused; never 102."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "each form in 1 once; the mixed column; a column of real dates only (accepted); the two number cases and \"1.250\" alone (still refused); the row number. Faults: \"refusal only for the first cell\", \"a mixed column passes when the first 200 rows are alike\".",
+   "reviewers": "GK app, second pass 17, Security (short)."
   }
  ]
 }

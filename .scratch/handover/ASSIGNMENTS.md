@@ -86,7 +86,7 @@ In work: 0. Waiting in the queue: 37.
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 34.
+In work: 0. Waiting in the queue: 35.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -124,6 +124,7 @@ In work: 0. Waiting in the queue: 34.
 | CX-112-r1 | Dates with the day first are read right, or refused | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-113-r1 | All Excel readers share one check of the file's size | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-114-r1 | A new project never lands on an existing one | 24 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-115-r1 | The last dates that are read with day and month swapped | 49 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1784,3 +1785,17 @@ In work: 0. Waiting in the queue: 34.
 - **Depends on:** nothing
 - **Tests and mutants:** free name; taken name; taken by someone else; two at once; the value left out. Faults: "check after create_root", "refusal clears the undo history".
 - **Reviewers outside Codex:** GK app, second pass, Security.
+
+### CX-115-r1: The last dates that are read with day and month swapped
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer; the second reader's comment on https://github.com/MLHaoChang/pypsa-eur/pull/3729 @d18cddf0 (table and four points)
+- **Accepted when:**
+  - Every row of the second reader's table keeps its result.
+  - 1 February reads 201 or the file is refused; never 102.
+- **Allowed files:** `pypsa-gui/backend/services/text_times.py`, `pypsa-gui/backend/tests/test_text_times.py`, `pypsa-gui/backend/services/profile_gen/load_upload.py`, `pypsa-gui/backend/tests/test_profile_gen_load_upload.py`, `pypsa-gui/backend/services/user_timeseries.py`, `doc/release-notes.d/codex-cx-115-dates-second-part.md`
+- **Not allowed:** everything else.
+- **Branch and base:** `codex/cx-115-dates-second-part` from `d18cddf06309d8d0626d329078e89419f44ead8a`
+- **Depends on:** nothing
+- **Tests and mutants:** each form in 1 once; the mixed column; a column of real dates only (accepted); the two number cases and "1.250" alone (still refused); the row number. Faults: "refusal only for the first cell", "a mixed column passes when the first 200 rows are alike".
+- **Reviewers outside Codex:** GK app, second pass 17, Security (short).

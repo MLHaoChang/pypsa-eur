@@ -1,5 +1,5 @@
 {
- "written": "31 December 2026, 19:18 UTC",
+ "written": "31 December 2026, 19:23 UTC",
  "master": "c0985aa59a13c614ed1c2207dd3ffd4695943fe7",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -3696,9 +3696,9 @@
     "pypsa-gui/frontend/src/api/projects.ts",
     "doc/release-notes.d/codex-cx-114-create-only.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T19:18Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T19:19:14Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3710,7 +3710,41 @@
    ],
    "not_allowed": "everything else. In `projects.py` only `save_project` (line 2914): several open pull requests change other parts of that file.",
    "validation": "free name; taken name; taken by someone else; two at once; the value left out. Faults: \"check after create_root\", \"refusal clears the undo history\".",
-   "reviewers": "GK app, second pass, Security."
+   "reviewers": "GK app, second pass, Security.",
+   "offer": "posted"
+  },
+  {
+   "id": "CX-115-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 49,
+   "part": "second half of the date repair",
+   "title": "The last dates that are read with day and month swapped",
+   "branch": "codex/cx-115-dates-second-part",
+   "files": [
+    "pypsa-gui/backend/services/text_times.py",
+    "pypsa-gui/backend/tests/test_text_times.py",
+    "pypsa-gui/backend/services/profile_gen/load_upload.py",
+    "pypsa-gui/backend/tests/test_profile_gen_load_upload.py",
+    "pypsa-gui/backend/services/user_timeseries.py",
+    "doc/release-notes.d/codex-cx-115-dates-second-part.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T19:23Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "d18cddf06309d8d0626d329078e89419f44ead8a",
+   "specification": "this offer; the second reader's comment on https://github.com/MLHaoChang/pypsa-eur/pull/3729 @d18cddf0 (table and four points)",
+   "acceptance": [
+    "Every row of the second reader's table keeps its result.",
+    "1 February reads 201 or the file is refused; never 102."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "each form in 1 once; the mixed column; a column of real dates only (accepted); the two number cases and \"1.250\" alone (still refused); the row number. Faults: \"refusal only for the first cell\", \"a mixed column passes when the first 200 rows are alike\".",
+   "reviewers": "GK app, second pass 17, Security (short)."
   }
  ],
  "task_counts": {
@@ -5825,7 +5859,7 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "assignment_id": "CX-031-r1",
-   "last_update": "2026-12-31T18:18Z",
+   "last_update": "2026-12-31T19:23Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -5867,7 +5901,13 @@
     "pypsa-gui/backend/services/profile_gen/load_upload.py",
     "pypsa-gui/backend/services/user_timeseries.py",
     "pypsa-gui/backend/tests/test_excel_readers_share_one_check.py",
-    "doc/release-notes.d/codex-cx-113-one-excel-check.md"
+    "doc/release-notes.d/codex-cx-113-one-excel-check.md",
+    "pypsa-gui/backend/services/text_times.py",
+    "pypsa-gui/backend/tests/test_text_times.py",
+    "pypsa-gui/backend/services/profile_gen/load_upload.py",
+    "pypsa-gui/backend/tests/test_profile_gen_load_upload.py",
+    "pypsa-gui/backend/services/user_timeseries.py",
+    "doc/release-notes.d/codex-cx-115-dates-second-part.md"
    ],
    "files_named_in_spec": [],
    "done": "",
@@ -5878,7 +5918,7 @@
    "findings": "",
    "owner_decision": "",
    "codex": "RESERVED",
-   "codex_why": "CX-113-r1 (All Excel readers share one check of the file's size) reserved for CODEX-C",
+   "codex_why": "CX-115-r1 (The last dates that are read with day and month swapped) reserved for CODEX-C",
    "if_handed_on": "-"
   },
   {
@@ -8549,7 +8589,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-112-r1",
-   "last_update": "2026-12-31T19:12:21Z",
+   "last_update": "2026-12-31T19:23:09Z",
    "assigned_to": "",
    "branch": "codex/cx-112-day-first-dates",
    "sha": "d18cddf06309d8d0626d329078e89419f44ead8a",
@@ -8653,7 +8693,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T19:05:37Z",
+   "last_update": "2026-12-31T19:23:15Z",
    "assigned_to": "",
    "branch": "claude/one-reader-unused",
    "sha": "4273d6bb1871434d16e31f93e280628a0e1dacbe",
