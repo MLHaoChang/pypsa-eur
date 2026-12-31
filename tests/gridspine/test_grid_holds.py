@@ -94,6 +94,19 @@ def test_a_generator_that_stays_in_service_is_scaled_with_the_load():
     assert share == math.floor(100 * most / (500.0 - 80.0)) and vm == pytest.approx(1.0)
 
 
+def test_a_share_is_found_where_a_lower_one_has_no_solution(monkeypatch):
+    """With little load a generator's lowest reactive power can be too much."""
+    net = _weak(100.0)
+    full = float(net.load["p_mw"].sum())
+
+    def solve(work):
+        pp.runpp(work)
+        return True if 0.62 <= float(work.load["p_mw"].sum()) / full < 0.975 else None
+
+    monkeypatch.setattr(capacity.QL, "solve", solve)
+    assert grid_holds(net, _outage(net, "A-B-1"))[0] == 97
+
+
 def test_without_a_solution_at_any_load_there_is_no_share():
     net = _weak()
     net.line["x_ohm_per_km"] = 1e5
@@ -107,7 +120,7 @@ def test_the_connection_and_the_capacity_say_how_far_the_grid_holds():
         "The grid itself does not hold this hour's full load and generation there: "
         f"up to {share} % with A-B-1 out (lowest voltage then {vm:.2f} pu, at B), "
         f"up to {share} % with A-B-2 out (lowest voltage then {vm:.2f} pu, at B). "
-        "Check the grid's data for these outages, or choose another hour"
+        "Check the grid's data and the generators' reactive power limits for these outages, or choose another hour"
     )
     row = _connection(net, 5.0)
     assert row["status"] == "not_judged" and f". {says}. No new" in row["detail"]
@@ -118,13 +131,13 @@ def test_the_connection_and_the_capacity_say_how_far_the_grid_holds():
 
 def test_a_calculation_without_a_solution_at_any_load_says_that_instead(monkeypatch):
     net = _weak()
-    monkeypatch.setattr(capacity, "grid_holds", lambda net, outage: None)
+    monkeypatch.setattr(capacity, "grid_holds", lambda *_a: None)
     unsolved = _left_out(
         net, _branch_set(net), _evaluate(net, _branch_set(net)), "now"
     )[0]
     assert unsolved.endswith(
         "(A-B-1, A-B-2). No solution was found at a lower load either: A-B-1, A-B-2. "
-        "Check the grid's data for these outages, or choose another hour"
+        "Check the grid's data and the generators' reactive power limits for these outages, or choose another hour"
     )
 
 
@@ -136,7 +149,11 @@ def test_an_outage_that_solves_at_full_load_from_another_start_is_not_said_to_fa
     monkeypatch.setattr(
         capacity,
         "grid_holds",
-        lambda net, o: (100 if both or o.contingency_id == "A-B-1" else 94, 0.81, "B"),
+        lambda net, o, _s: (
+            100 if both or o.contingency_id == "A-B-1" else 94,
+            0.81,
+            "B",
+        ),
     )
     text = _left_out(net, _branch_set(net), _evaluate(net, _branch_set(net)), "now")[0]
     start = "At full load and generation a solution was found only from another starting point: with A-B-1 out "
@@ -158,7 +175,7 @@ def test_an_outage_that_solves_at_full_load_from_another_start_is_not_said_to_fa
 def test_only_the_named_outages_are_looked_at(monkeypatch):
     net, asked = _weak(), []
     monkeypatch.setattr(
-        capacity, "grid_holds", lambda n, o: asked.append(o.contingency_id)
+        capacity, "grid_holds", lambda n, o, _s: asked.append(o.contingency_id)
     )
     state = _State(None, None, {str(i): (False, False, None, None) for i in range(5)})
     cset = _branch_set(net).iloc[[0] * 5].assign(contingency_id=[*"01234"])
@@ -187,4 +204,4 @@ def test_one_outage_is_said_in_the_singular():
     cset = _branch_set(net)
     cset = cset[cset["contingency_id"] != "A-B-2"]
     text = _left_out(net, cset, _evaluate(net, cset), "now")[0]
-    assert "there: up to" in text and "data for this outage, or" in text
+    assert "there: up to" in text and "limits for this outage, or" in text
