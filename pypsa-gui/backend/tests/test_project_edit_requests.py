@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Exercise the new routes with the real access and write gates, without mounting them in production."""
+
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
@@ -29,7 +30,9 @@ def mount(monkeypatch, world):
     main.app.include_router(project_edit_requests.router, prefix="/api/projects")
     root = "/api/projects/{name}/edit-request"
     monkeypatch.setitem(write.RULES, ("POST", root), write.Rule("allow", "Viewer asks"))
-    monkeypatch.setitem(write.RULES, ("POST", root + "s/{request_id}"), write.Rule("write", "path:name"))
+    monkeypatch.setitem(
+        write.RULES, ("POST", root + "s/{request_id}"), write.Rule("write", "path:name")
+    )
     write._full_paths.cache_clear()
     yield f"/api/projects/{world['project']}/edit-request"
     write._full_paths.cache_clear()
@@ -49,46 +52,73 @@ def _stored(world):
     from db.models import ProjectEditRequest
 
     with world["session_local"]() as db:
-        return db.scalars(select(ProjectEditRequest)).all()
+        return db.scalars(
+            select(ProjectEditRequest).where(
+                ProjectEditRequest.project_id == UUID(world["project"])
+            )
+        ).all()
 
 
 def _make_project(world, name, *, child=False):
     with world["session_local"]() as db:
         origin = db.get(Project, UUID(world["project"]))
-        other = Project(org_id=origin.org_id, name=name, storage_path=name,
-                        created_by=origin.created_by, parent_project_id=origin.id if child else None,
-                        created_at=datetime.now(UTC), updated_at=datetime.now(UTC))
+        other = Project(
+            org_id=origin.org_id,
+            name=name,
+            storage_path=name,
+            created_by=origin.created_by,
+            parent_project_id=origin.id if child else None,
+            created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
+        )
         db.add(other)
         db.commit()
         return other.id
 
 
-def test_viewer_asks_manager_accepts_and_next_write_uses_root_role(world, mount, client, as_user):
+def test_viewer_asks_manager_accepts_and_next_write_uses_root_role(
+    world, mount, client, as_user
+):
     child = _make_project(world, "Example scenario", child=True)
     requester = as_user(world["viewer"])
     scenario = "/api/projects/Example scenario/edit-request"
     assert requester.get(scenario).json()["state"] is None
     assert requester.post(scenario).status_code == 200
     own = requester.get(mount).json()
-    assert own.keys() == {"project_id", "state", "asked_at", "decided_at", "owner_email"}
+    assert own.keys() == {
+        "project_id",
+        "state",
+        "asked_at",
+        "decided_at",
+        "owner_email",
+    }
     assert own["project_id"] == world["project"] and own["state"] == "open"
     assert own["owner_email"] and own["asked_at"] and own["decided_at"] is None
     assert _kind(requester.post(mount)) == "already_open"
     listing = client.get(scenario + "s").json()
     assert listing["total"] == 1 and listing["project_id"] == world["project"]
     row = listing["requests"][0]
-    assert row.keys() == {"id", "email", "asked_at"} and row["email"].endswith("@example.com")
+    assert row.keys() == {"id", "email", "asked_at"} and row["email"].endswith(
+        "@example.com"
+    )
     assert _answer(client, scenario, row["id"]).status_code == 200
     assert requester.get(mount).json()["state"] == "accepted"
     assert _role(world["session_local"], child, world["viewer"]) == "edit"
     assert _role(world["session_local"], world["project"], world["editor"]) == "edit"
     assert _kind(requester.post(mount)) == "already_editor"
     assert client.delete(f"/api/projects/{child}/lock").status_code in (200, 204)
-    assert requester.post(f"/api/projects/{world['project']}/activate").status_code == 200
-    assert _kind(requester.patch(f"/api/projects/{world['project']}/settings", json={})) != write.KIND
+    assert (
+        requester.post(f"/api/projects/{world['project']}/activate").status_code == 200
+    )
+    assert (
+        _kind(requester.patch(f"/api/projects/{world['project']}/settings", json={}))
+        != write.KIND
+    )
 
 
-def test_private_states_and_invalid_ids(world, mount, client, as_user, other_org_client, anon_client):
+def test_private_states_and_invalid_ids(
+    world, mount, client, as_user, other_org_client, anon_client
+):
     viewer = as_user(world["viewer"])
     editor = as_user(world["editor"])
     stranger = as_user(_member(world["session_local"], _org_of(world)))
@@ -103,27 +133,47 @@ def test_private_states_and_invalid_ids(world, mount, client, as_user, other_org
         assert invalid.status_code == valid.status_code == 403
         assert invalid.json() == valid.json()
     for unable in (stranger, other_org_client, anon_client):
-        responses = [unable.get(mount), unable.post(mount), unable.get(mount + "s"),
-                     _answer(unable, mount, rid)]
-        assert all(r.status_code == (401 if unable is anon_client else 404) for r in responses)
+        responses = [
+            unable.get(mount),
+            unable.post(mount),
+            unable.get(mount + "s"),
+            _answer(unable, mount, rid),
+        ]
+        assert all(
+            r.status_code == (401 if unable is anon_client else 404) for r in responses
+        )
     other = _make_project(world, "Unrelated project")
-    for address, bad_id in ((mount, "bad"), (mount, uuid4()), (f"/api/projects/{other}/edit-request", rid)):
+    for address, bad_id in (
+        (mount, "bad"),
+        (mount, uuid4()),
+        (f"/api/projects/{other}/edit-request", rid),
+    ):
         assert _answer(client, address, bad_id).status_code == 404
     extra = client.post(f"{mount}s/{rid}", json={"answer": "accept", "comment": "no"})
     assert extra.status_code == 422
     assert _stored(world)[0].state == "open"
 
 
-def test_root_creator_can_answer_without_org_admin_role(world, mount, client, as_user, seeded_identity):
+def test_root_creator_can_answer_without_org_admin_role(
+    world, mount, client, as_user, seeded_identity
+):
     with world["session_local"]() as db:
-        org = db.scalar(select(OrgMembership).where(OrgMembership.user_id == UUID(str(seeded_identity["user_id"]))))
+        org = db.scalar(
+            select(OrgMembership).where(
+                OrgMembership.user_id == UUID(str(seeded_identity["user_id"]))
+            )
+        )
         org.role = "member"
         db.commit()
     assert as_user(world["viewer"]).post(mount).status_code == 200
-    assert _answer(client, mount, _request_id(client, mount), "refuse").status_code == 200
+    assert (
+        _answer(client, mount, _request_id(client, mount), "refuse").status_code == 200
+    )
 
 
-def test_refusal_cooldown_reads_naive_sqlite_time_in_a_new_session(world, mount, client, as_user, monkeypatch):
+def test_refusal_cooldown_reads_naive_sqlite_time_in_a_new_session(
+    world, mount, client, as_user, monkeypatch
+):
     from services import project_edit_requests as service
 
     clock = datetime(2026, 5, 3, 12, tzinfo=UTC)
@@ -141,7 +191,9 @@ def test_refusal_cooldown_reads_naive_sqlite_time_in_a_new_session(world, mount,
     assert _request_id(client, mount) == rid and len(_stored(world)) == 1
 
 
-def test_only_viewers_are_listed_in_order_with_total_and_cap(world, mount, client, as_user, monkeypatch):
+def test_only_viewers_are_listed_in_order_with_total_and_cap(
+    world, mount, client, as_user, monkeypatch
+):
     from services import project_edit_requests as service
 
     stamp = datetime(2026, 5, 3, 12, tzinfo=UTC)
@@ -151,17 +203,31 @@ def test_only_viewers_are_listed_in_order_with_total_and_cap(world, mount, clien
     first = _request_id(client, mount)
     for _ in range(2):
         identity = _member(world["session_local"], _org_of(world))
-        _grant(world["session_local"], world["project"], identity, "viewer", by=_creator(world))
+        _grant(
+            world["session_local"],
+            world["project"],
+            identity,
+            "viewer",
+            by=_creator(world),
+        )
         stamp += timedelta(seconds=1)
         assert as_user(identity).post(mount).status_code == 200
     monkeypatch.setattr(service, "LIST_LIMIT", 2)
     response = client.get(mount + "s").json()
-    assert response["total"] == 3 and len(response["requests"]) == 2 and response["requests"][0]["id"] == first
+    assert (
+        response["total"] == 3
+        and len(response["requests"]) == 2
+        and response["requests"][0]["id"] == first
+    )
     with world["session_local"]() as db:
-        db.execute(delete(OrgMembership).where(OrgMembership.user_id == world["viewer"]))
+        db.execute(
+            delete(OrgMembership).where(OrgMembership.user_id == world["viewer"])
+        )
         db.commit()
     response = client.get(mount + "s").json()
-    assert response["total"] == 2 and all(row["id"] != first for row in response["requests"])
+    assert response["total"] == 2 and all(
+        row["id"] != first for row in response["requests"]
+    )
 
 
 def _creator(world):
@@ -170,10 +236,14 @@ def _creator(world):
 
 
 @pytest.mark.parametrize("missing", ["organization", "assignment", "during_answer"])
-def test_accepting_never_restores_a_removed_member(world, mount, client, as_user, monkeypatch, missing):
+def test_accepting_never_restores_a_removed_member(
+    world, mount, client, as_user, monkeypatch, missing
+):
     assert as_user(world["viewer"]).post(mount).status_code == 200
     rid = _request_id(client, mount)
-    assignment = delete(ProjectMembership).where(ProjectMembership.user_id == world["viewer"])
+    assignment = delete(ProjectMembership).where(
+        ProjectMembership.user_id == world["viewer"]
+    )
     if missing == "during_answer":
         previous = project_registry.make_editor
 
@@ -187,7 +257,11 @@ def test_accepting_never_restores_a_removed_member(world, mount, client, as_user
         monkeypatch.setattr(project_registry, "make_editor", during_answer)
     else:
         with world["session_local"]() as db:
-            statement = delete(OrgMembership).where(OrgMembership.user_id == world["viewer"]) if missing == "organization" else assignment
+            statement = (
+                delete(OrgMembership).where(OrgMembership.user_id == world["viewer"])
+                if missing == "organization"
+                else assignment
+            )
             db.execute(statement)
             db.commit()
     response = _answer(client, mount, rid)
@@ -196,7 +270,9 @@ def test_accepting_never_restores_a_removed_member(world, mount, client, as_user
     assert _role(world["session_local"], world["project"], world["viewer"]) is None
 
 
-def test_error_after_claim_rolls_back_inside_open_session(world, mount, client, as_user, monkeypatch):
+def test_error_after_claim_rolls_back_inside_open_session(
+    world, mount, client, as_user, monkeypatch
+):
     from db.models import ProjectEditRequest
     from services import project_edit_requests as service
 
@@ -216,28 +292,38 @@ def test_error_after_claim_rolls_back_inside_open_session(world, mount, client, 
             service.answer(db, actor, root, rid, True)
         db.expire_all()
         assert db.get(ProjectEditRequest, rid).state == "open"
-        assert _role(world["session_local"], world["project"], world["viewer"]) == "view"
+        assert (
+            _role(world["session_local"], world["project"], world["viewer"]) == "view"
+        )
 
 
 def _race(funcs):
     start = Barrier(2)
+
     def invoke(func):
         start.wait(timeout=10)
         return func()
+
     with ThreadPoolExecutor(max_workers=2) as pool:
         return list(pool.map(invoke, funcs))
 
 
-def test_concurrent_asks_and_answers_each_have_one_winner(world, mount, client, as_user):
+def test_concurrent_asks_and_answers_each_have_one_winner(
+    world, mount, client, as_user
+):
     first, second = [as_user(world["viewer"]) for _ in range(2)]
     for peer in (first, second):
-        assert peer.post(f"/api/projects/{world['project']}/activate").status_code == 200
+        assert (
+            peer.post(f"/api/projects/{world['project']}/activate").status_code == 200
+        )
     results = _race([lambda: first.post(mount), lambda: second.post(mount)])
     assert sorted(r.status_code for r in results) == [200, 409]
     assert len(_stored(world)) == 1
     rid = _request_id(client, mount)
     peer = as_user(_creator(world))
-    results = _race([lambda: _answer(client, mount, rid), lambda: _answer(peer, mount, rid)])
+    results = _race(
+        [lambda: _answer(client, mount, rid), lambda: _answer(peer, mount, rid)]
+    )
     assert sorted(r.status_code for r in results) == [200, 409]
     assert _kind(next(r for r in results if r.status_code == 409)) == "already_answered"
     assert _stored(world)[0].state == "accepted"
@@ -245,13 +331,25 @@ def test_concurrent_asks_and_answers_each_have_one_winner(world, mount, client, 
 
 @pytest.mark.parametrize("decision", ["open", "refused"])
 @pytest.mark.parametrize("change", ["keep", "change", "remove"])
-def test_members_save_only_invalidates_a_changed_or_removed_person(world, mount, client, as_user, decision, change):
+def test_members_save_only_invalidates_a_changed_or_removed_person(
+    world, mount, client, as_user, decision, change
+):
     assert as_user(world["viewer"]).post(mount).status_code == 200
     if decision == "refused":
-        assert _answer(client, mount, _request_id(client, mount), "refuse").status_code == 200
-    roles = {} if change == "remove" else {str(world["viewer"]): "viewer" if change == "keep" else "editor"}
+        assert (
+            _answer(client, mount, _request_id(client, mount), "refuse").status_code
+            == 200
+        )
+    roles = (
+        {}
+        if change == "remove"
+        else {str(world["viewer"]): "viewer" if change == "keep" else "editor"}
+    )
     others = [str(world["editor"])] + list(roles)
-    result = client.put(f"/api/projects/{world['project']}/members", json={"user_ids": others, "roles": roles})
+    result = client.put(
+        f"/api/projects/{world['project']}/members",
+        json={"user_ids": others, "roles": roles},
+    )
     assert result.status_code == 200, result.text
     assert len(_stored(world)) == (1 if change == "keep" else 0)
 
@@ -260,6 +358,10 @@ def test_members_save_only_invalidates_a_changed_or_removed_person(world, mount,
 def test_requests_are_deleted_with_person_or_project(world, mount, as_user, remove):
     assert as_user(world["viewer"]).post(mount).status_code == 200
     with world["session_local"]() as db:
-        db.delete(db.get(User, world["viewer"]) if remove == "user" else db.get(Project, UUID(world["project"])))
+        db.delete(
+            db.get(User, world["viewer"])
+            if remove == "user"
+            else db.get(Project, UUID(world["project"]))
+        )
         db.commit()
     assert _stored(world) == []
