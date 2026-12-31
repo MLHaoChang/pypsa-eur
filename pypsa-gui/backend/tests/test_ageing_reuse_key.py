@@ -232,6 +232,38 @@ def test_a_larger_frequency_cut_solves_again(tmp_path, monkeypatch):
     A.clear_cache()
 
 
+def test_a_plan_without_the_island_rows_does_not_take_a_solve_with_them(
+    tmp_path, monkeypatch
+):
+    """The same sizes, bought by one plan and given to the other: only the plan that could buy them holds the rows."""
+    from services.solver import island
+    from services.solver_service import SolverConfig
+    from tests.test_island_rows import _genset, _hub, _seamless, _units
+
+    A.clear_cache()
+    settings = _seamless(_units(gensets={"g1": _genset()}))
+    monkeypatch.setattr(island, "load_project_island", lambda: settings)
+    cfg = SolverConfig(island_constraints=True)
+
+    def solved(bought):
+        n = _hub(load=10.0, hours=2, gensets=[("g1", 5.0)])
+        n.storage_units.loc["bess", ["p_nom_extendable", "p_nom", "p_nom_opt"]] = [
+            bought,
+            12.0,
+            12.0,
+        ]
+        got = A.solve_aged(n, cfg, [{"g1": 0.0}], tmp_path)
+        return got.solves, hasattr(got.network, island.HELD_ATTR)
+
+    assert [solved(b) for b in (True, False, True, False)] == [
+        (1, True),
+        (1, False),
+        (0, True),
+        (0, False),
+    ]
+    A.clear_cache()
+
+
 def _wearing(**settings):
     from services.solver_service import SolverConfig
     from tests.test_battery_wear import net

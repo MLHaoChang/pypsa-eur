@@ -430,13 +430,15 @@ def _as_the_lp_reads(cfg):
     return out
 
 
-def _key(aged, cfg, points, storage) -> str | None:
-    """`solved_networks.key` of the aged LP."""
+def _key(aged, cfg, points, storage, ruled=False) -> str | None:
+    """`solved_networks.key` of the aged LP. ``ruled``: it is solved with the rows for running without the grid, which
+    a plan of fixed sizes goes without. The aged inputs are the same then."""
     return solved_networks.key(
         aged,
         _as_the_lp_reads(cfg),
         storage,
         points=[sorted(p.items()) for p in points],
+        ruled=bool(ruled),
     )
 
 
@@ -467,7 +469,7 @@ def solve_aged(
         and not (getattr(n, "_island_facts", None) or {}).get("skipped")
         and not (settings is not None and rows.dispatch_only(n, settings))
     )
-    key = _key(aged, cfg, points, storage)
+    key = _key(aged, cfg, points, storage, ruled)
     hit = _STORE.get(key, aged)
     if hit is not None:
         network, lost_load = hit
