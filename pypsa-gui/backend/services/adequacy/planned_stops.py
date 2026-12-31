@@ -93,8 +93,11 @@ def carry(n, windows: Sequence) -> None:
     of the folder again."""
     n.meta.pop(_CARRIED_KEY, None)
     if windows is not None:
-        _keep(n, _CARRIED_KEY,
-              [[w.component, int(w.start_h), int(w.end_h)] for w in windows])
+        _keep(
+            n,
+            _CARRIED_KEY,
+            [[w.component, int(w.start_h), int(w.end_h)] for w in windows],
+        )
 
 
 def carry_from(n, folder) -> None:
@@ -304,8 +307,7 @@ def _mask(n, labels) -> np.ndarray:
 def placed(n) -> dict:
     """``{link: (snapshots,) bool}`` of the stops ``apply`` holds in ``n`` now; empty after its undo."""
     return {
-        link: _mask(n, labels)
-        for link, labels in (_own(n, _PLACED_KEY) or {}).items()
+        link: _mask(n, labels) for link, labels in (_own(n, _PLACED_KEY) or {}).items()
     }
 
 
@@ -367,9 +369,7 @@ def study_note(n, folder) -> str | None:
     from services.adequacy import ram_inputs as R
 
     counted = R.maintenance_note(folder, R.process_units(n))
-    return (
-        ". ".join(x for x in (counted, lines_of_plan(n, folder)) if x) or None
-    )
+    return ". ".join(x for x in (counted, lines_of_plan(n, folder)) if x) or None
 
 
 def status_rows(n, snapshots) -> None:

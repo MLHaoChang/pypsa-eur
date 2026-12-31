@@ -208,7 +208,11 @@ def mark_basis(record: dict, ctx, private: PrivateStudy, key: str, *, ram_basis:
         record,
         project_dir=private.project_dir,
         sidecar_digests=basis,
-        **({} if private.stops_read is None else {"planned_stops_read": private.stops_read}),
+        **(
+            {}
+            if private.stops_read is None
+            else {"planned_stops_read": private.stops_read}
+        ),
         **{FRESHNESS_KEY: FRESHNESS_STUDY_BASIS},
         **study_rules.mark(),
         # Stored common-cause groups this study's engines do not model (DC
