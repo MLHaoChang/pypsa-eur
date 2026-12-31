@@ -184,3 +184,7 @@ Built after the merge, as data on the shared calculation, in this order. That ma
 ### Functions with no place in the design yet
 
 Not in the prototype; each needs a place before the build starts: F02 draft electrical file from a solved project; C19 reset one value, CSV; F03 text view, editable source, switches; A38 drag, paste and fill in tables; A69 choice of sheet and columns; B39 regenerate ticked rows; A72 confirmations (DC or AC, grid connection, money year); D50 own case with factors; F16 publish, allow unconfirmed; F44 screen and apply a control strategy; F53 freeze per deliverable; F65 edit the source of a changed value; D17 save or revert calculation settings; D07 queue several projects; D12 one-click fix of input findings; D44 own extra code; H52 pause, accept or reject a researched value; H13 scenario category and description; A49 import of a boundary or route, match tolerance and report.
+
+## NEW-PLACES-1 (owner, 31 December 2026)
+
+Example places for the three new templates: port = Port of Rotterdam, industrial plant = chemical area of Antwerp, truck charging depot = logistics area of Venlo. Before they are built: sourced Dutch and Belgian day-ahead prices, grid fees and grid-code rules (the app has German prices today), a free plot checked on a wide satellite view (no road, no trees, no existing plant), and a picture of each plot to the owner before it goes live.
