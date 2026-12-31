@@ -47,6 +47,15 @@ def _run(client, install_network, monkeypatch, loop) -> None:
     loop._poll(client)
 
 
+def test_a_short_hard_stage_is_not_evened_out_by_a_long_easy_one():
+    """Five years at 21.9 hours a year short, then fifteen at none: 5.5 on the average, goal 18."""
+    site = FixedPlanSnapshot(mc_inputs=_staged(5.0, 0.0, years=(5.0, 15.0)))
+    assert site_shortfall.draw(site, 20 * GOAL, seed=0)["goal"]["verdict"] == "pass"
+    goal = site_shortfall.draw(site, 20 * GOAL, seed=0, every_stage=True)["goal"]
+    assert (goal["verdict"], goal["worst_stage"]["period"]) == ("miss", "2030")
+    assert [s["years"] for s in goal["stages"]] == pytest.approx([5.0, 15.0])
+
+
 @pytest.mark.parametrize("loop", [coupling, margin], ids=["coupling", "margin"])
 def test_both_loops_ask_for_every_stage(client, install_network, monkeypatch, loop):
     """What the loop asks of the draw: each stage by itself, as the Monte Carlo study does."""
