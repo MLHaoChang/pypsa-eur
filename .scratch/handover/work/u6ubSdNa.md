@@ -19,7 +19,7 @@ Results with HiGHS 1.16.1: 276 of 277 backend test files pass at ac5f8fe1f4, the
 Left: join after #3295 #3314 #3328 #3331, nine templates and prepush on that head, PR text, then GK A2 and the second pass READ the joined part, UX and Security renew.
 
 ## Redundancy: done and left
-Done: spares stand at the site's largest electrical load; a spare conversion brings power to the site; equal cost is a tie and no redundancy wins it; options that don't apply say why; switched-off loads are not supplied, and a solve that counted them reads out of date (`loads_switched_off` in `solver/solve_rules.py`). Tests: `test_redundancy_*.py`, `test_loads_off_solve_rule.py`, `test_energy_hub_redundancy.py`. Its last master is of 28 December.
+Done: spares stand at the site's largest electrical load; a spare conversion brings power to the site; equal cost is a tie and no redundancy wins it; options that don't apply say why; switched-off loads are not supplied, and a solve that counted them reads out of date (`loads_switched_off` in `solver/solve_rules.py`). Tests: `test_redundancy_*.py`, `test_loads_off_solve_rule.py`, `test_energy_hub_redundancy.py`. Its last master is of 25 December.
 
 Left:
 1. Merge master.
