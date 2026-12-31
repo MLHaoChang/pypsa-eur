@@ -84,6 +84,13 @@ def _bus(n, name: str) -> str:
     return str(n.links.at[name, "bus1"])
 
 
+def on_site(n, critical, gensets) -> list[str]:
+    """The critical loads that the site serves over its own network. One on the fuel bus of a genset draws fuel and
+    no power: the fuel rows of ``island`` count what it burns, and no way has to reach it."""
+    fuel = {str(n.links.at[g, "bus0"]) for g in gensets if g in n.links.index}
+    return [x for x in critical if str(n.loads.at[x, "bus"]) not in fuel]
+
+
 def buses_of(n, critical, gensets, storages) -> set[str]:
     return {
         *(str(n.loads.at[x, "bus"]) for x in critical),

@@ -1389,9 +1389,10 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
         coord = _snapshot_coord(m, sns_p)
         # Sources and critical loads on several buses: a balance per bus instead (E1-60).
         site = None
-        if len(island_site.buses_of(n, critical, g_p, rt_p)) > 1:
+        wired = island_site.on_site(n, critical, g_p)   # one on a genset's fuel bus burns fuel: the fuel rows hold it
+        if len(island_site.buses_of(n, wired, g_p, rt_p)) > 1:
             site = island_site.add_rows(
-                n, sns_p, coord, tag, period, units=units, critical=critical, gensets=g_p, storages=rt_p,
+                n, sns_p, coord, tag, period, units=units, critical=wired, gensets=g_p, storages=rt_p,
                 unit_rating=unit_rating, k=k)
             facts["only_in_the_sum"] = sorted({*facts.get("only_in_the_sum", ()), *site.only_in_the_sum})
             d = site.cases[0].deficit
@@ -2681,12 +2682,13 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         need = _dense(n, "Load", "p_set", sns_p, [c for c in critical if c not in on_fuel]).sum(axis=1)
         step_h = _step_hours(sns_p)
         on_site = need + _site_loss_mw(n, sns_p, vals)
-        if critical and len(island_site.buses_of(n, critical, fed_p, ())) > 1:
+        wired = [c for c in critical if c not in on_fuel]
+        if wired and len(island_site.buses_of(n, wired, fed_p, ())) > 1:
             # Critical loads on other buses than the gensets' (E1-60): the tanks also hold what is lost on the
             # way there, as in the hour of the peak, with the gensets of each fuel bus serving alone.
-            served = float(_dense(n, "Load", "p_set", sns_p, critical).sum(axis=1).max())
+            served = float(_dense(n, "Load", "p_set", sns_p, wired).sum(axis=1).max())
             on_site = on_site + max(0.0, max(
-                island_site.supply_at_the_gensets(n, sns_p, period, units, critical, gens_of[b]) for b in buses) - served)
+                island_site.supply_at_the_gensets(n, sns_p, period, units, wired, gens_of[b]) for b in buses) - served)
         load, h, basis = IF.outage_window(on_site, step_h, float(hours))
         burnt = dict.fromkeys(buses, 0.0)              # what the critical loads on the fuel bus itself draw, MWh
         for c, b in on_fuel.items():
