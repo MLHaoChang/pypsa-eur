@@ -1,0 +1,159 @@
+{
+ "tid": "eh_datacenter_staged",
+ "mode": "today",
+ "uc": "template",
+ "cfg": "",
+ "mip_limit": "",
+ "mip_gap": "template",
+ "check_weeks": "default",
+ "cores": 4,
+ "steps": [
+  "plan"
+ ],
+ "build_s": 2.7,
+ "hours": 504,
+ "periods": 3,
+ "weight": 52.142857142857146,
+ "committable": [],
+ "uc_mode": null,
+ "uc_setting": "auto",
+ "solver": "highs",
+ "solver_options": "{}",
+ "peak_gb_sampled": 0.47,
+ "plan": {
+  "status": "ok",
+  "condition": "optimal",
+  "total_s": 13.0,
+  "check_s": null,
+  "phases": [
+   [
+    0.2,
+    "Loading network state \u2014 3 buses, 504 snapshots, mode=lopf, solver=highs"
+   ],
+   [
+    0.2,
+    "Running pre-flight validation..."
+   ],
+   [
+    0.3,
+    "Validation passed (0 warnings)."
+   ],
+   [
+    0.3,
+    "Re-applied user-uploaded time series to network (_t tables aligned to current snapshots)."
+   ],
+   [
+    0.3,
+    "Optimising via highs (LOPF)..."
+   ],
+   [
+    0.3,
+    "Auto-discount: ipw.objective set to PV \u00d7 years for 3 period(s) at discount_rate=0.070, inflation_rate=0.020, real=0.049: 2027:3.000, 2030:4.331, 2035:6.819"
+   ],
+   [
+    0.4,
+    "Added 3 VOLL slack generator(s) at 5000 EUR/MWh (one per Load; each sized to 10\u00d7 that Load's peak)."
+   ],
+   [
+    0.4,
+    "Presolve: on (solver=highs)"
+   ],
+   [
+    11.3,
+    "Captured p_nom_opt for 7 extendable asset(s) into freeze store (4 recovered from linopy solution \u2014 multi-port Link safeguard)."
+   ],
+   [
+    11.3,
+    "[STORAGE-POST] Period ALL \u2014 storage build + utilization:"
+   ],
+   [
+    11.3,
+    "[STORAGE-POST] ups_battery: p_nom_opt=40.0 MW | max_hours=0.2 h | energy_cap=0.01 GWh | throughput=0.0 GWh | equiv_cycles=0.0 | mean_SoC=43.9%"
+   ],
+   [
+    11.3,
+    "[CORRIDOR] Period ALL \u2014 corridor-level capacity vs. flow:"
+   ],
+   [
+    11.3,
+    "[CAP-SUM] Period ALL \u2014 total active capacity by carrier:"
+   ],
+   [
+    11.3,
+    "[CAP-SUM] Generator (MW) \u2014 load_shedding: 531.4, grid: 500.0, gas: 61.1, solar: 4.0"
+   ],
+   [
+    11.3,
+    "[CAP-SUM] StorageUnit (MW (\u00d7max_hours = MWh energy)) \u2014 battery: 40.0"
+   ],
+   [
+    11.3,
+    "[BUS-BAL] Period ALL \u2014 per-bus energy balance (GWh):"
+   ],
+   [
+    11.3,
+    "[BUS-BAL] grid: load=0.0 | gen=4335.7 | net_export=+4335.7"
+   ],
+   [
+    11.3,
+    "[BUS-BAL] dc_mv: load=1103.2 | gen=146.6 | net_export=-956.6"
+   ],
+   [
+    11.3,
+    "[BUS-BAL] it_bus: load=3379.1 | gen=0.0 | net_export=-3379.1"
+   ],
+   [
+    12.4,
+    "[COST-DECOMP] Period ALL \u2014 investment-vs-OPEX breakdown:"
+   ],
+   [
+    12.4,
+    "[COST-DECOMP] 2027: new_CAPEX=0.15M\u20ac | OPEX(mc)=1.43M\u20ac | CO2_surcharge=0.00M\u20ac (141.0 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: grid=391.4 GWh, solar=29.1 GWh, gas=9.6 GWh, lo"
+   ],
+   [
+    12.4,
+    "[COST-DECOMP] 2030: new_CAPEX=0.03M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (405.3 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: grid=1351.1 GWh, solar=48.4 GWh, gas=0.0 GWh, l"
+   ],
+   [
+    12.4,
+    "[COST-DECOMP] 2035: new_CAPEX=0.76M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (894.9 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: grid=4067.7 GWh, solar=96.9 GWh, gas=0.0 GWh, l"
+   ],
+   [
+    12.4,
+    "[COST-DECOMP] Period ALL \u2014 no extendable assets had a non-zero p_nom_max dual (every cap had headroom; LP didn't want more)."
+   ],
+   [
+    12.6,
+    "Lost load captured: 0.0 MWh (cost 0 EUR)"
+   ],
+   [
+    12.6,
+    "Solve complete (status=ok, condition=optimal, 12.23 s)"
+   ],
+   [
+    12.6,
+    "Storing results..."
+   ],
+   [
+    12.6,
+    "Stored: generators_t.p: (504, 9), storage SoC: (504, 5), prices: (504, 3)"
+   ],
+   [
+    12.6,
+    "Summary \u2014 objective=\u20ac470,630,806.07 (solver=470,630,806.07 + constant=0.00), wall_time=12.57 s"
+   ]
+  ],
+  "rss_gb": 0.62,
+  "objective": 470630806.0722185,
+  "sizes": {
+   "Generator:genset_new_2027": 3.333,
+   "Generator:genset_new_2030": 0.754,
+   "Generator:genset_new_2035": 17.044
+  },
+  "lost_load_mwh": 0.0,
+  "lost_load_eur": 0.0,
+  "check": {},
+  "check_periods": null
+ },
+ "rss_gb": 0.62
+}

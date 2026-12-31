@@ -1,0 +1,27 @@
+eh_datacenter_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic FY_TAG=myopic
+eh_datacenter_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=4 FY_TAG=lf4
+eh_datacenter_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=8 FY_TAG=lf8
+eh_datacenter_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=12 FY_TAG=lf12
+eh_h2_hub_staged today 7200 FY_STEPS=plan FY_TAG=full
+eh_h2_hub_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic FY_TAG=myopic
+eh_h2_hub_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=4 FY_TAG=lf4
+eh_h2_hub_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=8 FY_TAG=lf8
+eh_h2_hub_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=12 FY_TAG=lf12
+eh_microgrid_staged today 7200 FY_STEPS=plan FY_TAG=full
+eh_microgrid_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic FY_TAG=myopic
+eh_microgrid_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=4 FY_TAG=lf4
+eh_microgrid_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=8 FY_TAG=lf8
+eh_microgrid_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=12 FY_TAG=lf12
+eh_site today 7200 FY_STEPS=plan FY_TAG=full
+eh_site today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic FY_TAG=myopic
+eh_site today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=4 FY_TAG=lf4
+eh_site today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=8 FY_TAG=lf8
+eh_site today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=12 FY_TAG=lf12
+eh_ammonia_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic FY_TAG=myopic
+eh_ammonia_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=4 FY_TAG=lf4
+eh_ammonia_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=8 FY_TAG=lf8
+eh_ammonia_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=12 FY_TAG=lf12
+eh_concentrator_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic FY_TAG=myopic
+eh_concentrator_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=4 FY_TAG=lf4
+eh_concentrator_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=8 FY_TAG=lf8
+eh_concentrator_staged today 7200 FY_STEPS=plan FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=12 FY_TAG=lf12

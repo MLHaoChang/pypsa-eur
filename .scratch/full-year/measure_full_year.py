@@ -6,7 +6,8 @@ Env: FY_TID template id; FY_MODE today | year_tiled | year_season | year (concen
 FY_OUT folder for <tid>__<mode>.json; FY_STEPS comma list of plan,design (default both);
 FY_UC auto | binary | plain | linearised (the project's unit-commitment setting; default: as the template has it);
 FY_MIP_LIMIT seconds and FY_MIP_GAP (relative) for a binary solve; FY_CHECK_WEEKS=all checks starts and stops in all 52 weeks of a year
-plan, not four; FY_TAG a suffix for the result file.
+plan, not four; FY_CFG key=value,key=value merged into the project's solver settings (task 94: the ways to plan the years);
+FY_TAG a suffix for the result file.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ UC = os.environ.get("FY_UC", "")
 TAG = os.environ.get("FY_TAG", "")
 MIP_LIMIT = os.environ.get("FY_MIP_LIMIT", "")
 MIP_GAP = os.environ.get("FY_MIP_GAP", "")
+CFG = os.environ.get("FY_CFG", "")
 CHECK_WEEKS = os.environ.get("FY_CHECK_WEEKS", "")
 YEAR_H = 8760
 
@@ -75,6 +77,15 @@ def _watch(path: pathlib.Path, peak: dict):
             time.sleep(20)
 
     threading.Thread(target=loop, daemon=True).start()
+
+
+def _settings(text: str) -> dict:
+    """``a=1,b=true,c=name`` as settings (no quotes, so that a queue line passes it whole)."""
+    pairs = (kv.split("=", 1) for kv in text.split(",") if kv)
+    return {
+        k: json.loads(v) if v[:1].isdigit() or v in ("true", "false") else v
+        for k, v in pairs
+    }
 
 
 class _Log(queue.SimpleQueue):
@@ -194,6 +205,7 @@ def test_measure(client, tmp_projects_dir, bound_ctx):
         "tid": TID,
         "mode": MODE,
         "uc": UC or "template",
+        "cfg": CFG,
         "mip_limit": MIP_LIMIT,
         "mip_gap": MIP_GAP or "template",
         "check_weeks": CHECK_WEEKS or "default",
@@ -244,7 +256,7 @@ def test_measure(client, tmp_projects_dir, bound_ctx):
         m.export_to_netcdf(str(d / "network.nc"))
         rec["to_year_s"] = round(time.monotonic() - t0, 1)
 
-    if UC or MIP_LIMIT or MIP_GAP:
+    if UC or MIP_LIMIT or MIP_GAP or CFG:
         p = d / "solver_config.json"
         cfg = json.loads(p.read_text()) if p.is_file() else {}
         if UC:
@@ -253,6 +265,7 @@ def test_measure(client, tmp_projects_dir, bound_ctx):
             cfg["mip_time_limit_s"] = int(MIP_LIMIT)
         if MIP_GAP:
             cfg["mip_gap"] = float(MIP_GAP)
+        cfg.update(_settings(CFG))  # task 94: solve_strategy, lf_aggregate_future, ...
         p.write_text(json.dumps(cfg))
     if CHECK_WEEKS == "all":
         # The way in between: the plan's sizes from the year, starts and stops checked in every week of it.

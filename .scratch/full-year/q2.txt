@@ -1,0 +1,6 @@
+eh_ammonia_staged today 8000 FY_STEPS=plan FY_UC=binary FY_MIP_GAP=0.0001 FY_MIP_LIMIT=3600 FY_TAG=bin
+eh_concentrator_staged today 12000 FY_STEPS=plan FY_UC=binary FY_MIP_GAP=0.001 FY_MIP_LIMIT=7200 FY_TAG=bin
+eh_ammonia_staged year_tiled 14400 FY_STEPS=plan FY_UC=linearised FY_TAG=lin
+eh_concentrator_staged year 14400 FY_STEPS=plan FY_UC=linearised FY_TAG=lin
+eh_ammonia_staged year_tiled 16000 FY_STEPS=plan FY_UC=binary FY_MIP_GAP=0.001 FY_MIP_LIMIT=7200 FY_TAG=bin
+eh_concentrator_staged year 16000 FY_STEPS=plan FY_UC=binary FY_MIP_GAP=0.001 FY_MIP_LIMIT=7200 FY_TAG=bin

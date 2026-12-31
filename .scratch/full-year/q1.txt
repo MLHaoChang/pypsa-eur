@@ -1,0 +1,6 @@
+eh_ammonia_staged today 20000 FY_STEPS=plan FY_TAG=plan
+eh_concentrator_staged today 20000 FY_STEPS=plan FY_TAG=plan
+eh_ammonia_staged year_tiled 20000 FY_STEPS=plan FY_TAG=plain4
+eh_concentrator_staged year 20000 FY_STEPS=plan FY_TAG=plain4
+eh_ammonia_staged year_tiled 30000 FY_STEPS=plan FY_CHECK_WEEKS=all FY_TAG=plain52
+eh_concentrator_staged year 30000 FY_STEPS=plan FY_CHECK_WEEKS=all FY_TAG=plain52
