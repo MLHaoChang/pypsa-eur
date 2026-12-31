@@ -56,7 +56,8 @@ _REPORT_ID = re.compile(REPORT_ID_RE)
 # user input; the charset excludes every path character all the same.
 FIGURE_ID_RE = r"\A[A-Za-z0-9_-]{1,64}\Z"
 _FIGURE_ID = re.compile(FIGURE_ID_RE)
-_VERSION_FILE = re.compile(r"\Av(\d+)\.json\Z")
+_VERSION_FILE = re.compile(r"\Av([1-9][0-9]{0,3})\.json\Z")
+_MAX_VERSION = 9999
 
 REPORTS_DIRNAME = "reports"
 
@@ -223,7 +224,8 @@ def _read_meta(path: str | pathlib.Path) -> ReportMeta | None:
         return None
 
 
-def _meta_at_version(meta: ReportMeta, latest: int) -> ReportMeta:
+def _published_meta(meta: ReportMeta, versions: dict[int, str]) -> ReportMeta:
+    latest = meta.latest_version if meta.latest_version in versions else max(versions)
     mark = read_mark(meta.settings_unrecorded, latest)
     if latest == meta.latest_version and mark == meta.settings_unrecorded:
         return meta
@@ -236,13 +238,20 @@ def _write_meta(rdir: pathlib.Path, meta: ReportMeta) -> None:
 
 def load_meta(project_dir: pathlib.Path, report_id: str) -> ReportMeta:
     rdir = _existing_report_dir(project_dir, report_id)
+    meta, _ = _load_published_meta(rdir, report_id)
+    return meta
+
+
+def _load_published_meta(
+    rdir: pathlib.Path, report_id: str
+) -> tuple[ReportMeta, dict[int, str]]:
     meta = _read_meta(rdir / "meta.json")
     if meta is None:
         raise ReportNotFound(f"report {report_id} has an unreadable meta.json")
-    versions = _version_numbers(rdir)
+    versions = _version_paths(rdir)
     if not versions:
         raise ReportNotFound(f"report {report_id} has no versions")
-    return _meta_at_version(meta, versions[-1])
+    return _published_meta(meta, versions), versions
 
 
 def update_meta(project_dir: pathlib.Path, report_id: str, **fields: object) -> ReportMeta:
@@ -271,38 +280,30 @@ def update_meta(project_dir: pathlib.Path, report_id: str, **fields: object) -> 
 # ── versions ────────────────────────────────────────────────────────────────
 
 def _version_numbers(rdir: str | pathlib.Path) -> list[int]:
-    out: list[int] = []
+    return sorted(_version_paths(rdir))
+
+
+def _version_paths(rdir: str | pathlib.Path) -> dict[int, str]:
+    out: dict[int, str] = {}
     try:
         with os.scandir(rdir) as entries:
             for entry in entries:
                 match = _VERSION_FILE.fullmatch(entry.name)
-                if match and (version := int(match[1])) > 0 and entry.is_file():
-                    out.append(version)
+                if match and entry.is_file():
+                    out[int(match[1])] = entry.path
     except OSError:
-        return []
-    return sorted(out)
+        return {}
+    return out
 
 
 def _version_file(rdir: pathlib.Path, version: int) -> pathlib.Path | None:
     """
     The existing ``v<version>.json`` of a report, found by matching the real
     directory entries rather than by spelling a file name from the caller's
-    number. The caller's ``version`` (a route's query parameter) is used only
-    in an equality comparison; the path handed back is one ``iterdir()``
-    yielded. Same shape as ``routers/snapshots._existing_snapshot_dir``, for
-    the same reason: CodeQL's ``py/path-injection`` (PR #64) does not model
-    an ``isinstance``/range check on an int as a barrier, and a reader should
-    not have to re-derive that an int cannot traverse.
+    number. The caller's version is only used to look up a discovered path.
     """
-    try:
-        entries = list(rdir.iterdir())
-    except OSError:
-        return None
-    for p in entries:
-        m = _VERSION_FILE.fullmatch(p.name)
-        if m and int(m.group(1)) == version and p.is_file():
-            return p
-    return None
+    path = _version_paths(rdir).get(version)
+    return pathlib.Path(path) if path is not None else None
 
 
 def _write_version(rdir: pathlib.Path, doc: ReportDocument) -> None:
@@ -723,7 +724,7 @@ def save_version(project_dir: pathlib.Path, doc: ReportDocument, *,
     file on disk.
 
     `expected_base` is the version the caller read and edited. When it is
-    given and `latest` is not it, another writer saved in between: nothing is
+    given and the published version is not it, another writer saved in between: nothing is
     written and `ReportVersionConflict` is raised (study harness 07c, GK B F1).
 
     `pending` names the carried meta fields the caller writes for the new
@@ -737,13 +738,15 @@ def save_version(project_dir: pathlib.Path, doc: ReportDocument, *,
     _check_pending(pending)  # a wrong field name refuses before any write
     rdir = _existing_report_dir(project_dir, doc.report_id)
     with report_lock(project_dir, doc.report_id):
-        meta = load_meta(project_dir, doc.report_id)
+        meta, versions = _load_published_meta(rdir, doc.report_id)
         latest = meta.latest_version
         if expected_base is not None and latest != expected_base:
             raise ReportVersionConflict(
                 f"report {doc.report_id} is at version {latest}, "
                 f"not {expected_base}: another writer saved first")
-        next_version = latest + 1
+        next_version = max(versions) + 1
+        if next_version > _MAX_VERSION:
+            raise ReportStoreError("A report version cannot exceed 9,999.")
         # `revised_from` is the caller's statement, never carried over from the
         # base (07c R7): a regenerate of a revision is not itself a revision.
         bumped = doc.model_copy(update={"version": next_version, "revised_from": revised_from})
@@ -766,12 +769,13 @@ def load_report(project_dir: pathlib.Path, report_id: str,
                 version: int | None = None) -> ReportDocument:
     """The latest version when `version` is None, else that exact version."""
     rdir = _existing_report_dir(project_dir, report_id)
+    versions = None
     if version is None:
-        meta = load_meta(project_dir, report_id)
+        meta, versions = _load_published_meta(rdir, report_id)
         version = meta.latest_version
     if not isinstance(version, int) or version < 1:
         raise ReportNotFound(f"report {report_id} has no version {version!r}")
-    path = _version_file(rdir, version)
+    path = pathlib.Path(versions[version]) if versions is not None else _version_file(rdir, version)
     if path is None:
         raise ReportNotFound(f"report {report_id} has no version {version}")
     try:
@@ -809,8 +813,8 @@ def list_reports(project_dir: pathlib.Path) -> list[ReportMeta]:
             if not _REPORT_ID.fullmatch(entry.name) or not entry.is_dir():
                 continue
             meta = _read_meta(os.path.join(entry.path, "meta.json"))
-            if meta is not None and (versions := _version_numbers(entry.path)):
-                out.append(_meta_at_version(meta, versions[-1]))
+            if meta is not None and (versions := _version_paths(entry.path)):
+                out.append(_published_meta(meta, versions))
     out.sort(key=lambda m: (m.created_at, m.report_id), reverse=True)
     return out
 
