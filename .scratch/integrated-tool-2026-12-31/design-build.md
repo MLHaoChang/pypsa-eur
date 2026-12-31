@@ -142,3 +142,6 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 ### From the design review of #3699 and #3670 (31 December), for the page that shows them
 - #3699: "periods" instead of "stages"; a reason beside the heading when it is only "Total cost (€)".
 - #3670: before the table of planning methods is shown, "sizing" must not read "works" while the app refuses staged sites (task 103).
+
+### Condition for connecting the Library page (#3713 with #3730, CX-106; second pass, 31 December)
+- The search answers in pages of 50; the Library page reads once and would show 50 of 149 entries. It reads all pages, or the route gets a filter by shelf. One test with more than 50 entries.
