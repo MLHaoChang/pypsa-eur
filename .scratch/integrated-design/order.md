@@ -11,6 +11,8 @@
 
 **Building packages go to sessions without this background** (owner's coordinator, 24 December): every order names files, conditions, values that must come out, and what is not in it.
 
+**New library prices are coming (task 76 of the one plan: battery, electrolyser, gas engine, own-site solar, wind).** They move the results of all templates. Costs and sizes named in the issues here (37 slices 2 and 3, 47, 49) were measured with the prices before that. Whoever builds after the new prices are on master measures the "before" again first and compares with that, not with the figure in the issue. Hand cases with their own prices stay as they are.
+
 ## 1. Until a user can run the whole chain once (one-year data centre)
 
 | Step | PR | State | Who |
