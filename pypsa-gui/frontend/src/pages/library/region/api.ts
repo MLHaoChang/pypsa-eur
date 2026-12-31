@@ -13,6 +13,10 @@ export interface RegionalValue {
   low: number | null
   high: number | null
   why: string | null
+  assumed: boolean
+  range_kind: 'assumed' | 'published' | null
+  source_technology: string | null
+  includes_grid_connection: boolean | 'unknown' | null
 }
 
 export interface RegionAnswer {

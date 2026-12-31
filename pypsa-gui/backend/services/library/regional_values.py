@@ -34,6 +34,11 @@ def _value(
     low=None,
     high=None,
     why=None,
+    *,
+    assumed=False,
+    range_kind=None,
+    source_technology=None,
+    includes_grid_connection=None,
 ):
     return {
         "region": region,
@@ -47,6 +52,10 @@ def _value(
         "low": low,
         "high": high,
         "why": why,
+        "assumed": assumed,
+        "range_kind": range_kind,
+        "source_technology": source_technology,
+        "includes_grid_connection": includes_grid_connection,
     }
 
 
@@ -84,6 +93,11 @@ def _regional_cell(region, pack, row, key):
             else "This pack says this value is not known."
         )
     low, high = (row.range.low, row.range.high) if row.range else (None, None)
+    low = low if known and low is not None and isfinite(low) else None
+    high = high if known and high is not None and isfinite(high) else None
+    range_kind = None
+    if row.range and (low is not None or high is not None):
+        range_kind = "assumed" if row.range.source == "assumed" else "published"
     return _value(
         region,
         basis if known else "none",
@@ -93,9 +107,13 @@ def _regional_cell(region, pack, row, key):
         row.projection_year,
         row.source,
         row.source_year,
-        low if known and low is not None and isfinite(low) else None,
-        high if known and high is not None and isfinite(high) else None,
+        low,
+        high,
         why,
+        assumed=row.illustrative,
+        range_kind=range_kind,
+        source_technology=row.source_technology,
+        includes_grid_connection=row.includes_grid_connection,
     )
 
 
