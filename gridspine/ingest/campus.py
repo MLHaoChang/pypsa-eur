@@ -820,7 +820,7 @@ class SiteClass:
     @property
     def named(self) -> str:
         more = len(self.loads) - NAMED_LOADS
-        return ", ".join(f"“{x}”" for x in self.loads[:NAMED_LOADS]) + (f" and {more} more" if more > 0 else "")
+        return ", ".join(f"“{clipped(x)}”" for x in self.loads[:NAMED_LOADS]) + (f" and {more} more" if more > 0 else "")
 
     def record(self) -> dict:
         """The class as the study's requirement carries it."""

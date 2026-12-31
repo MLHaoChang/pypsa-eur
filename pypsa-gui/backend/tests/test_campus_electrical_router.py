@@ -305,3 +305,35 @@ def test_an_infinite_value_of_the_project_does_not_stop_the_page(client, hub_fol
     assert all(field not in item for item in values.get(section, {}).values())
     # a transformer of infinite size is refused by the draft itself: then the form compares nothing
     assert table == "links" or values["units"]["pv"]["p_mw"]["value"] == 20.0
+
+
+_BIG = "1" + "0" * 400  # a whole number no float holds
+DAMAGED = {
+    "a load too large for a float": f"campus:\n  pcc: {{}}\n  units:\n    L1: {{kind: load, p_mw: {_BIG}}}\n",
+    "the same as a tagged value": (
+        f"campus:\n  pcc: {{}}\n  units:\n    L1: {{kind: load, p_mw: {{value: {_BIG}, source: assumed}}}}\n"),
+    "half a surrogate pair in a load's name": 'campus:\n  pcc: {}\n  units:\n    "\\uD83D": {kind: load, p_mw: 5.0}\n',
+    "nesting too deep to walk": "campus: " + "[" * 20000 + "]" * 20000 + "\n",
+    "deep nesting inside the units": "campus:\n  pcc: {}\n  units: " + "{a: " * 3000 + "1" + "}" * 3000 + "\n",
+}
+
+
+@pytest.mark.parametrize("what", sorted(DAMAGED))
+def test_the_page_answers_for_a_damaged_campus_file_that_an_imported_project_brought(client, hub, _auth_db, what):
+    """Security on #3269: the site class is read from the saved file at every reading of the page. Such a file has
+    no class; the page is answered as before."""
+    _engine, session_local = _auth_db
+    with session_local() as db:
+        row = db.query(Project).filter(Project.name == "Router Hub").one()
+        hub_network(priced=True).export_to_netcdf(str(project_registry.ensure_project_dir(row) / "network.nc"))
+        path = ce.campus_dir(row) / ce.CAMPUS_FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("campus:\n  pcc: {}\n  units:\n    L1: {kind: load, p_mw: 5.0}\n")
+        good = client.get("/api/campus-electrical/Router Hub")
+        assert good.status_code == 200, good.text
+        assert good.json()["site_class"] == {"generating_plant": False,
+                                             "reason": "electrical load in the campus file: “L1”"}
+        path.write_text(DAMAGED[what], encoding="utf-8", errors="surrogatepass")
+        resp = client.get("/api/campus-electrical/Router Hub")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["site_class"] is None

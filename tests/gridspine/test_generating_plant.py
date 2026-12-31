@@ -592,3 +592,11 @@ def test_two_links_that_may_be_one_connection_take_the_mark_away(
     monkeypatch.setattr(cs, "run_unstated", lambda run_dir: unstated)
     out = invest_campus(run, library=lib)
     assert _mark(run, out) == (only, only, "pass" if only else "unknown")
+
+
+def test_the_class_cuts_a_long_load_name():
+    """Security on #3269: the name comes from a file that an imported project brings with it."""
+    got = site_class({"x" * 5000: u("load")})
+    assert (
+        not got.generating_plant and len(got.reason) < 200 and got.reason.endswith("…”")
+    )

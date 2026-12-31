@@ -2097,7 +2097,7 @@ def _site_class_pins(d: Path) -> list[Pin]:
         return []
 
     def now():
-        c = yaml.safe_load((d / CAMPUS_FILE).read_text())["campus"]
+        c = load_yaml((d / CAMPUS_FILE).read_bytes())["campus"]
         return cs.site_class(c["units"], c["pcc"].get("generating_plant")).generating_plant
 
     return [Pin("site_class", False, now)]
@@ -2203,12 +2203,17 @@ def hub_cost(project) -> tuple:
 
 
 def _site_class(campus: Path) -> dict | None:
-    """The saved campus file's site class (``campus_study.campus_site_class``); None without a readable file."""
+    """The saved campus file's site class (``campus_study.campus_site_class``); None without a readable file.
+    An imported project brings its file with it, so nothing in it may make the page fail: a number no float
+    holds, nesting too deep to walk, or a load name that cannot be written as UTF-8 reads as "no class"."""
     if not campus.is_file():
         return None
     try:
-        return cs.campus_site_class(yaml.safe_load(campus.read_text()))
-    except (yaml.YAMLError, ContractError, KeyError, TypeError, AttributeError, ValueError):
+        found = cs.campus_site_class(load_yaml(campus.read_bytes()))
+        found["reason"].encode("utf-8")                      # the answer is written as UTF-8
+        return found
+    except (OSError, yaml.YAMLError, ContractError, KeyError, TypeError, AttributeError, ValueError, OverflowError,
+            RecursionError):
         return None
 
 
