@@ -60,3 +60,4 @@ One session per track. It takes the track's tasks in number order and starts the
 
 - **Loops judge every stage** (issue 53, `.scratch/integrated-design/issues/53-loops-judge-every-stage.md` on claude/reliability-network-spec; STAGE-GOAL-1): builder of track Checks, after the five faults and once #3317 is on master. Same reviewers.
 - **No "reached" on averaged time steps** (issue 52): first PR of the Reliability track, after claude/fine-step-weights and #3583.
+- **The island with losses and ratings** (E1-60, rank A, then E1-58; `.scratch/engine-check-2026-12-22/issues/` on claude/coordinator-v104-1797911074): wave 3b, which has #3408 (same place in `services/solver/island.py`). First check what #3408 already solves of E1-60. Short plan to GK A3; sizes in the island templates can change, so before and after goes to the owner before it lands.
