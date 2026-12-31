@@ -40,7 +40,8 @@ _FILES = {
 
 
 #: Written by PyPSA while it solves, so no input of the user's: the slack role, and a typed branch's figures.
-_WRITTEN_BY_A_SOLVE = ("control",)
+# The app's solve puts what was typed back and leaves PyPSA's answer in the ``_solved`` columns.
+_WRITTEN_BY_A_SOLVE = ("control", "control_solved", "sub_network_solved")
 _FROM_THE_TYPE = {
     "lines": ("r", "x", "g", "b"),
     "transformers": ("r", "x", "g", "b", "s_nom", "phase_shift", "tap_ratio"),
@@ -123,6 +124,12 @@ def _component(component) -> dict:
     defaults = component.defaults
     skipped = set(defaults.index[defaults["status"] == "Output"])
     skipped |= set(_WRITTEN_BY_A_SOLVE)
+    # Shadow prices, of which PyPSA lists only some as outputs.
+    skipped |= {
+        a
+        for a in [*component.static.columns, *component.dynamic]
+        if str(a).startswith("mu_")
+    }
     static = component.static
     columns = [a for a in static.columns if a not in skipped]
     fallback = [_default(component, str(a)) for a in columns]
@@ -167,6 +174,66 @@ def _settings(config) -> dict | None:
     }
 
 
+#: The input records of ``n.meta``, which the calculations read (``asset_params`` is compared row by row).
+_INPUT_RECORDS = (
+    "energization",
+    "vintage_bounds",
+    "dc_load",
+    "dc_cooling_plant",
+    "ram_derates",
+)
+#: Written by a solve, or bookkeeping: no difference the user made.
+_WRITTEN_RECORDS = (
+    "solved_co2_price",
+    "sizing_record",
+    "vintage_results",
+    "island_reserves",
+    "firm_power",
+    "battery_wear",
+    "dc_curtailment",
+    "component_ids",
+)
+_WRITTEN_PREFIXES = ("assistant_", "pypsa_gui_solve_", "solve_snapshot")
+_RECORD = "the network's record"
+
+
+def _canonical(value):
+    """A record in a form where an empty list or table is the same as none, which reading alone can create."""
+    if isinstance(value, dict):
+        kept = {str(k): _canonical(v) for k, v in value.items()}
+        return {k: v for k, v in sorted(kept.items()) if v is not None} or None
+    if isinstance(value, (list, tuple)):
+        return [_canonical(v) for v in value] or None
+    return value
+
+
+def _written(value) -> str | None:
+    value = _canonical(value)
+    return None if value is None else json.dumps(value, sort_keys=True, default=str)
+
+
+def _records(n, components: dict, whole: dict, others: dict) -> None:
+    """Sort ``n.meta``: the recorded parameters onto their rows, the other input records by name, and every
+    key this shape does not know into ``others``."""
+    for key, value in (n.meta or {}).items():
+        key = str(key)
+        if key == "asset_params":
+            for kind, rows in (value or {}).items():
+                listed = n.components[kind].list_name
+                for row, fields in rows.items():
+                    for field, record in fields.items():
+                        found = _written(record)
+                        if found is not None and row in components.get(listed, {}):
+                            components[listed][row][f"{field} (record)"] = found
+            continue
+        if key in _WRITTEN_RECORDS or key.startswith(_WRITTEN_PREFIXES):
+            continue
+        found = _written(value)
+        if found is not None:
+            kept = whole if key in _INPUT_RECORDS else others
+            kept[f"{_RECORD}: {key}"] = _digest(found.encode())
+
+
 def table(source, directory) -> dict:
     """What the comparison keeps of one project; the network can be dropped after it."""
     from services.integrated_design import inputs
@@ -196,6 +263,11 @@ def table(source, directory) -> dict:
         )
     except Exception:  # noqa: BLE001
         problems.add("hours")
+    others: dict = {}
+    try:
+        _records(n, components, whole, others)
+    except Exception:  # noqa: BLE001
+        problems.add(_RECORD)
     try:
         config = _settings(source.config)
     except Exception:  # noqa: BLE001
@@ -204,6 +276,7 @@ def table(source, directory) -> dict:
         "components": components,
         "defaults": defaults,
         "whole": whole,
+        "others": others,
         "settings": config if config is not None else _settings_default(),
         "files": inputs.files(directory),
         "problems": problems,
@@ -314,6 +387,12 @@ def compare(
         for k in set(mine["whole"]) | set(theirs["whole"])
         if mine["whole"].get(k) != theirs["whole"].get(k)
     )
+    # A key nobody sorted as input or result is named, so that a new one can't be missed.
+    unsorted = {
+        k
+        for k in set(mine["others"]) | set(theirs["others"])
+        if mine["others"].get(k) != theirs["others"].get(k)
+    }
     return {
         "compared": True,
         "rows": page,
@@ -326,6 +405,7 @@ def compare(
         "network_wide": whole,
         "not_compared": sorted(
             {name(p) for p in unreadable}
+            | {name(k) for k in unsorted}
             | {f"{f}: {CANNOT_BE_READ}" for f in unread_files}
         )[:LIST_ITEMS],
         "parent_changed_since_the_branch": CANNOT_TELL,

@@ -742,7 +742,12 @@ def test_a_series_a_setting_and_a_file_that_differ_are_named(tmp_path):
 def test_a_save_or_a_solve_alone_is_no_difference(template, tmp_path):
     import pypsa
 
+    import queue
+    import threading
+
+    from services import solver_service
     from services.shapes import branch
+    from services.solver_service import SolverConfig
 
     n = NETWORKS[template]()
     n.set_snapshots(n.snapshots[:24])  # a solve of whole years takes too long here
@@ -754,10 +759,41 @@ def test_a_save_or_a_solve_alone_is_no_difference(template, tmp_path):
 
     n.export_to_netcdf(str(tmp_path / "network.nc"))
     assert against(pypsa.Network(str(tmp_path / "network.nc"))) == ([], [], [])
+    # The app's own solve, which also writes its records on the network.
     solved = pypsa.Network(str(tmp_path / "network.nc"))
-    status, _ = solved.optimize(solver_name="highs")
-    assert status == "ok"
+    solver_service.run_simulation(
+        SolverConfig(),
+        solved,
+        threading.Lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+    )
     assert against(solved) == ([], [], [])
+    got = branch.compare(branch.table(_source(solved), tmp_path), open_one)
+    assert (got["total"], got["not_compared"]) == (0, [])
+
+
+def test_the_networks_records_are_compared_or_named(tmp_path):
+    from services.shapes import branch
+
+    n = eh_templates.BUILDERS["eh_microgrid"]()
+    before = branch.table(_source(n), tmp_path)
+    g = n.generators.index[0]
+    n.meta.setdefault("asset_params", {}).setdefault("Generator", {}).setdefault(g, {})[
+        "overnight_cost"
+    ] = {"value": 2.0, "source": "quote"}
+    n.meta["energization"] = {"Generator": {g: 2030}}
+    n.meta["vintage_bounds"] = {"Generator": {g: {"2030": {"p_nom_max": 1.0}}}}
+    n.meta["zzz"] = 1
+    got = branch.compare(branch.table(_source(n), tmp_path), before)
+    assert [d["attribute"] for d in got["rows"][0]["differs"]] == [
+        "overnight_cost (record)"
+    ]
+    assert got["network_wide"] == [
+        "the network's record: energization",
+        "the network's record: vintage_bounds",
+    ]
+    assert got["not_compared"] == ["the network's record: zzz"]
 
 
 def test_blanks_a_default_series_and_a_typed_line_are_no_difference(tmp_path):
