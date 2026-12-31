@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: MIT
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { LibraryItem } from '../../../api/commercial'
+import { libraryApi } from '../../../api/commercial'
+import type { ReferenceApplied, ReferenceDetail, ReferencePreview } from '../../../api/libraryReferences'
+import { libraryReferencesApi } from '../../../api/libraryReferences'
+import { networkApi } from '../../../api/network'
+import { useUIStore } from '../../../store/uiStore'
+import type { Entry as ShelfEntry, Shelves } from '../api'
+import { shelvesApi } from '../api'
+import { Entry } from './Entry'
+import { safeSource } from './entryApi'
+
+vi.mock('../api', { spy: true })
+vi.mock('../../../api/libraryReferences', { spy: true })
+vi.mock('../../../api/network', { spy: true })
+vi.mock('../../../api/commercial', { spy: true })
+vi.mock('./entryApi', { spy: true })
+import { readItem, readReference } from './entryApi'
+
+const id = 'reference:example-reference:example:2045'
+const project = 'Example project'
+const entry: ShelfEntry = {
+  id, shelf: 'prices', kind: 'Cost reference', name: 'Example benchmark', figures: [
+    { label: 'Investment cost', value: 1.23456789, unit: 'EUR/MW', money_year: 2030, low: 0.55, high: 2.1, source: 'Example publisher', source_year: 2027, assumed: true, pack_key: 'example.investment.overnight' },
+    { label: 'Failure rate', value: null, unit: '1/year' },
+  ],
+  size: null, voltages_kv: [], source: null, source_year: null, mark: 'assumed', missing: [],
+  origin_version: 1, assumed_because: ['Example estimate'], country: null, pack_technology: null, unreadable: false,
+}
+const reference: ReferenceDetail = {
+  scope: 'common', pack: null, comparison: [], reference: {
+    scope: 'common', reference_id: 'example-reference', technology: 'example', projection_year: 2045,
+    currency: 'EUR', currency_year: 2030, capacity_basis: 'per MW', capacity_basis_code: 'output_electric',
+    includes_grid_connection: false, applicability: 'Example applicability', publisher: 'Example publisher',
+    licence: '<b>Example licence</b>', attribution: '<i>Example attribution</i>', source_url: 'https://example.test/data',
+    source_sheet: 'Example', source_cells: {}, included_costs: 'Example costs', unmapped_terms: [],
+  },
+}
+const itemEntry: ShelfEntry = { ...entry, id: 'item:tariff:Example tariff', kind: 'Tariff', name: 'Example tariff', mark: 'yours' }
+
+const card = (digest: string, name = 'Example A', confirm: ReferencePreview['missing'] = []): ReferencePreview => ({
+  card: {
+    version: 1, kind: 'reference', tool: 'apply_library_reference', complete: true, digest, says: 'Example change',
+    rows: [{ component_class: 'Generator', name, field: 'overnight_cost', label: 'Investment cost', old: null, new: 1.23456789,
+      unit: 'EUR/MW', role: 'typed', money: { currency: 'EUR', money_year: 2030 } }],
+  },
+  rows: [], notes: [], needs: confirm.map(confirmation => ({ confirmation, text: 'Example question' })),
+  missing: [], pack: null, licence: 'Example licence', attribution: 'Example attribution',
+})
+const applied = (digest: string): ReferenceApplied => ({
+  component_class: 'Generator', name: 'Example A', written: { overnight_cost: 1.23456789 },
+  source: 'Example source', currency: 'EUR', currency_year: 2030, licence: 'Example licence',
+  attribution: 'Example attribution', notes: [], receipt: {
+    version: 1, digest, outcome: 'verified', rows: [], says: 'Example receipt', results_stale: true,
+    undo: { tool: 'undo_last', available: true },
+  },
+})
+
+function mount(overrides: Partial<Parameters<typeof Entry>[0]> = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  let props = { id, scope: 'example scope', projectId: project, from: 'library', ...overrides }
+  const node = () => <QueryClientProvider client={client}><Entry {...props} /></QueryClientProvider>
+  const view = render(node())
+  return { ...view, update: (next: typeof overrides) => { props = { ...props, ...next }; view.rerender(node()) } }
+}
+function click(name: string) { fireEvent.click(screen.getByRole('button', { name, exact: true })) }
+async function choose(unit = 'Example A') {
+  fireEvent.change(await screen.findByLabelText('Unit'), { target: { value: unit } })
+}
+function fail(status: number, kind: string, message: string) {
+  return { response: { status, data: { detail: { error_kind: kind, message } } } }
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  useUIStore.setState({ currentProject: project, readOnlyReason: 'writable', readOnly: false, projectMismatch: null })
+  vi.mocked(shelvesApi.read).mockResolvedValue({ entries: [entry, itemEntry], unreadable: 0 } as Shelves)
+  vi.mocked(readReference).mockResolvedValue(reference)
+  vi.mocked(readItem).mockResolvedValue({ ref: { id: 'Example tariff', kind: 'tariff', version: 1, hash: 'example' },
+    payload: { id: 'Example tariff', currency: 'EUR' }, meta: {} } as LibraryItem)
+  vi.mocked(networkApi.getGenerators).mockResolvedValue([{ name: 'Example A' }, { name: 'Example B' }] as Awaited<ReturnType<typeof networkApi.getGenerators>>)
+  vi.mocked(libraryReferencesApi.preview).mockResolvedValue(card('first'))
+  vi.mocked(libraryReferencesApi.apply).mockResolvedValue(applied('first'))
+})
+afterEach(cleanup)
+
+describe('entry reads', () => {
+  it('displays exact, assumed and unknown figures as text with source and attribution', async () => {
+    mount()
+    await screen.findByRole('heading', { name: entry.name })
+    expect(screen.getAllByText('Assumed').length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/1\.23456789/).length).toBeGreaterThan(0)
+    await screen.findByText('<b>Example licence</b>')
+    expect(screen.getByText('<i>Example attribution</i>')).toBeTruthy()
+    expect(document.querySelector('i')).toBeNull()
+    expect(screen.getAllByText('Not known').length).toBeGreaterThan(0)
+    const link = screen.getByRole('link', { name: /example\.test/ })
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(libraryReferencesApi.preview).not.toHaveBeenCalled()
+    expect(libraryReferencesApi.apply).not.toHaveBeenCalled()
+  })
+
+  it.each([403, 404])('uses the same unavailable wording and hides the detail for %s', async status => {
+    vi.mocked(readReference).mockRejectedValue(fail(status, 'refused', 'Example private identifier'))
+    mount({ id, from: 'javascript:alert(1)' })
+    await screen.findByText('This library entry is unavailable.')
+    expect(screen.queryByText('Example private identifier')).toBeNull()
+    expect(screen.queryByText(id)).toBeNull()
+    expect(screen.queryByRole('link')).toBeNull()
+  })
+
+  it.each(['javascript:alert(1)', 'data:text/html,x', '//example.test', 'https:\\example.test',
+    'https://someone@example.test/a', ' https://example.test/a', 'http://example.test/a'])('rejects source %s', async address => {
+    const { reference: original } = reference
+    vi.mocked(readReference).mockResolvedValue({ ...reference, reference: { ...original!, source_url: address } })
+    mount()
+    expect(safeSource(address)).toBeNull()
+    await screen.findByText(address)
+    expect(screen.queryByRole('link')).toBeNull()
+  })
+
+  it('keeps a display-only entry readable and omits the apply control', async () => {
+    vi.mocked(readReference).mockResolvedValue({ ...reference, reference: null })
+    mount()
+    await screen.findByText('This entry cannot be applied to a project.')
+    expect(screen.queryByRole('button', { name: 'Use in this project' })).toBeNull()
+  })
+
+  it('copies a supported saved kind only after explicit confirmation', async () => {
+    vi.mocked(libraryApi.putItem).mockResolvedValue({ id: 'Example copy', kind: 'tariff', version: 1, hash: 'copy' })
+    mount({ id: itemEntry.id })
+    click((await screen.findByRole('button', { name: 'Copy and change' })).textContent!)
+    fireEvent.change(await screen.findByLabelText('Name of copy'), { target: { value: 'Example copy' } })
+    expect(libraryApi.putItem).not.toHaveBeenCalled()
+    click('Save copy')
+    await waitFor(() => expect(libraryApi.putItem).toHaveBeenCalledWith('tariff', 'Example copy', { id: 'Example copy', currency: 'EUR' }, {}))
+  })
+})
+
+describe('project application', () => {
+  it('blocks writing with no project, view-only access and a held lock', async () => {
+    const view = mount({ projectId: null })
+    await screen.findByText('Open a project first.')
+    expect(screen.queryByRole('button', { name: 'Use in this project' })).toBeNull()
+    act(() => useUIStore.setState({ readOnlyReason: 'viewer', readOnly: true }))
+    view.update({ projectId: project })
+    await screen.findByText('You can view this project. Ask its owner for edit access.')
+    expect(screen.queryByRole('button', { name: 'Use in this project' })).toBeNull()
+    act(() => useUIStore.setState({ readOnlyReason: 'locked-by-user', readOnly: true }))
+    await screen.findByText('Another user is editing this project.')
+    expect(screen.queryByRole('button', { name: 'Use in this project' })).toBeNull()
+  })
+
+  it('cannot apply before the preview and uses exactly one displayed digest and unit', async () => {
+    let show!: (x: ReferencePreview) => void
+    vi.mocked(libraryReferencesApi.preview).mockReturnValue(new Promise(resolve => { show = resolve }))
+    mount()
+    await screen.findByRole('button', { name: 'Use in this project' })
+    click('Use in this project')
+    await choose()
+    click('Use these values')
+    expect(libraryReferencesApi.apply).not.toHaveBeenCalled()
+    await waitFor(() => expect(libraryReferencesApi.preview).toHaveBeenCalledTimes(1))
+    show(card('first'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Use these values' }).hasAttribute('aria-disabled')).toBe(false))
+    expect(screen.getAllByText(/1\.23456789/).length).toBeGreaterThan(0)
+    const submit = screen.getByRole('button', { name: 'Use these values' })
+    act(() => { submit.click(); submit.click() })
+    await screen.findByText('Example receipt')
+    expect(libraryReferencesApi.apply).toHaveBeenCalledTimes(1)
+    expect(libraryReferencesApi.apply).toHaveBeenCalledWith({
+      component_class: 'Generator', name: 'Example A', technology: 'example', projection_year: 2045, confirm: [], digest: 'first',
+    })
+    expect(screen.getAllByText('Assumed').length).toBeGreaterThan(0)
+  })
+
+  it('waits for the new unit’s preview when the unit changes', async () => {
+    let show!: (x: ReferencePreview) => void
+    vi.mocked(libraryReferencesApi.preview).mockResolvedValueOnce(card('first'))
+      .mockReturnValueOnce(new Promise(resolve => { show = resolve }))
+    mount()
+    await screen.findByRole('button', { name: 'Use in this project' })
+    click('Use in this project')
+    await choose()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Use these values' }).hasAttribute('aria-disabled')).toBe(false))
+    await choose('Example B')
+    click('Use these values')
+    expect(libraryReferencesApi.apply).not.toHaveBeenCalled()
+    show(card('unit-b', 'Example B'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Use these values' }).hasAttribute('aria-disabled')).toBe(false))
+    click('Use these values')
+    await waitFor(() => expect(libraryReferencesApi.apply).toHaveBeenCalledWith(expect.objectContaining({ name: 'Example B', digest: 'unit-b' })))
+  })
+
+  it('re-previews an answered question and stale digest without applying automatically', async () => {
+    const needs = card('unconfirmed', 'Example A', ['money_year'])
+    vi.mocked(libraryReferencesApi.preview).mockResolvedValueOnce({ ...needs, card: null, missing: ['money_year'] })
+      .mockResolvedValueOnce(card('answered', 'Example A', ['money_year'])).mockResolvedValueOnce(card('fresh'))
+    vi.mocked(libraryReferencesApi.apply).mockRejectedValueOnce(fail(409, 'edit_preview_stale', 'Example values changed'))
+    mount({ unitId: 'Example A' })
+    click((await screen.findByRole('button', { name: 'Use in this project' })).textContent!)
+    fireEvent.click(await screen.findByLabelText('Example question'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Use these values' }).hasAttribute('aria-disabled')).toBe(false))
+    click('Use these values')
+    await screen.findByText('Example values changed')
+    expect(libraryReferencesApi.preview).toHaveBeenCalledTimes(3)
+    expect(libraryReferencesApi.apply).toHaveBeenCalledTimes(1)
+    click('Use these values')
+    await waitFor(() => expect(libraryReferencesApi.apply).toHaveBeenLastCalledWith(expect.objectContaining({ digest: 'fresh' })))
+  })
+
+  it('clears the modal and discards the old preview when the project switches', async () => {
+    const view = mount({ unitId: 'Example A' })
+    await screen.findByRole('button', { name: 'Use in this project' })
+    click('Use in this project')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Use these values' }).hasAttribute('aria-disabled')).toBe(false))
+    act(() => useUIStore.setState({ currentProject: 'Example other project' }))
+    view.update({ projectId: 'Example other project' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(libraryReferencesApi.apply).not.toHaveBeenCalled()
+  })
+
+  it('shows the server’s permission refusal and does not retry it', async () => {
+    vi.mocked(libraryReferencesApi.apply).mockRejectedValue(fail(403, 'viewer_read_only', 'Example viewer refusal'))
+    mount({ unitId: 'Example A' })
+    await screen.findByRole('button', { name: 'Use in this project' })
+    click('Use in this project')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Use these values' }).hasAttribute('aria-disabled')).toBe(false))
+    click('Use these values')
+    await screen.findByText('Example viewer refusal')
+    expect(libraryReferencesApi.apply).toHaveBeenCalledTimes(1)
+  })
+})
