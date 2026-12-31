@@ -829,7 +829,9 @@ def test_a_battery_that_leaves_the_peak_alone_has_no_part_in_the_demand_charge(
         case = _built(n, cfg, True)
     lines = {ln.key: ln for ln in case.templates[0].lines}
     assert lines["bill:demand"].amount == pytest.approx(-1_500.0 * 9.0 * 12)
-    assert sum(p.amount for p in lines["bill:demand"].battery) == pytest.approx(0.0, abs=1e-6)
+    assert sum(p.amount for p in lines["bill:demand"].battery) == pytest.approx(
+        0.0, abs=1e-6
+    )
     assert lines["bill:energy"].battery
 
 
