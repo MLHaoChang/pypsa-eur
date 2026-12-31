@@ -1279,12 +1279,24 @@ def test_a_stored_anthropic_entry_with_another_address_is_kept_unused_and_listed
         llm_config.resolve_active()  # and no silent move to the built-in one
     assert llm_config.profiles_not_used() == [{
         "id": "claude-elsewhere", "label": "Claude elsewhere", "model": "claude-x",
-        "reason": f"Not used: {_ADDRESS_REASON}.",
+        "why": _ADDRESS_REASON, "reason": f"Not used: {_ADDRESS_REASON}.",
     }]
-    # Another save leaves the entry as it was stored.
-    llm_config.set_active("anthropic-opus")
-    stored = json.loads(llm_config.profiles_path().read_text(encoding="utf-8"))
-    assert _ANTHROPIC_ELSEWHERE in stored["profiles"]
+    # The chat hears the reason before the first message, not "damaged".
+    assert _ADDRESS_REASON in llm_config.active_problem()
+    # Saving another profile, the choice or a role neither fails nor touches the entry.
+    other = llm_config._profile_from_dict({
+        **_ANTHROPIC_ELSEWHERE, "id": "mine", "preset": "custom",
+        "base_url": "https://models.example.com",
+    })
+    for save in (
+        lambda: llm_config.save_profiles([other], "claude-elsewhere"),
+        lambda: llm_config.set_role("memory_analyzer", "mine"),
+        lambda: llm_config.set_active("anthropic-opus"),
+    ):
+        save()
+        stored = json.loads(llm_config.profiles_path().read_text(encoding="utf-8"))
+        assert _ANTHROPIC_ELSEWHERE in stored["profiles"]
+    assert "mine" in [p.id for p in llm_config.load_profiles()[0]]
     assert [e["id"] for e in llm_config.profiles_not_used()] == ["claude-elsewhere"]
 
 
@@ -1311,3 +1323,16 @@ def test_a_custom_openai_endpoint_needs_a_base_url(appdata):
     # A preset of that protocol has its own address.
     preset = {**custom, "preset": "openai"}
     assert llm_config.endpoint_problem(llm_config._profile_from_dict(preset)) is None
+
+
+def test_what_is_listed_as_not_used_is_short_and_has_a_usual_id(appdata):
+    from services import llm_config
+    _store(llm_config, [
+        {**_ANTHROPIC_ELSEWHERE, "label": "L" * 500, "model": "m\udc80" + "x" * 500},
+        {**_ANTHROPIC_ELSEWHERE, "id": "<script>"},
+    ])
+    (entry,) = llm_config.profiles_not_used()
+    assert entry["id"] == "claude-elsewhere"
+    assert len(entry["label"]) == 80 and len(entry["model"]) == 80
+    json.dumps(entry).encode("utf-8")
+    entry["model"].encode("utf-8")

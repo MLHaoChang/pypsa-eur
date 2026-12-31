@@ -322,6 +322,17 @@ describe('AssistantModelSettings', () => {
     expect(verdictText.textContent).toMatch(matcher)
   })
 
+  it('a profile the server builds no client for says why on its card', async () => {
+    const base = payload()
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue({
+      ...base,
+      profiles: base.profiles.map((p, i) => (i === 0 ? { ...p, problem: 'Not used: the reason.' } : p)),
+    })
+    renderSection()
+    const line = await screen.findByTestId(`assistant-model-problem-${base.profiles[0].id}`)
+    expect(line.textContent).toBe('Not used: the reason.')
+  })
+
   it('shows a stored entry that is kept but not used, with the server\'s reason', async () => {
     vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue({
       ...payload(),

@@ -41,6 +41,9 @@ export interface LLMProfileOut {
   output_price_eur: number | null
   /** This price, or one the server has for the model. */
   price_known: boolean
+  /** The server's sentence why no client is built for this profile, or null.
+   *  Absent from older backends. */
+  problem?: string | null
   /**
    * The NAME of the environment variable this profile's key lives in, or
    * `null` when it has no key concept (`auth === 'none'`). Never the value.

@@ -586,16 +586,24 @@ def profiles_not_used() -> list[dict[str, str]]:
             reason = anthropic_address_problem(profile)
         except (KeyError, TypeError, ValueError):
             continue
-        if reason is not None:
-            out.append(
-                {
-                    "id": profile.id,
-                    "label": profile.label,
-                    "model": profile.model,
-                    "reason": f"Not used: {reason}.",
-                }
-            )
+        # The file can hold anything: only an id of the usual form is listed.
+        if reason is None or not _SLUG_RE.match(profile.id):
+            continue
+        out.append(
+            {
+                "id": profile.id,
+                "label": _shown(profile.label),
+                "model": _shown(profile.model),
+                "why": reason,
+                "reason": f"Not used: {reason}.",
+            }
+        )
     return out
+
+
+def _shown(text: str) -> str:
+    """A stored text for the page: at most 80 characters that UTF-8 can write."""
+    return text.encode("utf-8", "replace").decode("utf-8")[:80]
 
 
 def endpoint_problem(profile: LLMProfile) -> str | None:
@@ -799,6 +807,9 @@ def _why_active_is_unusable(active_id: str) -> str | None:
         return None
     if active_id in {p.id for p in load_profiles()[0]}:
         return None
+    for entry in profiles_not_used():
+        if entry["id"] == active_id:
+            return entry["why"]
     if any(isinstance(e, dict) and e.get("id") == active_id for e in data["profiles"]):
         return "its saved settings are damaged or come from a newer version"
     if active_id == NONE_CHOSEN:

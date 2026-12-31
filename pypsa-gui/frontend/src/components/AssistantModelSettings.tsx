@@ -325,6 +325,11 @@ function ProfileRow({
       </div>
 
       <p className="text-xs text-muted">{keyStatusText(profile)}</p>
+      {profile.problem && (
+        <p className="text-xs text-warn" data-testid={`assistant-model-problem-${profile.id}`}>
+          {profile.problem}
+        </p>
+      )}
       {!BUILT_IN.has(profile.id) && <PriceRow profile={profile} onSave={onSavePrice} />}
 
       {/*
@@ -470,7 +475,8 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
       label: trimmedLabel,
       preset: preset ? preset.id : 'custom',
       wire,
-      base_url: baseUrl.trim() || null,
+      // The Anthropic preset shows no address field: its own address is meant.
+      base_url: preset?.id === 'anthropic' ? null : baseUrl.trim() || null,
       model: trimmedModel,
       tools,
       vision,

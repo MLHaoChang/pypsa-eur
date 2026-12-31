@@ -1197,3 +1197,27 @@ def test_a_stored_entry_with_another_address_is_listed_without_its_address_or_ke
     (entry,) = settings["not_used"]
     assert set(entry) == {"id", "label", "model", "reason"}
     assert entry["reason"].startswith("Not used: this preset has no address but Anthropic's own.")
+
+
+def test_a_stored_custom_endpoint_without_a_base_url_says_why_it_is_not_used(
+    super_admin_client,
+):
+    from services import llm_config
+
+    llm_config.profiles_path().parent.mkdir(parents=True, exist_ok=True)
+    llm_config.profiles_path().write_text(json.dumps({
+        "version": 1, "active_profile_id": "anthropic-sonnet",
+        "profiles": [_custom_profile_body(id="old-one", base_url=None)],
+    }), encoding="utf-8")
+    settings = super_admin_client.get("/api/chat/settings/llm").json()
+    by_id = {p["id"]: p for p in settings["profiles"]}
+    assert by_id["old-one"]["problem"] == (
+        "Not used: enter a Base URL. A custom endpoint has no default address."
+    )
+    assert by_id["anthropic-sonnet"]["problem"] is None
+    from harness.providers import wiring
+
+    provider, kind = wiring._provider_for_profile(
+        next(p for p in llm_config.load_profiles()[0] if p.id == "old-one")
+    )
+    assert provider is None and kind is not None

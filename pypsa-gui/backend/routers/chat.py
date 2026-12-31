@@ -407,6 +407,7 @@ def _profile_out(profile: llm_config.LLMProfile) -> dict[str, Any]:
         key_present = False
         key_hint = None
         key_redactable = None
+    problem = llm_config.endpoint_problem(profile)
     return {
         "id": profile.id,
         # The NAME of the variable this profile's key lives in — never its
@@ -445,6 +446,8 @@ def _profile_out(profile: llm_config.LLMProfile) -> dict[str, Any]:
         "key_required": profile.auth == "bearer",
         "key_present": key_present,
         "key_hint": key_hint,
+        # Why no client is built for this stored profile, for its card.
+        "problem": None if problem is None else f"Not used: {problem}.",
     }
 
 
@@ -503,7 +506,10 @@ def get_llm_settings(
         "roles": llm_config.load_roles(),
         "presets": llm_config.load_presets(),
         # Stored entries that are kept but never used, each with the reason.
-        "not_used": llm_config.profiles_not_used(),
+        "not_used": [
+            {k: e[k] for k in ("id", "label", "model", "reason")}
+            for e in llm_config.profiles_not_used()
+        ],
     }
 
 
