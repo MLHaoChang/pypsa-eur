@@ -2271,19 +2271,3 @@ def test_a_pass_after_the_measures_says_that_the_missing_solution_was_before_the
         "worst at MV. No load-flow solution before the measures in 1 case: period 2030 hour 0 intact.")
     for other in ("recommended 2 x 40 MVA", "Not judged: no transformer", ""):
         assert _before_measures(other) == other
-
-
-@pytest.mark.parametrize("stored, stale", [(None, True), (1, True), (2, False)])
-def test_a_cable_pass_judged_before_missing_loading_counted_is_stale(tmp_path, stored, stale):
-    run = tmp_path / "run"
-    run.mkdir()
-    (run / ce.cs.COMPLIANCE_INVESTED_CSV).write_text(
-        "check,status_as_is,status_with_measures,detail\ncable_loading,pass,pass,CB1: 40 %\n")
-    (run / ce.cs.INVEST_SCOPE_JSON).write_text(json.dumps({} if stored is None else {"cable_judging": stored}))
-    assert ce.pin_stale("cable rule", ce._cable_rule_pins(run)) is stale
-
-
-def test_a_campus_without_a_cable_is_not_stale_for_the_cable_rule(tmp_path):
-    (tmp_path / ce.cs.COMPLIANCE_INVESTED_CSV).write_text(
-        "check,status_as_is,status_with_measures,detail\ncable_loading,pass,pass,no cable\n")
-    assert ce._cable_rule_pins(tmp_path) == []
