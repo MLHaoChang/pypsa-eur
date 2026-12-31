@@ -106,6 +106,8 @@ export interface CompensationSizing {
   worst_period: number | null
   worst_hour: number | null
   margin: number
+  /** On a generating plant: what the row was sized for (absent on every other site). */
+  note?: string | null
   /** Why the size stands for some hours only; absent when every hour has a result. */
   not_judged?: string | null
 }
@@ -140,7 +142,15 @@ export interface Requirement {
   pf: number | null
   p_ref_mw: number
   p_ref_from: string
+  /** The site is a generating plant at its connection: without a stated `pf`, `q_limit_mvar` is a limit for
+   *  demand sites, not its own. Both keys are absent in a run from before they were kept. */
+  generating_plant?: boolean
+  /** Whether that class is calculated or stated, and from what. */
+  site_class?: string
 }
+
+/** The class of the site at its connection, calculated from the saved campus file and what it follows from. */
+export interface SiteClass { generating_plant: boolean; reason: string }
 
 // ── the investment step (plan C9) ───────────────────────────────────────────
 
@@ -366,7 +376,13 @@ export interface PowerFactoryBundles extends Omit<PsseBundles, 'bundles' | 'cont
 
 export interface HistoryRow { iteration: number; need: string; from: string; to: string; check: string; detail: string }
 /** `not_judged`: open because two links may be one connection, not because the library has no answer. */
-export interface UnresolvedNeed { need: string; reason: string; not_judged?: string }
+/** `demand_limit_only`: the study found that only the reactive limit of demand sites asks for this need, on a site
+ *  that is a generating plant. It decides that from its final compliance table; absent means no. */
+export interface UnresolvedNeed { need: string; reason: string; not_judged?: string; demand_limit_only?: boolean }
+
+/** An unresolved need of a generating plant that is only one for the reactive limit of demand sites. The service's
+ *  `_demand_limit_only`: the study's own field, never the words of the reason. */
+export const demandLimitOnly = (u: UnresolvedNeed) => u.demand_limit_only === true
 
 /** A tolerance of the parallel rules, tagged as every engine figure is. */
 export interface TaggedRule { value: number; source: string; note?: string }
@@ -961,6 +977,8 @@ export interface InfiniteValue {
 
 export interface CampusState {
   campus_yaml: string | null
+  /** Null without a readable campus file; absent from a backend older than the field. */
+  site_class?: SiteClass | null
   /** `{element name: load kind}`: what the project knows of a load whose campus file does not state its kind. */
   site_load_kinds?: Record<string, string>
   /** The reactive demand the project states on a load now, by element name; `pf` is at its peak MW, negative when leading. */
@@ -999,6 +1017,8 @@ export interface CampusState {
   /** How many needs that same run could not meet; they are passed to the investment case,
    *  which flags the case (owner decision 2026-10-13). */
   owner_assets_unresolved?: number
+  /** Of these, the ones only sized for the limit of demand sites, on a site that is a generating plant. */
+  owner_assets_unresolved_demand?: number
   /** No joint optimisation confirms their cost (MILP-FRESH-2); null when there are none. */
   owner_assets_preliminary?: boolean | null
   /** Those of them that are not judged: two links may be one connection, or no reactive limit is known. */
@@ -1227,6 +1247,8 @@ export interface IslandState {
   study_refusal?: { error_kind: string; message: string; years: number[] } | null
   /** That the stored settings hold nothing the app can read; `config` is then null. */
   config_unreadable?: string | null
+  /** Which gensets the site's fuel tank serves, in words, where that is not all of them; null otherwise. */
+  fuel_tank_use?: string | null
   /** The sidecar's revision, sent back as `base` on a PATCH; null without one. */
   revision?: string | null
 }
@@ -1282,6 +1304,8 @@ export type RefreshedRating =
 export interface CutTrial {
   trial: number
   added: AppliedCut[]
+  /** The round a new search starts with: solved without the cuts of before. */
+  without_cuts?: boolean
   objective: number | null
   refreshed?: RefreshedRating[]
   verdict: string
@@ -1425,6 +1449,10 @@ export interface IslandCuts {
   proposed: ProposedCut[]
   applied: AppliedCut[]
   trials: CutTrial[]
+  /** Which site the applied cuts were found for; null without cuts. `note` is the server's sentence. */
+  origin?: { state: 'this_site' | 'earlier_site' | 'unknown', changed: string[], note: string | null } | null
+  /** Applying starts a new search: the site is first solved without the applied cuts. */
+  new_search?: boolean
   /** Why a campus with switches gets no proposed cuts. */
   not_calculated?: string | null
 }
@@ -1433,6 +1461,8 @@ export type CutJobState = 'running' | 'done' | 'cancelled' | 'failed'
 
 export interface CutJobRecord {
   state: CutJobState
+  /** A new search is in its first round, which solves without the earlier cuts. */
+  without_cuts?: boolean
   started_at: number
   finished_at: number | null
   trials: number

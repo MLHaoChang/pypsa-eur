@@ -229,7 +229,7 @@ from gridspine.static.campus_flow import (
 from gridspine.static.campus_ratings import (
     WITHSTAND, CableAssumptions, SwitchgearAssumptions, bus_thermal_currents, cable_checks, cable_ith_ka, usable_i_ka,
 )
-from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation, supplier_rating
+from gridspine.static.campus_reactive import SIZED_FOR_DEMAND, compensation_bus, reactive_need, size_compensation, supplier_rating
 from gridspine.static.campus_sc import campus_fault_levels, judge
 from gridspine.static.campus_taps import PCC_TAP_CONTROL, Taps, compliance_note, tap_table
 from gridspine.static.every_hour import judge_hours
@@ -254,7 +254,9 @@ _COMBOS = (("statcom",), ("capacitor_bank", "shunt_reactor"), ("capacitor_bank",
 COLUMNS = ["need", "library_id", "kind", "units", "length_km", "invest_period", "capex_eur", "opex_eur_per_a",
            "annualised_eur_per_a", "existing", "status", "reason", "action",
            # plan C14: one row per purchase
-           "purchase", "build_year", "service_to", "replaces", "lineage", "commissioned", "commissioned_source"]
+           "purchase", "build_year", "service_to", "replaces", "lineage", "commissioned", "commissioned_source",
+           # an unresolved need of a generating plant that only the limit of demand sites asks for (``_demand_only``)
+           "demand_limit_only"]
 #: The flag on an added unit whose vector group, or an existing unit's, is not given.
 VG_ASSUMED = "vector group assumed compatible (not given)"
 _PARALLEL_NOTE = ("A transformer vendor's application note on paralleling (Rex Power Magnetics, read 2026-10-12); "
@@ -535,7 +537,9 @@ def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
         bus=study.bus, trafo=study.trafo, reactive=study.q, sizing=study.sizing, compensation=study.compensation,
         short_circuit=study.short_circuit, requirement={"q_limit_mvar": req.q_limit_mvar, "clause": req.clause,
                                                          "source": req.source, "p_ref_mw": req.p_ref_mw,
-                                                         "tie_open": study.campus.tie_normally_open},
+                                                         "pf": req.pf,
+                                                         "tie_open": study.campus.tie_normally_open,
+                                                         **study.campus.site_class.record()},
         profile=profile, pcc_bus=str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"]),
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
         held=held_transformers(study.campus), pcc=_pcc_table(study),
@@ -1153,7 +1157,9 @@ def _failures(study, compliance, needs, req, criteria, not_judged, lib_by_id, ca
         qf = float(q.at[i, "q_final_mvar"])
         out.append(("reactive", "pcc_reactive",
                     f"PCC Q {qf:.2f} Mvar against +-{req.q_limit_mvar:.2f} at ({int(q.at[i, 'period'])}, "
-                    f"{int(q.at[i, 'hour'])})", 1 if qf > 0 else -1))
+                    f"{int(q.at[i, 'hour'])})"
+                    + (", the limit of demand sites, which does not apply to this site"
+                       if req.sized_for_demand(camp) else ""), 1 if qf > 0 else -1))
     for r in compliance.itertuples(index=False):
         if r.check in ("pcc_voltage", "campus_voltage") and r.status_as_is == "fail":
             out.append(("reactive", r.check, f"{r.value:.4f} pu against {r.limit:g} pu; {r.detail}", 0))
@@ -1198,6 +1204,44 @@ def _also(reason, more):
     reactive need reported for the PCC's set-point, then for a campus
     voltage)."""
     return f"{reason} | {more}" if reason else more
+
+
+def _reason(need):
+    """What the rows of ``need`` say: why it is unresolved, and what it was
+    sized for (``target["note"]``) when something is needed or bought."""
+    sized = (need.unresolved or (need.choice and need.choice.items)) and need.target.get("note")
+    return ". ".join(x for x in (need.unresolved, sized) if x)
+
+
+def _voltage_open(final) -> bool:
+    """A voltage of the compliance table ``final`` fails or is unknown with the measures."""
+    voltage = final[final["check"].isin(("pcc_voltage", "campus_voltage"))]
+    return bool(voltage["status_with_measures"].isin(("fail", "unknown")).any())
+
+
+def demand_only_as_stored(out) -> dict:
+    """``out`` (``investment``, ``unresolved``, ``compliance``) with the mark
+    "for the limit of demand sites only" decided from the compliance table as
+    it is now: the caller may have turned a voltage pass into "unknown" after
+    the selection (``_demand_only``), and the table that is stored decides.
+    The mark is only ever taken away here."""
+    if not _voltage_open(out["compliance"]):
+        return out
+    inv = out["investment"].copy()
+    inv["demand_limit_only"] = False
+    return {**out, "investment": inv,
+            "unresolved": [{k: v for k, v in u.items() if k != "demand_limit_only"} for u in out["unresolved"]]}
+
+
+def _demand_only(needs, final) -> set:
+    """The keys of the unresolved needs that only the limit of demand sites
+    asks for: sized for it (``target["note"]``), while no voltage of the final
+    compliance table fails or is unknown with the measures. Decided from the
+    table and never from the words of a reason: a failing voltage is the
+    site's own limit, whether a reason names it or not."""
+    if _voltage_open(final):
+        return set()
+    return {n.key for n in needs if n.unresolved and n.target.get("note") == SIZED_FOR_DEMAND}
 
 
 def _escalate(need, check, direction, lib_by_id):
@@ -1449,7 +1493,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, built, s
         no_ith = (NO_WITHSTAND if need.kind == "cable" and need.choice is not None
                   and not math.isfinite(need.target["ith_ka"]) else "")
         base = {"need": need.key, "existing": False, "status": status,
-                "reason": need.unresolved or no_ith,
+                "reason": _reason(need) or no_ith,
                 "length_km": math.nan, "action": ""}
         cand = need.choice
         if cand is None or not cand.items:
@@ -1495,7 +1539,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, built, s
                     "commissioned": None, "commissioned_source": ""}
             rows.append(head)
             if not need.unresolved:
-                rows += _renewals(head, lineage, hz, later, first_purchase=2, extra={"reason": ""})
+                rows += _renewals(head, lineage, hz, later, first_purchase=2, extra={"reason": t.get("note", "")})
     needed = {n.key for n in needs}
     for name, cb in (c.get("cables") or {}).items():
         if cb.get("existing") and cb.get("library_id") and f"cable {name}" not in needed:
@@ -1506,6 +1550,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, built, s
             rows += _existing_rows(f"compensation {x['name']}", [(str(x["name"]), x)], x["kind"], hz, library,
                                    lib_by_id)
     inv = pd.DataFrame(rows, columns=[*COLUMNS, "lifetime_a"])
+    inv["demand_limit_only"] = False                         # ``select_assets`` decides it; a row never says "empty"
     for col in ("purchase", "build_year", "commissioned"):
         inv[col] = pd.array(inv[col].astype(float), dtype="Int64")
     end = inv["service_to"].astype(float)
@@ -1571,7 +1616,8 @@ def _pcc_table(study):
 def reactive_scope(study, req, profile) -> dict:
     """The distance to the operator's reactive limits in a re-check, for ``scope``."""
     pcc, limits = _pcc_table(study), {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}
-    return {"band_distance": band_distance(pcc, limits, profile),
+    # the constant limit is the one of demand sites: it is no limit of a generating plant that states no power factor
+    return {"band_distance": band_distance(pcc, limits, profile, constant=not req.sized_for_demand(study.campus)),
             "band_hours_outside": hours_outside_curve(pcc, limits, profile)}
 
 
@@ -1586,16 +1632,17 @@ def leave_open(out, open_limits) -> dict:
     limit of ``open_limits`` (``study_open_limits``) as an unresolved need: in
     ``unresolved`` and as a row of the table, which the app reads. What was
     bought stays bought and priced; a reactive row that says ``not_needed``
-    becomes the first limit not met."""
+    becomes the first limit not met. A limit left open here is the operator's
+    own, so none of these rows is "for the limit of demand sites only"."""
     inv, left = out["investment"], sorted(open_limits.values(), key=lambda x: x[0] != "reactive")
     unresolved = [*out["unresolved"], *({"need": n, "reason": r} for n, r in left)]
     idle = inv.index[(inv["need"] == "reactive") & (inv["status"] == "not_needed")]
     if left and left[0][0] == "reactive" and len(idle):
         inv = inv.copy()
-        inv.loc[idle[0], ["status", "reason"]] = ["unresolved", left.pop(0)[1]]
+        inv.loc[idle[0], ["status", "reason", "demand_limit_only"]] = ["unresolved", left.pop(0)[1], False]
     if left:
         rows = [{"need": n, "existing": False, "kind": "none", "units": 0, "status": "unresolved", "reason": r,
-                 "capex_eur": 0.0, "opex_eur_per_a": 0.0, "annualised_eur_per_a": 0.0,
+                 "demand_limit_only": False, "capex_eur": 0.0, "opex_eur_per_a": 0.0, "annualised_eur_per_a": 0.0,
                  "invest_period": min(out["cost"]["period"])} for n, r in left]
         more = pd.DataFrame(rows, columns=inv.columns).astype(inv.dtypes.to_dict())
         inv = pd.concat([inv, more], ignore_index=True)
@@ -1672,6 +1719,8 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     as_is = _compliance(base, req, profile)
     skip = frozenset() if pcc_switchgear else frozenset({str(campus_spec["campus"]["pcc"]["bus"])})
     needs = _needs(campus_spec, base, library, criteria, periods, lib_by_id, skip, parallel, not_judged, cables)
+    if req.sized_for_demand(base.campus):
+        next(n for n in needs if n.key == "reactive").target["note"] = SIZED_FOR_DEMAND
     history, last_voltage, stop = [], None, any(n.unresolved and n.kind != NOT_JUDGED for n in needs)
     pcc_reported = {}                                   # need key -> its set-point reason
     for it in range(1, max_iter + 1):
@@ -1699,6 +1748,11 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
             needs.append(Need("load flow", "load_flow", {}, [], periods[0], unresolved=lost[0][2]))
             history.append({"iteration": it, "need": "load flow", "from": "", "to": "", "check": "load_flow",
                             "detail": lost[0][2]})
+        if stop:                                         # the last re-check: an unresolved need names a voltage it fails
+            for key, check, detail, _ in fails:
+                need = next((n for n in needs if n.key == key), None)
+                if check == "campus_voltage" and need is not None and need.unresolved and check not in need.unresolved:
+                    need.unresolved = _also(need.unresolved, f"{check}: {detail}")
         if not fails or stop:
             break
         if it == max_iter:
@@ -1747,7 +1801,11 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     investment, cost, horizon = _investment(needs, added, spec, study, library, lib_by_id, periods,
                                             ever_built(installed), spans, span_source)
     final = with_measures(as_is, compliance)
-    unresolved = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
+    only = _demand_only(needs, final)
+    investment["demand_limit_only"] = investment["need"].isin(only) & investment["status"].eq("unresolved")
+    # the mark is there only when it holds, so a result without it reads as "not only"
+    unresolved = [{"need": n.key, "reason": _reason(n), **({"demand_limit_only": True} if n.key in only else {})}
+                  for n in needs if n.unresolved]
     sound = not fails and not any(n.unresolved and n.kind != NOT_JUDGED for n in needs)
     open_limits = study_open_limits(study, req, profile)
     out = {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,

@@ -11,6 +11,7 @@ By hand: a power factor of 0.95 allows tan(acos 0.95) = 0.32868 Mvar per MW,
 """
 
 import dataclasses
+import io
 import math
 
 import pandas as pd
@@ -438,3 +439,30 @@ def test_the_loop_prefers_the_point_that_keeps_more_limits(monkeypatch):
         return campus_milp._rank(prob, point)
 
     assert rank([], 200) < rank(["curve"], 100) < rank(["curve"], 150)
+
+
+@pytest.mark.parametrize("plant", [False, True])
+@pytest.mark.parametrize(
+    "profile, limit, rows",
+    [({"q_capability_pq": CURVE}, 20.0, 1), ({"pf_min_lagging": LAGGING}, 15.0, 2)],
+)
+def test_an_operators_limit_left_open_is_never_for_the_limit_of_demand_sites_only(
+    tmp_path, plant, profile, limit, rows
+):
+    """
+    GK on #3269: the row added for an open limit had no value in ``demand_limit_only``, which read as true.
+    Both ways a limit is left open: on the idle row (the curve) and on a row of its own (beside the bank).
+    """
+    spec, table, sel, lib, profile = _site(tmp_path, **profile)
+    spec["campus"]["pcc"]["generating_plant"] = plant
+    out = select_assets(spec, table, sel, lib, _band(limit=limit), profile)
+    inv = out["investment"]
+    assert len(inv[inv["need"] == "reactive"]) == rows
+    assert inv["demand_limit_only"].dtype == bool
+    left = inv[(inv["need"] == "reactive") & (inv["status"] == "unresolved")]
+    assert len(left) == 1 and not left["demand_limit_only"].any()
+    # as the app reads it: from the stored table
+    stored = pd.read_csv(io.StringIO(inv.to_csv(index=False)))
+    assert not stored["demand_limit_only"].astype(str).str.lower().eq("true").any()
+    (need,) = out["unresolved"]
+    assert "demand_limit_only" not in need

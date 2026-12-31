@@ -299,7 +299,9 @@ def _grid_code(run, project) -> ViewData | None:
         if unknown:
             d.keys.append(Key("Checks unknown with the assets (AC re-solved)", "count", {HORIZON: unknown}))
     req = res.get("requirement") or {}
-    d.keys.append(Key("PCC reactive band (±)", "Mvar", {HORIZON: req.get("q_limit_mvar")}))
+    # the grid code's band is one for demand sites: a generating plant has only a power factor stated for it
+    band = None if req.get("generating_plant") and req.get("pf") is None else req.get("q_limit_mvar")
+    d.keys.append(Key("PCC reactive band (±)", "Mvar", {HORIZON: band}))
     d.keys.append(Key("P_ref", "MW", {HORIZON: req.get("p_ref_mw")}))
     d.tables += [t for t in (
         _records("PCC compliance", "", comp),

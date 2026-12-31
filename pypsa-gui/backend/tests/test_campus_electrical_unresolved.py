@@ -18,6 +18,7 @@ import hashlib
 import json
 
 import pandas as pd
+import pytest
 import yaml
 
 from services import campus_electrical_service as ce
@@ -192,6 +193,24 @@ def test_the_state_counts_the_unresolved_needs_beside_the_owner_assets(hub):
     assert state["owner_assets_count"] == 2 and state["owner_assets_unresolved"] == 2
 
 
+@pytest.mark.parametrize("mark, only", [
+    (True, 1),
+    (False, 0),      # a voltage of the site fails: its own limit
+    (None, 0),       # a study from before the field, or one that does not decide it: never "demand sites only"
+])
+def test_the_state_counts_the_needs_that_are_only_for_the_limit_of_demand_sites(hub, mark, only):
+    """The study decides it (``demand_limit_only``); the sentence in the reason decides nothing."""
+    reason = f"no library combination at 110 kV covers 28.6 Mvar. {ce.cs.SIZED_FOR_DEMAND}"
+    row = inv_row("reactive", None, "none", 0, status="unresolved", reason=reason)
+    table = fake_investment(hub, [row]) / ce.cs.INVESTMENT_CSV
+    if mark is not None:                  # the column the study writes; a run from before it has none
+        pd.read_csv(table).assign(demand_limit_only=mark).to_csv(table, index=False)
+    state = ce.get_state(hub)
+    assert (state["owner_assets_unresolved"], state["owner_assets_unresolved_demand"]) == (1, only)
+    (entry,) = ce._owner_unresolved(ce._owner_source(hub)[1])
+    assert entry.get("demand_limit_only", False) is (mark is True)
+
+
 def test_the_state_counts_the_run_actually_used(hub, monkeypatch):
     run_milp(hub, monkeypatch)
     write_table(milp_dir(hub), [inv_row("transformer GRID_IMPORT", "TR_132_33_63", "transformer", 2),
@@ -204,4 +223,23 @@ def test_the_state_counts_the_run_actually_used(hub, monkeypatch):
 def test_the_study_tool_describes_the_unresolved_count():
     from services.chat_tools_schema import TOOLS
     desc = {t["name"]: t["description"] for t in TOOLS}["campus_get_study"]
+    assert "owner_assets_unresolved_demand" in desc
     assert "owner_assets_unresolved" in desc and "investment case" in desc
+
+
+def test_a_limit_of_the_operator_that_the_study_leaves_open_is_never_read_as_for_demand_sites_only(hub):
+    """GK on #3269: the study's ``leave_open`` adds a row for such a limit. Read back as the app reads it, neither
+    that row nor the idle row it turns into the first open limit carries the mark."""
+    from gridspine.static.campus_invest import leave_open
+
+    idle = inv_row("reactive", None, "none", 0, status="not_needed", reason="within the limit")
+    table = fake_investment(hub, [idle]) / ce.cs.INVESTMENT_CSV
+    inv = pd.read_csv(table).assign(demand_limit_only=False)
+    out = leave_open({"investment": inv, "unresolved": [], "cost": pd.DataFrame({"period": [2030]})},
+                     {"curve": ("reactive", "the operator's curve allows less"),
+                      "pf": ("reactive", "the power factor limit of 0.95 is not kept")})
+    out["investment"].to_csv(table, index=False)
+    found = ce._owner_unresolved(ce._owner_source(hub)[1])
+    assert [u["reason"] for u in found] == ["the operator's curve allows less", "the power factor limit of 0.95 is not kept"]
+    assert not any("demand_limit_only" in u for u in found)
+    assert ce.get_state(hub)["owner_assets_unresolved_demand"] == 0

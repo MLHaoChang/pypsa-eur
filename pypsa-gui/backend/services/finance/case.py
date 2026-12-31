@@ -138,6 +138,9 @@ class TemplateLine:
     # degradation (E5-08): a market-plus-premium contract, whose floor and cap bind hour by
     # hour, so no growth rate turns one year's sum into another's. Empty = `amount` grows.
     amount_by_year: tuple[tuple[int, float], ...] = ()
+    # The share of the line that counts in each operating year, `(year, share)` (E5-21: a
+    # change from ageing is read between the loss points year by year). Empty = all of it.
+    year_weight: tuple[tuple[int, float], ...] = ()
 
     def scaled(self, f: float | None) -> TemplateLine:
         """The line × `f` in all its parts; None = not established."""
@@ -160,6 +163,18 @@ class TemplateLine:
         if self.price is None or self.price_qty_mwh is None:
             return None
         return self.price * self.price_qty_mwh
+
+
+def base_line(ln: TemplateLine) -> TemplateLine:
+    """`ln`, or for a change from ageing (`ageing:<loss point>:<key>`, `ageing_base:…`) the
+    line it is a change of, so a rule that reads key or source treats both alike."""
+    if ln.source != DEGRADATION_SOURCE:
+        return ln
+    _head, sep, key = ln.key.partition(f":{ln.source_id}:")
+    if not sep:
+        return ln
+    source, _, source_id = key.partition(":")
+    return dataclasses.replace(ln, key=key, source=source, source_id=source_id)
 
 
 @dataclass(frozen=True)
@@ -659,6 +674,10 @@ class CampusSummary:
     #: No joint optimisation confirms the equipment's cost (MILP-FRESH-2); None when the study does not say,
     #: which a reader shows as preliminary, never as final.
     preliminary: bool | None = None
+    #: The entries of `unresolved`, as `(need, reason)`, that by the study's own mark only the reactive limit of
+    #: demand sites asks for, on a site that is a generating plant. Empty when the study marks none, or does not
+    #: decide it (an older one).
+    demand_only: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)

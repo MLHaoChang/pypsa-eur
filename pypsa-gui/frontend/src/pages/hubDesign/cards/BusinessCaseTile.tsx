@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { businessCaseApi } from '../../../api/businessCase'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
+import { ageingOnce } from '../../results/investment/ageingWords'
 import { firstFix, kpiText, KPI_ORDER } from '../../results/investment/businessCaseReport'
 import { endValueCarries } from '../../results/investment/financeModel'
 import { InfoTip } from '../../../layout/properties/cardKit'
@@ -46,6 +47,9 @@ export function BusinessCaseTile() {
     || firstFix(report?.kpis ?? {}, report?.pnl)?.place === 'finance')
   const onlyEndValue = endValueCarries(report?.kpis?.project_npv?.value, report?.kpis?.[BARE]?.value)
   const financeLink = <InputsLink block="finance" label="Finance inputs ›" backTo="Business case" testId="hub-results-bc-finance" />
+  // E5-21: the ageing sentence once on the card.
+  const shown = SHOW.filter(([key]) => key !== BARE || report?.kpis?.[key]?.status === 'ok')
+  const figures = ageingOnce(shown.map(([key, , fmt]) => figure(key, fmt)))
   return (
     <div data-testid="hub-results-business-case" className="flex flex-col gap-1.5 rounded border border-border p-3 text-[12px]">
       <span className="font-semibold text-text">Business case</span>
@@ -55,14 +59,14 @@ export function BusinessCaseTile() {
         <p className="text-warn" data-testid="hub-results-bc-stale">{OUT_OF_DATE}</p>
       ) : report && allMissing ? (
         <p className="text-muted" data-testid="hub-results-bc-missing">
-          {kpiText(missing, 'amount', report.pnl, 'project_npv')}.
+          {`${kpiText(missing, 'amount', report.pnl, 'project_npv').replace(/\.$/, '')}.`}
           {financeFix && <>{' '}{financeLink}</>}</p>
       ) : report ? (
         <><dl className="grid grid-cols-2 gap-2">
-          {SHOW.filter(([key]) => key !== BARE || report.kpis?.[key]?.status === 'ok').map(([key, label, fmt]) => (
+          {shown.map(([key, label], i) => (
             <div key={key} data-testid={`hub-results-bc-${key}`}>
               <dt className="text-muted">{key === BARE ? <InfoTip text={figureBasis('project_npv_no_end_value')}>{label}</InfoTip> : label}</dt>
-              <dd className="text-text">{figure(key, fmt)}</dd>
+              <dd className="text-text">{figures[i]}</dd>
               {key === 'project_npv' && onlyEndValue && <dd className="text-muted" data-testid="hub-results-bc-end-value-only">{onlyEndValue}</dd>}
             </div>
           ))}

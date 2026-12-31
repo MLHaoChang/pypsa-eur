@@ -413,7 +413,7 @@ function CampusFileSection({ name, state, onChange }: {
         </div>
       )}
       {showForm ? (
-        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds} siteLoadDemands={state.site_load_demands} siteLoadsOpen={state.site_loads_open} siteValues={state.site_values} siteMissing={state.site_missing}
+        <CampusFileForm tree={tree} siteClass={state.site_class} unsaved={dirty} siteLoadKinds={state.site_load_kinds} siteLoadDemands={state.site_load_demands} siteLoadsOpen={state.site_loads_open} siteValues={state.site_values} siteMissing={state.site_missing}
           onSet={(path, value) => editDoc(d => setInDocument(d, path, value))}
           onRemove={path => editDoc(d => d.deleteIn(path))} />
       ) : (
@@ -1083,6 +1083,8 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
   const r = state.results!
   const isDc = useIsDcProject(name)
   const req = r.requirement
+  // the grid code's band is a limit for demand sites: a generating plant has only a power factor stated for it
+  const demandOnly = !!req.generating_plant && req.pf == null
   // The investment's table re-solves every check with the assets in place; without it
   // the "with measures" column is part one's recommendation, and some checks are not re-checked.
   const invested = r.compliance_invested != null
@@ -1183,6 +1185,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                       ? (limitMin < 0
                         ? `${bandEdge(limitMin)} to ${bandEdge(limitMax)} ${c.unit ?? ''}`
                         : `${num(limitMin, 3)}–${num(limitMax, 3)} ${c.unit ?? ''}`).trim()
+                      : c.check === 'pcc_reactive' && demandOnly ? 'demand sites only'
                       : limit == null ? (c.no_result && c.check === 'campus_voltage' || c.check.startsWith('switch_') ? '—' : 'no limit set') : `${num(limit, 3)} ${c.unit ?? ''}`.trim()}
                   </td>
                     <td className="align-top min-w-[16rem]">
@@ -1220,7 +1223,10 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
           </p>
         )}
         <p className="text-[11px] text-muted mt-2">
-          PCC reactive band {req.q_limit_mvar == null ? '—' : `±${numU(req.q_limit_mvar, 'Mvar')}`} ({req.clause}); P_ref {numU(req.p_ref_mw, 'MW')}, {req.p_ref_from}.
+          {demandOnly
+            ? 'No reactive band at the connection point: the band is a limit for demand sites, and this site is a generating plant.'
+            : <>PCC reactive band {req.q_limit_mvar == null ? '—' : `±${numU(req.q_limit_mvar, 'Mvar')}`} ({req.clause});</>} P_ref {demandOnly && 'is '}{numU(req.p_ref_mw, 'MW')}, {req.p_ref_from}.
+          {!req.generating_plant && req.site_class && ` Judged as a demand site (${req.site_class}).`}
         </p>
         {r.hours && (
           <p data-testid="compliance-hours" className="text-[11px] text-muted mt-1">
@@ -1301,7 +1307,10 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                   <td className="py-1 pr-3 capitalize">{c.direction}</td>
                   <td className="pr-3 tabular-nums">required {numU(c.required_mvar, 'Mvar')}</td>
                   <td className="pr-3 tabular-nums font-semibold">recommended {numU(c.recommended_mvar, 'Mvar')}</td>
-                  <td className="text-muted">{where(c.worst_period, c.worst_hour)}</td>
+                  <td className="text-muted">
+                    {where(c.worst_period, c.worst_hour)}
+                    {c.note && <div className="text-[11px]">{c.note}</div>}
+                  </td>
                 </tr>
               ))}
             </tbody>

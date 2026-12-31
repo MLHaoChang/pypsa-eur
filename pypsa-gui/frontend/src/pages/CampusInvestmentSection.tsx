@@ -313,7 +313,7 @@ const unpriced = (x: InvestmentRow) => !!x.not_judged || (x.status === 'unresolv
 
 /** Owner decision 2026-10-13: the needs the run the case uses could not meet are passed to the
  *  investment case, which flags the case. Said only when there are any. */
-function IcUnresolvedLine({ count, notJudged }: { count: number; notJudged: number }) {
+function IcUnresolvedLine({ count, notJudged, demand }: { count: number; notJudged: number; demand: number }) {
   if (!(count > 0)) return null
   if (notJudged > 0) {
     const unresolved = count - notJudged
@@ -327,11 +327,21 @@ function IcUnresolvedLine({ count, notJudged }: { count: number; notJudged: numb
       </p>
     )
   }
+  const passed = `${count} unresolved need${count === 1 ? ' is' : 's are'} passed to the investment case as a flag`
+  if (demand > 0) {
+    const not = 'sized for the limit of demand sites, which does not apply to this site.'
+    const rest = count - demand
+    return (
+      <p data-testid="invest-ic-unresolved" className="text-[12px] text-warn mb-2">
+        {rest > 0
+          ? `${passed}: the case is not compliant without ${rest} of them. The other ${demand === 1 ? 'one was' : `${demand} were`} ${not}`
+          : `${passed}. ${count === 1 ? 'It was' : 'They were'} ${not}`}
+      </p>
+    )
+  }
   return (
     <p data-testid="invest-ic-unresolved" className="text-[12px] text-warn mb-2">
-      {count === 1
-        ? '1 unresolved need is passed to the investment case as a flag: the case is not compliant without it.'
-        : `${count} unresolved needs are passed to the investment case as a flag: the case is not compliant without them.`}
+      {`${passed}: the case is not compliant without ${count === 1 ? 'it' : 'them'}.`}
     </p>
   )
 }
@@ -386,7 +396,8 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
           sources (source: literature) or assumed where none was found, not quotes.
         </p>
         <IcSourceLine state={state} />
-        <IcUnresolvedLine count={state.owner_assets_unresolved ?? 0} notJudged={state.owner_assets_not_judged ?? 0} />
+        <IcUnresolvedLine count={state.owner_assets_unresolved ?? 0} notJudged={state.owner_assets_not_judged ?? 0}
+          demand={state.owner_assets_unresolved_demand ?? 0} />
         {marks}
         <BandDistanceLine scope={r.scope} />
         {r.cost_basis && <CostBasisLine basis={r.cost_basis} />}

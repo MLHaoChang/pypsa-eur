@@ -39,7 +39,7 @@ from gridspine.ingest.load_pf import PF_SAME
 from gridspine.ranking.select import _top_k_spread
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.sources import is_assumed
-from gridspine.static.campus_compliance import READS, Q_TOL, _named, unsolved_cases, withdraw_unsolved
+from gridspine.static.campus_compliance import READS, Q_TOL, _named, plant_not_checked, unsolved_cases, withdraw_unsolved
 from gridspine.static.campus_flow import SizingCriteria
 from gridspine.static.campus_invest import _compliance, _installed, _pcc_table, _study
 from gridspine.static.campus_reactive import supplier_rating
@@ -229,6 +229,10 @@ def _exchange(case, study, req):
     """What the site draws (``lower``) or feeds in (``unity``) at the connection, in Mvar, after its own dispatch."""
     side, sign = ("drawing", 1.0) if case == LOWER else ("feeding", -1.0)
     solved = study.q[study.q["converged"].astype(bool)]
+    if req.sized_for_demand(study.campus):
+        # the limit is the one for demand sites: a generating plant gets no pass and no fail against it
+        return _row(case, "pcc_reactive", side, "unknown", unit="Mvar", source="assumed",
+                    detail=plant_not_checked(study.campus.site_class.text))
     if solved.empty:
         return _row(case, "pcc_reactive", side, "unknown", limit=float(req.q_limit_mvar), unit="Mvar", source=req.source)
     q = sign * solved["q_final_mvar"].astype(float)

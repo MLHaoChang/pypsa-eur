@@ -5,7 +5,11 @@ check (``CHECKS``):
 
 ``pcc_reactive``
     The PCC reactive exchange against the study's band (C4b). The clause
-    and tag are the requirement's.
+    and tag are the requirement's. The profile's limit is one for demand
+    sites: on a generating plant (``requirement["generating_plant"]``) the
+    row is ``unknown``, whatever the exchange is, and says why. A power factor
+    the user stated (``requirement["pf"]``) is the site's own agreement, so
+    the row stays judged against it.
 ``pcc_voltage``
     The PCC voltage, in every hour and case, against the profile's
     band for its nominal voltage. The clause and tag are the band's.
@@ -84,7 +88,7 @@ no load flow was tried, so nothing says that it did not converge. A bus or a
 transformer without supply in every hour is not evaluated and keeps its row
 from passing. In a case that was solved, a voltage that is no number fails.
 
-pandas only, plus the profile's band lookup.
+pandas only, plus the profile's band lookup and one sentence of the sizing's.
 """
 import json
 import math
@@ -97,6 +101,7 @@ from gridspine.schema.campus import quoted
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import CLOSED, OPEN
 from gridspine.static.campus_flow import SIZING_REASON, UNIT_RATINGS, case_words
+from gridspine.static.campus_reactive import SIZED_FOR_DEMAND
 from gridspine.static.campus_sc import NOT_CLOSED, SHARE_UNKNOWN
 from gridspine.static.switches import NO_RATING, hours_without_result, named, never_supplied, position_text, unjudged
 from gridspine.templates.grid_codes import band_for, q_band_at
@@ -111,6 +116,8 @@ ENTER_INTERLOCKS = ("If the plant has interlocks between switches that are not e
 #: (``requirement["tie_open"]``): they are made at the tie's rating, as
 #: grid-connected operation.
 OPEN_TIE_CLAUSE = " [applies with the tie closed (grid-connected operation), not to islanded operation]"
+#: What no row checks yet on a generating plant.
+RANGE_NOT_CHECKED = "The reactive range that a generating plant must be able to deliver is not checked yet."
 #: The transformer row's note for a normally open tie's PCC transformers.
 OPEN_TIE_TRAFO = "normally open tie: rated at p_connection_mw, not sized from islanded hours"
 #: The note a campus without a transformer carries in its voltage row.
@@ -653,16 +660,30 @@ def _pf_row(profile, hours, p_ref):
                    hours=counts), "_worst": ends}
 
 
+def plant_not_checked(why) -> str:
+    """Why the reactive exchange of a generating plant has no verdict; ``why`` is the site class in words."""
+    return (f"Not checked: this site is a generating plant ({why}). The limit on reactive power exchange is "
+            f"for demand sites. {RANGE_NOT_CHECKED}")
+
+
 def _reactive_row(reactive, comp, requirement, unsolved, rating=""):
     """The ``pcc_reactive`` row; unknown when no hour's exchange is known."""
     lim = float(requirement["q_limit_mvar"])
     ok = reactive[reactive["converged"].astype(bool)]
     as_known = reactive[_known(reactive)]
+    plant, why = requirement.get("generating_plant"), requirement.get("site_class")
+    not_checked = plant and requirement.get("pf") is None
+    if not_checked:
+        not_checked = plant_not_checked(why)
     if as_known.empty and not unsolved.after:
+        if not_checked:
+            return _unknown("pcc_reactive", "Mvar", "", "assumed", f"{not_checked} {NO_RESULT}")
         return _unknown("pcc_reactive", "Mvar", requirement["clause"], requirement["source"], NO_RESULT)
     if as_known.empty:
-        return _unknown("pcc_reactive", "Mvar", requirement["clause"], requirement["source"],
-                        f"No reactive exchange is known. {UNSOLVED} in {_named(unsolved.after)}.")
+        none = f"No reactive exchange is known. {UNSOLVED} in {_named(unsolved.after)}."
+        if not_checked:
+            return _unknown("pcc_reactive", "Mvar", "", "assumed", f"{not_checked} {none}")
+        return _unknown("pcc_reactive", "Mvar", requirement["clause"], requirement["source"], none)
     i = as_known["q0_mvar"].abs().idxmax()
     as_is = "pass" if as_known["compliant_without"].astype(bool).all() else "fail"
     after = "pass" if (ok["q_final_mvar"].abs() <= lim + Q_TOL).all() else "fail"
@@ -678,11 +699,20 @@ def _reactive_row(reactive, comp, requirement, unsolved, rating=""):
     if q_edge > lim:
         detail += (f"; passes within the solver tolerance of {Q_TOL:g} Mvar: {q_edge:.3f} Mvar against the "
                    f"{lim:.3f} Mvar band")
+    q0, where = float(as_known.at[i, "q0_mvar"]), (int(as_known.at[i, "period"]), int(as_known.at[i, "hour"]))
+    if not_checked:
+        sized = (f" Compensation recommended: {cap:g} Mvar capacitive, {ind:g} Mvar inductive. "
+                 f"{SIZED_FOR_DEMAND}") if cap > 0 or ind > 0 else ""
+        return _row("pcc_reactive", "unknown", "unknown", q0, math.nan, "Mvar", where, "", "assumed",
+                    f"{not_checked}{sized}")
+    if plant:
+        detail += (f". Judged against the power factor stated for this site, a generating plant ({why}). "
+                   f"{RANGE_NOT_CHECKED}")
+    elif requirement.get("site_class_stated"):
+        detail += f". Judged as a demand site ({why})."
     judged = {(int(r.period), int(r.hour)): bool(r.compliant_without) for r in as_known.itertuples(index=False)}
-    return _row("pcc_reactive", as_is, after, float(as_known.at[i, "q0_mvar"]), lim, "Mvar",
-                (int(as_known.at[i, "period"]), int(as_known.at[i, "hour"])), requirement["clause"],
-                requirement["source"], detail,
-                hours=(set(judged), {h for h, holds in judged.items() if not holds}))
+    return _row("pcc_reactive", as_is, after, q0, lim, "Mvar", where, requirement["clause"], requirement["source"],
+                detail, hours=(set(judged), {h for h, holds in judged.items() if not holds}))
 
 
 def _q_limits(p, q_limit, profile, p_ref):
@@ -724,7 +754,7 @@ def hours_outside_curve(pcc, requirement, profile) -> int:
     return sum(q_band_at(curve, p / p_ref) is None for _, p, _ in _intact_hours(pcc))
 
 
-def band_distance(pcc, requirement, profile) -> list[dict]:
+def band_distance(pcc, requirement, profile, constant=True) -> list[dict]:
     """
     How far the PCC stays from the operator's reactive limits with everything
     in service: the smallest distance in Mvar over the hours of ``pcc``, each
@@ -734,8 +764,14 @@ def band_distance(pcc, requirement, profile) -> list[dict]:
     that hour's limit. An hour without a solution has no distance and is left
     out here: it is named with the hours judged and blocks a pass. So is an
     hour without a known limit (``hours_outside_curve`` counts them).
+
+    ``constant=False`` leaves the constant limit ``q_limit_mvar`` out: it is
+    the limit of demand sites and none of a generating plant that states no
+    power factor. The distance is then to the operator's curve and power
+    factor limits alone; a direction that neither limits in any hour has no
+    entry, and so there is none at all where the profile has neither.
     """
-    limit, p_ref = float(requirement["q_limit_mvar"]), requirement.get("p_ref_mw")
+    limit, p_ref = float(requirement["q_limit_mvar"]) if constant else math.inf, requirement.get("p_ref_mw")
     best = {}
     for r, p, q in _intact_hours(pcc):
         limits = _q_limits(p, limit, profile, p_ref)
@@ -743,6 +779,8 @@ def band_distance(pcc, requirement, profile) -> list[dict]:
             continue
         lo, hi = limits
         for direction, left, edge in (("import", hi - q, hi), ("export", q - lo, -lo)):
+            if not math.isfinite(edge):
+                continue
             if direction not in best or left < best[direction]["mvar"]:
                 best[direction] = {"direction": direction, "mvar": left, "period": int(r.period), "hour": int(r.hour),
                                    "band_mvar": edge}

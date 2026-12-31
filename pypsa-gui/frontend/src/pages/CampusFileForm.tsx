@@ -1,11 +1,11 @@
 // The Campus file as a form: one labelled field per value, a source choice beside
 // each number, one row per list item. It edits a parsed tree and hands the whole
 // tree back; the caller turns it into YAML text and saves it.
-import { createContext, useContext, useEffect, useId, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
 import { Trash2 } from 'lucide-react'
 import { campusLabel, isTagged, itemLabel, parseEdit, type FormEdits, type Path, type Tree } from './campusFileForm'
 import { CAMPUS_SOURCE_WORDS, ONLY_THE_APP, WRITTEN_BY_DRAFT } from './islandWords'
-import type { SiteLoadDemand, SiteMissing, SiteValues } from '../api/campusElectrical'
+import type { SiteClass, SiteLoadDemand, SiteMissing, SiteValues } from '../api/campusElectrical'
 import { samePf, defaultLoadPf, kindOption, LOAD_KINDS, NOT_STATED } from './loadKinds'
 
 const INPUT = 'bg-bg border border-border rounded px-2 py-1 text-[12px] text-text'
@@ -234,7 +234,37 @@ function LoadKindField({ path, unit, onSet }: Pick<Edit, 'onSet'> & { path: Path
 const isLoadUnit = (path: Path, value: Record<string, unknown>) =>
   path.length === 3 && path[0] === 'campus' && path[1] === 'units' && value.kind === 'load'
 
-function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { name: string; label?: string; path: Path; value: unknown }) {
+const CLASS_PATH: Path = ['campus', 'pcc', 'generating_plant']
+
+/** A demand site or a generating plant: calculated at each run, unless the file states it. "Calculated" removes
+ *  the file's own answer. */
+function SiteClassField({ stated, calculated, unsaved, onSet, onRemove }: FormEdits & {
+  stated: unknown; calculated?: SiteClass | null; unsaved: boolean
+}) {
+  return (
+    <div className="flex flex-col gap-0.5 text-[11.5px] text-muted w-full" data-testid="campus-site-class">
+      <label className="flex flex-col gap-0.5 self-start">
+        Site class
+        <select className={INPUT} value={stated === undefined ? '' : String(stated)}
+                onChange={e => (e.target.value === '' ? onRemove(CLASS_PATH) : onSet(CLASS_PATH, e.target.value === 'true'))}>
+          <option value="">
+            {calculated ? `${calculated.generating_plant ? 'Generating plant' : 'Demand site'} (calculated)` : 'Calculated'}
+          </option>
+          <option value="true">Generating plant</option>
+          <option value="false">Demand site</option>
+        </select>
+      </label>
+      <p>
+        {calculated && `Calculated as a ${calculated.generating_plant ? 'generating plant' : 'demand site'}: ${calculated.reason}.`}
+        {unsaved && ' Save the file to calculate it again.'}
+      </p>
+    </div>
+  )
+}
+
+function Node({ name, label: given, path, value, onSet, onRemove, children }: Edit & {
+  name: string; label?: string; path: Path; value: unknown; children?: ReactNode
+}) {
   const site = useContext(SiteValuesNow)
   const missing = useContext(SiteMissingNow)
   const label = given ?? campusLabel(name)
@@ -273,6 +303,7 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
             <Node key={k} name={k} path={[...path, k]} value={v} onSet={onSet} onRemove={onRemove} />
           ))}
           {load && <LoadKindField path={path} unit={value} onSet={onSet} />}
+          {children}
         </div>
       </fieldset>
       </SiteGone.Provider></SiteItem.Provider>
@@ -288,18 +319,27 @@ const NO_VALUES: SiteValues = {}
 const NONE_MISSING: SiteMissing = {}
 
 /** The form for a parsed Campus file (`{campus: {...}}`). `siteLoadKinds`, `siteLoadDemands`,
- *  `siteLoadsOpen`, `siteValues` and `siteMissing` are the state's `site_…` fields. */
-export default function CampusFileForm({ tree, siteLoadKinds = NO_KINDS, siteLoadDemands = NO_DEMANDS, siteLoadsOpen = NONE_OPEN, siteValues = NO_VALUES, siteMissing = NONE_MISSING, onSet, onRemove }: FormEdits & {
-  tree: Tree; siteLoadKinds?: Record<string, string>; siteLoadDemands?: Record<string, SiteLoadDemand>; siteLoadsOpen?: string[]; siteValues?: SiteValues; siteMissing?: SiteMissing
+ *  `siteLoadsOpen`, `siteValues` and `siteMissing` are the state's `site_…` fields. `siteClass` is the saved file's;
+ *  `unsaved` says the tree has edits it does not hold yet. */
+export default function CampusFileForm({ tree, siteClass, unsaved = false, siteLoadKinds = NO_KINDS, siteLoadDemands = NO_DEMANDS, siteLoadsOpen = NONE_OPEN, siteValues = NO_VALUES, siteMissing = NONE_MISSING, onSet, onRemove }: FormEdits & {
+  tree: Tree; siteClass?: SiteClass | null; unsaved?: boolean; siteLoadKinds?: Record<string, string>; siteLoadDemands?: Record<string, SiteLoadDemand>; siteLoadsOpen?: string[]; siteValues?: SiteValues; siteMissing?: SiteMissing
 }) {
   const campus = isObj(tree) ? tree.campus : undefined
   if (!isObj(campus)) return <p className="text-[12px] text-muted">The file has no campus description to show as a form.</p>
   return (
     <SiteLoadKinds.Provider value={siteLoadKinds}><SiteLoadDemands.Provider value={siteLoadDemands}><SiteLoadsOpen.Provider value={siteLoadsOpen}><SiteValuesNow.Provider value={siteValues}><SiteMissingNow.Provider value={siteMissing}>
       <div className="flex flex-col gap-3" data-testid="campus-file-form">
-        {Object.entries(campus).map(([k, v]) => (
-          <Node key={k} name={k} path={['campus', k]} value={v} onSet={onSet} onRemove={onRemove} />
-        ))}
+        {Object.entries(campus).map(([k, v]) => {
+          if (k !== 'pcc' || !isObj(v)) {
+            return <Node key={k} name={k} path={['campus', k]} value={v} onSet={onSet} onRemove={onRemove} />
+          }
+          const { generating_plant: stated, ...rest } = v
+          return (
+            <Node key={k} name={k} path={['campus', k]} value={rest} onSet={onSet} onRemove={onRemove}>
+              <SiteClassField stated={stated} calculated={siteClass} unsaved={unsaved} onSet={onSet} onRemove={onRemove} />
+            </Node>
+          )
+        })}
       </div>
     </SiteMissingNow.Provider></SiteValuesNow.Provider></SiteLoadsOpen.Provider></SiteLoadDemands.Provider></SiteLoadKinds.Provider>
   )

@@ -63,6 +63,10 @@ _VOLATILE = {
         "years_rule",
     )
 }
+#: Keys a file gained later (issue 26: the site class, next to the limit it decides); the rest stays pinned.
+_NEW_KEYS = {
+    "campus_requirement.json": ("generating_plant", "site_class_stated", "site_class")
+}
 
 
 def _canon(x):
@@ -88,6 +92,8 @@ def content_hash(path: Path) -> str:
         if path.name.startswith("campus_compliance"):
             df = df.map(_before_issue_24)
         if path.name == "campus_investment.csv":
+            # a column the table gained later (issue 26: whether only the limit of demand sites asks for a need)
+            df = df.drop(columns=["demand_limit_only"], errors="ignore")
             df = df.map(
                 lambda x: x.replace(_CABLE_CHECKS, "") if isinstance(x, str) else x
             )
@@ -96,7 +102,7 @@ def content_hash(path: Path) -> str:
         data = (json.loads if path.suffix == ".json" else yaml.safe_load)(
             path.read_text()
         )
-        for key in _VOLATILE.get(path.name, ()):
+        for key in (*_VOLATILE.get(path.name, ()), *_NEW_KEYS.get(path.name, ())):
             data.pop(key, None)
         text = json.dumps(_canon(data), sort_keys=True)
     else:

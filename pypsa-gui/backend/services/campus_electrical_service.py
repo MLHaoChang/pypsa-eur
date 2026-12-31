@@ -1952,6 +1952,7 @@ def _inputs_changed(project, d: Path) -> bool:
         *_contingency_pins(project, d),
         *_harmonic_rule_pins(d / "run"),
         *_planning_pins(d),
+        *_site_class_pins(d),
         _layout_pin(project, d),
         Pin("island_settings", campus_island_sync.used_by_run(d / "run"),
             lambda: campus_island_sync.fingerprint(_island_paths(project)[0])),
@@ -2077,6 +2078,31 @@ def _layout_record(path: Path) -> str:
     return sha if isinstance(sha, str) else "unreadable"
 
 
+def _site_class_pins(d: Path) -> list[Pin]:
+    """A run from before the site class was kept judged every site by the limit for demand sites (issue 26): it
+    reads out of date when its site is a generating plant. None for a run that kept the class, and for one judged
+    by a power factor stated for the site, which holds for both classes. An unreadable requirement or campus file:
+    stale."""
+    if not (d / "run" / cs.COMPLIANCE_CSV).is_file():        # no verdict yet, so none to doubt
+        return []
+
+    def requirement():
+        return dict(json.loads((d / "run" / cs.REQUIREMENT_JSON).read_text()))
+
+    try:
+        req = requirement()
+    except (OSError, ValueError, TypeError):
+        return [Pin("site_class", False, requirement)]       # raises again at the comparison: stale
+    if "generating_plant" in req or req.get("pf") is not None:
+        return []
+
+    def now():
+        c = load_yaml((d / CAMPUS_FILE).read_bytes())["campus"]
+        return cs.site_class(c["units"], c["pcc"].get("generating_plant")).generating_plant
+
+    return [Pin("site_class", False, now)]
+
+
 def _layout_pin(project, d: Path) -> Pin:
     """The layout the run's campus file was drafted from against the marker's
     now (DC 14 S3). Fresh with no layout on either side; a layout campus
@@ -2176,6 +2202,21 @@ def hub_cost(project) -> tuple:
     return out, None
 
 
+def _site_class(campus: Path) -> dict | None:
+    """The saved campus file's site class (``campus_study.campus_site_class``); None without a readable file.
+    An imported project brings its file with it, so nothing in it may make the page fail: a number no float
+    holds, nesting too deep to walk, or a load name that cannot be written as UTF-8 reads as "no class"."""
+    if not campus.is_file():
+        return None
+    try:
+        found = cs.campus_site_class(load_yaml(campus.read_bytes()))
+        found["reason"].encode("utf-8")                      # the answer is written as UTF-8
+        return found
+    except (OSError, yaml.YAMLError, ContractError, KeyError, TypeError, AttributeError, ValueError, OverflowError,
+            RecursionError):
+        return None
+
+
 def get_state(project) -> dict:
     require_capacity_expansion(project)
     d = campus_dir(project)
@@ -2203,6 +2244,8 @@ def get_state(project) -> dict:
     return {
         "owner_assets_count": len(owner_assets),
         "owner_assets_unresolved": 0 if closed else len(owed),
+        # Of these, the ones that hold a generating plant to a limit it does not have.
+        "owner_assets_unresolved_demand": 0 if closed else sum(_demand_limit_only(u) for u in owed),
         # The two counts are no zero need: the purchases do not support the campus's switches yet.
         "owner_assets_not_calculated": closed,
         # Those of them that could not be judged: two links may be one connection, or no reactive limit is known.
@@ -2210,6 +2253,8 @@ def get_state(project) -> dict:
         "owner_assets_method": method if owner_assets else None,
         "owner_assets_preliminary": _owner_preliminary(project) if owner_assets else None,
         "campus_yaml": campus.read_text(encoding="utf-8", errors="replace") if campus.is_file() else None,
+        # A demand site or a generating plant at its connection, calculated from the saved file.
+        "site_class": _site_class(campus),
         # {element name: kind}: what a load of the file is when the file does not state its load_kind.
         "site_load_kinds": _site_kinds_or_none(project) if campus.is_file() else {},
         # The reactive demand the project states on a load now, for the form: {name: {pf, p_mw, q_mvar, q_leading_mvar}}.
@@ -2320,6 +2365,12 @@ _BASIS = {"cable": "per_km", "switchgear": "per_bay"}
 OWNER_ASSET_SOURCE = "campus_study"
 
 
+def _demand_limit_only(unresolved: dict) -> bool:
+    """Whether an unresolved need of a generating plant is only one for the reactive limit of demand sites. The
+    study decides that from its final compliance table (``demand_limit_only``); a result without the field is not."""
+    return unresolved.get("demand_limit_only") is True
+
+
 def _milp_has_own_result(milp_dir: Path) -> bool:
     """The joint optimisation finished (its summary is written last) with a
     point of its own: not a fallback to the least-cost choice, cancelled or
@@ -2380,7 +2431,8 @@ def _owner_unresolved(run_dir: Path) -> list:
         entry = (str(r["need"]), r["reason"] if isinstance(r["reason"], str) else "")
         if entry not in seen:
             seen.add(entry)
-            out.append({"need": entry[0], "reason": entry[1]})
+            only = str(r.get("demand_limit_only")).strip().lower() == "true"  # the study's own decision, if it made one
+            out.append({"need": entry[0], "reason": entry[1], **({"demand_limit_only": True} if only else {})})
     return out
 
 
@@ -3033,6 +3085,39 @@ def _study_refusal(exc) -> dict:
     return {"error_kind": "island_study_multi_period_unsupported", "message": str(exc), "years": exc.years}
 
 
+@functools.lru_cache(maxsize=32)
+def _tank_use_of(key: tuple, gensets: tuple[str, ...]) -> str | None:
+    """``fuel_source.tank_words`` for the saved network ``_file_key`` names, from its unit names and carriers alone."""
+    from types import SimpleNamespace
+
+    import xarray as xr
+
+    from services.adequacy.fuel_source import tank_words
+
+    def frame(ds, comp):
+        if f"{comp}_i" not in ds.variables:
+            return pd.DataFrame({"carrier": []})
+        names = ds[f"{comp}_i"].values
+        carrier = ds[f"{comp}_carrier"].values if f"{comp}_carrier" in ds.variables else ""
+        return pd.DataFrame({"carrier": carrier}, index=names)
+
+    with _netcdf_lock(), xr.open_dataset(key[0]) as ds:
+        n = SimpleNamespace(generators=frame(ds, "generators"), links=frame(ds, "links"))
+    present = [g for g in gensets if g in n.generators.index or g in n.links.index]
+    return tank_words(n, present) if present else None
+
+
+def _tank_use(project, valid) -> str | None:
+    """Which of the site's gensets burn from the tank of ``requirements.fuel_tank_mwh``, in words; None where all do or
+    the saved network cannot be read."""
+    gensets = tuple(u for u, block in valid["units"].items() if block["kind"] == "genset")
+    try:
+        return _tank_use_of(_file_key(_network(project)), gensets)
+    except (HTTPException, OSError, ValueError, KeyError) as exc:
+        logger.info("island: the gensets of %s could not be read: %s", project.name, exc)
+        return None
+
+
 def get_island(project) -> dict:
     """``{config, study, study_refusal, presets, services, warnings}``: the project's island
     sidecar as written (None when it has none), the last island study (None
@@ -3067,7 +3152,7 @@ def get_island(project) -> dict:
     if config is not None and not isinstance(config.get("requirements"), dict):
         config = None
     refusal = island_study_refusal(project)
-    services, warnings, unit_controls = None, [], None
+    services, warnings, unit_controls, tank_use = None, [], None, None
     if config is not None:
         try:
             valid = validate(config)
@@ -3076,6 +3161,7 @@ def get_island(project) -> dict:
         if valid is not None:
             services, warnings = offered_services(valid), island_warnings(valid)
             unit_controls = _unit_controls(config, valid)
+            tank_use = _tank_use(project, valid)
     # As written: ``settled_study`` says which variants cannot be read.
     stored = _object_as_written(study.read_bytes()) if study.is_file() else None
     refused = multi_period_reason(refusal["years"]) if refusal else island_study_outdated(sidecar.parent, stored)
@@ -3090,6 +3176,8 @@ def get_island(project) -> dict:
             "revision": _revision(raw),
             "study": settled_study(stored, refused=refused),
             "study_refusal": refusal,
+            # FUEL-TANK-1: which gensets the tank size counts for; null when it is all of them.
+            "fuel_tank_use": tank_use,
             # When the study was written (UTC, ISO 8601): the Results tab says "run <date>".
             "study_at": (datetime.fromtimestamp(study.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
                          if study.is_file() else None),
@@ -3345,7 +3433,7 @@ def _switch_control(where: str, unit: dict, change: dict, project_preset: str | 
 
 
 #: The requirements that have a rule of their own when they are not set (E3-10, E4-19), so a PATCH can clear them.
-CLEARABLE_REQUIREMENTS = ("island_loss_mw", "battery_reserve_s", "fuel_delivery_h")
+CLEARABLE_REQUIREMENTS = ("island_loss_mw", "battery_reserve_s", "fuel_delivery_h", "fuel_tank_mwh")
 
 
 def merge_island_patch(config: dict, patch: dict) -> None:

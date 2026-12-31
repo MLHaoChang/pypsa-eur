@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from services.finance.case import FinanceCase, TemplateLine
+from services.finance.case import FinanceCase, TemplateLine, base_line
 from services.finance.cashflow import STREAM_CLASS, Operating
 from services.finance.metrics import powers
 
@@ -100,6 +100,7 @@ _OWN = frozenset({"fom", "vom", "fuel"})
 
 
 def _group(ln: TemplateLine) -> str:
+    ln = base_line(ln)
     if ln.key.startswith("co2:"):
         return "co2"
     if ln.product:

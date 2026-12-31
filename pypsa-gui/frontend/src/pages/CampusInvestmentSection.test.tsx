@@ -1145,6 +1145,19 @@ describe('unresolved needs passed to the investment case', () => {
   })
 
   it.each([
+    [1, 1, '1 unresolved need is passed to the investment case as a flag. It was sized for the limit of demand sites, which does not apply to this site.'],
+    [2, 2, '2 unresolved needs are passed to the investment case as a flag. They were sized for the limit of demand sites, which does not apply to this site.'],
+    [2, 1, '2 unresolved needs are passed to the investment case as a flag: the case is not compliant without 1 of them. The other one was sized for the limit of demand sites, which does not apply to this site.'],
+    [3, 2, '3 unresolved needs are passed to the investment case as a flag: the case is not compliant without 1 of them. The other 2 were sized for the limit of demand sites, which does not apply to this site.'],
+  ])('of %i needs, %i for a limit the site does not have', async (all, demand, text) => {
+    api.state.mockResolvedValue(stateWith(results(), {
+      owner_assets_count: 1, owner_assets_method: 'least_cost',
+      owner_assets_unresolved: all, owner_assets_unresolved_demand: demand }))
+    renderPanel()
+    expect((await screen.findByTestId('invest-ic-unresolved')).textContent).toBe(text)
+  })
+
+  it.each([
     [3, 2, '1 unresolved need and 2 needs that are not judged are passed to the investment case as a flag: without them the case is not shown to be compliant.'],
     [3, 1, '2 unresolved needs and 1 need that is not judged are passed to the investment case as a flag: without them the case is not shown to be compliant.'],
     [1, 1, '1 need that is not judged is passed to the investment case as a flag: without it the case is not shown to be compliant.'],

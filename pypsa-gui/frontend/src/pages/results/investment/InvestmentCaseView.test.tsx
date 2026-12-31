@@ -99,6 +99,22 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('InvestmentCaseView', () => {
+  it('says why ageing is not known once, above the rows (E5-21)', async () => {
+    const flag = 'ageing_not_established:no_solve_left_in_run_budget'
+    const note = `operating:line_not_established:${flag}`
+    api.getReport.mockResolvedValue({ ...REPORT, project_irr_pre_tax: null, npv_at_wacc: null,
+      sections: { ...REPORT.sections,
+        tax: { status: 'not_established', note, payload: {} },
+        project: { status: 'not_established', note, payload: { years: YEARS, flags: [flag],
+          project_post_tax_npv: null, project_post_tax_irr: null } } } })
+    renderView()
+    const report = await screen.findByTestId('ic-report')
+    expect(report.textContent!.split('the effect of solar and wind ageing is not known')).toHaveLength(2)
+    expect(screen.getByTestId('ic-ageing-not-known').textContent).toMatch(/^Not established: the effect/)
+    expect(screen.getByTestId('ic-headline-npv_at_wacc').textContent)
+      .toBe('Not established: ageing of solar and wind, see above')
+  })
+
   it('runs, shows the progress, and aborts', async () => {
     const { container } = renderView()
     expect((await screen.findByTestId('ic-not-run')).textContent).toMatch(/^Not run yet\. /)
@@ -765,6 +781,18 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     fireEvent.click(within(note).getByRole('button', { name: 'See Electrical design ›' }))
     expect(openPanel).toHaveBeenCalledWith('results', 'results')
     expect(useUIStore.getState().resultsTabRequest).toBe('electrical_design')
+  })
+
+  it('a need sized for a limit the site does not have is no miss of the grid code, when the study says so itself', async () => {
+    const sized = 'Sized for the limit of demand sites, which does not apply to this site.'
+    await renderCampus({ extra_assets: [], campus_study: { study_method: 'least_cost',
+                                                          unresolved: [{ need: 'reactive', reason: `no combination. ${sized}`, demand_limit_only: true }] } })
+    expect(screen.getByTestId('ic-campus-unresolved').textContent).toMatch(
+      /^The grid study found no equipment for 1 need:reactive: no combination\. Sized for the limit of demand sites/)
+    cleanup()
+    await renderCampus({ extra_assets: [], campus_study: { study_method: 'least_cost',
+                                                          unresolved: [{ need: 'reactive', reason: `campus_voltage: 0.88 pu at MV. ${sized}` }] } })
+    expect(screen.getByTestId('ic-campus-unresolved').textContent).toContain('does not meet the grid-code profile:')
   })
 
   it.each([
