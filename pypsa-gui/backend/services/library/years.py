@@ -45,8 +45,15 @@ def _omit(result, what, why):
     result["left_out"].append({"what": what, "why": why})
 
 
-def _point(year, value, kind="published", low=None, high=None):
-    return {"year": year, "value": value, "low": low, "high": high, "kind": kind}
+def _point(year, value, kind="published", low=None, high=None, *, range_kind=None):
+    return {
+        "year": year,
+        "value": value,
+        "low": low,
+        "high": high,
+        "kind": kind,
+        "range_kind": range_kind,
+    }
 
 
 def _series(
@@ -60,12 +67,15 @@ def _series(
     country,
     group,
     licence,
+    *,
+    capacity_basis=None,
 ):
     return {
         "id": series_id,
         "quantity": quantity,
         "label": label,
         "unit": unit,
+        "capacity_basis": capacity_basis,
         "money_year": money_year,
         "source": source,
         "source_year": source_year,
@@ -92,23 +102,24 @@ def _native_point(result, row: PackValue, what):
     if not isfinite(row.value) or not _finite_range(low, high):
         _omit(result, what, "not finite")
         return None
-    return _point(row.projection_year, row.value, low=low, high=high)
+    range_kind = None
+    if row.range:
+        range_kind = "assumed" if row.range.source == "assumed" else "published"
+    return _point(
+        row.projection_year, row.value, low=low, high=high, range_kind=range_kind
+    )
 
 
 def _add_stage_points(series, stage_years):
     points = series["points"]
-    existing = {point["year"] for point in points}
-    anchors = sorted(
-        (point for point in points if point["kind"] == "published"),
-        key=lambda point: point["year"],
-    )
+    anchors = sorted(points, key=lambda point: point["year"])
     for left, right in zip(anchors, anchors[1:]):
         for year in stage_years:
-            if left["year"] < year < right["year"] and year not in existing:
+            if left["year"] < year < right["year"]:
                 proportion = (year - left["year"]) / (right["year"] - left["year"])
                 value = (1 - proportion) * left["value"] + proportion * right["value"]
                 points.append(_point(year, value, "between"))
-    if len(points) != len(existing):
+    if len(points) != len(anchors):
         series["notes"].append(_INTERPOLATION_NOTE)
     points.sort(key=lambda point: point["year"])
 
@@ -140,6 +151,7 @@ def _pack_series(result, pack, technology):
             country,
             "estimates" if row.illustrative else "studies",
             None,
+            capacity_basis=row.capacity_basis,
         )
         series["points"].append(point)
         result["series"].append(series)
@@ -162,8 +174,8 @@ def _reference_series(result, references, stage_years):
                 row.currency,
                 row.money_year,
                 row.price_basis,
-                row.capacity_basis,
-                row.includes_grid_connection,
+                ref.capacity_basis_code,
+                ref.includes_grid_connection,
                 ref.reference_id,
                 ref.source_sheet,
                 ref.source_url,
@@ -186,6 +198,7 @@ def _reference_series(result, references, stage_years):
             "DK",
             "studies",
             ref.licence,
+            capacity_basis=ref.capacity_basis_code,
         )
         series["points"] = [point for _, _, point in values]
         if len(citations) > 1:
@@ -235,7 +248,15 @@ def _outlook_series(result, name, outlook, stage_years):
             _omit(result, what, "duplicate outlook year")
             continue
         seen_years.add(row.year)
-        series["points"].append(_point(row.year, row.value, kind, row.low, row.high))
+        # The bounds of the joined outlook's middle are its two publisher values.
+        range_kind = (
+            "published"
+            if row.kind == "own middle" and row.low is not None and row.high is not None
+            else None
+        )
+        series["points"].append(
+            _point(row.year, row.value, kind, row.low, row.high, range_kind=range_kind)
+        )
         sources.update(dict.fromkeys(row.sources))
         if row.sources:
             series["notes"].append(f"{row.year}: {', '.join(row.sources)}")
