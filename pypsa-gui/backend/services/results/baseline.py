@@ -309,23 +309,24 @@ def _key(n, cfg, plan: BaselinePlan, island=None, supplies=()) -> str:
 
 def _island_sidecar(storage) -> dict | None:
     """What the solve's island rows read, for the key: the project's island
-    sidecar as text and its campus's nominal frequency (a file the solve
+    sidecar as text, its campus's nominal frequency and the steady limits
+    the campus file holds differently (a file the solve
     refuses keys on the refusal)."""
     if not storage:
         return None
     from pathlib import Path
 
     from services.adequacy.island_config import SIDECAR_NAME
-    from services.solver.island import IslandRefusal, campus_f_hz
+    from services.solver.island import IslandRefusal, campus_f_hz, two_values_in
 
     path = Path(storage) / SIDECAR_NAME
     if not path.is_file():
         return None
     try:
-        f_hz = campus_f_hz(storage)
+        f_hz, two = campus_f_hz(storage), two_values_in(storage)
     except IslandRefusal as exc:
-        f_hz = str(exc)
-    return {"sidecar": path.read_text(), "f_hz": f_hz}
+        f_hz, two = str(exc), {}
+    return {"sidecar": path.read_text(), "f_hz": f_hz, **({"two_values": two} if two else {})}
 
 
 def _other_critical_loads(n, storage) -> tuple[str, ...]:
