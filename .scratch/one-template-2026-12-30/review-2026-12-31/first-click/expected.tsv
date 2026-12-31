@@ -1,284 +1,298 @@
-name	trade_name	expected_section	from_tool	engine_reads	default
-# NETWORK: BUSES AND GRID CONNECTION					
-Bus.v_nom	Nominal voltage (Un)	Network > Busbar/terminal > basic data	PowerFactory (Terminal, Basic Data)	yes (load flow, short circuit)	1 kV
-Bus.control	Bus type PQ / PV / slack	Network > Busbar; or on the machine (load-flow page)	PowerFactory (Load Flow page), PSS/E bus type	yes (load flow)	PQ
-Bus.v_mag_pu_set	Voltage set point	Network > Busbar or controlling machine > load flow	PowerFactory	yes	1.0 pu
-Bus.v_mag_pu_min / v_mag_pu_max	Voltage limits (lower/upper)	Network > Busbar > load flow limits	PowerFactory (Terminal: voltage limits)	yes (dispatch, adequacy)	0 / inf
-Bus.carrier	Energy carrier / node type (AC, DC, H2, heat, gas)	Network > Node	PLEXOS (Node vs Gas Node, Heat Node)	yes	AC
-Bus.x, Bus.y	Coordinates (longitude, latitude)	Network > Busbar > description/geo; map	PowerFactory (geographic diagram), HOMER (location)	yes (weather, lengths)	0, 0
-Bus.sub_network	Zone / area / island	Network > Zones and areas	PowerFactory (Zone, Area), PLEXOS (Region, Zone)	yes	none
-campus.pcc.sk_max_mva / sk_min_mva	Short-circuit power Sk'' max / min of the external grid	Network > External grid > short-circuit page	PowerFactory (External Grid, VDE/IEC Short-Circuit)	yes (IEC 60909, strength)	none; own-site template: 20 x connection MW
-campus.pcc.rx_max / rx_min (PoC X/R)	R/X ratio (or X/R) of the external grid	Network > External grid > short-circuit page	PowerFactory	yes (short circuit, grid code)	X/R 4 in the form; none in the file
-campus.pcc.x0x_max, r0x0_max	Zero-sequence ratios X0/X1, R0/X0	Network > External grid > short-circuit page	PowerFactory	yes (unbalanced faults)	none (drafted when missing)
-campus.pcc.vm_pu	Voltage set point of the external grid	Network > External grid > load flow page	PowerFactory	yes	required, no default
-campus.pcc.sk_normal_mva / rx_normal	Normal-case fault level for the harmonic impedance scan	Network > External grid; or Harmonics study	PowerFactory (Harmonics/Power Quality page)	yes (harmonic scan)	none
-campus.pcc.p_connection_mw	Contracted connection capacity (agreed capacity, P_ref)	Network > Grid connection; contracts	HOMER (Grid: purchase capacity), PowerFactory (PCC)	yes (reactive requirement)	none
-campus.pcc.tie_normally_open	Normally open tie / breaker state at the PCC	Network > Switch state at the PCC	PowerFactory (switch, running arrangement)	yes	false
-buses.ik_rated_ka	Rated short-time withstand current Ik of the switchgear	Network > Busbar/terminal > short-circuit ratings	PowerFactory (Terminal: rated short-time current)	yes (short-circuit check)	none
-switchgear.ip_rated_ka	Rated peak withstand current ip	Equipment type library > switchgear	PowerFactory (type data)	yes	library value
-earthing_transformers.x0_ohm, r_n_ohm	Earthing transformer zero-sequence reactance, neutral resistor	Network > Earthing transformer / NEC	PowerFactory (NEC/NER element)	yes (zero sequence)	none
-ShuntImpedance.g, b	Shunt / filter admittance	Network > Shunt/filter	PowerFactory (Shunt/Filter)	yes (load flow)	0, 0
-compensation.kind, q_mvar, steps	Capacitor bank / shunt reactor / STATCOM: rated Mvar, number of steps	Network > Shunt/filter or static var system	PowerFactory (Shunt/Filter: max. no. of steps, rated reactive power)	yes (reactive correction)	steps >= 1; starts switched off
-Carrier.co2_emissions	Emission factor of the fuel	Fuels > emissions	PLEXOS (Fuel-Emission: Production Rate), HOMER (Fuel properties)	yes	0 t/MWh
-# TRANSFORMERS					
-Transformer.s_nom (sn_mva)	Rated power Sn	Transformer > type > basic data	PowerFactory (2-Winding Transformer Type)	yes	0 MVA (form 100)
-Transformer.v_nom_0 / v_nom_1 (vn_hv_kv, vn_lv_kv)	Rated voltage HV / LV	Transformer > type > basic data	PowerFactory	yes	bus voltages
-Transformer.x (vk_percent)	Short-circuit voltage uk % (impedance voltage, short-circuit impedance)	Transformer > type > basic data (positive-sequence impedance)	PowerFactory; pandapower vk_percent	yes (load flow, short circuit)	0.1 pu; library 8-12.5 %
-Transformer.r (vkr_percent)	Copper losses / real part of uk (ukr %)	Transformer > type > basic data	PowerFactory (Copper Losses or SHC-voltage Re(uk))	yes	0; library 0.35-0.6 %
-transformers.pfe_kw	No-load (iron) losses	Transformer > type > magnetising impedance	PowerFactory (No Load Losses)	yes	library: 1 kW per MVA
-transformers.i0_percent (Transformer.b, g)	No-load current %	Transformer > type > magnetising impedance	PowerFactory (No Load Current)	yes	0; library 0.1 %
-transformers.vector_group	Vector group (Dyn11, YNd5)	Transformer > type > basic data	PowerFactory (Vector Group)	yes (zero sequence, faults)	Dyn11 assumed and listed
-transformers.earthing_hv / earthing_lv, r_n_*_ohm	Neutral (star point) earthing, earthing resistance	Transformer > element > grounding/neutral	PowerFactory (Grounding Impedance)	yes (earth faults)	solidly earthed, assumed and listed
-tap.changer	Tap changer kind: on-load (OLTC) or off-circuit (DETC)	Transformer > type > tap changer	PowerFactory (Tap Changer tab on Load Flow page)	yes	none (unit at nominal ratio)
-tap.side	Tap changer at side HV / LV	Transformer > type > tap changer	PowerFactory	yes	none
-tap.step_percent	Additional voltage per tap (step size %)	Transformer > type > tap changer	PowerFactory	yes	none
-tap.min / tap.max / tap.neutral	Minimum, maximum and neutral tap position	Transformer > type > tap changer	PowerFactory	yes	none
-tap.pos (Transformer.tap_position)	Actual tap position	Transformer > element > load flow page	PowerFactory	yes	neutral (0)
-Transformer.tap_ratio	Off-nominal turns ratio	Transformer > element > load flow	PSS/E (WINDV1), PowerFactory	yes (load flow)	1.0
-run.pcc_tap_control	Automatic tap changing / who controls the OLTC	Transformer > element > load flow > controller; or load-flow command option	PowerFactory (Automatic Tap Changing; Load Flow: Automatic tap adjustment)	yes	campus
-Transformer.phase_shift	Phase shift angle	Transformer > type > basic data	PowerFactory	yes	0 deg
-Transformer.s_max_pu	Max. loading % (thermal limit)	Transformer > element > load flow / ratings	PowerFactory (Max. loading), PLEXOS (Line Max Rating)	yes	1.0
-Transformer.num_parallel	Number of parallel transformers	Transformer > element > basic data	PowerFactory (Number of parallel transformers)	yes	1
-Transformer.type / library_id	Type (from the equipment type library)	Transformer > element > Type	PowerFactory (Type selection)	yes (campus file)	none
-transformers.existing, commissioning_year	In service since / out-of-service flag	Transformer > element > description or expansion stage	PowerFactory (Variation/Expansion Stage)	yes (investment study)	false; none
-# LINES AND CABLES					
-Line.length (length_km)	Length	Line > element > basic data	PowerFactory	yes	1 km (form 10)
-Line.r, x (r_ohm_per_km, x_ohm_per_km)	Positive-sequence resistance R', reactance X' per km	Line > type > basic data	PowerFactory (Line Type)	yes	0, 0.01 Ohm (form 0.03, 0.3 Ohm/km)
-Line.b, g (c_nf_per_km)	Capacitance C' / susceptance B' per km	Line > type > load flow page	PowerFactory	yes	0
-cables.r0_ohm_per_km, x0_ohm_per_km, c0_nf_per_km	Zero-sequence R0', X0', C0'	Line > type > basic data (zero sequence)	PowerFactory	yes (unbalanced faults)	drafted when missing
-Line.s_nom (max_i_ka)	Rated current / thermal rating	Line > type > basic data	PowerFactory (Rated Current), PLEXOS (Max Flow)	yes	0 MVA (form 100)
-Line.s_max_pu / usable cable current %	Max. loading / derating factor	Line > element > ratings	PowerFactory (Derating Factor), PLEXOS (Max Rating)	yes	1.0; grid study 80 %
-Line.num_parallel (cables.parallel)	Number of parallel lines / systems	Line > element > basic data	PowerFactory	yes	1
-cables.cross_section_mm2, r_basis	Cross-section, conductor material, operating temperature	Line > type > basic data	PowerFactory (Line Type: conductor material, max. operational temperature)	yes (R at operating temperature)	library value
-Line.type	Line/cable type	Line > element > Type	PowerFactory	yes	none
-Line.carrier (AC/DC)	System type AC / DC	Line > type	PowerFactory	yes	AC
-transmission_losses	Line losses in the optimisation (loss model)	Simulation settings > transmission	PLEXOS (Transmission: Losses Enabled)	yes	off
-Line.terrain_factor	Terrain / laying factor	Line > element	(PyPSA)	no (not offered)	1.0
-# SWITCHES, PROTECTION, EARTHING					
-(switches, text view only)	Switch / breaker state (open, closed)	Network > diagram: click the breaker; operation scenario	PowerFactory (switch state, Operation Scenario)	yes (island, tie)	closed
-relay.kind, relay.t_min_s, relay.timing	Protection device: relay type, pickup, time setting	Protection > relay on the cubicle	PowerFactory (Protection devices)	yes (island fault study)	none
-requirements.relay_sensitivity	Minimum fault current to pickup ratio	Protection study settings	PowerFactory (protection coordination)	yes	1.5
-units.neutral_earthing, r_n_ohm	Generator neutral earthing	Generator > element > grounding	PowerFactory (Synchronous machine: star point)	yes	required enum
-# GENERATORS					
-Generator.p_nom	Rated capacity (Max Capacity, Pn)	Generator > properties (capacity)	PLEXOS (Generator: Max Capacity), HOMER (Generator: capacity)	yes	0 MW
-Generator.rated_mva	Rated apparent power Sn	Generator > type > basic data	PowerFactory (Synchronous Machine Type)	yes (load flow, SC)	none
-unit size (p_nom_mod, island unit_mw)	Units / number of units, unit size	Generator > properties (Units)	PLEXOS (Units), HOMER (search space)	yes (reliability)	derived: settings, p_nom_mod, island unit_mw
-Generator.p_min_pu	Minimum stable level (min load ratio)	Generator > properties (operation)	PLEXOS (Min Stable Level), HOMER (Minimum Load Ratio)	yes	0
-Generator.p_max_pu	Rating factor / availability (capacity factor profile)	Generator > properties; time series	PLEXOS (Rating, Rating Factor)	yes	1.0
-Generator.efficiency	Efficiency / heat rate	Generator > properties (fuel)	PLEXOS (Heat Rate), HOMER (fuel curve)	yes	1.0
-Generator.fuel_curve_slope, fuel_curve_no_load	Fuel curve slope and intercept (incremental heat rate, no-load)	Generator > fuel curve	HOMER (Fuel Curve: slope, intercept), PLEXOS (Heat Rate Base, Heat Rate Incr)	yes	none
-Generator.fuel_price	Fuel price	Fuels > price	PLEXOS (Fuel: Price), HOMER (Fuel price)	yes	none
-Generator.marginal_cost	Variable O&M (VO&M Charge)	Generator > properties (costs)	PLEXOS (VO&M Charge)	yes	0
-Generator.om_cost_per_run_hour	O&M per operating hour	Generator > costs	HOMER (O&M $/op. hour), PLEXOS (Running Cost)	yes	none
-Generator.lifetime_run_hours	Lifetime in operating hours	Generator > costs/lifetime	HOMER (Lifetime hours)	yes (finance)	none
-Generator.start_up_cost	Start cost	Generator > properties (unit commitment)	PLEXOS (Start Cost)	yes	0
-Generator.shut_down_cost	Shutdown cost	Generator > properties (unit commitment)	PLEXOS (Shutdown Cost)	yes	0
-Generator.stand_by_cost	No-load / running cost per hour	Generator > properties (unit commitment)	PLEXOS (Running Cost)	yes	0
-Generator.committable	Unit commitment on (integer units)	Generator > properties; or Simulation > unit commitment optimality	PLEXOS (Unit Commitment Optimality: integer/linear)	yes	off
-Generator.ramp_limit_up / ramp_limit_down	Max Ramp Up / Max Ramp Down (ramp rate)	Generator > properties (operation)	PLEXOS (Max Ramp Up/Down, MW/min)	yes	none; stored as share of rating per hour
-Generator.min_up_time / min_down_time	Min Up Time / Min Down Time	Generator > properties (unit commitment)	PLEXOS	yes	0 h
-Generator.up_time_before, down_time_before, p_init	Initial Hours Up/Down, Initial Generation	Generator > properties (initial conditions)	PLEXOS	no (not offered)	-
-Generator.ramp_limit_start_up / shut_down	Start profile / run-up rate	Generator > properties	PLEXOS (Run Up Rate, Start Profile)	no (not offered)	-
-Generator.marginal_cost_quadratic	Quadratic heat-rate term	Generator > properties (fuel)	PLEXOS (Heat Rate Incr2)	no (not offered)	-
-Generator.e_sum_min / e_sum_max	Energy limits per period (Max Energy, Min Energy)	Generator > properties (constraints)	PLEXOS (Max Energy Year / Min Energy)	yes	-inf / inf
-Generator.curtailment_cost	Curtailment (spill) penalty	Generator > properties; or Simulation penalties	PLEXOS (Dump energy price)	yes	0
-Generator.outage_rate_value	Forced Outage Rate (FOR)	Generator > properties (reliability)	PLEXOS (Forced Outage Rate, %)	yes (reliability only)	none (assumed ranges)
-Generator.outage_rate_basis	FOR or EFORd basis	Generator > properties (reliability)	NERC GADS; PLEXOS	yes	none
-Generator.mttr_hours	Mean Time to Repair (MTTR)	Generator > properties (reliability)	PLEXOS (Mean Time to Repair, default 24 h)	yes	none
-Generator.p_max_pu_includes_outages	Rating already net of outages	Generator > properties (reliability)	PLEXOS (Rating vs FOR)	yes	none
-maintenance windows	Maintenance Rate / planned outages (Units Out)	Generator > properties (reliability); maintenance schedule	PLEXOS (Maintenance Rate, Units Out; PASA)	yes	none
-Generator.control (ac)	Local controller: voltage or power factor (PV/PQ)	Generator > element > load flow page	PowerFactory	yes	PQ
-Generator.sk_max_mva, rx_max (on a slack generator)	Fault contribution of the grid equivalent	External grid, not the generator	PowerFactory	yes	none
-units.xd_pp, xd_sat	Subtransient reactance x''d (saturated)	Generator > type > short-circuit page	PowerFactory (Synchronous Machine Type, VDE/IEC Short-Circuit)	yes	required (campus genset)
-units.x2_pu, x0_pu	Negative- and zero-sequence reactance	Generator > type > short-circuit page	PowerFactory	yes	none
-units.ik_sustained_pu	Steady-state short-circuit current Ik	Generator > type > short-circuit page	PowerFactory	yes	none
-units.k_sc, rx_sc	Converter fault current contribution (k factor), R/X	Static generator > short-circuit page	PowerFactory (Static Generator: short-circuit model)	yes (IEC 60909)	required
-units.H_s	Inertia constant H	Generator > type > RMS simulation page	PowerFactory	yes (island frequency)	required
-units.T_g_s, governor, droop_pct	Governor: type (droop/isochronous), droop %, time constant	Generator > controllers (governor model)	PowerFactory (composite model: gov), PSS/E DEGOV1/GGOV1	yes	required (genset)
-units.excitation, exciter, pss	AVR / exciter model, PSS	Generator > controllers (AVR model)	PowerFactory (composite model: avr, pss), PSS/E SEXS/ESST4B	yes (export)	SEXS, no PSS
-units.start_s, sync_s, load_step_max_pct	Start-up time, synchronising time, max load step	Generator > properties (backup genset)	HOMER/ISO 8528; PLEXOS (Start time)	yes (island study)	required
-units.cos_phi_r, pf_rated	Rated power factor	Generator > type > basic data	PowerFactory	yes	required
-units.torsional_modes_hz	Shaft torsional modes	Generator > type > shaft model	PowerFactory (shaft)	yes (sub-synchronous scan)	none
-Generator.dc_ac_ratio	DC/AC ratio (inverter loading ratio)	PV > system design	HOMER (PV with dedicated converter), PVsyst	yes	none
-turbine/panel settings (hub height, tilt, azimuth, tracking, losses)	Hub height, slope, azimuth, tracking, derating factor	Wind turbine / PV > component inputs	HOMER (PV: slope, azimuth, derating factor; Wind: hub height)	yes (profile generation)	6 presets
-temperature derating (threshold, loss per K)	Temperature coefficient of power / ambient derating	PV or generator > advanced inputs	HOMER (PV temperature effects), PLEXOS (Rating vs temperature)	yes	15 C, 0.007 per K, floor 0.7
-# STORAGE					
-StorageUnit.p_nom	Rated power (Max Power)	Battery > properties	PLEXOS (Battery: Max Power), HOMER (converter size)	yes	0 MW
-StorageUnit.max_hours (Store.e_nom)	Capacity (energy), duration	Battery > properties	PLEXOS (Battery: Capacity), HOMER (nominal capacity)	yes	6 h (catalogue 1 h, form 4 h)
-StorageUnit.efficiency_store / efficiency_dispatch	Charge / discharge efficiency (round-trip)	Battery > properties	PLEXOS (Charge Efficiency, Discharge Efficiency), HOMER (roundtrip efficiency)	yes	0.9 / 0.9 (form 0.95)
-StorageUnit.standing_loss	Self-discharge rate	Battery > properties	PLEXOS (Self Discharge Rate), HOMER	yes	0
-StorageUnit.state_of_charge_initial	Initial SoC	Battery > properties	PLEXOS (Initial SoC), HOMER (Initial state of charge)	yes	0.5 (catalogue 0)
-StorageUnit.cyclic_state_of_charge	End-of-horizon SoC = initial (end effects / recycle)	Battery > properties; or simulation end effects	PLEXOS (End Effects Method: Recycle)	yes	on (catalogue off)
-Store.e_min_pu / e_max_pu (soc_min_pu, soc_max_pu)	Min SoC / Max SoC	Battery > properties	PLEXOS (Min SoC, Max SoC), HOMER (minimum state of charge)	yes	0 / 1
-StorageUnit.inflow	Natural inflow	Hydro storage > properties; time series	PLEXOS (Storage: Natural Inflow)	yes	0
-inv_power_* / inv_energy_* (overnight, lifetime, FOM share)	Build cost split power (EUR/kW) and energy (EUR/kWh)	Battery > costs	HOMER (battery capital + converter capital), PLEXOS (Build Cost)	yes	none
-degradation_by_asset	Capacity degradation (fade), cycle life / throughput	Battery > lifetime; or economics	HOMER (lifetime throughput, degradation), PLEXOS (Capacity Degradation)	yes (finance only)	battery wear curve at 0
-StorageUnit.eh_bess_role	Battery duty: UPS, backup, peak shaving, arbitrage	Battery > dispatch strategy	HOMER (dispatch strategy)	yes	none
-reserve_no_backup_storages	Battery excluded from providing reserve	Reserve > generators/batteries membership	PLEXOS (Reserve.Batteries membership)	yes	none
-envelope_floors.power_floor_mw, energy_floor_mwh, backup_mwh	Minimum battery size / energy held back for backup	Battery > properties (constraints) or reliability	PLEXOS (Min SoC), HOMER (search space)	yes	none (no screen today)
-SmoothingSettings.cutoff_hz, band_low_hz, band_high_hz, recovery_s	Smoothing filter: cut-off frequency, band, recovery time	Battery > controller (power smoothing)	PowerFactory (controller model)	yes (load smoothing)	low-pass; 0.01-2 Hz; 300 s
-# ELECTROLYSER AND CONVERSION (LINKS)					
-Link.p_nom	Rated electrical input power	Electrolyser > properties	HOMER (Electrolyzer: capacity kW), PLEXOS (Power2X: Max Load)	yes	0 (form 100 MW)
-Link.efficiency	Efficiency (kWh/kg, or % LHV/HHV)	Electrolyser > properties	HOMER (Electrolyzer efficiency %), PLEXOS (Power2X: Efficiency)	yes	1.0 (form 0.70)
-Link.p_min_pu	Minimum load ratio	Electrolyser > properties	HOMER (Minimum load ratio), PLEXOS (Min Stable Level)	yes	0
-Link.ramp_limit_up / ramp_limit_down	Ramp rate	Electrolyser > properties (operation)	PLEXOS (Max Ramp Up/Down)	yes	none
-Link.committable, min_up_time, min_down_time, start_up_cost	On/off commitment, min up/down, start cost	Electrolyser > properties (unit commitment)	PLEXOS	yes	off; 0; 0
-Link.stand_by_cost	Standby consumption / cost	Electrolyser > properties	PLEXOS (Power2X: standby)	yes	0
-Link.shut_down_cost	Shutdown cost	Electrolyser > properties	PLEXOS	no (not offered on links)	-
-Link.specific_energy_kwh_per_t, throughput_unit	Specific consumption per tonne of product	Process unit > properties	PLEXOS (Facility: consumption rate)	yes	form 1000 kWh/t
-Link.efficiency2..4, bus2..4	Co-products: heat rate, water, oxygen (multi-output)	Electrolyser/CHP > outputs	PLEXOS (Facility/Power2X: ratios), HOMER (CHP heat recovery ratio)	yes	1.0
-Link.max_supply_temp_c, max_pressure_bar	Outlet temperature / pressure	Electrolyser/heat unit > properties	process datasheet	yes	none
-Link.eh_process, criticality_tier	Load priority / critical load class	Load > priority (shedding order)	PowerFactory (load shedding priority), HOMER (critical load)	yes	none
-Link.restart_time_h, ride_through_curve	Restart time after a trip; voltage ride-through curve	Load/converter > protection or fault ride-through	PowerFactory (FRT settings)	yes	none
-Link.motor_kw, start_method, i_start_pu	Motor rating, starting method, locked-rotor current ratio	Motor > type / motor starting	PowerFactory (Asynchronous Machine; Motor Starting)	yes (motor start)	none
-Link.flicker_step_mva, flicker_changes_per_min	Flicker: step change and repetition rate	Power quality > flicker	PowerFactory (Flicker assessment)	yes	none
-Link.single_phase_share	Unbalance: single-phase share	Load > unbalanced load flow	PowerFactory	yes	none
-H2 store e_nom, compressor, offtake	Hydrogen tank size, hydrogen load	Hydrogen tank; Hydrogen load	HOMER (Hydrogen Tank; Hydrogen Load), PLEXOS (Gas Storage)	yes	form 100 MWh
-# LOADS					
-Load.p_set	Active power demand (peak, or profile)	Load > properties; load profile	HOMER (Electric Load), PLEXOS (Region: Load), PowerFactory (General Load)	yes	0 MW
-Load.q_set / power factor	Reactive power or cos phi	Load > element > load flow page	PowerFactory (General Load: P, cos phi)	yes (load flow)	0 Mvar
-commercial.power_factor	Power factor for kVA demand charges	Grid tariff > demand charges	HOMER (Grid), utility tariff	yes (billing)	none
-run.pf (agreement power factor)	Power factor required at the PCC	Grid code / connection agreement	PowerFactory (station controller target)	yes	blank = widest of the code
-Load.harmonic_source, harmonic_spectrum	Harmonic current source spectrum	Load > element > harmonics page	PowerFactory (Harmonics/Power Quality page)	yes (harmonics)	none
-load archetype (shifts, base_share, saturday_operation, shutdown_weeks)	Synthetic load profile: day type, weekday/weekend, baseload share	Load > profile builder	HOMER (Load: synthesize from profile)	yes	2 shifts; 0.25; off
-load_profile.noise, seasonal_amplitude, seed	Random variability day-to-day and timestep, seasonal scaling	Load > profile builder	HOMER (Random Variability)	yes	0; 0; none
-rescale to annual MWh / scale peak	Scaled annual average / peak load	Load > profile (scaling)	HOMER (Scaled Annual Average)	yes	none
-load_scalers (per stage)	Load per stage / expansion stage (stage-dependent load)	Load > characteristics; or Expansion stages; or Region load forecast	PowerFactory (Variations and Expansion Stages; parameter characteristics), PLEXOS (Load with date-from)	yes	1.0
-load_scalers_by_carrier	Load scale factor per load class	Load > characteristics	PowerFactory (scaling factor), PLEXOS (Load Scalar)	yes	none
-load_growth_pct_per_year, load_growth_base_year	Annual load growth %	Load > multi-year; forecast	HOMER (Multi-Year: load growth %/yr), PLEXOS (forecast growth)	yes	none
-growth %/yr helper in the own-site form	Annual load growth	Load > multi-year	HOMER	no (helper, not sent)	-
-dsr_share_of_load, dsr_price_eur_per_mwh, dsr_buses	Demand response: curtailable share and price (interruptible load)	Load > demand-side management	PLEXOS (Purchaser / DSM bid), HOMER (deferrable load)	yes	0, 0, all buses
-voll	Value of lost load (VoLL)	Simulation or Region settings (penalties)	PLEXOS (Region: VoLL)	yes	0 EUR/MWh (0 = no shedding variable)
-IT MW per phase, PUE, critical share	Data centre: IT load per phase, PUE, critical share	Load > data centre model	site knowledge (Uptime tiers); no tool equivalent	yes	template values
-dc_cooling.* (COP, free cooling below, storage)	Chiller COP, free-cooling temperature, chilled-water storage	Thermal load / cooling plant	HOMER (Thermal Load Controller), site knowledge	yes	COP 5.0; 12 C; 0 MWh
-backup rules (bridge_s, sustained_h, fuel_autonomy_h, genset_redundancy_n)	UPS autonomy, fuel autonomy, N+k redundancy	Reliability criteria / backup design	site knowledge (Tier design); HOMER (autonomy)	yes	N+1; autonomy 4 h
-# TIME SERIES AND HORIZON					
-snapshots start, end, freq	Horizon: start, end, step (resolution)	Simulation > Horizon	PLEXOS (Horizon), HOMER (time step)	yes	hourly
-snapshot weightings	Period weights of sample periods	Simulation > Horizon / chronology (sampled)	PLEXOS (LT Plan: sampled chronology)	yes	1.0
-sample weeks (n_weeks, seed)	Sampled chronology: sample weeks per month	Simulation > chronology	PLEXOS (LT Plan: Chronology = Sampled)	yes	1 week per month
-lf_k_periods, lf_period_length_h, lf_cluster_method, lf_include_extreme	Representative periods: number, length, clustering, extreme days	Simulation > chronology	PLEXOS (LT Plan: sampled / fitted chronology)	yes	8; 168 h; hierarchical; on
-lf_time_base, lf_linkage, lf_day_selection	Representative-period linking of storage	Simulation > chronology	PLEXOS	yes (no screen today)	clustered; on; medoid
-weather source and year	Resource data: solar GHI, wind speed, temperature	Resources	HOMER (Resources: Solar GHI, Wind, Temperature)	yes (profiles)	synthetic; year of the horizon
-p_max_pu series	Capacity factor / rating profile of a unit	Unit > property with a data file	PLEXOS (Rating Factor with Data File)	yes	none
-marginal_cost series	Price or cost series	Unit > property with a data file; market price	PLEXOS (Data File), HOMER (real-time prices)	yes	none
-series upload: unit, time zone, settlement period	Data file definition: units, time zone, interval	Data files	PLEXOS (Data File class), HOMER (import)	yes	settlement 15 min
-must-run floor	Must-run units / min generation	Generator > properties (constraints)	PLEXOS (Must-Run Units, Min Generation)	yes	none
-# OUTAGES AND FAILURE DATA					
-Line/Link/Storage outage_rate_value, mttr_hours	Forced outage rate and MTTR of lines, transformers, batteries	Element > reliability page	PLEXOS (Line: Forced Outage Rate), PowerFactory (Reliability page: failure model)	yes (reliability)	none
-assumed outage ranges (good / bad case)	Typical failure data from the library	Reliability > failure models (type library)	PowerFactory (failure models), IEEE 493	yes	chosen range
-common cause group: beta, members	Common-mode failure (beta factor)	Reliability > common mode failures	PowerFactory (Common Mode failure)	yes	none
-contingency_scenarios (kind, frequency_per_year, duration_h, outaged)	Contingency definition / fault case with frequency and duration	Contingency analysis > fault cases	PowerFactory (Fault Cases), PLEXOS (Contingency)	yes	1 per year, 4 h; max 20
-sclopf, sclopf_include_all_lines/transformers, sclopf_voltage_threshold_kv	N-1 security constraints (monitored and outaged branches)	Simulation > transmission > contingencies	PLEXOS (Contingency; SCUC), PowerFactory (Contingency Analysis)	yes	off; 0 kV
-scuc, scuc_contingencies, scuc_response_min	Loss of largest unit covered (N-1 generation)	Reserve or contingency settings	PLEXOS (Reserve: largest contingency risk)	yes	off; all units; 10 min
-run.n_minus_1 (transformer N-1)	N-1 criterion on transformers	Contingency analysis	PowerFactory	yes	on
-grid operator contingency list (.con)	Contingency list	Contingency analysis > import	PSS/E (.con), PowerFactory	yes	none
-stress scenarios (events/yr, load x, renewable x)	Stress case / sensitivity (heat wave, dark calm)	Scenarios / sensitivity	HOMER (sensitivity), PLEXOS (Scenario)	yes	templates
-mc_draws, seed	Monte Carlo sample count and seed	Simulation > stochastic	PLEXOS (Stochastic: Outage Pattern Count, Random Number Seed)	yes	500 draws
-island_outage.hours_per_year	Grid outage frequency and duration	Grid > reliability	HOMER (Grid: reliability, mean outage frequency and repair time)	yes (finance)	none
-# RESERVES AND RELIABILITY CRITERIA					
-reserve_share_load / reserve_share_pv / reserve_share_wind	Operating reserve as % of load, of solar output, of wind output	Project > constraints (operating reserve)	HOMER (Constraints: Operating Reserve), PLEXOS (Reserve: Min Provision)	yes	off
-reserve_fast_share, reserve_fast_response_s, reserve_fast_duration_min	Fast (primary/FCR) reserve: share, response time, duration	Reserve > properties	PLEXOS (Reserve: Type, Timeframe, Duration)	yes (no screen today)	off; 10 s; 10 min
-reserve_spinning_response_min, reserve_spinning_duration_min	Spinning reserve: timeframe and duration	Reserve > properties	PLEXOS (Reserve: Timeframe)	yes (no screen today)	10 min; 60 min
-reserve products (kind, direction, sustain h, capacity price, max commit MW)	Reserve product / ancillary service market	Reserve; markets	PLEXOS (Reserve class; Market)	yes	none
-reserve_margin	Planning reserve margin (capacity margin)	Region or simulation > capacity reserves	PLEXOS (Region: Min Capacity Reserve Margin)	yes	off
-prm_peak_hours, prm_storage_duration_h	Firm capacity credit rule for storage	Region > capacity reserves; unit Firm Capacity	PLEXOS (Firm Capacity)	yes (no screen today)	none; 4 h
-target_lole_h	LOLE target	Reliability criteria	PLEXOS (LOLE target, PASA)	yes	none
-ens_cap_permyriad	Max unserved energy (EENS/EUE cap), capacity shortage fraction	Project > constraints	HOMER (Maximum annual capacity shortage %), PLEXOS (USE)	yes	off
-ens_zone_cap_multiple	Unserved-energy limit per zone	Region/zone settings	PLEXOS (Zone)	yes	none
-firm_power_k, firm_power_availability_target, firm_power_bess_duration_h, firm_power_unit_mw	N-k firm capacity criterion	Reliability criteria	PLEXOS (firm capacity), planning standards	yes (no screen today)	off
-min_renewable_fraction	Minimum renewable fraction	Project > constraints	HOMER (Constraints: Minimum renewable fraction)	yes	off
-min_cfe_share	Carbon-free energy (24/7) target	Project > constraints	PLEXOS (Constraint), 24/7 CFE practice	yes	off
-co2_limit_t_per_yr	Emission limit (cap)	Project > emissions	HOMER (Emissions: limits), PLEXOS (Emission: Max Production)	yes	off
-co2_price, co2_price_per_period	Emission price / penalty	Project > emissions	HOMER (Emissions penalty $/t), PLEXOS (Emission: Price)	yes	0 EUR/t
-GlobalConstraint type, sense, constant, carrier	Custom / generic constraint (LHS, sense, RHS)	Constraints	PLEXOS (Constraint class)	yes	primary_energy, <=, 0
-fuel limit per carrier per period	Fuel offtake limit	Fuels > constraints	PLEXOS (Fuel: Max Offtake)	yes	none
-island_constraints	Island / stability limits in the optimisation (inertia, headroom)	Constraints	PLEXOS (Inertia constraint)	yes	off
-requirements.frequency_limits (rocof_hz_per_s, f_min_hz, f_max_hz)	Frequency limits: RoCoF, nadir, band	Grid code / stability study criteria	PowerFactory (RMS study), grid code	yes	required with source
-# GRID CODE AND GRID STUDIES					
-grid_code profile	Grid code (RfG/DCC, regional)	Project > standard / grid code	PowerFactory (Grid code compliance templates)	yes	eu_rfg_dcc_ce
-grid code limits (voltage band, PQ area, harmonics limits, FRT)	Connection requirements: reactive capability, voltage ranges, harmonic limits	Grid code; connection request assessment	PowerFactory (Connection Request Assessment, D-A-CH-CZ / BDEW)	yes	from the profile
-connection limits (ramp, oscillation, fault level)	Ramp-rate limit at the PCC, fault level limits	Grid code / connection agreement	TSO connection agreement	yes	value with source required
-background harmonics	Background harmonic voltage distortion	Harmonics > external grid harmonics page	PowerFactory (External Grid: Harmonics)	yes	none
-run.k (critical hours per criterion)	Number of study hours / worst cases	Study case (operating cases)	PowerFactory (Study Case; quasi-dynamic)	yes	3
-run.margin	Design / planning margin %	Planning criteria	planning standard	yes	0.20
-run.invest, pcc_switchgear_by_operator	Size and buy the electrical equipment; ownership boundary	Study command options	(none)	yes	on; off
-units.control (gfl_pq, gfl_qu, gfl_pf, gfl_fw, gfm_droop, gfm_vsm)	Converter control mode: PQ, Q(U), cos phi(P), P(f), grid-forming droop / VSM	Static generator > load flow page (local controller) / controller model	PowerFactory (Static Generator: Local Controller)	yes	preset
-units.qu_points, cosphi_p_points	Q(U) and cos phi(P) characteristic	Static generator > load flow page	PowerFactory	yes	required per mode
-units.i_max_pu, k_gfm_min	Converter current limit; minimum grid-forming share	Static generator > short-circuit / controller	PowerFactory	yes	required per mode
-ac_pf_slack_bus, ac_pf_x_tol	Reference machine (slack); load-flow convergence tolerance	Load-flow command > iteration control	PowerFactory (Load Flow Calculation: Iteration Control)	yes	auto; 1e-6
-run_ac_pf_after_lopf	AC load flow after dispatch	Study case > calculation	PowerFactory (Load Flow), PLEXOS (none)	yes	off
-dynamic study hours, k, UC window 168, overlap 24, N-1/N-2 screen, n2_prune_threshold_pct	Study cases for dynamics; contingency screening	Study case / contingency screening	PowerFactory, PSS/E	yes	8760; 5; 168; 24
-vendor_models	Vendor (black-box) model reference	Unit > dynamic model	PSS/E (user model), PowerFactory (DSL)	no (stored, never parsed)	none
-# SOLVER AND RUN SETTINGS					
-solver_name	Solver	Simulation > Performance (solver)	PLEXOS (Performance: SOLVER)	yes	highs
-mip_gap	MIP relative gap	Simulation > Performance	PLEXOS (Performance: MIP Relative Gap)	yes (only with unit commitment)	0.01
-mip_time_limit_s	MIP max time (time limit)	Simulation > Performance	PLEXOS (Performance: MIP Max Time)	yes (only with unit commitment)	0 = none
-solver_options.threads	Threads	Simulation > Performance	PLEXOS (Performance: Maximum Threads)	yes	solver default
-presolve_enabled	Presolve	Simulation > Performance	PLEXOS (Performance)	yes	on
-user_objective_scale, auto_objective_scale	Objective scaling	Simulation > Performance	PLEXOS (Performance: scaling)	yes	1.0; off
-solver_options (raw)	Solver parameters (raw)	Simulation > Performance	PLEXOS (solver parameter file)	yes	{}
-mode (lopf, pf)	Simulation type / phase: capacity expansion, dispatch, load flow	Model > simulation phases	PLEXOS (LT Plan, PASA, MT, ST Schedule), PowerFactory (calculation commands)	yes	lopf
-fixed_sizes / levers.size_the_assets	Capacity expansion on or off (build decisions fixed)	Simulation phases (LT Plan on/off); search space	PLEXOS (LT Plan), HOMER (Search Space vs fixed)	yes	off (sizes free)
-p_nom_extendable, p_nom_min, p_nom_max	Expansion candidate: Max Units Built, Min/Max capacity; search space	Unit > properties (expansion)	PLEXOS (Max Units Built, Min Units Built), HOMER (Search Space)	yes	off; 0; inf
-vintage min/max per period	Build limits per year (Max Units Built in Year)	Unit > properties (expansion)	PLEXOS (Max Units Built in Year)	yes	none
-max_growth, max_relative_growth	Max build rate	Unit > properties (expansion)	PLEXOS (Max Build Rate)	no (not offered)	-
-build_year, lifetime; retirement	Commission date, technical life, retirement (Units date-from, Min/Max Units Retired)	Unit > properties (expansion) or expansion stage	PLEXOS (Technical Life, Retirement), PowerFactory (Expansion Stage activation time)	yes	0; inf (default_lifetime 25 y)
-multi_investment_periods, investment_periods	Planning horizon years / stages	Simulation > Horizon (LT Plan); expansion stages	PLEXOS (LT Plan horizon), PowerFactory (Expansion Stages), HOMER (Multi-Year)	yes	off; single year
-period objective / years weightings, auto_discount_periods	Discounting of stages; end-year weighting	Simulation > LT Plan (discount rate, end effects)	PLEXOS (LT Plan: Discount Rate, End Effects)	yes	1.0; off
-solve_strategy (full, rolling, myopic, limited foresight)	Step type: perfect foresight vs rolling horizon	Simulation > Horizon / ST Schedule steps	PLEXOS (ST Schedule: step and look-ahead; LT Plan: overlap)	yes	full
-rolling_horizon, rolling_overlap	Step length and look-ahead	Simulation > Horizon	PLEXOS (look-ahead)	yes	168 h; 24 h
-process_uc	Unit commitment optimality for process units	Simulation > production settings	PLEXOS (Unit Commitment Optimality)	yes (no screen today)	auto
-extra_functionality_code	Custom constraints by script	Scripting	PLEXOS (custom constraints / OpenPLEXOS), PowerFactory (DPL/Python)	yes	empty
-objective: what to minimise	Objective (NPC, total system cost)	Project > economics / objective	HOMER (minimise NPC), PLEXOS (objective)	yes (capex only; lifetime cost not yet)	capex
-spatial clustering (mode, algorithm, clusters)	Network reduction / aggregation	Network > reduction	PowerFactory (Network Reduction), PLEXOS (Transmission: aggregate)	yes	nodal
-run scope (load flow, N-1, grid code, island, reliability)	Which calculations a run performs	Study case / model phases	PowerFactory (Study Case), PLEXOS (Model: phases)	yes	sizing + dispatch
-engine log	Output window / solution log (diagnostics)	Execute > log; output window	PLEXOS (Log, Diagnostics), PowerFactory (Output Window)	n/a (output)	-
-preflight findings	Check network data / data check	Before run	PowerFactory (Check Network Data), PLEXOS (validation)	n/a	-
-# FINANCE AND TARIFFS					
-discount_rate	Discount rate (WACC, real or nominal)	Project > Economics	HOMER (Economics: nominal discount rate), PLEXOS (LT Plan: Discount Rate; unit WACC)	yes	0.07
-inflation_rate, annuity_rate_basis	Expected inflation rate; real / nominal	Project > Economics	HOMER (Economics: expected inflation rate)	yes	0; real
-default_lifetime / analysis_years	Project lifetime	Project > Economics	HOMER (Project lifetime 25 yr)	yes	25 y
-overnight_cost	Capital cost / Build Cost	Unit > costs	HOMER (Capital $/kW), PLEXOS (Build Cost)	yes	none
-capital_cost (yearly)	Annualised build cost (annuity)	derived; shown read-only	PLEXOS (annualised build cost)	yes (derived)	0
-fom_cost	Fixed O&M (FO&M Charge)	Unit > costs	PLEXOS (FO&M Charge), HOMER (O&M $/yr)	yes	0
-replacement_capex, replacement_rule	Replacement cost and timing	Unit > costs	HOMER (Replacement $)	yes (finance)	fixed
-unit discount_rate	WACC per technology	Unit > costs	PLEXOS (WACC, Economic Life)	yes	none = project rate
-capex_budget_per_period	Capital budget per year	Economics > constraints	PLEXOS (Constraint on build cost)	yes	none
-terminal_value	Salvage / terminal value	Project > Economics	HOMER (Salvage), finance models	yes	none
-wacc_nominal, cost_of_equity, debt tranches (gearing, rate, tenor, DSCR)	Financing: gearing, interest, tenor, DSCR, cost of equity	Project finance module	PLEXOS (Financial), HOMER Front (financing)	yes (investment case, after the solve)	none
-tax pack, depreciation, incentives (ITC, PTC, grant)	Tax rate, depreciation (MACRS), incentives	Project finance; incentives	HOMER Grid/Front (Incentives: ITC, MACRS)	yes (investment case)	none
-currency, currency_year, price_basis	Currency and price base year	Project settings	HOMER (currency), PLEXOS (units)	yes	EUR; nominal
-escalation per class	Price escalation rate	Economics	HOMER (multi-year: fuel price escalation), PLEXOS (escalators / Variable)	yes	none
-import tariff items (per_kwh, per_kw_month, per_month), periods, tiers	Grid rates: energy rate, time-of-use schedule, fixed charges	Grid component > rates	HOMER (Grid: Scheduled Rates, Real Time Rates)	yes	none
-demand_items, ratchet	Demand charge (demand rate $/kW/month), ratchet	Grid component > demand rates	HOMER (Grid: Demand Rates)	yes	none
-connection.import_cap_mw	Grid purchase capacity / max import (peak shaving limit)	Grid component > purchase and sale capacities	HOMER (Grid: Purchase Capacity), PLEXOS (Line Max Flow, Purchaser)	yes	none (link rating)
-connection.export_cap_mw	Sale capacity / max export	Grid component > purchase and sale capacities	HOMER (Grid: Sale Capacity)	yes	none
-initial_peak_lower_bound	Starting peak for demand charge (previous peak)	Grid component > demand rates	HOMER Grid (peak shaving)	yes	none
-connection.kind (firm, non-firm, flexible), curtailment_hours_per_year	Firm / non-firm (flexible) connection, curtailment	Grid connection agreement	DSO practice	yes	firm
-connection capacity per period (F08)	Grid connection capacity per stage	Grid component per expansion stage	PowerFactory (Expansion Stage), PLEXOS (Max Flow with date-from)	yes	none
-export / import price series	Sellback rate; real-time prices; market price	Grid component > rates; Market	HOMER (Sellback, Real Time Rates), PLEXOS (Market: Price)	yes	none
-PPA (kind, price, indexation, floor, cap, volume)	Power purchase agreement / financial contract	Contracts	PLEXOS (Financial Contract)	yes	none
-grid extension cost (EUR/km, fixed)	Grid extension: capital cost per km, break-even distance	Grid > grid extension	HOMER (Grid Extension)	yes	fixed 0; max 10000 km
-# SCENARIOS AND STAGES					
-scenario (name, parent, type, description)	Scenario / variant	Scenario manager	PLEXOS (Scenario class + memberships), PowerFactory (Variation), HOMER (sensitivity case)	yes	base scenario
-per-scenario overrides	Property tagged with a scenario	Scenario column on the property	PLEXOS (scenario tag on a property)	yes	none
-operation scenario (switch states, set points)	Operation scenario	Study case > operation scenario	PowerFactory (Operation Scenario)	partly (island scenarios)	none
-sweeps (parameter ranges)	Sensitivity variables	Sensitivity	HOMER (Sensitivity inputs), PLEXOS (Scenario runs)	yes	none
-compare study (two scenarios)	Compare solutions / compare cases	Results > compare	PLEXOS (solution viewer: compare models), PowerFactory (compare results / variations)	n/a	-
-# RESULTS					
-results time window, period	Reporting period / time range	Results viewer filter	PLEXOS (Report: period type), PowerFactory (time range of plot)	n/a	whole horizon
-one asset in detail (chronological, duration, monthly)	Time-series plot; duration curve	Results > plots	PLEXOS (chart: duration curve), PowerFactory (Curve plot, duration curve), HOMER (DMap, duration curve)	n/a	chronological
-prices (LP dual / merit, per bus)	Marginal price: LMP / shadow price, SRMC	Results > Node/Region Price	PLEXOS (Node: Price, Region: Price)	n/a	LP dual, average
-transformer loading and tap positions	Loading %, tap position	Results > branch flows; result boxes on the diagram	PowerFactory (result boxes, flexible data)	n/a	-
-short-circuit levels vs switchgear	Ik'', ip, Sk'' per busbar	Results > short-circuit report	PowerFactory (Short-Circuit output)	n/a	-
-capacity built (annualised or PV)	Units Built, Build Cost (expansion plan)	Results > LT Plan	PLEXOS (Generator: Units Built), HOMER (optimisation results table)	n/a	annualised
-dispatch by technology	Generation by technology (stack)	Results > Generation	PLEXOS (Generator: Generation), HOMER (time series)	n/a	weekly view
-unserved energy	Unserved energy (USE), capacity shortage	Results > Region	PLEXOS (Region: Unserved Energy), HOMER (capacity shortage)	n/a	-
-curtailment	Curtailment / dump energy / excess electricity	Results	PLEXOS (Dump Energy), HOMER (Excess electricity)	n/a	-
-reserve results	Reserve provision, shortage, price	Results > Reserve	PLEXOS (Reserve: Provision, Shortage, Price)	n/a	-
-line shadow prices	Congestion: shadow price / rent of a line	Results > Line	PLEXOS (Line: Shadow Price, Rental)	n/a	-
-economics per asset (LCOE, net profit)	LCOE, net revenue, NPC, cash flow	Results > economics	HOMER (Cost Summary, Cash Flow, LCOE), PLEXOS (Net Profit)	n/a	-
-hourly export (CSV, Excel)	Export time-series results	Results > export	PLEXOS (export to CSV/Excel), HOMER (export hourly data), PowerFactory (ComRes export)	n/a	-
-why a unit was built / objective decomposition	Binding constraints, shadow prices, reduced cost of the build decision	Results > diagnostics; constraint shadow prices	PLEXOS (Constraint: Shadow Price; diagnostics)	n/a	-
-result on diagram at an hour	Result boxes / colouring by loading on the single-line diagram	Diagram colouring	PowerFactory (Diagram Colouring)	n/a	-
-contingency results (worst loading per outage)	Contingency report: max loading per contingency	Results > contingency analysis reports	PowerFactory (Contingency Analysis reports)	n/a	-
+name	trade_name	expected_section	from_tool	engine_reads	default	master_check_31_dec
+# NETWORK: BUSES AND GRID CONNECTION						
+Bus.v_nom	Nominal voltage (Un)	Network > Busbar/terminal > basic data	PowerFactory (Terminal, Basic Data)	yes (load flow, short circuit)	1 kV	same on master
+Bus.control	Bus type PQ / PV / slack	Network > Busbar; or on the machine (load-flow page)	PowerFactory (Load Flow page), PSS/E bus type	yes (load flow)	PQ	same on master
+Bus.v_mag_pu_set	Voltage set point	Network > Busbar or controlling machine > load flow	PowerFactory	yes	1.0 pu	same on master
+Bus.v_mag_pu_min / v_mag_pu_max	Voltage limits (lower/upper)	Network > Busbar > load flow limits	PowerFactory (Terminal: voltage limits)	yes (dispatch, adequacy)	0 / inf	same on master
+Bus.carrier	Energy carrier / node type (AC, DC, H2, heat, gas)	Network > Node	PLEXOS (Node vs Gas Node, Heat Node)	yes	AC	same on master
+Bus.x, Bus.y	Coordinates (longitude, latitude)	Network > Busbar > description/geo; map	PowerFactory (geographic diagram), HOMER (location)	yes (weather, lengths)	0, 0	same on master
+Bus.sub_network	Zone / area / island	Network > Zones and areas	PowerFactory (Zone, Area), PLEXOS (Region, Zone)	yes	none	same on master
+campus.pcc.sk_max_mva / sk_min_mva	Short-circuit power Sk'' max / min of the external grid	Network > External grid > short-circuit page	PowerFactory (External Grid, VDE/IEC Short-Circuit)	yes (IEC 60909, strength)	none; own-site template: 20 x connection MW	same on master
+campus.pcc.rx_max / rx_min (PoC X/R)	R/X ratio (or X/R) of the external grid	Network > External grid > short-circuit page	PowerFactory	yes (short circuit, grid code)	X/R 4 in the form; none in the file	same on master
+campus.pcc.x0x_max, r0x0_max	Zero-sequence ratios X0/X1, R0/X0	Network > External grid > short-circuit page	PowerFactory	yes (unbalanced faults)	none (drafted when missing)	same on master
+campus.pcc.vm_pu	Voltage set point of the external grid	Network > External grid > load flow page	PowerFactory	yes	required, no default	same on master
+campus.pcc.sk_normal_mva / rx_normal	Normal-case fault level for the harmonic impedance scan	Network > External grid; or Harmonics study	PowerFactory (Harmonics/Power Quality page)	yes (harmonic scan)	none	same on master
+campus.pcc.p_connection_mw	Contracted connection capacity (agreed capacity, P_ref)	Network > Grid connection; contracts	HOMER (Grid: purchase capacity), PowerFactory (PCC)	yes (reactive requirement)	none	same on master
+campus.pcc.tie_normally_open	Normally open tie / breaker state at the PCC	Network > Switch state at the PCC	PowerFactory (switch, running arrangement)	yes	false	same on master
+buses.ik_rated_ka	Rated short-time withstand current Ik of the switchgear	Network > Busbar/terminal > short-circuit ratings	PowerFactory (Terminal: rated short-time current)	yes (short-circuit check)	none	same on master
+switchgear.ip_rated_ka	Rated peak withstand current ip	Equipment type library > switchgear	PowerFactory (type data)	yes	library value	same on master
+earthing_transformers.x0_ohm, r_n_ohm	Earthing transformer zero-sequence reactance, neutral resistor	Network > Earthing transformer / NEC	PowerFactory (NEC/NER element)	yes (zero sequence)	none	same on master
+ShuntImpedance.g, b	Shunt / filter admittance	Network > Shunt/filter	PowerFactory (Shunt/Filter)	yes (load flow)	0, 0	same on master
+compensation.kind, q_mvar, steps	Capacitor bank / shunt reactor / STATCOM: rated Mvar, number of steps	Network > Shunt/filter or static var system	PowerFactory (Shunt/Filter: max. no. of steps, rated reactive power)	yes (reactive correction)	steps >= 1; starts switched off	same on master
+Carrier.co2_emissions	Emission factor of the fuel	Fuels > emissions	PLEXOS (Fuel-Emission: Production Rate), HOMER (Fuel properties)	yes	0 t/MWh	same on master
+# TRANSFORMERS						
+Transformer.s_nom (sn_mva)	Rated power Sn	Transformer > type > basic data	PowerFactory (2-Winding Transformer Type)	yes	0 MVA (form 100)	same on master
+Transformer.v_nom_0 / v_nom_1 (vn_hv_kv, vn_lv_kv)	Rated voltage HV / LV	Transformer > type > basic data	PowerFactory	yes	bus voltages	same on master
+Transformer.x (vk_percent)	Short-circuit voltage uk % (impedance voltage, short-circuit impedance)	Transformer > type > basic data (positive-sequence impedance)	PowerFactory; pandapower vk_percent	yes (load flow, short circuit)	0.1 pu; library 8-12.5 %	same on master
+Transformer.r (vkr_percent)	Copper losses / real part of uk (ukr %)	Transformer > type > basic data	PowerFactory (Copper Losses or SHC-voltage Re(uk))	yes	0; library 0.35-0.6 %	same on master
+transformers.pfe_kw	No-load (iron) losses	Transformer > type > magnetising impedance	PowerFactory (No Load Losses)	yes	library: 1 kW per MVA	same on master
+transformers.i0_percent (Transformer.b, g)	No-load current %	Transformer > type > magnetising impedance	PowerFactory (No Load Current)	yes	0; library 0.1 %	same on master
+transformers.vector_group	Vector group (Dyn11, YNd5)	Transformer > type > basic data	PowerFactory (Vector Group)	yes (zero sequence, faults)	Dyn11 assumed and listed	same on master
+transformers.earthing_hv / earthing_lv, r_n_*_ohm	Neutral (star point) earthing, earthing resistance	Transformer > element > grounding/neutral	PowerFactory (Grounding Impedance)	yes (earth faults)	solidly earthed, assumed and listed	same on master
+tap.changer	Tap changer kind: on-load (OLTC) or off-circuit (DETC)	Transformer > type > tap changer	PowerFactory (Tap Changer tab on Load Flow page)	yes	none (unit at nominal ratio)	same on master
+tap.side	Tap changer at side HV / LV	Transformer > type > tap changer	PowerFactory	yes	none	same on master
+tap.step_percent	Additional voltage per tap (step size %)	Transformer > type > tap changer	PowerFactory	yes	none	same on master
+tap.min / tap.max / tap.neutral	Minimum, maximum and neutral tap position	Transformer > type > tap changer	PowerFactory	yes	none	same on master
+tap.pos (Transformer.tap_position)	Actual tap position	Transformer > element > load flow page	PowerFactory	yes	neutral (0)	same on master
+Transformer.tap_ratio	Off-nominal turns ratio	Transformer > element > load flow	PSS/E (WINDV1), PowerFactory	yes (load flow)	1.0	same on master
+run.pcc_tap_control	Automatic tap changing / who controls the OLTC	Transformer > element > load flow > controller; or load-flow command option	PowerFactory (Automatic Tap Changing; Load Flow: Automatic tap adjustment)	yes	campus	same on master
+Transformer.phase_shift	Phase shift angle	Transformer > type > basic data	PowerFactory	yes	0 deg	same on master
+Transformer.s_max_pu	Max. loading % (thermal limit)	Transformer > element > load flow / ratings	PowerFactory (Max. loading), PLEXOS (Line Max Rating)	yes	1.0	same on master
+Transformer.num_parallel	Number of parallel transformers	Transformer > element > basic data	PowerFactory (Number of parallel transformers)	yes	1	same on master
+Transformer.type / library_id	Type (from the equipment type library)	Transformer > element > Type	PowerFactory (Type selection)	yes (campus file)	none	same on master
+transformers.existing, commissioning_year	In service since / out-of-service flag	Transformer > element > description or expansion stage	PowerFactory (Variation/Expansion Stage)	yes (investment study)	false; none	same on master
+# LINES AND CABLES						
+Line.length (length_km)	Length	Line > element > basic data	PowerFactory	yes	1 km (form 10)	same on master
+Line.r, x (r_ohm_per_km, x_ohm_per_km)	Positive-sequence resistance R', reactance X' per km	Line > type > basic data	PowerFactory (Line Type)	yes	0, 0.01 Ohm (form 0.03, 0.3 Ohm/km)	same on master
+Line.b, g (c_nf_per_km)	Capacitance C' / susceptance B' per km	Line > type > load flow page	PowerFactory	yes	0	same on master
+cables.r0_ohm_per_km, x0_ohm_per_km, c0_nf_per_km	Zero-sequence R0', X0', C0'	Line > type > basic data (zero sequence)	PowerFactory	yes (unbalanced faults)	drafted when missing	same on master
+Line.s_nom (max_i_ka)	Rated current / thermal rating	Line > type > basic data	PowerFactory (Rated Current), PLEXOS (Max Flow)	yes	0 MVA (form 100)	same on master
+Line.s_max_pu / usable cable current %	Max. loading / derating factor	Line > element > ratings	PowerFactory (Derating Factor), PLEXOS (Max Rating)	yes	1.0; grid study cable_derating 0.8 (campus_electrical_service.py:195), a run setting and catalogue entry on master	corrected: cable_derating is new on master
+Line.num_parallel (cables.parallel)	Number of parallel lines / systems	Line > element > basic data	PowerFactory	yes	1	same on master
+cables.cross_section_mm2, r_basis	Cross-section, conductor material, operating temperature	Line > type > basic data	PowerFactory (Line Type: conductor material, max. operational temperature)	yes (R at operating temperature)	library value	same on master
+Line.type	Line/cable type	Line > element > Type	PowerFactory	yes	none	same on master
+Line.carrier (AC/DC)	System type AC / DC	Line > type	PowerFactory	yes	AC	same on master
+transmission_losses	Line losses in the optimisation (loss model)	Simulation settings > transmission	PLEXOS (Transmission: Losses Enabled)	yes	off	same on master
+Line.terrain_factor	Terrain / laying factor	Line > element	(PyPSA)	no (not offered)	1.0	same on master (not_offered.py)
+# SWITCHES, PROTECTION, EARTHING						
+(switches, text view only)	Switch / breaker state (open, closed)	Network > diagram: click the breaker; operation scenario	PowerFactory (switch state, Operation Scenario)	yes (island, tie)	closed	same on master
+relay.kind, relay.t_min_s, relay.timing	Protection device: relay type, pickup, time setting	Protection > relay on the cubicle	PowerFactory (Protection devices)	yes (island fault study)	none	same on master
+requirements.relay_sensitivity	Minimum fault current to pickup ratio	Protection study settings	PowerFactory (protection coordination)	yes	1.5	same on master
+units.neutral_earthing, r_n_ohm	Generator neutral earthing	Generator > element > grounding	PowerFactory (Synchronous machine: star point)	yes	required enum	same on master
+# GENERATORS						
+Generator.p_nom	Rated capacity (Max Capacity, Pn)	Generator > properties (capacity)	PLEXOS (Generator: Max Capacity), HOMER (Generator: capacity)	yes	0 MW	same on master
+Generator.rated_mva	Rated apparent power Sn	Generator > type > basic data	PowerFactory (Synchronous Machine Type)	yes (load flow, SC)	none	same on master
+unit size (p_nom_mod, island unit_mw)	Units / number of units, unit size	Generator > properties (Units)	PLEXOS (Units), HOMER (search space)	yes (reliability)	derived: settings, p_nom_mod, island unit_mw	same on master
+Generator.p_min_pu	Minimum stable level (min load ratio)	Generator > properties (operation)	PLEXOS (Min Stable Level), HOMER (Minimum Load Ratio)	yes	0	same on master
+Generator.p_max_pu	Rating factor / availability (capacity factor profile)	Generator > properties; time series	PLEXOS (Rating, Rating Factor)	yes	1.0	same on master
+Generator.efficiency	Efficiency / heat rate	Generator > properties (fuel)	PLEXOS (Heat Rate), HOMER (fuel curve)	yes	1.0	same on master
+Generator.fuel_curve_slope, fuel_curve_no_load	Fuel curve slope and intercept (incremental heat rate, no-load)	Generator > fuel curve	HOMER (Fuel Curve: slope, intercept), PLEXOS (Heat Rate Base, Heat Rate Incr)	yes	none	same on master
+Generator.fuel_price	Fuel price	Fuels > price	PLEXOS (Fuel: Price), HOMER (Fuel price)	yes	none	same on master
+Generator.marginal_cost	Variable O&M (VO&M Charge)	Generator > properties (costs)	PLEXOS (VO&M Charge)	yes	0	same on master
+Generator.om_cost_per_run_hour	O&M per operating hour	Generator > costs	HOMER (O&M $/op. hour), PLEXOS (Running Cost)	yes	none	same on master
+Generator.lifetime_run_hours	Lifetime in operating hours	Generator > costs/lifetime	HOMER (Lifetime hours)	yes (finance)	none	same on master
+Generator.start_up_cost	Start cost	Generator > properties (unit commitment)	PLEXOS (Start Cost)	yes	0	same on master
+Generator.shut_down_cost	Shutdown cost	Generator > properties (unit commitment)	PLEXOS (Shutdown Cost)	yes	0	same on master
+Generator.stand_by_cost	No-load / running cost per hour	Generator > properties (unit commitment)	PLEXOS (Running Cost)	yes	0	same on master
+Generator.committable	Unit commitment on (integer units)	Generator > properties; or Simulation > unit commitment optimality	PLEXOS (Unit Commitment Optimality: integer/linear)	yes	off	same on master
+Generator.ramp_limit_up / ramp_limit_down	Max Ramp Up / Max Ramp Down (ramp rate)	Generator > properties (operation)	PLEXOS (Max Ramp Up/Down, MW/min)	yes	none; stored as share of rating per hour	same on master
+Generator.min_up_time / min_down_time	Min Up Time / Min Down Time	Generator > properties (unit commitment)	PLEXOS	yes	0 h	same on master
+Generator.up_time_before, down_time_before, p_init	Initial Hours Up/Down, Initial Generation	Generator > properties (initial conditions)	PLEXOS	no (not offered)	-	same on master (not_offered.py)
+Generator.ramp_limit_start_up / shut_down	Start profile / run-up rate	Generator > properties	PLEXOS (Run Up Rate, Start Profile)	no (not offered)	-	same on master (not_offered.py)
+Generator.marginal_cost_quadratic	Quadratic heat-rate term	Generator > properties (fuel)	PLEXOS (Heat Rate Incr2)	no (not offered)	-	same on master (not_offered.py)
+Generator.e_sum_min / e_sum_max	Energy limits per period (Max Energy, Min Energy)	Generator > properties (constraints)	PLEXOS (Max Energy Year / Min Energy)	yes	-inf / inf	same on master
+Generator.curtailment_cost	Curtailment (spill) penalty	Generator > properties; or Simulation penalties	PLEXOS (Dump energy price)	yes	0	same on master
+Generator.outage_rate_value	Forced Outage Rate (FOR)	Generator > properties (reliability)	PLEXOS (Forced Outage Rate, %)	yes (reliability only)	none (assumed ranges)	same on master
+Generator.outage_rate_basis	FOR or EFORd basis	Generator > properties (reliability)	NERC GADS; PLEXOS	yes	none	same on master
+Generator.mttr_hours	Mean Time to Repair (MTTR)	Generator > properties (reliability)	PLEXOS (Mean Time to Repair, default 24 h)	yes	none	same on master
+Generator.p_max_pu_includes_outages	Rating already net of outages	Generator > properties (reliability)	PLEXOS (Rating vs FOR)	yes	none	same on master
+maintenance windows	Maintenance Rate / planned outages (Units Out)	Generator > properties (reliability); maintenance schedule	PLEXOS (Maintenance Rate, Units Out; PASA)	yes	none	same on master
+Generator.control (ac)	Local controller: voltage or power factor (PV/PQ)	Generator > element > load flow page	PowerFactory	yes	PQ	same on master
+Generator.sk_max_mva, rx_max (on a slack generator)	Fault contribution of the grid equivalent	External grid, not the generator	PowerFactory	yes	none	same on master
+units.xd_pp, xd_sat	Subtransient reactance x''d (saturated)	Generator > type > short-circuit page	PowerFactory (Synchronous Machine Type, VDE/IEC Short-Circuit)	yes	required (campus genset)	same on master
+units.x2_pu, x0_pu	Negative- and zero-sequence reactance	Generator > type > short-circuit page	PowerFactory	yes	none	same on master
+units.ik_sustained_pu	Steady-state short-circuit current Ik	Generator > type > short-circuit page	PowerFactory	yes	none	same on master
+units.k_sc, rx_sc	Converter fault current contribution (k factor), R/X	Static generator > short-circuit page	PowerFactory (Static Generator: short-circuit model)	yes (IEC 60909)	required	same on master
+units.H_s	Inertia constant H	Generator > type > RMS simulation page	PowerFactory	yes (island frequency)	required	same on master
+units.T_g_s, governor, droop_pct	Governor: type (droop/isochronous), droop %, time constant	Generator > controllers (governor model)	PowerFactory (composite model: gov), PSS/E DEGOV1/GGOV1	yes	required (genset)	same on master
+units.excitation, exciter, pss	AVR / exciter model, PSS	Generator > controllers (AVR model)	PowerFactory (composite model: avr, pss), PSS/E SEXS/ESST4B	yes (export)	SEXS, no PSS	same on master
+units.start_s, sync_s, load_step_max_pct	Start-up time, synchronising time, max load step	Generator > properties (backup genset)	HOMER/ISO 8528; PLEXOS (Start time)	yes (island study)	required	same on master
+units.cos_phi_r, pf_rated	Rated power factor	Generator > type > basic data	PowerFactory	yes	required	same on master
+units.torsional_modes_hz	Shaft torsional modes	Generator > type > shaft model	PowerFactory (shaft)	yes (sub-synchronous scan)	none	same on master
+Generator.dc_ac_ratio	DC/AC ratio (inverter loading ratio)	PV > system design	HOMER (PV with dedicated converter), PVsyst	yes	none	same on master
+turbine/panel settings (hub height, tilt, azimuth, tracking, losses)	Hub height, slope, azimuth, tracking, derating factor	Wind turbine / PV > component inputs	HOMER (PV: slope, azimuth, derating factor; Wind: hub height)	yes (profile generation)	6 presets	same on master
+temperature derating (threshold, loss per K)	Temperature coefficient of power / ambient derating	PV or generator > advanced inputs	HOMER (PV temperature effects), PLEXOS (Rating vs temperature)	yes	15 C, 0.007 per K, floor 0.7	same on master
+# STORAGE						
+StorageUnit.p_nom	Rated power (Max Power)	Battery > properties	PLEXOS (Battery: Max Power), HOMER (converter size)	yes	0 MW	same on master
+StorageUnit.max_hours (Store.e_nom)	Capacity (energy), duration	Battery > properties	PLEXOS (Battery: Capacity), HOMER (nominal capacity)	yes	6 h written by the API when the field is not sent (schemas.py:529); creation form sends 4 h (CreationForm.tsx:83,88); quick add sends 6 h (PropertiesPanel.tsx:1314); file import and templates that omit it get PyPSA 1 h; catalogue shows 1 h, never written (catalogue.py:122)	corrected: default traced per way of adding
+StorageUnit.efficiency_store / efficiency_dispatch	Charge / discharge efficiency (round-trip)	Battery > properties	PLEXOS (Charge Efficiency, Discharge Efficiency), HOMER (roundtrip efficiency)	yes	0.9 / 0.9 from the API (schemas.py:530-531); form sends 0.95 (CreationForm.tsx:89-90); file import blank = PyPSA 1.0; catalogue shows 1.0	corrected
+StorageUnit.standing_loss	Self-discharge rate	Battery > properties	PLEXOS (Self Discharge Rate), HOMER	yes	0	same on master
+StorageUnit.state_of_charge_initial	Initial SoC	Battery > properties	PLEXOS (Initial SoC), HOMER (Initial state of charge)	yes	0.5 MWh from the API (schemas.py:534; MWh, not 50 %); file and templates: PyPSA 0 MWh; catalogue shows 0; ignored while cyclic is on	corrected: unit is MWh
+StorageUnit.cyclic_state_of_charge	End-of-horizon SoC = initial (end effects / recycle)	Battery > properties; or simulation end effects	PLEXOS (End Effects Method: Recycle)	yes	on from the API (schemas.py:533) and in every template; file import blank = PyPSA off; catalogue shows off	corrected
+Store.e_min_pu / e_max_pu (soc_min_pu, soc_max_pu)	Min SoC / Max SoC	Battery > properties	PLEXOS (Min SoC, Max SoC), HOMER (minimum state of charge)	yes	0 / 1	same on master
+StorageUnit.inflow	Natural inflow	Hydro storage > properties; time series	PLEXOS (Storage: Natural Inflow)	yes	0	same on master
+inv_power_* / inv_energy_* (overnight, lifetime, FOM share)	Build cost split power (EUR/kW) and energy (EUR/kWh)	Battery > costs	HOMER (battery capital + converter capital), PLEXOS (Build Cost)	yes	none	same on master
+degradation_by_asset	Capacity degradation (fade), cycle life / throughput	Battery > lifetime; or economics	HOMER (lifetime throughput, degradation), PLEXOS (Capacity Degradation)	yes (finance only)	battery wear curve at 0	same on master
+StorageUnit.eh_bess_role	Battery duty: UPS, backup, peak shaving, arbitrage	Battery > dispatch strategy	HOMER (dispatch strategy)	yes	none	same on master
+reserve_no_backup_storages	Battery excluded from providing reserve	Reserve > generators/batteries membership	PLEXOS (Reserve.Batteries membership)	yes	none	same on master
+envelope_floors.power_floor_mw, energy_floor_mwh, backup_mwh	Minimum battery size / energy held back for backup	Battery > properties (constraints) or reliability	PLEXOS (Min SoC), HOMER (search space)	yes	none (no screen today)	confirmed on master: no frontend file names it
+SmoothingSettings.cutoff_hz, band_low_hz, band_high_hz, recovery_s	Smoothing filter: cut-off frequency, band, recovery time	Battery > controller (power smoothing)	PowerFactory (controller model)	yes (load smoothing)	low-pass; 0.01-2 Hz; 300 s	same on master
+# ELECTROLYSER AND CONVERSION (LINKS)						
+Link.p_nom	Rated electrical input power	Electrolyser > properties	HOMER (Electrolyzer: capacity kW), PLEXOS (Power2X: Max Load)	yes	0 (form 100 MW)	same on master
+Link.efficiency	Efficiency (kWh/kg, or % LHV/HHV)	Electrolyser > properties	HOMER (Electrolyzer efficiency %), PLEXOS (Power2X: Efficiency)	yes	1.0 (form 0.70)	same on master
+Link.p_min_pu	Minimum load ratio	Electrolyser > properties	HOMER (Minimum load ratio), PLEXOS (Min Stable Level)	yes	0	same on master
+Link.ramp_limit_up / ramp_limit_down	Ramp rate	Electrolyser > properties (operation)	PLEXOS (Max Ramp Up/Down)	yes	none	same on master
+Link.committable, min_up_time, min_down_time, start_up_cost	On/off commitment, min up/down, start cost	Electrolyser > properties (unit commitment)	PLEXOS	yes	off; 0; 0	same on master
+Link.stand_by_cost	Standby consumption / cost	Electrolyser > properties	PLEXOS (Power2X: standby)	yes	0	same on master
+Link.shut_down_cost	Shutdown cost	Electrolyser > properties	PLEXOS	no (not offered on links)	-	same on master (not_offered.py)
+Link.specific_energy_kwh_per_t, throughput_unit	Specific consumption per tonne of product	Process unit > properties	PLEXOS (Facility: consumption rate)	yes	form 1000 kWh/t	same on master
+Link.efficiency2..4, bus2..4	Co-products: heat rate, water, oxygen (multi-output)	Electrolyser/CHP > outputs	PLEXOS (Facility/Power2X: ratios), HOMER (CHP heat recovery ratio)	yes	1.0	same on master
+Link.max_supply_temp_c, max_pressure_bar	Outlet temperature / pressure	Electrolyser/heat unit > properties	process datasheet	yes	none	same on master
+Link.eh_process, criticality_tier	Load priority / critical load class	Load > priority (shedding order)	PowerFactory (load shedding priority), HOMER (critical load)	yes	none	same on master
+Link.restart_time_h, ride_through_curve	Restart time after a trip; voltage ride-through curve	Load/converter > protection or fault ride-through	PowerFactory (FRT settings)	yes	none	same on master
+Link.motor_kw, start_method, i_start_pu	Motor rating, starting method, locked-rotor current ratio	Motor > type / motor starting	PowerFactory (Asynchronous Machine; Motor Starting)	yes (motor start)	none	same on master
+Link.flicker_step_mva, flicker_changes_per_min	Flicker: step change and repetition rate	Power quality > flicker	PowerFactory (Flicker assessment)	yes	none	same on master
+Link.single_phase_share	Unbalance: single-phase share	Load > unbalanced load flow	PowerFactory	yes	none	same on master
+H2 store e_nom, compressor, offtake	Hydrogen tank size, hydrogen load	Hydrogen tank; Hydrogen load	HOMER (Hydrogen Tank; Hydrogen Load), PLEXOS (Gas Storage)	yes	form 100 MWh	same on master
+# LOADS						
+Load.p_set	Active power demand (peak, or profile)	Load > properties; load profile	HOMER (Electric Load), PLEXOS (Region: Load), PowerFactory (General Load)	yes	0 MW	same on master
+Load.q_set / power factor	Reactive power or cos phi	Load > element > load flow page	PowerFactory (General Load: P, cos phi)	yes (load flow)	0 Mvar	same on master
+commercial.power_factor	Power factor for kVA demand charges	Grid tariff > demand charges	HOMER (Grid), utility tariff	yes (billing)	none	same on master
+run.pf (agreement power factor)	Power factor required at the PCC	Grid code / connection agreement	PowerFactory (station controller target)	yes	blank = widest of the code	same on master
+Load.harmonic_source, harmonic_spectrum	Harmonic current source spectrum	Load > element > harmonics page	PowerFactory (Harmonics/Power Quality page)	yes (harmonics)	none	same on master
+load archetype (shifts, base_share, saturday_operation, shutdown_weeks)	Synthetic load profile: day type, weekday/weekend, baseload share	Load > profile builder	HOMER (Load: synthesize from profile)	yes	2 shifts; 0.25; off	same on master
+load_profile.noise, seasonal_amplitude, seed	Random variability day-to-day and timestep, seasonal scaling	Load > profile builder	HOMER (Random Variability)	yes	0; 0; none	same on master
+rescale to annual MWh / scale peak	Scaled annual average / peak load	Load > profile (scaling)	HOMER (Scaled Annual Average)	yes	none	same on master
+load_scalers (per stage)	Load per stage / expansion stage (stage-dependent load)	Load > characteristics; or Expansion stages; or Region load forecast	PowerFactory (Variations and Expansion Stages; parameter characteristics), PLEXOS (Load with date-from)	yes	1.0	same on master
+load_scalers_by_carrier	Load scale factor per load class	Load > characteristics	PowerFactory (scaling factor), PLEXOS (Load Scalar)	yes	none	same on master
+load_growth_pct_per_year, load_growth_base_year	Annual load growth %	Load > multi-year; forecast	HOMER (Multi-Year: load growth %/yr), PLEXOS (forecast growth)	yes	none	same on master
+growth %/yr helper in the own-site form	Annual load growth	Load > multi-year	HOMER	no (helper, not sent)	-	same on master
+dsr_share_of_load, dsr_price_eur_per_mwh, dsr_buses	Demand response: curtailable share and price (interruptible load)	Load > demand-side management	PLEXOS (Purchaser / DSM bid), HOMER (deferrable load)	yes	0, 0, all buses	same on master
+voll	Value of lost load (VoLL)	Simulation or Region settings (penalties)	PLEXOS (Region: VoLL)	yes	0 EUR/MWh (0 = no shedding variable)	same on master
+IT MW per phase, PUE, critical share	Data centre: IT load per phase, PUE, critical share	Load > data centre model	site knowledge (Uptime tiers); no tool equivalent	yes	template values	same on master
+dc_cooling.* (COP, free cooling below, storage)	Chiller COP, free-cooling temperature, chilled-water storage	Thermal load / cooling plant	HOMER (Thermal Load Controller), site knowledge	yes	COP 5.0; 12 C; 0 MWh	same on master
+backup rules (bridge_s, sustained_h, fuel_autonomy_h, genset_redundancy_n)	UPS autonomy, fuel autonomy, N+k redundancy	Reliability criteria / backup design	site knowledge (Tier design); HOMER (autonomy)	yes	N+1; autonomy 4 h	same on master
+# TIME SERIES AND HORIZON						
+snapshots start, end, freq	Horizon: start, end, step (resolution)	Simulation > Horizon	PLEXOS (Horizon), HOMER (time step)	yes	hourly	same on master
+snapshot weightings	Period weights of sample periods	Simulation > Horizon / chronology (sampled)	PLEXOS (LT Plan: sampled chronology)	yes	1.0	same on master
+sample weeks (n_weeks, seed)	Sampled chronology: sample weeks per month	Simulation > chronology	PLEXOS (LT Plan: Chronology = Sampled)	yes	1 week per month	same on master
+lf_k_periods, lf_period_length_h, lf_cluster_method, lf_include_extreme	Representative periods: number, length, clustering, extreme days	Simulation > chronology	PLEXOS (LT Plan: sampled / fitted chronology)	yes	8; 168 h; hierarchical; on	same on master
+lf_time_base, lf_linkage, lf_day_selection	Representative-period linking of storage	Simulation > chronology	PLEXOS	yes (no screen today)	clustered; on; medoid	confirmed on master: no frontend file names it
+weather source and year	Resource data: solar GHI, wind speed, temperature	Resources	HOMER (Resources: Solar GHI, Wind, Temperature)	yes (profiles)	synthetic; year of the horizon	same on master
+p_max_pu series	Capacity factor / rating profile of a unit	Unit > property with a data file	PLEXOS (Rating Factor with Data File)	yes	none	same on master
+marginal_cost series	Price or cost series	Unit > property with a data file; market price	PLEXOS (Data File), HOMER (real-time prices)	yes	none	same on master
+series upload: unit, time zone, settlement period	Data file definition: units, time zone, interval	Data files	PLEXOS (Data File class), HOMER (import)	yes	settlement 15 min	same on master
+must-run floor	Must-run units / min generation	Generator > properties (constraints)	PLEXOS (Must-Run Units, Min Generation)	yes	none	same on master
+# OUTAGES AND FAILURE DATA						
+Line/Link/Storage outage_rate_value, mttr_hours	Forced outage rate and MTTR of lines, transformers, batteries	Element > reliability page	PLEXOS (Line: Forced Outage Rate), PowerFactory (Reliability page: failure model)	yes (reliability)	none	same on master
+assumed outage ranges (good / bad case)	Typical failure data from the library	Reliability > failure models (type library)	PowerFactory (failure models), IEEE 493	yes	chosen range	same on master
+common cause group: beta, members	Common-mode failure (beta factor)	Reliability > common mode failures	PowerFactory (Common Mode failure)	yes	none	same on master
+contingency_scenarios (kind, frequency_per_year, duration_h, outaged)	Contingency definition / fault case with frequency and duration	Contingency analysis > fault cases	PowerFactory (Fault Cases), PLEXOS (Contingency)	yes	1 per year, 4 h; max 20	same on master
+sclopf, sclopf_include_all_lines/transformers, sclopf_voltage_threshold_kv	N-1 security constraints (monitored and outaged branches)	Simulation > transmission > contingencies	PLEXOS (Contingency; SCUC), PowerFactory (Contingency Analysis)	yes	off; 0 kV	same on master
+scuc, scuc_contingencies, scuc_response_min	Loss of largest unit covered (N-1 generation)	Reserve or contingency settings	PLEXOS (Reserve: largest contingency risk)	yes	off; all units; 10 min	same on master
+run.n_minus_1 (transformer N-1)	N-1 criterion on transformers	Contingency analysis	PowerFactory	yes	on	same on master
+grid operator contingency list (.con)	Contingency list	Contingency analysis > import	PSS/E (.con), PowerFactory	yes	none	same on master
+stress scenarios (events/yr, load x, renewable x)	Stress case / sensitivity (heat wave, dark calm)	Scenarios / sensitivity	HOMER (sensitivity), PLEXOS (Scenario)	yes	templates	same on master
+mc_draws, seed	Monte Carlo sample count and seed	Simulation > stochastic	PLEXOS (Stochastic: Outage Pattern Count, Random Number Seed)	yes	500 draws	same on master
+island_outage.hours_per_year	Grid outage frequency and duration	Grid > reliability	HOMER (Grid: reliability, mean outage frequency and repair time)	yes (finance)	none	same on master
+# RESERVES AND RELIABILITY CRITERIA						
+reserve_share_load / reserve_share_pv / reserve_share_wind	Operating reserve as % of load, of solar output, of wind output	Project > constraints (operating reserve)	HOMER (Constraints: Operating Reserve), PLEXOS (Reserve: Min Provision)	yes	off	same on master
+reserve_fast_share, reserve_fast_response_s, reserve_fast_duration_min	Fast (primary/FCR) reserve: share, response time, duration	Reserve > properties	PLEXOS (Reserve: Type, Timeframe, Duration)	yes (no screen today)	off; 10 s; 10 min	same on master: named only in api/types.ts, intentComparison.ts and intentFirmPower.ts, no input field
+reserve_spinning_response_min, reserve_spinning_duration_min	Spinning reserve: timeframe and duration	Reserve > properties	PLEXOS (Reserve: Timeframe)	yes (no screen today)	10 min; 60 min	same on master: named only in api/types.ts, intentComparison.ts and intentFirmPower.ts, no input field
+reserve products (kind, direction, sustain h, capacity price, max commit MW)	Reserve product / ancillary service market	Reserve; markets	PLEXOS (Reserve class; Market)	yes	none	same on master
+reserve_margin	Planning reserve margin (capacity margin)	Region or simulation > capacity reserves	PLEXOS (Region: Min Capacity Reserve Margin)	yes	off	same on master
+prm_peak_hours, prm_storage_duration_h	Firm capacity credit rule for storage	Region > capacity reserves; unit Firm Capacity	PLEXOS (Firm Capacity)	yes (no screen today)	none; 4 h	confirmed on master: no frontend file names it
+target_lole_h	LOLE target	Reliability criteria	PLEXOS (LOLE target, PASA)	yes	none	same on master
+ens_cap_permyriad	Max unserved energy (EENS/EUE cap), capacity shortage fraction	Project > constraints	HOMER (Maximum annual capacity shortage %), PLEXOS (USE)	yes	off	same on master
+ens_zone_cap_multiple	Unserved-energy limit per zone	Region/zone settings	PLEXOS (Zone)	yes	none	same on master
+firm_power_k, firm_power_availability_target, firm_power_bess_duration_h, firm_power_unit_mw	N-k firm capacity criterion	Reliability criteria	PLEXOS (firm capacity), planning standards	yes (no screen today)	off	same on master: named only in api/types.ts, intentComparison.ts and intentFirmPower.ts, no input field
+min_renewable_fraction	Minimum renewable fraction	Project > constraints	HOMER (Constraints: Minimum renewable fraction)	yes	off	same on master
+min_cfe_share	Carbon-free energy (24/7) target	Project > constraints	PLEXOS (Constraint), 24/7 CFE practice	yes	off	same on master
+co2_limit_t_per_yr	Emission limit (cap)	Project > emissions	HOMER (Emissions: limits), PLEXOS (Emission: Max Production)	yes	off	same on master
+co2_price, co2_price_per_period	Emission price / penalty	Project > emissions	HOMER (Emissions penalty $/t), PLEXOS (Emission: Price)	yes	0 EUR/t; co2_price_pays_removal off (new on master)	corrected
+GlobalConstraint type, sense, constant, carrier	Custom / generic constraint (LHS, sense, RHS)	Constraints	PLEXOS (Constraint class)	yes	primary_energy, <=, 0	same on master
+fuel limit per carrier per period	Fuel offtake limit	Fuels > constraints	PLEXOS (Fuel: Max Offtake)	yes	none	same on master
+island_constraints	Island / stability limits in the optimisation (inertia, headroom)	Constraints	PLEXOS (Inertia constraint)	yes	off	same on master
+requirements.frequency_limits (rocof_hz_per_s, f_min_hz, f_max_hz)	Frequency limits: RoCoF, nadir, band	Grid code / stability study criteria	PowerFactory (RMS study), grid code	yes	required with source	same on master
+# GRID CODE AND GRID STUDIES						
+grid_code profile	Grid code (RfG/DCC, regional)	Project > standard / grid code	PowerFactory (Grid code compliance templates)	yes	eu_rfg_dcc_ce	same on master
+grid code limits (voltage band, PQ area, harmonics limits, FRT)	Connection requirements: reactive capability, voltage ranges, harmonic limits	Grid code; connection request assessment	PowerFactory (Connection Request Assessment, D-A-CH-CZ / BDEW)	yes	from the profile	same on master
+connection limits (ramp, oscillation, fault level)	Ramp-rate limit at the PCC, fault level limits	Grid code / connection agreement	TSO connection agreement	yes	value with source required	same on master
+background harmonics	Background harmonic voltage distortion	Harmonics > external grid harmonics page	PowerFactory (External Grid: Harmonics)	yes	none	same on master
+run.k (critical hours per criterion)	Number of study hours / worst cases	Study case (operating cases)	PowerFactory (Study Case; quasi-dynamic)	yes	3	same on master
+run.margin	Design / planning margin %	Planning criteria	planning standard	yes	0.20	same on master
+run.invest, pcc_switchgear_by_operator	Size and buy the electrical equipment; ownership boundary	Study command options	(none)	yes	on; off	same on master
+units.control (gfl_pq, gfl_qu, gfl_pf, gfl_fw, gfm_droop, gfm_vsm)	Converter control mode: PQ, Q(U), cos phi(P), P(f), grid-forming droop / VSM	Static generator > load flow page (local controller) / controller model	PowerFactory (Static Generator: Local Controller)	yes	preset	same on master
+units.qu_points, cosphi_p_points	Q(U) and cos phi(P) characteristic	Static generator > load flow page	PowerFactory	yes	required per mode	same on master
+units.i_max_pu, k_gfm_min	Converter current limit; minimum grid-forming share	Static generator > short-circuit / controller	PowerFactory	yes	required per mode	same on master
+ac_pf_slack_bus, ac_pf_x_tol	Reference machine (slack); load-flow convergence tolerance	Load-flow command > iteration control	PowerFactory (Load Flow Calculation: Iteration Control)	yes	auto; 1e-6	same on master
+run_ac_pf_after_lopf	AC load flow after dispatch	Study case > calculation	PowerFactory (Load Flow), PLEXOS (none)	yes	off	same on master
+dynamic study hours, k, UC window 168, overlap 24, N-1/N-2 screen, n2_prune_threshold_pct	Study cases for dynamics; contingency screening	Study case / contingency screening	PowerFactory, PSS/E	yes	8760; 5; 168; 24	same on master
+vendor_models	Vendor (black-box) model reference	Unit > dynamic model	PSS/E (user model), PowerFactory (DSL)	no (stored, never parsed)	none	same on master
+# SOLVER AND RUN SETTINGS						
+solver_name	Solver	Simulation > Performance (solver)	PLEXOS (Performance: SOLVER)	yes	highs	same on master
+mip_gap	MIP relative gap	Simulation > Performance	PLEXOS (Performance: MIP Relative Gap)	yes (only with unit commitment)	0.01	same on master
+mip_time_limit_s	MIP max time (time limit)	Simulation > Performance	PLEXOS (Performance: MIP Max Time)	yes (only with unit commitment)	0 = none	same on master
+solver_options.threads	Threads	Simulation > Performance	PLEXOS (Performance: Maximum Threads)	yes	solver default	same on master
+presolve_enabled	Presolve	Simulation > Performance	PLEXOS (Performance)	yes	on	same on master
+user_objective_scale, auto_objective_scale	Objective scaling	Simulation > Performance	PLEXOS (Performance: scaling)	yes	1.0; off	same on master
+solver_options (raw)	Solver parameters (raw)	Simulation > Performance	PLEXOS (solver parameter file)	yes	{}	same on master
+mode (lopf, pf)	Simulation type / phase: capacity expansion, dispatch, load flow	Model > simulation phases	PLEXOS (LT Plan, PASA, MT, ST Schedule), PowerFactory (calculation commands)	yes	lopf	same on master
+fixed_sizes / levers.size_the_assets	Capacity expansion on or off (build decisions fixed)	Simulation phases (LT Plan on/off); search space	PLEXOS (LT Plan), HOMER (Search Space vs fixed)	yes	off (sizes free)	same on master
+p_nom_extendable, p_nom_min, p_nom_max	Expansion candidate: Max Units Built, Min/Max capacity; search space	Unit > properties (expansion)	PLEXOS (Max Units Built, Min Units Built), HOMER (Search Space)	yes	off; 0; inf	same on master
+vintage min/max per period	Build limits per year (Max Units Built in Year)	Unit > properties (expansion)	PLEXOS (Max Units Built in Year)	yes	none	same on master
+max_growth, max_relative_growth	Max build rate	Unit > properties (expansion)	PLEXOS (Max Build Rate)	no (not offered)	-	same on master (not_offered.py)
+build_year, lifetime; retirement	Commission date, technical life, retirement (Units date-from, Min/Max Units Retired)	Unit > properties (expansion) or expansion stage	PLEXOS (Technical Life, Retirement), PowerFactory (Expansion Stage activation time)	yes	0; inf (default_lifetime 25 y)	same on master
+multi_investment_periods, investment_periods	Planning horizon years / stages	Simulation > Horizon (LT Plan); expansion stages	PLEXOS (LT Plan horizon), PowerFactory (Expansion Stages), HOMER (Multi-Year)	yes	off; single year	same on master
+period objective / years weightings, auto_discount_periods	Discounting of stages; end-year weighting	Simulation > LT Plan (discount rate, end effects)	PLEXOS (LT Plan: Discount Rate, End Effects)	yes	1.0; off	same on master
+solve_strategy (full, rolling, myopic, limited foresight)	Step type: perfect foresight vs rolling horizon	Simulation > Horizon / ST Schedule steps	PLEXOS (ST Schedule: step and look-ahead; LT Plan: overlap)	yes	full	same on master
+rolling_horizon, rolling_overlap	Step length and look-ahead	Simulation > Horizon	PLEXOS (look-ahead)	yes	168 h; 24 h	same on master
+process_uc	Unit commitment optimality for process units	Simulation > production settings	PLEXOS (Unit Commitment Optimality)	yes (no screen today)	auto	confirmed on master: no frontend file names it
+extra_functionality_code	Custom constraints by script	Scripting	PLEXOS (custom constraints / OpenPLEXOS), PowerFactory (DPL/Python)	yes	empty	same on master
+objective: what to minimise	Objective (NPC, total system cost)	Project > economics / objective	HOMER (minimise NPC), PLEXOS (objective)	yes (capex only; lifetime cost not yet)	capex	same on master
+spatial clustering (mode, algorithm, clusters)	Network reduction / aggregation	Network > reduction	PowerFactory (Network Reduction), PLEXOS (Transmission: aggregate)	yes	nodal	same on master
+run scope (load flow, N-1, grid code, island, reliability)	Which calculations a run performs	Study case / model phases	PowerFactory (Study Case), PLEXOS (Model: phases)	yes	sizing + dispatch	same on master
+engine log	Output window / solution log (diagnostics)	Execute > log; output window	PLEXOS (Log, Diagnostics), PowerFactory (Output Window)	n/a (output)	-	same on master
+preflight findings	Check network data / data check	Before run	PowerFactory (Check Network Data), PLEXOS (validation)	n/a	-	same on master
+# FINANCE AND TARIFFS						
+discount_rate	Discount rate (WACC, real or nominal)	Project > Economics	HOMER (Economics: nominal discount rate), PLEXOS (LT Plan: Discount Rate; unit WACC)	yes	0.07	same on master
+inflation_rate, annuity_rate_basis	Expected inflation rate; real / nominal	Project > Economics	HOMER (Economics: expected inflation rate)	yes	0; real	same on master
+default_lifetime / analysis_years	Project lifetime	Project > Economics	HOMER (Project lifetime 25 yr)	yes	25 y	same on master
+overnight_cost	Capital cost / Build Cost	Unit > costs	HOMER (Capital $/kW), PLEXOS (Build Cost)	yes	none	same on master
+capital_cost (yearly)	Annualised build cost (annuity)	derived; shown read-only	PLEXOS (annualised build cost)	yes (derived)	0	same on master
+fom_cost	Fixed O&M (FO&M Charge)	Unit > costs	PLEXOS (FO&M Charge), HOMER (O&M $/yr)	yes	0	same on master
+replacement_capex, replacement_rule	Replacement cost and timing	Unit > costs	HOMER (Replacement $)	yes (finance)	fixed	same on master
+unit discount_rate	WACC per technology	Unit > costs	PLEXOS (WACC, Economic Life)	yes	none = project rate	same on master
+capex_budget_per_period	Capital budget per year	Economics > constraints	PLEXOS (Constraint on build cost)	yes	none	same on master
+terminal_value	Salvage / terminal value	Project > Economics	HOMER (Salvage), finance models	yes	none	same on master
+wacc_nominal, cost_of_equity, debt tranches (gearing, rate, tenor, DSCR)	Financing: gearing, interest, tenor, DSCR, cost of equity	Project finance module	PLEXOS (Financial), HOMER Front (financing)	yes (investment case, after the solve)	none	same on master
+tax pack, depreciation, incentives (ITC, PTC, grant)	Tax rate, depreciation (MACRS), incentives	Project finance; incentives	HOMER Grid/Front (Incentives: ITC, MACRS)	yes (investment case)	none	same on master
+currency, currency_year, price_basis	Currency and price base year	Project settings	HOMER (currency), PLEXOS (units)	yes	EUR; nominal	same on master
+escalation per class	Price escalation rate	Economics	HOMER (multi-year: fuel price escalation), PLEXOS (escalators / Variable)	yes	none	same on master
+import tariff items (per_kwh, per_kw_month, per_month), periods, tiers	Grid rates: energy rate, time-of-use schedule, fixed charges	Grid component > rates	HOMER (Grid: Scheduled Rates, Real Time Rates)	yes	none	same on master
+demand_items, ratchet	Demand charge (demand rate $/kW/month), ratchet	Grid component > demand rates	HOMER (Grid: Demand Rates)	yes	none	same on master
+connection.import_cap_mw	Grid purchase capacity / max import (peak shaving limit)	Grid component > purchase and sale capacities	HOMER (Grid: Purchase Capacity), PLEXOS (Line Max Flow, Purchaser)	yes	none (link rating)	same on master
+connection.export_cap_mw	Sale capacity / max export	Grid component > purchase and sale capacities	HOMER (Grid: Sale Capacity)	yes	none	same on master
+initial_peak_lower_bound	Starting peak for demand charge (previous peak)	Grid component > demand rates	HOMER Grid (peak shaving)	yes	none	same on master
+connection.kind (firm, non-firm, flexible), curtailment_hours_per_year	Firm / non-firm (flexible) connection, curtailment	Grid connection agreement	DSO practice	yes	firm	same on master
+connection capacity per period (F08)	Grid connection capacity per stage	Grid component per expansion stage	PowerFactory (Expansion Stage), PLEXOS (Max Flow with date-from)	yes	none	same on master
+export / import price series	Sellback rate; real-time prices; market price	Grid component > rates; Market	HOMER (Sellback, Real Time Rates), PLEXOS (Market: Price)	yes	none	same on master
+PPA (kind, price, indexation, floor, cap, volume)	Power purchase agreement / financial contract	Contracts	PLEXOS (Financial Contract)	yes	none	same on master
+grid extension cost (EUR/km, fixed)	Grid extension: capital cost per km, break-even distance	Grid > grid extension	HOMER (Grid Extension)	yes	fixed 0; max 10000 km	same on master
+# SCENARIOS AND STAGES						
+scenario (name, parent, type, description)	Scenario / variant	Scenario manager	PLEXOS (Scenario class + memberships), PowerFactory (Variation), HOMER (sensitivity case)	yes	base scenario	same on master
+per-scenario overrides	Property tagged with a scenario	Scenario column on the property	PLEXOS (scenario tag on a property)	yes	none	same on master
+operation scenario (switch states, set points)	Operation scenario	Study case > operation scenario	PowerFactory (Operation Scenario)	partly (island scenarios)	none	same on master
+sweeps (parameter ranges)	Sensitivity variables	Sensitivity	HOMER (Sensitivity inputs), PLEXOS (Scenario runs)	yes	none	same on master
+compare study (two scenarios)	Compare solutions / compare cases	Results > compare	PLEXOS (solution viewer: compare models), PowerFactory (compare results / variations)	n/a	-	same on master
+# RESULTS						
+results time window, period	Reporting period / time range	Results viewer filter	PLEXOS (Report: period type), PowerFactory (time range of plot)	n/a	whole horizon	same on master
+one asset in detail (chronological, duration, monthly)	Time-series plot; duration curve	Results > plots	PLEXOS (chart: duration curve), PowerFactory (Curve plot, duration curve), HOMER (DMap, duration curve)	n/a	chronological	same on master
+prices (LP dual / merit, per bus)	Marginal price: LMP / shadow price, SRMC	Results > Node/Region Price	PLEXOS (Node: Price, Region: Price)	n/a	LP dual, average	same on master
+transformer loading and tap positions	Loading %, tap position	Results > branch flows; result boxes on the diagram	PowerFactory (result boxes, flexible data)	n/a	-	same on master
+short-circuit levels vs switchgear	Ik'', ip, Sk'' per busbar	Results > short-circuit report	PowerFactory (Short-Circuit output)	n/a	-	same on master
+capacity built (annualised or PV)	Units Built, Build Cost (expansion plan)	Results > LT Plan	PLEXOS (Generator: Units Built), HOMER (optimisation results table)	n/a	annualised	same on master
+dispatch by technology	Generation by technology (stack)	Results > Generation	PLEXOS (Generator: Generation), HOMER (time series)	n/a	weekly view	same on master
+unserved energy	Unserved energy (USE), capacity shortage	Results > Region	PLEXOS (Region: Unserved Energy), HOMER (capacity shortage)	n/a	-	same on master
+curtailment	Curtailment / dump energy / excess electricity	Results	PLEXOS (Dump Energy), HOMER (Excess electricity)	n/a	-	same on master
+reserve results	Reserve provision, shortage, price	Results > Reserve	PLEXOS (Reserve: Provision, Shortage, Price)	n/a	-	same on master
+line shadow prices	Congestion: shadow price / rent of a line	Results > Line	PLEXOS (Line: Shadow Price, Rental)	n/a	-	same on master
+economics per asset (LCOE, net profit)	LCOE, net revenue, NPC, cash flow	Results > economics	HOMER (Cost Summary, Cash Flow, LCOE), PLEXOS (Net Profit)	n/a	-	same on master
+hourly export (CSV, Excel)	Export time-series results	Results > export	PLEXOS (export to CSV/Excel), HOMER (export hourly data), PowerFactory (ComRes export)	n/a	-	same on master
+why a unit was built / objective decomposition	Binding constraints, shadow prices, reduced cost of the build decision	Results > diagnostics; constraint shadow prices	PLEXOS (Constraint: Shadow Price; diagnostics)	n/a	-	same on master
+result on diagram at an hour	Result boxes / colouring by loading on the single-line diagram	Diagram colouring	PowerFactory (Diagram Colouring)	n/a	-	same on master
+contingency results (worst loading per outage)	Contingency report: max loading per contingency	Results > contingency analysis reports	PowerFactory (Contingency Analysis reports)	n/a	-	same on master
+# NEW ON MASTER (not in the 24 December copy)						
+Generator.q_max_mvar / q_min_mvar	Reactive power limits Qmax / Qmin (capability curve)	Generator > element > load flow page (reactive power limits)	PowerFactory (Synchronous Machine: Reactive Power Limits)	yes (load flow, grid code)	none	new on master
+Generator.om_cost_per_mwh	Variable O&M beside a fuel curve (VO&M Charge)	Generator > costs	PLEXOS (VO&M Charge)	yes	none	new on master; a second variable-cost field beside marginal_cost
+outage_range (machine class)	Failure model from the type library (typical data)	Element > reliability page	PowerFactory (failure model), IEEE 493	yes (reliability)	none	new on master (Generator, Link, StorageUnit, Store)
+failures_per_year_good / _bad, repair_hours_good / _bad	Failure frequency (1/a) and repair duration, optimistic and pessimistic	Element > reliability page	PowerFactory (failure frequency, repair duration)	yes (reliability)	none	new on master; a second way to state outages beside FOR + MTTR
+Load.load_pf	Power factor of the load (cos phi)	Load > element > load flow page	PowerFactory (General Load)	yes (load flow)	none; empty stays empty	new on master
+Load.eh_critical	Critical load / load priority	Load > priority	HOMER (critical load), PowerFactory (load shedding priority)	yes (reliability)	false	new on master
+Link.physical_connection	Feeder / physical branch behind a converter	Network > connection of the element	PowerFactory (cubicle, feeder)	yes	none	new on master
+StorageUnit/Store relief_control, relief_protects, relief_response_s, relief_failure_on_demand, relief_source	Automatic overload relief (special protection scheme): monitored branches, response time, probability of failure on demand	Protection / remedial action scheme; or battery controller	PowerFactory (remedial action scheme), PLEXOS (none)	yes (outage study)	none	new on master
+StorageUnit.rated_mva, harmonic_source, harmonic_spectrum	Converter rated apparent power Sn; harmonic source	Battery > type basic data; harmonics page	PowerFactory (Static Generator)	yes (load flow, harmonics)	none	new on master
+co2_price_pays_removal	Negative emission credit (price paid for removed CO2)	Project > emissions	PLEXOS (Emission: Price on removal)	yes	off	new on master
+design_goal	Objective and targets of the integrated design	Project > objective / constraints	HOMER (objective NPC, constraints)	yes	none	new on master
+min_up_time / min_down_time upper bound	Min Up/Down Time	Generator > unit commitment	PLEXOS	yes	0 h; refused above 8760 h	new rule on master
+Transformer.model (pi or T)	Equivalent circuit of the transformer	Transformer > type	PowerFactory (magnetising impedance position)	no (not offered; stays as imported)	as imported	new not-offered entry on master

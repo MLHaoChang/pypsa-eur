@@ -49,7 +49,15 @@ uk %, vector group, OLTC, Sk'', X/R, FOR, MTTR, min stable level, heat rate, VO&
 - A transformer has two homes in the engine: the PyPSA element (`x` in pu, `tap_ratio`, `tap_position`) and the campus electrical file (`vk_percent`, `tap` block, vector group). I will look for one transformer card that holds both.
 - Ramp limits are stored as a share of rating per hour; the trade gives MW/min.
 - Catalogue names such as "Running cost" (VO&M), "Let the optimiser size it" (expansion candidate), "Usable share of rating" (max loading), "Allowed shortfall" (LOLE target) are not the trade's names.
-- Three defaults differ between the creation form, the schema and the catalogue: battery duration 4 / 6 / 1 h, initial SoC 0.5 / 0, cyclic on / off.
+- Battery defaults, checked on master 01dbd662b0 (31 Dec), still differ by the way a battery is added:
+  - API schema `models/schemas.py:529-534`: 6 h, efficiencies 0.9, cyclic on, initial SoC 0.5 **MWh** (not 50 %). `routers/network.py:454-457` writes these whenever a field is not sent.
+  - Creation form `frontend/src/layout/CreationForm.tsx:83-90`: sends 4 h and 0.95 / 0.95; cyclic and SoC not sent, so on and 0.5 MWh.
+  - Quick add `frontend/src/layout/PropertiesPanel.tsx:1314`: sends 6 h only; the rest from the schema.
+  - Assistant `services/chat_tools.py:1000-1031`: same schema and route, so 6 h, 0.9, on, 0.5 MWh unless it states a value.
+  - Templates `project_templates/*.py` (for example `eh_site.py:642-677`): state hours, 0.94-0.95 and cyclic on; SoC stays PyPSA's 0.
+  - File (workbook, netCDF): a blank cell takes PyPSA's own 1 h, 1.0, cyclic off, 0 MWh.
+  - Catalogue `services/asset_schema/catalogue.py:122-127`: shows PyPSA's 1 h / 0 / off as "default", "shown, never written". It is no way of adding; it is a label that disagrees with what the API writes.
+  - While cyclic is on, the initial SoC is ignored (`services/validation_service.py:1507`).
 - Engine settings with no screen today: fast and spinning reserve times, `prm_*`, `process_uc`, `envelope_floors`, `lf_time_base`. The design has to give each a home.
 - Not offered at all, and a PLEXOS user will look: initial hours up/down, start-up and shut-down ramps, quadratic heat rate, max build rate, shutdown cost on links.
 - MIP gap and time limit only act when a unit is committable; a page should say so.
