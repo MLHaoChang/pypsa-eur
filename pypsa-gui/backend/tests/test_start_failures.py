@@ -799,9 +799,10 @@ def test_the_stages_share_the_runs_with_more_failed_starts(draws, pairs):
     ((_label, start, end),) = fleet.periods
     half = (start + end) // 2
     fleet = replace(fleet, periods=(("2030", start, half), ("2040", half, end)))
-    asked = []
+    asked, streams = [], []
 
-    def run(hub, _areas, draws):
+    def run(hub, _areas, draws, stream=None):
+        streams.append(stream)
         asked.append((max(chance for _, chance in hub.starts.sets), draws))
         res = mc_adequacy(hub, draws=draws, max_draws=draws, seed=1)
         # As if more failed starts were short all the time: the line stays, and every stage is undecided.
@@ -819,6 +820,104 @@ def test_the_stages_share_the_runs_with_more_failed_starts(draws, pairs):
     assert [s.verdict for s in stages.stages] == [None, None]
     assert len(asked) == 2 * pairs
     assert len(set(asked)) == 1 + pairs  # each pair once without more failed starts
+    # Both runs of a pair have the same random numbers, and each pair its own.
+    assert streams == [E.STARTS_STREAM + k for k in range(pairs) for _ in range(2)]
+
+
+def test_the_allowances_of_one_range_share_the_one_error():
+    """GK A2: several units out at once and rare failed starts get half each, and the lower of two allowances for the
+    starts counts, so each of those has half of that, whether or not the second one is worked out."""
+    from services.adequacy import enough_draws as E
+    from services.adequacy import joint_outages as J
+
+    with_sets = sampled_fleet(_net())
+    plan = E.PlanDraws(with_sets, 1.0)
+    looks = len(plan.counts)
+    assert plan.joint_error * looks == pytest.approx(J.ERROR / 2)
+    assert plan.starts_error == pytest.approx(J.ERROR / 4)
+    without = E.PlanDraws(replace(with_sets, starts=None), 1.0)
+    assert without.joint_error * looks == pytest.approx(J.ERROR)
+    a, b = (
+        E._on_stream(E.study_seed(3), E.STARTS_STREAM + k).generate_state(2)
+        for k in (0, 1)
+    )
+    assert list(a) != list(b) != list(E.study_seed(3).generate_state(2))
+
+
+@pytest.mark.parametrize("mean", [0.02, 3.0])
+@pytest.mark.parametrize("beside", [0.0, 0.7])
+def test_the_difference_of_two_runs_is_too_low_as_rarely_as_promised(mean, beside):
+    """``beside``: hours on the upper end that no draw shows (a feeder it missed). The means are those of 2,000 draws
+    with a shortfall in one of ten; a mean of 0.02 h has its lower end cut off at 0."""
+    rng, more, n = np.random.default_rng(5), 0.05, 4000
+    error, z = 0.025, 1.96
+    own = (0.012, 0.03)
+
+    def row(true, sem, line=0.0):
+        x = max(rng.normal(true, sem), 0.0)
+        return {"h": x, "ci": [max(x - 1.96 * sem, 0.0), x + 1.96 * sem + line]}
+
+    low = sum(
+        start_range._most_more(
+            row(mean + more, own[1], beside), row(mean, own[0]), "ci", "h", z
+        )
+        < more + beside
+        for _ in range(n)
+    )
+    assert low / n <= error + 3 * (error / n) ** 0.5
+    if beside == 0.0 and mean > 1.0:
+        assert low / n >= error - 3 * (error / n) ** 0.5  # and no wider than needed
+
+
+def _rarely_together(more=1.0, kinds=()):
+    """``_trio`` whose shared causes are too rare even for 64,000 draws; those of ``kinds`` ``more`` times as frequent."""
+    shares = {False: ((2, 0.05), (3, 0.05)), True: ((2, 0.003), (3, 0.001))}
+    grown = {
+        run: tuple((k, x * (more if (k, run) in kinds else 1.0)) for k, x in s)
+        for run, s in shares.items()
+    }
+    # The starts that fail alone stay as many.
+    total = 0.9 + sum(x for _k, x in grown[False])
+    group = starts.Group(
+        (0, 1, 2),
+        starts=tuple((k, x / total) for k, x in grown[False]),
+        running=grown[True],
+    )
+    units = [_set(x, 6.0, 0.02, 24.0) for x in "abc"]
+    return _site(units, _evening(7, 5.0), 0.002 * total, weight=YEAR / 168, groups=[group])  # fmt: skip
+
+
+def test_the_lower_of_two_allowances_covers_what_the_draws_miss():
+    """GK A2: over many seeds, the lower one is at least what the kinds that 64,000 draws hold too few of add."""
+    from services.adequacy import enough_draws as E
+
+    site = _rarely_together()
+    few = start_range.rare(
+        start_range.events(starts.settled(site)), 64_000, ro.DECIDE_DRAWN
+    )
+    kinds = {(e.size, e.running) for e in few}
+    assert {(3, False), (3, True)} <= kinds and (1, False) not in kinds
+    now, was = (
+        simulate(_rarely_together(k, kinds), draws=200_000, seed=s)[0].mean()
+        for k, s in ((15.0, 11), (1.0, 12))
+    )
+    adds = (now - was) / 14.0
+    assert adds > 0.005
+    error = E.PlanDraws(site, 1.0, limit=64_000).starts_error
+    low = 0
+    for seed in range(50):
+        ends = []
+        for pair, draws in enumerate((2_000, 64_000)):
+
+            def run(hub, _areas, n, pair=pair):
+                own = E._on_stream(E.study_seed(seed), E.STARTS_STREAM + pair)
+                return mc_adequacy(hub, draws=n, max_draws=n, seed=own)
+
+            got = start_range.line(
+                site, run(site, (), 2_000), run, least=ro.DECIDE_DRAWN, draws=draws, error=error)  # fmt: skip
+            ends.append(got.hours[0])
+        low += min(ends) < adds
+    assert low <= 2
 
 
 def test_a_loop_judges_its_plans_at_the_worst_values():

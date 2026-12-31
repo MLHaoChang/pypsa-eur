@@ -14,8 +14,9 @@ could bring about in every draw: a set fails to start when it is called, and
 when that is differs from draw to draw. So one more run makes each kind F times
 as frequent (``raised``). The run before holds each kind once, so what the other
 one is short of beyond it is (F - 1) times what the kind adds, and divided by the
-smallest F - 1 it is their line on the upper end (``line``, GK A2 (14)). Two
-failures that only hurt together grow with F squared, so they are on the safe
+smallest F - 1 it is their line on the upper end (``line``, GK A2 (14)). Both runs
+have only so many draws, so the difference counts at an upper end of its own that
+is too low with a chance of at most ``error``. Two failures that only hurt together grow with F squared, so they are on the safe
 side.
 """
 
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from statistics import NormalDist
 
 import numpy as np
 
@@ -248,10 +250,23 @@ def _enough(inputs, few: list[Event], draws: int):
     return [], None, 0.0, draws
 
 
-def _periods(res: dict, inputs, ci: str, end: int) -> np.ndarray:
-    return np.array(
-        [float(res["by_period"][lab][ci][end]) for lab, _s, _e in inputs.periods]
-    )
+def _most_more(more: dict, before: dict, ci: str, figure: str, z: float) -> float:
+    """How much higher the mean of ``more`` may be than that of ``before``, both rows of a result, ``z`` standard errors
+    of their difference up. The upper end of ``more`` may hold hours beside its draws (feeders it missed), which count
+    in full. A lower end cut off at 0 no longer says how much of the width is the draws': then the worse of the two."""
+
+    def errors(row):
+        mean, (low, high) = float(row[figure]), row[ci]
+        widest = (float(high) - mean) / 1.96
+        return (mean / 1.96, widest) if low <= 0.0 else ((mean - float(low)) / 1.96,)
+
+    noise = max(errors(before))
+    mean, high = float(more[figure]), float(more[ci][1])
+    beside = [
+        high - 1.96 * own + z * math.hypot(own, noise)
+        for own in (min(x, (high - mean) / 1.96) for x in errors(more))
+    ]
+    return max(max(beside) - float(before[figure]), 0.0)
 
 
 def crude(inputs, few: list[Event], *, store: bool, draws: int, least: float):
@@ -289,11 +304,12 @@ def crude(inputs, few: list[Event], *, store: bool, draws: int, least: float):
     )
 
 
-def line(inputs, before, run, *, areas=(), least, stop_event=None, draws=None):
+def line(inputs, before, run, *, areas=(), least, stop_event=None, draws=None, error=0.025):  # fmt: skip
     """What the failures that ``draws`` draws of ``inputs`` hold too few of may
     add: a ``RareOutage``, or None when they hold enough of every kind. The run
     with more of them stands beside ``before``, a result of ``inputs`` whose
-    draws are those meant without ``draws``. ``run`` None: without a run (``crude``)."""
+    draws are those meant without ``draws``. ``run`` None: without a run (``crude``). ``error``: the chance allowed that
+    it is too low in any period."""
     from services.adequacy.mc import BatchStopped
     from services.adequacy.rare_outages import _stores
 
@@ -324,12 +340,14 @@ def line(inputs, before, run, *, areas=(), least, stop_event=None, draws=None):
         draws=n,
         least=least,
     )
+    z = NormalDist().inv_cdf(1.0 - error / len(inputs.periods))
+    labels = [lab for lab, _s, _e in inputs.periods]
     adds = [
-        np.maximum(_periods(res, inputs, ci, 1) - _periods(before, inputs, ci, 0), 0.0)
+        np.array([_most_more(res["by_period"][lab], before["by_period"][lab], ci, figure, z) for lab in labels])
         * by
         + (0.0 if rest is None else np.array(getattr(rest, field)))
-        for ci, field in (("lole_ci", "hours"), ("eue_ci", "mwh"))
-    ]
+        for ci, figure, field in (("lole_ci", "lole_hours", "hours"), ("eue_ci", "eue_mwh", "mwh"))
+    ]  # fmt: skip
     hours, mwh = (
         tuple(float(min(x, y)) for x, y in zip(new, old))
         for new, old in zip(adds, (bound.hours, bound.mwh))

@@ -770,7 +770,7 @@ def joint_line(
         counts=counts,
         years=n,
         error=(
-            J.error_of(few["looks"], bool(res.get("converged")))
+            J.shares_of(J.error_of(few["looks"], bool(res.get("converged"))), inputs)[0]
             if error is None
             else error
         ),
@@ -898,10 +898,11 @@ def _with_lines(
     rare = rare_outages(inputs, n, areas=areas)
     if n and inputs.starts is not None:
         from services.adequacy import start_range
+        from services.adequacy.joint_outages import ERROR, shares_of
 
         starts = start_range.line(
-            inputs, res, run, areas=areas, least=MIN_DRAWN, stop_event=stop_event
-        )
+            inputs, res, run, areas=areas, least=MIN_DRAWN, stop_event=stop_event,
+            error=shares_of(ERROR, inputs)[1])  # fmt: skip
         rare += [] if starts is None else [starts]
     if not rare:
         return res

@@ -85,6 +85,15 @@ def error_of(looks: int, converged: bool) -> float:
     return ERROR / 2.0 / (looks * (looks + 1) if converged else 1)
 
 
+def shares_of(error: float, inputs) -> tuple[float, float]:
+    """``error``, the chance that an upper end is too low by what the draws don't show, split in advance: what outages
+    together may add, and what rare failed starts may (E4-40, ``start_range.line``). Without generators that have to
+    start the first has all of it."""
+    if inputs.starts is None:
+        return error, 0.0
+    return error / 2.0, error / 2.0
+
+
 def unfavourable_end(count: int, years: int, worst: float, error: float) -> float:
     """The upper end of the mean over ``years`` draws of which ``count`` are above
     0, when from any moment on a draw gathers no more than ``worst`` on average.

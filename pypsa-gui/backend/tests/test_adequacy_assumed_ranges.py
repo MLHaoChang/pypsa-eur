@@ -359,6 +359,26 @@ def test_unlike_stores_turn_every_unit_and_the_range_takes_all_runs():
     assert (out.verdict, out.cause) == ("inconclusive", "not_looked")
 
 
+@pytest.mark.parametrize("high", [100.0, 300.0])
+def test_no_other_case_runs_once_an_end_stays_undecided(high):
+    """No mix of the ends can change that verdict (GK A2 on E4-40), and a staged site took an hour for them."""
+    units = {"a": _rng(), "b": _rng(good=A.End(2.0, 20.0))}
+
+    def judge(res):
+        return "fail" if res["lole"] > 200.0 else "inconclusive"
+
+    seen = []
+
+    def run(ends):
+        seen.append(ends)
+        x = high if ends["a"] == HIGH else 100.0
+        return {"lole": x, "lole_ci": [x, x], "eue_ci": [x, x]}
+
+    out = A.bracket(run, units, judge=judge, failing_helps=dict.fromkeys(units, False), turn_all=True)  # fmt: skip
+    assert len(seen) == 2
+    assert (out.verdict, out.cause, out.crossed) == ("inconclusive", "draws", False)
+
+
 # ── what a component row asks for ─────────────────────────────────────────
 
 

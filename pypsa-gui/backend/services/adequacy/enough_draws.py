@@ -18,7 +18,8 @@ clearly below or above the goal:
   with it.
 * In a period with fewer such draws the upper end is not below what outages that rarely come together may cost
   (``rare_outages.with_joint_line``, E4-39). The mean and this line may each be wrong on the upper side, at most 2.5 %
-  of the time, so a false "reached" stays below 5 % in all.
+  of the time, so a false "reached" stays below 5 % in all. Where generators have to start, that line shares its 2.5 %
+  with the one for rare failed starts (``joint_outages.shares_of``).
 * What the stores' level at the start can still change is on the upper end too (``run_up.Plan.left``, E4-35).
 * Feeders that are counted in closed form are part of every draw: a period of ``H`` hours in which they are out for
   ``P`` turns a draw's ``x`` hours into ``x (1 - P/H) + P``. They must not be drawn as well. ``P`` is no random
@@ -55,6 +56,7 @@ from services.adequacy import lole_verdict as lv
 from services.adequacy import rare_outages as ro
 from services.adequacy import start_range
 from services.adequacy.joint_outages import ERROR as JOINT_ERROR
+from services.adequacy.joint_outages import shares_of
 from services.adequacy.mc import SHORTFALL_TOL
 from services.adequacy.metrics import HOURS_PER_YEAR
 from services.adequacy.run_up import over_both_starts, plan_of, ran_once, repeated
@@ -85,10 +87,18 @@ BATCH_CELLS = 2_500 * int(HOURS_PER_YEAR)
 #: Batches spawn ``0, 1, ...`` from a seed, so a key this large is no batch of another run with the same seed.
 LOOP_STREAM = 2**32 - 2**21
 
+#: The random numbers of the two pairs of runs with more failed starts (``_sharpen``, ``_sharpen_last``), as large a key.
+STARTS_STREAM = 2**32 - 2**20
+
 
 def loop_seed(seed: int) -> np.random.SeedSequence:
     """A fresh sequence each time: spawning from one moves it on."""
     return np.random.SeedSequence(int(seed), spawn_key=(LOOP_STREAM,))
+
+
+def _on_stream(seed: np.random.SeedSequence, key: int) -> np.random.SeedSequence:
+    """Other random numbers than those of ``seed`` and of its batches."""
+    return np.random.SeedSequence(seed.entropy, spawn_key=(*seed.spawn_key, key))
 
 
 def _short_without(p):
@@ -308,7 +318,7 @@ class PlanDraws:
             return []
         got = start_range.line(
             self.inputs, before, run, areas=self.areas, least=ro.DECIDE_DRAWN,
-            draws=draws, stop_event=self._stop)  # fmt: skip
+            draws=draws, stop_event=self._stop, error=self.starts_error)  # fmt: skip
         return [] if got is None else [got]
 
     def _starts_drawn(self, n: int) -> None:
@@ -391,7 +401,17 @@ class PlanDraws:
     @property
     def joint_error(self) -> float:
         """The chance that a look's line of joint outages is too low, so that all looks together stay within it."""
-        return JOINT_ERROR / len(self.counts)
+        return shares_of(JOINT_ERROR, self.inputs)[0] / len(self.counts)
+
+    @property
+    def starts_error(self) -> float:
+        """The same for one pair of runs with more failed starts: half for each, whether or not the second one takes
+        place, since the lower of the two counts."""
+        return shares_of(JOINT_ERROR, self.inputs)[1] / 2.0
+
+    def _starts_run(self, pair: int):
+        """``_run`` with the random numbers of the first (0) or the last (1) pair."""
+        return functools.partial(self._run, stream=STARTS_STREAM + pair)
 
     def _joint(self, hours) -> float:
         """Hours that outages which rarely come together may add at this look (``rare_outages.joint_line``)."""
@@ -443,8 +463,9 @@ class PlanDraws:
             self._progress({"rare_runs": True})
         if self.starts and not self.starts_ran:
             self.starts_ran = True
-            before = self._run(self.inputs, self.areas, RARE_RUN_DRAWS)
-            self._lower_starts(self._starts_line(before, self._run))
+            run = self._starts_run(0)
+            before = run(self.inputs, self.areas, RARE_RUN_DRAWS)
+            self._lower_starts(self._starts_line(before, run))
         if not self.rare:
             return
         beside = (
@@ -479,8 +500,9 @@ class PlanDraws:
         if not self.starts or self._run is None:
             return
         if self.starts_last is None:
-            before = self._run(self.inputs, self.areas, RARE_RUN_DRAWS)
-            self.starts_last = self._starts_line(before, self._run, n)
+            run = self._starts_run(1)
+            before = run(self.inputs, self.areas, RARE_RUN_DRAWS)
+            self.starts_last = self._starts_line(before, run, n)
         self._lower_starts(self.starts_last)
 
     def needed(self) -> int | None:
@@ -1094,12 +1116,12 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
 
     batch = _batch(inputs, areas, stop_event=stop_event)
 
-    def run(hub, sides, draws):
+    def run(hub, sides, draws, stream=None):
         again = simulate(
             hub,
             sides,
             **exactly(draws, batch),
-            seed=seeded(seed),
+            seed=seeded(seed) if stream is None else _on_stream(seeded(seed), stream),
             stop_event=stop_event,
         )
         return missed(again)

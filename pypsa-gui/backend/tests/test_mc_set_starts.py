@@ -597,30 +597,6 @@ def test_without_sets_nothing_is_said_of_starts():
 
 
 @pytest.mark.parametrize(
-    "ends, side",
-    [
-        (["fail", "pass"], True),
-        (["miss", "not_confident"], True),
-        (["fail", "inconclusive"], True),
-        (["inconclusive", "pass"], True),
-        (["pass", "pass"], False),
-        (["fail", "fail"], False),
-        ([None, None], False),
-        (["fail"], False),
-        ([], False),
-    ],
-)
-def test_a_case_that_cannot_change_the_verdict_takes_few_draws(ends, side):
-    """A staged site with failed starts took 63 minutes instead of 4: its good end was open, so every other case drew up
-    to the limit."""
-    from services.adequacy import range_certificate as rc
-
-    want = rc.SIDE_DRAWS if side else rc.CASE_DRAWS
-    assert rc.case_limits(500, ends)["limit"] == want
-    assert rc.case_limits(500, ends, side=False)["limit"] == rc.CASE_DRAWS
-
-
-@pytest.mark.parametrize(
     "shares, sets", [(((2, 1.0),), 2), (((1, 0.5), (2, 0.2), (4, 0.3)), 4)]
 )
 def test_shared_failures_of_the_past_begin_as_they_are_in_the_long_run(shares, sets):
@@ -647,3 +623,32 @@ def test_shared_failures_of_the_past_begin_as_they_are_in_the_long_run(shares, s
     assert first[2:] == pytest.approx(
         long[2:], abs=5 * np.sqrt(long[2:].max() / draws) + 1e-4
     )
+
+
+def test_as_many_sets_are_out_together_from_the_first_step_on_with_a_planned_stop():
+    """GK A2: the whole simulation, not its parts. Two sets of four share causes that keep them out for 60 h on
+    average; one is stopped on purpose in the second and third day. How often 0, 1, 2 ... sets are out for a shared
+    cause is the same in the first step as in the last, which a long run has settled."""
+    hours, draws = 240, 20_000
+    up = {k: np.ones((hours, draws), dtype=bool) for k in range(4)}
+    up[1][24:72] = False
+    group = starts.Group((0, 1, 2, 3), running=((2, 0.3), (4, 0.2)))
+    units = [_set(x, 10.0, 0.02, 60.0) for x in "abcd"]
+    site = _site(units, np.full(hours, 5.0), 0.01, groups=[group])
+    model = replace(starts.settled(site).starts, running=(0.05,) * 4)
+    run = starts.Run(replace(site, starts=model), up, draws, np.random.SeedSequence(3))
+    run.start_block(0)
+    seen = {}
+    for h in range(hours):
+        if h in (0, 48, hours - 1):
+            seen[h] = (
+                np.bincount(run.struck.sum(axis=0), minlength=5) / draws,
+                run.struck.mean(axis=1),
+            )
+        run.step(h, np.full(draws, 5.0 - 10.0 * sum(x[h, 0] for x in up.values())))
+    (first, each), *others = seen.values()
+    assert first[4] > 0.002 and first[2] > 0.005
+    for together, alone in others:
+        assert together == pytest.approx(first, abs=5 * np.sqrt(0.25 / draws))
+        assert together[2:] == pytest.approx(first[2:], abs=5 * np.sqrt(2 * first[2] / draws))  # fmt: skip
+        assert alone == pytest.approx(each, abs=5 * np.sqrt(2 * each.max() / draws))
