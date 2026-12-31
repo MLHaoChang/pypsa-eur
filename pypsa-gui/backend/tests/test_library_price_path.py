@@ -136,3 +136,36 @@ def test_fingerprint_tracks_inputs_assumptions_sources_and_metadata_deterministi
         ("power", 2, "middle", PATH, None, "EUR/MWh", 2026),
     ]
     assert all(fingerprint(*args) != base for args in variants)
+
+
+def test_numeric_validation_and_period_mean_are_stable_and_finite():
+    cancellation_path = [
+        {
+            "year": 2027,
+            "value": 1e16,
+            "kind": "synthetic",
+            "sources": (),
+            "assumptions": (),
+        },
+        {
+            "year": 2028,
+            "value": 1.0,
+            "kind": "synthetic",
+            "sources": (),
+            "assumptions": (),
+        },
+        {
+            "year": 2029,
+            "value": -1e16,
+            "kind": "synthetic",
+            "sources": (),
+            "assumptions": (),
+        },
+    ]
+    assert over_period(cancellation_path, 2027, 3).value == pytest.approx(1 / 3)
+    with pytest.raises(PricePathError):
+        check_path([dict(PATH[0], value=True)])
+    with pytest.raises(PricePathError):
+        check_path([dict(PATH[0], value=10**10000)])
+    with pytest.raises(PricePathError):
+        effective(PATH, 2028, 0, case="invalid")
