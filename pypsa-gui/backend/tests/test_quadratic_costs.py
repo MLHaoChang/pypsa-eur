@@ -25,13 +25,13 @@ NETWORKS |= {"network_25": 21270.52471, "network_135": -4510.74971}
 def values(monkeypatch):
     """What HiGHS runs with, read just before each run."""
     seen = []
-    plain = highspy.Highs.run
+    plain = solvers._run_highs_with_keyboard_interrupt
 
-    def run(self):
-        seen.append(self.getOptionValue(quadratic_costs.OPTION)[1])
-        return plain(self)
+    def run(h):
+        seen.append(h.getOptionValue(quadratic_costs.OPTION)[1])
+        return plain(h)
 
-    monkeypatch.setattr(highspy.Highs, "run", run)
+    monkeypatch.setattr(solvers, "_run_highs_with_keyboard_interrupt", run)
     return seen
 
 
