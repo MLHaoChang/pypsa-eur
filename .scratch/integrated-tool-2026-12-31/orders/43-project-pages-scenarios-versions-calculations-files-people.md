@@ -30,3 +30,5 @@ H13's category and description of a scenario get two fields on `Scenarios` (they
 **Waits for:** task 14; slices 4 and 5 for task 37 (branches that store differences) and task 12. Slices 1 to 3 can start right after the frame.
 
 **Depends on the owner's approval of the redrawn pages:** the look of the scenario tree and of compare, and whether the project pages are tabs or a list at the side. The page list and each function's page do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** Scenarios, PriceScenarios. One page per project with tabs Scenarios, Versions, Calculations, Reports, Files, People; scenario table with Compare, Scenario, What is different, State, Investment, Without supply, "Open", "Copy"; ready-made sets "Add: Three futures", "Add: With and without a CO2 goal", "Add: Growth to 80 or 100"; "Compared" table below. No red button.

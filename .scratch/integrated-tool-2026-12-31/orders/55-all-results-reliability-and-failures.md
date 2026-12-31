@@ -28,3 +28,5 @@ Expert shows the term in brackets from the same text key ("Hours without supply 
 **Waits for:** task 53, task 12; task 29 (reliability base) for the record's ranges and notes; task 32 for the cost curve on request.
 
 **Depends on the owner's approval of the redrawn pages:** the pages of the group, how a range is drawn, where the notes stand. The marks, the never-hidden notes and "figures equal the engine's" do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet):** drawn only as the closed row "What causes the remaining outages" and Expert's Results node Reliability; no picture of the detail yet.

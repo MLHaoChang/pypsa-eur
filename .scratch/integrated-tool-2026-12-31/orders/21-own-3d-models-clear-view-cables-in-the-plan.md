@@ -27,3 +27,5 @@ This task has no function list of its own; it completes N03 (own model), N05 (ca
 **Waits for:** task 19; task 07 and task 29 (reliability base: failures follow the length) for slice 3; task 12 for slice 4; task 17 (our models) for the preview beside ours.
 
 **Depends on the owner's approval of the redrawn pages:** how loadings are coloured, how an assumed cable looks, where the upload stands. The file limits and "changes the look only" do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet):** not drawn beyond the 3D picture of SiteThree and Expert3D; nothing to change.

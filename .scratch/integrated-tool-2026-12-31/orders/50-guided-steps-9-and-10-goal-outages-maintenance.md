@@ -24,3 +24,5 @@ The goal is set here once; every other page shows it with a link.
 **Waits for:** task 14, task 10 (Goal shape), task 29 (reliability base) for N09 and the outage data per kind. Slice 1 needs only tasks 10 and 14.
 
 **Depends on the owner's approval of the redrawn pages:** how the goal is asked (a number, a choice of levels, or both), the plain words, which rows are closed. One place for the goal does not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** G08Reliability, G09Outages. Step 9: three level cards (Good 99.9 %, High 99.95 %, Very high 99.99 %), "What would a stricter goal cost?" (off until the first calculation, with that reason), three fields, "Own goal for each need". Step 10: one table Equipment, Failures a year, Repair, Maintenance; "Also test these cases" with five ticks.

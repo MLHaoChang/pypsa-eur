@@ -26,3 +26,5 @@
 **Waits for:** task 53 and task 12 for the figures; task 43 for the project pages' frame; task 37 for slice 5.
 
 **Depends on the owner's approval of the redrawn pages:** where reports stand (project page and the door from the result), the look of a section and of the version compare. Equal figures and "says out of date in the file" do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet):** drawn only as the red button "Make a report" on the result and the tab Reports of the project page; no picture of the report dialog yet.

@@ -25,3 +25,5 @@
 **Waits for:** task 19 (`Scene`), task 06 (space table), task 20 (card), task 04. Slice 3 for task 40.
 
 **Depends on the owner's approval of the redrawn pages:** how reserved and used space are drawn, and where the table stands. The figures, their one source and "follows the size of each year" do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet; the page wins over this order where they differ in look or words):** SiteThree (row "Space" open) and ResultArea. Fields: Width of one unit, Length of one unit, Height, Free space around, Space set aside, then the computed "Space needed in <year>" and "Number of units". On the result the row "Space" has one bar per unit and, when exceeded, the box "Area exceeded by 7 %, within your margin of 10 %" with what takes the most space and what would help.

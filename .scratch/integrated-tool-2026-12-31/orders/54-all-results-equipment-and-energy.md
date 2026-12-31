@@ -30,3 +30,5 @@ Charts use `ui/ChartFrame`; the guards `chartStandard` and `timeAxis` move onto 
 **Waits for:** task 53 (`ResultShell`, filters' data), task 12, task 13 slice 4 (`ChartFrame`).
 
 **Depends on the owner's approval of the redrawn pages:** which pages the group has and their order, chart kinds, what stands in view on each. The figures, states and "nothing missing" do not.
+
+**Checked against the redrawn pages (`prototype-v2` and `pictures-v2`, 31 December; not approved yet):** drawn only as the closed rows "Equipment by year", "What to build and what it costs" and "Hour by hour" of the result page and as Expert's Results tree (Overview, Energy); the detail pages behind them have no picture yet.
