@@ -2921,6 +2921,7 @@ def save_project(
     rebind: bool = False,
     replace_results: bool = False,
     *,
+    create_only: bool = False,
     parent_project_override: str | None = None,
     scenario_description_override: str | None = None,
     apply_overrides: bool = False,
@@ -2957,7 +2958,16 @@ def save_project(
     # Likewise a Save-As / Save-a-Copy whose source has a report being written
     # (study harness 07e). `_save_context` takes the locks again, and holds
     # them, around its writes.
-    project = project_registry.find_project(db, user, name)
+    exists_detail = {
+        "error_kind": "project_exists",
+        "message": "A project with this name already exists.",
+    }
+    if create_only:
+        project = project_registry.find_project(db, user, name, name_only=True)
+        if project is not None:
+            raise HTTPException(status_code=409, detail=exists_detail)
+    else:
+        project = project_registry.find_project(db, user, name)
     # By the project's own name, as `_save_context` compares it: `name` may
     # be the bound project's id.
     _refuse_copy_of_busy_reports(
@@ -2977,9 +2987,14 @@ def save_project(
         })
     if project is None:
         # First save of a new project — register a root row in the DB.
-        project = project_registry.create_root(
-            db, user, name, scenario_description=scenario_description_override
-        )
+        try:
+            project = project_registry.create_root(
+                db, user, name, scenario_description=scenario_description_override
+            )
+        except HTTPException as exc:
+            if create_only and exc.status_code == 409:
+                raise HTTPException(status_code=409, detail=exists_detail) from exc
+            raise
     else:
         project_acl.ensure_project_access(db, user, project)
     storage_dir = project_registry.ensure_project_dir(project)
