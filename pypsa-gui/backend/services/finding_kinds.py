@@ -8,7 +8,6 @@ ASSUMED = "assumed"
 
 # An out-of-range value, a partial result, or a choice with a known cost is
 # unusual. An assumed or template value, an unseen step, or a note is assumed.
-# Uncertain rows are marked for review and require confirmation.
 KIND_BY_CODE: dict[str, str] = {
     # Project, inputs and profiles.
     "assumed_range_unreadable": UNUSUAL,
@@ -44,7 +43,7 @@ KIND_BY_CODE: dict[str, str] = {
     "battery_wear_unreadable": UNUSUAL,
     "fixed_sizes_zero_nameplate": UNUSUAL,
     "loads_switched_off": ASSUMED,  # Explicitly switched-off load note.
-    "storage_initial_ignored": UNUSUAL,  # Unsure: intended cyclic mode may make this informational.
+    "storage_initial_ignored": ASSUMED,  # Cyclic storage is the default.
     "uc_start_cost_unweighted": UNUSUAL,
     # Connection and grid.
     "island_no_supply": UNUSUAL,
@@ -64,7 +63,7 @@ KIND_BY_CODE: dict[str, str] = {
     "capex_budget_asset_not_covered": UNUSUAL,
     "capex_budget_not_applied": ASSUMED,  # Operational runs build nothing.
     "capex_budget_unreadable": UNUSUAL,
-    "co2_price_no_fossil": UNUSUAL,  # Unsure: a configured price goes unused.
+    "co2_price_no_fossil": UNUSUAL,  # The entered carbon price charges nothing.
     "co2_removal_not_paid": UNUSUAL,
     "curtailment_cost_negative_prices": UNUSUAL,
     "curtailment_cost_on_thermal": UNUSUAL,
@@ -75,22 +74,22 @@ KIND_BY_CODE: dict[str, str] = {
     "ens_cap_generous": UNUSUAL,
     "ens_cap_without_voll": UNUSUAL,
     "ens_zone_multiple_without_cap": UNUSUAL,
-    "multi_period_no_extendable": UNUSUAL,  # Unsure: dispatch-only periods may be intentional.
+    "multi_period_no_extendable": ASSUMED,  # Fixed sizes give a complete dispatch result.
     "myopic_capacity_locked_after_first_period": UNUSUAL,
     "myopic_sclopf_cost": UNUSUAL,
     "operational_rolling_user_code": UNUSUAL,
     "reserve_margin_carrier_default_derating": ASSUMED,
     "reserve_margin_import_without_outage_data": ASSUMED,  # The solver assumes full availability.
-    "reserve_margin_left_to_the_solve": UNUSUAL,  # Unsure: the precheck is partial, the solve is not.
+    "reserve_margin_left_to_the_solve": ASSUMED,  # The solve evaluates the margin in full.
     "reserve_margin_longer_solve": UNUSUAL,
     "reserve_margin_myopic_report_is_partial": UNUSUAL,
     "reserve_margin_supply_not_counted": UNUSUAL,
-    "rolling_horizon_exceeds_snapshots": UNUSUAL,  # Unsure: the whole time series still fits in one window.
+    "rolling_horizon_exceeds_snapshots": ASSUMED,  # One window gives the full solve result.
     "sizes_in_a_ring_take_many_solves": UNUSUAL,
-    "voll_no_loads": UNUSUAL,  # Unsure: an intentional load-free project may inherit VOLL.
+    "voll_no_loads": ASSUMED,  # There is no demand to shed.
     # Commercial and finance.
     "commercial.arbitrage_loop": UNUSUAL,
-    "commercial.arbitrage_loop_via_storage": UNUSUAL,
+    "commercial.arbitrage_loop_via_storage": ASSUMED,  # Cross-hour trading is an intended storage use.
     "commercial.contract_asset_missing": UNUSUAL,
     "commercial.contract_tariff_mismatch": UNUSUAL,
     "commercial.demand_partial_months": UNUSUAL,
@@ -106,27 +105,27 @@ KIND_BY_CODE: dict[str, str] = {
     "commercial.ppa_export_double_count": UNUSUAL,
     "commercial.ppa_generators_switched_off": UNUSUAL,
     "commercial.ppa_uncontracted_output_free": UNUSUAL,
-    "commercial.preflight_incomplete": UNUSUAL,  # Unsure: a partial preview, with solve-time checks.
+    "commercial.preflight_incomplete": UNUSUAL,  # Some commercial checks did not run.
     "commercial.sleeved_commodity_double_count": UNUSUAL,
     "commercial.tariff_out_of_validity": UNUSUAL,
-    "commercial_bind_failed": UNUSUAL,  # Unsure: a partial preview, with solve-time checks.
-    "discount_rate_no_effect": UNUSUAL,  # Unsure: the asset costs stay as entered.
-    "finance_bind_failed": UNUSUAL,  # Unsure: the read-only check did not finish.
+    "commercial_bind_failed": UNUSUAL,  # Commercial settings were not checked.
+    "discount_rate_no_effect": UNUSUAL,  # The entered discount rate is unused.
+    "finance_bind_failed": UNUSUAL,  # The investment case may be missing.
     "library_copy_only": ASSUMED,
     "library_newer_version": ASSUMED,
     "tariff_export_exceeds_import": UNUSUAL,
-    "tariff_export_exceeds_import_via_storage": UNUSUAL,
+    "tariff_export_exceeds_import_via_storage": ASSUMED,  # Cross-hour trading is an intended storage use.
     # Readiness and study notes.
     "eh_connection_outage_data_missing": ASSUMED,  # Readiness note about absent outage inputs.
-    "eh_import_energy_note": UNUSUAL,  # Unsure: its effect depends on the requested study.
-    "eh_no_critical_load": UNUSUAL,  # Unsure: may be intentional in some studies.
+    "eh_import_energy_note": UNUSUAL,  # A link may be left outside the energy cap.
+    "eh_no_critical_load": UNUSUAL,  # The reliability study has no load marked to protect.
     "eh_no_import_link": UNUSUAL,  # No connection identified in a grid-connected archetype.
     "eh_outage_basis_refused": UNUSUAL,
     "eh_outage_data_missing": ASSUMED,  # Readiness note about absent outage inputs.
     "eh_pack_not_applicable": UNUSUAL,
-    "eh_readiness_note": ASSUMED,
-    "eh_readiness_unavailable": UNUSUAL,  # Unsure: preview failed and the start has its own check.
-    "eh_scr_not_established": UNUSUAL,  # Unsure: the preview cannot establish grid strength.
+    "eh_readiness_note": UNUSUAL,  # Unrecognised readiness warnings require confirmation.
+    "eh_readiness_unavailable": UNUSUAL,  # The readiness preview failed.
+    "eh_scr_not_established": ASSUMED,  # Unsized batteries get a grid strength result after sizing.
     "eh_voll_zero": UNUSUAL,
     "study_chain_unreadable": ASSUMED,  # An unseen previous step, independent of the new run.
     # Existing errors reissued as notes for a switched-off component

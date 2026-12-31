@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from routers.projects import _TEMPLATE_DEFAULT_NAMES
 from services import finding_kinds as F
 from services import flow_service
 
@@ -174,6 +175,95 @@ def test_only_blocking_in_scope_errors_stop_start_and_hashes_cannot_override_the
 )
 def test_calculate_button(number, label):
     assert F.button_words(number) == label
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "storage_initial_ignored",
+        "multi_period_no_extendable",
+        "reserve_margin_left_to_the_solve",
+        "rolling_horizon_exceeds_snapshots",
+        "voll_no_loads",
+        "eh_scr_not_established",
+        "commercial.arbitrage_loop_via_storage",
+        "tariff_export_exceeds_import_via_storage",
+    ],
+)
+def test_reviewed_notes_do_not_require_confirmation(code):
+    item = _item(code)
+    assert F.kind_of(item) == F.ASSUMED
+    assert F.unknown_codes([item]) == []
+    assert F.start_verdict([item], None) == {
+        "start": True,
+        "blocked_by": [],
+        "to_confirm": [],
+        "newly_appeared": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "co2_price_no_fossil",
+        "discount_rate_no_effect",
+        "commercial.preflight_incomplete",
+        "commercial_bind_failed",
+        "finance_bind_failed",
+        "eh_import_energy_note",
+        "eh_no_critical_load",
+        "eh_readiness_unavailable",
+        "eh_readiness_note",
+        "commercial.arbitrage_loop",
+        "tariff_export_exceeds_import",
+    ],
+)
+def test_reviewed_unusual_warnings_require_confirmation_in_scope(code):
+    item = _item(code)
+    assert F.kind_of(item) == F.UNUSUAL
+    assert F.unknown_codes([item]) == []
+    confirmation = {**item, "value_hash": flow_service._ack_hash(item)}
+    assert F.start_verdict([item], None) == {
+        "start": False,
+        "blocked_by": [],
+        "to_confirm": [confirmation],
+        "newly_appeared": [confirmation],
+    }
+    assert F.start_verdict([item], {confirmation["value_hash"]})["start"]
+    assert F.start_verdict([{**item, "in_scope": False}], None)["start"]
+
+
+@pytest.mark.parametrize(
+    "template_id",
+    sorted(key for key in _TEMPLATE_DEFAULT_NAMES if key.startswith("eh_")),
+)
+def test_shipped_energy_hub_template_does_not_ask_for_confirmation(
+    client, tmp_projects_dir, template_id
+):
+    response = client.post(
+        f"/api/projects/from_template/{template_id}", params={"name": "hub"}
+    )
+    assert response.status_code == 200, response.text
+    response = client.get("/api/projects/hub/flow")
+    assert response.status_code == 200, response.text
+    flow = response.json()
+    assert not flow["deferred"], flow["deferred_reason"]
+    items = [item for section in flow["sections"] for item in section["items"]]
+    reviewed_note = {
+        "eh_datacenter": "eh_scr_not_established",
+        "eh_datacenter_staged": "eh_scr_not_established",
+        "eh_ipp_hybrid": "commercial.arbitrage_loop_via_storage",
+    }.get(template_id)
+    if reviewed_note is not None:
+        assert any(item["code"] == reviewed_note and item["in_scope"] for item in items)
+    questions = [
+        (item["code"], item["message"])
+        for item in items
+        if item["in_scope"]
+        and not item["acknowledged"]
+        and F.kind_of(item) == F.UNUSUAL
+    ]
+    assert questions == []
 
 
 # Tuples that start with "warning" but contain payload keys or status copy.
