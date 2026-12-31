@@ -248,6 +248,8 @@ def test_sizing(sizing_round):
     matches("sizing", way, "works")
     message = plan.MATRIX["sizing"][way].message
     assert "all years together" in message and "error" not in message
+    assert "full year" in message
+    assert "reduced year" in message and "refuses" in message
     assert result["condition"] == "optimal", result
     assert result["status"] == "ok", result
 
