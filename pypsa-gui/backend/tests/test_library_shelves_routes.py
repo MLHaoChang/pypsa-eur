@@ -125,6 +125,12 @@ def test_shelves_search_and_fit_share_scope_and_pagination(scenario):
         ]
         == entry
     )
+    search = first.get(url + "/search", params={"q": "Transformer"}).json()
+    assert (search["total"], search["left_out"], len(search["hits"])) == (52, 2, 50)
+    assert all(":0:" in hit["entry"]["id"] for hit in search["hits"])
+    other_search = second.get(url + "/search", params={"q": "Transformer"}).json()
+    assert (other_search["total"], other_search["left_out"]) == (52, 2)
+    assert all(":1:" in hit["entry"]["id"] for hit in other_search["hits"])
     assert first.get(url + "/search").json() == {"hits": []}
     assert first.get(url + "/search", params={"q": "x" * 201}).status_code == 422
 
@@ -133,6 +139,11 @@ def test_shelves_search_and_fit_share_scope_and_pagination(scenario):
     assert set(fit["fits"]) == {entry["id"] for entry in tail["entries"]}
     assert set(fit["fits"].values()) == {"yes", "unknown"}
     assert fit["why"]
+    assert (fit["total"], fit["left_out"]) == (52, 0)
+    assert fit["names"] == {row["id"]: row["name"] for row in tail["entries"]}
+    other_fit = second.get(url + f"/fit/{project_ids[1]}", params={"page": 2}).json()
+    assert (other_fit["total"], other_fit["left_out"]) == (52, 0)
+    assert all(":1:" in identifier for identifier in other_fit["names"])
     assert load_calls == [orgs[0], orgs[1]]
     assert (tmp_path / "site-0/network.nc").read_bytes() == initial_bytes
 
