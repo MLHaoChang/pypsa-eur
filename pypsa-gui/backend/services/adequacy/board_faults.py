@@ -24,7 +24,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from services.adequacy.bop import BOP_LIBRARY
 
@@ -41,6 +41,8 @@ SECTION, COUPLER, LOAD_BREAKER, TRIP = "section", "coupler", "load_breaker", "tr
 
 #: Rounding, in MW.
 _MW = 1e-6
+#: The two ends of a graph of the site: the sources come after one, the loads before the other.
+_IN, _OUT = ("source",), ("sink",)
 
 
 class LayoutError(ValueError):
@@ -144,8 +146,8 @@ class Layout:
         that way counts as on it, so this errs on the high side only."""
         import networkx as nx
 
-        #: Element, from, to. The sources stand between "in" and their section, the loads between theirs and "out".
-        ways: list[tuple[str, str, str]] = []
+        #: Element, from, to. The sources stand between _IN and their section, the loads between theirs and _OUT.
+        ways: list[tuple[Any, Any, Any]] = []
         ends: dict[str, list[str]] = {}
         for c in self.connections:
             ends.setdefault(c.element, []).append(c.section)
@@ -153,22 +155,22 @@ class Layout:
             if x in self.off:
                 continue
             if x in self.sources:
-                ways += [(x, "in", s) for s in on]
+                ways += [(x, _IN, s) for s in on]
             elif x in self.loads:
-                ways += [(x, s, "out") for s in on]
+                ways += [(x, s, _OUT) for s in on]
             elif len(on) == 2:
                 ways.append((x, on[0], on[1]))
                 if x in self.both_ways:
                     ways.append((x, on[1], on[0]))
         for board, pair in self.boards.items():
             if len(pair) == 2:
-                ways += [(f"coupler {board}", *pair), (f"coupler {board}", *pair[::-1])]
+                ways += [(("coupler", board), *pair), (("coupler", board), *pair[::-1])]
 
-        def ends_of(left) -> tuple[set[str], set[str]]:
+        def ends_of(left) -> tuple[set, set]:
             """Where power from a source can be, and from where it can go on to a load, over ``left``."""
             g = nx.DiGraph([(a, b) for _, a, b in left])
-            g.add_nodes_from(("in", "out"))
-            return nx.descendants(g, "in") | {"in"}, nx.ancestors(g, "out") | {"out"}
+            g.add_nodes_from((_IN, _OUT))
+            return nx.descendants(g, _IN) | {_IN}, nx.ancestors(g, _OUT) | {_OUT}
 
         if opened is not None:
             # Nothing goes twice over one element.
@@ -210,7 +212,7 @@ class Layout:
         import networkx as nx
 
         g = nx.DiGraph()
-        g.add_nodes_from(("in", "out"))
+        g.add_nodes_from((_IN, _OUT))
 
         def add(a, b, mw: float) -> None:
             mw += g[a][b]["capacity"] if g.has_edge(a, b) else 0.0
@@ -226,11 +228,11 @@ class Layout:
             live = [s for s in found if s is not None]
             if x in self.sources:
                 for s in live:
-                    add("in", s, self.power[x])
+                    add(_IN, s, self.power[x])
             elif x in loads:
                 for s in live:
                     add(s, ("load", x), self.needs[x])
-                add(("load", x), "out", self.needs[x])
+                add(("load", x), _OUT, self.needs[x])
             elif x not in self.loads and len(live) == 2:
                 add(*live, self.power[x])
                 if x in self.both_ways:
@@ -239,7 +241,7 @@ class Layout:
             if len(pair) == 2 and not set(pair) & set(lost):
                 for a, b in (pair, pair[::-1]):
                     add(a, b, math.inf)
-        return float(nx.maximum_flow_value(g, "in", "out"))
+        return float(nx.maximum_flow_value(g, _IN, _OUT))
 
     def reached(
         self,

@@ -18,8 +18,10 @@ function readable(s: unknown): s is EhStage {
     resolution_floor_h_per_year: floor,
   } = s as Partial<Record<keyof EhStage | 'critical_pocket_bound_h_per_year' | 'resolution_floor_h_per_year', unknown>>
   return typeof period === 'string' && PRINTABLE.test(period) && period.length <= 40 && isNumber(years) && years > 0
-    && isNumber(hours) && hours >= 0 && Array.isArray(ci) && ci.length === 2 && ci.every(isNumber)
-    && ci[0] <= ci[1] && (verdict == null || VERDICTS.includes(verdict as string))
+    && isNumber(hours) && hours >= 0 && Array.isArray(ci) && ci.length === 2 && isNumber(ci[0])
+    // Only a period that does not reach the goal has a range without an upper end (E4-32).
+    && (isNumber(ci[1]) ? ci[0] <= ci[1] : ci[1] === null && verdict != null && verdict !== 'pass')
+    && (verdict == null || VERDICTS.includes(verdict as string))
     && [bound, floor].every(v => v == null || (isNumber(v) && v >= 0))
 }
 

@@ -18,6 +18,7 @@ from models.schemas import ExcelImportSummary, ImportSummary, MatpowerImportSumm
 from services import active_project, assumed_rating, change_log_service
 from services.asset_schema import ranges
 from services.network_read import ctx_read
+from services.period_utils import active_assets
 from sqlalchemy.orm import Session as DBSession
 from services.pypsa_service import PyPSAService
 from services.upload_guard import read_capped, safe_extract
@@ -358,14 +359,14 @@ def _at_chosen_sizes(n, at):
     from routers.results import _dispatch_ready
     from services.adequacy.activity import period_capacities
     from services.solver import built_rings
-    from services.solver.periodized_costs import _static_private_copy
+    from services.period_utils import static_private_copy
 
     chosen = {cls: _chosen(n, cls, size) for cls, size in _SIZED}
     if not any(len(c) for c in chosen.values()) or not _dispatch_ready(n):
         return n
     if not all(np.isfinite(c).all() for c in chosen.values()):
         return n
-    m = _static_private_copy(n)
+    m = static_private_copy(n)
     if isinstance(at, tuple):
         for cls, size in _SIZED:
             # What is built in steps: `p_nom_opt` is the sum of all of them, also of the later ones.
@@ -373,7 +374,7 @@ def _at_chosen_sizes(n, at):
             steps = {name: mw for name, mw in steps.items() if name in chosen[cls].index}
             chosen[cls].loc[list(steps)] = list(steps.values())
             # The size of the period says whether it is there, not the first step's own years.
-            m.static(cls).loc[list(steps), ["build_year", "lifetime"]] = [0, float("inf")]
+            m.static(cls).loc[list(steps), ["build_year", "lifetime"]] = [int(at[0]), 1.0]
     built = {cls: c[c > built_rings.HELD] for cls, c in chosen.items()}
     lines = {("Line", name): mva for name, mva in built["Line"].items()}
     entered_ohms = [name for cls, name in lines if built_rings.keeps_its_ohms(m, (cls, name))]
@@ -553,7 +554,7 @@ def _matpower_left_out(n) -> dict[str, int]:
 
 def _in_service(n, cls: str, at):
     """Which rows of ``cls`` exist and are on in the snapshot: its investment period counts too."""
-    return n.c[cls].get_activity_mask().loc[at].reindex(n.static(cls).index).astype(bool)
+    return active_assets(n, cls, at[0] if isinstance(at, tuple) else None).reindex(n.static(cls).index).astype(bool)
 
 
 def _without_figure(n, cls: str, at, *attrs: str) -> int:

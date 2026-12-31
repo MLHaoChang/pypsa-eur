@@ -399,6 +399,7 @@ def _island(run, project) -> ViewData | None:
         d.notes.append(f"{run.name}: island study run {island['study_at']}.")
     if report.get("missing"):
         d.notes.append(f"{run.name}: not in the report: {', '.join(report['missing'])}.")
+    d.notes += [f"{run.name}, {t.get('title')}: {t['note']}" for t in report.get("tables") or [] if t.get("note")]
     seen: set[str] = set()
     for t in report.get("tables") or []:
         base = name = t.get("title") or t.get("id")

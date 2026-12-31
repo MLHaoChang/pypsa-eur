@@ -3,7 +3,7 @@
 
 # 20 "Make three futures" is refused on the DC template: a partial month
 
-Status: needs-triage
+Status: needs-triage; partly done (#2552), checked 2026-12-30; left: The refusal offers naming the three futures by load growth or fuel price, but no screen or chat tool lets the user do that before creating them, so the one-week data centre template still needs a full year.
 Type: bug
 Confidentiality: SAGC-1. Public standards and generic engineering only.
 Source: DC COH 03 (PR #2642), found 2026-12-12 while taking shots. UX (46) asked for it to be filed.

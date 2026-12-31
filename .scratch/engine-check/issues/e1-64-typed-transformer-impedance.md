@@ -1,6 +1,6 @@
 # E1-64: a sized transformer with a type gets its impedance from the size that was entered
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3501), checked 2026-12-30; left: A sized transformer with typed impedance is still held at its type rating in the baseline run and the integrated-design candidate run, a fixed-size one is still solved at the type rating, and an island check run before the fix can still read as current.
 Severity: rank A (coordinator, 2026-12-29): a voltage check that fails can read as passed. Built in its own pull request.
 Found: GK A2 in the review of #3488, 2026-12-29
 

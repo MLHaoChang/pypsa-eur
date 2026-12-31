@@ -1023,13 +1023,15 @@ def _project_info(project_dir: pathlib.Path) -> ProjectInfo:
     has_orphan = any(
         (project_dir / f"{fname}.tmp").exists() for fname in _BUNDLE_FILES
     )
+    created_at = meta.get(
+        "created_at",
+        datetime.fromtimestamp(nc.stat().st_mtime, tz=timezone.utc).isoformat()
+        if nc.exists() else datetime.now(tz=timezone.utc).isoformat(),
+    )
+    datetime.fromisoformat(created_at)  # refuses what is no date: the row then says so (`_project_info_db`)
     return ProjectInfo(
         name=project_dir.name,
-        created_at=meta.get(
-            "created_at",
-            datetime.fromtimestamp(nc.stat().st_mtime, tz=timezone.utc).isoformat()
-            if nc.exists() else datetime.now(tz=timezone.utc).isoformat(),
-        ),
+        created_at=created_at,
         has_solver_config=(project_dir / "solver_config.json").exists(),
         bus_count=meta.get("bus_count", 0),
         snapshot_count=meta.get("snapshot_count", 0),
@@ -1145,7 +1147,7 @@ def _mark_study_owned(info: ProjectInfo, project_dir: pathlib.Path, parent) -> N
     if bundle_id and meta.get("owner_bundle_base") == str(parent.id):
         # A scenario-bundle fork (DC chain 31), the rule of `forks.is_bundle_owned`.
         info.bundle_owned = True
-        info.owner_bundle_id = str(bundle_id)
+        info.owner_bundle_id = str(bundle_id)[:100]
     study_id = meta.get("owner_study_id")
     if not study_id or meta.get("owner_base_project") != str(parent.id):
         return
@@ -1153,7 +1155,7 @@ def _mark_study_owned(info: ProjectInfo, project_dir: pathlib.Path, parent) -> N
     from services.study import store as study_store
 
     info.study_owned = True
-    info.owner_study_id = str(study_id)
+    info.owner_study_id = str(study_id)[:100]
     try:
         info.owner_study_name = study_store.load_study(
             project_registry.project_dir(parent), str(study_id)).name
@@ -4129,7 +4131,7 @@ def _access_denied(path: pathlib.Path) -> HTTPException:
         detail = (
             f"macOS is blocking access to '{path.name}' in {path.parent}. "
             "Grant access in System Settings → Privacy & Security → Files and "
-            "Folders → PyPSA Studio (enable 'Documents Folder'), or give it "
+            "Folders → GridSpine (enable 'Documents Folder'), or give it "
             "Full Disk Access, then reopen the project. Note that rebuilding "
             "or replacing the app resets this permission."
         )
@@ -5928,6 +5930,7 @@ def put_sites(
         sites = _stamp_sites(dest, sites, n)
         try:
             site_service.write_sites(dest, sites)
+            scene_store.fill_empty_sites(dest, sites)
         except site_service.SitesTooLarge as exc:
             raise HTTPException(413, str(exc)) from exc
         # The document is on disk; a problem listing or removing orphan context

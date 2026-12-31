@@ -523,8 +523,9 @@ def test_a_retired_battery_shaves_only_the_periods_it_is_still_in_service():
     """Built in 2030 with a 5-year life: in service from 2030 through 2034, and
     out in 2035, the year it reaches build + life. The peak check asks each
     period on its own, so a 10 MW shortfall (50 MW load on a 40 MW import) is
-    shaved in 2030 and stands in 2035. A build year of 0 stays in service
-    after that same life."""
+    shaved in 2030 and stands in 2035. Without a build
+    year the same life counts from the plan's first period, as in the solve,
+    and the battery is there before the plan too."""
     periods = [2030, 2035]
     steps = pd.date_range("2030-01-01", periods=4, freq="h")
     idx = pd.MultiIndex.from_product([periods, steps], names=["period", "timestep"])
@@ -560,8 +561,8 @@ def test_a_retired_battery_shaves_only_the_periods_it_is_still_in_service():
     assert rows["2035"]["firm"][1]["rule"] == "no committed ride-through battery"
 
     n.storage_units.at["rt", "build_year"] = 0
-    still = SP.ride_through_batteries(n, island, 2099)
-    assert still["names"] == ["rt"] and still["p_mw"] == 20.0
+    for year, names in ((2029, ["rt"]), (2030, ["rt"]), (2034, ["rt"]), (2035, []), (2099, [])):
+        assert SP.ride_through_batteries(n, island, year)["names"] == names
 
 
 @pytest.mark.parametrize("tid, product", [("eh_h2_hub", "h2_offtake"), ("eh_h2_hub_staged", "h2_offtake"),
@@ -1671,6 +1672,27 @@ def test_the_lole_row_names_stored_windows_the_study_did_not_model(tmp_path):
     assert cc < row["note"].index(note)
 
 
+@pytest.mark.parametrize("staged", [False, True])
+def test_a_missed_goals_range_has_no_upper_end(tmp_path, staged):
+    """E4-32: a fail on the lower end, and a row that JSON can carry; without a goal block it is no range at all."""
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _study(4.0, [35.0, None], years=10.0)
+    payload = study["report"]["sections"]["certification"]["payload"]
+    payload.update(verdict="fail", goal={"verdict": "miss"})
+    if staged:
+        stage = {"period": "2030", "years": 10.0, "lole_h_per_year": 4.0, "lole_ci_h_per_year": [3.5, None], "verdict": "fail"}
+        payload.update(stages=[stage], worst_stage=stage)
+
+    def row():
+        return _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+
+    assert row()["verdict"] == "fail"
+    assert row()["project_value"]["ci_h_per_year"] == [3.5, None]
+    if not staged:
+        del payload["goal"]
+        assert row()["verdict"] == "warn" and row()["project_value"]["ci_h_per_year"] is None
+
+
 @pytest.mark.parametrize("late, verdict", [((4.38, 4.2, 4.6), "fail"), ((2.8, 2.5, 3.2), "warn"), ((2.0, 1.8, 2.2), "pass")])
 def test_lole_row_judges_a_staged_plan_on_its_worst_period(tmp_path, late, verdict):
     """E4-11: the average of 2030 (5 years, no shortfall) and 2035 (10 years) would pass each time."""
@@ -1772,7 +1794,7 @@ def test_a_damaged_period_of_an_imported_study_is_unknown_for_every_reader(tmp_p
         assert out["summary"]["verdict"] is None and out["summary"]["certified"] is False, case
         assert out["summary"]["mc_lole_h_per_year"] is None and "worst_stage" not in out["summary"], case
         assert [f["title"] for f in out["findings"] if f["id"].startswith("certification")] == [STAGES_UNREADABLE], case
-        assert verdict_line(out["summary"]) == "The study could not certify reliability", case
+        assert verdict_line(out["summary"]) == "Reliability goal not decided", case
         count += 1
     assert count > 100
 

@@ -295,7 +295,7 @@ def card(frozen) -> dict:
 
 # ── the microgrid island check's record (study harness 12b) ─────────────────
 
-MG_VERSION = 1  # the mg record's and its step result's shape (GK B (46) C4)
+MG_VERSION = 2  # the mg record's and its step result's shape (GK B (46) C4)
 MG_EVENT = "mg_island"  # the envelope ledger row of the check's reservation
 # The check's solve stops here, well inside the runner's 90 s lease (C3, M5):
 # the step holds the runner's one worker thread while it solves.
@@ -1276,6 +1276,7 @@ MG_RESULT = {
     "scenarios": list,
     "periods": dict,
     "critical_loads": list,
+    "fuel": dict,
     "missing": dict,
     "skipped": list,
 }
@@ -2019,7 +2020,7 @@ def _text(v):
 def _num(v):
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return f if f == f else None
 
@@ -2211,6 +2212,7 @@ def mg_frequency(project, task, revision) -> dict:
             raise TypeError(governor)
         judged, total = int(summary["hours_judged"]), int(summary["hours_total"])
         short = [str(s["text"]) for s in summary["reserve_short"]]
+        scenarios = list(summary.get("scenarios") or ())
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return {
             "state": "unreadable",
@@ -2243,8 +2245,14 @@ def mg_frequency(project, task, revision) -> dict:
             if 0 < n <= total
             else left["not_judged"],
         }
-    if short:  # the check counted losses, or a time, the plan never held
-        said = f"The plan reserves too little: {'; '.join(short)}"
+    from services.solver.held_reserves import time_unchecked
+
+    # the check counted losses, or a time, the plan never held
+    open_words = [f"The plan reserves too little: {'; '.join(short)}"] if short else []
+    if open_time := time_unchecked(run, scenarios):
+        open_words.append(f"{open_time[:1].upper()}{open_time[1:]}")
+    if open_words:
+        said = ". ".join(open_words)
         if not hours:
             return {"state": "not_judged", "reason": said}
         left["not_judged"] = ". ".join(filter(None, [left.get("not_judged"), said]))

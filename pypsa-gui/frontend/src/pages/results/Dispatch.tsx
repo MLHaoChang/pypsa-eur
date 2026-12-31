@@ -84,7 +84,7 @@ const GROUP_STYLE: Record<GroupKey,
   Renewables:     { color: 'var(--color-chart-3)', Icon: Wind,            unit: 'MW' },
   Storage:        { color: 'var(--color-chart-2)', Icon: BatteryCharging, unit: 'MW' },
   'Storage SoC':  { color: 'var(--color-chart-2)', Icon: BatteryCharging, unit: 'MWh' },
-  Load:           { color: 'var(--color-chart-key)', Icon: Zap,             unit: 'MW' },
+  Load:           { color: 'var(--color-carrier-load)', Icon: Zap,             unit: 'MW' },
   Links:          { color: 'var(--color-chart-4)', Icon: Plug,            unit: 'MW' },
   Stores:         { color: 'var(--color-chart-3)', Icon: Database,        unit: 'MW' },
   'Stores Energy':{ color: 'var(--color-chart-3)', Icon: Database,        unit: 'MWh' },
@@ -132,7 +132,7 @@ const CARRIER_GROUP_STYLE: Record<CarrierGroupKey, { color: string }> = {
   Stores:            { color: 'var(--color-chart-3)' },
   'Conversion in':   { color: 'var(--color-chart-4)' },
   'Conversion out':  { color: 'var(--color-chart-1)' },
-  Load:              { color: 'var(--color-chart-key)' },
+  Load:              { color: 'var(--color-carrier-load)' },
 }
 function carrierBaseGroup(k: string): CarrierGroupKey {
   return k.replace(/ [▲▼]$/, '') as CarrierGroupKey
@@ -1577,7 +1577,7 @@ export default function Dispatch() {
           </>}
           rows={durationCurves.rows}
           series={durationCurves.hasVre ? [LOAD_SERIES, RESIDUAL_SERIES] : [LOAD_SERIES]}
-          unit="MW" format={v => fmtPower(v)} tickFormat={v => fmtPower(v, 1)} yWidth={64}
+          unit="MW" format={v => fmtPower(v)}
           filename="load_duration_curve" />
       )}
 
@@ -1797,7 +1797,7 @@ export default function Dispatch() {
               columnFilter={electrolyzerNames}
               mode="unsigned-blue"
               title="Electrolyzer heatmap — daily consumption pattern"
-              subtitle="1 row per day, 24 cells per row · darker blue = more H₂ produced"
+              subtitle="1 row per day, 24 cells per row · stronger blue = more H₂ produced"
               csvName="electrolyzer_heatmap.csv"
               legendLabels={{ negative: 'Idle', positive: 'Consume' }}
             />

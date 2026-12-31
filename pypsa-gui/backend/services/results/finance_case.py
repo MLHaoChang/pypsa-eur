@@ -217,7 +217,6 @@ from services.commercial import contracts as _K
 from services.commercial import lp_bindings as _lp
 from services.commercial import participants as P
 from services.commercial.lp_bindings import same_party
-from services.period_utils import in_the_run
 from services.finance import baseline_text as _baseline_text
 from services.finance.case import (
     CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, DEGRADATION_SOURCE, UPFRONT_FROM_CAPITAL_COST, AssetFinance, AssetPart,
@@ -229,6 +228,7 @@ from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
 from services.finance.without_owner import without_owner_flag
+from services.period_utils import active_assets, in_the_run, reads_otherwise
 from services.results import battery_fade as _fade
 from services.solver import battery_wear
 from services.solver.bess_roles import cells_wear
@@ -654,7 +654,7 @@ def _exported_under_contract(n, cfg, parsed, vf, fin, first_years: dict[str, int
              and any(a in site and same_party(c.seller, receiver[a]) for a in c.asset_ids)]
     if not twice:
         return {}
-    price = _committed_price(n, parsed.export_link, n.meta.get(_lp.META_LINKS) or {})
+    price = _committed_price(n, parsed.export_link, _lp.links_record(n) or {})
     away = {c.id for c in twice if not same_party(c.buyer, parsed.site_party)}
     parties = {c.id: c.seller.strip().casefold() for c in twice}
     share = {who: np.ones(len(n.snapshots)) if vf.export_revenue_to != "asset_owner" else
@@ -2433,10 +2433,12 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
     whose figures it can move. Raise the version when the rule changes.
 
     `switched_off_beside` 1: a switched-off part that is not the owner's no longer changes the case; the owner's own
-    are in `owner_assets_digest`. `running_costs` 1: the case counts start-up costs weighted like the objective
-    (E5-06) and the opex sensitivity moves a generator's or a link's stand-by and fuel-curve costs (E5-05).
-    `investment_year` 1 (E5-12): the first investment is paid at least a year before the first year of operation
-    (`investment_year_moved`). Never raises (what it cannot read is version 0); the caller holds the network lock."""
+    are in `owner_assets_digest`. `years_in_service` 1: an asset is in service in the periods the solve has it in,
+    also without a build year or a lifetime (E1-47, E1-49). `running_costs` 1: the case counts start-up costs weighted
+    like the objective (E5-06) and the opex sensitivity moves a generator's or a link's stand-by and fuel-curve costs
+    (E5-05). `investment_year` 1 (E5-12): the first investment is paid at least a year before the first year of
+    operation (`investment_year_moved`). Never raises (what it cannot read is version 0); the caller holds the network
+    lock."""
     from services.fuel_curve import running_costs
     from services.solver.process_uc import counts_starts
 
@@ -2449,7 +2451,7 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
                    for name in df.index.difference(in_the_run(df).index))
 
     out: dict[str, int] = {}
-    for rule, touches in (("switched_off_beside", off),
+    for rule, touches in (("switched_off_beside", off), ("years_in_service", lambda: reads_otherwise(n)),
                           ("running_costs", lambda: counts_starts(n) or running_costs(n)),
                           ("investment_year", lambda: investment_year_moved(n, commercial, finance))):
         try:
@@ -2608,7 +2610,7 @@ def _committed_price(n, link: str | None, solved: dict) -> np.ndarray | None:
 def _import_price(n, parsed, sides) -> tuple[np.ndarray, np.ndarray, str | None]:
     """(the site's import MW, what a MWh of it costs, why that is not one price per interval or None):
     the flow-weighted committed tariff on the import members plus the grid supply's price."""
-    solved = n.meta.get(_lp.META_LINKS) or {}
+    solved = _lp.links_record(n) or {}
     p0 = n.links_t.p0
     members = [m for m in _lp.import_links(parsed) if m in n.links.index]
     imp = np.zeros(len(n.snapshots))
@@ -2687,7 +2689,7 @@ def _storage_years(n, parsed, sides, owned_list, result_df, accs: dict[str, dict
             charge_known = False
         else:
             total_charge += ch
-    solved = n.meta.get(_lp.META_LINKS) or {}
+    solved = _lp.links_record(n) or {}
     imp, import_price, imp_reason = _import_price(n, parsed, sides)
     surplus_price: np.ndarray | None
     if parsed.export_link is None or parsed.export_link not in n.links.index:
@@ -3101,12 +3103,12 @@ def _built_capacity(n, comp: str, name: str) -> float | None:
 
 
 def _active_periods(n, comp: str, name: str, periods: list) -> list[bool]:
-    """Whether the asset is active in each investment period (PyPSA's own
-    `get_active_assets`: build_year ≤ period < build_year + lifetime, and the
+    """Whether the asset is active in each investment period
+    (`period_utils.active_assets`: build_year ≤ period < build_year + lifetime, and the
     static `active` flag) — the same mask the LP used."""
     out = []
     for p in periods:
-        act = n.components[comp].get_active_assets(int(p))
+        act = active_assets(n, comp, int(p))
         out.append(bool(act.get(name, False)))
     return out
 
@@ -3264,7 +3266,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                              "no commercial config, no value_flows, or no solve")
     inputs, vf, ledger, conservation = got
     parsed = _lp._parse(cfg.commercial)
-    if _lp.ppa_priced_without_share(parsed, n.meta.get(_lp.META_LINKS)):
+    if _lp.ppa_priced_without_share(parsed, _lp.links_record(n)):
         # The whole site ran on a wrong price, so no owner's figures stand on it (E5-10).
         partly = ", ".join(f"“{c.id}”" for c in _lp.dispatch_ppas(parsed) if c.share != 1.0)
         raise FinanceRefused("ppa_recipe_changed",
@@ -3624,6 +3626,9 @@ def _canon(o):
             # DC chain 45: a case without degradation keeps its hash.
             if not o.degradation:
                 del out["degradation"]
+            # END-VALUE-1: a stored case valued by the older rule reads out of date.
+            if o.inputs.terminal_value.method == "remaining_life_annuity":
+                out["end_value"] = "real rate, last year's prices"
             # K4 (party board): a case without other parties keeps its hash; with
             # them it enters the hash, since the report reads it.
             if not o.party_scope:

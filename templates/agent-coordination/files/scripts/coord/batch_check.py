@@ -26,6 +26,13 @@ test.yaml uses to run everything. One PR alone is a batch of one. This passes on
   hold merges into its head as the head's own tree, so a run started while master
   stood there tested the same content. A shallow clone fetches its history first
   (premerge.sh's own fetch cuts it) and blocks if it still lacks some;
+- a member's commit that is also on the first-parent history of open PRs belongs to
+  one of them, and that one is merged by the batch or has landed. It is one that holds
+  no other's head, and of several such the lowest number. A head that an earlier merge
+  already brought makes no merge of its own, so the lower PR is merged first. Once the
+  lower PR is closed, its commits count as the upper PR's own. Not seen: commits a PR
+  has rewritten since, and which of two PRs is the lower one when neither holds the
+  other's head;
 - every gate file that lands was changed by a member, exactly as on that member's reviewed
   head: two members, or a member and master, cannot combine into an unreviewed version;
 - the batch PR's own latest run of the Test workflow ran every shard, the QA job and
@@ -46,12 +53,14 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from functools import cache
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from ci_required import backend_missing  # noqa: E402
 from gate_files import changes, gate_files, gate_part  # noqa: E402
+from verdicts import verdicts  # noqa: E402
 
 REPO = os.environ.get("PREMERGE_REPO", "MLHaoChang/pypsa-eur")
 REMOTE = os.environ.get("PREMERGE_REMOTE", "origin")
@@ -61,6 +70,8 @@ WORKFLOW = ".github/workflows/test.yaml"
 JOURNEYS = ("GUI owner journeys (browser)", "GUI template journeys (browser)")
 SHOWN = 10  # removed lines listed per file
 WAIVER = re.compile(r"#(\d+)\s+((?:GK|UX|SECOND PASS):.*\S)")
+HOLDS = re.compile(r"HOLDS #(\d+) #(\d+) @([0-9a-f]{40}):\s*(\S.*)")
+FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
 
 
 def gh(path):
@@ -217,6 +228,141 @@ def read_history(head, master):
     return members, problems
 
 
+def open_prs():
+    """Every open PR that is not a batch, drafts too."""
+    return [p for p in gh_pages("pulls?state=open") if not is_batch(p)]
+
+
+def read_holds(body):
+    """``({(member, other PR): [(sha, reason)]}, problems)`` from a batch PR's text."""
+    held, problems, fence = {}, [], None
+    for line in re.sub(r"<!--.*?(-->|\Z)", "<>", body, flags=re.S).splitlines():
+        mark = FENCE.match(line)
+        if fence:
+            if mark and mark[1].startswith(fence) and line.strip() == mark[1]:
+                fence = None
+        elif mark:
+            fence = mark[1]
+        elif line.startswith("HOLDS #"):
+            if found := HOLDS.fullmatch(line.rstrip()):
+                pair = int(found[1]), int(found[2])
+                held.setdefault(pair, []).append((found[3], found[4]))
+            else:
+                problems.append(f"{line!r} is not a HOLDS #N #N @<40-char sha>: line")
+    return held, problems
+
+
+def reviews_at(number, sha, master):
+    """``(its reviewers, None)`` when #number's reviews are complete at sha, or why."""
+    logins = os.environ.get("PREMERGE_REVIEWER_LOGINS", REPO.split("/")[0]).split()
+    try:
+        script = str(HERE / "gate_files.py")
+        run = [sys.executable, "-I", script, *own_comparison(sha, master)]
+        rows = subprocess.run(run, check=True, capture_output=True, text=True).stdout
+        notes = [
+            json.dumps({"login": (c["user"] or {}).get("login"), "body": c["body"]})
+            for c in gh_pages(f"issues/{number}/comments")
+        ]
+    except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+        return None, f"#{number}'s reviews could not be read"
+    ok, no = {}, {}
+    for at, (who, verdict, on) in enumerate(verdicts(notes, logins), 1):
+        if verdict == "NOT OK":
+            no[who] = at
+        elif on == sha:
+            ok[who] = at
+    # An OK on another head does not undo a NOT OK.
+    if refused := [who for who in no if no[who] > ok.get(who, 0)]:
+        return None, f"{', '.join(refused)} NOT OK on #{number}"
+    asked = [row.split("\t")[0] for row in rows.splitlines()]
+    if missing := [who for who in asked if who != "GATE" and who not in ok]:
+        return None, f"no {', '.join(missing)} OK @{sha} on #{number}"
+    return ", ".join(ok) or "none asked", None
+
+
+def left_out(members, master, body):
+    """
+    Problems with open PRs that members hold commits of and the batch lacks.
+
+    A ``HOLDS`` line of the batch PR's text lets one through, see ``read_holds``.
+    """
+    try:
+        heads = {p["number"]: p["head"]["sha"] for p in open_prs()}
+    except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+        return ["GitHub gave no list of the open PRs"]
+    numbers = {pr["number"] for pr in members}
+    if numbers - set(heads):
+        return ["GitHub's list of the open PRs lacks a member of this batch"]
+    # A clone that lacks history can give another answer, so fetch all of it first.
+    cut = Path(git("rev-parse", "--git-path", "shallow").stdout.strip())
+    deepen = ["--unshallow"] if cut.exists() else []
+    refs = [f"refs/pull/{n}/head" for n in heads]
+    git("fetch", "-q", *deepen, "--no-tags", REMOTE, *refs, check=False)
+    chains = {}
+    for n, sha in heads.items():
+        walk = git("rev-list", "--first-parent", sha, f"^{master}", check=False)
+        chain = walk.stdout.split()
+        if walk.returncode:
+            return [f"#{n}'s head {sha} cannot be fetched"]
+        # A clone still cut there does not show where it goes. A root commit is fine.
+        if chain and cut.exists() and chain[-1] in cut.read_text().split():
+            return [f"#{n}'s history does not reach {BASE}"]
+        chains[n] = chain
+
+    @cache
+    def holds(upper, lower):
+        check = git("merge-base", "--is-ancestor", lower, upper, check=False)
+        return check.returncode == 0
+
+    held, problems = read_holds(body)
+    needed_pairs = set()
+    for m in sorted(numbers):
+        needed = {}
+        for commit in git("rev-list", heads[m], f"^{master}").stdout.split():
+            on = [n for n, chain in chains.items() if commit in chain]
+            # Not one that holds another's head: it was built on that one.
+            lowest = [
+                n
+                for n in on
+                if not any(
+                    heads[o] != heads[n] and holds(heads[n], heads[o]) for o in on
+                )
+            ]
+            if lowest and min(lowest) not in numbers:
+                needed.setdefault(min(lowest), set()).add(commit)
+        for o, commits in sorted(needed.items()):
+            needed_pairs.add((m, o))
+            # All on #o's first-parent chain, newest first.
+            top = min(chains[o].index(c) for c in commits)
+            start = f"#{m} holds commits of open #{o} up to "
+            tried = []
+            for sha, reason in held.get((m, o), []):
+                # Exactly it: an OK on a later commit says nothing about this one alone.
+                if sha != chains[o][top]:
+                    tried.append(
+                        f"@{sha} is not the newest commit of #{o} that is held"
+                    )
+                    continue
+                who, why = reviews_at(o, sha, master)
+                if who:
+                    print(
+                        f"  {start}{sha}: accepted, reviewed there ({who}): "
+                        f"{printable(reason)}"
+                    )
+                    break
+                tried.append(why)
+            else:
+                problems.append(
+                    f"{start}{chains[o][top]}, which is not in this batch: add #{o}, "
+                    f"merged before #{m} if #{m} holds its head, or land it first"
+                    + "".join(f"; HOLDS refused: {why}" for why in tried)
+                )
+    problems += [
+        f"HOLDS #{m} #{o} is not needed" for m, o in held if (m, o) not in needed_pairs
+    ]
+    return problems
+
+
 def unreviewed_gate_files(members, head, master):
     """Gate files that would land in another version than the member's reviewed one."""
     landed = git("merge-tree", "--write-tree", master, head, check=False)
@@ -358,6 +504,7 @@ def check(number):
             f"  {head} does not hold {BASE} {master}, but its content is the same "
             "and was tested"
         )
+    problems += left_out(members, master, batch.get("body") or "")
     problems += unreviewed_gate_files(members, head, master)
     numbers = {pr["number"] for pr in members}
     waivers, wrong = read_waivers(os.environ.get("PREMERGE_WAIVE", ""), numbers)

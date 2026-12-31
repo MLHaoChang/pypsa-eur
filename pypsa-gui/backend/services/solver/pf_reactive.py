@@ -18,6 +18,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from services.period_utils import activity_mask
+
 #: Mvar beyond a limit that counts as rounding.
 TOL_MVAR = 0.01
 #: p.u. between a voltage and its set point that counts as rounding.
@@ -62,7 +64,7 @@ def by_bus(n, holds: pd.Series, snapshots):
     """``(bus, names, on, q, {"max": …, "min": …})`` per bus with a held voltage: its machines, which of them exist
     in each snapshot, their reactive power together and their limits together. They hold the voltage together: the flow
     gives the reactive power of all to one of them. One without a limit leaves its bus without one."""
-    on = n.c.generators.get_activity_mask().loc[snapshots]
+    on = activity_mask(n, "Generator").loc[snapshots]
     sides = limits(n)
     for bus, group in (
         n.generators.index[holds].to_series().groupby(n.generators["bus"][holds])
@@ -201,7 +203,7 @@ def run(n, pf, snapshots=None) -> tuple[object, dict]:
     }
     free = _outputs(n)
     first = {key: result[key].copy() for key in _FIGURES}
-    exists = n.c.generators.get_activity_mask()[list(holds.index[holds])]
+    exists = activity_mask(n, "Generator")[list(holds.index[holds])]
     controls = n.buses[["control", "generator"]].copy()
     target = n.get_switchable_as_dense("Bus", "v_mag_pu_set")[buses]
     pins = {sn: {} for sn in open_}

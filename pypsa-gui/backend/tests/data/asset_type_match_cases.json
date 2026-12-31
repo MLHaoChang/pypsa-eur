@@ -2,6 +2,20 @@
  "about": "Shared by tests/test_catalogue_lookup.py (services/asset_schema/lookup.py asset_type_of) and frontend/src/utils/assetTypes.parity.test.ts (matchType): the asset type a component is drawn as. members (default: every bus) are the site's buses, which only the frontend checks (a rule's port); a case where the answers differ says so in why.",
  "cases": [
   {
+    "why": "solar PV named as on a roof (the data-centre template's rooftop_pv)",
+    "cls": "Generator",
+    "row": {
+      "name": "rooftop_pv",
+      "carrier": "solar",
+      "bus": "B1"
+    },
+    "buses": {
+      "B1": "AC"
+    },
+    "backend": "pvRoof",
+    "frontend": "pvRoof"
+  },
+  {
    "why": "rooftop PV by carrier",
    "cls": "Generator",
    "row": {

@@ -79,6 +79,10 @@ RULE_MODULES = (
             "critical_feeders",
             "critical_load",
             "link_supply",
+            "connected",
+            "supply_reach",
+            "surplus",
+            "aside",
             "lole_verdict",
             "occurrence",
             "rare_outages",
@@ -88,7 +92,10 @@ RULE_MODULES = (
             "unit_sizes",
             "one_unit",
             "hub_parts",
+            "run_up",
+            "joint_outages",
             "assumed_ranges",
+            "enough_draws",
             "range_certificate",
             "range_text",
             "common_cause",
@@ -132,6 +139,9 @@ DESIGN_MODULES = (
     "services.adequacy.island_config",
     "services.adequacy.island_survival",
     "services.solver.island",
+    "services.solver.import_room",
+    "services.integrated_design.sharing",
+    "services.solver.island_fuel",
     "services.campus_island_verdict",
     "services.site_facts",
     # The yearly cost of a unit.
@@ -190,6 +200,7 @@ RULE_HELPERS = {
     "services.process_products": ("is_product_bus", "_cell"),
     "services.solver.adequacy": ("_grid_imports",),
     "services.solver.envelope_floors": ("_flagged",),
+    "services.solver.held_reserves": ("time_unchecked",),
     "services.solver.process_uc": ("_fallback_truthy", "flag_column"),
     "services.solver.split_storage": ("_tagged",),
     "services.vintage_service": ("get_all_bounds",),
@@ -359,7 +370,7 @@ def _own_profile(name: str, dirs) -> str | None:
         from gridspine.schema.refusal import MAX_WRITTEN_CHARS
     except ImportError as exc:
         raise OSError(
-            "a grid code needs gridspine, which this build does not have"
+            "a grid code needs the grid study engine, which this build does not have"
         ) from exc
 
     for path in (pathlib.Path(d) / f"{name}.yaml" for d in dirs):
@@ -546,6 +557,12 @@ def take(ctx, project_dir, into) -> Taken:
         return Taken(ctx.network.copy(), own, code, net, found, pins)
     finally:
         ctx.mutation_lock.release()
+
+
+def was_busy(found: Now) -> bool:
+    """Whether a change or another read kept ``now`` from reading the project, which is open."""
+    own = (OUTAGE_INPUTS, SOLVED_SIZES, SETTINGS, SOLVE_RULES)
+    return found.network.note == study_chain.BUSY or all(found.pins[x] is None for x in own)  # fmt: skip
 
 
 def now(project_dir, ctx=None) -> Now:

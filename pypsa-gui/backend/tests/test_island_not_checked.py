@@ -382,6 +382,15 @@ def test_an_unchecked_study_with_a_known_shortfall_fails_both_lines(
     assert out["variants"]["ups_bridged"]["objective"] is None
 
 
+RULE = {"rule": I.IF.FUEL_RULE}
+PIPED = {
+    **RULE,
+    "status": "row",
+    "buses": {"f": {"status": "pipeline", "need_mwh": 300}},
+    "unchecked": [],
+}
+
+
 def _sized(have, solved=True):
     """A fuel bus that needs 300 MWh, with a tank the study sized."""
     return {"status": "row", "need_mwh": 300, "have_mwh": have, "solved": solved}
@@ -390,10 +399,20 @@ def _sized(have, solved=True):
 @pytest.mark.parametrize(
     "fuel, verdict, words",
     [
-        (
+        (  # stored when a tank counted down to its floor and beyond (E4-19)
             {"status": "row", "buses": {"f": {"status": "pass"}}, "unchecked": []},
+            "unknown",
+            "counted only the fuel an outage can use. Run the study again",
+        ),
+        (
+            {
+                **RULE,
+                "status": "row",
+                "buses": {"f": {"status": "pass"}},
+                "unchecked": [],
+            },
             "pass",
-            "The fuel tank is large enough, when full, for the critical load's peak for ",
+            "The fuel on site that an outage can use lasts the ",
         ),
         (  # stored before the list was written: which generators have a tank is not known
             {"status": "row", "buses": {"f": {"status": "pass"}}},
@@ -402,17 +421,23 @@ def _sized(have, solved=True):
         ),
         (  # the study sized the tank; the project's own one covers the need
             {
+                **RULE,
                 "status": "row",
                 "buses": {"f": _sized(300)},
                 "unchecked": [],
             },
             "pass",
-            "large enough, when full",
+            "an outage can use lasts",
         ),
         (  # the solver's round-off is no shortfall
-            {"status": "row", "buses": {"f": _sized(299.9999)}, "unchecked": []},
+            {
+                **RULE,
+                "status": "row",
+                "buses": {"f": _sized(299.9999)},
+                "unchecked": [],
+            },
             "pass",
-            "large enough, when full",
+            "an outage can use lasts",
         ),
         (
             {"status": "row", "buses": {"f": _sized(0)}, "unchecked": []},
@@ -440,9 +465,14 @@ def _sized(have, solved=True):
             "so the sizes of its own tanks on the fuel buses \u201cF\u201d, \u201cG\u201d are not known.",
         ),
         (  # a fixed tank that covers the need does so without a solve
-            {"status": "row", "buses": {"f": _sized(300, False)}, "unchecked": []},
+            {
+                **RULE,
+                "status": "row",
+                "buses": {"f": _sized(300, False)},
+                "unchecked": [],
+            },
             "pass",
-            "large enough, when full",
+            "an outage can use lasts",
         ),
         (  # stored before the project's own size was
             {
@@ -477,6 +507,17 @@ def _sized(have, solved=True):
             "has no fuel tank in the model",
         ),
         (UNFED, "unknown", "have no fuel tank in the model"),
+        (
+            {**PIPED, "status": "pipeline"},
+            "unknown",
+            "Not checked: power and frequency hold. The fuel for the hours asked for is not checked, because it "
+            "comes by pipeline",
+        ),
+        (  # the user states that the pipeline holds
+            {**PIPED, "buses": {"f": {"status": "pipeline held", "need_mwh": 300}}},
+            "pass",
+            "The pipeline is stated to hold for the ",
+        ),
         (
             {"status": "not checked", "reason": I.NO_GENSETS},
             "unknown",
@@ -1285,7 +1326,7 @@ def test_only_a_tank_the_study_sized_counts_as_enlarged():
     """A fixed tank that is too small is the study's own shortfall, and no fuel record is no shortfall."""
     fixed = {"status": "fail", "need_mwh": 300, "have_mwh": 100, "solved": True}
     assert I.fuel_enlarged({"fuel": {"status": "fail", "buses": {"f": fixed}}}) is None
-    no_buses = {"fuel": {"status": "row", "unchecked": []}}
+    no_buses = {"fuel": {**RULE, "status": "row", "unchecked": []}}
     for facts in (None, {}, {"fuel": None}, no_buses):
         assert I.fuel_enlarged(facts) is None and I.fuel_not_held(facts) is None
 
@@ -1304,7 +1345,7 @@ def test_the_fuel_of_a_staged_plan_is_counted_per_period(built, lifetime):
     n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], day]))
     n.investment_periods = [2030, 2035]
     units = config["units"]
-    vals = {"fuel_autonomy_h": 24.0}
+    vals = {"fuel_autonomy_h": 24.0, "island_loss_mw": 0.0}
     fuel = I._fuel(n, SimpleNamespace(), n.snapshots, units, ["g"], vals, ["crit"])
     assert fuel["status"] == "fail"
     assert fuel["buses"]["fuel"] == {
@@ -1466,3 +1507,15 @@ def test_the_page_uses_the_same_words():
     assert all(f"{k}: '{v}'" in endings for k, v in I._ENDED.items())
     tile = (src / "hubDesign" / "ControlChapter.tsx").read_text(encoding="utf-8")
     assert f"const UNCHECKED = ['{NOT_CHECKED_WORDS}', 'Refused']" in tile
+
+
+def test_the_report_says_that_a_pipeline_was_not_checked():
+    from services.campus_island_report import _outcome
+
+    v = {
+        "status": "ok",
+        "condition": "optimal",
+        "facts": _with(fuel={**PIPED, "status": "pipeline"})["facts"],
+    }
+    status, reason = _outcome(v)
+    assert status == "ok" and "comes by pipeline" in reason and reason.endswith(".")

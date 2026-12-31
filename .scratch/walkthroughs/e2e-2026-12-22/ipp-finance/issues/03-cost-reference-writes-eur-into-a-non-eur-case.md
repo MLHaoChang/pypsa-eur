@@ -1,6 +1,6 @@
 # Applying a cost reference writes EUR amounts into a project whose finance currency is GBP
 
-Status: needs-triage
+Status: needs-triage; partly done, checked 2026-12-30; left: Loading reference costs can still write euro prices into a case kept in another currency; only the investment case now warns beside the figures.
 Severity: major
 Area: IPP and investment (e2e walkthrough 2026-12-22)
 

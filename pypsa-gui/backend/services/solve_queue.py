@@ -1355,7 +1355,7 @@ class SolveQueue:
             # One line per event, machine-readable prefix first: the AppHeader
             # and the chat SSE bridge both read this stream, and a stage line
             # that needs parsing prose would break the moment the wording did.
-            log_queue.put(f"gridspine {stage} {done}/{total}")
+            log_queue.put(f"Planning → dynamics {stage} {done}/{total}")
 
         status, error = "failed", None
         try:
@@ -1365,23 +1365,23 @@ class SolveQueue:
             # anything streaming the job's log waited for an end-of-stream
             # sentinel that was never sent.
             if not job.storage_dir:
-                error = "gridspine job has no authorized storage directory"
+                error = "Planning → dynamics job has no authorized storage directory"
                 return
-            log_queue.put(f"gridspine study starting for {job.project_id!r}")
+            log_queue.put(f"Planning → dynamics run starting for {job.project_id}")
             gridspine_service.run_study_dir(
                 pathlib.Path(job.storage_dir) / gridspine_service.GRIDSPINE_SUBDIR,
                 progress=progress,
                 stop_event=stop_event,
             )
             status = "completed"
-            log_queue.put("gridspine study completed")
+            log_queue.put("Planning → dynamics run completed")
         except BaseException as exc:  # noqa: BLE001 - recorded, never re-raised
             if type(exc).__name__ == "StudyAborted":
                 status = "aborted"
-                log_queue.put("gridspine study aborted")
+                log_queue.put("Planning → dynamics run aborted")
             else:
                 error = saved_solve.sentence(exc)
-                log_queue.put(f"gridspine study failed: {error}")
+                log_queue.put(f"Planning → dynamics run failed: {error}")
                 logger.exception("solve_queue: gridspine job %s failed", job.id)
         finally:
             log_queue.put(None)          # close the SSE stream, as a solve does

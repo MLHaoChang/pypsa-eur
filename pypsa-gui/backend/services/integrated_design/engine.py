@@ -17,14 +17,18 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 import math
 import pathlib
+import tempfile
 import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from services.adequacy import one_unit
+import pypsa
+
+from services.adequacy import one_unit, run_up
 from services.adequacy.board_faults import LayoutError
 from services.integrated_design import candidates as offers
 from services.integrated_design import contracts as C
@@ -38,6 +42,9 @@ from services.integrated_design import (
     reliability,
 )
 from services.integrated_design import search as S
+from services.reports.chapters import fmt_money_short
+
+logger = logging.getLogger(__name__)
 
 NAME, VERSION = "integrated design", "1"
 #: The search takes at most this long, as measured on the largest set; more sets than that are left out, dearest first.
@@ -69,6 +76,35 @@ _FULL_STORES = C.LeftOut(
     "Every modelled period starts with full batteries, so their help at its start is too good",
     C.WORSE,
 )
+
+
+#: Where the range covers empty and full storage at the start (``Yearly.start_unknown``).
+_START_CUT = (
+    "The repair time of “{name}” is too long to tell how full the storage starts, so the range covers empty and full "
+    "storage. Check this repair time."
+)
+_NOT_SETTLED = (
+    "The level of the storage does not settle, so the range covers empty and full storage at the start. If the storage "
+    "should refill, check that enough supply can charge it."
+)
+
+
+def _storage_left_out(inputs, plan=None) -> tuple[C.LeftOut, ...]:
+    """What the simulation says about the storage at the start: full where the modelled hours are the whole year, and
+    otherwise as the hours before leave it (``run_up``), each stretch on its own. ``plan``: ``Yearly.start_unknown``."""
+    out = [] if all(run_up.repeated(inputs)) else [_FULL_STORES]
+    alone = max(
+        len(run_up.stretches_in(inputs, *period)) if again else 1
+        for period, again in zip(inputs.periods, run_up.repeated(inputs), strict=True)
+    )
+    if alone > 1:
+        text = run_up.EACH_ALONE.format(n=alone)
+        out.append(C.LeftOut("stretches_alone", text, C.BETTER))
+    if plan is not None:
+        out.append(C.LeftOut("storage_start", _START_CUT.format(name=plan.longest) if plan.refills else _NOT_SETTLED, C.EITHER))  # fmt: skip
+    return tuple(out)
+
+
 _SMALLER_BATTERY = C.LeftOut(
     "battery_failures",
     "A battery that can fail is simulated as a smaller one that never fails",
@@ -76,9 +112,9 @@ _SMALLER_BATTERY = C.LeftOut(
 )
 _NO_DIFFERENCE = C.LeftOut(
     "running_cost",
-    "The yearly cost is that of running the whole site plus the investment in the upgrades, without the equipment that "
-    "is there already. What the upgrades add or save a year is not known, because the site as it is today has no yearly "
-    "cost to compare with: {why}",
+    "What the upgrades add or save a year is not known, because the site as it is today has no yearly cost to compare "
+    "with: {why}. The yearly cost shown is that of running the whole site plus the investment in the upgrades, without "
+    "the equipment that is there already",
     C.EITHER,
 )
 _WEAR_UNREAD = C.LeftOut(
@@ -158,6 +194,10 @@ class Judge:
         self._fixed: dict[C.UnitSet, dict] = {}
         self._solved: normal_operation.Normal | None = None
         self.wear_unread = False
+        #: Why a part of the site has no room kept on the grid import.
+        self.untold: set[str] = set()
+        self._kept: dict = {}
+        self._folder = tempfile.TemporaryDirectory(prefix="design-dispatch-")
 
     def look(self, units: C.UnitSet, looks: int) -> C.Evaluated:
         return self._row(units, self.site.fleet.look(units, looks))
@@ -170,6 +210,10 @@ class Judge:
         """The site without upgrades, when nothing fails."""
         if self._solved is None:
             self._solved = self._dispatch(C.UnitSet())
+            if self._solved.refused == normal_operation.NO_REASON:
+                raise job.Refused(
+                    "The project does not pass the check before a calculation. “Readiness and run” shows what is wrong."
+                )
             if self._solved.refused:
                 raise job.Refused(
                     f"The project does not pass the check before a calculation. {self._solved.refused} Correct that, "
@@ -188,13 +232,47 @@ class Judge:
 
     def _dispatch(self, units: C.UnitSet) -> normal_operation.Normal:
         s = self.site
+        built, room = self._built(units), ()
+        if s.facts.grid != C.GRID_ABSENT:
+            room, untold = grid_checks.room_of(built, s.folder)
+            self.untold.update(untold)
         return normal_operation.dispatch(
-            self._built(units),
+            built,
             s.config,
             s.folder,
-            island=self._without_grid(units),
+            # With the rows off the settings still say which units are equal and which batteries form the grid.
+            island=self._without_grid(units) or self._as_written(units),
+            room=room,
             stop=s.stop,
         )
+
+    def figures(self, units: C.UnitSet) -> normal_operation.Normal:
+        """``dispatched`` without the network."""
+        return self._kept[units][0] if units.counts else self.baseline
+
+    def dispatched(self, units: C.UnitSet) -> normal_operation.Normal:
+        """The dispatch whose figures the set carries, with its network."""
+        if not units.counts:
+            return self.baseline
+        normal, path = self._kept[units]
+        if path is None:
+            return normal
+        from services import campus_electrical_service as ce
+
+        with ce._netcdf_lock():
+            return dataclasses.replace(normal, solved=pypsa.Network(path))
+
+    def _keep(self, units: C.UnitSet, normal: normal_operation.Normal) -> None:
+        """The dispatch of a set waits on disk until the search has chosen: in memory there are only its figures."""
+        path = None
+        if normal.solved is not None:
+            from services import campus_electrical_service as ce
+
+            path = pathlib.Path(self._folder.name) / f"{len(self._kept)}.nc"
+            with ce._netcdf_lock():
+                normal.solved.export_to_netcdf(path)
+            normal = dataclasses.replace(normal, solved=None)
+        self._kept[units] = normal, path
 
     def _without_grid(self, units: C.UnitSet) -> dict | None:
         """The project's rule for running without the grid, for this set."""
@@ -202,6 +280,14 @@ class Judge:
         if s.island is None:
             return None
         return normal_operation.island_of(s.island, s.offered.members, units)
+
+    def _as_written(self, units: C.UnitSet) -> dict | None:
+        """The settings for running without the grid as the project wrote them, for this set, also where they are no
+        rule."""
+        written = self.site.settings_without_grid
+        if written is None:
+            return None
+        return normal_operation.island_of(written, self.site.offered.members, units)
 
     def _must_start(self, built, normal: normal_operation.Normal) -> list[str]:
         """The generators with failure data that stand still in some hour when nothing fails, so that a failure can need
@@ -223,6 +309,8 @@ class Judge:
             return self._fixed[units]
         s = self.site
         normal = self.baseline if not units.counts else self._dispatch(units)
+        if units.counts:
+            self._keep(units, normal)
         limits = ()
         if (island := self._without_grid(units)) is not None:
             limits = (normal_operation.holds_island(normal, island, s.folder),)
@@ -414,7 +502,11 @@ class Judge:
             draws=drawn.draws,
             counted=s.counted,
             # Where a battery counts, what its simulation leaves out keeps the answer open.
-            held_back=(*fixed["held_back"], _FULL_STORES, _SMALLER_BATTERY)
+            held_back=(
+                *fixed["held_back"],
+                *_storage_left_out(s.fleet.inputs, drawn.start_unknown),
+                _SMALLER_BATTERY,
+            )
             if off_grid and matters
             else fixed["held_back"],
             assumed=fixed["assumed"],
@@ -470,7 +562,15 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
 
     run.begin(C.COMPLIANCE)
     began = time.monotonic()
-    compliance, not_covered = _compliance(site, judge, up, taken, run)
+    compliance, not_covered, corrected = _compliance(site, judge, up, taken, run)
+    dearer = []
+    if corrected is not None:
+        was = up.row.annual_cost_eur
+        up = _repriced(up, judge.dispatched(up.row.units), corrected)
+        if was is not None and _ranked_behind(
+            goal.minimise, up, was, up.row.annual_cost_eur
+        ):
+            dearer = [C.LeftOut("import_room_rank", DEARER_NOW, C.EITHER)]
     seconds[C.COMPLIANCE] = time.monotonic() - began
     result = C.Result(
         site_version=site.version,
@@ -491,6 +591,8 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
             *_reserve_only_after(judge.baseline),
             *([_WEAR_UNREAD] if judge.wear_unread else []),
             *not_covered,
+            *_room_told(corrected or judge.figures(up.row.units), judge.untold),
+            *dearer,
         ),
         not_modelled=_not_modelled(site),
         time=_time_basis(site, judge),
@@ -537,8 +639,11 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
     try:
         island = load_island_config(folder / SIDECAR_NAME)
     except ContractError as exc:
+        # Its own words name the file and the keys in it.
+        logger.warning("integrated design: the island settings are not read: %s", exc)
         raise job.Refused(
-            f"The settings for running without the grid cannot be read: {exc}. Correct them, and start again."
+            "The settings for running without the grid are not valid. Fix them in the Island block of Grid study (Expert), "
+            "and start again."
         ) from exc
     marker = flow_service.read_template(folder)
     facts = site_facts.site(marker, n)
@@ -696,8 +801,9 @@ def _several_in_one(fleet: reliability.Fleet) -> list[C.LeftOut]:
         if u.shares:
             name = u.name.removeprefix("link:")
             text = (
-                f"{name} stands for {len(u.shares)} machines. How often several of them fail together is counted at its "
-                "average. The good end of the range allows for fewer hours by that, and the bad end does not hold the worst case"
+                f"{reliability.named([name])} stands for {len(u.shares)} machines. How often several of them fail together "
+                "is counted at its average. Fewer such failures would shorten the hours down to the good end of the range; "
+                "more of them could go beyond the bad end"
             )
             out.append(C.LeftOut(f"several:{name}", text, C.EITHER))
     return out
@@ -761,12 +867,20 @@ def _left_out(offered, fleet, scope, off_grid: bool) -> tuple[C.LeftOut, ...]:
         *offered.left_out,
     ]  # fmt: skip
     if fleet.inputs.storage:
-        out += [_FULL_STORES, _SMALLER_BATTERY] if off_grid else [_FULL_STORES]
+        out += [
+            *_storage_left_out(fleet.inputs, fleet.start_unknown()),
+            *([_SMALLER_BATTERY] if off_grid else []),
+        ]
     new = {x for names in offered.members.values() for x in names}
     own = [u for u in fleet.inputs.units if u.name.removeprefix("link:") not in new]
     if text := one_unit.assumed_text(one_unit.assumed_rows(own)):
         out.append(C.LeftOut("unit_sizes", f"The result holds{text.removeprefix(',')}", C.EITHER))  # fmt: skip
-    notes = [x for x in fleet.inputs.fleet_notes if x != scope.loop_note]
+    # The adequacy study writes this note for its own page.
+    plain = {
+        f"import Link {m.name}: no capacity in any hour; not counted": f"“{m.name}” has no capacity in any hour, so the grid behind it is not counted"
+        for m in scope.link_models
+    }
+    notes = [plain.get(x, x) for x in fleet.inputs.fleet_notes if x != scope.loop_note]
     out += [C.LeftOut(f"note:{k}", x, C.EITHER) for k, x in enumerate(notes)]
     return tuple(out)
 
@@ -789,6 +903,37 @@ def _limit(site: _Site, judge: Judge) -> C.SearchLimit | None:
         sets,
         f"the largest set takes up to {each:.0f} s, and a run takes at most {BUDGET_S / 3600:g} hours and {MOST_SETS:,} sets",
     )
+
+
+NO_ROOM = "The design keeps no room on the grid import for the loss of one unit, because {why}"
+#: Said after it where the check of that loss runs.
+ROOM_IS_CHECKED = (
+    ". Whether the import then stays within its rating is for the check “{check}”"
+)
+ROOM_COSTS = (
+    "Keeping room on the grid import for the loss of one unit adds {money} a year to the running cost. How much room is "
+    "needed is an estimate that leaves out the reactive power of the units"
+)
+ROOM_COST_UNKNOWN = (
+    "What keeping room on the grid import adds to the yearly running cost is not known, because the optimisation without "
+    "that room gave no cost to compare with"
+)
+ABOVE_CONTRACT = (
+    "If one unit fails, the site at first draws up to {mw} MW from the grid plus the site's losses, above the {contracted} "
+    "MW import capacity in the project. Ask the grid operator whether this is allowed for a short time"
+)
+BOTH_WAYS = (
+    "In {hours} the optimisation charges {some} of the equal batteries {names} while {others}. The result spreads this "
+    "evenly, so in {those} each is shown charging and discharging at once. Only the difference reaches the site. The "
+    "running cost stays the same"
+)
+DEARER_NOW = (
+    "It is not shown that this design is the cheapest that reaches the goal. After the load flow it was optimised "
+    "again with more room on the grid import, and it now costs more a year than another design did before. The other "
+    "designs were not optimised again"
+)
+#: The share of the running cost by which two solves of the same thing can differ.
+_SAME_COST = 1e-4
 
 
 def _no_difference(baseline: normal_operation.Normal) -> tuple[C.LeftOut, ...]:
@@ -872,19 +1017,95 @@ def _baseline(site: _Site, first: C.Evaluated, needed: str | None) -> C.Baseline
     )
 
 
-def _compliance(site: _Site, judge: Judge, up: C.Upgrade, taken, run: job.Run) -> tuple[C.Compliance, tuple[C.LeftOut, ...]]:  # fmt: skip
+def _room_told(normal: normal_operation.Normal, untold: set[str]) -> list[C.LeftOut]:
+    """What the result says about the room on the grid import of its chosen set."""
+    from services.solver import import_room
+
+    checked = ROOM_IS_CHECKED.format(check=grid_checks.LOSS_OF_ONE)
+    out = [C.LeftOut("import_room_not_asked", NO_ROOM.format(why=why) + ("" if why == import_room.NO_STUDY else checked), C.WORSE) for why in sorted(untold)]  # fmt: skip
+    if normal.without_room:
+        out.append(C.LeftOut("import_room", NO_ROOM.format(why=normal.without_room) + checked, C.WORSE))  # fmt: skip
+    elif normal.room_eur is None:
+        out.append(C.LeftOut("import_room_cost", ROOM_COST_UNKNOWN, C.EITHER))
+    elif normal.room_eur > _SAME_COST * abs(normal.running_eur or 0.0):
+        money = fmt_money_short(normal.room_eur, "EUR").replace("\xa0", " ")
+        out.append(C.LeftOut("import_room_cost", ROOM_COSTS.format(money=money), C.EITHER))  # fmt: skip
+    if normal.after_loss:
+        mw, contracted = normal.after_loss
+        places = 1 if f"{mw:.1f}" != f"{contracted:.1f}" else 2
+        said = ABOVE_CONTRACT.format(mw=f"{mw:.{places}f}", contracted=f"{contracted:.{places}f}")  # fmt: skip
+        out.append(C.LeftOut("import_after_loss", said, C.EITHER))
+    if normal.mixed_hours:
+        out.append(C.LeftOut("equal_batteries", _both_ways(normal.mixed_hours, normal.mixed_units), C.EITHER))  # fmt: skip
+    return out
+
+
+def _both_ways(hours: int, names: tuple[str, ...]) -> str:
+    shown = [f"“{x}”" for x in names[:5]]
+    if len(names) > 5:
+        shown.append(f"{len(names) - 5} more")
+    listed = f"{', '.join(shown[:-1])} and {shown[-1]}" if len(shown) > 1 else "".join(shown)  # fmt: skip
+    pair = len(names) == 2
+    return BOTH_WAYS.format(
+        hours=f"{hours} hour{'s' if hours != 1 else ''}",
+        some="one" if pair else "some",
+        names=listed,
+        others="the other discharges" if pair else "others discharge",
+        those="those hours" if hours != 1 else "that hour",
+    )
+
+
+def _ranked_behind(minimise: str, up: C.Upgrade, was: float, now: float) -> bool:
+    """Whether another set that meets the goal cost more than the chosen one did and costs less than it does. Only
+    where the sets are ranked by what they cost over their life: the running cost has no part in a ranking by investment.
+    """
+    return minimise == C.LIFETIME_COST and any(
+        i != up.chosen
+        and x.fits() is True
+        and x.annual_cost_eur is not None
+        and was <= x.annual_cost_eur < now
+        for i, x in enumerate(up.simulated)
+    )
+
+
+def _repriced(up: C.Upgrade, was: normal_operation.Normal, now: normal_operation.Normal) -> C.Upgrade:  # fmt: skip
+    """``up`` with the running cost of its chosen set taken from ``now``, the dispatch its grid checks are of."""
+    row = up.row
+    if row.annual_cost_eur is None or None in (was.running_eur, now.running_eur):
+        return up
+    running = now.running_eur - was.running_eur
+    wear = 0.0
+    if None not in (was.wear_eur, now.wear_eur):
+        wear = now.wear_eur - was.wear_eur
+    parts = dict(row.annual_parts)
+    parts[C.OPERATION] += running - wear
+    parts[C.CELL_WEAR] += wear
+    new = dataclasses.replace(row, annual_parts=parts, annual_cost_eur=math.fsum(parts.values()))  # fmt: skip
+    simulated = tuple(new if i == up.chosen else x for i, x in enumerate(up.simulated))
+    confirmed = up.confirmed
+    if confirmed is not None:
+        confirmed = dataclasses.replace(confirmed, annual_parts=parts, annual_cost_eur=new.annual_cost_eur)  # fmt: skip
+    return dataclasses.replace(up, simulated=simulated, confirmed=confirmed)
+
+
+def _compliance(site: _Site, judge: Judge, up: C.Upgrade, taken, run: job.Run) -> tuple[C.Compliance, tuple[C.LeftOut, ...], normal_operation.Normal | None]:  # fmt: skip
     from services import campus_electrical_service as ce
 
     design, units = up.row.design, up.row.units
     if "electrical_model" in {a.part for a in site.facts.absent}:
         why = "this build of the app has no campus study"
-        return C.Compliance(design, C.NOT_RUN, (), reason=why, cause=C.MODEL_ABSENT), ()
-    island = site.settings_without_grid
-    if island is not None:
-        island = normal_operation.island_of(island, site.offered.members, units)
+        return (
+            C.Compliance(design, C.NOT_RUN, (), reason=why, cause=C.MODEL_ABSENT),
+            (),
+            None,
+        )
+    island = judge._as_written(units)
     code = None if site.facts.grid == C.GRID_ABSENT else taken.grid_code
+    normal = judge.dispatched(units)
+    # The site without upgrades is what every cost is a difference to: its dispatch is not corrected.
+    kept: dict | None = {} if units.counts else None
     try:
-        return grid_checks.run(
+        compliance, not_covered = grid_checks.run(
             judge._built(units),
             site.config,
             island,
@@ -893,16 +1114,20 @@ def _compliance(site: _Site, judge: Judge, up: C.Upgrade, taken, run: job.Run) -
             taken.pins[inputs.GRID_CODE],
             design,
             stop=run.stop,
+            normal=normal,
+            kept=kept,
         )
     except ce.CampusRunAborted as exc:
         raise S.Stopped from exc
+    now = (kept or {}).get("normal")
+    return compliance, not_covered, None if now is normal else now
 
 
 def _reasons(compliance: C.Compliance) -> tuple[str, ...]:
     """Why this design is not validated."""
     told = {
-        C.FAIL: "At least one grid check fails",
-        C.OPEN: "Not every grid check is decided",
+        C.FAIL: C.CHECKS_FAIL,
+        C.OPEN: C.CHECKS_OPEN,
         C.NOT_RUN: f"The grid checks were not made: {compliance.reason}",
     }.get(compliance.status)
     flow = "No load flow of the outage states was made"

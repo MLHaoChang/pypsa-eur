@@ -268,7 +268,7 @@ describe('recommendations', () => {
     const bar = screen.getAllByTestId('tornado-bar').find(b => b.getAttribute('data-key') === 'discount_rate')!
     // The lower NPV sits on the left: here the high discount rate gives it.
     expect([...within(bar).getByTestId('tornado-values').querySelectorAll('text')].map(t => t.textContent)).toEqual([
-      'High 9.1 %: €\u00a02.9\u00a0m (\u2212€\u00a0597\u00a0k)',
+      'High 9.1 %: €\u00a02.9\u00a0m (-€\u00a0597\u00a0k)',
       'Low 4.9 %: €\u00a04.3\u00a0m (+€\u00a0808\u00a0k)',
     ])
   })
