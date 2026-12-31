@@ -49,12 +49,16 @@ def test_tariff_and_fence():
     ]
     assert not page["cut"] and page["next_line"] is None
     wrapped = fenced(json.dumps(page))
-    assert wrapped.count("</untrusted_data>") == 1 and wrapped.endswith("</untrusted_data>")
+    assert wrapped.count("</untrusted_data>") == 1 and wrapped.endswith(
+        "</untrusted_data>"
+    )
 
 
 @pytest.mark.parametrize("text", ["a\nb\n", "a\nb", "a\n\nb", "\n", "a\rb\r\nc"])
 def test_lines(text):
-    assert [s["text"] for s in u.read_text(text.encode(), "a.txt")["lines"]] == text.splitlines()
+    assert [
+        s["text"] for s in u.read_text(text.encode(), "a.txt")["lines"]
+    ] == text.splitlines()
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "cp1252"])
@@ -80,8 +84,13 @@ def test_page_cursor():
             break
         cursor = dict(start_line=page["next_line"], start_part=page["next_part"])
     assert [(s["n"], s.get("part"), s["text"]) for s in lines] == [
-        (1, None, "a"), (2, 1, "abc"), (2, 2, "def"), (2, 3, "gh"),
-        (3, None, ""), (4, 1, "las"), (4, 2, "t"),
+        (1, None, "a"),
+        (2, 1, "abc"),
+        (2, 2, "def"),
+        (2, 3, "gh"),
+        (3, None, ""),
+        (4, 1, "las"),
+        (4, 2, "t"),
     ]
     assert page["next_line"] is None and page["next_part"] is None
 
@@ -91,36 +100,45 @@ def test_word_order():
     blob = _zip(_body(_p("Start") + f"<w:tbl>{row}{row}</w:tbl>" + _p("End")))
     page = u.read_text(blob, "a.docx")
     assert [(s["where"], s["text"]) for s in page["lines"]] == [
-        ("paragraph 1", "Start"), ("table 1, row 1", "A\tB"),
-        ("table 1, row 2", "A\tB"), ("paragraph 2", "End"),
+        ("paragraph 1", "Start"),
+        ("table 1, row 1", "A\tB"),
+        ("table 1, row 2", "A\tB"),
+        ("paragraph 2", "End"),
     ]
     assert u.find(blob, "a.docx", "a b")["hits"] == page["lines"][1:3]
 
 
 def test_word_omissions():
-    blob = _zip(_body(
-        "<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>secret</w:t></w:r>"
-        "<w:r><w:t>safe</w:t><w:footnoteReference/></w:r>"
-        f"<w:txbxContent>{_p('box')}</w:txbxContent>"
-        "<w:fldSimple><w:r><w:t>field</w:t></w:r></w:fldSimple>"
-        "<w:r><w:fldChar w:fldCharType='begin'/><w:t>complex</w:t>"
-        "<w:fldChar w:fldCharType='end'/><w:t>!</w:t></w:r></w:p>"
-    ))
+    blob = _zip(
+        _body(
+            "<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>secret</w:t></w:r>"
+            "<w:r><w:t>safe</w:t><w:footnoteReference/></w:r>"
+            f"<w:txbxContent>{_p('box')}</w:txbxContent>"
+            "<w:fldSimple><w:r><w:t>field</w:t></w:r></w:fldSimple>"
+            "<w:r><w:fldChar w:fldCharType='begin'/><w:t>complex</w:t>"
+            "<w:fldChar w:fldCharType='end'/><w:t>!</w:t></w:r></w:p>"
+        )
+    )
     page = u.read_text(blob, "x.docx")
     assert page["lines"][0]["text"] == "safe!"
     assert "text boxes" in " ".join(page["notes"]).lower()
     assert "footnotes" in " ".join(page["notes"]).lower()
 
 
-@pytest.mark.parametrize(("blob", "name", "kind"), [
-    (b"", "x.txt", "empty"), (b"a\0", "x.txt", "not_text"),
-    (b"\xff\xfe\x00\xd8", "x.txt", "not_text"),
-    (b"x", "x.png", "unknown_ending"), (b"x", "\ud800.txt", "invalid_input"),
-    (b"\xff\x12\xfe", "secret.docx", "damaged_word"),
-    (_zip(_body(_p("a")))[:-15], "x.docx", "damaged_word"),
-    (_zip("<unexpected/>"), "x.docx", "damaged_word"),
-    (_zip(_body("<w:p>" * 100_000)), "x.docx", "too_large"),
-])
+@pytest.mark.parametrize(
+    ("blob", "name", "kind"),
+    [
+        (b"", "x.txt", "empty"),
+        (b"a\0", "x.txt", "not_text"),
+        (b"\xff\xfe\x00\xd8", "x.txt", "not_text"),
+        (b"x", "x.png", "unknown_ending"),
+        (b"x", "\ud800.txt", "invalid_input"),
+        (b"\xff\x12\xfe", "secret.docx", "damaged_word"),
+        (_zip(_body(_p("a")))[:-15], "x.docx", "damaged_word"),
+        (_zip("<unexpected/>"), "x.docx", "damaged_word"),
+        (_zip(_body("<w:p>" * 100_000)), "x.docx", "too_large"),
+    ],
+)
 def test_refusals(blob, name, kind):
     with pytest.raises(u.UploadTextError) as caught:
         u.read_text(blob, name)
@@ -136,11 +154,15 @@ def test_invalid_options(bad):
         u.find(b"a", "a.txt", bad)
 
 
-@pytest.mark.parametrize("bad", [
-    b" " * 65533 + b"<!DOCTYPE doc>", b"<!ENTITY test>",
-    b'<?xml version="1.0" encoding="UTF-7"?>',
-    "<!DOCTYPE doc>".encode("utf-16"),
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        b" " * 65533 + b"<!DOCTYPE doc>",
+        b"<!ENTITY test>",
+        b'<?xml version="1.0" encoding="UTF-7"?>',
+        "<!DOCTYPE doc>".encode("utf-16"),
+    ],
+)
 def test_other_member(bad):
     with pytest.raises(u.UploadTextError) as error:
         u.read_text(_zip(_body(_p("a")), bad), "a.docx")
@@ -152,6 +174,7 @@ def test_limits_before_parsing(monkeypatch):
         pytest.fail("XML opened before size check")
 
     from defusedxml import ElementTree
+
     monkeypatch.setattr(ElementTree, "iterparse", forbidden)
     with pytest.raises(u.UploadTextError) as error:
         u.read_text(_zip(_body(_p("a")), b"a" * 1_000_000, ZIP_DEFLATED), "a.docx")
@@ -174,4 +197,3 @@ def test_json_bounded():
     assert page["cut"] and len(json.dumps(page, allow_nan=False).encode()) < 1_000_000
     result = u.find(blob, "a.txt", "😀")
     assert len(result["hits"][0]["text"]) == 600
-
