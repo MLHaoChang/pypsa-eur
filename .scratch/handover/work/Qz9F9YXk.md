@@ -1,19 +1,10 @@
 # Foundation of the new design (tasks 13 slices 1 and 2, task 14)
 
-Session: session_01G7qCumSMiqpaxtQz9F9YXk. Commissioned by the coordinator.
+Session: session_01G7qCumSMiqpaxtQz9F9YXk
 
-## Task and PR
-- Branch `claude/design-shared-parts`, pushed head 3b9ee8098ab45ae3649457a914554073356ca140. No PR yet.
-
-## Done
-- `pypsa-gui/frontend/src/ui/contracts.ts`: typed props of all parts of tasks 13, 14, 15. Pre-push check passed.
-
-## Unpublished
-- Slice 1, local commit 32286b20655987ad5134badaa33ceac45709885d: tokens, Button, Field, SourceMark, StatusWord, Why, gallery, guards. Pre-push check running.
-
-## Next step
-- Push slice 1, open the PR, reviews (GK app, UX, second pass). Then slice 2 and the page frame, stacked.
-
-## Open
-- `pages/Main.dc.html` is in no commit; asked the coordinator.
-- Task 14 slice 3 (undo) waits for task 09.
+- **Task 13 slice 1:** PR 3654, head 2fde2fc11. UX OK. GK app and second pass asked. CI running.
+- **Task 13 slice 2:** PR 3658, head 60657c0e3, stacked on 3654. GK app, UX and second pass asked. CI running. Builders start from this head.
+- **Task 14 slice 1 (page frame, behind a switch that is off):** in work on `claude/design-frame`, stacked on 3658.
+- **Task 14, moves:** run controls to `layout/RunControls.tsx`, drag palette to `layout/Palette.tsx`: own PR, next.
+- **Task 14 slices 2 and 4:** open. Slice 2 (save, lock) names Security as a reader. **Slice 3 (undo)** waits for task 09.
+- **Open:** `Main.dc.html` is in no commit; H76 (density) is with the coordinator.

@@ -680,8 +680,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-036-r1 (Read a single line diagram drawn in draw.io) reserved for CODEX-C",
-   "last_update": "2026-12-31T08:59Z",
+   "why": "CX-064-r1 (Fill from a file 1: the list of found values with the choice what to use) reserved for CODEX-C",
+   "last_update": "2026-12-31T10:24Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -707,8 +707,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-054-r1 (Library pages 1: home, search in plain words, shelf as cards and as table) reserved for CODEX-C",
-   "last_update": "2026-12-31T09:40Z",
+   "why": "CX-063-r1 (Library pages 2: the page of one entry, and \"Use in this project\") reserved for CODEX-C",
+   "last_update": "2026-12-31T10:24Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -745,6 +745,15 @@
    "codex": "RESERVED",
    "why": "CX-061-r1 (Guided 2b: one load in detail, what must never stop, all kinds of energy) reserved for CODEX-B",
    "last_update": "2026-12-31T09:46Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
+  },
+  "43": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-062-r1 (Project pages 1: the tab row, versions, people) reserved for CODEX-B",
+   "last_update": "2026-12-31T10:24Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   }
@@ -3041,6 +3050,116 @@
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first, most on `calcSettings.ts`; each state; the points above. Mutants: \"look ahead saved as stage by stage\", \"opening rewrites an old combination\", \"rolling offered with several years\", \"own code dropped by a save\". Commands: `VALIDATION.md`, `npx vitest run src/pages/settings-calculation/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or \"next package\".  Functions here: the solver settings' functions in `functions.tsv` (D rows) and B15; D44 only where it has a safe field.",
    "reviewers": "**GK A2 (the words of the ways)**, GK app, second pass, UX.",
+   "offer": "posted"
+  },
+  {
+   "id": "CX-062-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 43,
+   "part": "slices 1 and 2 in part: tab row, Versions, People",
+   "title": "Project pages 1: the tab row, versions, people",
+   "branch": "codex/cx-062-project-tabs",
+   "files": [
+    "pypsa-gui/frontend/src/pages/project/shell/**",
+    "pypsa-gui/frontend/src/pages/project/versions/**",
+    "pypsa-gui/frontend/src/pages/project/people/**",
+    "pypsa-gui/frontend/src/texts/pages/projectVersions.ts",
+    "pypsa-gui/frontend/src/texts/pages/projectPeople.ts",
+    "doc/release-notes.d/codex-cx-062-project-tabs.md"
+   ],
+   "state": "OFFERED",
+   "last_update": "2026-12-31T10:24:52Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/orders/43-*.md` (`Versions`, `People`)",
+   "acceptance": [
+    "What the page hides isn't its protection: every refusal of the server (401, 403, 409, 423) is shown as its sentence and changes nothing on the page.",
+    "No control for a right the user lacks; the page never guesses a right, it asks today's helpers or the server's answer.",
+    "Going back, deleting, removing a person: one request after the question, none on Escape or Keep.",
+    "After going back every part of the page shows the restored project, and a running or old result isn't shown as fitting.",
+    "The rights page shows only people of the own workspace; a person is added by choosing, not by a typed address.",
+    "Names and notes are text; two versions with the same name can be told apart."
+   ],
+   "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
+   "validation": "written first; each state; the points above; the server's refusals each once. Mutants: \"restore without a question\", \"viewer sees remove\", \"list sent from old data\", \"refused change shown as done\". Commands: `VALIDATION.md`, `npx vitest run src/pages/project/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or \"next package\".  Functions here: H80, G70, H25. ## Demands of the security reviewer (part of this offer) **Saving the member list:** the request replaces the whole list. Read it again right before AND after saving, and show what is stored, never the page's own copy. (A server check that refuses a changed list with 409 comes as a separate task; treat 409 as \"someone else changed it; here is the new list\".) **Who may do what:** the server decides. The page shows the server's refusal and hides nothing on a guess. Nobody changes their own role. **People of the workspace:** load that list only when \"Add a person\" is opened; don't store it in the browser; never put an address into a link, a log or an error text. **Role:** always send the role that is on screen for each person; a person sent without a role would be able to change. **Versions:** names and notes are text only; ids go into the address encoded. After going back, drop every cached answer of the project. **Faults to plant as well:** the role is left out when adding; the page shows its own list after a refused save.",
+   "reviewers": "**Security (text first, then the PR at its exact head)**, GK app, second pass, UX.",
+   "offer": "posted"
+  },
+  {
+   "id": "CX-063-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 78,
+   "part": "slice 2: one entry, and use it in this project",
+   "title": "Library pages 2: the page of one entry, and \"Use in this project\"",
+   "branch": "codex/cx-063-library-entry",
+   "files": [
+    "pypsa-gui/frontend/src/pages/library/entry/**",
+    "pypsa-gui/frontend/src/texts/pages/libraryEntry.ts",
+    "doc/release-notes.d/codex-cx-063-library-entry.md"
+   ],
+   "state": "OFFERED",
+   "last_update": "2026-12-31T10:24:55Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/orders/78-*.md` (slice 2)",
+   "acceptance": [
+    "Opening, reading and previewing write nothing. One click on \"Use these values\" sends exactly one `apply` with the digest of the preview on screen, for the project and unit named on screen.",
+    "Project, unit or answer changed since the preview: the button is off until a new preview is there. A refused digest shows the new preview, never applies by itself.",
+    "The values on screen are the server's: the page converts, rounds and adds nothing; missing is \"not known\", never 0.",
+    "\"Assumed\" stays \"Assumed\" after it is used; using a value is not checking it.",
+    "Source links open only `https` addresses, in a new tab without access to ours; anything else is text. Names, notes and licences are text.",
+    "The licence and the attribution stand where the server gives them.",
+    "An entry of another workspace can't be told apart from one that doesn't exist."
+   ],
+   "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
+   "validation": "written first; each state; the points above. Mutants: \"apply without preview\", \"old digest sent\", \"wrong unit after a switch\", \"assumed becomes sourced\", \"`javascript:` link opens\". Commands: `VALIDATION.md`, `npx vitest run src/pages/library/entry/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or \"next package\".  Functions here: A72, E21 and F12 in part. ## Demands of the security reviewer (part of this offer) **Preview:** clear it when the open project changes; never send an old digest again by itself. A preview writes nothing. **Rights:** a viewer's write is refused by the server; show that sentence. **Entry that can't be opened:** the same sentence and the same look for 403 and 404, without the id and without the server's detail. **Source links:** parse with `new URL`; protocol exactly `https:`; no user name or password in it; `rel=\"noopener noreferrer\"`; show the host name beside the link. Test `javascript:`, `data:`, `//host`, `https:\\\\host`, an address with a user name, a leading blank. **Values from the address bar** (`from` and others): only from a fixed list, never used as a link target.",
+   "reviewers": "**Security (text first, then the PR at its exact head)**, GK app, second pass, UX.",
+   "offer": "posted"
+  },
+  {
+   "id": "CX-064-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 49,
+   "part": "slice 1: the list of found values",
+   "title": "Fill from a file 1: the list of found values with the choice what to use",
+   "branch": "codex/cx-064-found-values",
+   "files": [
+    "pypsa-gui/frontend/src/imports/FoundValues/**",
+    "pypsa-gui/frontend/src/texts/parts/foundValues.ts",
+    "doc/release-notes.d/codex-cx-064-found-values.md"
+   ],
+   "state": "OFFERED",
+   "last_update": "2026-12-31T10:24:58Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
+   "specification": "on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/orders/49-*.md` (`FoundValues`)",
+   "acceptance": [
+    "Nothing is applied without a click; the ids given to `onApply` are exactly the ticked rows on screen, also with a filter or a scrolled list; ticked rows hidden by a filter are counted and said.",
+    "No state that needs a look can be ticked by \"all\"; it takes its own click.",
+    "Everything from the file is text: HTML, links, formulas and control signs are shown as signs and never run; a very long text is cut with \"show all\".",
+    "File value and project value have units; different units are both shown, never compared as bare numbers.",
+    "A new list with other ids drops the ticks of the changed rows and says how many.",
+    "A double click applies once. The number on the button is the number that is sent.",
+    "2,000 rows open under 500 ms on average (the test allows 2 s); keyboard and screen reader name row, state and tick."
+   ],
+   "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
+   "validation": "written first, most on `foundChoice.ts`; each state; the points above. Mutants: \"typed value ticked at the start\", \"filter hides a ticked row silently\", \"all ticks a conflict\", \"old ids kept\". Commands: `VALIDATION.md`, `npx vitest run src/imports/FoundValues/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\".  ## Demands of the security reviewer (part of this offer) **Text from the file:** React text only, no `dangerouslySetInnerHTML`, no links made from it. Show direction marks and other invisible characters as signs. Cut before drawing: 300 characters, then \"show all\" up to 5,000. **Contract for every caller, write it into the component's text:** `onApply` gets ids and chosen values; the server takes the values for ticked ids from its OWN list, not from the request, and refuses an id it does not know. Only own numbers (\"Yours\") come from the page. **Own numbers:** finite, at most 30 characters, inside the field's range, no unit guessed; \"1,234\" is asked back, not guessed. The server checks the same again. **Limits:** 2,000 rows, 200 characters per name, 600 per quote, 5,000 ids per click; more rows are counted and said. One row with a missing or odd field never breaks the list. **Faults to plant as well:** a value from the page wins over the server's list; a row with a missing field breaks the list.",
+   "reviewers": "**Security (text first, then the PR at its exact head)**, GK app, second pass, UX.",
    "offer": "posted"
   }
  ]
