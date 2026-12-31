@@ -5,6 +5,8 @@
 
 30 December 2026, 14:50Z, master 1111b389, states read from GitHub. Kept by the planning lead. Where an issue's status line differs, this file holds.
 
+**From 31 December the order across all work is in `.scratch/integrated-tool-2026-12-31/plan.md` (ONE-PLAN-1, docs PR #3597).** This file keeps the state of the issues here; where the two orders differ, that plan holds. The issues' content stays as written.
+
 **The run itself, #3351, is on master** since 29 December, 22:48Z. What waited for it can start, in the order below. The Run page, "Use this design" and the menu entries are on master since 30 December (#3365, #3384, #3397, #3495): a user can run the whole chain.
 
 **Building packages go to sessions without this background** (owner's coordinator, 24 December): every order names files, conditions, values that must come out, and what is not in it.
@@ -40,7 +42,7 @@ The first answer will read "not decided" and "Not validated". For "reached": 37 
 | 1 | **49, the plan without the grid keeps the frequency after a loss** | order written, GO from GK GridSpine; being built by the microgrid session (7) since 30 December; #3493 and #3290 are on master | -; comes before PR 1 of 47 |
 | 1 | **50, the campus study checks that the site lasts the outage asked** | built on claude/issue50-outage-check, joined with #3352 next; no example fails on time or power, fuel reads open until a tank or pipeline is stated | #3352 |
 | beside, not urgent | 51, a campus study of a moved project reads as current | order written (30 December), small | #3374, a builder |
-| PR 0 after 48; PR 1 after PR 0 and 49 | **47, a failed grid check leads back into the search** (08, condition 12) | plan with GK A2 and GK GridSpine; both measurements done; PR 2 waits | PR 0: #3561 open, builder session_01G7qCunoftmTtM1dH9Vtz54; PR 1: PR 0 and 49 |
+| PR 0 done (#3561, on master 31 December); PR 1 after 49 | **47, a failed grid check leads back into the search** (08, condition 12) | plan with GK A2 and GK GridSpine; both measurements done; PR 2 waits | PR 0: #3561 open, builder session_01G7qCunoftmTtM1dH9Vtz54; PR 1: PR 0 and 49 |
 | beside | **46, the start check names everything missing** | #3583 open, in review; touches the same files as #3561 and #3564, whichever lands second merges master | reviews |
 | done | 40, a test of the commercial terms in the run | #3577 on master (30 December): same cost as the project's own optimisation, to 1e-6 | - |
 | next for staged sites | **39, staged plans in the run** | three PRs, GK A2's GO (30 December); PR 1 can start, GK A2 reviews from 4 January, 17:00Z; none may be built into the sizing loop | PR 1: a builder. PR 2 on: #3295, E4-49, E4-38, E4-51 |

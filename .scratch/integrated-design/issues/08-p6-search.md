@@ -37,6 +37,8 @@ Blocked by: 05, 06; 07 for the final figure
 
 12. **A failed grid check leads back into the search:** issue 47. The next cheapest set is tried, and what no set on offer can cure is put on offer or named.
 
+**Lifetime cost (LIFETIME-LINE-1, owner, 29 December: "Yes, one line beside it").** The proposal stays the set that is cheapest to buy. One line names the set with the lowest lifetime cost when it is a different one, with both costs, chosen among the sets that were judged and reach the goal. Never a set that was not judged. Test: two passing sets, one cheaper to buy and one cheaper over its life; the line stands there, and is absent when one set is both.
+
 ## Tests, each with a mutant that fails it
 
 - Brute force on every template with a goal, for four goal values.
