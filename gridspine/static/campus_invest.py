@@ -219,7 +219,7 @@ from gridspine.static.campus_compliance import (
     unsolved_cases,
     withdraw_unsolved,
 )
-from gridspine.static.campus_bays import BayRule, feeders, worst_currents
+from gridspine.static.campus_bays import BayRule, feeders, never_standing, worst_currents
 from gridspine.static.campus_flow import (
     SIZING_REASON,
     SizingCriteria,
@@ -1002,7 +1002,7 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, bays,
         needs.append(_cable_need(str(name), study, library, criteria, spec, cables))
     sc = study.short_circuit
     for bus, rows in sc.groupby("bus", sort=False):
-        if not feeders(c, str(bus), bays.built, bays.grid_side):      # only the grid operator's bay
+        if not feeders(c, str(bus), bays.built, bays.grid_side, bays.absent):      # only the grid operator's bay
             continue
         rated = rows["rated_ka"].notna().all()
         failing = rows[[str(a).lower() == "false" for a in rows["adequate"]]] if rated else rows.iloc[0:0]
@@ -1735,7 +1735,8 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     spans, span_source = period_spans(periods, period_years)
     base = _study(build_campus(campus_spec), hours, rows_of, installed, req, criteria, recheck=False, run=run)
     as_is = _compliance(base, req, profile)
-    bays = BayRule(frozenset(ever_built(installed)), criteria.margin, pcc_switchgear, profile)
+    bays = BayRule(frozenset(ever_built(installed)), criteria.margin, pcc_switchgear, profile,
+                   absent=never_standing(base.campus.branch_years, periods))
     needs = _needs(campus_spec, base, library, criteria, periods, lib_by_id, bays, parallel, not_judged, cables)
     history, last_voltage, stop = [], None, any(n.unresolved and n.kind != NOT_JUDGED for n in needs)
     pcc_reported = {}                                   # need key -> its set-point reason

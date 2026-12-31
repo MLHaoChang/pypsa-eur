@@ -233,7 +233,7 @@ from gridspine.static.campus_flow import (
     solve_cases,
     trafo_groups,
 )
-from gridspine.static.campus_bays import FEEDER_COLUMNS, NOT_CHECKED, BayRule, worst_currents
+from gridspine.static.campus_bays import FEEDER_COLUMNS, NOT_CHECKED, BayRule, never_standing, worst_currents
 from gridspine.static.campus_reactive import (ibr_q_capability, ibr_q_curve, reactive_need, requirement_from,
                                               size_compensation, supplier_rating)
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, Supply, campus_compliance, require_solved, supply_of
@@ -1693,24 +1693,27 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             "ibr_q_curve": curve, "reported_requirements": reported}
 
 
-def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float, profile: dict | None) -> pd.DataFrame:
+def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float, profile: dict | None,
+               branch_years: dict) -> pd.DataFrame:
     """The switchgear ratings with each bus's ``bays`` by the investment's rule (``static/campus_bays``), how many of
-    them are the grid operator's side (``grid_side_bays``) and what the count rests on (``bays_note``)."""
+    them are the grid operator's side (``grid_side_bays``) and what the count rests on (``bays_note``). A transformer
+    or cable whose ``branch_years`` lie outside every period of the run has no bay, as in the investment."""
     c = _run_campus_spec(run_dir, rate_campus)["campus"]
     switched = {str(at) for name, row in (c.get("switches") or {}).items()
                 for _, one, other, _ in contacts(name, row) for at in (one, other)}
     if (run_dir / HOURLY_CSV).is_file():
         hourly = pd.read_csv(run_dir / HOURLY_CSV, dtype={"unit_id": str})
         built = frozenset(hourly.loc[hourly["status"] == 1, "unit_id"])
+        absent = never_standing(branch_years, sorted(set(hourly["period"])))
     else:
-        built = frozenset(map(str, c.get("units") or {}))
+        built, absent = frozenset(map(str, c.get("units") or {})), frozenset()
     rows = pd.read_csv(run_dir / FEEDER_CSV, dtype={"bus": str, "feeder": str}) if (run_dir / FEEDER_CSV).is_file() else None
     currents = {} if rows is None else {(r.bus, r.feeder): r.i_ka for r in rows.itertuples(index=False)}
     unsolved = 0
     if (run_dir / LF_PCC_CSV).is_file():
         unsolved = int((pd.read_csv(run_dir / LF_PCC_CSV)["converged"].astype(str) != "True").sum())
     by_id = {e["id"]: e for e in lib["switchgear"]}
-    rule = BayRule(built, margin, profile=profile)
+    rule = BayRule(built, margin, profile=profile, absent=absent)
     site = dataclasses.replace(rule, grid_side=False)
     out = []
     for bus, chosen in zip(sg["bus"].astype(str), sg["chosen_id"]):
@@ -1742,7 +1745,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV), dtype={"bus": str})  # a name may be digits only
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
     code = None if profile is None else load_grid_code(profile, extra_dirs=profile_dirs)
-    sg = _with_bays(run_dir, sg, lib, criteria.margin, code)
+    sg = _with_bays(run_dir, sg, lib, criteria.margin, code, campus.branch_years)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
     ith = bus_thermal_currents(short_circuit, f_hz, cables.t_clear_s, switchgear.n)
     names = net.bus["name"].astype(str)
