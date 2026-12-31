@@ -868,16 +868,23 @@ def test_island_microgrid_certifies_the_hospital_feeder(outage, hours, verdict):
 
 @pytest.mark.live_solve
 def test_island_microgrid_is_not_decided_where_its_generators_may_not_start():
-    """E4-40: failed starts make the bad case worse, and the good case still reaches the goal, 2.1 h a year at the
-    worst chance of a failed start. So the text still says what decides: the feeder's failure data. The allowance for
-    failed starts too rare to draw, taken from 2,000 draws, had kept the good case open."""
+    """E4-40: failed starts make the bad case worse. In the good case the feeder alone is out 1.95 h a year, and what outages
+    of several units at once may add takes the range past the goal of 3 h. So no single asset's data decides, and the
+    text names both."""
     from project_templates.eh_templates import build_eh_microgrid
 
     sec = _run(build_eh_microgrid(), _pack()).sections["certification"]
     pay = sec.payload
     assert pay["verdict"] == "inconclusive", sec.note
     assert pay["lole_ci"][0] < 3.0 * pay["horizon_years"] and pay["lole_ci"][1] is None
-    assert "It depends on “hospital_feeder”" in pay["assumed_ranges"]["text"]
+    said = pay["assumed_ranges"]
+    assert said["good_case"]["lole_ci_h_per_year"][1] > 3.0
+    assert (said["cause"], said["deciding"], said["text"]) == ("draws", [], None)
+    assert "Several units rarely fail together" in sec.note
+    assert "how often your generators fail to start" in sec.note
+    assert said["notes"][0].startswith(
+        "Of the 1.97 h a year in the good case, 1.95 h come from outages of “hospital_feeder” alone."
+    )
     assert pay["worst_starts"]["lole_h_per_year"] > pay["lole_h_per_year"]
 
 

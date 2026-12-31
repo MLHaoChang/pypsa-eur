@@ -351,6 +351,9 @@ def check(
         shared=bool(inputs.common_cause),
         parks=_machines(joint_ends.sides(frozen)),
         store_order=(at_good or {}).get("store_order"),
+        feeders=_cut_off(frozen, good.get("critical_pocket_lole_hours"), years)
+        if at_good and at_good["verdict"] == "not_confident"
+        else None,
     )
     if shown is None:
         return found.result, goal, said
@@ -625,6 +628,9 @@ def _certify(st, once, fixed_plan) -> None:
             shared=False,
             parks=_machines(joint_ends.sides(frozen)),
             store_order=good.get("store_order"),
+            feeders=_cut_off(frozen, good.get("critical_pocket_lole_h_per_year"), 1.0)
+            if good["verdict"] == "inconclusive"
+            else None,
         ),
     )
     if shown is not None:
@@ -686,6 +692,19 @@ def _figures(lole: float, ci, years: float, case=None, period=None) -> dict:
     }
 
 
+def _cut_off(frozen, hours: float | None, years: float) -> dict | None:
+    """The feeders whose outages alone cut critical loads off, and the hours a year of that, worked out exactly."""
+    names = {
+        str(f)
+        for p in frozen.critical_pockets or ()
+        if not (p.bound or p.sampled)
+        for f in p.feeders
+    }
+    if not names or not hours:
+        return None
+    return {"names": sorted(names), "h_per_year": hours / years}
+
+
 def _said(
     found: ranges.Bracket,
     units: dict,
@@ -699,8 +718,10 @@ def _said(
     good_period=None,
     parks: dict | None = None,
     store_order: str | None = None,
+    feeders: dict | None = None,
 ) -> dict:
-    """What a result says of its assumed ranges, beside the verdict. ``store_order``: how a miss used unlike stores."""
+    """What a result says of its assumed ranges, beside the verdict. ``store_order``: how a miss used unlike stores.
+    ``feeders``: ``_cut_off`` of a good case that is not decided itself."""
     said = {
         "units": [
             _unit(name, comp, r, key)
@@ -733,6 +754,12 @@ def _said(
         **({"period": period} if period else {}),
         **({"good_period": good_period} if good_period != period else {}),
         **({"store_order": store_order} if store_order and verdict == "fail" else {}),
+        # The hours are the whole plan's, so they are not set against one period's.
+        **(
+            {"feeders": feeders}
+            if feeders and found.cause == "draws" and not (period or good_period)
+            else {}
+        ),
     }
     return {
         **said,
