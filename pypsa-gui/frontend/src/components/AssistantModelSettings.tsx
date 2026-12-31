@@ -82,7 +82,7 @@ function isLocalHost(baseUrl: string | null): boolean {
  */
 function verdictCopy(
   verdict: TestVerdict,
-  ctx: { latencyMs: number | null; isLocal: boolean },
+  ctx: { latencyMs: number | null; isLocal: boolean; label: string },
 ): string {
   switch (verdict) {
     case 'ok':
@@ -92,7 +92,7 @@ function verdictCopy(
         ? 'Could not reach the endpoint — it may not be running. Start it and test again.'
         : 'Could not reach the endpoint. Check that it is online and reachable from this machine.'
     case 'unauthorized':
-      return 'The endpoint rejected the key. Check that it is correct and has not expired.'
+      return `The endpoint rejected the key of "${ctx.label}". Check it in Settings, Assistant model.`
     case 'model_not_found':
       return "The endpoint doesn't recognize this model id. Check the spelling, or pick a suggested model."
     case 'invalid_request':
@@ -402,6 +402,7 @@ function ProfileRow({
               : verdictCopy(testState.verdict, {
                 latencyMs: testState.latencyMs,
                 isLocal: isLocalHost(profile.base_url),
+                label: profile.label,
               })}
           </p>
         )}
@@ -454,6 +455,11 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
     setTools(p.tools)
     setVision(p.vision)
   }
+
+  // The two cases the server refuses without an address (llm_config.endpoint_problem).
+  const baseUrlNeeded = preset === null
+    ? wire === 'openai' || auth === 'none'
+    : wire === 'anthropic' && auth === 'none'
 
   function submit() {
     const trimmedLabel = label.trim()
@@ -518,15 +524,24 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
           </select>
         </div>
       )}
-      <input
-        className="w-full rounded border border-border bg-bg px-2 py-1 text-xs"
-        placeholder={wire === 'anthropic' && auth === 'none'
-          ? 'Base URL (needed for a model without a key)'
-          : 'Base URL (leave blank for the default endpoint)'}
-        value={baseUrl}
-        onChange={e => setBaseUrl(e.target.value)}
-        data-testid="assistant-model-add-base-url"
-      />
+      {preset?.id === 'anthropic' ? (
+        // The server refuses any other address for this preset; the field is not offered.
+        <p className="text-xs text-muted" data-testid="assistant-model-add-address-locked">
+          Address: Anthropic's own. This preset has no other.
+          <br />
+          For another address, choose no preset and the protocol "Anthropic-compatible".
+        </p>
+      ) : (
+        <input
+          className="w-full rounded border border-border bg-bg px-2 py-1 text-xs"
+          placeholder={baseUrlNeeded
+            ? (wire === 'openai' ? 'Base URL (needed)' : 'Base URL (needed for a model without a key)')
+            : 'Base URL (leave blank for the default endpoint)'}
+          value={baseUrl}
+          onChange={e => setBaseUrl(e.target.value)}
+          data-testid="assistant-model-add-base-url"
+        />
+      )}
       <input
         className="w-full rounded border border-border bg-bg px-2 py-1 text-xs"
         placeholder="Model id"
@@ -842,6 +857,18 @@ export default function AssistantModelSettings() {
           />
         ))}
       </ul>
+
+      {(data.not_used ?? []).map(entry => (
+        <div
+          key={entry.id}
+          className="rounded border border-border p-3 space-y-1"
+          data-testid={`assistant-model-not-used-${entry.id}`}
+        >
+          <span className="text-sm font-medium">{entry.label}</span>
+          <p className="text-xs text-muted">{entry.model}</p>
+          <p className="text-xs text-warn">{entry.reason} It is kept as it was saved.</p>
+        </div>
+      ))}
 
       {reviewsStopped && (
         <p className="text-xs text-warn" role="status" data-testid="assistant-model-memory-none">

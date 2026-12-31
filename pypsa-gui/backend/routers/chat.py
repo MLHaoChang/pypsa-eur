@@ -502,6 +502,8 @@ def get_llm_settings(
         "active_profile_problem": problem,
         "roles": llm_config.load_roles(),
         "presets": llm_config.load_presets(),
+        # Stored entries that are kept but never used, each with the reason.
+        "not_used": llm_config.profiles_not_used(),
     }
 
 

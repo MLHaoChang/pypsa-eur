@@ -110,6 +110,9 @@ export interface LLMSettingsPayload {
    * `profiles` (empty after a deletion) means that none is chosen. */
   roles?: Partial<Record<ProfileRole, string>>
   presets: PresetOut[]
+  /** Stored entries the server keeps but never uses, each with the server's
+   *  sentence why. Absent from older backends. */
+  not_used?: { id: string; label: string; model: string; reason: string }[]
 }
 
 export type ProfileRole = 'memory_analyzer'

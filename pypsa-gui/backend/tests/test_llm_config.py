@@ -1232,3 +1232,82 @@ def test_no_roles_or_an_absent_role_still_resolves_to_the_active_profile(appdata
         data["roles"] = roles
     llm_config.profiles_path().write_text(json.dumps(data), encoding="utf-8")
     assert llm_config.resolve_role("memory_analyzer").id == "anthropic-opus"
+
+
+# ────────────────────────────────────────────────
+# The Anthropic preset has one address. A stored entry with another one is
+# kept as it is, never used, and listed with the reason.
+# ────────────────────────────────────────────────
+_ANTHROPIC_ELSEWHERE = {
+    "id": "claude-elsewhere", "label": "Claude elsewhere", "preset": "anthropic",
+    "wire": "anthropic", "base_url": "https://proxy.example/v1", "model": "claude-x",
+    "tools": True, "vision": True, "auth": "bearer", "fallback_model": None,
+    "max_output_tokens": None,
+}
+_ADDRESS_REASON = (
+    "this preset has no address but Anthropic's own. For another address, "
+    'choose no preset and the protocol "Anthropic-compatible"'
+)
+
+
+def _store(llm_config, entries, active="anthropic-sonnet"):
+    llm_config.profiles_path().write_text(json.dumps(
+        {"version": 1, "active_profile_id": active, "profiles": entries}
+    ), encoding="utf-8")
+
+
+def test_the_anthropic_preset_refuses_another_address_with_a_plain_reason(appdata):
+    from services import llm_config
+    profile = llm_config._profile_from_dict(_ANTHROPIC_ELSEWHERE)
+    assert llm_config.endpoint_problem(profile) == _ADDRESS_REASON
+    with pytest.raises(llm_config.ProfileValidationError, match="no address but Anthropic's own"):
+        llm_config.save_profiles([profile], "anthropic-sonnet")
+    assert not llm_config.profiles_path().exists()
+    # Its own address, stated or left out, is no problem.
+    for own in ("https://api.anthropic.com", None):
+        same = llm_config._profile_from_dict({**_ANTHROPIC_ELSEWHERE, "base_url": own})
+        assert llm_config.endpoint_problem(same) is None
+    assert llm_config.ANTHROPIC_ADDRESS_ADVICE.rstrip(".") in _ADDRESS_REASON
+
+
+def test_a_stored_anthropic_entry_with_another_address_is_kept_unused_and_listed(appdata):
+    from services import llm_config
+    _store(llm_config, [_ANTHROPIC_ELSEWHERE], active="claude-elsewhere")
+    # Never a profile: no client can be built for it, with any key or address.
+    assert "claude-elsewhere" not in [p.id for p in llm_config.load_profiles()[0]]
+    with pytest.raises(llm_config.ProfileNotConfiguredError):
+        llm_config.resolve_active()  # and no silent move to the built-in one
+    assert llm_config.profiles_not_used() == [{
+        "id": "claude-elsewhere", "label": "Claude elsewhere", "model": "claude-x",
+        "reason": f"Not used: {_ADDRESS_REASON}.",
+    }]
+    # Another save leaves the entry as it was stored.
+    llm_config.set_active("anthropic-opus")
+    stored = json.loads(llm_config.profiles_path().read_text(encoding="utf-8"))
+    assert _ANTHROPIC_ELSEWHERE in stored["profiles"]
+    assert [e["id"] for e in llm_config.profiles_not_used()] == ["claude-elsewhere"]
+
+
+def test_only_the_address_reason_is_listed_as_not_used(appdata):
+    from services import llm_config
+    assert llm_config.profiles_not_used() == []  # no file
+    _store(llm_config, [
+        {**_ANTHROPIC_ELSEWHERE, "id": "broken", "tools": "no"},  # damaged: not this list
+        {**_ANTHROPIC_ELSEWHERE, "id": "fine", "base_url": None},  # loads: a normal card
+        "not an entry",
+    ])
+    assert llm_config.profiles_not_used() == []
+
+
+def test_a_custom_openai_endpoint_needs_a_base_url(appdata):
+    from services import llm_config
+    custom = {**_ANTHROPIC_ELSEWHERE, "id": "mine", "preset": "custom", "wire": "openai",
+              "base_url": None}
+    assert llm_config.endpoint_problem(llm_config._profile_from_dict(custom)) == (
+        "enter a Base URL. A custom endpoint has no default address"
+    )
+    stated = {**custom, "base_url": "https://models.example.com/v1"}
+    assert llm_config.endpoint_problem(llm_config._profile_from_dict(stated)) is None
+    # A preset of that protocol has its own address.
+    preset = {**custom, "preset": "openai"}
+    assert llm_config.endpoint_problem(llm_config._profile_from_dict(preset)) is None

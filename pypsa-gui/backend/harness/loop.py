@@ -463,6 +463,16 @@ class _StreamOutcome:
     model_fallback_used: bool = False
 
 
+def rejected_key_message(profile: Any) -> str:
+    """What the chat says when the endpoint refuses the key. It names the
+    model the user chose, never a variable or a company the user did not."""
+    label = getattr(profile, "label", None)
+    whose = f' of "{label}"' if isinstance(label, str) and label.strip() else ""
+    return (
+        f"The endpoint rejected the key{whose}. Check it in Settings, Assistant model."
+    )
+
+
 def _stream_assistant_message(
     session: ChatSession,
     provider: Any,
@@ -591,6 +601,8 @@ def _stream_assistant_message(
                 error_kind, msg = exc.kind, exc.message
             else:
                 error_kind, msg = "internal_error", _redact_for_log(exc)
+            if error_kind == "unauthorized":
+                msg = rejected_key_message(profile)
             retriable = (
                 error_kind in harness_budget._RETRYABLE_SDK_KINDS
                 and not emitted_this_attempt

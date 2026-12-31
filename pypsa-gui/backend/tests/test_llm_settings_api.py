@@ -27,6 +27,7 @@ the file redirect).
 """
 from __future__ import annotations
 
+import json
 import os
 
 import httpx
@@ -1147,3 +1148,52 @@ def test_an_unusable_endpoint_is_refused_on_save_with_the_reason(
     assert resp.json()["detail"] == f"The model was not saved: {reason}."
     ids = [p["id"] for p in super_admin_client.get("/api/chat/settings/llm").json()["profiles"]]
     assert "my-server" not in ids
+
+
+def test_the_anthropic_preset_refuses_another_address_on_save(super_admin_client):
+    resp = super_admin_client.put(
+        "/api/chat/settings/llm/profiles/claude-elsewhere",
+        json=_custom_profile_body(
+            preset="anthropic", wire="anthropic", base_url="https://proxy.example/v1"
+        ),
+    )
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == (
+        "The model was not saved: this preset has no address but Anthropic's own. "
+        'For another address, choose no preset and the protocol "Anthropic-compatible".'
+    )
+    settings = super_admin_client.get("/api/chat/settings/llm").json()
+    assert "claude-elsewhere" not in [p["id"] for p in settings["profiles"]]
+    assert settings["not_used"] == []
+
+
+def test_a_custom_openai_endpoint_without_a_base_url_is_refused_on_save(super_admin_client):
+    resp = super_admin_client.put(
+        "/api/chat/settings/llm/profiles/my-server",
+        json=_custom_profile_body(base_url=None),
+    )
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == (
+        "The model was not saved: enter a Base URL. "
+        "A custom endpoint has no default address."
+    )
+
+
+def test_a_stored_entry_with_another_address_is_listed_without_its_address_or_key(
+    super_admin_client,
+):
+    from services import llm_config
+
+    llm_config.profiles_path().parent.mkdir(parents=True, exist_ok=True)
+    llm_config.profiles_path().write_text(json.dumps({
+        "version": 1, "active_profile_id": "anthropic-sonnet",
+        "profiles": [_custom_profile_body(
+            id="claude-elsewhere", preset="anthropic", wire="anthropic",
+            base_url="https://proxy.example/v1",
+        )],
+    }), encoding="utf-8")
+    settings = super_admin_client.get("/api/chat/settings/llm").json()
+    assert "claude-elsewhere" not in [p["id"] for p in settings["profiles"]]
+    (entry,) = settings["not_used"]
+    assert set(entry) == {"id", "label", "model", "reason"}
+    assert entry["reason"].startswith("Not used: this preset has no address but Anthropic's own.")
