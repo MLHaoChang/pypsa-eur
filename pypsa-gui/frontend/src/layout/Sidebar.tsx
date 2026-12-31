@@ -36,7 +36,7 @@ import NewProjectWizard from './NewProjectWizard'
 import ProjectPicker from '../components/ProjectPicker'
 import { evaluateMutation } from '../utils/mutationGuard'
 import { mismatchSentence } from '../utils/projectMismatch'
-import { persistProject, raiseOtherProject, readSaveRefusal } from '../utils/saveProject'
+import { persistProject, raiseOtherProject, readSaveRefusal, useSaveActivity } from '../utils/saveProject'
 import { SItem, SectionHdr, SubHdr } from './sidebar/SidebarRows'
 import { showResultsTab } from './flowNavigation'
 import {
@@ -528,6 +528,7 @@ function ProjectSectionContent({
   // resume once the worker exits.
   useEffect(() => {
     if (!autosaveEnabled || !currentProject) return
+    useSaveActivity.setState({ autosaves: true })
     const id = setInterval(async () => {
       // Read sim status fresh on every tick — keeping it out of the deps
       // array means the interval isn't torn down + recreated on every
@@ -569,7 +570,7 @@ function ProjectSectionContent({
       // this one caller. The 409 is handled in saveAndExportBundle's catch.
       saveAndExportBundle(cur, { auto: true })
     }, 5 * 60 * 1000)
-    return () => clearInterval(id)
+    return () => { clearInterval(id); useSaveActivity.setState({ autosaves: false }) }
   }, [autosaveEnabled, currentProject, networkHasBuses, saveAndExportBundle])
 
   const handleSaveCopy = () => {

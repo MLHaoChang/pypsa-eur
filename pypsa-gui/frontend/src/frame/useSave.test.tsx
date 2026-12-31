@@ -12,7 +12,7 @@ import { useSaveActivity, type SaveRefusal } from '../utils/saveProject'
 import { saveStateOf, useSave, type SaveFacts } from './useSave'
 
 const facts = (over: Partial<SaveFacts> = {}): SaveFacts => ({
-  project: 'demo', readOnly: 'writable', unsaved: false, saving: false, refusal: null, autosave: true, savedAt: 'T', ...over,
+  project: 'demo', readOnly: 'writable', otherProject: false, unsaved: false, saving: false, refusal: null, autosave: true, savedAt: 'T', ...over,
 })
 const LOCKED: SaveRefusal = { kind: 'refused', sentence: 'Ada is editing.' }
 
@@ -22,10 +22,12 @@ describe('saveStateOf', () => {
     ['unsaved', { unsaved: true }, { state: 'unsaved' }],
     ['saving', { unsaved: true, saving: true, refusal: LOCKED }, { state: 'saving' }],
     ['a refusal in the words of the server', { unsaved: true, refusal: LOCKED }, { state: 'refused', sentence: 'Ada is editing.' }],
-    ['a refusal without words', { unsaved: true, refusal: { kind: 'failed', sentence: '' } }, { state: 'refused', sentence: 'The server gave no reason.' }],
+    ['a refusal without words', { unsaved: true, refusal: { kind: 'failed', sentence: '' } }, { state: 'refused', sentence: 'No reason was given. Try again.' }],
     ['a refusal for stored results', { unsaved: true, refusal: { kind: 'results', sentence: '', question: { name: 'demo', message: '', results: [] } } }, { state: 'refused', sentence: 'Saving would remove stored results. Choose Save to decide.' }],
     ['no answer to a save, while the autosave goes on', { unsaved: true, refusal: { kind: 'interrupted', sentence: '' } }, { state: 'interrupted', again: true }],
     ['no answer to a save, without autosave', { unsaved: null, autosave: false, refusal: { kind: 'interrupted', sentence: '' } }, { state: 'interrupted', again: false }],
+    ['no promise to try again while the autosave waits for a calculation', { unsaved: true, readOnly: 'solving', refusal: { kind: 'interrupted', sentence: '' } }, { state: 'interrupted', again: false }],
+    ['unknown while the server has another project open', { otherProject: true }, { state: 'unknown' }],
     ['saved again once the work of a refused save is gone', { refusal: LOCKED }, { state: 'saved', at: 'T' }],
     ['unknown, never saved, when the question failed', { unsaved: null }, { state: 'unknown' }],
     ['nothing before the first answer', { unsaved: undefined }, null],
@@ -45,9 +47,9 @@ describe('useSave', () => {
   beforeEach(() => {
     client.clear()
     undoInfo.mockResolvedValue({ depth: 1, unsaved: true } as Awaited<ReturnType<typeof networkApi.undoInfo>>)
-    useUIStore.setState({ currentProject: 'demo', projectName: 'demo', saveHeldForResults: false })
+    useUIStore.setState({ currentProject: 'demo', projectName: 'demo', saveHeldForResults: false, projectMismatch: null })
     useUIStore.getState().setLockState(WRITABLE)
-    useSaveActivity.setState({ saving: [], refused: null })
+    useSaveActivity.setState({ saving: [], refused: null, autosaves: false })
   })
   afterEach(cleanup)
 
@@ -60,11 +62,44 @@ describe('useSave', () => {
   })
 
   it('shows a refusal on its own project only', async () => {
-    useSaveActivity.setState({ refused: { project: 'other', refusal: LOCKED } })
+    useSaveActivity.setState({ refused: { project: 'other', refusal: LOCKED, at: 0 } })
     const { result } = renderHook(() => useSave(), { wrapper })
     await waitFor(() => expect(result.current.save).toEqual({ state: 'unsaved' }))
-    act(() => useSaveActivity.setState({ refused: { project: 'demo', refusal: LOCKED } }))
+    act(() => useSaveActivity.setState({ refused: { project: 'demo', refusal: LOCKED, at: 0 } }))
     expect(result.current.save).toEqual({ state: 'refused', sentence: 'Ada is editing.' })
+  })
+
+  it('says "saved" after an autosave, which keeps the undo steps', async () => {
+    undoInfo.mockResolvedValue({ depth: 2, unsaved: true, in_file: true })
+    const { result } = renderHook(() => useSave(), { wrapper })
+    await waitFor(() => expect(result.current.save?.state).toBe('saved'))
+  })
+
+  it('does not bring an old refusal back at the next edit', async () => {
+    useSaveActivity.setState({ refused: { project: 'demo', refusal: LOCKED, at: 0 } })
+    undoInfo.mockResolvedValue({ depth: 0, unsaved: false, in_file: true })
+    const { result } = renderHook(() => useSave(), { wrapper })
+    await waitFor(() => expect(result.current.save?.state).toBe('saved'))
+    undoInfo.mockResolvedValue({ depth: 1, unsaved: true, in_file: false })
+    await act(() => client.invalidateQueries())
+    await waitFor(() => expect(result.current.save).toEqual({ state: 'unsaved' }))
+  })
+
+  it('keeps a refusal that is newer than the last answer', async () => {
+    undoInfo.mockResolvedValue({ depth: 0, unsaved: false, in_file: true })
+    const { result } = renderHook(() => useSave(), { wrapper })
+    await waitFor(() => expect(result.current.save?.state).toBe('saved'))
+    act(() => useSaveActivity.setState({ refused: { project: 'demo', refusal: LOCKED, at: Date.now() + 1000 } }))
+    expect(useSaveActivity.getState().refused).not.toBeNull()
+  })
+
+  it('tells of the first save of a network without a name', async () => {
+    useUIStore.setState({ currentProject: null })
+    const { result } = renderHook(() => useSave(), { wrapper })
+    act(() => useSaveActivity.setState({ saving: [null] }))
+    expect(result.current.save).toEqual({ state: 'saving' })
+    act(() => useSaveActivity.setState({ saving: [], refused: { project: null, refusal: LOCKED, at: Date.now() } }))
+    await waitFor(() => expect(result.current.save).toEqual({ state: 'refused', sentence: 'Ada is editing.' }))
   })
 
   it('does not say "saved" when the server stops answering', async () => {

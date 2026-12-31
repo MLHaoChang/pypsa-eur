@@ -22,10 +22,13 @@ import { persistProject, raiseOtherProject, readSaveRefusal, useSaveActivity, ty
 export interface SaveFacts {
   project: string | null
   readOnly: ReadOnlyReason
+  /** The server has another project open: what it says is about that one. */
+  otherProject: boolean
   /** Null = the last question to the server failed; undefined = no answer yet. */
   unsaved: boolean | null | undefined
   saving: boolean
   refusal: SaveRefusal | null
+  /** The autosave's clock runs. */
   autosave: boolean
   savedAt?: string
 }
@@ -34,14 +37,15 @@ export interface SaveFacts {
 export function saveStateOf(f: SaveFacts): SaveState | null {
   if (f.readOnly === 'viewer' || f.readOnly === 'locked-by-user') return { state: 'viewOnly' }
   if (f.saving) return { state: 'saving' }
-  // A refusal is about work that is not saved. Without such work it is over.
+  if (f.otherProject) return { state: 'unknown' }
+  // A refusal is about work that is not saved.
   if (f.refusal && f.unsaved !== false) {
-    if (f.refusal.kind === 'interrupted') return { state: 'interrupted', again: f.autosave }
+    if (f.refusal.kind === 'interrupted') return { state: 'interrupted', again: f.autosave && f.readOnly === 'writable' }
     return {
       state: 'refused',
       sentence: f.refusal.kind === 'results'
         ? 'Saving would remove stored results. Choose Save to decide.'
-        : f.refusal.sentence || 'The server gave no reason.',
+        : f.refusal.sentence || 'No reason was given. Try again.',
     }
   }
   if (f.unsaved === undefined) return null
@@ -55,20 +59,29 @@ function useSaveState(): SaveState | null {
   const project = useUIStore(s => s.currentProject)
   const readOnly = useUIStore(s => s.readOnlyReason)
   const held = useUIStore(s => s.saveHeldForResults)
-  const autosave = useUIStore(s => s.autosaveEnabled)
+  const otherProject = useUIStore(s => !!project && s.projectMismatch?.tab === project)
+  const autosave = useSaveActivity(s => s.autosaves)
   const savedAt = useUIStore(s => (project ? s.lastSavedByProject[project] : undefined))
-  const saving = useSaveActivity(s => !!project && s.saving.includes(project))
+  const saving = useSaveActivity(s => s.saving.includes(project))
   const refused = useSaveActivity(s => s.refused)
-  const { data, isError } = useQuery({
+  const { data, isError, dataUpdatedAt } = useQuery({
     queryKey: nk(project, 'undoInfo'),
     queryFn: networkApi.undoInfo,
     refetchInterval: 3000,
     staleTime: 0,
   })
+  const inFile = data && (data.in_file ?? !data.unsaved)
+  const unsaved = held || (isError ? null : data && !inFile)
+  // Saved some other way, undone or loaded again: a later edit must not bring the old refusal back.
+  useEffect(() => {
+    if (unsaved !== false) return
+    useSaveActivity.setState(s => (s.refused?.project === project && s.refused.at < dataUpdatedAt ? { refused: null } : {}))
+  }, [unsaved, project, dataUpdatedAt])
   return saveStateOf({
     project,
     readOnly,
-    unsaved: held || (isError ? null : data?.unsaved),
+    otherProject,
+    unsaved,
     saving,
     refusal: refused && refused.project === project ? refused.refusal : null,
     autosave,

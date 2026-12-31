@@ -28,7 +28,7 @@ const OTHER = answer(409, "The server is bound to project 'other', not 'demo'.")
 
 beforeEach(() => {
   calls.length = 0
-  useSaveActivity.setState({ saving: [], refused: null })
+  useSaveActivity.setState({ saving: [], refused: null, autosaves: false })
   useUIStore.setState({ currentProject: 'demo', projectMismatch: null, saveHeldForResults: false })
 })
 
@@ -96,10 +96,23 @@ describe('persistProject', () => {
 
   it('forgets the refusal at the next save of that project, not of another', async () => {
     await persistProject('demo', () => Promise.reject(OTHER)).catch(() => {})
-    await persistProject('copy', async () => saved('copy'))
+    await persistProject('third', async () => saved('third'), 'third')
     expect(useSaveActivity.getState().refused?.project).toBe('demo')
     await persistProject('demo', async () => saved('demo'))
     expect(useSaveActivity.getState().refused).toBeNull()
+  })
+
+  it('tells of the first save of a network without a name', async () => {
+    useUIStore.setState({ currentProject: null })
+    const p = persistProject('first', () => Promise.reject(OTHER))
+    expect(useSaveActivity.getState().saving).toEqual([null])
+    await p.catch(() => {})
+    expect(useSaveActivity.getState()).toMatchObject({ saving: [], refused: { project: null } })
+  })
+
+  it('shows a refused copy on the project it was made from', async () => {
+    await persistProject('copy', () => Promise.reject(OTHER)).catch(() => {})
+    expect(useSaveActivity.getState().refused?.project).toBe('demo')
   })
 
   it('does not fail the save when the diagram cannot be written, and says so', async () => {

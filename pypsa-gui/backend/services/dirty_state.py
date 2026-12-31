@@ -24,9 +24,12 @@ See docs/superpowers/specs/2026-08-27-unsaved-results-visibility-design.md.
 
 from __future__ import annotations
 
+import contextlib
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from collections.abc import Iterator
+
     from services.project_context import ProjectContext
 
 
@@ -50,7 +53,10 @@ def mark_dirty(ctx: ProjectContext | None = None) -> None:
     the active one there would both miss the real project and slander whichever
     project the user happens to be looking at.
     """
-    (ctx or _active()).results_unsaved = True
+    target = ctx or _active()
+    target.results_unsaved = True
+    if target.file_stamp is not None:
+        target.file_stamp = _NOTHING_NOW
 
 
 def clear(ctx: ProjectContext | None = None) -> None:
@@ -62,11 +68,51 @@ def clear(ctx: ProjectContext | None = None) -> None:
     `undo_service.clear()`; check each site against the rule rather than
     pairing them by reflex.
     """
-    (ctx or _active()).results_unsaved = False
+    target = ctx or _active()
+    target.results_unsaved = False
+    target.file_stamp = None
 
 
 def is_dirty(ctx: ProjectContext | None = None) -> bool:
     return bool((ctx or _active()).results_unsaved)
+
+
+# A stamp no context can have: results came after the save that keeps the undo steps.
+_NOTHING_NOW = (-1, -1)
+
+
+def _stamp(target: ProjectContext) -> tuple[int, int]:
+    # Both counters: a chat edit moves the first before its write and the second
+    # after it. A refused write moves the second too, so this can only say
+    # "differs" too often, never too seldom.
+    return int(target.network_revision or 0), int(target.input_generation or 0)
+
+
+@contextlib.contextmanager
+def keeping_undo(ctx: ProjectContext | None = None) -> Iterator[None]:
+    """
+    Around a save that keeps the undo steps (autosave). It cannot `clear()`:
+    the steps stay, so `depth` no longer tells whether memory and file agree.
+    Stamped before the write, so an edit or result during it counts as later.
+    """
+    target = ctx or _active()
+    before = target.file_stamp
+    target.file_stamp = written = _stamp(target)
+    try:
+        yield
+    except BaseException:
+        if target.file_stamp == written:
+            target.file_stamp = before
+        raise
+
+
+def in_file(ctx: ProjectContext | None = None) -> bool | None:
+    """
+    Whether the project file holds what memory holds, after a save that kept the
+    undo steps; None without one (then `is_dirty` and the undo depth tell).
+    """
+    target = ctx or _active()
+    return None if target.file_stamp is None else target.file_stamp == _stamp(target)
 
 
 def bump_revision(ctx: ProjectContext | None = None) -> int:
@@ -88,7 +134,7 @@ def bump_inputs(ctx: ProjectContext | None = None) -> int:
     without crossing an edit seam (PG-04a F1): the chat seam once its handler
     has returned or raised (its `bump_revision` lands before the write). Only
     the provenance graph's fingerprint cache keys on this counter
-    (`provenance_graph.runs._stamp`); nothing else reads it, so the edit
+    (`provenance_graph.runs._stamp`), and `in_file` reads it; nothing else does, so the edit
     counter's own contracts (`run_envelope._pickup`, studies, the load flow)
     are untouched.
     """

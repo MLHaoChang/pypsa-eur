@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-// The one save of the open network: the header's Save, the sidebar's save and
-// autosave, and the save before a project is left all go through `persistProject`.
+// One way to save the open network under its own name: the header's Save, the
+// sidebar's save and autosave, and the save before a project is left.
+// Not here yet: a new project or a copy, and the save of the solve queue panel.
 import { create } from 'zustand'
 import { formatApiDetail } from '../api/client'
 import type { SaveResult } from '../api/types'
@@ -55,16 +56,18 @@ export function raiseOtherProject(refusal: SaveRefusal): void {
 
 /** The save under way and the last one that failed, whoever started it. For the save state in the header. */
 interface SaveActivity {
-  /** Names being saved now. */
-  saving: readonly string[]
-  /** Until the next save of the same project succeeds. */
-  refused: { project: string; refusal: SaveRefusal } | null
+  /** The project open at each save under way; null = a network without a name. */
+  saving: readonly (string | null)[]
+  /** Until a save of the same project succeeds, or the server says that nothing is unsaved after `at`. */
+  refused: { project: string | null; refusal: SaveRefusal; at: number } | null
+  /** The autosave is on and its clock runs. */
+  autosaves: boolean
 }
-export const useSaveActivity = create<SaveActivity>(() => ({ saving: [], refused: null }))
+export const useSaveActivity = create<SaveActivity>(() => ({ saving: [], refused: null, autosaves: false }))
 
-const without = (names: readonly string[], name: string) => {
-  const at = names.indexOf(name)
-  return names.filter((_, i) => i !== at)
+const without = (open: readonly (string | null)[], project: string | null) => {
+  const at = open.indexOf(project)
+  return open.filter((_, i) => i !== at)
 }
 
 export interface Persisted {
@@ -88,7 +91,7 @@ export async function persistProject(
 ): Promise<Persisted> {
   // Read before the first wait: after a project switch the old name must still be asserted.
   const expect = name === useUIStore.getState().currentProject ? name : undefined
-  useSaveActivity.setState(s => ({ saving: [...s.saving, name] }))
+  useSaveActivity.setState(s => ({ saving: [...s.saving, previousProject] }))
   try {
     // Commit any line/link delete still inside its 5 s undo window first. Until
     // it fires, the backend network still holds the edge that the canvas already
@@ -100,16 +103,16 @@ export async function persistProject(
         (drained.failed ? ` · ${drained.failed} failed` : ''))
     }
     const result = await send(expect)
-    const layoutHint = await saveBeside(result.saved ?? name, previousProject)
-    useSaveActivity.setState(s => s.refused?.project === name ? { refused: null } : {})
+    const layoutHint = await saveBeside(result.saved, previousProject)
+    useSaveActivity.setState(s => s.refused?.project === previousProject ? { refused: null } : {})
     return { result, layoutHint }
   } catch (e) {
     const refusal = readSaveRefusal(e, name)
     if (refusal.kind === 'results') useUIStore.getState().noteSaveHeldForResults(name)
-    useSaveActivity.setState({ refused: { project: name, refusal } })
+    useSaveActivity.setState({ refused: { project: previousProject, refusal, at: Date.now() } })
     throw e
   } finally {
-    useSaveActivity.setState(s => ({ saving: without(s.saving, name) }))
+    useSaveActivity.setState(s => ({ saving: without(s.saving, previousProject) }))
   }
 }
 

@@ -1,1 +1,2 @@
-* Refactor(pypsa-gui): Every save of the open project from the header, the sidebar, the autosave and before a project is left goes through one function, and the header knows whether the work is saved, why a save was refused, or that no answer came. The new page frame shows it; nothing changes for users yet.
+* Fix(pypsa-gui): After an autosave, undoing the last edit counts as unsaved work again: the project file still held the undone edit while the app said that everything was saved.
+* Refactor(pypsa-gui): The header, the sidebar's save and autosave, and the save before a project is left save the open project through one function, and the header knows whether the work is in the project file, why a save was refused, or that no answer came. The new page frame shows it.

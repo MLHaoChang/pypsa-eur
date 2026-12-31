@@ -240,6 +240,10 @@ class ProjectContext:
     # PG-04a F1: moved by `dirty_state.bump_inputs` (in memory only); the
     # fingerprint cache's key, beside `network_revision`.
     input_generation: int = 0
+    # What the project file held when a save that keeps the undo steps wrote it
+    # (`dirty_state.keeping_undo`). None: no such save since the last one that
+    # cleared them. Owned by `services/dirty_state.py`.
+    file_stamp: tuple[int, int] | None = None
 
     # LRU recency stamp (B9). `time.monotonic()` of the last time this context
     # became active, was activated, was registered, or was returned as a
