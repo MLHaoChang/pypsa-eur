@@ -150,7 +150,7 @@ describe('ValueOverYears', () => {
     const { rerender } = renderYears({ error: 'Example could not refresh', onRetry, outOfDate: 'Example source changed' })
     expect(screen.getByText('Example could not refresh')).toBeTruthy()
     expect(screen.getByRole('slider', { name: /2025/ })).toBeTruthy()
-    expect(screen.getByRole('status', { name: /out of date.*Example source changed/i })).toBeTruthy()
+    expect(screen.getByRole('figure', { name: /out of date.*Example source changed/i })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /try again/i }))
     expect(onRetry).toHaveBeenCalledOnce()
     rerender(<ValueOverYears {...example} points={[]} error="Example could not refresh" />)

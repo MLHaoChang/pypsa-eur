@@ -4,12 +4,12 @@ import { yearText } from '../../../texts/parts/valueOverYears'
 import type { YearPoint } from '../../contracts'
 import { hasValue } from './geometry'
 
-export function YearTable({ label, unit, points, heldWords, id }: {
-  label: string; unit: string; points: readonly YearPoint[]; heldWords: string; id?: string
+export function YearTable({ label, unit, points, heldWords }: {
+  label: string; unit: string; points: readonly YearPoint[]; heldWords: string
 }) {
   const headers = [yearText.year, yearText.low, yearText.used, yearText.high, yearText.kind]
   return (
-    <div className="overflow-x-auto" id={id}>
+    <div className="overflow-x-auto">
       <table className="w-full border-collapse text-ui-table tabular-nums">
         <caption className="sr-only">{yearText.table(label)}</caption>
         <thead className="bg-panel text-text">
