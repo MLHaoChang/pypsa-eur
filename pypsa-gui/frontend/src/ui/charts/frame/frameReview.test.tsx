@@ -65,15 +65,15 @@ it('keeps off-chart marks in the legend and uses the plotted dash samples', () =
   expect(legend?.getAttribute('stroke-dasharray')).not.toBe(container.querySelector('[data-plot-mark]')?.getAttribute('stroke-dasharray'))
 })
 
-it('rounds and groups measured values without zeroing a nonzero reading', async () => {
+it('groups ticks while retaining original table values', async () => {
   render(<ChartFrame {...base} series={[{ ...base.series[0], points: [
     { x: 2026, y: 0.30000000000000004 }, { x: 2030, y: 1e-8 }, { x: 2050, y: 1_000_000 },
   ] }]} />)
   expect(screen.getByText('1,000,000')).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'Show data table' }))
   const table = screen.getByRole('table')
-  expect(within(table).getByRole('row', { name: 'Example base 2026 0.3' })).toBeTruthy()
-  expect(within(table).getByRole('row', { name: 'Example base 2030 1E-8' })).toBeTruthy()
+  expect(within(table).getByRole('row', { name: 'Example base 2026 0.30000000000000004' })).toBeTruthy()
+  expect(within(table).getByRole('row', { name: 'Example base 2030 0.00000001' })).toBeTruthy()
   expect(within(table).getByRole('row', { name: 'Example base 2050 1,000,000' })).toBeTruthy()
 })
 
@@ -176,4 +176,46 @@ it('distinguishes repeated local timestamps across a daylight-saving transition'
   const table = within(screen.getByRole('table'))
   expect(table.getByRole('row', { name: 'Example base 2 Nov 01:30 GMT-04:00 0' })).toBeTruthy()
   expect(table.getByRole('row', { name: 'Example base 2 Nov 01:30 GMT-05:00 104' })).toBeTruthy()
+})
+
+it('anchors a percent-of-peak scale at zero for positive minima and constant loads', () => {
+  const load = { ...base, y2: { label: 'Share of peak', unit: '%', min: 0, max: 100 } }
+  const { container, rerender } = render(<ChartFrame {...load}
+    series={[{ ...base.series[0], points: [{ x: 2026, y: 12 }, { x: 2050, y: 104 }] }]} />)
+  const path = () => container.querySelector('[data-series-path]')?.getAttribute('d')
+  // 12 / 104 = 11.53846% from the bottom, or 88.46154% from the top.
+  expect(Number(path()?.match(/^M0,([^L]+)/)?.[1])).toBeCloseTo(88.46154, 4)
+  expect(path()).toMatch(/L100,0$/)
+  rerender(<ChartFrame {...load}
+    series={[{ ...base.series[0], points: [{ x: 2026, y: 104 }, { x: 2050, y: 104 }] }]} />)
+  expect(path()).toBe('M0,0L100,0')
+  expect(container.querySelector('[data-y2-tick]:last-child')?.textContent).toBe('100')
+})
+
+it('requires a fixed primary extent for a nonzero secondary minimum', () => {
+  const y2 = { label: 'Share of peak', unit: '%', min: 30, max: 100 }
+  const { container, rerender } = render(<ChartFrame {...base} y2={y2} />)
+  expect(container.querySelector('[data-y2-tick]')).toBeNull()
+  rerender(<ChartFrame {...base} y={{ ...base.y, min: 0, max: 104 }} y2={y2} />)
+  expect(container.querySelector('[data-y2-tick]')?.textContent).toBe('30')
+})
+
+it('shows the exact quantities in the data table even when the ticks are rounded', async () => {
+  render(<ChartFrame {...base} series={[{ ...base.series[0], points: [
+    { x: 2026, y: 1_234_567 }, { x: 2030, y: 1_234_568 }, { x: 2040, y: 1e-8 },
+  ] }]} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Show data table' }))
+  const table = within(screen.getByRole('table'))
+  expect(table.getByRole('row', { name: 'Example base 2026 1,234,567' })).toBeTruthy()
+  expect(table.getByRole('row', { name: 'Example base 2030 1,234,568' })).toBeTruthy()
+  expect(table.getByRole('row', { name: 'Example base 2040 0.00000001' })).toBeTruthy()
+})
+
+it('preserves signed primary observations when a secondary percent scale would clip them', () => {
+  const { container } = render(<ChartFrame {...base} y2={{ label: 'Share of peak', unit: '%', min: 0, max: 100 }}
+    series={[{ ...base.series[0], points: [{ x: 2026, y: -12 }, { x: 2050, y: 104 }] }]} />)
+  expect(container.querySelector('[data-y2-tick]')).toBeNull()
+  const low = Number(container.querySelector('[data-series-path]')?.getAttribute('d')?.match(/^M0,([^L]+)/)?.[1])
+  expect(low).toBeGreaterThan(50)
+  expect(low).toBeLessThanOrEqual(100)
 })
