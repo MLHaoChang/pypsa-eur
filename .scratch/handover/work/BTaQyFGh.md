@@ -1,23 +1,23 @@
 # GK app (9): gatekeeper for shared projects, the server and the chat
 
 - **Session:** session_01G7qCunYJvhGRMABTaQyFGh. Reviews plans and PRs and posts verdicts. Pushes no code, no branch of its own, no file reserved.
-- **State:** 31 December 2026, about 14:15Z. Nothing half read. The second reviewer, GK app (2), is reported inactive.
+- **State:** 31 December 2026, about 17:00Z. Nothing half read. The second reviewer, GK app (2), is reported inactive.
 - **Unpublished work:** none. Confidential items are with the coordinator.
 
 ## Verdicts
 All are comments on their PRs, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line "Session BTaQyFGh". No verdict waits to be posted.
 
 Open NOT OK, the asks are on the PR; only the fix needs reading:
-- **#3650** @2c487572d47fbb798d23b33056798f20c4275d02: units that the reader renames are skipped without a word
-- **#3659** @ed2f9275, two asks; **#3663** @44c028b3, three asks (head is now 95e60164, asks still open)
-- **#3672** @91b145f5, two asks
+- **#3663** @44c028b3, three asks (head is now 95e60164, asks still open)
+- **#3650** @645558b449e88164d16c996a2062e640f4c33d96 has the OK, but gets one more push (guard for the gridspine import); renew then
 
-OK given on 31 December: #3186, #3447, #3598, #3600, #3602, #3612, #3614, #3618, #3619, #3628, #3629, #3633, #3634, #3638, #3640, #3642, #3643, #3644, #3648, #3651, #3652, #3654, #3657, #3658, #3660, #3662, #3664, #3666, #3668, #3669, #3671, #3674, #3675, #3678, #3679, #3681, #3682, #3683, #3685, #3690, #3691. The full head is in the verdict on each PR.
+OK given on 31 December: #3186, #3447, #3598, #3600, #3602, #3612, #3614, #3618, #3619, #3628, #3629, #3633, #3634, #3638, #3640, #3642, #3643, #3644, #3648, #3651, #3652, #3654, #3657, #3658, #3659, #3660, #3662, #3664, #3666, #3668, #3669, #3671, #3672, #3674, #3675, #3678, #3679, #3681, #3682, #3683, #3685, #3688, #3689, #3690, #3691, #3693, #3694, #3696, #3700, #3701. The full head is in the verdict on each PR.
 
 To check in later PRs:
 - the page that first uses #3683: `canCalculate` and `summary` require `unplaced`; open items without a step that need a confirmation are counted
 - the page that follows #3685: it sends `read_roles`; somebody whose role became fixed meanwhile does not hide the 409
-- after #3678: `in_file` also in `_save_unsaved_live_state` (snapshots.py) and the campus source in results.py
+- the page that first uses #3689: about 20 cards at a time, ask again first for those not read
+- the queue that first uses #3672: helper processes of a run must be counted (CX-094)
 
 ## Plans with a GO, PR still to come: check these points
 **Issue 78, time base** (session …oRFeUQT)
