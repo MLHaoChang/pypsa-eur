@@ -297,6 +297,7 @@ HOW = {
     "gridspine/static/campus_not_costed.py": NOT_COSTED,
     "gridspine/static/campus_ratings.py": BUILT,
     "gridspine/static/campus_sc.py": KNOWS,
+    "gridspine/static/campus_standing.py": FEEDERS,
     "gridspine/static/campus_reactive.py": BUILT,
     "gridspine/static/campus_taps.py": BUILT,
     "gridspine/static/contingency.py": BUILT,

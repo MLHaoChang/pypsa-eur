@@ -873,8 +873,9 @@ def _switchgear_need(bus, study, library, first_period, campus, bays):
     rows = study.short_circuit[study.short_circuit["bus"] == bus]
     ik, ip, kv = float(rows["ikss_max_ka"].max()), float(rows["ip_max_ka"].max()), float(rows["vn_kv"].iloc[0])
     f_hz = int(round(float(study.campus.net.f_hz)))
-    given = board(bays.before, bus).get("ik_rated_ka")
-    rated, marked = None if given is None else value(given), stands(bays.before, bus)
+    # a rule without the file's campus knows of no board that stands
+    given = None if bays.before is None else board(bays.before, bus).get("ik_rated_ka")
+    rated, marked = None if given is None else value(given), bays.before is not None and stands(bays.before, bus)
     standing = marked if rated is None else judge(ik, ip, rated, f_hz)[0] is not False
     keep = _standing_candidates(
         library, kv, rated, ik, ip, f_hz, lambda e: bays.count(campus, bus, e, study.currents, standing=True)) if standing else []

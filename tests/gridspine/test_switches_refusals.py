@@ -113,9 +113,17 @@ FILE = {
         "unstated_connections",
     },
     # Its switches are not counted; ``campus_study.SWITCH_BAYS`` says so in the ratings.
-    "static/campus_bays.py": {"feeders", "rated_currents"},
+    "static/campus_bays.py": {"feeders", "kv_of", "rated_currents"},
     # The investment hands it the file that it has built through the gate.
     "static/campus_not_costed.py": {"not_costed"},
+    # The bays that stand at a bus, from the file; its callers are those of ``campus_bays``.
+    "static/campus_standing.py": {
+        "_unchanged",
+        "board",
+        "not_said",
+        "standing_feeders",
+        "stands",
+    },
 }
 #: They take a campus with build years in no period: they put it into the
 #: period of each hour, or read nothing that the years change (``islands`` the
@@ -135,7 +143,15 @@ ALL_PERIODS = {
 #: The methods with a built campus. The solver builds its campus itself, through the gate. Those of ``campus_bays``
 #: take a campus file, as in ``FILE``.
 METHODS = {
-    "static/campus_bays.py": {"amps", "count", "lowest_pu", "note", "per_feeder"},
+    "static/campus_bays.py": {
+        "added",
+        "added_note",
+        "amps",
+        "count",
+        "lowest_pu",
+        "note",
+        "per_feeder",
+    },
     "static/campus_milp.py": {
         "_constraints",
         "_reactive",
