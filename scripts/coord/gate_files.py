@@ -19,13 +19,13 @@ what agents work by: docs/agents/ and the files in FILES and NAME.
 
 One more exception (owner decision ONE-READER-1): a change that only adds new parts that
 nothing uses yet needs no SECOND PASS. All of these hold, or the second reader stays:
-every file that is no test and no note is an added module under UNREAD_FOLDERS; none is a
-gate file or one ``boundary.py`` asks about; and in <to> and every <tree>, no other file
-than the change's own and the tests names a new module. A name counts wherever it stands
-as a word, so an import of any form and a list of file names are all found. Where a file
-that loads modules by a computed name or by a pattern lies in a new module's folder or
-names that folder, it cannot be decided. Then
-"UNREAD<TAB><file>" lists each such file.
+every file that is no test and no note is an added module directly in one of
+UNREAD_FOLDERS, the folders known not to load a file by themselves; none is a gate file,
+one ``boundary.py`` asks about, or one with an OPENS word (a way in, a secret, a call
+out, a changed or deleted file); and in <to> and every <tree>, no other file than the
+change's own and the tests names a new module. A name counts wherever it stands as a
+word, so an import of any form and a list of file names are all found. Any other folder
+keeps the second reader. "UNREAD<TAB><file>" lists each such file.
 
 Gate files are the workflows, the coordination scripts, the agent settings, hooks and
 instructions, the template copies of all these, and what could make a test run pass
@@ -93,14 +93,21 @@ LOCK = "pixi.lock"
 NPM_LOCK = "package-lock.json"
 PLAIN = ("000000", "100644")  # git's modes of an absent and of an ordinary file
 # ONE-READER-1: where a new module can be read by one reader, and as what kind of file.
+# Named folders only, not those below them: none is listed or globbed by app code. A new
+# folder, a package or a .d.ts file (read by the compiler unnamed) is in none of them.
 UNREAD_FOLDERS = re.compile(
-    r"(pypsa-gui/backend/services|gridspine)/.+\.py|pypsa-gui/frontend/src/.+\.tsx?"
+    r"(pypsa-gui/backend/services/(adequacy|study)|gridspine/drivers)/(?!__init__\.)[^/]+\.py"
+    r"|pypsa-gui/frontend/src/(components|pages)/(?!index\.)(?![^/]*\.d\.ts$)[^/]+\.tsx?"
 )
-# Words of a line that loads whatever files a folder holds.
-DISCOVERS = r"iter_modules|walk_packages|import\.meta\.glob|glob\([^)]*\.(py|tsx?)\b"
-ROOTS = ("pypsa-gui/backend/services", "gridspine", "pypsa-gui/frontend/src")
-# A line that lists the files of one of those folders.
-LISTS_ROOT = r"\b(services|gridspine|src)(\.__path__|[\"')]*\.r?glob\()"
+# What keeps the second reader whatever uses the file (Security, #3724).
+OPENS = {
+    "py": r"APIRouter|router\.(get|post|put|patch|delete)\b|UploadFile|\b(File|Form)\(|environ|getenv"
+    r"|keyring|(?i:api_?key|secret|password|token)\w*[\"']?\s*[:=]\s*[\"']|\bopen\(|\.unlink\("
+    r"|os\.(remove|replace|rename)\b|rmtree|db\.get\(|\bSession\b|sqlalchemy|__builtins__"
+    r"|getattr\([^,()]+,\s*(?![\"'])",
+    "ts": r"api/client|client\.(get|post|put|patch|delete)\b|axios|XMLHttpRequest|sendBeacon|\bfetch\("
+    r"|\bsrc=|window\.location|navigator|(?i:api_?key|secret|password|token)\w*[\"']?\s*[:=]\s*[\"']",
+}
 
 
 def is_test(path):
@@ -274,10 +281,11 @@ def gate_files(old, new):
     ]
 
 
-def naming(tree, pattern, *options):
-    """The files of ``tree`` with a match of ``pattern``."""
+def naming(tree, names):
+    """The files of ``tree`` that hold one of ``names`` as a word."""
+    patterns = [arg for name in names for arg in ("-e", name)]
     run = subprocess.run(
-        ["git", "grep", "-z", "-l", "-I", *options, "-e", pattern, tree],
+        ["git", "grep", "-z", "-l", "-I", "-F", "-w", *patterns, tree],
         capture_output=True,
         text=True,
         errors="replace",
@@ -307,40 +315,16 @@ def unread_parts(old, new, trees=()):
     for name in parts:
         if status[name] != "A" or odd[name] or not UNREAD_FOLDERS.fullmatch(name):
             return []
-    for name in parts:
-        path = PurePosixPath(name)
-        # A package or an index file goes by the name of its folder.
-        module = path.parent.name if path.stem in ("__init__", "index") else path.stem
-        folder = path.parent
-        for tree in (new, *trees):
-            users = set(naming(tree, module, "-F", "-w"))
-            found = {PurePosixPath(f) for f in naming(tree, DISCOVERS, "-E")}
-            if str(folder) in ROOTS:
-                near = {f for f in found if f.parent == folder}
-                near |= set(map(PurePosixPath, naming(tree, LISTS_ROOT, "-E")))
-            else:
-                # The folder as a package or a path of its own, and a module path built under it.
-                own = re.escape(folder.name)
-                package = rf"""["']([A-Za-z_]+[./])?{own}(/\*)?["']|{own}\.__path__"""
-                built = rf"""(^|["'./]){own}[./](\{{|%|\$\{{|["'] *\+)"""
-                near = found & set(map(PurePosixPath, naming(tree, package, "-E")))
-                near |= set(map(PurePosixPath, naming(tree, built, "-E")))
-                near |= {
-                    f
-                    for f in found
-                    if f.parent in path.parents and str(f.parent).startswith(ROOTS)
-                }
-            # The coordination scripts and their template name the folders and load no part.
-            near = {
-                f
-                for f in near
-                if not str(f).startswith(("scripts/coord/", "templates/"))
-            }
-            for user in users | {str(f) for f in near}:
-                if user.startswith(".scratch/") or user in status:
-                    continue
-                if not is_test(user) and is_code(user):
-                    return []
+        opens = OPENS["py" if name.endswith(".py") else "ts"]
+        if re.search(opens, git("show", f"{new}:{name}")):
+            return []
+    modules = [PurePosixPath(name).stem for name in parts]
+    for tree in (new, *trees):
+        for user in naming(tree, modules):
+            if user.startswith(".scratch/") or user in status:
+                continue
+            if not is_test(user) and is_code(user):
+                return []
     return parts
 
 

@@ -2404,7 +2404,7 @@ def test_a_file_the_pr_edits_and_master_moves_away_is_an_overlap(repos):
     assert "gridspine/a.py" in section, res.stdout
 
 
-SERVICES = "pypsa-gui/backend/services"
+SERVICES = "pypsa-gui/backend/services/adequacy"
 
 
 @pytest.mark.parametrize(
@@ -2425,6 +2425,24 @@ SERVICES = "pypsa-gui/backend/services"
             True,  # named by a file of the same change
         ),
         # Each condition off.
+        ({"pypsa-gui/backend/services/fresh.py": "x = 1\n"}, {}, False),
+        ({f"{SERVICES}/zqpkg/__init__.py": "x = 1\n"}, {}, False),
+        ({f"{SERVICES}/__init__.py": "x = 1\n"}, {}, False),
+        (
+            {"pypsa-gui/frontend/src/components/fresh.d.ts": "declare const x: 1\n"},
+            {},
+            False,
+        ),
+        ({f"{SERVICES}/fresh.py": "import os\nX = os.environ\n"}, {}, False),
+        ({f"{SERVICES}/fresh.py": "@router.get('/x')\ndef x(): pass\n"}, {}, False),
+        (
+            {
+                "pypsa-gui/frontend/src/components/Fresh.tsx": "export const x = () => fetch('/x')\n"
+            },
+            {},
+            False,
+        ),
+        ({"pypsa-gui/frontend/src/pages/Fresh.tsx": "export const x = 1\n"}, {}, True),
         ({f"{SERVICES}/fresh.py": "x = 1\n", "a.py": "changed = 1\n"}, {}, False),
         ({"pypsa-gui/backend/routers/fresh.py": "x = 1\n"}, {}, False),
         ({f"{SERVICES}/fresh.json": "{}\n"}, {}, False),
@@ -2491,3 +2509,29 @@ def test_a_second_pass_not_ok_still_blocks_a_new_part(bare_repos):
     notes = [f"GK OK @{head}: checked", f"SECOND PASS NOT OK @{head}: no"]
     res = run(clone, comments=notes, PREMERGE_WAIVE="")
     assert "SECOND PASS NOT OK" in res.stdout and res.returncode == 1, res.stdout
+
+
+def test_a_held_part_with_one_reader_needs_no_row_of_its_own(monkeypatch):
+    """``UNREAD`` rows name files, not reviewers (HOLDS, ONE-READER-1)."""
+    sys.path.insert(0, str(Path(__file__).parents[1] / "scripts/coord"))
+    import batch_check
+
+    rows = "GK\tf.py\nUNREAD\tf.py\n"
+    note = [
+        {
+            "user": {"login": batch_check.REPO.split("/")[0]},
+            "body": "GK OK @abc1234: ok",
+        }
+    ]
+    seen = []
+    monkeypatch.delenv("PREMERGE_REVIEWER_LOGINS", raising=False)
+    monkeypatch.setattr(batch_check, "own_comparison", lambda *a: ["a", "b"])
+    monkeypatch.setattr(batch_check, "gh_pages", lambda path: note)
+    monkeypatch.setattr(batch_check, "verdicts", lambda *a: [("GK", "OK", "abc1234")])
+    monkeypatch.setattr(
+        batch_check.subprocess,
+        "run",
+        lambda cmd, **kw: seen.append(cmd) or subprocess.CompletedProcess(cmd, 0, rows),
+    )
+    assert batch_check.reviews_at(1, "abc1234", "m", "tree9") == ("GK", None)
+    assert seen[0][-1] == "tree9"
