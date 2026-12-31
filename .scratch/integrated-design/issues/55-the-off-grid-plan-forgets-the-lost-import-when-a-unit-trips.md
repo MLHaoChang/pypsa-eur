@@ -3,7 +3,7 @@
 
 # 55 The off-grid plan forgets the lost import when a unit trips
 
-Status: needs-triage
+Status: ready-for-agent
 Size: M
 Blocked by: issue 49
 Review: GK GridSpine, GK A2
