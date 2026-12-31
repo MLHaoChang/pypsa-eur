@@ -62,7 +62,9 @@ export function applyAnnualRate(draft: OwnDraft, years: readonly number[]): OwnD
     if (target <= year) continue
     const value = start.value * (1 + rate.value / 100) ** (target - year)
     if (!Number.isFinite(value)) return { ...draft, fault: w.growthBad }
-    changes[target] = value
+    // Only local calculations are rounded, to remove floating-point representation noise.
+    const clean = Number(value.toPrecision(12))
+    changes[target] = Number.isFinite(clean) ? clean : value
   }
   return { ...draft, changes, fault: undefined }
 }

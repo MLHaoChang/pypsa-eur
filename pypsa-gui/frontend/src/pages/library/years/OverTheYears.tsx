@@ -48,14 +48,14 @@ function RateFields({ draft, unit, onChange, onRate }: {
 }) {
   const id = useId()
   return <div className="grid gap-ui-field-x">
-    <form className="flex flex-wrap items-end gap-ui-field-x" onSubmit={event => { event.preventDefault(); onRate() }}>
+    <form className="grid items-end gap-ui-field-x sm:grid-cols-2 xl:grid-cols-4" onSubmit={event => { event.preventDefault(); onRate() }}>
       <Field id={`${id}-year`} label={w.startYear} input={{ type: 'number' }}
         value={draft.startYear} onChange={value => onChange('startYear', value)} />
       <Field id={`${id}-value`} label={w.startValue} input={{ type: 'number' }} unit={unit}
         value={draft.startValue} onChange={value => onChange('startValue', value)} />
       <Field id={`${id}-rate`} label={w.rate} input={{ type: 'number' }}
         value={draft.rate} onChange={value => onChange('rate', value)} />
-      <Button label={w.applyRate} type="submit" onClick={() => {}} />
+      <div><Button label={w.applyRate} type="submit" onClick={() => {}} /></div>
     </form>
     {draft.fault && <p role="alert" className="text-failed">{draft.fault}</p>}
   </div>
@@ -79,6 +79,11 @@ function Plot({ series, points, overlays, mode, today, stageYears, heldYear, sho
     points.some(point => point.kind === 'published' && point.value != null)
   const hasPublished = points.some(point => point.kind === 'published' && point.value != null)
   const heldWords = heldYear === undefined ? undefined : w.held(heldYear)
+  const rangeYears = (kind: 'assumed' | 'published') => mode === 'own' || mode === 'constant' ? ''
+    : distinctYears(series.points.filter(p => p.range_kind === kind && (p.low != null || p.high != null))
+      .map(p => p.year)).join(', ')
+  const assumedRanges = rangeYears('assumed')
+  const publishedRanges = rangeYears('published')
   return <div className="grid min-w-0 gap-ui-field-x">
     <ValueOverYears label={label} unit={series.unit} points={points} others={overlays}
       stageYears={stageYears} today={today}
@@ -88,9 +93,12 @@ function Plot({ series, points, overlays, mode, today, stageYears, heldYear, sho
     <p>
       {[series.source, series.source_year, sourceBasis(series)].filter(part => part != null && part !== '').join(' · ')}
     </p>
+    {series.capacity_basis && <p>{w.capacityBasis(series.capacity_basis)}</p>}
     {series.licence && <p className="text-ui-small text-ink-600">{w.licence} · {series.licence}</p>}
     {onePublished && <p>{w.onePublished}</p>}
     {showBetween && <p>{w.between}</p>}
+    {assumedRanges && <p>{w.assumedRange(assumedRanges)}</p>}
+    {publishedRanges && <p>{w.publishedRange(publishedRanges)}</p>}
     {heldWords && !hasPublished && <p>{heldWords}</p>}
     {series.notes.map((note, i) => <p key={i} className="text-ui-small text-ink-600">{note}</p>)}
   </div>
@@ -177,7 +185,7 @@ function View({ data, stageYears, today, onUse, viewOnly, draftFor, saveDraft }:
           <RateFields draft={draft} unit={main.unit}
             onChange={(key, value) => changes(old => ({ ...old, [key]: value, fault: undefined }))}
             onRate={() => changes(old => applyAnnualRate(old, points.map(p => p.year)))} />
-          {onUse && <div><Button label={w.use} disabled={use ? undefined : draft.fault ?? w.empty} onClick={use} /></div>}
+          {onUse && <div><Button label={w.use} disabled={use ? undefined : draft.fault ?? w.empty} onClick={() => use?.()} /></div>}
         </>}
         <div>
           <Button label={sourcesOpen ? w.hideSources : w.showSources} expanded={sourcesOpen} controls={sourcesId}

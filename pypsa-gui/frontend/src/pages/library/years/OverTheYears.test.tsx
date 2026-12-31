@@ -73,6 +73,22 @@ describe('Library values over the years', () => {
     expect(screen.queryByRole('radio', { name: 'High' })).toBeNull()
   })
 
+  it('labels ranges according to the origin of their bounds', async () => {
+    const series = extra('range-origins', 'Example estimate with ranges', {
+      capacity_basis: 'per MW of electrical input',
+      points: [
+        { year: 2030, value: 100, kind: 'published', low: 85, high: 110, range_kind: 'assumed' },
+        { year: 2040, value: 105, kind: 'published', low: 93, high: 121, range_kind: 'published' },
+        { year: 2050, value: 109, kind: 'published', range_kind: null },
+      ],
+    })
+    mount({ read: async () => ({ ...data, series: [series] }) })
+    expect(await screen.findByText('Assumed range: 2030.')).toBeTruthy()
+    expect(screen.getByText('Published range: 2040.')).toBeTruthy()
+    expect(screen.getByText('Capacity basis: per MW of electrical input.')).toBeTruthy()
+    expect(screen.queryByText(/range: .*2050/)).toBeNull()
+  })
+
   it('filters the grouped sources and compares only matching units and money years', async () => {
     const { user } = mount()
     await user.click(await screen.findByRole('button', { name: 'Show all sources' }))
