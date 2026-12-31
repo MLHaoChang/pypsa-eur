@@ -509,3 +509,99 @@ def test_an_hourly_price_is_said_with_its_mean_and_ends():
         10.0,
         30.0,
     )
+
+
+def _retired_first_step():
+    n = _hub()
+    n.set_investment_periods([2030, 2040, 2050])
+    n.add(
+        "Generator",
+        "steps",
+        bus="e",
+        p_nom_extendable=True,
+        build_year=2030,
+        lifetime=15,
+    )
+    n.generators.loc["steps", "p_nom_opt"] = 60.0
+    n.meta["vintage_results"] = {
+        "Generator": {
+            "steps": {
+                "initial_capacity": 0.0,
+                "periods": [
+                    {"build_year": 2030, "p_nom_opt": 10.0},
+                    {"build_year": 2040, "p_nom_opt": 20.0},
+                    {"build_year": 2050, "p_nom_opt": 30.0},
+                ],
+            }
+        }
+    }
+    return n
+
+
+def test_later_building_steps_count_after_the_first_has_retired():
+    from services.adequacy.activity import ActivityContext
+
+    n = _retired_first_step()
+    got = next(u for u in _all_units(n, solved=True) if u["name"] == "steps")
+    assert [s["value"] for s in got["size"]] == [10.0, 30.0, 50.0]
+    assert got["years"]["in_service"] == [2030, 2040, 2050]
+    blocks = tuple((p, 0, 0) for p in (2030, 2040, 2050))
+    engines = ActivityContext(n, "generators", blocks, cls="Generator")
+    assert engines.capacity_by_period("steps", n.generators.loc["steps"]) == [
+        10.0,
+        30.0,
+        50.0,
+    ]
+
+
+def test_hours_that_cannot_be_read_are_not_zero_energy():
+    n = _hub()
+    n.storage_units.loc["psh", "max_hours"] = float("nan")
+    got = _by_name(n)["psh"]["size"][0]
+    assert got["energy_mwh"] == "cannot be read" and got["value"] != "cannot be read"
+
+
+def test_outages_already_in_the_availability_series_are_said():
+    n = _hub()
+    n.generators.loc["gas", "outage_rate_value"] = 0.05
+    n.generators.loc["gas", "p_max_pu"] = 0.9
+    n.generators["p_max_pu_includes_outages"] = n.generators.index == "gas"
+    got = _by_name(n)["gas"]["failures"]
+    assert got["rate"] == 0.0 and "already holds the outages" in got["why"]
+
+
+def test_an_assumed_rate_shows_both_ends():
+    n = _hub()
+    n.generators["outage_range"] = ""
+    n.generators.loc["gas", "outage_range"] = "own"
+    from services.adequacy.assumed_ranges import BAD_COLS, GOOD_COLS
+
+    for column, value in zip((*GOOD_COLS, *BAD_COLS), (2.0, 10.0, 4.0, 20.0)):
+        n.generators.loc["gas", column] = value
+    got = _by_name(n)["gas"]["failures"]
+    assert got["source"]["kind"] == "assumed"
+    good, bad = got["ends"]["good"], got["ends"]["bad"]
+    assert (good["hours_to_repair"], bad["hours_to_repair"]) == (10.0, 20.0)
+    assert 0 < good["rate"] < bad["rate"]
+
+
+@pytest.mark.parametrize("template", sorted(NETWORKS))
+def test_every_size_is_the_engines(template):
+    from services.adequacy.activity import ActivityContext
+
+    n = NETWORKS[template]()
+    periods = (
+        [int(p) for p in n.investment_periods] if len(n.investment_periods) else ["ALL"]
+    )
+    blocks = tuple((p, 0, 0) for p in periods)
+    for u in _all_units(n, solved=True):
+        if "parts" in u:
+            continue
+        frame = n.components[u["component"]].list_name
+        ctx = ActivityContext(n, frame, blocks, cls=u["component"])
+        engines = ctx.capacity_by_period(u["name"], getattr(n, frame).loc[u["name"]])
+        shown = [s["value"] for s in u["size"]]
+        assert len(shown) == len(engines), u["name"]
+        assert all(a == b for a, b in zip(shown, engines) if isinstance(a, float)), u[
+            "name"
+        ]

@@ -33,7 +33,7 @@ from services.shapes.common import (
     sourced,
     text,
 )
-from services.solver.storage_inventory import SPLIT, _max_hours, list_storages
+from services.solver.storage_inventory import SPLIT, list_storages
 
 KIND = "unit"
 _FRAMES = {
@@ -208,6 +208,23 @@ def _unit(shared: _Shared, component: str, row_name: str, parts: dict | None) ->
     return out
 
 
+def _serves(shared, component: str, row_name: str, row, period) -> bool:
+    """Whether any capacity of the row stands in ``period``: its own build, or a later building step, which the
+    engines count after the first has retired (``capacity_by_period``)."""
+    ctx = shared.activity[component, period]
+    if ctx.is_active(row_name, period):
+        return True
+    if not isinstance(period, int) or not ctx.static_active(row_name):
+        return False
+    steps = vintage_breakdown(
+        shared.source.network, _FRAMES[component], row_name, row, cls=component
+    )
+    return steps is not None and any(
+        built <= period < built + life and size > 0
+        for built, size, life in steps["vintages"]
+    )
+
+
 def _sizes(
     shared: _Shared, component: str, row_name: str, row, delivered: float | None = None
 ) -> list[dict]:
@@ -222,7 +239,7 @@ def _sizes(
         item = {"year": period if period != "ALL" else "all", "unit": unit}
         try:
             ctx = shared.activity[component, period]
-            if not ctx.is_active(row_name, period):
+            if not _serves(shared, component, row_name, row, period):
                 item.update(value=0.0, how="not in service")
             elif not extendable and number(row.get(attr)) is None:
                 item.update(value=CANNOT_BE_READ, how=None)
@@ -252,11 +269,15 @@ def _sizes(
         if item["how"] == "calculated" and shared.source.out_of_date:
             item["how"] = "calculated; the solve is out of date"
         if component == "StorageUnit":
-            hours = _max_hours(row)
+            hours = number(row.get("max_hours"))
+            if hours is not None and hours < 0:
+                hours = None
             item["energy_mwh"] = (
-                item["value"] * hours
-                if isinstance(item["value"], float)
-                else item["value"]
+                item["value"]
+                if not isinstance(item["value"], float)
+                else CANNOT_BE_READ
+                if hours is None
+                else item["value"] * hours
             )
         out.append(item)
     return out
@@ -306,9 +327,8 @@ def _unit_size(source, component: str, row_name: str) -> dict:
 def _years(shared: _Shared, component: str, row_name: str, row) -> dict:
     in_service = []
     for p in shared.periods:
-        ctx = shared.activity.get((component, p))
         try:
-            if ctx is not None and ctx.is_active(row_name, p):
+            if _serves(shared, component, row_name, row, p):
                 in_service.append(p if p != "ALL" else "all")
         except Exception:  # noqa: BLE001
             pass
