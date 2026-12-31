@@ -335,6 +335,20 @@ def test_a_tie_open_row_reads_not_applicable_in_the_event_table(saved):
     assert rows["tie_open_hours"] == "p0 h1"
 
 
+def test_a_row_without_a_known_network_reads_not_judged_with_its_reason(saved):
+    cols, why = F.EVENT_COLUMNS, "not judged: the campus file gives no build year for “NEW”, which the project has in some periods only"
+    row = dict(period=0, scenario="seamless", event="E1")
+    _freq(_run_dir(saved), event_rows=[
+        _row(cols, hour=1, ok=None, binding=why, **row), _row(cols, hour=2, ok=None, binding=why, **row),
+        _row(cols, hour=3, ok=None, binding="not judged: the island settings and the campus file hold different values", **row),
+        _row(cols, hour=5, ok=True, nadir_hz=49.9, **row)])
+    t = _tables(island_report(saved))["freq_events"]
+    at = {c: i for i, c in enumerate(t["columns"])}
+    assert t["title"].endswith("(1 not judged, a limit has two values; "
+                               "2 not judged, a transformer or cable is counted before or after its years)")
+    assert [r[at["ok"]] for r in t["rows"]] == ["not judged"] * 3 + [True] and t["rows"][0][at["binding"]] == why
+
+
 def test_every_hour_tie_open_is_said_in_the_frequency_summary(saved):
     note = "not evaluated (tie open in every hour)"
     _freq(_run_dir(saved), summary={"tie_open_hours": [[0, 3]], "e1_bridge_note": note})

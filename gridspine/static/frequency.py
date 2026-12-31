@@ -60,6 +60,8 @@ from gridspine.schema.switches import refuse_built
 from gridspine.static import parallel
 from gridspine.static import every_hour
 from gridspine.static.every_hour import alike_hours, judge_hours
+from gridspine.static.branch_years import at_period
+from gridspine.static.switches import standing
 
 #: Which gensets count in E2, E3 and E5 (owner, 2026-12-22: OFFGRID-DIESEL-1,
 #: GRID-DIESEL-RUNNING-1). A stored summary that does not name this rule was
@@ -1855,9 +1857,10 @@ def _limits(campus, unclear=None):
     return ({**limits, TWO_VALUES: marked} if marked else limits), req
 
 
-def _hour_rows(hourly, period, hour):
+def _hour_rows(campus, hourly, period, hour):
+    """The hour's rows for ``campus`` in its period (``switches.standing``)."""
     sel = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
-    return sel[["unit_id", "p_mw", "status"]].reset_index(drop=True)
+    return standing(campus, sel[["unit_id", "p_mw", "status"]].reset_index(drop=True))
 
 
 def built(rows):
@@ -2033,6 +2036,20 @@ def passed(ok) -> bool:
     return str(ok).strip().lower() in ("true", "1", "1.0")
 
 
+def hold_back(table, periods, why, column="ok"):
+    """``table`` with every pass of ``column`` in ``periods`` left open (None), and ``why`` in its ``binding`` when it
+    has one: the network of these periods is not known (``branch_years.no_year``). A failure stays."""
+    hit = table["period"].isin(periods) & table[column].map(passed)
+    if not hit.any():
+        return table
+    out = table.astype({column: object})
+    out.loc[hit, column] = None
+    if "binding" in out:
+        out = out.astype({"binding": object})
+        out.loc[hit, "binding"] = f"{NOT_JUDGED}: {why}"
+    return out
+
+
 def hour_verdicts(study, plan, scenarios, tie_open):
     """What ``study`` says of the hours of ``plan``: ``({"events": hours,
     "energy": hours, "planned": hours}, {hour: why it is not judged})``. The
@@ -2198,7 +2215,7 @@ def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenar
     ``tie_open`` (``(period, hour)`` pairs whose solved tie is open) there
     is no islanding: each step is written ``TIE_OPEN_NA`` with ``ok`` None,
     not run. ``unclear``: the requirements with two values (``two_values``)."""
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly
@@ -2221,9 +2238,10 @@ def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenar
             out += [_not_applicable(key, "E1", E1_HOURLY_COLUMNS, direction=direction, dp_mw=dp,
                                     dp_source="I3a lossless") for direction, dp in steps]
             continue
-        rows = _hour_rows(hourly, period, hour)
+        here = at_period(campus, period)
+        rows = _hour_rows(here, hourly, period, hour)
         urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
-        at_hour = _sweep_units(campus, rows, urows)
+        at_hour = _sweep_units(here, rows, urows)
         for direction, dp in steps:
             units = _on_schedule(at_hour, dp)
             ck = (repr(units), round(dp, 9), floor)
@@ -2287,7 +2305,7 @@ def _gfm_bridge(key, units, trace):
 def _hour_units(campus, hourly, iu, period, hour):
     """``(rows, unit_rows, units, soc)`` of one hour as the study runs it:
     the built units, the cold gensets, I3a's e(t−1) and UPS IT load."""
-    rows = _hour_rows(hourly, period, hour)
+    rows = _hour_rows(campus, hourly, period, hour)
     urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
     units, soc = _units_at(campus, rows, urows, cold_gensets(campus, rows, urows))
     return rows, urows, units, soc
@@ -2667,6 +2685,8 @@ def _study_hour(c, hour_key):
     tables."""
     period, hour = hour_key
     campus, hourly, iu, load_step_mw, f0 = c["campus"], c["hourly"], c["iu"], c["load_step_mw"], c["f0"]
+    campus = at_period(campus, int(period))
+    c = {**c, "campus": campus}
     limits, req, eq, kw, e4_cache = c["limits"], c["req"], c["eq"], c["kw"], c["e4_cache"]
     rv = req["values"]
     window, floor = rv["rocof_window_ms"], kw["floor"]
@@ -2850,7 +2870,7 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     that breaks no other limit then has ``ok`` None and says so in
     ``binding``; E2, E4 and the UPS bridge, whose steps such a requirement
     sets, are not judged at all."""
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly
@@ -3219,10 +3239,11 @@ def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0, tie_open=frozens
     ``_at_opening`` of them, each at its own ``(dt, t_end)``; None where the island has no dispatch.
     ``tie_open``: the study's own open-tie hours."""
     period, hour, event = int(r["period"]), int(r["hour"]), str(r["event"])
+    campus = at_period(campus, period)
     dp = float(r["dp_mw"])
     if event == "E1" and r.get("dp_source") == "I3a lossless":
         dt, t_end = sweep
-        rows = _hour_rows(hourly, period, hour)
+        rows = _hour_rows(campus, hourly, period, hour)
         urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
         units = _sweep_units(campus, rows, urows)
 
@@ -3284,7 +3305,8 @@ def no_cut_for(trace, failed):
 
 def _event_cuts(c, r):
     """``propose_cuts``' rows for one failing event row ``r``."""
-    campus, hourly, ih, iu, f0, ctx = c["campus"], c["hourly"], c["ih"], c["iu"], c["f0"], c["ctx"]
+    campus = at_period(c["campus"], int(r["period"]))
+    hourly, ih, iu, f0, ctx = c["hourly"], c["ih"], c["iu"], c["f0"], c["ctx"]
     limits, window, eq, study, sweep_run = c["limits"], c["window"], c["eq"], c["study"], c["sweep_run"]
     period, hour, scenario, event = int(r["period"]), int(r["hour"]), str(r["scenario"]), str(r["event"])
     built_ = _event_run(campus, hourly, iu, r, ctx, study, sweep_run, f0, c["tie_open"])
@@ -3379,7 +3401,7 @@ def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_
     another hour's is inverted once. The events run over ``workers`` processes and
     ``should_stop`` is asked between them, as in ``campus_frequency_study``,
     whose ``tie_open`` hours are given again here."""
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly
