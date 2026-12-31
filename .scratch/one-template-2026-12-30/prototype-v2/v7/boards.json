@@ -1,0 +1,426 @@
+[
+{
+"g": "Start",
+"b": [
+[
+"Main",
+"Choose an example",
+1320,
+1000
+],
+[
+"Home",
+"Your projects",
+1320,
+630
+],
+[
+"StartChoice",
+"How to begin",
+1320,
+690
+],
+[
+"SiteRead",
+"From your own diagram",
+1320,
+790
+]
+]
+},
+{
+"g": "Guided: your site",
+"b": [
+[
+"G01Place",
+"1 Place",
+1320,
+1210
+],
+[
+"G02Years",
+"2 Years",
+1320,
+1180
+],
+[
+"G02bSite",
+"3 Site today",
+1320,
+1560
+],
+[
+"SiteDiagram",
+"3 Site today, diagram",
+1320,
+1040
+],
+[
+"SitePlan",
+"3 Site today, site plan while editing",
+1320,
+1110
+],
+[
+"SiteMap",
+"3 Site today, map",
+1320,
+1040
+],
+[
+"SiteThree",
+"3 Site in 2050, after the calculation",
+1320,
+1800
+],
+[
+"SiteBuild",
+"3 Build it myself",
+1320,
+1040
+]
+]
+},
+{
+"g": "Guided: needs and prices",
+"b": [
+[
+"G03Needs",
+"4 Needs and products",
+1320,
+1200
+],
+[
+"NeedsDataCentre",
+"4 Needs, data centre",
+1320,
+1100
+],
+[
+"G04Growth",
+"5 Growth",
+1320,
+1250
+],
+[
+"G05Profiles",
+"6 Hour by hour",
+1320,
+1570
+],
+[
+"MonthlyValues",
+"6 Monthly values",
+1320,
+620
+],
+[
+"G06Equipment",
+"7 What may be built",
+1320,
+1850
+],
+[
+"G07Prices",
+"8 Prices and contracts",
+1320,
+2370
+]
+]
+},
+{
+"g": "Guided: goals and check",
+"b": [
+[
+"G08Reliability",
+"9 Reliability",
+1320,
+1110
+],
+[
+"G09Outages",
+"10 Outages and maintenance",
+1320,
+1910
+],
+[
+"G10Limits",
+"11 Technical limits",
+1320,
+1270
+],
+[
+"GridCode",
+"11 Grid code upload",
+1320,
+720
+],
+[
+"G11CO2",
+"12 CO2",
+1320,
+1010
+],
+[
+"G12Budget",
+"13 Money",
+1320,
+1250
+],
+[
+"G13Check",
+"14 Check",
+1320,
+1340
+]
+]
+},
+{
+"g": "Calculate and result",
+"b": [
+[
+"Calculating",
+"Calculating",
+1320,
+620
+],
+[
+"Failed",
+"Calculation failed",
+1320,
+620
+],
+[
+"ResultGuided",
+"Result",
+1320,
+3230
+],
+[
+"ResultMissed",
+"Result, goal missed",
+1320,
+2830
+],
+[
+"ResultArea",
+"Result, area exceeded within the margin",
+1320,
+2980
+],
+[
+"OutOfDate",
+"Result out of date",
+1320,
+2590
+],
+[
+"ViewOnly",
+"Result, view only",
+1320,
+2590
+],
+[
+"PhoneResult",
+"Result on a phone",
+390,
+1510
+]
+]
+},
+{
+"g": "Expert",
+"b": [
+[
+"ExpertModel",
+"Expert, network",
+1600,
+980
+],
+[
+"Expert3D",
+"Expert, in 3D after the calculation",
+1600,
+980
+],
+[
+"ExpertSeries",
+"Expert, time series",
+1600,
+980
+],
+[
+"ExpertLimits",
+"Expert, reliability",
+1600,
+980
+],
+[
+"ExpertStudies",
+"Expert, calculations",
+1600,
+980
+],
+[
+"ExpertResults",
+"Expert, results",
+1600,
+980
+],
+[
+"ExpertEmpty",
+"Expert, empty",
+1600,
+980
+]
+]
+},
+{
+"g": "Library",
+"b": [
+[
+"Library",
+"Library",
+1320,
+890
+],
+[
+"LibrarySearch",
+"Library, search",
+1320,
+680
+],
+[
+"LibraryShelf",
+"Library, equipment",
+1320,
+1390
+],
+[
+"LibraryExpert",
+"Library, equipment in Expert",
+1320,
+1040
+],
+[
+"LibraryFromCard",
+"Library, opened from a unit",
+1320,
+780
+],
+[
+"LibraryEntry",
+"Library, one entry",
+1320,
+1470
+],
+[
+"LibrarySources",
+"Library, all outlooks and sources",
+1320,
+1710
+],
+[
+"LibraryOwn",
+"Library, own projection in Expert",
+1320,
+1870
+],
+[
+"LibraryPrice",
+"Library, an energy price over the years",
+1320,
+1000
+],
+[
+"LibraryRule",
+"Library, a rule and its editions",
+1320,
+880
+],
+[
+"LibraryTransformer",
+"Library, a transformer",
+1320,
+1080
+],
+[
+"LibraryCompare",
+"Library, compare",
+1320,
+1520
+],
+[
+"LibraryNewer",
+"Library, a newer value",
+1320,
+680
+],
+[
+"LibraryQuality",
+"Library, data quality",
+1320,
+910
+],
+[
+"LibraryAdd",
+"Library, add your own",
+1320,
+790
+],
+[
+"LibraryAssistant",
+"Library with the assistant",
+1320,
+1680
+],
+[
+"LibraryOutlook",
+"Assistant about future prices",
+1320,
+1820
+],
+[
+"TemplateValues",
+"Where a value comes from",
+1320,
+620
+]
+]
+},
+{
+"g": "Around the project",
+"b": [
+[
+"Assistant",
+"Assistant",
+1320,
+2230
+],
+[
+"Scenarios",
+"Scenarios",
+1320,
+1030
+],
+[
+"PriceScenarios",
+"Low against high prices",
+1320,
+1160
+],
+[
+"BringIn",
+"Fill from a file",
+1320,
+720
+],
+[
+"Settings",
+"Settings",
+1320,
+620
+]
+]
+}
+]

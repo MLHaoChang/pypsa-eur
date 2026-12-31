@@ -25,9 +25,9 @@ One session per track. It takes the track's tasks in number order and starts the
 | Page frame | 13 to 16 | as soon as the owner has approved the redrawn design pages |
 | Views | 6, 17, then 18 to 22 | **31 December**, the map session, after its example sites |
 | Open changes: today's builders, and six new sessions for the four waves of `open-changes.md` | 3 | **31 December** |
-| Assistant | 23, 24, 31, 66 to 68 | 2 January if usage allows, else 5 January; needs 14 |
+| Assistant | 23, 24, 31, 66 to 68 | as soon as possible; needs 14 |
 | Library | 76 to 78 (79 is with the assistant) | review by seven helpers runs since **31 December**; corrections as soon as the findings are checked |
-| Scenarios | 37 | 2 January if usage allows, else 5 January; needs 11 and 12 |
+| Scenarios | 37 | as soon as possible; needs 11 and 12 |
 | Start and projects | 42 to 44 | 5 January; needs 14 |
 | Templates engine | 25 to 28 | 5 January; 26 starts **31 December** with a new session |
 | Reliability | 29 | 5 January; issues 37, 47, 49, 04 and 51 stay with their builders of today |
@@ -54,4 +54,10 @@ One session per track. It takes the track's tasks in number order and starts the
 
 ## Usage until the reset (5 January, 01:00 local time)
 
-56 % on 31 December, 02:30Z. One package costs about 0.7 % with its reviews. Changes under way go first. Checks, Shapes and Views start now; Page frame starts with the owner's approval of the design pages (31 December: "for review and approval"); on 2 January 00:00Z the second group starts if usage is at most 70 %. From 80 % on, only finished work lands.
+56 % on 31 December, 02:30Z. One package costs about 0.7 % with its reviews. Changes under way go first. Checks, Shapes and Views start now; Page frame starts with the owner's approval of the design pages (31 December: "for review and approval"); the second group (23, 24, 37) starts as soon as the tasks it needs are on master (USAGE-FULL-1, 31 December: no usage gate, no stop at 80 %).
+
+## Small packages added since (planning lead, 31 December)
+
+- **Loops judge every stage** (issue 53, `.scratch/integrated-design/issues/53-loops-judge-every-stage.md` on claude/reliability-network-spec; STAGE-GOAL-1): builder of track Checks, after the five faults and once #3317 is on master. Same reviewers.
+- **No "reached" on averaged time steps** (issue 52): first PR of the Reliability track, after claude/fine-step-weights and #3583.
+- **The island with losses and ratings** (E1-60, rank A, then E1-58; `.scratch/engine-check-2026-12-22/issues/` on claude/coordinator-v104-1797911074): wave 3b, which has #3408 (same place in `services/solver/island.py`). First check what #3408 already solves of E1-60. Short plan to GK A3; sizes in the island templates can change, so before and after goes to the owner before it lands.

@@ -5,6 +5,8 @@ Blocked by: 53, 39
 
 Package C4 of `../plan.md`, step 5 of its order. Builder track: **Results**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check, Finance.
 
+Build order (files, slices, tests): `../orders/57-all-results-money.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Investment, yearly cost, both views, sensitivities.

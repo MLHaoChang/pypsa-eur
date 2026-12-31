@@ -9,7 +9,7 @@ Build order (files, slices, tests): `../orders/20-the-unit-s-card-with-its-value
 
 ## What
 
-Seven groups (General, Technical, Failures, Cost, Years, Space, Time series), editable, source beside each value, a small chart or "same value all year" leading to its input.
+Seven groups (General, Technical, Failures, Cost, Years, Space, Time series), editable, source beside each value, a small chart or "same value all year" leading to its input. VISUAL-INPUT-1 (owner, 31 December): inputs with many values are shown as a picture that changes at once, never a single value; which ones, and the rules, stand in `.scratch/one-template-2026-12-30/review-2026-12-31/checklist.md`, last section. Here: the button "Over the years" on a unit opens cost over the years and ageing with replacement; changing cost, yearly change or life moves the curve at once.
 
 ## Done when
 

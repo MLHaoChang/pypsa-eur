@@ -5,6 +5,8 @@ Blocked by: 53
 
 Package C4 of `../plan.md`, step 5 of its order. Builder track: **Results**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check, GK A2.
 
+Build order (files, slices, tests): `../orders/55-all-results-reliability-and-failures.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Outages, failure modes, single points of failure, ranges and "not decided".

@@ -5,6 +5,8 @@ Blocked by: 63
 
 Package C5 of `../plan.md`, step 6 of its order. Builder track: **Expert**. Led by: page lead. Reviewed by: GridSpine, SP18, Design check.
 
+Build order (files, slices, tests): `../orders/65-expert-planning-to-dynamics.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 Dispatch source, study hours, screening, assumptions, connection of one facility.

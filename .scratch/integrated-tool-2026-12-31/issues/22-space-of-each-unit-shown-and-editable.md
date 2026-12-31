@@ -5,9 +5,11 @@ Blocked by: 19, 06
 
 Package D3 of `../plan.md`, step 3 of its order. Builder track: **Views**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check.
 
+Build order (files, slices, tests): `../orders/22-space-of-each-unit-shown-and-editable.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
-Needed, set aside and used per year. The inputs of the area limit appear only with B8.
+Needed, set aside and used per year. The inputs of the area limit appear only with B8. From GK A2 on task 06: the fit check in `site3d/fit.ts` ignores the free space round units; it must count it.
 
 ## Done when
 

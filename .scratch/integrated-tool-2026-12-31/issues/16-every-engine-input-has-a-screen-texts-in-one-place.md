@@ -9,7 +9,7 @@ Build order (files, slices, tests): `../orders/16-every-engine-input-has-a-scree
 
 ## What
 
-A test that compares the inputs the engines read with the fields on the pages (NOTHING-LEFT-OUT-1). Texts of new pages in one place, English only for now (LANGUAGE-1).
+A test that compares the inputs the engines read with the fields on the pages (NOTHING-LEFT-OUT-1). Texts of new pages in one place, English only for now (LANGUAGE-1). Every input says why it is asked and what happens if it is left (INPUT-PURPOSE-1); an input id has one editable place per mode.
 
 ## Done when
 

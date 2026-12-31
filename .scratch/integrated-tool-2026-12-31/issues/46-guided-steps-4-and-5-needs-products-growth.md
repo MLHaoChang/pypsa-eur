@@ -9,7 +9,7 @@ Build order (files, slices, tests): `../orders/46-guided-steps-4-and-5-needs-pro
 
 ## What
 
-Load size in step 4, growth in step 5; every energy type the template offers.
+Load size in step 4, growth in step 5; every energy type the template offers. Years, loads and growth are one step (LOAD-SPLIT-1): a total per energy carrier split into loads, parts always equal the total; growth per interval incl. "stays, then jumps" (GROWTH-STEP-1); what must stay on is set per load in MW with its base named (STAY-ON-PER-LOAD-1). Growth examples offered for a data centre: "in a line over 10 years" and "stays, then jumps"; beside them how much of the agreed power is really used (Denmark 60 % in the first year, 80 % by year 15; Netherlands 50 to 60 % in 2030, 75 to 80 % from 2040), as a hint with its source, never filled in silently. Outlooks for whole countries (src-loads) are background, not a site's growth.
 
 ## Done when
 

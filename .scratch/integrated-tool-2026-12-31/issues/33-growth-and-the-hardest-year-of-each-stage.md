@@ -7,7 +7,7 @@ Package B2 of `../plan.md`, step 4 of its order. Builder track: **Years and ener
 
 ## What
 
-Growth per year, constant, falling, by rate, jumps or a list; judged years in every engine; falling cost of technology. Prices, upkeep, efficiency and energy prices follow the projection chosen in the library for the year a unit is built or a year is judged (LIBRARY-YEARS-1).
+Growth per year, constant, falling, by rate, jumps or a list; judged years in every engine; falling cost of technology. Prices, upkeep, efficiency and energy prices follow the projection chosen in the library for the year a unit is built or a year is judged (LIBRARY-YEARS-1). Steps are a kind of growth of their own, chosen per interval and per load (GROWTH-STEP-1). Example that must hold: 100 MW from 2027 to the end of 2029, 150 MW from 2030.
 
 ## Done when
 

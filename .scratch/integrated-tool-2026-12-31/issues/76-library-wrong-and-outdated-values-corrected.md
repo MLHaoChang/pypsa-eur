@@ -7,7 +7,7 @@ Package B9 of `../plan.md`, step 2 of its order. Builder track: **Library**. Led
 
 ## What
 
-The findings of the library review (`.scratch/library-review-2026-12-31/`, by group: electrical, technology, failures, money, gridrules, space). Wrong units, sizes and money years first, then outdated values; one value per thing (library, templates and code defaults read the same place).
+The findings of the library review (`.scratch/library-review-2026-12-31/`, by group: electrical, technology, failures, money, gridrules, space). Wrong units, sizes and money years first, then outdated values; one value per thing (library, templates and code defaults read the same place). Owner decisions with values: `.scratch/library-review-2026-12-31/decisions.md`; evidence per value: `checked.md` beside it. Before and after for all ten templates go to the owner before anything is merged.
 
 ## Done when
 
