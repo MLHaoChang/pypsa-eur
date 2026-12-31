@@ -1,4 +1,9 @@
 pr	file
+#3648	doc/release-notes.d/claude-alt-03-energy-period.md
+#3648	pypsa-gui/backend/harness/edit_card.py
+#3648	pypsa-gui/backend/services/profile_gen/card.py
+#3648	pypsa-gui/backend/services/profile_gen/refine.py
+#3648	pypsa-gui/backend/tests/test_profiles_refine_routes.py
 #3647	.github/workflows/desktop-macos.yaml
 #3647	.github/workflows/test.yaml
 #3647	.scratch/claude-bus-carrier-by-name/affected-tests.txt

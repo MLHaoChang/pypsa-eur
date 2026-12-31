@@ -37,10 +37,10 @@ In work: 0. Waiting in the queue: 11.
 | CX-044-r1 | Which hours were calculated: one sentence for every result | 85 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-045-r1 | Tests for front-end rules that have no test | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-046-r1 | The same data asked for twice: an audit script and its list | 14 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-048-r1 | DataTable: the one table of the new pages | 13 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-049-r1 | ChartFrame, Bars and GoalBar: the shared chart parts | 13 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-050-r1 | ValueOverYears: past, projection, band, stage years, points that can be dragged | 13 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-051-r1 | SeriesOverTime: year, week, day and sorted, with the peaks kept | 13 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-048-r1 | DataTable: the one table of the new pages | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-049-r1 | ChartFrame, Bars and GoalBar: the shared chart parts | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-050-r1 | ValueOverYears: past, projection, band, stage years, points that can be dragged | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-051-r1 | SeriesOverTime: year, week, day and sorted, with the peaks kept | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 

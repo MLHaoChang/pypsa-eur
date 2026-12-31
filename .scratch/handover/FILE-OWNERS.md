@@ -1,6 +1,6 @@
 # Who may change which file
 
-The tables are written by `tools/register.py` on 31 December 2026, 09:38 UTC. 3401 files are touched by more than one open pull request, 1050 of them code. All of them: `data/file-owners.tsv`.
+The tables are written by `tools/register.py` on 31 December 2026, 09:39 UTC. 3401 files are touched by more than one open pull request, 1050 of them code. All of them: `data/file-owners.tsv`.
 
 ## The rule
 
@@ -105,6 +105,7 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/frontend/src/pages/CampusIslandSection.tsx` | 19 | #3600 | #3600 #3602 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 #3635 |
 | `pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsHeadline.tsx` | 19 | #3497 | #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3186 #3335 #3392 |
 | `gridspine/ingest/campus.py` | 18 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3269 #3617 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 |
+| `pypsa-gui/backend/harness/edit_card.py` | 18 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3497 #3276 #3343 #3391 #3508 #3617 #3243 #3385 #3404 #3231 #3392 #3648 |
 | `pypsa-gui/backend/harness/outcomes.py` | 18 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3617 #3455 #3243 #3231 #3335 #3392 |
 | `pypsa-gui/backend/services/_project_write_rules.py` | 18 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3390 #3437 #3617 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 |
 | `pypsa-gui/backend/services/adequacy/eh_report.py` | 18 | #3276 | #3276 #3317 #3390 #3437 #3343 #3391 #3416 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3186 #3335 #3392 |
@@ -123,7 +124,6 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `gridspine/static/island_sc.py` | 17 | #3383 | #3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3617 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392 |
 | `pypsa-gui/backend/harness/catalogue.py` | 17 | #3276 | #3276 #3317 #3390 #3437 #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3238 #3243 #3231 #3335 #3392 #3629 |
 | `pypsa-gui/backend/harness/catalogue_tools/adequacy_studies.py` | 17 | #3497 | #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3401 #3238 #3243 #3385 #3404 #3231 #3335 #3392 |
-| `pypsa-gui/backend/harness/edit_card.py` | 17 | #3606 | #3606 #3604 #3224 #3256 #3272 #3336 #3497 #3276 #3343 #3391 #3508 #3617 #3243 #3385 #3404 #3231 #3392 |
 | `pypsa-gui/backend/services/adequacy/coupling.py` | 17 | #3497 | #3497 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3439 #3455 #3238 #3385 #3404 #3231 #3186 #3335 #3636 |
 | `pypsa-gui/backend/services/adequacy/elcc.py` | 17 | #3497 | #3497 #3304 #3317 #3390 #3437 #3343 #3391 #3508 #3279 #3439 #3455 #3238 #3385 #3404 #3231 #3335 #3636 |
 | `pypsa-gui/backend/services/adequacy/site_peak.py` | 17 | #3383 | #3383 #3314 #3328 #3331 #3276 #3317 #3390 #3437 #3343 #3391 #3560 #3455 #3238 #3243 #3231 #3335 #3392 |

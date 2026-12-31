@@ -1,5 +1,5 @@
 {
- "written": "31 December 2026, 09:38 UTC",
+ "written": "31 December 2026, 09:39 UTC",
  "master": "20b89ef806e219aab608e0b5f63d857996340b6e",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -1174,9 +1174,9 @@
     "pypsa-gui/frontend/src/texts/parts/table.ts",
     "doc/release-notes.d/codex-cx-048-data-table.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:38Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:39:03Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -1192,7 +1192,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first: every point above and each state. Mutants: \"a pasted block calls onEdit once per cell\", \"missing counts as 0 when sorting\", \"a refused value stays shown as if saved\", \"sorted as text\". Commands: `VALIDATION.md`, front end: `npx vitest run src/ui/table/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". ",
-   "reviewers": "GK app, second pass, UX (look against the pictures). The coordinator calls them."
+   "reviewers": "GK app, second pass, UX (look against the pictures). The coordinator calls them.",
+   "offer": "posted"
   },
   {
    "id": "CX-049-r1",
@@ -1208,9 +1209,9 @@
     "pypsa-gui/frontend/src/texts/parts/charts.ts",
     "doc/release-notes.d/codex-cx-049-chart-frame.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:38Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:39:05Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -1226,7 +1227,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first; all points above; both themes; each state. Mutants: \"the state is derived from value and goal\", \"null drawn as 0\", \"each row has its own scale\", \"better: higher treated as lower\". Commands: `VALIDATION.md`, `npx vitest run src/ui/charts/frame/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". ",
-   "reviewers": "GK app, second pass, UX."
+   "reviewers": "GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-050-r1",
@@ -1242,9 +1244,9 @@
     "pypsa-gui/frontend/src/texts/parts/valueOverYears.ts",
     "doc/release-notes.d/codex-cx-050-value-over-years.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:38Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:39:08Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -1260,7 +1262,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first; the scale functions on their own; pointer and keyboard; every kind; steps and lines. Mutants: \"onCommit on every move\", \"null as 0\", \"held drawn like published\", \"the pixel direction of y turned round\". Commands: `VALIDATION.md`, `npx vitest run src/ui/charts/years/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". ",
-   "reviewers": "GK app, second pass, UX."
+   "reviewers": "GK app, second pass, UX.",
+   "offer": "posted"
   },
   {
    "id": "CX-051-r1",
@@ -1276,9 +1279,9 @@
     "pypsa-gui/frontend/src/texts/parts/seriesOverTime.ts",
     "doc/release-notes.d/codex-cx-051-series-over-time.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T09:38Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T09:39:10Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -1295,7 +1298,8 @@
    ],
    "not_allowed": "everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. ",
    "validation": "written first; every view; each state; the points above. Mutants: \"every n-th point\", \"sum without weights\", \"sorted by number of steps\", \"null as 0\". Commands: `VALIDATION.md`, `npx vitest run src/ui/charts/time/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say \"Example\". ",
-   "reviewers": "GK app, second pass, UX."
+   "reviewers": "GK app, second pass, UX.",
+   "offer": "posted"
   }
  ],
  "task_counts": {
@@ -5860,6 +5864,32 @@
   }
  ],
  "pull_requests": [
+  {
+   "id": "#3648",
+   "kind": "open-change",
+   "title": "Fix(pypsa-gui): the profile card's energy row names the hours it covers (ALT-03)",
+   "tasks": [],
+   "status": "PR_SUBMITTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T09:39:02Z",
+   "assigned_to": "",
+   "branch": "claude/alt-03-energy-period",
+   "sha": "03f6c94f68257da465cac1d10b63b47550886ffd",
+   "base": "master",
+   "draft": false,
+   "batch": "",
+   "verdicts": {},
+   "missing": "reviews of this version not read yet",
+   "waits_for": "",
+   "next_step": "see what is missing",
+   "overlap": "",
+   "landing_place": 1000,
+   "files_changed": 5,
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
+  },
   {
    "id": "#3647",
    "kind": "open-change",

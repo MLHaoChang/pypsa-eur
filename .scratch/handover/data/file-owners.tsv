@@ -93,6 +93,7 @@ pypsa-gui/frontend/src/pages/CampusIslandSection.tsx	19	#3600	#3600 #3602 #3276 
 pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsHeadline.test.tsx	19	#3497	#3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3186 #3335 #3392
 pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsHeadline.tsx	19	#3497	#3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3186 #3335 #3392
 gridspine/ingest/campus.py	18	#3383	#3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3269 #3617 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
+pypsa-gui/backend/harness/edit_card.py	18	#3606	#3606 #3604 #3224 #3256 #3272 #3336 #3497 #3276 #3343 #3391 #3508 #3617 #3243 #3385 #3404 #3231 #3392 #3648
 pypsa-gui/backend/harness/outcomes.py	18	#3383	#3383 #3606 #3604 #3224 #3256 #3272 #3336 #3314 #3328 #3331 #3276 #3560 #3617 #3455 #3243 #3231 #3335 #3392
 pypsa-gui/backend/services/_project_write_rules.py	18	#3606	#3606 #3604 #3224 #3256 #3272 #3336 #3276 #3390 #3437 #3617 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/services/adequacy/eh_report.py	18	#3276	#3276 #3317 #3390 #3437 #3343 #3391 #3416 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3157 #3186 #3335 #3392
@@ -118,7 +119,6 @@ gridspine/static/island_hours.py	17	#3383	#3383 #3606 #3604 #3224 #3256 #3272 #3
 gridspine/static/island_sc.py	17	#3383	#3383 #3606 #3604 #3224 #3256 #3272 #3336 #3276 #3617 #3439 #3455 #3238 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/harness/catalogue.py	17	#3276	#3276 #3317 #3390 #3437 #3560 #3401 #3447 #3547 #3430 #3269 #3439 #3238 #3243 #3231 #3335 #3392 #3629
 pypsa-gui/backend/harness/catalogue_tools/adequacy_studies.py	17	#3497	#3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3401 #3238 #3243 #3385 #3404 #3231 #3335 #3392
-pypsa-gui/backend/harness/edit_card.py	17	#3606	#3606 #3604 #3224 #3256 #3272 #3336 #3497 #3276 #3343 #3391 #3508 #3617 #3243 #3385 #3404 #3231 #3392
 pypsa-gui/backend/services/adequacy/coupling.py	17	#3497	#3497 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3439 #3455 #3238 #3385 #3404 #3231 #3186 #3335 #3636
 pypsa-gui/backend/services/adequacy/elcc.py	17	#3497	#3497 #3304 #3317 #3390 #3437 #3343 #3391 #3508 #3279 #3439 #3455 #3238 #3385 #3404 #3231 #3335 #3636
 pypsa-gui/backend/services/adequacy/site_peak.py	17	#3383	#3383 #3314 #3328 #3331 #3276 #3317 #3390 #3437 #3343 #3391 #3560 #3455 #3238 #3243 #3231 #3335 #3392
@@ -2228,6 +2228,7 @@ pypsa-gui/backend/services/integrated_design/grid_checks.py	3	#3560	#3560 #3401 
 pypsa-gui/backend/services/legacy_import.py	3	#3497	#3497 #3508 #3231
 pypsa-gui/backend/services/legacy_migrate.py	3	#3497	#3497 #3508 #3231
 pypsa-gui/backend/services/profile_gen/job.py	3	#3276	#3276 #3243 #3335
+pypsa-gui/backend/services/profile_gen/refine.py	3	#3622	#3622 #3626 #3648
 pypsa-gui/backend/services/project_settings.py	3	#3497	#3497 #3508 #3231
 pypsa-gui/backend/services/reports/assemble.py	3	#3276	#3276 #3243 #3157
 pypsa-gui/backend/services/reports/docx_writer.py	3	#3276	#3276 #3401 #3243
@@ -3033,7 +3034,6 @@ pypsa-gui/backend/services/profile_gen/atlite_source.py	2	#3276	#3276 #3243
 pypsa-gui/backend/services/profile_gen/cutout_cache.py	2	#3276	#3276 #3243
 pypsa-gui/backend/services/profile_gen/load_archetypes.py	2	#3622	#3622 #3626
 pypsa-gui/backend/services/profile_gen/load_events.py	2	#3622	#3622 #3626
-pypsa-gui/backend/services/profile_gen/refine.py	2	#3622	#3622 #3626
 pypsa-gui/backend/services/reports/chart_snapshots.py	2	#3276	#3276 #3243
 pypsa-gui/backend/services/reports/default_template.py	2	#3560	#3560 #3401
 pypsa-gui/backend/services/reports/figures.py	2	#3276	#3276 #3243

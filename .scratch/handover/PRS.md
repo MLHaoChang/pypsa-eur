@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 31 December 2026, 09:38 UTC; don't edit by hand. 92 open, 17 old drafts. PR_SUBMITTED 26, IN_REVIEW 22, CHANGES_REQUESTED 17, AWAITING_CI 15, AWAITING_MERGE 6, APPROVED 5, OWNER_DECISION 1.
+Written by `tools/register.py` on 31 December 2026, 09:39 UTC; don't edit by hand. 93 open, 17 old drafts. PR_SUBMITTED 27, IN_REVIEW 22, CHANGES_REQUESTED 17, AWAITING_CI 15, AWAITING_MERGE 6, APPROVED 5, OWNER_DECISION 1.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -98,6 +98,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3644](https://github.com/MLHaoChang/pypsa-eur/pull/3644) | Fix(pypsa-gui): the text of a plain-text attachment comes with the chat turn (ALT-05) | `claude/alt-05-text-attachment` @0acea20ce6 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3646](https://github.com/MLHaoChang/pypsa-eur/pull/3646) | Merge batch 87: even test shards, reactive power limits, outside check of the island, and four more | `claude/batch-1228-169` @56ee9ee18a | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3647](https://github.com/MLHaoChang/pypsa-eur/pull/3647) | Merge batch 88: monthly demand charge over the full year, reliability of clashing names, and four more | `claude/batch-1228-170` @8943df7c3b | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3648](https://github.com/MLHaoChang/pypsa-eur/pull/3648) | Fix(pypsa-gui): the profile card's energy row names the hours it covers (ALT-03) | `claude/alt-03-energy-period` @03f6c94f68 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 
