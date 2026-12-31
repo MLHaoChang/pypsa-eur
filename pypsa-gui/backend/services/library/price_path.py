@@ -9,9 +9,10 @@ import hashlib
 from collections.abc import Iterable
 import json
 import math
+import numpy as np
 import statistics
 from dataclasses import dataclass
-from numbers import Real
+from numbers import Integral, Real
 from typing import Any
 
 
@@ -78,7 +79,21 @@ def _finite_number(value: Any, label: str, year: int | None = None) -> float:
 
 def _validate_case(case: str) -> None:
     if case not in ("low", "middle", "high"):
-        raise PricePathError(f"unknown price case {case!r}; use low, middle or high")
+        raise PricePathError(f"unknown price case {case}; use low, middle or high")
+
+
+def _whole_year(value: Any, label: str) -> int:
+    if isinstance(value, (bool, np.bool_)):
+        raise PricePathError(f"{label} {value} must be a whole number")
+    if isinstance(value, (Integral, np.integer)):
+        return int(value)
+    if isinstance(value, (Real, np.floating)):
+        try:
+            if bool(np.isfinite(value)) and bool(value == np.floor(value)):
+                return int(value)
+        except (OverflowError, TypeError, ValueError):
+            pass
+    raise PricePathError(f"{label} {value} must be a whole number")
 
 
 def check_path(path: Iterable[Any]) -> tuple[YearPrice, ...]:
@@ -103,8 +118,7 @@ def check_path(path: Iterable[Any]) -> tuple[YearPrice, ...]:
             raise PricePathError(
                 "price path points must provide year, value, kind, sources and assumptions"
             ) from exc
-        if isinstance(year, bool) or not isinstance(year, int):
-            raise PricePathError(f"price path year {year!r} must be a whole year")
+        year = _whole_year(year, "price path year")
         value = _finite_number(value, "price value", year)
         low = None if low is None else _finite_number(low, "low price", year)
         high = None if high is None else _finite_number(high, "high price", year)
@@ -130,8 +144,7 @@ def _case_value(point: YearPrice, case: str) -> tuple[float, bool]:
 
 
 def _in_validated_year(points: tuple[YearPrice, ...], year: int, case: str) -> Reading:
-    if isinstance(year, bool) or not isinstance(year, int):
-        raise PricePathError(f"requested year {year!r} must be a whole year")
+    year = _whole_year(year, "requested year")
     _validate_case(case)
     if year < points[0].year:
         raise PricePathError(
@@ -159,10 +172,10 @@ def in_year(path: Iterable[Any], year: int, case: str = "middle") -> Reading:
 def over_period(
     path: Iterable[Any], start: int, years: int, case: str = "middle"
 ) -> PeriodReading:
-    if isinstance(years, bool) or not isinstance(years, int) or years <= 0:
+    years = _whole_year(years, "period years")
+    if years <= 0:
         raise PricePathError("period years must be a positive whole number")
-    if isinstance(start, bool) or not isinstance(start, int):
-        raise PricePathError(f"period start {start!r} must be a whole year")
+    start = _whole_year(start, "period start")
     points = check_path(path)
     if start < points[0].year:
         raise PricePathError(
@@ -207,8 +220,7 @@ def fingerprint(
     _validate_case(case)
     if not isinstance(currency, str) or not currency.strip():
         raise PricePathError("currency must be a non-empty string")
-    if isinstance(money_year, bool) or not isinstance(money_year, int):
-        raise PricePathError("money year must be a whole year")
+    money_year = _whole_year(money_year, "money year")
     if typed is not None:
         typed = _finite_number(typed, "typed price")
     payload = {
@@ -250,8 +262,7 @@ def sentences(
     """Describe price provenance in plain words, naming both unit and money year."""
     if not isinstance(currency, str) or not currency.strip():
         raise PricePathError("currency must be a non-empty string")
-    if isinstance(money_year, bool) or not isinstance(money_year, int):
-        raise PricePathError("money year must be a whole year")
+    money_year = _whole_year(money_year, "money year")
     lines = [f"Values are in {currency} of {money_year}."]
     if isinstance(reading, EffectiveReading):
         if reading.origin == "typed":

@@ -1,6 +1,7 @@
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 
 from services.library.price_path import (
@@ -192,3 +193,29 @@ def test_numeric_validation_and_period_mean_are_stable_and_finite():
         check_path([dict(PATH[0], value=10**10000)])
     with pytest.raises(PricePathError):
         effective(PATH, 2028, 0, case="invalid")
+
+
+def test_whole_numpy_year_inputs_are_accepted_and_non_whole_values_refused():
+    numpy_path = [
+        dict(PATH[0], year=np.int64(2027)),
+        dict(PATH[1], year=np.float64(2028.0)),
+        dict(PATH[2], year=np.int32(2029)),
+    ]
+    assert [point.year for point in check_path(numpy_path)] == [2027, 2028, 2029]
+    assert in_year(PATH, np.float64(2028.0)).value == 20.0
+    assert over_period(PATH, np.float64(2028.0), np.int64(1)).value == 20.0
+    assert fingerprint("power", 2, "middle", PATH, None, "EUR/MWh", np.float64(2025.0))
+    assert sentences(in_year(PATH, 2028), "EUR/MWh", np.int64(2025))[0] == (
+        "Values are in EUR/MWh of 2025."
+    )
+
+    invalid = (True, np.bool_(True), 2028.5, np.float64(np.nan), np.float64(np.inf))
+    for value in invalid:
+        with pytest.raises(PricePathError):
+            check_path([dict(PATH[0], year=value)])
+        with pytest.raises(PricePathError):
+            in_year(PATH, value)
+        with pytest.raises(PricePathError):
+            over_period(PATH, value, 1)
+        with pytest.raises(PricePathError):
+            over_period(PATH, 2028, value)
