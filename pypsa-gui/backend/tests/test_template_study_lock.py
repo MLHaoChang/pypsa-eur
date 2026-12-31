@@ -5,9 +5,10 @@
 
 The third lock of ``test_template_figures_lock.py``, which says how to write one anew.
 
-A verdict here is today's, not a wish. Three templates miss their 3 hours a year: both data centres (about 18 to 19
-hours; in the staged one, one site transformer with a long repair time feeds the load that must stay on) and the staged
-concentrator, whose first stage has 9.4. The IPP hybrid has no such figure: its study is "not established".
+A verdict here is today's, not a wish. The hours are those of the failure data's bad case. Three templates miss their 3
+hours a year: both data centres (106 to 113 hours) and the staged concentrator (56 in its first stage). Both microgrids
+are "not decided": the hospital feeder alone takes 5.8 hours in its bad case and 2 in its good one. The IPP hybrid has
+no such figure: its study is "not established".
 """
 
 from __future__ import annotations
