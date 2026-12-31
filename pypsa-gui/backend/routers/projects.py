@@ -2990,23 +2990,28 @@ def save_project(
     # `project_uuid` instead would treat a name-only binding as unbound and
     # move the pointer on a Save-a-Copy, which must never rebind.
     was_unbound = PyPSAService.get_active_context().loaded_project is None
-    result = _save_context(
-        PyPSAService.get_active_context(),
-        name,
-        project_row=project,
-        objective=objective,
-        force=force,
-        expect=expect,
-        rebind=rebind,
-        replace_results=replace_results,
-        save_wait=5,  # a request holds a worker thread and can be repeated
-        parent_project_override=parent_project_override,
-        scenario_description_override=scenario_description_override,
-        apply_overrides=apply_overrides,
-        storage_dir=storage_dir,
-        db=db,
-        user=user,
-    )
+    from services import dirty_state
+
+    # A copy under another name leaves the open project's own file as it was.
+    own_file = rebind or was_unbound or ctx.loaded_project == name
+    with dirty_state.keeping_undo(ctx) if own_file and not clear_undo else contextlib.nullcontext():
+        result = _save_context(
+            PyPSAService.get_active_context(),
+            name,
+            project_row=project,
+            objective=objective,
+            force=force,
+            expect=expect,
+            rebind=rebind,
+            replace_results=replace_results,
+            save_wait=5,  # a request holds a worker thread and can be repeated
+            parent_project_override=parent_project_override,
+            scenario_description_override=scenario_description_override,
+            apply_overrides=apply_overrides,
+            storage_dir=storage_dir,
+            db=db,
+            user=user,
+        )
     # Step 0b: if this save CLAIMED or REBOUND the context (a draft becoming a
     # real project, or Save-As), the session is now looking at that project —
     # move its pointer to match. Without this the context is re-keyed from the
@@ -3024,7 +3029,7 @@ def save_project(
     # the undo stack so revert can't roll back across the checkpoint. Autosave
     # passes clear_undo=false to keep the in-memory revert history intact.
     if clear_undo:
-        from services import dirty_state, undo_service
+        from services import undo_service
         undo_service.clear()
         dirty_state.clear()  # memory and disk now agree
     return result
@@ -4767,10 +4772,14 @@ def load_project(
         # the load is refused instead. The study check above reads the caller's
         # own context, not this one.
         PyPSAService.refuse_if_study_running("load a project", ctx=displaced)
+        from services import dirty_state
+
         # Before the save, so an edit during it counts as moved (`_moved_since`).
         kept_mark = _edit_mark(displaced)
         results_unsaved = displaced.results_unsaved
-        unsaved = results_unsaved or len(displaced.undo.stack) > 0
+        # `in_file`: an undo after an autosave leaves no step, but the file still has the undone edit.
+        unsaved = (results_unsaved or len(displaced.undo.stack) > 0
+                   or dirty_state.in_file(displaced) is False)
         if not unsaved and _solver_in_flight_ctx(displaced):
             raise HTTPException(409, {
                 "error_kind": "solver_in_flight",

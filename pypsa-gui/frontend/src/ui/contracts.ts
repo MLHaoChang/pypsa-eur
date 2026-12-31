@@ -752,7 +752,10 @@ export type SaveState =
   | { state: 'saving' }
   /** `sentence` is the server's own. The work is still unsaved. */
   | { state: 'refused'; sentence: string }
-  | { state: 'interrupted' }
+  /** No answer came. `again`: the autosave will try again. */
+  | { state: 'interrupted'; again: boolean }
+  /** The server does not answer whether there is unsaved work. */
+  | { state: 'unknown' }
   | { state: 'viewOnly' }
 
 export interface SavedStateProps {
@@ -765,10 +768,21 @@ export interface SavedStateProps {
 
 /** What `useSave` gives the header. */
 export interface UseSave {
-  save: SaveState
-  saveNow: () => Promise<void>
+  /** Null = nothing to say: no answer yet, or a network without a name and without edits. */
+  save: SaveState | null
+  /** Saves, or says why not. An unnamed network is asked for its name. */
+  saveNow: () => void
+  /** The Save of the header is under way; `save` also tells of the autosave. */
+  saving: boolean
+  /** True for a moment after a save. */
+  justSaved: boolean
   /** Set when saving would remove stored results: nothing is saved before an answer. */
-  removesResults: { onSaveAnyway: () => void; onSaveAs: () => void; onCancel: () => void } | null
+  removesResults: {
+    question: { name: string; message: string; results: string[] }
+    onSaveAnyway: () => void
+    onSaveAs: (name: string) => void
+    onCancel: () => void
+  } | null
 }
 
 /** From the stored undo of task 09. */
