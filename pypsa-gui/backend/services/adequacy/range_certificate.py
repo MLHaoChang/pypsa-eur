@@ -351,7 +351,12 @@ def check(
         shared=bool(inputs.common_cause),
         parks=_machines(joint_ends.sides(frozen)),
         store_order=(at_good or {}).get("store_order"),
-        feeders=_cut_off(frozen, good.get("critical_pocket_lole_hours"), years)
+        feeders=_cut_off(
+            frozen,
+            good.get("critical_pocket_lole_hours"),
+            good["lole_hours"],
+            years,
+        )
         if at_good and at_good["verdict"] == "not_confident"
         else None,
     )
@@ -628,7 +633,12 @@ def _certify(st, once, fixed_plan) -> None:
             shared=False,
             parks=_machines(joint_ends.sides(frozen)),
             store_order=good.get("store_order"),
-            feeders=_cut_off(frozen, good.get("critical_pocket_lole_h_per_year"), 1.0)
+            feeders=_cut_off(
+                frozen,
+                good.get("critical_pocket_lole_h_per_year"),
+                good["lole_h_per_horizon"] / years,
+                1.0,
+            )
             if good["verdict"] == "inconclusive"
             else None,
         ),
@@ -692,8 +702,11 @@ def _figures(lole: float, ci, years: float, case=None, period=None) -> dict:
     }
 
 
-def _cut_off(frozen, hours: float | None, years: float) -> dict | None:
-    """The feeders whose outages alone cut critical loads off, and the hours a year of that, worked out exactly."""
+def _cut_off(
+    frozen, hours: float | None, all_hours: float, years: float
+) -> dict | None:
+    """The feeders whose outages alone cut critical loads off, the hours a year of that, worked out exactly, and
+    all the hours a year of that case (``of_h_per_year``)."""
     names = {
         str(f)
         for p in frozen.critical_pockets or ()
@@ -702,7 +715,11 @@ def _cut_off(frozen, hours: float | None, years: float) -> dict | None:
     }
     if not names or not hours:
         return None
-    return {"names": sorted(names), "h_per_year": hours / years}
+    return {
+        "names": sorted(names),
+        "h_per_year": hours / years,
+        "of_h_per_year": all_hours / years,
+    }
 
 
 def _said(
@@ -754,12 +771,8 @@ def _said(
         **({"period": period} if period else {}),
         **({"good_period": good_period} if good_period != period else {}),
         **({"store_order": store_order} if store_order and verdict == "fail" else {}),
-        # The hours are the whole plan's, so they are not set against one period's.
-        **(
-            {"feeders": feeders}
-            if feeders and found.cause == "draws" and not (period or good_period)
-            else {}
-        ),
+        # The hours are the whole plan's, which ``range_text`` says of a staged one.
+        **({"feeders": feeders} if feeders and found.cause == "draws" else {}),
     }
     return {
         **said,

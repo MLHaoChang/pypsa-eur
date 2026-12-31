@@ -97,8 +97,7 @@ and a mark on every study would hide the real cases.
 
 Revision 18: the weak-grid study shares its connection cap between import Links
 by their size, not evenly. An older weak-grid study with any figures is marked
-when its network has import Links of different size that also differ in
-availability, efficiency or site bus, or is not at hand.
+when its network has import Links of different size, or is not at hand.
 
 Revision 19 (E4-40): a generator that burns a fuel has to start when it is
 called, and may fail to, alone or with others. An older study is spared only
@@ -157,8 +156,8 @@ def outdated(record, n=None, ctx=None) -> bool:
 
 
 def _cap_shared_evenly(report, n) -> bool:
-    """Whether a weak-grid study's even split of the cap over several import Links let another amount reach the site
-    than the split by size does."""
+    """Whether a weak-grid study shared its cap evenly between import Links of different size. Even where the same
+    arrives with all of them working, what is left after one fails differs."""
     if not isinstance(report, dict) or report.get("archetype") != "weak_flexible":
         return False
     if n is None:
@@ -168,17 +167,7 @@ def _cap_shared_evenly(report, n) -> bool:
 
     try:
         links = select_import_links(n, default_weak_flexible_pack().import_overlay)
-        if len({float(n.links.at[lk, "p_nom"]) for lk in links}) < 2:
-            return False
-        traits = [
-            n.get_switchable_as_dense("Link", a) for a in ("p_max_pu", "efficiency")
-        ]
-        first = links[0]
-        return any(
-            n.links.at[lk, "bus1"] != n.links.at[first, "bus1"]
-            or any(not t[lk].equals(t[first]) for t in traits)
-            for lk in links[1:]
-        )
+        return len({float(n.links.at[lk, "p_nom"]) for lk in links}) > 1
     except Exception:  # noqa: BLE001  unreadable: any doubt marks it
         return True
 

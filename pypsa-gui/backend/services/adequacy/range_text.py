@@ -179,13 +179,22 @@ def notes(verdict: str | None, said: dict, *, shared: bool) -> list[str]:
         else f"Other figures of this study, such as the unserved energy, are those of the {case} case."
     ]
     if feeders := said.get("feeders"):
-        cut, all_of_it = feeders["h_per_year"], said["good_case"]["lole_h_per_year"]
+        cut, all_of_it = feeders["h_per_year"], feeders["of_h_per_year"]
         if cut >= 0.5 * all_of_it:
             names = feeders["names"]
+            # A staged plan shows one period's hours, and these are the whole plan's: no figures beside them.
+            staged = said.get("period") or said.get("good_period")
+            how_much = (
+                f"Over all periods together, most of the hours short in the good case come from outages of {quoted(names)} "
+                "alone. "
+                if staged
+                else f"Of the {all_of_it:.3g} h a year in the good case, {cut:.3g} h come from outages of {quoted(names)} "
+                "alone. "
+            )
             out.insert(
                 0,
-                f"Of the {all_of_it:.3g} h a year in the good case, {cut:.3g} h come from outages of {quoted(names)} alone. "
-                f"{'Its' if len(names) == 1 else 'Their'} failure data counts too, beside what the study can't show for certain.",
+                f"{how_much}{'Its' if len(names) == 1 else 'Their'} failure data counts too, beside what the study can't "
+                "show for certain.",
             )
     if verdict is None or said["cause"] == "draws":
         out.append(f"This rests on {_basis(said)}.")

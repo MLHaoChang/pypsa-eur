@@ -928,12 +928,11 @@ def _two_imports(second=10.0, **kw):
         (lambda: None, True),
         (lambda: object(), True),
         (lambda: _two_imports(p_max_pu=0.5), True),
-        (lambda: _two_imports(efficiency=0.9), True),
-        (lambda: _two_imports(), False),  # alike but for size: the same arrives
+        (lambda: _two_imports(), True),  # alike but for size: a failure leaves 30 or 10
         (lambda: _two_imports(second=30.0, p_max_pu=0.5), False),  # equal sizes
     ],
 )
-def test_an_older_weak_grid_study_with_unlike_imports_is_old(net, marked):
+def test_an_older_weak_grid_study_with_imports_of_different_size_is_old(net, marked):
     # Revision 18: the cap is shared by size.
     assert R._cap_shared_evenly({"archetype": "weak_flexible"}, net()) is marked
 
