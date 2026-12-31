@@ -399,8 +399,9 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
     # before the batteries held a reserve, which moves their replacements):
     # re-derive it if the plan or the solver changes, never loosen the tolerance.
     # E5-24, the first stage paid a year earlier, and MG-REPAIR-1 moved it to 40,135,024; the end value at the real
-    # rate in last-year prices (END-VALUE-1) adds 1,452,993.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(41_588_017.0, rel=0.01)
+    # rate in last-year prices (END-VALUE-1) adds 1,452,993. The settled frequency (issue 49): 41,588,017 before it. Both
+    # plans cost the same with the same sizes; the dispatch differs, and with it the batteries' wear and replacements.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(41_577_294.0, rel=0.01)
 
 
 

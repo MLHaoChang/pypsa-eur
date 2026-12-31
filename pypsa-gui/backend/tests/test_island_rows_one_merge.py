@@ -313,7 +313,10 @@ def _expected(m, sns_p, batteries, sign, extra=()):
                 ("StorageUnit-p_store", s, -sign),
             ]
         for var, name, coef in wanted:
-            label = int(m.variables[var].labels.sel(name=name).sel(snapshot=t))
+            labels = m.variables[var].labels
+            label = int(
+                (labels if name is None else labels.sel(name=name)).sel(snapshot=t)
+            )
             terms[label] = terms.get(label, 0.0) + coef
         out.append((terms, fixed))
     return out
@@ -323,6 +326,25 @@ def _expected(m, sns_p, batteries, sign, extra=()):
 def test_each_headroom_row_holds_its_own_batteries_in_its_own_period(periods):
     n, _ = _build(_site(periods=periods), _site_island(), delta_p_plus=1.5)
     m, everyone = n.model, list(BATTERIES)
+
+    def check_given(row, side, sns_p, others, lost, sign):
+        """The row of a trip: what each of the others has given, against the power that is lost."""
+        got = _row_terms(m, row)
+        for t, (terms, rhs) in zip(sns_p, got, strict=True):
+            want = {
+                int(
+                    m.variables[f"Island-settled-{side}-{s}{tag}"].labels.sel(
+                        snapshot=t
+                    )
+                ): 1.0
+                for s in others
+            }
+            for var, k in (
+                ("StorageUnit-p_dispatch", -sign),
+                ("StorageUnit-p_store", sign),
+            ):
+                want[int(m.variables[var].labels.sel(name=lost).sel(snapshot=t))] = k
+            assert terms == want and rhs == 0.0, row
 
     def check(name, sns_p, batteries, sign, need=0.0, extra=()):
         got, want = _row_terms(m, name), _expected(m, sns_p, batteries, sign, extra)
@@ -343,24 +365,9 @@ def test_each_headroom_row_holds_its_own_batteries_in_its_own_period(periods):
         )
         for s in everyone:
             others = [x for x in everyone if x != s]
-            # the row without s: its own share is gone, and its trip p_s = p_dispatch − p_store is the step
-            check(
-                f"Island-n1-up-{s}{tag}",
-                sns_p,
-                others,
-                -1.0,
-                extra=[
-                    ("StorageUnit-p_dispatch", s, -1.0),
-                    ("StorageUnit-p_store", s, 1.0),
-                ],
-            )
-            check(
-                f"Island-n1-down-{s}{tag}",
-                sns_p,
-                others,
-                1.0,
-                extra=[
-                    ("StorageUnit-p_dispatch", s, 1.0),
-                    ("StorageUnit-p_store", s, -1.0),
-                ],
-            )
+            check_given(f"Island-n1-up-{s}{tag}", "up", sns_p, others, s, 1.0)
+            check_given(f"Island-n1-down-{s}{tag}", "down", sns_p, others, s, -1.0)
+            # what a battery gives is held under its own share of the headroom
+            for side, sign in (("up", -1.0), ("down", 1.0)):
+                name = f"Island-settled-{side}-{s}{tag}"
+                check(name, sns_p, [s], sign, extra=[(name, None, -1.0)])

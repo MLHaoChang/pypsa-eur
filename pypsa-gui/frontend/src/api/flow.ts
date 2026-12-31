@@ -154,6 +154,9 @@ export interface FlowSection {
   /** `results` only: the optimisation is out of date because the app now solves the project more accurately,
    *  and no input changed; absent otherwise. */
   only_rules_changed?: boolean
+  /** `results` only: what the frequency cuts in force mean for the figures (the server's sentences); absent
+   *  without cuts, or when nothing has to be said. */
+  frequency_cuts_notes?: string[]
 }
 
 /** A pointer to one item: the Run's blocker, or a display-only note. */

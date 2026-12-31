@@ -105,7 +105,7 @@ def _chosen(n, cfg, folder, island, room: tuple, stop) -> Normal:
         from services.solver import island as rows
 
         try:
-            rules = {**island, "f_hz": rows.campus_f_hz(folder)}
+            rules = rows.with_campus(island, folder)
         except rows.IslandRefusal as exc:
             refused = Normal(C.NOT_SOLVED, ended=f"{_REFUSED}{exc}")
 
@@ -370,16 +370,16 @@ NO_RESERVE = (
 
 def holds_island(normal: Normal, island: Mapping, folder) -> C.LimitCheck:
     """Whether the set can run without the grid as the project asks. ``folder``: the project's, whose campus file says at
-    which frequency."""
+    which frequency, and which limits it holds differently."""
     from services.adequacy.island_survival import FAILS, SURVIVES, survival
-    from services.solver.island import IslandRefusal, campus_f_hz, other_frequency
+    from services.solver.island import IslandRefusal, other_frequency, with_campus
 
     if normal.solved is None:
         return C.LimitCheck(
             ISLAND, C.NOT_JUDGED, "The set has no dispatch to check it on."
         )
     try:
-        island = {**island, "f_hz": campus_f_hz(folder)}
+        island = with_campus(island, folder)
     except IslandRefusal as exc:
         return C.LimitCheck(ISLAND, C.NOT_JUDGED, plain_reason(str(exc)))
     kept = f". {NO_RESERVE}" if normal.without_rule else ""
