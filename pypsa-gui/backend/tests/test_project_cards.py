@@ -226,6 +226,10 @@ def test_no_combination_can_overstate_the_goal():
             assert chip["text"] == "Out of date", result
         elif state == "unreadable":
             assert chip["text"] == "Result could not be read", result
+        elif state != "not_read" and attempt == R.FAILED:
+            assert chip == {"kind": "attention", "text": "Last calculation failed"}, (
+                result
+            )
         elif readable and failed:
             assert chip["text"].startswith("Grid check failed"), result
         if attempt is not None:

@@ -199,18 +199,18 @@ def card(project_dir: str | Path) -> Card:
 def chip(card: Card) -> dict[str, str]:
     """Summarize the stored result and its freshness in one sentence."""
     when = " at the last calculation" if card.result == "not_compared" else ""
-    if card.attempt in (R.FAILED, R.RUNNING):
+    if card.attempt == R.RUNNING:
         when = " at an earlier calculation"
     if card.result in _RESULT_CHIPS:
         kind, text = _RESULT_CHIPS[card.result]
     elif card.result not in ("none", "current", "not_compared"):
         kind, text = _RESULT_CHIPS["unreadable"]
+    elif card.attempt == R.FAILED:
+        kind, text = "attention", "Last calculation failed"
     elif card.result != "none" and card.checks_failed:
         name, *other = card.checks_failed
         more = f" and {len(other)} more" if other else ""
         kind, text = "attention", f"Grid check failed{when}: {name}{more}"
-    elif card.attempt == R.FAILED:
-        kind, text = "attention", "Last calculation failed"
     elif card.result == "none":
         kind = "neutral"
         text = (
