@@ -71,7 +71,14 @@ _SYNONYMS = {
     "marginal_cost": {"variable cost", "variable kosten", "grenzkosten"},
     "efficiency": {"wirkungsgrad"},
 }
-_CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_CONTROLS = re.compile(
+    r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u034f\u061c\u115f-\u1160"
+    r"\u17b4-\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f"
+    r"\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3"
+    r"\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
+)
+_DOTTED_DATE = re.compile(r"^\d{1,2}\.\d{1,2}\.\d{4}(?:\s|$)")
+_AMBIGUOUS_DOT = re.compile(r"[+-]?\d+\.\d{3}")
 _XML_TOKENS = re.compile(rb"""[<>"']""")
 
 
@@ -165,6 +172,7 @@ def _schema(fields, names):
 class _Extent:
     def __init__(self):
         self.top = self.left = self.bottom = self.right = 0
+        self.formulas: dict[int, int] = {}
 
     def cell(self, row, column):
         self.top = min(self.top or row, row)
@@ -245,6 +253,7 @@ def _preflight(blob):
             self.name, self.size = name, size
             self.extent = self.extents[name] = _Extent()
             self.row = self.column = self.in_row = 0
+            self.current_cell = None
 
         def startElementNS(self, name, _qname, attrs):  # noqa: N802 - SAX callback
             ns, tag = name
@@ -268,11 +277,25 @@ def _preflight(blob):
                     raise WorkbookScanError("unreadable_table")
                 self.extent.cell(row, col)
                 self.column = col
+                self.current_cell = row, col
+            elif tag == "f" and self.current_cell is not None:
+                row, col = self.current_cell
+                if row <= _MAX_ROWS + _HEADER_SEARCH and col <= _MAX_COLUMNS:
+                    self.extent.formulas[row] = self.extent.formulas.get(row, 0) | (
+                        1 << (col - 1)
+                    )
             elif tag == "sst":
                 _limit(self.size > table.MAX_XLSX_TEXT_BYTES)
             elif tag == "si":
                 self.strings += 1
                 _limit(self.strings > table.MAX_XLSX_TEXTS)
+
+        def endElementNS(self, name, _qname):  # noqa: N802 - SAX callback
+            if name == (
+                "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+                "c",
+            ):
+                self.current_cell = None
 
     counts = Counts()
     with ZipFile(BytesIO(blob)) as archive:
@@ -312,11 +335,9 @@ def _xlsx(blob):
             {"About", "Horizon and finance", "Time series", "network"}
         )
 
-    options = dict(read_only=True, keep_links=False)
-    with (
-        closing(load_workbook(BytesIO(blob), data_only=True, **options)) as values,
-        closing(load_workbook(BytesIO(blob), data_only=False, **options)) as formulas,
-    ):
+    with closing(
+        load_workbook(BytesIO(blob), data_only=True, read_only=True, keep_links=False)
+    ) as values:
         _limit(len(values.sheetnames) > _MAX_SHEETS)
         names = set(values.sheetnames)
         native = "network" in names or (
@@ -331,17 +352,21 @@ def _xlsx(blob):
             )
             walked += limits["max_row"] * limits["max_col"]
             _limit(walked > _MAX_CELLS)
-            paired = (
-                zip(
-                    sheet.iter_rows(values_only=True, **limits),
-                    formulas[sheet.title].iter_rows(**limits),
-                    strict=True,
+            rows = (
+                (
+                    (values, _formula_flags(extent.formulas.get(row, 0), len(values)))
+                    for row, values in enumerate(
+                        sheet.iter_rows(values_only=True, **limits), 1
+                    )
                 )
                 if extent.bottom
                 else ()
             )
-            rows = ((v, tuple(cell.data_type == "f" for cell in f)) for v, f in paired)
             yield sheet.title, sheet.sheet_state != "visible", extent, native, ",", rows
+
+
+def _formula_flags(mask: int, width: int) -> tuple[bool, ...]:
+    return tuple(bool(mask >> bit & 1) for bit in range(width)) if mask else ()
 
 
 def _csv(blob):
@@ -384,6 +409,8 @@ def _csv(blob):
 def _number(value, delimiter):
     if isinstance(value, str):
         if len(value) > 80:
+            return None
+        if delimiter == ";" and _AMBIGUOUS_DOT.fullmatch(value.strip()):
             return None
         if delimiter == ";" and "," in value and "." not in value:
             value = value.replace(",", ".")
@@ -749,6 +776,8 @@ def _sheet(raw, indices, known, sheet_index, native_names):
     time_columns = [i for i, key in enumerate(keys) if key in _TIMES]
     time_index = time_columns[0] if len(time_columns) == 1 else None
     times = []
+    dotted_dates = False
+    ambiguous_number = None
     equipment_rows = []
     may_map = (
         header == 0
@@ -781,6 +810,15 @@ def _sheet(raw, indices, known, sheet_index, native_names):
                     found[c].add(key)
             if c == time_index and (stamp := _time(raw_value)) is not None:
                 times.append(stamp)
+                if isinstance(raw_value, str) and _DOTTED_DATE.match(raw_value.strip()):
+                    dotted_dates = True
+            elif (
+                ambiguous_number is None
+                and delimiter == ";"
+                and isinstance(raw_value, str)
+                and _AMBIGUOUS_DOT.fullmatch(raw_value.strip())
+            ):
+                ambiguous_number = f"{column['letter']}{row}: {raw_value.strip()}"
             _record(column, raw_value, c < len(flags) and flags[c], row, delimiter)
     sheet["columns"] = columns
     missing_formulas = sum(col["formula_without_value"] for col in columns)
@@ -847,6 +885,14 @@ def _sheet(raw, indices, known, sheet_index, native_names):
     sheet["ready_for"] = _ready(
         sheet, columns, title, component, name_index, delimiter, sheet_index
     )
+    if kind == "series" and dotted_dates:
+        sheet["ready_for"] = _unready(
+            "State the order of day and month before loading these text dates."
+        )
+    elif kind == "series" and ambiguous_number is not None:
+        sheet["ready_for"] = _unready(
+            f"{ambiguous_number} can be a decimal or use a thousands separator."
+        )
     if kind == "units" and oversized:
         sheet["ready_for"] = {
             "kind": None,

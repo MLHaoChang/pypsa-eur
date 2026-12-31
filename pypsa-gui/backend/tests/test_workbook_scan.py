@@ -179,7 +179,17 @@ def test_recognizes_but_does_not_convert_unaccepted_units_or_assume_a_class():
     assert tied["component_class"] is None
 
 
-def test_formula_uses_saved_value_and_counts_missing_formula():
+def test_formula_uses_saved_value_and_counts_missing_formula(monkeypatch):
+    import openpyxl
+
+    original_open = openpyxl.load_workbook
+    opens = []
+
+    def tracked_open(*args, **kwargs):
+        opens.append(kwargs["data_only"])
+        return original_open(*args, **kwargs)
+
+    monkeypatch.setattr(openpyxl, "load_workbook", tracked_open)
     blob = workbook(
         [["Name", "Rated power [MW]"], ["Example unit", "=1+2"], ["Next unit", "=2+4"]]
     )
@@ -199,6 +209,7 @@ def test_formula_uses_saved_value_and_counts_missing_formula():
     )
     assert column["samples"][0] == {"cell": "B2", "value": 3, "formula": True}
     assert "1+2" not in json.dumps(column)
+    assert opens == [True]
 
 
 def test_wall_clock_year_says_hourly_and_keeps_both_dst_events():
@@ -460,3 +471,39 @@ def test_ready_equipment_mapping_names_its_unresolved_rows():
     assert report["ready_for"]["kind"] == "equipment_table"
     assert report["unresolved_rows"] == [{"cell": "A3", "kind": "component_not_found"}]
     assert report["unresolved_rows_omitted"] == 0
+
+
+def test_invisible_heading_and_sample_characters_are_visible_replacements():
+    result = first(workbook([["Name", "Rated\u200b power [MW]"], ["Example\u202e unit", 12]]))
+    assert result["columns"][1]["header"] == "Rated� power [MW]"
+    assert result["columns"][0]["samples"][0]["value"] == "Example� unit"
+
+
+@pytest.mark.parametrize(
+    ("case", "message"),
+    [
+        ("date", "order of day and month"),
+        ("decimal", "1.250"),
+    ],
+)
+def test_ambiguous_load_inputs_cannot_be_ready(case, message):
+    start = datetime(2025, 1, 1)
+    rows = ["Time;Example load [MW]"]
+    for h in range(8760):
+        stamp = start + timedelta(hours=h)
+        label = (
+            stamp.strftime("%d.%m.%Y %H:%M") if case == "date" else stamp.isoformat()
+        )
+        value = (
+            "1.250"
+            if case == "decimal" and h == 5
+            else str(stamp.month * 100 + stamp.day)
+        )
+        rows.append(f"{label};{value}")
+    result = first("\n".join(rows).encode(), "example.csv")
+    assert result["kind"] == "series"
+    assert result["ready_for"]["kind"] is None
+    assert message in result["ready_for"]["why"]
+    if case == "decimal":
+        assert result["columns"][1]["numbers"] == 8759
+        assert result["columns"][1]["lowest"] == 101
