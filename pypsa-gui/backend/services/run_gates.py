@@ -833,6 +833,7 @@ def _electrolyser_utilisation(env, rule):
     period over the Links active in it, each with its verdict against the
     rule's band; the value the period furthest outside it."""
     from harness.calculations import solve_matches_inputs
+    from services.period_utils import active_assets
     lo, hi = rule["value"]
 
     def read(ctx):
@@ -846,7 +847,7 @@ def _electrolyser_utilisation(env, rule):
             return _utilisation(n, fleet, None, n.snapshot_weightings["generators"].reindex(n.snapshots))
 
         def one(mask, w, period):
-            active = n.get_active_assets("Link", period)
+            active = active_assets(n, "Link", period)
             u = _utilisation(n, [link for link in fleet if active.get(link, False)], mask, w)
             if u is None or isinstance(u, NoEvidence):
                 return u
@@ -1171,7 +1172,7 @@ CHAIN_SKIPPABLE = ("dynamics",)
 
 def _chain_settled(row) -> bool:
     from services.study_chain import record as R
-    return row["status"] == R.DONE or (row["status"] == R.SKIPPED and row["stage"] in CHAIN_SKIPPABLE)
+    return R.settled(row["status"]) and (row["status"] != R.SKIPPED or row["stage"] in CHAIN_SKIPPABLE)
 
 
 def _chain_rows(env) -> dict[str, dict]:
@@ -1190,8 +1191,11 @@ def _chain_rows(env) -> dict[str, dict]:
 
 def _chain_status(stage):
     def read(env):
+        from services.study_chain import marking
         from services.study_chain import record as R
         row = _chain_rows(env)[stage]
+        if R.unread(row):
+            return NoEvidence(row["status"], marking.APPLIES[R.UNREAD])
         if row["status"] in R.RECORD_STATUSES and row["freshness"] == R.UNKNOWN:
             return NoEvidence(row["status"], "the record's inputs could not be compared with the "
                                              "current network or ledger")
@@ -1215,8 +1219,13 @@ def _chain_depends_on(stage) -> list[str]:
 
 def _chain_upstream_open(stage):
     def read(env):
+        from services.study_chain import marking
+        from services.study_chain import record as R
         rows = _chain_rows(env)
-        return [f"{up}: {rows[up]['status']}" for up in _chain_depends_on(stage) if not _chain_settled(rows[up])]
+        still_open = [up for up in _chain_depends_on(stage) if not _chain_settled(rows[up])]
+        if still_open and all(R.unread(rows[up]) for up in still_open):
+            return NoEvidence(R.NOT_RUN, marking.APPLIES[R.UNREAD])
+        return [f"{up}: {rows[up]['status']}" for up in still_open]
     return read
 
 

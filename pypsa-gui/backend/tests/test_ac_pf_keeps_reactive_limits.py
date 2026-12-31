@@ -365,3 +365,39 @@ def test_a_snapshot_whose_convergence_is_unknown_is_not_solved_again():
     first, second = n.snapshots
     assert runs == [[first, second], [second]]
     assert list(kept["at_limit"]) == [second] and kept["unsettled"] == []
+
+
+def test_a_machine_without_a_build_year_keeps_its_limit():
+    """In a plan of one period the machine is there from that period on, as in the solve."""
+
+    def told(build_year):
+        n = _held([110.0], q_max=30.0)
+        n.set_investment_periods([2040])
+        n.generators.loc["h", ["build_year", "lifetime"]] = [build_year, 25.0]
+        out = _flow_after_solve(n)
+        return (
+            _tables(out)["generators_t.q"]["h"].iloc[0],
+            _tables(out)["buses_t.v_mag_pu"]["b"].iloc[0],
+            out["ac_pf_notes"]["reactive"]["at_limit"][0]["generators"],
+        )
+
+    want = (30.0, _far_volts(110.0, 20.0 - 30.0))
+    for build_year in (2040, 0):
+        q, v, named = told(build_year)
+        assert (q, v) == pytest.approx(want, rel=1e-6) and named == ["h"]
+
+
+def _flow_after_solve(n):
+    n.optimize(solver_name="highs", multi_investment_periods=True)
+    return _flow(n)
+
+
+def test_the_note_after_the_flow_reads_the_same_years():
+    """A limit that no change of the voltage can keep: the slack's own machine, one period, no build year."""
+    n = _two_buses([110.0], 1)
+    n.set_investment_periods([2040])
+    n.generators["q_min_mvar"], n.generators["q_max_mvar"] = -5.0, 5.0
+    n.optimize(solver_name="highs", multi_investment_periods=True)
+    n.generators["lifetime"] = 25.0
+    (row,) = _flow(n)["ac_pf_notes"]["reactive"]["beyond"]
+    assert (row["generators"], row["limit_mvar"]) == (["g"], 5.0)

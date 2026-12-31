@@ -914,7 +914,7 @@ def test_a_pass_of_the_check_that_rests_on_a_battery_without_data_is_held(
     missing = result["no_failure_data"]
     assert missing["names"] == ["batt"] and missing["holds"] is True
     assert missing["text"].startswith(
-        "Not decided. The goal is reached if “batt” never fails"
+        "Reliability goal not decided. The goal is reached if “batt” never fails"
     )
 
 
@@ -1153,7 +1153,10 @@ def test_every_case_with_an_unknown_connection_is_simulated_with_both_battery_re
 
 @pytest.mark.parametrize(
     "target, said",
-    [(8.76, "Not decided: the run was stopped before every case"), (None, None)],
+    [
+        (8.76, "Reliability goal not decided: the run was stopped before every case"),
+        (None, None),
+    ],
 )
 def test_a_stop_between_the_two_cases_keeps_the_one_that_was_ready(
     client, install_network, monkeypatch, target, said
@@ -1185,18 +1188,23 @@ def test_a_stop_between_the_two_cases_keeps_the_one_that_was_ready(
 
 
 def test_a_site_whose_hours_cannot_be_told_reads_not_decided(client, install_network):
-    """E4-60: the study ends with the reason, not as failed and without any figure."""
+    """E4-60: the study ends with the reason, not as failed and without any figure. "second" goes first and is empty
+    after two hours of 5 MW above the 120 MW connections; the third hour needs 30 MW, and "bess" has 25."""
     from tests.test_adequacy_grid_connection import STATED, _site
 
-    n = _site(control=STATED)
-    n.add(
-        "StorageUnit", "second", bus="site", carrier="battery", p_nom=5.0, max_hours=2.0
-    )
-    install_network(n)
-    r = client.post("/api/results/mc", json={"draws": DRAWS, "seed": SEED, "elcc_assets": [{"kind": "storage_unit", "name": "bess"}]})  # fmt: skip
-    assert r.status_code == 200, r.text
-    body = _poll(client)
+    def study(load):
+        n = _site(control=STATED, load=load)
+        n.add("StorageUnit", "second", bus="site", carrier="battery", p_nom=5.0, max_hours=2.0)  # fmt: skip
+        install_network(n)
+        r = client.post("/api/results/mc", json={"draws": DRAWS, "seed": SEED, "elcc_assets": [{"kind": "storage_unit", "name": "bess"}]})  # fmt: skip
+        assert r.status_code == 200, r.text
+        return _poll(client)
+
+    body = study([125.0, 125.0, 150.0] + [80.0] * 165)
     assert (body["status"], body["result"], body["error"]) == ("done", None, None)
     assert body["not_decided"].startswith(
-        "Not decided: this site has more than one battery, and at least one (“bess”)"
+        "Reliability goal not decided: only some batteries of this site react to a failure by themselves (“bess”)."
     )
+    body = study(80.0)
+    assert body["status"] == "done" and body.get("not_decided") is None
+    assert body["result"]["metrics"]["lole_hours"] > 0.0

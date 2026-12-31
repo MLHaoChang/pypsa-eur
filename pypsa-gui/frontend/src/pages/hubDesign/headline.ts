@@ -121,8 +121,10 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
   const text = sentence(review, report)
   const undecided = verdictWord('inconclusive')
   const oneUnit = review.summary?.one_unit ?? ''
-  return oneUnit && !text.includes(oneUnit) && text.startsWith(undecided)
-    ? `${undecided}${oneUnit}${text.slice(undecided.length)}` : text
+  // A study saved before the marks were renamed still opens with "Not decided".
+  const opening = [undecided, 'Not decided'].find((w) => text.startsWith(w))
+  return oneUnit && !text.includes(oneUnit) && opening
+    ? `${opening}${oneUnit}${text.slice(opening.length)}` : text
 }
 
 function sentence(review: OkReview, report: EhReferenceDesignReport | null): string {
@@ -180,8 +182,8 @@ function sentence(review: OkReview, report: EhReferenceDesignReport | null): str
       : `${verdictWord('pass')}${oneUnit}: about ${lole.toFixed(1)} h/yr of shortfall, under the ${g(target)} h/yr goal.`
   }
   if (lole != null && target == null) {
-    return lole < 0.05 ? 'No reliability goal was set: the study expects no shortfall. Set a goal to certify.'
-      : `No reliability goal was set: the study reports ${lole.toFixed(1)} h/yr of shortfall${most}. Set a goal to certify.`
+    return lole < 0.05 ? 'No reliability goal set: the study expects no shortfall. Set a goal to get a verdict.'
+      : `No reliability goal set: the study reports ${lole.toFixed(1)} h/yr of shortfall${most}. Set a goal to get a verdict.`
   }
   // No goal and no shortfall number (decided at P24-FE, spec §5.5): the
   // engine's note ("no LOLE target …") would be jargon; ask for a goal.
@@ -189,9 +191,9 @@ function sentence(review: OkReview, report: EhReferenceDesignReport | null): str
     // The goal lives in the Scenarios section; name it from the flow's own
     // numbering so the sentence never points at a stale step (walkthrough 05a).
     const goal = sectionMeta('scenarios')
-    return `No reliability goal is set for this site, so the study did not certify it: set an allowed shortfall in section ${goal.number}, ${goal.label}, to get a verdict.`
+    return `No reliability goal set for this site, so the study gave no verdict: set an allowed shortfall in section ${goal.number}, ${goal.label}, to get one.`
   }
   const note = report?.sections?.certification?.note
-  return `The study could not certify reliability: ${
+  return `${verdictWord('inconclusive')}: ${
     note ? String(note) : 'the reliability check was not part of this run.'}`
 }

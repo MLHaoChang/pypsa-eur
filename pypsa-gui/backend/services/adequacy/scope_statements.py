@@ -235,7 +235,7 @@ def _study(known: set[str]) -> str:
     """What the hub study does with feeders whose hours are ``known`` this way."""
     if "no" in known:
         hours = "they" if known == {"no"} else "some of these hours"
-        return f" does not certify the goal while {hours} are not known"
+        return f" cannot show the goal reached while {hours} are not known"
     return (
         " counts them" if known == {"exact"} else "'s verdict takes them into account"
     )

@@ -1,0 +1,2 @@
+from services.adequacy.grid_readiness import _read_json, _ups_names
+return name in _ups_names(island) or name in listed

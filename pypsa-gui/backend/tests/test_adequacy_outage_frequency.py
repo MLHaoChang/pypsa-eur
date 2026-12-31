@@ -17,7 +17,7 @@ import pytest
 
 from services.adequacy import mc, run_up
 from services.adequacy import outage_frequency as of
-from services.adequacy.battery_relief import BatteryOrderUnknown, ReliefControl, Split
+from services.adequacy.battery_relief import ReliefControl, Split
 from services.adequacy.copt import CoptUnit
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec, mc_adequacy
 
@@ -775,33 +775,36 @@ def test_less_than_a_year_on_its_own_has_no_yearly_figure():
 
 
 @pytest.mark.parametrize(
-    "controls, grid, judged",
+    "controls, grid, carried",
     [
-        ((True, False), {"import_idx": (0,)}, False),
-        ((True, True), {"import_idx": (0,)}, False),  # one of them can fail to start
-        ((True, False), {"import_firm": (("cable", np.ones(168)),)}, False),
-        ((False, False), {"import_idx": (0,)}, True),
-        ((True,), {"import_idx": (0,)}, True),
-        ((True, False), {}, True),  # off the grid
+        ((True, False), {"import_idx": (0,)}, True),
+        ((True, True), {"import_idx": (0,)}, True),
+        ((True, False), {"import_firm": (("cable", np.ones(168)),)}, True),
+        ((True, False), {}, True),  # off the grid none is held
+        ((False, False), {"import_idx": (0,)}, False),
         # Without knowing the connection all are held.
-        ((True, False), {"import_idx": (0,), "connection_unknown": ("x",)}, True),
+        ((True, False), {"import_idx": (0,), "connection_unknown": ("x",)}, False),
     ],
 )
-def test_batteries_that_can_take_turns_are_refused_by_the_run(controls, grid, judged):
-    """Two level batteries, of which one may serve what a failure leaves missing,
-    trade places all the time: one outage would count as dozens of interruptions. The
-    run itself states no figure then."""
-    control = ReliefControl(("cable",), 1.0, 0.1)
+def test_batteries_do_not_take_turns_at_an_interruption(controls, grid, carried):
+    """E4-60: two level batteries, of which one may serve what a failure leaves
+    missing. Taking turns, the first and third site had 60 interruptions a year in
+    outages that the batteries carry. Held, each day of an outage is one: 21."""
+    control = ReliefControl(("cable",), 1.0, 0.0)
     stores = [
-        replace(_battery(2, 5.0), name=f"b{i}", control=control if c else None)
+        replace(_battery(100, 5.0), name=f"b{i}", control=control if c else None)
         for i, c in enumerate(controls)
     ]
-    x = _inputs([_unit("cable", 5.0), _rare(3.0, 12, 24)], stores, load=6.0, **grid)
-    if judged:
-        assert "not_judged" not in _count(x)
-        return
-    with pytest.raises(BatteryOrderUnknown):
-        _count(x)
+    # By day 5 MW from the batteries with nothing out, 8 MW with the unit out.
+    load = np.repeat([13.0, 0.0], 12)
+    x = _inputs([_unit("cable", 5.0), _rare(3.0, 12, 24)], stores, load=load, **grid)
+    row = _count(x, draws=200)[of.ALL_LOAD]
+    if carried:
+        assert row["per_year"] == 0.0
+    else:
+        # Each lasts the twelve hours of a day, or what the outage has of them.
+        assert 12 < row["per_year"] < 30
+        assert row["hours_per_year"] / row["per_year"] == pytest.approx(9, abs=3)
 
 
 def test_short_interruptions_are_not_judged_never_zero():
