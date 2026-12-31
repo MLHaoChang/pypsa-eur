@@ -1,5 +1,5 @@
 {
- "written": "31 December 2026, 11:04 UTC",
+ "written": "31 December 2026, 11:05 UTC",
  "master": "20b89ef806e219aab608e0b5f63d857996340b6e",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -1961,9 +1961,9 @@
     "tests/gridspine/test_cooling_gap.py",
     "doc/release-notes.d/codex-cx-070-cooling-gap.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T11:04Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T11:05:23Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -1974,7 +1974,8 @@
    ],
    "not_allowed": "everything else: every engine, every template, `solve_rules.py`, `models/schemas.py`, stored fields, library values, routes, pages and existing tests are read only. ",
    "validation": "the above, plus a property test on random times. Mutants (`scripts/coord/mutants.py`): \"gap without the restart\", \"UPS that ends early counts as enough\", \"missing hall time counts as met\", \"shortest gap rules\", \"overlapping ranges count as met\". Command: `$PY -m pytest tests/gridspine/test_cooling_gap.py -q` from the root (`handover/VALIDATION.md`).",
-   "reviewers": "GK GridSpine, GK A2, SP18. The coordinator calls them."
+   "reviewers": "GK GridSpine, GK A2, SP18. The coordinator calls them.",
+   "offer": "posted"
   },
   {
    "id": "CX-071-r1",
@@ -1990,9 +1991,9 @@
     "pypsa-gui/backend/tests/test_fuel_days.py",
     "doc/release-notes.d/codex-cx-071-fuel-days.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T11:04Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T11:05:26Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -2005,7 +2006,8 @@
    ],
    "not_allowed": "everything else: every engine, every template, `solve_rules.py`, `models/schemas.py`, stored fields, library values, routes, pages and existing tests are read only. `adequacy/fuel_tank.py`, `site_fuel.py` and `island_fuel.py` too. ",
    "validation": "written first; the above, also with steps of 3 h. Mutants (`scripts/coord/mutants.py`): \"delivery ordered when the tank is empty\", \"delivery never arrives\", \"electricity taken for fuel\", \"outage stops at the end of the year\", \"assumed time shown as entered\". Command: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_fuel_days.py -q` (`handover/VALIDATION.md`).",
-   "reviewers": "GK A2, GK GridSpine, SP18, UX for the words. The coordinator calls them."
+   "reviewers": "GK A2, GK GridSpine, SP18, UX for the words. The coordinator calls them.",
+   "offer": "posted"
   }
  ],
  "task_counts": {
@@ -3085,7 +3087,7 @@
    "status": "IN_REVIEW",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T10:55:41Z",
+   "last_update": "2026-12-31T11:05:06Z",
    "assigned_to": "session_01G7qCunZf3A2sevoXUbTB8R",
    "session_started": true,
    "branches": [
@@ -6674,7 +6676,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-002-r1",
-   "last_update": "2026-12-31T10:57:37Z",
+   "last_update": "2026-12-31T11:05:03Z",
    "assigned_to": "",
    "branch": "codex/cx-002-run-slots",
    "sha": "91b145f5d3ed2130b434c8a376aaa9979c0c3acd",
@@ -7454,10 +7456,10 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T10:54:28Z",
+   "last_update": "2026-12-31T11:05:18Z",
    "assigned_to": "",
    "branch": "claude/alt-06-class-overview",
-   "sha": "f03c892bede184ecf19e880d514fecb94666bfd3",
+   "sha": "dd9fdb19e0fb91d2e8cd35df9fd5ad94cf67b464",
    "base": "master",
    "draft": false,
    "batch": "",
@@ -7610,10 +7612,10 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T10:54:30Z",
+   "last_update": "2026-12-31T11:05:23Z",
    "assigned_to": "session_01G7qCuo9ocqTVCTQhez9caU",
    "branch": "claude/assistant-live-runner",
-   "sha": "1d20d9f4b427bf317a9911c2175fefd50e2b48d3",
+   "sha": "fef1226a3b3153e1926a42341e12e32e508f3377",
    "base": "master",
    "draft": false,
    "batch": "",
@@ -7638,7 +7640,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T10:55:41Z",
+   "last_update": "2026-12-31T11:05:06Z",
    "assigned_to": "session_01G7qCunZf3A2sevoXUbTB8R",
    "branch": "claude/ac-pf-per-stage-outside",
    "sha": "1d506119091fcd8c021681e09b9bf8c957cd07f1",
@@ -8042,7 +8044,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T10:55:40Z",
+   "last_update": "2026-12-31T11:05:04Z",
    "assigned_to": "session_01G7qCunZf3A2sevoXUbTB8R",
    "branch": "claude/ac-pf-per-stage-readers",
    "sha": "34b60ecac0c2b054541ac11fcb529ecf1070d2be",

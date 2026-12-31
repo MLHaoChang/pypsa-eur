@@ -3316,9 +3316,9 @@
     "tests/gridspine/test_cooling_gap.py",
     "doc/release-notes.d/codex-cx-070-cooling-gap.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T11:04Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T11:05:23Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -3329,7 +3329,8 @@
    ],
    "not_allowed": "everything else: every engine, every template, `solve_rules.py`, `models/schemas.py`, stored fields, library values, routes, pages and existing tests are read only. ",
    "validation": "the above, plus a property test on random times. Mutants (`scripts/coord/mutants.py`): \"gap without the restart\", \"UPS that ends early counts as enough\", \"missing hall time counts as met\", \"shortest gap rules\", \"overlapping ranges count as met\". Command: `$PY -m pytest tests/gridspine/test_cooling_gap.py -q` from the root (`handover/VALIDATION.md`).",
-   "reviewers": "GK GridSpine, GK A2, SP18. The coordinator calls them."
+   "reviewers": "GK GridSpine, GK A2, SP18. The coordinator calls them.",
+   "offer": "posted"
   },
   {
    "id": "CX-071-r1",
@@ -3345,9 +3346,9 @@
     "pypsa-gui/backend/tests/test_fuel_days.py",
     "doc/release-notes.d/codex-cx-071-fuel-days.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T11:04Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T11:05:26Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -3360,7 +3361,8 @@
    ],
    "not_allowed": "everything else: every engine, every template, `solve_rules.py`, `models/schemas.py`, stored fields, library values, routes, pages and existing tests are read only. `adequacy/fuel_tank.py`, `site_fuel.py` and `island_fuel.py` too. ",
    "validation": "written first; the above, also with steps of 3 h. Mutants (`scripts/coord/mutants.py`): \"delivery ordered when the tank is empty\", \"delivery never arrives\", \"electricity taken for fuel\", \"outage stops at the end of the year\", \"assumed time shown as entered\". Command: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_fuel_days.py -q` (`handover/VALIDATION.md`).",
-   "reviewers": "GK A2, GK GridSpine, SP18, UX for the words. The coordinator calls them."
+   "reviewers": "GK A2, GK GridSpine, SP18, UX for the words. The coordinator calls them.",
+   "offer": "posted"
   }
  ]
 }

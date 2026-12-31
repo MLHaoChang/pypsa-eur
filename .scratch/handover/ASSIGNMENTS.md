@@ -27,8 +27,8 @@ In work: 4. Waiting in the queue: 17.
 | CX-067-r1 | Shape: what a site needs and produces, each with its own goal | 10 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-068-r1 | Shape: one record for all results of a design | 12 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-069-r1 | Shape: the time step, and which study reads the original hours | 8 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-070-r1 | Cooling that stops in a transfer: the gap, by hand and with sources | 86 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-071-r1 | Fuel on site: days without a delivery, shortest month, one long outage by hand | 82 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-070-r1 | Cooling that stops in a transfer: the gap, by hand and with sources | 86 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-071-r1 | Fuel on site: days without a delivery, shortest month, one long outage by hand | 82 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
