@@ -3,7 +3,7 @@
 """Annual values from typed points, with the way each value was obtained."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
 from math import exp, isfinite, log
 from numbers import Integral, Real
@@ -19,6 +19,7 @@ class YearValue:
 
     value: float
     way: str
+    _single_point_multiplier: float | None = field(default=None, repr=False)
 
 
 def _whole_year(year: int) -> bool:
@@ -58,15 +59,19 @@ def _after_multiplier(after: str | float) -> float | None:
     return 1.0 + after / 100.0
 
 
+def _compound(multiplier: float, years: int) -> float:
+    try:
+        return multiplier**years
+    except OverflowError:
+        return float("inf")
+
+
 def _extend(value: float, multiplier: float, years: int) -> float:
     if value == 0:
         return 0.0
-    try:
-        factor = multiplier**years
-    except OverflowError:
-        # The factor itself can overflow with a finite final product.
-        return exp(log(value) + years * log(multiplier))
-    if factor == 0 and value > 1:
+    factor = _compound(multiplier, years)
+    if not isfinite(factor) or (factor == 0 and value > 1):
+        # The factor can overflow or underflow with a representable product.
         return exp(log(value) + years * log(multiplier))
     return value * factor
 
@@ -143,7 +148,10 @@ def path(
             raise GrowthPathError(f"Unknown growth way for {start} to {stop}: {way!r}")
 
     end = years[-1]
-    result[end] = YearValue(values[end], "typed")
+    point_multiplier = multiplier if len(years) == 1 else None
+    result[end] = YearValue(
+        values[end], "typed", _single_point_multiplier=point_multiplier
+    )
     for year in range(end + 1, last + 1):
         if multiplier is None:
             result[year] = YearValue(values[end], "held")
@@ -161,11 +169,28 @@ def path(
 
 
 def factors(path: Mapping[int, YearValue], base_year: int) -> dict[int, float]:
-    """Give unrounded multiples of the value in a present, positive base year."""
+    """Give unrounded multiples of the value in a present, positive base year.
+
+    When based at the only point of a rate path, use the rate directly and
+    require a positive, finite multiplier at the solver's six decimals.
+    """
     if base_year not in path or path[base_year].value <= 0:
         raise GrowthPathError("Choose a base year with a positive value on the path")
-    base = path[base_year].value
-    result = {year: row.value / base for year, row in path.items()}
+    base = path[base_year]
+    if base._single_point_multiplier is not None:
+        # Multiplying by the point value and dividing it out can move a factor
+        # across a six-decimal rounding boundary.
+        result = {}
+        for year in path:
+            factor = _compound(base._single_point_multiplier, year - base_year)
+            if not isfinite(factor) or round(factor, 6) <= 0:
+                raise GrowthPathError(
+                    f"The growth factor in {year} must be finite and above 0 at six decimals"
+                )
+            result[year] = factor
+        return result
+
+    result = {year: row.value / base.value for year, row in path.items()}
     if any(not isfinite(value) for value in result.values()):
         raise GrowthPathError("The base year must give finite growth factors")
     return result

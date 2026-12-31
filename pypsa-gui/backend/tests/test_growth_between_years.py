@@ -4,7 +4,7 @@
 import pytest
 
 from services.growth_between_years import GrowthPathError, factors, path
-from services.solver.load_growth import derive_load_scalers
+from services.solver.load_growth import LoadGrowthError, derive_load_scalers
 
 
 def test_owner_step_jumps_in_the_next_point_year():
@@ -92,6 +92,25 @@ def test_factors_after_one_point_agree_with_existing_load_growth(rate):
         year: round(factor, 6) for year, factor in factors(result, 2027).items()
     } == {year: expected.get(str(year), 1.0) for year in years}
     assert [row.way for row in result.values()] == ["typed"] + ["rate"] * 5
+
+
+def test_one_point_rate_matches_legacy_rounding_for_a_fractional_base():
+    result = path({2027: 1.1}, {}, 2027, 2028, -5.00005)
+    legacy, _ = derive_load_scalers([2028], 2027, {"electrical": -5.00005}, {}, {}, {})
+
+    assert legacy["electrical"]["2028"] == 0.949999
+    assert round(factors(result, 2027)[2028], 6) == legacy["electrical"]["2028"]
+    assert factors(result, 2028)[2027] == 1.1 / result[2028].value
+
+
+def test_one_point_rate_refuses_a_factor_that_legacy_rounds_to_zero():
+    result = path({2027: 100}, {}, 2027, 2031, -99)
+
+    assert result[2031].value == pytest.approx(1e-6)
+    with pytest.raises(LoadGrowthError, match="above 0"):
+        derive_load_scalers([2031], 2027, {"electrical": -99}, {}, {}, {})
+    with pytest.raises(GrowthPathError, match=r"2031.*above 0"):
+        factors(result, 2027)
 
 
 def test_after_rate_starts_at_the_last_typed_point():
