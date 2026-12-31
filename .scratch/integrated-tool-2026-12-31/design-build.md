@@ -148,3 +148,7 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 
 ### Condition for the PR that mounts #3730's routes (library search, CX-106)
 - Security's three conditions stand in its verdict on #3730 @68b6a104.
+
+### Conditions for connecting the values over the years (#3721 before or with #3722; 31 December)
+- Before "Use" is connected: points 1 to 4 of the second pass's comment on #3722 @168e13f6 (first: "Use" hands over unit, money year and quantity with the value).
+- UX, later: a visible line under the source, "Assumed value: the source does not give this figure."
