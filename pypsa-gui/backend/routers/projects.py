@@ -2672,6 +2672,9 @@ def _materialise_from_template(template_id: str, name: str | None, params: dict 
         meta[META_KEY] = dc[1]
         atomic_write_text(meta_path, json.dumps(meta, indent=2, sort_keys=True) + "\n")
 
+    from services import example_site
+
+    example_site.apply(dest, template_key)
     return _Materialised(_created_project, target_name, dest, template_id, template_series)
 
 

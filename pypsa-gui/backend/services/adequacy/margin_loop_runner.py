@@ -30,6 +30,7 @@ from services.adequacy.lole_verdict import (
     met_range_text,
     not_confident_copy,
 )
+from services.adequacy.range_certificate import loop_limit
 from services.adequacy.range_text import met_condition, missing_note, sizing_note, without_data
 from services.adequacy.solve_basis import reason_text
 from services.network_lengths import active_project_dir
@@ -269,6 +270,7 @@ def start_margin_loop(
         nyears = float(horizon_years(n))
         sized_on = sizing_note(n, read[0]) + site_shortfall.counted_text(read[0]) + outages_text
         no_data = without_data(n, storage=inputs.storage)
+        most = loop_limit(n, read[0], draws) or MAX_LOOP_DRAWS
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = site_shortfall.nothing_fails(read[0])
@@ -282,20 +284,20 @@ def start_margin_loop(
 
     # The up-front resolution floor. One shortfall hour in one draw
     # contributes that hour's WEIGHT to the mean, so the smallest non-zero
-    # LOLE a loop can resolve is `min positive weight / MAX_LOOP_DRAWS`. A target
+    # LOLE a loop can resolve is `min positive weight / most`. A target
     # under it is undecidable.
     _w = inputs.weights[inputs.weights > 0]
-    floor_h = (float(_w.min()) / MAX_LOOP_DRAWS) if _w.size else None
+    floor_h = (float(_w.min()) / most) if _w.size else None
     if floor_h is not None and target < floor_h:
         need = int(math.ceil(float(_w.min()) / target))
         raise HTTPException(
             422,
             f"target_lole_h={target:g} h is below this study's resolution "
-            f"floor of {floor_h:g} h at {MAX_LOOP_DRAWS} draws: a single shortfall "
+            f"floor of {floor_h:g} h at {most} draws: a single shortfall "
             "hour in a single draw already exceeds it, so no verdict here "
             "could distinguish a compliant plan from a lucky sample. It would "
             f"take about {need} draws, and a loop makes at most "
-            f"{MAX_LOOP_DRAWS} for one plan. Allow more shortfall.")
+            f"{most} for one plan. Allow more shortfall.")
 
     base_cfg = cfg
     basis = resolve_time_basis(nyears)
@@ -485,20 +487,6 @@ def start_margin_loop(
                "ens_mwh": None, "cap_mwh": None, "binding": None,
                "report": None}
 
-        if m > MAX_MARGIN * (1.0 + 1e-9):
-            # The controller's blind step multiplies the margin by ~4 per
-            # iterate, so it can walk past the schema's own bound in two
-            # steps. Solving there would build a plan against a margin the
-            # config schema refuses — and `restore="final"` would then persist
-            # a value the next PUT rejects. Stopping is honest and free.
-            out.update(
-                status="error",
-                condition=(
-                    f"infeasible: a reserve margin of {m:.1%} is beyond the "
-                    f"configured maximum of {MAX_MARGIN:.0%} — the search has "
-                    "run out of lever, not out of budget"))
-            return out
-
         # THE CLAMP, and it is the difference between a verdict and a guess.
         # The controller's blind step multiplies the margin ~4x per iterate, so
         # from a small start it can leap clean over `m_ceiling` — and an
@@ -510,8 +498,18 @@ def start_margin_loop(
         # "unreachable" — with a plan that meets the target sitting between
         # them. Clamping makes the strictest REACHABLE margin the thing that
         # gets evaluated, so an `unreachable` verdict is one this study
-        # actually verified.
+        # actually verified. The ceiling is never above `MAX_MARGIN`, the
+        # largest margin the config schema takes, so a step past that bound is
+        # clamped too: from a start of 25 % or more the first step can be.
         if m > m_ceiling:
+            if _ceiling_missed[0] and m_max > MAX_MARGIN:
+                out.update(
+                    status="error",
+                    condition=(
+                        f"infeasible: a reserve margin of {m:.1%} is beyond the "
+                        f"configured maximum of {MAX_MARGIN:.0%} — the search has "
+                        "run out of lever, not out of budget"))
+                return out
             if _ceiling_missed[0]:
                 # Already evaluated AT the ceiling and it missed, or was not
                 # confidently met. Nothing stricter exists to try, so this is
@@ -632,8 +630,6 @@ def start_margin_loop(
             m = float(to_margin(x))
         except ValueError:
             return None
-        if m > MAX_MARGIN * (1.0 + 1e-9):
-            return None                       # refused: out of lever
         if m > m_ceiling:
             if _ceiling_missed[0]:
                 return None                   # refused: the ceiling missed
@@ -658,7 +654,7 @@ def start_margin_loop(
         def judged(case):
             metrics = site_shortfall.draw(
                 case, target, first=draws, seed=seed, stop_event=stop_event,
-                progress=on_drawing)  # fmt: skip
+                limit=most, progress=on_drawing)  # fmt: skip
             return site_shortfall.withheld(case, metrics, target)
 
         _, metrics = worse_end(bad, judged)
@@ -774,7 +770,7 @@ def start_margin_loop(
         "basis": basis,
         "horizon_years": nyears,
         "draws": draws,
-        "draws_limit": MAX_LOOP_DRAWS,
+        "draws_limit": most,
         # Where the plan being priced stands (`enough_draws.PlanDraws.drew`).
         "drawing": None,
         "seed": seed,

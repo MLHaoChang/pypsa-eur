@@ -587,3 +587,19 @@ describe('object colours follow the theme', () => {
     expect(DEFAULT_LIBRARY.find(t => t.id === 'bess')!.color).toBe('#a78bfa')
   })
 })
+
+describe('away wind', () => {
+  const input = {
+    buses: [{ name: 'hub', v_nom: 110, offset: [0, 0] as [number, number] }],
+    generators: [{ name: 'wind', bus: 'hub', carrier: 'wind', p_nom: 100 } as Generator],
+    storageUnits: [], stores: [], loads: [], transformers: [], lines: [], links: [],
+  }
+  const wind = (over: Partial<SiteInput>) => buildSiteLayout({ ...input, ...over }).objects.find(o => o.kind === 'wind')!
+  it('starts beyond the plot, and only when marked and unplaced', () => {
+    const away = { units: ['Generator:wind'], plotNorth: 200 }
+    const o = wind({ away })
+    expect(o.origin[1] - o.footprint[1] / 2).toBe(260)
+    expect(wind({}).origin[1]).not.toBe(o.origin[1])
+    expect(wind({ away, placements: { 'Generator:wind': { x: 5, y: 6, heading: 0 } } }).origin).toEqual([5, 6])
+  })
+})

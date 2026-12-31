@@ -297,6 +297,11 @@ def build_fmeca_payload(
     from services.adequacy.eh_study import critical_buses
     from services.adequacy.run_assumptions import loads_off_rows, voll_is_set, voll_missing_row
 
+    # Task 83: a window on a process unit is not a planned outage of the supply.
+    from services.adequacy import ram_inputs
+
+    process_note = ram_inputs.process_windows_note(windows, units := ram_inputs.process_units(n))
+    windows = ram_inputs.without_process_units(windows, units)
     model = _members_model(n, checked=bool(groups or windows))
     priced = voll_is_set(cfg)
     voll = float(getattr(cfg, "voll", 0.0) or 0.0) if priced else None
@@ -343,6 +348,7 @@ def build_fmeca_payload(
             "rbd_rows": rbd.rbd_table(model),
             **cut,
             **({"maintenance": calendar} if calendar is not None else {}),
+            **({"process_unit_windows": process_note} if process_note else {}),
         }
 
     staged = _by_stage(n, figures)

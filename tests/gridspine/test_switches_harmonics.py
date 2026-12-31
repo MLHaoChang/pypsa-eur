@@ -678,17 +678,17 @@ def test_a_stop_is_asked_before_each_position_and_ends_the_scan(tmp_path, monkey
     assert not (run / cs.HARMONIC_RESONANCE_CSV).exists()
 
 
-def test_at_most_fifty_notes_are_kept_and_the_rest_is_counted():
-    notes = [f"note {i}" for i in range(60)]
-    assert hs._capped(notes[:50], "") == notes[:50]
+def test_at_most_sixty_notes_are_kept_and_the_rest_is_counted():
+    notes = [f"note {i}" for i in range(70)]
+    assert hs._capped(notes[:60], "") == notes[:60]
     kept = hs._capped([*notes, "the open question"], "the open question")
-    assert len(kept) == hs.MAX_NOTES == 50
-    assert kept[:48] == notes[:48] and kept[48] == "the open question"
-    assert kept[49] == "12 more notes of this kind are left out"
+    assert len(kept) == hs.MAX_NOTES == 60
+    assert kept[:58] == notes[:58] and kept[58] == "the open question"
+    assert kept[59] == "12 more notes of this kind are left out"
     kept = hs._capped(notes, "")
     assert (
-        kept[:49] == notes[:49]
-        and kept[49] == "11 more notes of this kind are left out"
+        kept[:59] == notes[:59]
+        and kept[59] == "11 more notes of this kind are left out"
     )
 
 

@@ -263,6 +263,7 @@ def test_outage_data_lists_the_datacenter_gensets_without_it():
     # resolve_outage_params lends. Rename the carrier the way the readiness
     # test does (still 'conventional' to _gen_category).
     n.generators.loc[gens, "outage_rate_value"] = np.nan
+    n.generators.loc[gens, "outage_range"] = ""
     n.generators.loc[gens, "carrier"] = "gas_unrated"
     out = suggest_eh_setup(n)
     od = [s for s in out["suggestions"] if s["kind"] == "outage_data"]
