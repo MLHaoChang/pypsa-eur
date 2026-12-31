@@ -226,12 +226,21 @@ def test_the_bays_at_two_halves_are_marked_as_drawn(open_run):
         ends & bought
         and {r["need"] for r in rows if r.get("bays_as_drawn")} == ends & bought
     )
-    # E6-10: at one of the two ends a link has two bays, and why stands behind the note.
+    # E6-10: at one of the two ends some feeders have two bays, and why stands behind the note.
+    note = "Bays are counted for the links as drawn; there can be fewer once this is stated"
+    two = "“{}” has 2 bays: {} A with the 20 % margin, above the 1,250 A of one bay."
+    feeders = [
+        two.format(*f)
+        for f in [
+            ("GRID_IMPORT", "1,667"),
+            ("GRID_EXPORT", "1,667"),
+            ("DC_LOAD", "1,497"),
+        ]
+    ]
+    own = "Bays side by side share the current only when each has its own cable."
     assert {r["bays_as_drawn"] for r in rows if r.get("bays_as_drawn")} == {
-        "Bays are counted for the links as drawn; there can be fewer once this is stated.",
-        "Bays are counted for the links as drawn; there can be fewer once this is stated; “GRID_IMPORT” has 2 bays: "
-        "1,667 A with the 20 % margin, above the 1,250 A of one bay. Bays side by side share the current only when "
-        "each has its own cable.",
+        f"{note}.",
+        f"{note}; {' '.join([*feeders, own])}",
     }
     said = [r for r in es.for_project(project)["rows"] if r["kind"] == "switchgear"]
     marked = [r for r in said if r.get("bays_as_drawn")]
