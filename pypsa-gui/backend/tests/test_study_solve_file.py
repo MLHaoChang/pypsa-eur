@@ -234,7 +234,7 @@ def test_the_study_record_is_read_only_for_the_active_project_and_a_study_run(
     ctx = SimpleNamespace(storage_dir=str(tmp_path), solver_state={"eh_study": REC})
     monkeypatch.setattr(PyPSAService, "get_active_context", staticmethod(lambda: ctx))
     run = {"value": SimpleNamespace(source="study")}
-    monkeypatch.setattr(results, "_results_run", lambda: run["value"])
+    monkeypatch.setattr(results, "_held_run", lambda: run["value"])
     project = SimpleNamespace(name="P")
     assert ces._active_study_record(project) == REC
     # Only the study's run: the project's own solve, a stale run's solve-time copy, or none is not.

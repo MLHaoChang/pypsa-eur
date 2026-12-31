@@ -135,3 +135,53 @@ def test_a_plan_with_a_period_refused_is_read_as_before(refused):
     )
     assert results._results_run() is not None
     assert results._results_ready(refused[1].network) is True
+
+
+def test_asking_which_run_is_held_refuses_nothing(refused, project_row):
+    """The campus asks only whether the study's run is the one served: no figure, so no refusal, and its study
+    does not read out of date because of it."""
+    from services import campus_electrical_service
+
+    assert (
+        campus_electrical_service._active_study_record(project_row(refused[0])) is None
+    )
+
+
+def test_a_kept_copy_of_such_a_run_is_refused_for_a_reader_of_figures(
+    refused, monkeypatch
+):
+    """The billing preview, the reserves, the per-asset results and the kept run's export take
+    `_stale_run_snapshot` without `_results_run`."""
+    from routers import results
+
+    n = refused[1].network
+    kept = results.ResultsRun(n, {}, None, "snapshot")
+    monkeypatch.setattr(results, "_dispatch_ready", lambda _n: False)
+    monkeypatch.setattr(results, "_kept_run_snapshot", lambda _n: kept)
+    with pytest.raises(HTTPException) as said:
+        results._stale_run_snapshot(n)
+    assert said.value.detail["error_kind"] == KIND
+    # which run is held can still be asked
+    assert results._held_run() is kept
+    # and the selector refuses it like the open network's
+    with pytest.raises(HTTPException):
+        results._results_run()
+
+
+def test_no_reader_of_figures_takes_the_kept_copy_unjudged():
+    """`_kept_run_snapshot` is for `_held_run` alone; every reader goes through `_stale_run_snapshot`."""
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    users = [
+        str(path.relative_to(root))
+        for folder in ("routers", "services", "harness")
+        for path in (root / folder).rglob("*.py")
+        if re.search(r"\b_kept_run_snapshot\(", path.read_text(encoding="utf-8"))
+    ]
+    assert users == ["routers/results.py"]
+    text = (root / "routers" / "results.py").read_text(encoding="utf-8")
+    assert (
+        len(re.findall(r"\b_kept_run_snapshot\(", text)) == 3
+    )  # its definition, `_held_run`, the wrapper

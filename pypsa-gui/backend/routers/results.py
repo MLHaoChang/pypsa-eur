@@ -475,7 +475,7 @@ def _held_run() -> ResultsRun | None:
     n = PyPSAService.get_network()
     if _dispatch_ready(n):
         return ResultsRun(n, _state, _state.get("solver_config"), "live")
-    run = _stale_run_snapshot(n)
+    run = _kept_run_snapshot(n)
     if run is not None:
         return run
     held = study_solve.fallback()
@@ -488,6 +488,15 @@ def _held_run() -> ResultsRun | None:
 
 
 def _stale_run_snapshot(n) -> ResultsRun | None:
+    """`_kept_run_snapshot` for a reader that takes figures from it: a kept copy of a flow alone with a period
+    missing is refused like the open network (`_refuse_partial`)."""
+    run = _kept_run_snapshot(n)
+    if run is not None:
+        _refuse_partial(run.network)
+    return run
+
+
+def _kept_run_snapshot(n) -> ResultsRun | None:
     """A kept run whose inputs have since changed, read from the copy of the network its solve kept
     (provenance-graph 14, `services/solve_snapshot.py`): its own figures, never the kept dispatch recombined
     with the edited inputs. The response is labelled `X-Results-State: out_of_date`. None without a copy of
@@ -4426,6 +4435,8 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     if not _results_ready(n):
         # A Guided study solved a private copy: its solve is the run to export (template-e2e 30).
         study = study_solve.fallback()
+        if study is not None:
+            _refuse_partial(study["network"])
         if study is None:
             # "Not run yet" only when nothing was ever solved; a run kept after an edit, or whose dispatch
             # no longer fits the network, is out of date (the same 409 as a changed-inputs export).
