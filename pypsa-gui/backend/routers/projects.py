@@ -883,7 +883,7 @@ def _saved_condition(meta: dict, n) -> str:
     return "optimal" if condition in ("ac_pf_ok", "lopf+ac_pf_ok") and has_stages(n) else condition
 
 
-def _read_meta(project_dir: pathlib.Path) -> dict:
+def _stored_meta(project_dir: pathlib.Path) -> dict:
     """
     Read a project's metadata.json. Returns {} for missing OR corrupted
     files — a malformed metadata.json must NOT 500 every endpoint that lists
@@ -899,7 +899,13 @@ def _read_meta(project_dir: pathlib.Path) -> dict:
         # Corrupted / unreadable metadata. Degrade gracefully rather than
         # propagating a 500 — the project's network.nc is still usable.
         return {}
-    return data | saved_run(data) if isinstance(data, dict) else {}
+    return data if isinstance(data, dict) else {}
+
+
+def _read_meta(project_dir: pathlib.Path) -> dict:
+    """``_stored_meta`` with the figures of the last run read as numbers and a text (``saved_run``)."""
+    data = _stored_meta(project_dir)
+    return data | saved_run(data)
 
 
 def _write_meta(project_dir: pathlib.Path, data: dict) -> None:
@@ -1018,7 +1024,7 @@ def _project_info(project_dir: pathlib.Path) -> ProjectInfo:
     (POST /scenarios) can return identical data without duplicating the
     construction logic.
     """
-    meta = _read_meta(project_dir)
+    meta = _stored_meta(project_dir)  # as it is stored: a row says when its details cannot be read
     nc = project_dir / "network.nc"
     has_orphan = any(
         (project_dir / f"{fname}.tmp").exists() for fname in _BUNDLE_FILES
