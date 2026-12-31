@@ -139,11 +139,10 @@ def _is_round(row) -> bool:
 
 
 def public_text(text: str) -> str:
-    """``text`` without the server's storage roots, as an answer can carry it: the log is read by viewers and leaves
-    with a bundle export."""
+    """``text`` without the server's storage roots: the log is read by viewers and leaves with a bundle export."""
     from harness.results import _redact_storage_roots
 
-    return R.carried(_redact_storage_roots(text))
+    return _redact_storage_roots(text)
 
 
 def _current(stored, run_id: str) -> dict:
@@ -335,7 +334,7 @@ def finish(
     if status not in FINAL:
         raise ValueError(f"a feedback run ends {', '.join(FINAL)}, not {status}")
     out: dict = {}
-    verdict = public_text(str(verdict))
+    verdict = R.carried(public_text(str(verdict)))
 
     def ended(log) -> dict:
         out.clear()

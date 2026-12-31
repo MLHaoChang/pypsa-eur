@@ -322,6 +322,21 @@ def test_a_failed_stage_says_why(reason, shown, tmp_path):
     assert bundle_chain.StepRefused(reason).reason == shown
 
 
+@pytest.mark.parametrize("reason", ["", "  \n", None], ids=list("abc"))
+def test_a_failed_stage_without_a_reason_says_so(reason, tmp_path):
+    study_chain.mark_attempt(tmp_path, "planning", "running")
+    study_chain.mark_attempt(tmp_path, "planning", "failed", reason=reason)
+    stored = project_meta.read_key(tmp_path, study_chain.META_KEY)
+    attempt = stored["attempts"]["planning"]
+    assert attempt["status"] == "failed"
+    assert attempt["reason"] == "The stage failed and gave no reason."
+
+
+def test_a_round_of_a_chain_feedback_run_is_kept_whole():
+    row = {"round": 1, "sizes": {f"unit {k}": float(k) for k in range(5_000)}}
+    assert feedback_store._json(row) == row
+
+
 @pytest.mark.parametrize("reason", [f"unit {HALF}1", "x" * 10**5], ids=list("ab"))
 def test_a_chain_feedback_run_ends_with_its_verdict(reason, tmp_path):
     feedback_store.start(tmp_path, "r")
