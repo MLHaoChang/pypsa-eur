@@ -50,7 +50,7 @@ from services.atomic_io import (
 )
 from services.results import solved_hours
 from services.dispatch_status import network_has_dispatch
-from services.failure_taxonomy import opened_run
+from services.failure_taxonomy import opened_run, saved_run
 from services.project_context import RESULT_STATE_KEYS
 from services.provenance_graph.runs import SavedRun
 from services.pypsa_service import PyPSAService
@@ -899,7 +899,7 @@ def _read_meta(project_dir: pathlib.Path) -> dict:
         # Corrupted / unreadable metadata. Degrade gracefully rather than
         # propagating a 500 — the project's network.nc is still usable.
         return {}
-    return data if isinstance(data, dict) else {}
+    return data | saved_run(data) if isinstance(data, dict) else {}
 
 
 def _write_meta(project_dir: pathlib.Path, data: dict) -> None:
