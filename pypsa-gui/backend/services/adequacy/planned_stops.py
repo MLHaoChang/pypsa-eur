@@ -22,6 +22,9 @@ A plan with such a line cannot show that a goal is reached.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
+import json
 from collections.abc import Callable, Sequence
 
 import numpy as np
@@ -46,6 +49,9 @@ NOT_PLACED_KEY = "planned_stops_not_in_plan"
 _CARRIED_KEY = "planned_stop_windows"
 #: ``n.meta``: what ``apply`` placed, ``{link: [the snapshots of its stops, as text]}``, until its undo.
 _PLACED_KEY = "planned_stops_placed"
+#: ``n.meta``: the fingerprint part of what the last ``apply`` read, until ``as_read`` takes it.
+_READ_KEY = "planned_stops_read"
+_AS_READ: contextvars.ContextVar = contextvars.ContextVar("planned_stops_as_read", default=())
 #: The rows of ``wrap_lp``, one block per unit: ``Planned-stop-<link>``.
 ROW = "Planned-stop"
 
@@ -114,10 +120,10 @@ def fingerprint_part(n, storage_dir) -> str | None:
     unit (every digest stays byte-identical), else these windows as JSON. Windows on other elements are not in it:
     the plan does not read them. A unit that stops being a process unit, or becomes one, changes it. A file that
     cannot be read hashes as that."""
-    import json
-
     from services.adequacy import ram_inputs as R
 
+    if _AS_READ.get():  # a solve's own record: what its plan read, not the file as it is by now
+        return _AS_READ.get()[0]
     if not storage_dir:
         return None
     units = R.process_units(n)
@@ -126,13 +132,28 @@ def fingerprint_part(n, storage_dir) -> str | None:
     try:
         windows = R.load_windows(storage_dir).windows
     except R.RamInputError as why:
-        return json.dumps({"invalid": str(why)})
-    mine = sorted(
-        (w.component, int(w.start_h), int(w.end_h))
-        for w in windows
-        if w.component in units
-    )
+        return _invalid(why)
+    return _part(w for w in windows if w.component in units)
+
+
+def _part(windows) -> str | None:
+    mine = sorted((w.component, int(w.start_h), int(w.end_h)) for w in windows)
     return json.dumps(mine) if mine else None
+
+
+def _invalid(why) -> str:
+    return json.dumps({"invalid": str(why)})
+
+
+@contextlib.contextmanager
+def as_read(n):
+    """Inside, ``fingerprint_part`` is what the last ``apply`` on ``n`` read: a stop saved while the solve ran was
+    not solved with, so the result must read as out of date."""
+    token = _AS_READ.set((n.meta.pop(_READ_KEY),) if _READ_KEY in n.meta else ())
+    try:
+        yield
+    finally:
+        _AS_READ.reset(token)
 
 
 def _names(units) -> str:
@@ -155,9 +176,12 @@ def apply(n) -> Callable[[], None]:
 
     n.meta.pop(NOT_PLACED_KEY, None)
     n.meta.pop(_PLACED_KEY, None)
+    n.meta.pop(_READ_KEY, None)
     try:
         stops = stops_of(n)
-    except R.RamInputError:
+        n.meta[_READ_KEY] = _part(R.Window(u, a, z) for u, spans in stops.items() for a, z in spans)
+    except R.RamInputError as why:
+        n.meta[_READ_KEY] = _invalid(why)
         n.meta[NOT_PLACED_KEY] = [UNREADABLE]
         return lambda: None
     if not stops:

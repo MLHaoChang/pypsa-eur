@@ -1414,7 +1414,9 @@ def _record_solve_inputs(network, config):
         ctx = PyPSAService.build_context()
         ctx.network = network
         ctx.solver_state["solver_config"] = config
-    with one_input_walk():  # issue 225: the two reads, and nothing between them
+    from services.adequacy import planned_stops
+
+    with planned_stops.as_read(network), one_input_walk():  # issue 225: the two reads, and nothing between them
         plain_digest = _network_input_fingerprint(ctx)
         exact_digest = _network_input_fingerprint(ctx, exact=True)
     network.meta.pop("assistant_edit_kept_run", None)  # this solve's dispatch matches its inputs again

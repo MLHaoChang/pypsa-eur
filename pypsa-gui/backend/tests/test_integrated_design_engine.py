@@ -713,14 +713,14 @@ def test_a_size_that_cannot_be_used_is_refused_in_its_own_words(tmp_path):
     ],  # fmt: skip
 )
 def test_what_the_project_states_and_the_run_does_not_count(tmp_path, monkeypatch, note, key):  # fmt: skip
-    monkeypatch.setattr(ram_inputs, note, lambda folder: "1 stored")
+    monkeypatch.setattr(ram_inputs, note, lambda folder, *_: "1 stored")
     r = design(tmp_path, site()).result
     assert key in ids(r.upgrade.row) and r.upgrade.outcome != C.PROVEN
 
 
 def test_maintenance_windows_are_dates_of_the_modelled_year(tmp_path, monkeypatch):
     assert design(tmp_path, site()).result.time.same_all_year
-    monkeypatch.setattr(ram_inputs, "maintenance_note", lambda folder: "3 stored")
+    monkeypatch.setattr(ram_inputs, "maintenance_note", lambda folder, *_: "3 stored")
     assert not design(tmp_path, site()).result.time.same_all_year
 
 

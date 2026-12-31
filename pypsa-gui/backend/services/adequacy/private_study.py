@@ -98,7 +98,7 @@ def enter_private_study(
         _detach_solver_model(network)
         live, copy = network, network.copy()
         project_dir = getattr(source_ctx, "storage_dir", None)
-        snap, digests = front_runner._snapshot_sidecars(project_dir)
+        snap, digests = front_runner._snapshot_sidecars(project_dir, plan_files=False)
         cc_note = not_modelled_note(project_dir)
         # Task 83: the copy solves in a snapshot folder, so it carries the
         # planned stops with it; its plan counts those of process units.

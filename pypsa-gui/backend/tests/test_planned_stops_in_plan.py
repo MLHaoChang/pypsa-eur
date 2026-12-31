@@ -243,3 +243,55 @@ def test_a_leap_year_reads_29_february_as_28_february_in_both():
     both_days = list(range(58 * 24, 60 * 24))
     assert np.flatnonzero(S.placed(n)["mill"]).tolist() == both_days
     assert np.flatnonzero(mill.high == 0.0).tolist() == both_days
+
+
+def test_a_design_reads_the_stops_of_its_folder_before_any_solve(tmp_path):
+    from services.adequacy import ram_inputs as R
+    from services.integrated_design.engine import stops_not_in_plan
+
+    n = _site(168)
+    n.snapshot_weightings.loc[:, :] = 8760 / 168
+    n.meta[S.NOT_PLACED_KEY] = ["left by an older solve"]
+    assert stops_not_in_plan(n, tmp_path) == []
+    R.save_windows(tmp_path, 0, [{"component": "mill", "start_h": 10, "end_h": 20}], lambda _w: None)  # fmt: skip
+    (left,) = stops_not_in_plan(n, tmp_path)
+    assert left.text == S.REPEATED.format("“mill”").rstrip(".")
+    assert "mill" not in n.links_t.p_max_pu.columns
+
+
+def test_a_queued_capture_and_a_study_snapshot_hold_the_stops(tmp_path):
+    import shutil
+
+    from services import solve_capture
+    from services.adequacy import ram_inputs as R
+    from services.adequacy.front_runner import _snapshot_sidecars
+
+    R.save_windows(tmp_path, 0, [{"component": "mill", "start_h": 10, "end_h": 20}], lambda _w: None)  # fmt: skip
+    assert R.MW_FILE in solve_capture.solve_inputs()
+    snap, digests = _snapshot_sidecars(tmp_path)
+    try:
+        assert S.fingerprint_part(_site(), snap) == S.fingerprint_part(_site(), tmp_path)
+        assert R.MW_FILE not in digests
+    finally:
+        shutil.rmtree(snap)
+
+
+def test_a_solve_records_the_stops_it_read_and_whole_steps_holds_nothing_back(tmp_path):
+    from services.adequacy import ram_inputs as R
+    from services.integrated_design.engine import stops_not_in_plan
+
+    def save(end):
+        R.save_windows(tmp_path, 0, [{"component": "mill", "start_h": 10, "end_h": end}], lambda _w: None)  # fmt: skip
+
+    save(20)
+    n = _site(168)
+    S.carry_from(n, tmp_path)
+    before = S.fingerprint_part(n, tmp_path)
+    S.apply(n)()
+    (tmp_path / R.MW_FILE).unlink()  # the second save starts a new file
+    save(30)  # saved while the solve ran
+    with S.as_read(n):
+        assert S.fingerprint_part(n, tmp_path) == before
+    assert S.fingerprint_part(n, tmp_path) != before
+    n.meta[S.NOT_PLACED_KEY] = [S.WHOLE_STEPS]
+    assert stops_not_in_plan(n) == []
