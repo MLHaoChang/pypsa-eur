@@ -4,19 +4,9 @@ import { useId, useState } from 'react'
 import { chartWords } from '../../../texts/parts/charts'
 import { Button } from '../../Button'
 import { StatusWord } from '../../StatusWord'
-import type { Axis, ChartFrameProps } from '../../contracts'
+import type { ChartFrameProps } from '../../contracts'
 import { FramePlot } from './FramePlot'
-import { isValue } from './chartScale'
-
-export function axisLabel({ label, unit }: Axis) {
-  return unit ? `${label} (${unit})` : label
-}
-
-export function xLabel(type: ChartFrameProps['x']['type'], value: number) {
-  if (type !== 'time') return String(value)
-  const time = new Date(value)
-  return Number.isFinite(time.getTime()) ? time.toISOString() : String(value)
-}
+import { axisLabel, isValue, xLabel } from './chartScale'
 
 /** Gives all chart drawings one figure, header, state and data disclosure. */
 export function ChartFrame(props: ChartFrameProps) {
@@ -39,7 +29,11 @@ export function ChartFrame(props: ChartFrameProps) {
       <figcaption className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 id={titleId} className="text-ui-h3 font-semibold wrap-anywhere">{title}</h3>
-          <p className="text-ui-small text-ink-600">{[axisLabel(y), y2 && axisLabel(y2), period].filter(Boolean).join(' · ')}</p>
+          <div className="flex flex-wrap gap-x-3 text-ui-small text-ink-600">
+            <span>{axisLabel(y)}</span>
+            {y2 && <span>{axisLabel(y2)}</span>}
+            {period && <span>{period}</span>}
+          </div>
           <p id={summaryId} className="sr-only">{summary}</p>
         </div>
         {(controls || hasPoints || onOpenTable) && (

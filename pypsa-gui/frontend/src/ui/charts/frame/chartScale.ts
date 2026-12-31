@@ -3,7 +3,7 @@
 import { chartWords } from '../../../texts/parts/charts'
 import { joinFigure } from '../../../utils/format'
 import { safeMinMax } from '../../../utils/numeric'
-import type { ShownValue } from '../../contracts'
+import type { Axis, ChartFrameProps, ShownValue } from '../../contracts'
 
 export function isValue(value: number | null | undefined): value is number {
   return value != null && Number.isFinite(value)
@@ -37,4 +37,14 @@ export function markInset(position: number) {
 
 export function spanStyle(a: number, b: number) {
   return { left: `${Math.min(a, b)}%`, width: `${Math.abs(b - a)}%` }
+}
+
+export function axisLabel({ label, unit }: Axis) {
+  return unit ? `${label} (${unit})` : label
+}
+
+export function xLabel(type: ChartFrameProps['x']['type'], value: number) {
+  if (type !== 'time') return String(value)
+  const time = new Date(value)
+  return Number.isFinite(time.getTime()) ? time.toISOString() : String(value)
 }

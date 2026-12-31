@@ -4,8 +4,7 @@ import { carrierColour, CHART_HEIGHT, seriesDash } from '../../../components/cha
 import { safeMinMax } from '../../../utils/numeric'
 import type { Axis, ChartFrameProps, ChartSeries } from '../../contracts'
 import { axisTicks } from './axisTicks'
-import { isValue, percentage } from './chartScale'
-import { axisLabel, xLabel } from './ChartFrame'
+import { axisLabel, isValue, percentage, xLabel } from './chartScale'
 
 function plotAxis(axis: Axis, values: number[]) {
   const { min, max } = safeMinMax(values)
