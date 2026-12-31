@@ -1,5 +1,5 @@
 {
- "written": "31 December 2026, 11:16 UTC",
+ "written": "31 December 2026, 11:17 UTC",
  "master": "20b89ef806e219aab608e0b5f63d857996340b6e",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -2023,9 +2023,9 @@
     "pypsa-gui/backend/tests/test_sizing_loop_stages.py",
     "doc/release-notes.d/codex-cx-072-sizing-loop-stages.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T11:16Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T11:17:29Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -2040,7 +2040,8 @@
    ],
    "not_allowed": "everything else. In particular `sizing_loop.py`, `solver_service.py`, `services/solver/**` (except the one row named below), every template and every existing test. No stored field, no migration. ",
    "validation": "written first; the points above. Mutants (`scripts/coord/mutants.py`): \"index name not set\", \"`multi_investment_periods` left out\", \"always True, also without stages\", \"name set on the project's own network\". Each half must have a test that fails without it.",
-   "reviewers": "GK A2, SP18. The coordinator calls them."
+   "reviewers": "GK A2, SP18. The coordinator calls them.",
+   "offer": "posted"
   }
  ],
  "task_counts": {

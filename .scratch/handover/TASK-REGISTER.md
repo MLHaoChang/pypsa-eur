@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 11:16 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
+Written by `tools/register.py` on 31 December 2026, 11:17 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
 
 **112 tasks**, and 101 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -69,7 +69,7 @@ Written by `tools/register.py` on 31 December 2026, 11:16 UTC; don't edit by han
 | CX-069-r1 | 8 the whole shape | `codex/cx-069-shape-time-step` | `pypsa-gui/backend/services/shapes/time_step.py`, `pypsa-gui/backend/harness/catalogue_tools/shapes.py`, `pypsa-gui/backend/tests/test_shape_time_step.py`, `doc/release-notes.d/codex-cx-069-shape-time-step.md` | OFFERED |
 | CX-070-r1 | 86 part 1: the gap in cooling, as a pure rule with sourced times | `codex/cx-070-cooling-gap` | `gridspine/static/cooling_gap.py`, `tests/gridspine/test_cooling_gap.py`, `doc/release-notes.d/codex-cx-070-cooling-gap.md` | OFFERED |
 | CX-071-r1 | 82 part 1: how long the fuel lasts, and in which month it is shortest | `codex/cx-071-fuel-days` | `pypsa-gui/backend/services/fuel_days.py`, `pypsa-gui/backend/tests/test_fuel_days.py`, `doc/release-notes.d/codex-cx-071-fuel-days.md` | OFFERED |
-| CX-072-r1 | 97 a fault repaired ahead of it | `codex/cx-072-sizing-loop-stages` | `pypsa-gui/backend/services/adequacy/sizing_loop_runner.py`, `pypsa-gui/backend/tests/test_sizing_loop_stages.py`, `doc/release-notes.d/codex-cx-072-sizing-loop-stages.md` | RESERVED_CODEX |
+| CX-072-r1 | 97 a fault repaired ahead of it | `codex/cx-072-sizing-loop-stages` | `pypsa-gui/backend/services/adequacy/sizing_loop_runner.py`, `pypsa-gui/backend/tests/test_sizing_loop_stages.py`, `doc/release-notes.d/codex-cx-072-sizing-loop-stages.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
