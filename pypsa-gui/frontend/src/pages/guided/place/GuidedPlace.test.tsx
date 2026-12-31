@@ -8,7 +8,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { campusApi } from '../../../api/campusElectrical'
 import { geocodeApi } from '../../../api/geocode'
 import { siteSceneApi, type SiteAnchorDoc } from '../../../api/siteScene'
-import { GuidedPlace } from './GuidedPlace'
+import { GuidedPlace, type GuidedPlaceProps } from './GuidedPlace'
 import { useUIStore } from '../../../store/uiStore'
 
 vi.mock('../../../api/siteScene', async original => ({
@@ -33,11 +33,11 @@ const saved: SiteAnchorDoc = {
   version: 1, revision: 8, anchor: { lat: 42, lng: -112, confirmed: true, source: 'manual' },
 }
 
-function view() {
+function view(props: Partial<GuidedPlaceProps> = {}) {
   const next = vi.fn()
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={qc}>
-    <GuidedPlace project="Example" anchorSource="template" onNext={next} />
+    <GuidedPlace project="Example" anchorSource="template" {...props} onNext={next} />
   </QueryClientProvider>)
   return next
 }
@@ -68,7 +68,8 @@ it('leaves the example provenance and server records alone when proceeding with 
 })
 
 it('saves the value still being typed before keyboard Next, with no map service', async () => {
-  const next = view()
+  const back = vi.fn()
+  const next = view({ onBack: back })
   const user = userEvent.setup()
   await waitFor(() => expect(latitude().value).toBe('41'))
   await user.click(latitude())
@@ -84,6 +85,8 @@ it('saves the value still being typed before keyboard Next, with no map service'
   await user.keyboard('{Enter}')
   expect(siteSceneApi.putAnchor).toHaveBeenCalledExactlyOnceWith('Example', saved.anchor, 7)
   expect(next).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+  expect(back).not.toHaveBeenCalled()
   await act(async () => resolve(saved))
   expect(next).toHaveBeenCalledTimes(1)
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
@@ -107,6 +110,16 @@ it('keeps a refused draft and blocks navigation and stale retries', async () => 
   fireEvent.click(button)
   expect(siteSceneApi.putAnchor).toHaveBeenCalledTimes(1)
   expect(screen.queryByText(/^Coordinates saved/i)).toBeNull()
+
+  const latest = { ...saved, revision: 11, anchor: { ...original.anchor!, lng: -113 } }
+  vi.mocked(siteSceneApi.getAnchor).mockResolvedValue(latest)
+  fireEvent.click(screen.getByRole('button', { name: 'Read the latest coordinates' }))
+  expect(await screen.findByText(/The latest coordinates are loaded/)).toBeTruthy()
+  expect(latitude().value).toBe('42')
+  expect((screen.getByLabelText(/^Longitude/i) as HTMLInputElement).value).toBe('-113')
+  fireEvent.click(button)
+  await waitFor(() => expect(next).toHaveBeenCalledTimes(1))
+  expect(siteSceneApi.putAnchor).toHaveBeenLastCalledWith('Example', { ...latest.anchor, lat: 42 }, 11)
 })
 
 it('refuses an out-of-range latitude at that field without sending the pair', async () => {
@@ -147,4 +160,19 @@ it('saves only the changed grid code and waits for the server on Next', async ()
   expect(next).not.toHaveBeenCalled()
   await act(async () => resolve(alt))
   expect(next).toHaveBeenCalledTimes(1)
+})
+
+it('identifies a valid pair outside the supplied example country without making a write', async () => {
+  view({ exampleCountry: { name: 'Example country', contains: ({ lat }) => lat >= 40 && lat <= 45 } })
+  await waitFor(() => expect(latitude().value).toBe('41'))
+  fireEvent.change(latitude(), { target: { value: '21' } })
+  expect(screen.getByText(/outside the example's country \(Example country\)/i)).toBeTruthy()
+  expect(siteSceneApi.putAnchor).not.toHaveBeenCalled()
+})
+
+it('shows server-reported freshness without making a write', async () => {
+  view({ resultOutOfDate: true })
+  expect(screen.getByText('Result out of date')).toBeTruthy()
+  await waitFor(() => expect(latitude().value).toBe('41'))
+  expect(siteSceneApi.putAnchor).not.toHaveBeenCalled()
 })

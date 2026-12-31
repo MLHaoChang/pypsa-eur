@@ -12,17 +12,18 @@ interface GuidedStepProps {
   aside?: ReactNode
   children: ReactNode
   onBack?: () => void
+  backDisabled?: string
   onNext: () => void
   nextDisabled?: string
 }
 
-export function GuidedStep({ title, subtitle, status, aside, children, onBack, onNext, nextDisabled }: GuidedStepProps) {
+export function GuidedStep({ title, subtitle, status, aside, children, onBack, backDisabled, onNext, nextDisabled }: GuidedStepProps) {
   const headingId = useId()
   return (
     <section aria-labelledby={headingId}>
       <Heading id={headingId} level={1} text={title} subtitle={subtitle} status={status} aside={aside} />
       <div className="mt-6 space-y-3">{children}</div>
-      <StepEnd back={onBack && { label: 'Back', onClick: onBack }}
+      <StepEnd back={onBack && { label: 'Back', onClick: onBack, disabled: backDisabled }}
         next={{ label: 'Next', onClick: onNext, disabled: nextDisabled }} />
     </section>
   )

@@ -31,7 +31,10 @@ export function AddressSearch({ disabled, onChoose }: { disabled?: string; onCho
     <div className="space-y-2">
       <label className="block text-ui" htmlFor={id}>{t.search}</label>
       <input id={id} type="search" autoComplete="off" value={text} disabled={!!disabled}
-        onChange={e => setText(e.target.value)} className="ui-focus w-full rounded-ui border border-control bg-bg px-ui-field-x py-2 text-ui" />
+        onChange={e => {
+          setQuery('')
+          setText(e.target.value)
+        }} className="ui-focus w-full rounded-ui border border-control bg-bg px-ui-field-x py-2 text-ui" />
       {active && search.isFetching && <p role="status">{t.searching}</p>}
       {active && search.isError && <p role="status">{t.searchFailed}</p>}
       {active && search.data?.length === 0 && <p role="status">{t.noResults}</p>}

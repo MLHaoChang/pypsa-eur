@@ -56,12 +56,12 @@ export function usePlaceGridCode(project: string | null) {
     ...placeFields.gridCode,
     input: { type: 'select', options },
     value,
-    source: current && !dirty && { kind: current.source === 'set' ? 'yours' : 'assumed' } || undefined,
+    source: current && !dirty ? { kind: current.source === 'set' ? 'yours' : 'assumed' } : undefined,
     help: current && gridCodeSourceLine(current),
     fault: failure,
     readOnly: ready ? undefined : setting.isError || codes.isError ? 'The grid code could not be read.' : 'Reading the grid code…',
     onChange: id => { setDraft(id || undefined); setFailure(undefined) },
   }
 
-  return { field, unsupported, dirty, save, ready }
+  return { field, unsupported, dirty, save }
 }

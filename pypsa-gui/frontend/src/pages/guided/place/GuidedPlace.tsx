@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { GeocodeHit } from '../../../api/geocode'
 import { sceneErrorCopy, sceneErrorWantsReload, siteSceneApi, type SiteAnchor, type SiteAnchorDoc } from '../../../api/siteScene'
@@ -64,6 +64,11 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
   const [review, setReview] = useState(false)
   const [notes, setNotes] = useState<ReturnType<typeof outcomeNote>>([])
   const inFlight = useRef(false)
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const readable = anchor.isSuccess
   useLookedAt(scope ?? project ?? undefined, 'place', readable)
   const server = anchor.data?.anchor
@@ -120,9 +125,10 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
         setNotes(outcomeNote(doc.site_location, doc.anchor))
         setShowErrors(false)
       }
-      if (grid.dirty && (blockedFor(project, useUIStore.getState()) || !await grid.save())) return
+      if (!mounted.current || blockedFor(project, useUIStore.getState())) return
+      if (grid.dirty && !await grid.save()) return
       if (grid.dirty) void qc.invalidateQueries({ queryKey: nk(project, 'flow') })
-      if (!blockedFor(project, useUIStore.getState())) onNext()
+      if (mounted.current && !blockedFor(project, useUIStore.getState())) onNext()
     } catch (error) {
       setFailure({ message: sceneErrorCopy(error), reload: sceneErrorWantsReload(error) })
     } finally {
@@ -156,7 +162,8 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
         : hasEdit ? blocked : undefined
   const source = server ? { kind: anchorSource ?? 'source' } : undefined
   return (
-    <GuidedStep title={t.title} subtitle={t.subtitle} aside={fill} onBack={onBack}
+    <GuidedStep title={t.title} subtitle={t.subtitle} aside={fill}
+      onBack={onBack && (() => { if (!inFlight.current) onBack() })} backDisabled={checking ? t.saving : undefined}
       onNext={() => void proceed()} nextDisabled={reason}
       status={resultOutOfDate ? { kind: 'outOfDate', word: t.resultOutOfDate } : undefined}>
       <AddressSearch disabled={blocked ?? (checking ? t.saving : undefined)} onChoose={choose} />
@@ -191,7 +198,7 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
           <Field {...grid.field} fault={undefined} readOnly={checking ? t.saving : blocked ?? grid.field.readOnly} />
         </ClosedRow>
       )}
-      {!hasEdit && readable && <TextLink label="Use the defaults and go on" onClick={onNext} disabled={reason} />}
+      {!hasEdit && readable && <TextLink label="Use the defaults and go on" onClick={() => { if (!inFlight.current) onNext() }} disabled={reason} />}
     </GuidedStep>
   )
 }
