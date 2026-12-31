@@ -57,6 +57,36 @@ describe('Guided step states', () => {
     expect(canCalculate(states)).toEqual({ ok: true, blockedBy: [] })
   })
 
+  it('retains blockers in a structured clone and rejects copies missing the findings', () => {
+    const states = stepStates([step('site', ['project'])], [
+      item('commercial', 'price', { blocking: true }),
+    ], {})
+    expect(canCalculate(structuredClone(states)).ok).toBe(false)
+    for (const copy of [[...states], states.filter(() => true)]) {
+      // @ts-expect-error A plain array has lost the unplaced findings.
+      expect(() => canCalculate(copy)).toThrow(/unplaced/i)
+      // @ts-expect-error Summary needs the same complete input.
+      expect(() => summary(copy)).toThrow(/unplaced/i)
+    }
+  })
+
+  it('counts open unplaced confirmations and gives blockers precedence', () => {
+    const states = stepStates([step('site', ['project'])], [
+      item('commercial', 'price', { blocking: true, needsConfirmation: true }),
+      item('assets', 'cost', { needsConfirmation: true }),
+      item('assets', 'accepted', { needsConfirmation: true, acknowledged: true }),
+      item('project', 'both', { needsConfirmation: true, blocking: true }),
+    ], {})
+    expect(summary(states)).toMatchObject({ missing: 2, toConfirm: 1 })
+    expect(summary(states).words).toContain('1 to confirm')
+  })
+
+  it('treats a plain warning on an optional step as unseen without blocking', () => {
+    const states = stepStates([step('site', ['project'], true)], [item('project', 'warning')], {})
+    expect(states[0].state).toBe('unseen')
+    expect(canCalculate(states).ok).toBe(true)
+  })
+
   it('keeps all unplaced items and the exact supplied assumed total between steps', () => {
     const steps = [step('site', ['connection', 'project']), step('energy', ['carriers', 'loads'])]
     const placed = item('loads', 'load')

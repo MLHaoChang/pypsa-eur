@@ -18,7 +18,7 @@ export type StepState = Step & {
   assumed: number
   firstItem: GuidedItem | null
 }
-type StepStateList = readonly StepState[] & { readonly unplaced?: readonly GuidedItem[] }
+type StepStateList = readonly StepState[] & { readonly unplaced: readonly GuidedItem[] }
 export type StepStates = StepState[] & { readonly unplaced: readonly GuidedItem[] }
 
 const owns = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key)
@@ -91,11 +91,12 @@ export function stepStates(
     }
   })
 
-  return Object.defineProperty(states, 'unplaced', { value: unplaced }) as StepStates
+  return Object.defineProperty(states, 'unplaced', { value: unplaced, enumerable: true }) as StepStates
 }
 
 function unplacedBlockers(states: StepStateList): GuidedItem[] {
-  return (states.unplaced ?? []).filter(item => item.blocking && isOpenItem(item))
+  if (!Array.isArray(states.unplaced)) throw new TypeError('Missing unplaced findings from stepStates')
+  return states.unplaced.filter(item => item.blocking && isOpenItem(item))
 }
 
 /** Unplaced blockers are reported by their original section ID. */
@@ -144,7 +145,9 @@ export function summary(states: StepStateList) {
   let looked = 0
   let total = 0
   let missing = openTotal(unplacedBlockers(states))
-  let toConfirm = 0
+  let toConfirm = openTotal(states.unplaced.filter(item =>
+    !item.blocking && item[CONFIRMATION_FIELD] === true && isOpenItem(item),
+  ))
   let assumed = 0
   for (const step of states) {
     if (step.state !== 'notNeeded') total++
