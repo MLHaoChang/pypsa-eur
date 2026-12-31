@@ -3057,10 +3057,10 @@ function fmtHours(v: number): string { return `${v.toFixed(1)} h per year` }
 
 function reliabilityWord(s: CompareStudy): string {
   if (s.periods_unreadable) return STAGES_UNREADABLE
-  if (s.verdict === 'inconclusive') return 'Not decided'
-  if (s.certified === true) return 'Pass'
-  if (s.certified === false) return 'Fail'
-  return 'No goal set'
+  if (s.verdict === 'inconclusive') return 'Reliability goal not decided'
+  if (s.certified === true) return 'Reliability goal reached'
+  if (s.certified === false) return 'Reliability goal not reached'
+  return 'No reliability goal set'
 }
 
 // The saved Guided study of each side. Both sides: their headline side by

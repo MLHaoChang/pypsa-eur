@@ -6,8 +6,8 @@ import { GROUP_TITLES } from './holdWords'
 
 describe('plainWords', () => {
   it('a feeder-bound title names the bus and feeder as the project does (GK A F6\')', () => {
-    expect(plainWords('Certification not decided: about 10.5 h/yr of shortfall expected, under the 25 h/yr goal; it_bus, behind site_transformer, could add up to 43.8 h/yr that the study did not resolve'))
-      .toBe('Certification not decided: about 10.5 h/yr of shortfall expected, under the 25 h/yr goal; IT bus, behind Site transformer, could add up to 43.8 h/yr that the study did not resolve')
+    expect(plainWords('Reliability goal not decided: about 10.5 h/yr of shortfall expected, under the 25 h/yr goal; it_bus, behind site_transformer, could add up to 43.8 h/yr that the study did not resolve'))
+      .toBe('Reliability goal not decided: about 10.5 h/yr of shortfall expected, under the 25 h/yr goal; IT bus, behind Site transformer, could add up to 43.8 h/yr that the study did not resolve')
   })
 
   it('a bare dtc_planning (dtc_critical_unserved effect)', () => {
@@ -44,8 +44,8 @@ describe('plainWords', () => {
 
   // P26 gate friction 3: finding titles end in "— outage-driven".
   it('outage-driven', () => {
-    expect(plainWords('Not certified: LOLE 12.38 h/yr exceeds the 3 h/yr target — outage-driven'))
-      .toBe('Not certified: expected shortfall 12.38 h/yr exceeds the 3 h/yr target — caused by equipment outages')
+    expect(plainWords('Reliability goal not reached: LOLE 12.38 h/yr exceeds the 3 h/yr target — outage-driven'))
+      .toBe('Reliability goal not reached: expected shortfall 12.38 h/yr exceeds the 3 h/yr target — caused by equipment outages')
   })
 
   // P30 (C11, R8): the lone rule, with nothing around it.

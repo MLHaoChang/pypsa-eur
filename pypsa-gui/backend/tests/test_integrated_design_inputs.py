@@ -58,6 +58,10 @@ RULE_MODULES = {
     "services.adequacy.critical_feeders",
     "services.adequacy.critical_load",
     "services.adequacy.link_supply",
+    "services.adequacy.connected",
+    "services.adequacy.supply_reach",
+    "services.adequacy.surplus",
+    "services.adequacy.aside",
     "services.adequacy.lole_verdict",
     "services.adequacy.occurrence",
     "services.adequacy.rare_outages",
@@ -104,6 +108,9 @@ CHANGES_NO_FIGURE = {
         "saved_flow_only": _OWN_STUDY,
     },
     "routers.results": {"_results_run": _OWN_STUDY},
+    "services.reports.chapters": {
+        "fmt_money_short": "writes a sum of money into a sentence"
+    },
     "services": {
         "atomic_io": "writes a file",
         "emt_playback": _OWN_STUDY,
@@ -126,6 +133,7 @@ CHANGES_NO_FIGURE = {
     "services.gridspine_service": {
         "CAPACITY_EXPANSION": "the kind of a project",
         "kind_of": "the kind of a project",
+        "years_read_otherwise": "says whether a stored run is out of date",
     },
     "services.integrated_design": {
         "inputs": "makes the pins themselves",
@@ -169,6 +177,7 @@ CHANGES_NO_FIGURE = {
     },
     "services.adequacy.scope_statements": {
         "scope_statements": "the sentences beside a figure on what it leaves out",
+        "shown_name": "a name as a sentence can hold it",
         "with_rounding": "the sentence on the step the import is counted in",
     },
     "services.adequacy.worksheet": {"zero_reason": "the words beside a zero"},

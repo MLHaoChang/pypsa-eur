@@ -34,8 +34,8 @@ describe('workbookApi', () => {
   })
 
   it('downloads the template under its own name and a project under the server name', async () => {
-    vi.mocked(client.get).mockResolvedValue({ data: new Blob(['x']), headers: { 'content-disposition': "attachment; filename*=UTF-8''PyPSA%20Studio%20input%20workbook.xlsx" } })
-    expect((await workbookApi.template()).filename).toBe('PyPSA Studio input workbook.xlsx')
+    vi.mocked(client.get).mockResolvedValue({ data: new Blob(['x']), headers: { 'content-disposition': "attachment; filename*=UTF-8''GridSpine%20input%20workbook.xlsx" } })
+    expect((await workbookApi.template()).filename).toBe('GridSpine input workbook.xlsx')
     vi.mocked(client.get).mockResolvedValue({ data: new Blob(['x']), headers: {} })
     expect((await workbookApi.project('My hub')).filename).toBe('My hub.xlsx')
     expect(vi.mocked(client.get).mock.calls[1][0]).toBe('/projects/My%20hub/workbook')

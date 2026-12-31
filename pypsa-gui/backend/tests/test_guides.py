@@ -173,7 +173,7 @@ def test_hub_step_text_is_a_statement(key):
 
 def test_verdict_text_covers_the_no_target_case():
     text = G.load_guide("eh_fmea")["fields"]["verdict"].lower()
-    for outcome in ("not certified", "certified", "not decided", "no goal"):
+    for outcome in ("goal reached", "goal not reached", "goal not decided", "no reliability goal"):
         assert outcome in text, outcome
 
 

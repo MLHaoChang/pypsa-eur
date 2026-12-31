@@ -914,7 +914,7 @@ def test_a_pass_of_the_check_that_rests_on_a_battery_without_data_is_held(
     missing = result["no_failure_data"]
     assert missing["names"] == ["batt"] and missing["holds"] is True
     assert missing["text"].startswith(
-        "Not decided. The goal is reached if “batt” never fails"
+        "Reliability goal not decided. The goal is reached if “batt” never fails"
     )
 
 
@@ -971,9 +971,9 @@ def test_a_fleet_at_other_ends():
     from services.adequacy.assumed_ranges import End
     from services.adequacy.link_supply import sampled_fleet
 
-    fleet = sampled_fleet(_ranged("g1", "g2"))
+    n = _ranged("g1", "g2")
     ends = {("generators", "g1"): End(1.0, 10.0), ("generators", "g2"): None}
-    at = {u.name: u for u in RC.fleet_at(fleet, ends).units}
+    at = {u.name: u for u in sampled_fleet(RC.network_at(n, ends)).units}
     assert (at["g1"].q, at["g1"].mttr_hours) == (10 / 8760, 10.0)
     assert at["g2"].q == 0.0 and at["g2"].mttr_hours > 0.0
 
@@ -996,7 +996,7 @@ def test_the_other_ends_keep_the_projects_common_cause_groups(tmp_path):
 
     end = End(1.0, 10.0)
     keys = [("generators", "g1"), ("generators", "g2")]
-    case = steps(RC.fleet_at(fleet, dict.fromkeys(keys, end)))
+    case = steps(sampled_fleet(RC.network_at(n, dict.fromkeys(keys, end))))
     assert case.units[0].q < end.out
     assert case.common_cause[0].q < as_run.common_cause[0].q
 
@@ -1097,9 +1097,8 @@ def test_the_other_ends_keep_the_projects_maintenance_windows(tmp_path, monkeypa
     window = {"component": "g1", "start_h": 0, "end_h": 2}
     ram_inputs.save_windows(tmp_path, 0, [window], lambda w: None)
     n = _ranged("g1")
-    fleet = sampled_fleet(n)
     ends = {("generators", "g1"): End(1.0, 10.0)}
-    case = M._ram_steps(n, str(tmp_path))(RC.fleet_at(fleet, ends))
+    case = M._ram_steps(n, str(tmp_path))(sampled_fleet(RC.network_at(n, ends)))
     ((unit, out),) = case.planned_out
     assert case.units[unit].name == "g1" and out[:2].all() and not out[2:].any()
 
@@ -1153,7 +1152,10 @@ def test_every_case_with_an_unknown_connection_is_simulated_with_both_battery_re
 
 @pytest.mark.parametrize(
     "target, said",
-    [(8.76, "Not decided: the run was stopped before every case"), (None, None)],
+    [
+        (8.76, "Reliability goal not decided: the run was stopped before every case"),
+        (None, None),
+    ],
 )
 def test_a_stop_between_the_two_cases_keeps_the_one_that_was_ready(
     client, install_network, monkeypatch, target, said
@@ -1198,5 +1200,5 @@ def test_a_site_whose_hours_cannot_be_told_reads_not_decided(client, install_net
     body = _poll(client)
     assert (body["status"], body["result"], body["error"]) == ("done", None, None)
     assert body["not_decided"].startswith(
-        "Not decided: this site has more than one battery, and at least one (“bess”)"
+        "Reliability goal not decided: this site has more than one battery, and at least one (“bess”)"
     )

@@ -60,6 +60,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "snapshots_empty": "project",
     # homer-parity 04a: the rate and its multipliers are Model Horizon's.
     "load_growth_stale": "project",
+    "calendar_step_unweighed": "project",
     "snapshot_weighting_nan": "project",
     "snapshot_weights_nyears_off": "project",
     "multi_period_no_periods": "project",
@@ -90,6 +91,9 @@ CODE_SECTION: Final[dict[str, str]] = {
     "dsr_unknown_bus": "loads",
     "dsr_zero_volume": "loads",
     # 5 Assets & sizing: units, their sizing, UC and outage data.
+    "asset_between_periods": "assets",
+    "asset_build_year_assumed": "assets",
+    "asset_lifetime_assumed": "assets",
     "asset_retired_before_periods": "assets",
     "asset_unbuildable_period": "assets",
     "assumed_range_unreadable": "assets",

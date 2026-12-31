@@ -57,7 +57,7 @@ BOX_TRIANGLES = native.prism_triangles(4)
 
 NOTE = (
     "A snapshot of one scene revision: not a live link to the model, and not a certified model. "
-    "Later edits in PyPSA Studio do not update it."
+    "Later edits in GridSpine do not update it."
 )
 SOURCE_CLASS = {
     "osm": "mapped",
@@ -477,7 +477,7 @@ def _glb(
         }
     )
     doc = {
-        "asset": {"version": "2.0", "generator": "PyPSA Studio site-scene export"},
+        "asset": {"version": "2.0", "generator": "GridSpine site-scene export"},
         "scene": 0,
         "scenes": [
             {

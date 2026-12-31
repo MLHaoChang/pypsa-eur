@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { verdictWord } from '../hubDesign/verdictWords'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Repeat, ShieldCheck, Square } from 'lucide-react'
 import { MAX_LOOP_SOLVES, resultsApi } from '../../api/simulation'
@@ -23,6 +24,7 @@ import { REFERENCE_CONDITION_WORDS } from './OperationalGap'
 import { LOOP_ABORT_TITLE, LoopDrawing } from './LoopDrawing'
 import { CostReasons } from './CostReasons'
 import { StepClockNote } from './StepClockNote'
+import { LoopNotStarted, notStartedReason, refusedStart, type NotStarted } from './LoopNotStarted'
 
 // ── The adequacy-coupled planning loop (Phase 7, plan §3 / spec §4) ──────────
 //
@@ -251,8 +253,8 @@ export const CAP_LEVER: LeverCopy = {
  * The loop mutates the network once per iterate, so SOMETHING has to be
  * re-solved at the end, and which one is a real decision with no safe
  * default-by-omission: "base" hands back the user's own config (and the
- * certified plan is then only a number they must apply themselves), "final"
- * writes the certified value into solver settings and re-solves there.
+ * loop's plan is then only a number they must apply themselves), "final"
+ * writes the found value into solver settings and re-solves there.
  *
  * One sentence each, both shown, because the choice is made BEFORE the run
  * and a user cannot pick between two options when only the selected one is
@@ -268,15 +270,15 @@ export function restoreSentence(
   const v = leverStar != null && isFinite(leverStar)
     ? lever.format(leverStar) : lever.symbol
   if (mode === 'final') {
-    return `Keep the certified plan: ${lever.symbol} is written into your `
+    return `Keep the loop's plan: ${lever.symbol} is written into your `
       + `solver settings (${lever.field} = ${v}) and your network is re-solved `
       + 'at that value, so the network you are left holding IS the plan '
       + 'the verdict is about. Applied only on a met verdict, and only if the '
-      + 'network was not edited during the run. Anything else leaves your '
+      + 'project was not edited during the run. Anything else leaves your '
       + 'network unchanged.'
   }
   return 'Leave your settings alone: the study runs on a copy, so your original '
-    + 'network is left unchanged and does not hold the certified plan. '
+    + 'network is left unchanged and does not hold the loop\'s plan. '
     + `To keep that plan, set ${lever.field} = ${v} and re-solve.`
 }
 
@@ -284,7 +286,7 @@ export function restoreSentence(
  * The restore chip's text when `base_restored` is true (template-e2e 59): the
  * loops solve a private copy, so there is usually nothing to restore
  * (`not_needed (private copy)`), and a `restore="final"` apply is withheld
- * when the network was edited during the run (`withheld (…)`). Any other word
+ * when the project was edited during the run (`withheld (…)`). Any other word
  * is a closing re-solve that ran.
  */
 export function restoredWord(
@@ -295,7 +297,7 @@ export function restoredWord(
     return 'Your network is unchanged: the study ran on a copy.'
   }
   if (word.startsWith('withheld')) {
-    return 'Final not applied: your network was edited during the run, so '
+    return 'Final not applied: your project was edited during the run, so '
       + 'nothing was written or re-solved.'
   }
   return `restored (${payload.restore})`
@@ -336,6 +338,7 @@ export function LoopPanel() {
   const { target: goalTarget } = useReliabilityGoal()
   const [restore, setRestore] = useState<'base' | 'final'>('base')
   const [blocked, setBlocked] = useState<string | null>(null)
+  const [notStarted, setNotStarted] = useState<NotStarted | null>(null)
 
   const { data } = useQuery({
     queryKey: nk(currentProject, 'results', 'coupling_loop'),
@@ -347,8 +350,11 @@ export function LoopPanel() {
       (q.state.data as CouplingLoopPayload | null)?.status === 'running'
         ? 2000 : false,
   })
-  const payload = (data ?? null) as CouplingLoopPayload | null
-  useStudyFinishedInvalidation(data === undefined ? undefined : payload?.status ?? null)
+  const stored = (data ?? null) as CouplingLoopPayload | null
+  useStudyFinishedInvalidation(data === undefined ? undefined : stored?.status ?? null)
+  const refused = refusedStart(notStarted, currentProject, stored)
+  // An earlier verdict is not this start's.
+  const payload = refused ? null : stored
   const running = payload?.status === 'running'
 
   // Same query keys McPanel and AdequacyTab use, so this reads the cache the
@@ -393,13 +399,19 @@ export function LoopPanel() {
     },
     onSuccess: () => {
       setBlocked(null)
+      setNotStarted(null)
       void qc.invalidateQueries({
         queryKey: nk(currentProject, 'results', 'coupling_loop') })
     },
     // The server's own words: the 409 detail NAMES which of the five mesh
     // members holds the surface, which is the only actionable part of the
     // refusal, and the 422 detail explains a refusal the user can fix.
-    onError: (e: unknown) => setBlocked(blockerMessage(e)),
+    onError: (e: unknown) => {
+      const reason = notStartedReason(e)
+      setNotStarted(reason === null ? null
+        : { project: currentProject, reason, earlier: stored?.started_at ?? null })
+      setBlocked(reason === null ? blockerMessage(e) : null)
+    },
   })
 
   const abort = useMutation({
@@ -494,7 +506,7 @@ export function LoopPanel() {
                 checked={restore === 'final'}
                 onChange={e => setRestore(e.target.checked ? 'final' : 'base')}
               />
-              Leave me holding the certified plan (restore at ε*)
+              Leave me holding the loop's plan (restore at ε*)
             </label>
             <div
               className="flex flex-col gap-0.5 text-[10px]"
@@ -515,7 +527,8 @@ export function LoopPanel() {
               result of zero — the same discipline the engine-comparison table
               keeps for its own empty cells — so it is said, not implied by an
               empty box. */}
-          {!payload && (
+          {refused && <LoopNotStarted reason={refused} testId="loop-not-started" />}
+          {!payload && !refused && (
             <p className="text-[10px] text-muted" data-testid="loop-not-run">
               No coupling loop has been run in this session. Nothing below is a
               result of zero: there is no result. A run costs up to{' '}
@@ -535,7 +548,7 @@ export function LoopPanel() {
                   data-testid="loop-status"
                   data-status={payload.status}
                 >
-                  {payload.not_decided ? 'Not decided' : loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
+                  {payload.not_decided ? verdictWord('inconclusive') : loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
                 </span>
                 {/* The target the study was actually RUN against, in the
                     study's own basis — the same conversion the entry field

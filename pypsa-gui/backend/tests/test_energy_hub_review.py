@@ -522,7 +522,7 @@ def test_an_inconclusive_held_by_a_feeder_bound_names_the_feeder_not_draws():
     assert "it_bus" in f["title"] and "site_transformer" in f["title"]
     assert "43.8" in f["title"] and "straddles" not in f["title"]
     assert "second feeder" in f["recommendation"]
-    assert "issue 09" in f["recommendation"]  # GK R6: the two-area treatment
+    assert "its own area settles it" in f["recommendation"]  # GK R6
     assert "Outage data" not in f["recommendation"]
     assert out["summary"]["feeder_bound"] == _BOUND
 
@@ -560,7 +560,7 @@ def _bound_review(verdict, fb):
 def test_a_chained_feeder_alone_cannot_be_bounded():
     f = _by_id(_bound_review("inconclusive", {"chained": ["mid_feeder"]}),
                "certification_inconclusive")
-    assert f["title"] == "Certification not decided. mid_feeder cannot be bounded."
+    assert f["title"] == "Reliability goal not decided. mid_feeder cannot be bounded."
     assert f["actions"] == []
 
 
@@ -568,7 +568,7 @@ def test_a_bound_with_missing_fields_still_reads():
     # Issue 21: a pocket with no recorded bound gives no number, never 0.
     f = _by_id(_bound_review("inconclusive", {"pockets": [{}]}),
                "certification_inconclusive")
-    assert f["title"] == ("Certification not decided. A must-stay-on bus could "
+    assert f["title"] == ("Reliability goal not decided. A must-stay-on bus could "
                           "add more hours while its feeder is out. The study "
                           "did not record a bound.")
     assert "up to 0" not in f["title"]
@@ -585,7 +585,7 @@ def _held_title(fb, mc_lole_h=10.49):
 def test_the_held_title_leads_with_the_expected_shortfall_then_the_unresolved_hours():
     # Issue 21: the Guided verdict's measure, not a single-outage cut-off.
     t = _held_title(_BOUND)
-    assert t == ("Certification not decided: about 10.5 h/yr of shortfall "
+    assert t == ("Reliability goal not decided: about 10.5 h/yr of shortfall "
                  "expected, under the 25 h/yr goal. it_bus could add up to "
                  "43.8 h/yr while site_transformer is out. The study did not "
                  "resolve these hours.")
@@ -603,7 +603,7 @@ def test_two_pockets_each_state_their_unresolved_hours():
                        "bound_h_per_year": 2.0}],
           "chained": [], "target_h_per_year": 25.0}
     t = _held_title(fb, mc_lole_h=30.0)
-    assert t.startswith("Certification not decided: about 30.0 h/yr of shortfall "
+    assert t.startswith("Reliability goal not decided: about 30.0 h/yr of shortfall "
                         "expected, over the 25 h/yr goal. ")
     assert t.endswith(
         "it_bus could add up to 43.8 h/yr while site_transformer is out. "
@@ -629,7 +629,7 @@ def test_a_pocket_without_a_bound_gives_no_number():
 
 def test_a_held_title_without_an_expected_value_names_only_the_pocket():
     t = _held_title(_BOUND, mc_lole_h=None)
-    assert t == ("Certification not decided. it_bus could add up to 43.8 h/yr "
+    assert t == ("Reliability goal not decided. it_bus could add up to 43.8 h/yr "
                  "while site_transformer is out. The study did not resolve "
                  "these hours.")
 
@@ -652,7 +652,7 @@ def test_below_the_floor_offers_another_run_that_draws_on():
     out = review_report(_report(sections={"certification": {
         "status": "ok", "payload": _floor_cert()}}), RECORD)
     f = _by_id(out, "certification_inconclusive")
-    assert f["title"] == ("Certification inconclusive: with 1 draw the "
+    assert f["title"] == ("Reliability goal not decided: with 1 draw the "
                           "smallest shortfall it can show is 52.1 h/yr, more "
                           "than the 3 h/yr goal")
     assert "at least 18 draws" in f["recommendation"]
@@ -673,7 +673,7 @@ def test_an_outage_too_rare_for_the_draws_offers_another_run_to_an_older_study()
         return _by_id(out, "certification_inconclusive")
 
     f = finding(3585)
-    assert f["title"] == ("Certification not decided: the draws hold too few "
+    assert f["title"] == ("Reliability goal not decided: the draws hold too few "
                           "outages of “grid_import”")
     assert f["recommendation"] == "Not a failure. So rare."
     [act] = f["actions"]
@@ -702,7 +702,7 @@ def test_a_damaged_reason_of_a_stored_study_is_read_as_far_as_it_goes(held, name
         "status": "ok", "payload": _floor_cert(
             below_floor=False, draws=500, n_samples=500, rare_outages_held=held, rare_outages=rows)}}), RECORD)
     f = _by_id(out, "certification_inconclusive")
-    assert f["title"] == f"Certification not decided: the draws hold too few outages{names}"
+    assert f["title"] == f"Reliability goal not decided: the draws hold too few outages{names}"
     assert [a["effect"] for a in f["actions"]] == [DRAWS_ON]
     assert out["summary"]["rare_outages_held"]["draws_needed"] == need
     assert f["evidence"]["rare_outages"] == [{
@@ -733,7 +733,7 @@ def test_below_the_floor_on_long_steps_names_a_full_step():
 
     f = finding([1.0, 3.0])
     assert f["title"] == (
-        "Certification inconclusive: with 1 draw, one full time step without "
+        "Reliability goal not decided: with 1 draw, one full time step without "
         "supply already counts as 52.1 h/yr, more than the 3 h/yr goal")
     assert f["recommendation"].startswith(
         "Not a failure: with 1 draw, one full time step without supply is more "
@@ -764,7 +764,7 @@ def test_the_straddle_finding_is_unchanged_when_not_below_the_floor():
         f = _by_id(review_report(_report(sections={"certification": {
             "status": "ok", "payload": cert}}), RECORD),
             "certification_inconclusive")
-        assert f["title"] == ("Certification inconclusive: the LOLE interval "
+        assert f["title"] == ("Reliability goal not decided: the LOLE interval "
                               "straddles 3 h/yr")
         assert f["recommendation"] == (
             "Not a failure: the sample cannot yet tell pass from fail. More MC "
@@ -816,16 +816,16 @@ def test_below_the_floor_at_the_draw_cap_still_offers_it():
 
 def test_a_verdict_undecided_by_the_connection_keeps_the_batteries_notes():
     note = "The app can't tell which connection limits this site."
-    cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500, "undecided": "Not decided: x.",
+    cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500, "undecided": "Reliability goal not decided: x.",
             "undecided_by_battery": True, "batteries": {"notes": [note]}}
 
     def said(**over):
         out = review_report(_report(sections={"certification": {"status": "ok", "payload": {**cert, **over}}}), RECORD)
         return _by_id(out, "certification_inconclusive")["recommendation"]
 
-    assert said() == f"Not a failure. Not decided: x. {note}"
+    assert said() == f"Not a failure. Reliability goal not decided: x. {note}"
     # Another cause: the notes stand elsewhere.
-    assert said(undecided_by_battery=False) == "Not a failure. Not decided: x."
+    assert said(undecided_by_battery=False) == "Not a failure. Reliability goal not decided: x."
 
 
 _NOT_TEXT = [7, 7.5, True, ["a"], {"a": 1}, "\ud800", ""]
@@ -836,7 +836,7 @@ def test_a_reason_that_cannot_be_read_does_not_end_the_review(bad):
     cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500, "undecided": bad}
     out = review_report(_report(sections={"certification": {"status": "ok", "payload": cert}}), RECORD)
     f = _by_id(out, "certification_inconclusive")
-    assert f["title"].startswith("Certification inconclusive")
+    assert f["title"].startswith("Reliability goal not decided")
     json.dumps(out, allow_nan=False).encode("utf-8")
 
 
@@ -844,7 +844,7 @@ def test_a_reason_that_cannot_be_read_does_not_end_the_review(bad):
 def test_only_what_can_be_read_of_the_judgement_is_evidence(bad):
     nothing = dict.fromkeys(("verdict", "range_h", "settle_draws", "settle_reason", "limit_draws"))
 
-    def of(goal, undecided="Not decided: x."):
+    def of(goal, undecided="Reliability goal not decided: x."):
         cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500, "undecided": undecided, "goal": goal}
         out = review_report(_report(sections={"certification": {"status": "ok", "payload": cert}}), RECORD)
         json.dumps(out, allow_nan=False, ensure_ascii=False).encode("utf-8")
@@ -865,7 +865,7 @@ def test_below_the_floor_without_a_floor_value_does_not_raise():
     f = _by_id(review_report(_report(sections={"certification": {
         "status": "ok", "payload": _floor_cert(resolution_floor_h=None)}}), RECORD),
         "certification_inconclusive")
-    assert f["title"].startswith("Certification inconclusive: with 1 draw")
+    assert f["title"].startswith("Reliability goal not decided: with 1 draw")
 
 
 def test_a_bound_without_its_own_goal_reads_the_certifications():

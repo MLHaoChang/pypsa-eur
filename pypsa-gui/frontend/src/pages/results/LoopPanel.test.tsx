@@ -645,7 +645,7 @@ describe('LoopPanel verdict', () => {
     await openPanel()
     s = (await screen.findByTestId('loop-restored')).textContent ?? ''
     expect(s).toMatch(/not applied/i)
-    expect(s).toMatch(/edited during the run/i)
+    expect(s).toMatch(/your project was edited during the run/i)
   })
 
   it('reports ε* and the solves the search actually spent', async () => {
@@ -733,6 +733,28 @@ describe('LoopPanel iteration table', () => {
 })
 
 describe('LoopPanel run controls', () => {
+  // E4-13: the reason stands where "met" stood, and the old "met" is gone.
+  it('gives the reason in the place of the verdict when the loop does not start', async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(MET)
+    const message = 'The search did not start: outages of “feeder” (87.6 h/yr) cut off loads. Add a second supply path.'
+    vi.mocked(resultsApi.startCouplingLoop).mockRejectedValue(
+      httpError(422, { error_kind: 'goal_out_of_reach', message } as never))
+    const { user, client } = await openPanel()
+    await screen.findByTestId('loop-verdict')
+    await waitFor(() => expect((screen.getByRole('button', { name: /run loop/i }) as HTMLButtonElement)
+      .disabled).toBe(false))
+    await user.click(screen.getByRole('button', { name: /run loop/i }))
+    expect((await screen.findByTestId('loop-not-started')).textContent).toBe(`not started${message}`)
+    for (const gone of ['verdict', 'status', 'blocked', 'not-run']) {
+      expect(screen.queryByTestId(`loop-${gone}`)).toBeNull()
+    }
+    // Until another one starts elsewhere.
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...MET, started_at: 99 })
+    await client.invalidateQueries()
+    await screen.findByTestId('loop-verdict')
+    expect(screen.queryByTestId('loop-not-started')).toBeNull()
+  })
+
   // ★ Bite: the 409 handler discards the server detail and stores 'busy'. The
   // mesh has five members now (solve / sweep / frontier / MC / loop) and the
   // user cannot act on the block without knowing which one to wait for.
@@ -775,10 +797,10 @@ describe('LoopPanel run controls', () => {
     expect(screen.getByTestId('loop-final-lole').textContent).toMatch(/^[\d.]+ \([\d.]+–[\d.]+\) h/)
   })
 
-  it('says "Not decided", and nothing about the goal\'s side, for a plan drawn up to the limit', async () => {
+  it('says "Reliability goal not decided", and nothing about the goal\'s side, for a plan drawn up to the limit', async () => {
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...MET, status: 'not_confident', final: null, draws_limit: 256_000 })
     await openPanel()
-    expect(await screen.findByText('Not decided')).toBeTruthy()
+    expect(await screen.findByText('Reliability goal not decided')).toBeTruthy()
     expect(screen.queryByTestId('loop-not-confident-key')).toBeNull()
   })
 
@@ -877,23 +899,23 @@ describe('adequacy loops 04: a not-confident finish', () => {
   const NOT_CONFIDENT: CouplingLoopPayload = {
     ...UNREACHABLE,
     status: 'not_confident',
-    verdict: 'Not decided: no plan was confirmed to meet 2 h.',
+    verdict: 'Reliability goal not decided: no plan was confirmed to meet 2 h.',
   }
 
-  it('says "Not decided" with the reason, and no key about an estimate, where no plan can be judged', async () => {
-    const reason = 'Not decided: a reason.'
+  it('says "Reliability goal not decided" with the reason, and no key about an estimate, where no plan can be judged', async () => {
+    const reason = 'Reliability goal not decided: a reason.'
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...NOT_CONFIDENT, verdict: reason, not_decided: reason })
     await openPanel()
-    expect((await screen.findByTestId('loop-status')).textContent).toBe('Not decided')
+    expect((await screen.findByTestId('loop-status')).textContent).toBe('Reliability goal not decided')
     expect((await screen.findByTestId('loop-verdict')).textContent).toBe(reason)
     expect(screen.queryByTestId('loop-not-confident-key')).toBeNull()
   })
 
-  it('says "Not decided" in words with a key, never met, and shows no final plan', async () => {
+  it('says "Reliability goal not decided" in words with a key, never met, and shows no final plan', async () => {
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(NOT_CONFIDENT)
     await openPanel()
     const chip = await screen.findByTestId('loop-status')
-    expect(chip.textContent).toBe('Not decided')
+    expect(chip.textContent).toBe('Reliability goal not decided')
     expect(chip.className).toMatch(/text-warn/)
     expect((await screen.findByTestId('loop-not-confident-key')).textContent)
       .toMatch(/at or below the LOLE goal, but not by enough to call it a pass\./)
@@ -906,7 +928,7 @@ describe('adequacy loops 04: a not-confident finish', () => {
       { ...NOT_CONFIDENT, status: 'met', confident: true, no_failure_data: { names: ['Solar 1'], text: '' } })
     await openPanel()
     const chip = await screen.findByTestId('loop-status')
-    expect(chip.textContent).toBe('Target met, failure data missing')
+    expect(chip.textContent).toBe('Reliability goal not decided, failure data missing')
     expect(chip.className).toMatch(/text-warn/)
     expect(screen.queryByTestId('loop-confident')).toBeNull()
   })

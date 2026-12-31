@@ -973,7 +973,7 @@ def _gridspine():
     try:
         from gridspine.static import campus_reactive, flicker, island_sc_seq, strength
     except ImportError as exc:  # pragma: no cover - build-shape branch
-        raise SizingLoopRefusal(f"the sizing loop's forward checks need gridspine ({exc})") from exc
+        raise SizingLoopRefusal(f"the sizing loop's forward checks need the grid study engine ({exc})") from exc
     return campus_reactive, flicker, island_sc_seq, strength
 
 

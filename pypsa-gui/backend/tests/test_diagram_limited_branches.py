@@ -280,6 +280,18 @@ def test_a_staged_site_leaves_a_switched_off_import_out_of_every_period():
     assert IMPORT not in {r["name"] for r in got["rows"]}
 
 
+@pytest.mark.parametrize("lifetime, listed", [(25.0, True), (0.5, False)])
+def test_a_switched_off_import_without_a_build_year_is_named_while_it_would_be_there(
+    lifetime, listed
+):
+    n = T.build_eh_datacenter_staged()
+    off(n, "links", IMPORT)
+    n.links.loc[IMPORT, ["build_year", "lifetime"]] = [0, lifetime]
+    last = table(n)["stages"][-1]
+    named = {r["name"] for r in last["not_credited"]}
+    assert (IMPORT in named) is listed
+
+
 def test_a_period_reads_its_own_hours():
     n = T.build_eh_datacenter_staged()
     pu = n.links_t.p_max_pu
@@ -726,12 +738,18 @@ def test_a_project_without_a_stored_study_says_that_it_is_limited(
     monkeypatch, tmp_path
 ):
     """The Guided flow asks this probe, which compares no fingerprint, on every solved project."""
+    import threading
     from types import SimpleNamespace
 
     from services import study_chain
 
     n = site()
-    monkeypatch.setattr(study_chain, "_resident", lambda *a: SimpleNamespace(network=n))
+    ctx = SimpleNamespace(
+        network=n,
+        write_epoch=SimpleNamespace(value=0),
+        mutation_lock=threading.RLock(),
+    )
+    monkeypatch.setattr(study_chain, "_resident", lambda *a: ctx)
     assert study_chain.stored_probe(tmp_path, "p", "k").limited is False
     n.links.loc[IMPORT, "p_max_pu"] = 0.5
     assert study_chain.stored_probe(tmp_path, "p", "k").limited is True

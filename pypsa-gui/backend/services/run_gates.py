@@ -262,7 +262,7 @@ LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restore
                "target_lole_h", "horizon_years", "draws", "draws_limit", "basis", "goal_sources", "lever_star", "eps_star", "confident",
                "started_at", "finished_at", "error", "network_revision",
                # Adequacy loops 04 (D3): the goal verdict's numbers.
-               "event_h", "settle_draws", "settle_reason", "range_h",
+               "event_h", "settle_draws", "settle_reason", "range_h", "feeder_text", "feeders_share",
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
                "fleet_notes",
                # E4-14: the import Links whose site side was assumed.
@@ -302,8 +302,33 @@ def _loop_note(loop):
 LOOP_NOT_CONFIDENT = "not_confident"
 
 
+#: A search without a finding on any plan: its status -> (reason's name, words for the run's page). The names are their
+#: own, since "failed" and "aborted" also carry a step's raw error.
+LOOP_UNFINISHED = {
+    "aborted": ("search_stopped", "The search was stopped before it was finished, so it isn't known whether a plan "
+                                  "meets the goal. Run it again."),
+    "failed": ("search_failed", "The search ended with an error before it was finished, so it isn't known whether a "
+                                "plan meets the goal. Run it again."),
+}
+
+
+def _missed_words(loop):
+    """Why the run stops at a loop that met no goal, and the way on, for the run's page (E4-13)."""
+    if loop.get("error"):  # the refusal before the start, written for the reader
+        return str(loop["error"])
+    why = ("The search used up its solves before a plan met the goal." if loop.get("status") == "budget_exhausted"
+           else "No plan that the search tried meets the goal.")
+    return f"{why} " + (loop.get("feeders_share") or "More firm capacity would lower the shortfall: a planning reserve "
+                        "margin or a spare unit.")
+
+
 def _not_confident_words(loop):
     from services.adequacy.lole_verdict import range_text, settle_text
+    if loop.get("feeder_text"):  # E4-13
+        said = ["The estimated hours without supply of the loop's nearest plan are at or below the goal, but not "
+                "everything that can fail is simulated. So the rule is not evaluated and never counts as met",
+                loop["feeder_text"].rstrip("."), _assumption_words(loop).rstrip(".")]
+        return " ".join(f"{s[0].upper()}{s[1:]}." for s in said if s)
     if loop.get("draws_limit"):
         # E4-27: drawn up to the limit; the estimate may lie above the goal too.
         why = (f"after {int(loop['draws_limit']):,} draws, the most for one plan, the loop couldn't decide whether "
@@ -337,8 +362,19 @@ def engine_step(task, rule_id):
                  if s.get("engine") == rule_id and not s.get("superseded")), None)
 
 
+def _loop_refusal(error):
+    """``(error_kind, message)`` where a loop did not start for its feeders (E4-13), else ``(None, "")``."""
+    from services.adequacy.site_shortfall import FEEDER_UNKNOWN, OUT_OF_REACH
+    for kind in (OUT_OF_REACH, FEEDER_UNKNOWN):
+        head = f"engine_refused: {kind}: "
+        if error.startswith(head):
+            return kind, error[len(head):]
+    return None, ""
+
+
 def _loop_converged(env, rule):
     from services.adequacy.coupling import NOTHING_TO_SAMPLE
+    from services.adequacy.site_shortfall import OUT_OF_REACH
     step = engine_step(env.task, rule["id"])
     if step is None:
         return NoEvidence("not_started", "the engine loop for this rule has not run")
@@ -347,6 +383,11 @@ def _loop_converged(env, rule):
     loop = (step.get("result") or {}).get("loop")
     if not isinstance(loop, dict):
         reason = step.get("error") or "the engine loop left no record"
+        kind, said = _loop_refusal(str(reason))
+        if kind == OUT_OF_REACH:  # E4-13: no plan meets the goal, so there was nothing to search
+            return Looped(False, {"status": "unreachable", "error": said})
+        if kind:
+            return NoEvidence(kind, said)
         if NOTHING_TO_SAMPLE in str(reason):
             # GK A (19) SH11-L1: the runner's own refusal, typed (F1: cause-neutral).
             return NoEvidence(LOOP_NOTHING_TO_SAMPLE, NOTHING_TO_SAMPLE_DETAIL)
@@ -369,6 +410,8 @@ def _loop_converged(env, rule):
         return NoEvidence(LOOP_NOT_CONFIDENT, str(loop["not_decided"]))
     if loop.get("status") == LOOP_NOT_CONFIDENT:
         return NoEvidence(LOOP_NOT_CONFIDENT, _not_confident_words(loop))
+    if loop.get("status") in LOOP_UNFINISHED:
+        return NoEvidence(*LOOP_UNFINISHED[loop["status"]])
     return Looped(converged(loop), {k: loop[k] for k in LOOP_FIELDS if k in loop})
 
 
@@ -833,6 +876,7 @@ def _electrolyser_utilisation(env, rule):
     period over the Links active in it, each with its verdict against the
     rule's band; the value the period furthest outside it."""
     from harness.calculations import solve_matches_inputs
+    from services.period_utils import active_assets
     lo, hi = rule["value"]
 
     def read(ctx):
@@ -846,7 +890,7 @@ def _electrolyser_utilisation(env, rule):
             return _utilisation(n, fleet, None, n.snapshot_weightings["generators"].reindex(n.snapshots))
 
         def one(mask, w, period):
-            active = n.get_active_assets("Link", period)
+            active = active_assets(n, "Link", period)
             u = _utilisation(n, [link for link in fleet if active.get(link, False)], mask, w)
             if u is None or isinstance(u, NoEvidence):
                 return u
@@ -1171,7 +1215,7 @@ CHAIN_SKIPPABLE = ("dynamics",)
 
 def _chain_settled(row) -> bool:
     from services.study_chain import record as R
-    return row["status"] == R.DONE or (row["status"] == R.SKIPPED and row["stage"] in CHAIN_SKIPPABLE)
+    return R.settled(row["status"]) and (row["status"] != R.SKIPPED or row["stage"] in CHAIN_SKIPPABLE)
 
 
 def _chain_rows(env) -> dict[str, dict]:
@@ -1190,8 +1234,11 @@ def _chain_rows(env) -> dict[str, dict]:
 
 def _chain_status(stage):
     def read(env):
+        from services.study_chain import marking
         from services.study_chain import record as R
         row = _chain_rows(env)[stage]
+        if R.unread(row):
+            return NoEvidence(row["status"], marking.APPLIES[R.UNREAD])
         if row["status"] in R.RECORD_STATUSES and row["freshness"] == R.UNKNOWN:
             return NoEvidence(row["status"], "the record's inputs could not be compared with the "
                                              "current network or ledger")
@@ -1215,8 +1262,13 @@ def _chain_depends_on(stage) -> list[str]:
 
 def _chain_upstream_open(stage):
     def read(env):
+        from services.study_chain import marking
+        from services.study_chain import record as R
         rows = _chain_rows(env)
-        return [f"{up}: {rows[up]['status']}" for up in _chain_depends_on(stage) if not _chain_settled(rows[up])]
+        still_open = [up for up in _chain_depends_on(stage) if not _chain_settled(rows[up])]
+        if still_open and all(R.unread(rows[up]) for up in still_open):
+            return NoEvidence(R.NOT_RUN, marking.APPLIES[R.UNREAD])
+        return [f"{up}: {rows[up]['status']}" for up in still_open]
     return read
 
 
@@ -1475,7 +1527,7 @@ def _grid_template_source(env):
         return NoEvidence("source_missing", f"the Belgium grid's source {source.name} is not built here")
     if importlib.util.find_spec("gridspine") is not None:
         return "available"
-    return NoEvidence("source_missing", "the IEEE 39-bus network needs gridspine, which is not installed here")
+    return NoEvidence("source_missing", "the IEEE 39-bus network needs the grid study engine, which is not installed here")
 
 
 def _grid_pf(read_fact):
@@ -1870,6 +1922,8 @@ def evaluate(rules: list[dict], env: Env) -> list[dict]:
                 result["verdict"] = "pass" if _holds(rule["op"], value, rule.get("value")) else "fail"
             except (TypeError, ValueError) as exc:
                 problem = f"the fact cannot be compared: {exc}"
+        if looped is not None and result.get("verdict") == "fail":
+            result["reason"] = _missed_words(looped.record)
         if problem is None and scored is not None:
             problem = _scored_problem(rule, result, scored)
         if measured is not None:

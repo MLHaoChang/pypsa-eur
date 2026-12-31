@@ -119,7 +119,7 @@ def design(folder, n, *targets, cfg=None, run=None):
 ASKED = []
 
 
-def checked(n, cfg, island, folder, code, pin, of, *, stop):
+def checked(n, cfg, island, folder, code, pin, of, *, stop, **_):
     ASKED.append(types.SimpleNamespace(network=n, code=code, island=island))
     rule = C.Pinned("a test", "x")
     passed = C.Check("one", "One", C.PASS, "", "a test", ASSUMED, assumed=())
@@ -227,7 +227,7 @@ def test_every_set_runs_as_the_projects_rule_asks(tmp_path, monkeypatch, on):
     (tmp_path / SIDECAR_NAME).write_text(json.dumps({"units": units, "requirements": needs}))  # fmt: skip
     asked, dispatch = {}, normal_operation.dispatch
 
-    def seen(n, *a, island=None, stop=None):
+    def seen(n, *a, island=None, stop=None, **_):
         there = {x for x in n.generators.index if "spare" in x}
         asked[len(there)] = island and set(island["units"]) == there | {"plant"}
         why = None if there or not on else "WHY"
@@ -239,7 +239,9 @@ def test_every_set_runs_as_the_projects_rule_asks(tmp_path, monkeypatch, on):
     # The site of today keeps no reserve, and the yearly difference says so.
     assert ("reserve_cost" in {x.id for x in r.left_out}) is on
     assert bool(r.baseline.result.breaks) is on
-    assert asked == dict.fromkeys(asked, True if on else None) and {0, 1} <= set(asked)
+    assert bool(r.upgrade.row.limits) is on
+    # With the rows off the settings still go to the dispatch: they say which units are equal and share the work.
+    assert asked == dict.fromkeys(asked, True) and {0, 1} <= set(asked)
 
 
 @pytest.mark.parametrize(
@@ -620,6 +622,18 @@ def test_one_that_cannot_supply_in_this_run_is_not_among_them(tmp_path):
     r = design(tmp_path, n).result
     assert r.baseline.no_outage_data == ()
     assert r.upgrade.outcome == C.PROVEN
+
+
+def test_a_connection_that_is_always_open_is_named_in_plain_words(tmp_path):
+    n = site()
+    n.add("Generator", "own", bus="main", p_nom=20.0, marginal_cost=90.0, carrier="e")
+    n.links.loc["tie", "p_max_pu"] = 0.0
+    told = [x.text for x in design(tmp_path, n, hours(8000.0)).result.left_out]
+    assert (
+        "“tie” has no capacity in any hour, so the grid behind it is not counted"
+        in told
+    )
+    assert not [x for x in told if "import Link" in x]
 
 
 def test_a_refused_check_without_a_reason_says_where_to_look(tmp_path, monkeypatch):
@@ -1089,7 +1103,7 @@ def test_a_rule_that_cannot_be_read_or_ends_without_an_answer_proves_nothing(tmp
 
     monkeypatch.setattr(rows, "campus_f_hz", unreadable)
     limit = normal_operation.holds_island(got, own, folder)
-    cannot = "Island requirements: cannot be used for this solve. Check them in the Island block of Grid study (Expert)"
+    cannot = "Settings for running without the grid: cannot be used for this solve. Check them in the Island block of Grid study (Expert)"
     assert (limit.state, limit.reason) == (C.NOT_JUDGED, cannot)
     got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
     assert (got.impossible, got.without_rule) == (False, cannot)
@@ -1106,6 +1120,8 @@ def _short(row: str, much: str) -> str:
     ("grid-forming MVA in the steady island (GFM storage and gensets) below (1 + gfm_margin) × the critical load and the site's losses: short by 4.2 MVA. Without the site's losses (1 MW) it would hold. Nothing this solve can size adds to it", "(4.2 MVA short)"),
     (_short("Island-n1-up-bess_new", "1.234e+01"), "the others have too little power in reserve (12.3 MW short)"),
     (_short("Island-ups-bridge-ups_battery-2030", "2"), "(2 MWh short)"),
+    (_short("Island-energy", "1.2345e+04"), "(12,300 MWh short)"),
+    (_short("Island-energy", "1.2345e+06"), "(1,230,000 MWh short)"),
     (_short("Island-something-new-2030", "2"), "do not meet a limit for running without the grid"),
     ("island_config.json is not a valid island config: units: gfm", "Fix them in the Island block of Grid study (Expert)"),
     ("island constraints need evenly spaced snapshots; found steps of [1, 2] h", "Change the Snapshot window in Model Horizon"),
@@ -1113,7 +1129,16 @@ def _short(row: str, much: str) -> str:
 def test_why_the_rule_is_not_kept_is_told_in_plain_words(told, says):
     got = normal_operation.plain_reason(told)
     assert says in got and not got.endswith(".")
-    for own in ("Island-", "RoCoF", "N+k", "gfm", "GFM", ".json", "_"):
+    for own in (
+        "Island-",
+        "RoCoF",
+        "N+k",
+        "gfm",
+        "GFM",
+        ".json",
+        "_",
+        "Island requirements",
+    ):
         assert own not in got
 
 
@@ -1128,3 +1153,18 @@ def test_every_limit_that_can_refuse_fixed_units_has_words_of_its_own():
         assert any(text.startswith(start) for start, *_ in normal_operation._LIMITS), (
             text
         )
+
+
+def test_the_cost_shown_is_that_of_the_dispatch_the_checks_are_of(
+    tmp_path, monkeypatch, plain
+):
+    def dearer(*a, normal=None, kept=None, **k):
+        if kept is not None:
+            kept["normal"] = dataclasses.replace(normal, running_eur=normal.running_eur + 1_000.0)  # fmt: skip
+        return checked(*a, **k)
+
+    monkeypatch.setattr(grid_checks, "run", dearer)
+    was, got = plain[0].result, design(tmp_path, site()).result
+    was, got = was.upgrade.row, got.upgrade.row
+    assert got.annual_parts[C.OPERATION] == pytest.approx(was.annual_parts[C.OPERATION] + 1_000.0)  # fmt: skip
+    assert got.annual_cost_eur == pytest.approx(was.annual_cost_eur + 1_000.0)
