@@ -11,7 +11,14 @@ Successor of KKejDsvN. Order: slice 2, slice 1, the losses (DC-LOSSES-1), #3447,
 | #3447 | @0782fc2b4e | waits for the merge lead's word on #3560's new head; then join once and renew GK app, second pass app, Security |
 | Issue 53 | `claude/loops-judge-every-stage` @f20f38bccb (tests only) | waits until #3317 has taken in master; GK A2's conditions are in `KKejDsvN.md` |
 
-## State 31 December 18:00Z (newer than everything below)
+## State 31 December 19:05Z (newer than everything below)
+
+- **Repair, coordinator's order 18:56Z**: a board whose cable is built later made the island of the earlier periods fail ("voltage out of band"). `claude/island-unsupplied-board-wip` @1d7ff970, one file and tests, from master c0985aa5; all of tests/gridspine and prepush running. Then its own pull request, `lands-in-batch`, GK GridSpine and second pass.
+- **#3392** @43721bc5 (`-wip`): tests pass, prepush in its last step. Then push, new text, reviews. Order: #3392, the repair, #3680.
+- **#3680**: joined with master c0985aa5, one repair (each unit's trip is searched in the network of its period): `claude/unit-trip-every-source-wip` @20ff1fa1, tests running.
+- **#3408**: prepush passes on `-wip` @9c13d1f8; waits for the merge lead's word on #3635's head. #3635's description has its NPV and IRR pairs.
+
+## State 31 December 18:00Z
 
 On "STOP 97": push, note, end the turn. No new package. Unchanged since 17:15Z: #3692, #3661, #3296, #3336.
 
