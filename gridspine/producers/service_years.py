@@ -24,10 +24,10 @@ def assumed_life(n) -> float:
     return years if 0 < years < math.inf else 25.0
 
 
-def in_service(n, static: pd.DataFrame, period) -> pd.Series:
+def start_and_life(n, static: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     """
-    Which rows of ``static`` are built and not retired in ``period``. One without a build year is in service from
-    the first period, and one with an upfront cost and no lifetime for the years the solve assumed.
+    The first year in service of each row of ``static`` and its years of life. One without a build year is in service
+    from the first period, and one with an upfront cost and no lifetime for the years the solve assumed.
     """
 
     def numbers(column, without):
@@ -45,6 +45,12 @@ def in_service(n, static: pd.DataFrame, period) -> pd.Series:
     start = built.where(
         (built > 0) & (built < math.inf), float(min(n.investment_periods))
     )
+    return start, life
+
+
+def in_service(n, static: pd.DataFrame, period) -> pd.Series:
+    """Which rows of ``static`` are built and not retired in ``period`` (``start_and_life``)."""
+    start, life = start_and_life(n, static)
     return (start <= period) & (period < start + life)
 
 
