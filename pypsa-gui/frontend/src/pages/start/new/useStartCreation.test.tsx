@@ -106,6 +106,7 @@ it('retries identifying a created project without creating it again', async () =
 })
 
 it('uses the legacy reset and save path for an empty project', async () => {
+  mocks.list.mockResolvedValueOnce([])
   const { result, onOpened } = fixture()
   await act(() => result.current.start({ name: request.name }))
   expect(mocks.reset).toHaveBeenCalledTimes(1)
@@ -114,6 +115,7 @@ it('uses the legacy reset and save path for an empty project', async () => {
   expect(mocks.open).not.toHaveBeenCalled()
   expect(mocks.template).not.toHaveBeenCalled()
   expect(onOpened).toHaveBeenCalledExactlyOnceWith('example-project-id')
+  expect(useUIStore.getState()).toMatchObject({ currentProject: request.name, lastProjectId: 'example-project-id' })
 })
 
 it('does not create after the active workspace changes while confirmation is shown', async () => {
@@ -202,5 +204,6 @@ it('reflects a detached workspace when blank reset succeeds and the save is refu
   expect(onOpened).not.toHaveBeenCalled()
   expect(useUIStore.getState().currentProject).toBeNull()
   expect(useUIStore.getState().lastProjectId).toBe('active-id')
+  expect(useUIStore.getState().projectName).toBe('Untitled')
   expect(result.current.error).toContain('Example save refused')
 })

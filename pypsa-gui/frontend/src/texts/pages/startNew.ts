@@ -34,6 +34,7 @@ export const startNewText = {
   create: 'Create project',
   name: 'Project name',
   baseName: 'New project',
+  untitled: 'Untitled',
   suggest: (name: string, n: number) => `${name} ${n}`,
   failed: 'The project could not be opened',
   grid: 'Is there a grid?',
