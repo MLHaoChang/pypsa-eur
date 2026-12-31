@@ -20,7 +20,7 @@ _FIXTURE = Path(__file__).parent / "fixtures" / "price_outlook_joined.json"
 PINS = {
     "dea-af26.json": "4b9ac5ec2c58b058f018cb74378099fc519803f3112a7f5f87212b5a453bb4d1",
     "ecb-2026-12.json": "b16d2eab91bbefba2647015c352dd10dbb4a4686e44526ab68afbb668f808cfe",
-    "rule.json": "c006841f3fa513f35aaa5ada753220e325f3e2c2640871343086601cde71d144",
+    "rule.json": "8783288870f9787d80818865793d3548a726184dce1acdb234a53bfea666cc29",
     "tyndp-2026.json": "6159ae5b77fe82265499f2a9729c19cbb83196f1cefcf85c45952c2f5d105f46",
 }
 
@@ -75,14 +75,16 @@ def test_hand_checks_of_the_conversions():
     assert _at("gas", 2030).value == pytest.approx(91.08 / 7.4634 * 3.6 / 1.031)
     # TYNDP gas 2035: 8.4132 EUR/GJ of 2024 -> EUR/MWh of 2025, plus delivery
     assert _at("gas", 2035).value == pytest.approx(8.4132 * 3.6 * 1.021 + 15.3)
-    # CO2 2029 from futures; 2030 the middle of 795 DKK/t (2026) and 97.4703 EUR/t (2024)
+    # CO2 2029 from futures; 2030 the Danish 795 DKK/t (2026); from 2031 the middle with TYNDP
     assert _at("co2", 2029).value == pytest.approx(
         92.9 / (1.031 * 1.031 * 1.023 * 1.02)
     )
-    danish, tyndp = 795 / 7.4634 / 1.031, 97.4703 * 1.021
-    mid = _at("co2", 2030)
-    assert mid.value == pytest.approx((danish + tyndp) / 2)
-    assert (mid.low, mid.high) == (pytest.approx(tyndp), pytest.approx(danish))
+    at_2030 = _at("co2", 2030)
+    assert at_2030.value == pytest.approx(795 / 7.4634 / 1.031)
+    assert (at_2030.sources, at_2030.low) == (("dea",), None)
+    mid = _at("co2", 2031)
+    assert (mid.kind, mid.sources) == ("own middle", ("dea", "tyndp"))
+    assert mid.value == pytest.approx((mid.low + mid.high) / 2)
     assert _at("power", 2028).value == pytest.approx(87.3 / (1.031 * 1.031 * 1.023))
 
 
