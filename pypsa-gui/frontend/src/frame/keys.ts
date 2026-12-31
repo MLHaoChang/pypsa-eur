@@ -19,7 +19,7 @@ interface Key {
 }
 
 const TABLE = {
-  search: { key: 'k', ctrl: true, label: 'Find a function, a project or a value', group: 'Find and ask' },
+  search: { key: 'k', ctrl: true, label: 'Search for a function, a project or a value', group: 'Find and ask' },
   projects: { key: 'p', ctrl: true, label: 'Switch to another project', group: 'Find and ask' },
   // Its own message field is where it is closed from most often.
   assistant: { key: 'j', ctrl: true, whileTyping: true, label: 'Open or close the assistant', group: 'Find and ask' },
@@ -29,7 +29,6 @@ const TABLE = {
   select: { key: 'v', label: 'On the map: select and move', group: 'View' },
   connect: { key: 'c', label: 'On the map: connect two parts', group: 'View' },
   sidebar: { key: '[', label: 'Fold or unfold the sidebar', group: 'View', sidebar: true },
-  // '[' needs AltGr on some keyboards.
   sidebarToo: { key: '\\', ctrl: true, label: 'Fold or unfold the sidebar, second key', group: 'View', sidebar: true },
   help: { key: '?', label: 'Show this list', group: 'View' },
 } satisfies Record<string, Key>
@@ -50,10 +49,13 @@ export function isTyping(target: EventTarget | null): boolean {
 /** The key was hit, also in a text field: for a key whose browser action must never happen. */
 export function isKey(e: KeyboardEvent, id: KeyId): boolean {
   const { key, ctrl } = KEYS[id]
-  // Lower case, for Caps Lock.
-  if (!ctrl) return e.key.toLowerCase() === key.toLowerCase() && !((e.ctrlKey || e.metaKey || e.altKey) && /^[a-z[]$/.test(key))
+  // Lower case, for Caps Lock. The browser filling in a form sends an event without a key.
+  if (e.key?.toLowerCase() !== key.toLowerCase()) return false
   // With Shift the keys are the browser's own.
-  return (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === key
+  if (ctrl) return (e.ctrlKey || e.metaKey) && !e.shiftKey
+  // Many keyboards have '[' on AltGr, which Windows can report as Ctrl and Alt, or on Option on a Mac.
+  if (key === '[' && (e.getModifierState('AltGraph') || (isMacPlatform() && e.altKey && !e.ctrlKey && !e.metaKey))) return true
+  return !((e.ctrlKey || e.metaKey || e.altKey) && /^[a-z[]$/.test(key))
 }
 
 /** The key was hit and counts. */

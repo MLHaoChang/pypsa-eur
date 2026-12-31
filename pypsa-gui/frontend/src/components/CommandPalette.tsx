@@ -783,7 +783,10 @@ function score(needle: string, hay: string): number {
   return s
 }
 
-export function fuzzyFilter(cmds: Command[], query: string): Command[] {
+/** The most hits `fuzzyFilter` keeps, unless asked for more. */
+export const HIT_LIMIT = 50
+
+export function fuzzyFilter(cmds: Command[], query: string, limit = HIT_LIMIT): Command[] {
   if (!query.trim()) {
     // No query: keep the original order — actions first, then projects, etc.
     // (Final grouping in the renderer handles section ordering anyway.)
@@ -793,6 +796,6 @@ export function fuzzyFilter(cmds: Command[], query: string): Command[] {
     .map(c => ({ c, s: Math.max(score(query, c.title), score(query, c.subtitle ?? '') * 0.6) }))
     .filter(x => x.s > 0)
     .sort((a, b) => b.s - a.s)
-    .slice(0, 50)
+    .slice(0, limit)
     .map(x => x.c)
 }

@@ -32,11 +32,18 @@ const active = () => document.getElementById(box().getAttribute('aria-activedesc
 const chosen = () => screen.queryAllByRole('option', { selected: true })
 
 describe('Search', () => {
-  it('takes the focus, groups the hits in one order and says how many there are', () => {
+  it('takes the focus, groups the hits in one order and counts them once there is text', async () => {
     setup()
     expect(document.activeElement).toBe(box())
     expect(screen.getAllByRole('group').map(g => g.getAttribute('aria-label'))).toEqual(['Commands', 'Pages', 'Values'])
-    expect(screen.getByRole('status').textContent).toBe('4 found')
+    expect(screen.getByRole('status').textContent).toBe('')
+    await userEvent.keyboard('a')
+    expect(screen.getByRole('status').textContent).toBe('2 shown')
+  })
+
+  it('says when these are only the best hits', () => {
+    render(<Search hits={HITS} more onClose={() => {}} onPick={() => {}} onText={() => {}} open text="a" />)
+    expect(screen.getByRole('status').textContent).toBe('The best 4 are shown. Type more to narrow it down.')
   })
 
   it('takes the focus from a button too, not to its close cross, and gives it back', () => {
@@ -102,9 +109,15 @@ describe('Search', () => {
   it('says when there is nothing, and Enter does nothing then', async () => {
     const { onPick } = setup()
     await userEvent.keyboard('zzz{Enter}')
-    expect(screen.getByRole('status').textContent).toMatch(/Nothing found/)
+    expect(screen.getByRole('status').textContent).toBe('Nothing found. Try other words.')
+    expect(screen.queryByText(/to choose/)).toBeNull()
     expect(box().hasAttribute('aria-activedescendant')).toBe(false)
     expect(onPick).not.toHaveBeenCalled()
+  })
+
+  it('says so in its own words when no project fits', () => {
+    render(<Search hits={[]} onClose={() => {}} onPick={() => {}} onText={() => {}} only="project" open text="zzz" />)
+    expect(screen.getByRole('status').textContent).toBe('No project found.')
   })
 
   it('closes on Escape, also with text in it', async () => {

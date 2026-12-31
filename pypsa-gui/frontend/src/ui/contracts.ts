@@ -862,6 +862,8 @@ export interface SearchProps {
   text: string
   onText: (text: string) => void
   hits: readonly SearchHit[]
+  /** There are more hits than these: only the best are handed over. */
+  more?: boolean
   onPick: (hit: SearchHit) => void
   onGuide?: (hit: SearchHit) => void
   /** The short way to another project: no other hits, and its own title. */

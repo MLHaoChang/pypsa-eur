@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { KEYS, isKey, pressed, shortcuts, type KeyId } from './keys'
 
 const IDS = Object.keys(KEYS) as KeyId[]
@@ -57,6 +57,24 @@ describe('the table of keys', () => {
       expect(pressed(hit('sidebar', document.body, more), 'sidebar')).toBe(false)
     }
     expect(pressed(hit('connect', document.body, { key: 'C' }), 'connect')).toBe(true)
+  })
+
+  it('takes [ typed with AltGr, which Windows reports as Ctrl and Alt', () => {
+    const altGr = { ctrlKey: true, altKey: true, modifierAltGraph: true }
+    expect(pressed(hit('sidebar', document.body, altGr), 'sidebar')).toBe(true)
+    expect(pressed(hit('connect', document.body, altGr), 'connect')).toBe(false)
+  })
+
+  it('takes [ typed with Option on a Mac', () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')
+    onTestFinished(() => { vi.restoreAllMocks() })
+    expect(pressed(hit('sidebar', document.body, { altKey: true }), 'sidebar')).toBe(true)
+    expect(pressed(hit('sidebar', document.body, { altKey: true, metaKey: true }), 'sidebar')).toBe(false)
+  })
+
+  it('takes the event without a key that the browser sends when it fills in a form', () => {
+    const e = new Event('keydown') as KeyboardEvent
+    expect(IDS.filter(id => isKey(e, id))).toEqual([])
   })
 
   it('shows every key once', () => {

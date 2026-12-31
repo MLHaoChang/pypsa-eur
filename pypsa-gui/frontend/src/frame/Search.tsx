@@ -17,7 +17,7 @@ const GROUPS: Record<SearchHit['kind'], string> = {
 }
 const KINDS = Object.keys(GROUPS) as SearchHit['kind'][]
 
-export function Search({ open, onClose, text, onText, hits, onPick, onGuide, only }: SearchProps) {
+export function Search({ open, onClose, text, onText, hits, more, onPick, onGuide, only }: SearchProps) {
   const base = useId()
   const field = useRef<HTMLInputElement>(null)
   const [chosen, setChosen] = useState<{ id: string; text: string } | null>(null)
@@ -51,6 +51,8 @@ export function Search({ open, onClose, text, onText, hits, onPick, onGuide, onl
     }
   }
 
+  const none = only === 'project' ? 'No project found.' : 'Nothing found. Try other words.'
+  const count = more ? `The best ${rows.length} are shown. Type more to narrow it down.` : `${rows.length} shown`
   const title = only === 'project' ? 'Switch project' : 'Search'
   return (
     <Dialog closeBeside onClose={onClose} open={open} title={title}>
@@ -70,8 +72,8 @@ export function Search({ open, onClose, text, onText, hits, onPick, onGuide, onl
         value={text}
       />
       <div className="mt-3 flex flex-wrap justify-between gap-3 text-ui-small text-ink-600">
-        <p>↑ ↓ to choose{!current?.disabled && ', Enter to open'}{current?.guide && `, ${shiftEnterLabel()} for its explanation`}</p>
-        <p role="status">{rows.length === 0 ? 'Nothing found. Try other words.' : `${rows.length} found`}</p>
+        {current && <p>↑ ↓ to choose{!current.disabled && ', Enter to open'}{current.guide && `, ${shiftEnterLabel()} for its explanation`}</p>}
+        <p role="status">{rows.length === 0 ? none : text.trim() && count}</p>
       </div>
       <div aria-label={title} className="mt-3 h-[50vh] overflow-y-auto" id={`${base}-list`} role="listbox">
         {KINDS.map(kind => {
