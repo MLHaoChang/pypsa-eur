@@ -1,9 +1,9 @@
 # Builder, task 92 (sites in the United States), PR 1: money
 
-Session: session_01G7qCunAkt2LNqFUiSoSBt6. Written 31 Dec 2026, 10:25 CET.
+Session: session_01G7qCunAkt2LNqFUiSoSBt6. Written 31 Dec 2026, 10:30 CET.
 
 ## Tasks and PRs
-- Task 92 PR 1: PR #3620, branch `claude/us-sites-money`, head c7e6665ca52cd7529c5a26f4b35237e5dc7a7367. Order: `.scratch/integrated-tool-2026-12-31/issues/92-sites-in-the-united-states.md`.
+- Task 92 PR 1: PR #3620, branch `claude/us-sites-money`, head 2b3aaa68c9fb808c9617c319224e9c387b619ee2. Order: `.scratch/integrated-tool-2026-12-31/issues/92-sites-in-the-united-states.md`.
 - Decided by the coordinator, not started: UI PR "1b" (input fields for the minimum bill and the heating value, with UX), after #3620; PR 2 as 2a (region naming, after 77) and 2b (equipment at 13.8 / 34.5 / 138 / 230 kV); PR 3 (US start, after 45); a small fix so a fuel cell is told apart from a turbine.
 
 ## Done (all in #3620)
@@ -16,8 +16,8 @@ Session: session_01G7qCunAkt2LNqFUiSoSBt6. Written 31 Dec 2026, 10:25 CET.
 - Nothing.
 
 ## Next step, and what I wait for
-1. CI on c7e6665c (green on 88292fed; the commit after it adds one line in `services/library/live_parse_sandbox.py` and tests).
-2. Verdicts on c7e6665c, all asked: finance (its FINANCE OK @88292fed is stale by that commit), second pass (session_01G7qCuo2Nt1LAKgWndJ6jns; its NOT OK @88292fed had two asks, both done), GK A2 (first review).
+1. CI on 2b3aaa68 (green on 88292fed; since then: one line in `live_parse_sandbox.py`, tests, the wording of two fuel cell reasons and their words on the business case page).
+2. Verdicts on 2b3aaa68, all asked: finance (OKs on 88292fed and c7e6665c, stale), second pass (session_01G7qCuo2Nt1LAKgWndJ6jns; NOT OK @88292fed, both asks done), UX (session_01G7qCujqkKtcD8jjoJiBoJm; NOT OK @c7e6665c, its ask done), GK A2 (first review).
 3. `scripts/coord/premerge.sh 3620`, then `ready for batch <sha>` to the merge lead. Check whether premerge asks for Security (`live_parse_sandbox.py`) or UX (`frontend/src/utils/decisionVocabulary.ts`, one sentence in the mirror table).
 4. Then the UI PR "1b". Finance asks for it: the minimum bill also binds the "today" side of a case; an investment credit on an electrolyser should read "not valued", not "technology".
 
