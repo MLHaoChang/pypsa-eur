@@ -4,10 +4,10 @@ import { libraryYearsText as w } from '../../../texts/pages/libraryYears'
 import { Button } from '../../../ui/Button'
 import { CheckBox, SelectBox } from '../../../ui/Choice'
 import type { SourceGroup, YearSeries } from './api'
-import { axisRefusal, usesMoney } from './projection'
+import { axisRefusal, usesCurrency } from './projection'
 
 export function sourceBasis(series: YearSeries) {
-  return series.money_year != null ? w.moneyYear(series.money_year) : usesMoney(series) ? w.unknownMoneyYear : undefined
+  return series.money_year != null ? w.moneyYear(series.money_year) : usesCurrency(series) ? w.unknownMoneyYear : undefined
 }
 
 export function Sources({ series, main, shown, onMain, onToggle }: {
