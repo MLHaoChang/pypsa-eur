@@ -124,3 +124,7 @@ Three teams with two packages each (HYBRID-TEAM-4). After the first four Codex p
 | How often the owner was needed | owner decisions that name a package |
 
 The same figures for four Claude packages of the same size and weeks stand beside them. The number of packages goes down again unless at least three of the four needed two correction rounds or fewer, no two pieces of work collided, and the reviewers' queue is shorter than a day. If the queue is the longest part, the next step is Codex as an extra reader (rule 9), not more builders.
+
+## Fragment files need no release (31 December, all three teams)
+
+A package may add a new file named after its branch in a folder that ends in `.d` (`doc/release-notes.d/`, `pypsa-gui/tool-error-kinds.d/`, `pypsa-gui/backend/services/not_via_chat.d/`), with entries only for what the package itself adds. Existing fragments, the lists they feed and every cap stay reserved. Name the file in the handoff, so the reviewer reads it.
