@@ -1,6 +1,6 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 31 December 2026, 18:55Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 31 December 2026, 19:50Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
 Master c0985aa5 = batch 90 (#3697), 17:45Z. Its own test run: 53010925006.
@@ -8,18 +8,18 @@ Master c0985aa5 = batch 90 (#3697), 17:45Z. Its own test run: 53010925006.
 ## Open: batch 92, #3726 @6e47cfb2 (branch -178), on batch 90
 #3704 @dd0a1bac, #3660 @3c9e3af2, #3662 @2efb32f0, #3664 @0d2aac54, #3679 @31b6e56b, #3681 @dd798aa1, #3688 @d1aca273, #3711 @f2665808. One reviewer line for campusFileForm.ts is asked. Run 53019218966.
 
-## Open: batch 93, #3727 @4e2eeb74 (branch -179), on batch 92's exact head
-#3301 @eea40d94 (revision 17), #3695 @ab9b670b, #3635 @70105d20, #3186 @d8b5ba04, #3659 @ebad4776, #3672 @e997570f, #3673 @05a6f235, #3683 @3be15b9d, #3652 @1a1e0a79, #3701 @1d821e6d, #3655 @2a5184d5. Run 53019221546.
+## Open: batch 93, #3732 (branch -180), on batch 92's exact head
+#3729 @d18cddf0, #3301 @eea40d94 (revision 17), #3695 @ab9b670b, #3635 @70105d20, #3659 @ebad4776, #3672 @e997570f, #3673 @05a6f235, #3683 @3be15b9d, #3652 @1a1e0a79, #3701 @1d821e6d, #3655 @2a5184d5, #3315 @b73c9abe, #3327 @06a4343e, #3634 @77e0a377, #3648 @03f6c94f, #3643 @d4ab2b1d. Two reviewer lines for #3327 are asked.
 
 ## Next, all approved, no clash
 - Batch 94, new design: #3654 @402c2ec8, #3658 @3fbfb940, #3702 @06988936, #3703 @bd499480, #3669 @c920337b, #3674 @9d55a3e3, #3678 @63ccec4e, #3682 @9073d7c7, #3691 @b9483422, #3693 @4aba41a6, #3700 @0585175a, #3696 @c3e94a5f.
-- Batch 95: #3315 @b73c9abe, #3327 @06a4343e, #3692 @2f13be35, #3613 @e406d15d, #3653 @dcc9481c, #3608 @624492bf, #3634 @77e0a377, #3648 @03f6c94f, #3694 @2caedfad, #3643 @d4ab2b1d.
-- Then: #3699 @f97e1a22, #3670 @142a6617, #3714 @54128d16, #3707 @d58344b5, #3716 @99d65f4e, #3708 @ff17bfaa; with the design #3710 @3277ce6d, #3717 @23e0510c, #3713 @de57da8d, #3715 @651e9204.
+- Batch 94 also takes #3710 @3277ce6d, #3717 @23e0510c, #3713 @de57da8d, #3715 @651e9204, #3720 @e12c3725 (run the Guards steps on them first).
+- Batch 95: #3224 @2158d0e3, #3186 @4c57ef23 (renewals), #3666 @f285baf6, #3613 @e406d15d, #3653 @dcc9481c, #3694 @2caedfad, #3608 @624492bf, #3649 @6d0ca920, #3714 @54128d16, #3707 @d58344b5, #3716 @99d65f4e, #3719 @71e24bc8, #3723 @5860aa0c, the repair of island_flow.py. Then #3699 @449ebeb8, #3670 @01c25560, #3708 @af205e48 (second pass missing).
 - After: #3601 @4bc584b4, #3615 @34b60eca, #3632 @1d506119 (together), #3640, #3644, #3642, #3622 @4851ff3a, #3620 @2b3aaa68, #3626 @e739251f, #3627 @7bf0d0ae, #3605 @c110c7d5, #3671 @d8afdc04, #3314 @a2b5055d, #3328 @4c60dc85, #3331 @d4ade06c, #3633 @fef1226a.
 
 ## Waiting for a fix
-- #3224 @2158d0e3 is the fixed head, two reviews missing. #3256, #3606, #3604, #3617, #3272, #3690 (in this order), #3668 and #3560 join it; ..offYqe pushes each once #3224 is approved.
-- #3666 @d39278f2, #3689 @e23ea37b, #3649 @87d2b1aa each fail a guard test of master; #3706 @84e7a917 has an open point.
+- #3224 @2158d0e3 is the fixed head, approved. #3256, #3606, #3604, #3617, #3272, #3690 (in this order), #3668 and #3560 join it; ..offYqe pushes each once #3224 is approved.
+- #3689 @e23ea37b and #3692 @2f13be35 each fail a guard test of master; #3706 @84e7a917 has an open point.
 - #3560 @84f10adf holds #3635 and #3695; joins #3692 after batch 95. After it #3416; then #3628, #3269.
 - #3408 and #3296 join #3635 @70105d20. #3238 joins #3272, #3617, #3383.
 - #3650 waits for the design batch, then merges master once; #3629 @ec76f2ae lands with it (tsconfig.node.json).
