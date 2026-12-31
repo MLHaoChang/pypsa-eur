@@ -21,7 +21,7 @@ export const libraryWords = {
   unreadable: (count: number) => `${count} ${count === 1 ? 'entry' : 'entries'} could not be read.`,
   ranked: (count: number) => `${count} shown, best first`,
   shown: (count: number) => `${count} shown`,
-  loading: 'Reading the library…',
+  librarySubject: 'the library',
   error: 'The library could not be read.',
   searchError: 'The library search could not be read.',
   totalsError: 'The library totals could not be read.',

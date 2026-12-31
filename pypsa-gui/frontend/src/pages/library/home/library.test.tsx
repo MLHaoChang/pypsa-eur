@@ -13,7 +13,7 @@ import { useLibraryStore, safeReturnPath } from '../libraryStore'
 
 const parts: LibraryParts = {
   Empty: ({ text, action }) => <p>{text}{action && <button onClick={action.onClick}>{action.label}</button>}</p>,
-  Loading: p => <p>{p.what}{p.state === 'unreadable' && <button onClick={p.onRetry}>Try again</button>}</p>,
+  Loading: p => <p>{p.state === 'loading' && 'Loading '}{p.what}{p.state === 'unreadable' && <button onClick={p.onRetry}>Try again</button>}</p>,
   DataTable: <Row,>({ label, rows, rowId, columns, select, onOpenRow }: DataTableProps<Row>) => (
     <table aria-label={label}>
       <thead><tr>{columns.map(c => <th key={c.id}>{c.label}</th>)}<th /></tr></thead>
@@ -166,7 +166,7 @@ describe('Library home and search', () => {
       .mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
       .mockResolvedValueOnce({ hits })
     const { user } = mount({ initial: '/library?q=example', search })
-    expect(await screen.findByText('Reading the library…')).toBeTruthy()
+    expect(await screen.findByText('Loading the library')).toBeTruthy()
     reject(new Error('Example read failure'))
     expect(await screen.findByText('The library search could not be read.')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Try again' }))
