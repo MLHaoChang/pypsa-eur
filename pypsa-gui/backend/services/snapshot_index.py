@@ -231,7 +231,8 @@ def has_miscounted_step(n) -> bool:
     for idx, weights in period_blocks(n):
         if not isinstance(idx, pd.DatetimeIndex) or is_coarse_axis(idx, weights):
             continue
-        step, w = typical_step_hours(idx), weights.to_numpy(dtype=float)
+        step = typical_step_hours(idx)
+        w = pd.to_numeric(weights, errors="coerce").to_numpy(dtype=float)
         if step <= 0:
             continue
         if (w == 1.0).all():

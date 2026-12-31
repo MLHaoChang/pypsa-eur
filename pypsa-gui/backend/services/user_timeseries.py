@@ -25,6 +25,7 @@ Nothing here imports a router.
 from __future__ import annotations
 
 import io
+import logging
 import math
 import threading as _ts_threading
 import numpy as _np
@@ -41,6 +42,8 @@ from services.snapshot_index import (
     objective_weights,
     typical_step_hours,
 )
+
+_log = logging.getLogger(__name__)
 
 
 # ── User-uploaded time series store ───────────────────────────────────────────
@@ -947,6 +950,16 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
 
 
 def averages_a_series(n) -> bool:
+    """``_averages_a_series``, and False where the values cannot be compared: the
+    run check and the solve rule ask this of every axis and must still answer."""
+    try:
+        return _averages_a_series(n)
+    except Exception:  # noqa: BLE001 — a disclosure never fails its caller
+        _log.warning("could not tell whether a series is averaged", exc_info=True)
+        return False
+
+
+def _averages_a_series(n) -> bool:
     """Whether an uploaded series of the project this thread works on (a queued
     solve's own, else the open one) is finer than the steps of its axis, which
     so its means stand on the network."""
@@ -974,6 +987,31 @@ def averages_a_series(n) -> bool:
 
 
 def averaged_load_peaks(n) -> tuple[float, float] | None:
+    """``_averaged_load_peaks``, worked out once per loads and uploads (the status
+    is read again and again), and None where they cannot be averaged."""
+    try:
+        ctx = PyPSAService.solve_target_context()
+        if ctx is None or not len(n.snapshots):
+            return None
+        with _user_ts_lock:
+            series = [(key, s) for key, s in ctx.user_ts.items() if key[0] == "loads"]
+        frame = n.loads_t.p_set
+        stamp = (tuple(key for key, _ in series), tuple(frame.columns),
+                 int(pd.util.hash_pandas_object(frame).sum()),
+                 int(pd.util.hash_pandas_object(n.snapshots).sum()))
+        held = getattr(ctx, "_load_peaks", None)
+        # The series are held and compared by identity: an upload replaces them.
+        if held and held[0] == stamp and all(a is b for a, (_, b) in zip(held[1], series)):
+            return held[2]
+        peaks = _averaged_load_peaks(n)
+        ctx._load_peaks = (stamp, [s for _, s in series], peaks)
+        return peaks
+    except Exception:  # noqa: BLE001 — a disclosure never fails its caller
+        _log.warning("could not work out the averaged load peaks", exc_info=True)
+        return None
+
+
+def _averaged_load_peaks(n) -> tuple[float, float] | None:
     """``(highest averaged, highest uploaded)`` total load in MW when loads stand
     on the steps as means of a finer upload and that hid a peak, else None.
     Told by the values, so a copy of the project's network says it too."""

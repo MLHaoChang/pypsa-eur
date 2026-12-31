@@ -225,3 +225,75 @@ def test_the_status_carries_the_averaged_peak_line(
     monkeypatch.setattr(simulation.PyPSAService, "get_network", staticmethod(lambda: n))
     monkeypatch.setattr(simulation, "_dispatch_status", lambda _n: dispatch)
     assert (simulation.get_status()["loads_note"] is not None) is said
+
+
+def _spoil_table(n):
+    n.loads_t.p_set = n.loads_t.p_set.astype(object)
+    n.loads_t.p_set.iloc[0, 0] = "x"
+
+
+def _spoil_columns(n):
+    n.loads_t.p_set = pd.concat([n.loads_t.p_set, n.loads_t.p_set], axis=1)
+
+
+def _spoil_weights(n):
+    n.snapshot_weightings = n.snapshot_weightings.astype(object)
+    n.snapshot_weightings.iloc[0, 0] = "x"
+
+
+def _spoil_axis(n):
+    n.snapshots = pd.Index([f"s{i}" for i in range(len(n.snapshots))])
+
+
+def _number_axis(n):
+    n.snapshots = pd.RangeIndex(len(n.snapshots))
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [_spoil_table, _spoil_columns, _spoil_weights, _spoil_axis, _number_axis],
+)
+def test_values_that_cannot_be_averaged_leave_status_and_run_check(
+    reset_network, monkeypatch, spoil
+):
+    from routers import simulation
+
+    n = _axis("3h", 16)
+    _upload(n, 48)
+    spoil(n)
+    PyPSAService.set_network(n)
+    monkeypatch.setattr(simulation.PyPSAService, "get_network", staticmethod(lambda: n))
+    monkeypatch.setattr(simulation, "_dispatch_status", lambda _n: "fresh")
+    assert "loads_note" in simulation.get_status()
+    assert uts.averages_a_series(n) in (True, False)
+    # The run check itself already stops at a text in a table or a weight.
+    if spoil not in (_spoil_table, _spoil_weights):
+        validation_service.validate_for_run(n, SolverConfig())
+
+
+def test_the_peaks_are_worked_out_once_until_something_changes(
+    reset_network, monkeypatch
+):
+    n = _axis("3h", 16)
+    _upload(n, 48)
+    calls = []
+    real = uts._averaged_load_peaks
+    monkeypatch.setattr(
+        uts, "_averaged_load_peaks", lambda m: calls.append(1) or real(m)
+    )
+    assert uts.averaged_load_peaks(n) == uts.averaged_load_peaks(n)
+    assert len(calls) == 1
+    n.loads_t.p_set.iloc[0, 0] += 1.0
+    uts.averaged_load_peaks(n)
+    assert len(calls) == 2
+    _upload(n, 48)
+    uts.averaged_load_peaks(n)
+    assert len(calls) == 3
+
+
+def test_dates_centuries_apart_weigh_one_hour_each():
+    from gridspine.ingest.excel_import import _step_hours
+
+    far = pd.DatetimeIndex([pd.Timestamp("1700-01-01"), pd.Timestamp("2200-01-01")])
+    far = far.as_unit("ns")
+    assert _step_hours(far).tolist() == [1.0, 1.0]

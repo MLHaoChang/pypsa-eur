@@ -999,7 +999,12 @@ def _step_hours(snapshots: pd.Index) -> np.ndarray:
         idx = times[rows]
         if len(idx) < 2:
             continue
-        gaps = np.asarray((idx[1:] - idx[:-1]) / np.timedelta64(1, "h"), dtype=float)
+        try:
+            gaps = np.asarray(
+                (idx[1:] - idx[:-1]) / np.timedelta64(1, "h"), dtype=float
+            )
+        except OverflowError:  # dates centuries apart: one hour, as before
+            continue
         usual = float(np.median(gaps))
         if usual <= 0:
             continue
