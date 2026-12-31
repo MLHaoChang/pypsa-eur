@@ -112,3 +112,7 @@
 | #608 | retired ride-through batteries shave only in-service periods |  |
 | #664 | damaged solver settings and profile bus-move bound |  |
 | #710 | wrap a 330° angle shift and keep bus pairs raw |  |
+
+## After the new design is live
+
+- **Less code:** the repository holds about 2 million lines, about half of them tests. Find duplicate code and tests that repeat each other, old pages and routes the new design replaces, and remove them step by step with a gatekeeper. No check is lost: each removed test names the test that covers it.
