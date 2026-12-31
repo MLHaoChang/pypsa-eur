@@ -1221,10 +1221,10 @@ def _efficiency_in_period(n, parsed, owned, load, period, at) -> dict[str, np.nd
         else:
             way, depends = share.get(b, one), b in unsure or (b not in share and b in unowned)
         if depends or way is None:
-            raise FinanceRefused(_LOSSY_POC, f"what is lost between the meter and {b!r} depends on the way the power "
+            raise FinanceRefused(_LOSSY_POC, f"what is lost between the meter and {b} depends on the way the power "
                                  "takes, which is not known without a solve" + _SITE_TODAY_WAY_OUT)
         if b not in share and b not in with_free and b in anyway:
-            raise FinanceRefused(_LOSSY_POC, f"only a link of the owner that loses energy leads to {b!r}: the site "
+            raise FinanceRefused(_LOSSY_POC, f"only a link of the owner that loses energy leads to {b}: the site "
                                  "without the owner's assets has no way to supply it" + _SITE_TODAY_WAY_OUT)
         out[b] = imports[0] * way
     return out
