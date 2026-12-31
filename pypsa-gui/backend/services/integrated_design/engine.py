@@ -813,7 +813,9 @@ def stops_not_in_plan(n, folder=None) -> list:
     return [
         C.LeftOut(f"planned_stops_{k}", text.rstrip("."), C.WORSE)
         # A stop rounded up to whole steps is in the plan: a note on the reading, nothing that is missing.
-        for k, text in enumerate(x for x in planned_stops.result_notes(n) if x != planned_stops.WHOLE_STEPS)
+        for k, text in enumerate(
+            x for x in planned_stops.result_notes(n) if x != planned_stops.WHOLE_STEPS
+        )
     ]
 
 

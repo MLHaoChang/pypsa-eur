@@ -270,7 +270,9 @@ def test_a_queued_capture_and_a_study_snapshot_hold_the_stops(tmp_path):
     assert R.MW_FILE in solve_capture.solve_inputs()
     snap, digests = _snapshot_sidecars(tmp_path)
     try:
-        assert S.fingerprint_part(_site(), snap) == S.fingerprint_part(_site(), tmp_path)
+        assert S.fingerprint_part(_site(), snap) == S.fingerprint_part(
+            _site(), tmp_path
+        )
         assert R.MW_FILE not in digests
     finally:
         shutil.rmtree(snap)

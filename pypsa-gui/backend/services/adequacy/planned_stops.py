@@ -51,7 +51,9 @@ _CARRIED_KEY = "planned_stop_windows"
 _PLACED_KEY = "planned_stops_placed"
 #: ``n.meta``: the fingerprint part of what the last ``apply`` read, until ``as_read`` takes it.
 _READ_KEY = "planned_stops_read"
-_AS_READ: contextvars.ContextVar = contextvars.ContextVar("planned_stops_as_read", default=())
+_AS_READ: contextvars.ContextVar = contextvars.ContextVar(
+    "planned_stops_as_read", default=()
+)
 #: The rows of ``wrap_lp``, one block per unit: ``Planned-stop-<link>``.
 ROW = "Planned-stop"
 
@@ -122,7 +124,9 @@ def fingerprint_part(n, storage_dir) -> str | None:
     cannot be read hashes as that."""
     from services.adequacy import ram_inputs as R
 
-    if _AS_READ.get():  # a solve's own record: what its plan read, not the file as it is by now
+    if (
+        _AS_READ.get()
+    ):  # a solve's own record: what its plan read, not the file as it is by now
         return _AS_READ.get()[0]
     if not storage_dir:
         return None
@@ -179,7 +183,9 @@ def apply(n) -> Callable[[], None]:
     n.meta.pop(_READ_KEY, None)
     try:
         stops = stops_of(n)
-        n.meta[_READ_KEY] = _part(R.Window(u, a, z) for u, spans in stops.items() for a, z in spans)
+        n.meta[_READ_KEY] = _part(
+            R.Window(u, a, z) for u, spans in stops.items() for a, z in spans
+        )
     except R.RamInputError as why:
         n.meta[_READ_KEY] = _invalid(why)
         n.meta[NOT_PLACED_KEY] = [UNREADABLE]

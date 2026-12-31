@@ -41,7 +41,9 @@ def _digests(project_dir) -> dict[str, str]:
     return solve_capture.sidecar_hashes(project_dir)
 
 
-def _snapshot_sidecars(project_dir, *, plan_files: bool = True) -> tuple[str | None, dict[str, str] | None]:
+def _snapshot_sidecars(
+    project_dir, *, plan_files: bool = True
+) -> tuple[str | None, dict[str, str] | None]:
     """A private temporary copy of the project's solve sidecars and their
     digests, or (None, None) for a project with no directory (unsaved)."""
     import pathlib
@@ -54,7 +56,9 @@ def _snapshot_sidecars(project_dir, *, plan_files: bool = True) -> tuple[str | N
         return None, None
     snap = pathlib.Path(tempfile.mkdtemp(prefix="pypsa-front-inputs-"))
     # The planned stops too: a solve of the copy has them or says it does not.
-    for name in solve_capture.sidecars() + (solve_capture.plan_files() if plan_files else ()):
+    for name in solve_capture.sidecars() + (
+        solve_capture.plan_files() if plan_files else ()
+    ):
         src = solve_capture._source(pathlib.Path(project_dir), name)
         if src is not None:
             (snap / name).parent.mkdir(parents=True, exist_ok=True)
