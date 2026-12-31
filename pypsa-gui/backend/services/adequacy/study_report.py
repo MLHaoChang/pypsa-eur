@@ -181,11 +181,13 @@ def _sections(read) -> list[dict]:
         payload = read(section)
         empty = (not isinstance(payload, dict)
                  or payload.get("status") == "no_data")
+        # A run that ended without an answer is evidence of none (E4-60).
+        open_ = None if empty else _no_answer(payload)
         row = {
             "id": section,
             "question": _SECTION_QUESTION[section],
             "caveat": _SECTION_CAVEATS[section],
-            "status": "no_data" if empty else "ok",
+            "status": "no_data" if empty else "not_established" if open_ else "ok",
             "source_tool": f"get_adequacy_results('{section}')",
         }
         if empty:
@@ -194,10 +196,22 @@ def _sections(read) -> list[dict]:
         else:
             row.update(_provenance(section, payload))
             row["payload"] = payload
+            if open_:
+                row["reason"] = open_
             if section == "copt" and (warned := warning_texts(payload.get("scope"))):
                 row["caveat"] = f"{' '.join(warned)} Also: {row['caveat']}"
         out.append(row)
     return out
+
+
+def _no_answer(payload: dict) -> str | None:
+    """Why a run that ended says nothing on its question; None for an answer."""
+    if payload.get("not_decided"):
+        return str(payload["not_decided"])
+    if payload.get("status") == "failed":
+        # Not the raw error: it may hold a path or a key. The payload keeps it.
+        return "The run failed. Run it again."
+    return None
 
 
 def _basis_disclosures(sections: list[dict]) -> list[str]:
@@ -315,12 +329,13 @@ def _disclosures(sections: list[dict]) -> list[str]:
 def _not_established(sections: list[dict]) -> list[str]:
     """
     What this study did NOT answer. The omission is the finding. The generic
-    status mapping (`report_sections.MISSING_STATUSES`) reads `no_data`, the
-    only missing status these rows carry, and `not_established`.
+    status mapping (`report_sections.MISSING_STATUSES`) reads `no_data` and
+    `not_established`, a run that ended without an answer.
     """
     return report_sections.not_established(sections, lambda s: (
         f"{s['question']} — not established ({s['id']} was never run "
-        f"in this session)"))
+        f"in this session)" if s["status"] == "no_data" else
+        f"{s['question']}: not established by run “{s['id']}”. {s['reason']}"))
 
 
 def _assets(count: int) -> str:

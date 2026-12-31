@@ -171,6 +171,24 @@ def fused(branches) -> dict:
     return {b: root(b) for b in rep}
 
 
+def out_of_service(net) -> list:
+    """Names of the series capacitors of ``net`` that are out of service, sorted."""
+    caps = series_caps(net, live_only=False)
+    if caps.empty:
+        return []
+    return sorted(map(str, caps[~caps["in_service"].astype(bool)]["name"]))
+
+
+def switched_across(net) -> list:
+    """Names of the in-service series capacitors a closed bus-bus switch shorts, sorted."""
+    shorted = _switched(net)
+    return sorted(
+        str(sc["name"])
+        for _, sc in series_caps(net).iterrows()
+        if frozenset((int(sc["from_bus"]), int(sc["to_bus"]))) in shorted
+    )
+
+
 def series_branches(net) -> list:
     """
     ``[(from bus, to bus, r pu, x pu, name)]``, each in-service series
@@ -184,26 +202,17 @@ def series_branches(net) -> list:
     or sn_mva <= 0 is refused, naming it. Unmarked ``impedance`` rows are
     not returned (the harmonic scan leaves them out, as it always has).
     """
-    dead = series_caps(net, live_only=False)
-    if not dead.empty:
-        dead = dead[~dead["in_service"].astype(bool)]
-    if not dead.empty:
+    dead = out_of_service(net)
+    if dead:
         raise ContractError(
-            f"harmonic impedance scan: series capacitor(s) {sorted(map(str, dead['name']))} are out of "
-            f"service (bypassed for faults or switched out); this scan walks no bus-bus switch, so "
-            f"scan the net with them in service"
+            f"harmonic impedance scan: series capacitor(s) {dead} are out of "
+            f"service (bypassed for faults or switched out): scan the net with them in service"
         )
-    shorted = _switched(net)
-    across = [
-        str(sc["name"])
-        for _, sc in series_caps(net).iterrows()
-        if frozenset((int(sc["from_bus"]), int(sc["to_bus"]))) in shorted
-    ]
+    across = switched_across(net)
     if across:
         raise ContractError(
-            f"harmonic impedance scan: series capacitor(s) {sorted(across)} have a closed bus-bus "
-            f"switch across them, which shorts them; this scan walks no bus-bus switch, so open it "
-            f"or take the capacitor out"
+            f"harmonic impedance scan: series capacitor(s) {across} have a closed bus-bus "
+            f"switch across them, which shorts them: open it or take the capacitor out"
         )
     vn = net.bus["vn_kv"].astype(float)
     out = []
