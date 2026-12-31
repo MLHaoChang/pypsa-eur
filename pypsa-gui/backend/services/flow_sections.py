@@ -60,6 +60,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "snapshots_empty": "project",
     # homer-parity 04a: the rate and its multipliers are Model Horizon's.
     "load_growth_stale": "project",
+    "calendar_step_unweighed": "project",
     "snapshot_weighting_nan": "project",
     "snapshot_weights_nyears_off": "project",
     "multi_period_no_periods": "project",
@@ -154,6 +155,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "solver_unavailable": "scenarios",
     "unknown_mode": "scenarios",
     "co2_price_no_fossil": "scenarios",
+    "co2_removal_not_paid": "scenarios",
     "voll_no_loads": "scenarios",
     # Grid-to-process ticket 08 (design §5 table): the lost-production value lives
     # in 8 beside VoLL; the criticality tier on the demand, in 4.
@@ -205,6 +207,8 @@ CODE_SECTION: Final[dict[str, str]] = {
     "operational_rolling_sclopf": "scenarios",
     "scuc_contingency_switched_off": "scenarios",
     "scuc_contingency_unknown": "scenarios",
+    "scuc_nothing_covers_a_loss": "scenarios",
+    "reserve_nothing_holds_it": "scenarios",
     "scuc_response_time": "scenarios",
     "operational_still_sizeable": "scenarios",
     "fixed_sizes_pf_mode": "scenarios",

@@ -19,7 +19,7 @@ describe('a staged plan against its goal (E4-11)', () => {
     render(<StageGoalList stages={stages} worst={stages[1]} goal />)
     expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual([
       '2030 (5 years): 0 h/yr [0.00–0.00], goal reached',
-      '2035 (10 years): 4.38 h/yr [4.38–4.38], goal missed (worst)',
+      '2035 (10 years): 4.38 h/yr [4.38–4.38], goal not reached (worst)',
     ])
   })
 
@@ -38,14 +38,32 @@ describe('a staged plan against its goal (E4-11)', () => {
       .toBe('2030 (1 year): under 0.01 h/yr [0.00–under 0.01], not checked (worst)')
   })
 
+  it('shows a missed period\'s range without an upper end, and only there (E4-32)', () => {
+    const open = (s: EhStage, low: number): EhStage => ({ ...s, lole_ci_h_per_year: [low, null] })
+    const missed = open(stages[1], 3.5)
+    const { rerender } = render(<StageGoalList stages={[stages[0], missed]} worst={missed} goal />)
+    expect(screen.getAllByRole('listitem')[1].textContent).toBe('2035 (10 years): 4.38 h/yr (above 3.50), goal not reached (worst)')
+    const tiny = open(stage('2035', 1, 0.004, 'fail'), 0.0031)
+    rerender(<StageGoalList stages={[tiny]} worst={tiny} goal />)
+    expect(screen.getByRole('listitem').textContent).toContain('(above 0.0031)')
+    for (const word of ['pass', null]) expect(readStages([open(stage('2035', 1, 4, word), 3)], { period: '2035' })).toBeNull()
+    expect(readStages([open(stage('2035', 1, 4, 'inconclusive'), 3)], { period: '2035' })).not.toBeNull()
+  })
+
+  it('gives the study\'s own reason for an undecided period', () => {
+    const undecided = 'Reliability goal not decided: in the 2035 period, after 256,000 simulated draws, the most there are, it is not clear whether the goal is met.'
+    expect(mcGoalText({ target_lole_h: 3, target_source: 'stored', verdict: 'not_confident', confident: false, settle_draws: null,
+      settle_reason: null, stages, worst_stage: stages[1], undecided })).toBe(undecided)
+  })
+
   it('names at most five missed periods', () => {
     const many = [2030, 2035, 2040, 2045, 2050, 2055, 2060].map(y => stage(String(y), 5, y - 2025, 'miss'))
     const goal = { target_lole_h: 3, target_source: 'stored', verdict: 'miss', confident: false, settle_draws: null,
       settle_reason: null, worst_stage: stage('2060', 5, 35, 'miss') } as const
     expect(mcGoalText({ ...goal, stages: many }))
-      .toBe('Goal missed in 2030, 2035, 2040, 2045, 2050 and 2 more, worst in 2060: 35 h/yr. The goal is 3 h/yr in every period.')
+      .toBe('Reliability goal not reached in 2030, 2035, 2040, 2045, 2050 and 2 more, worst in 2060: 35 h/yr. The goal is 3 h/yr in every period.')
     expect(mcGoalText({ ...goal, stages: many.slice(5) }))
-      .toBe('Goal missed in 2055 and 2060, worst in 2060: 35 h/yr. The goal is 3 h/yr in every period.')
+      .toBe('Reliability goal not reached in 2055 and 2060, worst in 2060: 35 h/yr. The goal is 3 h/yr in every period.')
   })
 
   const good = { ...stages[0] }
@@ -87,7 +105,7 @@ describe('a staged plan against its goal (E4-11)', () => {
   it('names the period in the Monte Carlo verdict', () => {
     const goal: McGoalVerdict = { target_lole_h: 3, target_source: 'stored', verdict: 'miss', confident: false,
       settle_draws: null, settle_reason: null, stages: [stages[0], { ...stages[1], verdict: 'miss' }], worst_stage: stages[1] }
-    expect(mcGoalText(goal)).toBe('Goal missed in 2035: 4.38 h/yr. The goal is 3 h/yr in every period.')
+    expect(mcGoalText(goal)).toBe('Reliability goal not reached in 2035: 4.38 h/yr. The goal is 3 h/yr in every period.')
   })
 
   it.each([

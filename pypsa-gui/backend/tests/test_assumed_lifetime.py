@@ -9,7 +9,7 @@ import threading
 import pandas as pd
 import pytest
 
-from gridspine.producers import campus
+from gridspine.producers import campus, service_years
 from routers.results import _result_df
 from services import period_utils
 from services.adequacy import site_peak
@@ -90,6 +90,7 @@ def test_the_solve_and_its_readers_agree(case, strategy):
     )
     assert tuple(_active_periods(n, "Generator", "x", [FIRST, LAST])) == on
     assert _each(lambda p: campus._active(n, "generators", "x", p, True)) == on
+    assert years._dispatched(n) == [(MW * s, int(s)) for s in on for _hour in range(2)]
     table = _capacity_by_period(n)
     built = (
         table["new"] if "new" in table.columns else pd.Series(0.0, index=[FIRST, LAST])
@@ -214,14 +215,14 @@ def test_a_default_that_cannot_be_read_is_25_years(held):
     n = years._plan(0, INF)
     n.meta["assumed_lifetime"] = held
     assert period_utils.assumed_life(n) == 25.0
-    assert campus._assumed_life(n) == 25.0
+    assert service_years.assumed_life(n) == 25.0
 
 
 @pytest.mark.parametrize("held", [31.0, 8, "12", True, 0.5, [], {}, ["8"], "", "nan"])
 def test_gridspine_reads_the_kept_years_as_the_app_does(held):
     n = years._plan(2030, INF, **PRICED)
     n.meta["assumed_lifetime"] = held
-    assert campus._assumed_life(n) == period_utils.assumed_life(n)
+    assert service_years.assumed_life(n) == period_utils.assumed_life(n)
     assert _each(lambda p: campus._active(n, "generators", "x", p, True)) == _each(
         lambda p: period_utils.active_assets(n, "Generator", p)["x"]
     )

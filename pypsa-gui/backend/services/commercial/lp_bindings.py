@@ -285,8 +285,16 @@ WINDOWED_TIERS_RECIPE = 3
 CAPACITY_RECIPE = 4
 
 
+def links_record(n) -> dict | None:
+    """What the solve wrote about the site's connection. None without one, also when it is no record at all."""
+    rec = (getattr(n, "meta", None) or {}).get(META_LINKS)
+    return rec if isinstance(rec, dict) else None
+
+
 def energy_recipe_of(rec: dict | None) -> int:
-    return int((rec or {}).get("lp_recipe") or 1)
+    """The recipe a solve was made with. A value no solve writes counts as the first one: solve again."""
+    recipe = (rec or {}).get("lp_recipe")
+    return recipe if type(recipe) is int and 1 <= recipe <= LP_RECIPE else 1
 
 
 def item_tier_rates(item: TariffItem) -> list[list[float]]:
@@ -1416,7 +1424,7 @@ def demand_all_newly_bound(links_rec: dict | None, wanted_items: list) -> bool:
     has no `lp_recipe` ≥ 2), whose current demand items are all of a kind that
     recipe could not bind: it wrote no record because it bound nothing — a
     recipe change, not a drift (WP2.1c-i review #2)."""
-    return (bool(links_rec) and int(links_rec.get("lp_recipe") or 1) < 2
+    return (bool(links_rec) and energy_recipe_of(links_rec) < 2
             and bool(wanted_items)
             and not any(_bound_before_wp21c(i) for i in wanted_items))
 
@@ -1903,7 +1911,7 @@ def _read_capacity_solution(n, spec: dict) -> dict | None:
 
 def capacity_all_newly_bound(links_rec: dict | None) -> bool:
     """A solve made before WP2.1c-iii bound no capacity item (no record)."""
-    return bool(links_rec) and int(links_rec.get("lp_recipe") or 1) < CAPACITY_RECIPE
+    return bool(links_rec) and energy_recipe_of(links_rec) < CAPACITY_RECIPE
 
 
 # ── energy-hub group contract (WP1.6) ──────────────────────────────────────
@@ -2124,7 +2132,7 @@ def ppa_priced_without_share(cfg: CommercialConfig, links_rec: dict | None) -> b
     """Whether the solve recorded in `links_rec` charged a dispatch PPA on the plant's whole
     output although the contract covers a part of it (a recipe before `PPA_SHARE_RECIPE`): its
     dispatch answers a price nobody pays, so it needs a new solve."""
-    return (bool(links_rec) and int(links_rec.get("lp_recipe") or 1) < PPA_SHARE_RECIPE
+    return (bool(links_rec) and energy_recipe_of(links_rec) < PPA_SHARE_RECIPE
             and any(c.share != 1.0 for c in dispatch_ppas(cfg)))
 
 
@@ -2160,7 +2168,10 @@ def add_ppa_terms(n) -> None:
         raise CommercialBindingError("a changes_dispatch PPA is not supported on a stochastic "
                                      "(scenario) network")
     m = n.model
-    gens = sorted(spec)
+    # A switched-off generator is not in the model.
+    gens = sorted(set(spec) & set(m["Generator-p"].indexes["name"]))
+    if not gens:
+        return
     p = m["Generator-p"].sel(name=gens)
     snaps = p.indexes["snapshot"]
     pos = n.snapshots.get_indexer(snaps)
@@ -2547,7 +2558,7 @@ def energy_cost_rows(n, commercial: dict | None) -> dict | None:
     `n.statistics()` OPEX: the caller ADDS them to the total. A value that
     cannot be computed is None with a flag (ADR-0001), never 0.
     """
-    solved = n.meta.get(META_LINKS) if hasattr(n, "meta") else None
+    solved = links_record(n)
     if not commercial and not solved:
         return None
     flags: list[str] = []

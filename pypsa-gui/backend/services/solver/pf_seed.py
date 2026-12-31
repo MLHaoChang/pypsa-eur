@@ -21,7 +21,8 @@ import pandas as pd
 import pypsa
 from pypsa.components.store import ComponentsStore
 
-from services.solver import built_rings, inactive_parts, open_branches
+from services.period_utils import active_assets
+from services.solver import built_rings, inactive_parts, open_branches, pf_reactive
 
 inactive_parts.install()
 open_branches.install()
@@ -66,9 +67,8 @@ install()
 def phase_shift_transformers(network, snapshots=None) -> list[str]:
     """Transformers active in ``snapshots`` whose ``phase_shift % 360 != 0``.
 
-    Activity is PyPSA's own (``active`` plus build year and lifetime per
-    investment period on a multi-period network), the same mask its
-    power flow uses.
+    Activity is the solve's (`period_utils.active_assets`): ``active`` plus
+    build year and lifetime per investment period on a multi-period network.
     """
     t = network.transformers
     if t.empty:
@@ -80,13 +80,9 @@ def phase_shift_transformers(network, snapshots=None) -> list[str]:
     snaps = network.snapshots if snapshots is None else snapshots
     if getattr(snaps, "nlevels", 1) > 1:
         periods = list(dict.fromkeys(snaps.get_level_values(0)))
-    active = (
-        network.components["Transformer"]
-        .get_active_assets(investment_period=periods)
-        .reindex(t.index)
-        .fillna(False)
-        .astype(bool)
-    )
+    active = pd.concat(
+        [active_assets(network, "Transformer", p) for p in periods or [None]], axis=1
+    ).any(axis=1)
     return list(t.index[shifted & active])
 
 
@@ -94,6 +90,7 @@ def run_pf(
     network,
     phase: Callable[[str], None] | None = None,
     after_solve: bool = False,
+    kept: dict | None = None,
     **pf_kwargs,
 ):
     """``_seeded_pf`` on the network without its switched-off parts.
@@ -105,10 +102,21 @@ def run_pf(
 
     ``after_solve``: the flow of a solved dispatch, so what could carry nothing in the solve is out of the flow
     too (``_flow_by_opening``). A flow of its own reads no limits: an imported branch without a rating has size 0.
+
+    ``kept`` (`pf_reactive.nothing_kept`): the generators keep their reactive limits, and it takes what they did.
     """
     if after_solve:
         with built_rings.as_built(network):
-            return _flow_by_opening(network, phase, **pf_kwargs)
+            return _flow_by_opening(network, phase, kept, **pf_kwargs)
+    if kept is not None:
+        hours = pf_kwargs.pop("snapshots", network.snapshots)
+        flow, more = pf_reactive.run(
+            network,
+            lambda sns: run_pf(network, phase, snapshots=sns, **pf_kwargs),
+            hours,
+        )
+        pf_reactive.add(kept, more)
+        return flow
     snapshots = pf_kwargs.get("snapshots")
     with inactive_parts.without_inactive(network, snapshots) as sourceless:
         if not sourceless:
@@ -190,13 +198,13 @@ def _seeded_pf(network, phase: Callable[[str], None] | None = None, **pf_kwargs)
     return network.pf(**{**pf_kwargs, "use_seed": True}), shifted
 
 
-def _flow_by_opening(network, phase, **pf_kwargs):
+def _flow_by_opening(network, phase, kept=None, **pf_kwargs):
     """``run_pf`` with every line and transformer that can carry nothing taken out in the hours it can't, as the
     solve did (`open_branches`). One flow per group of hours with the same ones out."""
     sns = pf_kwargs.pop("snapshots", network.snapshots)
     groups = open_branches.by_opening(network, sns)
     if not any(gone for _hours, gone in groups):
-        return run_pf(network, phase, snapshots=sns, **pf_kwargs)
+        return run_pf(network, phase, kept=kept, snapshots=sns, **pf_kwargs)
     say = phase or (lambda _text: None)
     names = open_branches.named(
         sorted({branch for _, gone in groups for branch in gone})
@@ -207,8 +215,12 @@ def _flow_by_opening(network, phase, **pf_kwargs):
     for hours, gone in groups:
         with open_branches.without(network, gone):
             with _stand_ins(network, *had) if gone else nullcontext({}) as parts:
-                result, seeded = run_pf(network, phase, snapshots=hours, **pf_kwargs)
+                result, seeded = run_pf(
+                    network, phase, kept=kept, snapshots=hours, **pf_kwargs
+                )
                 _mark_shortages(network, hours, parts, result, say)
+                if kept is not None:
+                    pf_reactive.drop(kept, hours[~pf_reactive.solved(result, hours)])
             results.append(result)
             seeded_by += [name for name in seeded if name not in seeded_by]
             # The next flow drops the columns of the branches that are out of it.

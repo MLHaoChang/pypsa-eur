@@ -3,7 +3,7 @@
 
 # 12 Results › Investment case › Participants shows party ids and unitless money; the IRR "%" wraps
 
-Status: needs-triage
+Status: needs-triage; partly done, checked 2026-12-30; left: Participants now show by name, but money has no currency and the finance date fields still name assets by id.
 Blocked by: none
 Source: UX 43's OK on #2489 @a8fbb374 (non-blocking note); shot `.scratch/site-commercial-ux/shots/k1/5g-guided-participants-link-light.small.png`.
 Review: UX.

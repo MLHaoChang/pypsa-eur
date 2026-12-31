@@ -4,7 +4,7 @@
 // way to the field that sets the limit, in the user's mode (UX GO on DC 02 (5)).
 import { useQuery } from '@tanstack/react-query'
 import { resultsApi } from '../../api/simulation'
-import { openReliabilityGoal } from '../../layout/flowNavigation'
+import { openCo2Limit } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 
@@ -37,7 +37,7 @@ export function Co2LimitRefusal({ mode }: { mode: 'guided' | 'expert' }) {
       {/* The fix on the same line as the sentence (UX 29 (5)). */}
       {refusal.message}
       {link && <>{' '}
-        <button type="button" data-testid={`${testId}-link`} onClick={() => openReliabilityGoal()}
+        <button type="button" data-testid={`${testId}-link`} onClick={() => openCo2Limit()}
           className="text-[12px] text-link underline underline-offset-2 hover:text-accent">{link}</button>
       </>}
     </div>

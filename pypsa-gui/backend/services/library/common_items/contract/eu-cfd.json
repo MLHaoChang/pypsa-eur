@@ -13,7 +13,7 @@
   },
   "meta": {
     "source": "illustrative",
-    "provider": "PyPSA Studio (authored illustrative default)",
+    "provider": "GridSpine (authored illustrative default)",
     "description": "Illustrative EU default, not market data: a two-way contract for difference settled each interval against your reference price series. Every value sits inside a cited public range (see notes); replace it with your own offer.",
     "notes": [
       "region:EU",
@@ -29,7 +29,7 @@
       "changes_dispatch:false (settled after the solve; never shapes the dispatch)"
     ],
     "scope": "common",
-    "licence": "Authored by the PyPSA Studio contributors for the common Library (owner Q11 = A). The ranges cite figures from the named public sources; no source content is reproduced.",
+    "licence": "Authored by the GridSpine contributors for the common Library (owner Q11 = A). The ranges cite figures from the named public sources; no source content is reproduced.",
     "attribution": "Ranges from the sources named in each range note."
   }
 }

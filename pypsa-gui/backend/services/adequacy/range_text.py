@@ -7,6 +7,7 @@ once here; the study's review, the Guided headline and the reliability check sho
 
 from __future__ import annotations
 
+from services.adequacy.lole_verdict import FAULT_NEXT
 from services.adequacy.rare_outages import quoted
 
 
@@ -94,10 +95,10 @@ def verdict_text(verdict: str | None, said: dict) -> str | None:
     names = [u["name"] for u in said["units"]]
     plants = [p["name"] for p in said.get("plants") or ()]
     if verdict == "pass":
-        return f"Reached even in the bad case. This rests on {_basis(said)}."
+        return f"Reliability goal reached even in the bad case. This rests on {_basis(said)}."
     if verdict == "fail":
         of = " of the assumed failure data" if names else ""
-        return f"Not reached, even in the good case{of}."
+        return f"Reliability goal not reached, even in the good case{of}."
     named = [x for group in said["deciding"] for x in group]
     if said["cause"] == "units":
         joint = said.get("deciding_plants") or []
@@ -105,14 +106,16 @@ def verdict_text(verdict: str | None, said: dict) -> str | None:
         on += [together(joint)] if joint else []
         settle = f"{_enter(named)} to settle it." if named else _SPARE
         return (
-            f"Not decided. It depends on {' and on '.join(on)}: in the good case the goal is reached, in the bad case "
-            f"it is missed. {settle}"
+            f"Reliability goal not decided. It depends on {' and on '.join(on)}: in the good case the goal is reached, in the bad case "
+            f"it is not reached. {settle}"
         )
     if said["cause"] == "several" and not names:
-        return f"Not decided. It depends on {together(plants)}. {_SPARE}"
+        return (
+            f"Reliability goal not decided. It depends on {together(plants)}. {_SPARE}"
+        )
     if said["cause"] == "several":
         return (
-            f"Not decided. It depends on the assumed failure data of {quoted(names)} together. Enter the failure rates "
+            f"Reliability goal not decided. It depends on the assumed failure data of {quoted(names)} together. Enter the failure rates "
             "and repair times you know."
         )
     if said["cause"] == "no_bad_end":
@@ -127,12 +130,19 @@ def verdict_text(verdict: str | None, said: dict) -> str | None:
             )
         if entered:
             parts.append(f"For {quoted(entered)} you entered no bad case. Enter one.")
-        return " ".join(["Not decided.", *parts])
+        return " ".join(["Reliability goal not decided.", *parts])
+    if said["cause"] == "fault":
+        return (
+            "Reliability goal not decided. The bad case of the assumed failure data came out better than the good case. That is a fault "
+            f"in the simulation. {FAULT_NEXT}"
+        )
     if said["cause"] == "not_looked" and not names:
-        return f"Not decided. It depends on {together(plants)}. {_SPARE}"
+        return (
+            f"Reliability goal not decided. It depends on {together(plants)}. {_SPARE}"
+        )
     if said["cause"] == "not_looked":
         return (
-            "Not decided. The app could not tell which machine decides. Enter the failure rates and repair times you "
+            "Reliability goal not decided. The app could not tell which machine decides. Enter the failure rates and repair times you "
             "know."
         )
     return None
@@ -187,7 +197,7 @@ def hold_text(names: list[str]) -> str:
     """Why a goal that would be reached is not decided: these units have no failure data."""
     one = len(names) == 1
     return (
-        f"Not decided. The goal is reached if {quoted(names)} never {'fails' if one else 'fail'}, but "
+        f"Reliability goal not decided. The goal is reached if {quoted(names)} never {'fails' if one else 'fail'}, but "
         f"{'it has' if one else 'they have'} no failure data. {_enter(names)}, or choose assumed failure data for "
         f"{'it' if one else 'them'}."
     )
@@ -210,12 +220,18 @@ def met_condition(status: str, no_data: dict | None) -> str:
     )
 
 
-def sizing_note(n, inputs) -> str:
+def sizing_note(n, frozen) -> str:
     """The loops sample the bad ends of assumed failure data, and say so; "" without any."""
-    from services.adequacy.range_certificate import fleet_ranges
+    from services.adequacy.joint_ends import sides
+    from services.adequacy.range_certificate import site_ranges
 
-    units, _alike = fleet_ranges(n, inputs)
-    plants = [str(u.name).removeprefix("link:") for u in inputs.units if u.joint]
+    units, _alike = site_ranges(n, frozen)
+    plants = [
+        str(u.name).removeprefix("link:")
+        for side in sides(frozen)
+        for u in side.units
+        if u.joint
+    ]
     joint = (
         f" For {together(plants)}, the bad case is used throughout." if plants else ""
     )

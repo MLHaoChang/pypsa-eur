@@ -425,6 +425,11 @@ def _january(n, edit=None):
 
     first, sns = process_uc._windows(n, 2027)[0]
     m = process_uc.window_copy(n, 2027, first)
+    # The plan has both mills back on only four hours before the first event. Their 12 hours of running then need
+    # more than the 15 MW left (E1-36 counts the hours before the week), so here they have run for those 12 hours.
+    before = m.snapshots[:m.snapshots.get_loc(sns[0])][-C.MILL_MIN_UP_H:]
+    m.links_t.status.loc[before, ["mill_1", "mill_2"]] = 1.0
+    m.links_t.p0.loc[before, ["mill_1", "mill_2"]] = C.MILL_P_MIN_PU * m.links.at["mill_1", "p_nom"]
     if edit is not None:
         edit(m)
     cfg = SolverConfig(**T.solver_config(TID))

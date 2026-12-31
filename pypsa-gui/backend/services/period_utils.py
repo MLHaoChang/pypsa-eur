@@ -269,6 +269,15 @@ def active_assets(n, component: str, period=None) -> pd.Series:
     return in_service(c.static, period, min(n.investment_periods), assumed_life(n)) & on
 
 
+def activity_mask(n, component: str) -> pd.DataFrame:
+    """PyPSA's ``get_activity_mask`` as the solve applies it (`active_assets`): snapshots by assets."""
+    mask = n.components[component].get_activity_mask()
+    if mask.empty or not is_multi_period(n):
+        return mask
+    rows = pd.DataFrame({p: active_assets(n, component, p) for p in n.investment_periods}).T
+    return rows.loc[n.snapshots.get_level_values(0), mask.columns].set_axis(n.snapshots)
+
+
 def _read_otherwise(n):
     """``(frame, names)`` of the assets that PyPSA's own rule has in service in other periods than the solve does."""
     periods = [int(p) for p in n.investment_periods] if is_multi_period(n) else []

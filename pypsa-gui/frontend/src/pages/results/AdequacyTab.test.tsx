@@ -12,12 +12,14 @@
 // the adequacy report (or on a solve existing) — the no-data tests below go
 // red while the data tests stay green, which is the exact regression.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi, simulationApi } from '../../api/simulation'
 import AdequacyTab from './AdequacyTab'
+import { CORRECTED_REASON } from '../../utils/correctedStudy'
+import { studyVerdictLine } from './studyVerdict'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
@@ -33,7 +35,7 @@ vi.mock('../../api/simulation', async (importOriginal) => {
       getMarginLoop: vi.fn(), startMarginLoop: vi.fn(),
       abortMarginLoop: vi.fn(),
       getEhStudy: vi.fn(), startEhStudy: vi.fn(), abortEhStudy: vi.fn(),
-      getEhReferenceDesign: vi.fn(),
+      getEhReferenceDesign: vi.fn(), getEhReview: vi.fn(),
       getEhRedundancy: vi.fn(), getEhLevers: vi.fn(),
       getEhDtc: vi.fn(), getEhDtcPlanning: vi.fn(),
     },
@@ -230,6 +232,137 @@ describe('AdequacyTab — Reports button (WP7b)', () => {
     expect(useUIStore.getState().reportGenerateRequest).toBe(true)
     useUIStore.getState().clearReportGenerateRequest()
     expect(useUIStore.getState().reportGenerateRequest).toBe(false)
+  })
+})
+
+// Microgrid walkthrough 17: the study's verdict leads the page, in the Summary's words (studyVerdictLine,
+// which SummaryTab.test.tsx pins on the Reliability row).
+describe('the study verdict row', () => {
+  const STUDY = { status: 'done', archetype: 'off_grid', edited_since_study: false, report: {
+    sections: { certification: { payload: {
+      verdict: 'fail', lole_h_per_year: 87.6, horizon_years: 18, lole_ci: [1121.4, 1947.6], target_lole_h: 3,
+    } } },
+  } }
+  const REVIEW = { status: 'ok', stale: false, findings: [], summary: { verdict: 'fail', mc_lole_h_per_year: 87.6, target_lole_h: 3 } }
+  const show = (study: object | null = STUDY, review: object | Promise<unknown> = REVIEW) => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study as never)
+    vi.mocked(resultsApi.getEhReview).mockReset().mockImplementation(() => Promise.resolve(review) as never)
+    vi.mocked(resultsApi.getCopt).mockResolvedValue(COPT as never)
+    renderTab()
+  }
+
+  it('shows the shared line, the yearly range and a next step above everything else', async () => {
+    show()
+    const line = await screen.findByText('Reliability goal not reached: expected shortfall 87.6 h/yr, goal 3 h/yr, from the study')
+    expect(line.textContent).toBe(studyVerdictLine({ review: REVIEW as never, study: STUDY as never, reading: false, failed: false })?.text)
+    expect(line.className).toContain('text-danger')
+    const detail = screen.getByTestId('adequacy-study-verdict-detail').textContent
+    expect(detail).toContain('Likely range 62.3–108.2 h/yr.')
+    expect(detail).toContain('Next: tighten the energy target in the reliability goal')
+    const chips = await screen.findByTestId('copt-chips')
+    expect(line.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(chips.textContent).toContain('screening, no storage')
+    expect(chips.textContent).toContain("This is not the study's verdict.")
+  })
+
+  it.each([['pass', 'Reliability goal reached', 'text-accent'], ['inconclusive', 'Reliability goal not decided', 'text-warn']])(
+    'a %s verdict gets the row too', async (verdict, word, tone) => {
+      show(STUDY, { ...REVIEW, summary: { ...REVIEW.summary, verdict } })
+      expect((await screen.findByText(new RegExp(`^${word}: expected shortfall`))).className).toContain(tone)
+    })
+
+  it.each([
+    ['an edited network', { ...STUDY, edited_since_study: true }, { ...REVIEW, stale: true }, 'from the study (out of date)'],
+    ['a later dispatch solve', STUDY, { ...REVIEW, stale: true }, 'from the earlier solve'],
+  ])('%s is marked as on the Summary', async (_, study, review, words) => {
+    show(study, review)
+    await waitFor(() => expect(screen.getByTestId('adequacy-study-verdict-line').textContent?.endsWith(words)).toBe(true))
+  })
+
+  it('a staged plan names its worst period and the range of that period', async () => {
+    const stage = (period: string, lole: number, ci: [number, number]) => (
+      { period, years: 5, lole_h_per_year: lole, lole_ci_h_per_year: ci, eue_mwh_per_year: 1, verdict: 'fail' })
+    const worst = stage('2035', 120, [100, 140])
+    const certification = { ...STUDY.report.sections.certification.payload, stages: [stage('2030', 55, [50, 60]), worst], worst_stage: worst }
+    show({ ...STUDY, report: { sections: { certification: { payload: certification } } } },
+      { ...REVIEW, summary: { ...REVIEW.summary, worst_stage: worst } })
+    expect(await screen.findByText('Reliability goal not reached: expected shortfall 120.0 h/yr in the 2035 period, goal 3 h/yr, from the study')).toBeTruthy()
+    await waitFor(() => expect(screen.getByTestId('adequacy-study-verdict-detail').textContent).toContain('Likely range 100.0–140.0 h/yr.'))
+  })
+
+  it('on assumed failure data the row gives the cases and their reason, not one case\'s sampling range', async () => {
+    const assumed_ranges = { figure: '2 to 90 h a year', text: 'The failure data of the gas engines is assumed.' }
+    show(STUDY, { ...REVIEW, summary: { ...REVIEW.summary, assumed_ranges } })
+    expect(await screen.findByText('Reliability goal not reached: expected shortfall: 2 to 90 h a year, on assumed failure data, goal 3 h/yr, from the study')).toBeTruthy()
+    const detail = screen.getByTestId('adequacy-study-verdict-detail').textContent
+    expect(detail).toMatch(/^The failure data of the gas engines is assumed\. Next: tighten/)
+    expect(detail).not.toContain('Likely range')
+  })
+
+  const edited = 'The network has been edited since this study. Run the study again to refresh.'
+  it.each([
+    ['edited', { edited_since_study: true }, edited],
+    ['out of date for a cause the app cannot tell', { edited_since_study: null }, 'This study is out of date. Run it again to refresh.'],
+  ])('a study %s is to be run again, in place of any other next step', async (_, marks, words) => {
+    show({ ...STUDY, ...marks }, { ...REVIEW, stale: true })
+    const detail = await screen.findByTestId('adequacy-study-verdict-detail')
+    expect(detail.textContent).toBe(`Likely range 62.3–108.2 h/yr. ${words}`)
+    expect(detail.className).toContain('text-warn')
+  })
+
+  it('a study from the earlier solve keeps its next step', async () => {
+    show(STUDY, { ...REVIEW, stale: true })
+    const detail = await screen.findByTestId('adequacy-study-verdict-detail')
+    expect(detail.textContent).toContain('Next: tighten')
+    expect(detail.className).toContain('text-muted')
+  })
+
+  it('a study the app has corrected since is to be run again, not acted on', async () => {
+    show({ ...STUDY, corrected_since_study: true }, { ...REVIEW, stale: true })
+    const detail = await screen.findByTestId('adequacy-study-verdict-detail')
+    expect(screen.getByTestId('adequacy-study-verdict-line').textContent).toMatch(/from the study \(out of date\)$/)
+    expect(detail.textContent).toContain(CORRECTED_REASON)
+    expect(detail.textContent).not.toContain('tighten')
+  })
+
+  it('says so while the verdict is read, and when its read failed', async () => {
+    show(STUDY, new Promise(() => {}))
+    expect(await screen.findByText("Reading the study's verdict…")).toBeTruthy()
+    cleanup()
+    const boom = Promise.reject(new Error('boom')); boom.catch(() => {})
+    show(STUDY, boom)
+    expect(await screen.findByText("The study's verdict could not be read")).toBeTruthy()
+    expect(screen.getByTestId('adequacy-study-verdict-detail').textContent).toBe('Reload the page.')
+  })
+
+  it.each([['without a study', null, REVIEW],
+    ['with a study that gave no verdict', STUDY, { ...REVIEW, summary: { ...REVIEW.summary, verdict: null } }]])(
+    '%s there is no row and the page reads as before', async (_, study, review) => {
+      show(study, review)
+      const chips = await screen.findByTestId('copt-chips')
+      await waitFor(() => expect(screen.queryByTestId('adequacy-study-verdict')).toBeNull())
+      expect(chips.textContent).not.toContain('not the study')
+      expect(screen.getByTestId('adequacy-no-target').textContent).toContain('No reliability target was applied to the last solve')
+    })
+
+  it('does not say that no target was set under a verdict with a goal', async () => {
+    show()
+    await waitFor(() => expect(screen.getByTestId('adequacy-no-target').textContent)
+      .toContain('The last solve itself had no unserved-energy target, so there is no achieved-vs-target readout for it.'))
+    expect(screen.getByTestId('adequacy-no-target-goal')).toBeTruthy()
+  })
+
+  it('the link opens the study panel and focuses it, and the panel can be closed and opened again', async () => {
+    show()
+    const link = await screen.findByTestId('adequacy-study-verdict-open')
+    const toggle = screen.getByTestId('eh-reference-design-toggle')
+    for (let i = 0; i < 2; i++) {
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      await userEvent.click(link)
+      expect(toggle.getAttribute('aria-expanded')).toBe('true')
+      expect(document.activeElement).toBe(toggle)
+      await userEvent.click(toggle)
+    }
   })
 })
 

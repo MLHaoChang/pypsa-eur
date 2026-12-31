@@ -85,6 +85,9 @@ from services.snapshot_index import (  # noqa: F401
     is_sub_hourly,
     _build_period_multiindex,
     _infer_snapshot_freq,
+    snapshot_axis,
+    calendar_weights_default,
+    calendar_axis_end,
 )
 from services.user_timeseries import (  # noqa: F401
     _TS_COMPONENTS,
@@ -220,6 +223,8 @@ def get_snapshots():
             "can_sample_weeks": can_sample_weeks,
             "sample_weeks_reason": sample_weeks_reason,
             "freq": freq,
+            "calendar_weights_default": calendar_weights_default(n, freq),
+            "calendar_end": None if (end := calendar_axis_end(n, freq)) is None else end.isoformat(),
         }
     snaps = [s.isoformat() if hasattr(s, "isoformat") else str(s) for s in sns]
     weightings = df_to_json(n.snapshot_weightings) if not n.snapshot_weightings.empty else []
@@ -229,6 +234,8 @@ def get_snapshots():
         "can_sample_weeks": can_sample_weeks,
         "sample_weeks_reason": sample_weeks_reason,
         "freq": freq,
+        "calendar_weights_default": calendar_weights_default(n, freq),
+        "calendar_end": None if (end := calendar_axis_end(n, freq)) is None else end.isoformat(),
     }
 @router.get("/snapshots/weightings.csv")
 def download_snapshot_weightings_csv():
@@ -550,39 +557,29 @@ def _apply_load_growth(periods: list[int]) -> None:
 
 @router.post("/snapshots")
 def set_snapshots(config: SnapshotConfig):
-    import pandas as pd
     n = PyPSAService.get_network()
     # Preserve existing time series BEFORE PyPSA reindexes them to the new snapshots.
     _backup_network_ts_to_user_ts(n)
     with PyPSAService.get_lock():
-        sns = pd.date_range(config.start, config.end, freq=config.freq)
-        kw: dict = {}
-        if config.weightings is not None:
-            kw["default_snapshot_weightings"] = config.weightings
-        else:
-            # Weights are HOURS (spec decision 18): a 15-minute step weighs
-            # 0.25, not PyPSA's default 1.0 — which counted every quarter-hour
-            # as a full hour and scaled energy and n.nyears 4×.
-            step_h = hours_per_step(config.freq)
-            if step_h is not None:
-                kw["default_snapshot_weightings"] = step_h
+        # Weights are HOURS (spec decision 18): a 15-minute step weighs 0.25, a
+        # week 168, a month its own days × 24. PyPSA's default 1.0 would count
+        # each step as one hour and scale energy and n.nyears with it.
+        sns, step_hours = snapshot_axis(config.start, config.end, config.freq)
         # Demote any lingering MultiIndex (multi-period toggled off without
         # rebuilding n.snapshots, or a stale _t / weightings frame) to flat
         # FIRST. A direct set_snapshots(flat DatetimeIndex) on MultiIndex state
         # trips pandas' "cannot include dtype 'M' in a buffer" reindex bug.
         # No-op when the network is already flat.
         _flatten_snapshot_state(n)
-        n.set_snapshots(sns, **kw)
-        # PyPSA's set_snapshots only fills NEW rows with the default: a row
+        n.set_snapshots(sns)
+        # PyPSA's set_snapshots only fills NEW rows with a default: a row
         # whose timestamp existed before keeps its old weight, so hourly→15-min
         # over the same day left 1.0 on every :00 quarter-hour (WP1.0 review).
-        # The route defines ONE step, so every row gets it.
-        # A calendar frequency (W, MS, …) has no fixed step: every row gets
-        # PyPSA's 1.0, the value its new rows already take, so no overlapping
-        # row keeps a weight from the previous axis (WP1.0 re-review C3).
-        w_all = kw.get("default_snapshot_weightings", 1.0)
+        # The route defines the axis, so every row is written.
+        w_all = (float(config.weightings) if config.weightings is not None
+                 else step_hours)
         for col in n.snapshot_weightings.columns:
-            n.snapshot_weightings[col] = float(w_all)
+            n.snapshot_weightings[col] = w_all
         # Re-apply full profiles (from _user_ts) aligned to the new snapshot range.
         _reapply_user_ts_to_network(n)
         _apply_load_growth([])  # flat: no period keeps a derived multiplier
@@ -636,14 +633,13 @@ def set_multi_period_snapshots(body: dict):
             raise HTTPException(
                 400, "`per_period` length must equal `periods` length.",
             )
-        timestep_blocks = []
+        timestep_blocks, block_weights = [], []
         for i, spec in enumerate(per_period):
             if not isinstance(spec, dict):
                 raise HTTPException(400, f"per_period[{i}] must be an object.")
             try:
-                idx = pd.date_range(
-                    spec.get("start"), spec.get("end"),
-                    freq=spec.get("freq", "h"),
+                idx, hours = snapshot_axis(
+                    spec.get("start"), spec.get("end"), spec.get("freq", "h"),
                 )
             except Exception as exc:
                 raise HTTPException(
@@ -652,6 +648,7 @@ def set_multi_period_snapshots(body: dict):
             if len(idx) == 0:
                 raise HTTPException(400, f"per_period[{i}] produced an empty index.")
             timestep_blocks.append(idx)
+            block_weights.append(hours)
     else:
         start = body.get("start")
         end = body.get("end")
@@ -659,16 +656,17 @@ def set_multi_period_snapshots(body: dict):
         if not start or not end:
             raise HTTPException(400, "Provide `start`+`end` (or `per_period`).")
         try:
-            base_idx = pd.date_range(start, end, freq=freq)
+            base_idx, base_hours = snapshot_axis(start, end, freq)
         except Exception as exc:
             raise HTTPException(400, f"Bad date range: {exc}") from exc
         if len(base_idx) == 0:
             raise HTTPException(400, "Date range produced an empty index.")
         timestep_blocks = [base_idx for _ in periods_sorted]
+        block_weights = [base_hours for _ in periods_sorted]
 
     mi = _build_period_multiindex(periods_sorted, timestep_blocks)
-    # Step length per block, in hours (spec decision 18). None for a calendar
-    # frequency with no fixed length.
+    # Fixed step per block, in hours (spec decision 18). None for a calendar
+    # frequency, whose steps differ (`block_weights` holds each one's).
     if per_period is not None:
         block_hours = [hours_per_step(spec.get("freq", "h")) for spec in per_period]
     else:
@@ -698,16 +696,14 @@ def set_multi_period_snapshots(body: dict):
         _apply_load_growth(periods_sorted)
         # Re-broadcast the captured weights under each new period — or, after
         # a resolution change, set every row to its block's step length.
-        per_row = pd.Series(
-            np.concatenate([np.full(len(blk), h if h is not None else 1.0)
-                            for blk, h in zip(timestep_blocks, block_hours)]),
-            index=n.snapshots, dtype=float)
+        per_row = pd.Series(np.concatenate(block_weights),
+                            index=n.snapshots, dtype=float)
         if captured_weights is not None:
             # Rows the capture does not cover get their block's step length,
             # not 1.0 (WP1.0 review: a flat 15-min day extended to two days
             # padded the new day with 1.0).
             _reapply_snapshot_weights(n, captured_weights, fill=per_row)
-        elif any(h is not None for h in block_hours):
+        else:
             for col in n.snapshot_weightings.columns:
                 n.snapshot_weightings[col] = per_row.values
         # Re-apply user time series (handles MultiIndex via the level-1 path

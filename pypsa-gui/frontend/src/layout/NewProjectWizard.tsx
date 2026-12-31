@@ -22,6 +22,7 @@ import { networkApi } from '../api/network'
 import { useUIStore } from '../store/uiStore'
 import { invalidateNetworkQueries, formatRelativeTime } from '../utils/projectActions'
 import { nk } from '../utils/queryKeys'
+import { DETAILS_UNREADABLE, detailsText } from '../utils/projectDetails'
 import { showImportNotes } from '../utils/importNotes'
 import { appLog } from '../store/simulationStore'
 import { Dialog } from '../components/Dialog'
@@ -78,7 +79,7 @@ export const TEMPLATES = [
   // Built by gridspine's own producer (project_templates/_build.py::build_ieee39),
   // so a project made from it, solved and saved, is a valid dispatch source for
   // a planning → dynamics study — its generators are the detailed grid's units.
-  { id: 'ieee39',  name: 'IEEE 39-Bus (New England)', description: 'The New England test system gridspine studies — 39 buses, 10 synchronous units (9 committable), 5 wind and solar sites, 24 h. Solve and save it, then pick it as a study\'s dispatch source.', buses: 39, lines: 35, badge: 'planning → dynamics', available: true },
+  { id: 'ieee39',  name: 'IEEE 39-Bus (New England)', description: 'The New England test system Planning → dynamics uses — 39 buses, 10 synchronous units (9 committable), 5 wind and solar sites, 24 h. Solve and save it, then pick it as a study\'s dispatch source.', buses: 39, lines: 35, badge: 'planning → dynamics', available: true },
   // P19 Energy Hub templates (project_templates/eh_templates.py): tagged,
   // with outage data, a stress-scenario registry, VOLL and a recommended
   // archetype pack — open the Energy Hub panel and press Run.
@@ -174,6 +175,13 @@ function TabBtn({ active, onClick, icon, label }: {
   )
 }
 
+/** Ends "A project named X already exists": what an overwrite would replace. */
+function existingHolds(project: ProjectInfo): string {
+  return project.details_unreadable
+    ? `. ${DETAILS_UNREADABLE}, so it may hold data.`
+    : ` with ${project.bus_count} buses.`
+}
+
 // ── Tab 1: Blank — direct port of the legacy NewProjectModal body ─────────
 
 function BlankTab({ existingProjects, onConfirm, onClose, isPending }: NewProjectWizardProps) {
@@ -252,7 +260,7 @@ function BlankTab({ existingProjects, onConfirm, onClose, isPending }: NewProjec
         <div className="flex items-start gap-2 px-3 py-2 bg-warn/10 border border-warn/30 rounded text-xs text-warn">
           <AlertTriangle size={13} className="shrink-0 mt-0.5" />
           <span>
-            A project named <strong>{trimmed}</strong> already exists with {existing.bus_count} buses.
+            A project named <strong>{trimmed}</strong> already exists{existingHolds(existing)}
             Creating a new project here will <strong>overwrite it</strong>, including its chat history.
           </span>
         </div>
@@ -706,7 +714,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
                 <FolderOpen size={11} className="shrink-0" />
                 <span className="flex-1 truncate font-mono">{p.name}</span>
                 <span className="text-[10px] text-muted shrink-0">
-                  {p.bus_count} buses · {formatRelativeTime(p.created_at) ?? '—'}
+                  {detailsText(p, `${p.bus_count} buses · ${formatRelativeTime(p.created_at) ?? '—'}`)}
                 </span>
               </button>
             ))
@@ -741,7 +749,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
         <div className="flex items-start gap-2 px-3 py-2 bg-warn/10 border border-warn/30 rounded text-xs text-warn">
           <AlertTriangle size={13} className="shrink-0 mt-0.5" />
           <span>
-            A project named <strong>{trimmed}</strong> already exists with {destExisting!.bus_count} buses.
+            A project named <strong>{trimmed}</strong> already exists{existingHolds(destExisting!)}
             Cloning will <strong>overwrite it</strong>, including its chat history.
           </span>
         </div>

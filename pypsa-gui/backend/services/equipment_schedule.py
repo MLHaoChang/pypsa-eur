@@ -91,7 +91,7 @@ _UNIT_KINDS = ("genset", "bess", "ups", "fuel_cell", "pv", "wind")
 def _num(x):
     try:
         f = float(x)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return None if math.isnan(f) else f
 
@@ -974,9 +974,17 @@ _HEAD = {
 def to_xlsx(schedule: dict) -> bytes:
     """Two sheets: ``Schedule`` (the rows, in order) and ``Assumptions``. The
     rows are the schedule's own, so a DC 14 layout run's are folded; each
-    folded asset names its unit span."""
+    folded asset names its unit span. A schedule of a run that is out of date
+    says so on a first sheet."""
+    from services import out_of_date
+
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as xw:
+        if schedule.get("stale"):
+            words = out_of_date.words(out_of_date.DC_GRID_STUDY)
+            pd.DataFrame([words]).to_excel(
+                xw, sheet_name="Out of date", index=False, header=False
+            )
         pd.DataFrame(schedule["rows"], columns=COLUMNS).assign(
             kind=[KIND_LABELS.get(r["kind"], r["kind"]) for r in schedule["rows"]]
         ).rename(columns=_HEAD).to_excel(xw, sheet_name="Schedule", index=False)

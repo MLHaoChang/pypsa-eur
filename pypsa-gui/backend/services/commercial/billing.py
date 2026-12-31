@@ -138,7 +138,7 @@ def _drift_flags(n, cfg: CommercialConfig) -> tuple[list[str], dict]:
         flags.append(flag)
         recipes.setdefault(kind, []).append(flag)
 
-    rec = n.meta.get(_lp.META_LINKS) or {}
+    rec = _lp.links_record(n) or {}
     info = n.meta.get(_lp.META_DEMAND_INFO) or {}
     tiers = n.meta.get(_lp.META_TIERS) or {}
     solve = {"energy_hash": rec.get("energy_hash"), "energy_hash_version": _H.version_of(rec),
@@ -197,7 +197,7 @@ def _drift_flags(n, cfg: CommercialConfig) -> tuple[list[str], dict]:
         elif _lp.ppa_priced_without_share(cfg, rec):
             recipe("contracts", "ppa_recipe_changed")  # the old recipe charged the whole output
     elif _lp.ppa_dispatch_hash(cfg) is not None:
-        if rec and int(rec.get("lp_recipe") or 1) < _lp.PPA_DISPATCH_RECIPE:
+        if rec and _lp.energy_recipe_of(rec) < _lp.PPA_DISPATCH_RECIPE:
             recipe("contracts", "ppa_recipe_changed")
         else:
             drift["ppa"] = True

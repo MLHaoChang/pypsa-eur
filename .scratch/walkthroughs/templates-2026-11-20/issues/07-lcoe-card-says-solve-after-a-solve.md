@@ -3,7 +3,7 @@
 
 # 07 — Guided Results: the LCOE card says "solve the project" right after a run
 
-Status: needs-triage
+Status: needs-triage; partly done (#2217), checked 2026-12-30; left: The LCOE card and the headline name no needed input, and the Guided LCOE figure has no link.
 Impact: medium
 Templates: DC, H2, microgrid
 Found by: template walk, 2026-11-20 (master 1f6905e3); raised by UX 3 review of #1777

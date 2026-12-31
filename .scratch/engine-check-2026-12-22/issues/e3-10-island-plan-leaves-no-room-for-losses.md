@@ -3,7 +3,7 @@
 
 # The island plan leaves no room for losses
 
-Status: ready-for-agent
+Status: ready-for-agent; partly done (#3261), checked 2026-12-30; left: The plan sets aside an assumed 1 % of the largest load for site losses instead of taking the losses the study finds and solving again by itself; the user must type the figure in and solve again.
 Rank: A
 Area: E3, control design and dynamics
 
