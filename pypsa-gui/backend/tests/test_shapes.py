@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+from types import SimpleNamespace
 
 import pytest
 from project_templates import eh_site, eh_templates
@@ -636,3 +637,102 @@ def test_a_value_typed_over_a_source_is_not_quoted_as_it():
     applied = {"status": "customised", "source": "dea#x", "approved_at": "2026"}
     assert _origin(applied, "c")["kind"] == "applied reference, approved"
     assert _origin({**applied, "status": "measured"}, "c")["kind"] == "measured"
+
+
+def _fork(client, world, name="Fork"):
+    r = client.post(f"/api/projects/{world['project']}/scenarios", json={"name": name})
+    assert r.status_code < 300, r.text
+    with world["session_local"]() as db:
+        from db.models import Project
+
+        return str(db.query(Project).filter(Project.name == name).one().id)
+
+
+def _branch_of(client, project, **params):
+    r = client.get(f"/api/projects/{project}/shapes/branch", params=params)
+    assert r.status_code == 200, r.text
+    json.dumps(r.json(), allow_nan=False)
+    return r.json()
+
+
+def _saved_network(world, project):
+    from db.models import Project
+    from services import project_registry
+
+    with world["session_local"]() as db:
+        import uuid
+
+        return project_registry.project_dir(db.get(Project, uuid.UUID(project)))
+
+
+def test_a_branch_lists_only_what_differs_and_says_what_it_cannot_tell(world, client):
+    import pypsa
+
+    assert _branch_of(client, world["project"])["compared"] is False
+    fork = _fork(client, world)
+    same = _branch_of(client, fork)
+    assert (same["compared"], same["total"], same["settings_that_differ"]) == (
+        True,
+        0,
+        [],
+    )
+    assert same["files_that_differ"] == [] == same["network_wide"]
+    path = _saved_network(world, fork) / "network.nc"
+    n = pypsa.Network(str(path))
+    bus = n.buses.index[0]
+    n.add("Generator", "only_here", bus=bus, p_nom=3.0)
+    was = float(n.buses.at[bus, "v_nom"])
+    n.buses.loc[bus, "v_nom"] = 111.0
+    n.export_to_netcdf(str(path))
+    got = _branch_of(client, fork)
+    rows = {(r["component"], r["name"]): r for r in got["rows"]}
+    assert rows[("generators", "only_here")]["change"] == "only in this branch"
+    assert rows[("buses", bus)]["differs"] == [
+        {"attribute": "v_nom", "branch": 111.0, "parent": was}
+    ]
+    assert got["total"] == 2
+    assert got["conflicts"].startswith("cannot tell")
+    assert _branch_of(client, fork, row="only_here")["total"] == 1
+
+
+def test_a_parent_the_caller_may_not_open_is_like_no_parent(world, client, as_user):
+    from db.models import Project
+
+    fork = _fork(client, world)
+    member = gate._member(world["session_local"], gate._org_of(world))
+    with world["session_local"]() as db:
+        import uuid
+
+        row = db.get(Project, uuid.UUID(fork))
+        row.created_by = member
+        db.commit()
+    got = _branch_of(as_user(member), fork)
+    assert got["compared"] is False and "parent" not in got
+    assert got["reason"] == _branch_of(client, world["project"])["reason"]
+
+
+def test_a_series_a_setting_and_a_file_that_differ_are_named(tmp_path):
+    from services.shapes import branch
+
+    parent, child = tmp_path / "parent", tmp_path / "child"
+    parent.mkdir(), child.mkdir()
+    n = eh_templates.BUILDERS["eh_microgrid"]()
+    theirs = branch.table(_source(n), parent)
+    load = n.loads.index[0]
+    n.loads_t.p_set[load] = [float(i) for i in range(len(n.snapshots))]
+    (child / "island_config.json").write_text("{}")
+    config = SimpleNamespace(discount_rate=0.123)
+    got = branch.compare(branch.table(_source(n, config=config), child), theirs)
+    assert got["rows"] == [
+        {
+            "component": "loads",
+            "name": load,
+            "change": "changed",
+            "differs": [{"attribute": "p_set (series)", "series": "differs"}],
+            "differs_left_out": 0,
+        }
+    ]
+    assert got["settings_that_differ"] == ["discount_rate"]
+    assert got["files_that_differ"] == ["the settings for running without the grid"]
+    unread = branch.table(_source(n, problems={"solver settings": True}), child)
+    assert "solver settings" in branch.compare(unread, theirs)["not_compared"]

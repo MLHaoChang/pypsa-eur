@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): A branch can be read against the project it was branched from: the shape "branch" lists only the rows, settings and files that differ in what a calculation reads, and says what it cannot tell. The assistant reads it; no result changes.
