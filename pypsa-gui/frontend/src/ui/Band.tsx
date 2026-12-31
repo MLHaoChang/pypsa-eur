@@ -9,11 +9,14 @@ const TONE: Record<BandKind, string> = {
   openedFrom: 'bg-chosen-tint text-chosen',
 }
 
-/** One line across the page about the whole page. Read aloud when it appears. */
+/**
+ * One line across the page about the whole page. The frame keeps the live region
+ * it appears in: a region that arrives together with its text is often not read.
+ */
 export function Band({ kind, text, main, action }: BandProps) {
   return (
     <div className={`flex flex-wrap items-center gap-4 px-8 py-2 text-ui font-semibold ${TONE[kind]}`}>
-      <p role="status">{text}</p>
+      <p>{text}</p>
       {main && <MainButton {...main} />}
       {action && <TextLink {...action} />}
     </div>

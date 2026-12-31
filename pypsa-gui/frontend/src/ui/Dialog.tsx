@@ -14,6 +14,7 @@ export function Dialog({ title, open, onClose, children, main, actions }: Dialog
   return (
     <Shell
       aria-label={title}
+      dismissOnBackdrop={false} // a click beside it must not lose what was typed
       onClose={onClose}
       open={open}
       panelClassName="flex max-h-[90vh] w-full max-w-xl flex-col gap-4 overflow-auto rounded-ui-card border border-line bg-bg p-6 text-ui text-text"

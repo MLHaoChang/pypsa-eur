@@ -9,13 +9,11 @@ import { SourceMark } from './SourceMark'
 import { StatusWord } from './StatusWord'
 import { useWhy } from './Why'
 
-/** Values to enter and values to read, in one list with the same columns. */
+/** Values to enter and values to read, in one list. */
 export function ValueList({ label, rows }: ValueListProps) {
   return (
     <div aria-label={label} role="group">
-      {rows.map(({ kind, ...row }) => (kind === 'field'
-        ? <Field key={row.id} {...row as Parameters<typeof Field>[0]} />
-        : <ReadRow key={row.id} {...row as ValueRow} />))}
+      {rows.map(row => (row.kind === 'field' ? <Field key={row.id} {...row} /> : <ReadRow key={row.id} {...row} />))}
     </div>
   )
 }

@@ -51,15 +51,18 @@ function Choices() {
       <Chips label="One chip" onChange={setOne} options={WITH_REASON} value={one} />
       <Chips label="Several chips" onChange={setMany} options={THREE} several values={many} />
       <Tabs label="Tabs" onChange={setOne} options={THREE} value={one}><p className="py-2">Panel {one}</p></Tabs>
+      <Tabs disabled="Why they cannot be used" label="Tabs without use" onChange={noop} options={THREE} value="a"><p className="py-2">Panel a</p></Tabs>
       <CheckBox checked={tick} detail="One line of help" label="Tick box" onChange={setTick} />
       <CheckBox checked={false} disabled="Why it cannot be used" label="Tick box" onChange={noop} />
       <SelectBox label="List box" onChange={setOne} options={WITH_REASON} value={one} />
+      <SelectBox disabled="Why it cannot be used" label="List box" onChange={noop} options={THREE} value="a" />
     </div>
   )
 }
 
 function Cards() {
   const [on, setOn] = useState<string[]>(['a'])
+  const [one, setOne] = useState('a')
   const flip = (id: string) => setOn(on.includes(id) ? on.filter(x => x !== id) : [...on, id])
   const picture = <Picture alt="Words in place of the picture" name="none" />
   return (
@@ -72,8 +75,12 @@ function Cards() {
         <ChoiceCard disabled="Why it cannot be used" onSelect={noop} picture={picture} selected={false} title="Third" />
         <ChoiceCard onSelect={noop} picture={picture} selected={false} status={{ kind: 'neutral', word: 'Example' }} text="With a status word" title="Fourth" />
       </ChoiceCards>
+      <ChoiceCards label="One card">
+        {THREE.map(o => <ChoiceCard key={o.id} onSelect={() => setOne(o.id)} selected={one === o.id} title={o.label} />)}
+      </ChoiceCards>
       <ChoiceCards label="Cards that start something" small starts>
         {THREE.map(o => <ChoiceCard key={o.id} onSelect={noop} text="One line of text" title={o.label} />)}
+        <ChoiceCard disabled="Why it cannot be used" onSelect={noop} title="Fourth" />
       </ChoiceCards>
     </div>
   )
@@ -89,6 +96,7 @@ function Rows() {
       <ClosedRow disabled="Why it cannot be used" onToggle={noop} open={false} title="Without use"><p>Content</p></ClosedRow>
       <ExpertValues assumed={1} count={3} onToggle={noop} open={false}><p>Content</p></ExpertValues>
       <ListRow detail="Second line" onOpen={noop} title="Leads somewhere" value={{ text: '1', unit: 'MW' }} />
+      <ListRow onOpen={noop} picture={<Picture alt="Words in place of the picture" name="data-centre" />} title="With a picture" />
       <ListRow current onOpen={noop} status={{ kind: 'new', word: 'New' }} title="The current one" />
       <ListRow disabled="Why it cannot be used" onOpen={noop} title="Without use" />
     </div>
@@ -198,6 +206,7 @@ export function Gallery({ mode }: { mode: Mode }) {
           <AskLinks onAsk={noop} questions={['A question?', 'Another question?']} />
           <AskLinks disabled="Why it cannot answer" onAsk={noop} questions={['A question?']} />
           <StepEnd back={{ label: 'Back', onClick: noop }} next={{ label: 'Next: a step', onClick: noop }} />
+          <StepEnd next={{ disabled: 'Why it cannot be used', label: 'Without a way back', onClick: noop }} />
         </div>
       </Part>
     </main>

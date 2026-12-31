@@ -92,7 +92,10 @@ describe('choices', () => {
     expect(now()).toBe('Second')
     await userEvent.click(screen.getByRole('tab', { name: 'Third' }))
     expect(now()).toBe('Second')
-    expect(description(screen.getByRole('tablist'))).toBe('No price yet')
+    expect(description(screen.getByRole('tablist'))).toBe('Third: No price yet')
+    // Alt+Left is Back in the browser.
+    await userEvent.keyboard('{Alt>}{ArrowLeft}{/Alt}')
+    expect(now()).toBe('Second')
   })
 
   it('a tick box works with Space; without use it says why', async () => {
@@ -127,7 +130,9 @@ describe('choice cards', () => {
         <ChoiceCard onSelect={onB} selected={false} title="Solar"><button onClick={onLink} type="button">Prices</button></ChoiceCard>
       </ChoiceCards>,
     )
-    expect(description(screen.getByRole('radio', { name: 'Grid' }))).toBe('From the grid')
+    const grid = screen.getByRole<HTMLInputElement>('radio', { name: 'Grid' })
+    expect(description(grid)).toBe('From the grid')
+    expect([grid, screen.getByRole<HTMLInputElement>('radio', { name: 'Solar' })].map(c => [c.checked, !!c.closest('.border-chosen')])).toEqual([[true, true], [false, false]])
     await userEvent.click(screen.getByRole('button', { name: 'Prices' }))
     expect(onLink).toHaveBeenCalledOnce()
     expect(onB).not.toHaveBeenCalled()
@@ -206,12 +211,28 @@ describe('values to read', () => {
     render(<FigureRow figures={[
       { id: 'a', label: 'Cost', value: { text: '3', unit: 'M€' }, outOfDate: true, onOpen },
       { id: 'b', label: 'Share', value: { text: null, unit: '%' } },
+      { id: 'c', label: 'Loss', value: { text: '2', unit: 'h' }, period: 'a year', source: { kind: 'calculated', onOpen } },
     ]} />)
     const [cost, share] = screen.getAllByRole('definition').map(d => d.textContent)
     expect(cost).toBe('3 M€Out of date')
     expect(share).toBe('not calculated')
     await userEvent.click(screen.getByRole('button', { name: 'Cost' }))
     expect(onOpen).toHaveBeenCalledOnce()
+    expect(screen.getByText('a year')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: /Calculated.*Loss/ }))
+    expect(onOpen).toHaveBeenCalledTimes(2)
+  })
+
+  it('a value to read shows its status, its source and why, and a missing one is never 0', async () => {
+    const onOpen = vi.fn()
+    render(<ValueList label="Site" rows={[
+      { kind: 'value', id: 'a', label: 'Area', value: { text: null, unit: 'ha' }, status: { kind: 'attention', word: 'Missing' }, source: { kind: 'template', onOpen }, why: { text: 'It limits what fits.' } },
+    ]} />)
+    expect(screen.getByText('not calculated') && screen.getByText('Missing')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: /Template.*Area/ }))
+    expect(onOpen).toHaveBeenCalledOnce()
+    await userEvent.click(screen.getByRole('button', { name: /^Why/ }))
+    expect(screen.getByText('It limits what fits.')).toBeTruthy()
   })
 
   it('a value list holds values to read and to enter', async () => {
@@ -263,10 +284,10 @@ describe('page parts', () => {
     expect(screen.getByText('A data centre')).toBeTruthy()
   })
 
-  it.each(['outOfDate', 'viewOnly', 'openedFrom'] as const)('a band is read aloud: %s', async kind => {
+  it.each(['outOfDate', 'viewOnly', 'openedFrom'] as const)('a band says it and leads on: %s', async kind => {
     const onClick = vi.fn()
     render(<Band action={{ label: 'Back', onClick }} kind={kind} main={{ label: 'Calculate again', onClick }} text="About this page" />)
-    expect(screen.getByRole('status').textContent).toBe('About this page')
+    expect(screen.getByText('About this page')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Back' }))
     await userEvent.click(screen.getByRole('button', { name: 'Calculate again' }))
     expect(onClick).toHaveBeenCalledTimes(2)
@@ -292,6 +313,19 @@ describe('page parts', () => {
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open' }))
+  })
+
+  it('a dialog that ends in a choice keeps the focus, and a click beside it closes nothing', async () => {
+    const onClose = vi.fn()
+    render(<><Dialog onClose={onClose} open title="Mode"><Switch label="Mode" onChange={noop} options={THREE} value="a" /></Dialog><button type="button">Behind</button></>)
+    const close = screen.getByRole('button', { name: 'Close' })
+    expect(document.activeElement).toBe(close)
+    await userEvent.tab()
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'First' }))
+    await userEvent.tab()
+    expect(document.activeElement).toBe(close)
+    await userEvent.click(screen.getByRole('dialog'))
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('the needed line names what is missing and leads there', async () => {

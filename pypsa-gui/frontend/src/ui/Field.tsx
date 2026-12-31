@@ -57,7 +57,7 @@ export function Field(props: FieldProps) {
         </div>
         {options ? (
           <select {...shared} className={look} disabled={!!readOnly} onChange={e => choose(e.target.value)} value={value ?? ''}>
-            <Options options={options} value={value} />
+            <Options fixed={!!readOnly} options={options} value={value} />
           </select>
         ) : (
           <input

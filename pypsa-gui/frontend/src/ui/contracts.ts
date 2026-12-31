@@ -300,7 +300,7 @@ export interface PictureProps {
   fallback?: ReactNode
 }
 
-/** outOfDate: orange. viewOnly: grey. openedFrom: blue, opened from a unit. */
+/** Put a band inside a `role="status"` that is always on the page (the frame has one). outOfDate: orange. viewOnly: grey. openedFrom: blue, opened from a unit. */
 export type BandKind = 'outOfDate' | 'viewOnly' | 'openedFrom'
 
 export interface BandProps {

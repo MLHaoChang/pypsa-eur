@@ -9,7 +9,7 @@ import { StatusWord } from './StatusWord'
 export function ChoiceCard({ title, text, picture, detail, status, selected, onSelect, disabled, children }: ChoiceCardProps) {
   const id = useId()
   const describedBy = [text && `${id}-text`, detail && `${id}-detail`, status && `${id}-status`, disabled && `${id}-why`].filter(Boolean).join(' ') || undefined
-  const area = 'flex w-full flex-1 cursor-pointer flex-col text-left'
+  const area = `flex w-full flex-1 cursor-pointer flex-col text-left ${picture ? '' : 'justify-center'}`
   const content = (
     <>
       {picture && <span className="block overflow-hidden">{picture}</span>}

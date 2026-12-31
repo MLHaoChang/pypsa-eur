@@ -95,8 +95,10 @@ export function Chips<Id extends string>(props: ChipsProps<Id>) {
 
 export function Tabs<Id extends string>({ label, options, value, onChange, disabled, children }: TabsProps<Id>) {
   const base = useId()
-  const reason = disabled ?? options.find(o => o.disabled)?.disabled
+  // Each reason names its tab: the arrow keys pass over a tab that cannot be used.
+  const reasons = disabled ? [disabled] : options.filter(o => o.disabled).map(o => `${o.label}: ${o.disabled}`)
   const move = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return // the browser's own, such as Alt+Left for Back
     const usable = options.filter(o => !o.disabled)
     const at = usable.findIndex(o => o.id === value)
     const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: usable.length - 1 }[e.key]
@@ -108,7 +110,7 @@ export function Tabs<Id extends string>({ label, options, value, onChange, disab
   }
   return (
     <div>
-      <div aria-describedby={reason ? `${base}-why` : undefined} aria-label={label} className="flex flex-wrap gap-4 border-b border-line" onKeyDown={move} role="tablist">
+      <div aria-describedby={reasons.length ? `${base}-why` : undefined} aria-label={label} className="flex flex-wrap gap-4 border-b border-line" onKeyDown={move} role="tablist">
         {options.map(o => (
           <button
             aria-controls={o.id === value ? `${base}-panel` : undefined}
@@ -127,7 +129,9 @@ export function Tabs<Id extends string>({ label, options, value, onChange, disab
           </button>
         ))}
       </div>
-      {reason && <p className="mt-1 text-ui-small text-ink-600" id={`${base}-why`}>{reason}</p>}
+      {reasons.length > 0 && (
+        <div className="mt-1 text-ui-small text-ink-600" id={`${base}-why`}>{reasons.map(r => <p key={r}>{r}</p>)}</div>
+      )}
       <div aria-labelledby={`${base}-${value}`} id={`${base}-panel`} role="tabpanel">{children}</div>
     </div>
   )
@@ -168,7 +172,7 @@ export function SelectBox<Id extends string>({ label, options, value, onChange, 
           onChange={e => onChange(e.target.value as Id)}
           value={value ?? ''}
         >
-          <Options options={options} value={value} />
+          <Options fixed={!!disabled} options={options} value={value} />
         </select>
       </span>
       {disabled && <span className="text-ui-small text-ink-600" id={`${id}-why`}>{disabled}</span>}
@@ -176,11 +180,12 @@ export function SelectBox<Id extends string>({ label, options, value, onChange, 
   )
 }
 
-/** The entries of a list box. An empty or unknown value says so and is never shown as the first choice. */
-export function Options({ options, value }: { options: readonly Option[]; value: string | null }) {
+/** The entries of a list box. An empty or unknown value says so and is never shown as the first choice; `fixed` = nobody can choose now. */
+export function Options({ options, value, fixed }: { options: readonly Option[]; value: string | null; fixed?: boolean }) {
+  const gone = fixed ? 'Not in the list any more' : 'Not in the list any more. Choose again.'
   return (
     <>
-      {!options.some(o => o.id === value) && <option disabled value={value ?? ''}>{value ? 'Not in the list any more. Choose again.' : 'Choose'}</option>}
+      {!options.some(o => o.id === value) && <option disabled value={value ?? ''}>{value ? gone : fixed ? 'No value' : 'Choose'}</option>}
       {options.map(o => (
         <option disabled={!!o.disabled} key={o.id} value={o.id}>{o.disabled ? `${o.label}: ${o.disabled}` : o.label}</option>
       ))}

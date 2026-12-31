@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // The first shared parts: each state, and each by keyboard alone.
 import { useState } from 'react'
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { Dialog } from '../components/Dialog'
@@ -165,6 +165,9 @@ describe('Field', () => {
     unmount()
     field({ input, value: 'old' })
     expect(screen.getByRole<HTMLSelectElement>('combobox').selectedOptions[0].textContent).toBe('Not in the list any more. Choose again.')
+    cleanup()
+    field({ input: { type: 'yesNo' }, value: 'old', readOnly: 'View only' })
+    expect(screen.getByRole<HTMLSelectElement>('combobox').selectedOptions[0].textContent).toBe('Not in the list any more')
   })
 
   it('a choice is stored at once, and leaving the field does not store it again', async () => {

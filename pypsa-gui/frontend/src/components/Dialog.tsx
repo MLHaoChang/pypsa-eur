@@ -20,6 +20,13 @@ const FOCUSABLE = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',')
 
+/** Tab stops once at a group of radio buttons, whichever of them has the focus. */
+function sameStop(a: Element | null, b: HTMLElement): boolean {
+  if (a === b) return true
+  return a instanceof HTMLInputElement && b instanceof HTMLInputElement
+    && a.type === 'radio' && b.type === 'radio' && !!a.name && a.name === b.name && a.form === b.form
+}
+
 interface DialogBaseProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title' | 'aria-label' | 'aria-labelledby'> {
   open: boolean
   onClose: () => void
@@ -145,7 +152,7 @@ export function Dialog({
       const items = [
         ...Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)),
         ...(extra ? Array.from(extra.querySelectorAll<HTMLElement>(FOCUSABLE)) : []),
-      ]
+      ].filter(el => el.tabIndex >= 0)
       if (items.length === 0) {
         e.preventDefault()
         return
@@ -156,10 +163,10 @@ export function Dialog({
       if (extra && !panel.contains(document.activeElement) && !inExtra) {
         e.preventDefault()
         ;(e.shiftKey ? last : first).focus()
-      } else if (e.shiftKey && document.activeElement === first) {
+      } else if (e.shiftKey && sameStop(document.activeElement, first)) {
         e.preventDefault()
         last.focus()
-      } else if (!e.shiftKey && document.activeElement === last) {
+      } else if (!e.shiftKey && sameStop(document.activeElement, last)) {
         e.preventDefault()
         first.focus()
       }

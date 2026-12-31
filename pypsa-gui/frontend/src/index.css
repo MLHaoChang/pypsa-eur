@@ -190,7 +190,7 @@
   --color-chosen: #27466b;
   --color-chosen-tint: #eef3f8;
   --color-ring: #2f6db0; /* keyboard focus */
-  --color-off: #767676; /* text and fill of what cannot be used */
+  --color-off: #6c6c6c; /* text and fill of what cannot be used */
   --color-plain-tint: #f0f0f0; /* switch track, tag without a verdict */
   --color-passed: #166534;
   --color-passed-tint: #eaf4ed;
@@ -566,7 +566,7 @@
   --color-chosen: #9dbde0;
   --color-chosen-tint: #1d2733;
   --color-ring: #7db1ec;
-  --color-off: #9e8a8d;
+  --color-off: #a28e91;
   --color-plain-tint: #2e2729;
   --color-passed: #4ade80;
   --color-passed-tint: #14291c;

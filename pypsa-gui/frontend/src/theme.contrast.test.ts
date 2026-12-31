@@ -145,7 +145,7 @@ describe.each(Object.entries(themes(indexCss)))('index.css %s theme meets WCAG A
     ['--color-failed', '--color-bg'], ['--color-failed', '--color-failed-tint'],
     ['--color-text', '--color-chosen-tint'], ['--color-text', '--color-plain-tint'],
     ['--color-ink-700', '--color-plain-tint'], ['--color-ink-600', '--color-bg'],
-    ['--color-ink-600', '--color-panel'], ['--color-off', '--color-bg'], ['--color-on-accent', '--color-off'],
+    ['--color-ink-600', '--color-panel'], ['--color-off', '--color-bg'], ['--color-off', '--color-plain-tint'], ['--color-ink-600', '--color-plain-tint'], ['--color-on-accent', '--color-off'],
   ])('shared part text %s on %s ≥ 4.5:1', (fg, bg) => {
     expect(contrast(solid(t, fg), solid(t, bg))).toBeGreaterThanOrEqual(4.5)
   })

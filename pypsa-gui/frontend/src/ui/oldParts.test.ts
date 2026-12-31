@@ -26,13 +26,16 @@ const MAX_USERS: Record<string, number> = {
 /** Files that still use a text size of the old scale. */
 const MAX_OLD_TEXT = 47
 
-const imports = sources(SRC).filter(file => !relative(SRC, file).startsWith('ui/')).map(file => ({
+/** Parts of `ui/` built around an old part, whose code moves into them when its last page has gone. */
+const BUILT_ON_OLD = ['ui/Dialog.tsx']
+
+const imports = sources(SRC).filter(file => !BUILT_ON_OLD.includes(relative(SRC, file))).map(file => ({
   file,
   targets: [...readFileSync(file, 'utf8').matchAll(/(?:from|import)\s*\(?\s*['"](\.[^'"]+|@\/[^'"]+)['"]/g)]
     .map(m => relative(SRC, m[1].startsWith('@/') ? join(SRC, m[1].slice(2)) : resolve(dirname(file), m[1])).replace(/\.tsx?$/, '')),
 }))
 
-/** Files outside `ui/` that import the part; for a folder, also only those outside it. A part of `ui/` may build on an old one until it moves here. */
+/** Files that import the part; for a folder, only those outside it. */
 function importers(part: string): string[] {
   const folder = part.endsWith('/')
   return imports
