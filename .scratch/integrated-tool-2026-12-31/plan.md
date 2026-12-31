@@ -139,6 +139,26 @@ None of the eleven needs a new page: the pages show them in tasks 45 to 57.
 
 A figure that moves in 82 to 86 and 90 goes to the owner before it goes live (rule 7).
 
+## Added on 31 December: several years, the last page before Calculate, one check before a run
+
+Owner decisions SOLVE-YEARS-1, SOLVE-YEARS-2, FINAL-SETTINGS-1, PRE-RUN-CHECK-1. What works today with which way, engine by engine: `solve-years.md`. **Eleven new tasks, 93 to 103.** Smallest first; one shared path each (`planning_way.py` for the ways, `flow_service.project_flow` for the check).
+
+| Place | Task | PRs | Waits for | Reviewers | Starts |
+|---|---|---|---|---|---|
+| 1 | 93 the three ways in one place, a test of every engine with each | 1 | - (new files only) | GK A2, SP18 | now |
+| 1 | 101 every engine in the one check list | 2 | PR 1: -; PR 2: waves 1 and 2 in `flow_service.py` | GK app, GK A2, SP18 | PR 1 now |
+| 1 | 94 measure the three ways | 1 | with task 85's PR 1 | GK A2, SP18, Finance | now |
+| 2 | 95 stage by stage: yearly limits and goals | 2 | 93, waves 1 and 2, 25 slice 3 | GK A2, SP18, Finance | later |
+| 2 | 102 an unusual value is confirmed before the run | 2 | 101, the owner's answer; page part: 52 slice 2 | GK app, SP18, Security, Design check | later |
+| 3 | 96 with a look ahead | 2 | 95, the owner's answer | GK A2, SP18, GridSpine | later |
+| 3 | 97 the reliability and sizing loops follow the way | 2 | 95, wave 2, issue 53, 29 | GK A2, SP18, GridSpine | later |
+| 3 | 98 load flow after a stage-by-stage plan | 1 | 26 | GridSpine, GK A2, SP18 | later |
+| 4 | 99 the integrated design in each way | 2 | 30 (issue 39), 97 | GK A2, SP18, GridSpine | later |
+| 4 | 100 the result says how the years were planned | 1 | 93; page place: 53 | Finance, GK A2, SP18 | later |
+| 4 | 103 the page "Calculation settings" | 2 | the owner's yes to the design; 14, 16, 93, 94 | GK app, SP17, Design check, GK A2 | with the pages |
+
+Task 103 takes over the part "More" of task 52 and the solver settings of task 63; task 102 changes task 52's rule for Calculate for unusual values only (rule 6: both say "Replaces").
+
 ## Before a page is built
 
 `functions.tsv` was read on master 87926ac9. Before C1 to C5 start, compare it with master again and add what landed since then (for example fuel tank, issue 50's check, weekly steps, board sections). The 19 functions without a place get theirs in these packages: C1: C19 H13; C2: A69 B39 A72; C3: F02 D50 F16 F44 D17 D12 D07 D44 H52; C4: F53; C5: F03 A38 F65, and the Expert side of the rest; D2: A49. Where this file and `functions.tsv` differ, `functions.tsv` holds. Start page questions (C05, C17) fill the same stored values as the steps. Doubles become one field: E29 and E31 (CO2 price), B27 and D49 (maintenance windows), E41 and the grid's failure data, A51 and "use the drawn length".
