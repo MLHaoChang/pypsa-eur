@@ -16,6 +16,7 @@ from services import project_cards as cards
 from services.integrated_design import contracts as C
 from services.integrated_design import store, words
 from services.site_scene.anchor import ANCHOR_FILE
+from services.study_chain import record as R
 from tests import test_integrated_design_contracts as made
 from tests.test_integrated_design_store import _run
 
@@ -84,6 +85,50 @@ def test_uncompared_result_qualifies_the_goal(project):
     assert cards.chip(result) == {
         "kind": "reached",
         "text": "Goal reached at the last calculation",
+    }
+
+
+@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize("attempt", [R.FAILED, R.RUNNING])
+def test_latest_calculation_attempt_is_reflected_in_chip(project, stored, attempt):
+    if stored:
+        _run(project)
+    previous = cards.card(project)
+    store.mark_attempt(
+        project, "baseline", attempt, reason="Solver stopped" if attempt == R.FAILED else None
+    )
+    result = cards.card(project)
+    assert (result.result, result.goal, result.calculated_at) == (
+        previous.result, previous.goal, previous.calculated_at
+    )
+    if attempt == R.FAILED:
+        expected = {"kind": "attention", "text": "Last calculation failed"}
+    elif stored:
+        expected = {"kind": "reached", "text": "Goal reached at an earlier calculation"}
+    else:
+        expected = {"kind": "neutral", "text": "Calculation in progress"}
+    assert cards.chip(result) == expected
+
+
+@pytest.mark.parametrize(
+    ("limit", "outcome", "fits", "qualifier"),
+    [
+        (C.BROKEN, C.UNREACHABLE, False, "a project rule is broken"),
+        (C.NOT_JUDGED, C.UNDECIDED, None, "it is not known whether the project rules hold"),
+    ],
+)
+def test_goal_met_with_unconfirmed_project_rules_needs_attention(
+    project, limit, outcome, fits, qualifier
+):
+    sets = made.limited(*[limit] * 6, ranges=[made.HIT] * 6)
+    _run(project, made.result(sets, outcome, 0))
+    design = store.read(project)
+    assert design.result.upgrade.answer.fits() is fits
+    result = cards.card(project)
+    assert result.goal == words.view(design)["answer"]["marks"][0]["id"] == C.REACHED
+    assert cards.chip(result) == {
+        "kind": "attention",
+        "text": f"Goal reached at the last calculation, but {qualifier}",
     }
 
 
