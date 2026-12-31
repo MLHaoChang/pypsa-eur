@@ -66,7 +66,7 @@ function mount(overrides: Partial<Parameters<typeof Entry>[0]> = {}) {
   const view = render(node())
   return { ...view, update: (next: typeof overrides) => { props = { ...props, ...next }; view.rerender(node()) } }
 }
-function click(name: string) { fireEvent.click(screen.getByRole('button', { name, exact: true })) }
+function click(name: string) { fireEvent.click(screen.getByRole('button', { name })) }
 async function choose(unit = 'Example A') {
   fireEvent.change(await screen.findByLabelText('Unit'), { target: { value: unit } })
 }
@@ -77,7 +77,12 @@ function fail(status: number, kind: string, message: string) {
 beforeEach(() => {
   vi.resetAllMocks()
   useUIStore.setState({ currentProject: project, readOnlyReason: 'writable', readOnly: false, projectMismatch: null })
-  vi.mocked(shelvesApi.read).mockResolvedValue({ entries: [entry, itemEntry], unreadable: 0 } as Shelves)
+  const empty = { assumed: 0, sourced: 0, yours: 0, missing: 0, total: 0 }
+  const shelf: Shelves = {
+    entries: [entry, itemEntry], unreadable: 0,
+    counts: { equipment: empty, prices: { ...empty, assumed: 1, yours: 1, total: 2 }, series: empty, rules: empty },
+  }
+  vi.mocked(shelvesApi.read).mockResolvedValue(shelf)
   vi.mocked(readReference).mockResolvedValue(reference)
   vi.mocked(readItem).mockResolvedValue({ ref: { id: 'Example tariff', kind: 'tariff', version: 1, hash: 'example' },
     payload: { id: 'Example tariff', currency: 'EUR' }, meta: {} } as LibraryItem)
