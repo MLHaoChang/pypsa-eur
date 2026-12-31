@@ -1,0 +1,47 @@
+{
+  "status": "run once by hand on 30 December 2026, not part of the automatic tests",
+  "site": "the demonstration's measured year (Ouessant 2016); yearly totals and sizes only, no hourly values",
+  "data": "outside/fetch_measured_year.py (address, sha256, date); outside/make_island_inputs.py --measured-load",
+  "published": {
+    "source": "Microgrids.py commit 289da9f, examples/Microgrid_Wind-Solar.ipynb",
+    "diesel_litres_per_year": 401492
+  },
+  "outside": {
+    "tool": "oemof.solph 0.6.7 with CBC 2.10.11",
+    "size": {
+      "objective_usd": 1190110.683771974,
+      "diesel_mwh": 2216.28478179056,
+      "unserved_mwh": 0.0,
+      "sizes_mw": {
+        "diesel": 1.3790935,
+        "pv": 1.0806525,
+        "wind": 1.2467642,
+        "battery": 0.61353798
+      }
+    },
+    "dispatch_at_published_sizes": {
+      "objective_usd": 434949.951362997,
+      "diesel_mwh": 1672.88442831922,
+      "unserved_mwh": 0.0,
+      "diesel_litres": 401492.3
+    }
+  },
+  "app": {
+    "tool": "the app (outside/run_island_app.py)",
+    "size": {
+      "objective_usd": 1190110.6875319814,
+      "diesel_mwh": 2216.2847829864804,
+      "sizes_mw": {
+        "diesel": 1.3790935351344653,
+        "pv": 1.0806524792618568,
+        "wind": 1.2467642133559276,
+        "battery": 0.6135379795441326
+      }
+    },
+    "dispatch_at_published_sizes": {
+      "objective_usd": 434949.9513567619,
+      "diesel_mwh": 1672.884428295238,
+      "diesel_litres": 401492.3
+    }
+  }
+}

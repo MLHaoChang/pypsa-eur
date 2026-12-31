@@ -25,8 +25,9 @@ import socket
 import subprocess
 import sys
 
-# Three of the targets run a whole study and a sizing loop, which both draw until the goal is decided (E4-32). With the
-# load's feeder counted (E4-13) the loop needs all 256,000 draws, as the study does: up to 540 s each.
+# Three of the targets run a whole study and a sizing loop, which both draw until the goal is decided (E4-32). The
+# study simulates a good and a bad case of the assumed failure data (ASSUMED-RANGE-1), and the loop counts the load's
+# feeder (E4-13), each with 64,000 draws at most: about 440 s per target.
 BOUND_S = 2400
 TARGETS = (
     "tests/test_harness_run_eh_site_v2.py::test_pilot_envelope_mode_reaches_the_hand_off",

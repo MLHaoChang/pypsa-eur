@@ -33,3 +33,25 @@ def test_it_writes_the_figures_and_where_they_came_from(tmp_path):
 def test_an_unknown_template_is_refused_by_name(tmp_path):
     done = _run("study", tmp_path, "eh_nowhere")
     assert done.returncode == 2 and "no template eh_nowhere" in done.stderr
+
+
+def _templates():
+    from project_templates import eh_templates as T
+
+    return sorted(T.BUILDERS)
+
+
+@pytest.mark.parametrize("tid", _templates())
+def test_every_template_can_be_measured(
+    tid, client, tmp_projects_dir, bound_ctx, monkeypatch, tmp_path
+):
+    """Each opens as a project with its prices bound: what `solve` needs before it solves."""
+    from tests import template_figures as F
+
+    with F.open_as_project(tid, client, bound_ctx, monkeypatch, tmp_path) as (n, _cfg):
+        assert len(n.buses) > 0
+    checked = client.post("/api/simulation/preflight").json()
+    binding = [
+        i for i in checked.get("issues", []) if "binding" in str(i.get("code", ""))
+    ]
+    assert binding == [], (tid, binding)

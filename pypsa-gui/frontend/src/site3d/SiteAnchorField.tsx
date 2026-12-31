@@ -5,12 +5,15 @@
 // the anchor only admits "Create 3D site".
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { siteSceneApi, sceneErrorCopy, sceneErrorWantsReload, type SiteAnchor, type SiteAnchorDoc, type SiteLocationOutcome } from '../api/siteScene'
+import { siteSceneApi, sceneErrorCopy, sceneErrorWantsReload, type SiteAnchor, type SiteAnchorDoc, type SiteLocationOutcome, type ExampleMove } from '../api/siteScene'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
 import { invalidateNetworkQueries } from '../utils/projectActions'
 import { evaluateMutation } from '../utils/mutationGuard'
 import NumberField from './NumberField'
+import { useSitesStore } from './sitesStore'
+import { AssumedChip } from '../components/AssumedChip'
+import { exampleSentence, useExampleStanding } from '../components/ExampleSiteNotice'
 import { PRIMARY_DISABLED, SECONDARY_DISABLED } from './buttonStyles'
 
 export const SITE_ANCHOR_ROOT = 'site-anchor'
@@ -36,16 +39,40 @@ const fmt = (v: number) => v.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')
 export function anchorSummary(doc: SiteAnchorDoc | undefined): string {
   const a = doc?.anchor
   if (!a) return 'Not set'
-  return `${fmt(a.lat)}, ${fmt(a.lng)} · ${a.confirmed ? 'confirmed' : 'not confirmed'}`
+  return `${fmt(a.lat)}, ${fmt(a.lng)} · ${a.source === 'example' ? 'example' : a.confirmed ? 'confirmed' : 'not confirmed'}`
 }
 
 export interface OutcomeLine { text: string; warn: boolean }
+
+/** What happened to a template's example layout when the user set their own location. */
+function exampleNote(x: ExampleMove | undefined): OutcomeLine[] {
+  if (!x) return []
+  if (x.state === 'failed') return [{ text: 'Moving the example layout failed. Confirm coordinates again to retry.', warn: true }]
+  if (x.state === 'not_loaded') return [{ text: 'The example layout has not moved. Open this project, then confirm coordinates again.', warn: false }]
+  const lines: OutcomeLine[] = []
+  const n = x.moved?.length ?? 0
+  const site = `the site “${x.site_name ?? 'Site 1'}”`
+  const parts = [n ? `${n} ${n === 1 ? 'bus' : 'buses'}` : '', x.site === 'moved' ? site : ''].filter(Boolean)
+  if (parts.length) {
+    const text = `${parts.join(' and ')} moved with it.`
+    lines.push({ text: text[0].toUpperCase() + text.slice(1), warn: false })
+    if (n) lines.push({ text: 'Undo puts back the buses (and a data centre’s outdoor temperature), not the location or the site.', warn: false })
+  }
+  const stayed = x.stayed ?? []
+  if (stayed.length) {
+    const names = stayed.slice(0, 5).map(b => `“${b}”`).join(', ') + (stayed.length > 5 ? ` and ${stayed.length - 5} more` : '')
+    lines.push({ text: `${names} ${stayed.length === 1 ? 'stays where you placed it: move it' : 'stay where you placed them: move them'} on the Satellite map.`, warn: false })
+  }
+  if (x.site === 'stays') lines.push({ text: `The site “${x.site_name ?? 'Site 1'}” stays: its boundary or buildings belong to the old place. Create a new 3D site for the new location.`, warn: false })
+  return lines
+}
 
 /** What a confirm could not do (DC COH 06), one short sentence per part. A part that failed is a
  *  warning; the buses waiting for the project to be opened is a deferral, not a failure. */
 export function outcomeNote(o: SiteLocationOutcome | undefined, current?: SiteAnchor | null): OutcomeLine[] {
   if (!o) return []
   const lines: OutcomeLine[] = []
+  lines.push(...exampleNote(o.example))
   if (o.buses === 'failed') lines.push({ text: 'Placing the buses failed.', warn: true })
   if (o.buses === 'not_loaded') lines.push({ text: 'The buses are placed when you open this project.', warn: false })
   if (o.ambient === 'failed') lines.push({ text: 'The ambient temperature was not re-derived.', warn: true })
@@ -105,7 +132,10 @@ export default function SiteAnchorField() {
 
   const guard = evaluateMutation(readOnly, readOnlyReason)
   const blocked = !project ? SAVE_FIRST : guard.allowed ? null : guard.blockedMessage
-  const confirmedSame = !!server?.confirmed && server.lat === lat && server.lng === lng
+  const standing = useExampleStanding()
+  const example = server?.source === 'example'
+  // While the layout still stands at the example's place, confirming can always move it.
+  const confirmedSame = !standing && !!server?.confirmed && server.lat === lat && server.lng === lng
   // Confirm stays off with a visible reason while a field is empty or invalid (UX #821).
   const inputErrs = anchorInputErrors(lat, lng)
   const errs = touched ? inputErrs : { lat: null, lng: null }
@@ -121,7 +151,8 @@ export default function SiteAnchorField() {
       qc.setQueryData(nk(project, SITE_ANCHOR_ROOT), doc)
       void qc.invalidateQueries({ queryKey: nk(project, 'flow') })
       // Placing the buses edits the network: the bus table and the Issues lists re-read it.
-      if (doc.site_location?.buses === 'placed') invalidateNetworkQueries(qc, project)
+      if (doc.site_location?.buses === 'placed' || doc.site_location?.example?.moved?.length) invalidateNetworkQueries(qc, project)
+      if (doc.site_location?.example?.site === 'moved') void useSitesStore.getState().ensureLoaded(project, true)
       let current: SiteAnchor | null = doc.anchor
       if (doc.site_location?.timezone === 'stale') {
         // Read what is stored now: it is the anchor that moved ours, and the field must show it.
@@ -149,8 +180,16 @@ export default function SiteAnchorField() {
   return (
     <div ref={ref} data-testid="site-anchor-field" className="flex flex-col gap-2">
       <div className="text-[11px] text-muted">
-        One point for the whole project, used to place a new 3D site. Moving it never moves a site already created.
+        {standing
+          ? 'Confirm your location: it places the site on the map and in 3D, and the example layout moves with it.'
+          : 'One point for the whole project, used to place a new 3D site. A site you created yourself stays where it is.'}
       </div>
+      {standing && (
+        <div data-testid="site-anchor-example" className="flex flex-wrap items-baseline gap-x-2 text-[11px]">
+          <AssumedChip bare />
+          <span className="text-text">{exampleSentence(standing)}</span>
+        </div>
+      )}
       <div className="flex flex-wrap items-start gap-3">
         <NumberField label="Latitude" unit="°" value={lat} testId="site-anchor-lat" min={-90} max={90}
           disabled={!!blocked || busy} error={errs.lat}

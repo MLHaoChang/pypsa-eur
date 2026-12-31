@@ -8,7 +8,7 @@ import { gridspineApi, isNotAStudy } from '../../api/gridspine'
 import { useUIStore } from '../../store/uiStore'
 import { PageBody, PageSection } from '../../components/PageKit'
 import {
-  CONFIG_KEY, LEDGER_KEY, SNAPSHOTS_KEY, STATUS_KEY, LedgerSection, SnapshotTable, describeSource,
+  CONFIG_KEY, LEDGER_KEY, SNAPSHOTS_KEY, STATUS_KEY, LedgerSection, SnapshotTable, UnsolvedHours, describeSource,
 } from '../GridspinePanel'
 
 export default function SpecialistPacketTab() {
@@ -63,7 +63,10 @@ export default function SpecialistPacketTab() {
             The study has not run yet, so there are no hours or bundles. Run it in Planning → dynamics.
           </p>
         ) : snapshots.data ? (
-          <SnapshotTable rows={snapshots.data} name={name} bundles={status.data?.bundles ?? {}} />
+          <>
+            <UnsolvedHours hours={status.data?.hours_without_solution} />
+            <SnapshotTable rows={snapshots.data} name={name} bundles={status.data?.bundles ?? {}} />
+          </>
         ) : (
           <p className="text-[12px] text-muted">{snapshots.isError ? 'The ranked snapshots could not be read.' : 'Loading…'}</p>
         )}
