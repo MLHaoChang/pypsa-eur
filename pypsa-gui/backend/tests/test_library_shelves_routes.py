@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Exercise the Library read endpoints on a small app with native access checks."""
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -28,6 +29,7 @@ def scenario(_auth_db, seeded_identity, second_identity, monkeypatch, tmp_path):
         for identity in (seeded_identity, second_identity)
     ]
     project_ids = [uuid4(), uuid4()]
+    now = datetime.now(UTC)
     with sessions() as db:
         for idx, pid in enumerate(project_ids):
             db.add(
@@ -37,6 +39,8 @@ def scenario(_auth_db, seeded_identity, second_identity, monkeypatch, tmp_path):
                     name=f"Example {idx}",
                     created_by=users[idx],
                     storage_path=f"site-{idx}",
+                    created_at=now,
+                    updated_at=now,
                 )
             )
         db.commit()
@@ -94,6 +98,7 @@ def scenario(_auth_db, seeded_identity, second_identity, monkeypatch, tmp_path):
         return entries[orgs.index(org_id)]
 
     monkeypatch.setattr(shelves, "load", load)
+    monkeypatch.setattr(library_shelves, "monotonic", lambda: 100)
     library_shelves._CACHE.clear()
     yield app_for(users[0]), app_for(users[1]), orgs, project_ids, load_calls, tmp_path
     library_shelves._CACHE.clear()
@@ -157,3 +162,20 @@ def test_missing_campus_assets_have_an_explicit_error(scenario, monkeypatch):
     response = first.get("/api/library/shelves")
     assert response.status_code == 503
     assert "Campus asset types" in response.json()["detail"]
+
+
+def test_invalid_source_metadata_does_not_stop_other_search_results(monkeypatch):
+    key = uuid4()
+    broken = shelves.Entry(
+        "broken", "equipment", "Transformer", "Example broken", source=13
+    )
+    working = shelves.Entry("working", "equipment", "Transformer", "Example working")
+    monkeypatch.setattr(shelves, "load", lambda _db, _org: [broken, working])
+    try:
+        entries = library_shelves._entries(None, key)
+        hits = shelves.search(entries, "Example working")
+        assert [hit.entry.id for hit in hits] == ["working"]
+        assert entries[0].unreadable
+        assert entries[0].mark == "missing"
+    finally:
+        library_shelves._CACHE.pop(key, None)

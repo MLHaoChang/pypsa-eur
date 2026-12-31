@@ -4,12 +4,12 @@
 from math import isfinite
 import re
 
-_COUNTRY = re.compile(r"[A-Z]{2}\Z")
+_COUNTRY = re.compile(r"[A-Za-z]{2}\Z")
 
 
 def _country(value: object) -> str | None:
-    if isinstance(value, str) and _COUNTRY.fullmatch(code := value.strip().upper()):
-        return code
+    if isinstance(value, str) and _COUNTRY.fullmatch(code := value.strip()):
+        return code.upper()
     return None
 
 

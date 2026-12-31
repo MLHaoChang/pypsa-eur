@@ -60,3 +60,10 @@ def test_network_voltage_count_is_bounded_and_deduplicated():
     voltages, country = project_fit.of_network(SimpleNamespace(buses=buses))
     assert len(voltages) == len(set(voltages)) == 50
     assert country is None
+
+
+def test_uppercase_expansion_is_not_a_valid_country_code():
+    entry = SimpleNamespace(voltages_kv=(33,), country="SE", unreadable=False)
+    assert project_fit.fit(entry, voltages_kv=(33,), country="ß")[0] == "yes"
+    buses = pd.DataFrame({"v_nom": [33, 110], "country": ["ß", "se"]})
+    assert project_fit.of_network(SimpleNamespace(buses=buses))[1] == "SE"

@@ -77,6 +77,8 @@ def _normalise_entry(entry):
         values["size"] = None
     if not isinstance(values["name"], str) or not isinstance(values["kind"], str):
         raise ValueError("unusable catalogue text")
+    if values["source"] is not None and not isinstance(values["source"], str):
+        raise ValueError("unusable catalogue source")
     return shelves.Entry(**values)
 
 
@@ -192,7 +194,8 @@ def _project_voltages(project):
     import pypsa
 
     try:
-        return project_fit.of_network(pypsa.Network(path))
+        with PyPSAService.get_netcdf_io_lock():
+            return project_fit.of_network(pypsa.Network(path))
     except (OSError, TypeError, ValueError, RuntimeError):
         raise HTTPException(503, "The project voltages could not be read.") from None
 
