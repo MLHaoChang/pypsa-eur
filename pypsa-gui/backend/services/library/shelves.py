@@ -14,7 +14,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from db.models import LibraryItem
-from gridspine.templates import campus_assets
 from services.library import common, items as item_store, series_store
 from services.library.defaults_pack.loader import (
     _ic_unit_label,
@@ -180,15 +179,29 @@ _TYPE_ESTIMATE_PARAMETERS = {
 }
 
 
+def _require_campus_assets():
+    try:
+        from gridspine.templates import campus_assets
+    except ImportError as exc:
+        raise RuntimeError("Campus asset types are unavailable in this build") from exc
+    return campus_assets
+
+
 def _type_entries(types, groups, pack):
-    for category in _TYPE_KINDS.keys() & types.keys():
+    categories = _TYPE_KINDS.keys() & types.keys()
+    if not categories:
+        return
+    campus_assets = _require_campus_assets()
+    for category in categories:
         kind = _TYPE_KINDS[category]
         for row in campus_assets.library_entries(types, category):
             type_id = row["id"]
             key = f"{kind.casefold().replace(' ', '_')}.{type_id.lower()}"
             pack_figures = groups.pop(key, [])
             parameters = {f.pack_key.rsplit(".", 1)[-1] for f in pack_figures}
-            technical = list(_type_figures(row, types.get("price_year"), parameters))
+            technical = list(
+                _type_figures(row, types.get("price_year"), parameters, campus_assets)
+            )
             voltage_fields = ("hv_kv", "lv_kv", "vn_kv")
             voltages = tuple(
                 campus_assets.value(row[f]) for f in voltage_fields if f in row
@@ -217,7 +230,7 @@ def _type_entries(types, groups, pack):
             )
 
 
-def _type_figures(row, price_year, parameters):
+def _type_figures(row, price_year, parameters, campus_assets):
     for field, (label, unit) in _TYPE_FIELDS.items():
         if field not in row or _TYPE_ESTIMATE_PARAMETERS.get(field) in parameters:
             continue
@@ -509,7 +522,7 @@ def load(db: Session, org_id: UUID, region: str | None = None) -> list[Entry]:
     return collect(
         pack=load_defaults_pack(region=region),
         references=references,
-        types=campus_assets.load_asset_library(),
+        types=_require_campus_assets().load_asset_library(),
         items=(
             entry for kind in _ITEM_KINDS for entry in _org_entries(db, org_id, kind)
         ),
