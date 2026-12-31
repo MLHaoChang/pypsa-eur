@@ -281,7 +281,8 @@ def test_the_key_names_the_rule_only_for_such_a_case():
     assert network_rules(empty) == {}
     assert network_rules(empty, {"import_tariff": 3}, {}) == {"demand_months": 0}  # unreadable: never as it was
     # A network that cannot be read is each rule's own version 0 (#3131's `running_costs` beside it).
-    assert network_rules(None, {"import_tariff": 3}, {}) == {"running_costs": 0, "demand_months": 0}
+    assert network_rules(None, {"import_tariff": 3}, {}) == {
+            "switched_off_beside": 0, "running_costs": 0, "demand_months": 0}
 
 
 def test_a_bill_counts_its_months_and_only_those_of_the_named_items():
