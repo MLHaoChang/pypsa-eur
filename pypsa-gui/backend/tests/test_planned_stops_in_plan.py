@@ -174,3 +174,72 @@ def test_a_unit_with_ramps_comes_down_before_the_stop_and_starts_again():
     assert p.iloc[30:40].abs().max() == pytest.approx(0.0, abs=1e-9)
     assert p.iloc[29] <= 4.0 + 1e-6 and p.iloc[40] <= 4.0 + 1e-6
     assert p.iloc[:20].max() > 4.0 and p.iloc[50:].max() > 4.0
+
+
+# ── what a plan that holds no stop says, and who reads it ─────────────────
+
+
+def test_a_design_is_held_back_by_a_stop_that_its_plan_does_not_hold():
+    """GK A2 (14) point 4: with something held back no goal reads as reached (``contracts.target_state``)."""
+    from services.integrated_design import contracts as C
+    from services.integrated_design.engine import stops_not_in_plan
+
+    n = _site(168)
+    n.snapshot_weightings.loc[:, :] = 8760 / 168
+    n, _ = _stopped(n, ("mill", 10, 20))
+    (left,) = stops_not_in_plan(n)
+    assert (left.id, left.effect) == ("planned_stops_0", C.WORSE)
+    assert left.text == S.REPEATED.format("“mill”").rstrip(".")
+    placed, _ = _stopped(_site(), ("mill", 10, 20))
+    assert stops_not_in_plan(placed) == []
+
+
+def test_a_copy_for_a_study_carries_the_stops_of_its_project(tmp_path):
+    from services.adequacy import ram_inputs as R
+
+    R.save_windows(tmp_path, 0, [{"component": "mill", "start_h": 10, "end_h": 20}, {"component": "supply", "start_h": 0, "end_h": 5}], lambda _w: None)  # fmt: skip
+    copy = _site().copy()
+    S.carry_from(copy, tmp_path)
+    assert S.stops_of(copy) == {"mill": [(10, 20)]}
+    assert (
+        R.maintenance_note(tmp_path, R.process_units(copy))
+        == "1 maintenance window stored, not modelled here"
+    )
+    assert (
+        R.maintenance_note(tmp_path)
+        == "2 maintenance windows stored, not modelled here"
+    )
+    (tmp_path / R.MW_FILE).write_text("{not json")
+    S.carry_from(copy, tmp_path)
+    S.apply(copy)
+    assert S.result_notes(copy) == [S.UNREADABLE] and S.placed(copy) == {}
+    S.carry_from(copy, None)
+    assert S.stops_of(copy) == {}
+
+
+@pytest.mark.parametrize("stop", [(8750, 8760), (0, 10), (59 * 24 - 5, 59 * 24 + 5)])
+def test_the_plan_and_the_product_simulation_stop_the_same_hours(stop):
+    """An hourly year, a stop at the turn of the year and one over the night to 1 March (GK A2 (14) point 5)."""
+    from services.adequacy.product_system import read_system
+
+    n = _site(8760, p_nom_extendable=False)
+    n.snapshot_weightings.loc[:, :] = 1.0
+    window = Window("mill", *stop)
+    system = read_system(n, windows=[window])
+    mill = next(f for f in system.flows if f.machine == "link:mill")
+    n, _ = _stopped(n, ("mill", *stop))
+    assert np.flatnonzero(S.placed(n)["mill"]).tolist() == np.flatnonzero(mill.high == 0.0).tolist() == list(range(*stop))  # fmt: skip
+
+
+def test_a_leap_year_reads_29_february_as_28_february_in_both():
+    from services.adequacy.product_system import read_system
+
+    n = _site(8784, start="2028-01-01")
+    n.snapshot_weightings.loc[:, :] = 8760 / 8784
+    stop = (58 * 24, 59 * 24)  # 28 February of the 365-day year
+    system = read_system(n, windows=[Window("mill", *stop)])
+    mill = next(f for f in system.flows if f.machine == "link:mill")
+    n, _ = _stopped(n, ("mill", *stop))
+    both_days = list(range(58 * 24, 60 * 24))
+    assert np.flatnonzero(S.placed(n)["mill"]).tolist() == both_days
+    assert np.flatnonzero(mill.high == 0.0).tolist() == both_days
