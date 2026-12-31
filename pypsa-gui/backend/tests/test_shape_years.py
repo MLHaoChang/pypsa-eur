@@ -292,6 +292,26 @@ def test_reading_leaves_the_settings_as_they_are():
     assert cfg.model_dump() == before
 
 
+def test_a_value_by_year_has_its_place_beside_growth():
+    """LIBRARY-YEARS-1: nothing stores one yet, and task 33 needs no second shape."""
+    n, cfg = _staged()
+    assert Y.read(n, cfg).by_year == ()
+    price = Y.ByYear(
+        "capital cost", 2035, 310.0, "EUR/kW", Y.PROJECTIONS[1], asset="battery"
+    )
+    out = Y.Years((Y.Stage(2035, (2035,)),), (), by_year=(price,)).to_dict()
+    assert [dict(x) for x in out["by_year"]] == [
+        {
+            "what": "capital cost",
+            "year": 2035,
+            "value": 310.0,
+            "unit": "EUR/kW",
+            "projection": "low",
+            "asset": "battery",
+        }
+    ]
+
+
 def test_no_engine_reads_a_shape():
     """A1 brings the shapes; the engines switch to them in B1 to B5, each with its own before and after."""
     readers = []

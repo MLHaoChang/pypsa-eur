@@ -18,6 +18,9 @@ It is read from what the project stores and keeps nothing of its own:
   typed when it equals what a rate would give. ``even`` and ``own`` (``WAYS``) have no stored input yet.
 * **Inside a stage** the load is that of the stage's first year (``FLAT``), so growth inside a stage is not judged.
 
+* **Values by year** (``ByYear``, LIBRARY-YEARS-1): the place for a price, upkeep, efficiency or energy price that
+  follows a projection per year. Nothing stores one yet, so the list is empty; task 33 fills it.
+
 A stored value that cannot be read gives ``cannot_be_read`` for its part, never a stage, a factor or an error.
 
 No engine reads this module in A1. Pure at import: no pypsa, no route, no file.
@@ -83,10 +86,27 @@ class Growth:
     rate_not_used_pct: float | None = None
 
 
+#: The projections a value by year can follow (LIBRARY-YEARS-1).
+PROJECTIONS = ("central", "low", "high", "constant", "own")
+
+
+@dataclass(frozen=True)
+class ByYear:
+    """One value of ``what`` (of ``asset``, or of the site) in ``year``, with the projection it came from."""
+
+    what: str
+    year: int
+    value: float
+    unit: str
+    projection: str
+    asset: str | None = None
+
+
 @dataclass(frozen=True)
 class Years:
     stages: tuple[Stage, ...]
     growth: tuple[Growth, ...]
+    by_year: tuple[ByYear, ...] = ()
     inside_stage: str = FLAT
     inside_stage_judged: str = INSIDE_NOT_JUDGED
     cannot_be_read: tuple[str, ...] = ()
