@@ -158,3 +158,6 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 
 ### For CX-058, which uses "create only" (#3731, CX-114; GK app, 31 December)
 - When the first save fails after the name was reserved (disk full), the empty entry is removed again, or the page offers to open or delete it; the next try must not say "taken" because of it.
+
+### Before the page for reading a report is switched on (#3738, CX-111; UX, 31 December)
+- The note that pictures can be newer than the version stands under each picture of an older version and beside the Word and PDF buttons (wording in the UX comment). Better later: pictures kept per version.
