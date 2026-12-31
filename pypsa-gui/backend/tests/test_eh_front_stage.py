@@ -643,8 +643,13 @@ def test_a_study_without_front_is_masters():
     a_rows = fmea["class_a"]["rows"]
     assert all(r["delta_eue_basis"].startswith("expected_per_") for r in a_rows)
     # What the hours leave out: pinned here by value.
-    [gas] = report.sections["certification"].payload.pop("not_counted")
+    # The hub's own gas units, and the grid's supply, which burns gas here too.
+    [gas, grid] = report.sections["certification"].payload.pop("not_counted")
     assert "“base” and “peaker” at once" in gas
+    assert grid == (
+        "A failure of the gas supply behind the grid connection is not counted. It would stop “grid_supply”, so the "
+        "real shortfall can be higher."
+    )
     # E7-02: the screening's totals are the exact calculation's; those it ranks
     # with stay beside them. Pinned here by value; the digest sees master's form.
     totals = ("lole_hours", "eue_mwh", "lolp_max", "by_period")
