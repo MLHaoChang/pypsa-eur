@@ -110,7 +110,7 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
         setFreshness('unavailable')
         return false
       }
-      setFreshness(response.sections.find(section => section.id === 'results')?.freshness ?? 'uncompared')
+      setFreshness(response.sections.find(section => section.section === 'results')?.freshness ?? 'uncompared')
       return true
     } catch {
       setFreshness('unavailable')
