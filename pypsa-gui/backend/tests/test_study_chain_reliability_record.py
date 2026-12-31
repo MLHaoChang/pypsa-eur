@@ -138,9 +138,8 @@ def _entered(case):
     for c in ("generators", "links", "storage_units", "stores"):
         now, former = getattr(n, c), getattr(before, c)
         now.drop(columns=now.columns.difference(former.columns), inplace=True)
-        for col in ("outage_rate_value", "mttr_hours"):
-            if col in now:
-                now[col] = former[col]
+        for col in former.columns.intersection(["outage_rate_value", "mttr_hours"]):
+            now[col] = former[col]
     case.ctx().network_revision += 1
     return n
 
@@ -458,8 +457,8 @@ def test_a_site_without_any_failure_data_says_what_to_enter(case, study):
 
 @CENTRE
 def test_a_unit_without_failure_data_is_named_beside_the_floor(case, study):
-    n = _entered(case)
-    n.generators.loc["genset_1", "carrier"] = "unknown"
+    n = case.ctx().network
+    n.generators.loc["genset_1", ["carrier", "outage_range"]] = ["unknown", ""]
     n.generators.loc["genset_1", "outage_rate_value"] = float("nan")
     case.ctx().network_revision += 1
     _solve_again(case)
