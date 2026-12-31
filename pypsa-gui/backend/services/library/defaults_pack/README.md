@@ -249,7 +249,7 @@ OCGT 300 MW at 30 % load factor, EIA 419 MW H-class), which are larger plants.
 - `pack_for_site(site_region, version)` loads the region's pack. No region, or `europe`, is the European
   pack: what every project read before regions existed. Nothing infers a site's region.
 - `value_region(pack, key)` answers `(region, stand_in, words)`: a regional pack's own row is "from the US";
-  a row it takes from the European base is `europe`, a stand-in, and reads "European value, stand-in".
+  a row it takes from the European base is `europe`, a stand-in, and reads "European value, used because the site's region has none".
 - Pricing from a regional pack records `region` on each provenance stamp, beside `fallback`. A stamp of
   the European pack carries no region (it is byte for byte what it was) and reads as Europe.
 - Replaces, in "Explicit selection" above: "how a project picks its region is a later wiring decision".

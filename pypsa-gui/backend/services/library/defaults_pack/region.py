@@ -4,7 +4,7 @@
 """The region a library value holds for, and the pack a site's region reads (LIBRARY-REGION-1, -FALLBACK-1).
 
 The one place for the rule: a site reads its own region's row; where the region has none, the European row
-that the regional pack falls back to, named as a stand-in; a money row in another currency is never
+that the regional pack falls back to, named as used for lack of the region's own; a money row in another currency is never
 substituted (`MissingRegionalRow`). A value from another region is never used silently: `value_region` says
 where each value comes from. The regions are data (`regions.json`); nothing infers a site's region.
 """
@@ -90,7 +90,7 @@ def value_region(pack: DefaultsPack, key: str) -> ValueRegion:
     info = pack.region_info
     table = _table()
     if info is not None and info.row_source.get(key) == "eu_fallback":
-        return ValueRegion(EUROPE, True, table["stand_in"][EUROPE])
+        return ValueRegion(EUROPE, True, table["used_for_lack"][EUROPE])
     region = site_region_of(pack)
     entry = table["regions"].get(region)
     return ValueRegion(region, False, entry["from"] if entry else f"from {region}")
@@ -106,7 +106,7 @@ def stamped_words(region: str | None, fallback: str | None = None) -> str:
     """The words for a stamp's `region` and `fallback` (a stamp from before regions has neither)."""
     table = _table()
     if fallback == "eu_fallback":
-        return table["stand_in"][EUROPE]
+        return table["used_for_lack"][EUROPE]
     key = EUROPE if region in (None, "") else str(region)
     entry = table["regions"].get(key)
     return entry["from"] if entry else f"from {key}"

@@ -4,7 +4,7 @@
 """The region a library value holds for (LIBRARY-REGION-1, LIBRARY-FALLBACK-1).
 
 One rule in one place (`defaults_pack/region.py`): a site reads its region's pack; a value taken from the
-European base says "European value, stand-in"; a money row in another currency is still refused; a site
+European base says "European value, used because the site's region has none"; a money row in another currency is still refused; a site
 that states no region reads the European pack as every project did before.
 """
 
@@ -67,7 +67,7 @@ def test_a_regional_row_says_its_region_and_a_borrowed_one_says_stand_in(site):
         assert G.stamp_region(pack, key) == site
     for key in borrowed:
         assert G.value_region(pack, key) == G.ValueRegion(
-            "europe", True, "European value, stand-in"
+            "europe", True, "European value, used because the site's region has none"
         )
         assert G.stamp_region(pack, key) == "europe"
         assert pack.value(key).currency in (
@@ -122,7 +122,7 @@ def test_pricing_from_a_regional_pack_stamps_where_each_value_comes_from():
             assert stamp["region"] == "europe", field
             assert (
                 G.stamped_words(stamp["region"], stamp["fallback"])
-                == "European value, stand-in"
+                == "European value, used because the site's region has none"
             )
     assert "region" not in stamps.get(
         "discount_rate", {}
@@ -144,5 +144,8 @@ def test_the_regions_are_data():
     table = json.loads(G._REGIONS_FILE.read_text(encoding="utf-8"))
     assert set(table["regions"]) == set(G.site_regions())
     assert all(
-        {"label", "from", "pack_region"} <= set(r) for r in table["regions"].values()
+        {"option", "label", "from", "pack_region"} <= set(r)
+        for r in table["regions"].values()
     )
+    # words for both layers of LIBRARY-FALLBACK-1; no row is worldwide yet
+    assert set(table["used_for_lack"]) == {"europe", "worldwide"}
