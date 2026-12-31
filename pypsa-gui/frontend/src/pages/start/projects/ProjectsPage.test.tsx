@@ -192,12 +192,14 @@ describe('ProjectsPage', () => {
   })
 
   it.each([
-    ['example-a@invalid.test', false, false, true],
-    ['example-b@invalid.test', false, false, false],
-    ['example-b@invalid.test', true, false, true],
-    ['example-a@invalid.test', false, true, false],
-  ])('reconciles stale cascade for owner %s, reparenting %s and replacement %s',
-    async (activeOwner, reparented, replaced, closesActive) => {
+    ['example-a@invalid.test', false, false, false, true],
+    ['example-b@invalid.test', false, false, false, false],
+    ['example-b@invalid.test', true, false, false, true],
+    ['example-a@invalid.test', false, true, false, false],
+    ['example-b@invalid.test', true, false, true, true],
+    ['example-a@invalid.test', false, true, true, false],
+  ])('reconciles cascade for owner %s, reparenting %s, replacement %s and legacy binding %s',
+    async (activeOwner, reparented, replaced, legacy, closesActive) => {
     const root = project('Example selected', { id: 'selected', owner_email: 'example-a@invalid.test' })
     const active = project('Example active child', { id: 'active', owner_email: activeOwner,
       parent_project: replaced ? root.name : 'Example previous base' })
@@ -205,7 +207,7 @@ describe('ProjectsPage', () => {
       [root, replaced ? { ...active, id: 'replacement' }
         : reparented ? { ...active, owner_email: root.owner_email, parent_project: root.name } : active],
     )
-    useUIStore.setState({ currentProject: active.name, lastProjectId: 'active' })
+    useUIStore.setState({ currentProject: active.name, lastProjectId: legacy ? active.name : 'active' })
     const remove = vi.spyOn(projectActions, 'deleteProjectStoppingItsRun')
       .mockRejectedValueOnce({ response: { status: 409, data: { detail: {
         error_kind: 'descendants_exist', descendants: [active.name],
