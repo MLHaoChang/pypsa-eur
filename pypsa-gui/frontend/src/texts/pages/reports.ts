@@ -5,6 +5,7 @@ export const reportsText = {
   unknown: 'Could not be compared',
   changed: 'Inputs or results changed since',
   listLoading: 'Loading reports…',
+  listSubject: 'reports',
   listFailed: 'Could not read the reports',
   empty: 'No reports yet.',
   dateUnknown: 'Date not recorded',

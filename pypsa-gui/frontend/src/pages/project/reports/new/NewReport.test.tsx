@@ -174,7 +174,11 @@ describe('new project report', () => {
     vi.mocked(api.getGenerateStatus).mockRejectedValue(new api.ReportsError({
       error_kind: 'report_interrupted', message: 'Example report interrupted by a restart.',
     }, 409))
-    mount()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    await expect(client.fetchQuery({
+      queryKey: REPORT_JOB_KEY(project), queryFn: () => api.getGenerateStatus(project),
+    })).rejects.toBeInstanceOf(api.ReportsError)
+    mount({}, client)
     await screen.findByText('Example report interrupted by a restart.')
     click('Try again')
     expect(screen.getByRole('dialog')).toBeTruthy()
