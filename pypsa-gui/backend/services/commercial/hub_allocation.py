@@ -138,7 +138,12 @@ def _peak_split(item, group, members: dict[str, np.ndarray], export: np.ndarray,
             continue
         month, k = str(r["month"]), names.index(str(r["period"]))
         src = month
-        if item.ratchet is not None and billed > peak * (1 + 1e-12) + 1e-9:
+        floor = item.minimum_demand
+        if floor is not None and abs(floor.floor_kw - billed) <= 1e-9 * max(1.0, billed):
+            # The minimum bill binds (task 92): no month's peak set it, so it is
+            # split as the month's own peak is.
+            pass
+        elif item.ratchet is not None and billed > peak * (1 + 1e-12) + 1e-9:
             src = floor_source_month(item.ratchet, month, k, charged)
             if src is None or abs(item.ratchet.share * charged[(src, k)] - billed) > \
                     1e-9 * max(1.0, billed):

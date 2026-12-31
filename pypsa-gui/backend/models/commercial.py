@@ -15,7 +15,7 @@ import math
 from datetime import date
 from typing import Annotated, Any, Callable, Literal, Union
 
-from pydantic import AfterValidator, BaseModel, Field, model_serializer, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 # ------------------------------------------------------------------ enums
 
@@ -322,6 +322,21 @@ class Ratchet(BaseModel):
         return self
 
 
+class MinimumDemand(BaseModel):
+    """A minimum bill on the contracted demand (task 92): the billed demand of the item is at
+    least `share` × `contracted_kw` in every charged month and window, whatever the site used.
+    Grid and generation charges are separate items, each with its own share."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    share: float = Field(gt=0, le=1)
+    contracted_kw: float = Field(gt=0, allow_inf_nan=False)
+
+    @property
+    def floor_kw(self) -> float:
+        return self.share * self.contracted_kw
+
+
 class TariffItem(BaseModel):
     id: str = Field(min_length=1)
     kind: TariffItemKind
@@ -329,6 +344,7 @@ class TariffItem(BaseModel):
     periods: list[TariffPeriod] = Field(min_length=1)
     tiers: list[Tier] | None = None
     ratchet: Ratchet | None = None
+    minimum_demand: MinimumDemand | None = None
     settlement: Settlement = "15min"
     measured_on: MeasuredOn = "import"
     direction: Direction = "cost"
@@ -382,6 +398,8 @@ class TariffItem(BaseModel):
                 raise ValueError("tier thresholds must be strictly increasing")
         if self.ratchet is not None and self.kind != "demand":
             raise ValueError("ratchet only applies to demand items")
+        if self.minimum_demand is not None and self.kind != "demand":
+            raise ValueError("minimum_demand only applies to demand items")
         with_rates = [per for per in self.periods if per.tier_rates is not None]
         if with_rates and not self.tiers:
             raise ValueError(f"item {self.id!r}: tier_rates need the item's tiers (thresholds)")

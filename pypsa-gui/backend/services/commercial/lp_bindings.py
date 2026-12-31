@@ -1235,6 +1235,12 @@ def _demand_spec(n, cfg: CommercialConfig) -> tuple[dict | None, list[str], list
     first_period = None if not isinstance(n.snapshots, pd.MultiIndex) \
         else int(min(n.investment_periods))
     for k in keys:
+        floor = item_by_id[k["item"]].minimum_demand
+        if floor is not None:
+            # The minimum bill on the contracted demand (task 92): a constant
+            # floor of the meter-history kind, billed ≥ share × contracted.
+            ratchets.append({"key": k["key"], "share": floor.share,
+                             "floor_mw": floor.contracted_kw / _KWH_PER_MWH})
         r = item_by_id[k["item"]].ratchet
         if r is None:
             continue
