@@ -208,7 +208,7 @@ def loading(ctx, ev) -> Any:
             "no_converged_snapshot", "no snapshot converged, so no loading is certified"
         )
     index = n.snapshots[ev.converged]
-    peak, over, unrated, assumed, branches, idle = 0.0, [], [], [], 0, 0
+    peak, over, unrated, assumed, branches, idle = 0.0, [], [], [], 0, []
     for cls, comp, t in BRANCHES:
         static = getattr(n, comp)
         if static is None or static.empty:
@@ -234,7 +234,7 @@ def loading(ctx, ev) -> Any:
         stands = flow_periods.standing(n, cls, index)
         for name in static.index:
             if not stands[name].any():
-                idle += 1
+                idle.append(f"{cls} {name}")
                 continue
             row = static.loc[name]
             field = "s_nom_opt" if bool(row.get("s_nom_extendable", False)) else "s_nom"
@@ -296,6 +296,12 @@ def loading(ctx, ev) -> Any:
     if not branches:
         return Missing(
             "no_ac_branches", "the network has no line or transformer to load"
+        )
+    if idle:
+        # named as `voltage` names its buses: a branch that stands in no solved snapshot is not judged
+        more = f" and {len(idle) - 5} more" if len(idle) > 5 else ""
+        over.append(
+            f"not judged: {flow_periods.NOT_IN_SERVICE} {', '.join(idle[:5])}{more}"
         )
     return peak, over
 

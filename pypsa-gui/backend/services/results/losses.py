@@ -233,10 +233,10 @@ def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df, hours=No
                 each.append({
                     "period": int(p), "snapshots": one["snapshots"], "solved": solved,
                     "loss_mwh": float(energy[level == p].sum()) if solved else None,
-                    "peak_mw": float(snap[level == p].abs().max()) if solved else None,
+                    "peak_total_mw": float(snap[level == p].abs().max()) if solved else None,
                 })
         judged = [one for one in each if one["solved"]]
-        worst = max(judged, key=lambda one: one["peak_mw"])["period"] if judged and not nothing else None
+        worst = max(judged, key=lambda one: one["peak_total_mw"])["period"] if judged and not nothing else None
         periods = {"periods": {**flow_periods.summary(n), "by_period": each, "peak_period": worst}}
     return {
         **periods,

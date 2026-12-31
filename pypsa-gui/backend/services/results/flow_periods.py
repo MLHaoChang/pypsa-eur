@@ -63,6 +63,15 @@ def record(n) -> dict | None:
             isinstance(names, list) for names in parts.values()
         ):
             return None
+    # The record is of this network's periods, each with its snapshots and what was out: one that lacks a period
+    # (or is of fewer snapshots, or of a network that has since got another period) does not say "all calculated".
+    mine = pf_stages.periods(n)
+    if mine is None or [(one["period"], one["snapshots"]) for one in periods] != [
+        (period, len(hours)) for period, hours in mine
+    ]:
+        return None
+    if set(stored["out"]) != {str(period) for period, _hours in mine}:
+        return None
     return stored
 
 

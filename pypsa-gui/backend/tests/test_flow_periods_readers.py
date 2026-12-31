@@ -177,8 +177,8 @@ def test_the_losses_are_per_period_and_say_which_one_they_leave_out(staged):
     )
     # by hand: r x P² / V² = 0.1 x 40² / 33² = 0.147 MW on one line; two lines halve it
     assert [one["period"] for one in periods["by_period"]] == [2030, 2040]
-    assert periods["by_period"][0]["peak_mw"] == pytest.approx(0.148, abs=1e-3)
-    assert periods["by_period"][1]["peak_mw"] == pytest.approx(0.074, abs=1e-3)
+    assert periods["by_period"][0]["peak_total_mw"] == pytest.approx(0.148, abs=1e-3)
+    assert periods["by_period"][1]["peak_total_mw"] == pytest.approx(0.074, abs=1e-3)
     assert sum(one["loss_mwh"] for one in periods["by_period"]) == pytest.approx(
         whole["total_mwh"]
     )
@@ -271,8 +271,11 @@ def test_the_grid_check_judges_a_branch_only_where_it_stands():
         lifetime=40,
     )
     assert run(n)[0] == ("ok", "ok")
-    peak, over = _loading(n)  # the line of 2050 has no rating, and none is asked for
-    assert peak == pytest.approx(66.96, abs=0.02) and over == []
+    peak, over = _loading(
+        n
+    )  # the line of 2050 has no rating, and none is asked for: it is named as not judged
+    assert peak == pytest.approx(66.96, abs=0.02)
+    assert over == ["not judged: not in service Line never"]
     n.lines.loc["new", "s_nom"] = 0.0  # stands in 2040: its rating is asked for
     assert _loading(n).code == "branch_unrated"
     n.lines.loc["new", "s_nom"] = 60.0
@@ -416,7 +419,7 @@ def test_a_period_without_a_solved_snapshot_has_no_losses_and_none_of_zero(stage
         "snapshots": hours,
         "solved": 0,
         "loss_mwh": None,
-        "peak_mw": None,
+        "peak_total_mw": None,
     }
     assert (second["snapshots"], second["solved"]) == (hours, hours)
     assert second["loss_mwh"] > 0
@@ -455,3 +458,42 @@ def test_the_grid_check_with_every_branch_out_says_so():
     for parts in n.meta[pf_stages.BY_PERIOD]["out"].values():
         parts["Line"] = ["old", "new"]
     assert _loading(n).code == "not_in_service"
+
+
+def _short(record, how):
+    """``record`` with something of 2040 missing, or as of a network that has since got another period."""
+    if how == "a period":
+        record["periods"] = [one for one in record["periods"] if one["period"] != 2040]
+        del record["out"]["2040"]
+    elif how == "what was out in it":
+        del record["out"]["2040"]
+    elif how == "a snapshot of it":
+        record["periods"][-1]["snapshots"] -= 1
+    else:
+        assert how == "a period too many"
+        record["periods"].append({**record["periods"][-1], "period": 2050})
+        record["out"]["2050"] = {}
+
+
+@pytest.mark.parametrize(
+    "how", ["a period", "what was out in it", "a snapshot of it", "a period too many"]
+)
+def test_a_record_that_is_not_of_the_networks_periods_is_not_known(staged, how):
+    from services.results import flow_periods
+
+    assert flow_periods.status(staged, False) == flow_periods.PASS
+    _short(staged.meta[pf_stages.BY_PERIOD], how)
+    assert flow_periods.record(staged) is None
+    assert flow_periods.missing(staged) is None
+    assert flow_periods.without(staged) == flow_periods.UNKNOWN
+    assert flow_periods.status(staged, False) == flow_periods.NOT_JUDGED
+
+
+def test_the_grid_check_names_a_branch_that_stands_in_no_solved_snapshot():
+    n = two_lines()
+    assert run(n)[0] == ("ok", "ok")
+    for parts in n.meta[pf_stages.BY_PERIOD]["out"].values():
+        parts["Line"] = ["new"]
+    peak, said = _loading(n)
+    assert peak == pytest.approx(66.96, abs=0.02)
+    assert said == ["not judged: not in service Line new"]
