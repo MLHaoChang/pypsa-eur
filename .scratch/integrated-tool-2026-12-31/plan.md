@@ -1,6 +1,6 @@
 # One plan for the new design and the calculation (ONE-PLAN-1)
 
-Status: **approved on 31 December 2026 by five independent readers** (flow from inputs to results; completeness; user's path; design; assistant) after three rounds, see `review.md`. A sixth had checked the order before. The planning lead and the merge lead confirm it on 4 January before the first package starts.
+Status: **approved on 31 December 2026 by five independent readers** (flow from inputs to results; completeness; user's path; design; assistant) after three rounds, see `review.md`. A sixth had checked the order before. The planning lead and the merge lead confirmed it on 31 December; some packages start before the reset (START-EARLY-1).
 
 Owner, 31 December 2026: build the integrated tool with all approved design and engine changes, merged into one coherent plan, so that nothing is done twice or changed and then reverted.
 
