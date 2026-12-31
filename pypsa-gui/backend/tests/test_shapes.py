@@ -605,3 +605,34 @@ def test_every_size_is_the_engines(template):
         assert all(a == b for a, b in zip(shown, engines) if isinstance(a, float)), u[
             "name"
         ]
+
+
+def test_energy_too_large_to_hold_cannot_be_read():
+    n = _hub()
+    n.storage_units.loc["psh", ["p_nom", "max_hours"]] = [1e308, 10.0]
+    got = _by_name(n)["psh"]["size"][0]
+    assert got["energy_mwh"] == "cannot be read"
+
+
+def test_a_link_with_many_ports_lists_the_first():
+    n = _hub()
+    n.add("Link", "many", bus0="e", bus1="h")
+    for i in range(2, 60):
+        n.links[f"bus{i}"] = ""
+        n.links.loc["many", f"bus{i}"] = "e"
+    got = _by_name(n)["many"]
+    assert (len(got["buses"]), len(got["energy"]), got["buses_left_out"]) == (
+        50,
+        50,
+        10,
+    )
+
+
+def test_a_value_typed_over_a_source_is_not_quoted_as_it():
+    from services.shapes.unit import _origin
+
+    typed = _origin({"status": "customised", "source": "dea#x"}, "capital_cost")
+    assert typed == {"kind": "typed by the user", "text": "before: dea#x"}
+    applied = {"status": "customised", "source": "dea#x", "approved_at": "2026"}
+    assert _origin(applied, "c")["kind"] == "applied reference, approved"
+    assert _origin({**applied, "status": "measured"}, "c")["kind"] == "measured"

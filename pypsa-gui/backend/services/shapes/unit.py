@@ -21,6 +21,7 @@ from services.adequacy.unit_sizes import ONE_UNIT, ROUNDING, UnitSizeError, name
 from services.asset_schema import provenance
 from services.asset_schema.derive import has_parts
 from services.asset_schema.schema import composite_parts
+from services.library.reference_apply import _hand_typed
 from services.network_geometry import _bus_coord
 from services.results.case_money import _stamp_money, _upkeep_money
 from services.shapes.common import (
@@ -167,8 +168,9 @@ def _unit(shared: _Shared, component: str, row_name: str, parts: dict | None) ->
         "name": name(row_name),
         "component": component,
         "kind": name(row.get("carrier") or "") or NOT_SET,
-        "buses": [name(b) for b in buses],
-        "energy": [name(bus_energy(n, b)) or NOT_SET for b in buses],
+        "buses": [name(b) for b in buses[:LIST_ITEMS]],
+        "energy": [name(bus_energy(n, b)) or NOT_SET for b in buses[:LIST_ITEMS]],
+        "buses_left_out": max(0, len(buses) - LIST_ITEMS),
         "size": _sizes(shared, component, row_name, row),
         "unit_size": _unit_size(source, component, row_name),
         "years": _years(shared, component, row_name, row),
@@ -272,13 +274,10 @@ def _sizes(
             hours = number(row.get("max_hours"))
             if hours is not None and hours < 0:
                 hours = None
-            item["energy_mwh"] = (
-                item["value"]
-                if not isinstance(item["value"], float)
-                else CANNOT_BE_READ
-                if hours is None
-                else item["value"] * hours
-            )
+            item["energy_mwh"] = item["value"]
+            if isinstance(item["value"], float):  # a product can overflow
+                mwh = None if hours is None else number(item["value"] * hours)
+                item["energy_mwh"] = CANNOT_BE_READ if mwh is None else mwh
         out.append(item)
     return out
 
@@ -470,16 +469,19 @@ def _origin(entry: dict | None, column: str) -> dict:
     """Who a figure comes from: the record of it, else the network it was imported with."""
     if not entry:
         return {"kind": "imported", "text": f"{column} in the network"}
-    if entry.get("approved_by") or entry.get("approved_at"):
+    status = entry.get("status")
+    status = status if isinstance(status, str) else ""
+    source = text(entry.get("source")) or "no source named"
+    kind = {
+        "default": "pack default",
+        "customised": "typed by the user",
+        "measured": "measured",
+    }.get(status, "recorded")
+    if status == "customised" and not _hand_typed(entry):
         kind = "applied reference, approved"
-    else:
-        status = entry.get("status")
-        kind = {
-            "default": "pack default",
-            "customised": "typed by the user",
-            "measured": "measured",
-        }.get(status if isinstance(status, str) else "", "recorded")
-    out = {"kind": kind, "text": text(entry.get("source")) or "no source named"}
+    elif status == "customised" and entry.get("source"):
+        source = f"before: {source}"  # the person's value is not that source's
+    out = {"kind": kind, "text": source}
     ends = entry.get("range")
     if (
         isinstance(ends, (list, tuple))
