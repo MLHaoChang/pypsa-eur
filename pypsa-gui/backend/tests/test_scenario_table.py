@@ -1,0 +1,278 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""Contract for sparse scenario edits. Expected values are independent of the solver."""
+
+import json
+from copy import deepcopy
+
+import pytest
+
+from services import scenario_table as s
+
+
+@pytest.fixture
+def size():
+    return s.Row(component="generators", unit="A", attribute="p_nom")
+
+
+def test_twenty_columns_and_ordered_json(size):
+    table = s.Table().add_row("size", size)
+    for n in range(20):
+        table = table.add(str(n), {"size": s.Cell("amount", n + 1)})
+    wire = json.loads(table.model_dump_json())
+    assert list(wire["columns"]) == ["base", *map(str, range(20))]
+    assert sum(len(c["cells"]) for c in wire["columns"].values()) == 20
+    assert s.Table.model_validate(wire).model_dump_json() == table.model_dump_json()
+    for n in range(20):
+        assert table.resolve(str(n), {size: 10}).values[size] == 11 + n
+
+
+def test_percent_of_percent_and_changes_against_base(size):
+    table = s.Table().add_row("MW", size)
+    table = table.add("half", {"MW": s.Cell("percent", -50)})
+    table = table.add("more", {"MW": s.Cell("percent", 20)}, parent="half")
+    result = table.resolve("more", {size: 100})
+    assert result.values == {size: 60}
+    assert result.changes == ["generators A p_nom: 100 to 60"]
+    assert table.resolve("base", {size: 100}).changes == []
+
+
+def test_copy_rename_and_delete_subtree(size):
+    t = s.Table().add_row("MW", size).add("a", {"MW": s.Cell("amount", 2)})
+    t = t.add("b", parent="a").add("c", parent="b").copy_column("a", "d")
+    renamed = t.rename("a", "renamed")
+    assert list(renamed.columns) == ["base", "renamed", "b", "c", "d"]
+    assert renamed.resolve("c", {size: 3}).values[size] == 5
+    left = renamed.delete("renamed")
+    assert list(left.columns) == ["base", "d"]
+    assert left.resolve("d", {size: 3}).values[size] == 5
+    assert "a" in t.columns
+    with pytest.raises(ValueError, match="base"):
+        left.delete("base")
+
+
+def test_fill_and_cartesian_product(size):
+    other = s.Row(component="site", attribute="price")
+    t = s.Table().add_row("size", size).add_row("price", other)
+    t = t.add("low").add("flat").add("high")
+    t = t.fill(
+        "size",
+        {"low": s.Cell("percent", -20), "flat": None, "high": s.Cell("percent", 20)},
+    )
+    assert not t.columns["flat"].cells
+    assert [
+        t.resolve(k, {size: 10, other: 3}).values[size] for k in list(t.columns)[1:]
+    ] == [8, 10, 12]
+    cross = t.combine(
+        "pair",
+        "size",
+        [None, s.Cell("amount", 1)],
+        "price",
+        [s.Cell("value", 5), s.Cell("value", 6)],
+    )
+    assert [
+        cross.resolve(k, {size: 10, other: 3}).values for k in list(cross.columns)[-4:]
+    ] == [
+        {size: 10, other: 5},
+        {size: 10, other: 6},
+        {size: 11, other: 5},
+        {size: 11, other: 6},
+    ]
+    assert list(json.loads(cross.model_dump_json())["rows"]) == ["size", "price"]
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_specific_unit_wins_over_kind_without_silence(size, reverse):
+    other = s.Row(component="generators", unit="B", attribute="p_nom")
+    kind = s.Row(component="generators", attribute="p_nom")
+    rows = [("own", size), ("group", kind)]
+    t = s.Table()
+    for key, row in rows[:: (-1 if reverse else 1)]:
+        t = t.add_row(key, row)
+    result = t.add(
+        "x", {"own": s.Cell("amount", 2), "group": s.Cell("percent", 50)}
+    ).resolve("x", {size: 10, other: 20})
+    assert result.values == {size: 12, other: 30}
+    assert result.notices == ["generators A p_nom: own overrides group in x"]
+
+
+def test_multi_year_series_name_scale_shift_and_alignment():
+    load = s.Row(component="loads", unit="IT", attribute="p_set (series)")
+    t = (
+        s.Table()
+        .add_row("load", load)
+        .add("ai", {"load": s.Cell("series", "training")})
+    )
+    t = t.add("scaled", {"load": s.Cell("scale", 2)}, "ai").add(
+        "offset", {"load": s.Cell("shift", 3)}, "scaled"
+    )
+    inputs = {load: {"2027": [1, 2], "2030": [6, 5]}}
+    profiles = {"training": {"2027": [2, 1], "2030": [4, 6]}}
+    assert t.resolve("offset", inputs, series=profiles).values[load] == {
+        "2027": [7, 5],
+        "2030": [11, 15],
+    }
+    assert inputs[load]["2027"] == [1, 2] and profiles["training"]["2030"] == [4, 6]
+    with pytest.raises(ValueError, match="Unknown series"):
+        t.resolve("ai", inputs)
+    with pytest.raises(ValueError, match="shape"):
+        t.resolve("ai", inputs, series={"training": {"2027": [1]}})
+    with pytest.raises(ValueError, match="flatten"):
+        t.add("bad", {"load": s.Cell("value", 1)}).resolve("bad", inputs)
+
+
+def test_missing_unknown_range_and_invalid_structure(size):
+    t = s.Table().add_row("MW", size).add("x", {"MW": s.Cell("amount", -1)})
+    with pytest.raises(ValueError, match="Unknown input"):
+        t.resolve("x", {})
+    with pytest.raises(ValueError, match="no parent value"):
+        t.resolve("x", {size: None})
+    with pytest.raises(ValueError, match="outside"):
+        t.resolve("x", {size: 5}, bounds={size: (5, 10)})
+    with pytest.raises(ValueError, match="Unknown row"):
+        t.add("bad", {"oops": s.Cell("value", 1)})
+    with pytest.raises(ValueError, match="Duplicate"):
+        t.add_row("alias", size)
+    with pytest.raises(ValueError, match="Unknown parent"):
+        t.add("bad", parent="missing")
+    wire = json.loads(t.add("y", parent="x").model_dump_json())
+    wire["columns"]["x"]["parent"] = "y"
+    with pytest.raises(ValueError, match="loop"):
+        s.Table.model_validate(wire)
+
+
+@pytest.mark.parametrize("bad", [True, "1", float("nan"), float("inf")])
+def test_bus_hard_range_and_invalid_numeric_edits(bad):
+    row = s.Row(component="buses", unit="AC", attribute="v_nom")
+    table = s.Table().add_row("voltage", row)
+    with pytest.raises(ValueError, match="outside"):
+        table.add("x", {"voltage": s.Cell("value", 0)}).resolve("x", {row: 10})
+    with pytest.raises(ValueError):
+        table.add("bad", {"voltage": s.Cell("percent", bad)}).resolve("bad", {row: 10})
+
+
+def test_stored_three_futures_round_trip_including_run_record():
+    members = ["best", "average", "worst"]
+    overrides = [{"stress_member": m} for m in members]
+    overrides[1].update(fuel_price=1.3, load_growth=1.2, availability_target=0.99)
+    index = {
+        "schema_version": 1,
+        "bundle_id": "abc",
+        "status": "ready",
+        "run": {"run_id": "run-1"},
+        "forks": [
+            {"slot": i, "project_id": str(i), "name": f"case{i}", "overrides": v}
+            for i, v in enumerate(overrides, 1)
+        ],
+    }
+    original = deepcopy(index)
+    t = s.from_bundle(index, members)
+    assert list(t.rows) == [
+        "stress_member",
+        "load_growth",
+        "fuel_price",
+        "availability_target",
+    ]
+    assert list(t.columns) == ["base", "case1", "case2", "case3"]
+    assert t.columns["case2"].cells["load_growth"] == s.Cell("value", 1.2)
+    assert (
+        s.to_bundle(s.Table.model_validate_json(t.model_dump_json()), members)
+        == original
+    )
+    assert index == original
+    with pytest.raises(ValueError, match="changed"):
+        s.to_bundle(t.fill("fuel_price", {"case1": s.Cell("value", 2)}), members)
+    with pytest.raises(ValueError, match="member"):
+        s.from_bundle(index, ["best", "worst"])
+
+
+def test_real_template_equals_manual_edit_without_solving(tmp_path):
+    from project_templates.eh_templates import build_eh_datacenter
+    from services.project_context import ProjectContext
+    from services.workflow_tools import _network_input_fingerprint
+
+    base = build_eh_datacenter()
+    row = s.Row(component="links", unit="grid_import", attribute="p_nom")
+    assert base.links.at["grid_import", "p_nom"] == 40
+    t = s.Table().add_row("grid", row).add("upgrade", {"grid": s.Cell("percent", 25)})
+    before = s.network_inputs(base, [row])
+    assert before == {row: 40}
+    got = t.resolve("upgrade", before)
+    manual, actual = base.copy(), base.copy()
+    manual.links.at["grid_import", "p_nom"] = 50
+    actual.links.at["grid_import", "p_nom"] = got.values[row]
+
+    def fingerprint(n):
+        return _network_input_fingerprint(
+            ProjectContext(network=n, storage_dir=str(tmp_path)), exact=True
+        )
+
+    assert fingerprint(actual) == fingerprint(manual) != fingerprint(base)
+    with pytest.raises(ValueError, match="Unknown input"):
+        s.network_inputs(
+            base,
+            [s.Row(component="links", unit="grid_import", attribute="p_nom_opt")],
+        )
+
+
+def test_named_series_scalar_mismatch_and_no_series_on_scalar(size):
+    t = s.Table().add_row("size", size).add("x", {"size": s.Cell("series", "wind")})
+    with pytest.raises(ValueError, match="series"):
+        t.resolve("x", {size: 2}, series={"wind": 3})
+
+
+def test_unknown_inputs_and_non_numeric_shift_with_no_parent():
+    row = s.Row(component="site", attribute="fuel_price")
+    t = s.Table().add_row("price", row).add("low", {"price": s.Cell("value", 0)})
+    with pytest.raises(ValueError, match="outside"):
+        t.resolve("low", {row: 1.0})
+    with pytest.raises(ValueError, match="no parent"):
+        t.add("x", {"price": s.Cell("shift", 1)}).resolve("x", {row: None})
+
+
+def test_flat_multi_year_scale_then_substitute():
+    load = s.Row(component="loads", unit="A", attribute="p_set (series)")
+    t = s.Table().add_row("load", load).add("x", {"load": s.Cell("series", "summer")})
+    base = {load: [1, 2]}
+    assert t.resolve("x", base, series={"summer": [3, 4]}).values[load] == [3, 4]
+    with pytest.raises(ValueError, match="shape"):
+        t.resolve("x", base, series={"summer": [3]})
+
+
+def test_fill_empty_cell_reverts_to_parent(size):
+    t = s.Table().add_row("mw", size).add("parent", {"mw": s.Cell("value", 5)})
+    t = t.add("child", {"mw": s.Cell("value", 6)}, parent="parent").fill(
+        "mw", {"child": None}
+    )
+    assert t.resolve("child", {size: None}).values[size] == 5
+    with pytest.raises(ValueError, match="base"):
+        t.fill("mw", {"base": s.Cell("value", 2)})
+
+
+def test_named_profile_enum_and_invalid_kind_even_when_overridden(size):
+    kind = s.Row(component="generators", attribute="p_nom")
+    t = (
+        s.Table()
+        .add_row("own", size)
+        .add_row("all", kind)
+        .add("bad", {"own": s.Cell("value", 2), "all": s.Cell("value", -1)})
+    )
+    with pytest.raises(ValueError, match="outside"):
+        t.resolve("bad", {size: 5}, bounds={size: (0, 10)})
+    with pytest.raises(ValueError, match="member"):
+        s.Table().add_row(
+            "choice", s.Row(component="site", attribute="stress_member")
+        ).add("x", {"choice": s.Cell("value", "bogus")}).resolve(
+            "x",
+            {s.Row(component="site", attribute="stress_member"): "best"},
+            members=["best"],
+        )
+
+
+def test_aggregate_does_not_flatten_or_dump_a_year_of_samples():
+    row = s.Row(component="loads", attribute="p_set (series)", unit="A")
+    t = s.Table().add_row("load", row).add("day", {"load": s.Cell("scale", 0.5)})
+    result = t.resolve("day", {row: list(range(8760))})
+    assert len(result.changes[0]) < 150
+    assert "8759" in result.changes[0]
+    assert result.values[row][-1] == 4379.5
