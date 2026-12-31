@@ -15,7 +15,7 @@ export interface SiteAnchor { lat: number; lng: number; source: 'manual' | 'geoc
 export interface SiteLocationOutcome { anchor: string; buses: string; ambient: string; ambient_reason?: string; timezone?: string; example?: ExampleMove }
 /** SITE-EXAMPLE-1: what confirming a location did to a template's example layout. */
 export interface ExampleMove { state: 'done' | 'not_loaded' | 'failed'; moved?: string[]; stayed?: string[]; site?: 'moved' | 'stays' | 'none'; site_name?: string }
-export interface SiteAnchorDoc { version: 1; revision: number; anchor: SiteAnchor | null; site_location?: SiteLocationOutcome; example?: { place: string } }
+export interface SiteAnchorDoc { version: 1; revision: number; anchor: SiteAnchor | null; site_location?: SiteLocationOutcome; example?: { place: string; buses?: Record<string, [number, number]> } }
 
 export type HeightEvidence = 'tagged' | 'levels' | 'fallback' | 'greenfield'
 

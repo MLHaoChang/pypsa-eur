@@ -15,6 +15,7 @@ describe('SITE-EXAMPLE-1 wording', () => {
     expect(texts({ state: 'done', moved: ['a', 'b', 'c'], stayed: ['it_bus'], site: 'moved', site_name: 'Site 1' })).toEqual([
       'Coordinates saved.',
       '3 buses and the site “Site 1” moved with it.',
+      'Undo puts back the buses (and a data centre’s outdoor temperature), not the location or the site.',
       '“it_bus” stays where you placed it: move it on the Satellite map.',
     ])
     expect(texts({ state: 'done', moved: [], stayed: ['1', '2', '3', '4', '5', '6', '7'], site: 'stays', site_name: 'Yard' })).toEqual([

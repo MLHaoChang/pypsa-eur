@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 
 import pandas.testing as pdt
 import pytest
@@ -137,7 +138,7 @@ def test_setting_the_location_moves_the_untouched_parts_by_metres(
     )
     (site,) = client.get(f"/api/projects/{name}/sites").json()["sites"]
     assert site["origin"] == {"lng": 27.0, "lat": 36.0}
-    assert "example" not in _anchor(client, name)
+    assert _anchor(client, name)["example"]["moved"] is True
     after = _values(client)
     assert (
         after["links"] == values["links"]
@@ -154,6 +155,8 @@ def test_confirming_the_same_place_moves_nothing_and_ends_the_example(
     assert out["site_location"]["example"]["moved"] == []
     assert out["site_location"]["example"]["stayed"] == []
     assert out["anchor"]["source"] == "manual" and _buses(client) == before
+    assert out["site_location"]["example"]["site"] == "none"
+    assert "example" not in _anchor(client, name)
 
 
 def test_a_redrawn_boundary_stays(client, tmp_projects_dir):
@@ -207,6 +210,82 @@ def test_the_saved_network_is_the_same_but_for_the_bus_places(
         pdt.assert_frame_equal(a.drop(columns=drop), b.drop(columns=drop))
         for attr, frame in c.dynamic.items():
             pdt.assert_frame_equal(frame, after.components[c.name].dynamic[attr])
+
+
+def test_undo_then_confirm_moves_the_buses_again(client, tmp_projects_dir):
+    name = _create(client, "eh_datacenter", "dc")
+    start = _buses(client)
+    _confirm(client, name, 36.0, 27.0)
+    moved = _buses(client)
+    assert client.post("/api/network/undo").status_code == 200
+    assert _buses(client) == start
+    out = _confirm(client, name, 36.0, 27.0)["site_location"]["example"]
+    assert len(out["moved"]) == 3 and out["site"] == "none"
+    assert _buses(client) == moved
+    assert "example" not in _confirm(client, name, 36.0, 27.0)["site_location"]
+
+
+def test_a_renamed_bus_moves_too(client, tmp_projects_dir):
+    name = _create(client, "eh_datacenter", "dc")
+    r = client.post("/api/network/buses/it_bus/rename", json={"new_name": "hall"})
+    assert r.status_code == 200, r.text
+    out = _confirm(client, name, 36.0, 27.0)["site_location"]["example"]
+    assert sorted(out["moved"]) == ["dc_mv", "grid", "hall"] and out["stayed"] == []
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["../../victim", "..", "", "a/b"],
+)
+def test_a_record_from_the_files_never_reaches_outside_the_project(
+    bad, client, tmp_projects_dir, monkeypatch
+):
+    made, apply = [], example_site.apply
+    monkeypatch.setattr(
+        example_site, "apply", lambda d, t: made.append(d) or apply(d, t)
+    )
+    name = _create(client, "eh_datacenter", "dc")
+    (project_dir,) = made
+    victim = project_dir.parent / "victim"
+    victim.mkdir(exist_ok=True)
+    (victim / "keep.txt").write_text("keep")
+    anchor_file = project_dir / "site_anchor.json"
+    doc = json.loads(anchor_file.read_text())
+    doc["example"]["site"]["id"] = bad
+    anchor_file.write_text(json.dumps(doc))
+    sites_file = project_dir / "sites.json"
+    sites = json.loads(sites_file.read_text())
+    sites["sites"][0]["id"] = bad
+    sites_file.write_text(json.dumps(sites))
+    before = _buses(client)
+    out = _confirm(client, name, 36.0, 27.0)["site_location"]
+    assert "example" not in out and _buses(client) == before
+    assert (victim / "keep.txt").exists() and project_dir.exists()
+
+
+@pytest.mark.parametrize(
+    "path,value",
+    [
+        (("template",), "eh_site"),
+        (("centre",), [0, "x"]),
+        (("centre",), [0, 90]),
+        (("buses",), ["grid"]),
+        (("site", "boundary"), [[1e999, 0]] * 4),
+        (("site", "origin"), None),
+    ],
+)
+def test_a_record_we_did_not_write_is_refused(path, value):
+    rec = json.loads(json.dumps(example_site.record("eh_datacenter")))
+    assert example_site.checked(rec) is rec
+    at = rec
+    for key in path[:-1]:
+        at = at[key]
+    at[path[-1]] = value
+    assert example_site.checked(rec) is None
+
+
+def test_a_longitude_stays_within_range():
+    assert example_site._offset(179.9999, 0.0, 100, 0)[0] < -179.99
 
 
 @pytest.mark.parametrize("tid", IDS)

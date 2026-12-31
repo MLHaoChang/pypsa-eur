@@ -23,6 +23,7 @@ from services.atomic_io import atomic_write_text
 logger = logging.getLogger(__name__)
 
 M_PER_DEG = 111_320.0
+EXAMPLE_SITE_ID = "example-site"
 
 # Each plot was chosen on satellite imagery about 1 km across: open ground, no
 # roof, road or plant. The data centre's brownfield has a paved strip across it.
@@ -111,8 +112,11 @@ NO_SITE: dict[str, str] = {
 
 
 def _offset(lng: float, lat: float, east: float, north: float) -> list[float]:
+    x = lng + east / (M_PER_DEG * math.cos(math.radians(lat)))
+    if not -180 <= x <= 180:
+        x = (x + 180) % 360 - 180
     return [
-        round(lng + east / (M_PER_DEG * math.cos(math.radians(lat))), 7),
+        round(x, 7),
         round(lat + north / M_PER_DEG, 7),
     ]
 
@@ -122,6 +126,40 @@ def _metres(lng: float, lat: float, origin: list[float]) -> tuple[float, float]:
         (lng - origin[0]) * M_PER_DEG * math.cos(math.radians(origin[1])),
         (lat - origin[1]) * M_PER_DEG,
     )
+
+
+def _number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _point(v) -> bool:
+    return isinstance(v, list) and len(v) == 2 and all(map(_number, v))
+
+
+def checked(rec) -> dict | None:
+    """The record as ``record`` writes it, or None. It is read back from the
+    project's files, which an imported project brings with it."""
+    try:
+        site = rec["site"]
+        buses = rec["buses"]
+        boundary = site["boundary"]
+        ok = (
+            rec["template"] in SITES
+            and _point(rec["centre"])
+            and abs(rec["centre"][1]) < 90
+            and isinstance(buses, dict)
+            and len(buses) <= 100
+            and all(map(_point, buses.values()))
+            and site["id"] == EXAMPLE_SITE_ID
+            and isinstance(site["name"], str)
+            and isinstance(boundary, list)
+            and 3 <= len(boundary) <= 100
+            and all(map(_point, boundary))
+            and _point([site["origin"]["lng"], site["origin"]["lat"]])
+        )
+    except (KeyError, TypeError):
+        return None
+    return rec if ok else None
 
 
 def record(template_id: str) -> dict | None:
@@ -146,7 +184,7 @@ def record(template_id: str) -> dict | None:
         "centre": [lng, lat],
         "buses": {b: _offset(lng, lat, e, n) for b, (e, n) in buses.items()},
         "site": {
-            "id": "example-site",
+            "id": EXAMPLE_SITE_ID,
             "name": "Site 1",
             "buses": list(buses),
             "boundary": boundary,
@@ -218,8 +256,13 @@ def move(
     project_name: str, project_dir: pathlib.Path, lat: float, lng: float, step
 ) -> dict | None:
     """After the user confirmed (lat, lng): move what is still exactly where the
-    example put it, by the same metres. None when the project has no record;
-    ``{"state": "not_loaded"}`` (record kept) when it is not the open one.
+    example put it, by the same metres. None when there is nothing to say;
+    ``{"state": "not_loaded"}`` when the project is not the open one.
+
+    A bus is found by its place, so a renamed one moves too. The record stays
+    after a move (``moved``), since an undo, or closing without saving, puts the
+    buses back where the example put them. The site is moved with the first
+    move; confirming the example's own place ends the record.
 
     ``step`` is the caller's undo step. The network lock is taken before the
     scene lock, as `put_sites` does."""
@@ -228,10 +271,15 @@ def move(
     from services.site_scene import anchor
     from services.site_scene.store import enabled_site_ids, project_lock
 
-    rec = anchor.read_anchor(project_dir).get("example")
-    if not rec:
+    stored = anchor.read_anchor(project_dir).get("example")
+    if stored is None:
+        return None
+    rec = checked(stored)
+    if rec is None:
+        logger.warning("the example record of %s is not one we wrote", project_name)
         return None
     old = rec["centre"]
+    again = rec.get("moved") is True
 
     def target(p: list[float]) -> list[float]:
         return _offset(lng, lat, *_metres(p[0], p[1], old))
@@ -241,6 +289,7 @@ def move(
             a[1], b[1], abs_tol=1e-9
         )
 
+    kept_here = same([lng, lat], old)
     out: dict = {"state": "done", "moved": [], "stayed": [], "site": "none"}
     with PyPSAService.get_lock():
         ctx = PyPSAService.get_active_context()
@@ -248,15 +297,20 @@ def move(
             return {"state": "not_loaded"}
         buses = ctx.network.buses
         todo = {}
-        for name, was in rec["buses"].items():
-            if name not in buses.index:
-                continue
+        for name in [] if kept_here else list(buses.index):
             here = [float(buses.x[name]), float(buses.y[name])]
-            to = target(was)
-            if same(here, was) and not same(was, to):
-                todo[name] = to
-            elif not same(here, to):
-                out["stayed"].append(name)
+            for was in rec["buses"].values():
+                if same(here, was):
+                    todo[name] = target(was)
+                    break
+        if not (again or kept_here):
+            out["stayed"] = [
+                name
+                for name, was in rec["buses"].items()
+                if name in buses.index
+                and name not in todo
+                and not same([float(buses.x[name]), float(buses.y[name])], target(was))
+            ]
         if todo:
             step.take()
             for name, to in todo.items():
@@ -270,35 +324,43 @@ def move(
             made = rec["site"]
             doc = site_service.read_sites(project_dir)
             site = next((s for s in doc["sites"] if s.get("id") == made["id"]), None)
-            if site is not None:
+            if site is not None and not kept_here:
                 out["site_name"] = site.get("name", made["name"])
                 boundary = [target(v) for v in made["boundary"]]
                 if (
-                    made["id"] in enabled_site_ids(project_dir)
+                    again
+                    or made["id"] in enabled_site_ids(project_dir)
                     or site.get("boundary") != made["boundary"]
                 ):
                     out["site"] = (
                         "moved" if site.get("boundary") == boundary else "stays"
                     )
+                    if again and out["site"] == "moved":
+                        out["site"] = "none"
                 else:
+                    folder = site_service.site_dir(project_dir, made["id"])
                     site["boundary"] = boundary
                     if (
                         isinstance(site.get("away"), dict)
                         and site["away"].get("boundary") == made["boundary"]
                     ):
                         site["away"]["boundary"] = [list(v) for v in boundary]
-                    o = target([made["origin"]["lng"], made["origin"]["lat"]])
-                    site["origin"] = {"lng": o[0], "lat": o[1]}
+                    if site.get("origin") == made["origin"]:
+                        o = target([made["origin"]["lng"], made["origin"]["lat"]])
+                        site["origin"] = {"lng": o[0], "lat": o[1]}
                     site.pop("context_fetched_at", None)
                     site_service.write_sites(project_dir, doc)
                     # Fetched map context belongs to the old place.
-                    shutil.rmtree(
-                        project_dir / "sites" / made["id"], ignore_errors=True
-                    )
+                    shutil.rmtree(folder, ignore_errors=True)
                     out["site"] = "moved"
             current = anchor.read_anchor(project_dir)
-            current.pop("example", None)
+            if kept_here:
+                current.pop("example", None)
+            else:
+                current["example"] = {**rec, "moved": True}
             atomic_write_text(
                 project_dir / anchor.ANCHOR_FILE, json.dumps(current, sort_keys=True)
             )
+    if again and not out["moved"]:
+        return None
     return out

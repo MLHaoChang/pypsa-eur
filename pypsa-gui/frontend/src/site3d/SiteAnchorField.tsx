@@ -13,6 +13,7 @@ import { evaluateMutation } from '../utils/mutationGuard'
 import NumberField from './NumberField'
 import { useSitesStore } from './sitesStore'
 import { AssumedChip } from '../components/AssumedChip'
+import { exampleSentence, useExampleStanding } from '../components/ExampleSiteNotice'
 import { PRIMARY_DISABLED, SECONDARY_DISABLED } from './buttonStyles'
 
 export const SITE_ANCHOR_ROOT = 'site-anchor'
@@ -55,6 +56,7 @@ function exampleNote(x: ExampleMove | undefined): OutcomeLine[] {
   if (parts.length) {
     const text = `${parts.join(' and ')} moved with it.`
     lines.push({ text: text[0].toUpperCase() + text.slice(1), warn: false })
+    if (n) lines.push({ text: 'Undo puts back the buses (and a data centre’s outdoor temperature), not the location or the site.', warn: false })
   }
   const stayed = x.stayed ?? []
   if (stayed.length) {
@@ -130,9 +132,10 @@ export default function SiteAnchorField() {
 
   const guard = evaluateMutation(readOnly, readOnlyReason)
   const blocked = !project ? SAVE_FIRST : guard.allowed ? null : guard.blockedMessage
+  const standing = useExampleStanding()
   const example = server?.source === 'example'
-  // An example, or one whose layout has not moved yet, can always be confirmed.
-  const confirmedSame = !example && !q.data?.example && !!server?.confirmed && server.lat === lat && server.lng === lng
+  // While the layout still stands at the example's place, confirming can always move it.
+  const confirmedSame = !standing && !!server?.confirmed && server.lat === lat && server.lng === lng
   // Confirm stays off with a visible reason while a field is empty or invalid (UX #821).
   const inputErrs = anchorInputErrors(lat, lng)
   const errs = touched ? inputErrs : { lat: null, lng: null }
@@ -177,14 +180,14 @@ export default function SiteAnchorField() {
   return (
     <div ref={ref} data-testid="site-anchor-field" className="flex flex-col gap-2">
       <div className="text-[11px] text-muted">
-        {example
+        {standing
           ? 'Confirm your location: it places the site on the map and in 3D, and the example layout moves with it.'
-          : 'One point for the whole project, used to place a new 3D site. Moving it never moves a site already created.'}
+          : 'One point for the whole project, used to place a new 3D site. A site you created yourself stays where it is.'}
       </div>
-      {example && (
+      {standing && (
         <div data-testid="site-anchor-example" className="flex flex-wrap items-baseline gap-x-2 text-[11px]">
           <AssumedChip bare />
-          <span className="text-text">Example location: {q.data?.example?.place}, not your site.</span>
+          <span className="text-text">{exampleSentence(standing)}</span>
         </div>
       )}
       <div className="flex flex-wrap items-start gap-3">
