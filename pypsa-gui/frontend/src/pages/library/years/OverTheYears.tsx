@@ -177,7 +177,7 @@ function View({ data, stageYears, today, onUse, viewOnly, draftFor, saveDraft }:
           <RateFields draft={draft} unit={main.unit}
             onChange={(key, value) => changes(old => ({ ...old, [key]: value, fault: undefined }))}
             onRate={() => changes(old => applyAnnualRate(old, points.map(p => p.year)))} />
-          {onUse && <div><Button label={w.use} disabled={use ? undefined : draft.fault ?? w.empty} onClick={use} /></div>}
+          {onUse && <div><Button label={w.use} disabled={use ? undefined : draft.fault ?? w.empty} onClick={() => use?.()} /></div>}
         </>}
         <div>
           <Button label={sourcesOpen ? w.hideSources : w.showSources} expanded={sourcesOpen} controls={sourcesId}
