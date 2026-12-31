@@ -431,15 +431,11 @@ def _as_the_lp_reads(cfg):
 
 
 def _key(aged, cfg, points, storage) -> str | None:
-    """`solved_networks.key` of the aged LP. It reads of the money inputs only whether worn cells are replaced (battery
-    wear is charged only then)."""
-    from services.solver.battery_wear import replaces_worn_cells
-
+    """`solved_networks.key` of the aged LP."""
     return solved_networks.key(
         aged,
         _as_the_lp_reads(cfg),
         storage,
-        replaces_worn_cells=replaces_worn_cells(cfg),
         points=[sorted(p.items()) for p in points],
     )
 

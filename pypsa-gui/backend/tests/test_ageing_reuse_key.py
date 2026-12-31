@@ -83,12 +83,24 @@ def test_a_change_that_cannot_alter_operation_keeps_the_solve(change, tmp_path):
         ),  # battery wear is charged on it
         _set("storage_units", "discount_rate", 0.2),
         lambda n: n.meta.update(battery_wear={"price": 1}),
+        lambda n: n.snapshot_weightings.__setitem__("objective", 2.0),
+        lambda n: n.snapshot_weightings.__setitem__("stores", 2.0),
+        lambda n: n.loads_t.p_set.__setitem__("l", [1.0, 2.0]),
+        lambda n: n.generators_t.p_max_pu.__setitem__("g", [1.0, 0.5]),
     ],
 )
 def test_a_change_that_can_alter_operation_solves_again(change, tmp_path):
     n = _net()
     before = A._key(n, _config(), [], tmp_path)
     change(n)
+    assert A._key(n, _config(), [], tmp_path) != before
+
+
+def test_other_weights_of_the_investment_periods_solve_again(tmp_path):
+    n = _net()
+    n.set_investment_periods([2030, 2040])
+    before = A._key(n, _config(), [], tmp_path)
+    n.investment_period_weightings["objective"] = [1.0, 0.5]
     assert A._key(n, _config(), [], tmp_path) != before
 
 
@@ -156,6 +168,19 @@ def test_a_cost_column_that_is_gone_today_is_gone_from_the_stored_solve(tmp_path
     got = A.solve_aged(n, cfg, [{"cheap": 0.1}], tmp_path)
     assert got.solves == 0
     assert "inv_power_fom_share" not in got.network.storage_units.columns
+    A.clear_cache()
+
+
+def test_a_reused_solve_has_the_size_flags_of_today(tmp_path):
+    """The aged solve holds every size, so whether the plan chose it doesn't matter there; the case reads it."""
+    A.clear_cache()
+    n, cfg = _wearing()
+    n.generators["p_nom_opt"] = n.generators["p_nom"]
+    for sized, solves in ((True, 1), (False, 0)):
+        n.generators["p_nom_extendable"] = sized
+        got = A.solve_aged(n, cfg, [{"cheap": 0.1}], tmp_path)
+        assert got.solves == solves
+        assert set(got.network.generators["p_nom_extendable"]) == {sized}
     A.clear_cache()
 
 
