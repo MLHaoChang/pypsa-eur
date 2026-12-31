@@ -30,7 +30,7 @@ ISSUES = "../integrated-tool-2026-12-31/issues/"
 OLD = 1000  # PRs below this number are old drafts: listed, reviews not read
 BEGIN, END = "<!-- generated: begin -->", "<!-- generated: end -->"
 SECRETS = re.compile(
-    r"[\w.+-]+@[\w-]+\.[A-Za-z]{2,}|(?<![A-Za-z])sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}"
+    r"[\w.+-]+@(?!example\.(?:com|org|net)\b)[\w-]+\.[A-Za-z]{2,}|(?<![A-Za-z])sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}"
     r"|github_pat_|AKIA[0-9A-Z]{12,}|AIza[\w-]{20,}|xox[abprs]-|eyJ[\w-]{20,}\."
     r"|-----BEGIN [A-Z ]*PRIVATE KEY|[Bb]earer [\w.-]{20,}"
 )

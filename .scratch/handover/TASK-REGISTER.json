@@ -1,9 +1,10 @@
 {
- "written": "31 December 2026, 08:16 UTC",
+ "written": "31 December 2026, 08:27 UTC",
  "master": "20b89ef806e219aab608e0b5f63d857996340b6e",
- "driver": "Claude until the owner confirms the cutover",
+ "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
   "UNASSIGNED_READY": "nobody has it, can start",
+  "RESERVED_CODEX": "given to Codex, not acknowledged yet",
   "ASSIGNED_WAITING": "given to someone, not started",
   "IN_DEVELOPMENT": "being built",
   "UNPUBLISHED_WORK": "being built, code not on GitHub yet",
@@ -18,11 +19,52 @@
   "OWNER_DECISION": "waits for the owner"
  },
  "codex_meaning": {
-  "MAY_START": "nobody has it; may start at the cutover, or before it if the owner says so",
-  "CONTINUE": "work exists on a branch: continue there after the cutover, never write it again",
-  "REVIEW": "an open pull request that a fresh reader can review",
-  "WAIT": "don't start"
+  "ACKNOWLEDGE": "reserved for Codex: answer the OFFER with ACK, then start",
+  "CONTINUE": "Codex's own work in progress",
+  "BY_OFFER": "free; starts only when Claude has reserved it and written an OFFER",
+  "WAIT": "don't start or change it"
  },
+ "platform_meaning": {
+  "claude": "a Claude session has it",
+  "codex": "Codex has it",
+  "none": "nobody has it"
+ },
+ "assignments": [
+  {
+   "id": "CX-001-r1",
+   "platform": "codex",
+   "task": 105,
+   "part": "part 1",
+   "title": "The scenario table, part 1",
+   "state": "RESERVED_CODEX",
+   "branch": "codex/cx-001-scenario-table",
+   "pr": null,
+   "depends": [],
+   "files": [
+    "pypsa-gui/backend/services/scenario_table/**",
+    "pypsa-gui/backend/tests/test_scenario_table.py",
+    "doc/release-notes.d/codex-cx-001-scenario-table.md"
+   ],
+   "last_update": "2026-12-31T08:20Z"
+  },
+  {
+   "id": "CX-002-r1",
+   "platform": "codex",
+   "task": 106,
+   "part": "part 1",
+   "title": "How many runs at once, part 1",
+   "state": "RESERVED_CODEX",
+   "branch": "codex/cx-002-run-slots",
+   "pr": null,
+   "depends": [],
+   "files": [
+    "pypsa-gui/backend/services/run_slots.py",
+    "pypsa-gui/backend/tests/test_run_slots.py",
+    "doc/release-notes.d/codex-cx-002-run-slots.md"
+   ],
+   "last_update": "2026-12-31T08:20Z"
+  }
+ ],
  "task_counts": {
   "MERGED": 1,
   "IN_REVIEW": 6,
@@ -34,7 +76,8 @@
   "BLOCKED": 80,
   "OWNER_DECISION": 3,
   "PR_SUBMITTED": 3,
-  "UNASSIGNED_READY": 3
+  "UNASSIGNED_READY": 1,
+  "RESERVED_CODEX": 2
  },
  "batch": {
   "pr": 3624,
@@ -69,6 +112,9 @@
    "step": 1,
    "track": "coordinator",
    "status": "MERGED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCume5QucSBEEycvVWxS",
    "session_started": true,
    "branches": [],
@@ -95,7 +141,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "finished",
-   "after_cutover": "nothing to do"
+   "if_handed_on": "nothing to do"
   },
   {
    "id": "02",
@@ -105,6 +151,9 @@
    "step": 2,
    "track": "Checks (A0)",
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCuk8EXhVb4GgJeq1hCR",
    "session_started": true,
    "branches": [
@@ -123,11 +172,11 @@
      "sha": "d72399c1c25c82711a45a33d1c9e90467730b812",
      "status": "IN_REVIEW",
      "verdicts": {
+      "FINANCE": "-",
       "GK": "ok",
       "SECOND PASS": "-",
       "SECURITY": "-",
-      "UX": "ok",
-      "FINANCE": "-"
+      "UX": "ok"
      },
      "missing": "SECOND PASS: first review; SECURITY: first review (gridspine/drivers/campus_study.py, reads or writes a file); CI running"
     }
@@ -146,9 +195,9 @@
    "reviewers": "GK A2 (engine), SP18 (second pass), GridSpine for grid files",
    "findings": "",
    "owner_decision": "",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "codex_why": "two builders of this team are on it",
-   "after_cutover": "finish #3606 first, then fault 5 from its branch, then 2 to 4"
+   "if_handed_on": "finish #3606 first, then fault 5 from its branch, then 2 to 4"
   },
   {
    "id": "03",
@@ -158,6 +207,9 @@
    "step": 2,
    "track": "today's builders",
    "status": "IN_DEVELOPMENT",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -176,9 +228,9 @@
    "reviewers": "as today, per PR",
    "findings": "",
    "owner_decision": "",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "codex_why": "each open change has its own builder",
-   "after_cutover": "see the entries of kind open-change and PRS.md"
+   "if_handed_on": "see the entries of kind open-change and PRS.md"
   },
   {
    "id": "04",
@@ -188,6 +240,9 @@
    "step": 2,
    "track": "Shapes",
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCukVNm96BpDdZnKQeaV",
    "session_started": true,
    "branches": [
@@ -202,11 +257,11 @@
      "sha": "62ee4318393f7d37febece18f102ee823fcdb044",
      "status": "AWAITING_CI",
      "verdicts": {
+      "FINANCE": "-",
       "GK": "ok",
       "SECOND PASS": "ok",
       "SECURITY": "ok",
-      "UX": "-",
-      "FINANCE": "-"
+      "UX": "-"
      },
      "missing": "nothing here; run premerge.sh"
     }
@@ -229,7 +284,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "in batch 87, nobody pushes to it",
-   "after_cutover": "nothing, if the batch lands"
+   "if_handed_on": "nothing, if the batch lands"
   },
   {
    "id": "05",
@@ -239,6 +294,9 @@
    "step": 2,
    "track": "Shapes",
    "status": "AWAITING_MERGE",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCujQaFLPXuZFysThY9J",
    "session_started": true,
    "branches": [
@@ -253,11 +311,11 @@
      "sha": "624492bf5a84e903675bad0e703e513244725b93",
      "status": "AWAITING_MERGE",
      "verdicts": {
+      "FINANCE": "-",
       "GK": "ok",
       "SECOND PASS": "ok",
       "SECURITY": "ok",
-      "UX": "-",
-      "FINANCE": "-"
+      "UX": "-"
      },
      "missing": "own tests skipped, needs the batch's full test; waits for batch claude/batch-1228-166 to land"
     }
@@ -278,7 +336,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "approved, planned for batch 88",
-   "after_cutover": "merge it with batch 88"
+   "if_handed_on": "merge it with batch 88"
   },
   {
    "id": "06",
@@ -288,6 +346,9 @@
    "step": 2,
    "track": "Views",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCundVyF5BHkRbYATLge",
    "session_started": true,
    "branches": [
@@ -313,7 +374,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "reserved: the map builder has it, that is why \"Ready\" was wrong; waits for #3600",
-   "after_cutover": "open the pull request from its branch once #3600 is live"
+   "if_handed_on": "open the pull request from its branch once #3600 is live"
   },
   {
    "id": "07",
@@ -323,6 +384,9 @@
    "step": 2,
    "track": "Shapes",
    "status": "ASSIGNED_WAITING",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCukVNm96BpDdZnKQeaV",
    "session_started": true,
    "branches": [],
@@ -346,7 +410,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "second shape of the same builder",
-   "after_cutover": "free to take when 04 is live"
+   "if_handed_on": "free to take when 04 is live"
   },
   {
    "id": "08",
@@ -356,6 +420,9 @@
    "step": 2,
    "track": "Shapes",
    "status": "ASSIGNED_WAITING",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCujQaFLPXuZFysThY9J",
    "session_started": true,
    "branches": [],
@@ -379,7 +446,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "same builder as 05",
-   "after_cutover": "free to take when #3602 is live"
+   "if_handed_on": "free to take when #3602 is live"
   },
   {
    "id": "09",
@@ -389,6 +456,9 @@
    "step": 2,
    "track": "Shapes",
    "status": "ASSIGNED_WAITING",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCukVNm96BpDdZnKQeaV",
    "session_started": true,
    "branches": [],
@@ -412,7 +482,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "same builder as 04; starts on 04",
-   "after_cutover": "free to take when 04 is live; read the reviewers' points first"
+   "if_handed_on": "free to take when 04 is live; read the reviewers' points first"
   },
   {
    "id": "10",
@@ -422,6 +492,9 @@
    "step": 2,
    "track": "Shapes",
    "status": "ASSIGNED_WAITING",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCujQaFLPXuZFysThY9J",
    "session_started": true,
    "branches": [],
@@ -445,7 +518,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "same builder as 05",
-   "after_cutover": "free to take when 04 is live"
+   "if_handed_on": "free to take when 04 is live"
   },
   {
    "id": "11",
@@ -455,6 +528,9 @@
    "step": 2,
    "track": "Shapes",
    "status": "APPROVED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCukVNm96BpDdZnKQeaV",
    "session_started": true,
    "branches": [
@@ -469,11 +545,11 @@
      "sha": "876623d52136ca49fa8aaffbdedf6733c60168b3",
      "status": "APPROVED",
      "verdicts": {
+      "FINANCE": "-",
       "GK": "ok",
       "SECOND PASS": "ok",
       "SECURITY": "ok",
-      "UX": "-",
-      "FINANCE": "-"
+      "UX": "-"
      },
      "missing": "nothing here; run premerge.sh"
     }
@@ -497,7 +573,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "approved; one join left",
-   "after_cutover": "join #3608, then merge"
+   "if_handed_on": "join #3608, then merge"
   },
   {
    "id": "12",
@@ -507,6 +583,9 @@
    "step": 2,
    "track": "Shapes",
    "status": "BLOCKED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCujQaFLPXuZFysThY9J",
    "session_started": true,
    "branches": [],
@@ -532,7 +611,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 05 and 10",
-   "after_cutover": "free to take after 05 and 10"
+   "if_handed_on": "free to take after 05 and 10"
   },
   {
    "id": "13",
@@ -542,6 +621,9 @@
    "step": 2,
    "track": "Page frame",
    "status": "OWNER_DECISION",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -562,7 +644,7 @@
    "owner_decision": "the owner's yes to the new pages",
    "codex": "WAIT",
    "codex_why": "no page is built before the owner approves the design",
-   "after_cutover": "first page task after the yes"
+   "if_handed_on": "first page task after the yes"
   },
   {
    "id": "14",
@@ -572,6 +654,9 @@
    "step": 2,
    "track": "Page frame",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -596,7 +681,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 13, 09",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "15",
@@ -606,6 +691,9 @@
    "step": 2,
    "track": "Page frame",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -628,7 +716,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 13",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "16",
@@ -638,6 +726,9 @@
    "step": 2,
    "track": "Page frame",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -660,7 +751,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 13",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "17",
@@ -670,6 +761,9 @@
    "step": 2,
    "track": "Views",
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCundVyF5BHkRbYATLge",
    "session_started": true,
    "branches": [
@@ -684,11 +778,11 @@
      "sha": "c1dc30277c3efd3dfe37e50220bbc47b4a0388da",
      "status": "AWAITING_MERGE",
      "verdicts": {
+      "FINANCE": "-",
       "GK": "ok",
       "SECOND PASS": "ok",
       "SECURITY": "ok",
-      "UX": "ok",
-      "FINANCE": "-"
+      "UX": "ok"
      },
      "missing": "CI running"
     }
@@ -712,7 +806,7 @@
    "owner_decision": "the owner's yes to the new pages for the part on pages",
    "codex": "WAIT",
    "codex_why": "#3600 is planned for batch 88; the rest waits for the owner",
-   "after_cutover": "after the yes: rest of the task, with 06"
+   "if_handed_on": "after the yes: rest of the task, with 06"
   },
   {
    "id": "18",
@@ -722,6 +816,9 @@
    "step": 3,
    "track": "Views",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -750,7 +847,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 04, 07, 14, 17",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "19",
@@ -760,6 +857,9 @@
    "step": 3,
    "track": "Views",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -782,7 +882,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 18",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "20",
@@ -792,6 +892,9 @@
    "step": 3,
    "track": "Views",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -816,7 +919,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 18, 09",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "21",
@@ -826,6 +929,9 @@
    "step": 4,
    "track": "Views",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -850,7 +956,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 19, 29",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "22",
@@ -860,6 +966,9 @@
    "step": 3,
    "track": "Views",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -884,7 +993,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 19, 06",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "23",
@@ -894,6 +1003,9 @@
    "step": 2,
    "track": "Assistant",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -918,7 +1030,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 04, 14",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "24",
@@ -928,6 +1040,9 @@
    "step": 2,
    "track": "Assistant",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -950,7 +1065,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 23",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "25",
@@ -960,6 +1075,9 @@
    "step": 3,
    "track": "Templates engine",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCunoWixL2c8KKejDsvN",
    "session_started": true,
    "branches": [
@@ -997,9 +1115,9 @@
    "reviewers": "GK A2 (engine), SP18 (second pass), Finance for the before and after table",
    "findings": "",
    "owner_decision": "",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "codex_why": "builder at work; code waits for #3317 and #3295",
-   "after_cutover": "take over both branches; plan first"
+   "if_handed_on": "take over both branches; plan first"
   },
   {
    "id": "26",
@@ -1009,6 +1127,9 @@
    "step": 3,
    "track": "Templates engine",
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:25:05Z",
    "assigned_to": "session_01G7qCunZf3A2sevoXUbTB8R",
    "session_started": true,
    "branches": [
@@ -1018,7 +1139,7 @@
     },
     {
      "name": "claude/ac-pf-per-stage-readers",
-     "sha": "c5b48524606803a72ddba60a50588c27ea29282c"
+     "sha": "e6794b4a9ab8c31fc755a4e7a5b00289d4b26562"
     },
     {
      "name": "claude/ac-pf-per-stage-outside",
@@ -1031,37 +1152,31 @@
      "sha": "4bc584b40634bf455374c1c64585e117851365a9",
      "status": "APPROVED",
      "verdicts": {
+      "FINANCE": "-",
       "GK": "ok",
       "SECOND PASS": "ok",
       "SECURITY": "ok",
-      "UX": "-",
-      "FINANCE": "-"
+      "UX": "-"
      },
      "missing": "own tests skipped, needs the batch's full test"
     },
     {
      "number": 3615,
-     "sha": "c5b48524606803a72ddba60a50588c27ea29282c",
-     "status": "IN_REVIEW",
-     "verdicts": {
-      "GK": "old NOT OK",
-      "SECOND PASS": "ok",
-      "SECURITY": "old NOT OK",
-      "UX": "-",
-      "FINANCE": "-"
-     },
-     "missing": "GK: re-check this head; SECURITY: re-check this head; own tests skipped, needs the batch's full test"
+     "sha": "e6794b4a9ab8c31fc755a4e7a5b00289d4b26562",
+     "status": "PR_SUBMITTED",
+     "verdicts": {},
+     "missing": "reviews of this version not read yet"
     },
     {
      "number": 3632,
      "sha": "b42bbf2b333823041491be1788b44600c52b58fc",
      "status": "PR_SUBMITTED",
      "verdicts": {
+      "FINANCE": "-",
       "GK": "-",
       "SECOND PASS": "-",
       "SECURITY": "-",
-      "UX": "-",
-      "FINANCE": "-"
+      "UX": "-"
      },
      "missing": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/main.py, web route or model); own tests skipped, needs the batch's full test"
     }
@@ -1082,9 +1197,9 @@
    "reviewers": "GridSpine, GK A2, SP18",
    "findings": "",
    "owner_decision": "",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "codex_why": "builder at work",
-   "after_cutover": "drive #3615, then the next slice"
+   "if_handed_on": "drive #3615, then the next slice"
   },
   {
    "id": "27",
@@ -1094,6 +1209,9 @@
    "step": 3,
    "track": "Templates engine",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1116,7 +1234,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 25",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "28",
@@ -1126,6 +1244,9 @@
    "step": 3,
    "track": "Templates engine",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1150,7 +1271,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 25, 29",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "29",
@@ -1160,6 +1281,9 @@
    "step": 3,
    "track": "Reliability",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1190,7 +1314,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 07, 08 and the reliability changes",
-   "after_cutover": "after #3497 and 07, 08"
+   "if_handed_on": "after #3497 and 07, 08"
   },
   {
    "id": "30",
@@ -1200,6 +1324,9 @@
    "step": 4,
    "track": "Search",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1224,7 +1351,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 29, 25",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "31",
@@ -1234,6 +1361,9 @@
    "step": 4,
    "track": "Assistant",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1258,7 +1388,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 81, 23",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "32",
@@ -1268,6 +1398,9 @@
    "step": 4,
    "track": "Search",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1290,7 +1423,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 81",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "33",
@@ -1300,6 +1433,9 @@
    "step": 4,
    "track": "Years and energy",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1324,7 +1460,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 25, 30",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "34",
@@ -1334,6 +1470,9 @@
    "step": 4,
    "track": "Existing equipment",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1356,7 +1495,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 25",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "35",
@@ -1366,6 +1505,9 @@
    "step": 5,
    "track": "Existing equipment",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1390,7 +1532,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 34, 33",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "36",
@@ -1400,6 +1542,9 @@
    "step": 4,
    "track": "Years and energy",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1424,7 +1569,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 25, 30",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "37",
@@ -1434,6 +1579,9 @@
    "step": 3,
    "track": "Scenarios",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1458,7 +1606,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 11, 12",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "38",
@@ -1468,6 +1616,9 @@
    "step": 5,
    "track": "Money",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1494,7 +1645,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 03, 33, 34",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "39",
@@ -1504,6 +1655,9 @@
    "step": 5,
    "track": "Money",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1526,7 +1680,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 38",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "40",
@@ -1536,6 +1690,9 @@
    "step": 5,
    "track": "Site area",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1562,7 +1719,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 06, 25, 34",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "41",
@@ -1572,6 +1729,9 @@
    "step": 5,
    "track": "Site area",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1596,7 +1756,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 40, 81",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "42",
@@ -1606,6 +1766,9 @@
    "step": 3,
    "track": "Start and projects",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1628,7 +1791,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 14",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "43",
@@ -1638,6 +1801,9 @@
    "step": 3,
    "track": "Start and projects",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1662,7 +1828,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 14, 37",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "44",
@@ -1672,6 +1838,9 @@
    "step": 3,
    "track": "Start and projects",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1694,7 +1863,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 14",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "45",
@@ -1704,6 +1873,9 @@
    "step": 4,
    "track": "Guided steps 1 to 8",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1730,7 +1902,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 20, 25, 34",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "46",
@@ -1740,6 +1912,9 @@
    "step": 4,
    "track": "Guided steps 1 to 8",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1766,7 +1941,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 45, 33, 36",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "47",
@@ -1776,6 +1951,9 @@
    "step": 4,
    "track": "Guided steps 1 to 8",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1800,7 +1978,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 14, 08",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "48",
@@ -1810,6 +1988,9 @@
    "step": 5,
    "track": "Guided steps 1 to 8",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1836,7 +2017,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 46, 40, 22",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "49",
@@ -1846,6 +2027,9 @@
    "step": 5,
    "track": "Guided steps 1 to 8",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1870,7 +2054,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 45, 47",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "50",
@@ -1880,6 +2064,9 @@
    "step": 4,
    "track": "Guided steps 9 to 14",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1904,7 +2091,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 14, 29",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "51",
@@ -1914,6 +2101,9 @@
    "step": 5,
    "track": "Guided steps 9 to 14",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1938,7 +2128,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 50, 39",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "52",
@@ -1948,6 +2138,9 @@
    "step": 5,
    "track": "Guided steps 9 to 14",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -1972,7 +2165,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 50, 81",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "53",
@@ -1982,6 +2175,9 @@
    "step": 5,
    "track": "Results",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2008,7 +2204,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 20, 81, 12",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "54",
@@ -2018,6 +2214,9 @@
    "step": 5,
    "track": "Results",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2040,7 +2239,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 53",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "55",
@@ -2050,6 +2249,9 @@
    "step": 5,
    "track": "Results",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2072,7 +2274,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 53",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "56",
@@ -2082,6 +2284,9 @@
    "step": 5,
    "track": "Results",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2104,7 +2309,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 53",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "57",
@@ -2114,6 +2319,9 @@
    "step": 5,
    "track": "Results",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2138,7 +2346,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 53, 39",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "58",
@@ -2148,6 +2356,9 @@
    "step": 5,
    "track": "Results",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2172,7 +2383,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 53, 37",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "59",
@@ -2182,6 +2393,9 @@
    "step": 5,
    "track": "Grid hand-over",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2204,7 +2418,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 56",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "60",
@@ -2214,6 +2428,9 @@
    "step": 4,
    "track": "Expert",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2238,7 +2455,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 14, 20",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "61",
@@ -2248,6 +2465,9 @@
    "step": 5,
    "track": "Expert",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2272,7 +2492,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 60, 47",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "62",
@@ -2282,6 +2502,9 @@
    "step": 5,
    "track": "Expert",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2306,7 +2529,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 60, 51",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "63",
@@ -2316,6 +2539,9 @@
    "step": 5,
    "track": "Expert",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2340,7 +2566,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 60, 52",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "64",
@@ -2350,6 +2576,9 @@
    "step": 5,
    "track": "Expert",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2374,7 +2603,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 60, 53",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "65",
@@ -2384,6 +2613,9 @@
    "step": 6,
    "track": "Expert",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2406,7 +2638,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 63",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "66",
@@ -2416,6 +2648,9 @@
    "step": 6,
    "track": "Assistant",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2442,7 +2677,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 24, 31, 53",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "67",
@@ -2452,6 +2687,9 @@
    "step": 6,
    "track": "Assistant",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2476,7 +2714,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 24, 49",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "68",
@@ -2486,6 +2724,9 @@
    "step": 6,
    "track": "Assistant",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2510,7 +2751,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 58, 66",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "69",
@@ -2520,6 +2761,9 @@
    "step": 6,
    "track": "New templates",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2548,7 +2792,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 27, 33, 34, 36",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "70",
@@ -2558,6 +2802,9 @@
    "step": 6,
    "track": "New templates",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2586,7 +2833,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 27, 33, 34, 36",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "71",
@@ -2596,6 +2843,9 @@
    "step": 6,
    "track": "New templates",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2624,7 +2874,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 27, 33, 34, 36",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "72",
@@ -2634,6 +2884,9 @@
    "step": 6,
    "track": "Proof",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2666,7 +2919,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 48, 52, 58, 64, 39, 41",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "73",
@@ -2676,6 +2929,9 @@
    "step": 6,
    "track": "Proof",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2700,7 +2956,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 72, 49",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "74",
@@ -2710,6 +2966,9 @@
    "step": 6,
    "track": "Proof",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2734,7 +2993,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 72, 66",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "75",
@@ -2744,6 +3003,9 @@
    "step": 6,
    "track": "Proof",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2766,7 +3028,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 72",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "76",
@@ -2776,6 +3038,9 @@
    "step": 2,
    "track": "Library",
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCummeaVkKLjxZdT9vfc",
    "session_started": true,
    "branches": [
@@ -2798,11 +3063,11 @@
      "sha": "4f117016f166b7cae5432406e2a20c0b6b1706cb",
      "status": "CHANGES_REQUESTED",
      "verdicts": {
+      "FINANCE": "-",
       "GK": "ok",
       "SECOND PASS": "NOT OK",
       "SECURITY": "-",
-      "UX": "-",
-      "FINANCE": "-"
+      "UX": "-"
      },
      "missing": "SECOND PASS: builder fixes; SECURITY: not named by the rule; ask by hand if it is at a trust boundary; CI running"
     },
@@ -2811,11 +3076,11 @@
      "sha": "1010b0a4968e9e8116b48399751dc0bd3fb0d390",
      "status": "IN_REVIEW",
      "verdicts": {
+      "FINANCE": "old ok",
       "GK": "old ok",
       "SECOND PASS": "-",
       "SECURITY": "-",
-      "UX": "ok",
-      "FINANCE": "old ok"
+      "UX": "ok"
      },
      "missing": "GK: re-check this head; SECOND PASS: first review; SECURITY: not named by the rule; ask by hand if it is at a trust boundary; CI running"
     },
@@ -2824,11 +3089,11 @@
      "sha": "be4ec76cc5f37dfba0ceb5814e16a55459ab9549",
      "status": "PR_SUBMITTED",
      "verdicts": {
+      "FINANCE": "-",
       "GK": "-",
       "SECOND PASS": "-",
       "SECURITY": "-",
-      "UX": "-",
-      "FINANCE": "-"
+      "UX": "-"
      },
      "missing": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/services/library/defaults_pack/README.md, writes a file for others); CI running"
     }
@@ -2847,9 +3112,9 @@
    "reviewers": "GK A2, Finance for prices, GridSpine for grid data, SP20",
    "findings": "figures of some sources may not be published; they are kept in the private repository",
    "owner_decision": "sees old and new values and the effect on the templates before anything goes live",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "codex_why": "builder at work",
-   "after_cutover": "drive the three PRs; the values need the private repository"
+   "if_handed_on": "drive the three PRs; the values need the private repository"
   },
   {
    "id": "77",
@@ -2859,6 +3124,9 @@
    "step": 3,
    "track": "Library",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCummeaVkKLjxZdT9vfc",
    "session_started": true,
    "branches": [],
@@ -2881,7 +3149,7 @@
    "owner_decision": "same table as 76",
    "codex": "WAIT",
    "codex_why": "same builder as 76",
-   "after_cutover": "continue after 76"
+   "if_handed_on": "continue after 76"
   },
   {
    "id": "78",
@@ -2891,6 +3159,9 @@
    "step": 3,
    "track": "Library",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2915,7 +3186,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 14, 76",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "79",
@@ -2925,6 +3196,9 @@
    "step": 4,
    "track": "Assistant",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -2949,7 +3223,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 24, 78",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "80",
@@ -2959,6 +3233,9 @@
    "step": 4,
    "track": "Years and energy",
    "status": "PR_SUBMITTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCujnAmiR3f763A2hNvd",
    "session_started": true,
    "branches": [
@@ -2973,11 +3250,11 @@
      "sha": "445de971b475c175122967797444438ee40a081d",
      "status": "PR_SUBMITTED",
      "verdicts": {
+      "FINANCE": "-",
       "GK": "-",
       "SECOND PASS": "-",
       "SECURITY": "-",
-      "UX": "-",
-      "FINANCE": "-"
+      "UX": "-"
      },
      "missing": "GK: first review; SECOND PASS: first review; SECURITY: not named by the rule; ask by hand if it is at a trust boundary; own tests skipped, needs the batch's full test"
     }
@@ -2998,9 +3275,9 @@
    "reviewers": "GK A2 (engine), SP18 (second pass)",
    "findings": "",
    "owner_decision": "",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "codex_why": "builder at work",
-   "after_cutover": "drive #3631"
+   "if_handed_on": "drive #3631"
   },
   {
    "id": "81",
@@ -3010,6 +3287,9 @@
    "step": 4,
    "track": "Search",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3034,7 +3314,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 30, 80",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "82",
@@ -3044,6 +3324,9 @@
    "step": 2,
    "track": "Reliability",
    "status": "BLOCKED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCukYsqu9y1jzD1vRTvW",
    "session_started": true,
    "branches": [
@@ -3077,7 +3360,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "\"Ready\" was wrong: two of its three bases are still open",
-   "after_cutover": "free to take when #3324 and #3594 are live"
+   "if_handed_on": "free to take when #3324 and #3594 are live"
   },
   {
    "id": "83",
@@ -3087,6 +3370,9 @@
    "step": 2,
    "track": "Process sites",
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCujKpGGBbNnJjYn3nW2",
    "session_started": true,
    "branches": [
@@ -3101,11 +3387,11 @@
      "sha": "84b64fccabe8447b0d4aff8f956b4bdb504d5c6f",
      "status": "CHANGES_REQUESTED",
      "verdicts": {
+      "FINANCE": "-",
       "GK": "-",
       "SECOND PASS": "NOT OK",
       "SECURITY": "-",
-      "UX": "-",
-      "FINANCE": "-"
+      "UX": "-"
      },
      "missing": "GK: first review; SECOND PASS: builder fixes; SECURITY: first review (pypsa-gui/backend/routers/results.py, web route or model); CI running"
     }
@@ -3124,9 +3410,9 @@
    "reviewers": "GK A2, SP18",
    "findings": "",
    "owner_decision": "",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "codex_why": "builder at work; \"waits for a machine\" is out of date",
-   "after_cutover": "drive #3625, then 1b and 2"
+   "if_handed_on": "drive #3625, then 1b and 2"
   },
   {
    "id": "84",
@@ -3136,6 +3422,9 @@
    "step": 2,
    "track": "Process sites",
    "status": "ASSIGNED_WAITING",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCujLkZpVCUUQD9oz9dA",
    "session_started": true,
    "branches": [],
@@ -3154,7 +3443,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "same builder as 89",
-   "after_cutover": "free to take after its blocker"
+   "if_handed_on": "free to take after its blocker"
   },
   {
    "id": "85",
@@ -3164,6 +3453,9 @@
    "step": 2,
    "track": "Full year",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCun31ocX4yUg7cgycg6",
    "session_started": true,
    "branches": [],
@@ -3182,7 +3474,7 @@
    "owner_decision": "decides with the figures if full year and real starts exclude each other; sees every moved result",
    "codex": "WAIT",
    "codex_why": "long runs on the builder's machine; nothing pushed yet",
-   "after_cutover": "continue from its notes"
+   "if_handed_on": "continue from its notes"
   },
   {
    "id": "86",
@@ -3192,6 +3484,9 @@
    "step": 3,
    "track": "Reliability",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3216,7 +3511,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "same file as 02 and #3594",
-   "after_cutover": "the plan can be written at once"
+   "if_handed_on": "the plan can be written at once"
   },
   {
    "id": "87",
@@ -3226,6 +3521,9 @@
    "step": 2,
    "track": "Needs from counts",
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCuibU4YyiN1DEjDwVqP",
    "session_started": true,
    "branches": [
@@ -3244,11 +3542,11 @@
      "sha": "4851ff3a9cb7b49fdf3dfc58b5126f2a9ee1b3cb",
      "status": "IN_REVIEW",
      "verdicts": {
+      "FINANCE": "-",
       "GK": "-",
       "SECOND PASS": "-",
       "SECURITY": "ok",
-      "UX": "-",
-      "FINANCE": "-"
+      "UX": "-"
      },
      "missing": "GK: first review; SECOND PASS: first review"
     },
@@ -3257,11 +3555,11 @@
      "sha": "8c9782fe481cd7ba2338ff64b33da223f0c1ca97",
      "status": "IN_REVIEW",
      "verdicts": {
+      "FINANCE": "-",
       "GK": "-",
       "SECOND PASS": "old NOT OK",
       "SECURITY": "-",
-      "UX": "-",
-      "FINANCE": "-"
+      "UX": "-"
      },
      "missing": "GK: first review; SECOND PASS: re-check this head; SECURITY: first review (pypsa-gui/backend/routers/profiles.py, web route or model); CI running"
     }
@@ -3280,9 +3578,9 @@
    "reviewers": "GK A2, SP18",
    "findings": "",
    "owner_decision": "",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "codex_why": "builder at work",
-   "after_cutover": "drive both PRs, #3622 first"
+   "if_handed_on": "drive both PRs, #3622 first"
   },
   {
    "id": "88",
@@ -3292,6 +3590,9 @@
    "step": 4,
    "track": "Reliability",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3318,7 +3619,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 10, 25, 29",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "89",
@@ -3328,6 +3629,9 @@
    "step": 2,
    "track": "Library",
    "status": "PR_SUBMITTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCujLkZpVCUUQD9oz9dA",
    "session_started": true,
    "branches": [
@@ -3342,11 +3646,11 @@
      "sha": "0b0368a2b0c4f956e04b1da695bc18e6af26e752",
      "status": "PR_SUBMITTED",
      "verdicts": {
+      "FINANCE": "-",
       "GK": "-",
       "SECOND PASS": "-",
       "SECURITY": "-",
-      "UX": "-",
-      "FINANCE": "-"
+      "UX": "-"
      },
      "missing": "GK: first review; SECOND PASS: first review; SECURITY: first review; UX: first review; CI running"
     }
@@ -3363,9 +3667,9 @@
    "reviewers": "GK app, GK A2, SP20",
    "findings": "",
    "owner_decision": "sees old and new values before part 2 goes live",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "codex_why": "builder at work",
-   "after_cutover": "drive #3629, then part 2"
+   "if_handed_on": "drive #3629, then part 2"
   },
   {
    "id": "90",
@@ -3375,6 +3679,9 @@
    "step": 4,
    "track": "Process sites",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3399,7 +3706,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 25, 76",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "91",
@@ -3409,6 +3716,9 @@
    "step": 5,
    "track": "Money",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3431,7 +3741,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 25",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "92",
@@ -3441,6 +3751,9 @@
    "step": 2,
    "track": "Library",
    "status": "PR_SUBMITTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCunAkt2LNqFUiSoSBt6",
    "session_started": true,
    "branches": [
@@ -3455,11 +3768,11 @@
      "sha": "88292fed1860351a8f469f3630dbb3e3739cef6b",
      "status": "PR_SUBMITTED",
      "verdicts": {
+      "FINANCE": "-",
       "GK": "-",
       "SECOND PASS": "-",
       "SECURITY": "-",
-      "UX": "-",
-      "FINANCE": "-"
+      "UX": "-"
      },
      "missing": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/models/commercial.py, web route or model); UX: first review; CI running"
     }
@@ -3476,9 +3789,9 @@
    "reviewers": "Finance, GK GridSpine, GK A2, SP20",
    "findings": "",
    "owner_decision": "",
-   "codex": "CONTINUE",
+   "codex": "WAIT",
    "codex_why": "builder at work",
-   "after_cutover": "drive #3620, then 1b"
+   "if_handed_on": "drive #3620, then 1b"
   },
   {
    "id": "93",
@@ -3488,6 +3801,9 @@
    "step": 3,
    "track": "Years and energy",
    "status": "ASSIGNED_WAITING",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCukVCqVt5TwjyA22Skv",
    "session_started": false,
    "branches": [],
@@ -3513,7 +3829,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "given to a session that has not started: no machine free",
-   "after_cutover": "free at once: first wave"
+   "if_handed_on": "later candidate for Codex, by OFFER only"
   },
   {
    "id": "94",
@@ -3523,6 +3839,9 @@
    "step": 3,
    "track": "Years and energy",
    "status": "ASSIGNED_WAITING",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCun31ocX4yUg7cgycg6",
    "session_started": true,
    "branches": [],
@@ -3545,7 +3864,7 @@
    "owner_decision": "picks the default way with the table",
    "codex": "WAIT",
    "codex_why": "with 85's builder",
-   "after_cutover": "with 85"
+   "if_handed_on": "with 85"
   },
   {
    "id": "95",
@@ -3555,6 +3874,9 @@
    "step": 3,
    "track": "Years and energy",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3581,7 +3903,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 93, 03, 25",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "96",
@@ -3591,6 +3913,9 @@
    "step": 3,
    "track": "Years and energy",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3613,7 +3938,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 95",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "97",
@@ -3623,6 +3948,9 @@
    "step": 3,
    "track": "Years and energy",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3647,7 +3975,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 95, 29",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "98",
@@ -3657,6 +3985,9 @@
    "step": 3,
    "track": "Years and energy",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3679,7 +4010,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 26",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "99",
@@ -3689,6 +4020,9 @@
    "step": 3,
    "track": "Years and energy",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3713,7 +4047,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 30, 97",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "100",
@@ -3723,6 +4057,9 @@
    "step": 3,
    "track": "Years and energy",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3747,7 +4084,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 93",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "101",
@@ -3757,6 +4094,9 @@
    "step": 3,
    "track": "Years and energy",
    "status": "ASSIGNED_WAITING",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCukVCqVt5TwjyA22Skv",
    "session_started": false,
    "branches": [],
@@ -3778,7 +4118,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "given to the same session as 93, which has not started; its dependencies alone make it look free",
-   "after_cutover": "part 1 free at once: first wave"
+   "if_handed_on": "part 1: later candidate for Codex, by OFFER only"
   },
   {
    "id": "102",
@@ -3788,6 +4128,9 @@
    "step": 3,
    "track": "Years and energy",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3810,7 +4153,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 101",
-   "after_cutover": "after 101"
+   "if_handed_on": "after 101"
   },
   {
    "id": "103",
@@ -3820,6 +4163,9 @@
    "step": 5,
    "track": "Guided steps 9 to 14",
    "status": "OWNER_DECISION",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3848,7 +4194,7 @@
    "owner_decision": "the owner's yes to the new pages",
    "codex": "WAIT",
    "codex_why": "a page",
-   "after_cutover": "after the yes and its blockers"
+   "if_handed_on": "after the yes and its blockers"
   },
   {
    "id": "104",
@@ -3858,6 +4204,9 @@
    "step": 1,
    "track": "Scenarios",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3876,9 +4225,9 @@
    "reviewers": "GK A2, GK app, SP18",
    "findings": "",
    "owner_decision": "",
-   "codex": "MAY_START",
-   "codex_why": "nobody has it, new files only",
-   "after_cutover": "first wave"
+   "codex": "BY_OFFER",
+   "codex_why": "free, new files only; starts only with an OFFER",
+   "if_handed_on": "later candidate for Codex"
   },
   {
    "id": "105",
@@ -3887,7 +4236,10 @@
    "spec": ".scratch/integrated-tool-2026-12-31/issues/105-the-scenario-table-what-differs-filled-once.md",
    "step": 1,
    "track": "Scenarios",
-   "status": "UNASSIGNED_READY",
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "assignment_id": "CX-001-r1",
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3901,7 +4253,11 @@
     "37"
    ],
    "blocked_by_text": "PR 1: -. PR 2: 11 (shape: branch) and 37",
-   "files_reserved": [],
+   "files_reserved": [
+    "pypsa-gui/backend/services/scenario_table/**",
+    "pypsa-gui/backend/tests/test_scenario_table.py",
+    "doc/release-notes.d/codex-cx-001-scenario-table.md"
+   ],
    "files_named_in_spec": [],
    "done": "",
    "remaining": "part 1: new files; part 2 after 11 and 37",
@@ -3910,9 +4266,9 @@
    "reviewers": "GK app, SP17, Security (PR 2 writes projects)",
    "findings": "",
    "owner_decision": "",
-   "codex": "MAY_START",
-   "codex_why": "part 1: nobody has it, new package only",
-   "after_cutover": "part 1: first wave"
+   "codex": "ACKNOWLEDGE",
+   "codex_why": "part 1 is reserved for Codex; start after the acknowledgement of exactly this assignment",
+   "if_handed_on": "-"
   },
   {
    "id": "106",
@@ -3921,7 +4277,10 @@
    "spec": ".scratch/integrated-tool-2026-12-31/issues/106-as-many-at-once-as-the-machine-holds.md",
    "step": 1,
    "track": "Scenarios",
-   "status": "UNASSIGNED_READY",
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "assignment_id": "CX-002-r1",
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3937,7 +4296,11 @@
     "30"
    ],
    "blocked_by_text": "PR 1: -. PR 2: 104; the 8 open PRs in `services/solve_queue.py` (#3231 #3243 #3276 #3335 #3392 #3401 and two more). PR 3: 29, 30",
-   "files_reserved": [],
+   "files_reserved": [
+    "pypsa-gui/backend/services/run_slots.py",
+    "pypsa-gui/backend/tests/test_run_slots.py",
+    "doc/release-notes.d/codex-cx-002-run-slots.md"
+   ],
    "files_named_in_spec": [
     "services/run_slots.py",
     "services/solve_queue.py"
@@ -3949,9 +4312,9 @@
    "reviewers": "GK app, GK A2, SP18, Security (PR 2: worker processes)",
    "findings": "",
    "owner_decision": "",
-   "codex": "MAY_START",
-   "codex_why": "part 1: nobody has it, new file only",
-   "after_cutover": "part 1: first wave"
+   "codex": "ACKNOWLEDGE",
+   "codex_why": "part 1 is reserved for Codex; start after the acknowledgement of exactly this assignment",
+   "if_handed_on": "-"
   },
   {
    "id": "107",
@@ -3961,6 +4324,9 @@
    "step": 2,
    "track": "Scenarios",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -3989,7 +4355,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 105, 106, 101, 102",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "108",
@@ -3999,6 +4365,9 @@
    "step": 3,
    "track": "Scenarios",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -4027,7 +4396,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 28, 37, 107",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "109",
@@ -4037,6 +4406,9 @@
    "step": 2,
    "track": "Scenarios",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -4062,7 +4434,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 12",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "110",
@@ -4072,6 +4444,9 @@
    "step": 4,
    "track": "Start and projects",
    "status": "OWNER_DECISION",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:20Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -4102,7 +4477,7 @@
    "owner_decision": "the owner's yes to the new pages",
    "codex": "WAIT",
    "codex_why": "pages",
-   "after_cutover": "after the yes and its blockers"
+   "if_handed_on": "after the yes and its blockers"
   },
   {
    "id": "111",
@@ -4112,6 +4487,9 @@
    "step": 3,
    "track": "Assistant",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -4142,7 +4520,7 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 23, 24, 105, 107, 109",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   },
   {
    "id": "112",
@@ -4152,6 +4530,9 @@
    "step": 1,
    "track": "Scenarios",
    "status": "BLOCKED",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -4176,10 +4557,36 @@
    "owner_decision": "",
    "codex": "WAIT",
    "codex_why": "waits for 104, 25",
-   "after_cutover": "free to take when they are live"
+   "if_handed_on": "free to take when they are live"
   }
  ],
  "pull_requests": [
+  {
+   "id": "#3633",
+   "kind": "open-change",
+   "title": "Test(pypsa-gui): live assistant runner with a shared spend cap",
+   "tasks": [],
+   "status": "PR_SUBMITTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:23:20Z",
+   "assigned_to": "",
+   "branch": "claude/assistant-live-runner",
+   "sha": "1d20d9f4b427bf317a9911c2175fefd50e2b48d3",
+   "base": "master",
+   "draft": false,
+   "batch": "",
+   "verdicts": {},
+   "missing": "reviews of this version not read yet",
+   "waits_for": "",
+   "next_step": "see what is missing",
+   "overlap": "",
+   "landing_place": 1000,
+   "files_changed": 5,
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
+  },
   {
    "id": "#3632",
    "kind": "task-pr",
@@ -4188,6 +4595,9 @@
     26
    ],
    "status": "PR_SUBMITTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:15:11Z",
    "assigned_to": "session_01G7qCunZf3A2sevoXUbTB8R",
    "branch": "claude/ac-pf-per-stage-outside",
    "sha": "b42bbf2b333823041491be1788b44600c52b58fc",
@@ -4195,11 +4605,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "-",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/main.py, web route or model); own tests skipped, needs the batch's full test",
    "waits_for": "#3615",
@@ -4207,9 +4617,9 @@
    "overlap": "built on #3615, which is built on #3601",
    "landing_place": 56,
    "files_changed": 37,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3631",
@@ -4219,6 +4629,9 @@
     80
    ],
    "status": "PR_SUBMITTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:15:08Z",
    "assigned_to": "session_01G7qCujnAmiR3f763A2hNvd",
    "branch": "claude/nearest-store-first",
    "sha": "445de971b475c175122967797444438ee40a081d",
@@ -4226,11 +4639,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "-",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "GK: first review; SECOND PASS: first review; SECURITY: not named by the rule; ask by hand if it is at a trust boundary; own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -4238,9 +4651,9 @@
    "overlap": "",
    "landing_place": 65,
    "files_changed": 7,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3630",
@@ -4248,6 +4661,9 @@
    "title": "Docs: where another tool finds the state of the work",
    "tasks": [],
    "status": "OWNER_DECISION",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:25:07Z",
    "assigned_to": "session_01G7qCume5QucSBEEycvVWxS",
    "branch": "claude/coordinator-v100-1797821935",
    "sha": "e87fb515bb7568a81803ae3b4985b134e6979292",
@@ -4255,11 +4671,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "old NOT OK",
     "SECOND PASS": "old ok",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: first review; CI running",
    "waits_for": "",
@@ -4268,8 +4684,8 @@
    "landing_place": 80,
    "files_changed": 5,
    "codex": "WAIT",
-   "codex_why": "the owner has to say yes to this version",
-   "after_cutover": "same"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3629",
@@ -4279,6 +4695,9 @@
     89
    ],
    "status": "PR_SUBMITTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:02:51Z",
    "assigned_to": "session_01G7qCujLkZpVCUUQD9oz9dA",
    "branch": "claude/one-default-per-parameter",
    "sha": "0b0368a2b0c4f956e04b1da695bc18e6af26e752",
@@ -4286,11 +4705,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "-",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "GK: first review; SECOND PASS: first review; SECURITY: first review; UX: first review; CI running",
    "waits_for": "",
@@ -4298,9 +4717,9 @@
    "overlap": "",
    "landing_place": 79,
    "files_changed": 20,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3628",
@@ -4308,6 +4727,9 @@
    "title": "Fix(finance): money-year follow-ups, and refuse an escalation of -100 % or less",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:02:45Z",
    "assigned_to": "session_01G7qCuj7yNRsgpdjcyBPvaQ",
    "branch": "claude/finance-follow-ups",
    "sha": "f29bd74846aee090ca80a1862c475878387d6ec3",
@@ -4315,11 +4737,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "-",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/services/results/battery_fade.py, access rights); CI running",
    "waits_for": "",
@@ -4327,9 +4749,9 @@
    "overlap": "",
    "landing_place": 78,
    "files_changed": 26,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3627",
@@ -4339,6 +4761,9 @@
     76
    ],
    "status": "PR_SUBMITTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:19:41Z",
    "assigned_to": "session_01G7qCummeaVkKLjxZdT9vfc",
    "branch": "claude/library-region-field",
    "sha": "be4ec76cc5f37dfba0ceb5814e16a55459ab9549",
@@ -4346,11 +4771,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "-",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/services/library/defaults_pack/README.md, writes a file for others); CI running",
    "waits_for": "",
@@ -4358,9 +4783,9 @@
    "overlap": "",
    "landing_place": 77,
    "files_changed": 8,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3626",
@@ -4370,6 +4795,9 @@
     87
    ],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:19:40Z",
    "assigned_to": "session_01G7qCuibU4YyiN1DEjDwVqP",
    "branch": "claude/needs-from-calls",
    "sha": "8c9782fe481cd7ba2338ff64b33da223f0c1ca97",
@@ -4377,11 +4805,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "-",
     "SECOND PASS": "old NOT OK",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "GK: first review; SECOND PASS: re-check this head; SECURITY: first review (pypsa-gui/backend/routers/profiles.py, web route or model); CI running",
    "waits_for": "#3622",
@@ -4389,9 +4817,9 @@
    "overlap": "",
    "landing_place": 74,
    "files_changed": 10,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3625",
@@ -4401,6 +4829,9 @@
     83
    ],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:09:16Z",
    "assigned_to": "session_01G7qCujKpGGBbNnJjYn3nW2",
    "branch": "claude/process-planned-stops",
    "sha": "84b64fccabe8447b0d4aff8f956b4bdb504d5c6f",
@@ -4408,11 +4839,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "-",
     "SECOND PASS": "NOT OK",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "GK: first review; SECOND PASS: builder fixes; SECURITY: first review (pypsa-gui/backend/routers/results.py, web route or model); CI running",
    "waits_for": "",
@@ -4420,9 +4851,9 @@
    "overlap": "",
    "landing_place": 75,
    "files_changed": 9,
-   "codex": "CONTINUE",
-   "codex_why": "its builder changes it",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3624",
@@ -4430,6 +4861,9 @@
    "title": "Merge batch 87: reactive power limits, shared unit data, faster and steadier tests, and four more",
    "tasks": [],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:45:38Z",
    "assigned_to": "session_01G7qCujeeqpxzhbrTjaevGt",
    "branch": "claude/batch-1228-166",
    "sha": "16d6562bef3006e0cdcdd2ee1300462cff679932",
@@ -4437,11 +4871,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "-",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "GK: first review; SECOND PASS: first review; SECURITY: first review; UX: first review; CI running",
    "waits_for": "",
@@ -4450,8 +4884,8 @@
    "landing_place": 1000,
    "files_changed": 85,
    "codex": "WAIT",
-   "codex_why": "one process merges; it changes hands at the cutover",
-   "after_cutover": "land it"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "land it"
   },
   {
    "id": "#3623",
@@ -4459,6 +4893,9 @@
    "title": "Docs: owner decisions of 31 December",
    "tasks": [],
    "status": "APPROVED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:50:28Z",
    "assigned_to": "session_01G7qCume5QucSBEEycvVWxS",
    "branch": "claude/coordinator-v101-1797883957",
    "sha": "60c4a92dbd1395b3687aa9ad39a9b26ed25f65b1",
@@ -4466,11 +4903,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "SECURITY: not named by the rule; ask by hand if it is at a trust boundary",
    "waits_for": "",
@@ -4479,8 +4916,8 @@
    "landing_place": 19,
    "files_changed": 1,
    "codex": "WAIT",
-   "codex_why": "approved; the merge lead takes it",
-   "after_cutover": "merge it in the landing order"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it in the landing order"
   },
   {
    "id": "#3622",
@@ -4490,6 +4927,9 @@
     87
    ],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:19:39Z",
    "assigned_to": "session_01G7qCuibU4YyiN1DEjDwVqP",
    "branch": "claude/needs-from-counts",
    "sha": "4851ff3a9cb7b49fdf3dfc58b5126f2a9ee1b3cb",
@@ -4497,11 +4937,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "-",
     "SECOND PASS": "-",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "GK: first review; SECOND PASS: first review",
    "waits_for": "",
@@ -4509,9 +4949,9 @@
    "overlap": "",
    "landing_place": 73,
    "files_changed": 8,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3620",
@@ -4521,6 +4961,9 @@
     92
    ],
    "status": "PR_SUBMITTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:56:46Z",
    "assigned_to": "session_01G7qCunAkt2LNqFUiSoSBt6",
    "branch": "claude/us-sites-money",
    "sha": "88292fed1860351a8f469f3630dbb3e3739cef6b",
@@ -4528,11 +4971,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "-",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/models/commercial.py, web route or model); UX: first review; CI running",
    "waits_for": "",
@@ -4540,9 +4983,9 @@
    "overlap": "",
    "landing_place": 76,
    "files_changed": 17,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3619",
@@ -4550,6 +4993,9 @@
    "title": "Fix(pypsa-gui): Assistant settings say what an address or a key needs",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:21:56Z",
    "assigned_to": "session_01G7qCumeDMXRJNgTZxjhsx4",
    "branch": "claude/assistant-address-lock",
    "sha": "f1e66a1b077f72cc8af5cc108a980988888af076",
@@ -4557,11 +5003,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "old NOT OK",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "GK: re-check this head; own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -4569,9 +5015,9 @@
    "overlap": "",
    "landing_place": 72,
    "files_changed": 11,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3618",
@@ -4579,6 +5025,9 @@
    "title": "Fix(pypsa-gui): template_figures.py opens each template as the app does",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:21:57Z",
    "assigned_to": "session_01G7qCumeDMXRJNgTZxjhsx4",
    "branch": "claude/template-figures-binding",
    "sha": "68822175f6dc6f7b2097855d8d69fd2fb1c92392",
@@ -4586,11 +5035,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "-",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "GK: first review; own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -4598,9 +5047,9 @@
    "overlap": "the measuring script of all template tables; land it early",
    "landing_place": 22,
    "files_changed": 3,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3617",
@@ -4608,6 +5057,9 @@
    "title": "Harmonic impedance scan reads a campus with switches (part 5b-1a)",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:01:20Z",
    "assigned_to": "session_01G7qCuk8xvhhwBkrQwSDUeG",
    "branch": "claude/switches-harmonics",
    "sha": "ea6c7530747a982b1d0903c38f3aabc08bd14a85",
@@ -4615,11 +5067,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "old ok",
     "SECOND PASS": "-",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "GK: re-check this head; SECOND PASS: first review; own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -4627,9 +5079,9 @@
    "overlap": "5a (purchases) waits for #3224 #3383 #3606 #3336",
    "landing_place": 53,
    "files_changed": 19,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3615",
@@ -4638,29 +5090,26 @@
    "tasks": [
     26
    ],
-   "status": "IN_REVIEW",
+   "status": "PR_SUBMITTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:25:05Z",
    "assigned_to": "session_01G7qCunZf3A2sevoXUbTB8R",
    "branch": "claude/ac-pf-per-stage-readers",
-   "sha": "c5b48524606803a72ddba60a50588c27ea29282c",
+   "sha": "e6794b4a9ab8c31fc755a4e7a5b00289d4b26562",
    "base": "master",
    "draft": false,
    "batch": "",
-   "verdicts": {
-    "GK": "old NOT OK",
-    "SECOND PASS": "ok",
-    "SECURITY": "old NOT OK",
-    "UX": "-",
-    "FINANCE": "-"
-   },
-   "missing": "GK: re-check this head; SECURITY: re-check this head; own tests skipped, needs the batch's full test",
+   "verdicts": {},
+   "missing": "reviews of this version not read yet",
    "waits_for": "#3601",
    "next_step": "new verdicts on the new version; lands together with #3601",
    "overlap": "",
    "landing_place": 55,
    "files_changed": 33,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3614",
@@ -4668,6 +5117,9 @@
    "title": "Test(pypsa-gui): two workers are asserted; a lost mode click is its own error",
    "tasks": [],
    "status": "AWAITING_MERGE",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:58:16Z",
    "assigned_to": "session_01G7qCumeDMXRJNgTZxjhsx4",
    "branch": "claude/solve-queue-two-workers",
    "sha": "6f2d5907184372cda40d63fa2fbb92782eea27cf",
@@ -4675,11 +5127,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -4688,8 +5140,8 @@
    "landing_place": 18,
    "files_changed": 3,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3613",
@@ -4699,6 +5151,9 @@
     11
    ],
    "status": "APPROVED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:18:37Z",
    "assigned_to": "session_01G7qCukVNm96BpDdZnKQeaV",
    "branch": "claude/shape-branch",
    "sha": "876623d52136ca49fa8aaffbdedf6733c60168b3",
@@ -4706,11 +5161,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "nothing here; run premerge.sh",
    "waits_for": "#3608",
@@ -4719,8 +5174,8 @@
    "landing_place": 20,
    "files_changed": 13,
    "codex": "WAIT",
-   "codex_why": "approved; the merge lead takes it",
-   "after_cutover": "merge it in the landing order"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it in the landing order"
   },
   {
    "id": "#3612",
@@ -4728,6 +5183,9 @@
    "title": "Fix(assistant): Ask again for the memory model when the settings can't be read",
    "tasks": [],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:45:43Z",
    "assigned_to": "session_01G7qCumqqr8hJTzdcBeeKtV",
    "branch": "claude/model-settings-file",
    "sha": "49052933f22505bd2f1962d7640471bf758d4ab8",
@@ -4735,11 +5193,11 @@
    "draft": false,
    "batch": "batch 87",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "nothing here; run premerge.sh",
    "waits_for": "",
@@ -4748,8 +5206,8 @@
    "landing_place": 8,
    "files_changed": 3,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3611",
@@ -4757,6 +5215,9 @@
    "title": "CI: split the macOS build's test gate over five Macs",
    "tasks": [],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:45:43Z",
    "assigned_to": "session_01G7qCumeDMXRJNgTZxjhsx4",
    "branch": "claude/macos-gate-shards-2",
    "sha": "dc005063d45e639cb703383850d34a89121800f9",
@@ -4764,11 +5225,11 @@
    "draft": false,
    "batch": "batch 87",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -4777,8 +5238,8 @@
    "landing_place": 7,
    "files_changed": 5,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3609",
@@ -4786,6 +5247,9 @@
    "title": "CI: Keep the Swiss energy file in a cache keyed by its MD5; retry the download",
    "tasks": [],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:45:42Z",
    "assigned_to": "session_01G7qCumeDMXRJNgTZxjhsx4",
    "branch": "claude/swiss-file-cache",
    "sha": "1bd096dbc937d663d88ded6435c4e1e07e1a3e20",
@@ -4793,11 +5257,11 @@
    "draft": false,
    "batch": "batch 87",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -4806,8 +5270,8 @@
    "landing_place": 6,
    "files_changed": 6,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3608",
@@ -4817,6 +5281,9 @@
     5
    ],
    "status": "AWAITING_MERGE",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:08:45Z",
    "assigned_to": "session_01G7qCujQaFLPXuZFysThY9J",
    "branch": "claude/shape-years",
    "sha": "624492bf5a84e903675bad0e703e513244725b93",
@@ -4824,11 +5291,11 @@
    "draft": false,
    "batch": "batch 88 (being assembled)",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "own tests skipped, needs the batch's full test; waits for batch claude/batch-1228-166 to land",
    "waits_for": "",
@@ -4837,8 +5304,8 @@
    "landing_place": 13,
    "files_changed": 15,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3607",
@@ -4848,6 +5315,9 @@
     4
    ],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:45:40Z",
    "assigned_to": "session_01G7qCukVNm96BpDdZnKQeaV",
    "branch": "claude/shape-unit",
    "sha": "62ee4318393f7d37febece18f102ee823fcdb044",
@@ -4855,11 +5325,11 @@
    "draft": false,
    "batch": "batch 87",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "nothing here; run premerge.sh",
    "waits_for": "",
@@ -4868,8 +5338,8 @@
    "landing_place": 3,
    "files_changed": 11,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3606",
@@ -4879,6 +5349,9 @@
     2
    ],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:01:24Z",
    "assigned_to": "session_01G7qCuk8EXhVb4GgJeq1hCR",
    "branch": "claude/checks-cable-loading",
    "sha": "d72399c1c25c82711a45a33d1c9e90467730b812",
@@ -4886,11 +5359,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "SECOND PASS: first review; SECURITY: first review (gridspine/drivers/campus_study.py, reads or writes a file); CI running",
    "waits_for": "#3383",
@@ -4898,9 +5371,9 @@
    "overlap": "changes the same lines as #3224 (campus purchases)",
    "landing_place": 15,
    "files_changed": 67,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3605",
@@ -4910,6 +5383,9 @@
     76
    ],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:19:38Z",
    "assigned_to": "session_01G7qCummeaVkKLjxZdT9vfc",
    "branch": "claude/library-money-labels",
    "sha": "1010b0a4968e9e8116b48399751dc0bd3fb0d390",
@@ -4917,11 +5393,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "old ok",
     "GK": "old ok",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "ok",
-    "FINANCE": "old ok"
+    "UX": "ok"
    },
    "missing": "GK: re-check this head; SECOND PASS: first review; SECURITY: not named by the rule; ask by hand if it is at a trust boundary; CI running",
    "waits_for": "",
@@ -4929,9 +5405,9 @@
    "overlap": "",
    "landing_place": 16,
    "files_changed": 25,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3604",
@@ -4941,6 +5417,9 @@
     76
    ],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:12:18Z",
    "assigned_to": "session_01G7qCummeaVkKLjxZdT9vfc",
    "branch": "claude/library-grid-code-citations",
    "sha": "4f117016f166b7cae5432406e2a20c0b6b1706cb",
@@ -4948,11 +5427,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "NOT OK",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "SECOND PASS: builder fixes; SECURITY: not named by the rule; ask by hand if it is at a trust boundary; CI running",
    "waits_for": "",
@@ -4960,9 +5439,9 @@
    "overlap": "",
    "landing_place": 17,
    "files_changed": 11,
-   "codex": "CONTINUE",
-   "codex_why": "its builder changes it",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3603",
@@ -4970,6 +5449,9 @@
    "title": "chore(ci): run the backend test shards with four workers",
    "tasks": [],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:45:41Z",
    "assigned_to": "session_01G7qCuk7XrAsF9dWrneW1KV",
    "branch": "claude/shard-four-workers",
    "sha": "a4c3cfba03be5c16f672cf817b51ea227afbe9e4",
@@ -4977,11 +5459,11 @@
    "draft": false,
    "batch": "batch 87",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "CI failed: GUI template journeys (browser)",
    "waits_for": "",
@@ -4990,8 +5472,8 @@
    "landing_place": 5,
    "files_changed": 3,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3602",
@@ -4999,6 +5481,9 @@
    "title": "fix(pypsa-gui): steps longer or shorter than an hour weigh their real hours",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T05:50:28Z",
    "assigned_to": "session_01G7qCumVcRs33J6ryNkGXpM",
    "branch": "claude/fine-step-weights",
    "sha": "6034c8c8ca15df5e4a568679ea8e10f08040af84",
@@ -5006,11 +5491,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "CI failed: GUI backend (affected tests only), GUI backend affected tests 3/4, GUI backend affected tests 4/4",
    "waits_for": "",
@@ -5018,9 +5503,9 @@
    "overlap": "",
    "landing_place": 21,
    "files_changed": 246,
-   "codex": "CONTINUE",
-   "codex_why": "its builder changes it",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3601",
@@ -5030,6 +5515,9 @@
     26
    ],
    "status": "APPROVED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T06:00:25Z",
    "assigned_to": "session_01G7qCunZf3A2sevoXUbTB8R",
    "branch": "claude/ac-pf-per-stage",
    "sha": "4bc584b40634bf455374c1c64585e117851365a9",
@@ -5037,11 +5525,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -5050,8 +5538,8 @@
    "landing_place": 54,
    "files_changed": 19,
    "codex": "WAIT",
-   "codex_why": "approved; the merge lead takes it",
-   "after_cutover": "merge it in the landing order"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it in the landing order"
   },
   {
    "id": "#3600",
@@ -5061,6 +5549,9 @@
     17
    ],
    "status": "AWAITING_MERGE",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:18:03Z",
    "assigned_to": "session_01G7qCundVyF5BHkRbYATLge",
    "branch": "claude/site3d-examples",
    "sha": "c1dc30277c3efd3dfe37e50220bbc47b4a0388da",
@@ -5068,11 +5559,11 @@
    "draft": false,
    "batch": "batch 88 (being assembled)",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "CI running",
    "waits_for": "",
@@ -5081,8 +5572,8 @@
    "landing_place": 12,
    "files_changed": 280,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3598",
@@ -5090,6 +5581,9 @@
    "title": "chore(ci): spread the backend tests evenly over the shards again",
    "tasks": [],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T05:46:17Z",
    "assigned_to": "session_01G7qCuk7XrAsF9dWrneW1KV",
    "branch": "claude/shard-times-spread",
    "sha": "a657a9cfa96e1917a87242f7931a19d2d68fee69",
@@ -5097,11 +5591,11 @@
    "draft": false,
    "batch": "batch 87",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -5110,8 +5604,8 @@
    "landing_place": 1,
    "files_changed": 2,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3594",
@@ -5119,6 +5613,9 @@
    "title": "Feat(pypsa-gui): the campus study checks that the site lasts the outage asked (issue 50)",
    "tasks": [],
    "status": "PR_SUBMITTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T02:28:58Z",
    "assigned_to": "session_01G7qCuj5Bw3gjpEgwZsVM9V",
    "branch": "claude/issue50-outage-check",
    "sha": "0bcbc9bcfe979e6907c021e3beb34af2facb36b3",
@@ -5126,11 +5623,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "-",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "GK: first review; SECOND PASS: first review; SECURITY: first review (gridspine/drivers/campus_study.py, reads or writes a file); UX: first review; own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -5138,9 +5635,9 @@
    "overlap": "",
    "landing_place": 57,
    "files_changed": 105,
-   "codex": "CONTINUE",
-   "codex_why": "its builder rests; nobody works on it now",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3560",
@@ -5148,6 +5645,9 @@
    "title": "E5-21: charge the ageing of solar and wind from aged solves",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:45:44Z",
    "assigned_to": "session_01G7qCukTqykNPMGyVvCAn7S",
    "branch": "claude/ageing-both-sides",
    "sha": "072d2cdab39b614d93eaee41f6ebcf324ee8edf5",
@@ -5155,11 +5655,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "ok",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "ok"
+    "UX": "ok"
    },
    "missing": "own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -5167,9 +5667,9 @@
    "overlap": "many PRs hold its withdrawn version: see the hand-written part of FILE-OWNERS.md",
    "landing_place": 44,
    "files_changed": 435,
-   "codex": "CONTINUE",
-   "codex_why": "its builder changes it",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3556",
@@ -5177,6 +5677,9 @@
    "title": "test(outside-comparison): the island against oemof.solph and OpenDSS (OUTSIDE-CHECK-1, package 2)",
    "tasks": [],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:45:41Z",
    "assigned_to": "session_01G7qCukgTGZcU2v7ea2SRSk",
    "branch": "claude/outside-check-1-island",
    "sha": "45a68b639ce81e7dd3426b855bd800bf9ed65a6e",
@@ -5184,11 +5687,11 @@
    "draft": false,
    "batch": "batch 87",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "nothing here; run premerge.sh",
    "waits_for": "",
@@ -5197,8 +5700,8 @@
    "landing_place": 4,
    "files_changed": 29,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3547",
@@ -5206,6 +5709,9 @@
    "title": "feat(pypsa-gui): which units go on which section of a switchboard, and a board fault during a grid outage",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T06:32:27Z",
    "assigned_to": "session_01G7qCumjQPuYBmqU5XYFJC2",
    "branch": "claude/board-split-hours",
    "sha": "b8f3c8fcc2d7f6a21f8ca63f9d2c3429478b53d6",
@@ -5213,11 +5719,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "UX: first review; own tests skipped, needs the batch's full test",
    "waits_for": "#3560",
@@ -5225,9 +5731,9 @@
    "overlap": "holds the withdrawn version 072d2cda of #3560",
    "landing_place": 47,
    "files_changed": 319,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3508",
@@ -5235,6 +5741,9 @@
    "title": "Work out the capacity credits on the site that the Monte Carlo run simulates (E4-13, part 3)",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-29T10:39:31Z",
    "assigned_to": "session_01G7qCumjQPuYBmqU5XYFJC2",
    "branch": "claude/capacity-credits-count-the-site",
    "sha": "e936884f7bb8b6b57a3a362c050b8f219b7f8dcd",
@@ -5242,11 +5751,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "-",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "GK: first review; CI running",
    "waits_for": "#3497",
@@ -5254,9 +5763,9 @@
    "overlap": "",
    "landing_place": 41,
    "files_changed": 220,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3497",
@@ -5264,6 +5773,9 @@
    "title": "Count outages of a site's lines, transformers and links against the reliability goal (E4-13, part 2)",
    "tasks": [],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-29T09:07:54Z",
    "assigned_to": "session_01G7qCumjQPuYBmqU5XYFJC2",
    "branch": "claude/branch-outages-in-the-range",
    "sha": "c7f4ec824083c6786244bd0e6335f978137145fe",
@@ -5271,11 +5783,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "CI running",
    "waits_for": "#3473",
@@ -5284,8 +5796,8 @@
    "landing_place": 32,
    "files_changed": 217,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3473",
@@ -5293,6 +5805,9 @@
    "title": "fix(gui): a missing repair time stops the reliability simulation, and a short one counts as entered (E4-12)",
    "tasks": [],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-29T13:22:04Z",
    "assigned_to": "session_01G7qCumjQPuYBmqU5XYFJC2",
    "branch": "claude/missing-repair-time",
    "sha": "d211b0c6b38089088d68e509210e5b1033e1861c",
@@ -5300,11 +5815,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "CI running",
    "waits_for": "#3331",
@@ -5313,8 +5828,8 @@
    "landing_place": 31,
    "files_changed": 55,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3455",
@@ -5322,6 +5837,9 @@
    "title": "Fix: the grid study counts a unit without a build year from the first period, as the plan does",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-30T12:25:41Z",
    "assigned_to": "session_01G7qCuj9invhnxEKrcsCAq3",
    "branch": "claude/service-years-in-grid-study",
    "sha": "6e3ab2f3d01062960422bb004bccaf466f480116",
@@ -5329,11 +5847,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "UX: first review; CI failed: Guards",
    "waits_for": "#3383",
@@ -5341,9 +5859,9 @@
    "overlap": "",
    "landing_place": 60,
    "files_changed": 1031,
-   "codex": "CONTINUE",
-   "codex_why": "its builder changes it",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3448",
@@ -5351,6 +5869,9 @@
    "title": "Feat(gridspine): the campus run can write system-event cases into its PSS/E packs",
    "tasks": [],
    "status": "APPROVED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-30T19:16:47Z",
    "assigned_to": "session_01G7qCuj9invhnxEKrcsCAq3",
    "branch": "claude/dc47-psse-system-events-pr3",
    "sha": "bb2b00ffe4f95298570cfc9401c3e2a4aa34d2a6",
@@ -5358,11 +5879,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "own tests skipped, needs the batch's full test",
    "waits_for": "task 02",
@@ -5371,8 +5892,8 @@
    "landing_place": 59,
    "files_changed": 19,
    "codex": "WAIT",
-   "codex_why": "approved; the merge lead takes it",
-   "after_cutover": "merge it in the landing order"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it in the landing order"
   },
   {
    "id": "#3447",
@@ -5380,6 +5901,9 @@
    "title": "Fix(pypsa-gui): an edit that waits for a run to end is not overwritten by it",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:19:30Z",
    "assigned_to": "session_01G7qCunoWixL2c8KKejDsvN",
    "branch": "claude/solve-keeps-controls",
    "sha": "0782fc2b4e0ce3666db9c00662efffaa9784d663",
@@ -5387,11 +5911,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "old ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "GK: re-check this head; UX: first review; CI running",
    "waits_for": "#3560",
@@ -5399,9 +5923,9 @@
    "overlap": "holds the withdrawn version 072d2cda of #3560",
    "landing_place": 46,
    "files_changed": 230,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3439",
@@ -5409,6 +5933,9 @@
    "title": "Island frequency check: the loss of a whole board section (E7)",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-30T18:13:43Z",
    "assigned_to": "session_01G7qCuj9invhnxEKrcsCAq3",
    "branch": "claude/island-section-loss",
    "sha": "c547e8839d295d9e3cf040f32fcd5d16ccf1f9ad",
@@ -5416,11 +5943,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "-",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "SECURITY: first review; own tests skipped, needs the batch's full test",
    "waits_for": "task 02",
@@ -5428,9 +5955,9 @@
    "overlap": "",
    "landing_place": 58,
    "files_changed": 1102,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3437",
@@ -5438,6 +5965,9 @@
    "title": "A buried cable's failure data follow its length, and two cables may fail together",
    "tasks": [],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-29T06:50:54Z",
    "assigned_to": "session_01G7qCumW1EjKMH9VUN6b8zK",
    "branch": "claude/cable-length",
    "sha": "d50ab2b812bb2d57711bd8a0fb0c4bf85c78337e",
@@ -5445,11 +5975,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "CI running",
    "waits_for": "#3390",
@@ -5458,8 +5988,8 @@
    "landing_place": 38,
    "files_changed": 328,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3430",
@@ -5467,6 +5997,9 @@
    "title": "Fix(pypsa-gui): Lost production of a link outage comes from the plan and counts long repairs (E4-16)",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:27:20Z",
    "assigned_to": "session_01G7qCumjQPuYBmqU5XYFJC2",
    "branch": "claude/sweep-counts-what-was-built",
    "sha": "a038711ff86b14b0d7384fa6ae2701de2acdd1ec",
@@ -5474,11 +6007,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "old NOT OK",
     "SECOND PASS": "ok",
     "SECURITY": "NOT OK",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "GK: re-check this head; SECURITY: builder fixes; CI running",
    "waits_for": "#3560",
@@ -5486,9 +6019,9 @@
    "overlap": "holds the withdrawn version 072d2cda of #3560",
    "landing_place": 48,
    "files_changed": 174,
-   "codex": "CONTINUE",
-   "codex_why": "its builder changes it",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3416",
@@ -5496,6 +6029,9 @@
    "title": "Feat(pypsa-gui): process units are planned with real starts and stops (E1-30, part 2)",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T05:42:21Z",
    "assigned_to": "session_01G7qCumW1EjKMH9VUN6b8zK",
    "branch": "claude/real-starts",
    "sha": "0823886ee6b81ee8620448131ec113bdd1ca4d07",
@@ -5503,11 +6039,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "NOT OK",
     "GK": "NOT OK",
     "SECOND PASS": "NOT OK",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "NOT OK"
+    "UX": "ok"
    },
    "missing": "GK: builder fixes; SECOND PASS: builder fixes; FINANCE: builder fixes; own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -5515,9 +6051,9 @@
    "overlap": "base of 85 part 2 and 90",
    "landing_place": 50,
    "files_changed": 131,
-   "codex": "CONTINUE",
-   "codex_why": "its builder changes it",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3408",
@@ -5525,6 +6061,9 @@
    "title": "Fix(pypsa-gui): the island's ride-through follows the site's own links and lines",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:18:05Z",
    "assigned_to": "session_01G7qCuj9invhnxEKrcsCAq3",
    "branch": "claude/island-ride-through-follows-the-site",
    "sha": "d7537fab39fca056b1ee4276a489026d94d4632c",
@@ -5532,11 +6071,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "old NOT OK",
     "SECOND PASS": "old NOT OK",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "GK: re-check this head; SECOND PASS: re-check this head; own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -5544,9 +6083,9 @@
    "overlap": "",
    "landing_place": 51,
    "files_changed": 23,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3404",
@@ -5554,6 +6093,9 @@
    "title": "fix(gui): the outage simulation counts the losses inside a site (E4-41)",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-29T11:35:34Z",
    "assigned_to": "session_01G7qCumALoLRn49Kis2Nu95",
    "branch": "claude/losses-in-outage-simulation",
    "sha": "6d5e293894e260bc92eb355b4cfe890be3a3a1d2",
@@ -5561,11 +6103,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "CI running",
    "waits_for": "#3385",
@@ -5573,9 +6115,9 @@
    "overlap": "not this version; joined work is on claude/losses-in-outage-simulation-wip",
    "landing_place": 64,
    "files_changed": 933,
-   "codex": "CONTINUE",
-   "codex_why": "its builder changes it",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3401",
@@ -5583,6 +6125,9 @@
    "title": "fix(pypsa-gui): what stands behind a switched-off or later feeder is not the site's own",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T06:29:39Z",
    "assigned_to": "session_01G7qCumjQPuYBmqU5XYFJC2",
    "branch": "claude/site-boundary",
    "sha": "8259b633d6f14c763a2ca086fb86ebcbba88f03c",
@@ -5590,11 +6135,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "ok",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "-",
-    "FINANCE": "ok"
+    "UX": "-"
    },
    "missing": "UX: first review; CI running; holds commits of batch claude/batch-1228-165, which was closed; waits for batch claude/batch-1228-164 to land; waits for batch claude/batch-1228-166 to land; waits for batch claude/batch-1228-162 to land; waits for batch claude/batch-1228-161 to land; waits for batch claude/batch-1228-160 to land; waits for batch claude/batch-1228-159 to land; waits for batch claude/batch-1228-155 to land",
    "waits_for": "#3560",
@@ -5602,9 +6147,9 @@
    "overlap": "holds the withdrawn version 072d2cda of #3560",
    "landing_place": 45,
    "files_changed": 602,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3392",
@@ -5612,6 +6157,9 @@
    "title": "A switchgear pass on an assumed highest grid fault level says so (E6-24)",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-24T18:48:01Z",
    "assigned_to": "session_01G7qCuo5UfndinHuPvJ9Jvz",
    "branch": "claude/rating-names-assumed-fault-level",
    "sha": "94c65c29b85e6df9a7aa0d9841a53abd33c8c432",
@@ -5619,11 +6167,11 @@
    "draft": true,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "NOT OK",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "GK: builder fixes; SECOND PASS: first review; SECURITY: first review; CI failed: Changes, GUI backend, GUI backend pilot gate and QA drivers, GUI backend shard ${{ matrix.shard }}/8, GUI frontend, GUI owner journeys (browser), GUI template journeys (browser), Gridspine, Guards, Integration, Unit",
    "waits_for": "",
@@ -5631,9 +6179,9 @@
    "overlap": "",
    "landing_place": 71,
    "files_changed": 746,
-   "codex": "CONTINUE",
-   "codex_why": "its builder rests; nobody works on it now",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3391",
@@ -5641,6 +6189,9 @@
    "title": "feat(gui): rare outages get simulated years of their own",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-24T19:26:58Z",
    "assigned_to": "session_01G7qCumjQPuYBmqU5XYFJC2",
    "branch": "claude/rare-outage-groups",
    "sha": "abe75c743c43d7e3927a2c634ad84f1d15524f6b",
@@ -5648,11 +6199,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "SECURITY: first review; UX: first review; CI running",
    "waits_for": "#3343",
@@ -5660,9 +6211,9 @@
    "overlap": "",
    "landing_place": 40,
    "files_changed": 180,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3390",
@@ -5670,6 +6221,9 @@
    "title": "feat(gui): the gas supply line can fail in the reliability runs, and gas that may be cut is no backup",
    "tasks": [],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-29T06:50:53Z",
    "assigned_to": "session_01G7qCumW1EjKMH9VUN6b8zK",
    "branch": "claude/gas-line-in-simulation",
    "sha": "2538dda2f3f1b1a2316e38e3b5f0a620d7379c48",
@@ -5677,11 +6231,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "CI running",
    "waits_for": "#3317",
@@ -5690,8 +6244,8 @@
    "landing_place": 37,
    "files_changed": 312,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3385",
@@ -5699,6 +6253,9 @@
    "title": "feat(gui): generators can fail to start in the outage simulation (E4-40)",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-29T20:38:26Z",
    "assigned_to": "session_01G7qCumALoLRn49Kis2Nu95",
    "branch": "claude/gensets-fail-to-start",
    "sha": "b7ff320f1b8513847b3278d53ec6e3056fb129cf",
@@ -5706,11 +6263,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "CI running",
    "waits_for": "#3295",
@@ -5718,9 +6275,9 @@
    "overlap": "stays closed to landing; the new model is on claude/gensets-fail-to-start-wip",
    "landing_place": 63,
    "files_changed": 927,
-   "codex": "CONTINUE",
-   "codex_why": "its builder changes it",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3383",
@@ -5728,6 +6285,9 @@
    "title": "Fix(gridspine): the campus study has each cable and transformer in its years of service only",
    "tasks": [],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:01:23Z",
    "assigned_to": "session_01G7qCunhfVJssgNSWeBDojd",
    "branch": "claude/campus-build-years",
    "sha": "74738c125a201988a49896d5270737a2e77ce0f5",
@@ -5735,11 +6295,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "CI running",
    "waits_for": "",
@@ -5748,8 +6308,8 @@
    "landing_place": 14,
    "files_changed": 122,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3343",
@@ -5757,6 +6317,9 @@
    "title": "feat(pypsa-gui): run until the goal for interruptions a year is decided (integrated design 04, part 3b)",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-24T14:43:00Z",
    "assigned_to": "session_01G7qCumu8HVeYLgwxhyGRNU",
    "branch": "claude/outage-frequency-draws",
    "sha": "68b0d1ef6eb2452dd8a9abce34237fe872b428cb",
@@ -5764,11 +6327,11 @@
    "draft": true,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "old ok",
     "SECOND PASS": "old ok",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: first review (pypsa-gui/backend/services/adequacy/unseen_outage.py, access rights); UX: first review; CI running",
    "waits_for": "#3331",
@@ -5776,9 +6339,9 @@
    "overlap": "",
    "landing_place": 39,
    "files_changed": 173,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3336",
@@ -5786,6 +6349,9 @@
    "title": "Campus study: charge a standing board only for the bays the design adds (after #3272)",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:53:50Z",
    "assigned_to": "session_01G7qCuo5UfndinHuPvJ9Jvz",
    "branch": "claude/standing-boards",
    "sha": "0b48a71aa3a7d8acedab9f8ffcb8d31b21495eb7",
@@ -5793,11 +6359,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "old ok",
     "GK": "old ok",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "old ok",
-    "FINANCE": "old ok"
+    "UX": "old ok"
    },
    "missing": "GK: re-check this head; SECOND PASS: first review; SECURITY: first review (gridspine/drivers/campus_study.py, reads or writes a file); UX: re-check this head; CI failed: Guards",
    "waits_for": "#3272",
@@ -5805,9 +6371,9 @@
    "overlap": "built on #3272",
    "landing_place": 26,
    "files_changed": 125,
-   "codex": "CONTINUE",
-   "codex_why": "its builder changes it",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3335",
@@ -5815,6 +6381,9 @@
    "title": "feat(gui): the bad end of each assumed balance-of-plant row, with its source",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-24T05:41:38Z",
    "assigned_to": "session_01G7qCumW1EjKMH9VUN6b8zK",
    "branch": "claude/bop-bad-ends",
    "sha": "e4ba17dec790b42f7a09721aceae2d7673b111ce",
@@ -5822,11 +6391,11 @@
    "draft": true,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "SECOND PASS: first review; SECURITY: first review; UX: first review; CI failed: Changes, GUI backend, GUI backend pilot gate and QA drivers, GUI backend shard ${{ matrix.shard }}/8, GUI frontend, GUI owner journeys (browser), GUI template journeys (browser), Gridspine, Integration, Unit",
    "waits_for": "#3295",
@@ -5834,9 +6403,9 @@
    "overlap": "",
    "landing_place": 70,
    "files_changed": 572,
-   "codex": "CONTINUE",
-   "codex_why": "its builder rests; nobody works on it now",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3331",
@@ -5844,6 +6413,9 @@
    "title": "feat(pypsa-gui): a range for the interruptions a year, and the count against a goal",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T01:55:15Z",
    "assigned_to": "session_01G7qCumu8HVeYLgwxhyGRNU",
    "branch": "claude/outage-frequency-range",
    "sha": "49f0acfb467dd0b763f36708000f37d9e3ba0df5",
@@ -5851,11 +6423,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "old ok",
     "SECOND PASS": "old ok",
     "SECURITY": "old ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: re-check this head; own tests skipped, needs the batch's full test",
    "waits_for": "#3328",
@@ -5863,9 +6435,9 @@
    "overlap": "",
    "landing_place": 30,
    "files_changed": 100,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3328",
@@ -5873,6 +6445,9 @@
    "title": "Feat(pypsa-gui): The count of interruptions covers grid areas and feeders in closed form (integrated design, issue 04, part 2)",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T01:55:14Z",
    "assigned_to": "session_01G7qCumu8HVeYLgwxhyGRNU",
    "branch": "claude/outage-frequency-areas",
    "sha": "879fdc18fd077873b5b0cce7858e9e418e7ef930",
@@ -5880,11 +6455,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "old ok",
     "SECOND PASS": "old ok",
     "SECURITY": "old ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: re-check this head; own tests skipped, needs the batch's full test",
    "waits_for": "#3314",
@@ -5892,9 +6467,9 @@
    "overlap": "",
    "landing_place": 29,
    "files_changed": 95,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3327",
@@ -5902,6 +6477,9 @@
    "title": "Fix(pypsa-gui): the investment case counts the monthly demand charge as the optimisation does",
    "tasks": [],
    "status": "AWAITING_MERGE",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T06:52:40Z",
    "assigned_to": "session_01G7qCunoWixL2c8KKejDsvN",
    "branch": "claude/demand-year-investment-case",
    "sha": "ac702d0429f71201ea656f00ccd03eab12425380",
@@ -5909,11 +6487,11 @@
    "draft": false,
    "batch": "batch 88 (being assembled)",
    "verdicts": {
+    "FINANCE": "ok",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "ok"
+    "UX": "ok"
    },
    "missing": "own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -5922,8 +6500,8 @@
    "landing_place": 10,
    "files_changed": 42,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3324",
@@ -5931,6 +6509,9 @@
    "title": "fix(pypsa-gui): the reliability simulation can follow a fuel tank that runs empty (E4-43, part 1)",
    "tasks": [],
    "status": "APPROVED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-30T21:08:19Z",
    "assigned_to": "session_01G7qCukYsqu9y1jzD1vRTvW",
    "branch": "claude/fuel-tank-runs-empty",
    "sha": "e07d81adde6dfdd08be885bb300f4a1b0b5972bf",
@@ -5938,11 +6519,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "nothing here; run premerge.sh",
    "waits_for": "#3331",
@@ -5951,8 +6532,8 @@
    "landing_place": 35,
    "files_changed": 50,
    "codex": "WAIT",
-   "codex_why": "approved; the merge lead takes it",
-   "after_cutover": "merge it in the landing order"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it in the landing order"
   },
   {
    "id": "#3317",
@@ -5960,6 +6541,9 @@
    "title": "fix(pypsa-gui): the planning loops count the feeder a must-stay-on load depends on (E4-49)",
    "tasks": [],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-29T06:50:51Z",
    "assigned_to": "session_01G7qCumW1EjKMH9VUN6b8zK",
    "branch": "claude/loops-count-feeders",
    "sha": "a99e7df498499b64da910f445c76c8dd669bc00e",
@@ -5967,11 +6551,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "CI running",
    "waits_for": "#3295",
@@ -5980,8 +6564,8 @@
    "landing_place": 36,
    "files_changed": 277,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3315",
@@ -5989,6 +6573,9 @@
    "title": "Fix(pypsa-gui): a sampled year pays its monthly demand charge for twelve months",
    "tasks": [],
    "status": "AWAITING_MERGE",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T06:28:27Z",
    "assigned_to": "session_01G7qCunoWixL2c8KKejDsvN",
    "branch": "claude/demand-charge-full-year",
    "sha": "b73c9abebdd71ffffee4aae946158784cd751352",
@@ -5996,11 +6583,11 @@
    "draft": false,
    "batch": "batch 88 (being assembled)",
    "verdicts": {
+    "FINANCE": "ok",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "ok"
+    "UX": "ok"
    },
    "missing": "own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -6009,8 +6596,8 @@
    "landing_place": 9,
    "files_changed": 39,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3314",
@@ -6018,6 +6605,9 @@
    "title": "Feat(pypsa-gui): The reliability simulation counts interruptions per year (integrated design, issue 04, part 1)",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T01:55:13Z",
    "assigned_to": "session_01G7qCumu8HVeYLgwxhyGRNU",
    "branch": "claude/outage-frequency",
    "sha": "8598e353b7b2e6473039ff64c92bb5aa2b9ca412",
@@ -6025,11 +6615,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "old ok",
     "SECOND PASS": "old ok",
     "SECURITY": "old ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: re-check this head; own tests skipped, needs the batch's full test",
    "waits_for": "#3295",
@@ -6037,9 +6627,9 @@
    "overlap": "",
    "landing_place": 28,
    "files_changed": 92,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3306",
@@ -6047,6 +6637,9 @@
    "title": "GridSpine: keep every generator within its reactive power limits in the outage studies",
    "tasks": [],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:45:39Z",
    "assigned_to": "session_01G7qCuj9invhnxEKrcsCAq3",
    "branch": "claude/outage-screens-reactive-limits",
    "sha": "08db73d8da76139537e4eec12c7698e2b53dc796",
@@ -6054,11 +6647,11 @@
    "draft": false,
    "batch": "batch 87",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -6067,8 +6660,8 @@
    "landing_place": 2,
    "files_changed": 38,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3304",
@@ -6076,6 +6669,9 @@
    "title": "Fix(pypsa-gui): the analytic loss of load and the firm credit are right for small sites (E8-36, E4-44)",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-29T08:04:52Z",
    "assigned_to": "session_01G7qCuivkC63sLKhvoffYqe",
    "branch": "claude/elcc-small-assets",
    "sha": "9a4504ce3d0fa89e6f15dddf21187325fe7fdda6",
@@ -6083,11 +6679,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "NOT OK",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "SECURITY: builder fixes; CI failed: Changes, GUI backend, GUI backend pilot gate and QA drivers, GUI backend shard ${{ matrix.shard }}/8, GUI frontend, GUI owner journeys (browser), GUI template journeys (browser), Gridspine, Integration, Unit",
    "waits_for": "#3276",
@@ -6095,9 +6691,9 @@
    "overlap": "",
    "landing_place": 34,
    "files_changed": 27,
-   "codex": "CONTINUE",
-   "codex_why": "its builder changes it",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3301",
@@ -6105,6 +6701,9 @@
    "title": "Fix(pypsa-gui): a load named like a bus no longer decides whether that bus is electric",
    "tasks": [],
    "status": "AWAITING_MERGE",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:18:07Z",
    "assigned_to": "session_01G7qCukYsqu9y1jzD1vRTvW",
    "branch": "claude/bus-carrier-by-name",
    "sha": "3f16c76b80680ce9351b27040a8cab8683657511",
@@ -6112,11 +6711,11 @@
    "draft": false,
    "batch": "batch 88 (being assembled)",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -6125,8 +6724,8 @@
    "landing_place": 11,
    "files_changed": 138,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3296",
@@ -6134,6 +6733,9 @@
    "title": "Fix(gridspine, pypsa-gui): no frequency event passes at an hour without an island load flow",
    "tasks": [],
    "status": "AWAITING_CI",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:01:15Z",
    "assigned_to": "session_01G7qCuj9invhnxEKrcsCAq3",
    "branch": "claude/frequency-hours-without-flow",
    "sha": "bb3c3b940b7f48aa03e0ebf72a8925bebe5c810b",
@@ -6141,11 +6743,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "CI running",
    "waits_for": "",
@@ -6154,8 +6756,8 @@
    "landing_place": 52,
    "files_changed": 28,
    "codex": "WAIT",
-   "codex_why": "in a batch: nobody pushes to it",
-   "after_cutover": "merge it with its batch"
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "merge it with its batch"
   },
   {
    "id": "#3295",
@@ -6163,6 +6765,9 @@
    "title": "feat(pypsa-gui): sourced failure data for all nine templates, with a good and a bad case",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T06:32:17Z",
    "assigned_to": "session_01G7qCujivZVhezLxTxntsGc",
    "branch": "claude/assumed-range-values",
    "sha": "290baf4841f07f7e607045dd4359ed8b4dbbf807",
@@ -6170,11 +6775,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "old ok",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "GK: re-check this head; CI running; holds commits of batch claude/batch-1228-165, which was closed; waits for batch claude/batch-1228-166 to land",
    "waits_for": "",
@@ -6182,9 +6787,9 @@
    "overlap": "gets closed when its successor is open; its head contains a closed batch",
    "landing_place": 27,
    "files_changed": 451,
-   "codex": "CONTINUE",
-   "codex_why": "its builder changes it",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3279",
@@ -6192,6 +6797,9 @@
    "title": "Give each machine its own random stream in the reliability simulation",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-23T18:39:15Z",
    "assigned_to": "session_01G7qCukYsqu9y1jzD1vRTvW",
    "branch": "claude/one-random-stream-per-machine",
    "sha": "2b023feed41c91d114d3f68c537bc67de0fa956d",
@@ -6199,11 +6807,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "-",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "-",
-    "FINANCE": "-"
+    "UX": "-"
    },
    "missing": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/services/adequacy/copt.py, access rights); CI failed: GUI backend, GUI backend shard 2/8, GUI backend shard 3/8, GUI backend shard 5/8, GUI backend shard 6/8, Guards",
    "waits_for": "",
@@ -6211,9 +6819,9 @@
    "overlap": "",
    "landing_place": 43,
    "files_changed": 25,
-   "codex": "CONTINUE",
-   "codex_why": "its builder rests; nobody works on it now",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3276",
@@ -6221,6 +6829,9 @@
    "title": "fix(gridspine): judge a relay on a transformer on the side where it measures (E2-24)",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-25T14:12:50Z",
    "assigned_to": "session_01G7qCum1zGFAQA3HZmjbogh",
    "branch": "claude/relay-side-of-transformer",
    "sha": "428cd7cf15bfcdc5d739bcb04bf1f6a7c460d181",
@@ -6228,11 +6839,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "-",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "SECURITY: first review; CI failed: Changes, GUI backend, GUI backend pilot gate and QA drivers, GUI backend shard ${{ matrix.shard }}/8, GUI frontend, GUI owner journeys (browser), GUI template journeys (browser), Gridspine, Integration, Unit",
    "waits_for": "#3497",
@@ -6240,9 +6851,9 @@
    "overlap": "",
    "landing_place": 33,
    "files_changed": 1740,
-   "codex": "CONTINUE",
-   "codex_why": "its builder changes it",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3273",
@@ -6250,6 +6861,9 @@
    "title": "Fix(pypsa-gui): the reactive readiness row reads what the site exchanges, from the campus study (E6-01)",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-24T01:26:35Z",
    "assigned_to": "session_01G7qCukYsqu9y1jzD1vRTvW",
    "branch": "claude/readiness-reactive-row",
    "sha": "05406e16aa5cdd7d2e59924f410674dcdb6cae2c",
@@ -6257,11 +6871,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "-",
     "SECOND PASS": "-",
     "SECURITY": "-",
-    "UX": "NOT OK",
-    "FINANCE": "-"
+    "UX": "NOT OK"
    },
    "missing": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/harness/pilot_evaluation.py, assistant tool or prompt); UX: builder fixes; CI failed: GUI backend, GUI backend shard 3/8",
    "waits_for": "#3269",
@@ -6269,9 +6883,9 @@
    "overlap": "",
    "landing_place": 69,
    "files_changed": 16,
-   "codex": "CONTINUE",
-   "codex_why": "its builder rests; nobody works on it now",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3272",
@@ -6279,6 +6893,9 @@
    "title": "Campus study: say which equipment has no cost, and why (E6-09, step B)",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:02:17Z",
    "assigned_to": "session_01G7qCuo5UfndinHuPvJ9Jvz",
    "branch": "claude/campus-not-costed",
    "sha": "2b93e7e72d2de10513142fe15026ec3bb6a9205d",
@@ -6286,11 +6903,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "old ok",
     "SECOND PASS": "old ok",
     "SECURITY": "old NOT OK",
-    "UX": "old ok",
-    "FINANCE": "-"
+    "UX": "old ok"
    },
    "missing": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: re-check this head; UX: re-check this head; own tests skipped, needs the batch's full test",
    "waits_for": "#3256",
@@ -6298,9 +6915,9 @@
    "overlap": "built on #3256",
    "landing_place": 25,
    "files_changed": 163,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3269",
@@ -6308,6 +6925,9 @@
    "title": "Fix(gridspine): a generating plant is not judged by the reactive limit for demand sites",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T07:28:22Z",
    "assigned_to": "session_01G7qCuj9invhnxEKrcsCAq3",
    "branch": "claude/generating-plant-reactive",
    "sha": "fae7f4f722087e0aecdddff4ac6174064fee041b",
@@ -6315,11 +6935,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "ok",
     "GK": "old NOT OK",
     "SECOND PASS": "ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "ok"
+    "UX": "ok"
    },
    "missing": "GK: re-check this head; own tests skipped, needs the batch's full test",
    "waits_for": "",
@@ -6327,9 +6947,9 @@
    "overlap": "holds the withdrawn version 072d2cda of #3560",
    "landing_place": 49,
    "files_changed": 258,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3256",
@@ -6337,6 +6957,9 @@
    "title": "The price per switchgear bay can be changed beside the rated current (E6-10)",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:25:06Z",
    "assigned_to": "session_01G7qCuo5UfndinHuPvJ9Jvz",
    "branch": "claude/campus-bay-price",
    "sha": "c40c06d6c93ce115b544417f19d97cb66ec8d894",
@@ -6344,11 +6967,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "old ok",
     "SECOND PASS": "old ok",
     "SECURITY": "old ok",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: re-check this head; own tests skipped, needs the batch's full test",
    "waits_for": "#3224",
@@ -6356,9 +6979,9 @@
    "overlap": "built on #3224",
    "landing_place": 24,
    "files_changed": 136,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3243",
@@ -6366,6 +6989,9 @@
    "title": "fix: a grid loss takes out every grid connection at once (E4-15)",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-30T22:11:56Z",
    "assigned_to": "session_01G7qCuj9invhnxEKrcsCAq3",
    "branch": "claude/grid-loss-every-connection",
    "sha": "f76a5f5a8e2b7a525223e37b5fb567b991c57171",
@@ -6373,11 +6999,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "-",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "SECURITY: first review; CI failed: GUI backend, GUI backend pilot gate and QA drivers, GUI backend shard 1/8, GUI backend shard 2/8, GUI backend shard 3/8, GUI backend shard 4/8, GUI backend shard 5/8, GUI backend shard 6/8, GUI backend shard 7/8, GUI backend shard 8/8, GUI frontend, GUI owner journeys (browser), GUI template journeys (browser), Gridspine, Integration (macos), Integration (ubuntu), Unit",
    "waits_for": "task 02",
@@ -6385,9 +7011,9 @@
    "overlap": "",
    "landing_place": 62,
    "files_changed": 1729,
-   "codex": "CONTINUE",
-   "codex_why": "its builder changes it",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3238",
@@ -6395,6 +7021,9 @@
    "title": "Fault levels count running motors, with a low and a high end (E2-06)",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-28T20:40:49Z",
    "assigned_to": "session_01G7qCuo5UfndinHuPvJ9Jvz",
    "branch": "claude/fault-motors",
    "sha": "50e37bd3d70a0468b841227c378aaffdf06ffcc8",
@@ -6402,11 +7031,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "ok",
     "SECURITY": "-",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "SECURITY: first review; CI failed: Guards",
    "waits_for": "",
@@ -6414,9 +7043,9 @@
    "overlap": "",
    "landing_place": 61,
    "files_changed": 1824,
-   "codex": "CONTINUE",
-   "codex_why": "its builder rests; nobody works on it now",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3231",
@@ -6424,6 +7053,9 @@
    "title": "fix(gui): the investment case charges only the size a project adds, and the hubs buy their fuel cell (E1-14, HUB-FC-1)",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-29T10:39:56Z",
    "assigned_to": "session_01G7qCunu65TwcJf3FSH2pXE",
    "branch": "claude/case-charges-added-size",
    "sha": "2cea86f89587fae8d99fb45b7fa62bf902f6a931",
@@ -6431,11 +7063,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "old ok",
     "GK": "ok",
     "SECOND PASS": "old ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "old ok"
+    "UX": "ok"
    },
    "missing": "SECOND PASS: re-check this head; CI running; waits for batch claude/batch-1222-90 to land; waits for batch claude/batch-1222-89 to land; waits for batch claude/batch-1222-88 to land; waits for batch claude/batch-1222-87 to land; waits for batch claude/batch-1222-86 to land; waits for batch claude/batch-1222-85 to land; waits for batch claude/batch-1222-84 to land; waits for batch claude/batch-1222-83 to land; waits for batch claude/batch-1222-82 to land; waits for batch claude/batch-1222-81 to land; waits for batch claude/batch-1222-80 to land; waits for batch claude/batch-1222-78 to land; waits for batch claude/batch-1222-77 to land; waits for batch claude/batch-1222-75 to land; waits for batch claude/batch-1222-74 to land; waits for batch claude/batch-1222-73 to land; waits for batch claude/batch-1222-79 to land; waits for batch claude/batch-1222-71 to land; waits for batch claude/batch-1222-70 to land; waits for batch claude/batch-1222-67 to land; waits for batch claude/batch-1222-69 to land; waits for batch claude/batch-1222-66 to land; waits for batch claude/batch-1222-65 to land; waits for batch claude/batch-1222-68 to land; waits for batch claude/batch-1222-64 to land",
    "waits_for": "",
@@ -6443,9 +7075,9 @@
    "overlap": "before task 84 or folded into it",
    "landing_place": 66,
    "files_changed": 1601,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3224",
@@ -6453,6 +7085,9 @@
    "title": "One rule for switchgear bays, with an editable rated current (E6-10)",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:25:04Z",
    "assigned_to": "session_01G7qCuo5UfndinHuPvJ9Jvz",
    "branch": "claude/campus-bays",
    "sha": "d82df88950985aa3f9e49b067be529c923ae0859",
@@ -6460,11 +7095,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "old ok",
     "GK": "old ok",
     "SECOND PASS": "old ok",
     "SECURITY": "ok",
-    "UX": "ok",
-    "FINANCE": "old ok"
+    "UX": "ok"
    },
    "missing": "GK: re-check this head; SECOND PASS: re-check this head; own tests skipped, needs the batch's full test",
    "waits_for": "#3383",
@@ -6472,38 +7107,35 @@
    "overlap": "changes the same lines as #3606 (campus purchases)",
    "landing_place": 23,
    "files_changed": 134,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3186",
    "kind": "open-change",
    "title": "Fix(pypsa-gui): a data centre's critical bus carries the IT load with its losses",
    "tasks": [],
-   "status": "IN_REVIEW",
+   "status": "PR_SUBMITTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31T08:25:59Z",
    "assigned_to": "session_01G7qCumW1EjKMH9VUN6b8zK",
    "branch": "claude/e6-04-critical-bus-carries-the-it-load",
-   "sha": "36ed2e8aae7fb607b09a7653270a81d4966f1c81",
+   "sha": "6dc9ceeb04164c575ddebc043e21413de6559956",
    "base": "master",
    "draft": false,
    "batch": "",
-   "verdicts": {
-    "GK": "old ok",
-    "SECOND PASS": "old ok",
-    "SECURITY": "old ok",
-    "UX": "old ok",
-    "FINANCE": "-"
-   },
-   "missing": "GK: re-check this head; SECOND PASS: re-check this head; SECURITY: re-check this head; UX: re-check this head; own tests skipped, needs the batch's full test",
+   "verdicts": {},
+   "missing": "reviews of this version not read yet",
    "waits_for": "",
    "next_step": "renewals",
    "overlap": "",
    "landing_place": 68,
-   "files_changed": 88,
-   "codex": "REVIEW",
-   "codex_why": "a fresh reader can review it; its builder answers",
-   "after_cutover": "review it, then drive it"
+   "files_changed": 94,
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3170",
@@ -6511,6 +7143,9 @@
    "title": "Reliability loops: test the user's plan first, search both sides and prove \"unreachable\"",
    "tasks": [],
    "status": "IN_REVIEW",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-23T07:10:44Z",
    "assigned_to": "session_01G7qCumALoLRn49Kis2Nu95",
    "branch": "claude/reliability-search-loops",
    "sha": "75164a76c8e37baf1a8333673e760d6512c166fe",
@@ -6518,11 +7153,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "old ok",
     "SECOND PASS": "ok",
     "SECURITY": "-",
-    "UX": "old ok",
-    "FINANCE": "-"
+    "UX": "old ok"
    },
    "missing": "GK: re-check this head; SECURITY: first review (pypsa-gui/backend/harness/catalogue_tools/adequacy_studies.py, assistant tool or prompt); UX: re-check this head",
    "waits_for": "",
@@ -6530,9 +7165,9 @@
    "overlap": "",
    "landing_place": 42,
    "files_changed": 92,
-   "codex": "CONTINUE",
-   "codex_why": "its builder rests; nobody works on it now",
-   "after_cutover": "review it, then drive it"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   },
   {
    "id": "#3157",
@@ -6540,6 +7175,9 @@
    "title": "Reliability results say what they leave out: no load flow is run for the outages",
    "tasks": [],
    "status": "CHANGES_REQUESTED",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-24T13:57:31Z",
    "assigned_to": "session_01G7qCuk7z95TmMCjNFNnQgm",
    "branch": "claude/reliability-network-wording",
    "sha": "e33da1f04ba8689090c56d171e0461fabbe24e2b",
@@ -6547,11 +7185,11 @@
    "draft": false,
    "batch": "",
    "verdicts": {
+    "FINANCE": "-",
     "GK": "ok",
     "SECOND PASS": "old ok",
     "SECURITY": "-",
-    "UX": "ok",
-    "FINANCE": "-"
+    "UX": "ok"
    },
    "missing": "SECOND PASS: re-check this head; SECURITY: first review (pypsa-gui/backend/routers/eh_front.py, web route or model); CI failed: GUI backend, GUI backend pilot gate and QA drivers, GUI backend shard 1/8, GUI backend shard 2/8, GUI backend shard 3/8, GUI backend shard 4/8, GUI backend shard 5/8, GUI backend shard 6/8, GUI backend shard 7/8, GUI backend shard 8/8, GUI frontend, GUI owner journeys (browser), GUI template journeys (browser), Unit",
    "waits_for": "",
@@ -6559,9 +7197,9 @@
    "overlap": "",
    "landing_place": 67,
    "files_changed": 124,
-   "codex": "CONTINUE",
-   "codex_why": "its builder changes it",
-   "after_cutover": "continue from its branch"
+   "codex": "WAIT",
+   "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
+   "if_handed_on": "continue from its branch, never write it again"
   }
  ],
  "branches_without_pr": [
@@ -6570,169 +7208,208 @@
    "kind": "branch-without-pr",
    "title": "one source after another trips: written, one grid test still fails",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "session_01G7qCuj9invhnxEKrcsCAq3",
    "belongs_to": "02",
    "branch": "claude/unit-trip-every-source",
    "sha": "ef0cc7ed76385b8f7d1bad829fc453288fda88fd",
-   "codex": "CONTINUE",
-   "codex_why": "its builder works on it",
-   "after_cutover": "continue from this branch"
+   "codex": "WAIT",
+   "codex_why": "a Claude builder works on it",
+   "if_handed_on": "continue from this branch"
   },
   {
    "id": "claude/loops-judge-every-stage",
    "kind": "branch-without-pr",
    "title": "two tests that fail on purpose; code follows after #3317 and #3295",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "session_01G7qCunoWixL2c8KKejDsvN",
    "belongs_to": "25",
    "branch": "claude/loops-judge-every-stage",
    "sha": "f20f38bccbc0c521a5cb50aa2621615b1e679abf",
-   "codex": "CONTINUE",
-   "codex_why": "its builder works on it",
-   "after_cutover": "continue from this branch"
+   "codex": "WAIT",
+   "codex_why": "a Claude builder works on it",
+   "if_handed_on": "continue from this branch"
   },
   {
    "id": "claude/task-25-one-path-plan",
    "kind": "branch-without-pr",
    "title": "the plan and a measuring script",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "session_01G7qCunoWixL2c8KKejDsvN",
    "belongs_to": "25",
    "branch": "claude/task-25-one-path-plan",
    "sha": "f965ffb4b03bff62f09a0de829472af61e7aa59f",
-   "codex": "CONTINUE",
-   "codex_why": "its builder works on it",
-   "after_cutover": "continue from this branch"
+   "codex": "WAIT",
+   "codex_why": "a Claude builder works on it",
+   "if_handed_on": "continue from this branch"
   },
   {
    "id": "claude/island-settled-frequency",
    "kind": "branch-without-pr",
    "title": "the off-grid plan keeps the frequency in range after a loss; one test fails",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "session_01G7qCuivkC63sLKhvoffYqe",
    "belongs_to": "issue 49",
    "branch": "claude/island-settled-frequency",
    "sha": "cfc4c5d0f493b9fcba7fcb271675c12e709ef4e5",
-   "codex": "CONTINUE",
-   "codex_why": "its builder works on it",
-   "after_cutover": "continue from this branch"
+   "codex": "WAIT",
+   "codex_why": "a Claude builder works on it",
+   "if_handed_on": "continue from this branch"
   },
   {
    "id": "claude/elcc-small-assets-wip",
    "kind": "branch-without-pr",
    "title": "one commit with tests for #3304",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "session_01G7qCuivkC63sLKhvoffYqe",
    "belongs_to": "#3304",
    "branch": "claude/elcc-small-assets-wip",
    "sha": "1e9d0fe51e4b1d7a788de686641acea31a4adee8",
-   "codex": "CONTINUE",
-   "codex_why": "its builder works on it",
-   "after_cutover": "continue from this branch"
+   "codex": "WAIT",
+   "codex_why": "a Claude builder works on it",
+   "if_handed_on": "continue from this branch"
   },
   {
    "id": "claude/island-static-every-hour",
    "kind": "branch-without-pr",
    "title": "static island checks at every hour; its blocker #3216 is live since 29 December, so it can go on",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "session_01G7qCuivkC63sLKhvoffYqe",
    "belongs_to": "E9-01 part 3",
    "branch": "claude/island-static-every-hour",
    "sha": "24a0fbe78988199d04197d19c3ec056437de3dca",
-   "codex": "CONTINUE",
-   "codex_why": "its builder works on it",
-   "after_cutover": "continue from this branch"
+   "codex": "WAIT",
+   "codex_why": "a Claude builder works on it",
+   "if_handed_on": "continue from this branch"
   },
   {
    "id": "claude/switches-purchases-plan",
    "kind": "branch-without-pr",
    "title": "plan with the grid gatekeeper's conditions",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "session_01G7qCuk8xvhhwBkrQwSDUeG",
    "belongs_to": "switches 5a",
    "branch": "claude/switches-purchases-plan",
    "sha": "8daeff4c36cbeed6c60770571605dbb5b0c67d64",
-   "codex": "CONTINUE",
-   "codex_why": "its builder works on it",
-   "after_cutover": "continue from this branch"
+   "codex": "WAIT",
+   "codex_why": "a Claude builder works on it",
+   "if_handed_on": "continue from this branch"
   },
   {
    "id": "claude/assistant-live-tests",
    "kind": "branch-without-pr",
    "title": "spending limiter and questions for tests with a real model",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "session_01G7qCuo9ocqTVCTQhez9caU",
    "belongs_to": "assistant test",
    "branch": "claude/assistant-live-tests",
-   "sha": "c9309dbad65d9e64cc56d70bb74c78034529ead2",
-   "codex": "CONTINUE",
-   "codex_why": "its builder works on it",
-   "after_cutover": "continue from this branch"
+   "sha": "af455421eed392caca5d3c287d55662a3c5ea78d",
+   "codex": "WAIT",
+   "codex_why": "a Claude builder works on it",
+   "if_handed_on": "continue from this branch"
   },
   {
    "id": "claude/gensets-fail-to-start-wip",
    "kind": "branch-without-pr",
    "title": "failed starts, new model: counted on top of the outage rate",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "session_01G7qCumALoLRn49Kis2Nu95",
    "belongs_to": "#3385",
    "branch": "claude/gensets-fail-to-start-wip",
    "sha": "105a1f757d7a05969255a6014c03d25599bdda6a",
-   "codex": "CONTINUE",
-   "codex_why": "its builder works on it",
-   "after_cutover": "continue from this branch"
+   "codex": "WAIT",
+   "codex_why": "a Claude builder works on it",
+   "if_handed_on": "continue from this branch"
   },
   {
    "id": "claude/losses-in-outage-simulation-wip",
    "kind": "branch-without-pr",
    "title": "losses in the outage simulation, joined with #3485 and #3331",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "session_01G7qCumALoLRn49Kis2Nu95",
    "belongs_to": "#3404",
    "branch": "claude/losses-in-outage-simulation-wip",
    "sha": "36460498a4dd519c4fedc0016d17957fe01d28ec",
-   "codex": "CONTINUE",
-   "codex_why": "its builder works on it",
-   "after_cutover": "continue from this branch"
+   "codex": "WAIT",
+   "codex_why": "a Claude builder works on it",
+   "if_handed_on": "continue from this branch"
   },
   {
    "id": "claude/time-limited-solves",
    "kind": "branch-without-pr",
    "title": "solves with a time limit; its old blocker needs a check",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "session_01G7qCumALoLRn49Kis2Nu95",
    "belongs_to": "E8-10",
    "branch": "claude/time-limited-solves",
    "sha": "c1fc65fec2f29825369f40ab96a9abb061c6ed46",
-   "codex": "CONTINUE",
-   "codex_why": "its builder works on it",
-   "after_cutover": "continue from this branch"
+   "codex": "WAIT",
+   "codex_why": "a Claude builder works on it",
+   "if_handed_on": "continue from this branch"
   },
   {
    "id": "claude/campus-joint-decides",
    "kind": "branch-without-pr",
    "title": "the joint choice decides; its blocker #3216 is live since 29 December, so it can go on",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "session_01G7qCumALoLRn49Kis2Nu95",
    "belongs_to": "campus",
    "branch": "claude/campus-joint-decides",
    "sha": "8f51ad08c6e640052331ad8f1262d37867dcee57",
-   "codex": "CONTINUE",
-   "codex_why": "its builder works on it",
-   "after_cutover": "continue from this branch"
+   "codex": "WAIT",
+   "codex_why": "a Claude builder works on it",
+   "if_handed_on": "continue from this branch"
   },
   {
    "id": "claude/campus-joint-default",
    "kind": "branch-without-pr",
    "title": "the joint choice by default, after the one above",
    "status": "IN_DEVELOPMENT",
+   "platform": "claude",
+   "assignment_id": null,
+   "last_update": "2026-12-31 08:40Z",
    "assigned_to": "session_01G7qCumALoLRn49Kis2Nu95",
    "belongs_to": "campus",
    "branch": "claude/campus-joint-default",
    "sha": "f74596b84afec3e98ebd0f0f10b396d5b313863d",
-   "codex": "CONTINUE",
-   "codex_why": "its builder works on it",
-   "after_cutover": "continue from this branch"
+   "codex": "WAIT",
+   "codex_why": "a Claude builder works on it",
+   "if_handed_on": "continue from this branch"
   }
  ],
  "old_drafts": [
@@ -6741,204 +7418,255 @@
    "kind": "old-draft",
    "title": "Test: generic site refuses non-numbers, a half battery, a short horizon, and no UPS",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-15T10:08:08Z",
    "assigned_to": "",
    "branch": "cursor/missing-test-coverage-1593",
    "sha": "14f1f4c0efe99658cebeb64c6d31247731e4a471",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#331",
    "kind": "old-draft",
    "title": "Test: islanded FMEA drops the commercial PoC only when that link was closed",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-16T10:08:19Z",
    "assigned_to": "",
    "branch": "cursor/missing-test-coverage-c56f",
    "sha": "a0696f16de8fd1d209b587e552784b2b6577400c",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#355",
    "kind": "old-draft",
    "title": "Cover multi-case comparison, lagged child receipts, and currency refusals",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-17T10:08:07Z",
    "assigned_to": "",
    "branch": "cursor/missing-test-coverage-1dec",
    "sha": "12ca4165c668117c9c414400b7eb892a4f21eb07",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#360",
    "kind": "old-draft",
    "title": "docs: spec + plan — coordinate-driven renewable profile generator",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-17T22:41:31Z",
    "assigned_to": "",
    "branch": "docs/profile-generator-plan-2026-10-17",
    "sha": "ac494a07692721ca6ad3c6c22f514446238ebfa9",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#368",
    "kind": "old-draft",
    "title": "Test expired project locks and a chat owned by someone else",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-18T10:06:58Z",
    "assigned_to": "",
    "branch": "cursor/missing-test-coverage-15c8",
    "sha": "db7b5c05db08186291f49eb69a2c707c6dbb23f2",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#375",
    "kind": "old-draft",
    "title": "Test campus study publish recovery and symlink removal",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-19T10:10:05Z",
    "assigned_to": "",
    "branch": "cursor/missing-test-coverage-29d1",
    "sha": "fd27932f09dff96976c8284c05cae1907e1e92a4",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#379",
    "kind": "old-draft",
    "title": "Docs(pypsa-gui): record report completion order and reviewer usage",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-19T16:08:38Z",
    "assigned_to": "",
    "branch": "cursor/engineering-documentation-updates-48cd",
    "sha": "11d1075f88b96006f2d34b9c0d350d6302abb831",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#424",
    "kind": "old-draft",
    "title": "Test unknown load-flow fingerprints and mid-turn project switches",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-20T10:08:01Z",
    "assigned_to": "",
    "branch": "cursor/missing-test-coverage-cd1c",
    "sha": "cc6a6e0d5a748c5d1cd3d7c8310467344e5f929a",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#437",
    "kind": "old-draft",
    "title": "feat: add GridSpine companion modes and dimensional animations",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-20T15:39:54Z",
    "assigned_to": "",
    "branch": "claude/gridspine-companion-modes",
    "sha": "7629e60d82e0635480be09eca42eb9616a84ce57",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#491",
    "kind": "old-draft",
    "title": "Docs: publish GridSpine integration and data-library research",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-21T05:24:40Z",
    "assigned_to": "",
    "branch": "claude/gridspine-research-publication",
    "sha": "c35bfd0b7a218a343c9b5febc8f1b69aa26f0836",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#522",
    "kind": "old-draft",
    "title": "Test closed-project load profiles and leap-year source energy",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-21T10:07:23Z",
    "assigned_to": "",
    "branch": "cursor/missing-test-coverage-3878",
    "sha": "cfe0af155389c24389d6e971842667c7f159631d",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#524",
    "kind": "old-draft",
    "title": "Docs: plan six North American Library additions with source research",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-21T11:46:47Z",
    "assigned_to": "",
    "branch": "claude/nam-commercial-research",
    "sha": "3a99ed44f6867a48d7f6a0251a7ffacd37a4885f",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#558",
    "kind": "old-draft",
    "title": "Docs: plan complete project management redesign and chatbot integration",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-21T20:30:45Z",
    "assigned_to": "",
    "branch": "claude/project-management-review",
    "sha": "a08317290edf7746c2928f4650a467bb881403ae",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#567",
    "kind": "old-draft",
    "title": "Docs(GridSpine): define AI and harness implementation specs",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-22T17:40:22Z",
    "assigned_to": "",
    "branch": "claude/high-value-ai-study-specs",
    "sha": "f6b883cc20fef40f14bf8ab17fe5e2283e0ec288",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#608",
    "kind": "old-draft",
    "title": "Test(pypsa-gui): retired ride-through batteries shave only in-service periods",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-22T10:06:00Z",
    "assigned_to": "",
    "branch": "cursor/missing-test-coverage-f36f",
    "sha": "4e2aba22b72b9a35d7031f8c11c04e2bde17621f",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#664",
    "kind": "old-draft",
    "title": "Test(pypsa-gui): damaged solver settings and profile bus-move bound",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-23T10:08:58Z",
    "assigned_to": "",
    "branch": "cursor/regression-test-coverage-1c2a",
    "sha": "9a87d4523c7ea46be47af800a325cc32792281f6",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   },
   {
    "id": "#710",
    "kind": "old-draft",
    "title": "Test(gridspine): wrap a 330° angle shift and keep bus pairs raw",
    "status": "UNASSIGNED_READY",
+   "platform": "none",
+   "assignment_id": null,
+   "last_update": "2026-10-24T10:10:26Z",
    "assigned_to": "",
    "branch": "cursor/missing-test-coverage-98d1",
    "sha": "4670b39ea2e0e6e22cda0048c60268be64d9c612",
-   "codex": "MAY_START",
+   "codex": "BY_OFFER",
    "codex_why": "check whether its test or text is still missing on master, take it over in a small PR, then close it",
-   "after_cutover": "same"
+   "if_handed_on": "same"
   }
  ]
 }

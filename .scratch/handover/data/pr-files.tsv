@@ -1,4 +1,9 @@
 pr	file
+#3633	doc/release-notes.d/claude-assistant-live-runner.md
+#3633	pypsa-gui/backend/tests/test_live_spend.py
+#3633	pypsa-gui/backend/tools/assistant_live_scenarios.json
+#3633	pypsa-gui/backend/tools/live_spend.py
+#3633	pypsa-gui/backend/tools/run_assistant_live.py
 #3632	.scratch/ac-pf-per-stage/NOTES.md
 #3632	doc/release-notes.d/claude-ac-pf-per-stage-outside.md
 #3632	doc/release-notes.d/claude-ac-pf-per-stage-readers.md
@@ -19135,6 +19140,7 @@ pr	file
 #3186	.scratch/claude-e6-04-critical-bus-carries-the-it-load/shots/critical-share-result-not-decided-dark.small.png
 #3186	.scratch/claude-e6-04-critical-bus-carries-the-it-load/shots/critical-share-result-not-decided-light.small.png
 #3186	.scratch/claude-e6-04-critical-bus-carries-the-it-load/shots/critical-share-viewer-light.small.png
+#3186	.scratch/handover/work/claude-e6-04-critical-bus-carries-the-it-load.md
 #3186	doc/release-notes.d/claude-e6-04-critical-bus-carries-the-it-load.md
 #3186	pypsa-gui/CONTEXT.md
 #3186	pypsa-gui/backend/models/flex_archetypes.py
@@ -19168,6 +19174,11 @@ pr	file
 #3186	pypsa-gui/backend/services/provenance_graph/eh_study.py
 #3186	pypsa-gui/backend/services/site_location_apply.py
 #3186	pypsa-gui/backend/tests/golden/dc05_ai_training_rvc_row.json
+#3186	pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--adequacy--critical_load_gate.py.txt
+#3186	pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--adequacy--eh_review.py.txt
+#3186	pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--adequacy--grid_readiness.py.txt
+#3186	pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--dc_architecture.py.txt
+#3186	pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--site_location_apply.py.txt
 #3186	pypsa-gui/backend/tests/test_critical_load_gate.py
 #3186	pypsa-gui/backend/tests/test_dc_assumed.py
 #3186	pypsa-gui/backend/tests/test_dc_backup.py

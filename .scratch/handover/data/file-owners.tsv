@@ -913,6 +913,7 @@ pypsa-gui/backend/tests/_against_goal.py	6	#3497	#3497 #3343 #3391 #3508 #3385 #
 pypsa-gui/backend/tests/_outage_data_before.py	6	#3295	#3295 #3317 #3390 #3437 #3157 #3335
 pypsa-gui/backend/tests/golden/study_report_recorded.json	6	#3439	#3439 #3455 #3238 #3385 #3404 #3231
 pypsa-gui/backend/tests/template_names.d/gridspine--drivers--campus_study.py.txt	6	#3383	#3383 #3276 #3238 #3243 #3231 #3392
+pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--adequacy--grid_readiness.py.txt	6	#3276	#3276 #3238 #3243 #3231 #3186 #3392
 pypsa-gui/backend/tests/test_ac_pf_stage2_checks.py	6	#3601	#3601 #3615 #3632 #3439 #3238 #3231
 pypsa-gui/backend/tests/test_adequacy_copt_cost.py	6	#3439	#3439 #3455 #3238 #3385 #3404 #3231
 pypsa-gui/backend/tests/test_adequacy_occurrence.py	6	#3295	#3295 #3473 #3317 #3390 #3437 #3335
@@ -1387,7 +1388,6 @@ pypsa-gui/backend/tests/netcdf_guard.py	5	#3439	#3439 #3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/qa_decision_study.py	5	#3276	#3276 #3238 #3243 #3231 #3392
 pypsa-gui/backend/tests/template_figures.py	5	#3618	#3618 #3455 #3238 #3385 #3404
 pypsa-gui/backend/tests/template_names.d/gridspine--handoff--emt_playback.py.txt	5	#3276	#3276 #3238 #3243 #3231 #3392
-pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--adequacy--grid_readiness.py.txt	5	#3276	#3276 #3238 #3243 #3231 #3392
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--emt_playback.py.txt	5	#3276	#3276 #3238 #3243 #3231 #3392
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--study_chain--mix.py.txt	5	#3276	#3276 #3439 #3238 #3243 #3231
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--study_chain--pq_view.py.txt	5	#3276	#3276 #3439 #3238 #3243 #3231
@@ -1903,6 +1903,8 @@ pypsa-gui/backend/tests/assurance_acceptance/test_p3_campus_file_readback.py	4	#
 pypsa-gui/backend/tests/assurance_acceptance/test_p3_exports_read_epoch.py	4	#3276	#3276 #3238 #3243 #3231
 pypsa-gui/backend/tests/assurance_acceptance/test_p3_raise_and_extra.py	4	#3276	#3276 #3243 #3231 #3392
 pypsa-gui/backend/tests/qa_eh_reference_design.py	4	#3497	#3497 #3508 #3385 #3404
+pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--dc_architecture.py.txt	4	#3276	#3276 #3243 #3231 #3186
+pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--site_location_apply.py.txt	4	#3276	#3276 #3243 #3231 #3186
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--study_chain--chat_scope.py.txt	4	#3276	#3276 #3439 #3238 #3243
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--study_chain--marking.py.txt	4	#3401	#3401 #3439 #3238 #3231
 pypsa-gui/backend/tests/test_adequacy_front_http.py	4	#3170	#3170 #3439 #3238 #3231
@@ -2192,7 +2194,6 @@ pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--campus_is
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--campus_island_sync.py.txt	3	#3276	#3276 #3243 #3231
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--commercial--value_flow_templates.py.txt	3	#3276	#3276 #3243 #3231
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--control_settings.py.txt	3	#3276	#3276 #3243 #3231
-pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--dc_architecture.py.txt	3	#3276	#3276 #3243 #3231
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--dc_time_to_power.py.txt	3	#3276	#3276 #3243 #3231
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--design_intent.py.txt	3	#3276	#3276 #3243 #3231
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--equipment_schedule.py.txt	3	#3276	#3276 #3243 #3231
@@ -2216,7 +2217,6 @@ pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--run_actio
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--run_envelope.py.txt	3	#3276	#3276 #3243 #3231
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--run_handover.py.txt	3	#3276	#3276 #3243 #3231
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--run_intake.py.txt	3	#3276	#3276 #3243 #3231
-pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--site_location_apply.py.txt	3	#3276	#3276 #3243 #3231
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--solver--load_smoothing_run.py.txt	3	#3276	#3276 #3243 #3231
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--solver--load_smoothing_store.py.txt	3	#3276	#3276 #3243 #3231
 pypsa-gui/backend/tests/template_names.d/pypsa-gui--backend--services--solver--load_smoothing_view.py.txt	3	#3276	#3276 #3243 #3231
