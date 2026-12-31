@@ -40,6 +40,8 @@ def test_design_reasons_keep_order_text_location_and_blocking():
     assert blocker["code"] == "integrated_design_grid_connection"
     assert advisory["code"] == "integrated_design_outages_of_feeders"
     assert blocker["target"]["where"] == source["reasons"][0]["where"]
+    assert blocker["target"]["field"] == "connection"
+    assert advisory["target"]["field"] is None
     assert advisory["target"].get("where") is None
     assert [x["message"] for x in (blocker, advisory)] == [
         x["why"] for x in source["reasons"]
@@ -172,6 +174,10 @@ def test_sizing_checks_and_basis_are_native_text_and_engine_specific():
     assert blockers and advisories
     items = checks.sizing_loop_items(config)
     assert [x["message"] for x in items] == blockers + advisories
+    assert [x["code"] for x in items] == (
+        ["sizing_loop_refusal"] * len(blockers)
+        + ["sizing_loop_basis"] * len(advisories)
+    )
     assert [(x["severity"], x["blocking"]) for x in items] == (
         [("error", True)] * len(blockers) + [("warning", False)] * len(advisories)
     )
@@ -260,6 +266,7 @@ def test_island_constraints_use_the_effective_optimisation_path(
         (finding,) = items
         assert finding["message"] == str(exc.value)
         assert finding["run_kind"] == "optimisation"
+        assert finding["code"] == "island_constraints_strategy_unsupported"
         assert finding["blocking"]
     else:
         assert items == []
