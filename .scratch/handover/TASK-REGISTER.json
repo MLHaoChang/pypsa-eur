@@ -2629,9 +2629,9 @@
     "pypsa-gui/frontend/src/ui/contractsAsked.test.tsx",
     "doc/release-notes.d/codex-cx-088-props-for-charts-and-tables.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T12:24Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T12:25:33Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -2646,7 +2646,8 @@
    ],
    "not_allowed": "everything else, in particular the other types in `ui/contracts.ts`, every part in `ui/`, `Gallery.tsx`, `index.css`, `package.json` and all of `frame/`. ",
    "validation": "the above. Mutants: \"`error` required\", \"`onAbort` required again\", \"`outOfDate` as yes or no\": the type check turns red.",
-   "reviewers": "GK app, second pass, UX (the words in the comments, what \"out of date\" looks like). The coordinator calls them. No picture: nothing is drawn. Then, in your running packages, no new offer needed: CX-048 draws 1, 2, 7; CX-049 3, 4, 7; CX-050 5; CX-051 6, 7; CX-057 8. Each shows that the part without the new props gives the same page as before, and tests by role and name that a screen reader hears \"out of date\" with its reason."
+   "reviewers": "GK app, second pass, UX (the words in the comments, what \"out of date\" looks like). The coordinator calls them. No picture: nothing is drawn. Then, in your running packages, no new offer needed: CX-048 draws 1, 2, 7; CX-049 3, 4, 7; CX-050 5; CX-051 6, 7; CX-057 8. Each shows that the part without the new props gives the same page as before, and tests by role and name that a screen reader hears \"out of date\" with its reason.",
+   "offer": "posted"
   },
   {
    "id": "CX-087-r1",
@@ -2684,9 +2685,9 @@
     "pypsa-gui/frontend/src/fileNamesContract.test.ts",
     "doc/release-notes.d/codex-cx-087-file-names-by-case.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T12:24Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T12:25:36Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -2700,7 +2701,8 @@
    ],
    "not_allowed": "everything else, in particular `scripts/coord/`, `.github/`, `package.json`, `tsconfig.json`, `App.tsx` and `uiCopyGuard.test.ts` (they import the components, whose names stay). ",
    "validation": "the new one, red first. Mutants: \"a new pair `Foo.tsx` and `foo.ts`\", \"a pair with the same ending in two cases\", \"the comparison without `.tsx`\". Then `npx vitest run` with: `src/fileNamesContract.test.ts src/components/runStatus src/hooks/useRunNotifications.test.tsx src/pages/CampusFileForm.test.tsx src/pages/CampusElectricalPanel src/pages/commercial src/App src/uiCopyGuard`, and `tests/test_offsite_ppa_cases.py`.",
-   "reviewers": "GK app, second pass. The coordinator calls them. No picture: nothing on the screen changes. A run on a real Mac is started by the coordinator with the owner's yes, never by you. For the merge lead, compared with the real changes of all open pull requests: `campusFileForm.ts` is changed by #3676 and #3684 (the batches now in test), #3224, #3256, #3272, #3276, #3296, #3336, #3383, #3604, #3606, #3617. Git follows the rename, so most merge by themselves; best place is directly after #3684. The import line itself is changed only by #3276: it has to take the new name by hand. Any of these that adds a new import of an old name fails in the type check, not silently. `runNotices.ts` and `offsitePpas.ts` are changed by none."
+   "reviewers": "GK app, second pass. The coordinator calls them. No picture: nothing on the screen changes. A run on a real Mac is started by the coordinator with the owner's yes, never by you. For the merge lead, compared with the real changes of all open pull requests: `campusFileForm.ts` is changed by #3676 and #3684 (the batches now in test), #3224, #3256, #3272, #3276, #3296, #3336, #3383, #3604, #3606, #3617. Git follows the rename, so most merge by themselves; best place is directly after #3684. The import line itself is changed only by #3276: it has to take the new name by hand. Any of these that adds a new import of an old name fails in the type check, not silently. `runNotices.ts` and `offsitePpas.ts` are changed by none.",
+   "offer": "posted"
   }
  ],
  "task_counts": {

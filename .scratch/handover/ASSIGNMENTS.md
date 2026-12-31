@@ -66,8 +66,8 @@ In work: 0. Waiting in the queue: 29.
 | CX-080-r1 | The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new | 6 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-081-r1 | Tests for five front-end files that decide what the user sees and have none of their own | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-083-r1 | A date that cannot exist is shown as recorded, and the layout of the open project can be saved with a slash at the end | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-088-r1 | The props the chart, table and state parts were waiting for | 13 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-087-r1 | The app builds on a Mac again: no two source files whose names differ only in upper and lower case | - | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-088-r1 | The props the chart, table and state parts were waiting for | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-087-r1 | The app builds on a Mac again: no two source files whose names differ only in upper and lower case | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
