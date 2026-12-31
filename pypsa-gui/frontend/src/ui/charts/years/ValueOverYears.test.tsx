@@ -101,6 +101,25 @@ describe('ValueOverYears', () => {
     expect(onMove.mock.calls).toEqual([[2025, 80], [2025, 74]])
   })
 
+  it('discards a draft when a refresh replaces the edited point with a missing value', () => {
+    const onMove = vi.fn()
+    const onMoving = vi.fn()
+    const view = { ...example, onMove, onMoving, editableYears: [2025] }
+    const { rerender } = render(<ValueOverYears {...view} />)
+    const handle = screen.getByRole('slider', { name: /2025/ })
+    startDrag(handle)
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 183 })
+    expect(onMoving.mock.calls).toEqual([[2025, 87]])
+    rerender(<ValueOverYears {...view} points={example.points.map(point =>
+      point.year === 2025 ? { ...point, value: null } : point
+    )} />)
+    expect(screen.queryByRole('slider', { name: /2025/ })).toBeNull()
+    expect(screen.queryByRole('spinbutton', { name: /2025/ })).toBeNull()
+    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 183 })
+    expect(onMove).not.toHaveBeenCalled()
+    expect(onMoving.mock.calls).toEqual([[2025, 87]])
+  })
+
   it('keeps an out-of-range prefix editable until the number is complete', () => {
     const { onMove, onMoving } = renderYears({ limits: { min: 40 } })
     const box = screen.getByRole('spinbutton') as HTMLInputElement

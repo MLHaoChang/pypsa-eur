@@ -30,16 +30,17 @@ export function ValueOverYears(props: ValueOverYearsProps) {
   const visibleStages = [...new Set(stageYears.filter(inAxis))]
   const canEdit = (point: YearPoint) => Boolean(onMove && !readOnly && hasValue(point.value) &&
     (editableYears === undefined || editableYears.includes(point.year)))
-  const plotPoints = points.filter(point => inAxis(point.year)).sort((a, b) => a.year - b.year)
-    .map(point => edit.draft?.year === point.year ? { ...point, value: edit.draft.value } : point)
+  const visiblePoints = points.filter(point => inAxis(point.year)).sort((a, b) => a.year - b.year)
+  const plotPoints = visiblePoints.map(point => edit.draft?.year === point.year && canEdit(point)
+    ? { ...point, value: edit.draft.value } : point)
   const other = others.map(series => ({ ...series,
     points: series.points.filter(point => inAxis(point.x)).sort((a, b) => a.x - b.x),
   }))
   const boxes = plotPoints.flatMap(point => canEdit(point) && hasValue(point.value)
     ? [{ year: point.year, value: point.value }] : [])
-  const draftIsEditable = edit.draft && boxes.some(point => point.year === edit.draft?.year)
+  const draftIsEditable = edit.draft && visiblePoints.some(point => point.year === edit.draft?.year && canEdit(point))
   useEffect(() => {
-    if (edit.draft && !draftIsEditable) edit.finish(false)
+    if (edit.draft && !draftIsEditable) edit.discard()
   }, [draftIsEditable, edit])
 
   return (

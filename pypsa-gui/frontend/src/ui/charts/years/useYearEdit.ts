@@ -15,7 +15,7 @@ export function useYearEdit({ onMove, onMoving, step: increment, limits }: Value
     latest.current = edit
     setDraft(edit)
   }
-  function finish(save: boolean) {
+  function finish(save: boolean, restore = true) {
     const edit = latest.current
     if (!edit) return
     store(null)
@@ -24,7 +24,7 @@ export function useYearEdit({ onMove, onMoving, step: increment, limits }: Value
     }
     if (edit.value === edit.before) return
     if (save) onMove?.(edit.year, edit.value)
-    else onMoving?.(edit.year, edit.before)
+    else if (restore) onMoving?.(edit.year, edit.before)
   }
   function begin(year: number, before: number, pointer?: Pointer) {
     const edit = { year, before, value: before, pointer }
@@ -77,6 +77,8 @@ export function useYearEdit({ onMove, onMoving, step: increment, limits }: Value
       preview(edit, nudge(edit.value, key, step, shift))
     },
     finish,
+    // The caller replaced the source; do not emit the superseded value.
+    discard: () => finish(false, false),
     finishYear(year: number, save: boolean) {
       if (latest.current?.year === year && !latest.current.pointer) finish(save)
     },
