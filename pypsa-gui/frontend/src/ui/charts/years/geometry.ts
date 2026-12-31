@@ -46,14 +46,14 @@ export function yearLines(points: readonly YearPoint[], scale: Scale, form?: For
 
 export function rangeBand(points: readonly YearPoint[], scale: Scale, form?: Form) {
   let low: Sample[] = []
-  let high: Sample[] = []
+  let high: { x: number; y: number }[] = []
   const paths: string[] = []
   function close() {
     if (low.length > 1) {
       // Reversing a step edge must change Y before X to trace the same intervals.
       const upper = high.reverse().map(({ x, y }, index) => {
-        if (!index) return `L${scale.toX(x)} ${scale.toY(y!)}`
-        return form === 'steps' ? `V${scale.toY(y!)}H${scale.toX(x)}` : `L${scale.toX(x)} ${scale.toY(y!)}`
+        if (!index) return `L${scale.toX(x)} ${scale.toY(y)}`
+        return form === 'steps' ? `V${scale.toY(y)}H${scale.toX(x)}` : `L${scale.toX(x)} ${scale.toY(y)}`
       }).join('')
       paths.push(curvePath(low, scale, form) + upper + 'Z')
     }
