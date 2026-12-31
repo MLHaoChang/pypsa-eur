@@ -1,5 +1,5 @@
 {
- "written": "31 December 2026, 08:27 UTC",
+ "written": "31 December 2026, 08:28 UTC",
  "master": "20b89ef806e219aab608e0b5f63d857996340b6e",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -1129,7 +1129,7 @@
    "status": "IN_REVIEW",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:25:05Z",
+   "last_update": "2026-12-31T08:28:06Z",
    "assigned_to": "session_01G7qCunZf3A2sevoXUbTB8R",
    "session_started": true,
    "branches": [
@@ -1143,7 +1143,7 @@
     },
     {
      "name": "claude/ac-pf-per-stage-outside",
-     "sha": "b42bbf2b333823041491be1788b44600c52b58fc"
+     "sha": "8115e3abf23da8cc9b7279d3483009eabbc96bbf"
     }
    ],
    "prs": [
@@ -1169,16 +1169,10 @@
     },
     {
      "number": 3632,
-     "sha": "b42bbf2b333823041491be1788b44600c52b58fc",
+     "sha": "8115e3abf23da8cc9b7279d3483009eabbc96bbf",
      "status": "PR_SUBMITTED",
-     "verdicts": {
-      "FINANCE": "-",
-      "GK": "-",
-      "SECOND PASS": "-",
-      "SECURITY": "-",
-      "UX": "-"
-     },
-     "missing": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/main.py, web route or model); own tests skipped, needs the batch's full test"
+     "verdicts": {},
+     "missing": "reviews of this version not read yet"
     }
    ],
    "depends_on": [
@@ -3523,7 +3517,7 @@
    "status": "IN_REVIEW",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:20Z",
+   "last_update": "2026-12-31T08:28:05Z",
    "assigned_to": "session_01G7qCuibU4YyiN1DEjDwVqP",
    "session_started": true,
    "branches": [
@@ -4570,7 +4564,7 @@
    "platform": "claude",
    "assignment_id": null,
    "last_update": "2026-12-31T08:23:20Z",
-   "assigned_to": "",
+   "assigned_to": "session_01G7qCuo9ocqTVCTQhez9caU",
    "branch": "claude/assistant-live-runner",
    "sha": "1d20d9f4b427bf317a9911c2175fefd50e2b48d3",
    "base": "master",
@@ -4579,9 +4573,9 @@
    "verdicts": {},
    "missing": "reviews of this version not read yet",
    "waits_for": "",
-   "next_step": "see what is missing",
+   "next_step": "first reviews; the paid runs themselves go on beside it",
    "overlap": "",
-   "landing_place": 1000,
+   "landing_place": 81,
    "files_changed": 5,
    "codex": "WAIT",
    "codex_why": "Claude's; Codex reviews or changes it only with an OFFER",
@@ -4597,21 +4591,15 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:15:11Z",
+   "last_update": "2026-12-31T08:28:06Z",
    "assigned_to": "session_01G7qCunZf3A2sevoXUbTB8R",
    "branch": "claude/ac-pf-per-stage-outside",
-   "sha": "b42bbf2b333823041491be1788b44600c52b58fc",
+   "sha": "8115e3abf23da8cc9b7279d3483009eabbc96bbf",
    "base": "master",
    "draft": false,
    "batch": "",
-   "verdicts": {
-    "FINANCE": "-",
-    "GK": "-",
-    "SECOND PASS": "-",
-    "SECURITY": "-",
-    "UX": "-"
-   },
-   "missing": "GK: first review; SECOND PASS: first review; SECURITY: first review (pypsa-gui/backend/main.py, web route or model); own tests skipped, needs the batch's full test",
+   "verdicts": {},
+   "missing": "reviews of this version not read yet",
    "waits_for": "#3615",
    "next_step": "first reviews; lands in one batch with #3601 and #3615",
    "overlap": "built on #3615, which is built on #3601",
@@ -4797,7 +4785,7 @@
    "status": "IN_REVIEW",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:19:40Z",
+   "last_update": "2026-12-31T08:28:05Z",
    "assigned_to": "session_01G7qCuibU4YyiN1DEjDwVqP",
    "branch": "claude/needs-from-calls",
    "sha": "8c9782fe481cd7ba2338ff64b33da223f0c1ca97",
@@ -4929,7 +4917,7 @@
    "status": "IN_REVIEW",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:19:39Z",
+   "last_update": "2026-12-31T08:28:04Z",
    "assigned_to": "session_01G7qCuibU4YyiN1DEjDwVqP",
    "branch": "claude/needs-from-counts",
    "sha": "4851ff3a9cb7b49fdf3dfc58b5126f2a9ee1b3cb",
@@ -5093,7 +5081,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T08:25:05Z",
+   "last_update": "2026-12-31T08:28:05Z",
    "assigned_to": "session_01G7qCunZf3A2sevoXUbTB8R",
    "branch": "claude/ac-pf-per-stage-readers",
    "sha": "e6794b4a9ab8c31fc755a4e7a5b00289d4b26562",

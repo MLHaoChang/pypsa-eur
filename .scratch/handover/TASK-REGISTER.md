@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 08:27 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
+Written by `tools/register.py` on 31 December 2026, 08:28 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `20b89ef806e2`.
 
 **112 tasks**, and 65 open pull requests that belong to no task, 13 branches without a pull request, 17 old drafts.
 
@@ -15,7 +15,7 @@ Written by `tools/register.py` on 31 December 2026, 08:27 UTC; don't edit by han
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
-1. 96 was 92 tasks and 4 extra entries. Tasks 93 to 112 came later; three of the extras became tasks among them, the fourth is the assistant test under "Branches without a pull request". So 112 is right.
+1. 96 was 92 tasks and 4 extra entries. Tasks 93 to 112 came later; three of the extras became tasks among them, the fourth is the assistant test (#3633). So 112 is right.
 2. The old board read its stages from a list kept by hand that was hours behind GitHub: tasks looked free or not started that had a builder, a branch or a pull request (among them 06, 82, 83, 84, 87, 89, 92). We don't have Codex's list of the 12, so they are not ticked off one by one.
 3. Now one script writes this board from GitHub and `data/assignments.json`; `TASKS.md` only points here.
 
