@@ -87,14 +87,14 @@ def test_a_template_reads_as_the_calculation_reads_it(template):
             x for x in shape.loads if (x.energy, x.year) == (total.energy, total.year)
         ]
         assert len(own) == total.loads and sum(
-            x.mwh_a_year for x in own
-        ) == pytest.approx(total.mwh_a_year)
-        if total.mwh_a_year:
+            x.mwh_modelled for x in own
+        ) == pytest.approx(total.mwh_modelled)
+        if total.mwh_modelled:
             assert sum(x.share for x in own) == pytest.approx(1.0)
         names = [x for x in n.loads.index if _energy(n, x) == total.energy]
         power = lp.loc[total.year, names] if periods else lp[names]
         weight = hours.loc[total.year] if periods else hours
-        assert total.mwh_a_year == pytest.approx(
+        assert total.mwh_modelled == pytest.approx(
             float(power.sum(axis=1).mul(weight).sum())
         )
         assert total.highest_mw == pytest.approx(float(power.sum(axis=1).max()))
@@ -460,19 +460,19 @@ def test_loads_by_hand_with_growth_and_never_two_energy_types_together():
     totals = {(t.energy, t.year): t for t in shape.totals}
     parts = {(x.load, x.year): x for x in shape.loads}
     assert (
-        totals[("electrical", 2030)].mwh_a_year,
+        totals[("electrical", 2030)].mwh_modelled,
         totals[("electrical", 2030)].highest_mw,
     ) == (20.0, 5.0)
     assert (
-        totals[("electrical", 2040)].mwh_a_year,
+        totals[("electrical", 2040)].mwh_modelled,
         totals[("electrical", 2040)].highest_mw,
     ) == (60.0, 15.0)
-    assert (totals[("heat", 2040)].mwh_a_year, totals[("heat", 2040)].loads) == (
+    assert (totals[("heat", 2040)].mwh_modelled, totals[("heat", 2040)].loads) == (
         80.0,
         1,
     )
     assert (
-        parts[("power", 2040)].mwh_a_year,
+        parts[("power", 2040)].mwh_modelled,
         parts[("power", 2040)].share,
         parts[("power", 2040)].highest_mw,
     ) == (
@@ -499,9 +499,8 @@ def test_a_load_that_is_off_is_no_part_and_a_total_of_nothing_has_no_share():
 def test_the_hours_a_step_stands_for_count_in_the_energy():
     n, cfg = _staged()
     n.snapshot_weightings.loc[:, "objective"] = 2190.0
-    assert {t.mwh_a_year for t in Y.of(n, cfg).totals if t.energy == "heat"} == {
-        87600.0
-    }
+    heat = [t for t in Y.of(n, cfg).totals if t.energy == "heat"]
+    assert {(t.mwh_modelled, t.modelled_hours) for t in heat} == {(87600.0, 8760.0)}
 
 
 def test_a_load_that_is_no_number_makes_the_loads_unreadable_not_zero():
@@ -554,8 +553,45 @@ def test_a_factor_below_zero_turns_the_load_round_as_the_calculation_does():
     total = next(t for t in shape.totals if (t.energy, t.year) == ("electrical", 2035))
     lp = demand.lp_demand_frame(n, cfg).loc[2035, "power"]
     assert (
-        (part.mwh_a_year, part.highest_mw)
+        (part.mwh_modelled, part.highest_mw)
         == (float(lp.sum()), float(lp.max()))
         == (-10.0, -1.0)
     )
-    assert (total.mwh_a_year, total.highest_mw) == (-10.0, -1.0)
+    assert (total.mwh_modelled, total.highest_mw) == (-10.0, -1.0)
+
+
+def _one_stage(hours: int, weight: float) -> pypsa.Network:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2031-01-01", periods=hours, freq="h"))
+    n.snapshot_weightings.loc[:, "objective"] = weight
+    n.add("Bus", "b")
+    n.add("Load", "site", bus="b", carrier="AC", p_set=10.0)
+    return n
+
+
+def test_one_modelled_week_reads_one_weeks_energy_and_says_how_many_hours():
+    """10 MW over 168 hours is 1,680 MWh, not a year's 87,600: the figure is named for what it is."""
+    (total,) = Y.of(_one_stage(168, 1.0), SolverConfigSchema()).totals
+    assert (total.mwh_modelled, total.modelled_hours, total.highest_mw) == (
+        1680.0,
+        168.0,
+        10.0,
+    )
+
+
+def test_hours_that_add_up_to_two_years_read_as_two_years():
+    shape = Y.of(_one_stage(8, 2190.0), SolverConfigSchema())
+    (total,), (part,) = shape.totals, shape.loads
+    assert (total.mwh_modelled, total.modelled_hours) == (175200.0, 17520.0)
+    assert (part.mwh_modelled, part.share) == (175200.0, 1.0)
+
+
+def test_the_tool_says_that_the_energy_is_of_the_modelled_hours():
+    from harness.catalogue_tools import shapes as schema
+
+    text = json.dumps(schema.TOOLS[0])
+    assert (
+        "mwh_modelled" in text
+        and "modelled_hours" in text
+        and "energy a year" not in text
+    )

@@ -18,10 +18,12 @@ It is read from what the project stores and keeps nothing of its own:
   typed when it equals what a rate would give. ``even`` and ``own`` (``WAYS``) have no stored input yet.
 * **Inside a stage** the load is that of the stage's first year (``FLAT``), so growth inside a stage is not judged.
 
-* **Loads** (LOAD-SPLIT-1). Per energy type and stage the total and its split into loads: the energy of one year
+* **Loads** (LOAD-SPLIT-1). Per energy type and stage the total and its split into loads: the energy
   and the highest value, from the demand the calculation is given (``adequacy.demand.lp_demand_frame``, growth
   included), for the loads in service. A total is the sum of its parts and the shares add up to 1; energy types are
-  never added together. ``Total.highest_mw`` is the highest sum of the loads at one time, so it can be below the sum
+  never added together. The energy is that of the hours the stage models (``mwh_modelled``): each step times the hours
+  it stands for, which add up to ``Total.modelled_hours``. That is a year only when they add up to 8,760; a stage of
+  one week reads one week's energy, and nothing is scaled to a year here. ``Total.highest_mw`` is the highest sum of the loads at one time, so it can be below the sum
   of their own highest values. Every load reads ``typed`` today: nothing stores yet whether a load is locked, what it
   is calculated from, or a typed total or share (``NOT_STORED``; tasks 33 and 45 build them).
 * **Values by year** (``ByYear``, LIBRARY-YEARS-1): the place for a price, upkeep, efficiency or energy price that
@@ -103,11 +105,13 @@ class Growth:
 
 @dataclass(frozen=True)
 class Total:
-    """All loads of one energy type in the stage of ``year``: the energy of one year, and the highest sum at one time."""
+    """All loads of one energy type in the stage of ``year``: the energy of the hours the stage models
+    (``modelled_hours`` of them; 8,760 is one year) and the highest sum at one time."""
 
     energy: str
     year: int
-    mwh_a_year: float
+    mwh_modelled: float
+    modelled_hours: float
     highest_mw: float
     loads: int
 
@@ -119,7 +123,7 @@ class LoadPart:
     energy: str
     year: int
     load: str
-    mwh_a_year: float
+    mwh_modelled: float
     share: float | None
     highest_mw: float
     set: str = TYPED
@@ -249,8 +253,9 @@ def _loads(
         if staged and year not in hours.index.get_level_values(0):
             continue
         weight = hours.loc[year] if staged else hours
+        span = _finite(weight.sum())
         power = series.loc[year, varying] if staged else series[varying]
-        mwh = {**power.mul(weight, axis=0).sum(skipna=False), **(fixed * weight.sum())}
+        mwh = {**power.mul(weight, axis=0).sum(skipna=False), **(fixed * span)}
         top = {**power.max(skipna=False), **fixed}
         low = {**power.min(skipna=False), **fixed}
         for energy in types:
@@ -265,7 +270,7 @@ def _loads(
             highest = max(
                 together.max(skipna=False) * f, together.min(skipna=False) * f
             )
-            totals.append(Total(energy, year, total, _finite(highest), len(own)))
+            totals.append(Total(energy, year, total, span, _finite(highest), len(own)))
             for x, value in zip(own, each):
                 share = value / total if total else None
                 peak = _finite(max(top[x] * f, low[x] * f))
