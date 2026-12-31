@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { libraryApi, type LibraryItem } from '../../../api/commercial'
 import type { ReferenceDetail } from '../../../api/libraryReferences'
 import type { LibraryItemRef } from '../../../api/types'
+import { libraryPayload } from '../../results/investment/SaveToLibrary'
 import { useUIStore } from '../../../store/uiStore'
 import { libraryEntryText as w } from '../../../texts/pages/libraryEntry'
 import { Band } from '../../../ui/Band'
@@ -80,8 +81,8 @@ function SourceAddress({ url }: { url: string }) {
 function Credit({ reference }: { reference: NonNullable<ReferenceDetail['reference']> }) {
   return <div className="grid gap-1 text-ui-small">
     <p>{reference.publisher}</p>
-    <p>{w.licence} {reference.licence}</p>
-    <p>{w.attribution} {reference.attribution}</p>
+    <p>{w.licence} <span>{reference.licence}</span></p>
+    <p>{w.attribution} <span>{reference.attribution}</span></p>
     {reference.source_url && <SourceAddress url={reference.source_url} />}
     {reference.applicability && <p>{reference.applicability}</p>}
     {reference.included_costs && <p>{w.included} {reference.included_costs}</p>}
@@ -107,8 +108,7 @@ function CopyEntry({ item, selected, existing, onCopy, scope }: {
     existing.some(entry => entry.id === `item:${selected.kind}:${copyName}`) ? w.copyExists : busy ? w.copyBusy : undefined
   async function save() {
     if (sent.current || reason || useUIStore.getState().readOnlyReason === 'viewer') return
-    const payload = { ...item.payload }
-    if (payload.id === selected.name) payload.id = copyName
+    const payload = selected.kind === 'contract' ? libraryPayload(item.payload) : { ...item.payload, name: copyName }
     sent.current = true
     setBusy(true)
     setError(null)
@@ -164,8 +164,9 @@ function LibraryEntry({ id, scope, projectId, unitId, from, parts, targets, usag
   const origin: From = from === 'shelf' || from === 'unit' || from === 'value' ? from : 'library'
   const shelf = useQuery({ queryKey: libraryKeys.shelves(scope), queryFn: ({ signal }) => shelvesApi.read(signal), retry: false })
   const item = shelf.data?.entries.find(row => row.id === id)
-  const selector = !item?.unreadable && item && referenceSelector(item.id)
-  const stored = !item?.unreadable && item && savedSelector(item.id, item.origin_version)
+  const Symbol = item && shelfSymbols[item.shelf]
+  const selector = item && !item.unreadable ? referenceSelector(item.id) : null
+  const stored = item && !item.unreadable ? savedSelector(item.id, item.origin_version) : null
   const reference = useQuery({
     queryKey: ['library', scope, 'entry', id, 'reference'],
     queryFn: ({ signal }) => readReference(selector!, signal), enabled: Boolean(selector), retry: false,
@@ -186,7 +187,6 @@ function LibraryEntry({ id, scope, projectId, unitId, from, parts, targets, usag
   const identified = details && selector && details.reference_id === selector.id &&
     details.technology === selector.technology && details.projection_year === selector.year
   const supported = identified ? referenceTarget(details) : undefined
-  const use = supported && details && projectId && !write
 
   return <section className="mx-auto grid max-w-ui-page gap-4 p-ui-card text-ui text-text">
     {targets?.onBack && <TextLink label={w.back[origin]} onClick={() => targets.onBack?.(origin)} />}
@@ -196,19 +196,16 @@ function LibraryEntry({ id, scope, projectId, unitId, from, parts, targets, usag
     {!missing && !error && pending && (parts?.Loading ? <parts.Loading state="loading" what={w.loading} /> : <p role="status">{w.loading}</p>)}
     {!missing && !error && !pending && item && (
       <>
-        {(() => {
-          const Symbol = shelfSymbols[item.shelf]
-          return <div className="flex items-center gap-3">
-            {Symbol && <Symbol aria-hidden className="size-6 text-ink-600" />}
-            <Heading level={1} text={item.name} subtitle={item.kind} />
-            {item.mark === 'missing' ? <span>{w.unknown}</span> :
-              <SourceMark kind={item.mark === 'sourced' ? 'source' : item.mark} of={item.name} />}
-          </div>
-        })()}
+        <div className="flex items-center gap-3">
+          {Symbol && <Symbol aria-hidden className="size-6 text-ink-600" />}
+          <Heading level={1} text={item.name} subtitle={item.kind} />
+          {item.mark === 'missing' ? <span>{w.unknown}</span> :
+            <SourceMark kind={item.mark === 'sourced' ? 'source' : item.mark} of={item.name} />}
+        </div>
         {write && <Band kind="viewOnly" text={write} />}
         {!supported && <p>{w.unsupported}</p>}
         <div className="flex flex-wrap items-start gap-3">
-          {use && <UseInProject key={`${projectId}-${unitId ?? ''}`} projectId={projectId} unitId={unitId}
+          {supported && details && projectId && !write && <UseInProject key={`${projectId}-${unitId ?? ''}`} projectId={projectId} unitId={unitId}
             reference={details} target={supported} onApplied={targets?.onApplied} undoReceipt={targets?.undoReceipt} />}
           {!viewer && stored && saved.data && <CopyEntry scope={scope} item={saved.data} selected={stored}
             existing={shelf.data?.entries ?? []} onCopy={targets?.onCopy} />}
@@ -243,7 +240,7 @@ function LibraryEntry({ id, scope, projectId, unitId, from, parts, targets, usag
         </Row>
         {picked && <Dialog title={w.viewValue} open onClose={() => setPicked(null)}>
           <ValuePage name={picked.label} library={picked} mark={item.mark}
-            {...(picked.pack_key && projectValues && Object.hasOwn(projectValues, picked.pack_key) ? projectValues[picked.pack_key] : {})} />
+            {...(picked.pack_key && projectValues && Object.prototype.hasOwnProperty.call(projectValues, picked.pack_key) ? projectValues[picked.pack_key] : {})} />
         </Dialog>}
       </>
     )}

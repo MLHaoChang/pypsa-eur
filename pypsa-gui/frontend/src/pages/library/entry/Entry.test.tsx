@@ -119,7 +119,7 @@ describe('entry reads', () => {
     vi.mocked(readReference).mockResolvedValue({ ...reference, reference: { ...original!, source_url: address } })
     mount()
     expect(safeSource(address)).toBeNull()
-    await screen.findByText(address)
+    await screen.findByText((_text, element) => element?.tagName === 'SPAN' && element.textContent === address)
     expect(screen.queryByRole('link')).toBeNull()
   })
 
@@ -130,6 +130,29 @@ describe('entry reads', () => {
     expect(screen.queryByRole('button', { name: 'Use in this project' })).toBeNull()
   })
 
+  it('opens value provenance without offering a check mark that cannot be stored', async () => {
+    mount({ projectValues: {
+      'example.investment.overnight': { project: { label: 'Example project price', value: 44, unit: 'EUR/MW' } },
+    } })
+    click((await screen.findByRole('button', { name: 'Investment cost' })).textContent!)
+    expect(screen.getByRole('dialog', { name: 'Where this value comes from' })).toBeTruthy()
+    expect(screen.getByText('44 EUR/MW')).toBeTruthy()
+    expect(screen.getByText('Your value')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'I checked this' })).toBeNull()
+    expect(libraryReferencesApi.apply).not.toHaveBeenCalled()
+  })
+
+  it('does not reuse an authorized read across library scopes', async () => {
+    vi.mocked(readReference).mockResolvedValueOnce(reference)
+      .mockRejectedValueOnce(fail(403, 'forbidden', 'Example private detail'))
+    const view = mount()
+    await screen.findByRole('heading', { name: entry.name })
+    view.update({ scope: 'Example other user scope' })
+    expect(screen.queryByRole('heading', { name: entry.name })).toBeNull()
+    await screen.findByText('This library entry is unavailable.')
+    expect(screen.queryByText('Example private detail')).toBeNull()
+  })
+
   it('copies a supported saved kind only after explicit confirmation', async () => {
     vi.mocked(libraryApi.putItem).mockResolvedValue({ id: 'Example copy', kind: 'tariff', version: 1, hash: 'copy' })
     mount({ id: itemEntry.id })
@@ -137,7 +160,7 @@ describe('entry reads', () => {
     fireEvent.change(await screen.findByLabelText('Name of copy'), { target: { value: 'Example copy' } })
     expect(libraryApi.putItem).not.toHaveBeenCalled()
     click('Save copy')
-    await waitFor(() => expect(libraryApi.putItem).toHaveBeenCalledWith('tariff', 'Example copy', { id: 'Example copy', currency: 'EUR' }, {}))
+    await waitFor(() => expect(libraryApi.putItem).toHaveBeenCalledWith('tariff', 'Example copy', { id: 'Example tariff', name: 'Example copy', currency: 'EUR' }, {}))
   })
 })
 
@@ -209,6 +232,7 @@ describe('project application', () => {
     await screen.findByText('Example values changed')
     expect(libraryReferencesApi.preview).toHaveBeenCalledTimes(3)
     expect(libraryReferencesApi.apply).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Use these values' }).hasAttribute('aria-disabled')).toBe(false))
     click('Use these values')
     await waitFor(() => expect(libraryReferencesApi.apply).toHaveBeenLastCalledWith(expect.objectContaining({ digest: 'fresh' })))
   })
@@ -222,6 +246,19 @@ describe('project application', () => {
     view.update({ projectId: 'Example other project' })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(libraryReferencesApi.apply).not.toHaveBeenCalled()
+  })
+
+  it('hands the exact receipt to the guarded undo owner after an explicit click', async () => {
+    const undoReceipt = vi.fn(async () => {})
+    mount({ unitId: 'Example A', targets: { undoReceipt } })
+    click((await screen.findByRole('button', { name: 'Use in this project' })).textContent!)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Use these values' }).hasAttribute('aria-disabled')).toBe(false))
+    click('Use these values')
+    await screen.findByRole('button', { name: 'Undo' })
+    expect(undoReceipt).not.toHaveBeenCalled()
+    click('Undo')
+    await screen.findByText('The library change was undone.')
+    expect(undoReceipt).toHaveBeenCalledExactlyOnceWith(project, applied('first').receipt)
   })
 
   it('shows the server’s permission refusal and does not retry it', async () => {

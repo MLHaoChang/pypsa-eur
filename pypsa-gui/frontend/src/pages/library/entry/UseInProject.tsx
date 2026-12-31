@@ -83,7 +83,7 @@ export function UseInProject({ projectId, unitId, reference, target, onApplied, 
   const [result, setResult] = useState<ReferenceApplied | null>(null)
   const [undone, setUndone] = useState(false)
 
-  const units = useQuery({
+  const units = useQuery<{ name: string }[]>({
     queryKey: nk(projectId, roots[target]), queryFn: () => target === 'Generator' ? networkApi.getGenerators() : networkApi.getLinks(),
     enabled: open && !reason, retry: false,
   })
