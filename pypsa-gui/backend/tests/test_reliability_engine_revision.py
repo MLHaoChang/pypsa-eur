@@ -218,15 +218,15 @@ def _named_like_a_bus(load, bus):
         ("pump", "tank", False),
     ],
 )
-@pytest.mark.parametrize("made_with", [None, 3, 15])
+@pytest.mark.parametrize("made_with", [None, 3, 16])
 def test_a_load_named_like_a_bus_of_another_carrier_marks_it(load, bus, old, made_with):
-    # Revision 16 (E4-50): the load stood for the bus of its name.
+    # Revision 17 (E4-50): the load stood for the bus of its name.
     n = _named_like_a_bus(load, bus)
     assert R._name_clash(n) is old
     rec = _record(**{R.ENGINE_KEY: made_with})
     # A study without a Monte Carlo has other figures by bus.
     plain = {**rec, "report": {"achieved_ens_permyriad": 1.0}}
-    if old or made_with == 15:  # an older one has other reasons too
+    if old or made_with == 16:  # an older one has other reasons too
         assert R.outdated(rec, n) is old
     assert R.outdated(plain, n) is old
     assert R.outdated({**rec, "report": None}, n) is False
@@ -234,19 +234,19 @@ def test_a_load_named_like_a_bus_of_another_carrier_marks_it(load, bus, old, mad
 
 def test_a_name_clash_is_marked_only_with_the_network_at_hand(monkeypatch):
     clash = _named_like_a_bus("tank", "b")
-    made_with_it = _record(**{R.ENGINE_KEY: 16})
+    made_with_it = _record(**{R.ENGINE_KEY: 17})
     assert R.outdated(made_with_it, clash) is False
     monkeypatch.setattr(R, "ENGINE_REVISION", 99)  # nor does a later correction
     assert R.outdated(made_with_it, clash) is False
     plain = {"achieved_ens_permyriad": 1.0}  # no Monte Carlo: no other reason
-    before = _record(report=plain, **{R.ENGINE_KEY: 15})
+    before = _record(report=plain, **{R.ENGINE_KEY: 16})
     assert R.outdated(before, clash) is True
     for n in (None, object()):
         assert R.outdated(before, n) is False
 
 
 def test_the_open_project_marks_a_study_with_a_name_clash(open_project):
-    rec = _record(report=STAMPED, **{R.ENGINE_KEY: 15})
+    rec = _record(report=STAMPED, **{R.ENGINE_KEY: 16})
     assert study_state.corrected_since(rec) is False
     open_project.network = _named_like_a_bus("tank", "b")
     assert study_state.corrected_since(rec) is True
@@ -573,6 +573,37 @@ def test_a_store_alone_is_storage_too():
     assert R.outdated(_record(**{R.ENGINE_KEY: 9}), n)
 
 
+def _two_batteries(control="automatic", role="grid_import", **second):
+    n = _battery_net(role=role, relief_control=control)
+    n.add("StorageUnit", "second", bus="b", p_nom=10.0, **{"max_hours": 4.0} | second)
+    return n
+
+
+def test_only_several_batteries_with_a_control_mark_a_study_for_the_order():
+    """E4-60: made after every other correction, so only this rule is asked."""
+    from services.solver.split_storage import migrate_storage_unit
+
+    old = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 15})
+    assert R.outdated(old, _two_batteries())
+    assert R.outdated(old, _two_batteries(control="", relief_control="automatic"))
+    assert not R.outdated(old, _two_batteries(control="none"))
+    assert not R.outdated(old, _battery_net(relief_control="automatic"))
+    alone, split = _two_batteries(), _two_batteries()
+    alone.remove("Link", "tie")  # off the grid, with nothing left that hints at one
+    alone.remove("Generator", "grid")
+    assert not R.outdated(old, alone)
+    for name in ("bess", "second"):
+        migrate_storage_unit(split, name)
+    assert R.outdated(old, split) and split.storage_units.empty
+    assert not R.outdated(old, None)
+    # A study that was refused has no hours, but its stage ran.
+    refused = {
+        "mc_lole_h": None,
+        "pipeline": {"stages": [{"stage": "mc_certify", "status": "run"}]},
+    }
+    assert R.outdated(_record(report=refused, **{R.ENGINE_KEY: 15}), _two_batteries())
+
+
 def test_every_revision_has_its_rule(monkeypatch):
     """The number follows the merge order, and git may show no conflict where two branches raise it: a revision
     without a study that it alone marks is a rule lost on the way. Add yours here."""
@@ -621,7 +652,8 @@ def test_every_revision_has_its_rule(monkeypatch):
         13: ({"mc_lole_h": 1.0}, shut),
         14: ({"mc_lole_h": 1.0}, camp),
         15: ({"mc_lole_h": 1.0}, _staged_net()),
-        16: ({"mc_lole_h": 1.0}, _named_like_a_bus("tank", "b")),
+        16: ({"mc_lole_h": 1.0}, _two_batteries()),
+        17: ({"mc_lole_h": 1.0}, _named_like_a_bus("tank", "b")),
     }
     # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
     # and 11 mark no study alone any more.
