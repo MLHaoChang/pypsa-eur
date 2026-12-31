@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from math import isfinite
 import re
 
+from services.carrier_kind import electric_buses
+
 _COUNTRY = re.compile(r"[A-Za-z]{2}\Z")
 
 
@@ -34,9 +36,7 @@ class SiteVoltages:
 def of_network(network) -> SiteVoltages:
     """Read the electrical buses without modifying the network."""
     buses = network.buses
-    if "carrier" in buses:
-        electrical = buses["carrier"].fillna("").astype(str).str.strip().str.upper()
-        buses = buses[electrical.isin(("", "AC", "DC"))]
+    buses = buses[buses.index.map(str).isin(electric_buses(network))]
     rated = set()
     has_unrated_bus = False
     for raw in buses.get("v_nom", ()):
