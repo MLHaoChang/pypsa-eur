@@ -83,6 +83,11 @@ Revision 15 (E1-47, E1-49): a unit is in service in the periods the solve has it
 in. One without a build year and with a lifetime was in none, and one without a
 lifetime never ended. An older study of a staged plan is marked, whatever it
 says, unless its network shows that no unit is in other periods now.
+
+Revision 16 (E4-60): of several batteries the one more likely to be no help in a
+failure covers the planned use first. An older study of a site with more than
+one battery, at least one of them with an automatic control, is marked: it has
+no hours, or hours from another order.
 """
 
 from __future__ import annotations
@@ -91,7 +96,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 15
+ENGINE_REVISION = 16
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -173,6 +178,7 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
         or (made < 14 and not _proved(_every_load_is_connected, n))
         # The one place beside `ENGINE_REVISION` that holds this correction's number.
         or (made < 15 and _units_moved(report, n))
+        or (made < 16 and n is not None and _battery_order_may_matter(n))
     )
 
 
@@ -283,6 +289,20 @@ def _battery_rule_may_matter(n) -> bool:
         return True
 
 
+def _battery_order_may_matter(n) -> bool:
+    """Whether the site has several batteries that serve hours, one of them with a control, and a connection."""
+    try:
+        named = [
+            str(x).strip().casefold() == "automatic"
+            for frame in (n.storage_units, n.stores)
+            if "relief_control" in frame
+            for x in frame["relief_control"]
+        ]
+        return any(named) and _batteries(n) > 1 and _has_a_connection(n)
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
+
+
 def _joins_links(n) -> bool:
     """Whether several Links are one connection, which fail together from revision 7 on."""
     from services.adequacy.grid_connection import connection_groups
@@ -292,11 +312,16 @@ def _joins_links(n) -> bool:
 
 
 def _counts_a_battery(n) -> bool:
+    return _batteries(n) > 0
+
+
+def _batteries(n) -> int:
+    """How many storages serve hours."""
     from services.solver import bess_roles
     from services.solver.storage_inventory import SPLIT, list_storages
 
     n.storage_units, n.stores  # noqa: B018  an unreadable network raises here
-    return any(
+    return sum(
         bess_roles.hourly_credit(
             bess_roles.store_role(n.stores, e.name)
             if e.layout == SPLIT

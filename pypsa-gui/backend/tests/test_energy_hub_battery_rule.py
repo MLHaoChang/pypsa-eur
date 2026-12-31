@@ -401,16 +401,41 @@ def test_the_goal_reads_both_results_in_each_period():
     assert [s["verdict"] for s in own["stages"]] == ["pass", "not_confident"]
 
 
-def test_several_batteries_with_a_control_get_a_reason_and_no_hours():
-    """E4-60: the hours would depend on which battery is the fullest."""
+@pytest.mark.parametrize("control, order", [
+    (dict(relief_control="automatic", relief_protects='["grid_import"]', relief_response_s=1.0,
+          relief_failure_on_demand=0.01, relief_source="site test"), "with the order in which the batteries are used here"),
+    ({}, "with the fullest battery used first"),
+])  # fmt: skip
+def test_a_missed_goal_names_the_order_the_batteries_are_used_in(control, order):
+    """E4-60: with a control, the fullest does not always go first; the note on the order says which one does."""
+    n = _hub(link_data=True, **control)
+    n.add("StorageUnit", "second", bus="site", carrier="battery", p_nom=5.0, max_hours=2.0)  # fmt: skip
+    report, cert = _certificate(n, 0.01)
+    assert cert["verdict"] == "fail"
+    said = f"{order}; another order can give fewer hours short"
+    assert cert["store_order"] == said
+    assert f"missed {said}" in report.sections["certification"].note
+
+
+@pytest.mark.parametrize("peak", [False, True])
+def test_where_a_battery_without_a_control_runs_empty_too_early_a_reason_and_no_hours(
+    peak,
+):
+    """E4-60: "second" goes first. With the peak it is empty after two hours of 5 MW above the 142 MW of the link and
+    the genset; the third hour needs 70 MW, and "bess" has 65."""
     n = _hub(link_data=True, relief_control="automatic", relief_protects='["grid_import"]', relief_response_s=1.0,
              relief_failure_on_demand=0.01, relief_source="site test")  # fmt: skip
     n.add("StorageUnit", "second", bus="site", carrier="battery", p_nom=5.0, max_hours=2.0)  # fmt: skip
+    if peak:
+        n.loads_t.p_set["load"] = [147.0, 147.0, 212.0] + [60.0] * (HOURS - 3)
     report, cert = _certificate(n, 350.0)
     section = report.sections["certification"]
+    if not peak:
+        assert section.status == "ok" and cert["mc_lole_h"] > 0.0
+        return
     assert section.status == "not_established"
     assert section.note.startswith(
-        "Reliability goal not decided: this site has more than one battery, and at least one (“bess”)"
+        "Reliability goal not decided: only some batteries of this site react to a failure by themselves (“bess”)."
     )
     assert "mc_lole_h" not in (cert or {}) and "verdict" not in (cert or {})
 
