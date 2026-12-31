@@ -5,7 +5,7 @@ import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
 from collections import deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 
 MAX_ENTRIES = 500
@@ -205,6 +205,21 @@ def clear_for(project_id: str | None, user_id: str | None) -> None:
         kept = [e for e in _entries if not _belongs(e, project_id, user_id)]
         _entries.clear()
         _entries.extend(kept)
+
+
+def adopt_draft(project) -> None:
+    """The author's draft entries become this project's: their draft was saved as it."""
+    user_id = _author()
+    owner = owner_of(project)
+    with _lock:
+        for i, e in enumerate(_entries):
+            if _belongs(e, None, user_id):
+                _entries[i] = replace(e, **owner)
+
+
+def clear_draft() -> None:
+    """Drop the author's draft entries: a new draft starts with an empty history."""
+    clear_for(None, _author())
 
 
 def get_all() -> list[dict]:

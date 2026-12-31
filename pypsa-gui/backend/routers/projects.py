@@ -3857,6 +3857,8 @@ def _write_context(
                 # ctx keyed by its display name and reintroduce the cross-org
                 # collision Step 0a removes.
                 from services import project_registry as _registry
+                if ctx.project_uuid is None:
+                    change_log_service.adopt_draft(project_row)
                 _registry.bind_context(ctx, project_row)
                 # The context's identity just changed, so its registry slot must
                 # too — a first save promotes a session's `scratch:` draft into a

@@ -125,6 +125,23 @@ def test_an_assistant_edit_stores_the_person_it_acts_for():
 # ── reading ──────────────────────────────────────────────────────────────────
 
 
+def test_a_drafts_edits_go_with_it_when_it_is_first_saved(world):
+    _draft(world.admin)
+    _bus(world.admin, "drafted_bus")
+    r = world.admin.post("/api/projects/HistNew", params={"rebind": True})
+    assert r.status_code == 200, r.text
+    assert "drafted_bus" in _seen(world.admin)
+    _draft(world.admin)
+    assert "drafted_bus" not in _seen(world.admin)
+
+
+def test_a_new_draft_does_not_show_the_entries_of_the_old_one(world):
+    _draft(world.admin)
+    _bus(world.admin, "dropped_bus")
+    _draft(world.admin)
+    assert "dropped_bus" not in _seen(world.admin)
+
+
 def test_the_history_follows_the_open_project(world):
     _open(world.admin, "HistA")
     _bus(world.admin, "bus_in_a")
