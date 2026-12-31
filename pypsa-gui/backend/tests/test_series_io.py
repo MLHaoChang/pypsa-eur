@@ -358,3 +358,12 @@ def test_end_labelled_kwh_uses_the_interval_before_each_row():
                     index=a.append(b))                           # 100 kW throughout
     s, _ = SIO.meter_series(kwh, timezone=None, unit="kWh_per_interval", label="end")
     assert np.allclose(s.to_numpy(), 100.0)
+
+
+def test_short_dotted_series_starts_on_first_february():
+    from services.library.series_io import series_from
+
+    actual = series_from([f"{day:02}.02.2025 12:00" for day in range(1, 6)], [201, 202, 203, 204, 205])
+    assert actual.index.strftime("%Y-%m-%d").tolist() == [
+        f"2025-02-{day:02}" for day in range(1, 6)
+    ]

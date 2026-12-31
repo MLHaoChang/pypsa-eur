@@ -430,3 +430,40 @@ def test_semicolon_zero_leading_decimal_point_is_unambiguous():
     data.iloc[:3, 0] = ["0.125", "0,250", "0.375"]
     result = read_load_upload(data.to_csv(sep=";").encode(), "readings.csv", unit=None)
     np.testing.assert_array_equal(result.frame.iloc[:3, 0], [0.125, 0.25, 0.375])
+
+
+@pytest.mark.parametrize("separator", [";", ","])
+def test_load_header_limit_precedes_full_reader(monkeypatch, separator):
+    from services.profile_gen import load_upload
+
+    calls = []
+    reader = pd.read_csv
+
+    def track(*args, **kwargs):
+        calls.append(kwargs.get("nrows"))
+        return reader(*args, **kwargs)
+
+    monkeypatch.setattr(load_upload.pd, "read_csv", track)
+    headings = ["Time", *[f"Meter {i} [MW]" for i in range(2001)]]
+    data = (separator.join(headings) + "\n").encode()
+    with pytest.raises(load_upload.UploadFormatError, match="up to 2,000 columns"):
+        load_upload._read_table(data, "load.csv")
+    assert calls in ([], [0])
+
+
+@pytest.mark.parametrize("values", [["1234.567"], ["1.250", "12.5"], ["1.250", "0.75"]])
+def test_unambiguous_dot_is_decimal(values):
+    from services.profile_gen import load_upload
+
+    table = pd.DataFrame({"meter": values})
+    load_upload._read_number_text(table, decimal_comma=True)
+    assert pd.to_numeric(table["meter"]).tolist() == [float(value) for value in values]
+
+
+@pytest.mark.parametrize("value", ["inf", "-inf"])
+def test_infinite_reading_is_not_a_number(value):
+    from services.profile_gen import load_upload
+
+    data = f"Time,Office [MW]\n2025-01-01 00:00,{value}\n2025-01-01 01:00,1\n".encode()
+    with pytest.raises(load_upload.UploadFormatError, match="not a number"):
+        load_upload.read_load_upload(data, "load.csv", unit=None)
