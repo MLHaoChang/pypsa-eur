@@ -20,5 +20,188 @@
  "uc_setting": "auto",
  "solver": "highs",
  "solver_options": "{}",
- "peak_gb_sampled": 0.47
+ "peak_gb_sampled": 2.51,
+ "plan": {
+  "status": "ok",
+  "condition": "optimal",
+  "total_s": 3371.5,
+  "check_s": null,
+  "phases": [
+   [
+    3101.7,
+    "\u23f3 Optimising\u2026 51:41 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3116.7,
+    "\u23f3 Optimising\u2026 51:56 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3131.8,
+    "\u23f3 Optimising\u2026 52:11 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3146.8,
+    "\u23f3 Optimising\u2026 52:26 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3161.8,
+    "\u23f3 Optimising\u2026 52:41 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3176.9,
+    "\u23f3 Optimising\u2026 52:56 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3191.9,
+    "\u23f3 Optimising\u2026 53:11 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3207.0,
+    "\u23f3 Optimising\u2026 53:26 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3222.0,
+    "\u23f3 Optimising\u2026 53:41 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3237.0,
+    "\u23f3 Optimising\u2026 53:56 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3252.1,
+    "\u23f3 Optimising\u2026 54:11 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3267.1,
+    "\u23f3 Optimising\u2026 54:26 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3282.1,
+    "\u23f3 Optimising\u2026 54:41 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3297.1,
+    "\u23f3 Optimising\u2026 54:56 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3312.2,
+    "\u23f3 Optimising\u2026 55:11 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3327.2,
+    "\u23f3 Optimising\u2026 55:26 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3342.2,
+    "\u23f3 Optimising\u2026 55:41 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3357.2,
+    "\u23f3 Optimising\u2026 55:56 elapsed \u2014 click Abort to cancel."
+   ],
+   [
+    3368.3,
+    "Captured p_nom_opt for 12 extendable asset(s) into freeze store (5 recovered from linopy solution \u2014 multi-port Link safeguard)."
+   ],
+   [
+    3368.3,
+    "[STORAGE-POST] Period ALL \u2014 storage build + utilization:"
+   ],
+   [
+    3368.4,
+    "[STORAGE-POST] site_battery: p_nom_opt=20.0 MW | max_hours=2.0 h | energy_cap=0.04 GWh | throughput=484.7 GWh | equiv_cycles=6059.3 | mean_SoC=38.4%"
+   ],
+   [
+    3368.4,
+    "[CORRIDOR] Period ALL \u2014 corridor-level capacity vs. flow:"
+   ],
+   [
+    3368.4,
+    "[CAP-SUM] Period ALL \u2014 total active capacity by carrier:"
+   ],
+   [
+    3368.4,
+    "[CAP-SUM] Generator (MW) \u2014 grid: 1000.0, load_shedding: 686.5, wind: 166.1, solar: 119.6"
+   ],
+   [
+    3368.4,
+    "[CAP-SUM] StorageUnit (MW (\u00d7max_hours = MWh energy)) \u2014 battery: 20.0"
+   ],
+   [
+    3368.4,
+    "[CAP-SUM] Store (MWh) \u2014 H2: 2000.0"
+   ],
+   [
+    3368.5,
+    "[BUS-BAL] Period ALL \u2014 per-bus energy balance (GWh):"
+   ],
+   [
+    3368.5,
+    "[BUS-BAL] grid: load=0.0 | gen=196.2 | net_export=+196.2"
+   ],
+   [
+    3368.5,
+    "[BUS-BAL] hub: load=4937.5 | gen=8384.2 | net_export=+3446.8"
+   ],
+   [
+    3368.5,
+    "[BUS-BAL] h2: load=2439.2 | gen=-0.0 | net_export=-2439.2"
+   ],
+   [
+    3369.2,
+    "[COST-DECOMP] Period ALL \u2014 investment-vs-OPEX breakdown:"
+   ],
+   [
+    3369.2,
+    "[COST-DECOMP] 2027: new_CAPEX=0.00M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (18.3 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: wind=1031.1 GWh, solar=410.8 GWh, grid=52.2 GWh,"
+   ],
+   [
+    3369.2,
+    "[COST-DECOMP] 2030: new_CAPEX=3.95M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (31.1 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: wind=1831.8 GWh, solar=992.1 GWh, grid=88.9 GWh,"
+   ],
+   [
+    3369.2,
+    "[COST-DECOMP] 2035: new_CAPEX=4.64M\u20ac | OPEX(mc)=0.00M\u20ac | CO2_surcharge=0.00M\u20ac (34.4 kt) | VOLL_shed=0.00M\u20ac (0.0 MWh) | DSR=0.00M\u20ac (0.0 MWh) | dispatch: wind=4359.7 GWh, solar=2270.1 GWh, grid=98.3 GWh"
+   ],
+   [
+    3369.2,
+    "[COST-DECOMP] Period ALL \u2014 no extendable assets had a non-zero p_nom_max dual (every cap had headroom; LP didn't want more)."
+   ],
+   [
+    3369.5,
+    "Lost load captured: 0.0 MWh (cost 0 EUR)"
+   ],
+   [
+    3369.5,
+    "Solve complete (status=ok, condition=optimal, 3369.24 s)"
+   ],
+   [
+    3369.5,
+    "Storing results..."
+   ],
+   [
+    3369.5,
+    "Stored: generators_t.p: (26280, 9), storage SoC: (26280, 4), prices: (26280, 3)"
+   ],
+   [
+    3369.5,
+    "Summary \u2014 objective=\u20ac118,768,539.06 (solver=118,768,539.06 + constant=0.00), wall_time=3369.48 s"
+   ]
+  ],
+  "rss_gb": 3.2,
+  "objective": 118768539.06415397,
+  "sizes": {
+   "Generator:wind_new_2030": 21.216,
+   "Generator:solar_new_2030": 21.211,
+   "Generator:wind_new_2035": 24.897,
+   "Generator:solar_new_2035": 18.425,
+   "Link:electrolyser_new_2030": 11.136,
+   "Link:electrolyser_new_2035": 14.416
+  },
+  "lost_load_mwh": 0.0,
+  "lost_load_eur": 0.0,
+  "check": {},
+  "check_periods": null
+ },
+ "rss_gb": 3.2
 }

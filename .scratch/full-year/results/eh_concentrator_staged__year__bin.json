@@ -1,0 +1,30 @@
+{
+ "tid": "eh_concentrator_staged",
+ "mode": "year",
+ "uc": "binary",
+ "cfg": "",
+ "mip_limit": "5400",
+ "mip_gap": "0.001",
+ "check_weeks": "default",
+ "cores": 4,
+ "steps": [
+  "plan"
+ ],
+ "build_s": 2.5,
+ "to_year_s": 1.4,
+ "hours": 26280,
+ "periods": 3,
+ "weight": 1.0,
+ "committable": [
+  "mill_1",
+  "mill_2",
+  "mill_3",
+  "flotation",
+  "flotation_2035"
+ ],
+ "uc_mode": "binary",
+ "uc_setting": "binary",
+ "solver": "highs",
+ "solver_options": "{'solver': 'ipm'}",
+ "peak_gb_sampled": 0.47
+}
