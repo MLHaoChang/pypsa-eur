@@ -69,6 +69,9 @@ from services.solver.process_uc import process_mask
 #: The flags this module raises (module docstring).
 TANK_NOT_REPEATING = "tank_level_not_repeating"
 TANK_LOSES = "tank_standing_loss_counted"
+#: The repair time is so long, or so short, against the modelled period that the tank is not followed: every period
+#: the outage begins counts in full (``_Lag.MOST``).
+LENGTH_LIMIT = "outage_length_counted_in_full"
 MTTR_MISSING = "mttr_missing"
 TIER_UNSET = "tier_unset"
 FEEDSTOCK_INVENTORY_NOT_CREDITED = "feedstock_inventory_not_credited"
@@ -155,6 +158,10 @@ class _Lag:
     #: Outage lengths looked at in one mean repair time, at least: between two of them the loss is taken as a straight
     #: line, at most 1 / (8 × 192²) of one mean repair time's output off.
     PIECES = 192
+    #: The most points (outage lengths × snapshots) one outage is worked out on. A repair time comes from the user
+    #: and has no upper limit, so beyond this nothing is built and ``_ceiling`` stands in; ``limited`` says so.
+    MOST = 2_000_000
+    limited = False
 
     def __init__(self, output, restart, level, w, taken=None, demand=None):
         self.output, self.restart = np.atleast_2d(np.asarray(output, dtype=float)), list(restart)
@@ -207,8 +214,19 @@ class _Lag:
         span = float(self.w.sum())
         return int(math.ceil(hours / span)) + int(math.ceil((max(self.restart) + 1) / len(self.w))) + 1
 
+    def _ceiling(self, hours: float) -> tuple[float, float]:
+        """No more than this is (undelivered, output lost) in an outage of ``hours``, fixed or on average: every
+        period it begins, and the restart after it, counts in full, and the tank covers nothing."""
+        self.limited = True
+        span = float(self.w.sum())
+        periods = (hours + max(self.restart) * float(self.w.max())) / span + 1.0
+        gross = periods * float((self.output * self.w).sum())
+        return min(gross, periods * float((self.demand * self.w).sum())), gross
+
     def of(self, start: int, hours: float) -> tuple[float, float]:
         """(undelivered, output lost) of one outage of ``hours`` from snapshot ``start``."""
+        if self._cycles(hours) * len(self.w) > self.MOST:
+            return self._ceiling(hours)
         self._roll_out(start, self._cycles(hours))
         lost, gross = self._losses(np.array([float(hours)]))
         return float(lost[0]), float(gross[0])
@@ -223,9 +241,11 @@ class _Lag:
         if per_cycle > float((self.demand * self.w).sum()) * (1.0 + 1e-9):
             until_empty = math.inf  # the demand caps it at some point: look at every length
         cycles = min(until_empty + 1, math.ceil(40.0 * mttr / span))
+        pieces = math.ceil(self.PIECES * float(self.w.max()) / mttr)
+        if pieces * T * self._cycles(cycles * span) > self.MOST:
+            return self._ceiling(mttr)
         self._roll_out(start, self._cycles(cycles * span))
         last = min(cycles * T, int(np.searchsorted(self.edges, 40.0 * mttr)))
-        pieces = math.ceil(self.PIECES * float(self.w.max()) / mttr)
         widths = np.repeat(np.diff(self.edges[: last + 1]) / pieces, pieces)
         hours = np.concatenate([[0.0], np.cumsum(widths)])
         # The chance that the outage still lasts; the mean is the loss at 0 plus its rise times that chance.
@@ -317,6 +337,8 @@ def outage_loss(n, period, start: int, hours: float, units=None, lost_load=None)
             row["flag"] = "tonne_factor_missing"
             continue
         undelivered, gross = (x * tpu for x in lag.of(start, hours))
+        if lag.limited and LENGTH_LIMIT not in flags:
+            flags.append(LENGTH_LIMIT)
         row.update(inventory_t=float(lag.level[(start - 1) % len(w)]) * tpu, gross_t=gross,
                    covered_t=gross - undelivered, undelivered_t=undelivered)
         value = _value(n, bus, tpu, lost_load)
@@ -507,6 +529,8 @@ def expected_outage_loss(n, link: str, mttr_hours: float, q: float, lost_load=No
             row.update(undelivered_t_per_event=event, lost_t_per_year=occ * event,
                        lost_t_per_year_at_mean_length=occ * float(sum(x * fixed[0] for x, _, fixed in at)) * tpu,
                        gross_t_per_year=occ * float(sum(x * spread[1] for x, spread, _ in at)) * tpu)
+            if lag.limited and LENGTH_LIMIT not in flags:
+                flags.append(LENGTH_LIMIT)
             value = _value(n, bus, tpu, lost_load)
             if value is None:
                 row["flag"] = "lost_production_value_missing"

@@ -6,6 +6,7 @@ off. The ammonia template's acceptance check (a 12 h grid outage at full Haber-B
 """
 from __future__ import annotations
 
+import math
 import pathlib
 import re
 import sys
@@ -786,3 +787,58 @@ def test_the_dtc_stress_row_carries_its_own_re_solves_lost_production(reset_back
     assert lost["product"] == "nh3" and lost["source"] == "generator"
     assert lost["lost_t"] == pytest.approx(2.0 * 4 / MWH_PER_T, rel=1e-6)
     assert lost["lost_eur"] == pytest.approx(lost["lost_t"] * 800.0, rel=1e-6)
+
+
+@pytest.mark.parametrize("mttr", [1e6, 1e8, 1e-6])
+def test_a_repair_time_without_measure_is_counted_in_full_and_says_so(mttr):
+    """A unit that makes more than its Loads take never empties the tank for good, so every length had to be looked at:
+    40 mean repair times of them, and 192 pieces of a step for a short one. Nothing is built beyond `_Lag.MOST`."""
+    import time
+
+    from services.adequacy.process_loss import LENGTH_LIMIT, _Lag
+
+    w = np.ones(24)
+    lag = _Lag([np.full(24, 5.0)], [2], np.full(24, 60.0), w, demand=np.full(24, 3.0))
+    began = time.monotonic()
+    undelivered, gross = lag.mean(0, mttr)
+    fixed = lag.of(0, mttr) if mttr > 1 else None
+    assert time.monotonic() - began < 5.0
+    assert lag.limited and math.isfinite(undelivered) and math.isfinite(gross)
+    # Never below what is lost: the output of the outage and its restart, and the demand in that time.
+    assert gross >= 5.0 * mttr and undelivered == pytest.approx(min(gross, gross * 3.0 / 5.0))
+    if fixed:
+        assert fixed[1] >= 5.0 * mttr and fixed[0] <= fixed[1]
+    assert LENGTH_LIMIT == "outage_length_counted_in_full"
+
+
+def test_the_limit_on_lengths_is_far_from_a_usual_repair_time():
+    """An hourly year with a repair of an hour, and a day with a repair of a month, are followed length by length."""
+    from services.adequacy.process_loss import _Lag
+
+    for steps, mttr in ((24, 720.0), (24, 6.0), (168, 48.0)):
+        w = np.ones(steps)
+        lag = _Lag([np.full(steps, 5.0)], [2], np.full(steps, 60.0), w, demand=np.full(steps, 3.0))
+        lag.mean(0, mttr), lag.of(0, mttr)
+        assert not lag.limited
+    assert math.ceil(_Lag.PIECES * 1.0 / 1.0) * 8760 * 2 <= _Lag.MOST * 2
+
+
+def test_the_figure_at_the_limit_is_never_below_the_one_followed_length_by_length(monkeypatch):
+    from services.adequacy.process_loss import _Lag
+
+    rng = np.random.default_rng(7)
+    for _ in range(200):
+        steps = int(rng.integers(2, 13))
+        w = rng.choice([1.0, 2.0, 3.0], size=steps)
+        args = ([rng.uniform(0.0, 6.0, steps)], [int(rng.integers(0, 4))], rng.uniform(0.0, 80.0, steps), w)
+        demand = rng.uniform(0.0, 6.0, steps) if rng.random() < 0.7 else None
+        mttr, start = float(rng.uniform(0.5, 60.0)), int(rng.integers(0, steps))
+        exact = _Lag(*args, demand=demand)
+        followed = exact.mean(start, mttr), exact.of(start, mttr)
+        assert not exact.limited
+        capped = _Lag(*args, demand=demand)
+        monkeypatch.setattr(capped, "MOST", 0, raising=False)
+        at_limit = capped.mean(start, mttr), capped.of(start, mttr)
+        assert capped.limited
+        for got, least in zip(at_limit, followed):
+            assert got[0] >= least[0] - 1e-9 and got[1] >= least[1] - 1e-9

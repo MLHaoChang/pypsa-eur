@@ -669,6 +669,7 @@ GRID_RISK_FLAG_WORDS = {
     "several_shortfall_products": "several products, so the EUR cannot be given one value",
     "feedstock_inventory_not_credited": "feedstock tanks are not credited",
     "tank_standing_loss_counted": "the standing loss of the tank is counted in full, so the real loss can be a little lower",
+    "outage_length_counted_in_full": "the repair time is too long or too short against the modelled period to follow the tank, so every period an outage begins is counted in full and the real loss is lower",
     "tank_level_not_repeating": "a tank ends the period at another level than it starts from, though the period is "
                                 "taken to repeat, so the figure can be too high or too low",
     "mttr_missing": "no mean time to repair",
