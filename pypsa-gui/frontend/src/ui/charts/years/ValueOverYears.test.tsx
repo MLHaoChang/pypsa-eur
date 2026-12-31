@@ -52,7 +52,7 @@ describe('ValueOverYears', () => {
   ])('pulls 27 upwards and commits $expected once', ({ step, limits, expected }) => {
     const { onMove, onMoving } = renderYears({ step, limits })
     const handle = screen.getByRole('slider', { name: /2025/ })
-    const box = screen.getByRole('spinbutton', { name: /2025/ })
+    const box = screen.getByRole('textbox', { name: /2025/ })
     startDrag(handle)
     fireEvent.pointerMove(handle, { pointerId: 9, clientY: 173 })
     expect(onMoving).not.toHaveBeenCalled()
@@ -77,13 +77,13 @@ describe('ValueOverYears', () => {
     expect(onMove).not.toHaveBeenCalled()
     expect(onMoving).toHaveBeenLastCalledWith(2025, 60)
     expect(handle.getAttribute('aria-valuenow')).toBe('60')
-    expect((screen.getByRole('spinbutton') as HTMLInputElement).value).toBe('60')
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('60')
   })
 
   it('previews keyboard arrows and number edits, supports Escape, then commits each accepted edit', () => {
     const { onMove } = renderYears({ step: 2 })
     const handle = screen.getByRole('slider', { name: /2025/ })
-    const box = screen.getByRole('spinbutton') as HTMLInputElement
+    const box = screen.getByRole('textbox') as HTMLInputElement
     expect(handle.getAttribute('tabindex')).toBe('0')
     fireEvent.keyDown(handle, { key: 'ArrowUp' })
     fireEvent.keyDown(handle, { key: 'ArrowDown', shiftKey: true })
@@ -174,7 +174,7 @@ describe('ValueOverYears', () => {
       point.year === 2025 ? { ...point, value: null } : point
     )} />)
     expect(screen.queryByRole('slider', { name: /2025/ })).toBeNull()
-    expect(screen.queryByRole('spinbutton', { name: /2025/ })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /2025/ })).toBeNull()
     fireEvent.pointerUp(handle, { pointerId: 1, clientY: 183 })
     expect(onMove).not.toHaveBeenCalled()
     expect(onMoving.mock.calls).toEqual([[2025, 87]])
@@ -182,7 +182,7 @@ describe('ValueOverYears', () => {
 
   it('keeps an out-of-range prefix editable until the number is complete', () => {
     const { onMove, onMoving } = renderYears({ limits: { min: 40 } })
-    const box = screen.getByRole('spinbutton') as HTMLInputElement
+    const box = screen.getByRole('textbox') as HTMLInputElement
     const handle = screen.getByRole('slider', { name: /2025/ })
     fireEvent.change(box, { target: { value: '1' } })
     expect(box.value).toBe('1')
@@ -246,7 +246,7 @@ describe('ValueOverYears', () => {
     expect(container.querySelector('[data-year="2020"]')).toBeNull()
     expect(screen.getByText('Example is locked')).toBeTruthy()
     expect(screen.queryByRole('slider')).toBeNull()
-    expect(screen.queryByRole('spinbutton')).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
   })
 
   it('shows a retryable read error with retained data and names stale figures and their reason', () => {

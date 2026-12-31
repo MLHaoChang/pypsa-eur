@@ -6,7 +6,7 @@ import { yearText } from '../../../texts/parts/valueOverYears'
 import type { ChartSeries, ValueOverYearsProps, YearPoint } from '../../contracts'
 import { axisTicks } from '../frame/axisTicks'
 import { curvePath, hasValue, rangeBand, yearLines } from './geometry'
-import { yearScale } from './scale'
+import { yearEditStep, yearScale } from './scale'
 import type { useYearEdit } from './useYearEdit'
 
 interface PlotProps {
@@ -58,6 +58,7 @@ export function YearPlot({ label, unit, points, other, years, today, stageYears,
   const min = Math.min(...values)
   const max = Math.max(...values)
   const yTicks = axisTicks(min, min === max ? min + 1 : max, 6)
+  const suggestedStep = yearEditStep(yTicks)
   const right = width - RIGHT_INSET
   const yRange = [yTicks[0], yTicks.at(-1)!] as const
   const scale = yearScale(years, yRange, [LEFT, right], [TOP, BOTTOM])
@@ -146,7 +147,7 @@ export function YearPlot({ label, unit, points, other, years, today, stageYears,
                 aria-valuemin={Math.min(value, limits?.min ?? yRange[0])}
                 aria-valuemax={Math.max(value, limits?.max ?? yRange[1])}
                 aria-valuenow={value} aria-valuetext={`${value} ${unit}`}
-                onPointerDown={e => edit.pointerDown(e, year, value, scale, HEIGHT)}
+                onPointerDown={e => edit.pointerDown(e, year, value, scale, HEIGHT, suggestedStep)}
                 onPointerMove={edit.pointerMove}
                 onPointerUp={e => edit.pointerEnd(e, true)}
                 onPointerCancel={e => edit.pointerEnd(e, false)}
@@ -155,7 +156,7 @@ export function YearPlot({ label, unit, points, other, years, today, stageYears,
                 onKeyDown={e => {
                   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
                     e.preventDefault()
-                    edit.arrow(year, value, e.key, e.shiftKey)
+                    edit.arrow(year, value, e.key, e.shiftKey, suggestedStep)
                   } else if (e.key === 'Enter' || e.key === 'Escape') {
                     e.preventDefault()
                     if (e.key === 'Escape') {

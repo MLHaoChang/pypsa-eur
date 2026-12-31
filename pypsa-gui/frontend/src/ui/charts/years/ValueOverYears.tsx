@@ -58,7 +58,7 @@ export function ValueOverYears(props: ValueOverYearsProps) {
           today={today !== undefined && inAxis(today) ? today : undefined} stageYears={visibleStages}
           form={form} limits={limits} canEdit={canEdit} edit={edit} heldWords={heldWords}
           pointsOnly={props.pointsOnly ?? yearText.pointsOnly} />
-        {boxes.length > 0 && <YearBoxes label={label} points={boxes} edit={edit} limits={limits} />}
+        {boxes.length > 0 && <YearBoxes label={label} unit={unit} points={boxes} edit={edit} limits={limits} />}
       </ChartFrame>
       {table.open && points.length > 0 && (
         <div className="grid gap-ui-field-x">

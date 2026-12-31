@@ -4,11 +4,11 @@ import { useRef, useState, type PointerEvent } from 'react'
 import type { ValueOverYearsProps } from '../../contracts'
 import { clampToLimits, nudge, snap, type yearScale } from './scale'
 
-type Pointer = { id: number; target: SVGCircleElement; y: number; unitsPerPixel: number; scale: ReturnType<typeof yearScale> }
+type Pointer = { id: number; target: SVGCircleElement; y: number; unitsPerPixel: number; step: number; scale: ReturnType<typeof yearScale> }
 type Edit = { year: number; before: number; value: number; pointer?: Pointer }
 
 export function useYearEdit({ onMove, onMoving, step: increment, limits }: ValueOverYearsProps) {
-  const step = increment && Number.isFinite(increment) && increment > 0 ? increment : 1
+  const suppliedStep = increment && Number.isFinite(increment) && increment > 0 ? increment : undefined
   const [draft, setDraft] = useState<Edit | null>(null)
   const latest = useRef<Edit | null>(null)
   function store(edit: Edit | null) {
@@ -39,7 +39,7 @@ export function useYearEdit({ onMove, onMoving, step: increment, limits }: Value
     }
   }
   function pointerDown(e: PointerEvent<SVGCircleElement>, year: number, value: number,
-    scale: ReturnType<typeof yearScale>, drawingHeight: number) {
+    scale: ReturnType<typeof yearScale>, drawingHeight: number, suggestedStep: number) {
     if (e.button !== 0 || latest.current?.pointer) return
     const rect = e.currentTarget.ownerSVGElement?.getBoundingClientRect()
     if (!rect?.height) return
@@ -47,7 +47,7 @@ export function useYearEdit({ onMove, onMoving, step: increment, limits }: Value
     e.currentTarget.focus()
     e.currentTarget.setPointerCapture?.(e.pointerId)
     begin(year, value, { id: e.pointerId, target: e.currentTarget, y: e.clientY,
-      unitsPerPixel: drawingHeight / rect.height, scale })
+      unitsPerPixel: drawingHeight / rect.height, step: suppliedStep ?? suggestedStep, scale })
   }
   function pointerMove(e: PointerEvent<SVGCircleElement>) {
     const edit = latest.current
@@ -55,7 +55,7 @@ export function useYearEdit({ onMove, onMoving, step: increment, limits }: Value
     if (!edit || !pointer || pointer.id !== e.pointerId) return
     const dy = (e.clientY - pointer.y) * pointer.unitsPerPixel
     // Returning exactly to the start preserves even a value that is off the editing grid.
-    const value = dy === 0 ? edit.before : snap(pointer.scale.fromY(pointer.scale.toY(edit.before) + dy), step)
+    const value = dy === 0 ? edit.before : snap(pointer.scale.fromY(pointer.scale.toY(edit.before) + dy), pointer.step)
     preview(edit, value)
   }
   function pointerEnd(e: PointerEvent<SVGCircleElement>, save: boolean) {
@@ -67,14 +67,14 @@ export function useYearEdit({ onMove, onMoving, step: increment, limits }: Value
     return latest.current?.year === year ? latest.current : begin(year, before)
   }
   return {
-    draft, step, pointerDown, pointerMove, pointerEnd,
+    draft, pointerDown, pointerMove, pointerEnd,
     write(year: number, before: number, value: number) {
       preview(forYear(year, before), value)
     },
-    arrow(year: number, before: number, key: 'ArrowUp' | 'ArrowDown', shift: boolean) {
+    arrow(year: number, before: number, key: 'ArrowUp' | 'ArrowDown', shift: boolean, suggestedStep: number) {
       if (latest.current?.pointer) return
       const edit = forYear(year, before)
-      preview(edit, nudge(edit.value, key, step, shift))
+      preview(edit, nudge(edit.value, key, suppliedStep ?? suggestedStep, shift))
     },
     finish,
     // The caller replaced the source; do not emit the superseded value.

@@ -1,48 +1,76 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { yearText } from '../../../texts/parts/valueOverYears'
+import { parseEnteredNumber } from '../../../utils/parseEnteredNumber'
 import type { useYearEdit } from './useYearEdit'
 
 interface BoxProps {
   label: string
+  unit: string
   year: number
   value: number
   edit: ReturnType<typeof useYearEdit>
   limits?: { min?: number; max?: number }
 }
 
-function YearBox({ label, year, value, edit, limits }: BoxProps) {
-  const [unaccepted, setUnaccepted] = useState<string | null>(null)
-  const reset = (save: boolean) => {
-    setUnaccepted(null)
-    edit.finishYear(year, save && unaccepted === null)
+function read(text: string, unit: string, limits: BoxProps['limits']): { value: number } | { fault: string } {
+  const parsed = parseEnteredNumber(text)
+  if (parsed.kind === 'ambiguous') return { fault: yearText.ambiguous(parsed.whole, parsed.decimal) }
+  if (parsed.kind !== 'number') return { fault: yearText.enterNumber }
+  const { value } = parsed
+  if (limits?.min !== undefined && value < limits.min) return { fault: yearText.minimum(limits.min, unit) }
+  if (limits?.max !== undefined && value > limits.max) return { fault: yearText.maximum(limits.max, unit) }
+  return { value }
+}
+
+function YearBox({ label, unit, year, value, edit, limits }: BoxProps) {
+  const faultId = useId()
+  const [typed, setTyped] = useState<string | null>(null)
+  const reading = typed === null ? undefined : read(typed, unit, limits)
+  const fault = reading && 'fault' in reading ? reading.fault : undefined
+
+  function commit() {
+    if (fault) {
+      edit.finishYear(year, false)
+      return
+    }
+    if (reading && 'value' in reading) edit.write(year, value, reading.value)
+    edit.finishYear(year, true)
+    setTyped(null)
   }
+  function cancel() {
+    edit.finishYear(year, false)
+    setTyped(null)
+  }
+
   return (
     <label className="flex flex-col text-ui-small text-text">
       {year}
-      <input type="number" aria-label={yearText.edit(label, year)}
-        className="ui-focus w-ui-unit min-h-ui-control rounded-ui border border-control bg-bg px-ui-field-x text-ui tabular-nums"
-        min={limits?.min} max={limits?.max} step={edit.step}
-        aria-invalid={Boolean(unaccepted) || undefined}
-        value={edit.draft?.pointer ? value : unaccepted ?? value}
+      <input type="text" inputMode="decimal" aria-label={yearText.edit(label, year)}
+        className={`ui-focus w-ui-unit min-h-ui-control rounded-ui border bg-bg px-ui-field-x text-ui tabular-nums
+          ${fault ? 'border-failed' : 'border-control'}`}
+        aria-invalid={fault ? true : undefined} aria-describedby={fault ? faultId : undefined}
+        value={edit.draft?.pointer ? String(value) : typed ?? String(value)}
         onChange={e => {
-          const next = e.currentTarget.valueAsNumber
-          if (!Number.isFinite(next) || next < (limits?.min ?? -Infinity) || next > (limits?.max ?? Infinity)) {
-            setUnaccepted(e.currentTarget.value)
-            return
-          }
-          setUnaccepted(null)
-          edit.write(year, value, next)
+          const text = e.currentTarget.value
+          setTyped(text)
+          const parsed = read(text, unit, limits)
+          if ('value' in parsed) edit.write(year, value, parsed.value)
         }}
-        onBlur={() => reset(true)}
+        onBlur={commit}
         onKeyDown={e => {
-          if (e.key !== 'Enter' && e.key !== 'Escape') return
-          e.preventDefault()
-          if (e.key === 'Escape') e.stopPropagation()
-          reset(e.key === 'Enter')
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            commit()
+          } else if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            cancel()
+          }
         }}
       />
+      {fault && <span className="max-w-ui-input text-failed" role="alert" id={faultId}>{fault}</span>}
     </label>
   )
 }
