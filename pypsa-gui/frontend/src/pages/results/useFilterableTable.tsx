@@ -12,7 +12,7 @@ import { Search, ChevronUp, ChevronDown } from 'lucide-react'
 //   2. `<TableSearchBox value={...} onChange={...} />` — a thin search input
 //      with magnifier icon and clear button, drop-in above the table.
 //
-//   3. `<SortHeader>` — clickable <th> wrapper that flips the sort key /
+//   3. `<SortHeader>` — column header with a button to change the sort key /
 //      direction and shows the active-sort arrow.
 //
 // The hook is intentionally type-flexible: rows can be any shape, and the

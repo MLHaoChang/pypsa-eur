@@ -20,23 +20,29 @@ vi.mock('../api/network', () => {
 const initial = useUIStore.getState()
 afterEach(() => useUIStore.setState(initial))
 
-it('selects uploaded profiles from their name or row and marks only the current row', async () => {
+it.each(['keyboard', 'mouse'])('selects profiles by %s and marks only the current row', async input => {
   const user = userEvent.setup()
   useUIStore.setState({ currentProject: 'Site', timeSeriesFocus: null })
   render(<QueryClientProvider client={new QueryClient()}><TimeSeriesManager /></QueryClientProvider>)
   const table = await screen.findByRole('table')
   const east = within(table).getByRole('button', { name: 'East' })
   const west = within(table).getByRole('button', { name: 'West' })
-  const current = () => Array.from(table.querySelectorAll('tr[aria-current="true"]'))
-  east.focus()
-  await user.keyboard('{Enter}')
-  expect(current()).toEqual([east.closest('tr')])
-  await user.tab()
-  expect(document.activeElement).toBe(west)
-  await user.keyboard('{Enter}')
-  expect(current()).toEqual([west.closest('tr')])
-  await user.click(east)
-  expect(current()).toEqual([east.closest('tr')])
-  await user.click(within(table).getByText('B'))
-  expect(current()).toEqual([west.closest('tr')])
+  const checkSelection = (button: HTMLElement) => {
+    const selected = table.querySelectorAll('tr[aria-current="true"]')
+    expect(selected).toHaveLength(1)
+    expect(selected[0]).toBe(button.closest('tr'))
+  }
+  if (input === 'keyboard') {
+    east.focus()
+    await user.keyboard('{Enter}')
+    checkSelection(east)
+    await user.tab()
+    expect(document.activeElement).toBe(west)
+    await user.keyboard('{Enter}')
+  } else {
+    await user.click(east)
+    checkSelection(east)
+    await user.click(within(table).getByText('B'))
+  }
+  checkSelection(west)
 })
