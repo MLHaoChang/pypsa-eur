@@ -21,10 +21,11 @@ Order kept here: 3, 4, 2.
 Nothing.
 
 ## Next
-Merge lead: merge #3256 head c40c06d6c93ce115b544417f19d97cb66ec8d894 (holds #3224, #3383) into #3606 once, no
-master; clashes in campus_joint.py and campus_milp.py; also run tests/test_template_names_in_engines.py and
-tests/test_investment_case_tripwires.py; renew GK GridSpine, GK A2, UX; ask second pass (SP18) and Security
-(first look); send the head to the merge lead (#3617 joins it). GridSpine: the joins with #3224 and #3269 go to it.
+#3256 head c40c06d6c9 is merged into #3606: head b89ff885ec (pushed). Gridspine campus+switches 2430 passed; 56/57
+of template_names, tripwires, cable_rule. The one failure (test_template_names_in_engines, campus_study.py
+"said.bridge" line) is on c40c06d6 itself; told the merge lead. Waiting: renewals from GK GridSpine, GK A2, UX (UX not
+started yet, ask again), first looks from SP18 and Security, CI. Then premerge.sh and "ready for batch" to the merge
+lead. The OKs listed above are for d72399c1, not this head.
 
 ## Follow-up from UX (not for this head)
 Case in words with case_words ("N-1:T1" is a raw key), cable name once and in quotes, a next step, and the cause in

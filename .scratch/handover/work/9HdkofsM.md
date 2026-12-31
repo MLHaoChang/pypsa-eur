@@ -1,7 +1,7 @@
 # GK merge rules (3)
 
 - **Session:** session_01G7qCuiPdRtbxXd9HdkofsM. Reviews gate files (merge scripts, CI workflows, decision log). Pushes no code.
-- **State:** 31 December 2026, about 08:25Z. Queue empty. No review half read, no unpublished work, no worktree open, no file reserved.
+- **State:** 31 December 2026, about 09:05Z. Queue empty. No review half read, no unpublished work, no worktree open, no file reserved.
 
 ## Verdicts, all on GitHub, each for the exact head only
 | PR | Head | Verdict | Still to come |
@@ -11,7 +11,7 @@
 | #3611 | dc005063d45e639cb703383850d34a89121800f9 | GK OK | one manual run on real Macs; performance issue 07 stays open until then |
 | #3614 | 6f2d5907184372cda40d63fa2fbb92782eea27cf | gate-file part fine; GK app gave the verdict | second pass, then the owner |
 | #3623 | 60c4a92dbd1395b3687aa9ad39a9b26ed25f65b1 | GK OK | replaces #3616 and #3621 |
-| #3630 | e87fb515bb7568a81803ae3b4985b134e6979292 | GK OK | not before #3623, whose decisions it cites |
+| #3630 | 8be44e44a9289ac2cd86ac6190182416f407b031 | GK OK | holds #3623, so not before it |
 
 Given by message only: #3600 @4444e3bf2bfbdaa91c1548fc94b650222700150b, owner-decisions.md only: fine. The PR has a newer head (c1dc3027), not read.
 
@@ -20,7 +20,7 @@ Given by message only: #3600 @4444e3bf2bfbdaa91c1548fc94b650222700150b, owner-de
 - build-macos.sh: no test notices if `git diff --quiet HEAD` loses `HEAD`; untracked test files are not refused.
 - test.yaml: the comment above the data cache is no longer exact for the Swiss file (a dead link does not show).
 - .scratch/integrated-tool-2026-12-31: when #3597 was read, task 01 was not marked done and plan.md still named 4 January as the start.
-- The coordinator skill still says that Fable is never used.
+- `tests/test_coord_brief.py` (folder `tests/`) fails twice on master and no CI job runs it: repair or remove.
 
 ## Next
 - Later parts of TEST-TIME-1 (split of test_built_rings, shard_times.json): each needs a plan before code.
