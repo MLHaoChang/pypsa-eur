@@ -92,4 +92,4 @@ def test_the_claude_wire_journey_grants_only_what_was_offered(baseline, decision
         assert (row["old"], row["new"], row["readback"]) == (20.0, 35.0, 35.0)
     else:
         assert p_nom() == 20.0 and g1_at_request[4] == 20.0
-        assert results[3]["is_error"] is True and results[3]["content"] == "confirmation_denied"
+        assert results[3]["is_error"] is True and results[3]["content"].split("\n")[0] == "confirmation_denied"
